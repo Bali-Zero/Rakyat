@@ -83,6 +83,10 @@ export interface components {
       "family.sponsor_confirmed":
         | components["schemas"]["UnknownFact"]
         | components["schemas"]["KnownBoolean"];
+      /** Family.Sponsor Golden Visa Confirmed */
+      "family.sponsor_golden_visa_confirmed"?:
+        | components["schemas"]["UnknownFact"]
+        | components["schemas"]["KnownBoolean"];
       /** Family.Sponsor Nationalities */
       "family.sponsor_nationalities":
         | components["schemas"]["UnknownFact"]
@@ -170,6 +174,10 @@ export interface components {
       "intent.entry_pattern":
         | components["schemas"]["UnknownFact"]
         | components["schemas"]["KnownEntryPattern"];
+      /** Intent.Preinvestment Survey */
+      "intent.preinvestment_survey"?:
+        | components["schemas"]["UnknownFact"]
+        | components["schemas"]["KnownBoolean"];
       /** Intent.Purposes */
       "intent.purposes":
         | components["schemas"]["UnknownFact"]
@@ -395,6 +403,10 @@ export interface components {
         | components["schemas"]["KnownCountryCode"];
       /** Work.Employer Is Indonesian Entity */
       "work.employer_is_indonesian_entity":
+        | components["schemas"]["UnknownFact"]
+        | components["schemas"]["KnownBoolean"];
+      /** Work.Foreign Employment Agreement Confirmed */
+      "work.foreign_employment_agreement_confirmed"?:
         | components["schemas"]["UnknownFact"]
         | components["schemas"]["KnownBoolean"];
       /** Work.Indonesia Source Compensation */
@@ -925,6 +937,7 @@ export interface components {
       | "intent.stay_days"
       | "intent.desired_entry_date"
       | "intent.entry_pattern"
+      | "intent.preinvestment_survey"
       | "intent.requested_product_code"
       | "work.employer_country_code"
       | "work.employer_is_indonesian_entity"
@@ -932,6 +945,7 @@ export interface components {
       | "work.indonesia_source_compensation"
       | "work.indonesian_work_sponsor_confirmed"
       | "work.annual_foreign_income_usd"
+      | "work.foreign_employment_agreement_confirmed"
       | "investment.pt_pma_committed"
       | "investment.investment_capital_idr"
       | "investment.paid_up_capital_idr"
@@ -947,6 +961,7 @@ export interface components {
       | "family.relation_to_sponsor"
       | "family.sponsor_nationalities"
       | "family.sponsor_status_code"
+      | "family.sponsor_golden_visa_confirmed"
       | "family.marriage_registered"
       | "family.sponsor_confirmed"
       | "family.spouse_application_support_confirmed"
@@ -990,6 +1005,43 @@ export interface components {
       digest: string;
       /** Key Id */
       key_id: string;
+    };
+    /** HrFolder */
+    HrFolder: {
+      /** Sections */
+      sections: components["schemas"]["HrFolderSection"][];
+      /** Team Member Id */
+      team_member_id: string;
+    };
+    /** HrFolderItem */
+    HrFolderItem: {
+      /** Id */
+      id: string | null;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: "pdf" | "image" | "spreadsheet" | "document" | "folder" | "other";
+      /** Name */
+      name: string;
+      /** Openable */
+      openable: boolean;
+    };
+    /** HrFolderSection */
+    HrFolderSection: {
+      /** Items */
+      items: components["schemas"]["HrFolderItem"][];
+      /**
+       * Key
+       * @enum {string}
+       */
+      key: "personal" | "contract" | "payslips" | "other";
+      /** Present */
+      present: boolean;
+      /** Title */
+      title: string;
+      /** Truncated */
+      truncated: boolean;
     };
     /** KnownApplicationChannel */
     KnownApplicationChannel: {
@@ -1553,7 +1605,9 @@ export interface components {
       | "pricing_modal"
       | "homepage_hero"
       | "property_chat_question"
-      | "property_article_cta";
+      | "property_article_cta"
+      | "nav_whatsapp"
+      | "footer_whatsapp";
     /**
      * Reason
      * @description ``$defs/Reason`` (spec §2).

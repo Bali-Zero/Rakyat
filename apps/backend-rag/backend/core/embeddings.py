@@ -56,7 +56,8 @@ def _get_tiktoken_encoder() -> "tiktoken.Encoding | None":
     """Return the cl100k_base encoder, loading it on first use.
 
     get_encoding() downloads the vocabulary when tiktoken has not cached it and
-    keeps it in memory afterwards. Done at import, every process that imports
+    keeps it in memory afterwards. The download is synchronous and has no time-out,
+    so the image carries the file (Dockerfile, TIKTOKEN_CACHE_DIR). Done at import, every process that imports
     this module could not boot while the download host was unreachable, and
     paid for the encoder whether or not it ever embeds. One attempt per
     process: after a failure the char-count fallback answers until restart.
@@ -65,8 +66,12 @@ def _get_tiktoken_encoder() -> "tiktoken.Encoding | None":
     if not _TIKTOKEN_AVAILABLE:
         return None
     if not _TIKTOKEN_ENCODER_TRIED:
+        started = time.perf_counter()
         try:
             _TIKTOKEN_ENCODER = tiktoken.get_encoding("cl100k_base")
+            logger.info(
+                "tiktoken encoder loaded ms=%d", round((time.perf_counter() - started) * 1000)
+            )
         except Exception as exc:
             logger.warning(
                 "tiktoken encoder could not be loaded (%s) — embedding sub-batching "

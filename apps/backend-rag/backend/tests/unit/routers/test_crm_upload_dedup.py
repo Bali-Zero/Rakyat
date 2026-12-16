@@ -53,6 +53,8 @@ def _pool(dedup_hit, insert_id=701):
             return insert_id
         if "content_hash" in sql:
             return dedup_hit
+        if sql.lstrip().startswith("SELECT 1 FROM client_family_members"):
+            return 1  # the member belongs to the client
         raise AssertionError(f"unexpected fetchval: {sql[:80]}")
 
     conn.fetchval.side_effect = fetchval

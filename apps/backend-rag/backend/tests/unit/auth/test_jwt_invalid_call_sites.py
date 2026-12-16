@@ -144,3 +144,45 @@ def test_staff_decoder_accepts_the_valid_control_token(
     payload = _decode_staff_jwt(_token("valid", jwt_secret))
     assert payload is not None
     assert payload["sub"] == "synthetic-user"
+
+
+def _bearer_header(secret: str) -> str:
+    return f"Bearer {_token('valid', secret)}"
+
+
+@pytest.mark.asyncio
+async def test_staff_bearer_revocation_check_runs_off_the_event_loop(
+    jwt_secret: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    seen: list[int] = []
+
+    def _record(payload):
+        seen.append(threading.get_ident())
+        return False
+
+    monkeypatch.setattr(staff_auth, "is_session_revoked_sync", _record)
+    actor = await staff_auth._resolve_bearer_actor(_bearer_header(jwt_secret))
+    assert actor is not None
+    assert seen and seen[0] != threading.get_ident()
+
+
+@pytest.mark.asyncio
+async def test_staff_bearer_revoked_session_is_rejected(
+    jwt_secret: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(staff_auth, "is_session_revoked_sync", lambda payload: True)
+    assert await staff_auth._resolve_bearer_actor(_bearer_header(jwt_secret)) is None
+    assert await staff_auth.verify_staff_session(_bearer_header(jwt_secret)) is None
+
+
+@pytest.mark.asyncio
+async def test_staff_bearer_fails_closed_when_revocation_store_unavailable(
+    jwt_secret: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _down(payload):
+        raise staff_auth.RevocationStoreUnavailable("synthetic outage")
+
+    monkeypatch.setattr(staff_auth, "is_session_revoked_sync", _down)
+    assert await staff_auth._resolve_bearer_actor(_bearer_header(jwt_secret)) is None

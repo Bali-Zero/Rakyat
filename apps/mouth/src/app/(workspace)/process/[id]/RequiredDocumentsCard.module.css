@@ -37,6 +37,12 @@
   margin-bottom: 8px;
 }
 
+/* The header is a flex row: its text cell must shrink for a name without
+   spaces to wrap instead of scrolling the card sideways. */
+.head > div {
+  min-width: 0;
+}
+
 .title {
   margin: 0;
   color: var(--bz-text-1);
@@ -49,6 +55,7 @@
   margin: 4px 0 0;
   color: var(--bz-text-2);
   font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 .pill {
@@ -390,6 +397,7 @@
   margin: 0;
   color: var(--bz-text-2);
   font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 /* The card's own width decides, not the viewport's: the main column is
@@ -423,4 +431,42 @@
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
+}
+
+.reuse {
+  margin-top: 6px;
+  color: var(--bz-text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.reuseActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.reuseSelect {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 4px;
+  padding: 5px 8px;
+  border: 1px solid var(--bz-border);
+  border-radius: 6px;
+  background: var(--bz-card);
+  color: var(--bz-text-1);
+  font-size: 13px;
+}
+
+.row > .reuse {
+  grid-column: 2 / -1;
+}
+
+.reuse a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

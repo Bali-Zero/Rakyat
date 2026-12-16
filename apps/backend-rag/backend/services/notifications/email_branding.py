@@ -9,6 +9,7 @@ and ships with every Mouth/Vercel deploy.
 
 from __future__ import annotations
 
+import html
 import logging
 from typing import TYPE_CHECKING
 
@@ -170,7 +171,7 @@ def team_email_html(
                        font-size:12px;color:{COLOR_MUTED};line-height:1.5;">
               <strong style="color:{COLOR_TEXT};">{signature}</strong><br>
               Billing: asya@balizero.com · +62 881 0384 67246<br>
-              General: WhatsApp {settings.CLIENT_CONTACT_WHATSAPP} · balizero.com
+              General: WhatsApp {html.escape(str(settings.CLIENT_CONTACT_WHATSAPP), quote=True)} · balizero.com
             </td>
           </tr></table>
         </td></tr>

@@ -119,6 +119,25 @@ describe("the agent's tab on the accounting page", () => {
     expect(screen.queryByTestId("cc-count-agent")).toBeNull();
   });
 
+  it("the badge counts every invoice of the window when the backend sends invoices_count", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    // the list was cut at the cap: 1 invoice is listed, 7 belong to the window
+    api.getAgentChannel.mockResolvedValue({
+      ...channel(),
+      invoices_count: 7,
+      truncated: true,
+    });
+    renderInbox();
+    expect(await screen.findByTestId("cc-count-agent")).toHaveTextContent(/^11$/);
+  });
+
+  it("the badge falls back to the listed invoices when invoices_count is absent", async () => {
+    api.getSetAsideLabel.mockResolvedValue("AGENT");
+    renderInbox();
+    // 4 set aside + the 1 listed invoice, as before the field existed
+    expect(await screen.findByTestId("cc-count-agent")).toHaveTextContent(/^5$/);
+  });
+
   it("selecting it renders the view", async () => {
     api.getSetAsideLabel.mockResolvedValue("AGENT");
     renderInbox();
@@ -140,7 +159,7 @@ describe("the agent's tab on the accounting page", () => {
     expect(screen.queryByTestId("cc-todo-summary")).toBeNull();
     fireEvent.click(screen.getByTestId("cc-tab-todo"));
     expect(screen.getByTestId("inbox-row-8")).toHaveAttribute("aria-current", "true");
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 2$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Pick the invoice \(2\)$/);
   });
 
   it("keeps the transfer that opened by itself when an undo in Done today brings back an earlier row", async () => {
@@ -209,7 +228,7 @@ describe("the agent's tab on the accounting page", () => {
       txn_id, transfer_amount_idr: 500000, candidates: [suggested], recorded_candidates: [],
     }));
     const { again } = renderInbox(SINCE_NOVEMBER);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled());
     expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-confirm");
     expect(api.getMatchCandidates).toHaveBeenCalledTimes(1);
     again(OCTOBER_PERIOD);
@@ -218,7 +237,7 @@ describe("the agent's tab on the accounting page", () => {
     await waitFor(() => {
       const radios = screen.getAllByRole("radio");
       for (const radio of radios) expect(radio).not.toBeChecked();
-      expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeDisabled();
     });
   });
 
@@ -244,7 +263,7 @@ describe("the agent's tab on the accounting page", () => {
       expect(fresh).toHaveTextContent("INV-000000-00012");
       expect(fresh).not.toHaveTextContent("INV-000000-00011");
     });
-    expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled();
   });
 
   it("turns a suggested payment into a link when a reload finds its invoice already marked paid", async () => {
@@ -265,11 +284,11 @@ describe("the agent's tab on the accounting page", () => {
       .mockResolvedValueOnce({ txn_id: 1, transfer_amount_idr: 500000, candidates: [invoice], recorded_candidates: [] } as never)
       .mockResolvedValue({ txn_id: 1, transfer_amount_idr: 500000, candidates: [], recorded_candidates: [invoice] } as never);
     const { again } = renderInbox(SINCE_NOVEMBER);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled());
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole("button", { name: "Link payment" })).toBeEnabled());
-    expect(screen.queryByRole("button", { name: "Confirm payment" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Confirm payment/ })).toBeNull();
     expect(screen.getByTestId("cc-opened")).toHaveClass("cc-s-link");
   });
 
@@ -288,7 +307,7 @@ describe("the agent's tab on the accounting page", () => {
     fireEvent.change(await screen.findByPlaceholderText(/^Search a client/), { target: { value: "zz" } });
     expect(await screen.findByText(/^No open invoice matches\./)).toBeVisible();
     again(OCTOBER_PERIOD);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled());
     expect(screen.queryByText(/^No open invoice matches\./)).toBeNull();
     expect(screen.queryByPlaceholderText(/^Search a client/)).toBeNull();
     expect(screen.getByTestId("cc-opened")).toHaveTextContent("INV-000000-00011");
@@ -311,7 +330,7 @@ describe("the agent's tab on the accounting page", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(api.getMatchCandidates).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Confirm payment" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeDisabled());
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.queryByRole("radio", { name: "Bank interest or other" })).toBeNull();
     expect(screen.getAllByRole("radio").length).toBeGreaterThan(0);
@@ -394,11 +413,11 @@ describe("the agent's tab on the accounting page", () => {
       period === OCTOBER_PERIOD ? [red] : [green, red],
     );
     const { again } = renderInbox(SINCE_NOVEMBER);
-    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 1$/);
+    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(1\) · Look for the invoice \(1\)$/);
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(screen.queryByTestId("inbox-row-1")).toBeNull());
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^1$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 1$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Look for the invoice \(1\)$/);
   });
 
   it("a period change refetches the channel and the list with the period", async () => {
@@ -407,12 +426,12 @@ describe("the agent's tab on the accounting page", () => {
     await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith(SINCE_NOVEMBER));
     fireEvent.click(await screen.findByTestId("cc-tab-agent"));
     await waitFor(() =>
-      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: SINCE_NOVEMBER }),
+      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: SINCE_NOVEMBER, limit: 1000 }),
     );
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(api.getAgentChannel).toHaveBeenCalledWith(OCTOBER_PERIOD));
     await waitFor(() =>
-      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: OCTOBER_PERIOD }),
+      expect(api.getBankTransactions).toHaveBeenCalledWith({ reconciledStatus: "set_aside", period: OCTOBER_PERIOD, limit: 1000 }),
     );
     again(undefined);
     await waitFor(() => expect(api.getAgentChannel).toHaveBeenLastCalledWith(undefined));
@@ -437,7 +456,7 @@ describe("the agent's tab on the accounting page", () => {
     await screen.findByText("ROW ASIDE");
     const before = api.getAgentChannel.mock.calls.length;
     api.getBankTransactions.mockResolvedValue([]);
-    fireEvent.click(screen.getByRole("button", { name: "Put back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(7));
     await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText("ROW ASIDE")).toBeNull());
@@ -495,7 +514,7 @@ describe("the agent's tab on the accounting page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Linked and ignored" }));
     await screen.findByText("ROW LINKED");
     const before = api.getAgentChannel.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Reopen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(api.reopenTransaction).toHaveBeenCalledWith(8));
     await waitFor(() => expect(api.getAgentChannel.mock.calls.length).toBeGreaterThan(before));
   });

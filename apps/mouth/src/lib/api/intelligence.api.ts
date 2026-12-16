@@ -1,6 +1,8 @@
 import { api } from "@/lib/api";
 import { logger } from "@/lib/logger";
 
+export { detectionKind, type DetectionKind } from "./detection-kind";
+
 export interface StagingItem {
   id: string;
   type: "visa" | "news";
@@ -14,7 +16,8 @@ export interface StagingItem {
     | "published";
   detected_at: string;
   source: string;
-  detection_type: "NEW" | "UPDATED";
+  // "scraper_auto" is what the scraper writes; see detectionKind().
+  detection_type: "NEW" | "UPDATED" | "scraper_auto" | (string & {});
   content?: string;
   is_critical?: boolean;
   cover_image?: string; // Optional for tests
@@ -31,6 +34,11 @@ export interface ApproveResponse {
   success: boolean;
   message: string;
   id: string;
+  /** True when an earlier approve had already ingested the item (visa approve). */
+  already_approved?: boolean;
+  /** Who approved the item, recorded by the backend (visa approve). */
+  approved_by?: string | null;
+  approved_at?: string | null;
 }
 
 export interface PublishResponse {

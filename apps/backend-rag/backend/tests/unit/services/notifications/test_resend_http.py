@@ -184,7 +184,7 @@ async def test_success_log_does_not_leak_the_recipient_and_carries_the_digest(
 
 
 @pytest.mark.asyncio
-async def test_success_log_escapes_a_newline_in_the_subject(monkeypatch, caplog):
+async def test_success_log_carries_no_subject_to_forge_a_line_with(monkeypatch, caplog):
     monkeypatch.setenv("RESEND_API_KEY", "re_key")
     fake_client = MagicMock()
     fake_client.post = AsyncMock(return_value=_mk_response(202))
@@ -199,12 +199,11 @@ async def test_success_log_escapes_a_newline_in_the_subject(monkeypatch, caplog)
             to_email="x@y.com", subject="Invoice ready\nX-Injected: evil", body="b"
         )
     joined = "\n".join(r.getMessage() for r in caplog.records)
-    assert "\nX-Injected" not in joined
-    assert "\\nX-Injected" in joined
+    assert "X-Injected" not in joined  # no subject in the log, so nothing to forge with
 
 
 @pytest.mark.asyncio
-async def test_success_log_scrubs_an_address_embedded_in_the_subject(monkeypatch, caplog):
+async def test_success_log_never_carries_the_subject(monkeypatch, caplog):
     """GUILT (R2, fresh gate on #7488 — this was mutant O6, previously
     untested): the newline-escaping test above only proves `repr()` runs; it
     never puts an address IN the subject, so a mutant that drops
@@ -229,7 +228,7 @@ async def test_success_log_scrubs_an_address_embedded_in_the_subject(monkeypatch
     joined = "\n".join(r.getMessage() for r in caplog.records)
     assert addr not in joined
     assert "subject.leak" not in joined
-    assert "Re: invoice for" in joined  # non-PII prose survives
+    assert "Re: invoice for" not in joined  # the subject is never logged
 
 
 @pytest.mark.asyncio
@@ -253,11 +252,12 @@ async def test_error_log_does_not_leak_the_recipient_or_the_raw_response_body(
     joined = "\n".join(r.getMessage() for r in caplog.records)
     assert "bob@example.com" not in joined
     assert "id:" in joined
-    assert "unknown address" in joined  # non-PII diagnostic text survives
+    assert "unknown address" not in joined  # the response body is never logged
+    assert "422" in joined
 
 
 @pytest.mark.asyncio
-async def test_error_log_innocence_keeps_a_non_pii_status_code_readable(monkeypatch, caplog):
+async def test_error_log_innocence_keeps_the_status_code_readable(monkeypatch, caplog):
     monkeypatch.setenv("RESEND_API_KEY", "re_key")
     fake_client = MagicMock()
     fake_client.post = AsyncMock(return_value=_mk_response(429, "rate limited"))
@@ -271,7 +271,7 @@ async def test_error_log_innocence_keeps_a_non_pii_status_code_readable(monkeypa
         await send_via_resend(to_email="x@y.com", subject="s", body="b")
     joined = "\n".join(r.getMessage() for r in caplog.records)
     assert "429" in joined
-    assert "rate limited" in joined
+    assert "rate limited" not in joined
 
 
 @pytest.mark.asyncio

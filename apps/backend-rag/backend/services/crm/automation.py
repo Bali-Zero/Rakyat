@@ -13,6 +13,7 @@ Shared helpers (_fetch_practice_data, _fetch_client_data,
 _send_with_brevo_fallback, _log_activity) are used by ProcessAutomationService.
 """
 
+import html
 import os
 from typing import Any
 
@@ -20,16 +21,20 @@ import asyncpg
 import httpx
 
 from backend.app.core.config import settings
+from backend.app.utils.log_safety import describe_error
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
 from backend.services.notifications.email_audit import (
-    _bounded_scrub,
     format_send_error,
     log_email_attempt,
     notify_email_failure_critical,
     raise_if_not_delivered,
     record_email_result,
+)
+from backend.services.notifications.practice_contact import (
+    company_contact,
+    team_contact,
 )
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
@@ -45,6 +50,25 @@ logger = get_logger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 # Shared helpers (deduplicated from all three services)
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def hidden_from_client(practice_data: dict | None) -> bool:
+    """True only for client_visible = false; NULL or an absent key counts as visible."""
+    return bool(practice_data) and practice_data.get("client_visible") is False
+
+
+def team_address(practice_data: dict) -> str | None:
+    """Who gets the team's mail.
+
+    For a practice hidden from the client only company mailboxes, and accounting when the
+    practice names none: an outside address, the client's above all, is never written to.
+    """
+    if hidden_from_client(practice_data):
+        # imported here: the invoicing package imports this one while it loads
+        from backend.services.invoicing.accounting import ACCOUNTING_EMAIL
+
+        return company_contact(practice_data) or ACCOUNTING_EMAIL
+    return team_contact(practice_data)
 
 
 async def _fetch_practice_data(db_pool: asyncpg.Pool, practice_id: int) -> dict | None:
@@ -171,8 +195,12 @@ async def _send_with_brevo_fallback(
     email_type: str,
     practice_id: int | None = None,
     client_id: int | None = None,
+    prebuilt_html: bool = False,
 ) -> None:
     """Send email via Brevo. No provider fallback (2026-09-27, removed).
+
+    ``body`` is plain text, escaped here before its newlines become ``<br>``; a caller with HTML
+    already built (and escaped) passes ``prebuilt_html=True`` and it is posted as it is.
 
     A Zoho fallback used to sit here but called
     ``ZohoEmailService.send_email`` with the wrong keyword arguments
@@ -186,9 +214,13 @@ async def _send_with_brevo_fallback(
     contradicts the house rule that CRM mail goes out as
     ``from=zantara@balizero.com`` via Brevo. Every attempt is now audited to
     ``email_send_log`` the same way the other two services do it; a Brevo
-    failure pages the owner immediately via
-    :func:`notify_email_failure_critical` and is re-raised so the caller's
-    ``*_notified`` flag reflects reality.
+    failure is logged (the rag log carries describe_error's fixed family
+    label, a plain-int HTTP status when the exception carries one, and the redacted recipient), its
+    ``email_send_log`` row reads failed, and it is re-raised so
+    the caller's ``*_notified`` flag reflects reality. It shows in the rag log
+    and in ``/api/admin/email-health``; nobody is paged, because
+    :func:`notify_email_failure_critical` returns at once since the Telegram
+    retirement of 2026-11-07.
     """
     row_id = await log_email_attempt(
         db_pool,
@@ -199,7 +231,7 @@ async def _send_with_brevo_fallback(
         client_id=client_id,
     )
     try:
-        html_body = body.replace("\n", "<br>")
+        html_body = body if prebuilt_html else html.escape(body, quote=False).replace("\n", "<br>")
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(
                 _EMAIL_API_URL,
@@ -216,7 +248,7 @@ async def _send_with_brevo_fallback(
         logger.error(
             "Brevo failed for %s, no fallback provider: %s",
             redact_identifier_for_log(to_email),
-            _bounded_scrub(brevo_err_msg, 400),
+            describe_error(brevo_error),
         )
         await record_email_result(
             db_pool,
@@ -281,6 +313,7 @@ class ProcessAutomationService:
         self,
         practice_id: int,
         triggered_by: str,
+        prefetched: tuple[dict | None, dict | None] | None = None,
     ) -> dict[str, Any]:
         """
         Trigger when practice status changes to 'on_process'.
@@ -306,9 +339,10 @@ class ProcessAutomationService:
         logger.info("Process start automation triggered for practice %s", practice_id)
 
         try:
-            practice_data, client_data = await _fetch_practice_with_client(
-                self.db_pool,
-                practice_id,
+            practice_data, client_data = (
+                prefetched
+                if prefetched is not None  # the listener read them under its budget
+                else await _fetch_practice_with_client(self.db_pool, practice_id)
             )
             if not practice_data:
                 logger.error("Practice %s not found", practice_id)
@@ -327,7 +361,10 @@ class ProcessAutomationService:
                     practice_id,
                     triggered_by,
                     "process_started",
-                    "Process started - no start emails (the payment emails already covered it)",
+                    "Process started - no start emails (client not notified: practice hidden "
+                    "from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Process started - no start emails (the payment emails already covered it)",
                 )
                 return {
                     "success": True,
@@ -336,7 +373,7 @@ class ProcessAutomationService:
                     "skipped": "payment_emails_cover_start",
                 }
 
-            team_leader_email = practice_data.get("assigned_to") or practice_data.get("created_by")
+            team_leader_email = team_address(practice_data)
             if not team_leader_email:
                 logger.warning("No team leader assigned for practice %s", practice_id)
 
@@ -345,7 +382,12 @@ class ProcessAutomationService:
                 "team_leader_notified": False,
             }
 
-            if client_data.get("email"):
+            if hidden_from_client(practice_data):
+                logger.info(
+                    "Process start client email skipped for practice %s: hidden from the client",
+                    practice_id,
+                )
+            elif client_data.get("email"):
                 try:
                     await self._send_client_process_start_email(
                         client_email=client_data["email"],
@@ -360,22 +402,21 @@ class ProcessAutomationService:
                 except (httpx.HTTPError, ValueError) as e:
                     # R1 (fresh gate on this PR): this branch no longer attaches
                     # the traceback kwarg — it rendered the exception's own
-                    # message a second time, past the already-scrubbed %s slot,
-                    # so a bounce quoting the address back would survive in
+                    # message a second time, past the %s slot, so a bounce
+                    # quoting the address back would survive in
                     # exception.message/.traceback (prod StructuredFormatter)
                     # and the /api/debug/logs ring buffer even though the log
-                    # line's own text is clean. The exception TYPE still
-                    # survives for diagnosis.
+                    # line's own text is clean. The %s slot carries only
+                    # describe_error's fixed family label (plus a plain-int HTTP
+                    # status), never the exception's text.
                     logger.error(
-                        "Failed to send process start email to client: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Failed to send process start email to client: %s",
+                        describe_error(e),
                     )
                 except Exception as e:
                     logger.error(
-                        "Unexpected error sending process start email to client: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Unexpected error sending process start email to client: %s",
+                        describe_error(e),
                     )
             else:
                 logger.warning(f"Client {client_data['id']} has no email")
@@ -395,15 +436,13 @@ class ProcessAutomationService:
                 except (httpx.HTTPError, ValueError) as e:
                     # Same R1 fix as the client branch above — no traceback kwarg.
                     logger.error(
-                        "Failed to send notification to team leader: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Failed to send notification to team leader: %s",
+                        describe_error(e),
                     )
                 except Exception as e:
                     logger.error(
-                        "Unexpected error notifying team leader: %s: %s",
-                        type(e).__name__,
-                        _bounded_scrub(str(e), 400),
+                        "Unexpected error notifying team leader: %s",
+                        describe_error(e),
                     )
 
             await _log_activity(
@@ -411,7 +450,13 @@ class ProcessAutomationService:
                 practice_id,
                 triggered_by,
                 "process_started",
-                "Process started - notifications sent to client and team leader",
+                (
+                    "Process started - "
+                    + ("notification sent" if results["team_leader_notified"] else "nothing sent")
+                    + " to team leader (client not notified: practice hidden from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Process started - notifications sent to client and team leader"
+                ),
             )
 
             logger.info("Process start automation completed for practice %s", practice_id)
@@ -421,8 +466,7 @@ class ProcessAutomationService:
             logger.error(
                 "Process start automation failed for practice %s: %s",
                 practice_id,
-                error,
-                exc_info=True,
+                describe_error(error),
             )
             return {"success": False, "error": str(error)}
 

@@ -24,6 +24,7 @@ with (
         ZohoEmailService,
         _safe_filename_ext,
         _safe_filename_len,
+        _zoho_segment,
         sanitize_filename,
     )
 
@@ -1099,3 +1100,104 @@ class TestUploadAttachmentNonStrFilenameDoesNotCrashBeforeValidation:
 
         assert result["attachment_id"] == "att1"
         assert "filename_ext=other" in caplog.text
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# An id that goes into the path of a Zoho request is one path segment
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_PATH_REWRITING_IDS = [
+    "../folders",
+    "1/attachments/2",
+    "1?mode=x",
+    "1#frag",
+    "1%2Fattachments",
+    "1 2",
+    "1.2",
+    "",
+    "1" * 129,
+    "1\n",
+]
+
+
+class TestZohoIdIsOnePathSegment:
+    @pytest.mark.parametrize("bad", _PATH_REWRITING_IDS)
+    def test_the_check_refuses(self, bad: str) -> None:
+        with pytest.raises(ValueError, match="Malformed Zoho id"):
+            _zoho_segment(bad)
+
+    @pytest.mark.parametrize("good", ["1710915488416100001", "m1", "inbox", "att_001", "1" * 128])
+    def test_the_check_returns_the_id_as_text(self, good: str) -> None:
+        assert _zoho_segment(good) == good
+        assert _zoho_segment(1710915488416100001) == "1710915488416100001"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", [i for i in _PATH_REWRITING_IDS if i])
+    async def test_no_method_sends_a_request_for_such_a_message_id(
+        self, service: ZohoEmailService, bad: str
+    ) -> None:
+        service._request = AsyncMock(return_value={"data": {}})
+        service._log_activity = AsyncMock()
+        client = AsyncMock()
+        service._get_client = MagicMock(return_value=client)
+        calls = [
+            lambda: service.get_message_content("user1", "1", bad),
+            lambda: service.get_message_headers("user1", "1", bad),
+            lambda: service.reply_email("user1", bad, "<p>x</p>", to_address="a@example.com"),
+            lambda: service.forward_email("user1", bad, ["a@example.com"]),
+            lambda: service.toggle_flag("user1", bad, is_flagged=True),
+            lambda: service.get_attachment("user1", bad, "2"),
+            lambda: service.get_attachment("user1", "1", bad),
+            lambda: service.get_message_content("user1", bad, "1"),
+            lambda: service.get_message_headers("user1", bad, "1"),
+        ]
+        for call in calls:
+            with pytest.raises(ValueError, match="Malformed Zoho id"):
+                await call()
+        service._request.assert_not_called()
+        client.get.assert_not_called()
+        client.request.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("folder", "message"),
+        [("../folders", "42"), ("7/messages/9", "42"), ("7?x=1", "42"), ("7", "4/2"), ("7", "4.2")],
+    )
+    async def test_get_email_builds_no_content_address_from_such_an_id(
+        self, service: ZohoEmailService, folder: str, message: str
+    ) -> None:
+        # Zoho answers the list whatever the folder filter says, and the message is in it.
+        service._request = AsyncMock(return_value={"data": [{"messageId": message}]})
+        with pytest.raises(ValueError, match="Malformed Zoho id"):
+            await service.get_email("user1", message, folder_id=folder)
+        assert [c.args[2] for c in service._request.call_args_list] == ["/messages/view"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", ["1/attachments/2", "x1", "", "1.2"])
+    async def test_message_details_answers_none_and_asks_nothing(
+        self, service: ZohoEmailService, bad: str
+    ) -> None:
+        service._request = AsyncMock(return_value={"data": {"messageId": "1"}})
+        assert await service._message_details("user1", bad, "1") is None
+        assert await service._message_details("user1", "1", bad) is None
+        service._request.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_plain_id_reaches_zoho_under_its_own_path(self, service: ZohoEmailService) -> None:
+        service._request = AsyncMock(return_value={"data": {"content": "<p>hi</p>"}})
+        assert await service.get_message_content("user1", "7", "42") == "<p>hi</p>"
+        assert service._request.call_args.args[2] == "/folders/7/messages/42/content"
+        service._request = AsyncMock(return_value={"data": {"messageId": 42}})
+        assert await service._message_details("user1", 7, 42) == {"messageId": 42}
+        assert service._request.call_args.args[2] == "/folders/7/messages/42/details"
+
+    def test_every_checked_id_is_the_one_the_address_is_built_from(self) -> None:
+        """A call whose result is dropped still refuses a bad id, but the path is
+        then built from the caller's value: nothing ties the two together."""
+        import inspect
+
+        from backend.services.integrations import zoho_email_service
+
+        src = inspect.getsource(zoho_email_service)
+        assert src.count(" = _zoho_segment(") == 11
+        assert src.count("_zoho_segment(") == 12  # the eleven calls and the definition

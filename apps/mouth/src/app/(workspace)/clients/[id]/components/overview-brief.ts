@@ -144,7 +144,8 @@ export function permitFact(
   activePractices: Practice[],
   now: number,
 ): PermitFact {
-  const doc = pickCurrentVisa(documents);
+  const day = witaDateKey(now);
+  const doc = pickCurrentVisa(documents, day);
   const openVisaPractice = activePractices.find(isVisaPractice) ?? null;
   if (!doc)
     return {
@@ -155,7 +156,7 @@ export function permitFact(
       openVisaPractice,
     };
   const label = doc.permit_label || humanize(doc.document_type);
-  const days = daysUntil(doc.expiry_date, witaDateKey(now));
+  const days = daysUntil(doc.expiry_date, day);
   if (days === null)
     return {
       kind: "undated",
@@ -220,6 +221,23 @@ export function outstandingAmount(practices: Practice[]): number {
       const due = price - (Number.isFinite(paid) ? paid : 0);
       return sum + (Number.isFinite(due) && due > 0 ? due : 0);
     }, 0);
+}
+
+/**
+ * What was received: the recorded amount on every paid/partial practice. A paid
+ * practice recorded without an amount (`paid_amount` 0, as a linked or an old
+ * payment leaves it) counts its full price, so it never reads as unpaid.
+ */
+export function paidAmount(practices: Practice[]): number {
+  return practices.reduce((sum, p) => {
+    if (p.payment_status !== "paid" && p.payment_status !== "partial")
+      return sum;
+    const recorded = Number(p.paid_amount ?? 0);
+    if (recorded > 0 && Number.isFinite(recorded)) return sum + recorded;
+    if (p.payment_status !== "paid") return sum;
+    const price = Number(p.actual_price ?? p.quoted_price ?? 0);
+    return sum + (Number.isFinite(price) && price > 0 ? price : 0);
+  }, 0);
 }
 
 /**

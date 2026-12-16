@@ -42,7 +42,6 @@ _VISA_KEYWORDS: frozenset[str] = frozenset(
         "kitas",
         "kitap",
         "vitas",
-        "visa",
         "work permit",
         "rptka",
         "imta",
@@ -66,16 +65,13 @@ _VISA_KEYWORDS: frozenset[str] = frozenset(
 
 _TAX_KEYWORDS: frozenset[str] = frozenset(
     {
-        "tax",
         "pph",
         "ppn",
         "npwp",
         "pajak",
         "tasse",
         "fiscal",
-        "vat",
         "spt",
-        "efin",
         "faktur pajak",
         "bukti potong",
         "withholding",
@@ -95,11 +91,9 @@ _PROPERTY_KEYWORDS: frozenset[str] = frozenset(
         "hak milik",
         "rental",
         "real estate",
-        "land",
         "tanah",
         "zoning",
         "bphtb",
-        "imb",
         "pbg",
         "slf",
         "sertifikat tanah",
@@ -119,14 +113,11 @@ _COMPANY_KEYWORDS: frozenset[str] = frozenset(
         "company",
         "azienda",
         "società",
-        "firma",
         "koperasi",
         "yayasan",
         "badan hukum",
         "company setup",
         "business formation",
-        "nib",
-        "oss",
         "izin usaha",
         "siup",
     }
@@ -155,9 +146,47 @@ _PRICING_KEYWORDS: frozenset[str] = frozenset(
         "cost of",
         "tarif",
         "pricing",
-        "fee",
         "budget",
     }
+)
+
+# These signals need word boundaries: "posso" contains OSS, "coffee"
+# contains fee, and "private" contains VAT. Keep the original score per
+# signal and accept common inflections without counting repeated mentions.
+_WORD_SIGNALS = (
+    (QueryDomain.COMPANY, 1, re.compile(r"\boss(?:nya)?\b")),
+    (QueryDomain.COMPANY, 1, re.compile(r"\bnib(?:nya)?\b")),
+    (QueryDomain.COMPANY, 1, re.compile(r"\bfirma(?:re|t[oaie]|no)?\b")),
+    (QueryDomain.COMPANY, 1, re.compile(r"\bsocieta\b")),
+    (QueryDomain.COMPANY, 1, re.compile(r"\bperusahaan(?:nya)?\b")),
+    (
+        QueryDomain.COMPANY,
+        1,
+        re.compile(
+            r"\b(?:(?:mem)?buka|bikin|(?:men)?dirikan|pendirian)\s+"
+            r"(?:pt|usaha|bisnis)(?:nya)?\b"
+        ),
+    ),
+    (QueryDomain.PRICING, 2, re.compile(r"\bfees?\b")),
+    (QueryDomain.TAX, 1, re.compile(r"\btax(?:es|ed|ing|able|ation|payers?|free)?\b")),
+    (QueryDomain.TAX, 1, re.compile(r"\b(?:vat|iva)\b")),
+    (QueryDomain.TAX, 1, re.compile(r"\befin(?:nya)?\b")),
+    (QueryDomain.PROPERTY, 1, re.compile(r"\bimb\b")),
+    (QueryDomain.PROPERTY, 1, re.compile(r"\bland(?:s|owners?|lords?|ownership|titles?)?\b")),
+    (QueryDomain.VISA, 1, re.compile(r"\be?visa(?:s|nya)?\b")),
+    # Italian "visto" also means "seen". Require a nominal context so
+    # "Ho visto il messaggio" cannot switch the conversation to immigration.
+    (
+        QueryDomain.VISA,
+        1,
+        re.compile(
+            r"\b(?:(?:il|un|del|al|sul|nel|questo|mio|tuo|quale|che|di|rinnovo)\s+visto"
+            r"|(?:i|dei|quali|questi)\s+visti"
+            r"|vist[oi]\s+(?:turistic[oi]|di lavoro|per lavoro|(?:da )?investitore"
+            r"|nomade digitale|scadut[oi]"
+            r"|per (?:bali|(?:l['’])?indonesia)))\b"
+        ),
+    ),
 )
 
 _GREETING_KEYWORDS: frozenset[str] = frozenset(
@@ -182,7 +211,7 @@ _GREETING_KEYWORDS: frozenset[str] = frozenset(
 )
 
 # Word-boundary patterns for the greeting keywords, precompiled once. The
-# greeting lane needs boundaries where the domain lanes do not: its keywords
+# greeting lane also accepts elongated spellings. Its keywords
 # are short ordinary-language tokens ("hi", "hey") that live INSIDE common
 # English words — bare substring scoring classified "Which visa options are
 # available?" as GREETING via the "hi" in "which" (Codex S2 re-verdict,
@@ -407,6 +436,10 @@ class QueryPlanner:
 
         # Keyword-based classification
         scores: dict[QueryDomain, int] = dict.fromkeys(QueryDomain, 0)
+
+        for domain, weight, pattern in _WORD_SIGNALS:
+            if pattern.search(query_lower):
+                scores[domain] += weight
 
         for pattern in _GREETING_WORD_PATTERNS:
             if pattern.search(query_lower):

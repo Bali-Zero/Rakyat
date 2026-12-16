@@ -35,7 +35,7 @@ class RouterEntry:
 
     Attributes:
         name: Module name under backend.app.routers (e.g. "auth").
-              For module routers, use dotted path (e.g. "modules.identity").
+              For module routers, use dotted path (e.g. "modules.knowledge").
         process_groups: Which Fly.io processes include this router.
                        "api" = main_api (light, public HTTP)
                        "rag" = main_rag (heavy, internal RAG)
@@ -110,6 +110,7 @@ def _get_api_v1_prefix() -> str:
 ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── Accounting (cash-control for Asya) ──
     RouterEntry(name="accounting", process_groups=_API, tags=("crm-accounting",)),
+    RouterEntry(name="accounting_proofs", process_groups=_API, tags=("crm-accounting",)),
     # ── Admin ──
     RouterEntry(name="admin_conversation_cleanup", process_groups=_API, tags=("admin",)),
     RouterEntry(name="admin_crm_kg", process_groups=_API, tags=("admin", "crm-kg")),
@@ -127,6 +128,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="admin_zoho_auth", process_groups=_API, tags=("admin", "integrations")),
     # ── Agent / AI ──
     RouterEntry(name="agent", process_groups=_RAG, tags=("agent",)),
+    RouterEntry(name="assistants_control_board", process_groups=_BOTH, tags=("admin", "assistants")),
     # ── Assets (Tigris upload proxy) ──
     RouterEntry(name="asset_upload", process_groups=_API, tags=("assets", "tigris", "wr2", "wr3")),
     RouterEntry(name="agents", process_groups=_RAG, tags=("agent",)),
@@ -155,6 +157,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── CRM ──
     RouterEntry(name="crm_analytics", process_groups=_API, tags=("crm",)),
     RouterEntry(name="crm_clients", process_groups=_RAG, tags=("crm", "rag")),
+    RouterEntry(name="crm_client_drafts", process_groups=_BOTH, tags=("crm",)),
     RouterEntry(name="crm_clients_documents", process_groups=_API, tags=("crm",)),
     RouterEntry(name="crm_company", process_groups=_API, tags=("crm",)),
     RouterEntry(name="crm_enhanced", process_groups=_RAG, tags=("crm", "rag")),
@@ -166,6 +169,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="crm_notifications", process_groups=_API, tags=("crm",)),
     RouterEntry(name="team_invites_messaging", process_groups=_API, tags=("crm", "portal")),
     RouterEntry(name="crm_practice_delivery", process_groups=_BOTH, tags=("crm", "portal")),
+    RouterEntry(name="payment_proofs_internal", process_groups=_API, tags=("accounting",)),
     RouterEntry(name="crm_practice_summary", process_groups=_BOTH, tags=("crm",)),
     RouterEntry(name="crm_visa_followup", process_groups=_BOTH, tags=("crm",)),
     RouterEntry(name="crm_practices", process_groups=_RAG, tags=("crm", "rag")),
@@ -177,7 +181,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
         name="crm_related_link_reviews", process_groups=_API, tags=("crm-related-registry",)
     ),
     RouterEntry(name="crm_shared_memory", process_groups=_API, tags=("crm",)),
-    RouterEntry(name="crm_tax_pilot", process_groups=_API, tags=("crm", "pilot", "tax")),
+    RouterEntry(name="crm_duties", process_groups=_API, tags=("crm",)),
     # ── Conversations / Memory ──
     RouterEntry(name="conversations", process_groups=_RAG, tags=("memory",)),
     # ── Dashboard ──
@@ -211,9 +215,17 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # While this router was _RAG-only there was NO pricing route on the public
     # surface at all, so every client-facing price was necessarily a hardcoded
     # literal. Only GET /api/pricing/service is auth-exempt (see
-    # backend/app/auth/public_endpoints.py); /all, /search and /scenario keep
-    # requiring auth on both processes.
+    # backend/app/auth/public_endpoints.py); /all and /search keep requiring
+    # auth on both processes. POST /scenario is retired (answers 410 Gone) and
+    # split out below as _RAG-only: on the api process it is not a local route,
+    # the rag_proxy catch-all (HEAVY_PREFIXES "/api/pricing") forwards it.
     RouterEntry(name="dynamic_pricing", process_groups=_BOTH, tags=("pricing",)),
+    RouterEntry(
+        name="dynamic_pricing",
+        attr="scenario_router",
+        process_groups=_RAG,
+        tags=("pricing",),
+    ),
     # ── E33 Second Home (internal console, F4a case entrance) ──
     RouterEntry(name="e33_cases", process_groups=_API, tags=("e33",)),
     # ── EventBus ──
@@ -307,6 +319,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── HR ──
     RouterEntry(name="hr", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_editorial", process_groups=_API, tags=("hr-editorial",)),
+    RouterEntry(name="hr_impact", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_late_reply", process_groups=_API, tags=("hr",)),
     RouterEntry(name="hr_my_late_incident", process_groups=_API, tags=("hr", "gate")),
     RouterEntry(name="hr_owner_cashout", process_groups=_API, tags=("hr",)),
@@ -398,6 +411,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="portal_drive", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_family", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_matters", process_groups=_API, tags=("portal",)),
+    RouterEntry(name="portal_media", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_invite", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_notifications", process_groups=_API, tags=("portal",)),
     RouterEntry(name="portal_notification_prefs", process_groups=_API, tags=("portal",)),
@@ -432,6 +446,7 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     RouterEntry(name="visa_oracle", process_groups=_API, prefix="__API_V1__", tags=("visa",)),
     # ── Visa Oracle v2 evaluate read-path (W1 — public, exact path, rate-limited) ──
     RouterEntry(name="visa_oracle_evaluate", process_groups=_API, tags=("visa",)),
+    RouterEntry(name="visa_oracle_referral_metrics", process_groups=_API, tags=("visa",)),
     RouterEntry(name="visa_oracle_testing", process_groups=_API, tags=("visa",)),
     # ── Voice ──
     RouterEntry(name="voice", process_groups=_RAG, tags=("media",)),
@@ -479,13 +494,6 @@ ROUTER_MANIFEST: tuple[RouterEntry, ...] = (
     # ── Zoho ──
     RouterEntry(name="zoho_email", process_groups=_API, tags=("integrations",)),
     # ── Module routers (not in backend.app.routers) ──
-    RouterEntry(
-        name="identity",
-        process_groups=_RAG,
-        prefix="/api/auth",
-        import_path="backend.app.modules.identity.router",
-        tags=("module", "auth"),
-    ),
     RouterEntry(
         name="knowledge",
         process_groups=_RAG,
@@ -544,15 +552,16 @@ lam_memory agents autonomous_agents autonomous_execution autonomous_lab agentic_
 kg_agentic conversations session experience skill
 metabolic_health federation feedback funnel lead_capture visa_check funnel_email garuda_voa
 garuda_voa_public garuda_orders_router garuda_portal_auth garuda_documents_router
-garuda_staff_router garuda_assignment_targets crm_clients intake_review
+garuda_staff_router garuda_assignment_targets assistants_control_board crm_clients crm_client_drafts intake_review
 crm_clients_documents crm_company crm_enhanced crm_enhanced_documents crm_guardian_drive
-crm_enhanced_alerts crm_intelligence accounting crm_interactions crm_notifications
-crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices crm_related_subjects crm_related_registry_read crm_related_link_reviews
-crm_shared_memory crm_tax_pilot crm_analytics team_invites_messaging partners channel_health channels omnichannel
+crm_enhanced_alerts crm_intelligence accounting accounting_proofs crm_interactions crm_notifications
+crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary crm_practices crm_related_subjects crm_related_registry_read crm_related_link_reviews
+crm_shared_memory crm_duties crm_analytics team_invites_messaging partners channel_health channels omnichannel
 workspace_inbox observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
+hr_impact
 hr_editorial
 hr_people intake_gate notifications notifications_admin cron_notifiers portal portal_admin
-portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters
+portal_billing portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
 portal_notifications portal_notification_prefs portal_process_timeline compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control legal_ingest naga
@@ -563,8 +572,9 @@ intel_scraper intel_analytics intel_observability webhooks messaging_identity zo
 google_drive documents_proxy team_drive sheets admin_crm_kg admin_drive_auth
 admin_drive_health admin_email_health admin_pii admin_rate_limit admin_drive_refresh
 admin_drive_setup admin_self_healing admin_zoho_auth frontend_metrics llm_costs newsletter
-blog_ask article_composer asset_upload news performance prime prime_v2 dynamic_pricing dream
-identity knowledge knowledge_visa knowledge_activity team team_activity team_analytics media
+blog_ask article_composer asset_upload news performance prime prime_v2 dynamic_pricing
+dynamic_pricing:scenario_router dream
+knowledge knowledge_visa knowledge_activity team team_activity team_analytics media
 voice image_generation query_analytics workflow_analytics workflow_queue
 admin_conversation_cleanup admin_practice_auto_create admin_logs admin_team_activity
 dashboard dashboard_featured_articles dashboard_summary cell_status event_bus bridge
@@ -572,20 +582,21 @@ guardian visa_oracle visa_oracle_evaluate visa_oracle_testing
 """.split()
 
 _ORDER_API = """
-accounting auth health nusantara_health olympus:internal_router handlers debug
+accounting accounting_proofs auth health nusantara_health olympus:internal_router handlers debug
 debug:v1_router autonomous_lab session federation feedback funnel lead_capture visa_check
 funnel_email garuda_voa garuda_voa_public garuda_orders_router garuda_portal_auth
 garuda_documents_router garuda_staff_router garuda_assignment_targets experience skill
-metabolic_health crm_clients_documents crm_company crm_enhanced_documents
+metabolic_health assistants_control_board crm_client_drafts crm_clients_documents crm_company crm_enhanced_documents
 crm_enhanced_alerts crm_guardian_drive crm_intelligence crm_interactions crm_notifications
 crm_related_subjects crm_related_registry_read crm_related_link_reviews crm_shared_memory
-crm_tax_pilot crm_analytics
+crm_duties crm_analytics
 team_invites_messaging partners channel_health channels omnichannel workspace_inbox
 observed_shell hr hr_late_reply hr_my_late_incident hr_owner_cashout
+hr_impact
 hr_editorial hr_people intake_gate
 notifications notifications_admin cron_notifiers portal portal_admin portal_billing
-portal_dashboard portal_drive portal_family portal_invite portal_matters
-portal_notifications portal_notification_prefs portal_process_timeline crm_visa_followup crm_practice_delivery crm_practice_summary compliance_alerts
+portal_dashboard portal_drive portal_family portal_invite portal_matters portal_media
+portal_notifications portal_notification_prefs portal_process_timeline crm_visa_followup crm_practice_delivery payment_proofs_internal crm_practice_summary compliance_alerts
 compliance_obligations tax_calendar_public e33_cases lkpm analytics war_room_dashboard
 wr2_publish workspace_analytics research_control websocket twitter
 twitter:webhook_router whatsapp_chat whatsapp_conversations wa_mirror_messages
@@ -603,10 +614,10 @@ guardian knowledge_activity visa_oracle visa_oracle_evaluate visa_oracle_testing
 _ORDER_RAG = """
 health handlers admin_rate_limit admin_self_healing agent lam_memory agents
 autonomous_agents autonomous_execution agentic_rag kg_agentic conversations
-crm_clients intake_review crm_enhanced crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices
+assistants_control_board crm_clients crm_client_drafts intake_review crm_enhanced crm_visa_followup crm_practice_delivery crm_practice_summary crm_practices
 legal_ingest naga oracle_universal intel intel_scraper intel_analytics
 intel_lake intel_observability kbli_notebook kbli_notebook_chat blog_ask news
-dynamic_pricing dream identity knowledge knowledge_visa voice whatsapp_chat wa_package
+dynamic_pricing dynamic_pricing:scenario_router dream knowledge knowledge_visa voice whatsapp_chat wa_package
 dashboard dashboard_featured_articles dashboard_summary
 """.split()
 

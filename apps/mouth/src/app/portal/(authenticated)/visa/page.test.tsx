@@ -197,6 +197,38 @@ describe("VisaPage (WS3 day pass)", () => {
     expect(await screen.findByText("No visa information")).toBeInTheDocument();
   });
 
+  it("the empty visa state offers one next step and Ask the team", async () => {
+    mockGetVisaStatus.mockResolvedValue(null);
+    render(<VisaPage />);
+    await screen.findByText("No visa information");
+    expect(
+      screen.getByRole("link", { name: "Upload your passport" }),
+    ).toHaveAttribute("href", "/portal/vault");
+    expect(screen.getByRole("link", { name: "Ask the team" })).toHaveAttribute(
+      "href",
+      "/portal/messages",
+    );
+  });
+
+  it("no current visa still says what will show and offers the next step", async () => {
+    mockGetVisaStatus.mockResolvedValue({
+      ...visaFixture(200),
+      current: null,
+    });
+    render(<VisaPage />);
+    await screen.findByText("No active visa information");
+    expect(
+      screen.getByText(/When your team files a visa or KITAS for you/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Upload your passport" }),
+    ).toHaveAttribute("href", "/portal/vault");
+    expect(screen.getByRole("link", { name: "Ask the team" })).toHaveAttribute(
+      "href",
+      "/portal/messages",
+    );
+  });
+
   it("treats the superuser client-selection response as a neutral state", async () => {
     mockGetVisaStatus.mockRejectedValue(
       new Error("Superuser: select a client via ?as_client=<id>"),

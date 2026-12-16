@@ -31,6 +31,15 @@ from backend.services.compliance.lkpm_validator import LKPMValidator
 
 logger = logging.getLogger(__name__)
 
+# A report in one of these statuses, or already approved by the client or submitted to OSS, is
+# final: a validation refreshes its validation fields and never changes its status (the upsert
+# of this file locks on the same three statuses and the same two flags).
+_LOCKED_STATUSES = [
+    LKPMStatus.APPROVED.value,
+    LKPMStatus.SUBMITTED.value,
+    LKPMStatus.ARCHIVED.value,
+]
+
 
 class LKPMSubmissionConflict(ValueError):
     """Raised when an LKPM report cannot transition to submitted.
@@ -656,7 +665,13 @@ class LKPMService:
                     validation_status = $1,
                     validation_alerts = $2::jsonb,
                     validated_at = NOW(),
-                    status = $3,
+                    status = CASE
+                        WHEN status = ANY($5::text[])
+                          OR client_approved IS TRUE
+                          OR oss_submitted IS TRUE
+                        THEN status
+                        ELSE $3
+                    END,
                     updated_at = NOW()
                 WHERE id = $4
                 """,
@@ -664,6 +679,7 @@ class LKPMService:
                 json.dumps([a.model_dump() for a in result.alerts]),
                 LKPMStatus.VALIDATED.value if result.is_valid else LKPMStatus.DRAFT.value,
                 draft_id,
+                _LOCKED_STATUSES,
             )
 
         logger.info(

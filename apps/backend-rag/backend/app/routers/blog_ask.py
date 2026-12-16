@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, model_validator
 
+from backend.app.deps.orchestrator import wait_until_started
 from backend.services.rag.agentic import AgenticRAGOrchestrator, create_agentic_rag
 
 logger = logging.getLogger(__name__)
@@ -21,6 +22,9 @@ _blog_orchestrator: AgenticRAGOrchestrator | None = None
 async def get_blog_orchestrator(request: Request) -> Any:
     """Get or create the RAG orchestrator for blog queries"""
     global _blog_orchestrator
+    if _blog_orchestrator is None:
+        # Never build from an app.state the background start-up has not finished.
+        await wait_until_started(request.app)
     if _blog_orchestrator is None:
         db_pool = getattr(request.app.state, "db_pool", None)
         search_service = getattr(request.app.state, "search_service", None)

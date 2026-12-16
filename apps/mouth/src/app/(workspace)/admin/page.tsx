@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Circle,
   TrendingUp,
+  Bot,
 } from "lucide-react";
 
 interface TeamMember {
@@ -47,6 +48,16 @@ interface WeeklySummary {
 }
 
 type TabType = "overview" | "daily" | "weekly";
+
+// GET /api/team/hours sends clock_in/clock_out as bare "HH:MM" strings in
+// Bali time (or null). A bare time is not a parseable date, so render it as
+// sent; only full timestamps go through Date.
+const HHMM_RE = /^\d{2}:\d{2}(:\d{2})?$/;
+
+function formatClockTime(value: string): string {
+  if (HHMM_RE.test(value)) return value;
+  return new Date(value).toLocaleTimeString("en-US");
+}
 
 export default function AdminPage() {
   const router = useRouter();
@@ -203,6 +214,14 @@ export default function AdminPage() {
           >
             <Users className="w-4 h-4 mr-2" />
             Related registry
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.push("/admin/assistants")}
+          >
+            <Bot className="w-4 h-4 mr-2" />
+            Assistants
           </Button>
           <Button variant="outline" size="sm" onClick={handleExport}>
             <Download className="w-4 h-4 mr-2" />
@@ -433,16 +452,12 @@ export default function AdminPage() {
                             </td>
                             <td className="px-4 py-3 text-[var(--foreground)]">
                               {record.clock_in
-                                ? new Date(record.clock_in).toLocaleTimeString(
-                                    "en-US",
-                                  )
+                                ? formatClockTime(record.clock_in)
                                 : "-"}
                             </td>
                             <td className="px-4 py-3 text-[var(--foreground)]">
                               {record.clock_out
-                                ? new Date(record.clock_out).toLocaleTimeString(
-                                    "en-US",
-                                  )
+                                ? formatClockTime(record.clock_out)
                                 : "-"}
                             </td>
                             <td className="px-4 py-3 text-right font-medium text-[var(--foreground)]">

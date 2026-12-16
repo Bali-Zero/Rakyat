@@ -241,6 +241,21 @@ describe("PortalApi", () => {
     });
   });
 
+  describe("proposeEntryDay", () => {
+    it("posts the input's own day to the entry-day route of the matter", async () => {
+      mockRequest.mockResolvedValue({ stay: null });
+
+      const result = await portalApi.proposeEntryDay(1, "2026-12-12");
+
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      expect(mockRequest).toHaveBeenCalledWith(
+        "/api/portal/matters/1/entry-day",
+        { method: "POST", body: '{"entry_date":"2026-12-12"}' },
+      );
+      expect(result).toEqual({ stay: null });
+    });
+  });
+
   // ============================================================================
   // Profile Tests
   // ============================================================================
@@ -359,6 +374,21 @@ describe("PortalApi", () => {
         method: "GET",
       });
       expect(result).toEqual(mockCompany);
+    });
+
+    it.each([
+      ["snake_case", { expiry_date: "2027-06-15" }, "2027-06-15"],
+      ["camelCase", { expiryDate: "2027-06-15" }, "2027-06-15"],
+      ["null", { expiry_date: null }, null],
+    ])("reads a %s license expiry date", async (_, license, expected) => {
+      mockRequest.mockResolvedValue({
+        data: { id: 1, licenses: [{ id: 1, ...license }] },
+      });
+
+      const result = await portalApi.getCompanyDetail(1);
+
+      expect(result.licenses![0].expiryDate).toBe(expected);
+      expect(result.licenses![0]).not.toHaveProperty("tied_to_company");
     });
   });
 
@@ -738,6 +768,59 @@ describe("PortalApi", () => {
         body: JSON.stringify(request),
       });
       expect(result).toEqual(mockResponse);
+    });
+  });
+
+  describe("video guides", () => {
+    it("fetches portal video guides with optional category filter", async () => {
+      const payload = {
+        items: [
+          {
+            video_id: "PTL-01",
+            title: "Welcome & Live Milestones",
+            summary: "Track every milestone in your portal.",
+            category: "onboarding",
+            duration_sec: 18.21,
+            milestone_tags: ["inquiry"],
+          },
+        ],
+        total: 1,
+      };
+      mockRequest.mockResolvedValue({ success: true, data: payload });
+
+      const result = await portalApi.getVideoGuides("onboarding");
+
+      expect(mockRequest).toHaveBeenCalledWith(
+        "/api/portal/media/guides?category=onboarding",
+        { method: "GET" },
+      );
+      expect(result).toEqual(payload);
+    });
+
+    it("fetches short-lived presigned playback URL for a guide", async () => {
+      const payload = {
+        video_id: "PTL-01",
+        title: "Welcome & Live Milestones",
+        summary: "Track every milestone in your portal.",
+        category: "onboarding",
+        duration_sec: 18.21,
+        milestone_tags: ["inquiry"],
+        video_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/portal/ptl-01/PTL-01.mp4",
+        poster_url:
+          "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/balizero-portal-media/posters/portal/ptl-01/PTL-01.jpg",
+        expires_in: 300,
+      };
+      mockRequest.mockResolvedValue({ success: true, data: payload });
+
+      const result = await portalApi.getVideoGuidePlay("PTL-01");
+
+      expect(mockRequest).toHaveBeenCalledWith(
+        "/api/portal/media/guides/PTL-01/play",
+        { method: "GET" },
+      );
+      expect(result.expires_in).toBe(300);
+      expect(result.video_url).toContain("r2.cloudflarestorage.com");
     });
   });
 });

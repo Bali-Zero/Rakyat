@@ -271,6 +271,94 @@ class TestZeroLLMAcceptanceCriterion:
 # ============================================================================
 
 
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("status_vigensi", " DICABUT "),
+        ("status_vigensi", "Dicabut"),
+        ("retrieval_scope", "historical_only"),
+    ],
+)
+@pytest.mark.parametrize("nested", [True, False])
+async def test_invalid_sources_never_reach_whatsapp_evidence(field, value, nested):
+    from backend.services.rag.agentic._support_signal import support_inputs_from_wire
+
+    hit = _hit("Obsolete passport instruction.", 1.0)
+    target = hit["metadata"] if nested else hit
+    target[field] = value
+    current = _hit("Current sponsor requirements.", 0.55, status_vigensi="berlaku")
+    unmarked = _hit("The term dicabut describes a repeal.", 0.41)
+    unmarked["metadata"] = None
+
+    async def build(rows):
+        return await build_context_package(
+            query=VISA_QUERY,
+            history=[],
+            thread_epoch=0,
+            retriever=FakeRetriever({"legal_unified_hybrid": rows}),
+            dlp=True,
+        )
+
+    mixed = await build([hit, current, unmarked])
+    clean = await build([current, unmarked])
+    assert mixed.evidence_inputs["context_length"] == 2
+    assert mixed.wire_text() == clean.wire_text()
+    assert mixed.package_hash == clean.package_hash
+    _, context = support_inputs_from_wire(mixed.wire_text())
+    assert "Obsolete" not in str(context)
+    assert "Current sponsor" in str(context)
+    assert target[field] == value
+
+
+async def test_repealed_results_alone_cannot_raise_the_evidence_score():
+    async def build(rows):
+        return await build_context_package(
+            query=VISA_QUERY,
+            history=[],
+            thread_epoch=0,
+            retriever=FakeRetriever({"visa_oracle": rows}),
+        )
+
+    old = _hit("Withdrawn instruction.", 1.0, status_vigensi="dicabut")
+    old["status_vigensi"] = "berlaku"
+    obsolete = await build([old])
+    empty = await build([])
+    assert not obsolete.chunks
+    assert obsolete.evidence_inputs == empty.evidence_inputs
+    assert obsolete.package_hash == empty.package_hash
+
+
+@pytest.mark.parametrize("title_key", ["legal_topic", "topic"])
+async def test_superseded_visa_document_checked_by_identity_before_scoring(title_key, caplog):
+    old = _hit("Superseded clause.", 1.0, document_id="Permen_29_2021")
+    old["metadata"][title_key] = " VISA DAN IZIN  TINGGAL "
+    unrelated = _hit("Different ministry.", 0.6, document_id="Permen_29_2021", topic="OTHER")
+    current = _hit(
+        "Closing clause repeals the old rule.",
+        0.8,
+        document_id="Permen_22_2023",
+        legal_topic="VISA DAN IZIN TINGGAL",
+        legal_status="dicabut",
+    )
+
+    async def build(rows):
+        return await build_context_package(
+            query=VISA_QUERY,
+            history=[],
+            thread_epoch=0,
+            retriever=FakeRetriever({"legal_unified_hybrid": rows}),
+            dlp=True,
+        )
+
+    with caplog.at_level(logging.INFO, logger=wpb_module.__name__):
+        mixed = await build([old, current, unrelated])
+    assert "excluded 1 non-current hits" in caplog.text
+    assert "Superseded clause" not in caplog.text
+    clean = await build([current, unrelated])
+    assert mixed.wire_text() == clean.wire_text()
+    assert [c["text"] for c in mixed.chunks] == [current["text"], unrelated["text"]]
+
+
 class TestAllowlistSchema:
     async def test_to_payload_has_exactly_the_seven_keys(self) -> None:
         package = await build_context_package(
@@ -731,28 +819,11 @@ class TestGreetingWordBoundary:
         # These are recognized by `wa_greeting.match_greeting` — the ONE
         # greeting authority as of B2.5 PR-3 (ruling d) — so the builder
         # still refuses them.
-        for query in ("hi", "hey", "ciao!", "hi there"):
-            with pytest.raises(PackageUnbuildable):
-                await build_context_package(
-                    query=query,
-                    history=[],
-                    thread_epoch=0,
-                    retriever=FakeRetriever(),
-                )
-
-    async def test_planner_only_greetings_now_build_with_general(self) -> None:
-        """B2.5 PR-3 (ruling d): the planner's cheap keyword heuristic still
-        scores the colloquial elongations ("hii", "heyy", "ciaooo", ...) and
-        the thanks-phrases ("thank you", "makasih", "terimakasih") as
-        GREETING — `wa_greeting.match_greeting` does not recognize any of
-        them (it has no elongation logic and is not a thanks-detector). Under
-        the OLD single-source-of-truth (planner domain alone), each of these
-        was declared unbuildable — the same failure shape D4 measured for
-        "11.  Halo", just for a different prefix. GREETING is no longer an
-        authority on its own: these now build with GENERAL's collections
-        instead of falling off the retry ladder.
-        """
         for query in (
+            "hi",
+            "hey",
+            "ciao!",
+            "hi there",
             "thank you",
             "hii",
             "heyy",
@@ -761,6 +832,25 @@ class TestGreetingWordBoundary:
             "halooo",
             "makasih",
             "terimakasih",
+            "Ciao, posso chiederti una cosa?",
+        ):
+            retriever = FakeRetriever()
+            with pytest.raises(PackageUnbuildable, match="greeting_domain"):
+                await build_context_package(
+                    query=query,
+                    history=[],
+                    thread_epoch=0,
+                    retriever=retriever,
+                )
+            assert not retriever.calls
+
+    async def test_planner_only_greetings_now_build_with_general(self) -> None:
+        """Politeness plus a real question still reaches retrieval."""
+        for query in (
+            "Thank you, what documents do I need?",
+            "Hii, where is your office?",
+            "Ciaooo, quali documenti servono?",
+            "Makasih, bisa kirim formulir?",
         ):
             package = await build_context_package(
                 query=query,
@@ -1351,8 +1441,12 @@ class TestPriceListCountsAsEvidence:
         assert package.evidence_inputs["abstain"] is False
 
     @pytest.mark.asyncio
-    async def test_the_price_list_is_in_the_chunks_carrying_the_real_figure(self) -> None:
-        query = "berapa harga PT PMA"
+    @pytest.mark.parametrize(
+        "query", ["berapa harga PT PMA", "Quanto chiede Bali Zero per aprire una PT PMA?"]
+    )
+    async def test_the_price_list_is_in_the_chunks_carrying_the_real_figure(
+        self, query: str
+    ) -> None:
         fake_pricing = FakePricingService(_real_pricing_result_pma(query))
         with patch.object(wpb_module, "get_pricing_service", return_value=fake_pricing):
             package = await build_context_package(
@@ -1381,12 +1475,61 @@ class TestPriceListCountsAsEvidence:
         assert not policy.generation_abstains(package.evidence_inputs["evidence_score"])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Quanto chiede Bali Zero per il visto?",
+        "Quanto chiede Bali Zero per il visto, visto che è urgente?",
+        "Quanto chiede BaliZero per il permesso?",
+        "Quanto chiede Bali Zero per la consulenza?",
+        "Quanto chiedete per il servizio annuale?",
+    ],
+)
+async def test_italian_quote_without_catalogue_target_omits_unrelated_rows(query: str) -> None:
+    package = await build_context_package(
+        query=query, history=[], thread_epoch=1, retriever=_visa_retriever()
+    )
+    assert package.pricing_block is None
+    assert all(c["collection"] != "pricing" for c in package.chunks)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("service", "expected"),
+    [
+        ("costituire una PT PMA", "New Company (PT PMA)"),
+        ("il servizio Investor KITAS", "Investor KITAS"),
+    ],
+)
+async def test_italian_quote_real_catalogue_ignores_provider_name(
+    service: str, expected: str
+) -> None:
+    async def evidence(question: str) -> list[str]:
+        package = await build_context_package(
+            query=question, history=[], thread_epoch=1, retriever=_english_corpus_retriever()
+        )
+        return [c["text"] for c in package.chunks if c["collection"] == "pricing"]
+
+    branded = await evidence(f"Quanto chiede Bali Zero per {service}?")
+    assert len(branded) == 1
+    assert expected in branded[0]
+    assert branded == await evidence(f"Quanto chiedete per {service}?")
+
+
 class TestPriceListInnocence:
     """INNOCENCE: nothing changes for a turn that is not about our prices."""
 
     @pytest.mark.asyncio
-    async def test_a_question_with_no_pricing_intent_gets_no_price_chunk(self) -> None:
-        query = "what documents do I need for a KITAS"
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "what documents do I need for a KITAS",
+            "Che documenti chiede Bali Zero per il KITAS?",
+            "Quanto mi chiedete per questo, visto che è urgente?",
+        ],
+    )
+    async def test_a_question_with_no_pricing_intent_gets_no_price_chunk(self, query: str) -> None:
         fake_pricing = FakePricingService(_real_pricing_result_pma(query))
         with patch.object(wpb_module, "get_pricing_service", return_value=fake_pricing):
             package = await build_context_package(

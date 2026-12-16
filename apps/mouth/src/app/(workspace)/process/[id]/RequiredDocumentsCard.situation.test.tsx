@@ -52,6 +52,7 @@ vi.mock("sonner", () => ({
 const hookOverride = vi.hoisted(() => ({
   withoutAnswer: false,
   questions: null as unknown[] | null,
+  received: vi.fn(),
 }));
 
 vi.mock("@/lib/hooks/useRequiredDocuments", async (importOriginal) => {
@@ -62,6 +63,7 @@ vi.mock("@/lib/hooks/useRequiredDocuments", async (importOriginal) => {
     useRequiredDocuments: (
       options: Parameters<typeof original.useRequiredDocuments>[0],
     ) => {
+      hookOverride.received(options);
       const hook = original.useRequiredDocuments(options);
       const shown = hookOverride.questions
         ? {
@@ -82,6 +84,20 @@ import styles from "./RequiredDocumentsCard.module.css";
 
 const SITUATION_URL = "/api/crm/practices/1324/situation";
 const ANSWER_URL = (key: string) => `${SITUATION_URL}/${key}`;
+
+it("passes the answer listener to the hook, including when absent", () => {
+  const listener = vi.fn();
+  const view = render(
+    <RequiredDocumentsCard practiceId={1324} onSituationAnswered={listener} />,
+  );
+  expect(hookOverride.received.mock.lastCall?.[0].onSituationAnswered).toBe(
+    listener,
+  );
+  view.rerender(<RequiredDocumentsCard practiceId={1324} />);
+  expect(
+    hookOverride.received.mock.lastCall?.[0].onSituationAnswered,
+  ).toBeUndefined();
+});
 
 function row(label: string, also: string[] = []): SituationAddRow {
   return {

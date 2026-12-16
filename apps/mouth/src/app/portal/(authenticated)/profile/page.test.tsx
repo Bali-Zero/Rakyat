@@ -114,6 +114,14 @@ describe("ProfilePage (WS3 day pass)", () => {
     expect(muted.className).toContain("italic");
   });
 
+  it('shows "Not provided" for a client without an e-mail address', async () => {
+    const { container } = await renderLoaded({ ...PROFILE, email: null });
+
+    expect(
+      container.querySelector('[aria-label="Email: Not provided (read-only)"]'),
+    ).not.toBeNull();
+  });
+
   it("renders the edit form on tokens and saves via the portal API", async () => {
     await renderLoaded();
 

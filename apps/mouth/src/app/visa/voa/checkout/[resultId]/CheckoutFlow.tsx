@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppFrame, AppWhatsAppCTA, useFunnelApp } from "@balizero/core";
 import { formatIDR } from "@balizero/core/utils";
+import { ContentLangSync } from "@/i18n/ContentLangSync";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import {
   clearCheckoutHandoff,
@@ -11,13 +14,15 @@ import {
 } from "../../checkoutHandoff";
 import { VOA_PRIMARY_ACTION_STYLE } from "../../voa-action-style";
 import { messageFor } from "../../orders/messages";
-import { isProviderCheckoutUrl } from "../../orders/provider-checkout-url";
+import { isNewCheckoutUrl } from "../../orders/provider-checkout-url";
 import { useCheckout } from "./useCheckout";
+import { useVoaLocale } from "../../useVoaLocale";
+import { voaCopy } from "../../voa-copy";
 import type { Applicant } from "../../orders/types";
 
 /** An `https:` URL the checkout returned that is NOT on the provider's own hosts. */
 function isOffListHttpsUrl(url: string | null | undefined): boolean {
-  if (!url || isProviderCheckoutUrl(url)) return false;
+  if (!url || isNewCheckoutUrl(url)) return false;
   try {
     return new URL(url).protocol === "https:";
   } catch {
@@ -25,23 +30,8 @@ function isOffListHttpsUrl(url: string | null | undefined): boolean {
   }
 }
 
-/**
- * GARUDA VOA — checkout (`/visa/voa/checkout/{resultId}`). Owner decision 7(b): ONE
- * all-inclusive price, never split into fee + PNBP anywhere the customer can see. This
- * page never fetches or renders a price breakdown itself — the price only appears once,
- * on the order tracker, as the single `price_idr` the contract returns (the
- * `paymentsLive={false}` panel below fetches that SAME single figure to remind the
- * customer of it while payment isn't live, never a breakdown).
- *
- * `full_name` / `passport_number` come from the upload/review step
- * (`../../checkoutHandoff.ts`) when it's present. When it's missing (customer skipped
- * upload, or the document store is unavailable — see `flag.ts`'s payment-switch doc for
- * why the funnel can't just dead-end there), this page collects them directly instead of
- * bouncing the customer back to upload: their passport photo goes to the team after
- * payment instead. `email` / `phone` are always collected here because `Applicant`
- * (openapi.yaml) requires them and neither the eligibility check nor the upload step ever
- * asked for them.
- */
+/** A new check always gets fresh form state. Assisted checkout never
+ * mounts the applicant form, reads passport values or creates an order. */
 export function CheckoutFlow({
   resultId,
   paymentsLive,
@@ -49,6 +39,14 @@ export function CheckoutFlow({
   resultId: string;
   paymentsLive: boolean;
 }) {
+  return paymentsLive ? (
+    <OnlineCheckout key={resultId} resultId={resultId} />
+  ) : (
+    <AssistedCheckout key={resultId} resultId={resultId} />
+  );
+}
+
+function OnlineCheckout({ resultId }: { resultId: string }) {
   const router = useRouter();
   const tracker = useFunnelApp("visa_voa");
   const { state, submit } = useCheckout(resultId);
@@ -90,7 +88,7 @@ export function CheckoutFlow({
     clearCheckoutHandoff(resultId);
     if (
       order.order_state === "awaiting_payment" &&
-      isProviderCheckoutUrl(order.checkout_url)
+      isNewCheckoutUrl(order.checkout_url)
     ) {
       window.location.href = order.checkout_url;
       return;
@@ -118,10 +116,6 @@ export function CheckoutFlow({
     return () => window.removeEventListener("pageshow", onPageShow);
   }, [state, router]);
 
-  if (!paymentsLive) {
-    return <PaymentActivatingPanel resultId={resultId} tracker={tracker} />;
-  }
-
   const applicant: Applicant = {
     full_name: fullName,
     email,
@@ -139,16 +133,12 @@ export function CheckoutFlow({
   return (
     <AppFrame
       funnel="visa"
-      title="Checkout"
-      subtitle="A few details and you're set."
+      title="Review your application"
+      subtitle="Check your passport details and contact information before continuing to payment."
       footer="One all-inclusive price. Government fees, where they apply, are never billed separately from this figure."
     >
       <form
-        style={{
-          display: "grid",
-          gap: "var(--space-3, 0.9rem)",
-          maxWidth: 420,
-        }}
+        className="voa-checkout-form"
         onSubmit={(e) => {
           e.preventDefault();
           if (canSubmit) {
@@ -183,6 +173,7 @@ export function CheckoutFlow({
               </span>
               <input
                 id="voa-checkout-full-name"
+                autoComplete="name"
                 type="text"
                 required
                 value={fullName}
@@ -199,6 +190,7 @@ export function CheckoutFlow({
               </span>
               <input
                 id="voa-checkout-passport-number"
+                autoComplete="off"
                 type="text"
                 required
                 value={passportNumber}
@@ -216,6 +208,7 @@ export function CheckoutFlow({
           <span style={{ fontSize: "0.95rem", fontWeight: 600 }}>Email</span>
           <input
             id="voa-checkout-email"
+            autoComplete="email"
             type="email"
             required
             value={email}
@@ -232,6 +225,7 @@ export function CheckoutFlow({
           <span style={{ fontSize: "0.95rem", fontWeight: 600 }}>Phone</span>
           <input
             id="voa-checkout-phone"
+            autoComplete="tel"
             type="tel"
             required
             value={phone}
@@ -251,7 +245,10 @@ export function CheckoutFlow({
               paddingLeft: "0.75rem",
             }}
           >
-            {state.message}
+            {state.message}{" "}
+            {state.code === "PRICE_UNRESOLVABLE" && (
+              <Link href="/visa/voa">Check the latest price</Link>
+            )}
           </p>
         ) : null}
 
@@ -296,111 +293,104 @@ export function CheckoutFlow({
   );
 }
 
-/**
- * `GARUDA_PAYMENTS_LIVE=false` view. Card payment (Xendit) is awaiting provider approval
- * and production still runs a sandbox key — this panel never renders the order form and
- * never calls `createOrder`, so no `checkout_ready_email` (with a sandbox link) is ever
- * enqueued for a real tourist. The customer instead finishes on WhatsApp, at the same
- * price, with the team.
- */
-function PaymentActivatingPanel({
-  resultId,
-  tracker,
-}: {
-  resultId: string;
-  tracker: ReturnType<typeof useFunnelApp>;
-}) {
-  const [priceIdr, setPriceIdr] = useState<number | null>(null);
-
+function AssistedCheckout({ resultId }: { resultId: string }) {
+  const tracker = useFunnelApp("visa_voa");
+  const locale = useVoaLocale();
+  const t = voaCopy(locale);
+  const [quote, setQuote] = useState<number | "loading" | "unavailable">(
+    "loading",
+  );
+  const reference = resultId.slice(0, 8);
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      setQuote("unavailable");
+    }, 10000);
     void (async () => {
       try {
         const res = await fetch(
-          `/api/visa/voa/eligibility-checks/${resultId}`,
-          { credentials: "include" },
+          "/api/visa/voa/eligibility-checks/" + encodeURIComponent(resultId),
+          {
+            credentials: "include",
+            cache: "no-store",
+            signal: controller.signal,
+          },
         );
-        if (!res.ok) return;
-        const body = (await res.json()) as {
-          verdict?: string;
-          price_idr?: number;
-        };
-        if (
-          !cancelled &&
-          body.verdict === "ACCEPT" &&
-          typeof body.price_idr === "number"
-        ) {
-          setPriceIdr(body.price_idr);
+        const data = res.ok ? await res.json() : null;
+        if (!controller.signal.aborted) {
+          setQuote(
+            data?.verdict === "ACCEPT" &&
+              Number.isSafeInteger(data.price_idr) &&
+              data.price_idr > 0
+              ? data.price_idr
+              : "unavailable",
+          );
         }
       } catch {
-        // Never invent a number — the panel simply omits the price line.
+        if (!controller.signal.aborted) setQuote("unavailable");
+      } finally {
+        clearTimeout(timer);
       }
     })();
     return () => {
-      cancelled = true;
+      clearTimeout(timer);
+      controller.abort();
     };
   }, [resultId]);
 
-  // No name, passport number, email or phone in this message — the customer's own
-  // identity crosses to WhatsApp only once they send it themselves.
-  const whatsappHref = buildWhatsAppLink(
-    "visa",
-    `Hi Bali Zero, I completed my Visa on Arrival application online (ref ${resultId.slice(0, 8)}) and I'm ready to pay.`,
-  );
-
+  const total = typeof quote === "number" ? formatIDR(quote) : null;
   return (
-    <AppFrame
-      funnel="visa"
-      title="Payment"
-      subtitle="You're ready — card payment is being switched on."
-      footer="One all-inclusive price. Government fees, where they apply, are never billed separately from this figure."
-    >
-      <div
-        style={{
-          display: "grid",
-          gap: "var(--space-3, 0.9rem)",
-          maxWidth: 420,
-        }}
-      >
-        {priceIdr !== null ? (
-          <p role="status" style={{ margin: 0, lineHeight: 1.6 }}>
-            {`Your application is ready and your price is held: ${formatIDR(priceIdr)} all-inclusive.`}
-          </p>
-        ) : null}
-        <p
-          role={priceIdr === null ? "status" : undefined}
-          style={{ margin: 0, lineHeight: 1.6 }}
-        >
-          Online card payment opens here very soon. Finish now with our team on
-          WhatsApp — same price, same steps, nothing extra to pay.
-        </p>
-        {/* AppWhatsAppCTA, not a bare wa.me link: it records a lead_intents row under
-            `garuda_voa` before opening WhatsApp, so a tourist who reached payment while
-            card collection is off is a lead the team can find, not a lost click. If the
-            capture call fails the component still opens WhatsApp. */}
-        <AppWhatsAppCTA
-          source="garuda_voa"
-          headline="Finish with our team"
-          description="Same practice, same price — a consultant completes the payment step with you."
-          context={{ step: "payment_activating" }}
-          whatsappContext={[
-            { label: "Step", value: "Payment" },
-            { label: "Ref", value: resultId.slice(0, 8) },
-            ...(priceIdr !== null
-              ? [{ label: "Price", value: formatIDR(priceIdr) }]
-              : []),
-          ]}
-          defaultLabel="Continue on WhatsApp →"
-          onCaptured={({ leadIntentId }: { leadIntentId: string }) => {
-            tracker.ctaClicked("voa_payment_activating_whatsapp", "wa.me");
-            tracker.whatsappHandoff(leadIntentId);
-          }}
-        />
-        <noscript>
-          <a href={whatsappHref}>Continue on WhatsApp →</a>
-        </noscript>
+    <main className="voa-review" data-funnel="visa">
+      <ContentLangSync locale={locale} />
+      <h1>{t("quote.title")}</h1>
+      <div className="voa-offer">
+        <section className="voa-fare" role="status" aria-live="polite">
+          {total ? (
+            <>
+              <h2>{t("quote.total")}</h2>
+              <strong>{total}</strong>
+              <p>
+                {t("quote.inclusive")} {t("quote.about")}
+              </p>
+            </>
+          ) : quote === "loading" ? (
+            <p>{t("quote.loading")}</p>
+          ) : (
+            <>
+              <p>{t("quote.missing")}</p>
+              <Link href="/visa/voa">{t("quote.restart")}</Link>
+            </>
+          )}
+        </section>
+        <div className="voa-concierge">
+          <AppWhatsAppCTA
+            source="garuda_voa"
+            headline={total ? t("quote.assist") : t("quote.help")}
+            description={total ? t("payment.assisted") : t("quote.contact")}
+            context={{ step: "payment_activating" }}
+            whatsappContext={[
+              { label: "Step", value: "Payment" },
+              { label: "Ref", value: reference },
+              ...(total ? [{ label: "Price", value: total }] : []),
+            ]}
+            defaultLabel={t("verdict.human.cta")}
+            onCaptured={({ leadIntentId }) => {
+              tracker.ctaClicked("voa_payment_activating_whatsapp", "wa.me");
+              tracker.whatsappHandoff(leadIntentId);
+            }}
+          />
+          <noscript>
+            <a href={buildWhatsAppLink("visa", t("quote.message"))}>
+              {t("verdict.human.cta")}
+            </a>
+          </noscript>
+        </div>
       </div>
-    </AppFrame>
+      <p className="voa-receipt">
+        {t("quote.ref")} <bdi>{reference}</bdi> · {t("quote.noCharge")}
+      </p>
+    </main>
   );
 }
 
@@ -431,7 +421,7 @@ function ReadOnlyField({ label, value }: { label: string; value: string }) {
  * against the page ground, so the 1px rule is the only thing that says
  * "field". PR 6916 cured the same shape on the wizard and the verdict screen
  * but could not reach this form on production: payments are switched off, so
- * `PaymentActivatingPanel` renders instead and these inputs never mount.
+ * `AssistedCheckout` renders instead and these inputs never mount.
  * `ReadOnlyField` above takes the same value — it is not a control, but it
  * stands beside these inputs dressed as one, and a field that looks weaker
  * than its neighbours reads as disabled.

@@ -1235,11 +1235,13 @@ def queue_completed(pool: Any, p: dict, actor: str, tasks: BackgroundTasks) -> N
             new_status="completed",
             sent_by=actor,
         )
-        tasks.add_task(
-            CompletedProcessService(pool).trigger_on_completed,
-            practice_id=p["id"],
-            triggered_by=actor,
-        )
+    # Internal only (activity log, team mail): it runs for a hidden practice too, whose team
+    # hears of the completion from here alone.
+    tasks.add_task(
+        CompletedProcessService(pool).trigger_on_completed,
+        practice_id=p["id"],
+        triggered_by=actor,
+    )
 
 
 async def finish_on_proof(

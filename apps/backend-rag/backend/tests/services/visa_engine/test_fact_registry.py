@@ -1,7 +1,7 @@
 """Tests for ``backend.services.visa_engine.fact_registry``.
 
-Covers: the default catalog is seeded 1:1 with ``enums.FactPath`` (65
-entries, 61 applicant + 4 derived); ``spec()``/``missing_paths()`` behavior
+Covers: the default catalog is seeded 1:1 with ``enums.FactPath`` (67
+entries, 63 applicant + 4 derived); ``spec()``/``missing_paths()`` behavior
 (the PR1 brief's "required_facts subset-of registry" primitive); commercial
 classification exactly matches ``enums.COMMERCIAL_FACT_PATHS``; PII
 classification spot-checks per this module's own documented rationale;
@@ -44,7 +44,7 @@ class TestDefaultCatalogCompleteness:
             assert spec.path is path
 
     def test_catalog_has_expected_entry_count(self) -> None:
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 65
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
     def test_all_paths_matches_fact_path_enum(self) -> None:
         assert DEFAULT_FACT_REGISTRY.all_paths() == frozenset(FactPath)
@@ -141,7 +141,7 @@ class TestRegistryImmutability:
         # must be impossible, not merely type-annotated as read-only.
         with pytest.raises(AttributeError):
             DEFAULT_FACT_REGISTRY._specs.clear()  # type: ignore[attr-defined]
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 65
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
     def test_specs_mapping_cannot_be_item_assigned(self) -> None:
         with pytest.raises(TypeError):
@@ -266,7 +266,7 @@ class TestValueFormatKindConsistency:
         # hotfix's __post_init__ addition must not retroactively break
         # _DEFAULT_SPECS (module import already proves this at collection
         # time; this is the explicit, readable assertion of it).
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 65
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
 
 class TestRegistryConstruction:
@@ -298,7 +298,7 @@ class TestRegistryConstruction:
             ]
         )
         assert custom.all_paths() == frozenset({FactPath.PERSON_BIRTH_DATE})
-        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 65
+        assert len(DEFAULT_FACT_REGISTRY.all_paths()) == 68
 
 
 _UNKNOWN_WIRE = {"status": "UNKNOWN", "reason": "NOT_ASKED"}
@@ -436,6 +436,28 @@ class TestDeriveAgeYears:
         )
         assert snapshot.values[FactPath.DERIVED_AGE_YEARS] == KnownFact(value=26)
 
+    def test_age_at_0130_wita_uses_the_new_local_day(self) -> None:
+        facts = _applicant_facts(
+            {"person.birth_date": {"status": "KNOWN", "value": "2008-03-11"}}
+        )
+        snapshot = DEFAULT_FACT_REGISTRY.derive(
+            facts,
+            effective_at=datetime(2026, 3, 10, 17, 30, 0, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_AGE_YEARS] == KnownFact(value=18)
+        assert snapshot.values[FactPath.DERIVED_IS_MINOR] == KnownFact(value=False)
+
+    def test_age_at_235959_wita_keeps_the_previous_local_day(self) -> None:
+        facts = _applicant_facts(
+            {"person.birth_date": {"status": "KNOWN", "value": "2008-03-11"}}
+        )
+        snapshot = DEFAULT_FACT_REGISTRY.derive(
+            facts,
+            effective_at=datetime(2026, 3, 10, 15, 59, 59, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_AGE_YEARS] == KnownFact(value=17)
+        assert snapshot.values[FactPath.DERIVED_IS_MINOR] == KnownFact(value=True)
+
     @pytest.mark.parametrize(
         ("birth", "effective", "years"),
         [
@@ -547,9 +569,9 @@ class TestCanonicalFactPayload:
         payload = canonical_fact_payload(_applicant_facts({}))
         assert list(payload.keys()) == sorted(payload.keys())
 
-    def test_covers_all_61_applicant_paths(self) -> None:
+    def test_covers_all_64_applicant_paths(self) -> None:
         payload = canonical_fact_payload(_applicant_facts({}))
-        assert len(payload) == 61
+        assert len(payload) == 64
 
     def test_is_json_serializable(self) -> None:
         import json
@@ -754,6 +776,22 @@ class TestDeriveHasActiveStayPermit:
         )
         assert snapshot.values[FactPath.DERIVED_HAS_ACTIVE_STAY_PERMIT] == KnownFact(value=True)
 
+    def test_expiry_at_0130_wita_is_expired_on_the_new_local_day(self) -> None:
+        snapshot = self._snapshot(
+            self._known("E33"),
+            self._known("2026-03-10"),
+            effective_at=datetime(2026, 3, 10, 17, 30, 0, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_HAS_ACTIVE_STAY_PERMIT] == KnownFact(value=False)
+
+    def test_expiry_at_235959_wita_is_still_active_on_the_local_day(self) -> None:
+        snapshot = self._snapshot(
+            self._known("E33"),
+            self._known("2026-03-10"),
+            effective_at=datetime(2026, 3, 10, 15, 59, 59, tzinfo=timezone.utc),
+        )
+        assert snapshot.values[FactPath.DERIVED_HAS_ACTIVE_STAY_PERMIT] == KnownFact(value=True)
+
     # -- known-expired -------------------------------------------------------
 
     def test_known_expired_permit_is_false_not_unknown(self) -> None:
@@ -873,7 +911,11 @@ class TestDeriveHasActiveStayPermit:
 
     # -- grounding: an unclassifiable code is honestly UNKNOWN, never a guess --
 
-    @pytest.mark.parametrize("code", ["XYZ", "other", "B211", "NONE_ISSUED"])
+    @pytest.mark.parametrize(
+        "code",
+        # be-visa-3: a trailing newline or non-ASCII digits are not stay-permit shaped.
+        ["XYZ", "other", "B211", "NONE_ISSUED", "E23\n", "E23A\n", "E\u0662\u0663", " E23"],
+    )
     def test_unclassifiable_code_is_unknown_not_a_guess(self, code: str) -> None:
         # "NONE_ISSUED" included deliberately: it is a gold-fixture-local
         # sentinel (`_gold_fixtures.py`'s baseline persona), not a value

@@ -148,11 +148,6 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
-        "/api/auth/team/login",
-        "Team member login — same as above, initial authentication step.",
-    ),
-    IntentionalPublicMutation(
-        "POST",
         "/api/auth/request-magic-link",
         "Passwordless magic-link request (FASE 6) — enumeration-safe by design "
         "per public_endpoints.py; an unauthenticated client asks for a link.",
@@ -323,6 +318,12 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
+        "/api/crm/clients/resolve-kitas-holder",
+        "Read-only exact-pair lookup uses POST to keep identifiers out of the URL; "
+        "verify_crm_write_key enforces the scoped service credential and enable flag.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
         "/api/crm/related-subjects/register",
         "related-subject registry — X-CRM-Write-Key + RELATED_SUBJECT_REGISTRY_ENABLED "
         "checked in-router (crm_related_subjects.py); flag off = 503.",
@@ -378,6 +379,21 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "POST",
         "/api/crm/internal/companies/{company_uuid}/documents/upload",
         "wa-mirror intake standalone company document upload — same X-CRM-Write-Key gate as upsert-by-phone.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/internal/payment-proofs/ingest",
+        "WA mirror CRM write key plus a route-bound HMAC checked on the signed body.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/internal/payment-proofs/suggest-amount",
+        "WA mirror CRM write key plus a route-bound HMAC checked on the signed body.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/crm/internal/stay-permits/reconcile",
+        "Scoped CRM write credential plus a signed request for the configured permit group.",
     ),
     IntentionalPublicMutation(
         "POST",
@@ -513,6 +529,13 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "synthetic traffic_source classes rejected unless the server-side "
         "allowlist env arms them.",
     ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/visa-oracle/referral-events",
+        "Pre-account interview counter. A closed, rate-limited request must match "
+        "an unexpired evaluation and its stored verdict. Only the restricted routine "
+        "can increment the anonymous buckets, with per-evaluation replay protection.",
+    ),
     # ── Public tax calendar (routers/tax_calendar_public.py): anonymous by
     #    design (tax.balizero.com wizard, pre-account). ──
     IntentionalPublicMutation(
@@ -558,6 +581,15 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "/api/news/subscribe",
         "Same public opt-in shape as /api/blog/newsletter/subscribe "
         "(news.py) — public mailing-list opt-in.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/funnel_email/confirm/{token}",
+        "Visa Clock double opt-in — the signed, address-bound, expiring (7 days) "
+        "token in the path IS the credential; the handler verifies signature, type "
+        "and app, and releases every held future row of the token's address digest "
+        "and app. A tampered, expired or foreign token gets one generic page and "
+        "changes nothing. The GET sibling only shows a button.",
     ),
     IntentionalPublicMutation(
         "POST",

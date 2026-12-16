@@ -107,6 +107,17 @@ def _client_row(
 
 class TestPredictiveEngineBasic:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(("days", "suggested"), [(60, True), (120, False)])
+    async def test_investor_near_expiry_is_told_the_real_kitap_conditions(self, days: int, suggested: bool) -> None:
+        expiry = date.today() + timedelta(days=days)
+        pool = _make_mock_pool(client_rows=[_client_row(expiry_date=expiry)], practice_rows=[])
+        result = await PredictiveComplianceEngine(pool, SAMPLE_PRICES, scan_window_days=365).scan()
+        notes = result.forecasts[0].notes
+        assert ("Suggested: Consider KITAP upgrade" in notes) is suggested
+        assert ("3+ years continuous KITAS" in notes and "Rp 15 billion" in notes) is suggested
+        assert "5+ years" not in notes
+
+    @pytest.mark.asyncio
     async def test_scan_returns_forecast_for_investor_kitas(self) -> None:
         expiry = date.today() + timedelta(days=120)
         pool = _make_mock_pool(

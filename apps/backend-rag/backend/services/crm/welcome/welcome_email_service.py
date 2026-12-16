@@ -179,16 +179,23 @@ async def process_pending_welcome_emails(db_pool: asyncpg.Pool) -> dict[str, int
             stats["skipped"] += 1
             continue  # Already processed by another worker
 
+        # The sender marks "before_post" while nothing can have been posted yet: it holds from
+        # its start until the audit row exists (no audit row, no POST).
+        stage: dict[str, bool] = {}
         try:
-            outcome = await _send_client_welcome_impl(client_id, db_pool)
+            outcome = await _send_client_welcome_impl(client_id, db_pool, stage)
         except Exception as exc:
             logger.error(
                 "WelcomeEmail: send failed for client %s: %s error",
                 id_fact(client_id),
                 error_word(exc),
             )
-            # No proof of non-delivery: the failure may sit after the POST. Not requeued.
-            outcome = WelcomeOutcome.UNCERTAIN
+            if stage.get("before_post"):
+                # Raised before the audit row: nothing was posted, so the welcome goes back.
+                outcome = WelcomeOutcome.NOT_ATTEMPTED
+            else:
+                # No proof of non-delivery: the failure may sit after the POST. Not requeued.
+                outcome = WelcomeOutcome.UNCERTAIN
 
         if outcome is WelcomeOutcome.SENT:
             stats["sent"] += 1
@@ -240,7 +247,13 @@ async def _requeue_welcome(client_id: int, db_pool: asyncpg.Pool) -> None:
         )
 
 
-async def _send_client_welcome_impl(client_id: int, db_pool: asyncpg.Pool) -> WelcomeOutcome:
+async def _send_client_welcome_impl(
+    client_id: int,
+    db_pool: asyncpg.Pool,
+    stage: dict[str, bool] | None = None,
+) -> WelcomeOutcome:
+    if stage is not None:
+        stage["before_post"] = True  # until the audit row exists, an escaping error posted nothing
     async with db_pool.acquire() as conn:
         client = await conn.fetchrow(
             "SELECT id, full_name, email, nationality, assigned_to FROM clients WHERE id = $1",
@@ -375,6 +388,9 @@ async def _send_client_welcome_impl(client_id: int, db_pool: asyncpg.Pool) -> We
             id_fact(client_id),
         )
         return WelcomeOutcome.NOT_ATTEMPTED
+
+    if stage is not None:
+        stage["before_post"] = False  # from here on a POST may be on the wire
 
     payload["idempotency_key"] = str(
         uuid5(WELCOME_IDEMPOTENCY_NAMESPACE, f"welcome:{audit_row_id}")

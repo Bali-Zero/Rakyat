@@ -13,7 +13,7 @@ import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.dependencies import get_database_pool
 from backend.services.common.background import spawn
@@ -61,13 +61,39 @@ class RecommendResponse(BaseModel):
     review_reasons: list[str] = []
 
 
+class ChatHistoryItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    role: str
+    content: str
+
+
 class ChatRequest(BaseModel):
-    session_id: str
-    message: str
+    session_id: str = Field(min_length=1, max_length=128)
+    message: str = Field(min_length=1, max_length=4000)
     quiz_answers: dict | None = None
-    conversation_history: list | None = None
+    conversation_history: list[ChatHistoryItem] | None = None
     language: str | None = None  # ISO 639-1 override from client; if set, wins over auto-detect
     check_hash: str | None = None  # NEW: wizard completion hash for context augmentation
+
+    @field_validator("conversation_history", mode="before")
+    @classmethod
+    def _keep_recent_history(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return value[-20:]
+        return value
+
+    @field_validator("quiz_answers")
+    @classmethod
+    def _quiz_context_stays_short(cls, value: dict | None) -> dict | None:
+        # Three quiz answers are written into the search query of this public
+        # chat: each is a short label, and a long one only bloats the
+        # embedding call.
+        if value:
+            for key in ("nationality", "purpose", "duration"):
+                if len(str(value.get(key) or "")) > 100:
+                    raise ValueError(f"quiz_answers.{key} must be at most 100 characters")
+        return value
 
 
 class ChatResponse(BaseModel):
@@ -522,6 +548,13 @@ def _detect_language(text: str) -> str:
     Covers the top Bali visitor demographics: Russian, Chinese, Korean,
     Japanese, Indonesian, and major European languages.
     """
+    # Japanese mixes kanji (CJK ideographs) with kana, and often opens with a
+    # kanji: any kana letter anywhere means Japanese, before the first-script
+    # scan below would read that opening kanji as Chinese. Letters only: the
+    # middle dot (U+30FB) and the long mark (U+30FC) also appear in Chinese.
+    if any(0x3041 <= ord(char) <= 0x3096 or 0x30A1 <= ord(char) <= 0x30FA for char in text):
+        return "ja"
+
     # Check by Unicode script (most reliable for non-Latin)
     for char in text:
         cp = ord(char)
@@ -531,8 +564,6 @@ def _detect_language(text: str) -> str:
             return "zh"
         if 0xAC00 <= cp <= 0xD7AF or 0x1100 <= cp <= 0x11FF:  # Hangul
             return "ko"
-        if (0x3040 <= cp <= 0x309F) or (0x30A0 <= cp <= 0x30FF):  # Hiragana/Katakana
-            return "ja"
 
     # Latin-script languages — keyword detection
     lower = text.lower()
@@ -1114,8 +1145,8 @@ async def chat(
             recent = body.conversation_history[-4:]  # Last 2 exchanges
             history_lines = []
             for msg in recent:
-                role = msg.get("role", "")
-                content = msg.get("content", "")
+                role = msg.role
+                content = msg.content
                 if role in ("user", "assistant") and content:
                     history_lines.append(f"{role}: {content[:200]}")
             if history_lines:

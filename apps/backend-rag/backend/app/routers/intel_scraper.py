@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path as PathLib
 from typing import Any
@@ -66,6 +67,26 @@ def _require_publish_admin(user: dict[str, Any]) -> None:
 # --- CONVERSION FUNCTIONS ---
 
 
+# "Law No. 4 of 2026" is one reference: the full stop after the abbreviation
+# does not end the sentence when a number follows it.
+_NUMBER_ABBREVIATION_END = re.compile(r"\b(?:nos?|nomor|nr|n|arts?|pasal)\.$", re.IGNORECASE)
+_REFERENCE_NUMBER = re.compile(r"\d|[A-Z][A-Z.]*[-/ ]?\d")
+
+
+def _split_sentences(paragraph: str) -> list[str]:
+    sentences: list[str] = []
+    for piece in re.split(r"(?<=[.!?])\s+", paragraph):
+        if (
+            sentences
+            and _NUMBER_ABBREVIATION_END.search(sentences[-1])
+            and _REFERENCE_NUMBER.match(piece)
+        ):
+            sentences[-1] = f"{sentences[-1]} {piece}"
+        else:
+            sentences.append(piece)
+    return sentences
+
+
 def _summary_from_content(content: str, limit: int = 300) -> str:
     """Extract a complete-sentence summary from the first prose paragraph."""
     paragraph_lines: list[str] = []
@@ -85,7 +106,7 @@ def _summary_from_content(content: str, limit: int = 300) -> str:
     if not paragraph:
         return ""
 
-    sentences = re.split(r"(?<=[.!?])\s+", paragraph)
+    sentences = _split_sentences(paragraph)
     summary_sentences: list[str] = []
     summary_length = 0
     for sentence in sentences:
@@ -120,6 +141,7 @@ def _summary_from_content(content: str, limit: int = 300) -> str:
         if amount.start() < len(truncated) < amount.end():
             truncated = truncated[: amount.start()].rstrip()
             break
+    truncated = _NUMBER_ABBREVIATION_END.sub("", truncated)
     return truncated.rstrip(" (—-,;:") + "…"
 
 
@@ -668,19 +690,35 @@ async def submit_from_scraper(
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
-async def ingest_intel_to_qdrant(item_id: str, intel_type: str) -> bool:
+# One fixed namespace for the Qdrant point ids of staged intel items. Qdrant accepts only an
+# unsigned integer or a UUID as a point id, so the staging id (``visa_20261215_...``) cannot
+# be one. uuid5 is deterministic: re-ingesting the same item overwrites the same point.
+INTEL_POINT_NAMESPACE = uuid.UUID("6f1d3c52-8a0e-5b7c-9d41-2e7a4c9b0f13")
+
+
+def intel_point_id(item_id: str) -> str:
+    """The Qdrant point id of a staged intel item (the staging id stays in the payload)."""
+    return str(uuid.uuid5(INTEL_POINT_NAMESPACE, item_id))
+
+
+async def ingest_intel_to_qdrant(
+    item_id: str, intel_type: str, item: dict[str, Any] | None = None
+) -> bool:
     """
     Ingest a staging item into the appropriate Qdrant collection.
 
     Args:
         item_id: Unique item identifier
         intel_type: "news", "visa", etc.
+        item: the staging item to ingest. When given, the file is not read again, so the
+            caller ingests exactly the snapshot it checked. When None, the file is loaded.
 
     Returns:
-        True if ingestion succeeded
+        True only when Qdrant reported the write as successful; False for anything else
+        (missing item, refused or failed upsert, exception).
     """
     try:
-        data = staging_service.load_staging_item(intel_type, item_id)
+        data = item if item is not None else staging_service.load_staging_item(intel_type, item_id)
         if not data:
             logger.error(
                 "Qdrant ingestion failed - item not found",
@@ -710,6 +748,7 @@ async def ingest_intel_to_qdrant(item_id: str, intel_type: str) -> bool:
 
         # Build metadata
         metadata = {
+            "item_id": item_id,
             "title": title,
             "source_url": source_url,
             "category": category,
@@ -721,12 +760,25 @@ async def ingest_intel_to_qdrant(item_id: str, intel_type: str) -> bool:
 
         # Upsert to Qdrant
         client = QdrantClient(collection_name=collection_name)
-        await client.upsert_documents(
+        result = await client.upsert_documents(
             chunks=[embed_text],
             embeddings=[embedding],
             metadatas=[metadata],
-            ids=[item_id],
+            ids=[intel_point_id(item_id)],
         )
+        if not isinstance(result, dict) or result.get("success") is not True:
+            logger.error(
+                "Qdrant refused the intel upsert",
+                extra={
+                    "item_id": item_id,
+                    "intel_type": intel_type,
+                    "collection": collection_name,
+                    "qdrant_error": str(result.get("error", ""))[:300]
+                    if isinstance(result, dict)
+                    else "unexpected result",
+                },
+            )
+            return False
 
         logger.info(
             "Article ingested to Qdrant",
@@ -882,6 +934,26 @@ def _build_enriched_article(data: dict[str, Any]) -> Any:
             ExtraSection(**section) for section in enriched_dict.get("extra_sections", [])
         ],
     )
+
+
+# news_items.category CHECK constraint (migrations/migration_038_news_items.py).
+_NEWS_ITEMS_CATEGORIES = frozenset(
+    {"immigration", "business", "tax", "property", "lifestyle", "tech", "legal"}
+)
+
+# Editor categories whose news_items value is the content-folder name, not the
+# editor name: content/articles/immigration is served at /visas/,
+# content/articles/lifestyle at /living/.
+_EDITOR_TO_NEWS_ITEMS_CATEGORY = {
+    "visas": "immigration",
+    "living": "lifestyle",
+}
+
+
+def _news_items_category(category: str) -> str:
+    """Map a staging category onto the news_items CHECK-constraint set."""
+    mapped = _EDITOR_TO_NEWS_ITEMS_CATEGORY.get(category, category)
+    return mapped if mapped in _NEWS_ITEMS_CATEGORIES else "business"
 
 
 def enforce_staging_guards(data: dict[str, Any], item_id: str) -> None:
@@ -1329,16 +1401,7 @@ async def _publish_staging_item(
                         priority_val = "medium"
 
                     # Map category to valid news_items constraint values
-                    valid_categories = {
-                        "immigration",
-                        "business",
-                        "tax",
-                        "property",
-                        "lifestyle",
-                        "tech",
-                        "legal",
-                    }
-                    news_category = category if category in valid_categories else "business"
+                    news_category = _news_items_category(category)
 
                     # news_items.slug has no unique constraint on prod (only a plain
                     # index), so ON CONFLICT (slug) raises; guard by existence instead.

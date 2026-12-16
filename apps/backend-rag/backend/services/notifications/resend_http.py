@@ -29,8 +29,8 @@ from __future__ import annotations
 import logging
 import os
 
+from backend.app.utils.log_safety import describe_error
 from backend.security.pii_log_identifier import redact_identifier_for_log
-from backend.services.notifications.email_audit import _bounded_scrub
 from backend.services.notifications.email_http import get_email_client
 from backend.services.notifications.recipient_redirects import split_recipients
 
@@ -92,23 +92,21 @@ async def send_via_resend(
         )
         if resp.status_code in (200, 201, 202):
             logger.info(
-                "Resend fallback sent: to=%s subject=%s from=%s",
+                "Resend fallback sent: to=%s from=%s",
                 redact_identifier_for_log(to_email),
-                repr(_bounded_scrub(subject, 120)),
                 from_email,
             )
             return True
         logger.error(
-            "Resend API error %d for %s: %s",
+            "Resend API error %d for %s",
             resp.status_code,
             redact_identifier_for_log(to_email),
-            _bounded_scrub(resp.text, 300),
         )
         return False
     except Exception as e:
         logger.error(
             "Resend fallback failed for %s: %s",
             redact_identifier_for_log(to_email),
-            _bounded_scrub(str(e), 400),
+            describe_error(e),
         )
         return False

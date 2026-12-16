@@ -136,6 +136,7 @@ const WALKS: readonly WalkCase[] = [
       // remote worker gives; it is a FACT question, so it adds no flag.
       ["work_payer", "no"],
       ["remote_employer_country", "US"],
+      ["remote_foreign_employment_agreement_confirmed", "yes"],
       ["remote_annual_income_usd", "60000"],
       ["remote_pt_pma", "no"],
       ["stay_days", "365"],
@@ -466,6 +467,15 @@ describe("ACTIVITY_BOUNDARY — the decision table itself", () => {
     const exempt: Readonly<Record<string, string>> = {
       holds_stay_permit: "routes to a signed fact, not to this flag",
       trip_scope: "raises MULTI_PURPOSE_TRIP",
+      study_kek_campus: "opens a local education document check",
+      study_formal_exchange: "opens a local education document check",
+      social_activity: "describes the visit for documentary review only",
+      social_filing_sponsor:
+        "records filing sponsorship independently of the family sponsor fact",
+      social_activity_letter:
+        "records the institutional letter for documentary review only",
+      social_payment_source:
+        "adds the payer location to the paid activity review",
       family_sponsor_status_code: "raises AMBIGUOUS_SPONSOR",
       family_sponsor_permit_basis: "raises AMBIGUOUS_SPONSOR",
       work_role: "engine-inert; owner ruling 2026-09-06 decision 6",

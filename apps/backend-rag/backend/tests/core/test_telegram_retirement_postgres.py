@@ -108,7 +108,7 @@ async def test_retired_jobs_are_held_while_email_is_claimed(monkeypatch):
         # Intentional holds must not turn service health stale after 24 hours,
         # including rows that were already exhausted before retirement.
         await conn.execute(
-            "UPDATE garuda_order_outbox SET created_at=now()-interval '25 hours', attempts=5 "
+            "UPDATE garuda_order_outbox SET created_at=now()-interval '25 hours', attempts=6 "
             "WHERE job_type <> 'payment_paid_email'"
         )
         counts = await count_undrained(conn)
@@ -118,7 +118,7 @@ async def test_retired_jobs_are_held_while_email_is_claimed(monkeypatch):
         held = await conn.fetch(
             "SELECT attempts,dispatched_at FROM garuda_order_outbox WHERE job_type <> 'payment_paid_email'"
         )
-        assert all(row["attempts"] == 5 and row["dispatched_at"] is None for row in held)
+        assert all(row["attempts"] == 6 and row["dispatched_at"] is None for row in held)
 
         # A genuinely pending customer email must still degrade the age metrics.
         await conn.execute(
@@ -130,7 +130,7 @@ async def test_retired_jobs_are_held_while_email_is_claimed(monkeypatch):
         assert counts["older_than_1h"] == counts["older_than_24h"] == 1
         assert counts["exhausted"] == 0
         await conn.execute(
-            "UPDATE garuda_order_outbox SET attempts=5 WHERE journal_event_id='synthetic-overdue-email'"
+            "UPDATE garuda_order_outbox SET attempts=6 WHERE journal_event_id='synthetic-overdue-email'"
         )
         counts = await count_undrained(conn)
         assert counts["exhausted"] == 1

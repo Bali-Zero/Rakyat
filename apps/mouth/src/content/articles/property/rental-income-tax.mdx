@@ -158,13 +158,13 @@ Rental income from land and buildings in Indonesia is subject to **10% final inc
       total: annualTax,
       breakdown: [
         { label: "Monthly Rent", amount: monthly },
-        { label: "Months Occupied", amount: monthsOccupied },
+        { label: "Months Occupied", amount: monthsOccupied, format: "number" },
         { label: "Annual Gross Rent", amount: annualRent },
         { label: "Annual Tax (10%)", amount: annualTax },
         { label: "Net Annual Income", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Effective monthly tax: IDR ${Math.round(monthlyTax).toLocaleString()}`
+      note: `Effective monthly tax: ${formatIDR(Math.round(monthlyTax))}`
     };
 
 }}
@@ -359,7 +359,7 @@ Besides rental income tax, property owners also pay:
 
 ### If You're Tax Resident
 
-Report rental income on your annual SPT (Form 1770):
+Report rental income on your annual SPT:
 
 - Include in income section
 - Report tax already paid
@@ -373,8 +373,8 @@ Report rental income on your annual SPT (Form 1770):
 
 <InfoCard variant="warning" title="Don't Ignore Rental Tax">
 
-  Failing to pay rental income tax can result in: - Back taxes plus interest -
-  Penalties up to 200% - Issues with future property transactions - Problems
+  Failing to pay rental income tax can result in: - Back taxes plus interest or,
+  in some cases, an increase - Issues with future property transactions - Problems
   with visa renewal (if applicable)
 </InfoCard>
 

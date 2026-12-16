@@ -304,11 +304,11 @@ export default function PrivacyPolicyPage() {
           <p className="text-sm">
             <strong>General inquiries:</strong>{" "}
             <a
-              href="mailto:hello@balizero.com"
+              href="mailto:info@balizero.com"
               className="underline"
               style={{ color: "var(--r19-copper)" }}
             >
-              hello@balizero.com
+              info@balizero.com
             </a>
           </p>
           <p className="text-sm" style={{ color: "var(--text-tertiary)" }}>

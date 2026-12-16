@@ -141,6 +141,16 @@ class SheetsService:
                 .execute()
             )
 
+    def _clear_range_sync(self, spreadsheet_id: str, range_: str) -> dict:
+        with self._lock:
+            svc = self._get_service()
+            return (
+                svc.spreadsheets()
+                .values()
+                .clear(spreadsheetId=spreadsheet_id, range=range_, body={})
+                .execute()
+            )
+
     def _append_row_sync(
         self,
         spreadsheet_id: str,
@@ -187,6 +197,12 @@ class SheetsService:
             value_input_option,
         )
         logger.info(f"[SHEETS] ✅ Updated {result.get('updatedCells', 0)} cells in {range_}")
+        return result
+
+    async def clear_range(self, spreadsheet_id: str, range_: str) -> dict:
+        """Clear the values of a range (formatting is kept). Returns API response."""
+        result = await asyncio.to_thread(self._clear_range_sync, spreadsheet_id, range_)
+        logger.info(f"[SHEETS] Cleared {range_}")
         return result
 
     async def append_row(

@@ -291,3 +291,39 @@ async def test_portal_email_consumer_lifecycle_respects_kill_switch(monkeypatch,
         await asyncio.sleep(0)
         assert started.is_set() is not disabled
     assert stopped.is_set() is not disabled
+
+
+@pytest.mark.asyncio
+async def test_the_practice_listener_gets_its_own_stop_budget(monkeypatch) -> None:
+    """Its stop() waits for the emails in flight: it gets its own budget and goes first."""
+    app, _ = _configure_runtime(monkeypatch)
+    monkeypatch.setattr(app_factory.asyncio, "create_task", _close_created_coroutine)
+    monkeypatch.setattr(app_factory, "SHUTDOWN_TIMEOUT", 0.01)
+    monkeypatch.setitem(
+        sys.modules,
+        "backend.services.crm.practice_status_listener",
+        _module("backend.services.crm.practice_status_listener", STOP_BUDGET_S=5.0),
+    )
+    order: list[str] = []
+
+    async def stop() -> None:
+        await asyncio.sleep(0.1)
+        order.append("listener stopped")
+
+    async def other_stop() -> None:
+        order.append("confirmation service stopped")
+
+    flush = sys.modules["backend.core.observability"].shutdown_observability
+
+    async def to_thread(func, *_args, **_kwargs) -> None:
+        if func is flush:
+            order.append("langfuse flushed")
+
+    monkeypatch.setattr(app_factory.asyncio, "to_thread", to_thread)
+    app.state.practice_status_listener = SimpleNamespace(stop=stop)
+    app.state.confirmation_service = SimpleNamespace(stop=other_stop)
+    async with app_factory.lifespan(app):
+        pass
+    # not cut at SHUTDOWN_TIMEOUT, and first: before the Langfuse flush takes its share of the
+    # machine's 5 s kill_timeout, while the pool and the HTTP clients are still open
+    assert order == ["listener stopped", "langfuse flushed", "confirmation service stopped"]

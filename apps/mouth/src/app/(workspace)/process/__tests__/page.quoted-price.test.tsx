@@ -36,6 +36,11 @@ vi.mock("@/lib/api", () => ({
     crm: {
       getPractices: mocks.getPractices,
       updatePractice: mocks.updatePractice,
+      getRenewalReview: vi.fn().mockResolvedValue({
+        today: "2026-12-14",
+        through: "2027-01-12",
+        rows: [],
+      }),
       getPracticeTypesCatalog: vi
         .fn()
         .mockResolvedValue({ categories: [], total_services: 0 }),
@@ -95,7 +100,7 @@ describe("process board: Quoted Price gate", () => {
     expect(screen.getAllByText(HINT).length).toBeGreaterThan(0);
   });
 
-  it("also blocks the legacy Sending Invoice aliases, which the backend normalises", async () => {
+  it("offers no legacy Sending Invoice alias that could skip the gate", async () => {
     mocks.getPractices.mockResolvedValue([
       practice({ quoted_price: undefined }),
     ]);
@@ -105,7 +110,7 @@ describe("process board: Quoted Price gate", () => {
       /Payment Pending/,
       /Waiting Payment/,
     ]) {
-      expect(screen.getByRole("button", { name })).toBeDisabled();
+      expect(screen.queryByRole("button", { name })).toBeNull();
     }
   });
 

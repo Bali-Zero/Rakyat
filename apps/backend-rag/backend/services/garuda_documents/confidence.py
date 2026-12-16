@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from backend.services.garuda_documents.models import (
+    REVIEW_FIELD_VALUE_MAX_LENGTH,
     PassportReviewFieldName,
     ReviewField,
     UncertainReviewField,
@@ -75,9 +76,14 @@ def classify_fields(pass_a: OcrPassResult, pass_b: OcrPassResult) -> list[FieldV
         # decision and is deliberately NOT taken here: with no rating, the field stays
         # uncertain, exactly as before.
         avg_self_conf = sum(rated) / len(rated) if rated else 0.0
-        confident = agrees and bool(rated) and avg_self_conf >= CONFIDENCE_THRESHOLD
         # Prefer pass_a's original (non-normalized) casing for the value we surface.
         surfaced_value = pass_a.values.get(f.value) if agrees else None
+        # A value ReviewField would refuse (over the contract maxLength) is never
+        # confident: it takes the low-confidence path instead of raising downstream.
+        fits = (
+            isinstance(surfaced_value, str) and len(surfaced_value) <= REVIEW_FIELD_VALUE_MAX_LENGTH
+        )
+        confident = agrees and fits and bool(rated) and avg_self_conf >= CONFIDENCE_THRESHOLD
         verdicts.append(FieldVerdict(field=f, value=surfaced_value, confident=confident))
     return verdicts
 

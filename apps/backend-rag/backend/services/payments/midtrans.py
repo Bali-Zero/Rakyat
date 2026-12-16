@@ -23,8 +23,10 @@ REVISE on v1) forced, each verified against Midtrans' official docs:
   Midtrans retries any non-2xx, and every VA/QRIS checkout emits a
   pending notification first — 422 there is a retry storm by design.
 * Snap creates no transaction until the buyer picks a method, so
-  the Status API 404s while the page is still payable: 404 is
-  confirmed-unpaid ONLY after the checkout expiry recorded here.
+  the Status API 404s while the page is still payable: a 404 is
+  reported with `unpaid_once_checkout_expired`; the repository
+  expires the order only once its own recorded checkout expiry (+
+  grace) has passed, judged in SQL on the database clock.
 * API refunds do NOT support bank transfer/VA (official Refund
   doc: credit_card, e-wallets, QRIS, kredivo, akulaku only). VA
   refunds run the staff manual-disbursement path: `refund` raises
@@ -40,6 +42,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -109,6 +112,32 @@ _STATUS_CODE_PAIRS = {
     "202": {"deny", "cancel", "failure", "expire"},
     "407": {"expire"},
 }
+
+#: failure-class transaction_status -> terminal outcome. `deny`, `cancel`
+#: and `failure` share signed status_code 202, so the class is NOT
+#: recoverable from anything the signature covers.
+_FAILURE_OUTCOME_BY_STATUS = {
+    "deny": FailureOutcome.DECLINED_BY_ISSUER,
+    "cancel": FailureOutcome.EXPIRED,
+    "expire": FailureOutcome.EXPIRED,
+    "failure": FailureOutcome.PROVIDER_UNAVAILABLE,
+}
+
+
+def _failure_event(
+    event_id: str, order_id: str, tx_status: str
+) -> NormalizedFailureEvent:
+    return NormalizedFailureEvent(
+        provider_event_id=event_id,
+        provider_session_id=order_id,
+        failure=classify(_FAILURE_OUTCOME_BY_STATUS[tx_status]),
+        # `deny` refuses one card attempt; the Snap session stays
+        # payable until it expires, so it must not end the order
+        # while the checkout window is open. expire/cancel/failure
+        # stay terminal.
+        attempt_only_while_checkout_open=tx_status == "deny",
+    )
+
 
 #: payment_type values whose refunds the API does not support.
 _VA_PAYMENT_TYPES = frozenset({"bank_transfer", "echannel"})
@@ -219,10 +248,24 @@ class MidtransPaymentProvider:
             },
         )
         response.raise_for_status()
-        body: dict[str, Any] = response.json()
+        try:
+            body = response.json()
+        except ValueError as exc:
+            raise WebhookUnparseable("Invalid Snap redirect response") from exc
+        if not isinstance(body, dict):
+            raise WebhookUnparseable("Invalid Snap redirect response")
         redirect_url = body.get("redirect_url")
-        if not isinstance(redirect_url, str) or not redirect_url:
-            raise WebhookUnparseable("Midtrans Snap response missing redirect_url")
+        token = body.get("token")
+        if (
+            not isinstance(token, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]+", token)
+            or redirect_url not in (
+                f"{self._snap_base_url}/snap/v2/vtweb/{token}",
+                f"{self._snap_base_url}/snap/v3/redirection/{token}",
+                f"{self._snap_base_url}/snap/v4/redirection/{token}",
+            )
+        ):
+            raise WebhookUnparseable("Midtrans Snap response has an invalid redirect_url")
         return CheckoutSession(
             provider_session_id=order_id,
             checkout_url=redirect_url,
@@ -321,18 +364,8 @@ class MidtransPaymentProvider:
                 amount_idr=self._amount_idr(body),
                 currency=str(body.get("currency", "IDR")),
             )
-        if tx_status in ("deny", "cancel", "expire", "failure"):
-            outcome = {
-                "deny": FailureOutcome.DECLINED_BY_ISSUER,
-                "cancel": FailureOutcome.EXPIRED,
-                "expire": FailureOutcome.EXPIRED,
-                "failure": FailureOutcome.PROVIDER_UNAVAILABLE,
-            }[tx_status]
-            return NormalizedFailureEvent(
-                provider_event_id=event_id,
-                provider_session_id=order_id,
-                failure=classify(outcome),
-            )
+        if tx_status in _FAILURE_OUTCOME_BY_STATUS:
+            return _failure_event(event_id, order_id, tx_status)
         if tx_status in ("refund", "chargeback"):
             self._amount_idr(body)  # validate shape even though the port carries no amount
             return NormalizedRefundEvent(
@@ -410,7 +443,33 @@ class MidtransPaymentProvider:
             raise WebhookUnparseable(
                 "Status API transaction_id disagrees with failure body"
             )
-        return event
+        # The webhook `transaction_status` is UNSIGNED and deny / cancel /
+        # failure share signed status_code 202, so the body's class can
+        # be forged inside a valid signature. The class the repository
+        # acts on (the attempt-declined flag, the terminal outcome) is
+        # therefore derived from the AUTHORITATIVE status, never from
+        # the body. When the two agree the event is returned unchanged.
+        # When they disagree we RECLASSIFY (not refuse): the money state
+        # is unambiguous (every failure-class status means no accepted
+        # charge), so acting on the authoritative class is safe and
+        # refusing would only park a real deny/cancel in quarantine.
+        # The event identity is rebuilt with the authoritative status
+        # (same transaction and signed code), so a forged body and the
+        # genuine delivery of that status land on ONE inbox identity
+        # and a duplicate dedupes. An authoritative status the signed
+        # status_code cannot carry (e.g. body expire/407 vs Status API
+        # cancel) is refused: quarantine + the reconcile path decide.
+        tx_id, body_status, code = event.provider_event_id.rsplit(":", 2)
+        if tx_status == body_status:
+            return event
+        if tx_status not in _STATUS_CODE_PAIRS.get(code, set()):
+            raise WebhookUnparseable(
+                f"Status API status {tx_status!r} incoherent with signed "
+                f"status_code {code!r} for order {event.provider_session_id}"
+            )
+        return _failure_event(
+            f"{tx_id}:{tx_status}:{code}", event.provider_session_id, tx_status
+        )
 
     async def verify_paid_event(self, event: NormalizedPaidEvent) -> NormalizedPaidEvent:
         """Re-read the authoritative state before OP-02 acts on a Paid body.
@@ -456,16 +515,32 @@ class MidtransPaymentProvider:
         tx_status = body.get("transaction_status")
         status = str(tx_status) if tx_status is not None else None
         charge_id = body.get("transaction_id")
-        if http_status == 404:
-            # Snap 404 = the buyer has not chosen a method yet; the
-            # page may still be payable. NEVER confirmed-unpaid from
-            # here: an in-process expiry record would flip the answer
-            # across a restart (gate finding). OP-04 then opens a
-            # late case instead of expiring — the safe direction.
+        # Midtrans also carries the code in the body: its own clients look for an
+        # error `status_code` inside a successful HTTP answer.
+        body_not_found = status is None and str(body.get("status_code", "")) == "404"
+        if http_status == 404 or (http_status < 300 and body_not_found):
+            # Snap 404 = no transaction exists (the buyer never chose a
+            # method). Never confirmed-unpaid from here: the adapter
+            # keeps no expiry memory (it would flip across a restart).
+            # It flags the answer instead; the repository expires the
+            # order only when the order row's checkout_expires_at (+
+            # grace) has passed on the database clock, else it waits
+            # for the next sweep.
             return ChargeConfirmation(
                 confirmed_unpaid=False,
                 provider_charge_id=None,
                 provider_status="not_found",
+                unpaid_once_checkout_expired=True,
+            )
+        if http_status >= 300 or status is None:
+            # An outage, a throttle, a refused key or a body without a
+            # transaction_status says nothing about a charge. Answered as "not
+            # unpaid" it would open an OP-F08 late case with no charge id, which
+            # nothing can refund or close. Raise, as an unreachable API does:
+            # the sweep logs it and asks again on its next pass.
+            raise WebhookTransientError(
+                f"Status API HTTP {http_status} with transaction_status {status!r} "
+                f"for order {provider_session_id}"
             )
         return ChargeConfirmation(
             confirmed_unpaid=status in _STATUSES_WITH_NO_ACCEPTED_CHARGE,

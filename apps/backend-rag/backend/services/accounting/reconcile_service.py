@@ -20,11 +20,12 @@ same decision under its locks. Every undo is recorded (append-only), never erase
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import ROUND_CEILING, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 import asyncpg
 
@@ -44,6 +45,13 @@ logger = logging.getLogger(__name__)
 # which can be longer (140 characters in production on 2026-12-02): the invoice keeps the first
 # 120, the whole line stays on the bank transaction the confirmation links.
 PAYMENT_REFERENCE_MAX = 120
+
+# The values weekly_cashout.payment_method accepts: CHECK ck_cashout_payment_method,
+# migration 238_accounting_asya.sql. Anything else would reach the CHECK and come back as a 500.
+PAYMENT_METHODS = ("cash", "bank_transfer", "card")
+
+# The largest money argument a confirmation takes: far above any real invoice, far below BIGINT.
+MONEY_MAX_IDR = 10**15
 
 # Mirrors crm_practices PAYMENT_STATUS_VALUES — keep in sync.
 PAYMENT_STATUS_VALUES = ("unpaid", "partial", "paid")
@@ -147,8 +155,10 @@ START_TIMELINE_EVENT = ("milestone", "Application in process", "info")
 _UNDEFINED_TABLE = "42P01"
 
 
-async def _record_start(conn: asyncpg.Connection, prac: asyncpg.Record, by: str) -> None:
-    """The client timeline entry and the activity row of a case that starts on confirmation."""
+async def _record_start(
+    conn: asyncpg.Connection, prac: asyncpg.Record, by: str, *, paid_invoice_id: int | None = None
+) -> None:
+    """Record one start. A separate Accounting start identifies its settled invoice."""
     # As the CRM PATCH: bool(client_visible), so a NULL visibility writes no entry.
     if prac["client_id"] is not None and bool(prac["client_visible"]):
         event_type, title, color = START_TIMELINE_EVENT
@@ -180,7 +190,9 @@ async def _record_start(conn: asyncpg.Connection, prac: asyncpg.Record, by: str)
         """,
         prac["id"],
         by,
-        {"status": "on_process"},  # a dict: the pool's jsonb codec encodes it
+        {"status": "on_process"} if paid_invoice_id is None else {
+            "status": "on_process", "source": "accounting_paid_start", "invoice_id": paid_invoice_id,
+        },
     )
 
 
@@ -238,6 +250,15 @@ async def confirm_payment(
         raise ReconcileError(
             "a historical confirmation runs in a transaction of its own, not inside another"
         )
+    if payment_method not in PAYMENT_METHODS:
+        raise ReconcileError(f"payment_method must be one of {PAYMENT_METHODS}")
+    if amount_applied_idr <= 0:
+        raise ReconcileError("The amount to apply must be more than zero.")
+    deductions = (pph_withheld_idr, bank_fee_idr, pnbp_idr, urgent_idr, rptka_imta_idr, margin_idr)
+    if any(value < 0 for value in deductions):
+        raise ReconcileError("Withholding, fee and price parts cannot be negative.")
+    if any(value > MONEY_MAX_IDR for value in (amount_applied_idr, *deductions)):
+        raise ReconcileError("An amount is larger than the system accepts.")
     if payment_reference is not None:
         payment_reference = payment_reference[:PAYMENT_REFERENCE_MAX]
 
@@ -304,7 +325,7 @@ async def confirm_payment(
         # Owner rule (a): paid in full, a case waiting for payment starts. A historical
         # confirmation never moves the case: the listener recognises it only while the
         # case's status is unchanged, and an old payment must not email anyone.
-        starts = not historical and new_status == "paid" and prac["status"] == "sending_invoice"
+        starts = not historical and new_status == "paid" and case_waits_for_payment(prac["status"])
         prior_paid = int(prac["paid_amount"] or 0)
         if prior_recorded_idr is not None:
             prior_paid = max(prior_paid, prior_recorded_idr)
@@ -318,7 +339,8 @@ async def confirm_payment(
         if invoice_id is not None:
             inv = await conn.fetchrow(
                 "SELECT i.practice_id, i.amount_idr, i.issuer_entity_key, i.paid_date, i.paid_amount_idr,"
-                f" {PAID_IDR_SQL} AS paid_idr FROM invoices i"
+                f" COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr, {PAID_IDR_SQL} AS paid_idr"
+                " FROM invoices i"
                 " LEFT JOIN practices p ON p.id = i.practice_id WHERE i.id = $1 FOR SHARE OF i",
                 invoice_id,
             )
@@ -336,11 +358,31 @@ async def confirm_payment(
                 raise ReconcileError(f"invoice {invoice_id} has no usable amount")
 
             if seen_balance_idr is not None and seen_balance_idr != invoice_balance_idr(
-                invoice_amount, inv["paid_idr"]
+                invoice_amount, inv["paid_idr"], inv["pph_expected_idr"]
             ):
                 raise ReconcileError(
                     "The invoice balance changed since you opened the list.", "invoice_changed"
                 )
+
+        # 1b'. With no transfer there is no bank row to bound the amount, so the case and the
+        #      invoice do it: at most what is left to pay on the invoice (the balance record_cash
+        #      reads, with the same SQL), and nothing on a case already paid in full.
+        if bank_txn_id is None:
+            if invoice_id is None:
+                if status_before == "paid":
+                    raise ReconcileError("The case is already paid.")
+            else:
+                balance = await conn.fetchval(
+                    f"SELECT {INVOICE_BALANCE_SQL} FROM invoices i JOIN practices p"
+                    " ON p.id=i.practice_id WHERE i.id=$1",
+                    invoice_id,
+                )
+                if balance is None or not Decimal(balance).is_finite():
+                    raise ReconcileError(f"invoice {invoice_id} has no usable amount")
+                if balance <= 0:
+                    raise ReconcileError(INVOICE_ALREADY_PAID)
+                if amount_applied_idr > balance:
+                    raise ReconcileError("The amount exceeds the current invoice balance.")
 
         # 1c. A transfer settles only invoices of the company whose account it reached; with no
         #     invoice named, every invoice of the practice, and a practice with none is refused.
@@ -625,6 +667,37 @@ async def recorded_without_notifications(
     )
 
 
+async def linked_with_emails(
+    pool: asyncpg.Pool, practice_id: int, change_ts: str | int | None
+) -> bool:
+    """Whether the practice change stamped `change_ts` is the start of a waiting case made by a link
+    the accountant answered Yes (LINK_EMAILS_NOTE), and the case is still not told of its payment:
+    its payment did not move, so the listener sends the 'payment received' emails on the start.
+
+    link_recorded writes its log row and the start in one transaction, so both carry the instant
+    recorded_without_notifications reads. Not told is read again here, when the listener sends:
+    a payment recorded by hand just before the link may have had its emails sent since the link
+    read it (the listener handles a practice's changes one at a time, in order). No stamp: an
+    ordinary change.
+    """
+    if change_ts is None:
+        return False
+    return bool(
+        await pool.fetchval(
+            f"""
+            SELECT EXISTS (
+                SELECT 1 FROM reconciliation_log
+                WHERE practice_id = $1 AND note = $2
+                  AND extract(epoch FROM confirmed_at) = $3::numeric
+            ) AND NOT ({_PAYMENT_EMAILED_SQL})
+            """,
+            practice_id,
+            LINK_EMAILS_NOTE,
+            str(change_ts),
+        )
+    )
+
+
 # ── Actions that record no payment: link to a recorded payment, ignore, reopen ───────────
 #
 # Each one is one transaction that locks the bank transaction row FIRST (as confirm_payment
@@ -635,6 +708,14 @@ async def recorded_without_notifications(
 # nothing else of a row.
 
 LINK_NOTE = "linked to a payment already recorded; added to the cash-out"
+# A link that started a waiting case after the accountant answered Yes to the 'payment received'
+# question: the practice listener reads it at the instant of the start and sends the payment emails
+# (linked_with_emails). It begins as LINK_NOTE does, for the readers of that prefix.
+LINK_EMAILS_NOTE = f"{LINK_NOTE}; the case started with the payment emails"
+# The refusal of a link that would start a waiting case, sent with no answer to that question.
+LINK_ASKS_EMAILS = (
+    "This link would start the case: say whether to send the 'payment received' emails."
+)
 REOPEN_NOTE = "reopened; no money moved"
 REOPEN_REVERSED_NOTE = "reopened; the link's cash-out row reversed"
 REVERSAL_DESCRIPTION = "reversal of cash-out row {id}: link reopened"
@@ -709,11 +790,55 @@ _ATTACHED_SQL = f"""
     ), 0)
 """
 
+# What the standing links of one invoice discarded: a link is credited at most what was left, so
+# its transfer can be larger than its cash-out row. _ATTACHED_SQL counts the transfers (what is
+# consumed); the cap and the "already covered" refusal read what was CREDITED, which is the
+# attached sum less this. $1 invoice id, $2 its practice id. A reopened link has no standing row.
+_DISCARDED_SQL = """
+    SELECT COALESCE(SUM(GREATEST(bt.amount_idr - c.amount_idr, 0)), 0)
+    FROM bank_transactions bt
+    JOIN weekly_cashout c ON c.linked_bank_txn_id = bt.id AND c.linked_invoice_id = $1
+     AND c.direction = 'in' AND c.type = 'invoice_payment' AND c.payment_method = 'bank_transfer'
+     AND c.reversed_by_id IS NULL
+    WHERE bt.reconciled_status = 'manual'
+      AND (bt.matched_invoice_id = $1
+           OR (bt.matched_invoice_id IS NULL AND bt.matched_practice_id = $2))
+"""
+
 # The recorded withholding of an invoice; the column is read by name so a database without it
 # (an older schema) reads 0.
 _PPH_EXPECTED_SQL = (
     "SELECT COALESCE((to_jsonb(i)->>'pph_expected_idr')::numeric, 0) FROM invoices i WHERE i.id = $1"
 )
+
+# Whether a 'payment received' email (the listener's pair, client and team) went out for a case, or
+# may have: told means "went out, or may have". A case told once is not asked about again by a link;
+# the inbox (link_asks_emails), link_recorded and the listener (linked_with_emails) all read this
+# one SQL. $1 practice id. Counted, by email_send_log.status:
+#   sent             it went out.
+#   sending          the attempt is under way, outcome unknown.
+#   retry_scheduled  the retry worker claimed a failed row: its retry is in flight (the claim marks a
+#                    whole batch before it sends the first), so the case must not read "not told".
+#   failed           with retry_after set: its retry will tell.
+#   failed, escalated, superseded
+#                    with a 'stale_sending:' reason: the stale monitor found the row left
+#                    'sending', so it most likely went out. Escalation keeps that text, and so does
+#                    a failed retry that supersedes the original (the monitor writes
+#                    'stale_sending: superseded_by_retry'): the doubt outlives the whole chain.
+# Not counted: a final failure ('failed' with no retry_after, 'escalated', both not stale), and a
+# 'superseded' original whose origin was a definite failure (its retry row speaks for it), and
+# 'skipped_idempotent'. Nobody was told by those, and a Yes link may tell. email_send_log has no
+# column linking a retry to its original: the text is the only trace.
+_PAYMENT_EMAILED_SQL = """
+    SELECT EXISTS (
+        SELECT 1 FROM email_send_log
+        WHERE practice_id = $1 AND email_type IN ('payment_client', 'payment_team')
+          AND (status IN ('sent', 'sending', 'retry_scheduled')
+               OR (status = 'failed' AND retry_after IS NOT NULL)
+               OR (status IN ('failed', 'escalated', 'superseded')
+                   AND starts_with(error_message, 'stale_sending:')))
+    )
+"""
 
 
 @dataclass
@@ -740,6 +865,8 @@ async def link_position(
     transfer_idr: Decimal,
 ) -> LinkPosition:
     attached = Decimal(await conn.fetchval(_ATTACHED_SQL, invoice_id, practice_id))
+    # What was credited, not what was received: the part a link discarded is not credited again.
+    attached -= Decimal(await conn.fetchval(_DISCARDED_SQL, invoice_id, practice_id))
     cash = await conn.fetchval(_CASH_APPLIED, practice_id)
     total = Decimal(transfer_idr) + attached
     # Non-cash: the exchange rate and bank charges are accepted, more or less, within the FX
@@ -750,6 +877,15 @@ async def link_position(
     if cash:
         # A bank link accounts for previously recorded non-cash money only.
         ceiling = Decimal(invoice_amount) - pph - cash
+    elif (
+        await conn.fetchval("SELECT payment_status FROM practices WHERE id = $1", practice_id)
+        == "paid"
+        and (Decimal(invoice_amount) - attached).to_integral_value(rounding=ROUND_FLOOR) < 1
+    ):
+        # Already covered (a case already paid): less than one whole rupiah is left to credit, so
+        # the room above the invoice is closed, the FX band included. With a whole rupiah or more
+        # left the band stays, and the link is credited at most what is left.
+        ceiling = attached
     if total > ceiling:
         return LinkPosition(
             allowed=False,
@@ -789,6 +925,170 @@ async def link_outcome(
     )
 
 
+def case_waits_for_payment(status: str | None) -> bool:
+    """Owner rule (a), one definition: a case in sending_invoice waits for its payment to start.
+
+    confirm_payment and _link_starts start a case by it, and the candidate payload (case_waits)
+    tells the page whether an old payment leaves a waiting case where it is.
+    """
+    return status == "sending_invoice"
+
+
+async def _paid_start_evidence(
+    conn: asyncpg.Connection, practice_id: int, *, lock: bool
+) -> tuple[asyncpg.Record, str] | None:
+    """A paid label alone is insufficient. Read the receipts after taking the practice lock.
+
+    Confirmation, Undo and reopening a link all serialize on this practice. Never acquire a
+    transfer lock here (those writers take the transfer first). Migration 125 makes the
+    invoice unique per practice.
+    """
+    row = await conn.fetchrow(
+        """
+        SELECT p.id, p.client_id, p.client_visible, p.client_summary, p.updated_at,
+               i.id AS invoice_id, i.invoice_number, i.amount_idr,
+               COALESCE(i.pph_expected_idr, 0) AS withheld,
+               p.paid_amount, i.paid_amount_idr
+        FROM practices p JOIN invoices i ON i.practice_id=p.id AND i.client_id=p.client_id
+        WHERE p.id=$1 AND p.status='sending_invoice' AND p.payment_status='paid'
+        """ + (" FOR UPDATE OF p FOR SHARE OF i" if lock else ""),
+        practice_id,
+    )
+    if not row or not row["invoice_number"]:
+        return None
+    # Credit only a standing confirmation (including split transfers and cash) or a
+    # standing link to this invoice. Never add the transfer again to its cash book row.
+    receipts = await conn.fetch(
+        f"""
+        SELECT w.id, w.amount_idr, w.payment_method
+        FROM weekly_cashout w
+        WHERE w.linked_practice_id=$1 AND w.linked_invoice_id=$2
+          AND w.direction='in' AND w.type='invoice_payment' AND w.reversed_by_id IS NULL
+          AND (EXISTS (
+              SELECT 1 FROM reconciliation_log r
+              WHERE r.cashout_id=w.id AND r.practice_id=$1 AND r.invoice_ids->>0=$2::bigint::text
+                AND r.bank_txn_id IS NOT DISTINCT FROM w.linked_bank_txn_id
+                AND r.amount_applied_idr=w.amount_idr AND {STANDING_CONFIRMATION_SQL}
+          ) OR EXISTS (
+              SELECT 1 FROM bank_transactions b
+              WHERE b.id=w.linked_bank_txn_id AND b.reconciled_status='manual'
+                AND b.direction='credit' AND b.matched_invoice_id=$2 AND b.matched_practice_id=$1
+          ))
+        ORDER BY w.id
+        """,
+        practice_id, row["invoice_id"],
+    )
+    amount, withheld = Decimal(row["amount_idr"] or 0), Decimal(row["withheld"])
+    if not amount.is_finite() or not withheld.is_finite() or not 0 <= withheld < amount:
+        return None
+    if not receipts or any(r["amount_idr"] <= 0 for r in receipts):
+        return None
+    credited = sum(r["amount_idr"] for r in receipts)
+    # Never stack a bank difference on top of withholding. A cash receipt is exact.
+    bank_only = all(r["payment_method"] == "bank_transfer" for r in receipts)
+    band = fx_tolerance_idr(amount) if bank_only and amount > EXACT_TOLERANCE_IDR else 0
+
+    def settled(value: Decimal) -> bool:
+        return value > 0 and (
+            abs(value - amount) <= band
+            or (withheld > 0 and value == amount - withheld)
+        )
+
+    recorded = [Decimal(row[field] or 0) for field in ("paid_amount", "paid_amount_idr")]
+    if not all(v.is_finite() and v >= 0 for v in recorded):
+        return None
+    if not settled(Decimal(credited)) or not settled(max(recorded)):
+        return None
+    # Bind confirmation to the case, invoice and exact receipts that were on the screen.
+    snapshot = (tuple(row), [tuple(r) for r in receipts])
+    return row, hashlib.sha256(repr(snapshot).encode()).hexdigest()
+
+
+async def paid_start_review(conn: asyncpg.Connection, practice_id: int) -> dict | None:
+    evidence = await _paid_start_evidence(conn, practice_id, lock=False)
+    if not evidence:
+        return None
+    row, key = evidence
+    return {
+        "practice_id": practice_id, "client_id": row["client_id"],
+        "invoice_number": row["invoice_number"], "review_key": key,
+    }
+
+
+async def start_paid_case(
+    conn: asyncpg.Connection, practice_id: int, review_key: str, actor: str
+) -> None:
+    """Advance only the case. A separate start never confirms, undoes or re-links money."""
+    async with conn.transaction():
+        evidence = await _paid_start_evidence(conn, practice_id, lock=True)
+        if not evidence or evidence[1] != review_key:
+            raise ReconcileError("The case or its payment changed. Reload the case.", "start_changed")
+        row, _ = evidence
+        await conn.execute(
+            "UPDATE practices SET status='on_process', start_date=COALESCE(start_date, CURRENT_DATE),"
+            " updated_at=now() WHERE id=$1",
+            practice_id,
+        )
+        await _record_start(conn, row, actor, paid_invoice_id=row["invoice_id"])
+
+
+async def _link_starts(
+    conn: asyncpg.Connection,
+    *,
+    practice_status: str | None,
+    invoice_id: int,
+    invoice_amount: Decimal,
+    transfer_idr: Decimal,
+    pos: LinkPosition,
+) -> bool:
+    """Owner rule (a): whether this link proves the recorded payment of a waiting case in full.
+
+    A case that waits is paid on paper only until Accounting proves the whole invoice: this
+    transfer, what is already attached and the cash cover it, net of its PPh (the recorded one,
+    else the rate the matcher reads a net transfer by), within the matcher's tolerance.
+    """
+    if not case_waits_for_payment(practice_status):
+        return False
+    pph = await conn.fetchval(
+        "SELECT pph_expected_idr FROM invoices WHERE id = $1", invoice_id
+    ) or round(Decimal(invoice_amount) * Decimal(str(PPH23_RATE)))
+    proved = Decimal(transfer_idr) + pos.attached_idr + pos.cash_idr
+    return proved >= Decimal(invoice_amount) - Decimal(pph) - EXACT_TOLERANCE_IDR
+
+
+async def link_asks_emails(
+    conn: asyncpg.Connection,
+    *,
+    practice_id: int,
+    invoice_id: int,
+    transfer_idr: int,
+    pos: LinkPosition,
+) -> bool:
+    """Whether linking `transfer_idr` to the invoice asks the 'payment received' question, read as
+    link_recorded reads it: the link is allowed, it starts a waiting case whose payment is recorded
+    (rule a), and no payment email went out for that case. `pos` is link_outcome's answer."""
+    if not pos.allowed:
+        return False
+    row = await conn.fetchrow(
+        "SELECT p.status, p.payment_status, i.amount_idr FROM practices p"
+        " JOIN invoices i ON i.practice_id = p.id WHERE p.id = $1 AND i.id = $2",
+        practice_id,
+        invoice_id,
+    )
+    if row is None or row["payment_status"] != "paid" or row["amount_idr"] is None:
+        return False
+    if not await _link_starts(
+        conn,
+        practice_status=row["status"],
+        invoice_id=invoice_id,
+        invoice_amount=Decimal(row["amount_idr"]),
+        transfer_idr=Decimal(transfer_idr),
+        pos=pos,
+    ):
+        return False
+    return not await conn.fetchval(_PAYMENT_EMAILED_SQL, practice_id)
+
+
 async def link_recorded(
     conn: asyncpg.Connection,
     *,
@@ -796,6 +1096,7 @@ async def link_recorded(
     practice_id: int,
     invoice_id: int,
     linked_by: str,
+    send_emails: bool | None = None,
 ) -> ActionResult:
     """Link an unmatched credit to the invoice of a payment already recorded.
 
@@ -805,8 +1106,13 @@ async def link_recorded(
 
     Owner rule (a): a case still in sending_invoice starts once its recorded payment is proved in
     full, as confirm_payment starts one: this transfer, what is already attached and the cash
-    cover the invoice (net of its PPh, within the matcher's tolerance). Its payment does not
-    move, so the listener sends no email. A link of one part leaves the case waiting.
+    cover the invoice (net of its PPh, within the matcher's tolerance). A link of one part leaves
+    the case waiting. Its payment does not move, so no payment email follows by itself. When no
+    'payment received' email ever went out for the case (its payment was recorded without them),
+    the link asks the question Confirm asks (owner 2026-12-06): `send_emails` True starts the case
+    and the listener sends the payment emails (LINK_EMAILS_NOTE); False, an old payment, leaves it
+    waiting, as a confirmation without emails does; None is refused (link_asks_emails), writing
+    nothing. A case already told of its payment starts with no question and no email.
 
     Locks the bank transaction first and the practice second (FOR UPDATE, the statement
     confirm_payment uses), then reads the invoice under a share lock, so its amount cannot change
@@ -855,20 +1161,29 @@ async def link_recorded(
             invoice_amount=Decimal(invoice_amount),
             transfer_idr=Decimal(bank["amount_idr"]),
         )
-        if not pos.allowed:
+        # Rounded down: the invoice is credited at most what was left to cover. The few thousand
+        # rupiah above it are the FX difference; the transfer closes (manual) all the same.
+        left = max(Decimal(invoice_amount) - pos.attached_idr - pos.cash_idr, Decimal(0))
+        credited = int(min(Decimal(bank["amount_idr"]), left.to_integral_value(rounding=ROUND_FLOOR)))
+        if not pos.allowed or credited < 1:
             raise ReconcileError(
                 f"bank transaction {bank_txn_id} would exceed the amount of invoice {invoice_id}"
             )
 
-        # Rule (a). A case that waits is paid on paper only until Accounting proves the whole
-        # invoice: the PPh is the recorded one, else the rate the matcher reads a net transfer by.
-        starts = False
-        if prac["status"] == "sending_invoice":
-            pph = await conn.fetchval(
-                "SELECT pph_expected_idr FROM invoices WHERE id = $1", invoice_id
-            ) or round(Decimal(invoice_amount) * Decimal(str(PPH23_RATE)))
-            proved = Decimal(bank["amount_idr"]) + pos.attached_idr + pos.cash_idr
-            starts = proved >= Decimal(invoice_amount) - Decimal(pph) - EXACT_TOLERANCE_IDR
+        # Rule (a), and the question it asks when nobody was told of the payment yet.
+        starts = await _link_starts(
+            conn,
+            practice_status=prac["status"],
+            invoice_id=invoice_id,
+            invoice_amount=Decimal(invoice_amount),
+            transfer_idr=Decimal(bank["amount_idr"]),
+            pos=pos,
+        )
+        asks = starts and not await conn.fetchval(_PAYMENT_EMAILED_SQL, practice_id)
+        if asks:
+            if send_emails is None:
+                raise ReconcileError(LINK_ASKS_EMAILS, "link_asks_emails")
+            starts = send_emails
 
         await conn.execute(
             """
@@ -901,7 +1216,7 @@ async def link_recorded(
             """,
             txn_date,
             _iso_week_label(txn_date),
-            bank["amount_idr"],
+            credited,
             practice_id,
             invoice_id,
             bank_txn_id,
@@ -920,7 +1235,7 @@ async def link_recorded(
             practice_id,
             cashout_id,
             linked_by,
-            LINK_NOTE,
+            LINK_EMAILS_NOTE if asks and starts else LINK_NOTE,
         )
         if starts:
             await conn.execute(
@@ -930,8 +1245,8 @@ async def link_recorded(
             )
             await _record_start(conn, prac, linked_by)
     logger.info(
-        "Reconcile link: bank_txn=%s practice=%s recon=%s started=%s",
-        bank_txn_id, practice_id, log_id, starts,
+        "Reconcile link: bank_txn=%s practice=%s recon=%s started=%s asked=%s",
+        bank_txn_id, practice_id, log_id, starts, asks,
     )
     return ActionResult(bank_txn_id, "manual", log_id)
 

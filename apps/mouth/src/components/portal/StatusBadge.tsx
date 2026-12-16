@@ -111,6 +111,17 @@ const STATUS_MAP: Record<
   offset_applied: { icon: CheckCircle, label: "Offset Applied", tone: "info" },
   waived: { icon: CheckCircle, label: "Waived", tone: "neutral" },
   repaid: { icon: CheckCircle, label: "Repaid", tone: "neutral" },
+  // Practice statuses, worded as portal_matters.py _STATUS_COPY.
+  inquiry: { icon: Clock, label: "New request", tone: "info" },
+  waiting_documents: {
+    icon: AlertTriangle,
+    label: "Waiting for documents",
+    tone: "warning",
+  },
+  in_progress: { icon: Clock, label: "In progress", tone: "info" },
+  on_process: { icon: Clock, label: "In progress", tone: "info" },
+  sending_invoice: { icon: Clock, label: "Invoice pending", tone: "info" },
+  under_review: { icon: Clock, label: "Under review", tone: "info" },
   // Default
   none: { icon: Clock, label: "None", tone: "neutral" },
 };

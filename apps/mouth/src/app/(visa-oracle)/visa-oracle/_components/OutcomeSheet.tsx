@@ -3,7 +3,9 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   CalendarClock,
   Check,
   CircleAlert,
@@ -15,17 +17,21 @@ import {
   Printer,
   Share2,
   ShieldCheck,
+  Wallet,
 } from "lucide-react";
 import {
   QUESTIONS,
   formatIsoDateForDisplay,
   questionPromptI18nKey,
+  transitionalPermitCheck,
+  transitionalPermitQuestion,
   type OracleFacts,
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
 import {
   localized,
   type LegalSupportStatus,
+  type LocalizedText,
   type OperationalAvailabilityStatus,
   type OutcomeCandidate,
   type OutcomeDuration,
@@ -37,6 +43,15 @@ import {
   type ServiceAvailabilityStatus,
 } from "../_lib/outcome-view-model";
 import { translate, type I18nKey } from "../_lib/i18n";
+import { D12VisitOption } from "./D12VisitOption";
+import {
+  EducationDocumentReview,
+  getStudyPresentation,
+} from "./EducationDocumentReview";
+import {
+  SocialActivityReview,
+  socialActivityCheck,
+} from "./SocialActivityReview";
 import {
   ACTIVITY_BOUNDARY_DECIDABLE_ANSWERS,
   depositBasisDecisivelyNotChosen,
@@ -50,6 +65,7 @@ import {
   SHAREABLE_SPONSOR_CODES,
   UNMAPPED_REASON_COPY,
   isNoPathWithoutDoors,
+  shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
 } from "../_lib/engine-adapter";
 import {
@@ -182,19 +198,24 @@ export function candidateDisplayName(code: string, name: string): string {
 function buildShareSummary(
   language: Language,
   outcome: OutcomeViewModel,
+  study: ReturnType<typeof getStudyPresentation>,
+  social: ReturnType<typeof socialActivityCheck>,
+  workHandoff: boolean,
 ): string {
   // D23 "OPTION B-STUDIO": the share text must never carry the generic
   // "needs a human, not an algorithm" headline for a Studio-only hold.
   // Likewise a dead end with no open door must not share "here’s what
   // instead".
-  const headlineKey: I18nKey = isSecondHomeStudioOnly(outcome)
-    ? ("verdict.headline.SECOND_HOME_STUDIO" as I18nKey)
-    : isNoPathWithoutDoors(outcome)
-      ? ("verdict.headline.NO_SUPPORTED_PATH_NO_DOOR" as I18nKey)
-      : (`verdict.headline.${outcome.state}` as I18nKey);
+  const headlineKey: I18nKey = workHandoff
+    ? "verdict.headline.LOCAL_PAY"
+    : isSecondHomeStudioOnly(outcome)
+      ? ("verdict.headline.SECOND_HOME_STUDIO" as I18nKey)
+      : isNoPathWithoutDoors(outcome)
+        ? ("verdict.headline.NO_SUPPORTED_PATH_NO_DOOR" as I18nKey)
+        : (`verdict.headline.${outcome.state}` as I18nKey);
   const lines = [
     translate(language, "outcome.share_title" as I18nKey),
-    translate(language, headlineKey),
+    translate(language, study.primary ? "education.review" : headlineKey),
   ];
   if (outcome.assessment?.publicId) {
     lines.push(
@@ -203,8 +224,14 @@ function buildShareSummary(
       }),
     );
   }
+  for (const item of study.items) {
+    lines.push(translate(language, item.title));
+    if (item.needsClarification)
+      lines.push(translate(language, item.clarification));
+    lines.push(translate(language, item.documents));
+  }
   if (outcome.state === "SUPPORTED_CANDIDATES") {
-    for (const candidate of outcome.candidates) {
+    for (const candidate of study.candidates) {
       const name = `${candidate.code} — ${candidateDisplayName(
         candidate.code,
         localized(candidate.name, language),
@@ -227,6 +254,10 @@ function buildShareSummary(
         timing,
       ].filter((part): part is string => part !== null);
       lines.push(parts.length > 0 ? `${name}: ${parts.join(" · ")}` : name);
+      const extension = candidate.notes?.find(
+        (note) => note.code === "D12_VISIT_EXTENSION",
+      );
+      if (extension) lines.push(localized(extension.message, language));
     }
   }
   const reasons =
@@ -248,6 +279,12 @@ function buildShareSummary(
     }
   }
   lines.push(...new Set(sponsorLines));
+  if (social) {
+    lines.push(
+      translate(language, social.heading),
+      ...social.details.map((key) => translate(language, key)),
+    );
+  }
   return lines.join("\n");
 }
 
@@ -756,6 +793,26 @@ function Price({
   );
 }
 
+// The catalogue currently supplies bilingual labels, not channel IDs. Only
+// filter an explicitly qualified row when both translations agree. Changed
+// or unfamiliar requirements stay visible regardless of their list position.
+function b1Method({ en, id }: LocalizedText) {
+  if (
+    en.startsWith("For an online application,") &&
+    id.startsWith("Untuk permohonan daring,")
+  )
+    return "online";
+  if (
+    en.startsWith("If applying and paying on arrival,") &&
+    id.startsWith("Jika mengajukan dan membayar saat kedatangan,")
+  )
+    return "arrival";
+  return null;
+}
+
+const B1_METHODS = ["online", "arrival"] as const;
+type B1Method = (typeof B1_METHODS)[number];
+
 function CandidateCard({
   language,
   candidate,
@@ -763,6 +820,7 @@ function CandidateCard({
   total,
   checkedDocs,
   onToggleDoc,
+  onReturnToPaths,
   facts,
   onEditMissingInput,
 }: {
@@ -774,9 +832,48 @@ function CandidateCard({
   total: number;
   checkedDocs: ReadonlySet<string>;
   onToggleDoc: (key: string) => void;
+  onReturnToPaths: () => void;
   facts?: OracleFacts;
   onEditMissingInput?: (questionId: string) => void;
 }) {
+  const [method, setMethod] = useState<B1Method | null>(null);
+  const hasMethods =
+    candidate.code === "B1" &&
+    B1_METHODS.every((m) =>
+      candidate.documents.some((doc) => b1Method(doc.label) === m),
+    );
+  const forMethod = (m: B1Method) =>
+    candidate.documents.filter((doc) => {
+      const applies = b1Method(doc.label);
+      return !applies || applies === m;
+    });
+  const documents =
+    hasMethods && method ? forMethod(method) : candidate.documents;
+  const progress = (items: OutcomeCandidate["documents"]) => {
+    const done = items.filter((doc) =>
+      checkedDocs.has(`${candidate.id}:${doc.id}`),
+    ).length;
+    return (
+      <span
+        key={language}
+        className="oracle-documents__progress oracle-tabular-nums oracle-no-print"
+        aria-live={hasMethods && !method ? "off" : "polite"}
+        aria-atomic="true"
+      >
+        <span aria-hidden="true">
+          {done} / {items.length}
+        </span>
+        <progress aria-hidden="true" value={done} max={items.length} />
+        <span className="oracle-sr-only">
+          {translate(language, "outcome.checked", {
+            code: candidate.code,
+            done,
+            total: items.length,
+          })}
+        </span>
+      </span>
+    );
+  };
   return (
     <article className="oracle-candidate-card">
       <header className="oracle-candidate-card__header">
@@ -791,18 +888,56 @@ function CandidateCard({
             </span>
           )}
         </div>
-        <h2 className="oracle-candidate-card__title">
+        <h2
+          className="oracle-candidate-card__title"
+          tabIndex={-1}
+          data-path-title={index}
+        >
           {candidateDisplayName(
             candidate.code,
             localized(candidate.name, language),
           )}
         </h2>
-        {candidate.tagline && (
-          <p className="oracle-question__hint">
-            {localized(candidate.tagline, language)}
-          </p>
-        )}
       </header>
+      {candidate.tagline && (
+        <p className="oracle-question__hint">
+          {localized(candidate.tagline, language)}
+        </p>
+      )}
+
+      {candidate.notes && candidate.notes.length > 0 && (
+        <div className="oracle-candidate-card__notes">
+          <ReasonList
+            language={language}
+            reasons={candidate.notes}
+            causeFacts={facts}
+            onEditMissingInput={onEditMissingInput}
+          />
+        </div>
+      )}
+
+      <div className="oracle-candidate-card__details">
+        <section>
+          {candidate.price.status === "AVAILABLE" && (
+            <h3 className="oracle-outcome__section-title">
+              <Wallet aria-hidden="true" size={18} />
+              {translate(language, "outcome.price_label")}
+            </h3>
+          )}
+          <Price
+            language={language}
+            price={candidate.price}
+            duration={candidate.duration}
+          />
+        </section>
+        <section>
+          <h3 className="oracle-outcome__section-title">
+            <CalendarClock aria-hidden="true" size={18} />
+            {translate(language, "outcome.timeline_title")}
+          </h3>
+          <Timeline language={language} timeline={candidate.timeline} />
+        </section>
+      </div>
 
       {/* ENDING-ROUND E4: axis badges + support reasons behind ONE closed
           disclosure — the prototype ending never showed a provenance wall
@@ -837,50 +972,68 @@ function CandidateCard({
         />
       </details>
 
-      {candidate.notes && candidate.notes.length > 0 && (
-        <div className="oracle-candidate-card__notes">
-          <ReasonList
-            language={language}
-            reasons={candidate.notes}
-            causeFacts={facts}
-            onEditMissingInput={onEditMissingInput}
-          />
-        </div>
-      )}
-
-      <div className="oracle-candidate-card__details">
-        <section>
-          <h3 className="oracle-outcome__section-title">
-            <CalendarClock aria-hidden="true" size={18} />
-            {translate(language, "outcome.timeline_title")}
-          </h3>
-          <Timeline language={language} timeline={candidate.timeline} />
-        </section>
-        <section>
-          {candidate.price.status === "AVAILABLE" && (
+      {candidate.documents.length === 0 &&
+        (candidate.code === "E31E" || candidate.code === "E31H") && (
+          <section>
             <h3 className="oracle-outcome__section-title">
-              {translate(language, "outcome.price_label")}
+              {translate(language, "outcome.checklist_title")}
             </h3>
-          )}
-          <Price
-            language={language}
-            price={candidate.price}
-            duration={candidate.duration}
-          />
-        </section>
-      </div>
+            <p>
+              {translate(language, "outcome.family_filing_statement")}{" "}
+              {translate(
+                language,
+                candidate.code === "E31E"
+                  ? "outcome.family_filing_child"
+                  : "outcome.family_filing_parent",
+              )}
+            </p>
+            <a
+              href={`https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${candidate.code}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {translate(language, "outcome.family_filing_source")}
+            </a>
+          </section>
+        )}
 
       {candidate.documents.length > 0 && (
-        <section>
-          <h3 className="oracle-outcome__section-title">
-            <FileCheck aria-hidden="true" size={18} />
-            {translate(language, "outcome.checklist_title")}
-          </h3>
+        <section className="oracle-documents">
+          <div className="oracle-documents__heading">
+            <h3 className="oracle-outcome__section-title">
+              <FileCheck aria-hidden="true" size={18} />
+              {translate(language, "outcome.checklist_title")}
+            </h3>
+            {!hasMethods && progress(documents)}
+          </div>
+          {hasMethods && (
+            <fieldset className="oracle-filing-method">
+              <legend>{translate(language, "outcome.b1_method")}</legend>
+              <div>
+                {B1_METHODS.map((m) => (
+                  <button
+                    type="button"
+                    key={m}
+                    aria-pressed={method === m}
+                    onClick={() => setMethod(method === m ? null : m)}
+                  >
+                    {translate(
+                      language,
+                      m === "online"
+                        ? "outcome.b1_online"
+                        : "outcome.b1_arrival",
+                    )}
+                    {(!method || method === m) && progress(forMethod(m))}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <fieldset className="oracle-checklist oracle-checklist-doc--checkable">
             <legend className="oracle-sr-only">
               {translate(language, "outcome.checklist_title")}
             </legend>
-            {candidate.documents.map((document) => {
+            {documents.map((document) => {
               const key = `${candidate.id}:${document.id}`;
               return (
                 <label key={document.id} className="oracle-checklist__item">
@@ -904,12 +1057,38 @@ function CandidateCard({
               );
             })}
           </fieldset>
+          <a
+            href={`https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${encodeURIComponent(candidate.code)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {translate(language, "outcome.family_filing_source")}
+            <ExternalLink size={16} aria-hidden="true" />
+          </a>
+        </section>
+      )}
+
+      {candidate.code === "C12" && (
+        <section>
+          <h3 className="oracle-outcome__section-title">
+            {translate(language, "outcome.c12_extension_title")}
+          </h3>
+          <p>{translate(language, "outcome.c12_extension_180")}</p>
+          <p>{translate(language, "outcome.c12_extension_60")}</p>
+          <a
+            href="https://palembang.imigrasi.go.id/web/izin-tinggal-keimigrasian/1DKlHi0TLEx9ygcs85_IKaGc7DQ-AmuBx-Yjz6XPGx4"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {translate(language, "outcome.c12_extension_source")}
+          </a>
         </section>
       )}
 
       {candidate.prohibitedActivities.length > 0 && (
         <section className="oracle-candidate__prohibited">
           <h3 className="oracle-outcome__section-title">
+            <CircleAlert aria-hidden="true" size={18} />
             {translate(language, "outcome.prohibited_title")}
           </h3>
           <ul className="oracle-reason-list">
@@ -921,8 +1100,31 @@ function CandidateCard({
           </ul>
         </section>
       )}
+      {total > 1 && (
+        <button
+          type="button"
+          className="oracle-question__back oracle-no-print"
+          onClick={onReturnToPaths}
+        >
+          <ArrowUp size={16} aria-hidden="true" />
+          {translate(language, "outcome.back_to_paths")}
+        </button>
+      )}
     </article>
   );
+}
+
+function referralPreparation(facts: OracleFacts): I18nKey {
+  switch (facts.category) {
+    case "business":
+      return "outcome.prepare_business_activity";
+    case "invest":
+      return "outcome.prepare_investment";
+    case "diaspora":
+      return "outcome.prepare_diaspora";
+    default:
+      return "outcome.prepare_activity";
+  }
 }
 
 export function OutcomeSheet({
@@ -935,12 +1137,34 @@ export function OutcomeSheet({
   handoffSlot,
 }: OutcomeSheetProps) {
   const rows = answerRows(language, facts);
+  const bridgeCheck =
+    facts.category === "other" && facts.other_purpose === "permit_transition"
+      ? transitionalPermitCheck(
+          facts,
+          outcome.provenance === "ENGINE"
+            ? new Date(outcome.assessment.effectiveAtIso)
+            : new Date(),
+        )
+      : null;
+  const bridgeQuestion = transitionalPermitQuestion(bridgeCheck, facts);
+  const channelConflict =
+    bridgeQuestion === "application_channel" &&
+    facts.application_channel === "ONSHORE_CONVERSION";
+  const noPathWithoutAlternative = isNoPathWithoutDoors(outcome);
   // Collapse repeated fallback copy only in this view. The adapter retains
   // every missing fact code for SHADOW parity; each editable row stays distinct.
+  const showWorkAssessment = shouldOfferWorkAssessment(outcome, facts);
+  // The engine keeps alternatives for a change of purpose. While the visitor
+  // is still planning paid work, keep both the switch and its pointer hidden.
+  const nextSteps = showWorkAssessment
+    ? outcome.nextSteps.filter((step) => step.id !== "see-open-door")
+    : outcome.nextSteps;
   const fallbackMessages = new Set<string>();
   const visibleMissingInputs =
     outcome.state === "NEEDS_INPUT"
       ? outcome.missingInputs.filter((input) => {
+          if (showWorkAssessment && input.questionId === "sponsor_category")
+            return false;
           if (input.questionId) return true;
           const message = localized(input.message, language);
           if (fallbackMessages.has(message)) return false;
@@ -948,6 +1172,15 @@ export function OutcomeSheet({
           return true;
         })
       : [];
+  function evidenceHint(
+    questionId: string | undefined | null,
+  ): I18nKey | undefined {
+    if (!questionId || facts[questionId] !== "unsure") return;
+    if (questionId === "remote_foreign_employment_agreement_confirmed")
+      return "outcome.check_foreign_agreement";
+    if (questionId === "family_sponsor_golden_visa_confirmed")
+      return "outcome.check_golden_permit";
+  }
   const reviewReasons =
     outcome.state === "HUMAN_REVIEW_REQUIRED" ? outcome.reviewReasons : [];
   const systemReviewReasons = reviewReasons.filter((reason) =>
@@ -972,7 +1205,33 @@ export function OutcomeSheet({
   const [shareState, setShareState] = useState<
     "idle" | "copied" | "shared" | "failed"
   >("idle");
-  const summary = buildShareSummary(language, outcome);
+  const study = getStudyPresentation(outcome, facts);
+  const visitDays = /^\d+$/.test(facts.stay_days ?? "")
+    ? Number(facts.stay_days)
+    : 0;
+  const simpleVisit =
+    outcome.provenance === "ENGINE" &&
+    outcome.conditions.length === 0 &&
+    facts.category === "tourism" &&
+    facts.in_indonesia === "no" &&
+    facts.trip_scope === "single" &&
+    facts.entry_pattern === "SINGLE" &&
+    visitDays > 0 &&
+    visitDays <= 60 &&
+    study.candidates.length === 2 &&
+    study.candidates.every(
+      (candidate) =>
+        candidate.legal.status === "SUPPORTED" &&
+        candidate.operational.status !== "TEMPORARILY_UNAVAILABLE",
+    );
+  const social = socialActivityCheck(facts);
+  const summary = buildShareSummary(
+    language,
+    outcome,
+    study,
+    social,
+    showWorkAssessment,
+  );
 
   const copySummary = async () => {
     try {
@@ -1009,6 +1268,67 @@ export function OutcomeSheet({
     });
   };
 
+  const bridgeGuidance = facts.category === "other" &&
+    facts.other_purpose === "permit_transition" && (
+      <section
+        aria-label={translate(
+          language,
+          "q.other_purpose.opt.permit_transition",
+        )}
+      >
+        {bridgeCheck && (
+          <p>
+            {translate(
+              language,
+              channelConflict ? "bridge.channel_conflict" : bridgeCheck,
+            )}
+          </p>
+        )}
+        {noPathWithoutAlternative &&
+          bridgeQuestion &&
+          facts[bridgeQuestion] !== undefined &&
+          onEditMissingInput && (
+            <button
+              type="button"
+              className="oracle-confirmation__edit"
+              onClick={() => onEditMissingInput(bridgeQuestion)}
+            >
+              {translate(language, "outcome.review_named_answer", {
+                question: translate(
+                  language,
+                  questionPromptI18nKey(
+                    QUESTIONS[bridgeQuestion],
+                    facts,
+                  ) as I18nKey,
+                ),
+              })}
+            </button>
+          )}
+        <p>{translate(language, "bridge.documents")}</p>
+        <ul className="oracle-source-list">
+          <li>
+            <a
+              href="https://depok.imigrasi.go.id/direktorat-jenderal-imigrasi-berlakukan-bridging-visa/"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {translate(language, "bridge.source")}{" "}
+              <ExternalLink aria-hidden="true" size={14} />
+            </a>
+          </li>
+        </ul>
+      </section>
+    );
+
+  const outcomeRootRef = useRef<HTMLDivElement>(null);
+  function focusPath(target: "link" | "title", index: number) {
+    const element = outcomeRootRef.current?.querySelector<HTMLElement>(
+      `[data-path-${target}="${index}"]`,
+    );
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView?.({ block: "start" });
+  }
+
   // F1 fix (ORACLE-PROD-20260927 delta, gate finding 1): a closed
   // `<details>` hides its content through the browser's own UA "details
   // content" slot, not through each child's `display` — the print CSS
@@ -1021,7 +1341,6 @@ export function OutcomeSheet({
   // opened itself, so a disclosure the visitor already had open stays
   // open. React never controls `open` here (no `open` prop on either
   // `<details>`), so mutating the DOM property directly is safe.
-  const outcomeRootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const root = outcomeRootRef.current;
     if (!root) return;
@@ -1087,6 +1406,120 @@ export function OutcomeSheet({
           </section>
         )}
 
+      {showWorkAssessment && (
+        <section>
+          {(!facts.sponsor_category || facts.sponsor_category === "unsure") && (
+            <p>{translate(language, "q.sponsor_category.work")}</p>
+          )}
+          {onSelectCategory && (
+            <button
+              type="button"
+              className="oracle-option-card oracle-submit"
+              onClick={() => onSelectCategory("work")}
+            >
+              {translate(language, "q.category.opt.work")}
+              <ArrowRight size={18} aria-hidden="true" />
+            </button>
+          )}
+        </section>
+      )}
+
+      {outcome.state === "NO_SUPPORTED_PATH" && (
+        <section>
+          {noPathWithoutAlternative && bridgeGuidance}
+          {noPathWithoutAlternative && social && (
+            <SocialActivityReview language={language} check={social} />
+          )}
+          {noPathWithoutAlternative &&
+            !bridgeGuidance &&
+            !social &&
+            outcome.noPathReasons.some(
+              (reason) => reason.code === "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH",
+            ) && <p>{translate(language, referralPreparation(facts))}</p>}
+          {!showWorkAssessment && !noPathWithoutAlternative && (
+            <p>{translate(language, "outcome.no_path_body")}</p>
+          )}
+          {/* ENDING-ROUND E5 (extended): `noPathReasons` is built by the SAME
+              `reason()`/`reasonMessage()` pipeline as a candidate's support
+              reasons (engine-adapter.ts) and falls back to the identical raw
+              "Verified reason: CODE" text for an unmapped code — verified on
+              screen (a live NO_SUPPORTED_PATH render showed "Verified
+              reason: NO_SUPPORTED_PATH"). Same filter, same reason. */}
+          <ReasonList
+            language={language}
+            reasons={outcome.noPathReasons}
+            causeFacts={facts}
+            onEditMissingInput={onEditMissingInput}
+            variant="no_path"
+          />
+          {social && !noPathWithoutAlternative && (
+            <SocialActivityReview language={language} check={social} />
+          )}
+          {!showWorkAssessment && outcome.alternatives.length > 0 && (
+            <>
+              <h2 className="oracle-outcome__section-title">
+                {translate(language, "outcome.alternatives_title")}
+              </h2>
+              <p>{translate(language, "outcome.alternatives_intro")}</p>
+              <ul className="oracle-action-list oracle-no-print">
+                {outcome.alternatives.map((alternative) => {
+                  // The product code is the headline when the door names one:
+                  // "Tourist Visit Visa (C1)" is the answer a dead end owes
+                  // the visitor, and the tile name alone never was.
+                  const title = alternative.productName
+                    ? localized(alternative.productName, language)
+                    : translate(
+                        language,
+                        `q.category.opt.${alternative.category}` as I18nKey,
+                      );
+                  const body = alternative.message
+                    ? localized(alternative.message, language)
+                    : undefined;
+                  const key = `${alternative.category}:${alternative.productCode ?? ""}`;
+                  // A door nothing answerable opens is a SENTENCE, never a
+                  // button: the button would restart an interview that ends
+                  // in exactly the same place.
+                  // `oracle.css` is READ-ONLY by ruling, so the two-line
+                  // shape (product name, then why that door is open) is set
+                  // inline here rather than by a new class.
+                  const lines = (
+                    <span>
+                      <strong>{title}</strong>
+                      {body && (
+                        <span
+                          style={{ display: "block", marginTop: "0.35rem" }}
+                        >
+                          {body}
+                        </span>
+                      )}
+                    </span>
+                  );
+                  if (alternative.actionable === false) {
+                    return (
+                      <li key={key} style={{ padding: "0.5rem 0" }}>
+                        {lines}
+                      </li>
+                    );
+                  }
+                  return (
+                    <li key={key}>
+                      <button
+                        type="button"
+                        className="oracle-option-card"
+                        onClick={() => onSelectCategory?.(alternative.category)}
+                      >
+                        {lines}
+                        <ArrowRight aria-hidden="true" size={18} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+
       {/* Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6, R-SEQ): `notices[]`
           rendered with the verdict, never behind a disclosure glyph — one
           section shared by every state that can carry a condition, since
@@ -1128,42 +1561,58 @@ export function OutcomeSheet({
         </section>
       )}
 
-      {outcome.state === "NEEDS_INPUT" && (
-        <section>
-          <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
-          <ul className="oracle-action-list">
-            {visibleMissingInputs.map((input) => (
-              <li key={input.code}>
-                <span>{localized(input.message, language)}</span>
-                {/* A never-asked question is ANSWERED, not edited: the
+      {outcome.state === "NEEDS_INPUT" &&
+        (!showWorkAssessment || visibleMissingInputs.length > 0) && (
+          <section>
+            <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
+            <ul className="oracle-action-list">
+              {visibleMissingInputs.map((input) => {
+                const hint = evidenceHint(input.questionId);
+                return (
+                  <li key={input.code}>
+                    <span>
+                      {hint
+                        ? translate(language, hint)
+                        : localized(input.message, language)}
+                    </span>
+                    {/* A never-asked question is ANSWERED, not edited: the
                     interview appends it and keeps everything already
                     given. An already-asked one keeps the pre-existing
                     Edit, which truncates back to it. Never both. */}
-                {input.questionId &&
-                  (input.followUp
-                    ? onAskMissingInput && (
-                        <button
-                          type="button"
-                          className="oracle-confirmation__edit"
-                          onClick={() => onAskMissingInput(input.questionId!)}
-                        >
-                          {translate(language, "outcome.answer_missing_input")}
-                        </button>
-                      )
-                    : onEditMissingInput && (
-                        <button
-                          type="button"
-                          className="oracle-confirmation__edit"
-                          onClick={() => onEditMissingInput(input.questionId!)}
-                        >
-                          {translate(language, "confirmation.edit")}
-                        </button>
-                      ))}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+                    {input.questionId &&
+                      !hint &&
+                      (input.followUp
+                        ? onAskMissingInput && (
+                            <button
+                              type="button"
+                              className="oracle-confirmation__edit"
+                              onClick={() =>
+                                onAskMissingInput(input.questionId!)
+                              }
+                            >
+                              {translate(
+                                language,
+                                "outcome.answer_missing_input",
+                              )}
+                            </button>
+                          )
+                        : onEditMissingInput && (
+                            <button
+                              type="button"
+                              className="oracle-confirmation__edit"
+                              onClick={() =>
+                                onEditMissingInput(input.questionId!)
+                              }
+                            >
+                              {translate(language, "confirmation.edit")}
+                            </button>
+                          ))}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
 
       {outcome.state === "HUMAN_REVIEW_REQUIRED" && (
         <section>
@@ -1236,87 +1685,6 @@ export function OutcomeSheet({
         </section>
       )}
 
-      {outcome.state === "NO_SUPPORTED_PATH" && (
-        <section>
-          <p>{translate(language, "outcome.no_path_body")}</p>
-          {/* ENDING-ROUND E5 (extended): `noPathReasons` is built by the SAME
-              `reason()`/`reasonMessage()` pipeline as a candidate's support
-              reasons (engine-adapter.ts) and falls back to the identical raw
-              "Verified reason: CODE" text for an unmapped code — verified on
-              screen (a live NO_SUPPORTED_PATH render showed "Verified
-              reason: NO_SUPPORTED_PATH"). Same filter, same reason. */}
-          <ReasonList
-            language={language}
-            reasons={outcome.noPathReasons}
-            causeFacts={facts}
-            onEditMissingInput={onEditMissingInput}
-            variant="no_path"
-          />
-          {outcome.alternatives.length > 0 && (
-            <>
-              <h2 className="oracle-outcome__section-title">
-                {translate(language, "outcome.alternatives_title")}
-              </h2>
-              <p>{translate(language, "outcome.alternatives_intro")}</p>
-              <ul className="oracle-action-list oracle-no-print">
-                {outcome.alternatives.map((alternative) => {
-                  // The product code is the headline when the door names one:
-                  // "Tourist Visit Visa (C1)" is the answer a dead end owes
-                  // the visitor, and the tile name alone never was.
-                  const title = alternative.productName
-                    ? localized(alternative.productName, language)
-                    : translate(
-                        language,
-                        `q.category.opt.${alternative.category}` as I18nKey,
-                      );
-                  const body = alternative.message
-                    ? localized(alternative.message, language)
-                    : undefined;
-                  const key = `${alternative.category}:${alternative.productCode ?? ""}`;
-                  // A door nothing answerable opens is a SENTENCE, never a
-                  // button: the button would restart an interview that ends
-                  // in exactly the same place.
-                  // `oracle.css` is READ-ONLY by ruling, so the two-line
-                  // shape (product name, then why that door is open) is set
-                  // inline here rather than by a new class.
-                  const lines = (
-                    <span>
-                      <strong>{title}</strong>
-                      {body && (
-                        <span
-                          style={{ display: "block", marginTop: "0.35rem" }}
-                        >
-                          {body}
-                        </span>
-                      )}
-                    </span>
-                  );
-                  if (alternative.actionable === false) {
-                    return (
-                      <li key={key} style={{ padding: "0.5rem 0" }}>
-                        {lines}
-                      </li>
-                    );
-                  }
-                  return (
-                    <li key={key}>
-                      <button
-                        type="button"
-                        className="oracle-option-card"
-                        onClick={() => onSelectCategory?.(alternative.category)}
-                      >
-                        {lines}
-                        <ArrowRight aria-hidden="true" size={18} />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-
       {outcome.state === "TEMPORARILY_UNAVAILABLE" && (
         <section>
           <p>{localized(outcome.outage.message, language)}</p>
@@ -1331,7 +1699,13 @@ export function OutcomeSheet({
         </section>
       )}
 
-      {outcome.state === "SUPPORTED_CANDIDATES" && (
+      {!noPathWithoutAlternative && bridgeGuidance}
+      <EducationDocumentReview language={language} presentation={study} />
+
+      {social && outcome.state !== "NO_SUPPORTED_PATH" && (
+        <SocialActivityReview language={language} check={social} />
+      )}
+      {outcome.state === "SUPPORTED_CANDIDATES" && !study.primary && (
         <section aria-labelledby="oracle-supported-paths-title">
           <h2
             id="oracle-supported-paths-title"
@@ -1339,16 +1713,59 @@ export function OutcomeSheet({
           >
             {translate(language, "outcome.supported_paths" as I18nKey)}
           </h2>
+          {study.candidates.length > 1 && (
+            <nav
+              className="oracle-path-links oracle-no-print"
+              aria-labelledby="oracle-supported-paths-title"
+            >
+              {study.candidates.map((candidate, index) => (
+                <button
+                  key={candidate.id}
+                  type="button"
+                  data-path-link={index}
+                  aria-label={translate(language, "outcome.jump_to", {
+                    code: candidate.code,
+                  })}
+                  onClick={() => focusPath("title", index)}
+                >
+                  {candidate.code} <ArrowDown size={16} aria-hidden="true" />
+                </button>
+              ))}
+            </nav>
+          )}
+          {study.candidates.some((candidate) => candidate.code === "B1") &&
+            study.candidates.some((candidate) => candidate.code === "C1") &&
+            (simpleVisit ? (
+              <p>
+                <strong>
+                  {translate(language, "outcome.visit_length", {
+                    days: visitDays,
+                  })}
+                </strong>{" "}
+                {translate(language, "outcome.short_comparison")}
+              </p>
+            ) : (
+              <p>
+                {translate(language, "outcome.b1_c1_comparison", {
+                  duration: /^\d+$/.test(facts.stay_days ?? "")
+                    ? translate(language, "outcome.visit_duration", {
+                        days: facts.stay_days,
+                      })
+                    : "",
+                })}
+              </p>
+            ))}
           <div className="oracle-candidate-list">
-            {outcome.candidates.map((candidate, index) => (
+            {study.candidates.map((candidate, index) => (
               <CandidateCard
                 key={candidate.id}
                 language={language}
                 candidate={candidate}
                 index={index}
-                total={outcome.candidates.length}
+                total={study.candidates.length}
                 checkedDocs={checkedDocs}
                 onToggleDoc={toggleDoc}
+                onReturnToPaths={() => focusPath("link", index)}
                 facts={facts}
                 onEditMissingInput={onEditMissingInput}
               />
@@ -1357,24 +1774,36 @@ export function OutcomeSheet({
         </section>
       )}
 
-      <section>
-        <h2 className="oracle-outcome__section-title">
-          {translate(language, "outcome.next_steps_title")}
-        </h2>
-        <ol className="oracle-next-steps">
-          {outcome.nextSteps.map((step, index) => (
-            <li key={step.id}>
-              <span className="oracle-next-steps__index oracle-tabular-nums">
-                {index + 1}
-              </span>
-              <span>
-                <strong>{localized(step.title, language)}</strong>
-                {step.body && <small>{localized(step.body, language)}</small>}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </section>
+      {outcome.provenance === "ENGINE" &&
+        outcome.state === "SUPPORTED_CANDIDATES" &&
+        !outcome.candidates.some((candidate) => candidate.code === "D12") && (
+          <D12VisitOption
+            language={language}
+            facts={facts}
+            onSelectCategory={onSelectCategory}
+          />
+        )}
+
+      {!study.primary && (
+        <section>
+          <h2 className="oracle-outcome__section-title">
+            {translate(language, "outcome.next_steps_title")}
+          </h2>
+          <ol className="oracle-next-steps">
+            {nextSteps.map((step, index) => (
+              <li key={step.id}>
+                <span className="oracle-next-steps__index oracle-tabular-nums">
+                  {index + 1}
+                </span>
+                <span>
+                  <strong>{localized(step.title, language)}</strong>
+                  {step.body && <small>{localized(step.body, language)}</small>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
 
       {handoffSlot && (
         <div className="oracle-handoff-slot oracle-no-print">{handoffSlot}</div>
@@ -1446,7 +1875,7 @@ export function OutcomeSheet({
                     generic sentence, with the question named in it. */}
                 {assumption.message
                   ? localized(assumption.message, language)
-                  : assumptionDisplay(language, assumption.questionId)}
+                  : assumptionDisplay(language, assumption.questionId, facts)}
               </li>
             ))}
           </ul>

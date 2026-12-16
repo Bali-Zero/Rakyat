@@ -47,6 +47,10 @@ class _FakeDrive:
     async def delete_file(self, **kwargs: Any) -> None:
         self.calls.append(f"delete_file:{kwargs.get('permanent')}")
 
+    async def get_item_scope(self, **kwargs: Any) -> dict[str, Any]:
+        # A My Drive item: no driveId.
+        return {"id": kwargs.get("file_id"), "name": "F", "parents": ["MYROOT"]}
+
 
 @pytest.fixture
 def harness(monkeypatch):

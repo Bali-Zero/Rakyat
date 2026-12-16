@@ -3,7 +3,13 @@
  * Coverage: 100% - All functions, branches, and edge cases
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import DashboardPage from "../page";
@@ -118,6 +124,7 @@ describe("DashboardPage - Unit Tests", () => {
     isZero: false,
     isLoading: false,
     isError: false,
+    hasData: true,
     error: null,
     totalUnread: 4,
     isHealthy: true,
@@ -195,6 +202,7 @@ describe("DashboardPage - Unit Tests", () => {
     vi.mocked(useDashboardData).mockReturnValue(
       mockUseDashboardData({
         isError: true,
+        hasData: false,
         error: new Error("API Error"),
       }),
     );
@@ -205,6 +213,58 @@ describe("DashboardPage - Unit Tests", () => {
     await waitFor(() => {
       expect(screen.getByText("Dashboard Error")).toBeInTheDocument();
     });
+  });
+
+  it("keeps the desk mounted when a refresh fails and data is already loaded", async () => {
+    const refetch = vi.fn();
+    vi.mocked(useDashboardData).mockReturnValue(
+      mockUseDashboardData({
+        isError: true,
+        hasData: true,
+        error: new Error("blip"),
+        refetch,
+      }),
+    );
+
+    render(<DashboardPage />, { wrapper: createWrapper() });
+
+    expect(
+      await screen.findByTestId("dashboard-news-carousel"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Today")).toBeInTheDocument();
+    expect(screen.queryByText("Dashboard Error")).toBeNull();
+    expect(
+      screen.getByText(/Could not refresh the desk\. Showing the last loaded/),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByTestId("dashboard-refresh-failed")).getByRole(
+        "button",
+        { name: "Retry" },
+      ),
+    );
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no stale line when nothing failed", async () => {
+    render(<DashboardPage />, { wrapper: createWrapper() });
+    await screen.findByTestId("dashboard-news-carousel");
+    expect(screen.queryByTestId("dashboard-refresh-failed")).toBeNull();
+  });
+
+  it("shows the error masthead when the first load failed (no data yet)", async () => {
+    vi.mocked(useDashboardData).mockReturnValue(
+      mockUseDashboardData({
+        isError: true,
+        hasData: false,
+        error: new Error("down"),
+      }),
+    );
+
+    render(<DashboardPage />, { wrapper: createWrapper() });
+
+    expect(await screen.findByText("Dashboard Error")).toBeInTheDocument();
+    expect(screen.queryByTestId("dashboard-news-carousel")).toBeNull();
+    expect(screen.queryByTestId("dashboard-refresh-failed")).toBeNull();
   });
 
   it("should display zero-only widgets for zero user", async () => {

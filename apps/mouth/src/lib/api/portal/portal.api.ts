@@ -9,6 +9,7 @@ import type {
   PortalDashboard,
   VisaInfo,
   PortalCompany,
+  CompanyLicense,
   TaxOverview,
   TaxObligation,
   PortalDocument,
@@ -32,7 +33,10 @@ import type {
   NotificationsResponse,
   DashboardSummary,
   PortalMatter,
+  PortalStay,
   PortalMatterDetail,
+  PortalVideoGuidesResponse,
+  PortalVideoPlayPayload,
 } from "./portal.types";
 import type { TimelineResponse } from "../types/timeline.types";
 
@@ -123,6 +127,23 @@ function normalizeMessagesResponse(
   };
 }
 
+type RawCompanyDetail = Omit<PortalCompany, "licenses"> & {
+  licenses?: Array<CompanyLicense & { expiry_date?: string | null }>;
+};
+
+// The router renames the company fields; license keys arrive in snake_case.
+function normalizeCompanyDetail(raw: RawCompanyDetail): PortalCompany {
+  return {
+    ...raw,
+    licenses: Array.isArray(raw.licenses)
+      ? raw.licenses.map((license) => ({
+          ...license,
+          expiryDate: license.expiryDate ?? license.expiry_date ?? null,
+        }))
+      : raw.licenses,
+  };
+}
+
 /** The stored profile plus the contact fields filed as change requests. */
 export type ProfileUpdateResult = PortalProfile & {
   contactChangeRequested: string[];
@@ -153,6 +174,17 @@ export class PortalApi {
     return this.client.request<{ matters: PortalMatter[] }>(
       "/api/portal/matters",
       { method: "GET" },
+    );
+  }
+
+  /** The client tells us the entry day in Indonesia; staff confirm it. `entryDate` is the input's own YYYY-MM-DD. */
+  async proposeEntryDay(
+    matterId: number,
+    entryDate: string,
+  ): Promise<{ stay: PortalStay | null }> {
+    return this.client.request<{ stay: PortalStay | null }>(
+      `/api/portal/matters/${matterId}/entry-day`,
+      { method: "POST", body: JSON.stringify({ entry_date: entryDate }) },
     );
   }
 
@@ -339,9 +371,10 @@ export class PortalApi {
 
   async getCompanyDetail(companyId: number): Promise<PortalCompany> {
     const response = await this.client.request<
-      PortalApiResponse<PortalCompany>
+      PortalApiResponse<RawCompanyDetail>
     >(`/api/portal/company/${companyId}`, { method: "GET" });
-    return response.data!;
+    const data = response.data!;
+    return data && normalizeCompanyDetail(data);
   }
 
   async setPrimaryCompany(companyId: number): Promise<void> {
@@ -758,5 +791,26 @@ export class PortalApi {
       "/api/portal/notifications/read-all",
       { method: "POST" },
     );
+  }
+
+  // ============================================================================
+  // Video Guides (Private R2 Presigned Explainers)
+  // ============================================================================
+
+  async getVideoGuides(category?: string): Promise<PortalVideoGuidesResponse> {
+    const query = category ? `?category=${encodeURIComponent(category)}` : "";
+    const response = await this.client.request<
+      PortalApiResponse<PortalVideoGuidesResponse>
+    >(`/api/portal/media/guides${query}`, { method: "GET" });
+    return response.data!;
+  }
+
+  async getVideoGuidePlay(videoId: string): Promise<PortalVideoPlayPayload> {
+    const response = await this.client.request<
+      PortalApiResponse<PortalVideoPlayPayload>
+    >(`/api/portal/media/guides/${encodeURIComponent(videoId)}/play`, {
+      method: "GET",
+    });
+    return response.data!;
   }
 }

@@ -312,3 +312,20 @@ async def test_alert_window_edges_and_created_cutoff(renv: Env, monkeypatch) -> 
     assert dec not in [x["id"] for x in (await alert("2026-12-02T12:00:00"))["practices"]]
     out = await alert("2026-12-06T00:00:00")
     assert out == {"bonus_month": None, "proofs_until": None, "practices": []}
+
+
+@pytest.mark.asyncio
+async def test_a_practice_a_manual_bonus_already_paid_is_not_reminded(renv: Env) -> None:
+    pool = renv.pool
+    pid = await _practice(pool)
+    assert pid in await _ids(pool)
+    paid_by = await pool.fetchval(
+        "INSERT INTO hr_bonus_ledger (employee_id, practice_type_code, amount_idr, status, awarded_at, source,"
+        " reason) VALUES (2, 'manual', 100000, 'paid', '2026-10-15 04:00+00', 'manual', 'why') RETURNING id"
+    )
+    await pool.execute(
+        "INSERT INTO hr_practice_bonus_settlements (practice_id, bonus_id, reason) VALUES ($1, $2, 'paid')",
+        pid,
+        paid_by,
+    )
+    assert pid not in await _ids(pool)

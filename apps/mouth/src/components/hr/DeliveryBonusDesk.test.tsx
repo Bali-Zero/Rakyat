@@ -376,6 +376,49 @@ describe("DeliveryBonusDesk", () => {
     expect(screen.getByText("Synthetic filing")).not.toBeVisible();
     expect(mocks.request).toHaveBeenCalledTimes(1);
   });
+  it("names a delivery a manual bonus already paid", async () => {
+    const sample = desk();
+    mocks.request.mockResolvedValue({
+      sentSub: "employee-a",
+      data: {
+        ...sample,
+        recent: [
+          {
+            ...sample.recent[0],
+            practice_id: 52,
+            service: "Bridging visa",
+            amount_idr: 0,
+            status: "settled",
+          },
+        ],
+      },
+    });
+    render(<DeliveryBonusDesk />);
+    expect(await screen.findByText("Paid by a manual bonus")).toBeVisible();
+  });
+  it("promises no bonus for a next case a manual bonus already paid", async () => {
+    const sample = desk();
+    mocks.request.mockResolvedValue({
+      sentSub: "employee-a",
+      data: {
+        ...sample,
+        next_case: {
+          practice_id: 53,
+          service: "Bridging visa",
+          amount_idr: 100000,
+          already_earned: false,
+          settled: true,
+        },
+      },
+    });
+    render(<DeliveryBonusDesk />);
+    expect(
+      await screen.findByText(
+        "No bonus · a manual bonus already paid this work",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Potential bonus/)).toBeNull();
+  });
   it("names a forfeited and a no-bonus delivery and a next case that will forfeit", async () => {
     const sample = desk();
     const forfeited = {

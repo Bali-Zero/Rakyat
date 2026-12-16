@@ -26,8 +26,13 @@ async def list_cashout(
     limit: int = 200,
     month: date | None = None,
     since: date | None = None,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Return weekly_cashout rows, newest first, optionally filtered.
+
+    ``offset`` (default 0, changes nothing for existing callers) skips that many
+    rows of the same stable order, so a caller can page through every row of an unchanged
+    population (see ``list_bank_transactions`` for what a write between pages does).
 
     Mirrors Asya's sheet: each invoice_payment row carries the price
     decomposition (pnbp/urgent/rptka_imta/margin/final_price).
@@ -63,6 +68,9 @@ async def list_cashout(
     query_parts.append(month_condition("wc.movement_date", month, params, since))
     query_parts.append(f" ORDER BY wc.movement_date DESC, wc.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
+    if offset:
+        query_parts.append(f" OFFSET ${len(params) + 1}")
+        params.append(offset)
 
     rows = await conn.fetch("".join(query_parts), *params)
     result = [dict(r) for r in rows]
@@ -78,6 +86,7 @@ def _not_an_ignore_note() -> tuple[str, ...]:
 
     return (
         rs.LINK_NOTE,
+        rs.LINK_EMAILS_NOTE,
         rs.REOPEN_NOTE,
         rs.REOPEN_REVERSED_NOTE,
         rs.UNDO_NOTE,
@@ -95,8 +104,17 @@ async def list_bank_transactions(
     limit: int = 200,
     month: date | None = None,
     since: date | None = None,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Return bank_transactions, newest first, optionally filtered by status."""
+    """Return bank_transactions, newest first, optionally filtered by status.
+
+    ``offset`` (default 0, changes nothing for existing callers) skips that many rows of the
+    total order (txn_date DESC, id DESC). While the matching rows do not change, pages are
+    disjoint and contiguous. A write between two pages (a row deleted, or one that leaves
+    the filter) shifts the rows after it, and a page can then skip a row the caller has not
+    seen; a new row can make a page repeat one. A gap-free read under writes needs a cursor
+    or a snapshot, which this offset does not give.
+    """
     query_parts = [
         """
         WITH page AS (
@@ -117,6 +135,8 @@ async def list_bank_transactions(
     query_parts.append(month_condition("bt.txn_date", month, params, since))
     query_parts.append(f" ORDER BY bt.txn_date DESC, bt.id DESC LIMIT ${len(params) + 1}")
     params.append(limit)
+    query_parts.append(f" OFFSET ${len(params) + 1}")
+    params.append(offset)
     params.append(list(_NOT_AN_IGNORE_NOTE))
     query_parts.append(
         f"""
@@ -143,6 +163,75 @@ async def list_bank_transactions(
     return [dict(r) for r in rows]
 
 
+async def count_bank_transactions(
+    conn: asyncpg.Connection,
+    *,
+    reconciled_status: str | None = None,
+    month: date | None = None,
+    since: date | None = None,
+) -> int:
+    """How many rows ``list_bank_transactions`` can reach with the same filters, all pages."""
+    query = "SELECT count(*) FROM bank_transactions bt WHERE 1=1"
+    params: list[Any] = []
+    if reconciled_status:
+        params.append(reconciled_status)
+        query += f" AND bt.reconciled_status = ${len(params)}"
+    query += month_condition("bt.txn_date", month, params, since)
+    return int(await conn.fetchval(query, *params))
+
+
+async def count_cashout(
+    conn: asyncpg.Connection,
+    *,
+    week_label: str | None = None,
+    type_filter: str | None = None,
+    month: date | None = None,
+    since: date | None = None,
+) -> int:
+    """How many rows ``list_cashout`` can reach with the same filters, all pages."""
+    query = "SELECT count(*) FROM weekly_cashout wc WHERE wc.reversed_by_id IS NULL"
+    params: list[Any] = []
+    if week_label:
+        params.append(week_label)
+        query += f" AND wc.week_label = ${len(params)}"
+    if type_filter:
+        params.append(type_filter)
+        query += f" AND wc.type = ${len(params)}"
+    query += month_condition("wc.movement_date", month, params, since)
+    return int(await conn.fetchval(query, *params))
+
+
+# A note the system wrote on cash book rows it added itself is not words for the accountant:
+# migration 374 added the cash book rows of the transfers linked before PR 553 with this one.
+# The stored text stays as it is (it is the only mark of the rows 374 added); the export
+# leaves it out, as the Cash book's Note column does since PR 1725.
+SYSTEM_NOTES: frozenset[str] = frozenset({"older link, added to the cash-out by migration 374"})
+
+
+def _export_note(row: dict[str, Any]) -> str:
+    note = str(row.get("description") or "")
+    return "" if note in SYSTEM_NOTES else note
+
+
+# The PROCESS cell says what the row is in words, as the Cash book's Process column does on
+# screen since PR 1739 (processOf in the accounting page): the category, else the service of
+# the linked case, else the stored type in words, never the type itself ("invoice_payment").
+# On screen a worksheet row with no category says it with its badge; the sheet has no badge,
+# so its cell says "Worksheet".
+def _export_process(row: dict[str, Any]) -> str:
+    category = str(row.get("category") or "")
+    if category:
+        return category
+    service = str(row.get("service_name") or "")
+    if service:
+        return service
+    kind = str(row.get("type") or "")
+    if kind == "cashout_worksheet":
+        return "Worksheet"
+    words = kind.replace("_", " ")
+    return words[:1].upper() + words[1:]
+
+
 # Header row for the Google Sheets export — mirrors Asya's "Weekly Cashout"
 # sheet column order. Kept here (data layer) so the router stays thin.
 EXPORT_HEADERS: list[str] = [
@@ -159,28 +248,40 @@ EXPORT_HEADERS: list[str] = [
 ]
 
 
+# A Sheets cell written with USER_ENTERED is parsed as a formula when its text starts
+# with one of these; a leading single quote makes it literal text (the quote itself is
+# not displayed). Names come partly from the public GARUDA funnel, so every text cell is
+# neutralised. The amount columns are numbers and are never passed through this.
+_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _text_cell(value: str) -> str:
+    return "'" + value if value.startswith(_FORMULA_TRIGGERS) else value
+
+
 def build_export_rows(rows: list[dict[str, Any]]) -> list[list[str]]:
     """Format cashout rows into a 2D string matrix for Google Sheets.
 
     Returns the header row followed by one row per cashout entry, in Asya's
     column order. All values are strings (Sheets API expects str cells);
     amounts are plain integer rupiah without separators so USER_ENTERED keeps
-    them numeric in the sheet.
+    them numeric in the sheet. A text cell (DATE, WEEK, NAME, PROCESS, NOTE)
+    starting with = + - @ tab or CR gets a leading ' so it is never a formula.
     """
     out: list[list[str]] = [list(EXPORT_HEADERS)]
     for r in rows:
         out.append(
             [
-                str(r.get("movement_date") or ""),
-                str(r.get("week_label") or ""),
-                str(r.get("client_name") or r.get("counterparty") or ""),
-                str(r.get("category") or r.get("type") or ""),
+                _text_cell(str(r.get("movement_date") or "")),
+                _text_cell(str(r.get("week_label") or "")),
+                _text_cell(str(r.get("client_name") or r.get("counterparty") or "")),
+                _text_cell(_export_process(r)),
                 str(int(r.get("pnbp_idr") or 0)),
                 str(int(r.get("urgent_idr") or 0)),
                 str(int(r.get("rptka_imta_idr") or 0)),
                 str(int(r.get("margin_idr") or 0)),
                 str(int(r.get("final_price_idr") or r.get("amount_idr") or 0)),
-                str(r.get("description") or ""),
+                _text_cell(_export_note(r)),
             ]
         )
     return out

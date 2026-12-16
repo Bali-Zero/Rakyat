@@ -132,6 +132,43 @@ class TestConvertStagingToEnrichedArticle:
         assert len(result) <= 301
         assert result[-2] != " "
 
+    @pytest.mark.parametrize(
+        "cited",
+        [
+            "The rule is set out in Law No. 4 of 2026",
+            "Aturan ini tercantum dalam Peraturan Pemerintah Nomor. 28 Tahun 2025",
+            "La regola è nella Legge n. 6 del 2023",
+            "The notice cites Regulation No. PER-11/PJ/2025",
+            "The limit follows from Art. 33 of the Investment Law",
+        ],
+    )
+    def test_summary_never_stops_between_an_abbreviation_and_its_number(self, cited: str) -> None:
+        from backend.app.routers.intel_scraper import _summary_from_content
+
+        opening = "Indonesia has new rules."
+        long_sentence = f"{cited} {'and it reaches every company ' * 8}too."
+
+        assert _summary_from_content(f"{opening} {long_sentence}", limit=150) == opening
+        assert _summary_from_content(f"{cited}. {long_sentence}", limit=150) == f"{cited}."
+
+    def test_summary_still_ends_a_sentence_at_a_plain_full_stop(self) -> None:
+        from backend.app.routers.intel_scraper import _summary_from_content
+
+        content = f"Can a foreigner own the land? No. The law forbids it. {'More text ' * 20}."
+
+        assert (
+            _summary_from_content(content, limit=60)
+            == "Can a foreigner own the land? No. The law forbids it."
+        )
+        assert _summary_from_content(content, limit=35) == "Can a foreigner own the land? No."
+
+    def test_truncated_summary_never_stops_at_a_number_abbreviation(self) -> None:
+        from backend.app.routers.intel_scraper import _summary_from_content
+
+        content = "The new business codes come from Law No. 4 of 2026 and apply to every company."
+
+        assert _summary_from_content(content, limit=42) == "The new business codes come from Law…"
+
     def test_fallback_summary_with_only_headings_is_empty(self) -> None:
         from backend.app.routers.intel_scraper import convert_staging_to_enriched_article
 
@@ -744,7 +781,9 @@ class TestIngestIntelToQdrant:
         mock_embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 1536)
 
         mock_qdrant = MagicMock()
-        mock_qdrant.upsert_documents = AsyncMock(return_value=None)
+        mock_qdrant.upsert_documents = AsyncMock(
+            return_value={"success": True, "documents_added": 1}
+        )
 
         with (
             patch("backend.app.routers.intel_scraper.staging_service") as mock_svc,
@@ -762,6 +801,54 @@ class TestIngestIntelToQdrant:
             }
             result = await ingest_intel_to_qdrant("item-1", "news")
         assert result is True
+
+    @pytest.mark.asyncio
+    async def test_a_given_item_is_ingested_without_reading_the_file(self) -> None:
+        from backend.app.routers.intel_scraper import ingest_intel_to_qdrant
+
+        mock_embedder = MagicMock()
+        mock_embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 8)
+        mock_qdrant = MagicMock()
+        mock_qdrant.upsert_documents = AsyncMock(return_value={"success": True})
+
+        with (
+            patch("backend.app.routers.intel_scraper.staging_service") as mock_svc,
+            patch("backend.app.routers.intel_scraper.INTEL_COLLECTIONS", {"news": "intel_news"}),
+            patch("backend.app.routers.intel_scraper.get_embedder", return_value=mock_embedder),
+            patch("backend.app.routers.intel_scraper.QdrantClient", return_value=mock_qdrant),
+        ):
+            mock_svc.load_staging_item.return_value = {"title": "FILE", "content": "FILE"}
+            result = await ingest_intel_to_qdrant(
+                "item-1", "news", item={"title": "SNAPSHOT", "content": "SNAP"}
+            )
+        assert result is True
+        mock_svc.load_staging_item.assert_not_called()
+        assert mock_qdrant.upsert_documents.await_args.kwargs["chunks"] == ["SNAPSHOT\n\nSNAP"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "upsert_result",
+        [None, {"success": False, "error": "HTTP 400"}, {"documents_added": 1}, "ok"],
+    )
+    async def test_an_upsert_that_does_not_report_success_is_a_failed_ingest(
+        self, upsert_result
+    ) -> None:
+        from backend.app.routers.intel_scraper import ingest_intel_to_qdrant
+
+        mock_embedder = MagicMock()
+        mock_embedder.generate_single_embedding = AsyncMock(return_value=[0.1] * 1536)
+        mock_qdrant = MagicMock()
+        mock_qdrant.upsert_documents = AsyncMock(return_value=upsert_result)
+
+        with (
+            patch("backend.app.routers.intel_scraper.staging_service") as mock_svc,
+            patch("backend.app.routers.intel_scraper.INTEL_COLLECTIONS", {"news": "intel_news"}),
+            patch("backend.app.routers.intel_scraper.get_embedder", return_value=mock_embedder),
+            patch("backend.app.routers.intel_scraper.QdrantClient", return_value=mock_qdrant),
+        ):
+            mock_svc.load_staging_item.return_value = {"title": "T", "content": "C"}
+            result = await ingest_intel_to_qdrant("item-1", "news")
+        assert result is False
 
     @pytest.mark.asyncio
     async def test_qdrant_exception(self) -> None:
@@ -1301,7 +1388,9 @@ class TestPublishStagingItem:
             call.args[0]: call.args for call in connection.execute.await_args_list
         }
         news_args = next(
-            args for statement, args in calls_by_statement.items() if "INSERT INTO news_items" in statement
+            args
+            for statement, args in calls_by_statement.items()
+            if "INSERT INTO news_items" in statement
         )
         queue_args = next(
             args
@@ -1318,7 +1407,70 @@ class TestPublishStagingItem:
         assert "WHERE NOT EXISTS (SELECT 1 FROM news_items WHERE slug = $2)" in news_args[0]
 
     @pytest.mark.asyncio
-    async def test_internal_publish_without_pool_keeps_returning_successfully(self, tmp_path) -> None:
+    @pytest.mark.parametrize(
+        ("category", "recorded"), [("visas", "immigration"), ("living", "lifestyle")]
+    )
+    async def test_publish_writes_the_routed_category_to_news_items(
+        self, tmp_path, category: str, recorded: str
+    ) -> None:
+        from backend.app.routers.intel_scraper import publish_staging_item_internal
+
+        item_id = "news_20260903_173409_3446a476"
+        cover_dir = tmp_path / "covers"
+        cover_dir.mkdir()
+        image_output = BytesIO()
+        Image.new("RGB", (2100, 900), color="navy").save(image_output, format="PNG")
+        (cover_dir / f"{item_id}.png").write_bytes(image_output.getvalue())
+        staging_data = {
+            "title": "A synthetic bulletin about a harbour fee",
+            "content": "## Summary\nUpdate.\n## Facts\nDetails.\n## Bali Zero Take\nImpact.\n## Next Steps\nAct.",
+            "category": category,
+            "relevance_score": 80,
+            "cover_image": f"covers/{item_id}.png",
+        }
+        publish_response = SimpleNamespace(
+            success=True,
+            article_url="https://balizero.com/news/example",
+            commit_sha="abc123",
+            mdx_path="apps/mouth/src/content/articles/news/example.mdx",
+            pull_request_number=1,
+            auto_merge_enabled=True,
+            image_path="/static/news/example.jpg",
+        )
+        pool, connection = self._fake_pool()
+
+        with (
+            patch("backend.app.routers.intel_scraper.staging_service") as mock_staging,
+            patch("backend.app.routers.intel_scraper.intel_user_actions_total") as mock_metric,
+            patch(
+                "backend.app.routers.intel_scraper.ingest_intel_to_qdrant",
+                new=AsyncMock(return_value=True),
+            ),
+            patch("backend.app.routers.intel_scraper.invalidate_cache", new=AsyncMock()),
+            patch(
+                "backend.app.routers.article_composer.publish_article_internal",
+                new=AsyncMock(return_value=publish_response),
+            ),
+        ):
+            mock_staging.load_staging_item.return_value = staging_data
+            mock_staging.get_staging_dir.return_value = tmp_path
+            mock_metric.labels.return_value.inc = MagicMock()
+
+            await publish_staging_item_internal(
+                "news", item_id, actor="test", allow_generated_cover=False, pool=pool
+            )
+
+        (news_args,) = [
+            call.args
+            for call in connection.execute.await_args_list
+            if "INSERT INTO news_items" in call.args[0]
+        ]
+        assert news_args[7] == recorded
+
+    @pytest.mark.asyncio
+    async def test_internal_publish_without_pool_keeps_returning_successfully(
+        self, tmp_path
+    ) -> None:
         from backend.app.routers.intel_scraper import publish_staging_item_internal
 
         _unused_pool, connection = self._fake_pool()
@@ -1448,15 +1600,11 @@ class TestPublishStagingItem:
             mock_stg.save_staging_item.return_value = None
             mock_metric.labels.return_value.inc = MagicMock()
 
-            result = await publish_staging_item_internal(
-                "news", "item-1", actor="test"
-            )
+            result = await publish_staging_item_internal("news", "item-1", actor="test")
 
             assert result["success"] is False
             assert result["github_published"] is False
-            assert (
-                "Cause: Failed to look up publication pull request: 301" in result["message"]
-            )
+            assert "Cause: Failed to look up publication pull request: 301" in result["message"]
 
     @pytest.mark.asyncio
     async def test_github_publish_exception_appends_cause(self, monkeypatch) -> None:
@@ -1490,9 +1638,7 @@ class TestPublishStagingItem:
             mock_stg.save_staging_item.return_value = None
             mock_metric.labels.return_value.inc = MagicMock()
 
-            result = await publish_staging_item_internal(
-                "news", "item-1", actor="test"
-            )
+            result = await publish_staging_item_internal("news", "item-1", actor="test")
 
             assert result["success"] is False
             assert "Cause: RuntimeError: boom" in result["message"]
@@ -1509,3 +1655,34 @@ class TestModuleConstants:
 
         assert router is not None
         assert router.tags == ["intel-scraper"]
+
+
+# ---------------------------------------------------------------------------
+# Helper: _news_items_category
+# ---------------------------------------------------------------------------
+
+
+class TestNewsItemsCategory:
+    @pytest.mark.parametrize(
+        ("category", "expected"),
+        [
+            ("visas", "immigration"),
+            ("living", "lifestyle"),
+            ("news", "business"),
+            ("business", "business"),
+            ("property", "property"),
+            ("tax", "tax"),
+            ("immigration", "immigration"),
+            ("lifestyle", "lifestyle"),
+        ],
+    )
+    def test_editor_values_map_to_db_set(self, category: str, expected: str) -> None:
+        from backend.app.routers.intel_scraper import _news_items_category
+
+        assert _news_items_category(category) == expected
+
+    @pytest.mark.parametrize("category", ["visa", "tech-blog", "", "UNKNOWN"])
+    def test_unknown_value_falls_back_to_business(self, category: str) -> None:
+        from backend.app.routers.intel_scraper import _news_items_category
+
+        assert _news_items_category(category) == "business"

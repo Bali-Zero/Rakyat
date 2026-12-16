@@ -1,14 +1,26 @@
 import { Loader2 } from "lucide-react";
 import type { DoneTodayResponse } from "@/lib/api/workspace/accounting.api";
-import type { DoneTodayStatus, DoneTodayUndo } from "./DoneTodaySection";
-import { DoneTodayList } from "./DoneTodaySection";
+import type {
+  DoneDayNav,
+  DoneTodayStatus,
+  DoneTodayUndo,
+} from "./DoneTodaySection";
+import { DoneTodayList, dayInWords } from "./DoneTodaySection";
 import { CalmArt, DayOneArt } from "./CcArt";
 import { CcGlyph, CC_PRIMARY, CC_SECONDARY } from "./CcGlyph";
 import { ccDayDate } from "./ccFormat";
 import type { BankDateState } from "./useBankDate";
+import { BANK_STATEMENT_FORMATS } from "./BankStatementUpload";
 
 export type CentreView =
-  "done" | "agent" | "loading" | "failed" | "dayone" | "calm" | "work";
+  | "done"
+  | "agent"
+  | "loading"
+  | "failed"
+  | "dayone"
+  | "companyEmpty"
+  | "calm"
+  | "work";
 
 const EMPTY_CARD =
   "mt-5 flex h-[470px] flex-col items-center justify-center rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] text-[var(--cc-tx-2)]";
@@ -17,31 +29,39 @@ export function ReconciliationBody({
   view,
   work,
   bankDate,
+  hasPartialExport,
   done,
   doneStatus,
   doneUnavailable,
   linkedIgnored,
   agent = null,
+  companyEmpty,
   onRetryInbox,
   onRetryDone,
   onShowDone,
   onUpload,
   undo,
+  dayNav,
 }: {
   view: CentreView;
   work: React.ReactNode;
   bankDate: BankDateState;
+  hasPartialExport?: boolean;
   done: DoneTodayResponse | null;
   doneStatus: DoneTodayStatus;
   doneUnavailable: boolean;
   linkedIgnored: React.ReactNode;
   /** The agent's tab, shown when its tab is active. */
   agent?: React.ReactNode;
+  /** The company filter emptied the list while other companies still wait: its name and how many wait there. */
+  companyEmpty?: { name: string | null; waiting: number };
   onRetryInbox: () => void;
   onRetryDone: () => void;
   onShowDone: () => void;
   onUpload: () => void;
   undo?: DoneTodayUndo;
+  /** The day control of the Done tab; its list shows `done` for the day it names. */
+  dayNav?: DoneDayNav;
 }) {
   if (view === "work") return work;
   if (view === "agent") return agent;
@@ -49,7 +69,7 @@ export function ReconciliationBody({
     return (
       <div className={EMPTY_CARD}>
         <p className="flex items-center">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading inbox…
+          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading your to-do list…
         </p>
       </div>
     );
@@ -57,7 +77,7 @@ export function ReconciliationBody({
   if (view === "failed") {
     return (
       <div className={EMPTY_CARD}>
-        <p>Could not load the inbox.</p>
+        <p>Could not load your to-do list.</p>
         <button
           type="button"
           className={`${CC_SECONDARY} mt-3`}
@@ -87,8 +107,8 @@ export function ReconciliationBody({
           <ol className="mt-[26px] flex flex-col gap-4">
             {[
               [
-                "Export the statement from CIMB",
-                "In CIMB business banking, export the account statement as CSV.",
+                "Export the statement from the bank",
+                "In the bank's internet banking, export the account statement.",
               ],
               ["Upload the file here", "Uploading pays nothing."],
               [
@@ -112,11 +132,11 @@ export function ReconciliationBody({
           </ol>
           <div className="mt-auto flex items-center gap-[18px]">
             <button type="button" className={CC_PRIMARY} onClick={onUpload}>
-              <CcGlyph name="upload" className="h-4 w-4" /> Upload CIMB
+              <CcGlyph name="upload" className="h-4 w-4" /> Upload bank
               statement
             </button>
-            <p className="text-sm text-[var(--cc-tx-2)]">
-              a .csv file exported from CIMB
+            <p className="max-w-[340px] text-sm text-[var(--cc-tx-2)]">
+              {BANK_STATEMENT_FORMATS}
             </p>
           </div>
         </div>
@@ -129,16 +149,40 @@ export function ReconciliationBody({
         data-testid="cc-done"
         className="cc-done mt-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] px-7 py-[26px] text-[var(--cc-tx)]"
       >
-        <h2 className="text-xl font-semibold">Done today</h2>
+        <h2 className="text-xl font-semibold">
+          {dayNav && dayNav.day !== null
+            ? `Done on ${dayInWords(dayNav.day)}`
+            : "Done today"}
+        </h2>
         <DoneTodayList
           data={done}
           status={doneStatus}
           onRetry={onRetryDone}
           undo={undo}
+          dayNav={dayNav}
         />
         <div className="mt-6 border-t border-[var(--cc-hair)] pt-6">
           {linkedIgnored}
         </div>
+      </div>
+    );
+  }
+  if (view === "companyEmpty") {
+    const waiting = companyEmpty?.waiting ?? 0;
+    return (
+      <div
+        data-testid="cc-company-empty"
+        className={`${EMPTY_CARD} text-center`}
+      >
+        <CalmArt />
+        <h2 className="mt-[26px] font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-[var(--cc-tx)]">
+          Nothing waiting for {companyEmpty?.name ?? "this company"}
+        </h2>
+        <p className="mt-2 text-base">
+          {waiting === 1
+            ? "1 transfer waits in another company."
+            : `${waiting} transfers wait in other companies.`}
+        </p>
       </div>
     );
   }
@@ -147,13 +191,15 @@ export function ReconciliationBody({
     <div data-testid="cc-calm" className={`${EMPTY_CARD} text-center`}>
       <CalmArt />
       <h2 className="mt-[26px] font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-[var(--cc-tx)]">
-        All done for today
+        {hasPartialExport ? "No uploaded transfers waiting" : "All done for today"}
       </h2>
       <p className="mt-2 text-base">
         {handled !== undefined &&
           `${handled} transfer${handled === 1 ? "" : "s"} handled. `}
         {bankDate.status === "ok" &&
-          `Bank data is in through ${ccDayDate(bankDate.date)}.`}
+          (hasPartialExport
+            ? `Includes partial exports. Latest transaction on ${ccDayDate(bankDate.date)}.`
+            : `Bank data is in through ${ccDayDate(bankDate.date)}.`)}
       </p>
       {!doneUnavailable && (
         <button
@@ -180,10 +226,10 @@ export function ReconciliationMore({
         className="flex h-20 items-center gap-4 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] px-6"
       >
         <span className="flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--cc-wash)] text-[var(--cc-tx-2)]">
-          <CcGlyph name="out" className="h-[18px] w-[18px]" />
+          <CcGlyph name="book" className="h-[18px] w-[18px]" />
         </span>
         <p className="text-sm font-semibold text-[var(--cc-tx-2)]">
-          Cash-out register
+          Cash book
         </p>
         <button
           type="button"

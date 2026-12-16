@@ -40,10 +40,10 @@ relatedArticles:
   - "oss-registration-guide"
 tableOfContents: true
 seoTitle: "PT PMA Registration Indonesia 2026 | Step by Step"
-seoDescription: "Register a PT PMA in Indonesia: complete step-by-step guide with documents, timeline (4-8 weeks), costs, and process from notary deed to NIB issuance."
+seoDescription: "Register a PT PMA in Indonesia: complete step-by-step guide with documents, timeline (4-8 weeks, Bali Zero estimate, excluding bank account and KITAS), costs, and process from notary deed to NIB issuance."
 aiOptimization:
   primaryQuestion: "How do I register a PT PMA (foreign company) in Indonesia?"
-  answerSnippet: "PT PMA registration takes 4-8 weeks: company name reservation (1-3 days), notary deed (3-5 days), AHU approval (5-7 days), NPWP (2-3 days), OSS/NIB (1-3 days), bank account (2-4 weeks). Bali Zero setup fee: IDR 25,000,000 (excl. IDR 5,000,000 Virtual Office if needed). Required: 2+ shareholders, director, commissioner."
+  answerSnippet: "PT PMA registration takes 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS): company name reservation (1-3 days), notary deed (3-5 days), AHU approval (5-7 days), NPWP (2-3 days), OSS/NIB (1-3 days). Bank account opening (2-4 weeks) is separate and not counted in this total. Bali Zero setup fee: IDR 25,000,000 (excl. IDR 5,000,000 Virtual Office if needed). Required: 2+ shareholders, director, commissioner."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "AHU Kemenkumham"
@@ -54,7 +54,7 @@ aiOptimization:
       name: "PT PMA (Perseroan Terbatas Penanaman Modal Asing)"
 faq:
   - question: "How long does PT PMA registration take?"
-    answer: "Total: 4-8 weeks. Breakdown: name reservation (1-3 days), notary deed (3-5 days), AHU/Kemenkumham approval (5-7 days), NPWP tax registration (2-3 days), OSS/NIB (1-3 days), bank account (2-4 weeks). Delays common during holiday periods."
+    answer: "Total: 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS). Main steps: name reservation (1-3 days), notary deed (3-5 days), AHU/Kemenkumham approval (5-7 days), NPWP tax registration (2-3 days), OSS/NIB (1-3 days). Bank account opening (2-4 weeks) is separate and not counted in this total. Delays common during holiday periods."
   - question: "What documents do I need to register a PT PMA?"
     answer: "Shareholder passports, director/commissioner KITAS or passport, company address proof, chosen KBLI codes, investment plan, and capital structure. For corporate shareholders: company documents, board resolution, and power of attorney."
   - question: "Can I register a PT PMA without being in Indonesia?"
@@ -79,7 +79,7 @@ ogImage: "/static/insights/business/foreign-company-incorporation-steps.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "fr"
-source_sha256: "84e5abc8fb320d4ef13dc1d2ee438a5cc463b3f7985b08efa1be2eb928e9f5f4"
+source_sha256: "8ac7d541ecf266face7da27ba94fd2b2393e615dbd8eb3141c67a269a96c1d80"
 ---
 
 import {
@@ -90,9 +90,9 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Comment enregistrer une PT PMA en Indonesia : Étape par étape 2026
+# Comment enregistrer une PT PMA en Indonésie : Étape par étape 2026
 
-L'enregistrement d'une PT PMA (Perseroan Terbatas Penanaman Modal Asing) est le moyen standard pour les étrangers d'établir une entité commerciale légale en Indonesia. Voici exactement comment procéder.
+L'enregistrement d'une PT PMA (Perseroan Terbatas Penanaman Modal Asing) est le moyen standard pour les étrangers d'établir une entité commerciale légale en Indonésie. Voici exactement comment procéder.
 
 <InfoCard
   variant="danger"
@@ -112,7 +112,7 @@ d'entreprise. [Lire le mandat de conformité complet des PT PMA
 
 | Aspect                 | Détails                       |
 | ---------------------- | ----------------------------- |
-| **Délai**              | 4-8 semaines                                                            |
+| **Délai**              | 4-8 semaines (estimation Bali Zero, hors compte bancaire et KITAS)       |
 | **Investissement Min** | > 10 milliards IDR par KBLI 5 chiffres (hors terrains et bâtiments)     |
 | **Capital Versé Min**  | 2,5 milliards IDR par société (Règl. BKPM 5/2025 Art. 26)               |
 | **Actionnaires Min**   | 2 (peuvent être étrangers)    |
@@ -126,7 +126,7 @@ d'entreprise. [Lire le mandat de conformité complet des PT PMA
 <JourneyMap
   title="Parcours d'enregistrement d'une PT PMA"
   description="Processus complet étape par étape, du début à l'opération"
-  estimatedTotal="4-8 weeks"
+  estimatedTotal="4-8 semaines (estimation Bali Zero, hors compte bancaire et KITAS)"
   steps={[
     {
       id: "planning",
@@ -264,7 +264,7 @@ d'entreprise. [Lire le mandat de conformité complet des PT PMA
     {
       id: "passport",
       label: "Copies de passeport (tous les actionnaires)",
-      description: "Scans couleur, valides plus de 18 mois",
+      description: "Scans couleur",
       required: true,
       category: "identity",
     },
@@ -334,13 +334,13 @@ d'entreprise. [Lire le mandat de conformité complet des PT PMA
       label: "Enregistrement de la société",
       type: "select",
       options: [
-        { value: "pma", label: "Création nouvelle PT PMA — SSOT Bali Zero (25M IDR)" }
+        { value: "pma", label: "Création nouvelle PT PMA — SSOT Bali Zero (Rp 25.000.000)" }
       ],
       defaultValue: "pma"
     },
     {
       id: "vo",
-      label: "Inclure un bureau virtuel ? (5M IDR — vérifier l'éligibilité KBLI à Bali)",
+      label: "Inclure un bureau virtuel ? (Rp 5.000.000 — vérifier l'éligibilité KBLI à Bali)",
       type: "checkbox",
       defaultValue: false
     },
@@ -350,8 +350,8 @@ d'entreprise. [Lire le mandat de conformité complet des PT PMA
       type: "select",
       options: [
         { value: "none", label: "Aucun / Plus tard" },
-        { value: "offshore", label: "Offshore E28A (17M IDR)" },
-        { value: "onshore", label: "Onshore E28A (19M IDR)" }
+        { value: "offshore", label: "Offshore E28A (Rp 17.000.000)" },
+        { value: "onshore", label: "Onshore E28A (Rp 19.000.000)" }
       ],
       defaultValue: "none"
     }
@@ -393,7 +393,7 @@ d'entreprise. [Lire le mandat de conformité complet des PT PMA
   1. **KBLI en premier** : Choisissez des codes KBLI ouverts aux étrangers avant de rédiger l'acte
   2. **Planifiez le capital** : Déposez 2,5 Mrd IDR par société et structurez > 10 Mrd IDR d'investissement (hors terrains/bâtiments)
   3. **Utilisez des professionnels** : Des contrôles KBLI et de zonage évitent des révisions coûteuses de l'Akta
-  4. **Délai** : Prévoyez 6 à 8 semaines de bout en bout
+  4. **Délai** : Prévoyez 4 à 8 semaines (estimation Bali Zero, hors compte bancaire et KITAS)
   5. **Présence du directeur** : Peut être requise pour ouvrir le compte bancaire local de la société
 </InfoCard>
 
@@ -414,7 +414,7 @@ L'acte, les licences et le numéro fiscal font partie de notre service aux entre
     "Puis-je enregistrer une PT PMA à distance ?",
     "Que faire si je n'ai pas 10 milliards IDR ?",
     "Comment choisir le nom de ma société ?",
-    "Dois-je être en Indonesia ?",
+    "Dois-je être en Indonésie ?",
   ]}
 />
 
@@ -447,4 +447,4 @@ Conformément au **Règlement BKPM n° 5/2025 (Article 26)** et aux directives a
 - [Exigences de capital pour les PT PMA](/insights/business/pt-pma-capital-requirements)
 - [Explication du NIB](/insights/business/nib-explained)
 - [Guide d'enregistrement OSS](/insights/business/oss-registration-guide)
-- [Démarrer une entreprise en Indonesia](/insights/business/starting-a-business-in-indonesia-complete-guide)
+- [Démarrer une entreprise en Indonésie](/insights/business/starting-a-business-in-indonesia-complete-guide)

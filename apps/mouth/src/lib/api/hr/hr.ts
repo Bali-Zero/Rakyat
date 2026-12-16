@@ -45,6 +45,7 @@ function qs(
 
 // Capabilities — the server's own answer; no allowlist lives in the browser.
 export interface HrCapabilities {
+  impact_view?: boolean;
   hr_admin: boolean;
   accounting_admin: boolean;
   has_employee_record: boolean;
@@ -187,6 +188,13 @@ export const getMyHrOverview = (): Promise<
   CredentialedResponse<MyHrOverview>
 > => api.requestWithCredential<MyHrOverview>(`${BASE}/me/overview`);
 
+// "Your HR folder" — STAFF_CARD.md C15. The listing names the bearer it was read for
+// (`team_member_id`) and the page binds it to the session (SESSION.md S4). An item's file
+// is opened through kita's own route (`/api/hr/me/folder/<id>/file`), never through Drive.
+export type HrFolder = components["schemas"]["HrFolder"];
+export const getMyHrFolder = (): Promise<CredentialedResponse<HrFolder>> =>
+  api.requestWithCredential<HrFolder>(`${BASE}/me/folder`);
+
 // People console (read side) — the roster and one person's overview. Both answers
 // name the bearer they were read for (`viewer_team_member_id`) and the page binds them
 // to the session (src/lib/auth/SESSION.md S4), so both read through requestWithCredential.
@@ -268,8 +276,10 @@ export const getMyDashboard = () =>
   api.get<PersonalDashboard>(`${BASE}/my-dashboard`);
 
 // Employees
-export const listEmployees = () =>
-  api.get<{ employees: HREmployee[]; count: number }>(`${BASE}/employees`);
+export const listEmployees = (opts?: { includeInactive?: boolean }) =>
+  api.get<{ employees: HREmployee[]; count: number }>(
+    `${BASE}/employees${opts?.includeInactive ? "?include_inactive=true" : ""}`,
+  );
 export const getEmployee = (id: number) =>
   api.get<HREmployee>(`${BASE}/employees/${id}`);
 export const upsertEmployee = (data: EmployeeCreatePayload) =>
@@ -300,7 +310,8 @@ export const approveBonus = (id: number) =>
     `${BASE}/bonuses/${id}/approve`,
     {},
   );
-/** HR-admin only. Starts pending; 409 when that payroll month is already locked. */
+/** HR-admin only. Starts pending; 409 when that payroll month is already locked.
+ * A resent client_request_id returns the first bonus instead of duplicating it. */
 export const createManualBonus = (data: ManualBonusPayload) =>
   api.post<{ success: boolean; bonus: Bonus }>(`${BASE}/bonuses`, data);
 export const rejectBonus = (id: number, note?: string) =>

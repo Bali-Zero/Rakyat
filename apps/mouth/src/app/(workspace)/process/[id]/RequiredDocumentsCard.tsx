@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, memo } from "react";
+import { useEffect, useId, useRef, useState, memo } from "react";
+import Link from "next/link";
 import {
   FileText,
   Plus,
@@ -45,20 +46,31 @@ import { UPLOAD_ACCEPT, isAllowedUploadMime } from "@/lib/vault/uploadLimits";
 import styles from "./RequiredDocumentsCard.module.css";
 import {
   CardDocumentOffer,
+  CompanyConfirmedSlot,
+  CompanyPaperOption,
+  CompanyProposalGroup,
+  ReuseProposal,
   RequiredDocument,
+  WaitingSlot,
   DocumentRequestCreate,
   DocumentRequestState,
   DocumentStatus,
   PracticeDocumentRequest,
+  RequiredDocumentUpdate,
   SituationQuestion,
   DOCUMENT_TYPE_OPTIONS,
 } from "@/lib/types/required-documents";
 import { CaseQuestions } from "./CaseQuestions";
 
+const NO_CARD_SENTENCE =
+  "No card for this service: the list below is what you asked for.";
+
 interface RequiredDocumentsCardProps {
   readOnly?: boolean;
   practiceId: number;
   onDocumentsChanged?: () => void;
+  /** Called once each time the backend accepted an answer about the case. */
+  onSituationAnswered?: () => void;
   /** Staff can put a file into a pending or rejected slot (absent means false). */
   staffUpload?: boolean;
   /** The approved Kita look (absent means the legacy look). */
@@ -67,6 +79,11 @@ interface RequiredDocumentsCardProps {
   clientName?: string;
   /** True when the client's portal does not list this practice's slots. */
   portalHidden?: boolean;
+  /** A number the page raises when something outside the card changed what it offers (the
+   * subject company). Each rise reads the documents again, quietly; the first value reads nothing. */
+  refreshToken?: number;
+  /** True for a Custom practice: no service card, the list is what was asked for. */
+  noCard?: boolean;
 }
 
 // Status Badge Component
@@ -295,6 +312,292 @@ function offerErrorMessage(err: unknown): string {
   return "The document was not added. Try again.";
 }
 
+function reuseErrorMessage(err: unknown): string {
+  const code = offerErrorCode(err);
+  if (code === "proposal_changed") return "This proposal changed. Look again.";
+  if (code === "practice_closed")
+    return "This practice is closed: no document can be added.";
+  if (code === "no_card")
+    return "The card of this service changed. The list is being refreshed.";
+  if (err instanceof ApiError && err.status === 403)
+    return "You cannot change documents on this practice.";
+  if (err instanceof ApiError && err.status === 404)
+    return "This practice is no longer available.";
+  return "Could not save. Try again.";
+}
+
+const INTAKE_ORIGIN = {
+  whatsapp: "WhatsApp",
+  drive: "Drive",
+  intake: "an intake document",
+} as const;
+
+function reuseOrigin(proposal: ReuseProposal): string {
+  return proposal.source === "case"
+    ? (proposal.from_service ?? "another practice of this client")
+    : INTAKE_ORIGIN[proposal.source];
+}
+
+/** A paper proposed on the row of the slot it would fill: verified in the case, or taken in by intake. */
+function ReuseProposalLine({
+  proposal,
+  cockpit,
+  canDecide,
+  decidingSlot,
+  decision,
+  onDecision,
+}: {
+  proposal: ReuseProposal;
+  cockpit: boolean;
+  canDecide: boolean;
+  decidingSlot: number | null;
+  decision: "confirm" | "decline" | null;
+  onDecision: (
+    proposal: ReuseProposal,
+    decision: "confirm" | "decline",
+  ) => void;
+}) {
+  const active = decidingSlot === proposal.slot_id;
+  const cx = (quiet: string, utility: string) => (cockpit ? quiet : utility);
+  return (
+    <div
+      className={cx(
+        styles.reuse,
+        "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]",
+      )}
+      data-testid="reuse-proposal"
+    >
+      <span>{`Proposed by Kita · from ${reuseOrigin(proposal)}${proposal.file_name !== null ? ` · ${proposal.file_name}` : ""}`}</span>
+      {canDecide && (
+        <div className={cx(styles.reuseActions, "flex flex-wrap gap-2 mt-2")}>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="reuse-confirm"
+            disabled={decidingSlot !== null}
+            aria-busy={active && decision === "confirm" ? true : undefined}
+            aria-label={`${active && decision === "confirm" ? "Using" : "Use"} the proposed ${proposal.document_label}`}
+            onClick={() => onDecision(proposal, "confirm")}
+          >
+            {active && decision === "confirm" ? "Using…" : "Use it"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="reuse-decline"
+            disabled={decidingSlot !== null}
+            aria-busy={active && decision === "decline" ? true : undefined}
+            aria-label={`${active && decision === "decline" ? "Declining" : "Decline"} the proposed ${proposal.document_label}`}
+            onClick={() => onDecision(proposal, "decline")}
+          >
+            {active && decision === "decline" ? "Declining…" : "Not this one"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const COMPANY_PAPER_LABELS: Record<string, string> = {
+  akta_pendirian: "Deed of establishment",
+  akta_perubahan: "Deed of amendment",
+  nib: "NIB",
+  npwp: "NPWP",
+  sk_decree: "Establishment decree",
+  sk_menhumkam: "Establishment decree",
+};
+
+/** A readable name for a company paper type; an unknown type shows its key, never nothing. */
+function companyPaperLabel(type: string | null): string {
+  if (type === null || type === "") return "Company paper";
+  return COMPANY_PAPER_LABELS[type] ?? type;
+}
+
+function companyPaperText(option: CompanyPaperOption): string {
+  return [
+    companyPaperLabel(option.company_document_type),
+    option.file_name,
+    option.fiscal_year !== null ? `FY ${option.fiscal_year}` : null,
+    option.expiry_date ? `expires ${option.expiry_date}` : null,
+  ]
+    .filter((part): part is string => !!part)
+    .join(" · ");
+}
+
+/**
+ * The papers typed on the practice's subject company, offered for a slot. Nothing is chosen for
+ * the person: with several papers the buttons wait until one is picked, and then act on that one.
+ */
+function CompanyProposalLine({
+  group,
+  cockpit,
+  canDecide,
+  decidingSlot,
+  decision,
+  onDecision,
+}: {
+  group: CompanyProposalGroup;
+  cockpit: boolean;
+  canDecide: boolean;
+  decidingSlot: number | null;
+  decision: "confirm" | "decline" | null;
+  onDecision: (
+    group: CompanyProposalGroup,
+    paper: number,
+    decision: "confirm" | "decline",
+  ) => void;
+}) {
+  const selectId = useId();
+  const [picked, setPicked] = useState("");
+  const cx = (quiet: string, utility: string) => (cockpit ? quiet : utility);
+  const single = group.options.length === 1 && group.total === 1;
+  // A choice that is no longer among the options (the list was read again) is the placeholder
+  const chosen = single
+    ? group.options[0]
+    : group.options.find((o) => String(o.company_document_id) === picked);
+  const active = decidingSlot === group.slot_id;
+  const act = (choice: "confirm" | "decline") =>
+    chosen && onDecision(group, chosen.company_document_id, choice);
+  return (
+    <div
+      className={cx(
+        styles.reuse,
+        "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]",
+      )}
+      data-testid="company-proposal"
+    >
+      {single ? (
+        <span>{`Proposed by Kita · from the company file · ${companyPaperText(group.options[0])}`}</span>
+      ) : !canDecide ? (
+        <span>{`Proposed by Kita · from the company file · ${group.total} papers to pick from`}</span>
+      ) : (
+        <>
+          <label htmlFor={selectId}>
+            {"Proposed by Kita · from the company file · pick the paper"}
+          </label>
+          <select
+            id={selectId}
+            data-testid="company-paper-select"
+            className={cx(
+              styles.reuseSelect,
+              "mt-1 block w-full max-w-md rounded-md border bg-background px-2 py-1 text-xs",
+            )}
+            value={chosen ? picked : ""}
+            disabled={decidingSlot !== null}
+            onChange={(event) => setPicked(event.target.value)}
+          >
+            <option value="">Choose a paper</option>
+            {group.options.map((o) => (
+              <option
+                key={o.company_document_id}
+                value={String(o.company_document_id)}
+              >
+                {companyPaperText(o)}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+      {canDecide && !single && group.total > group.options.length && (
+        <div>{`Showing the newest ${group.options.length} of ${group.total}.`}</div>
+      )}
+      {group.amendments.length > 0 && (
+        <div data-testid="company-amendments">
+          {`Not offered, they are not the deed: ${group.amendments
+            .map(companyPaperText)
+            .join("; ")}.`}
+        </div>
+      )}
+      {canDecide && (
+        <div className={cx(styles.reuseActions, "flex flex-wrap gap-2 mt-2")}>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="company-confirm"
+            disabled={decidingSlot !== null || !chosen}
+            aria-busy={active && decision === "confirm" ? true : undefined}
+            aria-label={`${active && decision === "confirm" ? "Using" : "Use"} the company paper for ${group.label}`}
+            onClick={() => act("confirm")}
+          >
+            {active && decision === "confirm" ? "Using…" : "Use it"}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="company-decline"
+            disabled={decidingSlot !== null || !chosen}
+            aria-busy={active && decision === "decline" ? true : undefined}
+            aria-label={`${active && decision === "decline" ? "Declining" : "Decline"} the company paper for ${group.label}`}
+            onClick={() => act("decline")}
+          >
+            {active && decision === "decline" ? "Declining…" : "Not this one"}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Which company paper filled a verified slot; no control, the slot is not touched here. */
+function CompanyConfirmedLine({
+  slot,
+  cockpit,
+}: {
+  slot: CompanyConfirmedSlot;
+  cockpit: boolean;
+}) {
+  const named = [companyPaperLabel(slot.company_document_type), slot.file_name]
+    .filter((part): part is string => !!part)
+    .join(", ");
+  return (
+    <div
+      className={
+        cockpit
+          ? styles.reuse
+          : "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+      }
+      data-testid="company-confirmed"
+    >
+      {slot.removed
+        ? "The company paper was removed."
+        : `From the company file: ${named}`}
+    </div>
+  );
+}
+
+/** The practice of the case whose result is the paper of this slot; a link to it. */
+function ComesFromLine({
+  slot,
+  cockpit,
+}: {
+  slot: WaitingSlot;
+  cockpit: boolean;
+}) {
+  return (
+    <div
+      className={
+        cockpit
+          ? styles.reuse
+          : "mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+      }
+      data-testid="comes-from"
+    >
+      {"Comes from "}
+      <Link
+        href={`/process/${slot.from_practice_id}`}
+        className={cockpit ? undefined : "underline underline-offset-2"}
+      >
+        {slot.from_service?.trim() || "another practice of this case"}
+      </Link>
+      {slot.from_person?.trim() ? ` of ${slot.from_person.trim()}` : ""}
+    </div>
+  );
+}
+
+const NO_REUSE_PROPOSALS: ReuseProposal[] = [];
+const NO_COMPANY_PROPOSALS: CompanyProposalGroup[] = [];
+const NO_COMPANY_CONFIRMED: CompanyConfirmedSlot[] = [];
+const NO_WAITING_SLOTS: WaitingSlot[] = [];
 const NO_OFFERS: CardDocumentOffer[] = [];
 const NO_QUESTIONS: SituationQuestion[] = [];
 
@@ -574,15 +877,15 @@ function DocumentReviewModal({
   onClose,
   onUpdate,
   isLoading,
+  opener,
 }: {
   document: RequiredDocument | null;
   isOpen: boolean;
   onClose: () => void;
-  onUpdate: (
-    docId: number,
-    data: { status: DocumentStatus; team_member_notes: string },
-  ) => Promise<void>;
+  onUpdate: (docId: number, data: RequiredDocumentUpdate) => Promise<void>;
   isLoading: boolean;
+  /** The control that opened the dialog: the focus returns to it on close, while it is drawn. */
+  opener: React.RefObject<HTMLElement | null>;
 }) {
   const [status, setStatus] = useState<DocumentStatus>(
     document?.status ?? "pending",
@@ -595,7 +898,27 @@ function DocumentReviewModal({
 
   const handleSubmit = async () => {
     if (!document) return;
-    await onUpdate(document.id, { status, team_member_notes: notes });
+    // The slot may have changed while the dialog was open: only what the person
+    // changed is sent, so an untouched field never writes the old value over the new.
+    const data: RequiredDocumentUpdate = {};
+    if (status !== document.status) data.status = status;
+    if (notes !== (document.team_member_notes ?? ""))
+      data.team_member_notes = notes;
+    if (Object.keys(data).length === 0) {
+      onClose();
+      return;
+    }
+    try {
+      await onUpdate(document.id, data);
+    } catch (err) {
+      // The dialog stays open with the person's choices; one toast says it.
+      toast.error(
+        err instanceof ApiError && err.detail
+          ? err.detail
+          : "The review was not saved. Try again.",
+      );
+      return;
+    }
     onClose();
   };
 
@@ -603,7 +926,15 @@ function DocumentReviewModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          const control = opener.current;
+          if (!control?.isConnected) return;
+          event.preventDefault();
+          control.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Review Document</DialogTitle>
         </DialogHeader>
@@ -673,10 +1004,13 @@ export function RequiredDocumentsCard({
   practiceId,
   readOnly = false,
   onDocumentsChanged,
+  onSituationAnswered,
   staffUpload = false,
   cockpit = false,
   clientName,
   portalHidden = false,
+  refreshToken,
+  noCard = false,
 }: RequiredDocumentsCardProps) {
   const {
     documents,
@@ -691,11 +1025,23 @@ export function RequiredDocumentsCard({
     correctRequestText: correctRequestTextOrAbsent,
     cardOffers: cardOffersOrAbsent,
     addCardDocument: addCardDocumentOrAbsent,
+    reuseProposals: reuseProposalsOrAbsent,
+    confirmReuse: confirmReuseOrAbsent,
+    declineReuse: declineReuseOrAbsent,
+    companyProposals: companyProposalsOrAbsent,
+    companyConfirmed: companyConfirmedOrAbsent,
+    confirmCompanyReuse: confirmCompanyReuseOrAbsent,
+    declineCompanyReuse: declineCompanyReuseOrAbsent,
+    waitingSlots: waitingSlotsOrAbsent,
     situationQuestions: situationQuestionsOrAbsent,
     answerSituation: answerSituationOrAbsent,
     refetch,
     refreshQuietly: refreshQuietlyOrAbsent,
-  } = useRequiredDocuments({ practiceId, onDocumentsChanged });
+  } = useRequiredDocuments({
+    practiceId,
+    onDocumentsChanged,
+    onSituationAnswered,
+  });
   // A test may mock the hook with its base shape: absent means no states and no button.
   const requestStates = requestsBySlot ?? {};
   const correctRequestText = correctRequestTextOrAbsent as
@@ -708,6 +1054,124 @@ export function RequiredDocumentsCard({
   const situationQuestions = situationQuestionsOrAbsent ?? NO_QUESTIONS;
   const answerSituation = answerSituationOrAbsent as
     typeof answerSituationOrAbsent | undefined;
+  const reuseProposals = reuseProposalsOrAbsent ?? NO_REUSE_PROPOSALS;
+  const confirmReuse = confirmReuseOrAbsent as
+    typeof confirmReuseOrAbsent | undefined;
+  const declineReuse = declineReuseOrAbsent as
+    typeof declineReuseOrAbsent | undefined;
+  const companyProposals = companyProposalsOrAbsent ?? NO_COMPANY_PROPOSALS;
+  const companyConfirmed = companyConfirmedOrAbsent ?? NO_COMPANY_CONFIRMED;
+  const confirmCompanyReuse = confirmCompanyReuseOrAbsent as
+    typeof confirmCompanyReuseOrAbsent | undefined;
+  const declineCompanyReuse = declineCompanyReuseOrAbsent as
+    typeof declineCompanyReuseOrAbsent | undefined;
+  const waitingSlots = waitingSlotsOrAbsent ?? NO_WAITING_SLOTS;
+  const [decidingSlot, setDecidingSlot] = useState<number | null>(null);
+  const [decision, setDecision] = useState<"confirm" | "decline" | null>(null);
+  const reuseBusy = useRef(false);
+  // One decision at a time. Every 409 means the line is stale: the rows and the
+  // proposals are read again. Nothing is retried by itself.
+  const decideReuse = async (
+    proposal: ReuseProposal,
+    choice: "confirm" | "decline",
+  ) => {
+    if (reuseBusy.current || !confirmReuse || !declineReuse) return;
+    reuseBusy.current = true;
+    setDecidingSlot(proposal.slot_id);
+    setDecision(choice);
+    try {
+      if (choice === "confirm") {
+        await confirmReuse(proposal);
+        toast.success(
+          `${proposal.document_label}: verified with the paper already on file`,
+        );
+      } else await declineReuse(proposal);
+    } catch (err) {
+      toast.error(reuseErrorMessage(err));
+      if (err instanceof ApiError && err.status === 409)
+        await refreshQuietly?.();
+    } finally {
+      reuseBusy.current = false;
+      setDecidingSlot(null);
+      setDecision(null);
+    }
+  };
+  // The same one-at-a-time rule and the same wording of failures, for the company papers.
+  const decideCompany = async (
+    group: CompanyProposalGroup,
+    paper: number,
+    choice: "confirm" | "decline",
+  ) => {
+    if (reuseBusy.current || !confirmCompanyReuse || !declineCompanyReuse)
+      return;
+    reuseBusy.current = true;
+    setDecidingSlot(group.slot_id);
+    setDecision(choice);
+    try {
+      if (choice === "confirm") {
+        await confirmCompanyReuse(group, paper);
+        toast.success(
+          `${group.label}: verified with the paper on the company file`,
+        );
+      } else await declineCompanyReuse(group, paper);
+    } catch (err) {
+      toast.error(reuseErrorMessage(err));
+      if (err instanceof ApiError && err.status === 409)
+        await refreshQuietly?.();
+    } finally {
+      reuseBusy.current = false;
+      setDecidingSlot(null);
+      setDecision(null);
+    }
+  };
+  // A change made outside the card (the subject company) reads the documents again, quietly:
+  // no spinner, no remount. The value the card first sees reads nothing.
+  const seenToken = useRef(refreshToken);
+  useEffect(() => {
+    if (refreshToken === seenToken.current) return;
+    seenToken.current = refreshToken;
+    void refreshQuietly?.();
+  }, [refreshToken, refreshQuietly]);
+  // A proposal is drawn on the row of its slot, and only while that row is pending.
+  // Without one, a pending slot whose paper comes out of another practice of the case
+  // names that practice: a proposed paper is checked before anything is waited for.
+  const slotLine = (doc: RequiredDocument) => {
+    if (doc.status === "verified") {
+      const filled = companyConfirmed.find((c) => c.slot_id === doc.id);
+      return filled ? (
+        <CompanyConfirmedLine slot={filled} cockpit={cockpit} />
+      ) : null;
+    }
+    if (doc.status !== "pending") return null;
+    const proposal = reuseProposals.find((p) => p.slot_id === doc.id);
+    if (proposal)
+      return (
+        <ReuseProposalLine
+          proposal={proposal}
+          cockpit={cockpit}
+          canDecide={!readOnly && !!confirmReuse && !!declineReuse}
+          decidingSlot={decidingSlot}
+          decision={decision}
+          onDecision={decideReuse}
+        />
+      );
+    const company = companyProposals.find((g) => g.slot_id === doc.id);
+    if (company)
+      return (
+        <CompanyProposalLine
+          group={company}
+          cockpit={cockpit}
+          canDecide={
+            !readOnly && !!confirmCompanyReuse && !!declineCompanyReuse
+          }
+          decidingSlot={decidingSlot}
+          decision={decision}
+          onDecision={decideCompany}
+        />
+      );
+    const waiting = waitingSlots.find((s) => s.slot_id === doc.id);
+    return waiting ? <ComesFromLine slot={waiting} cockpit={cockpit} /> : null;
+  };
   const offerButtons = useRef(new Map<string, HTMLButtonElement>());
   const focusPlan = useRef<FocusPlan | null>(null);
   const [addingOffer, setAddingOffer] = useState<string | null>(null);
@@ -739,6 +1203,12 @@ export function RequiredDocumentsCard({
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [reviewDoc, setReviewDoc] = useState<RequiredDocument | null>(null);
+  // The control that opened the review dialog: the focus returns to it on close.
+  const reviewOpener = useRef<HTMLElement | null>(null);
+  const openReview = (doc: RequiredDocument, control: HTMLElement) => {
+    reviewOpener.current = control;
+    setReviewDoc(doc);
+  };
   const [correctDoc, setCorrectDoc] = useState<RequiredDocument | null>(null);
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [uploadingId, setUploadingId] = useState<number | null>(null);
@@ -842,9 +1312,11 @@ export function RequiredDocumentsCard({
           <div>
             <h2 className={styles.title}>Documents</h2>
             <p className={styles.subtitle}>
-              {name
-                ? `What this practice needs, and what we already hold for ${name}`
-                : "What this practice needs, and what we already hold"}
+              {noCard
+                ? NO_CARD_SENTENCE
+                : name
+                  ? `What this practice needs, and what we already hold for ${name}`
+                  : "What this practice needs, and what we already hold"}
             </p>
           </div>
           {!error && required.length > 0 && (
@@ -924,7 +1396,9 @@ export function RequiredDocumentsCard({
                       <Button
                         size="sm"
                         aria-label={`Review ${doc.document_label}`}
-                        onClick={() => setReviewDoc(doc)}
+                        onClick={(event) =>
+                          openReview(doc, event.currentTarget)
+                        }
                       >
                         Review
                       </Button>
@@ -947,7 +1421,9 @@ export function RequiredDocumentsCard({
                         <Button
                           size="icon"
                           variant="ghost"
-                          onClick={() => setReviewDoc(doc)}
+                          onClick={(event) =>
+                            openReview(doc, event.currentTarget)
+                          }
                           aria-label={
                             doc.uploaded_by_client
                               ? "Review document"
@@ -973,6 +1449,7 @@ export function RequiredDocumentsCard({
                       </div>
                     )}
                   </div>
+                  {slotLine(doc)}
                 </div>
               );
             })}
@@ -1056,6 +1533,7 @@ export function RequiredDocumentsCard({
           onClose={() => setReviewDoc(null)}
           onUpdate={updateDocument}
           isLoading={isLoading}
+          opener={reviewOpener}
         />
       </section>
     );
@@ -1084,6 +1562,14 @@ export function RequiredDocumentsCard({
             </Button>
           )}
         </div>
+        {noCard && (
+          <p
+            className="mt-1 text-xs text-muted-foreground"
+            data-testid="no-card-sentence"
+          >
+            {NO_CARD_SENTENCE}
+          </p>
+        )}
 
         {/* Progress Bar */}
         {stats.total > 0 && (
@@ -1222,7 +1708,9 @@ export function RequiredDocumentsCard({
                         size="icon"
                         variant="ghost"
                         className="h-8 w-8"
-                        onClick={() => setReviewDoc(doc)}
+                        onClick={(event) =>
+                          openReview(doc, event.currentTarget)
+                        }
                         aria-label={
                           doc.uploaded_by_client
                             ? "Review document"
@@ -1249,6 +1737,7 @@ export function RequiredDocumentsCard({
                     </div>
                   )}
                 </div>
+                {slotLine(doc)}
               </div>
             );
           })
@@ -1300,6 +1789,7 @@ export function RequiredDocumentsCard({
         onClose={() => setReviewDoc(null)}
         onUpdate={updateDocument}
         isLoading={isLoading}
+        opener={reviewOpener}
       />
     </div>
   );

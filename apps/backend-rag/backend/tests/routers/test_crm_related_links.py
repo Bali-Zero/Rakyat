@@ -1519,7 +1519,7 @@ FORBIDDEN_SQL = re.compile(r"\b(INSERT|UPDATE|DELETE|TRUNCATE|MERGE|ALTER|DROP|C
 GUARDED_NAME = "CASE WHEN c.id IS NOT NULL AND c.deleted_at IS NULL THEN c.full_name END"
 
 
-def test_l12_static_census_is_thirteen_plain_selects_and_the_guarded_name():
+def test_l12_static_census_is_fourteen_plain_selects_and_the_guarded_name():
     service = related_registry_read
     for sql in _sql_constants(service):
         assert not FORBIDDEN_SQL.search(sql), sql[:60]
@@ -1529,7 +1529,7 @@ def test_l12_static_census_is_thirteen_plain_selects_and_the_guarded_name():
         for attr, value in vars(service).items()
         if attr.endswith("_SQL") and attr not in FRAGMENTS
     }
-    assert len(statements) == 13
+    assert len(statements) == 14
     for attr, sql in statements.items():
         assert sql.lstrip().upper().startswith("SELECT"), attr
         # no read statement selects the producer's evidence or the registry actor, but the one

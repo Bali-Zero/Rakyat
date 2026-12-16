@@ -11,32 +11,50 @@
  * development double mount); after every await a line that is gone sets no state, says nothing
  * and sends nothing. `newest` numbers every request the line starts. A read that is not the
  * newest request any more when it answers is dropped, so a read that answers after a later write
- * started does not overwrite it; a write sets the state from its own answer.
+ * started does not overwrite it; a write sets the state from its own answer, or from a new
+ * read when the server accepted it and that answer cannot be read.
  */
 
+import Link from "next/link";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
+import { practiceState } from "@/lib/types/practice-periods";
 import {
   parsePracticeSubjectRead,
+  subjectCaseOf,
   type PracticeSubjectRead,
+  type SubjectCase,
 } from "@/lib/types/practice-subject";
 import styles from "./PracticeSubjectLine.module.css";
 
 const NOT_SAVED = "The company was not saved. Try again.";
+const UNREADABLE = "The answer could not be read. Reload the page.";
 const HINT =
   "The company this practice is for. The invoice company is set separately.";
+const SETUP_HINT =
+  "Choose it only once the company being created has its record. The invoice company is set separately.";
 /** The refusals that say the list of candidates the person chose from is out of date. */
 const STALE_CODES = ["company_not_linked", "company_not_found"];
 
-type FocusTarget = "select" | "change" | "save" | "remove";
+type FocusTarget = "select" | "change" | "save" | "remove" | "confirm";
 
+/**
+ * The category, type code, status and client of the practice decide what is drawn while no
+ * subject is set. Without them the line is today's line.
+ */
 interface Props {
   practiceId: number;
   canEdit: boolean;
   cockpit: boolean;
+  category?: string | null;
+  typeCode?: string | null;
+  status?: string | null;
+  clientId?: number | null;
+  /** Called once after each write the API accepted (set, change, remove): never on a read, a refusal or after unmount. */
+  onSubjectChange?: () => void;
 }
 
 interface Refusal {
@@ -73,12 +91,26 @@ function refusalOf(err: unknown): Refusal {
   return generic;
 }
 
-function stateOf(subject: PracticeSubjectRead["subject"]) {
-  if (subject === null) return "unset";
-  return subject.linked ? "set" : "unlinked";
+function stateOf(
+  subject: PracticeSubjectRead["subject"],
+  unsetCase: SubjectCase,
+) {
+  if (subject !== null) return subject.linked ? "set" : "unlinked";
+  if (unsetCase === "proposed") return "proposed";
+  if (unsetCase === "being-created") return "being-created";
+  return "unset";
 }
 
-export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
+export function PracticeSubjectLine({
+  practiceId,
+  canEdit,
+  cockpit,
+  category,
+  typeCode,
+  status,
+  clientId,
+  onSubjectChange,
+}: Props) {
   const url = `/api/crm/practices/${practiceId}/subject-company`;
   const selectId = useId();
   const [read, setRead] = useState<PracticeSubjectRead | null>(null);
@@ -91,15 +123,30 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
   // Where the focus goes once the line is enabled and drawn again: the control the person
   // just used is gone or was disabled while the request ran.
   const focusNext = useRef<FocusTarget | null>(null);
+  // Where the focus was when the target was asked for.
+  const focusFrom = useRef<Element | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+  // `keep`: a closing gesture set it, so it waits while the focus rests in the editor that is about to leave.
+  const keepFocus = useRef(false);
+  const ask = (target: FocusTarget | null, keep = false) => {
+    focusNext.current = target;
+    keepFocus.current = keep;
+    focusFrom.current = document.activeElement;
+  };
   const targets = {
     select: useRef<HTMLSelectElement>(null),
     change: useRef<HTMLButtonElement>(null),
     save: useRef<HTMLButtonElement>(null),
     remove: useRef<HTMLButtonElement>(null),
+    confirm: useRef<HTMLButtonElement>(null),
   };
+  const open = practiceState(status) === "open";
+  const caseOf = (candidates: number) =>
+    subjectCaseOf({ category, typeCode, open, candidates });
 
   // A read that fails or has a wrong body draws nothing the first time; when the line is
-  // read again after a refusal, it keeps what it shows.
+  // read again after a refusal, it keeps what it shows. It answers `undefined`, not `null`,
+  // when a newer request replaced it: that is not a failure to read.
   const load = useCallback(
     async (first: boolean) => {
       const mine = ++newest.current;
@@ -109,8 +156,10 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
       } catch {
         next = null;
       }
-      if (!mounted.current || mine !== newest.current) return;
+      if (!mounted.current) return null;
+      if (mine !== newest.current) return undefined;
       if (first || next !== null) setRead(next);
+      return next;
     },
     [url],
   );
@@ -127,75 +176,144 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
   // A target that is not drawn (the line is gone) gets nothing.
   useEffect(() => {
     if (busy || focusNext.current === null) return;
-    const element = targets[focusNext.current].current;
-    focusNext.current = null;
+    const wanted = focusNext.current;
     const active = document.activeElement;
+    // Still in the editor where the gesture left it: it is about to leave, so the target waits for the render that removes it.
+    if (
+      keepFocus.current &&
+      active &&
+      active !== document.body &&
+      active === focusFrom.current &&
+      editorRef.current?.contains(active)
+    )
+      return;
+    // A refused Confirm whose new list proposes nothing: the control that took its place.
+    const element =
+      targets[wanted].current ??
+      (wanted === "confirm"
+        ? (targets.select.current ?? targets.change.current)
+        : null);
+    focusNext.current = null;
     if (!active || active === document.body) element?.focus();
   });
 
   if (read === null) return null;
   const { subject, candidates } = read;
-  if (subject === null && (candidates.length === 0 || !canEdit)) return null;
+  const unsetCase = subject === null ? caseOf(candidates.length) : "plain";
+  if (
+    subject === null &&
+    (!canEdit || (candidates.length === 0 && unsetCase !== "being-created"))
+  ) {
+    return null;
+  }
 
-  const state = stateOf(subject);
-  const editorOpen = canEdit && (subject === null || editing);
+  const state = stateOf(subject, unsetCase);
+  const proposed = unsetCase === "proposed";
+  const beingCreated = unsetCase === "being-created";
+  const editorOpen =
+    canEdit &&
+    (subject === null || editing) &&
+    !proposed &&
+    !(beingCreated && candidates.length === 0);
   // A choice that is no longer among the candidates (the list was read again) is the placeholder.
   const value = candidates.some((c) => String(c.company_id) === choice)
     ? choice
     : "";
   const unchanged = subject !== null && value === String(subject.company_id);
 
-  const open = () => {
+  const openEditor = () => {
     const current = subject
       ? candidates.find((c) => c.company_id === subject.company_id)
       : undefined;
     setChoice(current ? String(current.company_id) : "");
-    focusNext.current = "select";
+    ask("select");
     setEditing(true);
   };
 
-  const close = (next: FocusTarget | null) => {
-    focusNext.current = next;
+  // `leaving`: the editor goes with this render, so the target waits for it.
+  const close = (next: FocusTarget | null, leaving = true) => {
+    ask(next, leaving);
     setEditing(false);
     setChoice("");
   };
 
-  async function run(kind: "save" | "remove") {
+  const changed = () => {
+    try {
+      onSubjectChange?.();
+    } catch {
+      // A throwing listener must not make an accepted write read as a refused one.
+    }
+  };
+
+  async function run(kind: "save" | "remove" | "confirm") {
     if (busyRef.current) return;
     if (kind === "save" && value === "") return;
+    if (kind === "confirm" && candidates.length !== 1) return;
     busyRef.current = true;
     setBusy(true);
-    // The write increments the counter, so a read that started before it loses when it answers
-    // later.
-    newest.current += 1;
+    // The write takes a number, so a read that started before it loses when it answers later,
+    // and an answer that finds a newer number belongs to another practice.
+    const mine = ++newest.current;
     try {
-      const raw =
-        kind === "save"
-          ? await api.put<unknown>(url, { company_id: Number(value) })
-          : await api.delete<unknown>(url);
-      if (!mounted.current) return;
-      const next = parsePracticeSubjectRead(raw);
-      if (next === null) {
-        focusNext.current = kind;
-        toast.error(NOT_SAVED);
-        return;
+      const asked =
+        kind === "remove"
+          ? null
+          : kind === "confirm"
+            ? candidates[0].company_id
+            : Number(value);
+      let raw: unknown = null;
+      try {
+        raw =
+          asked === null
+            ? await api.delete<unknown>(url)
+            : await api.put<unknown>(url, { company_id: asked });
+      } catch (err) {
+        // The client throws this only for an accepted response whose body is not JSON.
+        if (!(err instanceof SyntaxError)) throw err;
       }
-      setRead(next);
-      close(kind === "save" ? "change" : "select");
-      if (kind === "save") {
+      if (!mounted.current || newest.current !== mine) return;
+      let next = parsePracticeSubjectRead(raw);
+      let done = true;
+      if (next !== null) {
+        setRead(next);
+      } else {
+        const again = await load(false);
+        if (!mounted.current || again === undefined) return;
+        if (again === null) {
+          ask(kind);
+          toast(UNREADABLE);
+          changed();
+          return;
+        }
+        next = again;
+        done = (next.subject?.company_id ?? null) === asked;
+      }
+      // With no subject left, the focus goes to the proposal's Confirm or to the select.
+      const proposal = caseOf(next.candidates.length) === "proposed";
+      // The editor stays open when neither a subject nor a proposal takes its place.
+      close(
+        next.subject ? "change" : proposal ? "confirm" : "select",
+        next.subject !== null || proposal,
+      );
+      if (done && asked !== null) {
         toast.success(
           "Subject company set",
           next.subject ? { description: next.subject.company_name } : undefined,
         );
-      } else {
+      } else if (done) {
         toast.success("Subject company removed");
       }
+      changed();
     } catch (err) {
       if (!mounted.current) return;
       const refusal = refusalOf(err);
-      focusNext.current = kind;
       toast.error(refusal.message);
-      if (refusal.reread) void load(false);
+      // The refusal is said; what follows belongs to the practice the write was for.
+      if (newest.current !== mine) return;
+      ask(kind);
+      // A new list may take Confirm away: the focus is placed once that list is in.
+      if (refusal.reread && kind === "confirm") await load(false);
+      else if (refusal.reread) void load(false);
     } finally {
       busyRef.current = false;
       if (mounted.current) setBusy(false);
@@ -211,11 +329,49 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
       <div className={styles.row}>
         <div className={styles.text}>
           <span className={styles.label}>About company: </span>
-          <span>{subject ? subject.company_name : "not set"}</span>
+          {beingCreated && subject === null ? (
+            <>
+              <span>
+                being created. It becomes the subject once its record exists.
+              </span>
+              {clientId ? (
+                <Link
+                  className={`${styles.note} ${styles.link}`}
+                  href={`/clients/${clientId}`}
+                >
+                  Open the client page
+                </Link>
+              ) : null}
+            </>
+          ) : (
+            <span>
+              {subject
+                ? subject.company_name
+                : proposed
+                  ? candidates[0].company_name
+                  : unsetCase === "choose"
+                    ? "choose the company"
+                    : "not set"}
+            </span>
+          )}
+          {proposed ? (
+            <span className={styles.note}>from the client&apos;s links</span>
+          ) : null}
           {subject && !subject.linked ? (
             <span className={styles.note}>No longer linked to this client</span>
           ) : null}
         </div>
+        {canEdit && proposed ? (
+          <Button
+            ref={targets.confirm}
+            size="sm"
+            className="shrink-0"
+            disabled={busy}
+            onClick={() => void run("confirm")}
+          >
+            Confirm
+          </Button>
+        ) : null}
         {canEdit && subject && !editing ? (
           <Button
             ref={targets.change}
@@ -223,14 +379,14 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
             variant="outline"
             className="shrink-0"
             disabled={busy}
-            onClick={open}
+            onClick={openEditor}
           >
             Change
           </Button>
         ) : null}
       </div>
       {editorOpen ? (
-        <div className={styles.editor}>
+        <div ref={editorRef} className={styles.editor}>
           <label className={styles.field} htmlFor={selectId}>
             Company this practice is about
           </label>
@@ -281,7 +437,7 @@ export function PracticeSubjectLine({ practiceId, canEdit, cockpit }: Props) {
               </Button>
             </>
           ) : null}
-          <p className={styles.hint}>{HINT}</p>
+          <p className={styles.hint}>{beingCreated ? SETUP_HINT : HINT}</p>
         </div>
       ) : null}
     </div>

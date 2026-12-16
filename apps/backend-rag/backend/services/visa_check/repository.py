@@ -11,7 +11,7 @@ import logging
 import secrets
 import string
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 from backend.services.visa_check.catalogue import VisaType
@@ -68,7 +68,7 @@ class VisaCheckRepository:
         client_fp: str | None,
     ) -> VisaClockResult:
         hash_ = new_visa_hash()
-        created_at = datetime.utcnow()
+        created_at = datetime.now(timezone.utc)
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
@@ -113,7 +113,7 @@ class VisaCheckRepository:
         client_fp: str | None,
     ) -> VisaMatchResult:
         hash_ = new_visa_hash()
-        created_at = datetime.utcnow()
+        created_at = datetime.now(timezone.utc)
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """

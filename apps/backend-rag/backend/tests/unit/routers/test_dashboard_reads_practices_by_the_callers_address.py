@@ -91,6 +91,9 @@ async def test_non_practice_reads_keep_member_id_and_existing_fallbacks():
     calls = await _dashboard_call(user)
     assert calls["practice_stats"].call_args.kwargs["current_user"] == user
     assert calls["practices"].call_args.kwargs["current_user"] == user
-    assert calls["interaction_stats"].call_args.args[0] == USER_ID
-    assert calls["interactions"].call_args.kwargs["user_id"] == USER_ID
+    assert calls["interaction_stats"].call_args.args == ()
+    assert calls["interaction_stats"].call_args.kwargs["current_user"] == user
+    assert calls["interaction_stats"].call_args.kwargs["user_id"] is None
+    assert calls["interactions"].call_args.kwargs["current_user"] == user
+    assert calls["interactions"].call_args.kwargs["user_id"] is None
     assert calls["email_stats"].call_args.args[1] == USER_ID

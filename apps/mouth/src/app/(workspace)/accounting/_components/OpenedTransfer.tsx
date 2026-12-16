@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import {
   accountingApi,
@@ -9,6 +9,7 @@ import {
   type ReconciliationInboxItem,
 } from "@/lib/api/workspace/accounting.api";
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
+import { InvoiceEvidence } from "./InvoiceEvidence";
 import { CcAmount } from "./CcAmount";
 import { ccDayDate, ccInv, ccShort } from "./ccFormat";
 import { fxDifference, linkVerdict, rp, signedRp } from "./fxDifference";
@@ -18,14 +19,23 @@ import {
   accountingMessage,
   IGNORE_NOTE,
   LINK_NOTE,
-  SET_ASIDE_NOTE,
+  LINK_STARTS_NOTE,
+  LINK_WAITS_NOTE,
+  setAsideNote,
 } from "./accountingMessages";
-import { plainTransferReason } from "./plainTransferReason";
+import {
+  isSameAmount,
+  plainTransferReason,
+  tiesToClient,
+} from "./plainTransferReason";
 import {
   type DifferenceAnswer,
   OtherCompanyQuestion,
+  PaymentEmailQuestion,
   PaymentDifference,
   PaymentNote,
+  hasDifferenceLines,
+  isOldPayment,
   paymentReview,
   useConfirmPayment,
 } from "./PaymentReview";
@@ -36,12 +46,18 @@ import {
   type Classification,
 } from "./TransferClassification";
 import { dismissUndoToasts } from "./useUndoToast";
+import { TransferProofs } from "./TransferProofs";
+import { useVisit } from "./useVisit";
 
 const SELECTED = "bg-[var(--cc-sel)]";
-/** The state an answer belongs to: what decides the default answer and what is left to match.
-    When a reload changes it, the panel and the candidates read for it start again. */
-export const answerKey = (item: ReconciliationInboxItem): string =>
-  `${item.txn_id}:${item.light}:${item.suggestion?.invoice_id ?? ""}:${item.applied_idr ?? 0}`;
+/** The hairline under a candidate row; a row with its question under it has none of its own. */
+const ROW_LINE = "border-b border-[var(--cc-hair)] last:border-b-0";
+/** The state an answer belongs to: what decides the default answer and what is left to match,
+    and the page's refresh epoch (it moves when an undo of a confirmation or a reopen of a link
+    in this tab, or a refusal that says the invoice changed, made what the panel shows untrue).
+    When the state changes, the panel and the candidates read for it start again. */
+export const answerKey = (item: ReconciliationInboxItem, epoch = 0): string =>
+  `${item.txn_id}:${item.light}:${item.suggestion?.invoice_id ?? ""}:${item.applied_idr ?? 0}:${epoch}`;
 
 /** A long list of invoices scrolls inside its own box, so the answer below it stays in reach. */
 const PICK_BOX = "max-h-[22rem] overflow-y-auto";
@@ -91,7 +107,7 @@ function SuggestedInvoice({ pick }: { pick: CandidatePick }) {
         </p>
         <p className="text-sm text-[var(--cc-tx-2)]">
           {[
-            ...c.reasons.map(plainTransferReason),
+            ...c.reasons.map((reason) => plainTransferReason(reason, c)),
             pick.group === "recorded" && "Already marked paid",
           ]
             .filter(Boolean)
@@ -118,8 +134,15 @@ function CandidateGroup({
   onPick,
   locked,
   box = PICK_BOX,
+  hideCount = false,
+  note,
+  answer,
 }: {
   title?: string;
+  /** One line under the heading, before the rows. */
+  note?: ReactNode;
+  /** What the pick asks before Confirm: shown right under the picked row. */
+  answer?: ReactNode;
   rows: MatchCandidate[];
   count: number;
   group: CandidatePick["group"];
@@ -129,15 +152,15 @@ function CandidateGroup({
   onPick: (pick: CandidatePick) => void;
   locked: boolean;
   box?: string;
+  hideCount?: boolean;
 }) {
-  const truncated = count > rows.length && rows.length > 0;
   if (rows.length === 0 && count === 0) return null;
   return (
     <div>
       {title && (
         <header className="mt-3.5 flex items-baseline gap-2 text-xs text-[var(--cc-tx-2)]">
           <h3 className="font-semibold">{title}</h3>
-          {rows.length > 1 && (
+          {!hideCount && rows.length > 1 && (
             <span>
               {rows.length}
               <span className="sr-only"> invoices</span>
@@ -145,6 +168,7 @@ function CandidateGroup({
           )}
         </header>
       )}
+      {note}
       {rows.length > 0 && (
         <div
           className={`mt-3 rounded-[12px] border border-[var(--cc-edge)] ${box}`}
@@ -158,71 +182,117 @@ function CandidateGroup({
               item.suggestion?.invoice_id === candidate.invoice_id &&
               ((situation === "confirm" && group === "open") ||
                 (situation === "link" && group === "recorded"));
+            const asks = picked && !!answer;
             return (
-              <label
-                key={`${group}-${candidate.invoice_id}`}
-                data-testid={`cc-cand-${candidate.invoice_id}`}
-                className={`grid min-h-11 grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 border-b border-[var(--cc-hair)] px-4 py-3 text-sm last:border-b-0 ${picked ? SELECTED : ""}`}
-              >
-                <input
-                  type="radio"
-                  name={`cc-pick-${item.txn_id}`}
-                  disabled={locked}
-                  checked={picked}
-                  onChange={() =>
-                    onPick({ txnId: item.txn_id, group, candidate })
-                  }
-                  className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)]"
-                />
-                <span className="min-w-0">
-                  <strong>{candidate.client_name}</strong> ·{" "}
-                  {identity.number ?? NO_INVOICE_NUMBER} ·{" "}
-                  {identity.service && <>{identity.service} · </>}
-                  <CcAmount value={candidate.invoice_amount_idr} />
-                  {suggested && (
-                    <span className="ml-2 text-xs font-semibold text-[var(--cc-ink)]">
-                      Suggested
+              <Fragment key={`${group}-${candidate.invoice_id}`}>
+                <label
+                  data-testid={`cc-cand-${candidate.invoice_id}`}
+                  className={`grid min-h-11 grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-3 text-base ${asks ? "" : ROW_LINE} ${picked ? SELECTED : ""}`}
+                >
+                  <input
+                    type="radio"
+                    name={`cc-pick-${item.txn_id}`}
+                    disabled={locked}
+                    checked={picked}
+                    onChange={() =>
+                      onPick({ txnId: item.txn_id, group, candidate })
+                    }
+                    className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)]"
+                  />
+                  <span className="min-w-0">
+                    <strong>{candidate.client_name}</strong> ·{" "}
+                    {identity.number ?? NO_INVOICE_NUMBER} ·{" "}
+                    {identity.service && <>{identity.service} · </>}
+                    <CcAmount value={candidate.invoice_amount_idr} />
+                    {suggested && (
+                      <span className="ml-2 text-xs font-semibold text-[var(--cc-ink)]">
+                        Suggested
+                      </span>
+                    )}
+                  </span>
+                  {candidate.other_company && (
+                    <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
+                      Invoice of {candidate.issuer_company_name}
+                      {candidate.receiver_company_name &&
+                        ` — the money arrived at ${candidate.receiver_company_name}`}
                     </span>
                   )}
-                </span>
-                {candidate.other_company && (
-                  <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
-                    Invoice of {candidate.issuer_company_name}
-                  </span>
-                )}
-                {candidate.reasons.length > 0 && (
-                  <span
-                    data-testid={`cc-reasons-${candidate.invoice_id}`}
-                    className="col-start-2 text-xs text-[var(--cc-tx-2)]"
-                  >
-                    {candidate.reasons.map(plainTransferReason).join(" · ")}
-                  </span>
-                )}
-                {(identity.date ||
-                  (candidate.bill_to_company &&
-                    candidate.bill_to_company !== candidate.client_name)) && (
-                  <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
-                    {[
-                      identity.date && ccInv(identity.date, item.txn_date),
-                      candidate.bill_to_company !== candidate.client_name &&
-                        candidate.bill_to_company,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                )}
-              </label>
+                  {candidate.reasons.length > 0 && (
+                    <span
+                      data-testid={`cc-reasons-${candidate.invoice_id}`}
+                      className="col-start-2 text-xs text-[var(--cc-tx-2)]"
+                    >
+                      {candidate.reasons
+                        .map((reason) => plainTransferReason(reason, candidate))
+                        .join(" · ")}
+                    </span>
+                  )}
+                  {(identity.date ||
+                    (candidate.bill_to_company &&
+                      candidate.bill_to_company !== candidate.client_name)) && (
+                    <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
+                      {[
+                        identity.date && ccInv(identity.date, item.txn_date),
+                        candidate.bill_to_company !== candidate.client_name &&
+                          candidate.bill_to_company,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )}
+                </label>
+                {asks && answer}
+              </Fragment>
             );
           })}
         </div>
       )}
-      {truncated && (
-        <p className="mt-1 text-xs text-[var(--cc-tx-2)]">
-          {count} invoices have this amount; the {rows.length} closest are
-          shown.
-        </p>
-      )}
     </div>
+  );
+}
+
+/** How many invoices a transfer shows before the accountant asks for more. */
+const TOP_INVOICES = 5;
+
+/** The most invoices one list can hold: the backend's CANDIDATE_LIMIT (routers/accounting.py) cuts match-candidates there. */
+const LIST_LIMIT = 20;
+
+const CUT_NOTE = "mt-2 text-xs text-[var(--cc-tx-2)]";
+
+// A link-styled button that takes her to the search field.
+const SEARCH_LINK =
+  "py-1 text-left font-semibold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+
+// The lists hold the receiving company's invoices; the search finds every company's, and an
+// invoice of another company is confirmed there with the accountant's word.
+const SEARCH_EVERY_COMPANY =
+  "Search by name: it also finds the other companies' invoices.";
+
+/** The company that received the transfer, said while the company list has not given its name. */
+const RECEIVING_COMPANY = "the receiving company";
+
+/** A text button whose label wraps on a narrow phone instead of running off the screen. */
+export const MORE_LINK =
+  "mt-3 inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 py-1 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+
+function MoreLink({
+  label,
+  onClick,
+  testId,
+}: {
+  label: string;
+  onClick: () => void;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      className={MORE_LINK}
+      onClick={onClick}
+    >
+      {label}
+    </button>
   );
 }
 
@@ -233,45 +303,321 @@ function TableGroups({
   pick,
   onPick,
   locked,
+  live,
+  onSearch,
+  answer,
+  receiver,
 }: {
+  /** What the pick asks before Confirm, shown under the picked row. */
+  answer?: ReactNode;
+  /** The company whose account received the transfer, whose invoices the lists hold; absent
+   *  for an account no company of the registry owns, whose lists hold none. */
+  receiver?: string;
   item: ReconciliationInboxItem;
   situation: Situation;
   candidates: MatchCandidatesResponse;
   pick: CandidatePick | null;
   onPick: (pick: CandidatePick) => void;
   locked: boolean;
+  /** A link kept from an earlier visit of the transfer does nothing in this one. */
+  live: () => boolean;
+  /** Takes her to the search field; absent where the panel shows none. */
+  onSearch?: () => void;
 }) {
-  const box =
-    candidates.candidates.length > 0 &&
-    candidates.recorded_candidates.length > 0
-      ? PICK_BOX_PAIR
-      : PICK_BOX;
-  return (
+  const open = candidates.candidates;
+  const recorded = candidates.recorded_candidates;
+  // A row to link starts with its recorded invoices open; every other row starts with the best few.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [paidOpen, setPaidOpen] = useState(
+    situation === "link" && recorded.length > 0,
+  );
+  // Nothing is hidden by the evidence: the invoices of the transfer's amount come first, whole, the
+  // ones the transfer ties to the client at their head; the others follow, the best few first.
+  const same = [
+    ...open.filter((c) => isSameAmount(c.reasons) && tiesToClient(c.reasons)),
+    ...open.filter((c) => isSameAmount(c.reasons) && !tiesToClient(c.reasons)),
+  ];
+  const different = open.filter((c) => !isSameAmount(c.reasons));
+  // No open invoice of the amount while some already marked paid have it: those come first, shown,
+  // under a line that counts them, the ones the transfer ties to the client at their head.
+  const paidOfAmount = [
+    ...recorded.filter(
+      (c) => isSameAmount(c.reasons) && tiesToClient(c.reasons),
+    ),
+    ...recorded.filter(
+      (c) => isSameAmount(c.reasons) && !tiesToClient(c.reasons),
+    ),
+  ];
+  const paidFirst = same.length === 0 && paidOfAmount.length > 0;
+  // The paid invoices that line does not count keep their place behind their link.
+  const paidRest = paidFirst
+    ? recorded.filter((c) => !isSameAmount(c.reasons))
+    : recorded;
+  const room = Math.max(TOP_INVOICES - same.length, 0);
+  const pickedDifferentAt =
+    pick?.group === "open"
+      ? different.findIndex((c) => c.invoice_id === pick.candidate.invoice_id)
+      : -1;
+  // A picked invoice never disappears behind a link.
+  const allOpen = moreOpen || pickedDifferentAt >= room;
+  const showPaid =
+    paidOpen ||
+    (pick?.group === "recorded" &&
+      !(paidFirst && isSameAmount(pick.candidate.reasons)));
+  const shownDifferent = allOpen ? different : different.slice(0, room);
+  const hidden = different.length - shownDifferent.length;
+  // Invoices of this amount and nothing on the transfer that points to their client. One alone
+  // would read as the answer, so it carries the line too.
+  const untold = same.length > 0 && !same.some((c) => tiesToClient(c.reasons));
+  // A full list may have been cut by the server: "none fits" is said only of a list that was not.
+  const full = open.length === LIST_LIMIT;
+  // A list that arrived full may have been cut by the server, and the page says so.
+  const openCut = open.length === LIST_LIMIT && hidden === 0;
+  // The server says whether it cut the paid list (recorded_cut); an older backend does not,
+  // and then a list that arrived full is taken as possibly cut.
+  const paidWasCut =
+    typeof candidates.recorded_cut === "boolean"
+      ? candidates.recorded_cut
+      : recorded.length === LIST_LIMIT;
+  const paidCut = paidWasCut && showPaid;
+  // The same doubt before a Link: nothing on the transfer ties a paid invoice of the amount to it.
+  const paidUntold =
+    paidFirst && !paidOfAmount.some((c) => tiesToClient(c.reasons));
+  // A paid list the server cut (or, from an older backend, one that arrived full) may hold more
+  // of the amount than it shows — unless the backend counted them: recorded_same_amount is the
+  // count over the WHOLE ranking, before the cut, so the line says it exactly, never "At least".
+  const paidSame = candidates.recorded_same_amount;
+  const paidCounted = typeof paidSame === "number";
+  const paidAtLeast = paidWasCut && !paidCounted;
+  // What the line counts: the server's exact count when it came (never below the rows listed,
+  // whatever an older or disagreeing backend sends), else the rows the list holds. A count
+  // above the rows listed means more than twenty have the amount; the cut note says the rest.
+  const paidCount =
+    typeof paidSame === "number"
+      ? Math.max(paidSame, paidOfAmount.length)
+      : paidOfAmount.length;
+  const searchOthers = (
+    testId: string,
+    label = "Search by name for the others.",
+  ) =>
+    onSearch ? (
+      <button
+        type="button"
+        data-testid={testId}
+        className={SEARCH_LINK}
+        onClick={() => {
+          if (live()) onSearch();
+        }}
+      >
+        {label}
+      </button>
+    ) : (
+      label
+    );
+  const shared = {
+    item,
+    situation,
+    pick,
+    locked,
+    onPick,
+    box: "",
+    hideCount: true,
+    answer,
+  };
+  // One cut note, right after the last paid list shown: under the first list of a paid-first
+  // panel unless the rest block is open below it (the note then ends that block), and inside
+  // the paid block otherwise. Same element and test id wherever it stands, never twice.
+  // The words depend on the server's count over the whole ranking: with it the note says
+  // whether every invoice of the amount is listed, without it (older backend) it stays plain.
+  const paidMissing = paidCounted ? paidSame - paidOfAmount.length : 0;
+  // Rows of the amount listed decide the wording: with none listed, "more" and "every one"
+  // would say something about rows that are not there.
+  const paidListed = paidOfAmount.length;
+  const paidNoteWords = !paidCounted
+    ? "Only the 20 likeliest are listed."
+    : paidListed === 0
+      ? paidSame <= 0
+        ? "Only the 20 likeliest are listed; no invoice already marked paid has this amount."
+        : paidSame === 1
+          ? "Only the 20 likeliest are listed; one with this amount is not."
+          : `Only the 20 likeliest are listed; ${paidSame} with this amount are not.`
+      : paidMissing <= 0
+        ? "Only the 20 likeliest are listed; every one with this amount is among them."
+        : paidMissing === 1
+          ? "Only the 20 likeliest are listed; one more with this amount is not."
+          : `Only the 20 likeliest are listed; ${paidMissing} more with this amount are not.`;
+  // Closing the different-amount block of a paid-first panel, "among them" would point at that
+  // heading's rows, which hold another amount: say where the rows of the amount stand instead.
+  const paidRestNoteWords =
+    paidFirst && paidCounted && paidMissing <= 0
+      ? paidListed === 1
+        ? "Only the 20 likeliest are listed; the one with this amount is listed above."
+        : paidListed === 2
+          ? "Only the 20 likeliest are listed; both with this amount are listed above."
+          : `Only the 20 likeliest are listed; all ${paidListed} with this amount are listed above.`
+      : paidNoteWords;
+  const paidNoteOf = (words: string) => (
+    <p data-testid="cc-cut-paid" className={CUT_NOTE}>
+      {words}
+    </p>
+  );
+  const paidNote = paidNoteOf(paidNoteWords);
+  const restShown = paidRest.length > 0 && showPaid;
+  const paidTop = paidFirst && (
     <>
       <CandidateGroup
-        title="Open invoices"
-        rows={candidates.candidates}
-        count={item.open_candidates}
-        group="open"
-        item={item}
-        situation={situation}
-        pick={pick}
-        locked={locked}
-        onPick={onPick}
-        box={box}
-      />
-      <CandidateGroup
         title="Already marked paid"
-        rows={candidates.recorded_candidates}
-        count={item.recorded_candidates}
+        note={
+          paidUntold && (
+            <p data-testid="cc-paid-untold" className={CUT_NOTE}>
+              {paidOfAmount.length === 1
+                ? "Nothing on the transfer points to this client."
+                : "Nothing on the transfer points to one of these clients."}{" "}
+              Check the client before you link.
+            </p>
+          )
+        }
+        rows={paidOfAmount}
+        count={paidOfAmount.length}
         group="recorded"
-        item={item}
-        situation={situation}
-        pick={pick}
-        locked={locked}
-        onPick={onPick}
-        box={box}
+        {...shared}
       />
+      {paidWasCut && !restShown && paidNote}
+    </>
+  );
+  const paidBlock =
+    (paidRest.length > 0 || (!paidFirst && item.recorded_candidates > 0)) &&
+    (showPaid || recorded.length === 0 ? (
+      <>
+        <CandidateGroup
+          title={
+            paidFirst
+              ? "Already marked paid, different amount"
+              : "Already marked paid"
+          }
+          rows={paidRest}
+          count={paidFirst ? paidRest.length : item.recorded_candidates}
+          group="recorded"
+          {...shared}
+        />
+        {paidCut && paidNoteOf(paidRestNoteWords)}
+      </>
+    ) : (
+      <MoreLink
+        testId="cc-show-paid"
+        label={
+          paidFirst
+            ? `Show other invoices already marked paid (${paidRest.length})`
+            : `Show invoices already marked paid (${recorded.length})`
+        }
+        onClick={() => {
+          if (live()) setPaidOpen(true);
+        }}
+      />
+    ));
+  // The line naming them stands first, unless open invoices are counted whose rows did not come.
+  const paidOnTop =
+    paidFirst && (open.length > 0 || item.open_candidates === 0);
+  // The light counted the company's open invoices of the amount over the WHOLE pool (exact, net
+  // or in the FX band, no date window, no cut). So 0 settles it even when the list arrived full:
+  // no open invoice of the company has the amount and a search cannot find one. A positive count
+  // whose same-amount rows are not among the 20 keeps the doubt and the way to search.
+  const fullDoubt = full && item.open_candidates !== 0;
+  return (
+    <>
+      {paidOnTop ? (
+        <>
+          <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
+            {fullDoubt ? (
+              <>
+                {receiver
+                  ? `None of the 20 likeliest open invoices of ${receiver} has this amount.`
+                  : "None of the 20 likeliest open invoices has this amount."}{" "}
+                {searchOthers("cc-no-same-search")}
+              </>
+            ) : receiver ? (
+              `No open invoice of ${receiver} has this amount.`
+            ) : (
+              "No open invoice has this amount."
+            )}{" "}
+            {paidCount === 1
+              ? `${paidAtLeast ? "At least one" : "One"} invoice already marked paid has it:`
+              : `${paidAtLeast ? "At least " : ""}${paidCount} invoices already marked paid have it:`}
+          </p>
+          {paidTop}
+        </>
+      ) : open.length === 0 ? (
+        // A positive count whose rows did not come keeps its heading, never "nothing fits".
+        <CandidateGroup
+          title="Open invoices"
+          rows={open}
+          count={item.open_candidates}
+          group="open"
+          {...shared}
+        />
+      ) : same.length > 0 ? (
+        <CandidateGroup
+          title={`Same amount (${same.length})`}
+          note={
+            untold && (
+              <p data-testid="cc-same-untold" className={CUT_NOTE}>
+                {same.length === 1
+                  ? "Nothing on the transfer points to this client."
+                  : "Nothing on the transfer points to one of these clients."}{" "}
+                Check the client before you confirm.
+              </p>
+            )
+          }
+          rows={same}
+          count={same.length}
+          group="open"
+          {...shared}
+        />
+      ) : fullDoubt ? (
+        <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
+          {receiver
+            ? `None of the 20 likeliest open invoices of ${receiver} has this amount.`
+            : "None of the 20 likeliest invoices has this amount."}{" "}
+          {searchOthers("cc-no-same-search")}
+        </p>
+      ) : (
+        <p data-testid="cc-no-same-amount" className="mt-3.5 text-sm">
+          {receiver ? (
+            <>
+              No open invoice of {receiver} fits this amount.{" "}
+              {searchOthers("cc-no-same-search", SEARCH_EVERY_COMPANY)}
+            </>
+          ) : (
+            "No open invoice fits this amount."
+          )}
+        </p>
+      )}
+      {different.length > 0 && (
+        <CandidateGroup
+          title={`Different amount (${different.length})`}
+          rows={shownDifferent}
+          count={different.length}
+          group="open"
+          {...shared}
+        />
+      )}
+      {openCut && (
+        <p data-testid="cc-cut-open" className={CUT_NOTE}>
+          Only the 20 likeliest invoices are listed.{" "}
+          {searchOthers("cc-cut-search")}
+        </p>
+      )}
+      {hidden > 0 && (
+        <MoreLink
+          testId="cc-more-open"
+          label={`Show ${hidden} more invoice${hidden === 1 ? "" : "s"}`}
+          onClick={() => {
+            if (live()) setMoreOpen(true);
+          }}
+        />
+      )}
+      {!paidOnTop && paidTop}
+      {paidBlock}
     </>
   );
 }
@@ -288,17 +634,23 @@ type Props = {
   nothing: boolean;
   pick: CandidatePick | null;
   setAsideLabel?: string | null;
-  historical?: boolean;
   locked: boolean;
   isFree?: () => boolean;
   rowError: string | null;
+  /** The page's refresh epoch: part of the state the panel's answer belongs to. */
+  epoch?: number;
+  /** A confirmation refused because the invoice changed since the candidates were read:
+      the notice to keep, and the invoice the refused confirmation was for. */
+  onInvoiceChanged?: (message: string, invoiceId: number) => void;
   onRetry: () => void;
   onChooseAnother: () => void;
   onPick: (pick: CandidatePick | null) => void;
   onConfirmed: () => void;
   onUndo?: () => unknown;
   exclusive: (write: () => Promise<unknown>) => Promise<unknown>;
-  onLink: () => void;
+  /** The link of the picked paid invoice, with the answer to the 'payment received' question
+      when the panel asked it. */
+  onLink: (sendEmails?: boolean) => void;
   onSkip: () => void;
   onClassify: (reason: string, setAside: boolean) => void;
 };
@@ -315,10 +667,11 @@ export function OpenedTransfer({
   nothing: noProposals,
   pick,
   setAsideLabel = null,
-  historical = false,
   locked,
   isFree = () => !locked,
   rowError,
+  epoch = 0,
+  onInvoiceChanged,
   onRetry,
   onChooseAnother,
   onPick,
@@ -336,6 +689,14 @@ export function OpenedTransfer({
   );
   const [showBank, setShowBank] = useState(false);
   const [manualQuestion, setManualQuestion] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // The cut line's link: on a phone the search field sits thousands of pixels above a long list.
+  function focusSearch() {
+    const field = searchRef.current;
+    if (!field) return;
+    field.scrollIntoView?.({ block: "center" });
+    field.focus({ preventScroll: true });
+  }
   const [draft, setDraft] = useState(emptyClassification);
   // Event handlers must see a tile change, edit or cancellation immediately, even in the same tick.
   const draftRef = useRef(draft);
@@ -344,12 +705,14 @@ export function OpenedTransfer({
     setDraft(value);
   }
   const [difference, setDifference] = useState<DifferenceAnswer | null>(null);
-  const stateKey = answerKey(item);
+  const stateKey = answerKey(item, epoch);
   const [answeredKey, setAnsweredKey] = useState(stateKey);
   const [approvedQuestion, setApprovedQuestion] = useState<string | null>(null);
-  const activeKey = useRef(stateKey);
+  const [answeredEmailQuestion, setAnsweredEmailQuestion] = useState<
+    string | null
+  >(null);
+  const [sendPaymentEmails, setSendPaymentEmails] = useState(false);
   if (answeredKey !== stateKey) {
-    activeKey.current = stateKey;
     setAnsweredKey(stateKey);
     setQuery("");
     setAnswer(null);
@@ -357,7 +720,14 @@ export function OpenedTransfer({
     setManualQuestion(false);
     changeDraft(emptyClassification);
     setDifference(null);
+    setApprovedQuestion(null);
   }
+  // A handler rendered in an earlier visit of the transfer does nothing in this one: every
+  // onClick and onChange of the panel, its children's included, asks this first.
+  const live = useVisit(stateKey);
+  const pickNow = (next: CandidatePick | null) => {
+    if (live()) onPick(next);
+  };
   const term = query.trim();
   const searching = term.length >= 2;
   const nothing = noProposals && !term;
@@ -396,11 +766,40 @@ export function OpenedTransfer({
     !!review?.candidate.issuer_company_name &&
     approvedQuestion === companyQuestion;
   const companyPending = companyQuestion !== null && !approved;
+  // Every confirmation paid in full asks whether the 'payment received' emails go out, right above
+  // the button. Each answer starts as the page did before it asked: a recent payment sends them,
+  // an old one (more than 7 days) sends none.
+  const asksPaymentEmails =
+    review !== null && !review.pending && review.newStatus === "paid";
+  const verdict =
+    activePick?.group === "recorded" ? linkVerdict(activePick.candidate) : null;
+  // A link asks the same, with the same start, when it would start a case waiting for this payment
+  // and nobody was told of the payment yet (the backend's link_asks_emails): Yes starts the case
+  // with the emails, No leaves it waiting (owner 2026-12-06).
+  const linkAsks =
+    activePick?.group === "recorded" &&
+    verdict?.kind !== "refused" &&
+    activePick.candidate.link_asks_emails === true;
+  const oldPayment = isOldPayment(item.txn_date);
+  // The age is part of the question: a transfer that turns old while open (its eighth day starts)
+  // is asked again, with the old payment's start.
+  const emailsOf = asksPaymentEmails
+    ? `open|${review.candidate.invoice_id}`
+    : linkAsks
+      ? `recorded|${activePick.candidate.invoice_id}`
+      : null;
+  const emailQuestionKey =
+    emailsOf !== null && !formOpen
+      ? `${stateKey}|${emailsOf}|${oldPayment ? "old" : "recent"}`
+      : null;
+  if (answeredEmailQuestion !== emailQuestionKey) {
+    setAnsweredEmailQuestion(emailQuestionKey);
+    setSendPaymentEmails(!oldPayment);
+  }
+  const historical = asksPaymentEmails && !sendPaymentEmails;
   const payment = useConfirmPayment(
     approved && !formOpen ? companyQuestion : null,
   );
-  const verdict =
-    activePick?.group === "recorded" ? linkVerdict(activePick.candidate) : null;
   const fx = review
     ? fxDifference(review.txn.amount_idr, review.candidate)
     : verdict?.kind === "fx"
@@ -412,6 +811,17 @@ export function OpenedTransfer({
     typeof item.payer_name === "string" ? item.payer_name.trim() : "";
   const memo = item.description?.trim() ? item.description : "";
   const unassigned = item.company_key === null || item.company_key === "other";
+  // Only a company of the registry has invoices on the lists: an account it does not hold (no key,
+  // "other", or "account:<digits>") gets none, and the search finds none for it either.
+  const owned =
+    item.company_key !== null &&
+    item.company_key !== "other" &&
+    !item.company_key.startsWith("account:");
+  // The lists hold that company's invoices alone, so their lines speak of it even before the
+  // company list gives its name (still loading, or failed), and keep the search of every company.
+  const receiver = owned
+    ? company?.company_name || RECEIVING_COMPANY
+    : undefined;
   const metadata = [
     ccDayDate(item.txn_date),
     company?.bank_name,
@@ -419,6 +829,8 @@ export function OpenedTransfer({
   ]
     .filter(Boolean)
     .join(" · ");
+  // The button says whose invoice it marks paid: the client of the picked invoice.
+  const client = review?.candidate.client_name?.trim() ?? "";
   const primary = formOpen
     ? setAside
       ? `Set aside for ${setAsideLabel}`
@@ -427,7 +839,10 @@ export function OpenedTransfer({
       ? "Link payment"
       : review?.pending || companyPending
         ? "Choose one above"
-        : "Confirm payment";
+        : client
+          ? `Confirm payment for ${client}`
+          : "Confirm payment";
+  const longLabel = setAside || primary.startsWith("Confirm payment for ");
   const disabled =
     locked ||
     !ready ||
@@ -444,24 +859,220 @@ export function OpenedTransfer({
     results?.filter((invoice) => invoice.other_company) ?? [];
   const searchBox =
     ownInvoices.length && otherInvoices.length ? PICK_BOX_PAIR : PICK_BOX;
-  const groupProps = { item, situation, pick: activePick, onPick, locked };
+  const foot = (
+    <footer
+      data-testid="cc-foot"
+      className="space-y-2 border-t border-[var(--cc-hair)] pt-4"
+    >
+      {rowError && (
+        <p role="alert" className="text-sm text-[var(--state-danger)]">
+          {rowError}
+        </p>
+      )}
+      {!formOpen && review && payment.failure?.question === review.question && (
+        <p role="alert" className="text-sm text-[var(--state-danger)]">
+          {payment.failure.message}
+        </p>
+      )}
+      <div className="flex flex-col items-stretch gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
+        <button
+          type="button"
+          className={CC_TEXT}
+          disabled={locked || rowsCount <= 1}
+          onClick={() => {
+            if (live()) onSkip();
+          }}
+        >
+          Not sure, skip
+        </button>
+        {!formOpen && (
+          <button
+            type="button"
+            className={CC_TEXT}
+            disabled={locked || !ready}
+            onClick={() => {
+              if (!isFree() || !live()) return;
+              dismissUndoToasts();
+              setManualQuestion(true);
+            }}
+          >
+            Not a client payment
+          </button>
+        )}
+        <button
+          type="button"
+          className={
+            longLabel
+              ? `${CC_PRIMARY} !h-auto min-h-11 max-w-full !whitespace-normal py-2`
+              : CC_PRIMARY
+          }
+          disabled={disabled}
+          onClick={(event) => {
+            if (event.detail > 1) return;
+            submit();
+          }}
+        >
+          {primary}
+        </button>
+      </div>
+      <p
+        data-testid="cc-note"
+        className="text-sm text-[var(--cc-tx-2)] md:text-right"
+      >
+        {formOpen ? (
+          setAside && setAsideLabel ? (
+            setAsideNote(setAsideLabel)
+          ) : (
+            IGNORE_NOTE
+          )
+        ) : activePick?.group === "recorded" ? (
+          linkAsks ? (
+            sendPaymentEmails ? (
+              LINK_STARTS_NOTE
+            ) : (
+              LINK_WAITS_NOTE
+            )
+          ) : (
+            LINK_NOTE
+          )
+        ) : (
+          <>
+            <PaymentNote
+              review={review}
+              historical={historical}
+              showEmailNote={!asksPaymentEmails}
+              caseWaits={activePick?.candidate.case_waits !== false}
+            />
+            {approved && " It is marked as paid on another company's account."}
+          </>
+        )}
+      </p>
+      {ready && !formOpen && activePick && (
+        <InvoiceEvidence
+          key={`${stateKey}:${activePick.candidate.invoice_id}:${activePick.candidate.practice_id}`}
+          invoiceId={activePick.candidate.invoice_id}
+          practiceId={activePick.candidate.practice_id}
+          live={live}
+        />
+      )}
+    </footer>
+  );
+  // What the pick asks before Confirm sits right under the picked invoice, where her eyes already
+  // are; only a pick that no list shows keeps it below the lists.
+  const asksEmails = !formOpen && review !== null && asksPaymentEmails;
+  const asksLinkEmails = !formOpen && linkAsks;
+  const asks =
+    !formOpen &&
+    ((review !== null &&
+      (hasDifferenceLines(review) || companyQuestion !== null)) ||
+      verdict?.kind === "refused" ||
+      fx !== null ||
+      asksEmails ||
+      asksLinkEmails);
+  const pickId = activePick?.candidate.invoice_id;
+  const listed = (rows?: MatchCandidate[]) =>
+    !!rows?.some((row) => row.invoice_id === pickId);
+  const pickListed = listed(
+    activePick?.group === "recorded"
+      ? candidates?.recorded_candidates
+      : candidates?.candidates,
+  );
+  // A pick in the lists takes its questions and the foot, Confirm with it, right under its row. A
+  // search result keeps them under the results, whose box scrolls; a sure card, under the card.
+  const inRow = ready && !formOpen && !sure && !searching && pickListed;
+  const place = inRow ? "row" : asks && ready && sure ? "card" : "end";
+  const answerBlock = (asks || place === "row") && (
+    <div
+      data-testid="cc-answer"
+      className={
+        place === "row"
+          ? `space-y-3 border-b border-[var(--cc-hair)] px-4 pb-4 last:border-b-0 md:pl-[46px] ${SELECTED}`
+          : "space-y-3"
+      }
+    >
+      {review && (
+        <PaymentDifference
+          review={review}
+          locked={locked}
+          onAnswer={(answer) => {
+            if (live()) setDifference(answer);
+          }}
+        />
+      )}
+      {companyQuestion && review && (
+        <OtherCompanyQuestion
+          issuer={review.candidate.issuer_company_name}
+          receiver={company?.company_name}
+          approved={approved}
+          locked={locked}
+          onChange={(checked) => {
+            if (live()) setApprovedQuestion(checked ? companyQuestion : null);
+          }}
+        />
+      )}
+      {verdict?.kind === "refused" && (
+        <p
+          data-testid="cc-link-refused"
+          className="text-sm text-[var(--state-danger)]"
+        >
+          {refusalSentence(verdict.attached, verdict.excess)}
+        </p>
+      )}
+      {fx !== null && (
+        <p data-testid="cc-fx-line" className="text-sm text-[var(--cc-tx-2)]">
+          A small difference of {signedRp(fx)} is accepted (within 2%, at most{" "}
+          {rp(100_000)}). The invoice counts as paid.
+        </p>
+      )}
+      {(asksEmails || asksLinkEmails) && (
+        <PaymentEmailQuestion
+          movementDate={oldPayment ? item.txn_date : null}
+          txnId={item.txn_id}
+          sendEmails={sendPaymentEmails}
+          locked={locked}
+          onChange={(send) => {
+            if (live()) setSendPaymentEmails(send);
+          }}
+        />
+      )}
+      {place === "row" && foot}
+    </div>
+  );
+  const groupProps = {
+    item,
+    situation,
+    pick: activePick,
+    onPick: pickNow,
+    locked,
+    answer: place === "row" ? answerBlock : undefined,
+  };
 
   function submit() {
-    if (disabled || activeKey.current !== stateKey) return;
+    if (disabled || !live()) return;
     if (formOpen) {
       const current = classificationReason(draftRef.current, setAsideLabel);
       if (current && Array.from(current).length <= 200)
         onClassify(current, draftRef.current.tile === "agent");
-    } else if (activePick?.group === "recorded") onLink();
-    else if (review)
-      void payment.confirm(review, historical, exclusive, onConfirmed, onUndo);
+    } else if (activePick?.group === "recorded") {
+      if (linkAsks) onLink(sendPaymentEmails);
+      else onLink();
+    } else if (review)
+      void payment.confirm(
+        review,
+        historical,
+        exclusive,
+        onConfirmed,
+        onUndo,
+        onInvoiceChanged,
+      );
   }
 
-  return (
+  const card = (
     <section
+      id="cc-opened"
       data-testid="cc-opened"
       aria-label="Opened transfer"
-      className={`${SITUATION_CLASS[situation]} min-w-0 space-y-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
+      className={`${SITUATION_CLASS[situation]} min-w-0 scroll-mt-16 space-y-5 rounded-[14px] border border-[var(--cc-edge)] bg-[var(--cc-card)] p-4 text-[var(--cc-tx)] [overflow-wrap:anywhere] md:p-7`}
     >
       <header className="space-y-1 border-b border-[var(--cc-hair)] pb-4">
         <h2 className="text-xs font-semibold text-[var(--cc-tx-2)]">
@@ -480,13 +1091,16 @@ export function OpenedTransfer({
         </div>
         <StillToMatch item={item} />
         <p className="text-sm text-[var(--cc-tx-2)]">{metadata}</p>
+        <TransferProofs txnId={item.txn_id} />
         {payer && memo && (
           <>
             <button
               type="button"
               className={CC_TEXT}
               aria-expanded={showBank}
-              onClick={() => setShowBank(!showBank)}
+              onClick={() => {
+                if (live()) setShowBank(!showBank);
+              }}
             >
               {showBank ? "Hide bank line" : "Show bank line"}
             </button>
@@ -506,6 +1120,7 @@ export function OpenedTransfer({
           </h3>
           {!sure && (
             <input
+              ref={searchRef}
               type="search"
               aria-label="Search a client, a company or an invoice number"
               placeholder="Search a client, a company or an invoice number"
@@ -514,6 +1129,7 @@ export function OpenedTransfer({
               disabled={locked || !ready}
               className="h-10 w-full min-w-0 rounded-[10px] border border-[var(--cc-line-control)] bg-[var(--cc-card)] px-3 text-sm"
               onChange={(event) => {
+                if (!live()) return;
                 const value = event.target.value;
                 if (value.trim() !== term) {
                   setAnswer(null);
@@ -533,7 +1149,9 @@ export function OpenedTransfer({
                 type="button"
                 className={`${CC_SECONDARY} mt-2`}
                 disabled={locked}
-                onClick={onRetry}
+                onClick={() => {
+                  if (live()) onRetry();
+                }}
               >
                 Try again
               </button>
@@ -541,22 +1159,43 @@ export function OpenedTransfer({
           ) : !ready ? (
             <p role="status" className="flex items-center text-sm">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Ranking candidates…
+              Looking for invoices…
             </p>
           ) : sure ? (
             <>
               <SuggestedInvoice pick={activePick} />
+              {place === "card" && answerBlock}
               <button
                 type="button"
                 className={CC_TEXT}
                 disabled={locked}
-                onClick={onChooseAnother}
+                onClick={() => {
+                  if (live()) onChooseAnother();
+                }}
               >
                 Choose a different invoice
               </button>
             </>
           ) : nothing ? (
-            <p className="text-sm">No open invoice fits this amount.</p>
+            <p data-testid="cc-nothing" className="text-sm">
+              {receiver ? (
+                <>
+                  No open invoice of {receiver} fits this amount.{" "}
+                  <button
+                    type="button"
+                    data-testid="cc-nothing-search"
+                    className={SEARCH_LINK}
+                    onClick={() => {
+                      if (live()) focusSearch();
+                    }}
+                  >
+                    {SEARCH_EVERY_COMPANY}
+                  </button>
+                </>
+              ) : (
+                "No open invoice fits this amount."
+              )}
+            </p>
           ) : searching ? (
             <div className="space-y-2">
               <h4 className="text-xs font-semibold">Search results</h4>
@@ -604,7 +1243,20 @@ export function OpenedTransfer({
             </p>
           ) : (
             <div role="radiogroup" aria-labelledby="cc-pays-for">
-              <TableGroups candidates={candidates} {...groupProps} />
+              <TableGroups
+                key={stateKey}
+                candidates={candidates}
+                live={live}
+                receiver={receiver}
+                onSearch={
+                  sure
+                    ? undefined
+                    : () => {
+                        if (live()) focusSearch();
+                      }
+                }
+                {...groupProps}
+              />
             </div>
           )}
         </div>
@@ -614,7 +1266,9 @@ export function OpenedTransfer({
           <TransferClassification
             agent={setAsideLabel}
             draft={draft}
-            onChange={changeDraft}
+            onChange={(next) => {
+              if (live()) changeDraft(next);
+            }}
             locked={locked}
           />
           {!nothing && (
@@ -623,7 +1277,7 @@ export function OpenedTransfer({
               className={CC_TEXT}
               disabled={locked}
               onClick={() => {
-                if (!isFree()) return;
+                if (!isFree() || !live()) return;
                 changeDraft(emptyClassification);
                 setManualQuestion(false);
               }}
@@ -633,118 +1287,19 @@ export function OpenedTransfer({
           )}
         </>
       ) : (
-        <>
-          {review && (
-            <PaymentDifference
-              review={review}
-              locked={locked}
-              onAnswer={setDifference}
-            />
-          )}
-          {companyQuestion && review && (
-            <OtherCompanyQuestion
-              issuer={review.candidate.issuer_company_name}
-              receiver={company?.company_name}
-              approved={approved}
-              locked={locked}
-              onChange={(checked) =>
-                setApprovedQuestion(checked ? companyQuestion : null)
-              }
-            />
-          )}
-          {verdict?.kind === "refused" && (
-            <p
-              data-testid="cc-link-refused"
-              className="text-sm text-[var(--state-danger)]"
-            >
-              {refusalSentence(verdict.attached, verdict.excess)}
-            </p>
-          )}
-          {fx !== null && (
-            <p
-              data-testid="cc-fx-line"
-              className="text-sm text-[var(--cc-tx-2)]"
-            >
-              FX difference: {signedRp(fx)} — accepted (within 2%, max{" "}
-              {rp(100_000)}). The invoice counts as paid.
-            </p>
-          )}
-        </>
+        place === "end" && answerBlock
       )}
-      <footer
-        data-testid="cc-foot"
-        className="space-y-2 border-t border-[var(--cc-hair)] pt-4"
-      >
-        <div className="flex flex-col items-stretch gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
-          <button
-            type="button"
-            className={CC_TEXT}
-            disabled={locked || rowsCount <= 1}
-            onClick={onSkip}
-          >
-            Not sure, skip
-          </button>
-          {!formOpen && (
-            <button
-              type="button"
-              className={CC_TEXT}
-              disabled={locked || !ready}
-              onClick={() => {
-                if (!isFree()) return;
-                dismissUndoToasts();
-                setManualQuestion(true);
-              }}
-            >
-              Not a client payment
-            </button>
-          )}
-          <button
-            type="button"
-            className={
-              setAside
-                ? `${CC_PRIMARY} !h-auto min-h-11 max-w-full !whitespace-normal py-2`
-                : CC_PRIMARY
-            }
-            disabled={disabled}
-            onClick={(event) => {
-              if (event.detail > 1) return;
-              submit();
-            }}
-          >
-            {primary}
-          </button>
-        </div>
-        <p
-          data-testid="cc-note"
-          className="text-sm text-[var(--cc-tx-2)] md:text-right"
-        >
-          {formOpen ? (
-            setAside ? (
-              SET_ASIDE_NOTE
-            ) : (
-              IGNORE_NOTE
-            )
-          ) : activePick?.group === "recorded" ? (
-            LINK_NOTE
-          ) : (
-            <>
-              <PaymentNote review={review} historical={historical} />
-              {approved &&
-                " It is marked as paid on another company's account."}
-            </>
-          )}
-        </p>
-      </footer>
-      {rowError && (
-        <p role="alert" className="text-sm text-[var(--state-danger)]">
-          {rowError}
-        </p>
-      )}
-      {!formOpen && review && payment.failure?.question === review.question && (
-        <p role="alert" className="text-sm text-[var(--state-danger)]">
-          {payment.failure.message}
-        </p>
-      )}
+      {place !== "row" && foot}
     </section>
+  );
+  // On a phone the tap on a transfer scrolls the card's top to 16 px under the 48 px header
+  // (scroll-mt-16). The room is at least a screen tall there, so that place can be reached even
+  // while the page is short: the scroll starts before the tapped transfer's card replaces the
+  // previous one, and that card is short while it loads. The card keeps the height of its
+  // content and never scrolls inside itself.
+  return (
+    <div data-testid="cc-opened-room" className="min-w-0 max-md:min-h-lvh">
+      {card}
+    </div>
   );
 }

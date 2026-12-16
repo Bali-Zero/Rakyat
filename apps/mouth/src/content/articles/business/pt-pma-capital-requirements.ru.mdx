@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/pt-pma-capital-requirements.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "ru"
-source_sha256: "2fc8ab494a6a3674b9608fd2f03f61cafd29d70b92f71926b1473d337e35a30d"
+source_sha256: "47db5957f0e56a084330a33e5431808f22264ce11bfd1dd3c99eca4a3e035ebe"
 ---
 
 import {
@@ -231,11 +231,11 @@ import {
 
     let note = "";
     if (cash < minPaidUp) {
-      note = `Нехватка оплаченного капитала: ${(paidUpShortage/1000000000).toFixed(2)} млрд IDR. Минимум 2,5 млрд IDR на компанию (BKPM 5/2025 ст. 26).`;
+      note = `Нехватка оплаченного капитала: ${formatIDR(paidUpShortage)}. Минимум 2,5 млрд IDR на компанию (BKPM 5/2025 ст. 26).`;
     } else if (qualifyingInvestment <= minInvestment) {
       note = qualifyingInvestment === minInvestment
         ? "Добавьте > 0 IDR сверх 10 млрд IDR (BKPM требует СТРОГО более 10 млрд IDR без учета земли и зданий)."
-        : `Квалифицируемых инвестиций BKPM (без земли/зданий) не хватает на > ${(shortage/1000000000).toFixed(2)} млрд IDR.`;
+        : `Квалифицируемых инвестиций BKPM (без земли/зданий) не хватает на > ${formatIDR(shortage)}.`;
     } else {
       note = "Требования выполнены: оплаченный капитал (>= 2,5 млрд IDR) и инвестиции > 10 млрд IDR (без земли/зданий)!";
     }
@@ -331,5 +331,5 @@ import {
 ## Связанные статьи
 
 - [Как зарегистрировать PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Открытие бизнеса в Indonesia](/insights/business/starting-a-business-in-indonesia-complete-guide)
+- [Открытие бизнеса в Индонезии](/insights/business/starting-a-business-in-indonesia-complete-guide)
 - [NIB объяснено](/insights/business/nib-explained)

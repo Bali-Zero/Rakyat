@@ -14,11 +14,25 @@ const NAMES_THE_THRESHOLD =
   /(?<!\d)60[\s  ,.]?000(?!\d)|(?<!\d)60[\s  ]?k\b|(?<!\d)60[\s  ]?(?:thousand|ribu)|sixty|enam puluh/i;
 
 describe("seq-28 step B - the remote interview asks the yearly income", () => {
-  it("asks it right after the employer country and before the PT PMA question", () => {
-    const ids = getCategoryQuestionIds({ category: "remote" });
-    expect(ids[ids.indexOf("remote_employer_country") + 1]).toBe(
-      "remote_annual_income_usd",
+  it("explains how the employer's country affects E33G in both languages", () => {
+    expect(QUESTIONS.remote_employer_country.notSure?.mode).toBe(
+      "human-review",
     );
+    expect(QUESTIONS.remote_employer_country.notSure).toMatchObject({
+      because: "money-payer-clients",
+    });
+    expect(translate("en", "why.remote_employer_country")).toContain(
+      "established outside Indonesia",
+    );
+    expect(translate("id", "why.remote_employer_country")).toContain(
+      "didirikan di luar Indonesia",
+    );
+  });
+  it("asks it after the foreign employment agreement and before the PT PMA question", () => {
+    const ids = getCategoryQuestionIds({ category: "remote" });
+    expect(
+      ids[ids.indexOf("remote_foreign_employment_agreement_confirmed") + 1],
+    ).toBe("remote_annual_income_usd");
     expect(ids[ids.indexOf("remote_annual_income_usd") + 1]).toBe(
       "remote_pt_pma",
     );

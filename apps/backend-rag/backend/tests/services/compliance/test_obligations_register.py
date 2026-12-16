@@ -23,7 +23,9 @@ from backend.services.compliance.obligations_register import (
     ClientProfile,
     DueRule,
     ObligationRule,
+    _review_reason,
     applies,
+    due_date_for,
     due_dates,
     load_catalog,
     profile_from_rows,
@@ -459,19 +461,26 @@ def test_one_time_rules_reach_the_queue_once_with_the_generation_date(catalog):
 
 
 def test_halal_certification_reaches_a_pt_pma_queue_on_its_statutory_date(catalog):
-    """The catalog states the UMK deadline PP 42/2024 art. 160(2) sets, so it is not a placeholder.
+    """The catalog states the UMK deadline of PP 42/2024 art. 160(2) as amended by PP 40/2026.
 
-    M4 (#6336) confirmed 17 October 2026 against the PP text, so this proposal is the one case
+    PP 40/2026 moved it from 17 October 2026 to 17 October 2028. This proposal is the one case
     where a one_time due date is a real deadline: the generation-date note must NOT be added, and
     the rule's own sector caveat must survive alone.
     """
     rule = catalog["halal_certification"]
-    assert rule.due.fixed_date == date(2026, 10, 17)
+    assert rule.due.fixed_date == date(2028, 10, 17)
     [once] = propose([rule], PMA, GEN, 30)
     assert (once.rule_id, once.period_key) == ("halal_certification", "once")
-    assert once.due_date == date(2026, 10, 17)
+    assert once.due_date == date(2028, 10, 17)
     assert once.needs_review_reason == rule.needs_review_reason
     assert ONE_TIME_REVIEW_NOTE not in (once.needs_review_reason or "")
+
+
+def test_halal_certification_is_not_already_passed_after_october_2026(catalog):
+    """With the superseded date a new client got the generation date and an "already passed" note."""
+    [once] = propose([catalog["halal_certification"]], PMA, date(2026, 12, 15), 30)
+    assert once.due_date == date(2028, 10, 17)
+    assert "already passed" not in (once.needs_review_reason or "")
 
 
 def test_the_one_time_note_appends_to_the_rules_own_reason():
@@ -545,7 +554,9 @@ def test_load_catalog_rejects_a_malformed_fixed_date(tmp_path, raw, message):
 def test_propose_is_sorted_and_carries_review_reasons(catalog):
     proposed = propose(catalog.values(), PMA, date(2026, 9, 11), 90)
     assert proposed == sorted(proposed, key=lambda p: (p.due_date, p.rule_id, p.period_key))
-    assert all(date(2026, 9, 11) <= p.due_date < date(2026, 12, 10) for p in proposed)
+    scheduled = [p for p in proposed if p.period_key != "once"]  # the horizon never gates a "once"
+    assert scheduled
+    assert all(date(2026, 9, 11) <= p.due_date < date(2026, 12, 10) for p in scheduled)
     assert ("pph25_installment", "2026-10", date(2026, 11, 16)) in {
         (p.rule_id, p.period_key, p.due_date) for p in proposed
     }
@@ -585,6 +596,8 @@ def test_profile_from_rows_maps_pt_pma_and_custom_fields():
         ("PT Perorangan", "PT_PMDN"),
         ("pt", "PT_PMDN"),
         ("CV", "CV"),
+        ("PMA", "PT_PMA"),
+        (" pma ", "PT_PMA"),
         ("Yayasan", "OTHER"),
         (None, "OTHER"),
     ],
@@ -836,3 +849,63 @@ def test_migration_309_covers_every_repository_column():
     expected = {f.name for f in dataclass_fields(ObligationRow)}
     missing = expected - declared
     assert not missing, f"migration is missing columns ObligationRow reads: {sorted(missing)}"
+
+
+def test_a_pma_typed_company_is_known_to_the_engine():
+    inputs = profile_inputs(None, {"company_type": "PMA"})
+    assert inputs.profile.company_type == "PT_PMA"
+    assert "company_type" not in inputs.missing_attributes
+
+
+_YEAR_ENDS = ("12-31", "03-31", "06-30")
+_KEYS_PER_RULE = {"monthly": 36, "quarterly": 12, "annual": 3}
+
+
+def test_due_date_for_equals_due_dates_for_every_scheduled_rule_and_key(catalog):
+    start = date(2025, 1, 1)
+    days = (date(2031, 1, 1) - start).days
+    scheduled = [r for r in catalog.values() if r.due.frequency in _KEYS_PER_RULE]
+    assert scheduled
+    for rule in scheduled:
+        for fye in _YEAR_ENDS:
+            profile = ClientProfile("PT_PMA", fiscal_year_end=fye)
+            keys = {
+                key: due
+                for key, due in due_dates(rule, profile, start, days)
+                if 2026 <= int(key.removeprefix("FY")[:4]) <= 2028
+            }
+            assert len(keys) == _KEYS_PER_RULE[rule.due.frequency], (rule.id, fye)
+            for key, due in keys.items():
+                assert due_date_for(rule, key, fye) == due, (rule.id, fye, key)
+
+
+def test_due_date_for_refuses_what_it_cannot_date(catalog):
+    monthly, annual = catalog["pph21_payment"], catalog["spt_tahunan_badan"]
+    for rule in (catalog["pse_registration"], catalog["pse_data_update"]):  # one_time, event
+        with pytest.raises(ValueError):
+            due_date_for(rule, "2026-11")
+    for key in ("", "2026", "2026-13", "2026-00", "FY26", "2026-Q5", "2026-11x", "x2026-11"):
+        with pytest.raises(ValueError):
+            due_date_for(monthly, key)
+    with pytest.raises(ValueError):
+        due_date_for(annual, "2026-11")  # a month key on an annual rule
+    with pytest.raises(ValueError):
+        due_date_for(monthly, "2026-Q3")  # a quarter key on a monthly rule
+    with pytest.raises(ValueError):
+        due_date_for(monthly, "2026-11", "13-45")  # a bad year end
+    with pytest.raises(ValueError):
+        due_date_for(monthly, "2026-11", "")
+
+
+def test_due_date_for_pinned_examples(catalog):
+    # 31 January 2027 is a Sunday
+    assert due_date_for(catalog["spt_masa_ppn"], "2026-12") == date(2027, 2, 1)
+    assert due_date_for(catalog["lkpm_quarterly"], "2026-Q3") == date(2026, 10, 15)
+    assert due_date_for(catalog["pph21_payment"], "2026-12") == date(2027, 1, 15)
+
+
+def test_due_date_for_a_rolling_2028_date_carries_the_holiday_note(catalog):
+    rule = catalog["spt_masa_pph21"]
+    due = due_date_for(rule, "2027-12")
+    assert due.year == 2028
+    assert _review_reason(rule, due) == "holiday calendar for 2028 not loaded"

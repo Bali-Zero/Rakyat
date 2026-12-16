@@ -126,6 +126,16 @@ describe("/visa/voa/auth/continue", () => {
     expect(notFoundMock).toHaveBeenCalled();
   });
 
+  it("explains how to request another link without claiming a new one was sent", async () => {
+    cookieStore.value = undefined;
+    render(await renderPage({}));
+    expect(screen.getByText(/return to your result/i)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /start a new check/i }),
+    ).toHaveAttribute("href", "/visa/voa");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("offers no button when no token is in flight", async () => {
     // Nothing to submit — a scanner that followed the redirect, or a stale
     // bookmark. Showing the button would be a lie.
@@ -313,7 +323,7 @@ describe("/visa/voa/auth/continue — the language survives the email", () => {
       screen.getByText("Tautan ini sudah dipakai atau sudah kedaluwarsa."),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Kirimkan tautan baru" }),
+      screen.getByRole("link", { name: "Mulai pengecekan baru" }),
     ).toBeInTheDocument();
   });
 });

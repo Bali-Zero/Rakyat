@@ -339,7 +339,15 @@ export default function PortalMatterDetailPage() {
           />
           <StatusPill
             label={data.status_label}
-            tone={statusTone(data.status, data.status_label)}
+            tone={
+              data.voa_stage === "delivered"
+                ? "ok"
+                : data.voa_stage === "refunded" || data.voa_stage === "rejected"
+                  ? "wait"
+                  : data.voa_stage === "blocked"
+                    ? "you"
+                    : statusTone(data.status, data.status_label)
+            }
           />
         </div>
         <p className={`${EYEBROW} mt-4 tabular-nums`}>Matter {data.id}</p>

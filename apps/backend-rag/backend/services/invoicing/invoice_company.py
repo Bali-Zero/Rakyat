@@ -2,7 +2,7 @@
 
 ``practices.invoice_company_id`` NULL means: bill the individual client. A company
 is chosen by id, or typed by name (+ optional NPWP); typing resolves to an existing
-company when it can (NPWP digits, then normalised name) and otherwise creates it,
+company when it can (NPWP digits, then the CRM's company-name key) and otherwise creates it,
 and in every case the individual is linked to it. One function decides, so the
 create route, the update route and the form suggestion cannot drift apart.
 """
@@ -10,12 +10,18 @@ create route, the update route and the form suggestion cannot drift apart.
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 import asyncpg
 
-from backend.company_names import normalize_company_name, strip_company_affixes
+from backend.company_names import (
+    company_name_key,
+    fold_dotted_pt,
+    normalize_company_name,
+    strip_company_affixes,
+)
 
 AUTOFILL_CATEGORY_PREFIXES = ("tax",)
 AUTOFILL_CATEGORIES = frozenset({"company", "corporate"})
@@ -107,9 +113,19 @@ async def fetch_client_company_links(
     return [dict(row) for row in rows]
 
 
-async def _find_by_name(conn: asyncpg.Connection, normalized: str) -> list[asyncpg.Record]:
+async def _find_by_name(
+    conn: asyncpg.Connection, key: str, normalized: str
+) -> list[asyncpg.Record]:
+    """Companies that are the same company as the typed name: the CRM name key matches
+    (`company_name_key`, so "P.T. X" finds "PT X") OR the plain normaliser matches (what this
+    resolver matched before, so no earlier match turns into a second row)."""
     rows = await conn.fetch("SELECT id, company_name, npwp_company FROM companies")
-    return [row for row in rows if normalize_company_name(row["company_name"]) == normalized]
+    return [
+        row
+        for row in rows
+        if (key and company_name_key(row["company_name"]) == key)
+        or normalize_company_name(row["company_name"]) == normalized
+    ]
 
 
 def parse_search_query(query: str | None) -> tuple[list[str], str | None]:
@@ -126,7 +142,10 @@ def parse_search_query(query: str | None) -> tuple[list[str], str | None]:
     if not re.search(r"[^\W\d_]", text):
         digits = re.sub(r"\D", "", text)
         return [], digits if len(digits) >= _MIN_SEARCH_DIGITS else None
-    words = [w for w in re.split(r"[^a-z0-9]+", strip_company_affixes(text)) if w]
+    # The dotted "P.T." is folded to "PT" first, exactly as `company_name_key` does, so a typed
+    # "P.T. Example" searches for "example" and not for the two words "p" and "t".
+    folded = fold_dotted_pt(text)
+    words = [w for w in re.split(r"[^a-z0-9]+", strip_company_affixes(folded)) if w]
     return (words, None) if len("".join(words)) >= _MIN_SEARCH_CHARS else ([], None)
 
 
@@ -145,8 +164,8 @@ async def search_companies(
 ) -> list[dict[str, Any]]:
     """Existing companies matching a typed query, linked-to-this-client first.
 
-    Names are compared through the same normaliser the save path dedups with, so a
-    company the search offers is one the save path would also reuse.
+    Names are compared through the CRM's company-name key, the identity the save path
+    dedups with, so a company the search offers is one the save path would also reuse.
     """
     words, digits = parse_search_query(query)
     if digits:
@@ -163,9 +182,18 @@ async def search_companies(
         rows = await conn.fetch("SELECT id, company_name FROM companies")
         tiers = {}
         for row in rows:
-            tier = match_tier(normalize_company_name(row["company_name"]), words)
-            if tier is not None:
-                tiers[row["id"]] = tier
+            # Best (lowest) of the two spellings: the CRM key finds a dotted "P.T." name, the
+            # plain normaliser keeps every match the search made before.
+            found_tiers = [
+                t
+                for t in (
+                    match_tier(company_name_key(row["company_name"]), words),
+                    match_tier(normalize_company_name(row["company_name"]), words),
+                )
+                if t is not None
+            ]
+            if found_tiers:
+                tiers[row["id"]] = min(found_tiers)
     else:
         return []
     linked = {
@@ -220,6 +248,7 @@ async def resolve_invoice_company(
     name: str | None,
     npwp: str | None,
     actor: str,
+    link_guard: Callable[[asyncpg.Connection, int], Awaitable[None]] | None = None,
 ) -> int:
     """Return the company id to store, creating the company and the link as needed.
 
@@ -230,13 +259,22 @@ async def resolve_invoice_company(
 
     An NPWP identifies a company: a typed NPWP that exists wins over the typed name;
     a typed NPWP that exists nowhere never reuses a company that has another NPWP.
+
+    ``link_guard`` is awaited exactly once, only for a company that already existed,
+    after the link lock and before the NPWP-completion UPDATE and the link INSERT; it
+    lets the caller refuse a link its own rules forbid. A company created by this
+    call never reaches the guard. The default ``None`` keeps every existing caller
+    and test as is.
     """
+    existed = company_id is not None
+    npwp_to_complete: str | None = None
     if company_id is not None:
         if not await conn.fetchval("SELECT 1 FROM companies WHERE id = $1", company_id):
             raise InvoiceCompanyError(404, f"Company {company_id} not found")
         resolved = company_id
     else:
         typed = (name or "").strip()
+        key = company_name_key(typed)
         normalized = normalize_company_name(typed)
         if not normalized:
             raise InvoiceCompanyError(422, "invoice_company_name is empty")
@@ -252,6 +290,8 @@ async def resolve_invoice_company(
             )
         await _lock(
             conn,
+            f"invoice-company:name:{key}",
+            # Old machines of a rolling deploy lock this spelling: take it too.
             f"invoice-company:name:{normalized}",
             *([f"invoice-company:npwp:{npwp_digits}"] if npwp_digits else []),
             *([f"invoice-company:npwp-raw:{npwp_typed}"] if npwp_typed else []),
@@ -269,21 +309,16 @@ async def resolve_invoice_company(
                 raise _ambiguous(by_npwp)
             found = by_npwp[0]["id"] if by_npwp else None
         if found is None:
-            matches = await _find_by_name(conn, normalized)
+            matches = await _find_by_name(conn, key, normalized)
             if npwp_typed:
                 matches = [m for m in matches if not (m["npwp_company"] or "").strip()]
             if len(matches) > 1:
                 raise _ambiguous(matches)
             found = matches[0]["id"] if matches else None
             if found is not None and npwp_typed:
-                # Same name, no NPWP on file: the typed NPWP completes that record.
-                await conn.execute(
-                    "UPDATE companies SET npwp_company = $1, updated_by = $2, updated_at = now()"
-                    " WHERE id = $3 AND (npwp_company IS NULL OR btrim(npwp_company) = '')",
-                    npwp_typed,
-                    actor,
-                    found,
-                )
+                # Same name, no NPWP on file: the typed NPWP completes that record,
+                # once the guard below has let the caller through.
+                npwp_to_complete = npwp_typed
         if found is None:
             found = await conn.fetchval(
                 "INSERT INTO companies (company_name, company_type, npwp_company, created_by, updated_by)"
@@ -293,8 +328,20 @@ async def resolve_invoice_company(
                 npwp_typed,
                 actor,
             )
+        else:
+            existed = True
         resolved = found
     await _lock(conn, link_lock_key(client_id, resolved))
+    if existed and link_guard is not None:
+        await link_guard(conn, resolved)
+    if npwp_to_complete is not None:
+        await conn.execute(
+            "UPDATE companies SET npwp_company = $1, updated_by = $2, updated_at = now()"
+            " WHERE id = $3 AND (npwp_company IS NULL OR btrim(npwp_company) = '')",
+            npwp_to_complete,
+            actor,
+            resolved,
+        )
     await conn.execute(
         "INSERT INTO client_company_links (client_id, company_id, role, status)"
         " SELECT $1::int, $2::int, $3::text, 'active'"

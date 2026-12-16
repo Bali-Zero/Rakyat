@@ -106,6 +106,91 @@ async def test_retry_claims_row_and_succeeds(monitor, fake_pool):
     assert sent_update_calls, "expected UPDATE ... status='sent' to run"
 
 
+def _claim_row(row_id: int) -> dict:
+    return {
+        "id": row_id,
+        "email_type": "payment_team",
+        "to_email": "team@example.test",
+        "subject": "Payment received",
+        "practice_id": 7,
+        "client_id": 99,
+        "attempt_number": 1,
+    }
+
+
+def _released_ids(fake_pool) -> list[list[int]]:
+    return [c.args[1] for c in fake_pool._conn.execute.call_args_list if "id = ANY($1" in c.args[0]]
+
+
+@pytest.mark.asyncio
+async def test_a_pass_that_dies_releases_every_claim_it_did_not_process(monitor, fake_pool):
+    """The batch is claimed up front; an exception on row 2 must not leave rows 2 and 3 claimed."""
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1), _claim_row(2), _claim_row(3)]]
+    outcomes = [True, RuntimeError("db gone")]
+    monitor._retry_single = AsyncMock(side_effect=outcomes)
+
+    with pytest.raises(RuntimeError, match="db gone"):
+        await monitor.check_and_retry_failed_emails()
+
+    assert _released_ids(fake_pool) == [[2, 3]]
+
+
+@pytest.mark.asyncio
+async def test_a_clean_pass_releases_nothing(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1), _claim_row(2)]]
+    monitor._retry_single = AsyncMock(return_value=True)
+
+    await monitor.check_and_retry_failed_emails()
+
+    assert _released_ids(fake_pool) == []
+
+
+@pytest.mark.asyncio
+async def test_a_failed_release_does_not_mask_the_exception_that_ended_the_pass(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
+    fake_pool._conn.execute.side_effect = [None, RuntimeError("release failed")]
+    monitor._retry_single = AsyncMock(side_effect=RuntimeError("original"))
+
+    with pytest.raises(RuntimeError, match="original"):
+        await monitor.check_and_retry_failed_emails()
+
+
+@pytest.mark.asyncio
+async def test_each_pass_starts_by_sweeping_claims_older_than_one_pass(monitor, fake_pool):
+    from backend.services.notifications.email_health_monitor import CLAIM_STALE_THRESHOLD
+
+    fake_pool._conn.fetch.side_effect = [[{"id": 5}], []]
+
+    before = datetime.now(tz=timezone.utc)
+    await monitor.check_and_retry_failed_emails()
+
+    sweep = fake_pool._conn.fetch.call_args_list[0]
+    assert "status = 'retry_scheduled'" in sweep.args[0]
+    assert "SET status = 'failed'" in sweep.args[0]
+    cutoff = sweep.args[1]
+    assert before - CLAIM_STALE_THRESHOLD <= cutoff <= datetime.now(tz=timezone.utc)
+    assert CLAIM_STALE_THRESHOLD == timedelta(hours=2)
+
+
+@pytest.mark.asyncio
+async def test_only_retry_safe_types_can_be_claimed_or_swept(monitor, fake_pool):
+    """A released or swept claim may be sent again: payment_client must never be claimed."""
+    from backend.services.notifications.email_audit import NON_RESURRECTABLE_EMAIL_TYPES
+
+    assert "payment_client" in NON_RESURRECTABLE_EMAIL_TYPES
+    assert "payment_team" not in NON_RESURRECTABLE_EMAIL_TYPES
+    fake_pool._conn.fetch.side_effect = [[], []]
+
+    await monitor.check_and_retry_failed_emails()
+
+    sweep, claim = fake_pool._conn.fetch.call_args_list
+    for call in (sweep, claim):
+        assert "email_type <> ALL(" in call.args[0]
+        types = call.args[2] if call is sweep else call.args[3]
+        assert "payment_client" in types
+        assert set(types) == set(NON_RESURRECTABLE_EMAIL_TYPES)
+
+
 async def _retry_body_for(monitor, fake_pool, subject: str) -> dict:
     fake_pool._conn.fetch.return_value = [
         {
@@ -563,3 +648,263 @@ async def test_daily_report_empty_window_still_marks_state(monitor, fake_pool):
         if "INSERT INTO system_settings" in str(call)
     ]
     assert upsert_calls
+
+
+@pytest.mark.asyncio
+async def test_a_pass_expires_too_old_retries_first_and_the_claim_query_is_age_guarded(
+    monitor, fake_pool
+):
+    from backend.services.notifications.email_health_monitor import (
+        EXPIRED_CLAIM_REASON,
+        RETRY_MAX_AGE,
+    )
+
+    fake_pool._conn.fetch.side_effect = [[], []]
+
+    before = datetime.now(tz=timezone.utc)
+    await monitor.check_and_retry_failed_emails()
+
+    expire = fake_pool._conn.execute.call_args_list[0]
+    assert "retry_after = NULL" in expire.args[0] and "created_at < $1" in expire.args[0]
+    assert before - RETRY_MAX_AGE <= expire.args[1] <= datetime.now(tz=timezone.utc)
+    assert expire.args[2] == EXPIRED_CLAIM_REASON
+    assert EXPIRED_CLAIM_REASON.startswith("stale_sending:")
+    claim = fake_pool._conn.fetch.call_args_list[1]
+    assert "created_at >= $2" in claim.args[0]
+    assert before - RETRY_MAX_AGE <= claim.args[2] <= datetime.now(tz=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_the_claim_is_one_atomic_statement(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], []]
+
+    await monitor.check_and_retry_failed_emails()
+
+    claim = fake_pool._conn.fetch.call_args_list[1].args[0]
+    assert claim.lstrip().startswith("UPDATE email_send_log")
+    assert "retry_after = $4" in claim
+    assert "FOR UPDATE SKIP LOCKED" in claim and "RETURNING" in claim
+    assert not [
+        c
+        for c in fake_pool._conn.execute.call_args_list
+        if "SET status = 'retry_scheduled'" in c.args[0]
+    ]
+
+
+@pytest.mark.asyncio
+async def test_each_retry_post_carries_its_own_timeout(monitor, fake_pool):
+    from backend.services.notifications.email_health_monitor import RETRY_POST_TIMEOUT
+
+    fake_pool._conn.fetchval.return_value = 43
+    client = MagicMock()
+    client.post = AsyncMock(return_value=MagicMock())
+    with patch(
+        "backend.services.notifications.email_health_monitor.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        await monitor._retry_single(_claim_row(1))
+
+    assert client.post.call_args.kwargs["timeout"] == RETRY_POST_TIMEOUT == 30.0
+
+
+@pytest.mark.asyncio
+async def test_a_pass_stops_at_its_time_budget_and_releases_the_rest(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1), _claim_row(2), _claim_row(3)]]
+    monitor._retry_single = AsyncMock(return_value=True)
+
+    with patch("backend.services.notifications.email_health_monitor.PASS_TIME_BUDGET", 0.0):
+        stats = await monitor.check_and_retry_failed_emails()
+
+    assert stats["retried"] == 0
+    monitor._retry_single.assert_not_awaited()
+    assert _released_ids(fake_pool) == [[1, 2, 3]]
+
+
+def test_the_sweep_age_is_far_above_a_live_pass():
+    from backend.services.notifications import email_health_monitor as health
+
+    # the bound is the heartbeat, not the POST: a live pass renews its stamp many times per sweep age
+    beat = health.HEARTBEAT_INTERVAL + health.ACQUIRE_TIMEOUT
+    assert health.CLAIM_STALE_THRESHOLD == timedelta(hours=2)
+    assert timedelta(seconds=beat) * 4 < health.CLAIM_STALE_THRESHOLD
+
+
+@pytest.mark.asyncio
+async def test_a_pass_stamps_its_claims_and_releases_only_rows_holding_that_stamp(
+    monitor, fake_pool
+):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1), _claim_row(2)]]
+    monitor._retry_single = AsyncMock(side_effect=RuntimeError("db gone"))
+
+    with pytest.raises(RuntimeError, match="db gone"):
+        await monitor.check_and_retry_failed_emails()
+
+    claim = fake_pool._conn.fetch.call_args_list[1]
+    stamp = claim.args[4]
+    assert isinstance(stamp, datetime) and stamp.tzinfo is not None
+    release = [c for c in fake_pool._conn.execute.call_args_list if "id = ANY($1" in c.args[0]]
+    assert len(release) == 1
+    assert "AND retry_after = ANY($4::timestamptz[])" in release[0].args[0]
+    assert release[0].args[4] == [stamp]
+
+
+@pytest.mark.asyncio
+async def test_the_retry_path_never_waits_for_ever_on_the_pool(monitor, fake_pool):
+    from backend.services.notifications.email_health_monitor import (
+        ACQUIRE_TIMEOUT,
+    )
+
+    fake_pool._conn.fetchval.return_value = 43
+    client = MagicMock()
+    client.post = AsyncMock(return_value=MagicMock())
+    with patch(
+        "backend.services.notifications.email_health_monitor.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        await monitor._retry_single(_claim_row(1))
+    await monitor._release_claims([1], [datetime.now(tz=timezone.utc)])
+
+    calls = fake_pool.acquire.call_args_list
+    assert len(calls) == 3  # successor INSERT, the post-POST record, the release
+    # every acquisition before the POST and outside it is bounded; the record after the POST
+    # waits for the pool, as on main: a timeout there would release a row that was already sent
+    assert [c.kwargs.get("timeout") for c in calls] == [ACQUIRE_TIMEOUT, None, ACQUIRE_TIMEOUT]
+
+
+@pytest.mark.asyncio
+async def test_a_row_whose_post_went_out_is_never_released_when_recording_fails(monitor, fake_pool):
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
+    fake_pool._conn.fetchval.return_value = 43
+    client = MagicMock()
+    client.post = AsyncMock(return_value=MagicMock())
+    real = fake_pool.acquire.return_value
+    n = {"acquired": 0}
+
+    def acquire(**kwargs):
+        n["acquired"] += 1
+        if kwargs.get("timeout") is None:  # the post-POST record
+            raise RuntimeError("db gone while recording")
+        return real
+
+    fake_pool.acquire.side_effect = acquire
+    with patch(
+        "backend.services.notifications.email_health_monitor.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        with pytest.raises(RuntimeError, match="db gone while recording"):
+            await monitor.check_and_retry_failed_emails()
+
+    assert client.post.await_count == 1
+    assert _released_ids(fake_pool) == []  # the sweep owns it from here, not the release
+
+
+@pytest.mark.asyncio
+async def test_the_expiry_and_the_sweep_never_wait_for_ever_on_the_pool(monitor, fake_pool):
+    from backend.services.notifications.email_health_monitor import ACQUIRE_TIMEOUT
+
+    fake_pool._conn.fetch.side_effect = [[], []]
+
+    await monitor.check_and_retry_failed_emails()
+
+    calls = fake_pool.acquire.call_args_list
+    assert len(calls) == 3  # expiry, sweep, claim
+    assert all(c.kwargs.get("timeout") == ACQUIRE_TIMEOUT for c in calls)
+
+
+async def _beat(monitor, pending, holder, seconds: float):
+    import asyncio
+
+    stop = asyncio.Event()
+    conn = monitor.db_pool._conn
+    with patch("backend.services.notifications.email_health_monitor.HEARTBEAT_INTERVAL", 0.01):
+        task = asyncio.create_task(monitor._heartbeat(pending, holder, stop))
+        for _ in range(200):  # a loaded machine may be slow: wait for three beats, up to 2 s
+            await asyncio.sleep(seconds / 10)
+            if len(conn.execute.call_args_list) >= 3:
+                break
+        stop.set()
+        await task
+    return task
+
+
+@pytest.mark.asyncio
+async def test_the_heartbeat_renews_the_held_claims_under_the_current_stamp(monitor, fake_pool):
+    first = datetime.now(tz=timezone.utc)
+    holder = {"stamps": [first]}
+    fake_pool._conn.execute.return_value = "UPDATE 2"
+
+    await _beat(monitor, {3, 1}, holder, 0.1)
+
+    calls = fake_pool._conn.execute.call_args_list
+    assert len(calls) >= 2
+    assert "AND retry_after = ANY($2::timestamptz[])" in calls[0].args[0]
+    assert "status = 'retry_scheduled'" in calls[0].args[0]
+    assert calls[0].args[1:3] == ([1, 3], [first])
+    assert calls[1].args[2] == [first, calls[0].args[3]]  # a beat matches every stamp so far
+    assert holder["stamps"] == [first] + [c.args[3] for c in calls]
+    assert holder["stamps"] == sorted(holder["stamps"])
+
+
+@pytest.mark.asyncio
+async def test_the_heartbeat_records_its_stamp_even_when_the_update_fails(monitor, fake_pool):
+    first = datetime.now(tz=timezone.utc)
+    holder = {"stamps": [first]}
+    fake_pool._conn.execute.side_effect = RuntimeError("reply lost after the commit")
+
+    await _beat(monitor, {1}, holder, 0.05)
+
+    sent = [c.args[3] for c in fake_pool._conn.execute.call_args_list]
+    assert len(sent) >= 2 and holder["stamps"] == [first] + sent
+
+
+@pytest.mark.asyncio
+async def test_the_heartbeat_stops_when_signalled_and_survives_a_failure(monitor, fake_pool):
+    holder = {"stamps": [datetime.now(tz=timezone.utc)]}
+    fake_pool._conn.execute.side_effect = [RuntimeError("db hiccup")] + ["UPDATE 1"] * 50
+
+    task = await _beat(monitor, {1}, holder, 0.1)
+
+    assert task.done() and task.exception() is None
+    calls = len(fake_pool._conn.execute.call_args_list)
+    assert calls >= 2  # the first failed, the next ones went through
+    import asyncio
+
+    await asyncio.sleep(0.05)
+    assert len(fake_pool._conn.execute.call_args_list) == calls  # stopped: no more beats
+
+
+@pytest.mark.asyncio
+async def test_a_pass_beats_while_it_holds_claims_and_releases_under_the_latest_stamp(
+    monitor, fake_pool
+):
+    import asyncio
+
+    fake_pool._conn.fetch.side_effect = [[], [_claim_row(1)]]
+    two_beats = asyncio.Event()
+
+    async def execute(sql, *args):
+        if "SET retry_after = $3" in sql and len(beats_seen) < 2:
+            beats_seen.append(args)
+            if len(beats_seen) == 2:
+                two_beats.set()
+        return "UPDATE 1"
+
+    beats_seen: list = []
+    fake_pool._conn.execute.side_effect = execute
+
+    async def slow_then_dies(row, *_):
+        await asyncio.wait_for(two_beats.wait(), 10)  # two beats, however slow the machine is
+        raise RuntimeError("db gone")
+
+    monitor._retry_single = slow_then_dies
+    with patch("backend.services.notifications.email_health_monitor.HEARTBEAT_INTERVAL", 0.01):
+        with pytest.raises(RuntimeError, match="db gone"):
+            await monitor.check_and_retry_failed_emails()
+
+    calls = fake_pool._conn.execute.call_args_list
+    beats = [c for c in calls if "SET retry_after = $3" in c.args[0]]
+    release = [c for c in calls if "SET status = 'failed'" in c.args[0] and "ANY($1" in c.args[0]]
+    assert len(beats) >= 2 and len(release) == 1
+    assert calls[-1] is release[0]  # the heartbeat had stopped before the release
+    first = fake_pool._conn.fetch.call_args_list[1].args[4]
+    assert release[0].args[4] == [first] + [b.args[3] for b in beats]

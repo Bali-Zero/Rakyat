@@ -87,13 +87,15 @@ describe("classify the transfer", () => {
     );
     const view = render(waiting(1));
     expect(screen.getByTestId("cc-foot")).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent("Ranking candidates");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Looking for invoices",
+    );
     const skip = screen.getByRole("button", { name: "Not sure, skip" });
     skip.focus();
     view.rerender(waiting(2));
     expect(skip).toHaveFocus();
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeDisabled();
   });
   it.each(choices)(
@@ -181,7 +183,7 @@ describe("classify the transfer", () => {
       screen.getByRole("button", { name: "Back to the invoices" }),
     );
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeEnabled();
     open();
     fireEvent.click(screen.getByRole("radio", { name: choices[1][0] }));

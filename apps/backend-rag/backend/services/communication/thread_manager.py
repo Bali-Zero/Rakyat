@@ -21,6 +21,9 @@ from backend.services.communication.models import (
 
 logger = logging.getLogger(__name__)
 
+# Sent by the inbox 'Open' tab to ask for threads with no assignee.
+UNASSIGNED_SENTINEL = "__unassigned__"
+
 
 class ThreadManager:
     """Manages conversation threads across all channels."""
@@ -276,7 +279,11 @@ class ThreadManager:
         if filters.status:
             params.append(filters.status.value)
             conditions.append(f"t.status = ${len(params)}")
-        if filters.assigned_to:
+        if filters.assigned_to == UNASSIGNED_SENTINEL:
+            # The inbox "Open" tab asks for threads nobody owns; assign_thread never
+            # writes an empty string, so unassigned means NULL.
+            conditions.append("t.assigned_to IS NULL")
+        elif filters.assigned_to:
             params.append(filters.assigned_to)
             conditions.append(f"t.assigned_to = ${len(params)}")
         if filters.priority:

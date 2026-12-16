@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockCookieGet = vi.fn();
@@ -8,7 +10,7 @@ vi.mock("next/headers", () => ({
   })),
 }));
 
-import { toggleClockStatus } from "./actions";
+import { deleteConversation, toggleClockStatus } from "./actions";
 
 function makeJwt(payload: Record<string, unknown>): string {
   const header = Buffer.from(
@@ -87,5 +89,81 @@ describe("chat actions toggleClockStatus", () => {
       error: "Not authenticated",
     });
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("chat actions deleteConversation", () => {
+  const mockFetch = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    global.fetch = mockFetch;
+    mockCookieGet.mockReturnValue({ value: "session-token" });
+  });
+
+  it("asks the backend to delete that conversation, and only that", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true });
+
+    expect(await deleteConversation(9)).toEqual({ success: true });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/bali-zero\/conversations\/9$/),
+      { method: "DELETE", headers: { Authorization: "Bearer session-token" } },
+    );
+  });
+
+  it.each([1, Number.MAX_SAFE_INTEGER])(
+    "sends the delete for %s, an edge of the conversation numbers",
+    async (id) => {
+      mockFetch.mockResolvedValueOnce({ ok: true });
+
+      expect(await deleteConversation(id)).toEqual({ success: true });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch.mock.calls[0][0]).toMatch(
+        new RegExp(`/api/bali-zero/conversations/${id}$`),
+      );
+    },
+  );
+
+  it.each([
+    ["a path", "../../team/clock-out"],
+    ["a number and a path", "9/../../team/clock-out"],
+    ["a query", "9?x=1"],
+    ["a fragment", "9#x"],
+    ["two dots", ".."],
+    ["an empty string", ""],
+    ["a number as text", "9"],
+    ["a fraction", 1.5],
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["zero", 0],
+    ["a negative number", -1],
+    ["a number past the safe integers", 2 ** 53],
+    ["null", null],
+    ["undefined", undefined],
+    ["an object", {}],
+    ["a list", [9]],
+  ])("sends nothing when the id is %s", async (_name, id) => {
+    expect(await deleteConversation(id as unknown as number)).toEqual({
+      success: false,
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing without a session", async () => {
+    mockCookieGet.mockReturnValue(undefined);
+
+    expect(await deleteConversation(9)).toEqual({ success: false });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("builds the address from the encoded id, the form the code scanner reads", () => {
+    const source = readFileSync(path.join(__dirname, "actions.ts"), "utf8");
+
+    expect(source).toContain(
+      "/api/bali-zero/conversations/${encodeURIComponent(id)}`",
+    );
   });
 });

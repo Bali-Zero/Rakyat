@@ -587,7 +587,8 @@ def test_t10_every_sql_text_of_the_service_is_a_plain_select():
     # statement, slice 4C the members statement of the detail page, the file-count slice the
     # detachments statement, slice 4F the reviews and the suggestions statements: 13 complete
     # statements
-    assert len(statements) == 13
+    # The signed visa reader also checks the physical passport and household claims.
+    assert len(statements) == 14
     for sql in statements:
         assert sql.lstrip().upper().startswith("SELECT"), sql[:40]
     # the executed statements are exactly the module's constants (no inline SQL in a call)

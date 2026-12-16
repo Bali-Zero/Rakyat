@@ -541,6 +541,45 @@ class OrchestratorStreamingCore:
                 policy = build_abstain_policy(getattr(state, "query", "") or "")
                 confidence_zone = policy.confidence_zone(evidence_score, trusted=trusted)
 
+            # E33 claim guard on the streamed answer. The text already reached the
+            # client (tokens precede finalization), so it is never rewritten or
+            # retracted: on a violation the safe fallback note follows as one more
+            # token, the outcome rides on a metadata event, and the guarded text
+            # (answer + note) is what analytics persists. No violation: no event.
+            streamed_answer = getattr(state, "final_answer", None)
+            if isinstance(streamed_answer, str) and streamed_answer:
+                from backend.services.rag.agentic import orchestrator_core as _oc
+                from backend.services.visa_check.e33_claim_guard import (
+                    apply_guard_enforcement,
+                    guard_e33_answer_detailed,
+                )
+
+                guard_outcome = guard_e33_answer_detailed(streamed_answer)
+                if guard_outcome.has_violation:
+                    note = guard_outcome.answer[len(streamed_answer.rstrip()) :]
+                    state.final_answer = guard_outcome.answer
+                    yield {"type": "token", "data": note}
+                    guard_meta: dict[str, Any] = {
+                        "e33_claim_guard": {
+                            "violation": True,
+                            "count": len(guard_outcome.violations),
+                        }
+                    }
+                    abstain_reason = apply_guard_enforcement(
+                        has_violation=True,
+                        enforce=_oc._E33_CLAIM_GUARD_ENFORCE,
+                        existing_abstain_reason=None,
+                    )
+                    if abstain_reason is not None:
+                        guard_meta["abstain"] = True
+                        guard_meta["abstain_reason"] = abstain_reason
+                        logger.warning(
+                            "[E33Guard] enforcement armed on streamed answer (%d violation(s)): %s",
+                            len(guard_outcome.violations),
+                            [v.pattern_id for v in guard_outcome.violations],
+                        )
+                    yield {"type": "metadata", "data": guard_meta, "timestamp": time.time()}
+
             # 6. Yield done event with metrics
             execution_time = time.time() - start_time
             route_used = "agentic" if tool_execution_counter["count"] > 0 else "direct"

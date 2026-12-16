@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
 // The consumer-wiring probe (see the second describe block): the page composes its
@@ -50,7 +51,7 @@ describe("/team — the public directory", () => {
     const expected: Array<[string, string]> = [
       ["Pak Heru", "Commissioner · Founder (30 years)"],
       ["Zainal Abidin", "CEO · Founder"],
-      ["Ruslana", "Special Advisory"],
+      ["Ruslana", "Board Member & Special Advisory"],
       ["Dian Purnomo", "Corporate Manager"],
       ["Adi", "Operations Manager"],
       ["Adit", "Director"],
@@ -106,7 +107,9 @@ describe("/team — the public directory", () => {
     const section = leadership.closest("section")!;
     const cards = section.querySelectorAll("h3");
     const words = ["no", "one", "two", "three", "four", "five", "six"];
-    expect(section.textContent).toContain(`The ${words[cards.length]} people who set direction`);
+    expect(section.textContent).toContain(
+      `The ${words[cards.length]} people who set direction`,
+    );
     expect(cards.length).toBeGreaterThan(0);
   });
 
@@ -119,10 +122,11 @@ describe("/team — the public directory", () => {
     expect(evoa).toHaveAttribute("href", "/visa/voa");
   });
 
-  it("keeps the reviews block and the trust figures it already showed", async () => {
+  it("keeps the reviews block and the sourced trust figures", async () => {
     await renderTeamPage();
 
-    expect(screen.getAllByText(/5,000\+/).length).toBeGreaterThan(0);
+    // DK-21: the unsourced client count is gone from the trust pill.
+    expect(screen.queryAllByText(/5[,.]?000\+/)).toHaveLength(0);
     expect(screen.getByText(/Licensed since 2020/)).toBeInTheDocument();
     // the curated Google reviews block still renders under the directory
     expect(screen.getByText(/Marco R\./)).toBeInTheDocument();
@@ -144,6 +148,65 @@ describe("/team — the public directory", () => {
       expect(document.getElementById(id), `#${id} is missing`).not.toBeNull();
     }
   });
+
+  it("renders the 11 certified Indonesian trailer triggers with zero SSR <video> tags and full E-E-A-T JSON-LD", async () => {
+    await renderTeamPage();
+
+    const triggers = screen.getAllByRole("button", {
+      name: /Watch \d+-second Indonesian intro video for /i,
+    });
+    expect(triggers).toHaveLength(11);
+    expect(document.querySelectorAll("video")).toHaveLength(0);
+
+    const ldScript = document.querySelector(
+      'script[type="application/ld+json"]',
+    );
+    expect(ldScript?.textContent).toBeTruthy();
+    const parsed = JSON.parse(ldScript!.textContent!) as {
+      "@context": string;
+      "@graph": Array<Record<string, unknown>>;
+    };
+    expect(parsed["@context"]).toBe("https://schema.org");
+
+    const persons = parsed["@graph"].filter((n) => n["@type"] === "Person");
+    const videos = parsed["@graph"].filter((n) => n["@type"] === "VideoObject");
+    expect(persons).toHaveLength(34);
+    expect(videos).toHaveLength(11);
+    expect(
+      videos.every(
+        (v) =>
+          typeof v.contentUrl === "string" &&
+          v.contentUrl.startsWith("https://media.balizero.com/team/trailers/"),
+      ),
+    ).toBe(true);
+    expect(html()).toContain("TRL-ADIT-01");
+    expect(html()).toContain("TRL-ANGEL-01");
+  });
+
+  it("contains keyboard Tab and Shift+Tab focus inside an open trailer modal on /team", async () => {
+    const user = userEvent.setup();
+    await renderTeamPage();
+
+    const ariTrigger = screen.getByRole("button", {
+      name: /Watch 21-second Indonesian intro video for Ari/i,
+    });
+    await user.click(ariTrigger);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.tab();
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    await user.tab({ shift: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryAllByRole("dialog")).toHaveLength(0);
+    expect(document.activeElement).toBe(ariTrigger);
+  });
 });
 
 describe("/team — the exclusion filter is wired into this consumer", () => {
@@ -155,6 +218,8 @@ describe("/team — the exclusion filter is wired into this consumer", () => {
     await renderTeamPage();
 
     expect(screen.queryByText("Candra")).toBeNull();
+    expect(html()).not.toContain("TRL-CANDRA-01");
+    expect(html()).not.toContain("#trailer-candra");
     // and nobody else is disturbed
     expect(
       screen.getByRole("heading", { name: "Vino", level: 3 }),

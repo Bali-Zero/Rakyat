@@ -74,7 +74,7 @@ tags:
 canonicalUrl: "https://balizero.com/it/lifestyle/money-transfer-indonesia"
 ogImage: "/static/insights/lifestyle/money-transfer.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "5f2408ba6f9417f68979b15127b9804f8f12ad7d9741d414282d79d5b0c4939d"
+source_sha256: "ac10380d07567f042ffca9039934253e6fde013f4b3e3b6f9a54f2f6170d1548"
 ---
 
 import {
@@ -209,7 +209,7 @@ Inviare denaro in Indonesia non deve essere costoso. Ecco come ottenere i tassi 
         { label: "Riceverai", amount: received }
       ],
       currency: "USD",
-      note: `Circa IDR ${Math.round(idrReceived).toLocaleString()} ricevuti`
+      note: `Circa ${formatIDR(Math.round(idrReceived))} ricevuti`
     };
 
 }}

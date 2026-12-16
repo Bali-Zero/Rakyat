@@ -1,6 +1,10 @@
 """
 WA codex-route package-build endpoint (BOT-V4 S2, D2).
 
+Eligible channel follow-ups may request extra public sources in parallel.
+The optional model controls only which read-only tools and search terms
+to try. The deterministic builder still owns primary evidence and sealing.
+
 ``POST /api/wa-package/build`` — internal-only, RAG process group. Builds
 the deterministic ``ContextPackage`` (D1, ``wa_package_builder.py``) for one
 WA turn, or reports the query as unbuildable so the caller routes it to the
@@ -19,21 +23,26 @@ identity (X-Internal-Key) or an ``admin`` may call it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from typing import Any
+from functools import partial
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from backend.app.dependencies import get_orchestrator
+from backend.services.integrations.wa_agent import Style
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
+from backend.services.rag.agentic import wa_tool_planner
 from backend.services.rag.agentic.query_planner import QueryPlanner
 from backend.services.rag.agentic.wa_package_builder import (
     PackageUnbuildable,
     build_context_package,
     effective_domain,
+    retrieval_query,
 )
 
 logger = logging.getLogger(__name__)
@@ -67,6 +76,9 @@ class WaPackageBuildRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=4096)
     history: list[WaPackageHistoryMessage] = Field(default_factory=list, max_length=24)
     thread_epoch: int
+    # Non-authorizing style only. Neither user ids nor contact fields cross this boundary.
+    conversation_style: Style | None = None
+    confirmed_choice: Literal["onshore", "offshore", "renewal", "work", "investor"] | None = None
     # G-P3 DLP gate: redact history/chunks free-text fields before the
     # package is sealed. Default False preserves the pre-G-P3 contract for
     # any other caller; the codex-bound leg (the only caller today, see
@@ -111,6 +123,17 @@ class WaPackageBuildResponse(BaseModel):
     reversal_map: dict[str, str] | None = None
 
 
+async def _verified_bot(request: Request) -> bool:
+    from backend.app.routers.agentic_rag import _verify_wa_inbox_bot_profile_key
+
+    return await _verify_wa_inbox_bot_profile_key(request)
+
+
+async def _channel_client(request: Request) -> Any:
+    # Reuse the existing ZantaraAIClient for channel routing.
+    return getattr(request.app.state, "ai_client", None)
+
+
 @router.post(
     "/build",
     response_model=WaPackageBuildResponse,
@@ -119,17 +142,23 @@ class WaPackageBuildResponse(BaseModel):
 async def build_wa_package(
     request: WaPackageBuildRequest,
     orchestrator: Any = Depends(get_orchestrator),
+    verified_bot: bool = Depends(_verified_bot),
+    planner_client: Any = Depends(_channel_client),
 ) -> WaPackageBuildResponse:
     """Build the deterministic context package for one WA codex-route turn."""
+    optional_deadline = asyncio.get_running_loop().time() + wa_tool_planner.TOTAL_BUDGET
     history = [{"role": m.role, "content": m.content} for m in request.history]
-
+    style = request.conversation_style if verified_bot is True and request.dlp else None
+    if request.confirmed_choice and not style:
+        raise HTTPException(status_code=403, detail="A verified channel is required")
     # Domain lookup for the curated-QA gate (D3) is a second, cheap call to
     # the same pure heuristic `build_context_package` runs internally — no
     # I/O, <50ms, deterministic for a given query. Duplicating the plan()
     # call here (rather than threading a precomputed plan through
     # `build_context_package`) keeps the domain metadata used below owned
     # by the same heuristic the builder itself runs.
-    plan = QueryPlanner().plan(request.query)
+    lookup = retrieval_query(request.query, history)
+    plan = QueryPlanner().plan(lookup)
 
     # Cost guard, not a routing decision (S2 cross-family review, finding
     # 9): a scripted greeting is about to be declared unbuildable by the
@@ -165,26 +194,47 @@ async def build_wa_package(
     # unbuildable("identity_domain") below, so prefetching curated-QA
     # evidence for it would spend an embedding + Qdrant search on hits the
     # builder can never use.
-    curated_qa_block = ""
+    curated_qa_block: Any = ""
+    inputs = None
     if (
-        match_greeting(request.query) is None
+        not request.confirmed_choice
+        and match_greeting(request.query) is None
         and match_human_request(request.query) is None
         and match_identity_question(request.query) is None
     ):
-        curated_qa_block = await orchestrator.core.curated_qa_grounding_block(
-            request.query,
-            {"domain": effective_domain(request.query, plan).value},
-        )
+        domain = effective_domain(lookup, plan).value
+        vetted = partial(orchestrator.core.curated_qa_grounding_block, lookup, {"domain": domain})
+        # The general gate is local. For a verified specialist query start
+        # the vetted lookup alongside the indexes and any optional plan.
+        curated_qa_block = vetted if style and domain != "general" else await vetted()
+        if (
+            style
+            and lookup == request.query
+            and callable(getattr(planner_client, "chat_async", None))
+        ):
+            try:
+                inputs = wa_tool_planner.planning_input(request.query, history, plan)
+            except Exception:
+                logger.info("wa_agent: skipping optional routing")
 
     try:
-        package = await build_context_package(
-            query=request.query,
-            history=history,
-            thread_epoch=request.thread_epoch,
-            retriever=orchestrator.core.retriever,
-            curated_qa_block=curated_qa_block,
-            dlp=request.dlp,
-        )
+        kwargs = {
+            "query": request.query,
+            "history": history,
+            "thread_epoch": request.thread_epoch,
+            "retriever": orchestrator.core.retriever,
+            "curated_qa_block": curated_qa_block,
+            "dlp": request.dlp,
+            "conversation_style": style,
+        }
+        if request.confirmed_choice:
+            kwargs["confirmed_choice"] = request.confirmed_choice
+        if inputs:
+            package = await wa_tool_planner.with_tools(
+                planner_client, orchestrator.core, inputs, optional_deadline, **kwargs
+            )
+        else:
+            package = await build_context_package(**kwargs)
     except PackageUnbuildable as exc:
         logger.info("wa_package: unbuildable reason=%s", exc.reason)
         return WaPackageBuildResponse(unbuildable=exc.reason)

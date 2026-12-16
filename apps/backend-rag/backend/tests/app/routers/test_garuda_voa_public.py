@@ -8,6 +8,7 @@ green either way is worthless (contract: modus VERIFY discipline).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -66,8 +67,10 @@ class _FakeStore:
         *,
         idempotency_key: str,
         canonical_request: dict[str, object],
-        outcome: EligibilityCheckOutcome,
+        outcome: EligibilityCheckOutcome | Callable[[], EligibilityCheckOutcome],
     ) -> StoredCheck:
+        if callable(outcome):
+            outcome = outcome()
         result_id = "r" * 22
         stored = StoredCheck(
             result_id=result_id,
@@ -651,3 +654,167 @@ def test_a_fresh_price_catalogue_reaches_the_wire_as_a_real_quote(monkeypatch) -
     # The real ISSUANCE catalogue amount, not a stub value — proves the router's
     # ACCEPT path actually plumbs `price_for_case`'s real result to the wire.
     assert body["price_idr"] == 750_000
+
+
+# ============================================================
+# Printed expiry beyond the base stay = extension already used (owner Q3)
+# ============================================================
+
+
+def _extension_body(stay_days: int) -> dict[str, object]:
+    entry = TODAY - timedelta(days=10)
+    return {
+        **VALID_ISSUANCE_BODY,
+        "case_type": "extension",
+        "entry_date": entry.isoformat(),
+        "voa_expiry_date": (entry + timedelta(days=stay_days)).isoformat(),
+        "extension_already_used": False,
+    }
+
+
+def _post_extension(monkeypatch, stay_days: int):
+    monkeypatch.setenv("GARUDA_PUBLIC_ENABLED", "true")
+    app = _app()
+    _override_store(app, _FakeStore())
+    return TestClient(app).post(
+        "/api/visa/voa/eligibility-checks",
+        json=_extension_body(stay_days),
+        headers={"Idempotency-Key": VALID_IDEMPOTENCY_KEY},
+    )
+
+
+def test_extension_with_printed_expiry_31_days_after_entry_declines_as_already_used(
+    monkeypatch,
+) -> None:
+    response = _post_extension(monkeypatch, 31)
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["verdict"] == "DECLINE"
+    assert "EXTENSION_ALREADY_USED" in payload["reason_codes"]
+    assert "price_idr" not in payload
+
+
+def test_extension_with_printed_expiry_30_days_after_entry_still_accepts(monkeypatch) -> None:
+    response = _post_extension(monkeypatch, 30)
+    assert response.status_code == 201
+    assert response.json()["verdict"] == "ACCEPT"
+
+
+# ============================================================
+# Replay is answered from the stored row, never re-evaluated or re-priced
+# ============================================================
+
+
+class _KeyedStore(_FakeStore):
+    """A fake with the real store's key rule: first sight evaluates and stores,
+    the same key and payload replays, the same key and another payload conflicts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.by_key: dict[str, tuple[dict[str, object], StoredCheck]] = {}
+
+    async def create(self, *, idempotency_key, canonical_request, outcome) -> StoredCheck:
+        seen = self.by_key.get(idempotency_key)
+        if seen is not None:
+            payload, stored = seen
+            if payload != canonical_request:
+                raise IdempotencyConflict("bound to a different payload")
+            return StoredCheck(
+                result_id=stored.result_id,
+                outcome=stored.outcome,
+                idempotency_replayed=True,
+                session_secret=None,
+            )
+        stored = await super().create(
+            idempotency_key=idempotency_key,
+            canonical_request=canonical_request,
+            outcome=outcome,
+        )
+        self.by_key[idempotency_key] = (canonical_request, stored)
+        return stored
+
+
+def _fresh_price(monkeypatch) -> None:
+    from backend.services.garuda_flow import freshness, pricing
+
+    monkeypatch.setattr(
+        pricing,
+        "price_catalogue_freshness",
+        lambda *, today, **_: freshness.FreshnessReport(
+            source="price_catalogue",
+            verdict=freshness.FreshnessVerdict.FRESH,
+            stamp="2026-01-01",
+            age_days=0,
+            max_age_days=freshness.MAX_AGE_DAYS["price_catalogue"],
+            detail="synthetic fresh",
+        ),
+    )
+
+
+def _stale_price(monkeypatch) -> None:
+    from backend.services.garuda_flow import freshness, pricing
+
+    monkeypatch.setattr(
+        pricing,
+        "price_catalogue_freshness",
+        lambda *, today, **_: freshness.FreshnessReport(
+            source="price_catalogue",
+            verdict=freshness.FreshnessVerdict.STALE,
+            stamp="2026-01-01",
+            age_days=freshness.MAX_AGE_DAYS["price_catalogue"] + 1,
+            max_age_days=freshness.MAX_AGE_DAYS["price_catalogue"],
+            detail="synthetic stale",
+        ),
+    )
+
+
+def _post(app: FastAPI, body: dict[str, object], key: str = VALID_IDEMPOTENCY_KEY):
+    return TestClient(app).post(
+        "/api/visa/voa/eligibility-checks",
+        json=body,
+        headers={"Idempotency-Key": key},
+    )
+
+
+def test_replay_of_a_stored_accept_survives_the_price_going_stale(monkeypatch) -> None:
+    monkeypatch.setenv("GARUDA_PUBLIC_ENABLED", "true")
+    app = _app()
+    _override_store(app, _KeyedStore())
+
+    _fresh_price(monkeypatch)
+    first = _post(app, VALID_ISSUANCE_BODY)
+    assert first.status_code == 201
+    assert first.headers["Idempotency-Replayed"] == "false"
+
+    _stale_price(monkeypatch)
+    replay = _post(app, VALID_ISSUANCE_BODY)
+    assert replay.status_code == 201
+    assert replay.headers["Idempotency-Replayed"] == "true"
+    assert replay.json() == first.json()
+
+
+def test_fresh_request_with_a_stale_price_still_answers_503(monkeypatch) -> None:
+    monkeypatch.setenv("GARUDA_PUBLIC_ENABLED", "true")
+    app = _app()
+    store = _KeyedStore()
+    _override_store(app, store)
+
+    _stale_price(monkeypatch)
+    response = _post(app, VALID_ISSUANCE_BODY)
+    assert response.status_code == 503
+    assert response.json()["code"] == "PRICE_UNRESOLVABLE"
+    assert store.by_key == {}
+
+
+def test_same_key_different_payload_conflicts_even_with_a_stale_price(monkeypatch) -> None:
+    monkeypatch.setenv("GARUDA_PUBLIC_ENABLED", "true")
+    app = _app()
+    _override_store(app, _KeyedStore())
+
+    _fresh_price(monkeypatch)
+    assert _post(app, VALID_ISSUANCE_BODY).status_code == 201
+
+    _stale_price(monkeypatch)
+    other = _post(app, {**VALID_ISSUANCE_BODY, "nationality": "KOR"})
+    assert other.status_code == 409
+    assert other.json()["code"] == "IDEMPOTENCY_CONFLICT"

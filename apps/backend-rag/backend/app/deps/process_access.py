@@ -14,6 +14,7 @@ from backend.app.utils.service_accounts import TEAM_ROLES, is_human_team_member
 
 logger = logging.getLogger(__name__)
 _GRANTS_ENV = "PROCESS_VIEW_GRANTS_JSON"
+_OWNERS_NOT_READ = object()
 # PostgreSQL practices.id is a signed 32-bit integer.
 MAX_PRACTICE_ID = 2_147_483_647
 
@@ -79,11 +80,18 @@ def assignment_clause(owners: list[str] | None, params: list, column: str = "p.a
     return f" AND LOWER(BTRIM({column})) = ANY(${len(params)}::text[])"
 
 
-async def require_visible_process(conn: Any, practice_id: int, user: dict) -> None:
+async def require_visible_process(
+    conn: Any, practice_id: int, user: dict, *, owners: Any = _OWNERS_NOT_READ
+) -> None:
+    """404 unless the caller may see the practice. ``owners`` are the caller's assignees when
+    the caller of this function has read them already (``None`` means unrestricted, as for
+    ``process_assignees``); omitted, they are read here."""
     if not 1 <= practice_id <= MAX_PRACTICE_ID:
         raise HTTPException(404, "Practice not found")
     params = [practice_id]
-    clause = assignment_clause(await process_assignees(conn, user), params)
+    if owners is _OWNERS_NOT_READ:
+        owners = await process_assignees(conn, user)
+    clause = assignment_clause(owners, params)
     if not await conn.fetchval("SELECT 1 FROM practices p WHERE p.id=$1" + clause, *params):
         raise HTTPException(404, "Practice not found")
 
@@ -92,6 +100,20 @@ def process_session(request: Request, user: dict = Depends(get_current_user)) ->
     """Preserve the authentication channel from trusted middleware for this policy."""
     method = getattr(request.state, "auth_type", None)
     return {**user, "auth_method": method} if method else user
+
+
+def require_process_actor(user: dict = Depends(process_session)) -> dict:
+    """403 unless the caller is a human team member on a human session.
+
+    Same predicate as the process view grant ("none" for machine keys, service
+    roles, portal roles and non-human auth methods), for routes that write
+    without a practice id to be hidden behind."""
+    if process_view_grant(user) == "none":
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied. This endpoint is only accessible to team members.",
+        )
+    return user
 
 
 async def visible_process_target(

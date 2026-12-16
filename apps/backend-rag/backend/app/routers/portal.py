@@ -32,6 +32,8 @@ from backend.app.core.config import settings
 from backend.app.dependencies import get_database_pool
 from backend.app.utils.logging_utils import get_logger, sanitize_for_log
 from backend.core.cache import invalidate_cache
+from backend.services.crm.document_reuse import reuse_proposals_for_practice
+from backend.services.crm.waits_for import waits_for_practice
 from backend.services.portal.upload_validation import (
     PORTAL_UPLOAD_MIME_TYPES,
     DuplicateDocumentError,
@@ -1208,9 +1210,84 @@ REQUIRED_DOCUMENTS_SQL = """
         LIMIT 1
     ) cm ON TRUE
     WHERE p.client_id = $1 AND p.status != 'cancelled'
+      AND p.client_visible IS NOT FALSE
     ORDER BY (cr.requested_at IS NOT NULL AND prd.status IN ('pending', 'rejected')) DESC,
              prd.is_required DESC, prd.created_at DESC
 """
+
+
+# The statement that finds which of a client's practices are in a case (`in_case`) and which were
+# opened as an extension (`carried`, V5d), so the proposals are read only for those: a client with
+# neither costs this one statement and nothing more.
+PRACTICES_IN_A_CASE_SQL = """
+    SELECT
+        (SELECT array_agg(practice_id ORDER BY practice_id)
+         FROM practice_case_members
+         WHERE practice_id = ANY($1::int[])) AS in_case,
+        (SELECT array_agg(extension_practice_id ORDER BY extension_practice_id)
+         FROM practice_stay_dates
+         WHERE extension_practice_id = ANY($1::int[])) AS carried
+"""
+
+
+async def _practices_in_a_case(
+    conn: asyncpg.Connection, practice_ids: set[int]
+) -> tuple[list[int], list[int]]:
+    """The client's practices that are in a case, and those opened as an extension: the proposals
+    are read for both, the waits below only for the first, so a client with neither costs this one
+    statement and nothing more. A failed read marks nothing and logs the exception's type."""
+    if not practice_ids:
+        return [], []
+    try:
+        row = await conn.fetchrow(PRACTICES_IN_A_CASE_SQL, sorted(practice_ids))
+        return list(row["in_case"] or []), list(row["carried"] or [])
+    except Exception as e:
+        logger.warning("Portal documents: case members not read: %s", type(e).__name__)
+        return [], []
+
+
+async def _slots_on_file(conn: asyncpg.Connection, in_a_case: list[int]) -> dict[int, str | None]:
+    """Slot id -> the service the paper comes from, for every slot of these practices that a paper
+    already verified in the same case, or on the practice an extension was opened from (V5d), could
+    fill (D4a's proposals, the client's own practices only: no assignee scope; an intake document is
+    left out: the team confirms it first). The list of
+    documents never fails because of this: a failed read leaves the slots of that practice without
+    the mark, and logs the exception's type."""
+    on_file: dict[int, str | None] = {}
+    for practice_id in in_a_case:
+        try:
+            found = await reuse_proposals_for_practice(
+                conn, practice_id, None, include_intake=False, client_view=True
+            )
+        except Exception as e:
+            logger.warning("Portal documents: reuse proposals not read: %s", type(e).__name__)
+            continue
+        for proposal in found["proposals"] if found else []:
+            on_file[proposal["slot_id"]] = proposal["from_service"]
+    return on_file
+
+
+async def _slots_waiting(
+    conn: asyncpg.Connection, in_a_case: list[int]
+) -> dict[int, dict[str, Any]]:
+    """Slot id -> the practice of the same case the paper comes out of (D4d: its service, its
+    person's name, and whether that person is the client), for every slot of these practices that
+    waits for another practice of the case. The client's own practices only: no assignee scope. A
+    failed read leaves the slots of that practice without the mark, and logs the exception's type."""
+    waiting: dict[int, dict[str, Any]] = {}
+    for practice_id in in_a_case:
+        try:
+            found = await waits_for_practice(conn, practice_id, None, client_view=True)
+        except Exception as e:
+            logger.warning("Portal documents: waiting practices not read: %s", type(e).__name__)
+            continue
+        for slot in found["slots"] if found else []:
+            waiting[slot["slot_id"]] = {
+                "service": slot["from_service"],
+                "person": slot["from_person"],
+                "is_client": slot["from_is_client"],
+            }
+    return waiting
 
 
 @router.get("/process/required-documents")
@@ -1230,6 +1307,11 @@ async def get_required_documents(
     try:
         async with db_pool.acquire() as conn:
             rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, client_id)
+            in_a_case, carried = await _practices_in_a_case(
+                conn, {row["practice_id"] for row in rows}
+            )
+            on_file = await _slots_on_file(conn, sorted({*in_a_case, *carried}))
+            waiting = await _slots_waiting(conn, in_a_case)
         items = []
         for row in rows:
             item = {
@@ -1245,6 +1327,10 @@ async def get_required_documents(
                 "status": row["status"],
                 "client_notes": row["client_notes"],
             }
+            if row["id"] in on_file:
+                item["on_file"] = {"from_service": on_file[row["id"]]}
+            if row["id"] in waiting:
+                item["comes_from"] = waiting[row["id"]]
             asked_at = row.get("case_requested_at")
             if asked_at is not None:
                 # Only the member's house name travels, never an address.

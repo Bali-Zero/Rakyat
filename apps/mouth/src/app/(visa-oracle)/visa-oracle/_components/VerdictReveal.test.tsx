@@ -7,6 +7,30 @@ import { translate, type I18nKey } from "../_lib/i18n";
 import type { Language } from "../_lib/flow";
 import { VerdictReveal } from "./VerdictReveal";
 
+it.each<Language>(["en", "id"])(
+  "explains the change to an employment assessment in %s",
+  (language) => {
+    render(
+      <VerdictReveal
+        language={language}
+        state="NEEDS_INPUT"
+        provenance="ENGINE"
+        workHandoff
+      />,
+    );
+    expect(
+      screen.getByRole("heading", {
+        name: translate(language, "verdict.headline.LOCAL_PAY"),
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        translate(language, "verdict.state_description.LOCAL_PAY"),
+      ),
+    ).toBeVisible();
+  },
+);
+
 describe("VerdictReveal — D23 Second Home Studio", () => {
   // GUILT: the Studio-only hold must never render the generic human-review
   // headline/description anywhere — no "human", no "algorithm", no

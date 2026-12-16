@@ -191,6 +191,7 @@ export const routeTitles: Record<string, string> = {
   "/garuda-voa": "GARUDA VOA",
   "/admin/team-activity": "Team Activity",
   "/admin/related-subjects": "Related Subjects",
+  "/admin/assistants": "Assistants",
   "/intelligence/analytics": "Intelligence Analytics",
   "/settings": "Settings",
   // Portal routes

@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/it/property/rental-income-tax"
 ogImage: "/static/insights/property/rental-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "c62a887a1c2ce0fd0e8dd56bc22daa120991db92d566b7bf16d5643c8f609fdc"
+source_sha256: "be60d09bd91ec180a13c6a0132ce34b7b8a2f34544a354ab6b7b3e9d19bac81d"
 ---
 
 import {
@@ -160,13 +160,13 @@ Il reddito da locazione di terreni e fabbricati in Indonesia è soggetto a un'**
       total: annualTax,
       breakdown: [
         { label: "Monthly Rent", amount: monthly },
-        { label: "Months Occupied", amount: monthsOccupied },
+        { label: "Months Occupied", amount: monthsOccupied, format: "number" },
         { label: "Annual Gross Rent", amount: annualRent },
         { label: "Annual Tax (10%)", amount: annualTax },
         { label: "Net Annual Income", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Effective monthly tax: IDR ${Math.round(monthlyTax).toLocaleString()}`
+      note: `Effective monthly tax: ${formatIDR(Math.round(monthlyTax))}`
     };
 
 }}
@@ -361,7 +361,7 @@ Oltre all'imposta sui redditi da locazione, i proprietari immobiliari pagano anc
 
 ### Se Sei Residente Fiscale
 
-Riporta il reddito da locazione nel tuo SPT annuale (Modulo 1770):
+Riporta il reddito da locazione nel tuo SPT annuale:
 
 - Includilo nella sezione dei redditi
 - Riporta l'imposta già pagata
@@ -376,7 +376,7 @@ Riporta il reddito da locazione nel tuo SPT annuale (Modulo 1770):
 <InfoCard variant="warning" title="Don't Ignore Rental Tax">
 
   Il mancato pagamento dell'imposta sui redditi da locazione può comportare: -
-  Imposte arretrate più interessi - Sanzioni fino al 200% - Problemi con future
+  Imposte arretrate più interessi o, in alcuni casi, una maggiorazione - Problemi con future
   transazioni immobiliari - Problemi con il rinnovo del visto (se applicabile)
 </InfoCard>
 

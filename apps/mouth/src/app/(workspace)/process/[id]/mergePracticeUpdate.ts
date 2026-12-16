@@ -4,6 +4,7 @@ const SERVICE_FIELDS = [
   "practice_type_id",
   "practice_type_code",
   "practice_type_name",
+  "practice_category",
 ] as const;
 
 function shouldTakeStatusHistory(
@@ -57,6 +58,13 @@ export function mergePracticeUpdate(
         current as unknown as Record<string, unknown>
       )[field];
     }
+  }
+  if (
+    (options.service && current.practice_type_id !== merged.practice_type_id) ||
+    (merged.voa_stage !== "refunded" &&
+      (merged.status === "cancelled" || merged.status === "rejected"))
+  ) {
+    delete merged.voa_stage;
   }
   return merged;
 }

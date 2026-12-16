@@ -206,6 +206,13 @@ export function answerFor(
   overrides: Record<string, string>,
   facts: Record<string, string> = {},
 ): string {
+  // Ordinary family fixtures must not silently inherit the question's first
+  // option (yes). An explicit scenario override still wins.
+  if (
+    id === "family_sponsor_golden_visa_confirmed" &&
+    overrides[id] === undefined
+  )
+    return "no";
   const ordinary = ordinaryAnswerFor(id, overrides);
   if (!conflictingQuestionId(id, ordinary, facts)) return ordinary;
   // An explicit conflicting override cannot represent a completed interview.
@@ -289,9 +296,20 @@ export function enumerateScenarios(): Scenario[] {
     };
     if (category === "invest") {
       for (const vehicle of INVESTMENT_VEHICLES) {
+        // These pre-existing walks reached the newly surfaced role question
+        // with no historic role information. Keep that information unknown
+        // rather than silently accepting the choice driver's first option.
+        const preservesUnknownRole =
+          vehicle === "family" ||
+          vehicle === "merit" ||
+          vehicle === "undecided";
         scenarios.push({
           label: `offshore/${category}/${vehicle}`,
-          overrides: { ...base, investment_vehicle: vehicle },
+          overrides: {
+            ...base,
+            investment_vehicle: vehicle,
+            ...(preservesUnknownRole ? { investment_role: "unsure" } : {}),
+          },
         });
       }
     } else if (category === "retirement") {
@@ -324,12 +342,23 @@ export function enumerateScenarios(): Scenario[] {
         });
       }
     } else if (category === "family" || category === "diaspora") {
+      if (category === "family") {
+        scenarios.push({
+          label: "offshore/family/visit_without_sponsor",
+          overrides: { ...base, sponsor_category: "NONE", stay_days: "60" },
+        });
+      }
       for (const relation of FAMILY_RELATIONS) {
         for (const nationality of SPONSOR_NATIONALITIES) {
           scenarios.push({
             label: `offshore/${category}/${relation}/spNat=${nationality}`,
             overrides: {
               ...base,
+              // Each of these family walks describes a specific sponsor.
+              // The default choice (NONE) is the separate visit above.
+              ...(category === "family"
+                ? { sponsor_category: "INDIVIDUAL" }
+                : {}),
               family_relation: relation,
               family_sponsor_nationalities: nationality,
             },
@@ -730,6 +759,7 @@ export function enumerateScenarios(): Scenario[] {
       category: "invest",
       investment_vehicle: "merit",
       investment_currency: "usd",
+      investment_role: "unsure",
     },
   });
   scenarios.push({
@@ -739,6 +769,7 @@ export function enumerateScenarios(): Scenario[] {
       category: "invest",
       investment_vehicle: "undecided",
       investment_currency: "still_unsure",
+      investment_role: "unsure",
     },
   });
 
@@ -1139,11 +1170,26 @@ export function enumerateScenarios(): Scenario[] {
   // end on a product); the last is the explorer who converts onshore and
   // answers "no" to every investor route, which must end on a named cause.
   scenarios.push({
+    label: "offshore/business/exploring_meetings/single",
+    overrides: {
+      ...base,
+      category: "business",
+      business_activity: "exploring_meetings",
+      stay_days: "150",
+      wants_onshore_conversion: "no",
+      business_sponsor_confirmed: "yes",
+      entry_pattern: "SINGLE",
+      work_indonesia_compensation: "no",
+    },
+  });
+  scenarios.push({
     label: "offshore/business/exploring",
     overrides: {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
     },
   });
   scenarios.push({
@@ -1152,6 +1198,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       wants_onshore_conversion: "no",
     },
   });
@@ -1161,6 +1209,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       business_sponsor_confirmed: "no",
       wants_onshore_conversion: "no",
     },
@@ -1171,6 +1221,8 @@ export function enumerateScenarios(): Scenario[] {
       ...base,
       category: "business",
       business_activity: "exploring",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
       business_sponsor_confirmed: "no",
       investment_pt_pma: "no",
       investment_establishes_company: "no",
@@ -1384,12 +1436,16 @@ export function enumerateScenarios(): Scenario[] {
         },
       ],
     ),
-    ...(["180", "181"] as const).map(
+    // Retain the initial-entry boundary and exercise the investor branch
+    // one day beyond the full D12 stay with an approved extension.
+    ...(["180", "361"] as const).map(
       (days): [string, Record<string, string>] => [
         `offshore/business/exploring/offshore_application/stay_${days}`,
         {
           category: "business",
           business_activity: "exploring",
+          work_indonesia_compensation: "no",
+          entry_pattern: "MULTIPLE",
           wants_onshore_conversion: "no",
           stay_days: days,
         },

@@ -177,6 +177,8 @@ deep-analysis-results/
 *credentials*.json
 !*credentials*.example.json
 google_credentials.json
+# Private client rows for the Q1 2026 LKPM import (client PII — never commit)
+apps/backend-rag/scripts/.lkpm_q1_2026_rows.json
 
 # AI/dev tooling (local state)
 .cursor/
@@ -989,3 +991,6 @@ apps/backend-rag/backend/data/team_members.json
 
 # Verifikator live local output (CI uploads it as an artifact)
 verifikator-out/
+
+# Local pabrik run logs
+.pabrik_log_*.txt

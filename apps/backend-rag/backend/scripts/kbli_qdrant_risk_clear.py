@@ -59,12 +59,12 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-from qdrant_client import QdrantClient
 from qdrant_client.http import models
 from qdrant_client.http.models import Record
 
 from backend.app.core.config import settings
 from backend.core.collection_registry import resolve_collection_name
+from backend.core.qdrant_library import QdrantClient
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("kbli_qdrant_risk_clear")

@@ -660,6 +660,7 @@ class TestPracticeTypesCatalog:
                 "category": "kitas",
                 "base_price": Decimal("10000012"),
                 "typical_duration_days": 30,
+                "law_code": None,
             },
             {
                 "id": 2,
@@ -669,6 +670,7 @@ class TestPracticeTypesCatalog:
                 "category": "company",
                 "base_price": None,
                 "typical_duration_days": 60,
+                "law_code": None,
             },
         ]
         mock_db_conn.fetch = AsyncMock(return_value=rows)
@@ -680,6 +682,38 @@ class TestPracticeTypesCatalog:
         assert "categories" in result
         assert "total_services" in result
         assert result["total_services"] == 2
+
+    @pytest.mark.asyncio
+    async def test_catalog_services_carry_match_terms(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
+    ) -> None:
+        from backend.app.routers.crm_practices import get_practice_types_catalog
+
+        def row(i: int, code: str, name: str, law_code: str | None) -> dict:
+            return {
+                "id": i,
+                "code": code,
+                "name": name,
+                "description": "",
+                "category": "other",
+                "base_price": None,
+                "typical_duration_days": None,
+                "law_code": law_code,
+            }
+
+        mock_db_conn.fetch = AsyncMock(
+            return_value=[
+                row(1, "visa_zz_one", "ZZ One", "D12"),
+                row(2, "ext_d12", "D12 Extension", "D12"),
+                row(3, "other_custom", "Custom", None),
+            ]
+        )
+        result = await get_practice_types_catalog(db_pool=mock_db_pool, current_user=admin_user)
+        services = {s["code"]: s for c in result["categories"] for s in c["services"]}
+        assert services["visa_zz_one"]["match_terms"] == ["zz one", "d12"]
+        assert services["ext_d12"]["match_terms"] == []
+        assert services["other_custom"]["match_terms"] == []
+        assert result["total_services"] == 3
 
     @pytest.mark.asyncio
     async def test_catalog_empty(
@@ -711,6 +745,7 @@ class TestPracticeTypesCatalog:
                 "category": None,
                 "base_price": None,
                 "typical_duration_days": None,
+                "law_code": None,
             },
         ]
         mock_db_conn.fetch = AsyncMock(return_value=rows)
@@ -730,6 +765,32 @@ class TestPracticeTypesCatalog:
 
 
 class TestGetPractice:
+    @pytest.mark.asyncio
+    async def test_visible_voa_case_reads_its_stage_without_altering_payment(
+        self, mock_db_pool, mock_db_conn, admin_user, practice_row
+    ):
+        from backend.app.routers.crm_practices import get_practice
+        from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA
+
+        record = dict(
+            practice_row, practice_type_code="visa_b1_voa", payment_status="paid",
+            created_by=CREATED_BY_GARUDA,
+        )
+        mock_db_conn.fetchrow = AsyncMock(return_value=record)
+        with (
+            patch("backend.app.routers.crm_practices.process_assignees", return_value=None),
+            patch(
+                "backend.services.garuda_portal.case_progress.stages_for_cases",
+                new=AsyncMock(return_value={1: "refunded"}),
+            ) as stages,
+        ):
+            result = await get_practice(
+                request=MagicMock(), practice_id=1, db_pool=mock_db_pool, current_user=admin_user
+            )
+        stages.assert_awaited_once_with(mock_db_conn, record["client_id"], [1], staff=True)
+        assert result["voa_stage"] == "refunded"
+        assert result["payment_status"] == "paid" and result["status"] == record["status"]
+
     @pytest.mark.asyncio
     async def test_get_practice_admin(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, practice_row: dict
@@ -795,10 +856,13 @@ class TestGetPractice:
         assert "OR p.created_by" not in query
 
     @pytest.mark.asyncio
-    async def test_get_practice_strips_client_contact_fields_defensively(
+    async def test_get_practice_shows_client_contacts_but_not_nationality_to_non_owner(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, team_user: dict
     ) -> None:
-        from backend.app.routers.crm_practices import get_practice
+        from backend.app.routers.crm_practices import (
+            PRACTICE_CLIENT_NATIONALITY_FIELD,
+            get_practice,
+        )
 
         mock_db_conn.fetchrow = AsyncMock(
             return_value={
@@ -809,6 +873,7 @@ class TestGetPractice:
                 "client_name": "Synthetic Client",
                 "client_email": "synthetic@example.com",
                 "client_phone": "+620000001",
+                "client_nationality": "ID",
             }
         )
 
@@ -824,10 +889,135 @@ class TestGetPractice:
             )
 
         assert result["id"] == 1
-        assert "client_name" not in result
-        assert "client_email" not in result
-        assert "client_phone" not in result
-        assert "client_lead" not in result
+        assert result["client_name"] == "Synthetic Client"
+        assert result["client_email"] == "synthetic@example.com"
+        assert result["client_phone"] == "+620000001"
+        assert result["client_lead"] == "lead@balizero.com"
+        assert PRACTICE_CLIENT_NATIONALITY_FIELD not in result
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("current_email", "created_by", "client_lead", "owners"),
+        [
+            (
+                "creator@balizero.com",
+                " Creator@Balizero.com ",
+                "lead@balizero.com",
+                ["creator@balizero.com"],
+            ),
+            (
+                "lead@balizero.com",
+                "creator@balizero.com",
+                " Lead@Balizero.com ",
+                ["lead@balizero.com"],
+            ),
+            ("admin@balizero.com", "creator@balizero.com", "lead@balizero.com", None),
+        ],
+    )
+    async def test_get_practice_keeps_nationality_for_creator_client_lead_and_full_viewers(
+        self,
+        mock_db_pool: MagicMock,
+        mock_db_conn: AsyncMock,
+        team_user: dict,
+        current_email: str,
+        created_by: str,
+        client_lead: str,
+        owners: list[str] | None,
+    ) -> None:
+        from backend.app.routers.crm_practices import (
+            PRACTICE_CLIENT_NATIONALITY_FIELD,
+            get_practice,
+        )
+
+        mock_db_conn.fetchrow = AsyncMock(
+            return_value={
+                "id": 1,
+                "created_by": created_by,
+                "assigned_to": "assignee@balizero.com",
+                "client_lead": client_lead,
+                "client_name": "Synthetic Client",
+                "client_email": "synthetic@example.com",
+                "client_phone": "+620000001",
+                "client_nationality": "ID",
+            }
+        )
+
+        with patch(
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=owners,
+        ):
+            result = await get_practice(
+                request=MagicMock(),
+                practice_id=1,
+                db_pool=mock_db_pool,
+                current_user={**team_user, "email": current_email},
+            )
+
+        assert result[PRACTICE_CLIENT_NATIONALITY_FIELD] == "ID"
+        for field in ("client_name", "client_email", "client_phone", "client_lead"):
+            assert field in result
+
+    @pytest.mark.asyncio
+    async def test_list_and_detail_return_same_client_contact_fields(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, team_user: dict
+    ) -> None:
+        from backend.app.routers.crm_practices import (
+            PRACTICE_CLIENT_NATIONALITY_FIELD,
+            get_practice,
+            list_practices,
+        )
+
+        contacts = {
+            "client_name": "Synthetic Client",
+            "client_email": "synthetic@example.com",
+            "client_phone": "+620000001",
+            "client_lead": "lead@balizero.com",
+        }
+        detail_row = {
+            "id": 1,
+            "created_by": "other@balizero.com",
+            "assigned_to": "team@balizero.com",
+            **contacts,
+            "client_nationality": "ID",
+        }
+        list_row = {
+            "id": 1,
+            "created_by": "other@balizero.com",
+            "assigned_to": "team@balizero.com",
+            **contacts,
+        }
+        mock_db_conn.fetchrow = AsyncMock(return_value=detail_row)
+        mock_db_conn.fetch = AsyncMock(return_value=[])  # status history
+
+        with patch(
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
+        ):
+            detail = await get_practice(
+                request=MagicMock(),
+                practice_id=1,
+                db_pool=mock_db_pool,
+                current_user=team_user,
+            )
+
+        mock_db_conn.fetch = AsyncMock(return_value=[list_row])
+        with patch(
+            "backend.app.routers.crm_practices.process_assignees",
+            return_value=[team_user["email"]],
+        ):
+            practices = await list_practices(
+                db_pool=mock_db_pool,
+                current_user=team_user,
+            )
+
+        list_item = practices[0]
+        for field, value in contacts.items():
+            assert detail[field] == value
+            assert list_item[field] == value
+        assert PRACTICE_CLIENT_NATIONALITY_FIELD not in detail
+        assert PRACTICE_CLIENT_NATIONALITY_FIELD not in list_item
+        list_query = mock_db_conn.fetch.await_args.args[0]
+        assert "nationality" not in list_query.lower()
 
 
 # ---------------------------------------------------------------------------
@@ -1258,10 +1448,14 @@ class TestUpdatePractice:
         invalidate_cache_mock.assert_any_await("zantara:crm_practices_revenue_growth:*")
 
     @pytest.mark.asyncio
-    async def test_update_assignee_only_does_not_disclose_client_contact_fields(
+    async def test_update_assignee_receives_client_contacts_without_nationality(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, team_user: dict
     ) -> None:
-        from backend.app.routers.crm_practices import PracticeUpdate, update_practice
+        from backend.app.routers.crm_practices import (
+            PRACTICE_CLIENT_NATIONALITY_FIELD,
+            PracticeUpdate,
+            update_practice,
+        )
 
         old_row = {
             "status": "inquiry",
@@ -1300,10 +1494,11 @@ class TestUpdatePractice:
             )
 
         assert result["practice_type_code"] == "ext_b1_voa"
-        assert "client_name" not in result
-        assert "client_email" not in result
-        assert "client_phone" not in result
-        assert "client_lead" not in result
+        assert result["client_name"] == "Synthetic Client"
+        assert result["client_email"] == "synthetic@example.com"
+        assert result["client_phone"] == "+620000001"
+        assert result["client_lead"] == "lead@balizero.com"
+        assert PRACTICE_CLIENT_NATIONALITY_FIELD not in result
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1333,7 +1528,11 @@ class TestUpdatePractice:
         assigned_to: str,
         client_lead: str,
     ) -> None:
-        from backend.app.routers.crm_practices import PracticeUpdate, update_practice
+        from backend.app.routers.crm_practices import (
+            PRACTICE_CLIENT_NATIONALITY_FIELD,
+            PracticeUpdate,
+            update_practice,
+        )
 
         current_user = {**team_user, "email": current_email}
         old_row = {
@@ -1376,6 +1575,7 @@ class TestUpdatePractice:
         assert result["client_email"] == "synthetic@example.com"
         assert result["client_phone"] == "+620000001"
         assert result["client_lead"] == client_lead
+        assert PRACTICE_CLIENT_NATIONALITY_FIELD not in result
 
     @pytest.mark.asyncio
     async def test_update_applies_explicit_null_to_nullable_fields(
@@ -1625,7 +1825,7 @@ class TestDeletePractice:
 
         mock_db_conn.fetchrow = AsyncMock(
             side_effect=[
-                {"created_by": "someone", "assigned_to": "someone"},
+                {"created_by": "someone", "assigned_to": "someone", "status": "on_process"},
                 {"id": 1},
             ]
         )
@@ -1642,6 +1842,42 @@ class TestDeletePractice:
                 current_user=admin_user,
             )
         assert result["success"] is True
+
+    @pytest.mark.asyncio
+    async def test_delete_invalidates_stats_and_growth_caches(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict
+    ) -> None:
+        from backend.app.routers.crm_practices import delete_practice
+
+        mock_db_conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"created_by": "someone", "assigned_to": "someone", "status": "on_process"},
+                {"id": 1},
+            ]
+        )
+        mock_db_conn.execute = AsyncMock(return_value=None)
+        invalidate_cache_mock = AsyncMock()
+
+        with (
+            patch("backend.app.routers.crm_practices.is_crm_admin", return_value=True),
+            patch(
+                "backend.app.routers.crm_practices.invalidate_cache",
+                new=invalidate_cache_mock,
+            ),
+        ):
+            result = await delete_practice(
+                request=MagicMock(),
+                practice_id=1,
+                db_pool=mock_db_pool,
+                current_user=admin_user,
+            )
+
+        assert result["success"] is True
+        # Deleting sets status to 'cancelled', which feeds the growth query as
+        # much as the stats one: both namespaces must be dropped, exactly the
+        # pair update_practice invalidates.
+        invalidate_cache_mock.assert_any_await("zantara:crm_practices_stats:*")
+        invalidate_cache_mock.assert_any_await("zantara:crm_practices_revenue_growth:*")
 
     @pytest.mark.asyncio
     async def test_delete_not_found(
@@ -1671,7 +1907,11 @@ class TestDeletePractice:
         from backend.app.routers.crm_practices import delete_practice
 
         mock_db_conn.fetchrow = AsyncMock(
-            return_value={"created_by": "other@balizero.com", "assigned_to": "other@balizero.com"}
+            return_value={
+                "created_by": "other@balizero.com",
+                "assigned_to": "other@balizero.com",
+                "status": "on_process",
+            }
         )
 
         with patch("backend.app.routers.crm_practices.is_crm_admin", return_value=False):
@@ -1692,7 +1932,7 @@ class TestDeletePractice:
 
         mock_db_conn.fetchrow = AsyncMock(
             side_effect=[
-                {"created_by": "team@balizero.com", "assigned_to": None},
+                {"created_by": "team@balizero.com", "assigned_to": None, "status": "on_process"},
                 {"id": 1},
             ]
         )
@@ -2742,6 +2982,8 @@ class TestUploadClientDocument:
                     "client_id": 42,
                     "client_name": "Client One",
                     "document_type": "passport",
+                    "status": "pending",
+                    "practice_status": "waiting_documents",
                 },
                 client_row,
             ]
@@ -2842,7 +3084,9 @@ class TestUploadClientDocument:
         assert result["success"] is True
         visible.assert_awaited_once_with(mock_db_conn, 7, assignee)
         assert upload.await_args.kwargs["uploaded_source"] == "team"
-        marked.assert_awaited_once_with(mock_db_conn, slot_id=11, document_id=501, notes=None)
+        marked.assert_awaited_once_with(
+            mock_db_conn, slot_id=11, document_id=501, notes=None, client_id=None
+        )
 
     @pytest.mark.asyncio
     async def test_non_admin_human_creator_uploads_after_visibility_check(
@@ -2865,7 +3109,9 @@ class TestUploadClientDocument:
         visible.assert_awaited_once_with(mock_db_conn, 7, creator)
         upload.assert_awaited_once()
         assert upload.await_args.kwargs["uploaded_source"] == "team"
-        marked.assert_awaited_once_with(mock_db_conn, slot_id=11, document_id=501, notes=None)
+        marked.assert_awaited_once_with(
+            mock_db_conn, slot_id=11, document_id=501, notes=None, client_id=None
+        )
 
     @pytest.mark.asyncio
     async def test_non_admin_human_without_practice_ownership_is_denied_through_mutation_guard(
@@ -3291,6 +3537,8 @@ class TestUploadClientDocument:
                     "client_id": 42,
                     "client_name": "Client One",
                     "document_type": "passport",
+                    "status": "pending",
+                    "practice_status": "waiting_documents",
                 },
                 {"id": 42},
                 {
@@ -3387,3 +3635,87 @@ class TestModuleConstants:
 
         assert "kitas" in CATEGORY_LABELS
         assert "company" in CATEGORY_LABELS
+
+
+class TestRenewalReview:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("owners", [None, [], ["operator@example.test"]])
+    async def test_review_uses_action_dates_and_process_scope(
+        self, mock_db_pool, mock_db_conn, team_user, owners
+    ):
+        from backend.app.routers import crm_practices as crm
+
+        mock_db_conn.fetch = AsyncMock(return_value=[])
+        with patch.object(crm, "process_assignees", return_value=owners) as scope:
+            response = await crm.get_renewal_review(db_pool=mock_db_pool, current_user=team_user)
+        scope.assert_awaited_once_with(mock_db_conn, team_user)
+        sql, *params = mock_db_conn.fetch.await_args.args
+        assert response["rows"] == []
+        assert (response["through"] - response["today"]).days == 29
+        assert params[:2] == [response["today"], response["through"]]
+        assert "p.next_renewal_date BETWEEN $1 AND $2" in sql
+        assert "p.expiry_date" in sql and "p.status = 'completed'" in sql
+        assert "c.deleted_at IS NULL" in sql
+        assert "ORDER BY p.next_renewal_date, p.id" in sql
+        assert "p.*" not in sql and "c.email" not in sql
+        assert ("LOWER(BTRIM(p.assigned_to)) = ANY($4::text[])" in sql) == (owners is not None)
+        assert params[3:] == ([] if owners is None else [owners])
+
+
+@pytest.mark.asyncio
+async def test_refunded_voa_request_stops_before_storage_or_notice(mock_db_pool, mock_db_conn):
+    from fastapi import BackgroundTasks, HTTPException
+
+    from backend.app.routers import crm_practices
+    from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA
+
+    mock_db_conn.fetchrow.side_effect = [
+        {
+            "id": 11,
+            "client_id": 42,
+            "practice_created_by": CREATED_BY_GARUDA,
+            "status": "pending",
+            "practice_status": "waiting_documents",
+            "document_type": "passport",
+        },
+        {"id": 42},
+    ]
+    mock_db_conn.fetch.return_value = [
+        {
+            "id": 7,
+            "status": "waiting_documents",
+            "practice_type_code": "visa_b1_voa",
+            "case_type": "issuance",
+            "stage": "refunded",
+        }
+    ]
+    tasks = BackgroundTasks()
+    request = crm_practices.ClientDocumentUploadRequest(
+        required_doc_id=11, file="ZmlsZQ==", file_name="sample.pdf"
+    )
+    with (
+        patch.object(crm_practices, "upload_document_base64", new=AsyncMock()) as upload,
+        pytest.raises(HTTPException) as error,
+    ):
+        await crm_practices.upload_client_document(
+            7, request, {"role": "client", "email": "test@example.invalid"}, mock_db_pool, tasks
+        )
+    assert error.value.status_code == 409
+    assert not tasks.tasks
+    upload.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_manual_voa_never_reads_order_history(mock_db_pool, mock_db_conn, team_user, practice_row):
+    from backend.app.routers.crm_practices import get_practice
+
+    mock_db_conn.fetchrow.return_value = dict(practice_row, practice_type_code="ext_b1_voa")
+    with patch(
+        "backend.services.garuda_portal.case_progress.stages_for_cases",
+        new=AsyncMock(return_value={}),
+    ) as stages:
+        result = await get_practice(
+            request=None, practice_id=1, db_pool=mock_db_pool, current_user=team_user
+        )
+    stages.assert_not_awaited()
+    assert "voa_stage" not in result

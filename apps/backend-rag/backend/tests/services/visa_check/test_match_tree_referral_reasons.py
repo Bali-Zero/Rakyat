@@ -223,7 +223,9 @@ def test_budget_wall_quotes_the_cheapest_minimum_the_visitor_missed(
         VisaType.E33G: replace(
             template,
             purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
             min_budget_idr=750_000_000,
+            budget_gate_is_ranking_only=False,
         ),
     }
     monkeypatch.setattr(match_tree, "_get_visa_meta", lambda: stub)
@@ -237,6 +239,62 @@ def test_budget_wall_quotes_the_cheapest_minimum_the_visitor_missed(
         f"what the bar actually is: {reason!r}"
     )
     assert "study" in reason.lower()
+
+
+def test_mixed_gates_quote_only_the_real_minimum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ranking-only boundary is never printed as the requirement."""
+    template = match_tree._get_visa_meta()[VisaType.E33G]
+    stub = {
+        VisaType.E33G: replace(
+            template,
+            purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
+            min_budget_idr=50_000_000,
+            budget_gate_is_ranking_only=True,
+        ),
+        VisaType.C1: replace(
+            template,
+            purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
+            min_budget_idr=750_000_000,
+            budget_gate_is_ranking_only=False,
+        ),
+    }
+    monkeypatch.setattr(match_tree, "_get_visa_meta", lambda: stub)
+
+    reason = match_tree._explain_empty_ranking(
+        Purpose.STUDENT, 12, BudgetBand.UNDER_50M
+    )
+
+    assert "IDR 750,000,000" in reason
+    assert "50,000,000" not in reason.replace("750,000,000", "")
+
+
+def test_ranking_only_budget_wall_names_purpose_and_whatsapp_without_figure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = match_tree._get_visa_meta()[VisaType.E33G]
+    stub = {
+        VisaType.E33G: replace(
+            template,
+            purposes=frozenset({Purpose.STUDENT}),
+            budget_never_excludes=False,
+            min_budget_idr=50_000_000,
+            budget_gate_is_ranking_only=True,
+        ),
+    }
+    monkeypatch.setattr(match_tree, "_get_visa_meta", lambda: stub)
+
+    reason = match_tree._explain_empty_ranking(
+        Purpose.STUDENT, 12, BudgetBand.UNDER_50M
+    )
+
+    assert "study" in reason.lower()
+    assert "whatsapp" in reason.lower()
+    assert "IDR" not in reason
+    assert "requires" not in reason.lower()
 
 
 # --------------------------------------------------------------------------

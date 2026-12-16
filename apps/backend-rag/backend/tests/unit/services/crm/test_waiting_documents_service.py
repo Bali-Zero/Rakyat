@@ -18,6 +18,7 @@ duplicate).
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -126,3 +127,47 @@ async def test_brevo_success_records_sent_brevo_no_alert() -> None:
     assert kwargs["status"] == "sent"
     assert kwargs["provider"] == "brevo"
     mock_notify.assert_not_called()
+
+
+# ── be-crm-h75e: a creator that is not an address is no recipient ───────────
+
+
+class TestTriggerWaitingDocumentsProgramCreator:
+    @pytest.mark.asyncio
+    async def test_program_name_creator_sends_no_team_mail_and_no_copy(self, caplog):
+        """assigned_to=None and created_by=system_auto_practice_creator: the client
+        request goes out without any copy, no team mail is addressed to the program
+        name, and the existing counted warning carries only the practice id."""
+        program = "system_auto_practice_creator"
+        svc, _pool = _make_service()
+        svc._fetch_practice_data = AsyncMock(
+            return_value={
+                "id": 1,
+                "client_id": 10,
+                "practice_type_name": "KITAS",
+                "assigned_to": None,
+                "created_by": program,
+            }
+        )
+        svc._fetch_client_data = AsyncMock(
+            return_value={"id": 10, "full_name": "John", "email": "client@example.test"}
+        )
+        svc._send_with_brevo_fallback = AsyncMock()
+        svc._log_activity = AsyncMock()
+
+        with caplog.at_level(logging.WARNING):
+            result = await svc.trigger_on_waiting_documents(1, "staff@example.test")
+
+        assert result == {"success": True, "team_leader_notified": False, "client_notified": True}
+        # only the client request left, to the client, with no copy at all
+        assert svc._send_with_brevo_fallback.await_count == 1
+        client_call = svc._send_with_brevo_fallback.await_args_list[0]
+        assert client_call.args[0] == "client@example.test"
+        assert client_call.kwargs["email_type"] == "waiting_docs_client"
+        assert not client_call.kwargs.get("cc")
+        assert program not in str(client_call.kwargs)
+        assert program not in str(client_call.args)
+        # the counted warning, once, carrying only the integer practice id
+        warnings = [r for r in caplog.records if "No team leader assigned" in r.getMessage()]
+        assert len(warnings) == 1
+        assert warnings[0].args == (1,)

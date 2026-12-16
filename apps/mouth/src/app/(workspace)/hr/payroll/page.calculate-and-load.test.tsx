@@ -263,7 +263,7 @@ describe("after a calculation", () => {
     );
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByText("11/2026")).toBeInTheDocument();
-    expect(hrApi.listPayrollPeriods).toHaveBeenCalledTimes(1);
+    expect(hrApi.listPayrollPeriods).toHaveBeenCalledTimes(2);
     expect(await calculate()).toBeEnabled();
   });
 

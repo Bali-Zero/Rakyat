@@ -25,7 +25,6 @@ import backend.app.routers.documents_proxy as documents_proxy_router
 import backend.app.routers.legal_ingest as legal_ingest_router
 import backend.app.routers.media as media_router
 import backend.app.routers.sheets as sheets_router
-import backend.app.routers.team_drive as team_drive_router
 import backend.app.routers.zoho_email as zoho_email_router
 import backend.services.integrations.sheets_service as sheets_service_module
 import backend.services.portal.document_processing as document_processing_module
@@ -580,24 +579,7 @@ async def test_runtime_intel_and_document_processing_and_accounting_offload_to_t
 async def test_runtime_upload_endpoints_enforce_max_bytes_and_media_offload(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
-    # 1. team_drive.upload_file -> 413
-    with patch.object(
-        team_drive_router, "check_write_permission", new_callable=AsyncMock, return_value=True
-    ):
-        td_upload = _FakeUpload(
-            "huge.bin", b"x", size=team_drive_router._MAX_DRIVE_UPLOAD_BYTES + 1
-        )
-        with pytest.raises(HTTPException) as exc_td:
-            await team_drive_router.upload_file(
-                file=td_upload,  # type: ignore[arg-type]
-                parent_id="root",
-                current_user={"user_id": "staff-1"},
-                drive=MagicMock(),
-                pool=object(),
-            )
-        assert exc_td.value.status_code == 413
-
-    # 2. zoho_email.upload_attachment -> 413
+    # 1. zoho_email.upload_attachment -> 413
     with patch.object(zoho_email_router, "_get_email_service", return_value=MagicMock()):
         zoho_upload = _FakeUpload(
             "huge.zip", b"x", size=zoho_email_router._MAX_ATTACHMENT_BYTES + 1
@@ -610,7 +592,7 @@ async def test_runtime_upload_endpoints_enforce_max_bytes_and_media_offload(
             )
         assert exc_zoho.value.status_code == 413
 
-    # 3. audio.transcribe_audio -> 413
+    # 2. audio.transcribe_audio -> 413
     audio_upload = _FakeUpload("huge.mp3", b"x", size=audio_router._MAX_AUDIO_UPLOAD_BYTES + 1)
     with pytest.raises(HTTPException) as exc_audio:
         await audio_router.transcribe_audio(
@@ -620,7 +602,7 @@ async def test_runtime_upload_endpoints_enforce_max_bytes_and_media_offload(
         )
     assert exc_audio.value.status_code == 413
 
-    # 4. media.upload_file -> rejects active extensions with 400, >25MB stream with 413, offloads to thread
+    # 3. media.upload_file -> rejects active extensions with 400, >25MB stream with 413, offloads to thread
     for bad_ext in ("xss.svg", "payload.html"):
         bad_media = _FakeUpload(bad_ext, b"<svg/>", content_type="image/svg+xml")
         with pytest.raises(HTTPException) as exc_bad_ext:

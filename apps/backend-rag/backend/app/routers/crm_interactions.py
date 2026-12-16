@@ -14,12 +14,13 @@ from pydantic import BaseModel, field_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.process_access import process_session, require_visible_process
-from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.client_pools import caller_pool_peers, redact_interaction_details
 from backend.app.utils.crm_utils import is_crm_admin, verify_client_access
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.json_utils import to_jsonb
 from backend.app.utils.logging_utils import get_logger, log_database_operation, log_success
 from backend.core.cache import cached, invalidate_cache
+from backend.db.repositories.client_repository import _normalize_email
 from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = get_logger(__name__)
@@ -396,6 +397,10 @@ async def get_client_timeline(
     try:
         async with db_pool.acquire() as conn:
             await verify_client_access(client_id, current_user, conn, allow_assigned=True)
+            client_row = await conn.fetchrow(
+                "SELECT assigned_to, created_by FROM clients WHERE id = $1",
+                client_id,
+            )
 
             # Get total count for accurate pagination info
             count_row = await conn.fetchrow(
@@ -421,10 +426,17 @@ async def get_client_timeline(
                 limit,
             )
 
+            timeline = redact_interaction_details(
+                rows,
+                current_user,
+                client_row["assigned_to"] if client_row else None,
+                client_row["created_by"] if client_row else None,
+            )
+
             return {
                 "client_id": client_id,
                 "total_interactions": count_row["total"] if count_row else 0,
-                "timeline": [dict(row) for row in rows],
+                "timeline": timeline,
             }
     except HTTPException:
         raise
@@ -456,10 +468,37 @@ async def get_practice_history(
                 practice_id,
             )
 
+            history = [dict(row) for row in rows]
+            # Q35: outside the Q15 rule a WhatsApp row keeps its metadata, not its text.
+            # Summary and full_content hold the same message, so both go; every other
+            # type is returned as before. The practice's client decides who is inside:
+            # without a client only an admin or the row's author keeps the text.
+            if any(item.get("interaction_type") == "whatsapp_message" for item in history):
+                owner = await conn.fetchrow(
+                    """
+                    SELECT c.assigned_to, c.created_by
+                    FROM practices p
+                    JOIN clients c ON c.id = p.client_id
+                    WHERE p.id = $1
+                    """,
+                    practice_id,
+                )
+                history = [
+                    redact_interaction_details(
+                        [item],
+                        current_user,
+                        owner["assigned_to"] if owner else None,
+                        owner["created_by"] if owner else None,
+                    )[0]
+                    if item.get("interaction_type") == "whatsapp_message"
+                    else item
+                    for item in history
+                ]
+
             return {
                 "practice_id": practice_id,
                 "total_interactions": len(rows),
-                "history": [dict(row) for row in rows],
+                "history": history,
             }
 
     except HTTPException:
@@ -560,14 +599,15 @@ async def get_interactions_stats(
 
             # By team member (if not filtered)
             if not team_member:
-                by_team_member_rows = await conn.fetch(
-                    """
+                # nosemgrep: sqlalchemy-execute-raw-query
+                team_member_query = f"""
                     SELECT team_member, COUNT(*) as count
                     FROM interactions
+                    {base_where}
                     GROUP BY team_member
                     ORDER BY count DESC
-                    """,
-                )
+                """
+                by_team_member_rows = await conn.fetch(team_member_query, *params)  # nosemgrep
             else:
                 by_team_member_rows = []
 
@@ -617,7 +657,7 @@ async def create_interaction_from_conversation(
     """
     Auto-create interaction record from a chat conversation
 
-    This is called automatically when a chat session ends or at intervals
+    Attaches the transcript of one conversation to a client found by normalised e-mail.
     """
     user_email_from_token = (current_user.get("email") or "").lower()
     user_is_admin = is_crm_admin(current_user)
@@ -646,13 +686,29 @@ async def create_interaction_from_conversation(
                 # Same answer for "not yours" and "does not exist".
                 raise HTTPException(status_code=404, detail="Conversation not found")
 
-            # Get or create client by email
+            normalized_email = _normalize_email(client_email)
+            was_new_client = False
+
+            # Get or create a live client by normalized email.
             client_row = await conn.fetchrow(
-                "SELECT id FROM clients WHERE email = $1",
-                client_email,
+                """
+                SELECT id FROM clients
+                WHERE lower(btrim(email)) = $1 AND deleted_at IS NULL
+                """,
+                normalized_email,
             )
 
             if not client_row:
+                deleted_client_row = await conn.fetchrow(
+                    """
+                    SELECT id FROM clients
+                    WHERE lower(btrim(email)) = $1 AND deleted_at IS NOT NULL
+                    """,
+                    normalized_email,
+                )
+                if deleted_client_row:
+                    raise HTTPException(status_code=409, detail="client_identity_unresolved")
+
                 # Create new client (prospect)
                 new_client_row = await conn.fetchrow(
                     """
@@ -660,14 +716,15 @@ async def create_interaction_from_conversation(
                     VALUES ($1, $2, $3, $4, $5)
                     RETURNING id
                     """,
-                    client_email.split("@")[0],  # Use email prefix as temp name
-                    client_email,
+                    (normalized_email or "").split("@")[0],  # Use email prefix as temp name
+                    normalized_email,
                     "prospect",
                     datetime.now(tz=timezone.utc),
                     team_member,
                 )
                 if new_client_row:
                     client_row = new_client_row
+                    was_new_client = True
                     log_success(
                         logger,
                         "Auto-created prospect client",
@@ -746,7 +803,7 @@ async def create_interaction_from_conversation(
                 "success": True,
                 "interaction_id": interaction_row["id"],
                 "client_id": client_id,
-                "was_new_client": client_row is not None,
+                "was_new_client": was_new_client,
             }
 
     except HTTPException:

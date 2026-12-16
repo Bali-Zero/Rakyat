@@ -17,7 +17,7 @@ from __future__ import annotations
 import csv
 import io
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -147,6 +147,26 @@ def team_app(fake_team, mock_db_pool) -> tuple[FastAPI, TestClient, MagicMock, A
 
 
 @pytest.fixture
+def fake_finance() -> dict[str, Any]:
+    # Finance permission holder that is NOT admin-equivalent: role is neither
+    # 'admin'/'founder' nor on the admin email allowlist. Used to prove that
+    # finance alone does not pass _require_admin (Q31, 2026-12-15).
+    return {
+        "user_id": str(_USER_ID),
+        "email": "finance@balizero.com",
+        "role": "finance",
+        "permissions": ["finance.mark_paid"],
+    }
+
+
+@pytest.fixture
+def finance_app(fake_finance, mock_db_pool) -> tuple[FastAPI, TestClient, MagicMock, AsyncMock]:
+    pool, conn = mock_db_pool
+    app = _make_app(fake_finance, pool)
+    return app, TestClient(app, raise_server_exceptions=False), pool, conn
+
+
+@pytest.fixture
 def partner_app(
     fake_partner_user, mock_db_pool
 ) -> tuple[FastAPI, TestClient, MagicMock, AsyncMock]:
@@ -232,7 +252,7 @@ class TestCreatePartner:
             svc_instance = MockSvc.return_value
             svc_instance.create_partner = AsyncMock(
                 side_effect=ConflictError(
-                    "email is already a team/admin user: 'admin@balizero.com'"
+                    "email belongs to an active staff member: 'admin@balizero.com'"
                 )
             )
             resp = client.post(
@@ -565,6 +585,236 @@ class TestPartnerUpdateCommissionBounds:
         svc_instance.update_partner.assert_not_awaited()
 
 
+class TestPartnerCreateCommissionBounds:
+    """default_commission_value is bounded on the POST request model too."""
+
+    _BASE = {
+        "full_name": "Test Partner",
+        "email": "partner@example.com",
+        "entity_type": "individual",
+    }
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {"default_commission_type": "percentage", "default_commission_value": "150"},
+            {"default_commission_value": "100.01"},
+            {"default_commission_value": "-1"},
+            {"default_commission_type": "flat", "default_commission_value": "-0.01"},
+            {"default_commission_type": "flat", "default_commission_value": "99999999999"},
+        ],
+    )
+    def test_out_of_range_commission_is_refused(self, extra) -> None:
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            partners_module.PartnerCreate(**self._BASE, **extra)
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {},
+            {"default_commission_type": "percentage", "default_commission_value": "100"},
+            {"default_commission_type": "percentage", "default_commission_value": "12.5"},
+            {"default_commission_type": "flat", "default_commission_value": "250000"},
+            {"default_commission_type": "flat", "default_commission_value": "0"},
+        ],
+    )
+    def test_ordinary_commission_is_accepted(self, extra) -> None:
+        partners_module.PartnerCreate(**self._BASE, **extra)
+
+    @pytest.mark.integration
+    def test_post_with_percentage_over_100_returns_422(self, team_app) -> None:
+        _, client, _, _ = team_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.create_partner = AsyncMock()
+            resp = client.post(
+                "/api/partners",
+                json={
+                    **self._BASE,
+                    "default_commission_type": "percentage",
+                    "default_commission_value": "150",
+                },
+            )
+        assert resp.status_code == 422
+        svc_instance.create_partner.assert_not_awaited()
+
+
+class TestPartnerUpdateMergedCommissionBounds:
+    """A PATCH is checked against the stored type/value, not only the request."""
+
+    @staticmethod
+    def _patch(admin_app, stored: dict[str, Any], payload: dict[str, Any]):
+        _, client, _, _ = admin_app
+        partner = _make_partner(**stored)
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.update_partner = AsyncMock()
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=partner)
+            svc_instance.repo.get_commission_pair_for_update = AsyncMock(
+                return_value=(partner.default_commission_type, partner.default_commission_value)
+            )
+            resp = client.patch(f"/api/partners/{_PARTNER_ID}", json=payload)
+        return resp, svc_instance
+
+    @pytest.mark.integration
+    def test_value_only_over_100_on_stored_percentage_is_refused(self, admin_app) -> None:
+        resp, svc = self._patch(
+            admin_app,
+            {"default_commission_type": "percentage", "default_commission_value": Decimal("10")},
+            {"default_commission_value": "150"},
+        )
+        assert resp.status_code == 422
+        svc.update_partner.assert_not_awaited()
+
+    @pytest.mark.integration
+    def test_type_only_to_percentage_on_stored_large_flat_is_refused(self, admin_app) -> None:
+        resp, svc = self._patch(
+            admin_app,
+            {"default_commission_type": "flat", "default_commission_value": Decimal("250000")},
+            {"default_commission_type": "percentage"},
+        )
+        assert resp.status_code == 422
+        svc.update_partner.assert_not_awaited()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("stored", "payload"),
+        [
+            (
+                {
+                    "default_commission_type": "percentage",
+                    "default_commission_value": Decimal("10"),
+                },
+                {"default_commission_value": "50"},
+            ),
+            (
+                {"default_commission_type": "flat", "default_commission_value": Decimal("250000")},
+                {"default_commission_value": "300000"},
+            ),
+            (
+                {"default_commission_type": "flat", "default_commission_value": Decimal("20")},
+                {"default_commission_type": "percentage"},
+            ),
+            (
+                {
+                    "default_commission_type": "percentage",
+                    "default_commission_value": Decimal("10"),
+                },
+                {"default_commission_type": "flat"},
+            ),
+            (
+                {
+                    "default_commission_type": "percentage",
+                    "default_commission_value": Decimal("10"),
+                },
+                {"full_name": "Renamed"},
+            ),
+        ],
+    )
+    def test_valid_patch_is_accepted(self, admin_app, stored, payload) -> None:
+        resp, svc = self._patch(admin_app, stored, payload)
+        assert resp.status_code == 200
+        svc.update_partner.assert_awaited_once()
+
+
+class TestPartnerUpdateCommissionCheckRunsUnderLock:
+    """The stored pair is read FOR UPDATE inside the write transaction."""
+
+    @pytest.mark.integration
+    def test_check_uses_locked_read_inside_write_transaction(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        events: list[str] = []
+
+        class _Tx:
+            async def __aenter__(self):
+                events.append("begin")
+
+            async def __aexit__(self, exc_type, *args):
+                events.append("rollback" if exc_type else "commit")
+
+        conn.transaction = MagicMock(side_effect=lambda: _Tx())
+        # The row the unlocked read saw is (flat, 10); by the time the locked
+        # read runs, a concurrent PATCH has made it (flat, 250000).
+        unlocked = _make_partner(
+            default_commission_type="flat", default_commission_value=Decimal("10")
+        )
+
+        async def locked_read(_pid):
+            events.append("select_for_update")
+            return ("flat", Decimal("250000"))
+
+        async def write(*_a, **_k):
+            events.append("update")
+
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc = MockSvc.return_value
+            svc.repo = MagicMock()
+            svc.repo.get_partner = AsyncMock(return_value=unlocked)
+            svc.repo.get_commission_pair_for_update = AsyncMock(side_effect=locked_read)
+            svc.update_partner = AsyncMock(side_effect=write)
+            resp = client.patch(
+                f"/api/partners/{_PARTNER_ID}", json={"default_commission_type": "percentage"}
+            )
+        # Validated against the locked (flat, 250000), not the stale (flat, 10).
+        assert resp.status_code == 422
+        assert events == ["begin", "select_for_update", "rollback"]
+        svc.update_partner.assert_not_awaited()
+
+    @pytest.mark.integration
+    def test_valid_half_update_locks_then_writes_in_one_transaction(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        events: list[str] = []
+
+        class _Tx:
+            async def __aenter__(self):
+                events.append("begin")
+
+            async def __aexit__(self, exc_type, *args):
+                events.append("rollback" if exc_type else "commit")
+
+        conn.transaction = MagicMock(side_effect=lambda: _Tx())
+
+        async def locked_read(_pid):
+            events.append("select_for_update")
+            return ("percentage", Decimal("10"))
+
+        async def write(*_a, **_k):
+            events.append("update")
+
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc = MockSvc.return_value
+            svc.repo = MagicMock()
+            svc.repo.get_partner = AsyncMock(return_value=_make_partner())
+            svc.repo.get_commission_pair_for_update = AsyncMock(side_effect=locked_read)
+            svc.update_partner = AsyncMock(side_effect=write)
+            resp = client.patch(
+                f"/api/partners/{_PARTNER_ID}", json={"default_commission_value": "50"}
+            )
+        assert resp.status_code == 200
+        assert events == ["begin", "select_for_update", "update", "commit"]
+
+    @pytest.mark.integration
+    def test_both_fields_take_no_extra_lock_read(self, admin_app) -> None:
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc = MockSvc.return_value
+            svc.repo = MagicMock()
+            svc.repo.get_partner = AsyncMock(return_value=_make_partner())
+            svc.repo.get_commission_pair_for_update = AsyncMock()
+            svc.update_partner = AsyncMock()
+            resp = client.patch(
+                f"/api/partners/{_PARTNER_ID}",
+                json={"default_commission_type": "flat", "default_commission_value": "5"},
+            )
+        assert resp.status_code == 200
+        svc.repo.get_commission_pair_for_update.assert_not_awaited()
+
+
 # ── 5. activate / deactivate ──────────────────────────────────────────────────
 
 
@@ -584,9 +834,27 @@ class TestActivateDeactivate:
             patch("backend.services.crm.partners.emails.enqueue_welcome", new=AsyncMock()),
         ):
             svc_instance = MockSvc.return_value
-            svc_instance.activate_partner = AsyncMock()
+            svc_instance.activate_partner = AsyncMock(return_value=True)
             resp = client.post(f"/api/partners/{_PARTNER_ID}/activate")
         assert resp.status_code == 204
+
+    @pytest.mark.integration
+    def test_activate_on_non_pending_409_and_no_welcome(self, admin_app) -> None:
+        # Q31/be-crm-q14b: activate on a partner that is not 'pending_approval'
+        # is a 409 with a fixed code, and no welcome email is queued.
+        _, client, _, _ = admin_app
+        with (
+            patch("backend.app.routers.partners.PartnersService") as MockSvc,
+            patch(
+                "backend.services.crm.partners.emails.enqueue_welcome", new=AsyncMock()
+            ) as welcome,
+        ):
+            svc_instance = MockSvc.return_value
+            svc_instance.activate_partner = AsyncMock(return_value=False)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/activate")
+        assert resp.status_code == 409
+        assert resp.json() == {"detail": {"code": "partner_not_pending"}}
+        welcome.assert_not_awaited()
 
     @pytest.mark.integration
     def test_deactivate_admin_succeeds_204(self, admin_app) -> None:
@@ -603,6 +871,63 @@ class TestActivateDeactivate:
         _, client, _, _ = team_app
         resp = client.post(f"/api/partners/{_PARTNER_ID}/deactivate")
         assert resp.status_code == 403
+
+
+# ── 5b. reactivate (owner decision Q31, 2026-12-15) ───────────────────────────
+
+
+class TestReactivate:
+    @pytest.mark.integration
+    def test_reactivate_requires_admin_team_gets_403(self, team_app) -> None:
+        # Router-level _require_admin fires before any service call
+        _, client, _, _ = team_app
+        resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 403
+
+    @pytest.mark.integration
+    def test_reactivate_finance_role_gets_403(self, finance_app) -> None:
+        # Q31: reactivate uses the same guard as activate (_require_admin), and
+        # activate does NOT admit finance — finance permission alone stays 403.
+        _, client, _, _ = finance_app
+        resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 403
+
+    @pytest.mark.integration
+    def test_reactivate_admin_succeeds_204(self, admin_app) -> None:
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.reactivate_partner = AsyncMock()
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 204
+        svc_instance.reactivate_partner.assert_awaited_once()
+
+    @pytest.mark.integration
+    def test_reactivate_not_inactive_409(self, admin_app) -> None:
+        from fastapi import HTTPException
+
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.reactivate_partner = AsyncMock(
+                side_effect=HTTPException(status_code=409, detail={"code": "partner_not_inactive"})
+            )
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 409
+        assert resp.json() == {"detail": {"code": "partner_not_inactive"}}
+
+    @pytest.mark.integration
+    def test_reactivate_absent_404(self, admin_app) -> None:
+        from fastapi import HTTPException
+
+        _, client, _, _ = admin_app
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.reactivate_partner = AsyncMock(
+                side_effect=HTTPException(status_code=404, detail="partner not found")
+            )
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/reactivate")
+        assert resp.status_code == 404
 
 
 # ── 6. reassign / bulk-reassign ───────────────────────────────────────────────
@@ -841,15 +1166,12 @@ class TestCreateReferralCata3:
         )
 
     @pytest.mark.integration
-    def test_create_referral_team_own_partner_no_practice_client_passes(
+    def test_create_referral_team_own_partner_no_practice_client_forbidden(
         self, team_app, fake_team
     ) -> None:
-        """Team member can create referral when they own the partner and practice has no client."""
+        """Q12: a practice with no client is unassigned, so only an admin may attach a referral."""
         _, client, pool, conn = team_app
-        # Partner is owned by the team member
-        # CATA-5: assigned_to is str (team_members.id VARCHAR), not UUID
         partner_owned_by_team = _make_partner(assigned_to=fake_team["user_id"])
-        # practice_row has no client_id → skip client ownership check
         practice_row = {"id": _PROCESS_ID, "client_id": None}
         with patch("backend.app.routers.partners.PartnersService") as MockSvc:
             svc_instance = MockSvc.return_value
@@ -861,8 +1183,9 @@ class TestCreateReferralCata3:
                 f"/api/partners/{_PARTNER_ID}/referrals",
                 json={"practice_id": 1},
             )
-        assert resp.status_code == 201
-        assert resp.json()["id"] == str(_REFERRAL_ID)
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "practices of unassigned clients are admin-only"
+        svc_instance.repo.insert_referral.assert_not_awaited()
 
     @pytest.mark.integration
     def test_create_referral_admin_bypasses_ownership_check(self, admin_app) -> None:
@@ -935,7 +1258,7 @@ class TestCreateReferralJobTitleStaff:
         conn.fetchrow = AsyncMock(
             side_effect=[
                 {"id": 1, "client_id": 7},
-                {"assigned_to": staff["user_id"]},
+                {"assigned_to": f"  {staff['email'].upper()}  "},
             ]
         )
         with patch("backend.app.routers.partners.PartnersService") as MockSvc:
@@ -945,6 +1268,121 @@ class TestCreateReferralJobTitleStaff:
             svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
             resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
         assert resp.status_code == 201
+
+
+class TestCreateReferralPositiveOwnership:
+    """Q12 (2026-12-15): non-admins attach referrals only to clients assigned to their e-mail."""
+
+    @pytest.mark.integration
+    def test_team_owner_client_assigned_to_their_email_passes(self, team_app, fake_team) -> None:
+        _, client, _, conn = team_app
+        own_partner = _make_partner(assigned_to=fake_team["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": "  TEAM@BALIZERO.COM  "},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 201
+        assert resp.json()["id"] == str(_REFERRAL_ID)
+        svc_instance.repo.insert_referral.assert_awaited_once()
+
+    @pytest.mark.integration
+    def test_team_owner_client_assigned_to_another_email_forbidden(
+        self, team_app, fake_team
+    ) -> None:
+        _, client, _, conn = team_app
+        own_partner = _make_partner(assigned_to=fake_team["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": "other.consultant@test.invalid"},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == (
+            "team members may only attach referrals to practices they own"
+        )
+        svc_instance.repo.insert_referral.assert_not_awaited()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("assigned_to", [None, "   "])
+    def test_team_owner_unassigned_client_forbidden(self, team_app, fake_team, assigned_to) -> None:
+        _, client, _, conn = team_app
+        own_partner = _make_partner(assigned_to=fake_team["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": assigned_to},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "practices of unassigned clients are admin-only"
+        svc_instance.repo.insert_referral.assert_not_awaited()
+
+    @pytest.mark.integration
+    def test_admin_unassigned_client_passes(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        partner = _make_partner(assigned_to=_TEAM_ID)
+        conn.fetchrow = AsyncMock(return_value={"id": 1, "client_id": 7})
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 201
+        svc_instance.repo.insert_referral.assert_awaited_once()
+        conn.fetchrow.assert_not_awaited()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("email", [None, "", "   "])
+    def test_caller_without_email_forbidden(self, mock_db_pool, email) -> None:
+        pool, conn = mock_db_pool
+        caller: dict[str, Any] = {
+            "user_id": str(_TEAM_ID),
+            "role": "team",
+            "permissions": [],
+        }
+        if email is not None:
+            caller["email"] = email
+        client = TestClient(_make_app(caller, pool), raise_server_exceptions=False)
+        own_partner = _make_partner(assigned_to=caller["user_id"])
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                {"id": 1, "client_id": 7},
+                {"assigned_to": "other.consultant@test.invalid"},
+            ]
+        )
+        with patch("backend.app.routers.partners.PartnersService") as MockSvc:
+            svc_instance = MockSvc.return_value
+            svc_instance.repo = MagicMock()
+            svc_instance.repo.get_partner = AsyncMock(return_value=own_partner)
+            svc_instance.repo.insert_referral = AsyncMock(return_value=_REFERRAL_ID)
+            resp = client.post(f"/api/partners/{_PARTNER_ID}/referrals", json={"practice_id": 1})
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == (
+            "team members may only attach referrals to practices they own"
+        )
+        svc_instance.repo.insert_referral.assert_not_awaited()
 
 
 # ── 8. commissions ────────────────────────────────────────────────────────────
@@ -1067,6 +1505,14 @@ class TestPartnerStaffRolesAreTheTeamRoster:
         assert svc_instance.list_partners.await_args.kwargs["scope_to"] == staff["user_id"]
 
 
+class _NoopTransaction:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: Any) -> bool:
+        return False
+
+
 class TestClawbackAmountThroughTheRoute:
     """The real engine behind the route: a refused amount is a 400 and nothing is written.
 
@@ -1097,9 +1543,10 @@ class TestClawbackAmountThroughTheRoute:
         )
 
     def _post(self, admin_app, amount: str) -> tuple[Any, list[dict[str, Any]]]:
-        _, client, _, _ = admin_app
+        _, client, _, conn = admin_app
         inserted: list[dict[str, Any]] = []
         paid = self._paid()
+        conn.transaction = MagicMock(return_value=_NoopTransaction())
 
         class _StubRepo:
             def __init__(self, conn: Any) -> None:
@@ -1107,6 +1554,15 @@ class TestClawbackAmountThroughTheRoute:
 
             async def get_commission(self, commission_id: Any) -> PartnerCommission:
                 return paid
+
+            async def get_commission_for_update(self, commission_id: Any) -> PartnerCommission:
+                return paid
+
+            async def transaction_isolation(self) -> str:
+                return "read committed"
+
+            async def sum_active_clawbacks(self, commission_id: Any) -> Decimal:
+                return Decimal("0")
 
             async def insert_commission(self, **kwargs: Any) -> uuid.UUID:
                 inserted.append(kwargs)
@@ -1549,6 +2005,81 @@ class TestFinanceExport:
         assert resp.status_code == 400
         assert "invalid date format" in resp.json()["detail"]
 
+    @pytest.mark.integration
+    def test_finance_export_binds_aware_datetimes_for_offset_isos(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export",
+            params={"from": "2026-01-01T00:00:00+00:00", "to": "2026-02-01T12:30:00+07:00"},
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert isinstance(start, datetime) and start.utcoffset() is not None
+        assert isinstance(end, datetime) and end.utcoffset() is not None
+        assert start == datetime(2026, 1, 1, tzinfo=timezone.utc)
+        assert end == datetime(2026, 2, 1, 5, 30, tzinfo=timezone.utc)
+        assert "<  $2" in conn.fetch.call_args.args[0]  # exclusive upper bound
+
+    @pytest.mark.integration
+    def test_finance_export_naive_datetimes_read_as_wita(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export",
+            params={"from": "2026-01-01T08:00:00", "to": "2026-01-31T09:00:00"},
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert start.utcoffset() is not None and end.utcoffset() is not None
+        assert start == datetime(2026, 1, 1, 0, 0, tzinfo=timezone.utc)  # 08:00 WITA
+        assert end == datetime(2026, 1, 31, 1, 0, tzinfo=timezone.utc)  # 09:00 WITA
+
+    @pytest.mark.integration
+    def test_finance_export_date_only_to_covers_whole_day(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export", params={"from": "2026-01-01", "to": "2026-01-31"}
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert isinstance(start, datetime) and start.utcoffset() is not None
+        assert isinstance(end, datetime) and end.utcoffset() is not None
+        # WITA is UTC+8: 2026-01-01 00:00 WITA, and the exclusive end is 2026-02-01 00:00 WITA.
+        assert start == datetime(2025, 12, 31, 16, 0, tzinfo=timezone.utc)
+        assert end == datetime(2026, 1, 31, 16, 0, tzinfo=timezone.utc)
+
+    @pytest.mark.integration
+    def test_finance_export_same_day_range_is_valid(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export", params={"from": "2026-03-05", "to": "2026-03-05"}
+        )
+        assert resp.status_code == 200
+        _, start, end = conn.fetch.call_args.args
+        assert end - start == timedelta(days=1)
+
+    @pytest.mark.integration
+    def test_finance_export_from_after_to_is_422(self, admin_app) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get(
+            "/api/partners/finance/export", params={"from": "2026-02-01", "to": "2026-01-01"}
+        )
+        assert resp.status_code == 422
+        conn.fetch.assert_not_called()
+
+    @pytest.mark.integration
+    @pytest.mark.parametrize("bad", ["", "2026-13-45", "not-a-date", "2026-01-01T99:00"])
+    def test_finance_export_garbage_is_400_never_500(self, admin_app, bad: str) -> None:
+        _, client, _, conn = admin_app
+        conn.fetch = AsyncMock(return_value=[])
+        resp = client.get("/api/partners/finance/export", params={"from": bad, "to": "2026-01-01"})
+        assert resp.status_code in (400, 422)
+        conn.fetch.assert_not_called()
+
 
 # ── 11. sterilize helpers ─────────────────────────────────────────────────────
 
@@ -1902,15 +2433,18 @@ class TestUpdatePartnerEmptiesAField:
             "phone": "+62 811 000 000",
             "company_name": "Zz Agency",
             "work_role": None,
-            "npwp": None,
             "bank_name": "Bank Lama",
-            "bank_account_number": "1234567890",
-            "bank_account_holder": "Zz Holder",
+            "bank_account_number": "\u2022\u2022\u2022\u20227890",
             "tax_withholding_category": "tbd",
             "default_commission_type": "percentage",
             "default_commission_value": "10.0",
         }
-        assert json.loads(audit[5]) == {**body, "default_commission_value": "12.5"}
+        # the holder and the npwp were sent unchanged: a sensitive field is audited only
+        # when its value really changed
+        assert json.loads(audit[5]) == {
+            **{k: v for k, v in body.items() if k not in ("npwp", "bank_account_holder")},
+            "default_commission_value": "12.5",
+        }
 
     def test_every_field_of_the_update_is_in_one_of_the_two_lists(self) -> None:
         fields = set(partners_module.PartnerUpdate.model_fields)

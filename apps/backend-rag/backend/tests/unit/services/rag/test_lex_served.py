@@ -701,3 +701,37 @@ async def test_a_pool_of_a_hundred_is_sent_whole_and_served_in_rerank_order(db, 
     (body,) = wired.reranked
     assert len(body["documents"]) == 100 and body["top_k"] == 100
     assert [h["id"] for h in hits] == [str(pool[i].id) for i in wanted]
+
+
+async def test_slow_rerank_cannot_consume_the_served_pool(db, wired, monkeypatch, caplog):
+    """The optional sort must yield to the caller before the outer timeout fires."""
+    from backend.services.rag.agentic import lex_scope
+
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    monkeypatch.setattr(lex_scope, "SERVE_TIMEOUT_SECONDS", 1.0)
+    world(db)
+    cancelled = asyncio.Event()
+
+    async def slow(_body):
+        try:
+            await asyncio.sleep(4)
+        finally:
+            cancelled.set()
+
+    wired.rerank = slow
+    with caplog.at_level(logging.INFO, logger=lex_served.logger.name):
+        hits, reason = await lex_scope.fetch(QUESTION, 5)
+    assert reason == "none"
+    assert hits == lex_served._format(pool_points(wired)[:5])
+    assert cancelled.is_set()
+    assert warnings_of(caplog) == ["legal_lex_v1 rerank failed: TimeoutError"]
+
+
+async def test_no_rerank_call_when_only_the_return_margin_remains(db, wired, monkeypatch):
+    monkeypatch.setattr(settings, "legal_lex_v1_rerank", "on")
+    world(db)
+    hits = await lex_served.served_search(
+        QUESTION, 5, on=ON, cfg=settings, deadline=asyncio.get_running_loop().time()
+    )
+    assert hits == lex_served._format(pool_points(wired)[:5])
+    assert wired.reranked == []

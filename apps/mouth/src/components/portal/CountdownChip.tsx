@@ -3,6 +3,7 @@
 import React from "react";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import { formatLongSpan } from "@/lib/utils/format-date";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 
 /**
  * CountdownChip — shared portal deadline / age pill.
@@ -36,9 +37,7 @@ export function CountdownChip({
   className,
 }: CountdownChipProps) {
   const { formatDate } = usePortalDateFormat();
-  const now = Date.now();
-  const target = new Date(date).getTime();
-  const diffDays = Math.round((target - now) / 86400000);
+  const diffDays = deadlineDays(date, new Date(Date.now())) ?? NaN;
 
   if (mode === "age") {
     const ageDays = Math.abs(diffDays);

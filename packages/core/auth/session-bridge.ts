@@ -53,16 +53,12 @@ export function getOrCreateSessionId(): string {
   return fresh;
 }
 
-// Same 5 UTM params the outbound builders (whatsapp-utm.ts, social-utm.ts)
-// stamp on every CTA — mirrored here for the inbound read so attribution
-// uses one shared vocabulary in both directions.
-const UTM_KEYS = [
-  "utm_source",
-  "utm_medium",
-  "utm_campaign",
-  "utm_content",
-  "utm_term",
-] as const;
+// Keep only short campaign labels. Never forward search terms or free text.
+const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign"] as const;
+
+function isLabel(value: string): boolean {
+  return /^[a-zA-Z0-9._-]{1,100}$/.test(value) && !/\d{7}/.test(value);
+}
 
 /**
  * Reads inbound `utm_*` + referring hostname from the CURRENT navigation —
@@ -88,14 +84,14 @@ export function readFirstTouchAttribution():
   const params = new URLSearchParams(window.location.search);
   for (const key of UTM_KEYS) {
     const value = params.get(key);
-    if (value) attribution[key] = value;
+    if (value && isLabel(value)) attribution[key] = value;
   }
 
   try {
     const referrer = typeof document !== "undefined" ? document.referrer : "";
     if (referrer) {
       const referrerHost = new URL(referrer).hostname;
-      if (referrerHost && referrerHost !== window.location.hostname) {
+      if (isLabel(referrerHost) && referrerHost !== window.location.hostname) {
         attribution.referrer_host = referrerHost;
       }
     }

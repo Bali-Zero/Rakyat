@@ -255,8 +255,8 @@ class TestCalculateRevenueGrowth:
         from backend.app.routers.dashboard_summary import _calculate_revenue_growth
 
         mock_conn = AsyncMock()
-        mock_conn.fetchrow = AsyncMock(
-            side_effect=[{"revenue": 15000}, {"revenue": 10000}],
+        mock_conn.fetchval = AsyncMock(
+            side_effect=[15000, 10000],  # current month, previous month
         )
         mock_pool = _make_pool(mock_conn)
 
@@ -264,28 +264,45 @@ class TestCalculateRevenueGrowth:
         assert result == 50.0
 
     @pytest.mark.asyncio
-    async def test_zero_previous(self):
+    async def test_zero_previous_is_not_defined(self):
         from backend.app.routers.dashboard_summary import _calculate_revenue_growth
 
         mock_conn = AsyncMock()
-        mock_conn.fetchrow = AsyncMock(
-            side_effect=[{"revenue": 5000}, {"revenue": 0}],
+        mock_conn.fetchval = AsyncMock(
+            side_effect=[5000, 0],  # current month, previous month
         )
         mock_pool = _make_pool(mock_conn)
 
         result = await _calculate_revenue_growth(mock_pool)
-        assert result == 100.0
+        assert result is None
 
     @pytest.mark.asyncio
-    async def test_both_zero(self):
+    async def test_both_zero_is_not_defined(self):
         from backend.app.routers.dashboard_summary import _calculate_revenue_growth
 
         mock_conn = AsyncMock()
-        mock_conn.fetchrow = AsyncMock(side_effect=[{"revenue": 0}, {"revenue": 0}])
+        mock_conn.fetchval = AsyncMock(side_effect=[0, 0])
         mock_pool = _make_pool(mock_conn)
 
         result = await _calculate_revenue_growth(mock_pool)
-        assert result == 0.0
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_queries_follow_bank_movements(self):
+        from backend.app.routers.dashboard_summary import _calculate_revenue_growth
+
+        mock_conn = AsyncMock()
+        mock_conn.fetchval = AsyncMock(side_effect=[15000, 10000])
+        mock_pool = _make_pool(mock_conn)
+
+        await _calculate_revenue_growth(mock_pool)
+
+        for call in mock_conn.fetchval.call_args_list:
+            sql = call.args[0]
+            assert "FROM bank_transactions bt" in sql
+            assert "bt.direction = 'credit'" in sql
+            assert "bt.reconciled_status IN ('matched', 'manual')" in sql
+        assert mock_conn.fetchval.call_count == 2
 
     @pytest.mark.asyncio
     async def test_exception_returns_zero(self):
@@ -486,7 +503,8 @@ class TestGetNeuralPulseFakeFieldsGone:
         from backend.app.routers.dashboard_summary import get_neural_pulse
 
         mock_conn = AsyncMock()
-        mock_conn.fetchval = AsyncMock(return_value=None)  # last_conv / last_int
+        mock_conn.fetchval = AsyncMock(return_value=None)  # last_conv
+        mock_conn.fetchrow = AsyncMock(return_value=None)  # last_int (interactions fallback)
         mock_pool = _make_pool(mock_conn)
 
         mock_memory_service = AsyncMock()

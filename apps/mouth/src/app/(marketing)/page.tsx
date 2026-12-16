@@ -11,6 +11,7 @@ import { Evoa } from "@/components/r19/home/Evoa";
 import { SecondHome } from "@/components/r19/home/SecondHome";
 import { Portal } from "@/components/r19/home/Portal";
 import { HomeJournal, JournalPending } from "@/components/r19/home/HomeJournal";
+import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
 import { Team } from "@/components/r19/home/Team";
 import { Contact } from "@/components/r19/home/Contact";
 import { Footer } from "@/components/r19/home/Footer";
@@ -29,14 +30,14 @@ export const metadata: Metadata = {
     absolute: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
   },
   description:
-    "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA setup, tax compliance. 24/7 AI assistant. Trusted by 5000+ clients since 2020.",
+    "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA setup, tax compliance. 24/7 AI assistant. Serving clients since 2020.",
   alternates: {
     canonical: "https://balizero.com",
   },
   openGraph: {
     title: "Bali Zero | Visa & PT PMA Experts in Bali, Indonesia",
     description:
-      "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA company setup, tax compliance. 24/7 AI assistant. Trusted by 5000+ clients.",
+      "Indonesia's AI-powered visa agency. KITAS, KITAP, Golden Visa, PT PMA company setup, tax compliance. 24/7 AI assistant. Serving clients since 2020.",
     url: "https://balizero.com",
   },
 };
@@ -72,6 +73,7 @@ export default function HomePage() {
           <SiteHeader />
           <main id="main-content" tabIndex={-1}>
             <Hero />
+            <DailyEditorialBox surface="home" />
             <Services />
             <Reviews />
             <Evoa />

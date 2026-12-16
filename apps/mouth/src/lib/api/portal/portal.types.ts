@@ -112,9 +112,11 @@ export interface PortalCompany {
 export interface CompanyLicense {
   id: string;
   name: string;
-  status: "active" | "expiring" | "expired";
-  expiryDate: string;
+  /** The practice status as stored (inquiry, on_process, completed ...). */
+  status: string | null;
+  expiryDate: string | null;
   daysRemaining?: number;
+  tied_to_company?: boolean;
 }
 
 export interface ComplianceItem {
@@ -234,7 +236,7 @@ export interface AssignedTeamMember {
 export interface PortalProfile {
   id: number;
   fullName: string;
-  email: string;
+  email: string | null;
   phone?: string;
   whatsapp?: string;
   nationality?: string;
@@ -651,6 +653,7 @@ export interface DashboardSummary {
 }
 
 export interface PortalMatter {
+  voa_stage?: import("@/lib/voa-stage").VoaStage;
   id: number;
   title: string;
   status: string;
@@ -659,6 +662,23 @@ export interface PortalMatter {
   pending_docs: string[];
   next_deadline: string | null;
   next_step: string | null;
+  /** While an On Process practice waits for the authority's answer: the day it was filed and the day an answer usually comes by. */
+  filing?: { filed_on: string; expected_by: string | null } | null;
+  /** Once the practice is completed and delivered: the entry day in Indonesia, the end of stay and the extension. */
+  stay?: PortalStay | null;
+}
+
+export interface PortalStay {
+  entry_date: string | null;
+  /** False while the day is only what the client proposed; null without a day. */
+  entry_confirmed: boolean | null;
+  stay_days: number | null;
+  end_of_stay: string | null;
+  extension: {
+    from: string | null;
+    service: string;
+    answer: "opened" | "not_needed" | null;
+  } | null;
 }
 
 export interface PortalApprovedIntelligenceFact {
@@ -683,4 +703,24 @@ export interface PortalMatterDetail extends PortalMatter {
   status_label: string;
   description: string;
   approved_intelligence: PortalApprovedIntelligence;
+}
+
+export interface PortalVideoGuide {
+  video_id: string;
+  title: string;
+  summary: string;
+  category: string;
+  duration_sec: number;
+  milestone_tags: string[];
+}
+
+export interface PortalVideoGuidesResponse {
+  items: PortalVideoGuide[];
+  total: number;
+}
+
+export interface PortalVideoPlayPayload extends PortalVideoGuide {
+  video_url: string;
+  poster_url: string;
+  expires_in: number;
 }

@@ -273,6 +273,28 @@ describe("BillingPage", () => {
     expect(screen.getByText("No invoices yet")).toBeInTheDocument();
   });
 
+  it("the empty invoice list offers one next step and Ask the team", () => {
+    mockState({
+      data: {
+        summary: {
+          total_invoiced: 0,
+          total_paid: 0,
+          total_pending: 0,
+          count: 0,
+        },
+        invoices: [],
+      },
+    });
+    render(<BillingPage />);
+    expect(
+      screen.getByRole("link", { name: "See your process" }),
+    ).toHaveAttribute("href", "/portal/process");
+    expect(screen.getByRole("link", { name: "Ask the team" })).toHaveAttribute(
+      "href",
+      "/portal/messages",
+    );
+  });
+
   it("payment proof: hidden until payment_proofs is served, then only on the unpaid invoice", () => {
     mockState({ data: BILLING });
     const { unmount } = render(<BillingPage />);

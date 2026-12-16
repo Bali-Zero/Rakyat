@@ -195,9 +195,9 @@ describe("bonuses page: editorial tabs", () => {
     expect(article.queryByText("Payout may be held (visa)")).toBeNull();
     const carousel = card("Carousel piece");
     expect(amountOf("Carousel piece").value).toBe("120.000");
-    expect(carousel.getByRole("button", { name: "Good (55k)" })).toBeEnabled();
+    expect(carousel.getByRole("button", { name: "Good (Rp\u00a055.000)" })).toBeEnabled();
     expect(
-      carousel.getByRole("button", { name: "Excellent (120k)" }),
+      carousel.getByRole("button", { name: "Excellent (Rp\u00a0120.000)" }),
     ).toBeEnabled();
     expect(carousel.queryByRole("button", { name: /Approve/ })).toBeNull();
     expect(carousel.getByText("Payout may be held (visa)")).toBeInTheDocument();
@@ -205,8 +205,8 @@ describe("bonuses page: editorial tabs", () => {
 
   it.each([
     ["Article piece", "Approve → Ledger", "e1", "approved", 6000, 4],
-    ["Carousel piece", "Good (55k)", "e2", "good", 55000, 7],
-    ["Carousel piece", "Excellent (120k)", "e2", "excellent", 120000, 7],
+    ["Carousel piece", "Good (Rp\u00a055.000)", "e2", "good", 55000, 7],
+    ["Carousel piece", "Excellent (Rp\u00a0120.000)", "e2", "excellent", 120000, 7],
   ])(
     "%s: %s posts its own rate with the version, then re-reads",
     async (title, button, id, decision, amount, version) => {
@@ -237,13 +237,33 @@ describe("bonuses page: editorial tabs", () => {
     });
     const carousel = card("Carousel piece");
     expect(
-      carousel.getByRole("button", { name: "Excellent (75k)" }),
+      carousel.getByRole("button", { name: "Excellent (Rp\u00a075.000)" }),
     ).toBeEnabled();
-    fireEvent.click(carousel.getByRole("button", { name: "Good (75k)" }));
+    fireEvent.click(carousel.getByRole("button", { name: "Good (Rp\u00a075.000)" }));
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0][1]).toEqual({
       decision: "good",
       amount_idr: 75000,
+      version: 7,
+    });
+  });
+
+  it("GUILT: a typed amount above a million shows exactly on the buttons it books", async () => {
+    await openQueue();
+    fireEvent.change(amountOf("Carousel piece"), {
+      target: { value: "1234567" },
+    });
+    const carousel = card("Carousel piece");
+    expect(
+      carousel.getByRole("button", { name: "Excellent (Rp\u00a01.234.567)" }),
+    ).toBeEnabled();
+    fireEvent.click(
+      carousel.getByRole("button", { name: "Good (Rp\u00a01.234.567)" }),
+    );
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls[0][1]).toEqual({
+      decision: "good",
+      amount_idr: 1234567,
       version: 7,
     });
   });
@@ -369,7 +389,7 @@ describe("bonuses page: editorial tabs", () => {
     );
     await waitFor(() => expect(queueReads).toBe(2));
     fireEvent.click(
-      card("Carousel piece").getByRole("button", { name: "Good (55k)" }),
+      card("Carousel piece").getByRole("button", { name: "Good (Rp\u00a055.000)" }),
     );
     await waitFor(() => expect(queueReads).toBe(3));
     await waitFor(() => expect(screen.queryByText("Article piece")).toBeNull());

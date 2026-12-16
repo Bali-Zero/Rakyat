@@ -205,6 +205,12 @@ export const reviewEditorialEntry = (id: string, review: EditorialReview) =>
     review,
   );
 
+/** Puts a decided entry back to pending (a booked bonus is withdrawn); the answer is the pending entry. */
+export const reopenEditorialEntry = (id: string, version: number) =>
+  api.post<EditorialEntry>(`${BASE}/entries/${encodeURIComponent(id)}/reopen`, {
+    version,
+  });
+
 export const listEditorialHistorical = (
   params: {
     month?: string;
@@ -238,6 +244,10 @@ export const EDITORIAL_ERROR_MESSAGES: Record<string, string> = {
   version_conflict:
     "This entry changed since you opened it. Check the latest version and try again.",
   already_reviewed: "This entry has already been reviewed and is locked.",
+  not_reviewed:
+    "This entry has not been decided yet, so there is nothing to change.",
+  not_reopenable:
+    "The bonus of this entry was already paid, reversed or withdrawn, so the decision cannot be changed.",
   id_conflict:
     "This entry was already saved with different details. Check the list before saving again.",
   not_contributor: "You are not enabled as an editorial contributor.",

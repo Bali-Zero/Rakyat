@@ -109,9 +109,9 @@ describe("renderMDXBody", () => {
 
     const html = renderToString(<>{mdxBody}</>);
 
-    expect(html).toContain("Indonesia PPN/VAT Rate 2026");
+    expect(html).toContain("Indonesia PPN/VAT Rate: 12% by Law");
     expect(html).toContain("Key Takeaways");
-    expect(html).toContain("PPN raised to 12%");
+    expect(html).toContain("PPN became 12% by law on 1 January 2025");
     expect(html).not.toContain("Cannot read properties of undefined");
   });
 

@@ -30,6 +30,7 @@ _PER_REQUEST = {
     "x-process-time",
     "x-response-time",
     "x-ratelimit-reset",
+    "server-timing",
 }
 
 

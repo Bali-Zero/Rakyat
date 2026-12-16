@@ -44,6 +44,10 @@ def test_legacy_client_models_accept_normal_passport_expiry():
 def mock_db_pool():
     pool = MagicMock()
     conn = AsyncMock()
+    tx_cm = MagicMock()
+    tx_cm.__aenter__ = AsyncMock(return_value=tx_cm)
+    tx_cm.__aexit__ = AsyncMock(return_value=False)
+    conn.transaction = MagicMock(return_value=tx_cm)
     acquire_cm = MagicMock()
     acquire_cm.__aenter__ = AsyncMock(return_value=conn)
     acquire_cm.__aexit__ = AsyncMock(return_value=False)
@@ -731,6 +735,7 @@ async def test_update_client_not_found(mock_db_pool, mock_current_user):
     from backend.app.routers.crm_clients import ClientUpdate, update_client
 
     updates = ClientUpdate(notes="test")
+    mock_db_pool._mock_conn.fetchval.return_value = None
     mock_db_pool._mock_conn.fetchrow.return_value = None
     mock_db_pool._mock_conn.execute.return_value = None
 

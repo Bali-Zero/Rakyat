@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatIDR, formatIDRCompact } from "@balizero/core/utils";
 
 // ============================================================================
 // Types
@@ -100,11 +101,24 @@ export function JourneyMap({
     if (typeof step.duration === "number") return acc + step.duration;
     return acc;
   }, 0);
+  // Steps with a duration in words have no sum: no chip, never «~0 days».
+  const durationLabel =
+    effectiveTotalDuration ||
+    (calculatedDuration > 0 ? `~${calculatedDuration} days` : null);
 
   const calculatedCost = activeSteps.reduce((acc, step) => {
     if (typeof step.cost === "number") return acc + step.cost;
     return acc;
   }, 0);
+
+  const totalCostLabel =
+    typeof totalCost === "number"
+      ? formatIDR(totalCost)
+      : typeof totalCost === "string" && totalCost !== ""
+        ? totalCost
+        : calculatedCost > 0
+          ? formatIDR(calculatedCost)
+          : null;
 
   if (activeSteps.length === 0) {
     return (
@@ -127,7 +141,7 @@ export function JourneyMap({
       )}
     >
       {/* Header */}
-      <div className="px-6 py-4 border-b border-white/10 bg-gradient-to-r from-purple-500/10 to-transparent">
+      <div className="px-6 py-4 border-b border-white/10 bg-gradient-to-r from-[color-mix(in_srgb,var(--r19-copper)_10%,transparent)] to-transparent">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="font-serif text-xl font-semibold text-white">
@@ -160,20 +174,18 @@ export function JourneyMap({
 
         {/* Summary stats */}
         <div className="flex items-center gap-6 mt-4">
-          <div className="flex items-center gap-2 text-white/60">
-            <Clock className="w-4 h-4" />
-            <span className="text-sm">
-              {effectiveTotalDuration || `~${calculatedDuration} days`}
-            </span>
-          </div>
-          <div className="flex items-center gap-2 text-white/60">
-            <DollarSign className="w-4 h-4" />
-            <span className="text-sm">
-              {typeof totalCost === "number"
-                ? `Rp ${totalCost.toLocaleString("id-ID")}`
-                : totalCost || `Rp ${calculatedCost.toLocaleString("id-ID")}`}
-            </span>
-          </div>
+          {durationLabel !== null && (
+            <div className="flex items-center gap-2 text-white/60">
+              <Clock className="w-4 h-4" />
+              <span className="text-sm">{durationLabel}</span>
+            </div>
+          )}
+          {totalCostLabel !== null && (
+            <div className="flex items-center gap-2 text-white/60">
+              <DollarSign className="w-4 h-4" />
+              <span className="text-sm">{totalCostLabel}</span>
+            </div>
+          )}
           <div className="flex items-center gap-2 text-white/60">
             <FileText className="w-4 h-4" />
             <span className="text-sm">{activeSteps.length} steps</span>
@@ -272,11 +284,13 @@ export function JourneyMap({
                                   : step.duration}
                               </span>
                             )}
-                            {step.cost && (
+                            {(typeof step.cost === "number"
+                              ? step.cost !== 0
+                              : Boolean(step.cost)) && (
                               <span className="flex items-center gap-1">
                                 <DollarSign className="w-3 h-3" />
                                 {typeof step.cost === "number"
-                                  ? `Rp ${(step.cost / 1000000).toFixed(1)}M`
+                                  ? formatIDRCompact(step.cost)
                                   : step.cost}
                               </span>
                             )}

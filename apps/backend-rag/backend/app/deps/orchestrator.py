@@ -7,15 +7,18 @@ Exposed as module-level variable for health.py backward compatibility.
 
 import asyncio
 import logging
+import time
 from typing import Any
 
-from fastapi import Request
+from fastapi import HTTPException, Request
 
 logger = logging.getLogger(__name__)
 
 __all__ = [
     "_agentic_rag_orchestrator",
     "get_orchestrator",
+    "orchestrator_defect",
+    "wait_until_started",
     "warm_orchestrator",
 ]
 
@@ -23,6 +26,66 @@ __all__ = [
 # at startup — see warm_orchestrator())
 _agentic_rag_orchestrator = None
 _orchestrator_lock = asyncio.Lock()
+
+# A request that arrives while the background start-up is still running waits
+# this long for it; after that it is refused with 503 and the caller retries.
+_STARTUP_WAIT_S = 30.0
+_STARTUP_POLL_S = 0.25
+
+
+def _still_starting(app: Any) -> bool:
+    """True while the background start-up has neither finished nor failed.
+
+    Only the lifespan that initialises services in the background sets
+    `startup_complete`; where the flag is absent nothing is starting.
+    """
+    state = app.state
+    return getattr(state, "startup_complete", None) is False and not getattr(
+        state, "startup_failed", False
+    )
+
+
+def orchestrator_defect() -> str | None:
+    """Reason the cached singleton cannot search, or None. Never raises.
+
+    The vector tool keeps the retriever it was built with for the life of the
+    process, so a singleton built before `search_service` existed stays blind.
+    Path: orchestrator.tools["vector_search"].retriever (set in create_agentic_rag).
+    """
+    try:
+        orchestrator = _agentic_rag_orchestrator
+        if orchestrator is None:
+            return None
+        tool = orchestrator.tools.get("vector_search")
+        if tool is not None and hasattr(tool, "retriever") and tool.retriever is None:
+            return "orchestrator_retriever_missing"
+    except Exception:
+        return None
+    return None
+
+
+async def wait_until_started(app: Any) -> None:
+    """Hold a request until `app.state` is fully built, or refuse it with 503.
+
+    The lifespan accepts requests before `initialize_services` has run. A
+    singleton built then reads `search_service=None` from `app.state` and keeps
+    that None retriever for the life of the process: every search of the
+    retriever's collections then fails and no health surface reports it.
+    """
+    deadline = time.monotonic() + _STARTUP_WAIT_S
+    while _still_starting(app) and time.monotonic() < deadline:
+        await asyncio.sleep(_STARTUP_POLL_S)
+    if _still_starting(app):
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "error": "RAG worker starting",
+                "message": "Services are still initializing. Retry shortly.",
+                "retry_after_seconds": 10,
+                "retry_after": 10,
+                "service": "orchestrator",
+            },
+        )
 
 
 async def _get_or_create_orchestrator(app: Any) -> Any:
@@ -76,9 +139,14 @@ async def get_orchestrator(request: Request) -> Any:
     Subsequent calls return the same singleton. Lock prevents race condition
     where two concurrent requests both create an instance.
 
+    While the background start-up is still running the singleton is not
+    built: the request waits for it, then gets 503 (see wait_until_started).
+
     Returns:
         AgenticRAGOrchestrator: Singleton orchestrator instance
     """
+    if _agentic_rag_orchestrator is None:
+        await wait_until_started(request.app)
     return await _get_or_create_orchestrator(request.app)
 
 

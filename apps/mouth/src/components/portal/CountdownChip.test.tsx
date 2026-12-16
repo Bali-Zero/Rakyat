@@ -1,0 +1,53 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render } from "@testing-library/react";
+import React from "react";
+
+let mockLang = "en";
+vi.mock("@/hooks/useLanguage", () => ({
+  useLanguage: () => ({ language: mockLang }),
+}));
+
+import { CountdownChip } from "./CountdownChip";
+
+// 2026-12-10 12:00 WITA
+const NOW = "2026-12-10T04:00:00Z";
+
+function chip(date: string, mode?: "age") {
+  return render(<CountdownChip date={date} mode={mode} />).container;
+}
+
+describe("CountdownChip day basis (WITA)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+    mockLang = "en";
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("reads a past date as N d overdue with no minus sign", () => {
+    expect(chip("2026-12-07T00:00:00+00:00").textContent).toBe("3d overdue");
+    expect(chip("2026-12-09T00:00:00+00:00").textContent).toBe("1d overdue");
+  });
+
+  it("reads today, tomorrow and a future date", () => {
+    expect(chip("2026-12-10T00:00:00+00:00").textContent).toBe("today");
+    expect(chip("2026-12-11T00:00:00+00:00").textContent).toBe("tomorrow");
+    expect(chip("2026-12-13T00:00:00+00:00").textContent).toBe("⏰ 3d left");
+  });
+
+  it("does not call a due day overdue at 22:00 WITA (Math.round drift)", () => {
+    vi.setSystemTime(new Date("2026-12-10T14:00:00Z"));
+    expect(chip("2026-12-10T00:00:00+00:00").textContent).toBe("today");
+  });
+
+  it("keeps the English words and localises the date title (it, id)", () => {
+    mockLang = "it";
+    const it = chip("2026-12-07T00:00:00+00:00");
+    expect(it.textContent).toBe("3d overdue");
+    expect(it.querySelector("span")?.getAttribute("title")).toMatch(/dicembre/);
+    mockLang = "id";
+    const id = chip("2026-12-13T00:00:00+00:00");
+    expect(id.textContent).toBe("⏰ 3d left");
+    expect(id.querySelector("span")?.getAttribute("title")).toMatch(/Desember/);
+  });
+});

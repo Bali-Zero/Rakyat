@@ -60,8 +60,15 @@ import { installNoWriteGuard } from "./_support/no-write-context";
 
 const SENTINEL_HASH = "sentineloverstay";
 
+// Exercise 00:30 at the start of the Bali day, while UTC is still yesterday.
+// Count back from the civil date using UTC only for calendar arithmetic.
+const BALI_DAY = "2026-12-12";
+const BALI_NOW = new Date(BALI_DAY + "T00:30:00+08:00");
+
 function isoDaysAgo(days: number): string {
-  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  return new Date(Date.parse(BALI_DAY) - days * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
 }
 
 function buildOverstayPayload() {
@@ -113,6 +120,7 @@ async function fulfillJson(route: Route, body: unknown, status = 200) {
 test("an overstay payload on /visa/clock/[hash] renders the overstay branch, never 'Valid until'", async ({
   page,
 }) => {
+  await page.clock.setFixedTime(BALI_NOW);
   const payload = buildOverstayPayload();
   const { daysOverstayedForAssertion, ...clockResponseShape } = payload;
 

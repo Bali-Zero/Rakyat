@@ -1,7 +1,7 @@
 """EmailHealthMonitor — retries, stale detection, escalation, daily report.
 
 Runs on a cron schedule via the ``/api/cron/notifiers/email-health``
-endpoint (every 30 minutes from Air). Reads ``email_send_log`` written by
+endpoint (an external scheduler calls it every 30 minutes). Reads ``email_send_log`` written by
 ``email_audit.py`` and:
 
 1. :meth:`check_and_retry_failed_emails` — re-attempts rows with
@@ -9,25 +9,60 @@ endpoint (every 30 minutes from Air). Reads ``email_send_log`` written by
    Uses ``SELECT ... FOR UPDATE SKIP LOCKED`` so two concurrent cron
    passes don't both try to retry the same row.
 2. :meth:`check_stale_sendings` — flips rows stuck at ``status='sending'``
-   for more than 10 minutes to ``failed`` so the retry path picks them up.
+   for more than 30 minutes (STALE_SENDING_THRESHOLD) to ``failed`` so the retry path picks them up.
    Guards against a worker crashing mid-send.
 3. :meth:`escalate_unrecoverable` — any row with ``status='failed'``
-   and ``attempt_number>=3`` is marked ``escalated`` and the full list
-   is paged to the owner via Telegram.
-4. :meth:`generate_daily_report` — once per 24h sends a summary of counts
-   per ``email_type`` × ``status`` to Telegram.
+   and ``attempt_number>=3`` (at most 50 per pass) is marked ``escalated`` and a message that
+   details at most 15 of them is handed to ``_post_telegram``. Telegram is retired, so that
+   returns at once (``telegram_is_retired()`` is true): today the rows are flagged and nobody
+   is paged.
+4. :meth:`generate_daily_report` — when due (23 hours after the last report; there is no atomic
+   once-per-day claim) builds a summary of counts per ``email_type`` × ``status`` for Telegram;
+   retired, so today the summary is built and dropped, and nobody receives it.
 
 The monitor does NOT itself send emails in the critical path — it calls
 back into the original service's send path via a minimal retry helper
 scoped to brevo-only for now (retrying through the full Brevo→Zoho chain
 would be re-entrant with the service that just recorded the failure).
+
+Accepted envelope of the retry claim (what is NOT bounded). A retry POST has no total duration
+bound: httpx limits inactivity per phase, and this module never cancels a POST (a cancellation of
+the caller can still interrupt one: the may-have case). A live pass keeps its claims by a heartbeat that renews their stamp. If the
+heartbeat fails for longer than CLAIM_STALE_THRESHOLD while a POST is still running, a later pass
+can sweep that row and send it again. Only retry-safe types are ever claimed
+(NON_RESURRECTABLE_EMAIL_TYPES are excluded), so the worst case is a duplicate of a retry-safe
+email. MAX_ATTEMPTS bounds the chain of new rows, not repeated reclaiming of one unfinished
+original. A cancellation of the pass while it joins the beat (or the beat cancelled by a loop
+teardown) skips the release: those rows wait for the sweep 2 hours later and are sent then (no POST
+is repeated while they wait). An unexpected exception escaping the beat likewise replaces the loop
+body's exception and skips the release.
+
+Once a POST has returned, its row is never released: it leaves the pass's pending set as soon as the POST
+returned, before the step that records its outcome acquires a connection, and that step waits for
+the pool (no acquire timeout); the beat keeps renewing the row until it is recorded. The beat
+shares the API pool, so it cannot renew while that pool is exhausted: if the pool stays exhausted
+for more than CLAIM_STALE_THRESHOLD after a POST went out, a pass on another machine can sweep that
+row and send it again. A database error while recording can cause two additional POSTs, when the
+recording did not commit and the successor stays retryable: the original stays retry_scheduled
+under a stamp that stops beating when the pass ends, the sweep returns it to failed 2 hours later
+and it is sent (the first additional POST), and the successor left at 'sending' goes stale and is
+sent through the retry path (the second). A cleanup error after the recording UPDATE of a
+successful POST committed leaves both rows sent (a failed POST's recording writes failed and
+superseded instead), and a successor at attempt 3 is never claimed, so it adds no second POST.
+Also pre-existing and unchanged: a POST still running about 90 minutes after it started can be sent
+again through its successor, if that successor remains retryable and scheduled passes run (the
+stale monitor fails the 'sending' successor after 30 minutes and retries it 1 hour later). Stamp ownership relies on microsecond clock values, strictly increasing
+within a pass; an owner-token column (needs a migration) and pruning the stamps list (one stamp per
+beat for the pass's life, so unbounded while a POST runs) are the follow-ups.
 """
 
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,6 +98,35 @@ _EMAIL_API_KEY = os.getenv("NUZANTARA_API_KEY", "")
 # real worker-restart window without re-sending already-delivered mail.
 STALE_SENDING_THRESHOLD = timedelta(minutes=30)
 MAX_ATTEMPTS = 3
+# A retry pass claims up to 50 rows and sends them one by one. Each POST carries a 30 s timeout
+# (RETRY_POST_TIMEOUT), but httpx applies it per phase (inactivity), not to the whole request, so
+# nothing bounds how long one POST runs and this module never cancels one (a cancellation of
+# the caller can still interrupt one: the may-have case). What keeps a live claim live is a heartbeat: while a pass holds claims it
+# refreshes their stamp (retry_after) every HEARTBEAT_INTERVAL. A claim still 'retry_scheduled'
+# whose stamp is older than CLAIM_STALE_THRESHOLD therefore belongs to a pass that has not renewed it
+# successfully within that time (exception, restart, deploy, or a live pass whose pool is exhausted): the sweep gives it back and the expiry may close it. The trigger is
+# an external scheduler that calls the endpoint every 30 min with a 5 min curl timeout, so the HTTP
+# caller can give up while the pass runs on, and a rolling deploy can overlap two machines.
+# PASS_TIME_BUDGET stops a pass taking further rows after 20 min, releasing the rest.
+RETRY_POST_TIMEOUT = 30.0
+PASS_TIME_BUDGET = 20 * 60.0
+CLAIM_STALE_THRESHOLD = timedelta(hours=2)
+HEARTBEAT_INTERVAL = 10 * 60.0
+# Waiting for a pooled connection has no bound of its own (an exhausted pool makes acquire() wait
+# for ever). The acquisitions that come before the POST (expiry, sweep, claim, the successor INSERT)
+# and the ones that renew or give back a claim (the beat, the release) give up after this. The one
+# that records the outcome of a POST that already returned does not. The row has left the pending
+# set before that acquisition, so a timeout would not release it, but it would abandon the
+# recording: the renewal stops when the pass ends and a later sweep sends the email again.
+ACQUIRE_TIMEOUT = 30.0
+# A retry is only worth sending soon after the failure: the backoff schedule puts the last retry
+# about 5 h after the first attempt (1 h, then 4 h), so nothing legitimate is older than that.
+# No existing code bounds a retry's age, so this names the limit: 24 h, which also covers a cron
+# outage. A row created before it is never re-sent (a mail months late is worse than none): it is
+# closed 'failed' with no retry_after and a 'stale_sending:' reason, which escalate_unrecoverable
+# pages and the dashboard shows, and which the told predicate keeps reading as "may have gone out".
+RETRY_MAX_AGE = timedelta(hours=24)
+EXPIRED_CLAIM_REASON = "stale_sending: orphaned_claim_too_old"
 _DAILY_REPORT_STATE_KEY = "email_health_monitor_last_report_utc"
 
 
@@ -85,49 +149,215 @@ class EmailHealthMonitor:
         """
         stats = {"considered": 0, "retried": 0, "succeeded": 0, "failed_again": 0}
 
-        async with self.db_pool.acquire() as conn:
+        await self._expire_too_old_retries()
+        await self._sweep_orphaned_claims()
+
+        # Never claim a type that must not be re-sent: its retry_after is NULL by construction,
+        # and this clause keeps a stray value from making it retryable (a released or swept claim
+        # may be sent again, which only retry-safe types accept).
+        from backend.services.notifications.email_audit import NON_RESURRECTABLE_EMAIL_TYPES
+
+        # One statement claims the batch: the rows are selected FOR UPDATE SKIP LOCKED and flipped
+        # to 'retry_scheduled' in the same autocommit statement, so two overlapping passes can never
+        # claim the same row and no exception can leave a half-claimed batch. The claim stamps
+        # retry_after because the table has no other column that dates it, and the sweep needs the
+        # claim's age. The stamp is one application-clock timestamp per pass, not the database's NOW(): it
+        # dates the claim for the sweep and names its owner, so the release hands back only rows
+        # still holding it. The heartbeat renews it while the pass lives; holder["stamps"] lists
+        # every stamp this pass wrote or attempted to write (a row may still hold an earlier one).
+        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
+            stamp = datetime.now(tz=timezone.utc)
             rows = await conn.fetch(
                 """
-                SELECT id, email_type, to_email, subject, practice_id,
-                       client_id, attempt_number
-                  FROM email_send_log
-                 WHERE status = 'failed'
-                   AND retry_after IS NOT NULL
-                   AND retry_after <= NOW()
-                   AND attempt_number < $1
-                 ORDER BY retry_after ASC
-                 LIMIT 50
-                 FOR UPDATE SKIP LOCKED
+                UPDATE email_send_log
+                   SET status = 'retry_scheduled', retry_after = $4
+                 WHERE id IN (
+                    SELECT id
+                      FROM email_send_log
+                     WHERE status = 'failed'
+                       AND retry_after IS NOT NULL
+                       AND retry_after <= NOW()
+                       AND attempt_number < $1
+                       AND created_at >= $2
+                       AND email_type <> ALL($3::text[])
+                     ORDER BY retry_after ASC
+                     LIMIT 50
+                     FOR UPDATE SKIP LOCKED
+                 )
+                RETURNING id, email_type, to_email, subject, practice_id,
+                          client_id, attempt_number
                 """,
                 MAX_ATTEMPTS,
+                datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                list(NON_RESURRECTABLE_EMAIL_TYPES),
+                stamp,
             )
+        rows = sorted(rows, key=lambda r: r["id"])
+        stats["considered"] = len(rows)
 
-            # Claim each row by flipping status away from 'failed' so a
-            # parallel cron pass won't pick it up even after this tx commits.
+        # Retry outside any lock: no row lock is held across network I/O.
+        # _retry_single closes the claim it was given (sent / superseded). Whatever is still
+        # pending when the pass ends by an exception goes back to 'failed', else it would read
+        # 'told' for ever (reconcile_service counts retry_scheduled) with nobody emailed.
+        pending = {row["id"] for row in rows}
+        # the beat keeps renewing a row until its outcome is recorded, POST sent or not
+        held = set(pending)
+        deadline = time.monotonic() + PASS_TIME_BUDGET
+        holder = {"stamps": [stamp]}
+        stop = asyncio.Event()
+        beat = asyncio.create_task(self._heartbeat(held, holder, stop)) if rows else None
+        try:
             for row in rows:
-                await conn.execute(
-                    """
-                    UPDATE email_send_log
-                       SET status = 'retry_scheduled'
-                     WHERE id = $1
-                    """,
-                    row["id"],
-                )
-                stats["considered"] += 1
-
-        # Retry outside the claim transaction so we don't hold locks across
-        # network I/O.
-        for row in rows:
-            stats["retried"] += 1
-            succeeded = await self._retry_single(row)
-            if succeeded:
-                stats["succeeded"] += 1
-            else:
-                stats["failed_again"] += 1
+                if time.monotonic() >= deadline:
+                    logger.warning("EmailHealthMonitor: pass budget spent, releasing the rest")
+                    break  # the rest stays pending and the finally releases it
+                stats["retried"] += 1
+                succeeded = await self._retry_single(row, pending)
+                pending.discard(row["id"])
+                held.discard(row["id"])
+                if succeeded:
+                    stats["succeeded"] += 1
+                else:
+                    stats["failed_again"] += 1
+        finally:
+            # The beat is signalled to stop and awaited directly, so a cancellation of this pass while
+            # it waits is forwarded into the beat (an UPDATE in flight can be interrupted) and skips
+            # the release below, as does a beat cancelled by a loop teardown or an unexpected
+            # exception escaping it. The release matches every stamp this pass ever wrote or tried to
+            # write (see _heartbeat).
+            if beat is not None:
+                stop.set()
+                await beat
+            if pending:
+                await self._release_claims(sorted(pending), holder["stamps"])
 
         return stats
 
-    async def _retry_single(self, row: Any) -> bool:
+    async def _heartbeat(self, pending: set[int], holder: dict, stop: asyncio.Event) -> None:
+        """Renew the stamp of the claims still held, every HEARTBEAT_INTERVAL, until stopped.
+
+        Only rows still 'retry_scheduled' under one of this pass's own stamps are renewed: a row
+        another pass swept and took holds that pass's stamp (never ours, stamps are microsecond
+        timestamps and a reclaim needs ours aged 2 h, i.e. beats stopped), and a closed one is not
+        'retry_scheduled'. The new stamp is recorded BEFORE the UPDATE is sent: it may commit and
+        the connection cleanup or the reply may still fail, and the rows must stay findable by the
+        next beat and by the release. A stamp no row holds is harmless. A failure is logged and
+        never ends the pass; a missed beat is covered by CLAIM_STALE_THRESHOLD being many
+        intervals long.
+        """
+        while True:
+            try:
+                await asyncio.wait_for(stop.wait(), HEARTBEAT_INTERVAL)
+                return
+            except asyncio.TimeoutError:
+                pass
+            ids = sorted(pending)
+            if not ids:
+                continue
+            try:
+                stamps = holder["stamps"]
+                new = max(datetime.now(tz=timezone.utc), max(stamps) + timedelta(microseconds=1))
+                held = list(stamps)
+                stamps.append(new)
+                async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
+                    await conn.execute(
+                        """
+                        UPDATE email_send_log SET retry_after = $3
+                         WHERE id = ANY($1::bigint[]) AND status = 'retry_scheduled'
+                           AND retry_after = ANY($2::timestamptz[])
+                        """,
+                        ids,
+                        held,
+                        new,
+                    )
+            except Exception:
+                logger.warning("EmailHealthMonitor: claim heartbeat failed", exc_info=True)
+
+    async def _release_claims(self, ids: list[int], stamps: list[datetime]) -> None:
+        """Give claims this pass did not process back to 'failed' (retry_after kept, as stamped).
+
+        Only rows still holding one of this pass's stamps (the claim's and every beat's): after a
+        long hang the sweep may have returned a claim and a later pass claimed it again under its
+        own stamp, and that one is not ours.
+        """
+        try:
+            async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
+                await conn.execute(
+                    """
+                    UPDATE email_send_log
+                       SET status = 'failed',
+                           retry_after = CASE WHEN created_at < $2 THEN NULL
+                                              ELSE COALESCE(retry_after, NOW()) END,
+                           error_message = CASE
+                               WHEN created_at >= $2 OR starts_with(error_message, 'stale_sending:')
+                               THEN error_message ELSE $3
+                           END
+                     WHERE id = ANY($1::bigint[]) AND status = 'retry_scheduled'
+                       AND retry_after = ANY($4::timestamptz[])
+                    """,
+                    ids,
+                    datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                    EXPIRED_CLAIM_REASON,
+                    stamps,
+                )
+            logger.warning("EmailHealthMonitor: released %d unprocessed retry claims", len(ids))
+        except Exception:
+            # Never mask the exception that ended the pass; the next pass's sweep covers these.
+            logger.error("EmailHealthMonitor: could not release retry claims", exc_info=True)
+
+    async def _expire_too_old_retries(self) -> None:
+        """Close, never retry, a failed or claimed row created before RETRY_MAX_AGE.
+
+        Old orphans (a claim left by a dead pass months ago) and old failed rows with a stale
+        retry_after would otherwise be re-sent, however late. They become 'failed' with no
+        retry_after and a 'stale_sending:' reason (kept when the row already has it), so the
+        escalator pages them. Every email type, resurrectable or not: none may go out now. A claim
+        is only closed once its stamp is older than CLAIM_STALE_THRESHOLD: a younger one belongs to
+        a live pass, which would write 'sent' over the closure.
+        """
+        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
+            await conn.execute(
+                """
+                UPDATE email_send_log
+                   SET status = 'failed',
+                       retry_after = NULL,
+                       error_message = CASE
+                           WHEN starts_with(error_message, 'stale_sending:') THEN error_message
+                           ELSE $2
+                       END
+                 WHERE (status = 'failed' OR (status = 'retry_scheduled' AND retry_after < $3))
+                   AND retry_after IS NOT NULL
+                   AND created_at < $1
+                """,
+                datetime.now(tz=timezone.utc) - RETRY_MAX_AGE,
+                EXPIRED_CLAIM_REASON,
+                datetime.now(tz=timezone.utc) - CLAIM_STALE_THRESHOLD,
+            )
+
+    async def _sweep_orphaned_claims(self) -> int:
+        """Return to 'failed' every retry claim older than one pass: its pass died mid-way."""
+        from backend.services.notifications.email_audit import NON_RESURRECTABLE_EMAIL_TYPES
+
+        cutoff = datetime.now(tz=timezone.utc) - CLAIM_STALE_THRESHOLD
+        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
+            swept = await conn.fetch(
+                """
+                UPDATE email_send_log
+                   SET status = 'failed'
+                 WHERE status = 'retry_scheduled'
+                   AND retry_after IS NOT NULL
+                   AND retry_after < $1
+                   AND email_type <> ALL($2::text[])
+                RETURNING id
+                """,
+                cutoff,
+                list(NON_RESURRECTABLE_EMAIL_TYPES),
+            )
+        if swept:
+            logger.warning("EmailHealthMonitor: swept %d orphaned retry claims", len(swept))
+        return len(swept)
+
+    async def _retry_single(self, row: Any, pending: set[int] | None = None) -> bool:
         """Re-attempt delivery for one email_send_log row.
 
         Inserts a new audit row for the retry attempt (attempt_number+1)
@@ -139,7 +369,7 @@ class EmailHealthMonitor:
         original_id = row["id"]
         attempt_n = row["attempt_number"] + 1
 
-        async with self.db_pool.acquire() as conn:
+        async with self.db_pool.acquire(timeout=ACQUIRE_TIMEOUT) as conn:
             new_id = await conn.fetchval(
                 """
                 INSERT INTO email_send_log
@@ -181,11 +411,19 @@ class EmailHealthMonitor:
                     "subject": f"[RETRY] {(row['subject'] or 'Bali Zero notification')[:480]}",
                     "body": retry_body,
                 },
+                timeout=RETRY_POST_TIMEOUT,
             )
             resp.raise_for_status()
         except Exception as e:
             from backend.services.notifications.email_audit import format_send_error
+
             err_msg = format_send_error(e)
+
+        # The POST has returned (or failed): from here the claim is never released. The release
+        # would send a row that went out again. Recording the outcome therefore waits for the pool
+        # as on main (no acquire timeout), while the heartbeat keeps the claim.
+        if pending is not None:
+            pending.discard(original_id)
 
         async with self.db_pool.acquire() as conn:
             if err_msg is None:
@@ -230,7 +468,13 @@ class EmailHealthMonitor:
                 """
                 UPDATE email_send_log
                    SET status = 'superseded',
-                       error_message = 'superseded_by_retry',
+                       -- keep the stale origin: that send most likely went out, and the
+                       -- payment-told check reads the prefix across the whole chain
+                       error_message = CASE
+                           WHEN starts_with(error_message, 'stale_sending:')
+                           THEN 'stale_sending: superseded_by_retry'
+                           ELSE 'superseded_by_retry'
+                       END,
                        retry_after = NULL
                  WHERE id = $1
                 """,

@@ -37,24 +37,24 @@ relatedArticles:
   - "pph-21-expat-guide"
 tableOfContents: true
 seoTitle: "Remote Work Tax Indonesia 2026 | Digital Nomad Tax"
-seoDescription: "Tax guide for remote workers in Indonesia. Tax residency rules, foreign income treatment, PMK 18/2021 benefits, and compliance tips."
+seoDescription: "Guide fiscal des travailleurs à distance en Indonésie. Qui est résident fiscal, pourquoi les paiements de clients étrangers y sont imposés et que déclarer."
 aiOptimization:
   primaryQuestion: "Do remote workers in Indonesia need to pay taxes?"
-  answerSnippet: "If you stay 183+ days, you become a tax resident and must file. However, under PMK 18/2021, foreign-sourced income is taxed at 0% if not remitted to Indonesia. Register for NPWP, file annual SPT, and keep foreign income in overseas accounts. Digital nomad visa holders still have tax obligations."
+  answerSnippet: "Oui, si vous êtes résident fiscal. Vous l'êtes si vous habitez ici, si vous êtes ici pendant l'année fiscale avec l'intention d'y résider, ou si vous restez plus de 183 jours sur 12 mois comptés à partir de l'arrivée. Un résident est imposé sur ses revenus mondiaux, quel que soit le lieu où l'argent arrive. La rémunération d'un travail effectué en Indonésie est un revenu indonésien, même si un client étranger la verse à l'étranger. Il vous faut un NPWP et une déclaration annuelle (SPT). Un visa nomade numérique ne donne aucune exonération."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "Legislation"
-      name: "PMK 18/2021"
-      sameAs: "https://jdih.kemenkeu.go.id"
+      name: "PMK 81/2024"
+      sameAs: "https://peraturan.bpk.go.id/Details/306614/pmk-no-81-tahun-2024"
 faq:
   - question: "When do digital nomads become Indonesian tax residents?"
-    answer: "After staying 183 days in any 12-month period. This is cumulative across multiple visits. Once a tax resident, you must register for NPWP and file annual SPT. Some countries also maintain tax residency, creating potential dual obligations that treaties can resolve."
+    answer: "Lorsque vous habitez en Indonésie, lorsque vous y êtes pendant l'année fiscale avec l'intention d'y résider, ou après plus de 183 jours sur 12 mois comptés à partir de l'arrivée, toutes visites additionnées. Une seule de ces trois conditions suffit. Une fois résident fiscal, vous devez obtenir un NPWP et déposer la déclaration annuelle (SPT). D'autres pays peuvent aussi vous considérer comme résident fiscal, et les conventions fiscales peuvent résoudre cette double obligation."
   - question: "Do I pay Indonesian tax on my remote work income?"
-    answer: "Foreign-sourced income (from non-Indonesian clients) is taxed at 0% under PMK 18/2021 if not remitted to Indonesian banks. Indonesian-sourced income is taxed at progressive rates (5-35%). Keep clear records separating foreign and domestic income sources."
+    answer: "Oui, si vous êtes résident fiscal. Le travail que vous effectuez en Indonésie produit un revenu indonésien, même si un client étranger le paie sur un compte à l'étranger. Les résidents sont imposés à des taux progressifs (5-35 %) sur leurs revenus mondiaux, que l'argent arrive ou non sur un compte indonésien. L'exception de quatre ans pour les étrangers ayant une expertise reconnue (PMK 81/2024, articles 442-447) ne couvre pas le travail effectué en Indonésie."
   - question: "Can I avoid double taxation as a remote worker in Indonesia?"
-    answer: "Yes, through tax treaties (P3B) with 71+ countries. Obtain a certificate of residence from your home country. Additionally, PMK 18/2021 territorial rules mean most remote income from foreign sources is untaxed in Indonesia, reducing double taxation risk."
+    answer: "Souvent, oui. L'Indonésie a des conventions fiscales (P3B) avec plus de 71 pays, et une convention peut déterminer quel pays impose le revenu. Demandez un certificat de résidence à votre pays d'origine. L'impôt payé à l'étranger peut être crédité sur l'impôt indonésien dans la limite légale. Un revenu n'est pas exonéré simplement parce que le client est étranger."
 contentStructure:
   hasHowTo: false
   hasFAQ: true
@@ -64,12 +64,12 @@ tags:
   - digital nomad tax
   - tax residency
   - freelancer tax
-  - PMK 18/2021
+  - PMK 81/2024
   - 183-day rule
   - foreign income tax
   - tax treaty
   - NPWP remote worker
-  - territorial tax system
+  - worldwide income
   - tax compliance nomad
 canonicalUrl: "https://balizero.com/digital-nomad/remote-work-tax"
 ogImage: "/static/insights/lifestyle/remote-work-tax.jpg"
@@ -86,9 +86,9 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Impôts sur le travail à distance en Indonesia 2026 : Guide fiscal pour les nomades numériques
+# Impôts sur le travail à distance en Indonésie 2026 : Guide fiscal pour les nomades numériques
 
-Les travailleurs à distance et les nomades numériques sont confrontés à des questions fiscales uniques. Voici comment fonctionne la fiscalité lorsque vous êtes indépendant du lieu en Indonesia.
+Les travailleurs à distance et les nomades numériques sont confrontés à des questions fiscales uniques. Voici comment fonctionne la fiscalité lorsque vous êtes indépendant du lieu en Indonésie.
 
 ## La question clé
 
@@ -98,18 +98,34 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
   nodes={[
     {
       id: "start",
-      question: "Combien de temps avez-vous passé en Indonesia cette année ?",
+      question:
+        "Combien de jours avez-vous passés en Indonésie sur les 12 mois comptés à partir de votre arrivée ?",
+      description:
+        "Additionnez toutes vos visites sur ces 12 mois. Une partie de journée compte pour une journée entière.",
       options: [
-        { label: "Moins de 183 jours", next: "nonresident" },
-        { label: "183 jours ou plus", next: "resident-check" },
+        { label: "183 jours ou moins", next: "lives-here" },
+        { label: "Plus de 183 jours", next: "resident" },
       ],
     },
     {
-      id: "resident-check",
-      question: "Avez-vous l'intention de rester en Indonesia ?",
+      id: "lives-here",
+      question: "Habitez-vous en Indonésie ?",
+      description:
+        "Oui, si vous avez ici un logement que vous pouvez utiliser à tout moment et qui n'est pas un lieu de passage, si le centre de vos affaires personnelles, sociales, économiques ou financières est ici, ou si vous y menez vos habitudes ou activités quotidiennes.",
       options: [
-        { label: "Oui, j'habite ici", next: "resident" },
-        { label: "Séjour prolongé uniquement", next: "complex" },
+        { label: "Oui", next: "resident-home" },
+        { label: "Non", next: "intention" },
+      ],
+    },
+    {
+      id: "intention",
+      question:
+        "Êtes-vous en Indonésie pendant cette année fiscale avec l'intention d'y résider ?",
+      description:
+        "Un KITAP, ou un VITAS ou KITAS valable plus de 183 jours, peut le prouver.",
+      options: [
+        { label: "Oui", next: "resident-intention" },
+        { label: "Non", next: "nonresident" },
       ],
     },
     {
@@ -117,7 +133,7 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
       result: {
         title: "Statut de non-résident",
         description:
-          "Moins de 183 jours signifie généralement l'absence de résidence fiscale indonésienne. Vos obligations fiscales dépendent des règles de votre pays d'origine et de la source de vos revenus.",
+          "183 jours ou moins, pas de logement ici et aucune intention d'y résider signifient généralement l'absence de résidence fiscale indonésienne. Vos obligations fiscales dépendent des règles de votre pays d'origine et de la source de vos revenus.",
       },
     },
     {
@@ -125,15 +141,23 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
       result: {
         title: "Résident fiscal",
         description:
-          "Plus de 183 jours avec l'intention de rester signifie la résidence fiscale indonésienne. Vous êtes soumis à l'impôt sur vos revenus mondiaux. Nécessite un NPWP et une déclaration fiscale annuelle.",
+          "Plus de 183 jours sur 12 mois comptés à partir de l'arrivée en Indonésie signifient la résidence fiscale indonésienne, même sans intention de rester. Vous êtes soumis à l'impôt sur vos revenus mondiaux. Nécessite un NPWP et une déclaration fiscale annuelle.",
       },
     },
     {
-      id: "complex",
+      id: "resident-home",
       result: {
-        title: "La situation dépend",
+        title: "Résident fiscal",
         description:
-          "Zone grise nécessitant une analyse. Les facteurs incluent : l'intention, les liens avec l'Indonesia, le type de visa, l'endroit où vous êtes payé. Envisagez un conseil fiscal professionnel.",
+          "Habiter en Indonésie est un critère à part entière : 183 jours ne sont pas nécessaires. Vous êtes soumis à l'impôt sur vos revenus mondiaux. Le NPWP et la déclaration annuelle sont nécessaires.",
+      },
+    },
+    {
+      id: "resident-intention",
+      result: {
+        title: "Résident fiscal",
+        description:
+          "Être ici pendant l'année fiscale avec l'intention d'y résider suffit : 183 jours ne sont pas nécessaires. Vous êtes soumis à l'impôt sur vos revenus mondiaux. Le NPWP et la déclaration annuelle sont nécessaires.",
       },
     },
   ]}
@@ -146,8 +170,9 @@ Les travailleurs à distance et les nomades numériques sont confrontés à des 
 <InfoCard variant="warning" title="La règle des 183 jours">
 **Déclencheurs de la résidence fiscale indonésienne :**
 
-1. Présence en Indonesia **183 jours ou plus** sur 12 mois, OU
-2. Résidence en Indonesia avec **intention de rester**
+1. Présence en Indonésie **plus de 183 jours** sur 12 mois comptés à partir de l'arrivée, OU
+2. Résidence en Indonésie, OU
+3. Présence en Indonésie pendant l'année fiscale avec **l'intention d'y résider**
 
 **Si résident fiscal :**
 
@@ -169,21 +194,22 @@ Ceci s'applique quel que soit le type de visa !
   items={[
     {
       name: "Touriste/Court Séjour",
-      subtitle: "< 183 jours",
+      subtitle: "≤ 183 jours",
       values: {
-        "Résident fiscal indonésien": "Non",
-        "Impôt dû en Indonesia":
-          "Uniquement sur les revenus de source indonésienne",
+        "Résident fiscal indonésien":
+          "Non, si vous n'avez pas de logement ici ni l'intention d'y résider",
+        "Impôt dû en Indonésie":
+          "Uniquement sur les revenus de source indonésienne, y compris la rémunération du travail effectué ici",
         "Impôt du pays d'origine": "S'applique généralement toujours",
         "Action nécessaire": "Suivre les règles du pays d'origine",
       },
     },
     {
       name: "Nomade prolongé",
-      subtitle: "183+ jours, pas d'intention",
+      subtitle: "Plus de 183 jours, pas d'intention",
       values: {
-        "Résident fiscal indonésien": "Possiblement",
-        "Impôt dû en Indonesia": "Non clair - obtenir des conseils",
+        "Résident fiscal indonésien": "Oui",
+        "Impôt dû en Indonésie": "Revenus mondiaux - demander conseil",
         "Impôt du pays d'origine": "Peut toujours s'appliquer",
         "Action nécessaire": "Demander des conseils fiscaux",
       },
@@ -191,10 +217,10 @@ Ceci s'applique quel que soit le type de visa !
     },
     {
       name: "Expatrié installé",
-      subtitle: "Vivant en Indonesia",
+      subtitle: "Vivant en Indonésie",
       values: {
         "Résident fiscal indonésien": "Oui",
-        "Impôt dû en Indonesia": "Revenu mondial",
+        "Impôt dû en Indonésie": "Revenu mondial",
         "Impôt du pays d'origine": "Vérifier les règles conventionnelles",
         "Action nécessaire": "NPWP + déclaration annuelle",
       },
@@ -204,7 +230,7 @@ Ceci s'applique quel que soit le type de visa !
       subtitle: "Permis de travail",
       values: {
         "Résident fiscal indonésien": "Oui",
-        "Impôt dû en Indonesia": "Revenu mondial",
+        "Impôt dû en Indonésie": "Revenu mondial",
         "Impôt du pays d'origine": "Vérifier les règles conventionnelles",
         "Action nécessaire": "NPWP + mensuel + annuel",
       },
@@ -220,7 +246,7 @@ Ceci s'applique quel que soit le type de visa !
 **Techniquement :**
 - Visa touristique = pas de travail autorisé
 - Travailler à distance pour des clients étrangers = zone grise
-- L'Indonesia n'a pas activement appliqué la loi aux travailleurs à distance
+- L'Indonésie n'a pas activement appliqué la loi aux travailleurs à distance
 - Mais les règles pourraient être appliquées
 
 **La réalité :**
@@ -353,7 +379,7 @@ Pour une conformité totale, envisagez le visa nomade numérique E33G (visa de t
 
 ### Comment les conventions aident
 
-L'Indonesia a des conventions fiscales avec de nombreux pays qui :
+L'Indonésie a des conventions fiscales avec de nombreux pays qui :
 
 - Évitent la double imposition
 - Déterminent quel pays impose quoi
@@ -380,8 +406,8 @@ L'Indonesia a des conventions fiscales avec de nombreux pays qui :
 | -------------------- | --------------------------------------------------- |
 | PT PMA               | Entreprise indonésienne, vous en tant que directeur |
 | Entreprise étrangère | Rester employé par une entité étrangère             |
-| Freelance avec NPWP  | Travailleur indépendant en Indonesia                |
-| Rester non-résident  | Moins de 183 jours                                  |
+| Freelance avec NPWP  | Travailleur indépendant en Indonésie                |
+| Rester non-résident  | 183 jours ou moins, sans logement ici et sans intention d'y résider |
 
 <InfoCard variant="tip" title="Pour les séjours plus longs">
 **Si vous restez à long terme :**
@@ -416,7 +442,7 @@ Oui, il y a des coûts et de la complexité, mais cela apporte de la clarté.
 
 | Document               | But                                 |
 | ---------------------- | ----------------------------------- |
-| Jours en Indonesia     | Prouver le statut de résidence      |
+| Jours en Indonésie     | Prouver le statut de résidence      |
 | Registres de revenus   | Toutes les sources                  |
 | Impôts étrangers payés | Pour les crédits                    |
 | Relevés bancaires      | Appuyer les déclarations de revenus |
@@ -469,6 +495,6 @@ Les erreurs fiscales coûtent cher. De bons conseils en valent la peine.
 
 ## Articles connexes
 
-- [Travailler en freelance légalement en Indonesia](/insights/lifestyle/freelancing-legally-indonesia)
-- [Visa nomade numérique Indonesia](/visas/e33g-remote-worker-visa-guide?lang=fr)
+- [Travailler en freelance légalement en Indonésie](/insights/lifestyle/freelancing-legally-indonesia)
+- [Visa nomade numérique d'Indonésie](/visas/e33g-remote-worker-visa-guide?lang=fr)
 - [Guide de l'impôt sur le revenu des personnes physiques](/taxes/pph-21-expat-guide?lang=fr)

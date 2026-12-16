@@ -424,6 +424,29 @@ describe("ChatPage – system events (DAI-217)", () => {
     expect(event.closest("div.rounded-2xl")).toBeNull();
   });
 
+  it("reads a pre-DAI-217 profile notification as the system label", async () => {
+    mockGetMessages.mockResolvedValue({
+      ...WITH_SYSTEM_EVENT,
+      messages: [
+        {
+          ...WITH_SYSTEM_EVENT.messages[0],
+          id: "s-legacy",
+          content: "Your profile has been updated: status.",
+        },
+      ],
+      total: 1,
+    });
+    await act(async () => {
+      render(<ChatPage />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const event = screen.getByTestId("portal-system-event");
+    expect(event.textContent).toContain("Profile updated: Status.");
+    expect(event.textContent).not.toContain("updated: status");
+  });
+
   it("keeps staff messages as named bubbles", async () => {
     await renderThread();
     const staffText = screen.getByText("We received your passport scan.");
@@ -458,6 +481,29 @@ describe("ChatPage – WhatsApp-like sending", () => {
     expect(mockSendMessage).not.toHaveBeenCalled();
     fireEvent.keyDown(composer(), { key: "Enter" });
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens with an editable page draft from ?about= and sends nothing on its own", async () => {
+    window.history.replaceState(null, "", "/portal/messages?about=visa");
+    try {
+      await renderEmpty();
+      expect((composer() as HTMLTextAreaElement).value).toBe(
+        "About the Visa Status page: ",
+      );
+      expect(mockSendMessage).not.toHaveBeenCalled();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("ignores an unknown ?about= value", async () => {
+    window.history.replaceState(null, "", "/portal/messages?about=anything");
+    try {
+      await renderEmpty();
+      expect((composer() as HTMLTextAreaElement).value).toBe("");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("shows the message at once with a clock, clears and keeps the composer usable", async () => {

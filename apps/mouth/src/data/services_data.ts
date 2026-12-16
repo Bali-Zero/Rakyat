@@ -115,13 +115,12 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       "Status tracking and updates",
       "Translation services",
       "Immigration interview coaching",
-      "SKTT/SKLD registration",
-      "Re-entry permit arrangement",
+      "SKTT domicile registration",
       "Renewal reminders",
     ],
     requirements: {
       documents: [
-        "Valid passport (min 18 months validity)",
+        "Valid passport (min 6 months validity; ideally a passport that covers the whole duration of the permit)",
         "Passport-size photos (4x6, red background)",
         "Sponsorship letter (for KITAS)",
         "CV/Resume and educational certificates",
@@ -161,7 +160,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "What is the path to permanent residency (KITAP)?",
         answer:
-          "After holding KITAS for 3-5 consecutive years (depending on category), you can apply for KITAP. Investor KITAP requires 3 consecutive Investor KITAS; Working KITAP requires 4 consecutive years.",
+          "Not every KITAS leads to a KITAP. After at least 3 consecutive years from the first KITAS it is open to a worker in the top position of a company, a religious worker, an investor with shares of at least IDR 15 billion and a second-home holder. Family reunification has no 3-year wait, but the spouse of an Indonesian citizen needs 2 years of marriage. An Integration Statement is required, and the immigration office approves at its discretion (Permenkumham 22/2023, arts. 120, 173, 176 and 179, as amended by 11/2024).",
       },
       {
         question: "What is the Second Home Visa (E33)?",
@@ -179,7 +178,8 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
     icon: Building2,
     bgColor: "bg-[var(--r19-wash)]",
     iconColor: "text-[var(--r19-copper)]",
-    timeline: "2-12 weeks",
+    timeline:
+      "PT PMA: 4-8 weeks (our estimate, without bank account and KITAS)",
     documentsRequired: "10-15 docs",
     validity: "Perpetual",
     packages: [
@@ -200,12 +200,14 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
         name: "SLHS (Hygiene Certificate)",
         description: "Mandatory for F&B businesses",
         price: "Check live pricing",
+        livePriceKey: "SLHS (Sertifikat Laik Higiene Sanitasi)",
+        livePriceCategory: "company_services",
         features: [
           "Sertifikat Laik Higiene Sanitasi",
           "Required for all restaurants/cafés",
           "Dinas Kesehatan approval",
           "3-4 weeks processing",
-          "Full documentation support",
+          "Government filing fee (Rp 0) included; KAN lab testing, PKP training & medical checks pass-through",
         ],
         popular: false,
       },
@@ -219,7 +221,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
           "Restaurant/bar alcohol permit",
           "Golongan A (≤5%), B (5-20%), C (>20%)",
           "Bea Cukai registration",
-          "45-60 days processing",
+          "Bea Cukai decision within 3 working days after the business-process presentation; total confirmed in the quote",
           "Renewal guidance",
         ],
         popular: false,
@@ -475,9 +477,9 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       ],
       eligibility: [
         "Valid passport/KTP",
-        "Indonesian resident status (for personal)",
+        "Indonesian tax resident (SPDN) status (for personal SPT filing)",
         "Active company with NIB (for corporate)",
-        "KITAS holders must file taxes",
+        "Tax residency depends on more than 183 days stay, domicile, or intent to reside (plus DTA rules)",
       ],
     },
     faqs: [
@@ -489,7 +491,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "Do expats need to file Indonesian taxes?",
         answer:
-          "Yes, if you stay 183+ days in Indonesia, you're a tax resident and must file. KITAS holders are automatically tax residents. We can help determine your status.",
+          "Indonesian tax residency (SPDN) applies if you stay more than 183 days in a 12-month period, reside in Indonesia with a domicile, or intend to reside in Indonesia — subject to applicable Double Taxation Agreement (DTA) tie-breaker rules. Holding a KITAS (including Golden Visa E28C or Second Home E33 without minimum stay requirements) does not automatically make you a tax resident; we verify your individual status.",
       },
       {
         question: "What are the tax rates in Indonesia?",
@@ -589,17 +591,17 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
         "Buyer identification (passport/KTP)",
       ],
       eligibility: [
-        "Foreigners can lease (up to 80 years total)",
-        "PT PMA can hold HGB rights",
-        "Hak Pakai available for KITAS holders",
-        "Investment thresholds may apply",
+        "Foreigners can hold long-term leases (Hak Sewa, typically 25-30 years initial term plus notarized renewal clauses)",
+        "PT PMA can hold HGB rights (30+20+30 up to 80 years under PP 18/2021 Art. 37)",
+        "Hak Pakai available for eligible foreign residents",
+        "Minimum property value thresholds apply for foreign residence titles",
       ],
     },
     faqs: [
       {
         question: "Can foreigners own property in Indonesia?",
         answer:
-          "Foreigners cannot own freehold (Hak Milik) but can hold long-term leases (Hak Sewa up to 80 years), Hak Pakai (Right of Use), or own through a PT PMA company.",
+          "Foreigners cannot own freehold (Hak Milik) but can hold long-term leasehold contracts (Hak Sewa, typically 25-30 years initial term with notarized extension clauses), Hak Pakai (Right of Use, up to 80 years), or own building rights through a PT PMA holding HGB (up to 80 years total).",
       },
       {
         question: "What is Hak Guna Bangunan (HGB)?",
@@ -609,7 +611,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "Is nominee ownership safe?",
         answer:
-          "Nominee arrangements are legally risky and can result in total loss of your investment. We strongly recommend proper structures like PT PMA or notarized leases.",
+          "No. A nominee agreement over land or over company shares is void by law (Law 5/1960 art. 26(2) and Law 25/2007 art. 33), and you can lose the whole investment. Use a PT PMA or a notarized lease.",
       },
       {
         question: "What is the difference between IMB and PBG?",

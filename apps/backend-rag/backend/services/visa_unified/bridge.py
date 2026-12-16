@@ -12,6 +12,7 @@ import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from backend.services.visa_check.catalogue import VisaType
 from backend.services.visa_check.clock import clock_timeline
@@ -122,9 +123,12 @@ async def get_funnel_context(check_hash: str, pool: Any) -> FunnelContext | None
     )
 
 
+_BALI_TZ = ZoneInfo("Asia/Makassar")
+
+
 def _clock_preamble(context: FunnelContext) -> str:
     """Ground-truth preamble for a visitor who ran the Visa Clock (no identifiers)."""
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(_BALI_TZ).date()
     expiry_date = context.expiry_date
     if context.visa_type and context.entry_date:
         try:

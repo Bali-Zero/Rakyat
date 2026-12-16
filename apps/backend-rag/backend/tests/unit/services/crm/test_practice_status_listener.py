@@ -19,10 +19,21 @@ def mock_pool():
 
 @pytest.fixture
 def listener(mock_pool):
-    with patch("backend.services.crm.practice_status_listener.ProcessAutomationService") as MockPAS:
+    with (
+        patch("backend.services.crm.practice_status_listener.ProcessAutomationService") as MockPAS,
+        # An audit row is written (payment emails are withheld without one); not under test here.
+        patch(
+            "backend.services.crm.practice_status_listener.log_email_attempt",
+            AsyncMock(return_value=7),
+        ),
+        patch("backend.services.crm.practice_status_listener.record_email_result", AsyncMock()),
+        patch(
+            "backend.services.crm.practice_status_listener._fetch_practice_with_client",
+            AsyncMock(return_value=({}, {})),
+        ),
+    ):
         MockPAS.return_value = AsyncMock()
-        inst = PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=mock_pool)
-        return inst
+        yield PracticeStatusListener(db_dsn="postgres://fake:5432/test", db_pool=mock_pool)
 
 
 # ── _milestone_content ───────────────────────────────────────────────────────
@@ -100,7 +111,7 @@ class TestHandleNotification:
             await listener._handle_notification("not valid json{{{")
 
         mock_logger.warning.assert_called_once_with(
-            "practice_changed: invalid JSON payload: 'not valid json{{{'"
+            "practice_changed: invalid JSON payload (%d characters)", len("not valid json{{{")
         )
         mock_logger.info.assert_not_called()
 
@@ -210,10 +221,11 @@ class TestOnPaymentReceived:
 
         mock_logger.error.assert_called_once()
         call_args = mock_logger.error.call_args
-        assert call_args.args[0] == "M4 payment email unexpected error for practice %s: %s"
-        assert call_args.args[1] == 42
-        assert str(call_args.args[2]) == "fail"
-        assert call_args.kwargs == {"exc_info": True}
+        assert call_args.args[0] == "M4 payment email unexpected error for practice %s: %s at %s"
+        assert call_args.args[1] == "42"  # an int id, as text
+        assert call_args.args[2] == "Exception"
+        assert call_args.args[3].rsplit(":", 1)[1].isdigit()  # the innermost frame, file:line
+        assert call_args.kwargs == {}
 
 
 # ── _on_status_changed ──────────────────────────────────────────────────────
@@ -246,11 +258,13 @@ class TestOnStatusChanged:
         call_args = mock_logger.error.call_args
         assert (
             call_args.args[0]
-            == "M5: status milestone handler unexpected error for practice %s new_status=%s: %s"
+            == "M5: status milestone handler unexpected error for practice %s new_status=%s: %s at %s"
         )
-        assert call_args.args[1] == 42
+        assert call_args.args[1] == "42"  # an int id, as text
         assert call_args.args[2] == "on_process"
-        assert str(call_args.args[3]) == "fail"
+        assert call_args.args[3] == "Exception"
+        assert call_args.args[4].rsplit(":", 1)[1].isdigit()  # the innermost frame, file:line
+        assert call_args.kwargs == {}
 
 
 # ── _send_payment_emails ────────────────────────────────────────────────────

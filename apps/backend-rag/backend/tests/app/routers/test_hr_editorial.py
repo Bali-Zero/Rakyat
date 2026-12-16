@@ -79,6 +79,7 @@ NEW_ENTRY = {
 }
 UPDATE = {**{k: v for k, v in NEW_ENTRY.items() if k != "id"}, "version": 1}
 REVIEW = {"decision": "approved", "version": 1}
+REOPEN = {"version": 2}
 
 #: (method, path, body): every endpoint of the router.
 ENDPOINTS = [
@@ -91,6 +92,7 @@ ENDPOINTS = [
     ("GET", "/candidates", None),
     ("GET", "/queue", None),
     ("POST", f"/entries/{ENTRY_ID}/review", REVIEW),
+    ("POST", f"/entries/{ENTRY_ID}/reopen", REOPEN),
     ("GET", "/historical", None),
     ("GET", "/config", None),
     ("PUT", f"/config/contributors/{ME}", {"enabled": True}),
@@ -135,6 +137,7 @@ def service():
         "run": RUN,
     }
     fake.review_entry.return_value = ENTRY
+    fake.reopen_entry.return_value = ENTRY
     fake.list_historical.return_value = {"items": [], "total": 0, "months": []}
     fake.get_config.return_value = {"contributors": [], "rates": RATES}
     fake.set_contributor.return_value = {"team_member_id": ME, "enabled": True}
@@ -344,7 +347,9 @@ def test_candidates_for_contributor_or_admin(client, service, who, enabled):
     assert _call(client, "GET", "/candidates", who).json() == {"items": []}
 
 
-ADMIN_ONLY = [e for e in ENDPOINTS if e[1] in ("/queue", "/config") or e[1].endswith("/review")]
+ADMIN_ONLY = [
+    e for e in ENDPOINTS if e[1] in ("/queue", "/config") or e[1].endswith(("/review", "/reopen"))
+]
 WRITER_ONLY = [e for e in ENDPOINTS if e[1].startswith("/config/")]
 
 
@@ -524,6 +529,11 @@ def test_a_bad_bulk_row_is_named(client):
         ("POST", f"/entries/{ENTRY_ID}/review", {**REVIEW, "amount_idr": True}),
         ("POST", f"/entries/{ENTRY_ID}/review", {**REVIEW, "amount_idr": 100_000_001}),
         ("POST", f"/entries/{ENTRY_ID}/review", {"decision": "approved"}),
+        ("POST", f"/entries/{ENTRY_ID}/reopen", {}),
+        ("POST", f"/entries/{ENTRY_ID}/reopen", {"version": True}),
+        ("POST", f"/entries/{ENTRY_ID}/reopen", {"version": 0}),
+        ("POST", f"/entries/{ENTRY_ID}/reopen", {"version": "2"}),
+        ("POST", f"/entries/{ENTRY_ID}/reopen", {"version": 2, "decision": "approved"}),
         ("PUT", "/config/rates", {**RATES, "carousel_good": 0}),
         ("PUT", "/config/rates", {**RATES, "carousel_good": "50000"}),
         ("PUT", f"/config/contributors/{ME}", {"enabled": "yes"}),
@@ -652,6 +662,7 @@ WRITES = [
     ("PUT", f"/entries/{ENTRY_ID}", UPDATE),
     ("DELETE", f"/entries/{ENTRY_ID}", None),
     ("POST", f"/entries/{ENTRY_ID}/review", REVIEW),
+    ("POST", f"/entries/{ENTRY_ID}/reopen", REOPEN),
     ("PUT", "/config/rates", RATES),
     ("PUT", f"/config/contributors/{ME}", {"enabled": True}),
 ]
@@ -681,6 +692,32 @@ def test_the_review_endpoint_maps_its_own_refusals(client, service, error, statu
     r = _call(client, "POST", f"/entries/{ENTRY_ID}/review", ADMIN, REVIEW)
     assert (r.status_code, r.json()) == (status, {"detail": "bad", "code": code})
     _assert_private(r)
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (SelfApprovalError("bad"), 403, "self_approval"),
+        (BonusPeriodLockedError("bad"), 409, "bonus_period_locked"),
+        (svc.EditorialNotFoundError("bad"), 404, "not_found"),
+        (svc.EditorialConflictError("version_conflict", "bad"), 409, "version_conflict"),
+        (svc.EditorialConflictError("not_reviewed", "bad"), 409, "not_reviewed"),
+        (svc.EditorialConflictError("not_reopenable", "bad"), 409, "not_reopenable"),
+        (svc.EditorialConflictError("duplicate_url", "bad"), 409, "duplicate_url"),
+    ],
+)
+def test_the_reopen_endpoint_maps_its_refusals(client, service, error, status, code):
+    service.reopen_entry.side_effect = error
+    r = _call(client, "POST", f"/entries/{ENTRY_ID}/reopen", ADMIN, REOPEN)
+    assert (r.status_code, r.json()) == (status, {"detail": "bad", "code": code})
+    _assert_private(r)
+
+
+def test_reopen_takes_the_actor_from_the_session(client, service):
+    assert _call(client, "POST", f"/entries/{ENTRY_ID}/reopen", ADMIN, REOPEN).status_code == 200
+    service.reopen_entry.assert_awaited_once_with(
+        entry_id=ENTRY_ID, reviewer_id=ME, reviewer_email=ADMIN[0], version=2
+    )
 
 
 @pytest.fixture
@@ -861,6 +898,7 @@ VALID_CALLS = {
     (f"{BASE}/candidates", "GET"): (None, None, 200, "list_candidates"),
     (f"{BASE}/queue", "GET"): (None, None, 200, "review_queue"),
     (f"{BASE}/entries/{{entry_id}}/review", "POST"): (None, REVIEW, 200, "review_entry"),
+    (f"{BASE}/entries/{{entry_id}}/reopen", "POST"): (None, REOPEN, 200, "reopen_entry"),
     (f"{BASE}/historical", "GET"): (None, None, 200, "list_historical"),
     (f"{BASE}/config", "GET"): (None, None, 200, "get_config"),
     (f"{BASE}/config/contributors/{{team_member_id}}", "PUT"): (
@@ -897,12 +935,13 @@ EXPECTED_DISPATCH = {
     (f"{BASE}/candidates", "GET"),
     (f"{BASE}/queue", "GET"),
     (f"{BASE}/entries/{ENTRY_ID}/review", "POST"),
+    (f"{BASE}/entries/{ENTRY_ID}/reopen", "POST"),
     (f"{BASE}/historical", "GET"),
     (f"{BASE}/config", "GET"),
     (f"{BASE}/config/contributors/{ME}", "PUT"),
     (f"{BASE}/config/rates", "PUT"),
 }
-EXPECTED_CLASSES = {"dispatch": 13, "dispatch_422": 2, "405": 128, "404": 65}
+EXPECTED_CLASSES = {"dispatch": 14, "dispatch_422": 2, "405": 140, "404": 65}
 EXPECTED_NO_MATCH = [
     BASE,
     f"{BASE}/",
@@ -913,10 +952,10 @@ EXPECTED_NO_MATCH = [
 
 
 def test_the_matrix_is_the_full_product_and_each_cell_has_exactly_one_class():
-    assert len(PROBES) == len(set(PROBES)) == 16
+    assert len(PROBES) == len(set(PROBES)) == 17
     assert len(ALL_METHODS) == len(set(ALL_METHODS)) == 13
     assert set(MATRIX) == {(p, m) for p in PROBES for m in ALL_METHODS}
-    assert len(MATRIX) == len(PROBES) * len(ALL_METHODS) == 208
+    assert len(MATRIX) == len(PROBES) * len(ALL_METHODS) == 221
     dispatch = {c for c in MATRIX if _cell(*c) in ("dispatch", "dispatch_422")}
     assert dispatch == {(p, m) for p in PROBES for m in _taken(p)}
     classes = {"dispatch": 0, "dispatch_422": 0, "405": 0, "404": 0}
@@ -1160,6 +1199,8 @@ QUOTING_CASES = [
     # (method, path, query, body, field location the detail must name)
     ("PUT", f"/entries/{BAD}", None, UPDATE, "path.entry_id"),
     ("POST", f"/entries/{BAD}/review", None, REVIEW, "path.entry_id"),
+    ("POST", f"/entries/{BAD}/reopen", None, REOPEN, "path.entry_id"),
+    ("POST", f"/entries/{ENTRY_ID}/reopen", None, {"version": BAD}, "body.version"),
     ("POST", "/entries", None, {**NEW_ENTRY, "id": BAD}, "body.id"),
     ("POST", "/entries", None, {**NEW_ENTRY, "published_on": BAD}, "body.published_on"),
     ("POST", "/entries/bulk", None, _bulk(id=BAD), "body.entries.0.id"),

@@ -120,9 +120,10 @@ function personNamesMatch(
 /**
  * Company match: exact after `normalizeCompanyName`, GATED by legal family.
  * `company.aliases` is the mechanism the data already provides for "the
- * same company, spelled differently" (e.g. the person-first key "BIMALA /
- * Bimala Investments Bali PT" next to the CRM's own "Bimala Investments
- * Bali PT") — matching against aliases in addition to the company name
+ * same company, spelled differently" (e.g. the person-first key
+ * "ZZ TEST COMPANY / zz-test-company" next to the CRM's own
+ * "zz-test-company") — matching against aliases in addition to the company
+ * name
  * covers that case without any fuzzy matching. Legal-form stripping covers
  * the CRM/pilot spelling drift a plain exact match would miss (PT leading
  * vs. trailing, "PT PMA", a trailing dot, a parenthetical branch

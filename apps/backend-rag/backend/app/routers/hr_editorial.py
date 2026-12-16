@@ -273,6 +273,10 @@ class ReviewIn(_Model):
     note: str | None = None
 
 
+class ReopenIn(_Model):
+    version: Version
+
+
 class ContributorIn(_Model):
     enabled: StrictBool
 
@@ -503,6 +507,16 @@ async def review_entry(entry_id: UUID, data: ReviewIn, user: HRAdmin, service: S
         reviewer_id=_uid(user),
         reviewer_email=(user.get("email") or "").lower(),
         **data.model_dump(),
+    )
+
+
+@router.post("/entries/{entry_id}/reopen", response_model=Entry)
+async def reopen_entry(entry_id: UUID, data: ReopenIn, user: HRAdmin, service: Service) -> Any:
+    return await service.reopen_entry(
+        entry_id=entry_id,
+        reviewer_id=_uid(user),
+        reviewer_email=(user.get("email") or "").lower(),
+        version=data.version,
     )
 
 

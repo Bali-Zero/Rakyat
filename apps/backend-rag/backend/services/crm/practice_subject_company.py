@@ -7,6 +7,12 @@ that column. A practice has at most one subject, and no practice has one until a
 A write locks the practice row first, then decides on the locked row, then writes. None of the
 functions opens a transaction of its own: the route does, so that the lock, the decision and the
 write are one unit. Reads are never refused.
+
+A practice that holds a live period (``practice_periods``, B3-2) cannot change or lose its company: both writes
+refuse ``period_claimed`` until the period is released.
+
+Both writes end, as their last step, the company-file confirmations of any company but the new
+subject (``practice_company_withdrawal``), in the same transaction.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ from typing import Any
 import asyncpg
 
 from backend.services.crm.practice_cases import _state, lock_practices
+from backend.services.crm.practice_company_withdrawal import withdraw_other_company
 
 # The one definition of an ACTIVE link between a client and a company, as the invoice-company code
 # decides it (``search_companies`` in services/invoicing/invoice_company.py, and the Python test in
@@ -113,6 +120,26 @@ async def _open_locked_practice(conn: asyncpg.Connection, practice_id: int) -> a
     return practice
 
 
+_PERIOD_CLAIMED = "This practice holds a period for its company: release the period first."
+
+
+async def _holds_live_period(
+    conn: asyncpg.Connection, practice_id: int, other_than: int | None = None
+) -> bool:
+    """A live claim of the practice, on any company but ``other_than`` (None: any company at all)."""
+    return bool(
+        await conn.fetchval(
+            """
+            SELECT 1 FROM practice_periods
+            WHERE practice_id = $1 AND released_at IS NULL AND ($2::int IS NULL OR company_id <> $2)
+            LIMIT 1
+            """,
+            practice_id,
+            other_than,
+        )
+    )
+
+
 async def _read(conn: asyncpg.Connection, practice_id: int) -> dict[str, Any]:
     result = await subject_of_practice(conn, practice_id)
     if result is None:
@@ -129,6 +156,8 @@ async def set_subject(
     already is the subject is not an error: it refreshes ``set_by`` and ``set_at``.
     """
     practice = await _open_locked_practice(conn, practice_id)
+    if await _holds_live_period(conn, practice_id, company_id):
+        raise SubjectRefused("period_claimed", _PERIOD_CLAIMED)
     if await conn.fetchval("SELECT id FROM companies WHERE id = $1", company_id) is None:
         raise SubjectRefused("company_not_found", "Company not found")
     linked = await conn.fetchval(
@@ -155,11 +184,15 @@ async def set_subject(
         company_id,
         actor,
     )
+    await withdraw_other_company(conn, practice_id, company_id)
     return await _read(conn, practice_id)
 
 
 async def clear_subject(conn: asyncpg.Connection, practice_id: int) -> dict[str, Any]:
     """Take the subject company off the practice (clearing twice is not an error); return the read."""
     await _open_locked_practice(conn, practice_id)
+    if await _holds_live_period(conn, practice_id):
+        raise SubjectRefused("period_claimed", _PERIOD_CLAIMED)
     await conn.execute("DELETE FROM practice_subject_company WHERE practice_id = $1", practice_id)
+    await withdraw_other_company(conn, practice_id, None)
     return await _read(conn, practice_id)

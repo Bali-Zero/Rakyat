@@ -424,7 +424,7 @@ describe("guards are not vacuous (guilt: the retired lines fail)", () => {
     ).toBe(true);
     expect(
       alcoholViolation(
-        "| NPBBKC Alcohol License (A+B+C) | 15.000.000 | 4-8 sett. |",
+        "| NPBBKC Alcohol License (A+B+C) | 15.000.000 | confermato in preventivo |",
       ),
     ).toBe(true);
     expect(alcoholViolation("licence NPBBKC pour **15 000 000 IDR**")).toBe(
@@ -581,7 +581,9 @@ describe("guards are not vacuous (guilt: the retired lines fail)", () => {
 
   it("the ruled prices, on-request wording and KITAP bundles pass", () => {
     expect(
-      alcoholViolation("| NPBBKC (Golongan A only) | 4,000,000 | 4-8 weeks |"),
+      alcoholViolation(
+        "| NPBBKC (Golongan A only) | 4,000,000 | confirmed in the quote |",
+      ),
     ).toBe(false);
     expect(
       alcoholViolation("NPBBKC Golongan A + B + C **IDR 12,000,000**"),
@@ -616,7 +618,7 @@ describe("guards are not vacuous (guilt: the retired lines fail)", () => {
     ).toBe(false);
     expect(
       alcoholViolation(
-        "| NPBBKC Golongan B + C | IDR 10,000,000 | 4-8 weeks |",
+        "| NPBBKC Golongan B + C | IDR 10,000,000 | confirmed in the quote |",
       ),
     ).toBe(false);
     // a government fee, or a third-party market range, is a fact, not a Bali Zero price

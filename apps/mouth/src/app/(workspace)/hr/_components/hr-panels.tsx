@@ -24,6 +24,15 @@ import {
   Wallet,
 } from "lucide-react";
 import { editorialCodeLabel } from "@/lib/hr/editorial-format";
+import { bonusMonthLabel } from "@/lib/hr/bonus-run-format";
+import {
+  bonusSource,
+  groupBonusMonths,
+  type BonusMonth,
+  type BonusMonthState,
+  type BonusRow,
+  type BonusSource,
+} from "@/lib/hr/bonus-months";
 import type {
   HrOverviewAttendance,
   HrOverviewLeaveBalance,
@@ -138,11 +147,14 @@ export const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
-export const UNVERIFIED = "On file — not yet in DOKUMEN KARYAWAN";
+export const UNVERIFIED = "On file — not yet in the HR folder";
 export const driveUrl = (id: string | null | undefined) =>
   id && /^[A-Za-z0-9_-]{10,200}$/.test(id)
     ? `https://drive.google.com/file/d/${id}/view`
     : null;
+// The own view opens a paper through kita (STAFF_CARD.md C14): staff have no Drive access.
+export const ownPaperUrl = (slot: string, id: string | null | undefined) =>
+  id ? `/api/hr/me/documents/${encodeURIComponent(slot)}/file` : null;
 export const s = (c: Card, k: keyof Card) => {
   const v = c[k];
   return typeof v === "string" && v.trim() ? v : null;
@@ -449,6 +461,70 @@ export function Row({
 
 export type Viewer = "self" | "admin";
 
+function owedText(m: BonusMonth) {
+  const month = `${monthOnly(m.monthIso)} bonuses`;
+  if (m.approved_unpaid_idr > 0)
+    return `${IDR.format(m.approved_unpaid_idr)} waiting · ${month}${
+      m.pending_idr > 0 ? ` (+${IDR.format(m.pending_idr)} in review)` : ""
+    }`;
+  return `${IDR.format(m.pending_idr)} in review · ${month}`;
+}
+
+const SOURCE_LABEL: Record<BonusSource, string> = {
+  delivery: "Deliveries",
+  editorial: "Editorial",
+  manual: "Manual",
+  impact: "My impact",
+};
+const MONTH_STATE_LABEL: Record<BonusMonthState, string> = {
+  paid: "Paid",
+  waiting_payment: "Waiting for the bonus run",
+  pending_review: "Some still in review",
+  none: "",
+};
+
+function BonusRows({
+  rows,
+  thisMonth,
+}: {
+  rows: BonusRow[];
+  thisMonth: string;
+}) {
+  return (
+    <div className="mt-2">
+      <List>
+        {rows.map((b) => {
+          const day = witaDay(new Date(b.awarded_at));
+          return (
+            <Row
+              key={b.id}
+              left={
+                b.practice_type_code === "my_impact"
+                  ? "My impact"
+                  : (editorialCodeLabel(b.practice_type_code) ??
+                    (b.practice_type_code || "Practice"))
+              }
+              sub={
+                day.startsWith(thisMonth)
+                  ? `This month · ${shortDay(day)}`
+                  : dayLabel(day)
+              }
+              right={
+                <>
+                  <span className={`text-[14px] font-semibold ${INK}`}>
+                    {IDR.format(b.amount_idr)}
+                  </span>
+                  <Pill status={b.status} />
+                </>
+              }
+            />
+          );
+        })}
+      </List>
+    </div>
+  );
+}
+
 export function PayDetail({
   me,
   viewer = "self",
@@ -464,6 +540,7 @@ export function PayDetail({
   const tone = TONE.pay;
   const thisMonth = todayIso().slice(0, 7);
   const ytd = me.bonus_totals.year_total_idr;
+  const months = groupBonusMonths(me.bonuses);
   return (
     <div
       className={`grid grid-cols-1 gap-10 ${you ? "lg:grid-cols-2" : "@3xl:grid-cols-2"}`}
@@ -540,42 +617,58 @@ export function PayDetail({
             className={`rounded-2xl border border-dashed ${HAIR} px-4 py-6 text-center text-[14px] ${SOFT}`}
           >
             {you
-              ? "No bonuses yet this year — they appear here as soon as a practice is awarded."
+              ? "No bonuses yet this year. New bonuses appear here when recorded."
               : "No bonuses yet this year."}
           </p>
         ) : (
-          <List>
-            {me.bonuses.slice(0, 12).map((b) => {
-              const day = witaDay(new Date(b.awarded_at));
-              return (
-                <Row
-                  key={b.id}
-                  left={
-                    editorialCodeLabel(b.practice_type_code) ??
-                    (b.practice_type_code || "Practice")
-                  }
-                  sub={
-                    day.startsWith(thisMonth)
-                      ? `This month · ${shortDay(day)}`
-                      : dayLabel(day)
-                  }
-                  right={
-                    <>
-                      <span className={`text-[14px] font-semibold ${INK}`}>
-                        {IDR.format(b.amount_idr)}
-                      </span>
-                      <Pill status={b.status} />
-                    </>
-                  }
-                />
-              );
-            })}
-            {me.bonuses.length > 12 && (
-              <li className={`px-1 text-[12px] ${SOFT}`}>
-                and {me.bonuses.length - 12} more earlier this year
-              </li>
-            )}
-          </List>
+          <div className="flex flex-col gap-4">
+            {you &&
+              me.bonuses.some(
+                (b) => bonusSource(b.practice_type_code) === "editorial",
+              ) && (
+                <Link
+                  href="/hr/editorial"
+                  className={`text-[13px] underline ${SOFT}`}
+                >
+                  Your editorial entries
+                </Link>
+              )}
+            {months.map((m) => (
+              <div
+                key={m.monthIso}
+                className={`rounded-2xl border ${HAIR} p-4`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-[14px] font-semibold ${INK}`}>
+                    {bonusMonthLabel(m.monthIso)} · {IDR.format(m.total_idr)} ·{" "}
+                    {m.count} {m.count === 1 ? "item" : "items"}
+                  </span>
+                  {m.state !== "none" && (
+                    <Chip tone={tone}>{MONTH_STATE_LABEL[m.state]}</Chip>
+                  )}
+                </div>
+                <div className="mt-2 flex flex-col gap-2">
+                  {m.sources.map((g) => (
+                    <details key={g.source}>
+                      <summary className={`cursor-pointer text-[13px] ${INK}`}>
+                        {SOURCE_LABEL[g.source]} · {g.count} ·{" "}
+                        {IDR.format(g.total_idr)}
+                      </summary>
+                      <BonusRows rows={g.rows} thisMonth={thisMonth} />
+                    </details>
+                  ))}
+                  {m.excluded_count > 0 && (
+                    <details>
+                      <summary className={`cursor-pointer text-[12px] ${SOFT}`}>
+                        {m.excluded_count} not approved
+                      </summary>
+                      <BonusRows rows={m.excluded_rows} thisMonth={thisMonth} />
+                    </details>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         )}
       </Section>
     </div>
@@ -737,11 +830,16 @@ export function MeDetail({
   const c = me.card;
   const tone = TONE.me;
   const none = { present: false, file_id: null };
-  const papers: [string, { present: boolean; file_id: string | null }][] = [
-    ["Contract", c.documents?.contract ?? none],
+  const papers: [
+    string,
+    string,
+    { present: boolean; file_id: string | null },
+  ][] = [
+    ["contract", "Contract", c.documents?.contract ?? none],
     ...SLOTS.map(
       ([k, l]) =>
-        [l, c.documents?.[k as keyof typeof c.documents] ?? none] as [
+        [k, l, c.documents?.[k as keyof typeof c.documents] ?? none] as [
+          string,
           string,
           { present: boolean; file_id: string | null },
         ],
@@ -795,8 +893,10 @@ export function MeDetail({
             tone={tone}
           >
             <div className="flex flex-wrap gap-2">
-              {papers.map(([label, doc]) => {
-                const url = driveUrl(doc.file_id);
+              {papers.map(([slot, label, doc]) => {
+                const url = you
+                  ? ownPaperUrl(slot, doc.file_id)
+                  : driveUrl(doc.file_id);
                 return url ? (
                   <a
                     key={label}
@@ -902,6 +1002,14 @@ export function PanelCards({
   const prev = me.payslips[1];
   const thisMonth = todayIso().slice(0, 7);
   const monthBon = me.bonus_totals;
+  const owed =
+    monthBon.month_total_idr === 0
+      ? groupBonusMonths(me.bonuses).find(
+          (m) =>
+            m.approved_unpaid_idr + m.pending_idr > 0 &&
+            m.monthIso.slice(0, 7) !== thisMonth,
+        )
+      : undefined;
   const att = me.attendance.find((a) => a.month === thisMonth) ?? null;
   const done = filled(c);
   const nextLeave = me.leave.requests
@@ -950,9 +1058,11 @@ export function PanelCards({
             )}
             <Chip tone={TONE.pay}>
               <PartyPopper className="h-3.5 w-3.5" aria-hidden />{" "}
-              {monthBon.month_count
-                ? `${IDR.format(monthBon.month_total_idr)} bonuses this month`
-                : "No bonus yet this month"}
+              {owed
+                ? `${owedText(owed)}`
+                : monthBon.month_count
+                  ? `${IDR.format(monthBon.month_total_idr)} bonuses this month`
+                  : "No bonus yet this month"}
             </Chip>
           </span>
         </PanelCard>

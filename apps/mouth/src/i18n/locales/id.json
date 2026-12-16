@@ -105,7 +105,7 @@
       "label": "Hubungi Kami",
       "title": "Mulai",
       "titleAccent": "Perjalanan Anda di Indonesia",
-      "subtitle": "Punya pertanyaan tentang visa, pendirian perusahaan, atau pajak? Kami siap membantu. Hubungi kami dan kami akan merespons dalam waktu 24 jam."
+      "subtitle": "Punya pertanyaan tentang visa, pendirian perusahaan, atau pajak? Kami siap membantu. Hubungi kami dan kami akan membalas dengan penilaian jujur atas situasi Anda."
     },
     "info": {
       "getInTouch": "Hubungi Kami",
@@ -145,7 +145,7 @@
       "serviceOther": "Lainnya",
       "message": "Pesan",
       "messagePlaceholder": "Ceritakan kebutuhan Anda...",
-      "responseTime": "Kami akan merespons dalam waktu 24 jam"
+      "responseTime": "Kami balas dengan penilaian jujur atas situasi Anda"
     },
     "success": {
       "title": "Pesan Terkirim!",
@@ -231,7 +231,7 @@
       "hours": "Jam Operasional",
       "hoursValue": "Sen-Jum 09:00-18:00",
       "response": "Respons",
-      "responseValue": "Dalam 24 jam",
+      "responseValue": "Penilaian jujur atas situasi Anda",
       "languages": "Bahasa",
       "languagesValue": "EN, ID, IT"
     },

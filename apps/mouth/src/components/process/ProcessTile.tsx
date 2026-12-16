@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   Check,
   CircleDollarSign,
+  Clock3,
   Ellipsis,
   FileStack,
   Flag,
@@ -64,7 +65,7 @@ function displayDate(value: string | null | undefined) {
   return <time dateTime={value}>{dateFormatter.format(date)}</time>;
 }
 
-function daysToExpiry(value: string | null | undefined) {
+function daysFromToday(value: string | null | undefined) {
   if (!value) return null;
   const due = new Date(value);
   if (!Number.isFinite(due.getTime())) return null;
@@ -78,15 +79,13 @@ function amountOf(value: number | string | null | undefined) {
   return Number.isFinite(amount) && amount >= 0 ? amount : null;
 }
 
-function caseFact(practice: Practice, stage: CaseStatus, dueIn: number | null) {
-  const done = stage === "completed" && displayDate(practice.completion_date);
-  if (done) return { label: "Completed", value: done };
-  if (dueIn !== null && dueIn <= 30) {
-    return {
-      label: dueIn < 0 ? "Expired" : "Expires",
-      value: displayDate(practice.expiry_date),
-    };
-  }
+export function idleDays(practice: Practice): number | null {
+  if (getStatusColumn(practice.status) === "completed") return null;
+  const days = daysFromToday(practice.updated_at);
+  return days === null ? null : 0 - days;
+}
+
+function moneyFact(practice: Practice) {
   const received = amountOf(practice.paid_amount);
   if (received !== null && received > 0)
     return { label: "Received", value: <Money value={received} compact /> };
@@ -96,6 +95,12 @@ function caseFact(practice: Practice, stage: CaseStatus, dueIn: number | null) {
   const quote = amountOf(practice.quoted_price);
   if (quote !== null)
     return { label: "Quoted", value: <Money value={quote} compact /> };
+  return null;
+}
+
+function dateFact(practice: Practice, stage: CaseStatus) {
+  const done = stage === "completed" && displayDate(practice.completion_date);
+  if (done) return { label: "Completed", value: done };
   const start = displayDate(practice.start_date);
   if (start) return { label: "Started", value: start };
   const created = displayDate(practice.created_at);
@@ -136,8 +141,13 @@ export function ProcessTile({
         ? rawStatus
         : null;
   const urgent = practice.priority === "urgent" || practice.priority === "high";
-  const dueIn = daysToExpiry(practice.expiry_date);
-  const fact = caseFact(practice, column, dueIn);
+  const dueIn = daysFromToday(practice.expiry_date);
+  const money = moneyFact(practice);
+  const fact = money ?? dateFact(practice, column);
+  const closed =
+    money && column === "completed" && displayDate(practice.completion_date);
+  const idle = idleDays(practice) ?? 0;
+  const stale = idle > 7;
   const payment = paymentLabels[practice.payment_status];
   const updated =
     practice.updated_at !== practice.created_at &&
@@ -211,8 +221,12 @@ export function ProcessTile({
             <span className={styles.owner} title={owner}>
               {owner}
             </span>
-            {updated && (
-              <span className={styles.updated}>Updated {updated}</span>
+            {closed ? (
+              <span className={styles.updated}>Completed {closed}</span>
+            ) : (
+              updated && (
+                <span className={styles.updated}>Updated {updated}</span>
+              )
             )}
           </div>
           <button
@@ -234,12 +248,26 @@ export function ProcessTile({
             )}
           </button>
         </div>
-        {(payment ||
+        {(stale ||
+          payment ||
           urgent ||
           subStatus ||
           practice.family_member_name ||
           (dueIn !== null && dueIn <= 30)) && (
           <div className={styles.signals}>
+            {stale && (
+              <span
+                className={styles.idle}
+                data-tone={idle > 14 ? "danger" : "warning"}
+                title={`No update for ${idle} days`}
+              >
+                <Clock3 size={11} aria-hidden />
+                <span aria-hidden>
+                  {idle <= 14 ? `${idle}d` : `${Math.floor(idle / 7)}w`}
+                </span>
+                <span className="sr-only">No update for {idle} days</span>
+              </span>
+            )}
             {payment && (
               <span
                 className={styles.signal}
@@ -261,12 +289,24 @@ export function ProcessTile({
             )}
             {subStatus && <span>{subStatus}</span>}
             {dueIn !== null && dueIn <= 30 && (
-              <span>
-                {dueIn < 0
-                  ? `Expired ${-dueIn}d ago`
-                  : dueIn === 0
-                    ? "Expires today"
-                    : `Expires in ${dueIn}d`}
+              <span
+                className={styles.signal}
+                data-state={
+                  column === "completed"
+                    ? undefined
+                    : dueIn < 0
+                      ? "urgent"
+                      : "due"
+                }
+              >
+                <span>
+                  {dueIn < 0
+                    ? `Expired ${-dueIn}d ago`
+                    : dueIn === 0
+                      ? "Expires today"
+                      : `Expires in ${dueIn}d`}{" "}
+                  · {displayDate(practice.expiry_date)}
+                </span>
               </span>
             )}
             {practice.family_member_name && (

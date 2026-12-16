@@ -86,6 +86,9 @@ export interface CashbookSummary {
 
 export interface MatchCandidate {
   issuer_company_name?: string;
+  issuer_company_key?: string;
+  /** Set with other_company on the open transfer's own list: the company whose account got the money. */
+  receiver_company_name?: string;
   other_company?: boolean;
   bill_to_company?: string | null;
   invoice_id: number;
@@ -107,6 +110,8 @@ export interface MatchCandidate {
   balance_idr?: number;
   /** The exchange-rate / bank-charge band of this invoice, in IDR; absent from an older backend. */
   fx_tolerance_idr?: number;
+  /** Whether the invoice's case waits for payment to start; absent from an older backend (read as true, the note stays). */
+  case_waits?: boolean;
   /** Recorded candidates only: whether the backend would accept this link (cash branch included). */
   link_allowed?: boolean;
   /** Recorded candidates only: received - invoice after this link, when it is an FX difference. */
@@ -115,6 +120,8 @@ export interface MatchCandidate {
   link_excess_idr?: number | null;
   /** Recorded candidates only: money already recorded on the invoice (bank links and cash); absent from an older backend. */
   link_attached_idr?: number | null;
+  /** Recorded candidates only: this link would start the case waiting for the payment and nobody was told of that payment yet, so the panel asks the 'payment received' question; absent from an older backend. */
+  link_asks_emails?: boolean;
 }
 
 export interface InvoiceSearchResponse {
@@ -128,6 +135,17 @@ export interface MatchCandidatesResponse {
   candidates: MatchCandidate[];
   /** Candidates among payments a practice already records (link, never confirm). */
   recorded_candidates: MatchCandidate[];
+  /**
+   * True when the server held more paid candidates than it returned in recorded_candidates.
+   * Absent: an older backend, and the page falls back to the length of the list.
+   */
+  recorded_cut?: boolean;
+  /**
+   * Paid invoices of the transfer's amount (exact, net or in the FX band) in the WHOLE
+   * ranking, before the cut: the page says this count. Absent: an older backend, and the
+   * page falls back to "At least" when the list was cut.
+   */
+  recorded_same_amount?: number;
 }
 
 /** Advice only: the screen never acts on a light by itself. */
@@ -139,15 +157,33 @@ export type DoneTodayAction =
   | "ignored"
   | "set_aside";
 
-/** One transfer handled today (GET /done-today). */
+/** One transfer handled on the day asked for (GET /done-today). */
 export interface DoneTodayItem {
   other_company?: { receiver: string; issuer: string } | null;
+  /** The log row of this entry, what an Undo names. Absent from an older backend. */
+  log_id?: number;
   txn_id: number;
   action: DoneTodayAction;
   /** WITA local time, ISO with a +08:00 offset. */
   done_at: string;
   txn_date: string;
   amount_idr: number;
+  description: string;
+  invoice_number: string | null;
+  client_name: string | null;
+}
+
+/** One cash receipt recorded on the day (GET /done-today, `cash_receipts`). It has no transfer. */
+export interface DoneTodayCash {
+  /** The confirmation to undo it by. */
+  log_id: number;
+  action: "cash_received";
+  /** WITA local time, ISO with a +08:00 offset. */
+  done_at: string;
+  /** The date of the receipt. */
+  txn_date: string;
+  amount_idr: number;
+  /** The reference typed with the receipt, else "". */
   description: string;
   invoice_number: string | null;
   client_name: string | null;
@@ -173,7 +209,14 @@ export interface AgentChannelResponse {
   label: string | null;
   configured: boolean;
   clients_count: number;
+  /**
+   * Every invoice of the window, also the ones the list cut away; absent from an older
+   * backend (the tab count then falls back to the length of the list).
+   */
+  invoices_count?: number;
   invoices: AgentChannelInvoice[];
+  /** True when the invoice list holds only the newest rows; absent from an older backend. */
+  truncated?: boolean;
   totals: {
     invoiced_idr: number;
     paid_idr: number;
@@ -196,6 +239,8 @@ export interface DoneTodayResponse {
   };
   items: DoneTodayItem[];
   truncated: boolean;
+  /** Cash receipts of the day, newest first. Absent from an older backend. */
+  cash_receipts?: DoneTodayCash[];
 }
 
 /** One issuing company with its bank account and imported-statement coverage (GET /companies). */
@@ -205,8 +250,9 @@ export interface AccountingCompany {
   company_name: string;
   bank_name: string | null;
   account_number: string | null;
-  /** Last day covered by an imported statement (YYYY-MM-DD), null when none is imported. */
+  /** Last reported movement in the period. Filtered exports do not establish full coverage. */
   data_through: string | null;
+  has_partial_export?: boolean;
   statements: number;
   /** Incoming transfers of this account still waiting to be reconciled. */
   to_reconcile: number;
@@ -245,6 +291,8 @@ export interface ReconciliationInboxItem {
   open_strong: number;
   recorded_candidates: number;
   recorded_strong: number;
+  /** Open invoices of ANOTHER company that the transfer's panel puts at its top (the panel's own rule). Counted only on a row with no open invoice of its own company and some paid one of the amount; null: not counted on that row; absent: an older backend. */
+  other_company_candidates?: number | null;
   suggestion: MatchCandidate | null;
 }
 
@@ -252,6 +300,8 @@ export interface LinkRecordedRequest {
   bank_txn_id: number;
   practice_id: number;
   invoice_id: number;
+  /** The answer to the 'payment received' question, sent only when the panel asked it (link_asks_emails): true starts the case and sends the emails, false leaves the case waiting. */
+  send_emails?: boolean;
 }
 
 export interface IgnoreTransactionRequest {
@@ -319,7 +369,7 @@ export interface OutgoingReading {
   payee?: string | null;
   purpose?: string;
   billing_code?: string;
-  /** PNBP only: debits carrying the same e-billing code; 2 or more is a possible double payment. */
+  /** A payment made with a state billing code (PNBP, tax, customs): debits carrying the same code; 2 or more is a possible double payment. */
   code_debits?: number;
   cheque?: string;
 }
@@ -443,11 +493,13 @@ interface StatementReport {
   account: { number: string; name: string };
   period: { first: string; last: string };
   row_count: number;
-  opening_balance: string;
-  closing_balance: string;
+  /** BNIdirect inquiry CSV has no account or balances. Confirm the proposed destination. */
+  partial?: boolean;
+  opening_balance: string | null;
+  closing_balance: string | null;
   total_debit: string;
   total_credit: string;
-  balance_check: { ok: boolean; mismatch_positions: number[] };
+  balance_check: { ok: boolean | null; mismatch_positions: number[] };
   order_decided_by: string;
   kinds: Record<string, BankStatementKindSum>;
 }
@@ -456,8 +508,10 @@ type StatementCompany = { key: string; name: string } | null;
 type StatementGap = { after: string; before: string };
 
 export interface BankStatementPreview extends StatementReport {
+  /** Stored CSV movements whose balances this full statement can verify. */
+  balances_to_verify?: number;
   company?: StatementCompany;
-  history_segments?: number;
+  history_segments?: number | null;
   stored: {
     rows: number;
     uploaded_at: string | null;
@@ -467,12 +521,13 @@ export interface BankStatementPreview extends StatementReport {
 }
 
 export interface BankStatementImportOutcome {
+  balances_verified?: number;
   company?: StatementCompany;
   gaps: StatementGap[];
   statement_id: number | null;
   rows_inserted: number;
   rows_duplicate: number;
-  history_segments: number;
+  history_segments: number | null;
   nothing_new: boolean;
 }
 
@@ -481,13 +536,14 @@ export interface BankStatementImportResponse extends StatementReport {
 }
 
 /**
- * Multipart POST of one `file` field. fetch sets the multipart boundary; we only
+ * Multipart POST of a file and an optional confirmed account. fetch sets the multipart boundary. We
  * attach CSRF + Authorization and send httpOnly cookies. A non-OK response
  * throws an Error whose message is the backend's `detail` (or the statusText).
  */
-async function postFile<T>(path: string, file: File): Promise<T> {
+async function postFile<T>(path: string, file: File, confirmedAccount?: string): Promise<T> {
   const form = new FormData();
   form.append("file", file);
+  if (confirmedAccount) form.append("confirmed_account", confirmedAccount);
 
   const headers: Record<string, string> = {};
   const csrf = api.getCsrfToken();
@@ -530,6 +586,14 @@ const periodQs = (period?: AccountingPeriod) => ({
   since: period?.since,
 });
 
+const readCount = (body: unknown): number => {
+  const n = (body as { count?: unknown } | null)?.count;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 0) {
+    throw new Error("count body malformed");
+  }
+  return n;
+};
+
 export const accountingApi = {
   /** Weekly cashout rows (Asya's sheet), newest first. */
   async getCashout(opts?: {
@@ -537,6 +601,7 @@ export const accountingApi = {
     weekLabel?: string;
     type?: string;
     limit?: number;
+    offset?: number;
   }): Promise<CashoutRow[]> {
     return api.get<CashoutRow[]>(
       `/api/crm/accounting/cashout${qs({
@@ -544,7 +609,25 @@ export const accountingApi = {
         week_label: opts?.weekLabel,
         type: opts?.type,
         limit: opts?.limit,
+        offset: opts?.offset,
       })}`,
+    );
+  },
+
+  /** How many cashout rows the same filters reach in all pages; throws when the body is not a count. */
+  async countCashout(opts?: {
+    period?: AccountingPeriod;
+    weekLabel?: string;
+    type?: string;
+  }): Promise<number> {
+    return readCount(
+      await api.get<unknown>(
+        `/api/crm/accounting/cashout/count${qs({
+          ...periodQs(opts?.period),
+          week_label: opts?.weekLabel,
+          type: opts?.type,
+        })}`,
+      ),
     );
   },
 
@@ -553,20 +636,40 @@ export const accountingApi = {
     period?: AccountingPeriod;
     reconciledStatus?: ReconciledStatus;
     limit?: number;
+    offset?: number;
   }): Promise<BankTransaction[]> {
     return api.get<BankTransaction[]>(
       `/api/crm/accounting/bank-transactions${qs({
         ...periodQs(opts?.period),
         reconciled_status: opts?.reconciledStatus,
         limit: opts?.limit,
+        offset: opts?.offset,
       })}`,
     );
   },
 
-  /** What was confirmed, linked or ignored today (WITA); read-only. */
-  async getDoneToday(period?: AccountingPeriod): Promise<DoneTodayResponse> {
+  /** How many bank transactions the same filters reach in all pages; throws when the body is not a count. */
+  async countBankTransactions(opts?: {
+    period?: AccountingPeriod;
+    reconciledStatus?: ReconciledStatus;
+  }): Promise<number> {
+    return readCount(
+      await api.get<unknown>(
+        `/api/crm/accounting/bank-transactions/count${qs({
+          ...periodQs(opts?.period),
+          reconciled_status: opts?.reconciledStatus,
+        })}`,
+      ),
+    );
+  },
+
+  /** What was confirmed, linked, ignored or received in cash on a WITA day (today unless `day`, YYYY-MM-DD); read-only. */
+  async getDoneToday(
+    period?: AccountingPeriod,
+    day?: string,
+  ): Promise<DoneTodayResponse> {
     return api.get<DoneTodayResponse>(
-      `/api/crm/accounting/done-today${qs(periodQs(period))}`,
+      `/api/crm/accounting/done-today${qs({ ...periodQs(period), day })}`,
     );
   },
 
@@ -711,13 +814,18 @@ export const accountingApi = {
     );
   },
 
-  /** Take back a payment confirmed today (WITA): everything it recorded goes back. Sends no email. */
+  /**
+   * Take back a payment confirmed on any day: a transfer's newest confirmation (its bank
+   * transaction id) or one confirmation by its log id, a cash receipt's included. Sends no email.
+   */
   async undoConfirmation(
-    bankTxnId: number,
+    target: number | { logId: number },
   ): Promise<ReconciliationActionResponse> {
     return api.post<ReconciliationActionResponse>(
       "/api/crm/accounting/undo-confirmation",
-      { bank_txn_id: bankTxnId },
+      typeof target === "number"
+        ? { bank_txn_id: target }
+        : { log_id: target.logId },
     );
   },
 
@@ -778,7 +886,7 @@ export const accountingApi = {
   },
 
   /**
-   * Preview a bank statement (CIMB CSV, Mandiri or Permata PDF; max 2 MB, admin only). Stores nothing; returns
+   * Preview an IDR statement (CSV or PDF, max 2 MB, admin only). Stores nothing. Returns
    * the report of the statement. 422 carries a fixed-text `detail`.
    */
   async previewBankStatement(file: File): Promise<BankStatementPreview> {
@@ -792,10 +900,11 @@ export const accountingApi = {
    * Store a bank statement: the preview report plus an `import` result.
    * Idempotent: sending the same file again stores nothing new.
    */
-  async importBankStatement(file: File): Promise<BankStatementImportResponse> {
+  async importBankStatement(file: File, confirmedAccount?: string): Promise<BankStatementImportResponse> {
     return postFile<BankStatementImportResponse>(
       "/api/crm/accounting/bank-statement/import",
       file,
+      confirmedAccount,
     );
   },
 };

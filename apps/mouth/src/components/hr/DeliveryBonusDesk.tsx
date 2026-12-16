@@ -88,6 +88,7 @@ type Desk = {
     service: string;
     amount_idr: number | null;
     already_earned: boolean;
+    settled?: boolean;
     forfeits?: boolean;
   } | null;
 };
@@ -122,6 +123,7 @@ const statusNames: Record<string, string> = {
   payroll_locked: "Month closed · HR review",
   forfeited: "No bonus · paid below price",
   no_bonus: "No bonus for this service",
+  settled: "Paid by a manual bonus",
   reversed: "Reversed",
   rejected: "Rejected",
 };
@@ -669,15 +671,17 @@ function PersonalDeliveryDesk({
                 </p>
               )}
               <p className="mt-1 text-xs leading-relaxed text-[var(--bz-text-2)]">
-                {next.already_earned
-                  ? "Bonus milestone already recorded"
-                  : next.amount_idr === null
-                    ? "Bonus rate to confirm"
-                    : next.forfeits
-                      ? "No bonus · the client paid less than the price"
-                      : next.amount_idr === 0
-                        ? "No bonus for this service"
-                        : `Potential bonus · ${money(next.amount_idr)}`}
+                {next.settled
+                  ? "No bonus · a manual bonus already paid this work"
+                  : next.already_earned
+                    ? "Bonus milestone already recorded"
+                    : next.amount_idr === null
+                      ? "Bonus rate to confirm"
+                      : next.forfeits
+                        ? "No bonus · the client paid less than the price"
+                        : next.amount_idr === 0
+                          ? "No bonus for this service"
+                          : `Potential bonus · ${money(next.amount_idr)}`}
               </p>
             </div>
           </section>
@@ -796,8 +800,11 @@ function RecentBonus({ row }: { row: Earned }) {
       : row.event_kind === "kitas_imk_uploaded"
         ? "Renewed IMK uploaded"
         : "Delivered";
-  // A receipt that carries no bonus or was forfeited never reaches a payroll.
-  const noPayroll = row.status === "no_bonus" || row.status === "forfeited";
+  // A receipt that carries no bonus, was forfeited or a manual bonus paid never reaches a payroll.
+  const noPayroll =
+    row.status === "no_bonus" ||
+    row.status === "forfeited" ||
+    row.status === "settled";
   return (
     <div className={styles.entry}>
       <time className={styles.dateStamp} dateTime={row.earned_at}>

@@ -69,6 +69,68 @@ _CHECKPOINT_TEMPLATE: list[tuple[str, int, str, str]] = [
     ),
 ]
 
+# Visas that keep the extendable copy even if EXTENSION_POLICY ever gives
+# them (0, 0): the verified official sheets win over the catalogue. C22A is
+# now (1, 180) in the catalogue, matching law/C/C22A.json; the entry stays as a
+# guard so a catalogue regression cannot silently switch its copy.
+_NON_EXTENDABLE_COPY_EXCLUDED = frozenset({VisaType.C22A})
+
+
+def uses_non_extendable_copy(visa_type: VisaType) -> bool:
+    """True when the fixed non-extendable copy applies to this visa type.
+
+    EXTENSION_POLICY decides, minus _NON_EXTENDABLE_COPY_EXCLUDED. Shared
+    by clock.py (page timeline) and funnel_email/templates.py (drip emails)
+    so both renderers never disagree.
+    """
+    count, _days = EXTENSION_POLICY.get(visa_type, (0, 0))
+    return count == 0 and visa_type not in _NON_EXTENDABLE_COPY_EXCLUDED
+
+
+# Same labels/offsets as _CHECKPOINT_TEMPLATE, used when
+# uses_non_extendable_copy() is true (EXTENSION_POLICY gives 0 extensions
+# for the visa, e.g. C7, C7A, C7B, C18, E23-FREELANCE). Plain, accurate
+# copy: this visa cannot be extended. E23-FREELANCE is a KITAS, so D-14
+# flags the possible exit permit (EPO).
+_CHECKPOINT_TEMPLATE_FIXED: list[tuple[str, int, str, str]] = [
+    (
+        "D-60",
+        60,
+        "Plan your next step",
+        "This visa cannot be extended. Plan to leave Indonesia on or before "
+        "the expiry date, or ask us about a new application.",
+    ),
+    (
+        "D-30",
+        30,
+        "Confirm your plans",
+        "This visa cannot be extended. Use the remaining month to plan your "
+        "departure, or ask us about a new application.",
+    ),
+    (
+        "D-14",
+        14,
+        "Prepare to leave",
+        "Two weeks left. This visa cannot be extended, so there is no "
+        "extension to apply for. If you hold a KITAS, ask us whether you "
+        "need an exit permit (EPO) before you leave.",
+    ),
+    (
+        "D-7",
+        7,
+        "Departure week",
+        "One week left on your stay. This visa cannot be extended. Confirm your departure date.",
+    ),
+    (
+        "D-1",
+        1,
+        "Expires tomorrow",
+        "Your visa expires tomorrow, the last day of your stay. This visa "
+        "cannot be extended — leave Indonesia by then. Overstaying costs "
+        "IDR 1M per day.",
+    ),
+]
+
 
 def clock_timeline(*, visa_type: VisaType, entry_date: date) -> ClockTimeline:
     duration_days = DEFAULT_DURATION_DAYS.get(visa_type, 60)
@@ -79,9 +141,14 @@ def clock_timeline(*, visa_type: VisaType, entry_date: date) -> ClockTimeline:
     # 2026-10-18 expires 2026-11-16; civil-day math in frontend voa/SafeClock.tsx).
     expiry = entry_date + timedelta(days=max(duration_days - 1, 0))
 
+    template = (
+        _CHECKPOINT_TEMPLATE
+        if not uses_non_extendable_copy(visa_type)
+        else _CHECKPOINT_TEMPLATE_FIXED
+    )
     checkpoints = [
         Checkpoint(label=label, at=at, title=title, body=body)
-        for label, offset, title, body in _CHECKPOINT_TEMPLATE
+        for label, offset, title, body in template
         if (at := expiry - timedelta(days=offset)) >= entry_date
     ]
 

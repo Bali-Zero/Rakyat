@@ -14,24 +14,10 @@ import { render, screen } from "@testing-library/react";
 
 const { mockPathname } = vi.hoisted(() => ({ mockPathname: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => mockPathname() }));
-vi.mock("@/components/lead/WhatsAppLeadButton", () => ({
-  WhatsAppLeadButton: ({
-    children,
-    style,
-  }: {
-    children: React.ReactNode;
-    style?: React.CSSProperties;
-  }) => (
-    <a href="#wa" style={style}>
-      {children}
-    </a>
-  ),
-}));
-
 import { KBLIHeaderCTA, pageHasOwnPrimaryCTA } from "./KBLIHeaderCTA";
 
 const fill = () =>
-  (screen.getByRole("link", { name: "Get Started" }) as HTMLElement).style
+  (screen.getByRole("link", { name: /WhatsApp/i }) as HTMLElement).style
     .background;
 
 beforeEach(() => mockPathname.mockReset());
@@ -56,6 +42,28 @@ describe("KBLI header CTA", () => {
     expect(pageHasOwnPrimaryCTA("/kbli")).toBe(false);
     expect(pageHasOwnPrimaryCTA("/kbli/sectors")).toBe(false);
     expect(pageHasOwnPrimaryCTA(null)).toBe(false);
+  });
+
+  it("keeps leading zeroes, and drops stale references on navigation", () => {
+    mockPathname.mockReturnValue("/kbli/01111/");
+    const { rerender } = render(<KBLIHeaderCTA />);
+    const link = screen.getByRole("link", { name: /01111/ });
+    const message = () =>
+      new URL(link.getAttribute("href")!).searchParams.get("text");
+    expect(message()).toContain("KBLI 01111");
+    for (const path of [
+      "/kbli/sectors/01111",
+      "/kbli/01111/more",
+      "/kbli/011111",
+      "/kbli/0111x",
+      "/kbli/decoder",
+      null,
+    ]) {
+      mockPathname.mockReturnValue(path);
+      rerender(<KBLIHeaderCTA />);
+      expect(message()).not.toContain("0111");
+      expect(link).not.toHaveTextContent("0111");
+    }
   });
 
   it("the layout no longer hardcodes a filled red header CTA", () => {

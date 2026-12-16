@@ -71,8 +71,11 @@ _DEADLINE_CLEARED_STATES = frozenset({"Submitted", "Approved", "Delivered", "Rej
 class FilingDeadlineVerdict:
     days_remaining: int | None  # None only when NOT_APPLICABLE (see status)
     should_page: bool
-    status: SlaState  # OK (cleared state) / WARNING|OVERDUE (racing D-7) /
-    # UNKNOWN (deadline missing on a state that must have one)
+    # OK (cleared state or deadline more than 2 days away) / WARNING (racing
+    # D-7: 0-2 days left, or the deadline is missing on a state that must have
+    # one, fail-closed) / OVERDUE (the deadline has passed). `should_page` is
+    # true for WARNING and OVERDUE alike.
+    status: SlaState
 
 
 def time_to_filing_deadline(
@@ -100,7 +103,12 @@ def time_to_filing_deadline(
     # already passed (negative) — a practice must never sail past D-7 while
     # sitting in Received/In_review/Blocked with nobody paged.
     should_page = days_remaining <= 2
-    status = SlaState.OVERDUE if should_page else SlaState.OK
+    if days_remaining < 0:
+        status = SlaState.OVERDUE
+    elif should_page:
+        status = SlaState.WARNING
+    else:
+        status = SlaState.OK
     return FilingDeadlineVerdict(
         days_remaining=days_remaining, should_page=should_page, status=status
     )

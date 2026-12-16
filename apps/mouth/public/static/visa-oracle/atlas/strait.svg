@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 160" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <!-- A small sailing jukung off the coast. -->
+  <defs>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#ffe0a5"/>
+      <stop offset="1" stop-color="#e69260"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#f4ca8d" stroke-width=".8">
+    <circle cx="227" cy="83" r="48" opacity=".28"/>
+    <circle cx="227" cy="83" r="40" opacity=".5"/>
+    <circle cx="227" cy="83" r="33" fill="url(#sun)" stroke="none"/>
+    <path d="M90 66h93m-38-5h23m94-2h58m-87 10h56m-173 5h92m44 4h65" opacity=".75"/>
+    <path d="M173 41q5 0 9 4 2-6 10-7m58-10q4 0 7 3 2-4 7-5m-3 18q6-2 10 2 2-6 9-8" stroke-width="1.6"/>
+  </g>
+  <path d="M0 111 91 93l43-5 35 8 17-2 14-5 37 10 19-3 18-7 15-1 23-11 12 6v29Z" fill="#52737b" stroke="#e8c38d"/>
+  <path d="M0 104h320v56H0Z" fill="#335667"/>
+  <path d="M0 104h320m-184 6h61m65 0h46m-178 7h42m86 4h54m-206 6h50m53 5h68m-108 10h56m56-3h34m-57 8h34m-161 5h46" stroke="#a5bcb5" opacity=".8"/>
+  <path d="M189 106h76m-67 4h46m-31 4h21m-15 5h22m-29 6h32m-78 7h39m21 4h17m-28 5h17m-29 10h33" stroke="#ebbf85" stroke-width="1.6"/>
+  <g stroke="#f5cf98" stroke-width="1.4">
+    <path d="m220 56-4 65m-26-5 28-53-1 48Z" fill="#174056"/>
+    <path d="M224 65q20 24 21 46l-24-2Z" fill="url(#sun)"/>
+    <path d="M218 66q-14 31-20 49m11-46 10-14 10 5-9 1" fill="#edba81"/>
+    <path d="M176 117q36 9 76-2l-13 10h-45Z" fill="#152f41"/>
+    <path d="m197 123-3 6m37-6 3 6m-55-1 11 2h49l9-3"/>
+  </g>
+  <path d="M246 110q15-4 23-10l8-4 8 1 11-8 4-7 8 2 12-8v32l-15 2-7-3-9 4Z" fill="#173448" stroke="#8fafac"/>
+  <path d="m271 106 19-4 14-8m-4 8 12-4" stroke="#7d979b"/>
+  <path d="M164 160q82 1 114-13l42-15v29" fill="#152f41" stroke="#e5c38f"/>
+  <path d="M320 34q-33 41-19 111l7-2q-18-60 12-109Z" fill="#102839" stroke="#d3af78"/>
+  <path d="M320 37q-24-27-50-9 22-7 50 9-33-10-47 26 16-19 39-23-26 8-22 35 6-20 24-32-12 17-3 35 0-21 13-37m0-6q-3-17-26-20 11 4 22 22Z" fill="#142e40" stroke="#e0bc86"/>
+</svg>

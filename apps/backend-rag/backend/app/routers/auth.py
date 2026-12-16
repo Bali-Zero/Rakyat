@@ -23,6 +23,7 @@ from backend.app.utils.jwt_decode import decode_jwt
 from backend.app.utils.logging_utils import get_logger, log_error, log_warning
 from backend.app.utils.service_accounts import is_group_staff, is_human_team_member
 from backend.services.common.background import spawn
+from backend.services.lead_capture.attribution import record_signin
 from backend.services.pii.violation_store import hash_subject
 
 logger = get_logger(__name__)
@@ -265,6 +266,7 @@ async def get_current_user(
 # PANOPTICON: Auto Clock-In
 # ============================================================================
 
+
 async def _auto_clockin_if_needed(
     pool: asyncpg.Pool,
     user_id: str,
@@ -278,6 +280,8 @@ async def _auto_clockin_if_needed(
     # address, so the email guard below cannot see it — only the role can.
     if not is_human_team_member(role) or not email.endswith("@balizero.com"):
         return False
+    # A user id is free text and an old one can have the shape of an address: log its hash then.
+    user_ref = hash_subject(user_id) if "@" in str(user_id) else user_id
     try:
         async with pool.acquire() as conn:
             existing = await conn.fetchval(
@@ -299,10 +303,10 @@ async def _auto_clockin_if_needed(
                 user_id,
                 email,
             )
-            logger.info("🟢 Auto clock-in: %s (from login)", email)
+            logger.info("🟢 Auto clock-in: user_id=%s (from login)", user_ref)
             return True
-    except Exception as e:
-        logger.warning("⚠️ Auto clock-in failed for %s: %s", email, e)
+    except Exception as exc:
+        logger.warning("⚠️ Auto clock-in failed for user_id=%s: %s", user_ref, type(exc).__name__)
         return False
 
 
@@ -427,11 +431,9 @@ async def login(
                         # must not hide the underlying error, even though the
                         # 401 path still proceeds (graceful degradation).
                         logger.warning(
-                            "auth.brute_force_record_failed",
-                            extra={
-                                "error_type": type(exc).__name__,
-                                "client_ip": client_ip or "unknown",
-                            },
+                            "auth.brute_force_record_failed error_type=%s ip_hash=%s",
+                            type(exc).__name__,
+                            hash_subject(client_ip),
                         )
                 raise HTTPException(status_code=401, detail="Invalid email or PIN")
 
@@ -453,11 +455,9 @@ async def login(
                         # must not hide the underlying error, even though the
                         # 401 path still proceeds (graceful degradation).
                         logger.warning(
-                            "auth.brute_force_record_failed",
-                            extra={
-                                "error_type": type(exc).__name__,
-                                "client_ip": client_ip or "unknown",
-                            },
+                            "auth.brute_force_record_failed error_type=%s ip_hash=%s",
+                            type(exc).__name__,
+                            hash_subject(client_ip),
                         )
                 raise HTTPException(status_code=401, detail="Account inactive")
 
@@ -479,11 +479,9 @@ async def login(
                         # must not hide the underlying error, even though the
                         # 401 path still proceeds (graceful degradation).
                         logger.warning(
-                            "auth.brute_force_record_failed",
-                            extra={
-                                "error_type": type(exc).__name__,
-                                "client_ip": client_ip or "unknown",
-                            },
+                            "auth.brute_force_record_failed error_type=%s ip_hash=%s",
+                            type(exc).__name__,
+                            hash_subject(client_ip),
                         )
                 raise HTTPException(status_code=401, detail="Invalid email or PIN")
 
@@ -522,11 +520,9 @@ async def login(
                     # UU PDP audit: failing to clear the counter only inflates
                     # lockout risk on the next attempt; login itself proceeds.
                     logger.warning(
-                        "auth.brute_force_clear_failed",
-                        extra={
-                            "error_type": type(exc).__name__,
-                            "client_ip": client_ip or "unknown",
-                        },
+                        "auth.brute_force_clear_failed error_type=%s ip_hash=%s",
+                        type(exc).__name__,
+                        hash_subject(client_ip),
                     )
 
             # Create JWT token with role-specific data
@@ -602,6 +598,7 @@ async def login(
                 max_age_hours=JWT_ACCESS_TOKEN_EXPIRE_HOURS,
             )
 
+            record_signin(req, jwt_data, db_pool)
             return LoginResponse(
                 success=True,
                 message="Login successful",
@@ -824,6 +821,7 @@ async def verify_magic_link(
         max_age_hours=JWT_ACCESS_TOKEN_EXPIRE_HOURS,
     )
 
+    record_signin(req, jwt_data, db_pool)
     return LoginResponse(
         success=True,
         message="Login successful",

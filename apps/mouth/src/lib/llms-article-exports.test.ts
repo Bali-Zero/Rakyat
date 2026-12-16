@@ -147,6 +147,60 @@ it.each([["0"], ["1"]])(
   },
 );
 
+// A translation often carries no date of its own. The export printed the time of the
+// build as its PUBLISHED date, so 21 Indonesian articles were "published" at every
+// deploy and sorted ahead of the real news.
+it("an undated translation takes the English date and no date is invented", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "llms-dates-"));
+  try {
+    const articles = join(cwd, "src/content/articles/immigration");
+    const output = join(cwd, "public");
+    mkdirSync(articles, { recursive: true });
+    mkdirSync(output);
+    writeFileSync(join(output, "llms.txt"), "# Directory\n");
+    for (const [file, title, extra] of [
+      ["dated.mdx", "Dated EN", "publishedAt: '2026-03-28'\n"],
+      ["dated.id.mdx", "Undated ID", ""],
+      ["newer.mdx", "Newer EN", "publishedAt: '2026-05-01'\n"],
+      ["newer.id.mdx", "Newer ID", "publishedAt: '2026-05-02'\n"],
+      ["bare.mdx", "Bare EN", ""],
+      ["bare.id.mdx", "Bare ID", ""],
+    ]) {
+      writeFileSync(
+        join(articles, file),
+        `---\ntitle: ${title}\n${extra}---\nBody\n`,
+      );
+    }
+    execFileSync(
+      process.execPath,
+      [require.resolve("tsx/cli"), join(app, "scripts/generate-llms-full.ts")],
+      {
+        cwd,
+        env: { ...process.env, LLMS_GENERATE_ARTICLES_ONLY: "1" },
+        timeout: 15000,
+      },
+    );
+    const sections = (name: string) =>
+      [
+        ...readFileSync(join(output, name), "utf8").matchAll(
+          /^TITLE: (.+)\n[^]*?^PUBLISHED: (.+)$/gm,
+        ),
+      ].map(([, title, published]) => [title, published]);
+    expect(sections("llms-id.txt")).toEqual([
+      ["Newer ID", "2026-05-02"],
+      ["Undated ID", "2026-03-28"],
+      ["Bare ID", "not stated"],
+    ]);
+    expect(sections("llms-full.txt")).toEqual([
+      ["Newer EN", "2026-05-01"],
+      ["Dated EN", "2026-03-28"],
+      ["Bare EN", "not stated"],
+    ]);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 // The freshness block slices the first five canonical articles off an array built by
 // walking readdirSync. The case that exposes the tie is SIX canonical articles sharing
 // one publishedAt: without a second sort key the excluded one is whatever the filesystem
@@ -423,6 +477,69 @@ it("the freshness block keeps one entry per URL, with the most recent date", () 
     );
     expect(dates.length).toBeGreaterThan(1);
     expect(dates).toEqual([...dates].sort().reverse());
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+it("the freshness block honors updatedAt when an older published article is updated more recently", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "llms-updated-"));
+  try {
+    const output = join(cwd, "public");
+    mkdirSync(output, { recursive: true });
+    mkdirSync(join(cwd, "data"), { recursive: true });
+    const dir = join(cwd, "src/content/articles/business");
+    mkdirSync(dir, { recursive: true });
+
+    const fixtures = [
+      ["updated-pillar.mdx", "Updated Pillar", "2026-03-14", "'2026-12-15'"],
+      // Unquoted YAML date: gray-matter parses this as a Date instance rather than string.
+      ["unquoted-date.mdx", "Unquoted Date", "2026-03-10", "2026-12-14"],
+      ["stale-update.mdx", "Stale Update", "2026-12-13", "'2026-11-01'"],
+      ["bad-update.mdx", "Bad Update", "2026-12-12", "'not-a-date'"],
+      ["future-update.mdx", "Future Update", "2026-12-11", "'2999-01-01'"],
+    ] as const;
+
+    for (const [file, title, pub, upd] of fixtures) {
+      const updLine = upd ? `updatedAt: ${upd}\n` : "";
+      writeFileSync(
+        join(dir, file),
+        `---\ntitle: ${title}\npublishedAt: '${pub}'\n${updLine}---\nBody for ${title}\n`,
+      );
+    }
+
+    writeFileSync(
+      join(output, "llms.txt"),
+      "# Directory\n## Recently Published & Updated (Freshness Signal)\n\nold\n\n## Services\nKeep\n",
+    );
+
+    execFileSync(
+      process.execPath,
+      [require.resolve("tsx/cli"), join(app, "scripts/generate-llms-full.ts")],
+      {
+        cwd,
+        env: { ...process.env, LLMS_GENERATE_ARTICLES_ONLY: "1" },
+        stdio: "pipe",
+      },
+    );
+
+    const directory = readFileSync(join(output, "llms.txt"), "utf8");
+    expect(directory).toContain(
+      [
+        "## Recently Published & Updated (Freshness Signal)",
+        "",
+        "- [Updated Pillar](https://balizero.com/business/updated-pillar) (2026-12-15)",
+        "- [Unquoted Date](https://balizero.com/business/unquoted-date) (2026-12-14)",
+        "- [Stale Update](https://balizero.com/business/stale-update) (2026-12-13)",
+        "- [Bad Update](https://balizero.com/business/bad-update) (2026-12-12)",
+        "- [Future Update](https://balizero.com/business/future-update) (2026-12-11)",
+        "",
+      ].join("\n"),
+    );
+
+    const en = readFileSync(join(output, "llms-full.txt"), "utf8");
+    expect(en).toContain("TITLE: Updated Pillar");
+    expect(en).toContain("PUBLISHED: 2026-03-14");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

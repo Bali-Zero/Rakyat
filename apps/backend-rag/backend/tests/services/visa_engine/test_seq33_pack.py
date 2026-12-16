@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from backend.scripts.visa_engine import gold_coverage_eval
 from backend.scripts.visa_engine.gold_replay_driver import (
     PACKS_DIR,
     _offline_identity_provider,
@@ -49,6 +50,27 @@ def test_signed_payload_is_exactly_the_reviewed_source(signed):
         json.loads(SOURCE.read_bytes())
     )
     assert signed["payload_sha256"] == PAYLOAD_SHA256
+
+
+def test_determinate_foreign_branch_role_is_not_coerced_to_director(signed, monkeypatch):
+    """A stated role decides E28D/E28F; an unknown role must not default there."""
+    spec = json.loads(
+        (WALKS_DIR / "offshore_invest_capital_market.json").read_text(encoding="utf-8")
+    )
+    compiled, as_of = _compiled_seq33(signed)
+    monkeypatch.setattr(gold_coverage_eval, "_verified_compiled_pack", lambda _: (SIGNED, compiled))
+    director = gold_coverage_eval._evaluate(spec["overrides"], spec["label"], as_of=as_of)["actual"]
+    assert director["candidates"] == ["C2", "E28B", "E28D", "E28F"]
+
+    employee_overrides = copy.deepcopy(spec["overrides"])
+    employee_overrides["investment.proposed_role"] = {
+        "status": "KNOWN",
+        "value": "EMPLOYEE",
+    }
+    employee = gold_coverage_eval._evaluate(employee_overrides, spec["label"], as_of=as_of)[
+        "actual"
+    ]
+    assert employee["candidates"] == ["C2", "E28B"]
 
 
 def test_signature_verifies_and_compiles_under_the_repository_public_key(signed):

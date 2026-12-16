@@ -396,3 +396,105 @@ async def test_a_source_without_a_client_is_refused_before_the_clients_lock_is_t
             await tx.commit()
         finally:
             await other.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("move", ["leave", "move"])
+async def test_source_leaving_or_moving_case_between_read_and_lock_restarts_it(
+    monkeypatch, move
+) -> None:
+    async with committed_world(monkeypatch) as (setup, watch, pool, w):
+        sibling = await practice(setup, w)
+        first_case = await case_of(setup, w["source"], sibling)
+        second_case = None
+        if move == "move":
+            other_member = await practice(setup, w)
+            second_case = await case_of(setup, other_member)
+        attempts: list[int] = []
+        real = crm_practices._open_once
+
+        async def counting(*args, **kwargs):
+            attempts.append(1)
+            return await real(*args, **kwargs)
+
+        monkeypatch.setattr(crm_practices, "_open_once", counting)
+        other = await holder()
+        try:
+            tx = other.transaction()
+            await tx.start()
+            await other.fetchval("SELECT id FROM practices WHERE id = $1 FOR UPDATE", sibling)
+            task = click(pool, w)
+            await waits_for_a_lock(watch, task, LOCK_OF_PRACTICES)
+            if move == "leave":
+                await setup.execute(
+                    "DELETE FROM practice_case_members WHERE practice_id = $1", w["source"]
+                )
+            else:
+                await setup.execute(
+                    "UPDATE practice_case_members SET case_id = $1 WHERE practice_id = $2",
+                    second_case,
+                    w["source"],
+                )
+            await tx.commit()
+        finally:
+            await other.close()
+        ((status, answer),) = await settled(task)
+        assert status == 201
+        assert answer["case"] == ("none" if move == "leave" else "joined")
+        assert len(attempts) == 2
+        first_members = {
+            r["practice_id"]
+            for r in await setup.fetch(
+                "SELECT practice_id FROM practice_case_members WHERE case_id = $1", first_case
+            )
+        }
+        assert first_members == {sibling}
+        assert len(await created(setup, w)) == 1
+        if move == "move":
+            second_members = {
+                r["practice_id"]
+                for r in await setup.fetch(
+                    "SELECT practice_id FROM practice_case_members WHERE case_id = $1", second_case
+                )
+            }
+            assert answer["practice_id"] in second_members
+            assert answer["practice_id"] not in first_members
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("statement", "busy"),
+    [
+        pytest.param(
+            "UPDATE clients SET full_name = full_name WHERE id = $1", True, id="plain-update"
+        ),
+        pytest.param("SELECT id FROM clients WHERE id = $1 FOR SHARE", True, id="for-share"),
+        pytest.param(
+            "SELECT id FROM clients WHERE id = $1 FOR KEY SHARE", False, id="for-key-share"
+        ),
+    ],
+)
+async def test_client_row_lock_modes_during_opening(monkeypatch, statement, busy) -> None:
+    async with committed_world(monkeypatch) as (setup, _watch, pool, w):
+        before = await footprint(setup)
+        request = uuid4()
+        other = await holder()
+        try:
+            tx = other.transaction()
+            await tx.start()
+            await other.execute(statement, w["client"])
+            (outcome,) = await settled(click(pool, w, request_id=request))
+            if busy:
+                assert refused_with(outcome) == "client_busy"
+                assert await footprint(setup) == before
+            else:
+                # the lock a referencing insert takes does not make the client busy
+                assert outcome[0] == 201
+                assert len(await created(setup, w)) == 1
+            assert await other.fetchval("SELECT 1") == 1
+            await tx.commit()
+        finally:
+            await other.close()
+        if busy:
+            ((status, _),) = await settled(click(pool, w, request_id=request))
+            assert status == 201

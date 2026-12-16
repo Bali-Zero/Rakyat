@@ -46,7 +46,7 @@ faq:
   - question: "What are Lartas restrictions?"
     answer: "Lartas (Larangan dan Pembatasan) are government restrictions on importing/exporting specific goods. Examples: food requires BPOM registration, electronics need SNI + postel certification, textiles have quota restrictions."
   - question: "Does my KBLI code affect export eligibility?"
-    answer: "Yes. Export-focused KBLI codes may qualify for tax incentives like tax holidays and super deductions. Some goods require ET (Eksportir Terdaftar) registration. Your KBLI must justify the export activity."
+    answer: "Yes. Export-focused KBLI codes may qualify for tax incentives like super deductions. Some goods require ET (Eksportir Terdaftar) registration. Your KBLI must justify the export activity."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -61,44 +61,539 @@ ogImage: "/static/insights/business/kbli-2025-import-export-licenses.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "fr"
+source_sha256: "3273431219ea61fc0daf4e81f418a790544083e611b511c15b2919659922dce3"
 ---
 
-## Licences d'importation et d'exportation KBLI 2025 : API-U, API-P et permis commerciaux par code d'activité
+## Licences d’importation et d’exportation KBLI 2025 : API-U, API-P et permis commerciaux par code d’activité
 
-**Le scénario cauchemardesque :** Vous avez enregistré votre PT PMA, investi 10 milliards IDR et commandé votre premier conteneur de matières premières. L'expédition arrive à Tanjung Priok. La douane la rejette. **Raison :** Votre code KBLI ne correspond pas à vos activités d'importation, et vous n'avez pas la bonne licence API.
+**Le scénario cauchemardesque :** Vous avez enregistré votre PT PMA, investi 10 milliards IDR et commandé votre premier conteneur de matières premières. L’expédition arrive à Tanjung Priok. Les douanes la refusent. **Raison :** Votre code KBLI ne correspond pas à vos activités d’importation et vous ne disposez pas de la bonne licence API.
 
-Ce n'est pas une hypothèse. Cela arrive à des dizaines d'entreprises étrangères chaque mois. Le problème ? **Le système de licences d'importation/exportation de l'Indonésie est directement lié à votre classification KBLI**. Choisissez le mauvais code lors de l'enregistrement de l'entreprise, et vous serez bloqué à la douane, parfois de manière permanente.
+**Le système indonésien de licences d’importation/exportation est directement lié à votre classification KBLI**. Choisissez le mauvais code lors de l’enregistrement de votre société et vous serez bloqué aux douanes — parfois de manière permanente.
 
-Avec l'ajout de 2 661 nouveaux codes et la réorganisation de secteurs entiers par KBLI 2025, les enjeux n'ont jamais été aussi élevés. Ce guide décrypte quels codes d'activité nécessitent des licences d'importation (API-U vs. API-P), des permis d'exportation, et comment naviguer dans le système Lartas (marchandises prohibées/restreintes) de l'Indonésie sans perdre des millions en expéditions retenues.
+Avec l’ajout de 2 661 nouveaux codes par KBLI 2025 et la réorganisation de secteurs entiers, les enjeux n’ont jamais été aussi élevés. Ce guide explique quels codes d’activité nécessitent des licences d’importation (API-U ou API-P), des permis d’exportation, et comment naviguer dans le système indonésien des Lartas (marchandises interdites/restreintes) sans perdre des millions dans des expéditions immobilisées.
 
-## Comprendre le système de licences d'importation de l'Indonésie
+## Comprendre le système indonésien de licences d’importation
 
-L'Indonésie dispose de deux licences d'importation principales, et elles ne sont **pas interchangeables** :
+L’Indonésie dispose de deux principales licences d’importation, et elles **ne sont pas interchangeables** :
 
-### API-U (Angka Pengenal Importir Umum) – Identifiant d'importateur général
+### API-U (Angka Pengenal Importir Umum) – Identifiant d’importateur général
 
-**Pour :** Les entreprises commerciales qui importent des produits finis pour la revente.
+**Pour :** Les sociétés commerciales qui importent des produits finis pour les revendre.
 
 **Codes KBLI éligibles :**
 
 - **46xxx (Commerce de gros)** – Toutes les sous-catégories
 - **47xxx (Commerce de détail)** – Y compris le commerce électronique (47911)
-- **77xxx (Location et leasing)** – Pour l'importation d'équipements à louer
+- **77xxx (Location et leasing)** – Pour l’importation d’équipements destinés à la location
 
 **Ce que vous pouvez importer :**
 
-- Biens de consommation finis
+- Produits de consommation finis
 - Produits prêts à la vente au détail
 - Articles préemballés ne nécessitant aucune fabrication supplémentaire
 
-**Ce que vous NE POUVEZ PAS importer avec API-U :**
+**Ce que vous NE POUVEZ PAS importer avec une API-U :**
 
-- Matières premières pour la production (utiliser API-P)
-- Machines industrielles pour la fabrication à usage propre
-- Marchandises destinées à la réexportation sans modification
+- Matières premières destinées à la production (utilisez API-P)
+- Machines industrielles destinées à votre propre fabrication
+- Marchandises destinées à être réexportées sans modification
 
-**Enregistrement :** Obtenu automatiquement via l'OSS lorsque votre NIB inclut des codes KBLI de commerce et que vous demandez des facilités d'importation.
+**Enregistrement :** Obtenu automatiquement via OSS lorsque votre NIB comprend des codes KBLI de commerce et que vous sollicitez des facilités d’importation.
 
-### API-P (Angka Pengenal Importir Produsen) – Identifiant d'importateur producteur
+### API-P (Angka Pengenal Importir Produsen) – Identifiant d’importateur producteur
 
-**Pour :** Les entreprises manufacturières important
+**Pour :** Les sociétés manufacturières qui importent des matières premières, composants ou machines destinés à la production.
+
+**Codes KBLI éligibles :**
+
+- **10xxx-33xxx (Secteur manufacturier)** – Toutes catégories
+- **41xxx-43xxx (Construction)** – Pour les importations spécifiques à un projet
+- **72xxx (R&D scientifique)** – Pour les matériaux de recherche
+
+**Ce que vous pouvez importer :**
+
+- Matières premières pour la fabrication
+- Produits semi-finis destinés à l’assemblage
+- Machines et équipements industriels
+- Pièces de rechange pour équipements de production
+
+**Restriction essentielle :** Les marchandises importées sous API-P **ne peuvent pas être revendues dans leur état importé**. Vous devez démontrer une transformation/fabrication. Les audits douaniers le vérifient.
+
+**Enregistrement :** Nécessite la preuve d’installations de production (bail/propriété de l’usine, factures de machines, photos de la ligne de production). OSS demandera ces documents lors de l’enregistrement du NIB.
+
+## Exigences de licence d’importation KBLI 2025 par secteur
+
+| Plage de codes KBLI | Secteur                                  | Type de licence | Importations courantes                                              | Exigences supplémentaires                                                        |
+| ------------------- | ---------------------------------------- | --------------- | ------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| **10xxx-12xxx** | Fabrication de produits alimentaires et boissons | API-P        | Ingrédients bruts, matériaux d’emballage, équipements de transformation alimentaire | Enregistrement BPOM pour tous les produits alimentaires, certification Halal (PP 42/2024, tel que modifié par le PP 40/2026) |
+| **13xxx-15xxx** | Fabrication de textiles et vêtements     | API-P        | Tissus, fils, colorants, machines à coudre                         | Restrictions de quotas textiles Permendag, SNI pour certains produits           |
+| **20xxx-23xxx** | Fabrication chimique et pharmaceutique   | API-P        | Matières premières chimiques, ingrédients pharmaceutiques          | Permis K3L, licence pour matières dangereuses, BPOM pour les produits pharmaceutiques |
+| **26xxx-28xxx** | Fabrication d’électronique et de machines | API-P        | Composants électroniques, pièces industrielles                     | Certification SNI, homologation Postel pour les télécommunications               |
+| **29xxx-30xxx** | Fabrication automobile                    | API-P        | Pièces automobiles, composants de véhicules                        | SNI, TKDN (exigences de contenu local)                                          |
+| **46111-46199** | Commerce de gros de produits agricoles   | API-U        | Produits agricoles importés, céréales, semences                    | Autorisation Karantina (quarantaine), permis d’importation du ministère de l’Agriculture |
+| **46410-46499** | Commerce de gros de textiles et vêtements | API-U        | Vêtements finis, tissus                                            | Attribution de quotas Permendag                                                  |
+| **46510-46599** | Commerce de gros d’électronique          | API-U        | Électronique grand public, équipements informatiques                | Certification SNI + SDPPI (Postel) requise                                      |
+| **46900**       | Commerce de gros de marchandises non spécialisées | API-U        | Marchandises générales mixtes                                       | Vérifications Lartas au cas par cas                                             |
+| **47111-47199** | Commerce de détail en supermarchés/hypermarchés | API-U        | Biens de consommation importés                                     | BPOM pour les aliments/médicaments, SNI pour l’électronique                      |
+| **47911**       | Commerce électronique de détail           | API-U        | Produits importés directement                                      | Identique au commerce de détail + licence OSS de commerce électronique           |
+
+## API-U ou API-P : les différences essentielles
+
+| Aspect                  | API-U (Importateur général)              | API-P (Importateur producteur)             |
+| ----------------------- | ---------------------------------------- | ------------------------------------------ |
+| **Objectif principal**  | Importer des marchandises pour la revente | Importer pour la fabrication               |
+| **Entreprises éligibles** | Sociétés commerciales, détaillants, commerce électronique | Fabricants, producteurs                    |
+| **Marchandises autorisées** | Produits finis prêts à la vente       | Matières premières, composants, machines   |
+| **Restriction de revente** | Autorisée et prévue                    | **Interdite** – les marchandises doivent être transformées |
+| **Preuves requises**    | Adresse commerciale, entrepôt             | Installations d’usine, équipements de production |
+| **Contrôle douanier**   | Modéré (contrôles de valeur/classification) | **Élevé** (registres de production audités) |
+| **Alignement KBLI**     | Doit être un code de commerce/détail (46xxx/47xxx) | Doit être un code de fabrication (10xxx-33xxx) |
+| **Intégration OSS**     | Approbation directe si le KBLI correspond | Nécessite des documents de vérification des installations |
+
+## Permis d’exportation et KBLI 2025
+
+Toutes les exportations ne nécessitent pas de permis, mais certaines marchandises et certains secteurs en exigent. Voici le détail :
+
+### ET (Eksportir Terdaftar) – Exportateur enregistré
+
+**Requis pour :**
+
+- Produits agricoles (café, épices, huile de palme)
+- Produits miniers (charbon, minéraux)
+- Produits forestiers (bois, rotin)
+- Produits de la pêche
+
+**Codes KBLI éligibles :**
+
+- **01xxx-03xxx** (Agriculture, foresterie, pêche)
+- **05xxx-09xxx** (Extraction minière et carrières)
+- **10xxx-12xxx** (Fabrication alimentaire – en cas d’exportation de produits transformés)
+- **46xxx** (Commerce de gros – orienté vers l’exportation)
+
+**Enregistrement :** Via OSS après la constitution de la société. Nécessite une preuve de capacité d’exportation (contrats, audit des installations, échantillons de produits).
+
+### Incitations à l’exportation liées au KBLI
+
+L’Indonésie offrait des **exonérations fiscales** et offre des **super-déductions** aux entreprises orientées vers l’exportation. Les demandes au titre du PMK 130/PMK.010/2020, tel que modifié par le PMK 69/2024, devaient être déposées au plus tard le 31 décembre 2025 (art. 21 du PMK 69/2024) : cette fenêtre est fermée. L’éligibilité dépendait du code KBLI :
+
+**Secteurs qui étaient éligibles à l’exonération fiscale (PMK 130/PMK.010/2020, tel que modifié par le PMK 69/2024) :**
+
+- Uniquement les industries manufacturières pionnières (métaux de base, pétrochimie, machines, etc.), et non tous les codes 10xxx-33xxx
+- Infrastructures économiques (énergie, télécommunications)
+- Composants principaux d’équipements électroniques ou télématiques et matières premières pharmaceutiques principales
+
+**Super-déduction fiscale (PMK 128/2019) :**
+
+- Formation professionnelle pour la main-d’œuvre affectée à l’exportation
+- R&D pour le développement de produits d’exportation
+
+**Remarque :** Votre KBLI doit clairement démontrer une orientation export. Un code de détail (47xxx) ne sera pas éligible — vous avez besoin d’un code de fabrication ou de commerce de gros avec des activités d’exportation documentées.
+
+## Lartas : marchandises interdites et restreintes
+
+Les **Lartas (Larangan dan Pembatasan)** sont des restrictions gouvernementales relatives à l’importation/exportation de marchandises spécifiques, **quel que soit le type de votre licence API**. Elles sont appliquées par les douanes et nécessitent des permis supplémentaires.
+
+### Catégories Lartas courantes et codes KBLI concernés
+
+#### 1. Aliments et boissons
+
+**Nécessite :**
+
+- **BPOM ML (Nomor Izin Edar)** – Permis de distribution d’aliments/médicaments
+- **Certification Halal** (produits alimentaires et boissons des moyennes et grandes entreprises depuis octobre 2024 ; micro et petites entreprises d'ici le 17 octobre 2028 ; produits alimentaires et boissons importés à partir du 18 octobre 2028 ; PP 42/2024 tel que modifié par le PP 40/2026)
+- **Autorisation Karantina** – Pour les produits agricoles
+
+**Codes KBLI concernés :**
+
+- 10xxx-11xxx (Fabrication d’aliments/boissons)
+- 46311-46339 (Commerce de gros d’aliments/boissons)
+- 47111-47199 (Supermarché/commerce de détail avec produits alimentaires)
+- 47911 (Commerce électronique vendant des produits alimentaires)
+
+**Délai de traitement :** 3 à 6 mois pour l’enregistrement BPOM (tests de produits requis).
+
+#### 2. Électronique et équipements informatiques
+
+**Nécessite :**
+
+- **SNI (Standar Nasional Indonesia)** – Certification de la norme nationale indonésienne
+- **Homologation SDPPI/Postel** – Pour les appareils de télécommunications/radiofréquences
+
+**Codes KBLI concernés :**
+
+- 26xxx (Fabrication électronique)
+- 46510-46599 (Commerce de gros d’électronique)
+- 47410-47499 (Commerce de détail d’électronique)
+
+**Délai de traitement :** 1 à 3 mois pour le SNI, 2 à 4 mois pour Postel.
+
+**Problème courant :** L’importation de smartphones sans enregistrement IMEI entraîne le blocage de l’appareil par Postel.
+
+#### 3. Textiles et vêtements
+
+**Nécessite :**
+
+- **Attribution de quotas Permendag** (quotas annuels d’importation)
+- **Statut d’importateur vérifié** (audit du ministère du Commerce)
+
+**Codes KBLI concernés :**
+
+- 13xxx-14xxx (Fabrication de textiles/vêtements)
+- 46410-46499 (Commerce de gros de textiles)
+- 47510-47599 (Commerce de détail de textiles)
+
+**Délai de traitement :** Les demandes de quotas sont ouvertes chaque année (généralement au T4 pour l’année suivante).
+
+#### 4. Produits chimiques et matières dangereuses
+
+**Nécessite :**
+
+- **Permis K3L** (licence environnementale et de sécurité)
+- **Permis d’importation du ministère de l’Industrie**
+- Documentation **MSDS (Material Safety Data Sheet)**
+
+**Codes KBLI concernés :**
+
+- 20xxx (Fabrication chimique)
+- 21xxx (Fabrication pharmaceutique)
+- 46750 (Commerce de gros de produits chimiques)
+
+**Délai de traitement :** 2 à 4 mois (y compris l’évaluation de l’impact environnemental).
+
+#### 5. Produits pharmaceutiques et dispositifs médicaux
+
+**Nécessite :**
+
+- **Licence pharmaceutique BPOM** (pour les médicaments)
+- **AKL/AKD** (approbation de dispositifs médicaux)
+- Certification **Good Manufacturing Practice (GMP)**
+
+**Codes KBLI concernés :**
+
+- 21001 (Fabrication pharmaceutique)
+- 32501 (Fabrication d’instruments médicaux)
+- 46460 (Commerce de gros de produits pharmaceutiques/médicaux)
+
+**Délai de traitement :** 6 à 12 mois (des essais cliniques peuvent être requis).
+
+## Le problème d’alignement entre KBLI et douanes
+
+**L’erreur la plus coûteuse :** Enregistrer votre société avec un code KBLI qui ne correspond pas à vos activités réelles d’importation/exportation.
+
+### Comment éviter l’inadéquation KBLI-importation
+
+**Étape 1 : Déterminez vos besoins en licences à rebours**
+
+Avant de choisir les codes KBLI, établissez la cartographie suivante :
+
+- Que comptez-vous importer ? (Matières premières → API-P, produits finis → API-U)
+- Que comptez-vous exporter ? (Produits agricoles/miniers → ET requis)
+- Des marchandises Lartas ? (Ajoutez 3 à 12 mois au calendrier)
+
+**Étape 2 : Choisissez la bonne hiérarchie KBLI**
+
+Si vous fabriquez ET commercez :
+
+- **KBLI principal :** Code de fabrication (10xxx-33xxx) → Éligible à API-P
+- **KBLI secondaire :** Code de commerce de gros/détail (46xxx/47xxx) → Éligible à API-U
+
+Exemple : Une usine de vêtements qui exploite également une boutique de commerce électronique :
+
+- Principal : KBLI 14111 (Fabrication de vêtements d’extérieur pour hommes)
+- Secondaire : KBLI 47911 (Commerce électronique de détail)
+- Résultat : Éligible à la fois à API-P (importation de tissus) et à API-U (importation d’accessoires finis à revendre)
+
+**Étape 3 : Vérifiez lors de la demande de NIB**
+
+Lors de votre demande de NIB via OSS :
+
+1. Cochez la case « Import Facility »
+2. Le système générera automatiquement les permis requis selon le KBLI
+3. Téléversez les documents justificatifs :
+   - Pour API-P : Adresse de l’usine, factures de machines, schéma du flux de production
+   - Pour API-U : Adresse de l’entrepôt, plan d’affaires présentant les activités commerciales
+
+**Étape 4 : Pré-dédouanement auprès des douanes**
+
+Avant votre première expédition, déposez auprès des douanes une soumission de test **PIB (Pemberitahuan Impor Barang)**. Elles vérifieront :
+
+- Que le code KBLI correspond aux marchandises
+- Que la licence API est active
+- Que les permis Lartas sont complets
+
+Cela permet de détecter les problèmes avant l’arrivée de votre conteneur.
+
+## Coût et délai des licences d’importation/exportation
+
+| Licence/Permis               | Délai de traitement | Frais gouvernementaux      | Coût des services professionnels             | Estimation totale          |
+| ---------------------------- | ------------------- | -------------------------- | -------------------------------------------- | -------------------------- |
+| **API-U (via OSS)**          | 1 à 2 semaines     | Gratuit (inclus dans le NIB) | 5 à 10 millions IDR (consultant)             | 5 à 10 millions IDR        |
+| **API-P (via OSS)**          | 2 à 4 semaines     | Gratuit (inclus dans le NIB) | 10 à 15 millions IDR (documents d’installation) | 10 à 15 millions IDR       |
+| **ET (Exportateur enregistré)** | 2 à 3 semaines  | Gratuit                    | 5 à 7 millions IDR                           | 5 à 7 millions IDR         |
+| **Enregistrement alimentaire BPOM** | 3 à 6 mois   | 3 à 5 millions IDR/produit | 20 à 40 millions IDR (tests de laboratoire + consultant) | 25 à 50 millions IDR/produit |
+| **Certification SNI**        | 1 à 3 mois         | 10 à 20 millions IDR       | 15 à 25 millions IDR                         | 30 à 50 millions IDR       |
+| **Homologation Postel**      | 2 à 4 mois         | 5 à 15 millions IDR        | 10 à 20 millions IDR                         | 20 à 40 millions IDR       |
+| **Quota textile Permendag**  | Demande annuelle   | Gratuit                    | 8 à 12 millions IDR (gestion des quotas)     | 8 à 12 millions IDR/an     |
+
+**Coûts cachés :**
+
+- **Frais de courtier en douane :** 2 à 5 millions IDR par expédition
+- **Conformité Lartas :** 50 à 200 millions IDR (selon la catégorie de produit)
+- **Réenregistrement :** 100 à 300 millions IDR si vous avez initialement choisi le mauvais KBLI
+
+## Étape par étape : obtenir une licence d’importation après la constitution de la société
+
+En supposant que votre PT PMA est déjà enregistrée avec les bons codes KBLI :
+
+### Pour API-U (Commerçants)
+
+**Semaine 1-2 :**
+
+1. Connectez-vous à OSS (oss.go.id)
+2. Accédez à « Perizinan Berusaha » → « Fasilitas Impor »
+3. Sélectionnez API-U
+4. Téléversez :
+   - Preuve de l’adresse de l’entrepôt (contrat de location ou certificat de propriété)
+   - Plan d’affaires présentant les activités d’importation pour revente
+   - NPWP et NIB
+5. Soumettez
+
+**Semaine 2-3 :**
+
+- OSS vérifie automatiquement si le KBLI correspond (46xxx/47xxx)
+- En cas d’approbation, API-U est ajoutée à votre certificat NIB
+- Téléchargez le NIB mis à jour
+
+**Semaine 3-4 :**
+
+- Enregistrez-vous auprès des douanes (système CEISA) en utilisant le NIB
+- Désignez un courtier en douane
+- Déposez le premier PIB pour un dédouanement d’essai
+
+**Durée totale :** 3 à 4 semaines
+
+### Pour API-P (Fabricants)
+
+**Semaine 1-3 :**
+
+1. Rassemblez les documents relatifs aux installations :
+   - Preuve de l’adresse de l’usine
+   - Factures d’achat de machines
+   - Photos horodatées de la ligne de production
+   - Schéma du flux de production (matière première → produit fini)
+2. Connectez-vous à OSS → « Fasilitas Impor » → Sélectionnez API-P
+3. Téléversez tous les documents relatifs aux installations
+4. Soumettez
+
+**Semaine 3-5 :**
+
+- OSS peut demander une vérification sur site (pour les industries à haut risque)
+- Le vérificateur visite l’usine dans les 2 à 3 semaines
+- Le rapport de vérification est soumis
+
+**Semaine 5-6 :**
+
+- API-P est approuvée et ajoutée au NIB
+- Téléchargez le certificat NIB mis à jour
+
+**Semaine 6-8 :**
+
+- Enregistrez-vous auprès des douanes (CEISA)
+- Soumettez le plan de production aux douanes (requis pour la piste d’audit API-P)
+- Déposez le premier PIB avec des codes HS détaillés
+
+**Durée totale :** 6 à 8 semaines
+
+## Erreurs courantes entraînant un refus d’importation
+
+### Erreur 1 : revendre des marchandises API-P
+
+**Exemple hypothétique :** Un fabricant de meubles (KBLI 31001, API-P) importe du bois de teck. Il fabrique 100 tables, mais vend 50 planches de bois brut à un autre menuisier.
+
+**Problème :** API-P interdit la revente de matières premières importées.
+
+### Erreur 2 : importer des marchandises Lartas sans approbation préalable
+
+**Exemple hypothétique :** Une entreprise de commerce électronique (KBLI 47911, API-U) importe des produits de soin coréens. Aucun enregistrement BPOM.
+
+**Problème :** Tous les cosmétiques nécessitent un permis BPOM ML **avant** l’importation. Les douanes ne libéreront pas les marchandises sans ce permis.
+
+**Sanction :** Marchandises retenues en douane.
+
+### Erreur 3 : code KBLI trop vague
+
+**Exemple hypothétique :** Une entreprise enregistrée sous le KBLI 46900 (Commerce de gros de marchandises non spécialisées) importe de l’électronique, des textiles et des aliments.
+
+**Problème :** Les douanes peuvent demander comment une seule entreprise traite des catégories Lartas aussi diverses.
+
+**Correction :** Utilisez des codes KBLI spécifiques pour chaque gamme de produits (46510 pour l’électronique, 46410 pour les textiles, 46311 pour les aliments).
+
+### Erreur 4 : absence de préenregistrement d’un courtier en douane
+
+**Exemple hypothétique :** Une startup importe son premier conteneur. Elle tente de le dédouaner sans courtier enregistré.
+
+**Problème :** L’Indonésie exige un PPJK (Pengusaha Pengurusan Jasa Kepabeanan) – courtier en douane agréé – pour les importations commerciales. Le dédouanement autonome n’est autorisé que pour les importations de faible valeur (&lt;USD 1,500).
+
+**Sanction :** Expédition retenue au port. Les frais de stockage quotidiens s’accumulent.
+
+## Changements KBLI 2025 affectant l’importation/exportation
+
+### Extension des codes de fabrication = davantage d’opportunités API-P
+
+KBLI 2025 a ajouté des codes de fabrication détaillés, en particulier dans les domaines suivants :
+
+- **Transformation alimentaire** (10xxx) : 47 nouveaux codes (p. ex., viande végétale, boissons fonctionnelles)
+- **Électronique** (26xxx) : 22 nouveaux codes (p. ex., appareils IoT, fabrication de drones)
+- **Équipements d’énergie renouvelable** (27xxx) : 15 nouveaux codes (p. ex., composants de panneaux solaires, chargeurs de véhicules électriques)
+
+**Impact :** Des classifications API-P plus spécifiques. Vous pouvez désormais importer des matières premières précisément adaptées à votre production, ce qui réduit le risque d’audit douanier.
+
+### Conformité des importations du commerce électronique
+
+Le KBLI 47911 (Commerce électronique de détail) est désormais explicitement reconnu dans OSS. **Nouvelles exigences :**
+
+- Doit déclarer une « import facility » lors de l’enregistrement du NIB
+- Doit être lié à une plateforme en ligne (vérification de l’URL)
+- Conformité Lartas **par SKU de produit** (et non sous forme d’approbation globale)
+
+**Exemple :** Une marketplace de type Amazon vendant de l’électronique, des aliments et des vêtements doit obtenir :
+
+- SNI pour l’électronique
+- BPOM pour les produits alimentaires
+- Quota Permendag pour les textiles
+
+**Coût :** 100 à 500 millions IDR pour une conformité Lartas complète sur l’ensemble des catégories.
+
+## Implications fiscales des codes KBLI d’importation/exportation
+
+### Droits d’importation et alignement KBLI
+
+L’Indonésie utilise des codes HS (Harmonized System) pour les droits de douane, mais **les douanes recoupent les codes HS avec votre KBLI**.
+
+**Exemple :**
+
+- Vous importez des « grains de café » (code HS 0901.11)
+- Votre KBLI est 47111 (Commerce de détail en supermarché)
+- **Question des douanes :** Pourquoi un détaillant importe-t-il des grains de café bruts ? (Ils devraient être torréfiés/emballés pour la vente au détail)
+- **Résultat :** Déclenchement d’un audit. Vous devrez peut-être justifier l’opération ou fournir une preuve d’installation de conditionnement.
+
+**Alignement approprié :**
+
+- KBLI 10831 (Transformation du café) → Peut importer des grains bruts (HS 0901.11) pour la torréfaction
+- KBLI 47111 (Supermarché) → Devrait importer du café emballé (HS 2101.11)
+
+### Incitations fiscales à l’exportation
+
+**Taxe à l’importation PPh 22 :**
+
+- API-U : 2,5 % de la valeur d’importation (impôt sur le revenu prépayé)
+- API-P : 0,5 % de la valeur d’importation (taux réduit pour les fabricants)
+
+**Exonération fiscale à l’exportation :**
+
+- Les entreprises disposant d’un KBLI 46xxx (commerce de gros orienté exportation) peuvent demander une exonération PPh 22 à l’exportation
+- Nécessite la preuve qu’au moins 50 % des revenus proviennent des exportations
+
+**Super-déduction (déduction fiscale de 150 %) :**
+
+- Disponible pour les fabricants orientés vers l’exportation
+- KBLI éligibles : 10xxx-33xxx avec des contrats d’exportation documentés
+- La déduction s’applique aux coûts de formation professionnelle et de R&D pour les produits d’exportation
+
+## Pérenniser votre dispositif d’importation/exportation
+
+### Calendrier d’intégration OSS
+
+**État actuel (février 2026) :**
+
+- OSS RBA 2.1 n’inclut pas encore l’intégralité des codes KBLI 2025
+- Les licences API utilisent toujours le cadre KBLI 2020
+- Des demandes manuelles de permis Lartas restent nécessaires
+
+**Mise à jour attendue (mi-2026) :**
+
+- OSS intégrera les codes KBLI 2025
+- Vérification alimentée par l’IA entre les codes KBLI et HS
+- Regroupement des permis Lartas en un clic pour les importations courantes
+
+**Action :** Si vous enregistrez ou modifiez une société maintenant, vérifiez le traitement OSS en vigueur et utilisez le parcours de code approprié aligné sur KBLI 2025 au lieu de supposer que l’ancien fonctionnement de 2020 s’applique encore.
+
+### Stratégie de migration KBLI pour les entreprises existantes
+
+Si votre société a été enregistrée avant KBLI 2025 :
+
+**Étape 1 : Auditez vos codes KBLI actuels**
+
+- Vérifiez les codes KBLI 2020 sur le certificat NIB
+- Établissez la correspondance avec les équivalents KBLI 2025 (utilisez le tableau officiel de migration BPS)
+
+**Étape 2 : Vérifiez les registres des douanes**
+
+- Téléchargez les déclarations d’importation/exportation des 12 derniers mois
+- Vérifiez si des codes HS sont en conflit avec le KBLI actuel
+
+**Étape 3 : Vérifiez et mettez à jour le NIB via le parcours OSS actuel**
+
+- Connectez-vous à OSS → « Perubahan Data » → Mettez à jour les codes KBLI
+- Soumettez à nouveau la licence API avec les nouveaux codes
+- Téléchargez le NIB mis à jour
+
+**Calendrier :** La fenêtre de transition de juin 2026 est fermée. Vérifiez le parcours OSS et BKPM en vigueur avant de déposer votre demande, puis documentez toute voie de régularisation utilisée.
+
+## Liste de contrôle pratique : alignement KBLI + licence d’importation
+
+Avant d’enregistrer votre société ou de demander des licences d’importation :
+
+- [ ] Identifiez les marchandises exactes à importer (au niveau du code HS)
+- [ ] Déterminez s’il s’agit de matières premières (API-P) ou de produits finis (API-U)
+- [ ] Vérifiez les exigences Lartas pour chaque catégorie de produits
+- [ ] Choisissez des codes KBLI qui justifient vos importations :
+  - Activité de fabrication → codes 10xxx-33xxx
+  - Activité commerciale → codes 46xxx/47xxx
+  - Les deux → Utilisez un KBLI principal + secondaire
+- [ ] Vérifiez que le code KBLI est éligible à 100 % au PMA (en cas de propriété étrangère)
+- [ ] Calculez le coût total de conformité Lartas (BPOM, SNI, Postel, etc.)
+- [ ] Ajoutez 3 à 6 mois au calendrier pour les permis Lartas
+- [ ] Enregistrez-vous auprès d’OSS et demandez la facilité d’importation
+- [ ] Désignez un courtier en douane agréé (PPJK)
+- [ ] Déposez un PIB de test avant la première expédition commerciale
+
+## Quand faire appel à des professionnels
+
+**Possible de le faire soi-même :**
+
+- API-U pour des importations simples de détail (marchandises non-Lartas)
+- Enregistrement à l’exportation pour les produits agricoles
+
+**Faites appel à un consultant/avocat :**
+
+- API-P pour une fabrication complexe (nécessite un audit des installations)
+- Toute marchandise Lartas (BPOM, SNI, Postel, produits chimiques)
+- Valeur d’importation >USD 100,000 par expédition
+- Plusieurs codes KBLI couvrant différents secteurs
+- Réenregistrement après une inadéquation KBLI
+
+**Coût :** 30 à 80 millions IDR pour une configuration complète de licence d’importation + conformité Lartas.
+
+<InfoCard variant="tip" title="Setting up a trading company?">
+
+L’enregistrement des bons codes d’activité afin que vos licences d’importation et d’exportation soient alignées fait partie de notre accompagnement des sociétés. [Découvrez comment Bali Zero gère les PT PMA et la création d’entreprise](/services/company).
+
+</InfoCard>
+
+## Conclusion : KBLI est le fondement de votre licence d’importation
+
+Le système indonésien d’importation/exportation n’est pas une bureaucratie pour la forme — c’est un **lien direct entre votre classification d’entreprise (KBLI) et vos autorisations opérationnelles**. Si vous choisissez le mauvais code KBLI lors de la constitution de votre société, vous passerez 6 à 12 mois à démêler la situation auprès des douanes.
+
+**Le principe fondamental :** Votre code KBLI doit **refléter fidèlement** vos activités commerciales. Si vous fabriquez, utilisez un code de fabrication. Si vous commercez, utilisez un code commercial. Si vous faites les deux, enregistrez les deux comme KBLI principal et secondaire.
+
+Avec l’ajout de classifications détaillées par KBLI 2025, aucune excuse ne justifie des codes incompatibles. Le coût de la conformité est élevé (50 à 500 millions IDR selon les Lartas), mais le coût de la non-conformité est catastrophique : expéditions retenues, marchandises détruites, suspension d’API et responsabilité pénale potentielle au titre de la législation douanière.
+
+**Prochaines étapes :**
+
+1. Associez vos activités d’importation/exportation aux codes KBLI AVANT la constitution de la société
+2. Prévoyez un budget pour la conformité Lartas (et pas seulement pour les licences API)
+3. Travaillez avec un consultant en douane pour les 3 à 6 premières expéditions
+4. Constituez une piste d’audit douanière (registres de production pour API-P, registres de ventes pour API-U)
+
+Les entreprises qui prospèrent dans l’environnement commercial indonésien sont celles qui considèrent la sélection du KBLI comme une **décision juridique stratégique**, et non comme une simple formalité administrative. Choisissez judicieusement — votre chaîne d’approvisionnement en dépend.

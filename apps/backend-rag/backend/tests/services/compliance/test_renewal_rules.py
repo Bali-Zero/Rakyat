@@ -145,6 +145,13 @@ class TestMatchRule:
         investor = RENEWAL_RULES["kitas_investor_extend"]
         assert working.complexity > investor.complexity
 
+    def test_investor_kitap_asks_three_years_and_fifteen_billion(self) -> None:
+        # imigrasi.go.id/id/saat-berada-di-indonesia, read 2026-12-16: "paling singkat 3 (tiga) tahun
+        # berturut-turut sejak ITAS pertama"; PMA: "kepemilikan saham paling sedikit Rp15.000.000.000,00".
+        notes = RENEWAL_RULES["kitap_investor_upgrade"].notes
+        assert "3 years in a row" in notes and "Rp 15 billion" in notes
+        assert "5+" not in notes and "5 years" not in notes
+
     def test_kitap_has_longest_processing_time(self) -> None:
         kitap = RENEWAL_RULES["kitap_investor_upgrade"]
         for rule_id, rule in RENEWAL_RULES.items():

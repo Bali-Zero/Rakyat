@@ -260,14 +260,12 @@ function BalanceCards({ balances }: { balances: LeaveBalance[] }) {
   );
   if (!annual) return null;
 
-  const remaining =
-    annual.allocated_days +
-    (annual.carried_over ?? 0) -
-    annual.used_days -
-    annual.pending_days;
+  const carried = annual.carried_over ?? 0;
+  const total = annual.allocated_days + carried;
+  const remaining = total - annual.used_days - annual.pending_days;
   const pct =
-    annual.allocated_days > 0
-      ? Math.max(0, Math.round((remaining / annual.allocated_days) * 100))
+    total > 0
+      ? Math.min(100, Math.max(0, Math.round((remaining / total) * 100)))
       : 0;
 
   return (
@@ -283,7 +281,7 @@ function BalanceCards({ balances }: { balances: LeaveBalance[] }) {
           {annual.allocated_days}
         </div>
         <div className="text-xs mt-0.5" style={{ color: "var(--bz-text-3)" }}>
-          days / year
+          days / year{carried > 0 ? ` · +${carried} carried` : ""}
         </div>
       </div>
       <div className="border rounded-xl p-4" style={PANEL}>
@@ -341,6 +339,7 @@ function RequestRow({
   isAdmin,
   rejectingId,
   rejectReason,
+  reviewingId,
   onApprove,
   onRejectOpen,
   onRejectConfirm,
@@ -351,6 +350,7 @@ function RequestRow({
   isAdmin: boolean;
   rejectingId: number | null;
   rejectReason: string;
+  reviewingId: number | null;
   onApprove: (id: number) => void;
   onRejectOpen: (id: number) => void;
   onRejectConfirm: (id: number) => void;
@@ -425,18 +425,20 @@ function RequestRow({
           >
             {req.status}
           </span>
-          {isAdmin && req.status === "pending" && (
+          {isAdmin && req.status === "pending" && req.can_review !== false && (
             <>
               <button
                 onClick={() => onApprove(req.id)}
-                className="p-1.5 rounded-lg bg-[color-mix(in_srgb,var(--state-success)_12%,transparent)] text-[var(--state-success)] hover:bg-[color-mix(in_srgb,var(--state-success)_20%,transparent)] transition-colors"
+                disabled={reviewingId === req.id}
+                className="p-1.5 rounded-lg bg-[color-mix(in_srgb,var(--state-success)_12%,transparent)] text-[var(--state-success)] hover:bg-[color-mix(in_srgb,var(--state-success)_20%,transparent)] transition-colors disabled:opacity-50"
                 title="Approve"
               >
                 <CheckCircle size={15} />
               </button>
               <button
                 onClick={() => onRejectOpen(req.id)}
-                className="p-1.5 rounded-lg bg-[color-mix(in_srgb,var(--state-danger)_12%,transparent)] text-[var(--state-danger)] hover:bg-[color-mix(in_srgb,var(--state-danger)_20%,transparent)] transition-colors"
+                disabled={reviewingId === req.id}
+                className="p-1.5 rounded-lg bg-[color-mix(in_srgb,var(--state-danger)_12%,transparent)] text-[var(--state-danger)] hover:bg-[color-mix(in_srgb,var(--state-danger)_20%,transparent)] transition-colors disabled:opacity-50"
                 title="Reject"
               >
                 <XCircle size={15} />
@@ -754,6 +756,32 @@ function TeamRequestsGrouped({ requests }: { requests: LeaveRequest[] }) {
   );
 }
 
+// ── Read Failure ──────────────────────────────────────────────────────────────
+
+function LoadError({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="border rounded-xl p-6 text-center text-sm"
+      style={{ ...PANEL, color: "var(--state-danger)" }}
+    >
+      {message}{" "}
+      <button
+        onClick={onRetry}
+        className="font-medium text-[var(--bz-accent)] hover:underline"
+      >
+        Retry
+      </button>
+    </div>
+  );
+}
+
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function LeavePage() {
@@ -761,25 +789,56 @@ export default function LeavePage() {
   const [balances, setBalances] = useState<LeaveBalance[]>([]);
   const [teamSummary, setTeamSummary] = useState<TeamLeaveSummaryRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [requestsFailed, setRequestsFailed] = useState(false);
+  const [balancesFailed, setBalancesFailed] = useState(false);
+  const [teamSummaryFailed, setTeamSummaryFailed] = useState(false);
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
   const isAdmin = useHrCapabilities().capabilities.hr_admin;
   const [adminTab, setAdminTab] = useState<"team" | "mine">("team");
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  useEffect(() => {
-    Promise.all([
-      hrApi.listLeaveRequests().catch(() => ({ requests: [] })),
-      hrApi.getLeaveBalance().catch(() => ({ balances: [] })),
-      hrApi.getTeamLeaveSummary().catch(() => ({ summary: [] })),
-    ]).then(([reqData, balData, teamData]) => {
-      setRequests((reqData.requests as LeaveRequest[]) ?? []);
-      setBalances((balData.balances as LeaveBalance[]) ?? []);
-      setTeamSummary((teamData.summary as TeamLeaveSummaryRow[]) ?? []);
-      setLoading(false);
-    });
+  // A failed read is an error, not an empty list: keep the last good payload
+  // and raise the per-read flag so the page shows what the server really said.
+  const refresh = React.useCallback(async () => {
+    const [reqData, balData, teamData] = await Promise.all([
+      hrApi.listLeaveRequests().then(
+        (d) => ({ ok: true as const, requests: d.requests }),
+        () => ({ ok: false as const, requests: null }),
+      ),
+      hrApi.getLeaveBalance().then(
+        (d) => ({ ok: true as const, balances: d.balances }),
+        () => ({ ok: false as const, balances: null }),
+      ),
+      hrApi.getTeamLeaveSummary().then(
+        (d) => ({ ok: true as const, summary: d.summary }),
+        () => ({ ok: false as const, summary: null }),
+      ),
+    ]);
+    if (reqData.requests) setRequests(reqData.requests as LeaveRequest[]);
+    setRequestsFailed(!reqData.ok);
+    if (balData.balances) setBalances(balData.balances as LeaveBalance[]);
+    setBalancesFailed(!balData.ok);
+    if (teamData.summary)
+      setTeamSummary(teamData.summary as TeamLeaveSummaryRow[]);
+    setTeamSummaryFailed(!teamData.ok);
   }, []);
 
-  const pendingTeam = requests.filter((r) => r.status === "pending");
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    await refresh();
+    setLoading(false);
+  }, [refresh]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // The Team tab follows the server's per-row answer: no review of a row the
+  // server says the viewer may not review (including the viewer's own).
+  const pendingTeam = requests.filter(
+    (r) => r.status === "pending" && r.can_review !== false,
+  );
   // A non-admin approver: the rows the server says they may review, and their own.
   const myRequests = requests.filter((r) => r.is_mine !== false);
   const toReview = requests.filter(
@@ -787,14 +846,17 @@ export default function LeavePage() {
   );
 
   const handleApprove = async (id: number) => {
+    if (reviewingId !== null) return;
+    setReviewingId(id);
     try {
       await hrApi.approveLeave(id);
-      setRequests((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, status: "approved" } : r)),
-      );
+      await refresh();
       toast.success("Leave request approved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to approve");
+      await refresh();
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -803,22 +865,26 @@ export default function LeavePage() {
       toast.error("Please enter a rejection reason");
       return;
     }
+    if (reviewingId !== null) return;
+    setReviewingId(id);
     try {
       await hrApi.rejectLeave(id, rejectReason);
-      setRequests((prev) =>
-        prev.map((r) => (r.id === id ? { ...r, status: "rejected" } : r)),
-      );
+      await refresh();
       setRejectingId(null);
       setRejectReason("");
       toast.success("Leave request rejected");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to reject");
+      await refresh();
+    } finally {
+      setReviewingId(null);
     }
   };
 
   const rejectProps = {
     rejectingId,
     rejectReason,
+    reviewingId,
     onApprove: handleApprove,
     onRejectOpen: (id: number) => {
       setRejectingId(rejectingId === id ? null : id);
@@ -912,7 +978,14 @@ export default function LeavePage() {
             >
               Team Leave Balances
             </p>
-            <TeamSummaryTable summary={teamSummary} />
+            {teamSummaryFailed ? (
+              <LoadError
+                message="Team leave balances could not be loaded."
+                onRetry={load}
+              />
+            ) : (
+              <TeamSummaryTable summary={teamSummary} />
+            )}
           </div>
 
           <div>
@@ -932,7 +1005,12 @@ export default function LeavePage() {
             >
               Pending Approval
             </p>
-            {pendingTeam.length === 0 ? (
+            {requestsFailed ? (
+              <LoadError
+                message="Could not load leave requests — pending requests may be waiting."
+                onRetry={load}
+              />
+            ) : pendingTeam.length === 0 ? (
               <div
                 className="border rounded-xl p-6 text-center text-sm"
                 style={{ ...PANEL, color: "var(--bz-text-2)" }}
@@ -965,7 +1043,14 @@ export default function LeavePage() {
       ) : (
         /* MY LEAVE VIEW */
         <div className="space-y-6">
-          {balances.length > 0 && <BalanceCards balances={balances} />}
+          {balancesFailed ? (
+            <LoadError
+              message="Your leave balance could not be loaded."
+              onRetry={load}
+            />
+          ) : (
+            balances.length > 0 && <BalanceCards balances={balances} />
+          )}
 
           <div>
             <p
@@ -985,11 +1070,23 @@ export default function LeavePage() {
               >
                 Pending Approval
               </p>
-              <div className="space-y-2">
-                {toReview.map((req) => (
-                  <RequestRow key={req.id} req={req} isAdmin {...rejectProps} />
-                ))}
-              </div>
+              {requestsFailed ? (
+                <LoadError
+                  message="Could not load leave requests — pending requests may be waiting."
+                  onRetry={load}
+                />
+              ) : (
+                <div className="space-y-2">
+                  {toReview.map((req) => (
+                    <RequestRow
+                      key={req.id}
+                      req={req}
+                      isAdmin
+                      {...rejectProps}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -1000,7 +1097,12 @@ export default function LeavePage() {
             >
               My Requests
             </p>
-            {myRequests.length === 0 ? (
+            {requestsFailed ? (
+              <LoadError
+                message="Could not load leave requests."
+                onRetry={load}
+              />
+            ) : myRequests.length === 0 ? (
               <div
                 className="border rounded-xl p-6 text-center text-sm"
                 style={{ ...PANEL, color: "var(--bz-text-2)" }}

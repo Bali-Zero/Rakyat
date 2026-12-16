@@ -4,6 +4,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -432,6 +433,75 @@ def test_archive_item_raises_for_missing_item(tmp_path: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         service.archive_item("visa", "missing", "rejected")
+
+
+def test_archive_item_stamps_approved_at(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.save_staging_item("news", "news-1", {"title": "To approve"})
+
+    archive_path = service.archive_item("news", "news-1", "approved")
+
+    data = json.loads(archive_path.read_text())
+    stamped = datetime.fromisoformat(data["approved_at"].replace("Z", "+00:00"))
+    assert datetime.now(timezone.utc) - stamped < timedelta(minutes=1)
+    assert "rejected_at" not in data
+
+
+def test_archive_item_stamps_rejected_at(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    service.save_staging_item("visa", "visa-1", {"title": "To reject"})
+
+    archive_path = service.archive_item("visa", "visa-1", "rejected")
+
+    data = json.loads(archive_path.read_text())
+    stamped = datetime.fromisoformat(data["rejected_at"].replace("Z", "+00:00"))
+    assert datetime.now(timezone.utc) - stamped < timedelta(minutes=1)
+    assert "approved_at" not in data
+
+
+def test_archive_item_keeps_existing_decision_stamp(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    original = "2026-01-01T00:00:00+00:00"
+    service.save_staging_item("news", "news-1", {"title": "To approve", "approved_at": original})
+
+    archive_path = service.archive_item("news", "news-1", "approved")
+
+    assert json.loads(archive_path.read_text())["approved_at"] == original
+
+
+def test_archive_item_failed_stamp_write_leaves_item_intact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(tmp_path)
+    service.save_staging_item("news", "news-1", {"title": "To approve"})
+    original = (tmp_path / "news" / "news-1.json").read_text()
+    real_write_text = Path.write_text
+
+    def failing_write_text(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+        if self.suffix == ".tmp":
+            real_write_text(self, data[:10], *args, **kwargs)
+            raise OSError(28, "No space left on device")
+        return real_write_text(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", failing_write_text)
+
+    archive_path = service.archive_item("news", "news-1", "approved")
+
+    assert archive_path.read_text() == original
+    assert json.loads(original) == {"title": "To approve"}
+    assert not list((tmp_path / "news").glob("*.tmp"))
+
+
+def test_archive_item_with_corrupt_json_is_still_archived(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    corrupt = '{"title": "cut off'
+    (tmp_path / "visa").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "visa" / "visa-1.json").write_text(corrupt)
+
+    archive_path = service.archive_item("visa", "visa-1", "rejected")
+
+    assert archive_path.read_text() == corrupt
+    assert not (tmp_path / "visa" / "visa-1.json").exists()
 
 
 def test_backfill_enrichment_if_absent_writes_when_empty(tmp_path: Path) -> None:

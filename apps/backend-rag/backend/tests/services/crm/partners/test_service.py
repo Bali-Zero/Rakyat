@@ -55,6 +55,157 @@ async def test_activate_partner_requires_admin_and_audits(svc, user_factory):
 
 
 @pytest.mark.asyncio
+async def test_activate_partner_not_pending_reports_no_change(svc, admin):
+    # be-crm-q14b: the write reports whether it changed a row; a second
+    # activate on an already-active partner changes nothing and audits nothing.
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q14b@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    assert await svc.activate_partner(pid, actor_user=admin) is True
+    assert await svc.activate_partner(pid, actor_user=admin) is False
+    audit = await svc.list_audit(pid)
+    assert [a.action for a in audit if a.action == "activated"] == ["activated"]
+
+
+@pytest.mark.asyncio
+async def test_reactivate_partner_flips_inactive_to_active_and_audits(svc, db_conn, admin):
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q31@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    await svc.activate_partner(pid, actor_user=admin)
+    await svc.deactivate_partner(pid, actor_user=admin)
+    row = await db_conn.fetchrow(
+        "SELECT onboarding_status, deactivated_at FROM partners WHERE id = $1", pid
+    )
+    assert row["onboarding_status"] == "inactive"
+    assert row["deactivated_at"] is not None
+
+    # welcome_email_sent_at is written by mark_welcome_sent, not by activate:
+    # pin a value to prove reactivate leaves it untouched.
+    await db_conn.execute(
+        "UPDATE partners SET welcome_email_sent_at = now() - interval '1 day' WHERE id = $1", pid
+    )
+    welcome_before = await db_conn.fetchval(
+        "SELECT welcome_email_sent_at FROM partners WHERE id = $1", pid
+    )
+
+    await svc.reactivate_partner(pid, actor_user=admin)
+
+    row = await db_conn.fetchrow(
+        "SELECT onboarding_status, deactivated_at, welcome_email_sent_at "
+        "FROM partners WHERE id = $1",
+        pid,
+    )
+    assert row["onboarding_status"] == "active"
+    # deactivate records the deactivation in deactivated_at; reactivate clears it.
+    assert row["deactivated_at"] is None
+    assert row["welcome_email_sent_at"] == welcome_before
+
+    audit = await svc.list_audit(pid)
+    reactivated = [a for a in audit if a.action == "reactivated"]
+    assert len(reactivated) == 1
+    assert reactivated[0].actor_user_id == admin
+    assert reactivated[0].reason == "reactivated"
+
+    # Q31: reactivation never touches commissions or the email outbox.
+    assert (
+        await db_conn.fetchval(
+            "SELECT count(*) FROM partner_commissions WHERE partner_id = $1", pid
+        )
+        == 0
+    )
+    assert (
+        await db_conn.fetchval(
+            "SELECT count(*) FROM partner_email_outbox WHERE partner_id = $1", pid
+        )
+        == 0
+    )
+
+
+@pytest.mark.asyncio
+async def test_reactivate_partner_not_inactive_409(svc, user_factory, admin):
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q31b@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await svc.reactivate_partner(pid, actor_user=admin)
+    assert exc.value.status_code == 409
+    assert exc.value.detail == {"code": "partner_not_inactive"}
+
+    await svc.activate_partner(pid, actor_user=admin)
+    with pytest.raises(HTTPException) as exc2:
+        await svc.reactivate_partner(pid, actor_user=admin)
+    assert exc2.value.status_code == 409
+    assert exc2.value.detail == {"code": "partner_not_inactive"}
+
+
+@pytest.mark.asyncio
+async def test_reactivate_absent_partner_404(svc, admin):
+    with pytest.raises(HTTPException) as exc:
+        await svc.reactivate_partner(uuid4(), actor_user=admin)
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_reactivate_requires_admin_403(svc, user_factory, admin):
+    team = await user_factory(role="team")
+    pid = await svc.create_partner(
+        full_name="H",
+        email="q31c@d.io",
+        entity_type="individual",
+        created_by=admin,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await svc.reactivate_partner(pid, actor_user=team)
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_after_reactivate_a_frozen_commission_can_be_approved_and_paid(
+    svc, db_conn, partner_factory, commission_factory, admin
+):
+    # Q31 + Q7: while the partner is not 'active' the commission engine refuses
+    # approve/mark_paid; reactivation un-freezes them without approving anything
+    # by itself.
+    from backend.services.crm.partners.commission_engine import CommissionEngine
+
+    pid = uuid.UUID(int=(await partner_factory()).int)
+    cid = uuid.UUID(
+        int=(await commission_factory(partner_id=pid, withholding_category="exempt")).int
+    )
+    await db_conn.execute(
+        "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+        "WHERE id = $1",
+        cid,
+    )
+    engine = CommissionEngine(db_conn)
+
+    await svc.activate_partner(pid, actor_user=admin)
+    await svc.deactivate_partner(pid, actor_user=admin)
+    with pytest.raises(ValueError, match="partner_not_active"):
+        await engine.approve(cid, actor=admin)
+
+    await svc.reactivate_partner(pid, actor_user=admin)
+    await engine.approve(cid, actor=admin)
+    refreshed = await engine.repo.get_commission(cid)
+    assert refreshed is not None
+    assert refreshed.status == "approved"
+    await engine.mark_paid(cid, actor=admin, paid_via="BCA transfer", payment_reference="TX-Q31-1")
+    refreshed = await engine.repo.get_commission(cid)
+    assert refreshed is not None
+    assert refreshed.status == "paid"
+
+
+@pytest.mark.asyncio
 async def test_verify_partner_access_admin_always_allowed(svc, user_factory, partner_factory):
     admin = await user_factory(role="admin")
     # partner_factory returns a UUID
@@ -192,7 +343,7 @@ async def test_deactivate_partner_soft_delete_preserves_history(
 
 @pytest.mark.asyncio
 async def test_create_rejects_partner_with_internal_email(svc, user_factory):
-    """create_partner raises ConflictError (409) when email matches a team/admin user.
+    """create_partner raises ConflictError (409) when email matches an active staff member.
 
     CATA-5: user_factory uses @test.invalid domain so the row is cleaned up
     automatically by db_conn teardown.
@@ -309,7 +460,9 @@ async def test_update_partner_empties_every_field_that_can_be_empty(svc, user_fa
     assert {name: getattr(after, name) for name in can_be_emptied} == dict.fromkeys(can_be_emptied)
     assert after.full_name == "EmptyTest"
     updated = [entry for entry in await svc.list_audit(pid) if entry.action == "updated"]
-    assert updated and updated[-1].before_json["bank_account_number"] == "1234567890"
+    assert (
+        updated and updated[-1].before_json["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
+    )
     assert updated[-1].after_json["bank_account_number"] is None
 
 
@@ -345,7 +498,7 @@ async def test_update_partner_with_a_commission_value_writes_its_audit_row(svc, 
     assert len(updated) == 1
     assert Decimal(updated[0].before_json["default_commission_value"]) == Decimal("10")
     assert updated[0].after_json["default_commission_value"] == "12.5"
-    assert updated[0].before_json["bank_account_number"] == "1234567890"
+    assert updated[0].before_json["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
     assert updated[0].after_json["bank_account_number"] is None
 
 
@@ -389,3 +542,143 @@ async def test_update_partner_with_legacy_foreign_type_keeps_other_edits(
     )
     p = await svc.get_partner(legacy.id, actor_user=admin)
     assert p.entity_type == "individual"
+
+
+MASK = "\u2022\u2022\u2022\u2022"
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_masks_identifiers_but_the_row_keeps_them(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Mask Test",
+        email="mask@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="3171000000001111",
+        npwp="00.000.000.0-000.000",
+        bank_account_number="1234 5678 9012",
+        iban="ZZ00 0000 0000 4321",
+        ewallet_number="0811000000",
+        bank_account_holder="Zz Holder",
+        fiscal_address="Jl. Contoh 2",
+    )
+    new = {
+        "nik": "3171000000002222",
+        "npwp": "11.111.111.1-111.111",
+        "bank_account_number": "9999 8888 7777",
+        "iban": "ZZ11 1111 1111 8765",
+        "ewallet_number": "0822000000",
+        "bank_account_holder": "Yy Holder",
+        "fiscal_address": "Jl. Baru 9",
+        "full_name": "Mask Renamed",
+    }
+    await svc.update_partner(pid, actor_user=admin, actor_role="admin", **new)
+
+    row = await svc.get_partner(pid, actor_user=admin)
+    assert {k: getattr(row, k) for k in new} == new
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json["nik"] == MASK + "1111"
+    assert entry.after_json["nik"] == MASK + "2222"
+    assert entry.before_json["npwp"] == MASK + ".000"
+    assert entry.after_json["npwp"] == MASK + ".111"
+    assert entry.before_json["bank_account_number"] == MASK + "9012"
+    assert entry.after_json["bank_account_number"] == MASK + "7777"
+    assert entry.before_json["iban"] == MASK + "4321"
+    assert entry.after_json["iban"] == MASK + "8765"
+    assert entry.before_json["ewallet_number"] == MASK + "0000"
+    assert entry.after_json["ewallet_number"] == MASK + "0000"
+    for field in ("bank_account_holder", "fiscal_address"):
+        assert entry.before_json[field] == "[changed]"
+        assert entry.after_json[field] == "[changed]"
+    assert entry.before_json["full_name"] == "Mask Test"
+    assert entry.after_json["full_name"] == "Mask Renamed"
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_clear_stays_none_and_short_values_are_hidden(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Short Test",
+        email="short@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="1234",
+        iban="ZZ00 0000 0000 4321",
+    )
+    await svc.update_partner(pid, actor_user=admin, actor_role="admin", nik="5678", iban=None)
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json["nik"] == MASK
+    assert entry.after_json["nik"] == MASK
+    assert entry.before_json["iban"] == MASK + "4321"
+    assert entry.after_json["iban"] is None
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_omits_sensitive_fields_resent_unchanged(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Same Test",
+        email="same@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="3171000000001111",
+        bank_account_holder="Zz Holder",
+        fiscal_address="Jl. Contoh 2",
+        iban=None,
+    )
+    await svc.update_partner(
+        pid,
+        actor_user=admin,
+        actor_role="admin",
+        nik="3171000000001111",
+        bank_account_holder=" Zz Holder ",
+        fiscal_address="Jl. Contoh 2",
+        iban="",
+        full_name="Same Renamed",
+    )
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json == {"full_name": "Same Test"}
+    assert entry.after_json == {"full_name": "Same Renamed"}
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_marks_a_really_changed_holder(svc, user_factory):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Holder Test",
+        email="holder@example.test",
+        entity_type="individual",
+        created_by=admin,
+        bank_account_holder="Zz Holder",
+    )
+    await svc.update_partner(pid, actor_user=admin, actor_role="admin", bank_account_holder="Yy")
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json == {"bank_account_holder": "[changed]"}
+    assert entry.after_json == {"bank_account_holder": "[changed]"}
+
+
+@pytest.mark.asyncio
+async def test_update_partner_audit_mixed_edit_keeps_only_the_changed_sensitive_field(
+    svc, user_factory
+):
+    admin = await user_factory(role="admin")
+    pid = await svc.create_partner(
+        full_name="Mixed Test",
+        email="mixed@example.test",
+        entity_type="individual",
+        created_by=admin,
+        nik="3171000000001111",
+        bank_account_holder="Zz Holder",
+    )
+    await svc.update_partner(
+        pid,
+        actor_user=admin,
+        actor_role="admin",
+        nik="3171000000003333",
+        bank_account_holder="Zz Holder",
+        full_name="Mixed Renamed",
+    )
+    entry = [e for e in await svc.list_audit(pid) if e.action == "updated"][-1]
+    assert entry.before_json == {"nik": MASK + "1111", "full_name": "Mixed Test"}
+    assert entry.after_json == {"nik": MASK + "3333", "full_name": "Mixed Renamed"}

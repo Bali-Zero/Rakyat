@@ -33,7 +33,11 @@ double-create.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -41,7 +45,7 @@ from urllib.parse import urlsplit
 
 import asyncpg
 
-from backend.services.garuda_flow import pricing
+from backend.services.garuda_flow import civil_clock, pricing
 from backend.services.garuda_orders import idempotency, journal
 from backend.services.garuda_orders.errors import (
     CheckoutNotResumable,
@@ -69,6 +73,9 @@ from backend.services.payments.port import (
 
 logger = logging.getLogger(__name__)
 
+# The form `garuda_orders.order_id` accepts (migration 284 CHECK).
+_ORDER_ID_FORM = re.compile(r"[A-Za-z0-9_-]{16,128}")
+
 
 @dataclass(frozen=True, slots=True)
 class ExpiryOutcome:
@@ -88,6 +95,10 @@ class ExpiryOutcome:
 
 
 _CHECKOUT_TTL_MINUTES = 60
+
+# Grace after `checkout_expires_at` before a provider "no transaction exists" answer
+# (Snap 404) may expire an order: absorbs clock skew between this database and Midtrans.
+_PROVIDER_NOT_FOUND_GRACE_MINUTES = 5
 
 
 async def _quarantine(
@@ -281,20 +292,37 @@ class GarudaOrderRepository:
         callback as a duplicate (gate round 4). Quarantine rows
         live in their own namespace by construction.
         """
+        # ORDER ID: `order_id` here comes from a refused body, so it may name
+        # an order we do not have. `garuda_payment_inbox.order_id` is a FOREIGN
+        # KEY: storing an unknown id would raise, the route would answer 500 and
+        # the provider would retry a bounded number of times with nothing
+        # quarantined. The id is
+        # stored only when it names an existing order (same statement, so no
+        # check-then-write window); otherwise the column stays NULL and the
+        # reason is `unmatched_session` -- the vocabulary's "no garuda_orders
+        # row carries this" (migration 298). A value that is not in the form
+        # the orders table accepts is never sent to the driver.
+        lookup_id = (
+            order_id if isinstance(order_id, str) and _ORDER_ID_FORM.fullmatch(order_id) else None
+        )
         async with self._pool.acquire() as conn:
             await conn.execute(
                 """
                 INSERT INTO garuda_payment_inbox
                     (provider, provider_event_id, canonical_payload_sha256,
                      transition_id, outcome, quarantine_reason, order_id, processed_at)
-                VALUES ($1, $2, $3, $6, 'quarantined', $4, $5, statement_timestamp())
+                SELECT $1, $2, $3, $6, 'quarantined',
+                       CASE WHEN o.order_id IS NULL THEN 'unmatched_session' ELSE $4::text END,
+                       o.order_id, statement_timestamp()
+                  FROM (SELECT 1) AS one
+                  LEFT JOIN garuda_orders o ON o.order_id = $5::text
                 ON CONFLICT (provider, provider_event_id) DO NOTHING
                 """,
                 provider_name,
                 f"q:{canonical_payload_sha256.hex()}",
                 canonical_payload_sha256,
                 reason,
-                order_id,
+                lookup_id,
                 transition_id,
             )
 
@@ -305,6 +333,12 @@ class GarudaOrderRepository:
             )
 
     # ---- OP-00 + OP-01: createOrderFromCheck ---------------------------
+
+    def _require_checkout_provider(self, provider: PaymentProvider) -> None:
+        # A deployment may still have a sandbox adapter for reconciliation.
+        # Reading an existing order is safe. Invoking checkout is not.
+        if self._environment == "PRODUCTION" and getattr(provider, "mode", None) != "live":
+            raise PaymentProviderUnavailable("online checkout unavailable")
 
     async def create_order_and_checkout(
         self,
@@ -326,15 +360,13 @@ class GarudaOrderRepository:
         if not check.review_confirmed:
             raise OrderNotReady(result_id)
 
-        today = datetime.now(UTC).date()
         if not await self._active_order_policy_available():
             raise PersistencePolicyUnavailable("no active GARUDA_ORDER retention policy")
 
-        price_idr, price_key = pricing.price_for_case(check.case_type, today=today)
-        if price_idr is None or price_key is None:
-            raise PriceUnresolvable(check.case_type.value)
-
-        async with self._pool.acquire() as conn:
+        # The reservation, price check and binding commit together. A refused
+        # quote leaves the key free for a corrected request. All provider I/O
+        # stays outside this transaction.
+        async with self._pool.acquire() as conn, conn.transaction():
             outcome = await idempotency.reserve(
                 conn,
                 key_sha256=idempotency_key_sha256,
@@ -385,6 +417,14 @@ class GarudaOrderRepository:
                     # ref_live` and fall back to the same lookup-and-bind
                     # path as the `existing is not None` branch above,
                     # instead of letting the race surface as a 500.
+                    self._require_checkout_provider(self._provider)
+                    # A new order must match the amount the visitor reviewed.
+                    # Replays and existing orders keep their original price.
+                    price_idr, price_key = pricing.price_for_case(
+                        check.case_type, today=civil_clock.garuda_today()
+                    )
+                    if price_idr is None or price_key is None or price_idr != check.price_idr:
+                        raise PriceUnresolvable(check.case_type.value)
                     candidate_order_id = journal.new_opaque_id("ord")
                     try:
                         async with conn.transaction():
@@ -442,23 +482,55 @@ class GarudaOrderRepository:
                 "SELECT state, price_idr FROM garuda_orders WHERE order_id = $1",
                 order_id,
             )
+            if row is not None and row["state"] == OrderState.CREATED.value:
+                self._require_checkout_provider(self._provider)
         if row is None:  # pragma: no cover - defensive, cannot happen post-insert
             raise OrderNotFound(order_id)
 
-        if row["state"] == OrderState.CREATED.value:
-            try:
-                checkout = await self._provider.create_checkout_session(
-                    order_id=order_id,
-                    price_idr=row["price_idr"],
-                    idempotency_key=idempotency_key_sha256.hex(),
-                )
-            except Exception as exc:  # provider transport/HTTP errors
-                logger.warning(
-                    "garuda_orders: checkout session creation failed for %s: %s", order_id, exc
-                )
-                raise PaymentProviderUnavailable(order_id) from exc
+        # OP-00 is durable before any network I/O. Re-read the reservation
+        # and order under one order-scoped lock, including for fresh keys.
+        async with self._checkout_turn(order_id) as conn:
+            outcome = await idempotency.reserve(
+                conn,
+                key_sha256=idempotency_key_sha256,
+                payload_sha256=canonical_payload_sha256,
+            )
+            if outcome.replayed:
+                assert outcome.response_body is not None
+                return {**outcome.response_body, "checkout_url": None}, True
 
-            async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT state, price_idr FROM garuda_orders WHERE order_id = $1", order_id
+            )
+            if row is None or outcome.order_id != order_id:
+                raise OrderNotFound(order_id)
+            final_state = row["state"]
+            checkout_url = None
+            if final_state == OrderState.CREATED.value:
+                self._require_checkout_provider(self._provider)
+                # A lost HTTP reply can leave the provider ahead of us. Even
+                # a new browser key must retry with the original OP-00 key.
+                key = await conn.fetchval(
+                    """
+                    SELECT idempotency_key_digest FROM garuda_order_journal
+                     WHERE aggregate_type='order' AND aggregate_id=$1
+                       AND transition_id='OP-00' AND event_name='order.created'
+                    """,
+                    order_id,
+                )
+                if not key:
+                    raise PaymentProviderUnavailable("checkout identity unavailable")
+                try:
+                    async with asyncio.timeout(10):
+                        checkout = await self._provider.create_checkout_session(
+                            order_id=order_id,
+                            price_idr=row["price_idr"],
+                            idempotency_key=bytes(key).hex(),
+                        )
+                except Exception as exc:
+                    logger.warning("garuda_orders: checkout failed (%s)", type(exc).__name__)
+                    raise PaymentProviderUnavailable(order_id) from exc
+
                 updated = await conn.fetchrow(
                     """
                     UPDATE garuda_orders
@@ -489,40 +561,55 @@ class GarudaOrderRepository:
                         journal_event_id=event_id,
                         job_type="checkout_ready_email",
                     )
-            checkout_url = checkout.checkout_url
-            final_state = OrderState.AWAITING_PAYMENT.value
-        else:
-            # Resume path: `order_id` was bound to a previously-reserved
-            # idempotency key OR to a still-live order found by the
-            # result_id_ref lookup above. Either way it can be in ANY
-            # state by now -- a webhook may have advanced it past
-            # `awaiting_payment` while the original attempt was crashed or
-            # in flight. CORRECTED (gate finding): this used to hardcode
-            # `order_state: "awaiting_payment"` and always return a
-            # checkout_url regardless of the order's REAL state, so a
-            # customer whose order was already `paid` (or refunded/failed/
-            # expired) was told to pay again. Report the real state, and
-            # offer a checkout action ONLY while the order is genuinely
-            # still awaiting payment.
-            final_state = row["state"]
-            # CheckoutFlow goes to the tracker on resume. The provider URL
-            # is a capability available only on the initial checkout.
-            checkout_url = None
+                    checkout_url = checkout.checkout_url
+                    final_state = OrderState.AWAITING_PAYMENT.value
+                else:
+                    # A competing request advanced the order during the provider call.
+                    # Only the saved checkout can supply a link. Resume on the tracker.
+                    row = await conn.fetchrow(
+                        "SELECT state, price_idr FROM garuda_orders WHERE order_id = $1",
+                        order_id,
+                    )
+                    if row is None:
+                        raise OrderNotFound(order_id)
+                    checkout_url = None
+                    final_state = row["state"]
 
-        response_body = {
-            "order_id": order_id,
-            "order_state": final_state,
-            "price_idr": row["price_idr"],
-            "checkout_url": checkout_url,
-        }
-        async with self._pool.acquire() as conn:
+            response_body = {
+                "order_id": order_id,
+                "order_state": final_state,
+                "price_idr": row["price_idr"],
+                "checkout_url": checkout_url,
+            }
+            # Commit OP-01, its single notice and the capability-free replay
+            # together. Only the browser that won the CAS receives the URL.
             await idempotency.complete(
                 conn,
                 key_sha256=idempotency_key_sha256,
                 response_status=201,
                 response_body={**response_body, "checkout_url": None},
             )
-        return response_body, False
+            return response_body, False
+
+    @asynccontextmanager
+    async def _checkout_turn(self, order_id: str) -> AsyncIterator[asyncpg.Connection]:
+        """One bounded OP-01 at a time across workers, including under transaction pooling."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 12
+        while True:
+            async with self._pool.acquire() as conn, conn.transaction():
+                # A transaction-scoped advisory lock releases on cancellation
+                # or rollback. No order row lock spans the provider request.
+                if await conn.fetchval(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+                    f"garuda:checkout:{order_id}",
+                ):
+                    yield conn
+                    return
+            # A competing request never sleeps on a pool connection.
+            if loop.time() >= deadline:
+                raise PaymentProviderUnavailable("checkout is still in progress")
+            await asyncio.sleep(0.1)
 
     async def _active_order_policy_available(self) -> bool:
         async with self._pool.acquire() as conn:
@@ -572,6 +659,7 @@ class GarudaOrderRepository:
             # Midtrans: the Snap URL is not retrievable and an unused token
             # cannot be voided, so it can never be re-served safely.
             raise CheckoutNotResumable(order_id)
+        self._require_checkout_provider(provider)
         try:
             status = await resume(provider_session_id=row["provider_session_id"])
         except Exception as exc:  # provider transport/HTTP errors
@@ -899,7 +987,8 @@ class GarudaOrderRepository:
                 return "OP-09"
 
             order = await conn.fetchrow(
-                "SELECT order_id, state FROM garuda_orders WHERE provider_session_id = $1 FOR UPDATE",
+                "SELECT order_id, state, (checkout_expires_at > statement_timestamp()) AS checkout_open"
+                " FROM garuda_orders WHERE provider_session_id = $1 FOR UPDATE",
                 event.provider_session_id,
             )
             if order is None or order["state"] != OrderState.AWAITING_PAYMENT.value:
@@ -918,6 +1007,25 @@ class GarudaOrderRepository:
                 return "OP-F03"
 
             order_id = order["order_id"]
+            if event.attempt_only_while_checkout_open and order["checkout_open"]:
+                # A refused attempt (Midtrans `deny`) while the Snap session
+                # is still payable: the buyer can retry with another card,
+                # and a later settlement must PAY this order, not open an
+                # OP-F05 late case on a `failed` one. No state move, no
+                # customer e-mail, no page, and NO journal row: the journal
+                # vocabulary is closed (DB CHECK) and OP-07 means only the
+                # browser observation. The attempt is recorded by the
+                # committed inbox row alone, whose transition_id is NULL
+                # (it is not a transition). Expiry / cancel / settlement
+                # decide the order. Once `checkout_expires_at` has passed a
+                # deny is terminal as before.
+                await conn.execute(
+                    "UPDATE garuda_payment_inbox SET order_id = $2, transition_id = NULL, outcome = 'committed', processed_at = statement_timestamp() WHERE provider = $3 AND provider_event_id = $1",
+                    event.provider_event_id,
+                    order_id,
+                    pname,
+                )
+                return "ATTEMPT_DECLINED"
             await conn.execute(
                 "UPDATE garuda_orders SET state = 'failed' WHERE order_id = $1 AND state = 'awaiting_payment'",
                 order_id,
@@ -1048,7 +1156,10 @@ class GarudaOrderRepository:
         confirmation = await self.provider_for(
             await self.provider_name_for_order(order_id)
         ).confirm_no_successful_charge(provider_session_id=provider_session_id)
-        if not confirmation.confirmed_unpaid:
+        # A provider "no transaction exists" answer is unpaid only once the order's own
+        # recorded expiry (+ grace) has passed, judged in SQL on the database clock.
+        guarded = not confirmation.confirmed_unpaid and confirmation.unpaid_once_checkout_expired
+        if not confirmation.confirmed_unpaid and not guarded:
             late_case_opened = await self._open_late_case_from_reconciliation(
                 order_id=order_id,
                 provider_charge_id=confirmation.provider_charge_id,
@@ -1059,12 +1170,20 @@ class GarudaOrderRepository:
                 late_case_opened=late_case_opened,
             )
         async with self._pool.acquire() as conn, conn.transaction():
+            window_guard = (
+                f" AND checkout_expires_at IS NOT NULL AND checkout_expires_at < statement_timestamp() - interval '{_PROVIDER_NOT_FOUND_GRACE_MINUTES} minutes'"
+                if guarded
+                else ""
+            )
             updated = await conn.fetchrow(
-                "UPDATE garuda_orders SET state = 'expired' WHERE order_id = $1 AND state = 'awaiting_payment' RETURNING order_id",
+                "UPDATE garuda_orders SET state = 'expired' WHERE order_id = $1 AND state = 'awaiting_payment'"
+                + window_guard
+                + " RETURNING order_id",
                 order_id,
             )
             if updated is None:
-                # already moved on (webhook won the race) — not an error
+                # already moved on (webhook won the race), or still inside
+                # window + grace (next sweep asks again) — not an error
                 return ExpiryOutcome(expired=False, late_case_opened=False)
             event_id = await journal.append_event(
                 conn,
@@ -1347,8 +1466,8 @@ class GarudaOrderRepository:
                             # NOT customer-visible, and the detail carries no
                             # staff free text. `staff_reference` is a string a
                             # human types into `resolveLateOrder` and the router
-                            # validates only that it IS a string
-                            # (`garuda_orders_router.py`): no length, no
+                            # checks only its length and that it can
+                            # be stored (`garuda_orders_router.py`): no
                             # charset, and a gate probe showed what staff
                             # actually write there — a ticket id followed by a
                             # customer name and phone number. Copying that into

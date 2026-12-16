@@ -350,9 +350,17 @@ class ExtensionPolicy(BaseModel):
         if self.reason_code is not None:
             raise ValueError("VERIFIED extension policy must have reason_code=null")
         if self.allowed:
-            if self.maximum_extensions < 1 or self.days_per_extension is None:
+            # Two legal shapes. (a) a positive count AND a duration: the source states both.
+            # (b) count 0 AND duration null: the source says the permit can be extended and
+            # states neither how many times nor how long; no reader multiplies or divides with
+            # these values, they are displayed as they are. One number without the other is
+            # still refused, in both directions.
+            counted = self.maximum_extensions >= 1 and self.days_per_extension is not None
+            not_stated = self.maximum_extensions == 0 and self.days_per_extension is None
+            if not (counted or not_stated):
                 raise ValueError(
-                    "VERIFIED allowed extension policy requires a positive count and duration"
+                    "VERIFIED allowed extension policy requires a positive count and duration, "
+                    "or neither (extendable, count and length not stated)"
                 )
         elif self.maximum_extensions != 0 or self.days_per_extension is not None:
             raise ValueError(
@@ -1108,6 +1116,10 @@ _ANNUAL_FOREIGN_INCOME_ROLLOUT_DEFAULT: Final[UnknownFact] = UnknownFact(
     status="UNKNOWN", reason="NOT_ASKED"
 )
 
+_ELIGIBILITY_CONFIRMATION_NOT_ASKED: Final[UnknownFact] = UnknownFact(
+    status="UNKNOWN", reason="NOT_ASKED"
+)
+
 # Same rollout mechanism for the E28A own-shareholding Step A (2026-10-17).
 # The engine must accept ``investment.own_shareholding_idr`` (the applicant's
 # OWN shareholding value in the sponsoring company) before any pack rule or
@@ -1199,6 +1211,13 @@ class ApplicantFactsData(BaseModel):
     intent_stay_days: Annotated[NonNegativeIntegerFact, Field(alias="intent.stay_days")]
     intent_desired_entry_date: Annotated[DateFact, Field(alias="intent.desired_entry_date")]
     intent_entry_pattern: Annotated[EntryPatternFact, Field(alias="intent.entry_pattern")]
+    intent_preinvestment_survey: Annotated[
+        BooleanFact,
+        Field(
+            alias="intent.preinvestment_survey",
+            default_factory=_ELIGIBILITY_CONFIRMATION_NOT_ASKED.model_copy,
+        ),
+    ]
     intent_requested_product_code: Annotated[
         StringFact, Field(alias="intent.requested_product_code")
     ]
@@ -1229,6 +1248,13 @@ class ApplicantFactsData(BaseModel):
             default_factory=_ANNUAL_FOREIGN_INCOME_ROLLOUT_DEFAULT.model_copy,
         ),
     ]
+    work_foreign_employment_agreement_confirmed: Annotated[
+        BooleanFact,
+        Field(
+            alias="work.foreign_employment_agreement_confirmed",
+            default_factory=_ELIGIBILITY_CONFIRMATION_NOT_ASKED.model_copy,
+        ),
+    ]
     investment_pt_pma_committed: Annotated[BooleanFact, Field(alias="investment.pt_pma_committed")]
     investment_investment_capital_idr: Annotated[
         MoneyFact, Field(alias="investment.investment_capital_idr")
@@ -1237,9 +1263,7 @@ class ApplicantFactsData(BaseModel):
         MoneyFact, Field(alias="investment.paid_up_capital_idr")
     ]
     investment_proposed_role: Annotated[ProposedRoleFact, Field(alias="investment.proposed_role")]
-    investment_amount_usd: Annotated[
-        MoneyFact, Field(alias="investment.investment_amount_usd")
-    ]
+    investment_amount_usd: Annotated[MoneyFact, Field(alias="investment.investment_amount_usd")]
     # The five seq-21 investor-route qualification facts (2026-09-13,
     # W-VO-S21). Defaulted for the same rollout reason as ``sponsor_type``
     # below: no interview asks them yet, so an absent key must not 422 an
@@ -1304,6 +1328,13 @@ class ApplicantFactsData(BaseModel):
         CountrySetFact, Field(alias="family.sponsor_nationalities")
     ]
     family_sponsor_status_code: Annotated[StringFact, Field(alias="family.sponsor_status_code")]
+    family_sponsor_golden_visa_confirmed: Annotated[
+        BooleanFact,
+        Field(
+            alias="family.sponsor_golden_visa_confirmed",
+            default_factory=_ELIGIBILITY_CONFIRMATION_NOT_ASKED.model_copy,
+        ),
+    ]
     family_marriage_registered: Annotated[BooleanFact, Field(alias="family.marriage_registered")]
     family_sponsor_confirmed: Annotated[BooleanFact, Field(alias="family.sponsor_confirmed")]
     family_spouse_application_support_confirmed: Annotated[

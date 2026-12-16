@@ -2,7 +2,7 @@
 
 ``test_gold_coverage_floor.py`` proves the pack can support a product when
 every fact arrives. This file proves the opposite half, and it is the half
-the user lives in: replay the **183 real interview walks** — every distinct
+the user lives in: replay the **185 real interview walks** — every distinct
 path through ``flow.ts``'s two-arm spine and ``getCategoryQuestionIds``'
 eleven categories, each answered through the real ``fact-mapper.ts`` —
 against the highest signed PRODUCTION pack, and pin the outcome census.
@@ -654,6 +654,11 @@ WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[31] = WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[30
 # seq-32 moves no dead end: the D12 explorer boundary walks (stay 180 / 181) both end SUPPORTED.
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[32] = WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[31]
 WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[33] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[32])
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[34] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[33])
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[35] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[34])
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[36] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[35])
+# Seq-37 adds C12 candidates but does not create or cure a dead end.
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[37] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[36])
 #: PR-12: the three unsure work walks. Both questions ARE asked in each walk
 #: and the mapper refuses to certify "unsure" (`ANSWER_NEVER_CERTIFIED`), so
 #: the fact stays open; the sponsor-confirmation walk is the same shape as the
@@ -677,7 +682,9 @@ _PR12_UNSURE_SPONSOR_ROW = (
 #: an applicant under 18 (E31E child scope), the work branch never asks the family
 #: sponsor question, so the walk ends NEEDS_INPUT on a fact its own tile cannot supply
 #: (`QUESTION_NOT_IN_THIS_WALK`). Measured on seq-20..29; reported, not cured, here.
-_PR13_MINOR_WORK_ROW = (
+# The volunteer interview asks about an institutional sponsor. That answer does not
+# establish family sponsorship either. Its public ACTIVITY_BOUNDARY is pinned below.
+_FAMILY_SPONSOR_OUTSIDE_WALK = (
     DeadEnd(
         fact="family.sponsor_confirmed",
         source_question="family_sponsor_confirmed",
@@ -685,13 +692,17 @@ _PR13_MINOR_WORK_ROW = (
     ),
 )
 for _seq, _rows in WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE.items():
-    _rows["offshore/work/minor"] = _PR13_MINOR_WORK_ROW
+    _rows["offshore/work/minor"] = _FAMILY_SPONSOR_OUTSIDE_WALK
+    _rows["offshore/other/volunteer"] = _FAMILY_SPONSOR_OUTSIDE_WALK
     _rows["offshore/work/no_government_collaboration/payer_unsure"] = _PR12_UNSURE_PAYER_ROW
     _rows["offshore/work/no_government_collaboration/sponsor_confirmed_unsure"] = (
         _PR12_UNSURE_SPONSOR_ROW
     )
     if _seq == 20:
         _rows["offshore/work/payer_unsure"] = _PR12_UNSURE_PAYER_ROW
+# seq-38 moves sources and nothing else. Pinned above the lookup of the signed sequence, which
+# binds here, as are the two other seq-38 pins that a `.get(_SIGNED_SEQUENCE)` below reads.
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[38] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[37])
 WALK_DEAD_END_ALLOWLIST: dict[str, tuple[DeadEnd, ...]] = WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE.get(
     _SIGNED_SEQUENCE, {}
 )
@@ -772,7 +783,7 @@ _EXPECTED_OUTCOME_ON_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
     # sponsor; the explorer who converts onshore with no sponsor and no
     # investor route ends on the named cause `D12_NOT_CONVERTIBLE`, never on
     # a question.
-    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("C2",)),
+    "offshore/business/exploring": ("NEEDS_INPUT", ()),
     "offshore/business/exploring/offshore_application": ("SUPPORTED_CANDIDATES", ("C2", "D12")),
     "offshore/business/exploring/offshore_application/sponsor_no": (
         "SUPPORTED_CANDIDATES",
@@ -1180,7 +1191,7 @@ _EXPECTED_OUTCOME_ON_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
 #: the uncertified E23 sponsor answer and is now answered by E33B, whose
 #: government-collaboration question the walk's NONE sponsor now asks.
 _SEQ21_OUTCOME_CHANGES: dict[str, tuple[str, tuple[str, ...]]] = {
-    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F")),
+    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("E28B", "E28D", "E28F")),
     "offshore/invest/capital_market": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F")),
     "offshore/invest/capital_market/capital_market_only": ("SUPPORTED_CANDIDATES", ("C2", "E28C")),
     "offshore/invest/family": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F")),
@@ -1408,7 +1419,7 @@ _SEQ32_OUTCOME_CHANGES: dict[str, tuple[str, tuple[str, ...]]] = {
         "SUPPORTED_CANDIDATES",
         ("C2", "D12"),
     ),
-    "offshore/business/exploring/offshore_application/stay_181": (
+    "offshore/business/exploring/offshore_application/stay_361": (
         "SUPPORTED_CANDIDATES",
         ("E28B", "E28D", "E28F"),
     ),
@@ -1462,8 +1473,8 @@ _PR12_WORK_OUTCOMES_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
 #: `other_purpose` answers no walk gave. Every row is the engine's own replay on
 #: seq-20..29, then read against the rule it exercises: A1 (SG, <= 30), B1 (<= 60),
 #: C1 (<= 180), D2 (<= 180), D1 (MULTIPLE, <= 180), C6 (OTHER, <= 180), D12 (<= 360 up to
-#: seq-31, <= 180 from seq-32; the explorer walks sit at 180/181 since seq-32).
-#: Only the explorer's 181-day walk differs by sequence: seq-20 has no investor
+#: seq-31, <= 180 from seq-32; the current explorer walks cover the original 180 and the out-of-range 361 days).
+#: Only the explorer's 361-day walk differs by sequence: seq-20 has no investor
 #: route question, seq-21+ names the E28 products. The six `other_purpose` walks
 #: and the two non-meeting `business_activity` walks raise ACTIVITY_BOUNDARY, so
 #: they are engine-supported and funnel-held (see the flag table).
@@ -1488,21 +1499,21 @@ _T06_VISIT_OUTCOMES: dict[str, tuple[str, tuple[str, ...]]] = {
         "SUPPORTED_CANDIDATES",
         ("C2", "D12"),
     ),
-    "offshore/business/exploring/offshore_application/stay_181": (
+    "offshore/business/exploring/offshore_application/stay_361": (
         "SUPPORTED_CANDIDATES",
-        ("D12", "E28B", "E28D", "E28F"),
+        ("E28B", "E28D", "E28F"),
     ),
     "offshore/other/transit/multiple": ("SUPPORTED_CANDIDATES", ("D1",)),
     "offshore/other/medical/stay_180": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/medical/stay_181": ("NO_SUPPORTED_PATH", ()),
-    "offshore/other/volunteer": ("SUPPORTED_CANDIDATES", ("C6",)),
+    "offshore/other/volunteer": ("NEEDS_INPUT", ()),
     "offshore/other/religious": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/arts_sport": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/journalism": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/crew": ("SUPPORTED_CANDIDATES", ("C6",)),
     "offshore/other/other": ("SUPPORTED_CANDIDATES", ("C6",)),
 }
-_T06_EXPLORER_361 = "offshore/business/exploring/offshore_application/stay_181"
+_T06_EXPLORER_361 = "offshore/business/exploring/offshore_application/stay_361"
 _T06_EXPLORER_361_SEQ20_REASONS = ("E28A_PAID_CAPITAL_BELOW_MIN", "E28A_TOTAL_INVESTMENT_BELOW_MIN")
 #: The stay and nationality each boundary walk is NAMED for, read back from the
 #: committed fixture: a regenerated corpus that moved a witness off its bound
@@ -1520,16 +1531,16 @@ _T06_BOUNDS: dict[str, tuple[int, tuple[str, ...]]] = {
     "offshore/business/no_local_compensation/stay_180": (180, ("IT",)),
     "offshore/business/no_local_compensation/stay_181": (181, ("IT",)),
     "offshore/business/exploring/offshore_application/stay_180": (180, ("IT",)),
-    "offshore/business/exploring/offshore_application/stay_181": (181, ("IT",)),
+    "offshore/business/exploring/offshore_application/stay_361": (361, ("IT",)),
     "offshore/other/medical/stay_180": (180, ("IT",)),
     "offshore/other/medical/stay_181": (181, ("IT",)),
 }
 _T06_VISIT_OUTCOMES_SEQ20: dict[str, tuple[str, tuple[str, ...]]] = {
     **_T06_VISIT_OUTCOMES,
-    _T06_EXPLORER_361: ("SUPPORTED_CANDIDATES", ("D12",)),
+    _T06_EXPLORER_361: ("NO_SUPPORTED_PATH", ()),
 }
 #: Seq-32 moves 7 of the T06 walks (the 5 single-entry business visitors swap D2 for C2, the
-#: `/multiple` one gains C2, the 181-day explorer loses D12 to the 180-day bound); the other 20
+#: `/multiple` one gains C2, the 361-day explorer remains outside D12); the other 20
 #: keep the table above.  Sourced from `_SEQ32_OUTCOME_CHANGES` so the two cannot disagree.
 _T06_VISIT_OUTCOMES_SEQ32: dict[str, tuple[str, tuple[str, ...]]] = {
     label: _SEQ32_OUTCOME_CHANGES.get(label, row) for label, row in _T06_VISIT_OUTCOMES.items()
@@ -1541,6 +1552,7 @@ _T06_C6_WALKS = tuple(
 )
 _T06_FLAGGED_WALKS = (
     *_T06_C6_WALKS,
+    "offshore/other/volunteer",
     "offshore/other/medical/stay_181",
     "offshore/business/training/no_local_compensation",
     "offshore/business/other/no_local_compensation",
@@ -1631,9 +1643,21 @@ def _pr13_outcomes(sequence: int) -> dict[str, tuple[str, tuple[str, ...]]]:
 # `test_retirement_walks_replay_to_their_pins_on_every_pinned_sequence` and
 # `test_the_e23_work_walks_replay_to_their_pins_on_every_pinned_sequence` re-measure
 # them (and the full state census) on each pinned sequence that has a source pack.
+# Only the five offshore survey walks differ from the signed sequence 36.
+_SEQ37_SURVEY_OUTCOMES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("E28B", "E28D", "E28F")),
+    "offshore/business/exploring/offshore_application": ("SUPPORTED_CANDIDATES", ("C12", "D12")),
+    "offshore/business/exploring/offshore_application/sponsor_no": ("SUPPORTED_CANDIDATES", ("D12",)),
+    "offshore/business/exploring/offshore_application/stay_180": ("SUPPORTED_CANDIDATES", ("D12",)),
+    "offshore/business/exploring/sponsor_no/no_route": ("NO_SUPPORTED_PATH", ()),
+}
+
+
 def _t06_visit_outcomes(sequence: int) -> dict[str, tuple[str, tuple[str, ...]]]:
     if sequence == 20:
         return _T06_VISIT_OUTCOMES_SEQ20
+    if sequence >= 37:
+        return {key: _SEQ37_SURVEY_OUTCOMES.get(key, value) for key, value in _T06_VISIT_OUTCOMES_SEQ32.items()}
     return _T06_VISIT_OUTCOMES_SEQ32 if sequence >= 32 else _T06_VISIT_OUTCOMES
 
 
@@ -1643,6 +1667,18 @@ EXPECTED_OUTCOME_BY_SEQUENCE[33] = {
     # conversion walks, so seq-33's `hf.visit.not-e28a-conversion` excludes C2.
     "onshore/invest": ("SUPPORTED_CANDIDATES", ("E28B", "E28D", "E28F")),
 }
+# Seq-34 re-attests the official sources and preserves every decision rule.
+EXPECTED_OUTCOME_BY_SEQUENCE[34] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[33])
+# All 183 confirmed interviews preserve the sequence 34 decision, candidates and reasons.
+EXPECTED_OUTCOME_BY_SEQUENCE[35] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[34])
+EXPECTED_OUTCOME_BY_SEQUENCE[36] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[35])
+EXPECTED_OUTCOME_BY_SEQUENCE[37] = {**EXPECTED_OUTCOME_BY_SEQUENCE[36], **_SEQ37_SURVEY_OUTCOMES}
+# seq-38 moves the official sources to their new addresses and touches no rule condition and
+# no product: every walk must end exactly as on seq-37.
+EXPECTED_OUTCOME_BY_SEQUENCE[38] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[37])
+# seq-39 adds Guinea to the calling visa predicate (no walk names GN) and states three extension
+# policies (no decision reads them): every walk ends exactly as on seq-38.
+EXPECTED_OUTCOME_BY_SEQUENCE[39] = dict(EXPECTED_OUTCOME_BY_SEQUENCE[38])
 
 EXPECTED_OUTCOME_BY_SEQUENCE = {
     _seq: {
@@ -1651,6 +1687,11 @@ EXPECTED_OUTCOME_BY_SEQUENCE = {
         **(_PR12_WORK_OUTCOMES_SEQ20 if _seq == 20 else _PR12_WORK_OUTCOMES),
         **_t06_visit_outcomes(_seq),
         **_pr13_outcomes(_seq),
+        # Seq-32 broadened C2 eligibility, including the conflicting-guarantor walk.
+        **({"offshore/business/exploring": ("SUPPORTED_CANDIDATES", ("C2", "E28B", "E28D", "E28F"))} if 32 <= _seq <= 36 else {}),
+        # Measured on every repository pack from sequence 20 through 37.
+        "offshore/business/exploring_meetings/single": ("SUPPORTED_CANDIDATES", ("C2",)),
+        "offshore/family/visit_without_sponsor": ("SUPPORTED_CANDIDATES", ("C1",)),
     }
     for _seq, _pins in EXPECTED_OUTCOME_BY_SEQUENCE.items()
 }
@@ -1690,6 +1731,7 @@ _REMOTE_NO_PATH: ReasonPin = (
     (),
 )
 _EXPECTED_REASONS_ON_SEQ27: dict[str, ReasonPin] = {
+    "offshore/other/volunteer": ((), ()),
     "offshore/business": _BUSINESS_NO_PATH,
     "onshore/business": _BUSINESS_NO_PATH,
     "offshore/business/exploring/sponsor_no/no_route": (("D12_NOT_CONVERTIBLE",), ()),
@@ -1794,7 +1836,16 @@ EXPECTED_REASONS_BY_SEQUENCE: dict[int, dict[str, ReasonPin]] = {
     31: _EXPECTED_REASONS_ON_SEQ31,
     32: _EXPECTED_REASONS_ON_SEQ32,
     33: dict(_EXPECTED_REASONS_ON_SEQ32),
+    34: dict(_EXPECTED_REASONS_ON_SEQ32),
+    35: dict(_EXPECTED_REASONS_ON_SEQ32),
+    36: dict(_EXPECTED_REASONS_ON_SEQ32),
+    # Seq-37 also names the conversion dead end for a survey without a guarantor.
+    37: dict(_EXPECTED_REASONS_ON_SEQ32),
 }
+EXPECTED_REASONS_BY_SEQUENCE[37]["offshore/business/exploring/sponsor_no/no_route"] = (
+    ("C12_GUARANTOR_REQUIRED", "C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE", "D12_NOT_CONVERTIBLE"), (),
+)
+EXPECTED_REASONS_BY_SEQUENCE[38] = dict(EXPECTED_REASONS_BY_SEQUENCE[37])
 EXPECTED_REASONS: dict[str, ReasonPin] = EXPECTED_REASONS_BY_SEQUENCE.get(_SIGNED_SEQUENCE, {})
 
 #: The seven walks a disclosure flag rewrites at FUNNEL level (engine
@@ -1935,6 +1986,9 @@ EXPECTED_STATE_CENSUS_BY_SEQUENCE[32] = {
 _T06_STATE_DELTA = Counter(state for state, _candidates in _T06_VISIT_OUTCOMES.values())
 _T06_STATE_DELTA_SEQ20 = Counter(state for state, _c in _T06_VISIT_OUTCOMES_SEQ20.values())
 EXPECTED_STATE_CENSUS_BY_SEQUENCE[33] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[32])
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[34] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[33])
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[35] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[34])
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[36] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[35])
 
 EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
     _seq: {
@@ -1965,6 +2019,23 @@ EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
 EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
     _seq: {**_census, "SUPPORTED_CANDIDATES": _census["SUPPORTED_CANDIDATES"] + 1}
     for _seq, _census in EXPECTED_STATE_CENSUS_BY_SEQUENCE.items()
+}
+# Without a sponsor, a visitor seeking conversion can have no eligible survey route.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[37] = {
+    **EXPECTED_STATE_CENSUS_BY_SEQUENCE[36],
+    "NO_SUPPORTED_PATH": EXPECTED_STATE_CENSUS_BY_SEQUENCE[36]["NO_SUPPORTED_PATH"] + 1,
+    "SUPPORTED_CANDIDATES": EXPECTED_STATE_CENSUS_BY_SEQUENCE[36]["SUPPORTED_CANDIDATES"] - 1,
+}
+# The default explorer reports a conflicting guarantor, which seq-20 needs resolved.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[20] = {
+    **EXPECTED_STATE_CENSUS_BY_SEQUENCE[20],
+    "NEEDS_INPUT": EXPECTED_STATE_CENSUS_BY_SEQUENCE[20]["NEEDS_INPUT"] + 1,
+    "SUPPORTED_CANDIDATES": EXPECTED_STATE_CENSUS_BY_SEQUENCE[20]["SUPPORTED_CANDIDATES"] - 1,
+}
+# The mixed-purpose meeting and unsponsored family visit are supported on each pack.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE = {
+    seq: {**row, "SUPPORTED_CANDIDATES": row["SUPPORTED_CANDIDATES"] + 2}
+    for seq, row in EXPECTED_STATE_CENSUS_BY_SEQUENCE.items()
 }
 
 #: Which fact blocks how many walks — the §2.2 table, EMPTY between PR-3 and
@@ -2020,6 +2091,10 @@ EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[32] = EXPECTED_DEAD_END_FACT_CENSUS_BY
 # their own answered question refuses to certify (seq-20 also holds the old
 # `offshore/other/paid/sponsor_unsure` row on the sponsor fact).
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[33] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[32])
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[34] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[33])
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[35] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[34])
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[36] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[35])
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[37] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[36])
 
 EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE = {
     _seq: {
@@ -2029,11 +2104,12 @@ EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE = {
             "work.indonesian_work_sponsor_confirmed", 0
         )
         + 1,
-        # PR-13: the employment-tile minor blocks on the family sponsor fact on every sequence.
-        "family.sponsor_confirmed": _facts.get("family.sponsor_confirmed", 0) + 1,
+        # Both the employment-tile minor and the volunteer omit family sponsorship.
+        "family.sponsor_confirmed": _facts.get("family.sponsor_confirmed", 0) + 2,
     }
     for _seq, _facts in EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE.items()
 }
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[38] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[37])
 EXPECTED_DEAD_END_FACT_CENSUS: dict[str, int] = EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE.get(
     _SIGNED_SEQUENCE, {}
 )
@@ -2086,11 +2162,21 @@ EXPECTED_DEAD_END_FACT_CENSUS: dict[str, int] = EXPECTED_DEAD_END_FACT_CENSUS_BY
 #:     `mapDisclosedReviewFlags`'s own output on the regenerated fixtures,
 #:     never hand-copied.
 EXPECTED_DISCLOSED_REVIEW_FLAGS: dict[str, tuple[str, ...]] = {
-    "offshore/invest/family": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/merit": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/merit/currency_usd": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/undecided": ("ACTIVITY_BOUNDARY",),
-    "offshore/invest/undecided/currency_still_unsure": ("ACTIVITY_BOUNDARY",),
+    # W-VO-Q: a newly asked company-role question preserves these legacy
+    # scenarios' unknown role as an explicit uncertainty. `NOT_CERTAIN` is a
+    # non-holding informational flag: the public outcome remains the existing
+    # ACTIVITY_BOUNDARY no-path result.
+    "offshore/invest/family": ("ACTIVITY_BOUNDARY", "NOT_CERTAIN"),
+    "offshore/invest/merit": ("ACTIVITY_BOUNDARY", "NOT_CERTAIN"),
+    "offshore/invest/merit/currency_usd": (
+        "ACTIVITY_BOUNDARY",
+        "NOT_CERTAIN",
+    ),
+    "offshore/invest/undecided": ("ACTIVITY_BOUNDARY", "NOT_CERTAIN"),
+    "offshore/invest/undecided/currency_still_unsure": (
+        "ACTIVITY_BOUNDARY",
+        "NOT_CERTAIN",
+    ),
     "offshore/other/no_paid_activity/medical": ("ACTIVITY_BOUNDARY",),
     "offshore/other/paid/sponsor_unsure": ("NOT_CERTAIN",),
     "offshore/work/sponsor_unsure": ("NOT_CERTAIN",),
@@ -2188,6 +2274,21 @@ STUDIO_HELD_WALKS_BY_SEQUENCE[30] = STUDIO_HELD_WALKS_BY_SEQUENCE[29]
 STUDIO_HELD_WALKS_BY_SEQUENCE[31] = STUDIO_HELD_WALKS_BY_SEQUENCE[30]
 STUDIO_HELD_WALKS_BY_SEQUENCE[32] = STUDIO_HELD_WALKS_BY_SEQUENCE[31]
 STUDIO_HELD_WALKS_BY_SEQUENCE[33] = STUDIO_HELD_WALKS_BY_SEQUENCE[32]
+STUDIO_HELD_WALKS_BY_SEQUENCE[34] = STUDIO_HELD_WALKS_BY_SEQUENCE[33]
+STUDIO_HELD_WALKS_BY_SEQUENCE[35] = STUDIO_HELD_WALKS_BY_SEQUENCE[34]
+STUDIO_HELD_WALKS_BY_SEQUENCE[36] = STUDIO_HELD_WALKS_BY_SEQUENCE[35]
+STUDIO_HELD_WALKS_BY_SEQUENCE[37] = STUDIO_HELD_WALKS_BY_SEQUENCE[36]
+
+# seq-38 moves sources and nothing else (see its EXPECTED_OUTCOME pin): every other pin of 37 holds.
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[38] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[37])
+STUDIO_HELD_WALKS_BY_SEQUENCE[38] = STUDIO_HELD_WALKS_BY_SEQUENCE[37]
+
+# seq-39: same reading as its EXPECTED_OUTCOME pin; every other pin of 38 holds.
+WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[39] = dict(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[38])
+EXPECTED_REASONS_BY_SEQUENCE[39] = dict(EXPECTED_REASONS_BY_SEQUENCE[38])
+EXPECTED_STATE_CENSUS_BY_SEQUENCE[39] = dict(EXPECTED_STATE_CENSUS_BY_SEQUENCE[38])
+EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[39] = dict(EXPECTED_DEAD_END_FACT_CENSUS_BY_SEQUENCE[38])
+STUDIO_HELD_WALKS_BY_SEQUENCE[39] = STUDIO_HELD_WALKS_BY_SEQUENCE[38]
 STUDIO_HELD_WALKS: frozenset[str] = STUDIO_HELD_WALKS_BY_SEQUENCE.get(_SIGNED_SEQUENCE, frozenset())
 STUDIO_REVIEW_REASON = "SECOND_HOME_BELOW_THRESHOLD_STUDIO"
 
@@ -2370,6 +2471,25 @@ def _load_walks() -> dict[str, dict[str, Any]]:
         )
         walks[label] = spec
     return walks
+
+
+def test_unsponsored_visit_shortcut_matches_the_signed_stay_boundary(
+    walks: dict[str, dict[str, Any]],
+) -> None:
+    """Probe what the engine needs if the UI skips the family questions."""
+    label = "offshore/family/visit_without_sponsor"
+    facts = walks[label]["overrides"]
+    for days in (180, 181):
+        stay = {**facts["intent.stay_days"], "value": days}
+        result = _evaluate({**facts, "intent.stay_days": stay}, label, as_of=_AS_OF)["actual"]
+        if days == 180:
+            assert result["candidates"] == ["C1"]
+        else:
+            assert result["state"] == "NEEDS_INPUT"
+            assert set(result["missing_facts"]) == {
+                "family.relation_to_sponsor",
+                "family.sponsor_nationalities",
+            }
 
 
 def _evaluate_walks(walks: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -3156,7 +3276,7 @@ def test_corpus_has_the_expected_real_interview_walks(walks: dict[str, dict[str,
     `offshore/study/undergraduate/education_sponsor`, the walk that keeps E30B reachable
     once VOCATIONAL leaves its level band.  It answers like the vocational walk up to seq-31."""
 
-    assert len(walks) == 183, f"expected 183 interview walks, found {len(walks)}"
+    assert len(walks) == 185, f"expected 185 interview walks, found {len(walks)}"
     assert sorted(walks) == sorted(EXPECTED_OUTCOME), "corpus and EXPECTED_OUTCOME disagree"
     for label, spec in walks.items():
         assert spec["asked"], f"{label}: walk carries no asked-question history"
@@ -3166,6 +3286,17 @@ def test_corpus_has_the_expected_real_interview_walks(walks: dict[str, dict[str,
 def test_every_walk_ends_in_its_pinned_outcome(outcomes: dict[str, dict[str, Any]]) -> None:
     violations = _outcome_violations(outcomes)
     assert not violations, "interview-walk outcomes moved:\n  " + "\n  ".join(violations)
+
+
+def test_volunteer_institution_does_not_establish_a_family_sponsor(
+    outcomes: dict[str, dict[str, Any]], flagged_outcomes: dict[str, dict[str, Any]],
+) -> None:
+    label = "offshore/other/volunteer"
+    assert outcomes[label]["missing_facts"] == ["family.sponsor_confirmed"]
+    public = flagged_outcomes[label]
+    assert public["state"] == "NO_SUPPORTED_PATH"
+    assert public["candidates"] == []
+    assert public["no_path_reason_codes"] == ["DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH"]
 
 
 def test_every_non_supported_walk_ends_in_its_pinned_reasons(
@@ -3383,6 +3514,7 @@ def test_the_census_pins_the_signed_sequence() -> None:
         | set(_PR12_WORK_OUTCOMES)
         | set(_T06_VISIT_OUTCOMES)
         | set(_PR13_GLOBAL_FILTER_ROWS)
+        | {"offshore/business/exploring_meetings/single", "offshore/family/visit_without_sponsor"}
     )
     for sequence, pins in EXPECTED_OUTCOME_BY_SEQUENCE.items():
         expected_labels = common_labels | ({_SEQ28_E33G_59999_WALK} if sequence >= 28 else set())
@@ -3639,7 +3771,7 @@ def test_the_t06_visit_walks_replay_to_their_pins_on_every_pinned_sequence(
     pack (seq-20..29), never trusted from the signed sequence's table alone, and
     every no-path walk must name its measured cause on EVERY sequence: seq-20..27
     share the seq-27 table (measured, not assumed), seq-28..29 their own, and the
-    stay-181 explorer on seq-20 names the two E28A capital causes."""
+    stay-361 explorer on seq-20 names the two E28A capital causes."""
 
     path = PACKS_DIR / f"rulepack-prod-{sequence:03d}.source.json"
     replayed = _outcomes_on(walks, _pack_from_source(path))
@@ -4001,7 +4133,7 @@ def test_allowlist_has_exactly_the_two_pr_d3_rows() -> None:
         "offshore/work/no_government_collaboration/payer_unsure",
         "offshore/work/no_government_collaboration/sponsor_confirmed_unsure",
     }
-    pr12 = pr12 | {"offshore/work/minor"}  # PR-13: the employment-tile minor, every sequence
+    pr12 = pr12 | {"offshore/work/minor", "offshore/other/volunteer"}
     assert set(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[20]) == pr12 | {
         "offshore/work/payer_unsure",
         "offshore/other/paid/sponsor_unsure",
@@ -4014,7 +4146,7 @@ def test_allowlist_has_exactly_the_two_pr_d3_rows() -> None:
         "offshore/retirement/undecided/age64/still_unsure",
     }
     assert WALK_DEAD_END_ALLOWLIST is WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[_SIGNED_SEQUENCE]
-    assert len(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[20]) == 6
+    assert len(WALK_DEAD_END_ALLOWLIST_BY_SEQUENCE[20]) == 7
 
 
 def _unaskable_violations(
@@ -4654,14 +4786,18 @@ def test_every_disclosure_flag_reports_the_walks_it_rewrites(
         for label, before, after in rows:
             walk_flags = EXPECTED_DISCLOSED_REVIEW_FLAGS[label]
             co_held = bool(set(walk_flags) & _HOLDING_DISCLOSED_FLAG_NAMES)
+            # A conditioning flag can coexist with a dead-end flag. The
+            # latter, not the conditioning flag, rewrites the candidate set.
+            co_dead_end = bool(set(walk_flags) & _DEAD_END_DISCLOSED_FLAG_NAMES)
             assert (
                 outcomes[label]["candidates"] == flagged_outcomes[label]["candidates"]
                 or holds
                 or dead_ends
                 or co_held
+                or co_dead_end
             ), (
-                f"{label}: {flag} changed the candidate set — a conditioning "
-                "flag can never create, reorder or remove a candidate"
+                f"{label}: {flag} changed the candidate set without a holding "
+                "or dead-end co-flag"
             )
             if holds:
                 review_code = EXPECTED_REVIEW_REASON_FOR_HOLDING_FLAG[flag]
@@ -4704,6 +4840,11 @@ def test_every_disclosure_flag_reports_the_walks_it_rewrites(
                         f"{label}: co-discloses a holding flag alongside {flag}, "
                         f"but funnel state is {after}"
                     )
+                elif co_dead_end:
+                    assert after == "NO_SUPPORTED_PATH", (
+                        f"{label}: co-discloses a dead-end flag alongside {flag}, "
+                        f"but funnel state is {after}"
+                    )
                 else:
                     assert after == before, (
                         f"{label}: raises {flag}, a non-holding flag, but the funnel "
@@ -4721,7 +4862,10 @@ def test_every_disclosure_flag_reports_the_walks_it_rewrites(
     assert {flag: len(rows) for flag, rows in per_flag.items()} == {
         # T06: +10 undecidable-purpose walks; PR-13: +1 (the paid `other` medical walk)
         "ACTIVITY_BOUNDARY": 6 + len(_T06_FLAGGED_WALKS) + 1,
-        "NOT_CERTAIN": 5,  # PR-12: +3 unsure work-tile walks
+        # W-VO-Q: +5 legacy investment walks now state their newly asked role
+        # is uncertain; ACTIVITY_BOUNDARY, not NOT_CERTAIN, supplies their
+        # no-path rewrite.
+        "NOT_CERTAIN": 10,
         # A4 (mission VISA-ORACLE-DW-20260919): one walk each, the nine
         # conditioning items on `offshore/tourism/disclosed_conditions` plus
         # the two single-item walks.
@@ -4984,14 +5128,8 @@ def test_every_support_bearing_product_is_named_by_some_walk(
     )
 
 
-#: The candidate pack's catalogue: 38 product codes, unchanged since seq-20.
-#: Measured 2026-09-14 on rulepack-prod-021.source.json when seq-21 was the
-#: candidate; re-measured 2026-09-16 on rulepack-prod-022.source.json, the
-#: candidate today (seq-21 was signed but stopped before activation and
-#: never entered this repo — see `fold_pack_seq22.py`) — same count, every
-#: code still carrying a SUPPORT rule once the nine seq-21/seq-22 products
-#: are in force.
-CANDIDATE_CATALOGUE_SIZE = 38
+#: Sequence 37 adds the single-entry C12 to the 38 products in signed sequence 36.
+CANDIDATE_CATALOGUE_SIZE = 39
 
 
 def test_every_support_bearing_product_of_the_candidate_pack_is_named_by_some_walk(
@@ -5093,6 +5231,7 @@ def test_every_product_the_candidate_pack_adds_is_named_to_the_applicant(
     because the signed products' public reach is already pinned walk by walk
     in EXPECTED_OUTCOME and E31E's minor-privacy hold is by design."""
 
+    assert "offshore/business/exploring/offshore_application" in candidate_funnel_named["C12"]
     assert set(SEQ21_ADDED_PRODUCTS) <= set(candidate_engine_named)
     unseen = sorted(set(SEQ21_ADDED_PRODUCTS) - set(candidate_funnel_named))
     assert not unseen, (

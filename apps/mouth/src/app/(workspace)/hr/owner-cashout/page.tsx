@@ -50,13 +50,6 @@ import { OwnerCashoutRefreshButton } from "@/components/hr/OwnerCashoutRefreshBu
 import { Money } from "@balizero/core";
 import { useOwnerGate } from "@/lib/auth/use-owner-gate";
 
-function formatShort(v: number): string {
-  if (v >= 1_000_000_000) return `${(v / 1_000_000_000).toFixed(1)}B`;
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
-  if (v >= 1_000) return `${(v / 1_000).toFixed(0)}K`;
-  return String(v);
-}
-
 /** Dashboard panel recipe — mirrors the day/dark-aware Kita surfaces. */
 const PANEL: React.CSSProperties = {
   background: "var(--bz-card)",

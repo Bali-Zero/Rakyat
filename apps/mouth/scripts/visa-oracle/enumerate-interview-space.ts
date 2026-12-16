@@ -111,6 +111,8 @@ import {
 } from "../../src/app/(visa-oracle)/visa-oracle/_lib/tree";
 import {
   conflictingQuestionId,
+  excludesOrdinaryFamilyPermit,
+  isFamilyReunificationBasis,
   computeNextNode,
   type OracleNode,
 } from "../../src/app/(visa-oracle)/visa-oracle/_lib/flow";
@@ -158,6 +160,7 @@ export const REPRESENTATIVE_VALUES: Readonly<
 > = {
   // Gates `birth_date` — `flow.ts` asks guardian consent below 18.
   birth_date: ["1990-01-01", "2015-01-01"],
+  remote_employer_country: ["US", "ID"],
   investment_paid_up_capital_idr: ["2500000000", "2499999999"],
   investment_own_shareholding_idr: ["10000000000", "9999999999"],
   // Gates `renewal_paid` — `flow.ts`'s `shouldAskRenewalPaid`:
@@ -172,7 +175,7 @@ export const REPRESENTATIVE_VALUES: Readonly<
   // default ("2026-12-31", in neither arm of this table).
   permit_expiry: ["2099-12-31", "2020-01-01"],
   // Gates the business-explorer investor sub-branch — `flow.ts`'s
-  // `businessExplorerQuestionIds`: `Number(stay_days) > D12_MAX_STAY_DAYS` (180 since seq-32).
+  // These values straddle both the family visit (180) and D12 (360) bounds.
   stay_days: ["121", "361"],
   // Gates the family-reunification permit-code sub-branch — `flow.ts`'s
   // `familyQuestionIds`: `!sponsorCodes.includes("ID")` (Permenkumham
@@ -233,8 +236,14 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "birth_date",
   "business_activity",
   "category",
+  "entry_pattern",
   "family_relation",
   "family_sponsor_nationalities",
+  "family_sponsor_confirmed",
+  "family_sponsor_permit_basis",
+  "family_sponsor_status_code",
+  "remote_employer_country",
+  "work_payer",
   "guardian_consent",
   "holds_stay_permit",
   "in_indonesia",
@@ -248,6 +257,7 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "investment_own_shareholding_idr",
   "investment_vehicle",
   "other_paid_activity",
+  "other_purpose",
   "permit_expiry",
   "retirement_basis",
   "retirement_undecided_basis",
@@ -255,6 +265,7 @@ export const BRANCH_RELEVANT_FACT_KEYS: readonly string[] = [
   "secondhome_property_title",
   "sponsor_category",
   "stay_days",
+  "trip_scope",
   "wants_onshore_conversion",
 ];
 
@@ -393,7 +404,30 @@ export function countExactWalks(
   function memoKey(node: OracleNode, facts: OracleFacts): string {
     const kindPart =
       node.kind === "question" ? `q:${node.questionId}` : node.kind;
-    const relevant = projection.map((k) => facts[k] ?? "").join("|");
+    // Every permit and basis keeps its own answer edge. Once answered, two
+    // values on the same side of the only navigation predicate share a suffix.
+    const relevant = projection
+      .map((key) => {
+        const value = facts[key];
+        if (!value) return "";
+        if (computeNext === computeNextNode) {
+          // Only the family branch distinguishes single from mixed purposes.
+          // Other categories still explore each answer, then share the suffix.
+          if (key === "trip_scope")
+            return facts.category === "family"
+              ? String(value === "single")
+              : "";
+          // Work replays this itinerary question only when it was answered.
+          if (key === "entry_pattern")
+            return facts.category === "work" ? "1" : "";
+          if (key === "family_sponsor_status_code")
+            return String(excludesOrdinaryFamilyPermit(value));
+          if (key === "family_sponsor_permit_basis")
+            return String(isFamilyReunificationBasis(value));
+        }
+        return value;
+      })
+      .join("|");
     return `${kindPart}#${relevant}`;
   }
 

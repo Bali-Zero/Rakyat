@@ -45,6 +45,7 @@ from fastapi.routing import APIRoute
 from backend.app.utils.logging_utils import sanitize_for_log
 from backend.services.garuda_orders import idempotency
 from backend.services.garuda_orders.idempotency import IdempotencyConflict
+from backend.services.garuda_portal.document_bridge import document_progress
 from backend.services.garuda_portal.staff_auth import (
     is_valid_garuda_assignment_target,
     require_garuda_staff,
@@ -349,7 +350,7 @@ async def get_staff_practice(
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
-            SELECT practice_id, order_id, state, assigned_to, updated_at,
+            SELECT source_paid_journal_event_id, practice_id, order_id, state, assigned_to, updated_at,
                    customer_reason_key, required_action_key, artifact_available,
                    private_staff_note, resume_target, active_block_id,
                    artifact_id, artifact_digest
@@ -357,12 +358,16 @@ async def get_staff_practice(
             """,
             practice_id,
         )
-    if row is None:
-        raise HTTPException(
-            status_code=404, detail={"code": "PRACTICE_NOT_FOUND", "retryable": False}
-        )
-    visible_or_403(row, actor)
-    return _staff_practice_view(row)
+        if row is None:
+            raise HTTPException(
+                status_code=404, detail={"code": "PRACTICE_NOT_FOUND", "retryable": False}
+            )
+        visible_or_403(row, actor)
+        body = _staff_practice_view(row)
+        progress = await document_progress(conn, row, actor)
+        if progress:
+            body["document_request"] = progress
+        return body
 
 
 @router.post(

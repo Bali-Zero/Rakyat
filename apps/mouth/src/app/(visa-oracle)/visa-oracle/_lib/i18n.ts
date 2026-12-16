@@ -36,6 +36,7 @@ const en = {
     "Enter the exact printed code. Use Not sure rather than translating a permit name.",
   "q.current_status_code.label": "Current permit code",
   "q.current_status_code.opt.A1": "A1",
+  "q.current_status_code.opt.B1": "B1 — tourist visa on arrival (VOA or e-VOA)",
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
@@ -192,10 +193,23 @@ const en = {
   "q.category.opt.second_home": "Second Home",
   "q.category.opt.study": "Study",
   "q.category.opt.diaspora": "Diaspora & ex-WNI",
-  "q.category.opt.other": "Something else",
+  "q.category.opt.other": "Volunteering or another activity",
 
   "q.boolean.yes": "Yes",
   "q.boolean.no": "No",
+  "q.boolean.check_evidence": "I need to check",
+  "outcome.family_filing_statement":
+    "Before applying, prepare three months of bank statements showing at least USD 2,000 in your name or your sponsor’s.",
+  "outcome.family_filing_child":
+    "Immigration also requests the parents’ marriage certificate or marriage book.",
+  "outcome.family_filing_parent":
+    "Immigration also requests a birth certificate showing the relationship to your child.",
+  "outcome.family_filing_source":
+    "Read the document requirements on the Immigration website",
+  "outcome.check_foreign_agreement":
+    "Check the employment agreement for the name of the employer and its country of registration. You can update your answer after checking it.",
+  "outcome.check_golden_permit":
+    "Ask your family member to check the permit or its approval letter for Golden Visa status. You can update your answer after checking it.",
   "q.boolean.not_applicable": "Not applicable",
   "q.trip_scope": "Is this your only purpose for the trip?",
   "q.trip_scope.hint":
@@ -212,11 +226,14 @@ const en = {
     "We use your choice of single or multiple entry exactly as selected.",
 
   "q.sponsor_category": "Who sponsors your stay in Indonesia?",
+  "q.sponsor_category.work": "Who would sponsor your work in Indonesia?",
+  "q.sponsor_category.work.hint":
+    "Choose the person or organisation that would act as your work sponsor.",
   "q.sponsor_category.hint":
     "Choose the party that provides or backs your permit, not who pays your day-to-day bills.",
   "q.sponsor_category.opt.NONE": "No sponsor — I qualify on my own",
   "q.sponsor_category.opt.INDIVIDUAL":
-    "An individual (a family or personal sponsor)",
+    "My spouse, another relative or a personal sponsor",
   "q.sponsor_category.opt.EMPLOYER": "An employer — a company in Indonesia",
   "q.sponsor_category.opt.EDUCATION": "An educational institution",
   "q.sponsor_category.opt.INVESTMENT": "An investment or company I own",
@@ -263,11 +280,13 @@ const en = {
   "q.business_activity": "What will you mainly do on the business trip?",
   "q.business_activity.hint":
     "Describe the activity, not a visa name. Meetings, negotiation, conferences and exploring investment can be assessed here; training or another activity needs a Bali Zero advisor.",
-  "q.business_activity.opt.meetings": "Meetings or site visits",
+  "q.business_activity.opt.meetings": "Business meetings or inspecting goods",
   "q.business_activity.opt.negotiation": "Negotiation or signing",
   "q.business_activity.opt.conference": "Conference or trade event",
   "q.business_activity.opt.exploring":
-    "Exploring whether to invest or open a business here",
+    "Surveying sites or studying a possible investment",
+  "q.business_activity.opt.exploring_meetings":
+    "Investment surveys plus business meetings or negotiations",
   "q.business_activity.opt.training": "Giving or receiving training",
   "q.business_activity.opt.other": "Another business activity",
   "why.business_activity":
@@ -317,13 +336,20 @@ const en = {
     "This asks where payment originates, not how much you earn.",
   "why.remote_compensation":
     "We only use whether any of your pay comes from an Indonesian source, not how much.",
-  "q.remote_employer_country":
-    "Where is your remote employer or main client registered?",
+  "q.remote_employer_country": "In which country is your employer registered?",
   "q.remote_employer_country.hint":
     "Enter one two-letter ISO country code, for example IT.",
   "q.remote_employer_country.label": "Employer country code",
   "why.remote_employer_country":
-    "We record the country code exactly as you enter it and do not interpret it.",
+    "For E33G, your employment agreement must be with a company established outside Indonesia. You can check the company details on your contract.",
+  "q.remote_foreign_employment_agreement_confirmed":
+    "Do you have an employment agreement with a company established outside Indonesia?",
+  "why.remote_foreign_employment_agreement_confirmed":
+    "This distinguishes an employment agreement from freelance client work.",
+  "q.family_sponsor_golden_visa_confirmed":
+    "Does your sponsor hold a Golden Visa?",
+  "why.family_sponsor_golden_visa_confirmed":
+    "Family eligibility differs for Golden Visa sponsors.",
   "q.remote_annual_income_usd":
     "What is your yearly salary or income, in US dollars?",
   "q.remote_annual_income_usd.hint":
@@ -533,6 +559,10 @@ const en = {
     "Birth-certificate evidence is recorded as its own yes or no.",
   "q.family_sponsor_confirmed":
     "Has the family sponsor confirmed they will support the process?",
+  "q.family_sponsor_confirmed.general":
+    "Has your sponsor agreed to support this application?",
+  "q.family_sponsor_confirmed.general.hint":
+    "Choose yes only after the sponsor has agreed.",
   "q.family_sponsor_confirmed.hint":
     "Choose yes only after the sponsor has agreed.",
   "why.family_sponsor_confirmed":
@@ -636,6 +666,31 @@ const en = {
     "Sponsor confirmation is recorded separately from admission.",
 
   "q.diaspora_connection": "What is your connection to Indonesia?",
+  "q.study_context.unknown": "I don’t know yet",
+  "q.study_kek_campus":
+    "Is the campus where you will study inside a designated education Special Economic Zone (KEK Pendidikan)?",
+  "q.study_kek_campus.hint":
+    "Check the address of the campus you will attend. A university can have campuses both inside and outside the zone.",
+  "q.study_formal_exchange":
+    "Has your host school or university confirmed that you will study on an official student exchange programme?",
+  "q.study_formal_exchange.hint":
+    "Check your admission or nomination letter. An ordinary degree abroad or a short course does not by itself establish an exchange.",
+  "education.review": "Your study programme needs a document check",
+  "education.intro":
+    "Ask the host institution to verify the details below before choosing a visa for this programme.",
+  "education.e30e.title": "E30E · Study in an education Special Economic Zone",
+  "education.e30e.unknown":
+    "Ask the institution whether your specific campus is in a designated KEK Pendidikan.",
+  "education.e30e.documents":
+    "Check the campus address, the admission letter and guarantee from the education provider in that zone, and the recommendation from the KEK administrator.",
+  "education.e30f.title": "E30F · Official student exchange",
+  "education.e30f.unknown":
+    "Ask the host whether it has admitted you as an exchange student.",
+  "education.e30f.documents":
+    "Ask for host admission naming the exchange programme, level and dates. Bring any nomination letter and confirm who provides the guarantee: the host education provider or an Indonesian citizen.",
+  "education.classification": "Visa classification decree",
+  "education.kek_rule": "Education KEK requirements, article 23",
+  "education.study_rule": "Study visa requirements, article 42",
   "q.diaspora_connection.hint":
     "Choose the closest match. Your nationality is asked separately.",
   "q.diaspora_connection.opt.former_wni": "I am a former Indonesian citizen",
@@ -655,17 +710,95 @@ const en = {
 
   "q.other_purpose": "Which activity is closest to your plan?",
   "q.other_purpose.hint":
-    "Choose the closest activity. Transit can be assessed here; for the others, a Bali Zero advisor can assess your plan with you.",
+    "Choose your planned activity. For humanitarian assistance or volunteering, you can check which documents to prepare.",
   "q.other_purpose.opt.transit": "Transit",
   "q.other_purpose.opt.medical": "Medical treatment or support",
-  "q.other_purpose.opt.volunteer": "Volunteer activity",
+  "q.other_purpose.opt.volunteer": "Humanitarian assistance or volunteering",
+  "q.social.unknown": "I don’t know yet",
+  "q.social_activity": "What will you actually do with the host in Indonesia?",
+  "q.social_activity.opt.aid": "Provide humanitarian assistance",
+  "q.social_activity.opt.programme":
+    "Take part in an organised volunteer programme",
+  "q.social_activity.opt.different": "Another activity",
+  "q.social_filing_sponsor":
+    "Has a sponsor agreed to submit your visa application through its Indonesian eVisa account?",
+  "q.social_filing_sponsor.hint":
+    "Answer about the person or organisation that will file the application. An invitation or accommodation alone does not confirm sponsorship.",
+  "q.social_activity_letter":
+    "Do you have a letter from a government agency or private institution detailing your activities and travel in Indonesia?",
+  "q.social_payment_source": "Who would pay you for this activity?",
+  "q.social_payment_source.opt.indonesia":
+    "A person or company in Indonesia, including if others also pay",
+  "q.social_payment_source.opt.overseas": "Only a payer outside Indonesia",
+  "social.review.aid": "Humanitarian assistance · C6 document check",
+  "social.review.programme": "Volunteer programme · Check the filing index",
+  "social.review.aid_detail":
+    "The classification includes humanitarian assistance under C6. Have the reviewer check your duties, itinerary and host documents before filing.",
+  "social.review.programme_detail":
+    "The national C6 guidance covers social visits. Jakarta Pusat Immigration lists C6B for organised volunteer programmes. Ask the filing sponsor to confirm which index Immigration uses for your programme.",
+  "social.review.unclear": "Clarify your activity with the host",
+  "social.review.unclear_detail":
+    "Ask for the name of the programme, your duties and the places you will visit. A reviewer needs these details to identify the appropriate route.",
+  "social.review.pay": "Check the work and payment arrangements",
+  "social.review.local":
+    "You reported payment from a person or company in Indonesia. C6 prohibits local remuneration for your work. Have your duties and payment reviewed for an appropriate work route before starting.",
+  "social.review.overseas":
+    "You reported payment only from abroad. Give the reviewer your agreement, payer and duties so they can assess the work arrangement before you start.",
+  "social.review.unknown_pay":
+    "Ask the host whether you will receive wages or another payment, who will pay, and where the payer is based. Have the reviewer check those details before you start.",
+  "social.review.sponsor_yes":
+    "Bring the sponsor’s confirmation that it will file through its registered eVisa account.",
+  "social.review.sponsor_needed":
+    "Confirm who will sponsor and file the application through a registered eVisa account. A family connection alone does not establish this commitment.",
+  "social.review.letter_yes":
+    "Bring the institutional letter for a check of the planned duties and itinerary.",
+  "social.review.letter_needed":
+    "Request a letter from a government agency or private institution detailing your activities and travel in Indonesia.",
+  "social.review.limits":
+    "C6 prohibits selling goods or services and receiving remuneration for work from a person or company in Indonesia.",
+  "social.source.national": "Immigration · C6 social visits",
+  "social.source.decree": "Visa classification · pages 14–15",
+  "social.source.programme":
+    "Jakarta Pusat Immigration · C6B volunteer programme",
   "q.other_purpose.opt.religious": "Religious activity",
   "q.other_purpose.opt.arts_sport": "Arts or sport",
   "q.other_purpose.opt.journalism": "Journalism or media",
   "q.other_purpose.opt.crew": "Transport crew",
   "q.other_purpose.opt.other": "Something not listed",
+  "q.other_purpose.opt.permit_transition":
+    "Stay in Indonesia while a new stay permit is processed",
+  "q.bridge_destination":
+    "Which new stay permit code is on your application receipt?",
+  "q.bridge_filing_receipt":
+    "Do you have receipts showing you applied and paid for the transitional permit at least three days before your current permit expires?",
+  "bridge.documents":
+    "Keep your current permit, the new permit application receipt and dated proof of filing and payment for the transitional permit. Immigration issues it from within Indonesia for up to 60 days. It ends if you leave. Ask Immigration to check your dates and status before relying on it.",
+  "bridge.source": "Immigration guidance for transitional stay permits",
+  "bridge.channel_conflict":
+    "You selected an ordinary change of status and then a transitional stay permit. Which procedure is shown on your filing receipt?",
+  "outcome.review_named_answer": "Review your answer: {{question}}",
+  "outcome.prepare_business_activity":
+    "To have the activity assessed, bring the invitation or agenda and explain your duties and who would pay you.",
+  "outcome.prepare_investment":
+    "Bring the offer or agreement that describes your investment. An advisor can check which route covers that type of investment.",
+  "outcome.prepare_diaspora":
+    "For a review, describe your connection to Indonesia and bring any records you already have of nationality or family ties.",
+  "outcome.prepare_activity":
+    "For a review, describe what you will do, where and for whom. Bring any invitation or itinerary you already have.",
+  "bridge.check_location":
+    "Check the application channel with Immigration. A transitional stay permit is available only from within Indonesia.",
+  "bridge.check_origin":
+    "Ask Immigration to verify your current permit and its origin. Buying a visitor visa online does not establish that it was a visa on arrival.",
+  "bridge.check_expiry":
+    "Ask Immigration to check your expiry and receipt dates today. An application or an unpaid receipt alone does not confirm lawful stay.",
+  "bridge.check_receipt":
+    "Have Immigration check the dated receipts for both the application and the payment before you rely on a transitional stay.",
+  "bridge.check_duration":
+    "Tell Immigration how long you need to stay. The transitional permit covers up to 60 days and cannot be extended.",
+  "bridge.check_destination":
+    "Find the new stay permit code on your application receipt so Immigration can verify the destination.",
   "why.other_purpose":
-    "Transit can be assessed here. The other activities cannot be assessed automatically, so this tool names no visa for them; a Bali Zero advisor can assess them with you.",
+    "Transit can be assessed here. Humanitarian and volunteer activities have a document check. A Bali Zero advisor can review activities that need an individual assessment.",
   "q.other_paid_activity": "Will any part of this activity be paid?",
   "q.other_paid_activity.hint":
     "A paid activity is treated as work, so a yes changes the questions that follow.",
@@ -906,7 +1039,7 @@ const en = {
   "verdict.state_description.NO_SUPPORTED_PATH":
     "We won’t force a fit that isn’t there — here is what your answers do open.",
   "verdict.state_description.NO_SUPPORTED_PATH_NO_DOOR":
-    "We won’t force a fit that isn’t there. A Bali Zero advisor can review details this tool does not cover.",
+    "The details below explain what prevented a match. Use them to check your answers or prepare for a review.",
   "verdict.state_description.TEMPORARILY_UNAVAILABLE":
     "We can’t check your options right now. Your answers are still on this page.",
   "verdict.state_description.NEEDS_INPUT":
@@ -934,6 +1067,15 @@ const en = {
   "outcome.timeline_pending":
     "Bali Zero has no confirmed processing time for this visa yet. A Bali Zero advisor can confirm the calendar for your case before you book travel.",
   "outcome.path_counter": "Path {{index}} of {{total}}",
+  "outcome.jump_to": "Go to {{code}}",
+  "outcome.back_to_paths": "Back to visa options",
+  "outcome.b1_method": "How will you apply for B1?",
+  "outcome.b1_online": "Online",
+  "outcome.b1_arrival": "On arrival",
+  "outcome.visit_length": "You chose a {{days}}-day stay.",
+  "outcome.short_comparison":
+    "Your nationality allows B1 on arrival for 30 days, extendable once. C1 covers up to 60 days without an extension. Apply for C1 online before travel with a three-month bank statement showing at least USD 2,000 or equivalent.",
+  "outcome.checked": "{{code}} documents checked: {{done}} of {{total}}",
   "outcome.checked_on": "Checked on {{date}} against the sources above.",
   "outcome.checked_on_plain": "Checked on {{date}}.",
   "outcome.price_label": "All-inclusive price",
@@ -946,6 +1088,8 @@ const en = {
     "Your planned stay is longer than the longest permit here — ask your advisor about renewal before it expires.",
   "outcome.stay_permit_renewal.365_5":
     "This permit is renewable 1 year at a time, up to 5 times.",
+  "outcome.stay_permit_renewal.d12":
+    "Each entry allows up to 180 days. If Immigration approves one extension of up to 180 more days, you can stay up to 360 consecutive days. For this extension, a sponsor can apply online through their registered eVisa account. The visa’s one- or two-year validity is separate from your stay allowance. This visit permit cannot be converted into a limited stay permit (ITAS).",
   "outcome.stay_permit_renewal.60_2":
     "This stay can be extended up to 2 times, 60 days each, for up to 180 days in total.",
   "outcome.stay_permit_renewal.per_entry_60_2":
@@ -963,9 +1107,22 @@ const en = {
   // anyone editing copy without reading the component source.
   "outcome.price_free": "Free",
   "outcome.whatsapp_summary_header": "Visa Oracle decision summary:",
+  "outcome.c12_extension_title": "Extending your C12 stay",
+  "outcome.c12_extension_180":
+    "If your initial permit grants 180 days, your sponsor can apply for a further 180 days. Immigration must approve the extension. Your total stay is limited to 12 months from arrival.",
+  "outcome.c12_extension_60":
+    "For a 60-day initial permit, confirm the available extension period with Immigration before planning a longer stay.",
+  "outcome.c12_extension_source": "See Palembang Immigration’s extension table",
   "outcome.checklist_title": "Documents you’ll want ready",
   "outcome.prohibited_title": "What this permit does not allow",
   "outcome.next_steps_title": "What to do next",
+  "d12_visit.title": "Considering a pre-investment visit?",
+  "d12_visit.scope":
+    "If you plan to visit Indonesia to survey investment opportunities or assess starting a business, the D12 offers an initial stay of up to 180 days and may be extended once for up to 180 more days, for a maximum continuous stay of 360 days. It does not authorize employment.",
+  "d12_visit.over_max":
+    "A single D12 stay cannot cover your full requested duration. This is not an eligible D12 route for a stay above 360 continuous days.",
+  "d12_visit.link": "Check the D12 requirements with Indonesian Immigration",
+  "d12_visit.reassess": "Reassess my trip as a business visit",
   "outcome.whatsapp_cta": "Continue on WhatsApp",
   "outcome.qr_aria":
     "QR code — scan to continue this summary on WhatsApp on your phone",
@@ -978,6 +1135,9 @@ const en = {
   "outcome.share_confirmed": "Shared",
   "outcome.decision_reference": "Decision reference: {{id}}",
   "outcome.supported_paths": "Supported paths",
+  "outcome.b1_c1_comparison":
+    "Your nationality makes B1 available on arrival for 30 days, extendable once. Your visit{{duration}} also fits C1, which allows up to 60 days initially and up to 180 days with extensions. Apply for C1 online before travel with a three-month bank statement showing at least USD 2,000 or the equivalent.",
+  "outcome.visit_duration": " ({{days}} days)",
   "outcome.rank": "Rank {{rank}}",
   "outcome.axis.legal": "Legal eligibility",
   "outcome.axis.operational": "Current availability",
@@ -1006,6 +1166,9 @@ const en = {
   "outcome.document_status.CONDITIONAL": "Conditional",
   "outcome.document_status.UNKNOWN": "To be confirmed",
   // ENDING-ROUND E3: "abstained" is engine jargon.
+  "verdict.headline.LOCAL_PAY": "Let’s check your employment options",
+  "verdict.state_description.LOCAL_PAY":
+    "You said an Indonesian person or company would pay you for your work. To assess that work, we need a few details about your employment.",
   "outcome.needs_input_body": "A few details are still missing:",
   "outcome.answer_missing_input": "Answer this",
   "outcome.retryable": "You can safely try this evaluation again.",
@@ -1146,6 +1309,8 @@ const id: Record<Keys, string> = {
     "Masukkan kode yang tercetak persis. Pilih Tidak yakin daripada menerjemahkan nama izin.",
   "q.current_status_code.label": "Kode izin saat ini",
   "q.current_status_code.opt.A1": "A1",
+  "q.current_status_code.opt.B1":
+    "B1 — visa kunjungan saat kedatangan untuk wisata (VOA atau e-VOA)",
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
@@ -1299,10 +1464,22 @@ const id: Record<Keys, string> = {
   "q.category.opt.second_home": "Second Home",
   "q.category.opt.study": "Studi",
   "q.category.opt.diaspora": "Diaspora & eks-WNI",
-  "q.category.opt.other": "Lainnya",
+  "q.category.opt.other": "Sukarelawan atau kegiatan lain",
 
   "q.boolean.yes": "Ya",
   "q.boolean.no": "Tidak",
+  "q.boolean.check_evidence": "Saya perlu memeriksa",
+  "outcome.family_filing_statement":
+    "Sebelum mengajukan permohonan, siapkan rekening koran tiga bulan terakhir atas nama Anda atau sponsor dengan saldo minimal USD 2.000.",
+  "outcome.family_filing_child":
+    "Imigrasi juga meminta surat keterangan nikah atau buku nikah orang tua.",
+  "outcome.family_filing_parent":
+    "Imigrasi juga meminta akta kelahiran yang menunjukkan hubungan dengan anak Anda.",
+  "outcome.family_filing_source": "Lihat persyaratan dokumen di situs Imigrasi",
+  "outcome.check_foreign_agreement":
+    "Periksa nama perusahaan dan negara tempat perusahaan terdaftar dalam perjanjian kerja. Anda dapat memperbarui jawaban setelah memeriksanya.",
+  "outcome.check_golden_permit":
+    "Mintalah anggota keluarga Anda memeriksa status Golden Visa pada izin tinggal atau surat persetujuannya. Anda dapat memperbarui jawaban setelah memeriksanya.",
   "q.boolean.not_applicable": "Tidak berlaku",
   "q.trip_scope": "Apakah ini satu-satunya tujuan perjalanan Anda?",
   "q.trip_scope.hint":
@@ -1325,7 +1502,7 @@ const id: Record<Keys, string> = {
   "q.sponsor_category.opt.NONE":
     "Tidak ada sponsor — saya memenuhi syarat sendiri",
   "q.sponsor_category.opt.INDIVIDUAL":
-    "Perorangan (sponsor keluarga atau pribadi)",
+    "Suami atau istri, anggota keluarga lain, atau penjamin pribadi",
   "q.sponsor_category.opt.EMPLOYER": "Pemberi kerja — perusahaan di Indonesia",
   "q.sponsor_category.opt.EDUCATION": "Institusi pendidikan",
   "q.sponsor_category.opt.INVESTMENT": "Investasi atau perusahaan milik saya",
@@ -1366,11 +1543,13 @@ const id: Record<Keys, string> = {
   "q.business_activity": "Apa kegiatan utama Anda dalam perjalanan bisnis?",
   "q.business_activity.hint":
     "Jelaskan kegiatannya, bukan nama visa. Rapat, negosiasi, konferensi, dan penjajakan investasi dapat dinilai di sini; pelatihan atau kegiatan lain memerlukan konsultan Bali Zero.",
-  "q.business_activity.opt.meetings": "Rapat atau kunjungan lokasi",
+  "q.business_activity.opt.meetings": "Rapat bisnis atau pemeriksaan barang",
   "q.business_activity.opt.negotiation": "Negosiasi atau penandatanganan",
   "q.business_activity.opt.conference": "Konferensi atau pameran dagang",
   "q.business_activity.opt.exploring":
-    "Menjajaki peluang berinvestasi atau membuka usaha di sini",
+    "Survei lokasi atau studi kelayakan investasi",
+  "q.business_activity.opt.exploring_meetings":
+    "Survei investasi disertai rapat bisnis atau negosiasi",
   "q.business_activity.opt.training": "Memberi atau menerima pelatihan",
   "q.business_activity.opt.other": "Kegiatan bisnis lainnya",
   "why.business_activity":
@@ -1422,12 +1601,16 @@ const id: Record<Keys, string> = {
   "why.remote_compensation":
     "Kami hanya memakai apakah ada bagian gaji Anda yang berasal dari sumber di Indonesia, bukan jumlahnya.",
   "q.remote_employer_country":
-    "Di negara mana pemberi kerja atau klien utama Anda terdaftar?",
+    "Di negara mana perusahaan pemberi kerja Anda terdaftar?",
   "q.remote_employer_country.hint":
     "Masukkan satu kode negara ISO dua huruf, misalnya IT.",
   "q.remote_employer_country.label": "Kode negara pemberi kerja",
   "why.remote_employer_country":
-    "Kami mencatat kode negara persis seperti yang Anda masukkan dan tidak menafsirkannya.",
+    "Untuk E33G, Anda harus memiliki perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia. Anda dapat memeriksa informasi perusahaan dalam kontrak kerja Anda.",
+  "q.remote_foreign_employment_agreement_confirmed":
+    "Apakah Anda memiliki perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia?",
+  "why.remote_foreign_employment_agreement_confirmed":
+    "Ini membedakan perjanjian kerja dari pekerjaan lepas untuk klien.",
   "q.remote_annual_income_usd":
     "Berapa gaji atau penghasilan tahunan Anda, dalam dolar AS?",
   "q.remote_annual_income_usd.hint":
@@ -1601,6 +1784,10 @@ const id: Record<Keys, string> = {
     "Pilih opsi yang tertera di kartu KITAS/KITAP sponsor Anda — ini menanyakan izin sponsor Anda, bukan status Anda sendiri. Pilih “Saya tidak yakin” jika tidak dapat memastikannya.",
   "why.family_sponsor_status_code":
     "Memastikan sponsor Anda sudah memiliki izin tinggal yang memenuhi syarat sebelum kami menyebutkan produk visa keluarga untuk Anda.",
+  "q.family_sponsor_golden_visa_confirmed":
+    "Apakah sponsor Anda memegang Golden Visa?",
+  "why.family_sponsor_golden_visa_confirmed":
+    "Kelayakan keluarga berbeda untuk sponsor Golden Visa.",
   "q.family_sponsor_permit_basis":
     "Apa dasar izin tinggal sponsor Anda sendiri?",
   "q.family_sponsor_permit_basis.hint":
@@ -1641,6 +1828,10 @@ const id: Record<Keys, string> = {
     "Bukti akta lahir dicatat sebagai jawaban ya atau tidak tersendiri.",
   "q.family_sponsor_confirmed":
     "Apakah sponsor keluarga sudah mengonfirmasi dukungan proses?",
+  "q.family_sponsor_confirmed.general":
+    "Apakah penjamin Anda sudah bersedia mendukung permohonan ini?",
+  "q.family_sponsor_confirmed.general.hint":
+    "Pilih Ya hanya jika penjamin sudah menyatakan kesediaannya.",
   "q.family_sponsor_confirmed.hint":
     "Pilih ya hanya setelah sponsor menyetujuinya.",
   "why.family_sponsor_confirmed":
@@ -1749,6 +1940,31 @@ const id: Record<Keys, string> = {
     "Konfirmasi sponsor dicatat terpisah dari penerimaan.",
 
   "q.diaspora_connection": "Apa hubungan Anda dengan Indonesia?",
+  "q.study_context.unknown": "Saya belum tahu",
+  "q.study_kek_campus":
+    "Apakah kampus tempat Anda akan belajar berada di Kawasan Ekonomi Khusus (KEK) Pendidikan yang telah ditetapkan?",
+  "q.study_kek_campus.hint":
+    "Periksa alamat kampus tempat Anda akan belajar. Satu perguruan tinggi dapat memiliki kampus di dalam dan di luar kawasan tersebut.",
+  "q.study_formal_exchange":
+    "Apakah sekolah atau perguruan tinggi penerima sudah mengonfirmasi bahwa Anda akan mengikuti program pertukaran pelajar resmi?",
+  "q.study_formal_exchange.hint":
+    "Periksa surat penerimaan atau nominasi Anda. Kuliah reguler di luar negeri atau kursus singkat saja belum menunjukkan adanya pertukaran pelajar.",
+  "education.review": "Dokumen program studi Anda perlu diperiksa",
+  "education.intro":
+    "Mintalah lembaga pendidikan penerima memeriksa rincian berikut sebelum Anda memilih visa untuk program ini.",
+  "education.e30e.title": "E30E · Pendidikan di Kawasan Ekonomi Khusus",
+  "education.e30e.unknown":
+    "Tanyakan kepada lembaga pendidikan apakah kampus tempat Anda akan belajar berada di KEK Pendidikan yang telah ditetapkan.",
+  "education.e30e.documents":
+    "Periksa alamat kampus, surat penerimaan dan jaminan dari lembaga pendidikan di kawasan tersebut, serta surat rekomendasi dari administrator KEK.",
+  "education.e30f.title": "E30F · Pertukaran pelajar resmi",
+  "education.e30f.unknown":
+    "Tanyakan kepada lembaga penerima apakah Anda diterima sebagai peserta pertukaran pelajar.",
+  "education.e30f.documents":
+    "Mintalah surat penerimaan yang mencantumkan nama program pertukaran, jenjang, dan masa studi. Siapkan surat nominasi jika ada dan pastikan siapa penjaminnya: lembaga pendidikan penerima atau warga negara Indonesia.",
+  "education.classification": "Keputusan Menteri tentang Klasifikasi Visa",
+  "education.kek_rule": "Persyaratan KEK Pendidikan, Pasal 23",
+  "education.study_rule": "Persyaratan visa pendidikan, Pasal 42",
   "q.diaspora_connection.hint":
     "Pilih yang paling sesuai. Kewarganegaraan Anda ditanyakan secara terpisah.",
   "q.diaspora_connection.opt.former_wni": "Saya mantan warga negara Indonesia",
@@ -1768,17 +1984,95 @@ const id: Record<Keys, string> = {
 
   "q.other_purpose": "Kegiatan mana yang paling dekat dengan rencana Anda?",
   "q.other_purpose.hint":
-    "Pilih kegiatan yang paling mendekati. Transit dapat dinilai di sini; untuk kegiatan lainnya, konsultan Bali Zero dapat menilai rencana Anda bersama Anda.",
+    "Pilih kegiatan yang Anda rencanakan. Untuk bantuan kemanusiaan atau kegiatan sukarela, Anda dapat memeriksa dokumen yang perlu disiapkan.",
   "q.other_purpose.opt.transit": "Transit",
   "q.other_purpose.opt.medical": "Perawatan atau pendampingan medis",
-  "q.other_purpose.opt.volunteer": "Kegiatan sukarela",
+  "q.other_purpose.opt.volunteer": "Bantuan kemanusiaan atau kegiatan sukarela",
+  "q.social.unknown": "Saya belum tahu",
+  "q.social_activity": "Apa kegiatan Anda bersama pihak penerima di Indonesia?",
+  "q.social_activity.opt.aid": "Memberikan bantuan kemanusiaan",
+  "q.social_activity.opt.programme":
+    "Mengikuti program sukarelawan yang terorganisasi",
+  "q.social_activity.opt.different": "Kegiatan lain",
+  "q.social_filing_sponsor":
+    "Apakah penjamin sudah bersedia mengajukan permohonan visa Anda melalui akun eVisa Indonesia miliknya?",
+  "q.social_filing_sponsor.hint":
+    "Jawab berdasarkan pihak yang akan mengajukan permohonan. Undangan atau tempat tinggal saja belum membuktikan kesediaan menjadi penjamin.",
+  "q.social_activity_letter":
+    "Apakah Anda memiliki surat keterangan dari instansi pemerintah atau lembaga swasta yang merinci kegiatan dan perjalanan Anda di Indonesia?",
+  "q.social_payment_source":
+    "Siapa yang akan membayar Anda untuk kegiatan ini?",
+  "q.social_payment_source.opt.indonesia":
+    "Perorangan atau perusahaan di Indonesia, termasuk jika ada pihak lain yang juga membayar",
+  "q.social_payment_source.opt.overseas": "Hanya pihak di luar Indonesia",
+  "social.review.aid": "Bantuan kemanusiaan · Pemeriksaan dokumen C6",
+  "social.review.programme": "Program sukarelawan · Periksa indeks pengajuan",
+  "social.review.aid_detail":
+    "Klasifikasi visa mencakup bantuan kemanusiaan dalam C6. Mintalah pemeriksa menelaah tugas, rencana perjalanan, dan dokumen lembaga penerima sebelum pengajuan.",
+  "social.review.programme_detail":
+    "Panduan nasional C6 mencakup kunjungan sosial. Kantor Imigrasi Jakarta Pusat mencantumkan C6B untuk program sukarelawan. Mintalah penjamin memastikan indeks yang digunakan Imigrasi untuk program Anda.",
+  "social.review.unclear": "Pastikan jenis kegiatan bersama pihak penerima",
+  "social.review.unclear_detail":
+    "Mintalah nama program, rincian tugas, dan lokasi yang akan Anda kunjungi. Pemeriksa memerlukan informasi ini untuk menentukan jalur yang sesuai.",
+  "social.review.pay": "Periksa pengaturan kerja dan pembayaran",
+  "social.review.local":
+    "Anda menyatakan akan menerima pembayaran dari perorangan atau perusahaan di Indonesia. C6 melarang penerimaan imbalan setempat atas pekerjaan Anda. Sebelum mulai, mintalah pemeriksaan tugas dan pembayaran untuk menentukan jalur kerja yang sesuai.",
+  "social.review.overseas":
+    "Anda menyatakan bahwa pembayaran hanya berasal dari luar Indonesia. Berikan perjanjian, identitas pihak pembayar, dan rincian tugas kepada pemeriksa agar pengaturan kerja dapat dinilai sebelum kegiatan dimulai.",
+  "social.review.unknown_pay":
+    "Tanyakan kepada pihak penerima apakah Anda akan menerima upah atau imbalan lain, siapa yang membayar, dan di mana pihak tersebut berkedudukan. Mintalah pemeriksaan sebelum kegiatan dimulai.",
+  "social.review.sponsor_yes":
+    "Siapkan konfirmasi bahwa penjamin akan mengajukan permohonan melalui akun eVisa terdaftarnya.",
+  "social.review.sponsor_needed":
+    "Pastikan siapa yang bersedia menjadi penjamin dan mengajukan permohonan melalui akun eVisa terdaftar. Hubungan keluarga saja belum membuktikan kesediaan tersebut.",
+  "social.review.letter_yes":
+    "Siapkan surat keterangan lembaga untuk pemeriksaan rincian tugas dan rencana perjalanan.",
+  "social.review.letter_needed":
+    "Mintalah surat keterangan dari instansi pemerintah atau lembaga swasta yang merinci kegiatan dan perjalanan Anda di Indonesia.",
+  "social.review.limits":
+    "C6 melarang penjualan barang atau jasa serta penerimaan imbalan atas pekerjaan dari perorangan atau perusahaan di Indonesia.",
+  "social.source.national": "Imigrasi · Kunjungan sosial C6",
+  "social.source.decree": "Klasifikasi visa · halaman 14–15",
+  "social.source.programme": "Imigrasi Jakarta Pusat · Program sukarelawan C6B",
   "q.other_purpose.opt.religious": "Kegiatan keagamaan",
   "q.other_purpose.opt.arts_sport": "Seni atau olahraga",
   "q.other_purpose.opt.journalism": "Jurnalistik atau media",
   "q.other_purpose.opt.crew": "Awak transportasi",
   "q.other_purpose.opt.other": "Hal lain yang tidak tercantum",
+  "q.other_purpose.opt.permit_transition":
+    "Tetap di Indonesia selama permohonan izin tinggal baru diproses",
+  "q.bridge_destination":
+    "Kode izin tinggal baru apa yang tercantum pada tanda terima permohonan Anda?",
+  "q.bridge_filing_receipt":
+    "Apakah Anda memiliki bukti bahwa permohonan dan pembayaran izin tinggal peralihan dilakukan paling lambat tiga hari sebelum izin tinggal Anda berakhir?",
+  "bridge.documents":
+    "Siapkan izin tinggal saat ini, tanda terima permohonan izin baru, serta bukti pengajuan dan pembayaran izin peralihan yang mencantumkan tanggal. Imigrasi menerbitkannya dari dalam Indonesia untuk paling lama 60 hari. Izin berakhir jika Anda keluar dari Indonesia. Mintalah Imigrasi memeriksa tanggal dan status Anda sebelum mengandalkan izin ini.",
+  "bridge.source": "Panduan Imigrasi tentang izin tinggal peralihan",
+  "bridge.channel_conflict":
+    "Anda memilih alih status biasa, lalu izin tinggal peralihan. Prosedur mana yang tercantum pada tanda terima permohonan Anda?",
+  "outcome.review_named_answer": "Periksa jawaban Anda: {{question}}",
+  "outcome.prepare_business_activity":
+    "Untuk menilai kegiatan Anda, siapkan undangan atau agenda dan jelaskan tugas Anda serta siapa yang akan membayar Anda.",
+  "outcome.prepare_investment":
+    "Siapkan penawaran atau perjanjian yang menjelaskan investasi Anda. Konsultan dapat memeriksa jalur yang sesuai untuk jenis investasi tersebut.",
+  "outcome.prepare_diaspora":
+    "Untuk konsultasi, jelaskan hubungan Anda dengan Indonesia dan siapkan dokumen kewarganegaraan atau hubungan keluarga yang Anda miliki.",
+  "outcome.prepare_activity":
+    "Untuk konsultasi, jelaskan kegiatan Anda, lokasi dan pihak yang terlibat. Siapkan undangan atau rencana perjalanan jika ada.",
+  "bridge.check_location":
+    "Periksa jalur permohonan dengan Imigrasi. Izin tinggal peralihan hanya dapat diajukan dari dalam wilayah Indonesia.",
+  "bridge.check_origin":
+    "Minta Imigrasi memeriksa izin saat ini dan asal perolehannya. Pembelian visa kunjungan secara daring belum membuktikan bahwa visa tersebut adalah visa saat kedatangan.",
+  "bridge.check_expiry":
+    "Minta Imigrasi memeriksa tanggal berakhirnya izin dan tanggal tanda terima hari ini. Permohonan saja atau tagihan yang belum dibayar belum memastikan keabsahan izin tinggal.",
+  "bridge.check_receipt":
+    "Minta Imigrasi memeriksa tanda terima pengajuan dan pembayaran beserta tanggalnya sebelum mengandalkan izin tinggal peralihan.",
+  "bridge.check_duration":
+    "Sampaikan kepada Imigrasi berapa lama Anda perlu tinggal. Izin tinggal peralihan berlaku paling lama 60 hari dan tidak dapat diperpanjang.",
+  "bridge.check_destination":
+    "Cari kode izin tinggal baru pada tanda terima permohonan agar Imigrasi dapat memeriksa tujuan peralihan.",
   "why.other_purpose":
-    "Transit dapat dinilai di sini. Kegiatan lainnya tidak dapat dinilai secara otomatis, sehingga alat ini tidak menyebutkan visa untuk kegiatan tersebut; konsultan Bali Zero dapat menilainya bersama Anda.",
+    "Transit dapat dinilai di sini. Untuk bantuan kemanusiaan dan kegiatan sukarela tersedia pemeriksaan dokumen. Konsultan Bali Zero dapat menilai kegiatan yang memerlukan pemeriksaan tersendiri.",
   "q.other_paid_activity": "Apakah ada bagian kegiatan ini yang dibayar?",
   "q.other_paid_activity.hint":
     "Kegiatan berbayar diperlakukan sebagai pekerjaan, jadi jawaban ya mengubah pertanyaan berikutnya.",
@@ -1992,7 +2286,7 @@ const id: Record<Keys, string> = {
   "verdict.state_description.NO_SUPPORTED_PATH":
     "Kami tidak akan memaksakan jalur yang tidak cocok — inilah yang dibuka oleh jawaban Anda.",
   "verdict.state_description.NO_SUPPORTED_PATH_NO_DOOR":
-    "Kami tidak akan memaksakan jalur yang tidak cocok. Konsultan Bali Zero dapat meninjau informasi tambahan yang tidak dicakup oleh alat ini.",
+    "Rincian di bawah menjelaskan mengapa belum ada visa yang cocok. Gunakan rincian itu untuk memeriksa jawaban Anda atau mempersiapkan konsultasi.",
   "verdict.state_description.TEMPORARILY_UNAVAILABLE":
     "Kami belum bisa memeriksa opsi Anda saat ini. Jawaban Anda masih ada di halaman ini.",
   "verdict.state_description.NEEDS_INPUT":
@@ -2020,6 +2314,15 @@ const id: Record<Keys, string> = {
   "outcome.timeline_pending":
     "Bali Zero belum memiliki kepastian lama proses untuk visa ini. Konsultan Bali Zero dapat mengonfirmasi jadwal untuk kasus Anda sebelum Anda memesan perjalanan.",
   "outcome.path_counter": "Jalur {{index}} dari {{total}}",
+  "outcome.jump_to": "Lihat {{code}}",
+  "outcome.back_to_paths": "Kembali ke pilihan visa",
+  "outcome.b1_method": "Bagaimana Anda akan mengajukan B1?",
+  "outcome.b1_online": "Daring",
+  "outcome.b1_arrival": "Saat kedatangan",
+  "outcome.visit_length": "Anda berencana tinggal {{days}} hari.",
+  "outcome.short_comparison":
+    "Dengan kewarganegaraan Anda, B1 bisa diperoleh saat kedatangan untuk 30 hari dan diperpanjang sekali. C1 memberi izin tinggal awal 60 hari. Ajukan C1 secara daring sebelum berangkat dengan rekening koran tiga bulan terakhir yang menunjukkan saldo minimal USD 2.000 atau setara.",
+  "outcome.checked": "Dokumen {{code}} yang ditandai: {{done}} dari {{total}}",
   "outcome.checked_on": "Diperiksa pada {{date}} berdasarkan sumber di atas.",
   "outcome.checked_on_plain": "Diperiksa pada {{date}}.",
   "outcome.price_label": "Harga all-inclusive",
@@ -2032,6 +2335,8 @@ const id: Record<Keys, string> = {
     "Rencana tinggal Anda lebih lama dari izin terpanjang di sini — tanyakan perpanjangan kepada konsultan Anda sebelum izin berakhir.",
   "outcome.stay_permit_renewal.365_5":
     "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
+  "outcome.stay_permit_renewal.d12":
+    "Setiap kedatangan mengizinkan Anda tinggal hingga 180 hari. Jika Imigrasi menyetujui satu kali perpanjangan hingga 180 hari lagi, Anda dapat tinggal hingga 360 hari berturut-turut. Sponsor dapat mengajukan perpanjangan izin tinggal secara daring melalui akun eVisa yang telah terdaftar. Masa berlaku visa satu atau dua tahun terpisah dari batas izin tinggal Anda. Izin tinggal kunjungan ini tidak dapat dialihkan menjadi izin tinggal terbatas (ITAS).",
   "outcome.stay_permit_renewal.60_2":
     "Masa tinggal ini dapat diperpanjang hingga 2 kali, masing-masing 60 hari, dengan total maksimal 180 hari.",
   "outcome.stay_permit_renewal.per_entry_60_2":
@@ -2045,9 +2350,23 @@ const id: Record<Keys, string> = {
   "outcome.price_valid_until": "Penawaran berlaku hingga {{date}}",
   "outcome.price_free": "Gratis",
   "outcome.whatsapp_summary_header": "Ringkasan keputusan Visa Oracle:",
+  "outcome.c12_extension_title": "Memperpanjang izin tinggal C12",
+  "outcome.c12_extension_180":
+    "Jika izin tinggal awal Anda 180 hari, penjamin dapat mengajukan perpanjangan selama 180 hari lagi. Perpanjangan memerlukan persetujuan Imigrasi. Total masa tinggal paling lama 12 bulan sejak kedatangan.",
+  "outcome.c12_extension_60":
+    "Jika izin tinggal awal Anda 60 hari, konfirmasikan jangka waktu perpanjangan kepada Imigrasi sebelum merencanakan tinggal lebih lama.",
+  "outcome.c12_extension_source": "Lihat tabel perpanjangan Imigrasi Palembang",
   "outcome.checklist_title": "Dokumen yang perlu Anda siapkan",
   "outcome.prohibited_title": "Yang tidak diperbolehkan dengan izin ini",
   "outcome.next_steps_title": "Langkah berikutnya",
+  "d12_visit.title": "Sedang mempertimbangkan kunjungan prainvestasi?",
+  "d12_visit.scope":
+    "Jika Anda berencana mengunjungi Indonesia untuk melakukan survei peluang investasi atau studi kelayakan usaha, visa D12 memberikan izin tinggal awal hingga 180 hari dan dapat diperpanjang satu kali hingga 180 hari lagi, dengan masa tinggal berkelanjutan maksimum 360 hari. Visa ini tidak memberikan izin untuk bekerja.",
+  "d12_visit.over_max":
+    "Satu masa tinggal D12 tidak dapat mencakup seluruh durasi yang Anda minta. D12 bukan jalur yang memenuhi syarat untuk masa tinggal berkelanjutan di atas 360 hari.",
+  "d12_visit.link": "Lihat persyaratan D12 di situs Imigrasi Indonesia",
+  "d12_visit.reassess":
+    "Periksa kembali perjalanan saya sebagai kunjungan bisnis",
   "outcome.whatsapp_cta": "Lanjutkan di WhatsApp",
   "outcome.qr_aria":
     "Kode QR — pindai untuk melanjutkan ringkasan ini di WhatsApp lewat ponsel Anda",
@@ -2060,6 +2379,9 @@ const id: Record<Keys, string> = {
   "outcome.share_confirmed": "Dibagikan",
   "outcome.decision_reference": "Referensi keputusan: {{id}}",
   "outcome.supported_paths": "Jalur yang didukung",
+  "outcome.b1_c1_comparison":
+    "Kewarganegaraan Anda memungkinkan B1 saat kedatangan selama 30 hari, dengan satu kali perpanjangan. Kunjungan Anda{{duration}} juga sesuai dengan C1, dengan izin tinggal awal hingga 60 hari yang dapat diperpanjang hingga total 180 hari. Ajukan C1 secara daring sebelum berangkat dengan rekening koran tiga bulan terakhir yang menunjukkan saldo minimal USD 2.000 atau setara.",
+  "outcome.visit_duration": " ({{days}} hari)",
   "outcome.rank": "Peringkat {{rank}}",
   "outcome.axis.legal": "Kelayakan hukum",
   "outcome.axis.operational": "Ketersediaan saat ini",
@@ -2087,6 +2409,13 @@ const id: Record<Keys, string> = {
     "Perkiraan waktu proses Bali Zero dalam hari kerja Indonesia, dihitung sejak dokumen lengkap. Waktu proses akhir ditentukan oleh Ditjen Imigrasi; konsultan Anda akan mengonfirmasi jadwal sebelum Anda memesan perjalanan.",
   "outcome.document_status.CONDITIONAL": "Bersyarat",
   "outcome.document_status.UNKNOWN": "Perlu dikonfirmasi",
+  "q.sponsor_category.work":
+    "Siapa yang akan menjadi penjamin untuk pekerjaan Anda di Indonesia?",
+  "q.sponsor_category.work.hint":
+    "Pilih orang atau lembaga yang akan menjadi penjamin untuk pekerjaan Anda.",
+  "verdict.headline.LOCAL_PAY": "Mari periksa pilihan visa kerja Anda",
+  "verdict.state_description.LOCAL_PAY":
+    "Anda menyebutkan bahwa perorangan atau perusahaan di Indonesia akan membayar Anda atas pekerjaan tersebut. Untuk menilainya, kami perlu mengetahui beberapa hal tentang pekerjaan Anda.",
   "outcome.needs_input_body": "Beberapa detail masih kurang:",
   "outcome.answer_missing_input": "Jawab ini",
   "outcome.retryable": "Anda dapat mencoba evaluasi ini kembali dengan aman.",

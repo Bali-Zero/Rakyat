@@ -457,9 +457,9 @@ VISAS = [
         "name": "Business Investigation Visa",
         "category": "Visit",
         "duration": "1-2 years",
-        "total_stay": "180 days per entry",
+        "total_stay": "Up to 180 days per entry, or 360 consecutive days with one approved extension",
         "processing_time_normal": "~2-3 weeks",
-        "renewable": False,
+        "renewable": True,
         "cost_visa": "IDR 7,500,000 (1Y) / IDR 10,000,000 (2Y)",
         "cost_details": {"price_1y": "7500000", "price_2y": "10000000"},
         "requirements": [
@@ -471,7 +471,7 @@ VISAS = [
             "Sponsor/guarantor letter",
         ],
         "benefits": [
-            "180 days per entry (not 60!)",
+            "Up to 180 days on each entry",
             "Multiple entry for 1-2 years",
             "Market research allowed",
             "Site visits and meetings",
@@ -497,7 +497,7 @@ VISAS = [
         ],
         "tips": [
             "Bali Zero can sponsor your D12",
-            "Extendable +60 days (max 240/entry)",
+            "One approved +180-day extension (max 360 consecutive days)",
             "Typical path: D12 -> PT PMA -> E28A",
         ],
         "metadata": {

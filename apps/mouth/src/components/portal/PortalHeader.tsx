@@ -9,12 +9,15 @@
 import React from "react";
 import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import { Menu, X, ChevronLeft } from "lucide-react";
+import { Menu, X, ChevronLeft, CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { routeTitles } from "@/types/navigation";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { askTeamHref } from "@/lib/portal/ask-team-context";
+import { trackPortalHelp } from "@/lib/portal-analytics";
+import { readPortalUsageContext } from "@/lib/portal-usage-context";
 
 // Lazy: notifications + impersonation are not first-paint critical.
 // Reduces parallel chunks on /portal/* — ERR_INSUFFICIENT_RESOURCES mitigation.
@@ -56,6 +59,8 @@ export function PortalHeader({
 }: PortalHeaderProps) {
   const pathname = usePathname();
   const { formatDate: formatDateLocale } = usePortalDateFormat();
+  // Help icon: opens Messages with this page as an editable draft.
+  const askHref = askTeamHref(pathname);
 
   // Get page title from pathname
   const getPageTitle = () => {
@@ -156,6 +161,22 @@ export function PortalHeader({
           <ThemeToggle />
           {variant === "client" && (
             <>
+              {askHref && (
+                <a
+                  href={askHref}
+                  onClick={() =>
+                    trackPortalHelp(
+                      { event: "help_ask_team_click" },
+                      readPortalUsageContext,
+                    )
+                  }
+                  aria-label="Ask the team"
+                  title="Ask the team"
+                  className="h-10 w-10 grid place-items-center rounded-[0.25rem] text-[var(--tx-secondary)] hover:bg-[var(--background-elevated)] hover:text-[var(--tx-pure)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]"
+                >
+                  <CircleHelp className="w-5 h-5" aria-hidden="true" />
+                </a>
+              )}
               {/* Superuser impersonation (renders null for non-superusers) */}
               <SuperuserImpersonationBar />
               {/* Notifications */}

@@ -19,6 +19,7 @@ import type { ClientProfile } from "@/lib/api/crm/crm.types";
 import { STATUS_COLORS, ALERT_COLORS } from "./constants";
 import { formatCurrency } from "./utils";
 import { AiSummaryCard } from "./AiSummaryCard";
+import { outstandingAmount, paidAmount } from "./overview-brief";
 import { supersededVisaPracticeIds } from "./supersededVisaPractice";
 import { daysBetween } from "./documentValidity";
 import { resolveCardDay } from "./witaClock";
@@ -66,23 +67,18 @@ export function ProcessTab({
   const activeStatuses = Array.from(new Set(practices.map((p) => p.status)));
 
   const revenueSummary = useMemo(() => {
-    // Mirrors backend dashboard_summary.py / crm_practices.py revenue aggregation:
-    //   total   = SUM(actual_price) where actual_price IS NOT NULL
-    //   paid    = SUM(actual_price) where payment_status='paid'
-    //   outstanding = total - paid
-    // Fallback to quoted_price only when actual_price is missing, to avoid
-    // hiding legitimate inflight revenue (same convention the BE uses
-    // implicitly through NULL → 0).
+    // Outstanding is the Overview's figure, not total - paid: a paid practice owes
+    // nothing whatever amount was recorded, and neither does a cancelled one.
+    // quoted_price stands in only when actual_price is missing.
     // Coerce with Number(): BE serializes numeric(15,2) as string, so a raw
     // `+` would string-concat and corrupt the running sum to NaN.
     const amountOf = (p: (typeof practices)[number]) =>
       Number(p.actual_price ?? p.quoted_price ?? 0);
     const total = practices.reduce((sum, p) => sum + amountOf(p), 0);
-    const paid = practices
-      .filter((p) => p.payment_status === "paid")
-      .reduce((sum, p) => sum + Number(p.paid_amount ?? amountOf(p)), 0);
-    const outstanding = total - paid;
-    return { total, paid, outstanding };
+    const outstanding = outstandingAmount(
+      practices.filter((p) => p.status !== "cancelled"),
+    );
+    return { total, paid: paidAmount(practices), outstanding };
   }, [practices]);
 
   const supersededIds = useMemo(

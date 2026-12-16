@@ -11,24 +11,31 @@ In: ONE read route, `GET /api/hr/me/card`, through which a staff member reads th
 import tool through which HR fills cards (JSON on stdin), and ONE write route,
 `PATCH /api/hr/people/{team_member_id}/card`, through which the HR writers (owner and accountant) edit, clear or create
 any person's card (C11), and the document door (`POST|DELETE /api/hr/people/{team_member_id}/documents/{slot}`),
-the only route that writes a file id (C13; same writers as C11). The read side is clauses C1-C4 and C9; the write side is
-C5-C8 and C10-C13.
+the only route that writes a file id (C13; same writers as C11), and the own-document read
+(`GET /api/hr/me/documents/{slot}/file`, C14) through which a staff member opens their own verified papers inside
+kita, and the own-folder read (`GET /api/hr/me/folder` and `GET /api/hr/me/folder/{item_id}/file`, C15) through which
+the same staff member lists their whole HR folder and opens its direct PDF/JPEG/PNG files. The read side is clauses
+C1-C4, C9, C14 and C15; the write side is C5-C8 and C10-C13.
 
 `GET /api/hr/me/overview` (`hr_overview_models.py`, `hr_overview_logic.py`) returns this same
 card plus the member's payslips, bonuses, leave and attendance for the "My HR" page. It takes no
 parameter either, resolves the member exactly as C1 does (the token's `sub`), reuses
 `get_card_for_member` and `member_card` unchanged, and echoes the `sub` as `team_member_id` so the
-page can check the owner of the answer against the bearer it sent.
+page can check the owner of the answer against the bearer it sent. Its `bonuses` are the current WITA year plus
+every WITA month of the previous year that still holds a pending or approved row (the whole month, so a December still
+owed in January stays on the page); `bonus_totals` count the current month and year only.
 
 Explicitly out, on purpose:
 - **Any HTTP write of card data other than C11's route and C13's document door.** No other POST, no other PATCH. The legacy
   `POST /employees` is untouched (its response no longer carries `profile`).
-- **Any other new route with a path or query parameter** (C11's and C13's are the exceptions).
+- **Any other new route with a path or query parameter** (C11's, C13's, C14's and C15's are the exceptions).
 - **Deleting profile data outside C11.** The import and `merge_card_on` without `clear` only add or
   overwrite. C11 removes a key only when the caller names it under `clear`, from a closed list.
 - **Documents outside C13.** C10 and C11 never write `profile.docs`, `profile.contract.file_id` or
   `profile.doc_proof` (C10 refuses the whole card, C11 the request); only the
-  C13 door does. Bulk upload, OCR and an employee-facing viewing proxy are not part of it.
+  C13 door does. Bulk upload and OCR are not part of it; the employee-facing viewing proxies are C14 (the
+  verified slot papers) and C15 (the direct PDF/JPEG/PNG files of the caller's own HR folder, trusted by
+  location), both read only.
 - **Case-insensitive or normalised identity matching** on the read path (see C1).
 
 ## Clauses
@@ -289,7 +296,8 @@ narrowed 2026-11-13: global admin alone no longer suffices.
   Everyone else gets 403 before any lookup. `GET /api/hr/me/capabilities` reports it as
   `hr_card_write`.
 - *Which person.* The path id must be a UUID and a visible person by the People predicate
-  (`VISIBLE_PERSON_PREDICATE`): a client, monitoring, partner, inactive or unknown account is 404.
+  (`VISIBLE_PERSON_PREDICATE`): a client, monitoring, partner, owner (`deps/owner.OWNER_EMAILS`: a
+  viewer, never staff), inactive or unknown account is 404.
   The member row is then locked `FOR SHARE OF tm` in the write's own transaction, and that SAME
   statement re-checks the full `VISIBLE_PERSON_PREDICATE` (imported, not copied) and the exact stored
   email, under the same 5 s `lock_timeout`: a member deactivated, or turned monitoring / partner /
@@ -354,7 +362,8 @@ takes a person off payroll; the read side (`member_card`) and the SQL predicate
   `clear` key; clearing means back to the default, true), and the C10 import can set it because it
   shares the strict model (the operator door; it cannot clear). Nothing else writes it.
 - *The payroll set.* `hr_service.payroll_set_sql()`: card active, login (`team_members.active`) active, role
-  not client/monitoring/partner (`VISIBLE_PERSON_PREDICATE`), and the card not off payroll. Calculate,
+  not client/monitoring/partner and not an owner account (`VISIBLE_PERSON_PREDICATE`), and the card
+  not off payroll. Calculate,
   the approve drift check, the manual bonus and the employees flag all use it.
 - *Bonuses.* `approve_bonus` refuses a person outside the payroll set (409 `off_payroll`) under the
   bonus row lock. The practice-completion hooks that insert a pending bonus are left alone: a pending
@@ -381,7 +390,7 @@ the six document slots (`docs.ktp`, `docs.kk`, `docs.npwp`, `docs.bpjs_kes`, `do
 yet every layer treated it as a Drive id. So provenance comes before display.
 - *One writer (R1).* Only this door writes a slot value, the legacy `docs.contract` duplicate or
   `profile.doc_proof`. It writes only an id Drive returned for a file it created in this request;
-  the one exception (N2) is the R5 job below, through the door's own write statement.
+  the one exception (N2) was the R5 job below (done and removed), through the door's own write statement.
   The C10 import refuses a card carrying `docs`, `contract.file_id` or `doc_proof` as a whole, with
   the outcome `rejected:doc_keys_door_only` (in the launcher's closed outcome grammar), and writes
   nothing for it; `contract.number` and every other key import as before. C11 refuses the same keys.
@@ -422,82 +431,136 @@ yet every layer treated it as a Drive id. So provenance comes before display.
   as a chunked body passes it), then parsed as multipart with exactly one file part named `file`: no
   field, a closing boundary, a boundary of at most 70 characters, every parser error a fixed 422. The
   body is declared in OpenAPI through `openapi_extra`.
-- *Where the file lives.* The owner's private tree `HR&FINANCE/HR/DOKUMEN KARYAWAN`
-  (`settings.hr_documents_drive_root_id`), as `<UNIT>/<person display name>/`; UNIT is the card's
-  `profile.unit` stripped and upper-cased (`LAINNYA` when absent). Unit and person folders are found
-  (or created) by exact name / appProperty `nz_hr_member`; a person folder under another unit is
-  MOVED, never duplicated. Lock order, everywhere: the member advisory lock
-  (`hr_docs_folder:<id>`, the C11 edit takes it first too), then the row lock, then the per-unit
-  advisory lock. Each request builds its own Drive client (googleapiclient is not thread-safe),
-  as the tree owner's delegated identity (`settings.hr_documents_drive_subject`). Sharing is never
-  changed and nothing is permanently deleted.
+- *Where the file lives.* The person's folder in the owner's HR staff tree `HR&FINANCE/HR/KARYAWAN`
+  (`settings.hr_documents_drive_root_id`, set on the server as `HR_DOCUMENTS_DRIVE_ROOT_ID`; it has no
+  default: unset or blank, C13, C14, C15 and the tagging job answer `drive_unavailable` with no Drive call, the
+  job as its one line `{"failed": "drive_unavailable"}` before it opens the database). HR files
+  people there as `<ENTITY>/[_EX KARYAWAN/]<person>/`, each with `01 Dokumen Pribadi`, `02 Kontrak`,
+  `03 Slip Gaji` and `04 Lainnya`. The person folder is the ONE folder carrying the appProperty
+  `nz_hr_member` = the member id, found by a global lookup wherever HR keeps it; two are a 502, never
+  a guess. The door never MOVES a person folder: the entity layer is HR's, and a C11 change of
+  `unit` or `employer_entity` moves nothing. A file goes to the person folder's `01 Dokumen
+  Pribadi` (ktp, kk, npwp, bpjs_kes, bpjs_tk) or `02 Kontrak` (contract), found by exact name and
+  created there when absent. A member with no tagged folder gets a new one, tagged and named after
+  the person, in the root's folder whose name is the card's `employer_entity` upper-cased when HR has
+  one, else in `_PT BELUM JELAS` (created only when absent); the door never creates an entity folder.
+  The tags are set by the operator job `backend/scripts/tag_hr_person_folders.py` (`PYTHONUSERBASE=/home/nuzantara/.local python backend/scripts/tag_hr_person_folders.py`, never the isolated flag: it drops the
+  image packages; dry-run unless `--apply`): each card's folder is derived from its verified papers (file, its
+  subfolder, that subfolder's parent; all must agree) or given with `--pair` for a card with none; it
+  must be a live folder under `--root` and nobody else's. A card with no target (no verified paper
+  and no `--pair`) is `no_target` and keeps every tag it has. `--apply` runs one at a time (a
+  second run is `busy`) and writes NOTHING when any card's plan ended in an error (`held`): a card
+  whose papers could not be read may own the folder another card claims. Per member, under the
+  member advisory lock, the job re-reads the card and re-derives, re-checks the target, tags it
+  first and only then untags every other folder of the member (a cut run leaves two tags, which the
+  door refuses, never zero), then re-reads the tags. Lock order, everywhere: the member
+  advisory lock (`hr_docs_folder:<id>`, the C11 edit takes it first too), then the row lock, then,
+  only to create a person folder, the tree lock (`hr_docs_tree`). Each request builds its own Drive
+  client (googleapiclient is not thread-safe), as the tree owner's delegated identity
+  (`settings.hr_documents_drive_subject`). Sharing is never changed and nothing is permanently
+  deleted. Until 2026-12 the tree was `HR&FINANCE/HR/DOKUMEN KARYAWAN` (`<UNIT>/<person>/`, the
+  folder moved on a unit change); it is retired.
 - *Upload and its failures.* Title `<LABEL> - <full name> - <YYYY-MM-DD WITA>.<ext of the DETECTED
   type>`, appProperties `nz_hr_member` and `nz_hr_slot`. One transaction: member lock, visibility
   lock, read the previous slot and proof in ONE statement, ONE UPDATE; any failure before the commit
   rolls back and the just-uploaded file is trashed. A failure AT or after COMMIT proves nothing: the
   slot (with its proof) is re-read under the same locks; if it holds the new id the upload succeeded,
-  if not the new file is trashed, if that cannot be told it is left in place. After the commit the
-  card's unit is read again under the member lock and the person folder moved if it changed. Drive
-  failures are `502 drive_unavailable` with a fixed message; a lock timeout is 409 as in C11. A C11
-  unit change does not move Drive folders: the folder is realigned by the next UPLOAD only, never by
-  a DELETE (remove does not touch the folder). The reconciliation read returns the documents map
+  if not the new file is trashed, if that cannot be told it is left in place. Inside
+  that transaction, under the member lock, the slot's folder is looked up again and must still be
+  the folder the file went into (a tagging run may have re-tagged the person folder since the folder
+  step); otherwise the transaction ends before any write with `502 drive_unavailable` and the upload
+  is trashed, so a retry lands in the new folder. With the job holding the same lock while it
+  re-derives and re-tags, no committed paper is left behind in an untagged folder. Drive
+  failures are `502 drive_unavailable` with a fixed message; a lock timeout is 409 as in C11. A
+  remove never creates a folder. The reconciliation read returns the documents map
   from the same locked read that confirms the commit, so a landed upload always answers with the
   full six-key map.
 - *Trash only what the door made (R6).* On replace or remove the previous file is moved to the Drive
   trash only if the previous value was VERIFIED when read under the lock AND Drive's own listing of
-  this door's files (appProperties member AND slot, inside the person folder, not trashed, pdf, jpeg
+  this door's files (appProperties member AND slot, inside the slot's subfolder of the person folder, not trashed, pdf, jpeg
   or png, never a folder) returns an entry whose `id` equals the proof id, compared locally; the
   LISTING entry's id is what is trashed, never the stored value. An unverified (legacy) value is
   never trashed, never queried, never sent anywhere: its remove clears the slot and makes no Drive
   call at all. Logs carry actor id, target id and slot, no value.
-- *Legacy migration (R5, N2).* `backend/scripts/migrate_hr_legacy_documents.py` (operator, `python
-  -I`, dry-run unless `--apply`) moves the slot values the C10 import wrote into this tree. Its input
-  is `hr_legacy_documents_manifest.json`, frozen read-only before it (`[hr_employees.id, slot,
-  sha256(value)]`, `docs.contract` folded into `contract`; built by
-  `build_hr_legacy_documents_manifest.py`). A stored value goes to Drive only if its tuple is in the
-  manifest AND it is id-shaped (`^[A-Za-z0-9_-]{25,100}$`, a letter); anything else is counted and
-  left for a human. Per slot, under the member advisory lock held for the whole operation: re-read
-  (still present-but-unverified, same hash; otherwise `changed`); reuse an earlier copy found by
-  appProperties `nz_hr_member` + `nz_hr_slot` + `nz_hr_src` (= sha256(value)[:16]) in the person
-  folder, so a resume needs no readable source; otherwise read the source's metadata (the dry-run
-  stops before any write) and `files.copy` it there with the door's title and appProperties plus
-  `nz_hr_src`; only a usable id string Drive returned is used (an unusable answer is
-  `copy_unidentified`, the tagged copy reused by a later run). The job hands the door and itself ONE
-  `ProtectedDrive` (SPEC v2.2 R5.1): every Drive mutation with a manifest source (or a non-id) in
-  any id position - target, each parent removed, parent added, parent of a created or copied file
-  - is refused before the call (`protected_refusal`), whichever lookup produced the id; a member
-  whose folder step was refused is `folder:source_protected`. No id whose sha256 is any manifest
-  digest is ever reused or written (R5.2: the boundary does not see the database). Then the door's
-  UPDATE narrowed to a compare-and-set (the slot still holds that
-  hash, unverified): no row is `conflict` and the copy is trashed by its own Drive id while the lock
-  is held (`copy_left` counts a trash that failed); a database error before COMMIT re-locks,
-  re-reads and trashes the copy unless the slot holds it; a failure at or after COMMIT is re-read
-  under the door's locks (`uncertain` leaves the copy for the next run to reuse); a success is
-  counted before the unit follow-up. The proof's `by` is `r5:migrate_hr_legacy_documents`. The
-  source is only read and copied: its modifiedTime, parents and trashed flag are read once per
-  distinct source before any Drive mutation of the run and again after the last slot
-  (`acceptance5`: `observed` only when every slot the run migrated has its source baselined and
-  audited unchanged). A read-only copy census counts every tagged copy of every manifest entry
-  (`copy_held` / `copy_reusable` / `copy_residual`; a transport retry can make more than one;
-  residuals are reported, never trashed; `copy_held` is the copy the slot holds, proof or not; a
-  folder lookup or a listing the Drive client cut at its page cap is `census_skipped`, and the
-  member's folder step and the reuse lookup refuse it the same way). SIGINT / SIGTERM / SIGHUP only set a stop flag (R5.3, a
-  drain): the slot in flight ends by its normal path, no further slot starts (`not_started`), the
-  audit and the census still run, `"run": "interrupted"`, exit 130. A watchdog thread outside the
-  event loop bounds each unit of work (setup, baseline read, folder step, slot, audit read, census
-  member, shutdown); past it the process writes its counts with `"run": "deadline"` and exits 124,
-  nothing trashed; it exits 124 even when the line itself is what blocked. Each manifest entry
-  counts exactly one outcome, settled once: a failed connection release, a cleanup or a deadline
-  after it never re-classifies it, and a fatal error in a compensation or a reconcile still leaves
-  that outcome (with `copy_left` / `uncertain`) on the line. The renderer checks the outcomes sum
-  to the manifest. Containment: file
-  descriptors 1 and 2 point at /dev/null for the whole run and the one output line, rebuilt from a
-  closed grammar of codes and integers, leaves on a private duplicate of stdout (the manifest
-  builder seals them the same way); Sentry must not be bound; every log record is counted and never
-  written; the identifier loggers sit at WARNING.
-- *Display.* The frontend links only `documents.<slot>.file_id`, counts `present`, and shows a
-  present-but-unverified slot as "On file - not yet in DOKUMEN KARYAWAN" with no link and no value;
+- *Legacy migration (R5, N2), done.* The one-off job that copied the slot values the C10 import
+  had written into the retired tree (`migrate_hr_legacy_documents.py`, its frozen manifest and the
+  manifest builder) ran to completion: on 2026-12-05 production held 44 verified slots and no
+  present-but-unverified one. The job, its manifest and its tests were removed with the retired tree
+  (git history keeps them). A legacy value written again shows as unverified and is replaced by an
+  upload through this door. Proofs the job wrote keep `by` = `r5:migrate_hr_legacy_documents`.
+- *Display.* The frontend links only `documents.<slot>.file_id` (the staff member's OWN view links the C14 route
+  for that slot instead of Drive), counts `present`, and shows a
+  present-but-unverified slot as "On file - not yet in the HR folder" with no link and no value;
   Upload / Replace and Remove (when `present`) are for the HR writers.
+  The retired tree "DOKUMEN KARYAWAN" is filed by the operator job `backend/scripts/file_retired_hr_tree.py`
+  (`PYTHONUSERBASE=/home/nuzantara/.local python`, never the isolated flag; dry-run unless `--apply`): `--retired FOLDER_ID [--move FILE=MEMBER:personal|other ...]
+  [--move FILE=folder:PERSON_FOLDER_ID:personal|other ...] [--trash FILE ...] [--trash-tree]`. It lists the tree, never guesses a person, and validates every pair before
+  any write (FILE inside the tree, MEMBER with exactly one tagged folder outside it, the `01 Dokumen Pribadi` or
+  `04 Lainnya` subfolder present once, never created); a move keeps the file id, under the member advisory lock;
+  `--trash` is recoverable; `--trash-tree` trashes the root only when no live file is left. A former employee has no
+  tagged folder: `--move FILE=folder:PERSON_FOLDER_ID:personal|other` names their UNTAGGED person folder (under the HR
+  root by a single-parent chain with no tagged folder on it, outside the tree; a tagged folder is refused), moving
+  with no member lock. `--trash-tree` also lists, and in
+  `--apply` trashes before the root, the Drive shortcuts outside the tree that point into it.
+
+**C14 The own-document read** (`GET /api/hr/me/documents/{slot}/file`, `routers/hr.py`,
+`hr_documents.read_own_document`; owner decision 2026-12-03: staff open their HR papers through kita, Drive
+sharing is never changed). The bytes of ONE of the caller's own papers, so a staff member opens it inside kita.
+- *Whose.* No identity parameter: the member is the token's id, resolved as C1 (`get_card_for_member`: primary
+  key, stored role, active). A client session is 403 and an unknown `slot` (not one of the six) is a fixed 422,
+  both before any read; no HR row is 404. No other person's paper is reachable through this route.
+- *Which file.* Only the slot's VERIFIED value from the card projection (C13, `member_card(...).documents`). An
+  absent or unverified slot is `404 not_on_file` with no Drive client built and no Drive call (R3 holds).
+- *Drive must agree.* Through the door's delegated client (`get_hr_drive_service`): metadata with appProperties
+  first. The file must be live (`trashed` exactly false), carry `nz_hr_member` = the caller's id AND
+  `nz_hr_slot` = this slot (else `404 not_on_file`, logged by code only), be PDF, JPEG or PNG by Drive's type
+  with a numeric size (else `415 not_viewable`), and fit 4 MB (else `413 too_large`, before the download). After
+  the download the bytes must fit 4 MB again and their MAGIC BYTES must give the same type (else 413 / 415). A
+  file gone from Drive (404/410) is `404 not_on_file`; any other Drive failure, the client's construction
+  and a download that is not bytes included, is `502 drive_unavailable`. Refusals are `{"detail": {"code", "message"}}` with fixed text.
+- *The answer.* 200 with the bytes, `Content-Type` = the detected type, `Content-Disposition: inline;
+  filename="<slot>.<ext>"` (never the person's name), `Cache-Control: private, no-store` and
+  `X-Content-Type-Options: nosniff`. Nothing is served inline that is not PDF/JPEG/PNG: an HTML or Word file in
+  a slot stays unopenable here (stored-XSS guard on kita's origin). The 4 MB cap is the door's own and sits under
+  the ~4.5 MB body limit of kita's catch-all proxy, which returns the bytes unchanged (it replaces
+  `Cache-Control` with its own `no-store, no-transform`).
+- *Logs.* Exception class or refusal code only: never the file id, a name or a byte.
+- *Display.* The own view ("Your papers") links a verified paper to this route in a new tab; the HR People view
+  keeps its Drive link.
+
+**C15 The own-folder listing and read** (`GET /api/hr/me/folder` and `GET /api/hr/me/folder/{item_id}/file`,
+`routers/hr.py`, `hr_folder.py`, `ServiceAccountDriveService.list_folder_items`; owner decision 2026-12-03: staff see
+the WHOLE person folder, through kita, Drive sharing never changed). Read only; People (HR) keeps its Drive links.
+- *Whose.* No identity parameter: the member is the token's id, resolved as C1. A client session is 403 before any
+  read; no HR row is 404 (the supreme viewer has none: People is their view), a card failure a fixed 500, the
+  delegated client's construction a fixed 502. The file route's `item_id` must match `^[A-Za-z0-9_-]{10,200}$`, else a
+  fixed 422 before any read.
+- *Which folder, per request.* The member's ONE person folder (`find_folders_by_app_property(nz_hr_member, id, strict)`):
+  none is `404 no_folder` on the listing (`not_on_file` on the file route), more than one a `502 drive_unavailable`
+  (never a guess); then its four subfolders `01 Dokumen Pribadi`, `02 Kontrak`, `03 Slip Gaji`, `04 Lainnya` by exact
+  name (`find_folder`: an ambiguous or non-folder match is 502; a missing one is `present: false`). Nothing a client
+  sends names a folder.
+- *The listing.* Per subfolder the live children, at most 500 (more: the first 500 and `truncated: true`), read as id,
+  name, mimeType, size and a shortcut's targetMimeType. 200 `{team_member_id, sections: [{key: personal | contract |
+  payslips | other, title: the folder name, present, truncated, items: [{id, name, kind, openable}]}]}`, always the four
+  sections in that order. `kind` is pdf, image, spreadsheet, document, folder or other (a shortcut: its target's type).
+  `openable` is true only for a DIRECT file (not a shortcut, not a folder) that Drive types PDF/JPEG/PNG with a numeric
+  size <= 4 MB; `id` is the item's own Drive id and is present ONLY then, so a shortcut target's id never leaves the
+  server. Shortcuts (many are multi-person payroll files), sheets, Google Docs, Word, html and folders are list-only.
+  Names have control characters stripped (C0 as a space; C1, bidi embeddings, overrides, isolates and directional
+  marks dropped, so a name cannot fake its extension on screen) and are capped at 200; payslips are name-descending
+  (date-prefixed: newest first), the others ascending (casefold).
+- *The file.* The item's metadata must say live (`trashed` exactly false) and a parent that is one of the four
+  subfolders just derived (else `404 not_on_file`, logged by code only; Drive 404/410 the same); a shortcut or folder is
+  `415 not_viewable`; then exactly C14's rules (`hr_documents.read_checked_file`, shared): PDF/JPEG/PNG with a numeric
+  size else 415, over 4 MB 413 before the download and again on the bytes, magic bytes equal to the type else 415, any
+  other Drive failure 502. Direct files are trusted by LOCATION: HR (or the C13 door) put them in this folder.
+  200: the bytes, `Content-Type` detected, `Content-Disposition: inline; filename="document.<ext>"` (never a name),
+  `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`. Refusals are C14's fixed `{detail: {code,
+  message}}` plus `no_folder`.
+- *Logs.* Exception class or refusal code only: never an id, a name or a byte.
+- *Display.* Mouth's own view (`own-hr-folder.tsx`, "Your HR folder") shows each section, links only openable items to
+  the file route in a new tab, and marks the rest "ask HR for a copy".
 
 ## Clause-to-test index
 
@@ -517,4 +580,6 @@ Paths are under `backend/tests/` unless given.
 | C10 | `unit/scripts/test_import_staff_cards.py` (real launcher in a subprocess): `::test_family1_*` (real worker, fake driver: warnings, import-time output, `logging.log(60, ...)`, exceptions at connect / codec / transaction / commit / close, `SystemExit(0)`, `SystemExit(<sentinel>)`, `SystemExit(7)`, SIGKILL before and after the decision, hang, SIGINT before and after the decision, bad and wrong-shape stdin), `::test_protocol_*` and `::test_family2_*` (stub worker: garbage, oversized, unknown key, code outside the set, negative, huge, sentinel in a string field, duplicate / contradictory / trailing records, raw bytes and flags, large input, `python -I -W ignore`, closed stdout), `::test_the_worker_comes_from_the_launchers_own_tree_*`, `::test_production_layout_*` (an interpreter with no third-party packages, the fake driver only in a `PYTHONPATH` directory outside ROOT: dry-run and apply), `::test_without_pythonpath_the_bare_interpreter_*`, `::test_a_backend_package_in_pythonpath_or_cwd_is_never_used`, `::test_sitecustomize_and_usercustomize_in_pythonpath_are_not_executed`, `::test_the_dependency_filter_*`, `::test_pythonpath_unset_or_empty_*`, `::test_pythonpath_dirs_are_appended_at_the_end_*`, `::test_a_nonexistent_pythonpath_entry_naming_a_sentinel_*`, `::test_a_launcher_without_dash_i_refuses_*`, `::test_pythonwarnings_with_and_without_dash_i`, `::test_the_worker_is_started_isolated_*` (exact command line, own session, only the result fd), `::test_the_worker_has_no_controlling_terminal_*` (pty), `::test_a_stdin_that_never_ends_*`, `::test_a_signal_while_reading_stdin_*`, `::test_an_input_over_the_cap_*`, `::test_an_exception_or_exit_anywhere_after_the_arguments_is_one_fixed_line`, `::test_every_parse_error_is_the_one_fixed_line_and_exit_2`, `::test_help_is_static_text`, `::test_the_launcher_imports_the_standard_library_only`, `::test_the_test_timeout_knob_can_only_shorten_the_deadline`, `::test_the_truthfulness_table_row_by_row`, `::test_exit_zero_needs_*`, `::test_a_result_is_taken_only_when_it_matches_the_closed_grammar`, `::test_a_spawn_failure_*`, `::test_the_launcher_refuses_without_the_isolated_flag_in_main`; the shared test root is `tests/fixtures/import_root.py`; `unit/scripts/test_import_staff_cards_worker.py``::test_the_records_the_worker_writes_are_exactly_what_the_launcher_accepts`, `::test_every_outcome_and_code_the_worker_can_produce_is_in_the_launcher_closed_sets`, `::test_work_*`, `::test_the_worker_refuses_to_run_without_a_result_pipe`, `::test_validate_card_reads_pydantic_errors_without_the_input` |
 | C12 | `tests/migrations/test_hr_off_payroll.py` (real Postgres: calculate, stale slip, approved period, PATCH set and clear, manual bonus 409, my-dashboard, /me/overview); `tests/migrations/test_hr_card_edit_path.py::test_the_import_door_*`; `unit/app/services/hr/test_hr_card_models.py` (strict bool, read default) |
 | C11 | `unit/app/routers/test_hr_people_card_edit.py` (authz matrix, 404, 422 matrix, no echo, fixed failures, keys-only log); `unit/app/routers/test_hr_people_whatsapp.py` (DAI-153: writer 200 + stored, non-writer 403, client row 404, invalid 422, masked read for writers only); `unit/app/routers/test_hr_capabilities.py::test_card_write_is_for_the_global_admins_only`; `unit/app/services/hr/test_hr_card_service.py::test_edit_card_*`, `::test_merge_card_on_passes_the_cleared_keys_*`; `tests/migrations/test_hr_card_edit_path.py` (real Postgres: set, clear, nested clear, docs untouched, create, serialisation, no value in logs, deactivated / monitoring / partner after the lookup, lock probe); `unit/app/setup/test_sentry_hr_request_redaction.py` (real SDK); `unit/app/routers/test_hr_staff_card.py::test_post_employees_is_for_the_global_admins_only` |
-| C13 | `unit/app/services/hr/test_hr_documents.py` (fake Drive: folders, move, title, appProperties, trash only a verified id the listing returns, no Drive call for an unverified one, compensation, commit unknown); `unit/app/routers/test_hr_people_documents.py` (authz incl. HR extra admin, scoped viewer and a global admin outside the writer set, 404, 422s, 4 MB edge, body cap before authz, parser holes, fixed 409 / 502); `unit/app/routers/test_hr_documents_projection.py` (every card response: closed six-key map, no stored value, no `docs` / `doc_proof` / `contract.file_id`); `unit/app/services/hr/test_hr_card_models.py`; `unit/scripts/test_import_staff_cards_worker.py` (`doc_keys_door_only`); `unit/app/routers/test_hr_people_card_edit.py` (C11 refuses the keys); `unit/app/setup/test_sentry_hr_request_redaction.py` (real SDK: body not read before the 403, no slot value in an event); `tests/migrations/test_hr_document_door_path.py` (real Postgres with NO audit table: slot and proof in one UPDATE, per-slot proofs kept, `docs.contract` deleted, verified vs unverified previous, commit unknown and reconcile under the locks, unit interleavings, real googleapiclient with HttpMockSequence at DEBUG, import refusing the door keys, a NIK-like value absent from the card view); `tests/migrations/test_migrate_hr_legacy_documents.py` (R5 on real Postgres + fake Drive: a NIK-like value outside the manifest or failing the fence never reaches Drive, a door write between copy and CAS is a `conflict` with the copy trashed, an uncertain commit then a rerun reusing the copy by `nz_hr_src`, `docs.contract` dropped, dry-run writes nothing, a second run changes nothing, an unreadable source left in place, real googleapiclient request shape, Sentry bound refuses, `-I` required; the trash on a conflict runs under the member lock and a failed one is `copy_left`, a CAS-step database error compensates, a landed commit whose answer was lost is `done`, a slot verified after the scan gets no Drive call, no manifest source is ever reused or trashed and a person folder that is one is never moved, a resume after an uncertain commit reuses the copy even when the source became unreadable, a bad copy id is never written, prints and tracebacks never reach fd 1/2, a failed import is `import_failed`; SPEC v2.2: the boundary refuses a protected id in every position with no call reaching Drive, rejects an unusable returned id, exposes nothing else, is the one instance job and door hold, and stops a move when consecutive lookups disagree or the unit follow-up meets a source; an unidentified copy is reused; a signal while a copy, a conflict trash, a compensation, a lost commit, a follow-up or the audit is in flight lets it finish and starts nothing after; a real SIGINT / SIGTERM / SIGHUP to a subprocess on the real entry path drains with exit 130; a success is counted before the follow-up; a `BaseException` at the CAS step compensates; the audit sees a changed source and counts distinct sources; SPEC v2.2 rev 3: a request blocked in its worker past the slot deadline ends the process with exit 124 and a rerun reuses its copy, a deadline in the re-read is `deadline`, a fatal line keeps `copy_left` and a confirmed `done`, a signal in the baseline or a folder step and the folder-code precedence, the census counts held, reusable and residual copies and skips an ambiguous folder, each failing step counts exactly one outcome, `acceptance5` per run; round 4: a failed release after the outcome does not re-classify it, a deadline after it adds nothing, a fatal in the compensation keeps `db_error` and `copy_left`, a fatal in the reconcile keeps `uncertain`, a fatal in the conflict trash stays `conflict` and compensates, a present `trashed` must be a real bool, a truncated listing is census-skipped and never reused, the real client signals a listing cut at its page cap, a line the channel never takes still exits 124; round 5: a copy the slot holds is held whatever its proof, a truncated folder lookup is census-skipped, the real client signals a folder lookup cut at its page cap; round 6: the census deadline bounds a whole member) |
+| C13 | `unit/app/services/hr/test_hr_documents.py` (fake Drive: the tagged person folder used where HR keeps it and never moved, the 01 / 02 subfolder found or created, a new folder in the entity folder or `_PT BELUM JELAS` and never a new entity folder, the tree lock only to create, title, appProperties, trash only a verified id the listing returns, no Drive call for an unverified one, compensation, commit unknown); `unit/app/routers/test_hr_people_documents.py` (authz incl. HR extra admin, scoped viewer and a global admin outside the writer set, 404, 422s, 4 MB edge, body cap before authz, parser holes, fixed 409 / 502); `unit/app/routers/test_hr_documents_projection.py` (every card response: closed six-key map, no stored value, no `docs` / `doc_proof` / `contract.file_id`); `unit/app/services/hr/test_hr_card_models.py`; `unit/scripts/test_import_staff_cards_worker.py` (`doc_keys_door_only`); `unit/app/routers/test_hr_people_card_edit.py` (C11 refuses the keys); `unit/app/setup/test_sentry_hr_request_redaction.py` (real SDK: body not read before the 403, no slot value in an event); `tests/migrations/test_hr_document_door_path.py` (real Postgres with NO audit table: slot and proof in one UPDATE, per-slot proofs kept, `docs.contract` deleted, verified vs unverified previous, commit unknown and reconcile under the locks, an entity change after the folder step moving nothing, an upload whose person folder was re-tagged meanwhile trashed with 502 and its retry landing in the new folder (and, in `unit/app/services/hr/test_hr_documents.py`, the commit step reading the slot only when the upload folder is still the member's), a card PATCH waiting for the folder step, real googleapiclient with HttpMockSequence at DEBUG, import refusing the door keys, a NIK-like value absent from the card view); `unit/app/services/hr/test_file_retired_hr_tree.py` (the retired tree job with a fake Drive and pool: pairs validated all or nothing, the member and the folder form, re-reads before each move, inbound shortcuts trashed before the root, `find_shortcuts_to` query and paging); `unit/app/services/hr/test_tag_hr_person_folders.py` (the tagging job with a fake Drive and pool: the folder derived from verified papers, a pair checked before any write, `conflict` / `outside_root` / `not_folder` / `taken` / `shared` / `unknown_member`, an incomplete inventory writing nothing (`held`), a second run `busy`, the job lock first and each write after its member lock, a card or a target changed since the plan refused under the lock, a card with no target keeping every tag, the four-level bound, every tag lookup strict, the tag set before the untag, a cut run leaves two tags never zero, `verify_failed`, an idempotent rerun, refused arguments, the real client's PATCH carries only appProperties with a null to clear) |
+| C14 | `unit/app/routers/test_hr_me_documents_file.py` (each of the six slots streams inline with a slot-only filename and the three headers, keyed by the session id; client 403 and unknown slot 422 before any read; no HR row 404; an absent, unverified, non-string or other-slot value 404 with no Drive client and no Drive call; appProperties of another member or slot, missing or not a dict 404 and never downloaded; trashed true, absent or not a bool 404; html, msword, svg, octet-stream or no type 415 and never downloaded; bytes whose magic does not match the type 415, empty included; missing or malformed size 415; the 4 MB cap inclusive by metadata and enforced again on the bytes; Drive 404/410 at metadata or download 404; any other Drive failure, the client's construction included, a fixed 502 whose log carries the class only; no refusal or log carries the file id; `get_file_metadata` asks for appProperties only when told); mouth `app/(workspace)/hr/__tests__/me.page.test.tsx` (the own view links the C14 route, never Drive) |
+| C15 | `unit/app/routers/test_hr_me_folder.py` (four sections in order with exact titles, keyed by the session id and a strict person lookup; a missing subfolder `present: false`; openable only for a direct PDF/JPEG/PNG with a numeric size within 4 MB, shortcuts, folders, sheets, Word and html list-only with no id and no target id anywhere; ordering, name cleaning (bidi and C1 controls dropped) and cap, truncation at 500; client 403 and bad `item_id` 422 before any read; no HR row 404, card failure 500; no person folder 404 `no_folder` (`not_on_file` on the file route); two person folders or an ambiguous subfolder 502; an item whose parent is not one of the four subfolders (another folder, the person folder, a subfolder id, no or non-list parents) 404 and never downloaded; shortcut or folder 415; trashed or unknown state 404; Drive 404/410 404; html, Word, xlsx 415; magic mismatch 415; the 4 MB cap inclusive and enforced twice; headers exact; any Drive failure a fixed 502 whose log carries the class only; no id or name in any app log; `list_folder_items` pagination, fields, limit and truncation); `unit/app/services/hr/test_hr_documents.py` and `test_hr_me_documents_file.py` (C14's tail shared, unchanged); mouth `app/(workspace)/hr/__tests__/own-hr-folder.test.tsx` (identity binding drops a foreign answer, links only openable items to the route, no Drive URL, no_folder text, show all) |

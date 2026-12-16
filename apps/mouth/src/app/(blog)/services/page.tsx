@@ -101,7 +101,6 @@ const SERVICES: Service[] = [
 ];
 
 const TRUST_STRIP = [
-  { value: "5,000+", label: "Cases handled" },
   { value: ratingBadge(), label: reviewsLabel() },
   { value: "18+", label: "Licensed specialists" },
   { value: "2020", label: "Year founded" },

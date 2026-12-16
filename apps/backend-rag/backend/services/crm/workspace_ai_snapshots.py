@@ -10,11 +10,13 @@ import json
 import logging
 import re
 from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from typing import Any, Literal
 
 import asyncpg
 from pydantic import BaseModel, Field
 
+from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.crm.tax_company_pilot import (
     TaxCompanyPilotWorkspaceAiFact,
     TaxCompanyPilotWorkspaceAiSnapshot,
@@ -192,11 +194,30 @@ async def fetch_workspace_ai_review_queue(
     *,
     status: Literal["draft", "approved", "rejected"] = "draft",
     limit: int = 25,
+    full_access: bool = True,
+    assignees: Sequence[str] = (),
 ) -> list[WorkspaceAiSnapshotResponse]:
-    """Return Workspace AI snapshots for the team review inbox."""
+    """Return Workspace AI snapshots for the team review inbox.
+
+    ``full_access`` (CRM admins and the active tax department) returns every
+    snapshot. Any other team member is scoped like the evidence dossier: only
+    snapshots whose ``company_id`` has an ACTIVE link to a non-deleted client
+    whose ``assigned_to`` is one of ``assignees``; a snapshot with no
+    resolvable company is out of scope for them.
+    """
     safe_limit = max(1, min(int(limit), 100))
-    async with pool.acquire() as conn:
-        rows = await conn.fetch(_REVIEW_QUEUE_SQL, status, safe_limit)
+    if full_access:
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(_REVIEW_QUEUE_SQL, status, safe_limit)
+    else:
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                _SCOPED_REVIEW_QUEUE_SQL,
+                status,
+                safe_limit,
+                False,
+                sorted(set(assignees) - {""}),
+            )
 
     return [_response_from_row(row) for row in rows]
 
@@ -509,6 +530,46 @@ SELECT
 FROM crm_workspace_ai_snapshots
 WHERE status = $1
 ORDER BY created_at DESC
+LIMIT $2
+"""
+
+
+# Scoped callers (everyone who is not a CRM admin or an active tax-department
+# member) follow the evidence-dossier rule on the snapshot's company key:
+# an ACTIVE link (``ACTIVE_LINK_SQL``, aliased ``l``) to a non-deleted client
+# assigned to one of the caller's pool peers. The inner link alias ``l`` is
+# what ``ACTIVE_LINK_SQL`` is written for; never copy its text here.
+_SCOPED_REVIEW_QUEUE_SQL = f"""
+SELECT
+    s.id,
+    s.company_id,
+    s.client_id,
+    s.company_name,
+    s.provider,
+    s.notebook_id,
+    s.note_id,
+    s.source_file_ids,
+    s.facts,
+    s.status,
+    s.created_by,
+    s.approved_by,
+    s.approved_at,
+    s.created_at
+FROM crm_workspace_ai_snapshots s
+WHERE s.status = $1
+  AND (
+    $3::boolean
+    OR EXISTS (
+        SELECT 1
+        FROM client_company_links l
+        JOIN clients scoped_cl ON scoped_cl.id = l.client_id
+        WHERE l.company_id = s.company_id
+          AND {ACTIVE_LINK_SQL}
+          AND scoped_cl.deleted_at IS NULL
+          AND LOWER(BTRIM(scoped_cl.assigned_to)) = ANY($4::text[])
+    )
+  )
+ORDER BY s.created_at DESC
 LIMIT $2
 """
 

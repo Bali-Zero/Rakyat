@@ -17,6 +17,7 @@ from backend.app.utils.qdrant_debugger import (
     CollectionHealth,
     QdrantDebugger,
     QueryPerformance,
+    checked_collection_name,
 )
 
 
@@ -240,3 +241,53 @@ class TestQdrantDebugger:
             assert stats["name"] == "test_collection"
             assert stats["status"] == "green"
             assert "config" in stats
+
+
+_PATH_REWRITING_NAMES = [
+    "../cluster",
+    "a/points/delete",
+    "a?wait=true",
+    "a#frag",
+    "a%2Fpoints",
+    "a b",
+    "a.b",
+    "",
+    "a" * 256,
+    "legal_unified\n",
+]
+
+
+class TestCollectionNameIsOnePathSegment:
+    @pytest.mark.parametrize("bad", [*_PATH_REWRITING_NAMES, None, 7, b"legal_unified"])
+    def test_a_name_that_is_not_one_segment_is_refused(self, bad):
+        assert checked_collection_name(bad) is None
+
+    @pytest.mark.parametrize("good", ["legal_unified", "kbli_2025_final", "a", "A-b_9", "a" * 255])
+    def test_a_name_of_one_segment_is_returned(self, good):
+        assert checked_collection_name(good) == good
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad", _PATH_REWRITING_NAMES)
+    async def test_no_method_opens_a_client_for_such_a_name(self, bad):
+        debugger = QdrantDebugger(qdrant_url="http://localhost:6333")
+        with patch("httpx.AsyncClient") as mock_client:
+            health = await debugger.get_collection_health(bad)
+            performance = await debugger.analyze_query_performance(bad, [0.1, 0.2])
+            stats = await debugger.get_collection_stats(bad)
+            document = await debugger.inspect_document(bad, "doc-1")
+        mock_client.assert_not_called()
+        assert (health.status, health.error) == ("error", "Malformed collection name")
+        assert performance.error == "Malformed collection name"
+        assert stats == {"name": bad, "error": "Malformed collection name"}
+        assert document is None
+
+    def test_every_checked_name_is_the_one_the_address_is_built_from(self):
+        """A call whose result is dropped still refuses a bad name, but the path
+        is then built from the caller's string: nothing ties the two together."""
+        import inspect
+
+        from backend.app.utils import qdrant_debugger
+
+        src = inspect.getsource(qdrant_debugger)
+        assert src.count(" = _collection_segment(") == 4
+        assert src.count("_collection_segment(") == 5  # the four calls and the definition

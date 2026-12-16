@@ -8,6 +8,7 @@ import { ToastProvider } from "@/components/ui/toast";
 import { api, ApiError } from "@/lib/api";
 import type { GateStatus } from "@/lib/api";
 import GateScreen from "./GateScreen";
+import { WorkspaceShellSkeleton } from "./WorkspaceShellSkeleton";
 // useTeamStatus removed — PANOPTICON auto-clock-in from login (2026-04-14)
 import { logger } from "@/lib/logger";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
@@ -23,6 +24,11 @@ import {
   clientIdFromPath,
   prefetchClientDetail,
 } from "./clients/[id]/prefetch";
+import {
+  dashboardIdentity,
+  isDashboardPath,
+  prefetchDashboard,
+} from "./dashboard/prefetch";
 
 /**
  * R19 typefaces for the whole kita workspace. The faces are declared once in
@@ -83,6 +89,14 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   const [gateChecked, setGateChecked] = useState(false);
   const [gateBypassed, setGateBypassed] = useState(false);
   const latestGateProbe = useRef(0);
+
+  // Rail intent prefetch (AppSidebar): a rail item is prefetched when the
+  // pointer rests on it, never on sight. The rail only exists once the gate
+  // has been checked and cleared, and this is handed to it only then.
+  const prefetchRoute = useCallback(
+    (href: string) => router.prefetch(href),
+    [router],
+  );
 
   // Product persona is independent from theme. On the production hostname it
   // is set before paint; this fallback keeps direct/local workspace routes in
@@ -212,14 +226,49 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   }, []);
 
   // Route data that does not depend on the gate's answer, started once auth
-  // is known (see clients/[id]/prefetch.ts). A no-op on every other route.
+  // is known (see clients/[id]/prefetch.ts, dashboard/prefetch.ts). A no-op on
+  // every other route. It is only a head start: a failure here must never be
+  // mistaken for an auth failure (the caller's catch sends to login), so it is
+  // logged and the page's own queries fetch as they always did.
   const startRouteData = () => {
-    const clientId = clientIdFromPath(window.location.pathname);
-    if (clientId) prefetchClientDetail(queryClient, clientId);
+    try {
+      const pathname = window.location.pathname;
+      const clientId = clientIdFromPath(pathname);
+      if (clientId) {
+        prefetchClientDetail(queryClient, clientId);
+      } else if (isDashboardPath(pathname)) {
+        prefetchDashboard(queryClient, dashboardIdentity(api.getUserProfile()));
+      }
+    } catch (error) {
+      logger.warn("Early route data failed to start", {
+        component: "WorkspaceLayout",
+        action: "startRouteData",
+        metadata: { error: String(error) },
+      });
+    }
   };
 
-  // Check authentication and load data
+  // Check authentication and load data — at mount, with no timer in front.
+  //
+  // This used to run behind `setTimeout(checkAuth, 100)` (Teman2 95030efd6e,
+  // 2025-12-23: "delay to ensure localStorage is ready" for an
+  // `api.getToken()` check that redirected to /login when no token was
+  // found). That check is gone — auth is the httpOnly cookie, probed by
+  // getProfile() and, on failure, hasSession() — and localStorage is
+  // synchronous anyway, so the delay only held back the profile and the gate
+  // probe by 100 ms on every workspace load.
+  //
+  // The timer also, as a side effect, absorbed StrictMode's dev-only
+  // mount → cleanup → mount: the cleanup cleared the first timer, so the
+  // profile and the gate were fetched once. `authCheckStarted` keeps that
+  // exactly-once guarantee: the ref survives StrictMode's simulated remount
+  // (same component instance), while a real remount gets a fresh ref and
+  // checks again.
+  const authCheckStarted = useRef(false);
   useEffect(() => {
+    if (authCheckStarted.current) return;
+    authCheckStarted.current = true;
+
     const checkAuth = () => {
       const loadData = async () => {
         setIsLoading(true);
@@ -322,8 +371,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
       loadData();
     };
 
-    const timeoutId = setTimeout(checkAuth, 100);
-    return () => clearTimeout(timeoutId);
+    checkAuth();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // ← Run only once on mount to avoid infinite loop
 
@@ -417,24 +465,18 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   }, [isMobileMenuOpen]);
 
   // Show loading state — also hold here until the gate decision is known so we
-  // never flash the workspace before clearance is determined (spec §5).
+  // never flash the workspace before clearance is determined (spec §5). The
+  // shell skeleton is shapes only: no links, labels, user data or children.
   if (isLoading || !gateChecked) {
     return (
       <main
         id="main-content"
         aria-busy="true"
         aria-live="polite"
-        className="bz-product-kita min-h-screen flex items-center justify-center"
+        className="bz-product-kita min-h-screen"
         style={{ background: "var(--bz-base, #0f1419)" }}
       >
-        <div className="flex flex-col items-center gap-4">
-          <div
-            className="w-10 h-10 border-2 border-[var(--bz-accent)] border-t-transparent rounded-full animate-spin"
-            role="status"
-            aria-label="Loading workspace"
-          />
-          <p className="text-sm text-[var(--bz-text-1)]">Loading…</p>
-        </div>
+        <WorkspaceShellSkeleton />
       </main>
     );
   }
@@ -467,6 +509,11 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
     );
   }
 
+  // /review stays reachable behind a blocking gate; its rail still navigates
+  // but prefetches nothing until the gate clears.
+  const railPrefetch =
+    gateStatus?.blocked && !gateBypassed ? undefined : prefetchRoute;
+
   return (
     <I18nProvider>
       <ToastProvider>
@@ -486,6 +533,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
               onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
               isZantaraOpen={isZantaraOpen}
               ariaLabel="Primary"
+              prefetchRoute={railPrefetch}
             />
           </div>
 
@@ -513,6 +561,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                   onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
                   isZantaraOpen={isZantaraOpen}
                   ariaLabel="Primary (mobile)"
+                  prefetchRoute={railPrefetch}
                 />
               </div>
             </>

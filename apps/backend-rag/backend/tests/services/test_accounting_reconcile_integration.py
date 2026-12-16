@@ -162,6 +162,8 @@ async def _fresh_db() -> tuple[asyncpg.Connection, str, str]:
     await conn.execute(_forward_sql_of(MIGRATION_373))
     await conn.execute(_forward_sql_of(MIGRATION_373.with_name("382_manual_cash_receipts.sql")))
     await conn.execute(_forward_sql_of(MIGRATION_440))
+    # The payment emails' audit: a link reads it to know whether a case was told of its payment.
+    await conn.execute(_forward_sql_of(MIGRATION_373.with_name("126_email_send_log.sql")))
     # 363 sets session timeouts for its own run; the tests here keep the defaults they had.
     await conn.execute("RESET lock_timeout; RESET statement_timeout")
     return conn, dbname, user
@@ -608,15 +610,18 @@ async def test_c4_a_first_confirmation_of_an_unmatched_credit_still_performs_eve
 
 
 @pytest.mark.asyncio
-async def test_c4_a_confirmation_without_a_bank_transaction_is_unchanged() -> None:
+async def test_c4_a_confirmation_without_a_bank_transaction_is_recorded_once() -> None:
+    """The valid no-transfer confirmation writes what it always wrote; the same one sent again
+    would credit the invoice twice and is refused, changing nothing (be-garuda-finance-37)."""
     conn, dbname, user = await _fresh_db()
     try:
         (pid,), (iid,), txid = await _world(conn)
-        first = await _confirm(conn, None, pid, iid)
-        second = await _confirm(conn, None, pid, iid)  # no bank row to protect: both are recorded, as before
-        assert first.cashout_id != second.cashout_id
+        await _confirm(conn, None, pid, iid)
         snap = await _snapshot(conn)
-        assert snap[0] == [(pid, "paid", 8_000_000)] and snap[2] == 2 and snap[3] == 2
+        assert snap[0] == [(pid, "paid", 4_000_000)] and snap[2] == 1 and snap[3] == 1
+        with pytest.raises(ReconcileError, match="already paid"):
+            await _confirm(conn, None, pid, iid)
+        assert await _snapshot(conn) == snap
         assert snap[4] == [(txid, "unmatched", None, None)]  # the bank row is untouched
     finally:
         await _drop_db(conn, dbname, user)

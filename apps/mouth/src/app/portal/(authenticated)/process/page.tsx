@@ -14,8 +14,11 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  PlayCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { closedVoaStage, VOA_STAGE_LABEL } from "@/lib/voa-stage";
+import { isActiveMatter } from "@/lib/vault/uploadPractice";
 import { logger } from "@/lib/logger";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -28,6 +31,13 @@ import {
 } from "@/components/ui/dialog";
 import type { ClientRequiredDocument } from "@/lib/types/required-documents";
 import { dayMonth } from "@/lib/document-request-format";
+import {
+  comesFromCase,
+  comesFromText,
+  isAskedOfClient,
+  isOnFile,
+  waitingText,
+} from "./documentAsk";
 
 // Lazy: FileUploadField only renders when user clicks upload (not first paint)
 const FileUploadField = dynamic(
@@ -44,12 +54,22 @@ const ProcessStepper = dynamic(
     import("@/components/portal").then((m) => ({ default: m.ProcessStepper })),
   { ssr: false },
 );
+
+// Lazy: PortalVideoGuideDrawer only fetches on user click
+const PortalVideoGuideDrawer = dynamic(
+  () =>
+    import("@/components/portal/PortalVideoGuideDrawer").then((m) => ({
+      default: m.PortalVideoGuideDrawer,
+    })),
+  { ssr: false },
+);
 import { usePortalProcessTimeline } from "@/hooks/usePortalProcessTimeline";
 import {
   PracticeBaton,
   statusToBaton,
 } from "@/components/portal/PracticeBaton";
 import type { PortalMatter } from "@/lib/api/portal";
+import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import {
   BASE64_UPLOAD_MAX_BYTES,
   BASE64_UPLOAD_MAX_LABEL,
@@ -98,6 +118,20 @@ function chipStyle(fg: string): React.CSSProperties {
 // early/neutral → --text-tertiary (4.77:1 on paper), money-in-flight →
 // copper via --bz-copper-text (slice-1 fallback until PR #3050 merges).
 const PROCESS_STATUS_CONFIG: Record<string, { label: string; fg: string }> = {
+  ...Object.fromEntries(
+    Object.entries(VOA_STAGE_LABEL).map(([stage, label]) => [
+      `voa_${stage}`,
+      {
+        label,
+        fg:
+          stage === "blocked"
+            ? "var(--state-warning)"
+            : stage === "delivered"
+              ? "var(--state-success)"
+              : "var(--state-info)",
+      },
+    ]),
+  ),
   inquiry: { label: "Inquiry", fg: "var(--text-tertiary, var(--tx-tertiary))" },
   quotation_sent: {
     label: "Quotation Sent",
@@ -155,13 +189,66 @@ interface ProcessGroup {
   practiceId: number;
   processName: string;
   processStatus: string;
+  filing: PortalMatter["filing"];
+  stay: PortalMatter["stay"];
   documents: ClientRequiredDocument[];
+}
+
+// A filing's days are civil days ("2026-11-20"): read them at UTC so no browser zone moves them.
+const CIVIL_DAY: Intl.DateTimeFormatOptions = {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+};
+
+// What the client is told about the clock after delivery, one line each; nothing else.
+function stayLines(
+  stay: NonNullable<PortalMatter["stay"]>,
+  formatDate: (value: string, options?: Intl.DateTimeFormatOptions) => string,
+): string[] {
+  const lines: string[] = [];
+  if (!stay.entry_date) {
+    lines.push("The entry day has not been recorded yet.");
+  } else {
+    lines.push(
+      `Entry day: ${formatDate(stay.entry_date, CIVIL_DAY)}` +
+        (stay.entry_confirmed === false
+          ? " (as you told us; not yet confirmed)"
+          : ""),
+    );
+  }
+  if (stay.end_of_stay) {
+    lines.push(
+      `The ${stay.stay_days}-day stay ends on ${formatDate(stay.end_of_stay, CIVIL_DAY)}`,
+    );
+  }
+  const extension = stay.extension;
+  if (extension?.from && !extension.answer) {
+    lines.push(
+      `${extension.service} can be filed from ${formatDate(extension.from, CIVIL_DAY)}`,
+    );
+  } else if (extension?.answer === "opened") {
+    lines.push(`${extension.service}: opened`);
+  }
+  return lines;
 }
 
 // Status Badge Component
 const StatusBadge = memo(
-  ({ status }: { status: keyof typeof STATUS_CONFIG }) => {
-    const config = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
+  ({
+    status,
+    onFile,
+    coming = false,
+  }: {
+    status: keyof typeof STATUS_CONFIG;
+    onFile: boolean;
+    coming?: boolean;
+  }) => {
+    const config =
+      onFile || coming
+        ? STATUS_CONFIG.uploaded
+        : STATUS_CONFIG[status] || STATUS_CONFIG.pending;
     return (
       <Badge
         variant="secondary"
@@ -169,7 +256,7 @@ const StatusBadge = memo(
         style={chipStyle(config.fg)}
       >
         {config.icon}
-        {config.label}
+        {onFile ? "On file" : coming ? "On its way" : config.label}
       </Badge>
     );
   },
@@ -206,20 +293,45 @@ function DocumentUploadModal({
     setFileError(error);
   };
 
-  const handleSubmit = async () => {
-    if (!file) return;
+  const submitting = useRef(false);
+  const [preparing, setPreparing] = useState(false);
+  const busy = preparing || isUploading;
 
-    // Convert file to base64
-    const reader = new FileReader();
-    reader.onloadend = async () => {
-      const base64 = reader.result as string;
-      await onUpload(base64, file.name, notes);
-    };
-    reader.readAsDataURL(file);
+  const handleSubmit = async () => {
+    if (!file || submitting.current || isUploading) return;
+    // The parent only becomes busy once the browser finishes reading the file.
+    submitting.current = true;
+    setPreparing(true);
+    setFileError(null);
+    try {
+      const encoded = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (
+            reader.error ||
+            typeof reader.result !== "string" ||
+            !reader.result
+          ) {
+            reject(new Error("File read failed"));
+          } else {
+            resolve(reader.result);
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+      await onUpload(encoded, file.name, notes);
+    } catch {
+      setFileError(
+        "We couldn’t read this file. Select it again or choose another file.",
+      );
+    } finally {
+      submitting.current = false;
+      setPreparing(false);
+    }
   };
 
   const handleOpenChange = (open: boolean) => {
-    if (!open) {
+    if (!open && !submitting.current) {
       setFile(null);
       setFileError(null);
       setNotes("");
@@ -310,12 +422,12 @@ function DocumentUploadModal({
             <Button
               variant="outline"
               onClick={() => handleOpenChange(false)}
-              disabled={isUploading}
+              disabled={busy}
             >
               Cancel
             </Button>
-            <Button onClick={handleSubmit} disabled={!file || isUploading}>
-              {isUploading ? (
+            <Button onClick={handleSubmit} disabled={!file || busy}>
+              {busy ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                   Uploading...
@@ -334,22 +446,101 @@ function DocumentUploadModal({
   );
 }
 
+// The client tells us the entry day in Indonesia. The value is the input's own YYYY-MM-DD string.
+function EntryDayForm({
+  practiceId,
+  proposed,
+  onSaved,
+}: {
+  practiceId: number;
+  proposed: string | null;
+  onSaved: () => Promise<void>;
+}) {
+  const [day, setDay] = useState(proposed ?? "");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSending(true);
+    setError(null);
+    try {
+      await api.portal.proposeEntryDay(practiceId, day);
+      await onSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "The entry day could not be saved. Please try again.",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 pt-1">
+      <label className="flex items-center gap-2">
+        <span>Entry day in Indonesia</span>
+        <input
+          type="date"
+          value={day}
+          onChange={(event) => setDay(event.target.value)}
+          className="rounded border px-2 py-1"
+          style={{ borderColor: "var(--bz-border)" }}
+        />
+      </label>
+      <Button type="submit" size="sm" disabled={sending || !day}>
+        {proposed ? "Change the entry day" : "Tell us the entry day"}
+      </Button>
+      {error && (
+        <p role="alert" className="w-full text-[var(--state-danger)]">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 // Process Card Component
 function ProcessCard({
   process,
   onUploadClick,
+  onEntryDaySaved,
 }: {
   process: ProcessGroup;
   onUploadClick: (doc: ClientRequiredDocument) => void;
+  onEntryDaySaved: () => Promise<void>;
 }) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [showTimeline, setShowTimeline] = useState(false);
   const { data: timeline, isLoading: isLoadingTimeline } =
     usePortalProcessTimeline(showTimeline ? process.practiceId : null);
+  const { formatDate } = usePortalDateFormat();
 
   const pendingCount = process.documents.filter(
-    (d) => d.status === "pending",
+    (d) => d.status === "pending" && isAskedOfClient(d),
   ).length;
+  const firstAsked = process.documents.find(isAskedOfClient);
+  const checkingOnFile =
+    process.processStatus === "waiting_documents" &&
+    !firstAsked &&
+    process.documents.some(isOnFile);
+  // Every paper still missing comes out of another practice of the case: ours to wait for.
+  // A paper on file is named first in the chip.
+  const waitingOnCase =
+    process.processStatus === "waiting_documents" &&
+    !firstAsked &&
+    process.documents.some(comesFromCase);
+  const myUploadReceived =
+    process.processStatus === "waiting_documents" &&
+    !firstAsked &&
+    process.documents.some(
+      (doc) =>
+        /^voa_[a-f0-9]{32}$/.test(doc.document_type) &&
+        (doc.status === "uploaded" || doc.status === "verified"),
+    );
+  const teamTurn = checkingOnFile || waitingOnCase || myUploadReceived;
   const uploadedCount = process.documents.filter(
     (d) => d.status === "uploaded",
   ).length;
@@ -395,6 +586,17 @@ function ProcessCard({
               {PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
                 process.processStatus}
             </span>
+            {process.filing && (
+              <span
+                className="block mt-1 text-xs"
+                style={{ color: "var(--text-tertiary, var(--tx-tertiary))" }}
+                data-testid="process-filing"
+              >
+                Submitted on {formatDate(process.filing.filed_on, CIVIL_DAY)}
+                {process.filing.expected_by &&
+                  ` · an answer usually by ${formatDate(process.filing.expected_by, CIVIL_DAY)}`}
+              </span>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-3">
@@ -402,6 +604,7 @@ function ProcessCard({
               The single signal that tells the client whether THEY must act. */}
           <PracticeBaton
             status={process.processStatus}
+            baton={teamTurn ? "our_turn" : undefined}
             compact
             className="hidden sm:flex"
           />
@@ -426,6 +629,25 @@ function ProcessCard({
           )}
         </div>
       </button>
+
+      {process.stay && (
+        <div
+          className="px-4 pb-3 space-y-0.5 text-xs"
+          style={{ color: "var(--text-tertiary, var(--tx-tertiary))" }}
+          data-testid="process-stay"
+        >
+          {stayLines(process.stay, formatDate).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          {process.stay.entry_confirmed !== true && (
+            <EntryDayForm
+              practiceId={process.practiceId}
+              proposed={process.stay.entry_date}
+              onSaved={onEntryDaySaved}
+            />
+          )}
+        </div>
+      )}
 
       {/* Timeline Section */}
       {isExpanded && (
@@ -481,15 +703,21 @@ function ProcessCard({
         >
           {/* Your Turn / Our Turn full banner — the hard dependency made explicit.
               When it's the client's turn, surface the concrete next action
-              (the first pending document) so they know exactly what to do. */}
+              (the first document asked of the client) so they know exactly what to do.
+              A practice waiting only on papers we already have is ours to check. */}
           {(() => {
-            const baton = statusToBaton(process.processStatus);
-            const firstPending = process.documents.find(
-              (d) => d.status === "pending" || d.status === "rejected",
-            );
-            const statusLabel =
-              PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
-              process.processStatus;
+            const baton = teamTurn
+              ? "our_turn"
+              : statusToBaton(process.processStatus);
+            const firstPending = firstAsked;
+            const statusLabel = myUploadReceived
+              ? "File received. Our visa team will review your case. No further upload is needed now."
+              : checkingOnFile
+                ? "We are checking papers we already have"
+                : waitingOnCase
+                  ? waitingText(process.documents)
+                  : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
+                    process.processStatus;
             return (
               <div
                 className="p-4"
@@ -497,9 +725,11 @@ function ProcessCard({
               >
                 <PracticeBaton
                   status={process.processStatus}
+                  baton={teamTurn ? "our_turn" : undefined}
                   statusLabel={statusLabel}
                   nextActionLabel={
-                    baton === "your_turn"
+                    baton === "your_turn" &&
+                    (firstPending || process.processStatus !== "voa_blocked")
                       ? firstPending
                         ? `Upload: ${firstPending.document_label}`
                         : "Review what's needed below"
@@ -573,17 +803,61 @@ function ProcessCard({
                         : ""}
                     </p>
                   )}
+                  {isOnFile(doc) && (
+                    <p
+                      data-testid="on-file-line"
+                      className="text-xs mt-1"
+                      style={{ color: "var(--bz-text-2)" }}
+                    >
+                      We already have this from{" "}
+                      {doc.on_file?.from_service?.trim()
+                        ? `your ${doc.on_file.from_service.trim()}`
+                        : "another of your services"}
+                      . We are checking it.
+                    </p>
+                  )}
+                  {comesFromCase(doc) && (
+                    <p
+                      data-testid="comes-from-line"
+                      className="text-xs mt-1"
+                      style={{ color: "var(--bz-text-2)" }}
+                    >
+                      {`This comes out of ${comesFromText(doc)}. We add it when it is ready.`}
+                    </p>
+                  )}
                   <div className="flex items-center gap-2 mt-2">
                     <StatusBadge
                       status={doc.status as keyof typeof STATUS_CONFIG}
+                      onFile={isOnFile(doc)}
+                      coming={comesFromCase(doc)}
                     />
                   </div>
                 </div>
 
-                {doc.status === "pending" && (
+                {doc.status === "pending" && isAskedOfClient(doc) && (
                   <Button size="sm" onClick={() => onUploadClick(doc)}>
                     <Upload className="w-4 h-4 mr-1" />
                     Upload
+                  </Button>
+                )}
+                {isOnFile(doc) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Send a newer one: ${doc.document_label}`}
+                    onClick={() => onUploadClick(doc)}
+                  >
+                    Send a newer one
+                  </Button>
+                )}
+                {comesFromCase(doc) && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-label={`Send it yourself: ${doc.document_label}`}
+                    onClick={() => onUploadClick(doc)}
+                  >
+                    Send it yourself
                   </Button>
                 )}
                 {doc.status === "uploaded" && (
@@ -640,6 +914,7 @@ export default function PortalProcessPage() {
     position: number;
     total: number;
   } | null>(null);
+  const [guidesOpen, setGuidesOpen] = useState(false);
 
   // Load profile and documents — stable reference, no toast dependency in deps
   const loadData = useCallback(
@@ -662,7 +937,19 @@ export default function PortalProcessPage() {
         ]);
         setProfile({ id: profileData.id, fullName: profileData.fullName });
         setMatters(mattersData.matters);
-        setDocuments(docs);
+        // A refund or final decision takes precedence over a delayed checklist.
+        const closed = new Set(
+          mattersData.matters
+            .filter((m) => !isActiveMatter(m))
+            .map((m) => m.id),
+        );
+        setDocuments(
+          docs.filter(
+            (d) =>
+              !closed.has(d.practice_id) ||
+              (d.status !== "pending" && d.status !== "rejected"),
+          ),
+        );
       } catch (err) {
         if (showErrorToast) {
           toastRef.current.error(
@@ -684,9 +971,7 @@ export default function PortalProcessPage() {
     loadData();
   }, [loadData]);
 
-  const pendingUploadDocuments = documents.filter(
-    (doc) => doc.status === "pending" || doc.status === "rejected",
-  );
+  const pendingUploadDocuments = documents.filter(isAskedOfClient);
 
   const openSingleDocumentUpload = (doc: ClientRequiredDocument) => {
     setUploadFlow(null);
@@ -771,7 +1056,13 @@ export default function PortalProcessPage() {
   const processGroups: ProcessGroup[] = matters.map((matter) => ({
     practiceId: matter.id,
     processName: matter.title,
-    processStatus: matter.status,
+    processStatus:
+      matter.voa_stage &&
+      !(matter.voa_stage === "blocked" && matter.status === "waiting_documents")
+        ? `voa_${matter.voa_stage}`
+        : matter.status,
+    filing: matter.filing ?? null,
+    stay: matter.stay ?? null,
     documents: documents.filter((doc) => doc.practice_id === matter.id),
   }));
 
@@ -786,6 +1077,8 @@ export default function PortalProcessPage() {
       practiceId: doc.practice_id,
       processName: doc.process_name,
       processStatus: doc.process_status,
+      filing: null,
+      stay: null,
       documents: documents.filter(
         (candidate) => candidate.practice_id === doc.practice_id,
       ),
@@ -794,7 +1087,9 @@ export default function PortalProcessPage() {
 
   // Stats
   const totalDocs = documents.length;
-  const pendingDocs = documents.filter((d) => d.status === "pending").length;
+  const pendingDocs = documents.filter(
+    (d) => d.status === "pending" && isAskedOfClient(d),
+  ).length;
   const verifiedDocs = documents.filter((d) => d.status === "verified").length;
   const completionRate =
     totalDocs > 0 ? Math.round((verifiedDocs / totalDocs) * 100) : 0;
@@ -839,20 +1134,32 @@ export default function PortalProcessPage() {
       {/* Header — Day masthead (GARUDA Day Edition): copper rule + Cormorant
           serif headline per concept (--font-serif, wired on <html>); Inter
           everywhere else. */}
-      <section>
-        <div
-          aria-hidden="true"
-          className="w-14 h-[3px] rounded-sm mb-4 bg-[var(--bz-copper)]"
-        />
-        <h1
-          className="text-2xl font-semibold tracking-tight text-[var(--tx-pure)]"
-          style={{ fontFamily: "var(--font-serif)" }}
+      <section className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <div
+            aria-hidden="true"
+            className="w-14 h-[3px] rounded-sm mb-4 bg-[var(--bz-copper)]"
+          />
+          <h1
+            className="text-2xl font-semibold tracking-tight text-[var(--tx-pure)]"
+            style={{ fontFamily: "var(--font-serif)" }}
+          >
+            My Processes
+          </h1>
+          <p className="text-sm mt-1" style={{ color: "var(--tx-secondary)" }}>
+            Track your active processes and upload required documents
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setGuidesOpen(true)}
+          className="self-start sm:self-auto"
         >
-          My Processes
-        </h1>
-        <p className="text-sm mt-1" style={{ color: "var(--tx-secondary)" }}>
-          Track your active processes and upload required documents
-        </p>
+          <PlayCircle className="w-4 h-4 mr-2" />
+          Video guides
+        </Button>
       </section>
 
       {/* Stats Cards */}
@@ -863,7 +1170,9 @@ export default function PortalProcessPage() {
             style={PORTAL_CARD_STYLE}
           >
             <p className="text-sm" style={{ color: "var(--bz-text-2)" }}>
-              Active Processes
+              {matters.some((m) => closedVoaStage(m.voa_stage))
+                ? "Processes"
+                : "Active Processes"}
             </p>
             <p className="text-2xl font-bold">{processGroups.length}</p>
           </div>
@@ -952,8 +1261,7 @@ export default function PortalProcessPage() {
                     style={{ color: "var(--state-warning)" }}
                   >
                     You have {pendingDocs} document
-                    {pendingDocs > 1 ? "s" : ""} waiting to be uploaded. Please
-                    upload them to proceed with your process.
+                    {pendingDocs > 1 ? "s" : ""} waiting to be uploaded.
                   </p>
                 </div>
               </div>
@@ -973,6 +1281,9 @@ export default function PortalProcessPage() {
               key={process.practiceId}
               process={process}
               onUploadClick={openSingleDocumentUpload}
+              onEntryDaySaved={() =>
+                loadData({ showLoading: false, showErrorToast: false })
+              }
             />
           ))}
         </div>
@@ -989,6 +1300,9 @@ export default function PortalProcessPage() {
         flowPosition={uploadFlow?.position}
         flowTotal={uploadFlow?.total}
       />
+
+      {/* Video Guides Drawer */}
+      <PortalVideoGuideDrawer open={guidesOpen} onOpenChange={setGuidesOpen} />
     </div>
   );
 }

@@ -17,7 +17,7 @@ def _row(**overrides: object) -> dict[str, object]:
         "client_email": "person.one@example.test",
         "client_phone": "+62000000001",
         "nationality": "Example",
-        "assigned_to": "leader.one@example.test",
+        "assigned_to": "leader.one@balizero.com",
         "document_type": "visa",
         "expiry_date": date(2026, 5, 1),
         "days_until_expiry": 21,
@@ -66,7 +66,7 @@ async def test_counts_failed_email_attempts() -> None:
     notifier._get_expiring_documents = AsyncMock(
         return_value=[
             _row(),
-            _row(client_id=900002, assigned_to="leader.two@example.test"),
+            _row(client_id=900002, assigned_to="leader.two@balizero.com"),
         ]
     )
 
@@ -88,7 +88,7 @@ async def test_plain_values_keep_existing_html_and_success_counts() -> None:
     notifier._get_expiring_documents = AsyncMock(
         return_value=[
             _row(),
-            _row(client_id=900002, assigned_to="leader.two@example.test"),
+            _row(client_id=900002, assigned_to="leader.two@balizero.com"),
         ]
     )
 

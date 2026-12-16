@@ -8,7 +8,7 @@ All names and amounts are invented.
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -19,11 +19,16 @@ from backend.services.accounting.reconcile_service import (
     ignore_transaction,
     link_recorded,
     reopen_transaction,
+    undo_confirmation,
 )
 from backend.tests.services.test_accounting_reconcile_integration import (
     DEFAULT_COMPANY_STATEMENT_SQL,
     _drop_db,
     _fresh_db,
+)
+from backend.tests.services.test_accounting_undo_beyond_today_integration import (
+    _cash,
+    _partial_confirmed,
 )
 
 WHO = "SENTINEL-WHO@example.test"
@@ -220,6 +225,7 @@ async def test_b5_the_ignore_reason_and_the_actor_never_leave(db) -> None:
     dumped = json.dumps(body)
     assert "SENTINEL" not in dumped
     assert set(body["items"][0]) == {
+        "log_id",
         "txn_id",
         "action",
         "done_at",
@@ -324,3 +330,102 @@ async def test_a_confirmation_without_a_bank_transaction_is_not_counted(db) -> N
     body = await load_done_today(conn, NOW)
     assert body["items"] == []
     assert body["counts"] == {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0, "total": 0}
+
+
+# ── an earlier day, and the cash receipts of a day ─────────────────────────────────────────────
+
+
+async def _wita_day_of(conn, log_id: int):
+    at = await conn.fetchval("SELECT confirmed_at FROM reconciliation_log WHERE id = $1", log_id)
+    return at.astimezone(ZoneInfo("Asia/Makassar")).date()
+
+
+async def test_an_earlier_day_lists_what_was_done_then_and_not_what_was_done_today(db) -> None:
+    conn = db
+    pid, iid = await _practice(conn, paid=False)
+    old_tx, new_tx = await _bank(conn), await _bank(conn)
+    old_log = await _confirm(conn, old_tx, pid, iid)
+    await _stamp(conn, old_log, _at(10, 3))  # 2026-11-10 WITA
+    await _stamp(conn, await _ignore(conn, new_tx), IN_WINDOW)  # 2026-11-18 WITA
+
+    then = await load_done_today(conn, NOW, day=date(2026, 11, 10))
+    assert then["day"] == "2026-11-10"
+    assert [(i["txn_id"], i["action"], i["log_id"]) for i in then["items"]] == [
+        (old_tx, "confirmed", old_log)
+    ]
+    assert then["counts"]["total"] == 1
+    assert _ids(await load_done_today(conn, NOW)) == [new_tx]
+    assert _ids(await load_done_today(conn, NOW, day=date(2026, 11, 18))) == [new_tx]
+    assert (await load_done_today(conn, NOW, day=date(2026, 11, 9)))["items"] == []
+
+
+async def test_a_confirmed_row_carries_the_log_id_the_undo_takes(db) -> None:
+    conn = db
+    pid, iid, txid, confirm = await _partial_confirmed(conn, 3)
+    day = await _wita_day_of(conn, confirm.reconciliation_log_id)
+    body = await load_done_today(conn, datetime.now(ZoneInfo("Asia/Makassar")), day=day)
+    [item] = body["items"]
+    assert (item["txn_id"], item["log_id"]) == (txid, confirm.reconciliation_log_id)
+
+    await undo_confirmation(conn, log_id=item["log_id"], undone_by="undoer@example.test")
+
+    again = await load_done_today(conn, datetime.now(ZoneInfo("Asia/Makassar")), day=day)
+    assert again["items"] == []
+
+
+async def test_a_cash_receipt_is_its_own_row_with_its_log_id_until_it_is_undone(db) -> None:
+    conn = db
+    pid, iid, receipt, log_id = await _cash(conn, days=2, amount=1_500_000)
+    day = await _wita_day_of(conn, log_id)
+    now = datetime.now(ZoneInfo("Asia/Makassar"))
+
+    body = await load_done_today(conn, now, day=day)
+    assert body["items"] == []
+    assert body["counts"]["total"] == 0
+    [row] = body["cash_receipts"]
+    assert (row["log_id"], row["action"], row["amount_idr"]) == (log_id, "cash_received", 1_500_000)
+    assert row["description"] == "Cash slip"
+    assert row["invoice_number"] == await conn.fetchval(
+        "SELECT invoice_number FROM invoices WHERE id = $1", iid
+    )
+    assert row["client_name"] == await conn.fetchval(
+        "SELECT c.full_name FROM practices p JOIN clients c ON c.id = p.client_id WHERE p.id = $1",
+        pid,
+    )
+    assert row["txn_date"] == str(
+        await conn.fetchval(
+            "SELECT movement_date FROM weekly_cashout WHERE id = $1", receipt["cashout_id"]
+        )
+    )
+    assert set(row) == {
+        "log_id", "action", "done_at", "txn_date", "amount_idr", "description",
+        "invoice_number", "client_name",
+    }  # fmt: skip
+    # not on today's list, nor on the day before
+    assert (await load_done_today(conn, now))["cash_receipts"] == []
+    assert (await load_done_today(conn, now, day=day - timedelta(days=1)))["cash_receipts"] == []
+
+    await undo_confirmation(conn, log_id=row["log_id"], undone_by="undoer@example.test")
+    assert (await load_done_today(conn, now, day=day))["cash_receipts"] == []
+
+
+async def test_only_cash_is_a_cash_receipt_and_the_period_filters_it_by_its_receipt_date(
+    db,
+) -> None:
+    conn = db
+    # a confirmation with no transfer and no cash-out row is neither a transfer nor a receipt
+    pid, _ = await _practice(conn, paid=False, invoice=False)
+    await _stamp(conn, await _confirm(conn, None, pid, None), IN_WINDOW)
+    assert (await load_done_today(conn, NOW))["cash_receipts"] == []
+
+    _, _, receipt, log_id = await _cash(conn, days=0)
+    day = await _wita_day_of(conn, log_id)
+    now = datetime.now(ZoneInfo("Asia/Makassar"))
+    moved = await conn.fetchval(
+        "SELECT movement_date FROM weekly_cashout WHERE id = $1", receipt["cashout_id"]
+    )
+    assert len((await load_done_today(conn, now, day=day, month=moved))["cash_receipts"]) == 1
+    assert len((await load_done_today(conn, now, day=day, since=moved))["cash_receipts"]) == 1
+    later = moved + timedelta(days=40)
+    assert (await load_done_today(conn, now, day=day, month=later))["cash_receipts"] == []
+    assert (await load_done_today(conn, now, day=day, since=later))["cash_receipts"] == []

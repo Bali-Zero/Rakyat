@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 
 export const metadata: Metadata = {
   title: "Property Services in Bali — Leasehold & HGB",
   description:
-    "Expert property services in Bali. Leasehold advisory, PT PMA HGB & Hak Pakai structuring, investment analysis. Trusted by 5000+ clients.",
+    "Expert property services in Bali. Leasehold advisory, PT PMA HGB & Hak Pakai structuring, investment analysis. Serving clients since 2020.",
   alternates: {
     canonical: "https://balizero.com/property",
   },
@@ -205,6 +206,12 @@ export default function PropertyPage() {
           ))}
         </div>
       </section>
+
+      {/* Zoning & Property Risk Desk Briefings */}
+      <ServiceVideoBriefings
+        slugs={["zoning-before-price", "nominee-hak-milik-trap", "nightly-sublease-slf-trap"]}
+        variant="inline"
+      />
 
       {/* Prime Intelligence callout */}
       <section className="pb-16 md:pb-24">

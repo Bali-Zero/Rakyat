@@ -93,20 +93,27 @@ async def test_list_files(
     current_user: dict[str, Any] = Depends(require_drive_admin),
 ) -> dict[str, Any]:
     """
-    Test Drive file listing via Service Account (public endpoint for diagnostics).
-    Lists first 5 files to verify SA connectivity.
+    Test Drive file listing with the system identity (admin-only diagnostics).
+    Lists the first 5 files with the token the Team Drive router uses: the OAuth
+    row of "system" when there is one, else the Service Account.
     """
     if not isinstance(current_user, dict):
         await require_drive_admin(request)
+    pool = getattr(request.app.state, "db_pool", None)
+    if not pool:
+        return {"status": "error", "message": "Database pool not available"}
     try:
         from backend.services.integrations.team_drive_service import TeamDriveService
 
-        drive = TeamDriveService()
-        result = await drive.list_files(page_size=5)
+        drive = TeamDriveService(pool)
+        try:
+            result = await drive.list_files(user_email="system", page_size=5)
+        finally:
+            await drive.close()
         files = result.get("files", [])
         return {
             "status": "success",
-            "mode": "service_account",
+            "mode": "system",
             "file_count": len(files),
             "files": [
                 {"name": f.get("name"), "type": f.get("mimeType"), "id": f.get("id")} for f in files

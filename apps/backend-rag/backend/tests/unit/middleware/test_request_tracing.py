@@ -3,11 +3,15 @@ Unit tests for middleware/request_tracing.py
 Target: >95% coverage
 """
 
+import re
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 
 backend_path = Path(__file__).parent.parent.parent.parent.parent / "backend"
 if str(backend_path) not in sys.path:
@@ -15,6 +19,7 @@ if str(backend_path) not in sys.path:
 
 from middleware.request_tracing import (
     RequestTracingMiddleware,
+    _add_server_timing,
     get_correlation_id,
 )
 
@@ -326,3 +331,67 @@ class TestRequestTracingMiddleware:
         assert result is not None
         assert isinstance(result, str)
         assert len(result) > 0
+
+
+SERVER_TIMING_RE = re.compile(r"app;dur=\d+(\.\d)?")
+
+
+def _server_timing_client() -> TestClient:
+    """A real app behind the tracing middleware, so headers go through Starlette."""
+    app = FastAPI()
+    app.add_middleware(RequestTracingMiddleware)
+
+    @app.get("/ok")
+    async def ok():
+        return {"ok": True}
+
+    @app.get("/denied")
+    async def denied():
+        raise HTTPException(status_code=403, detail="nope")
+
+    @app.get("/timed")
+    async def timed():
+        return JSONResponse({"ok": True}, headers={"Server-Timing": "db;dur=1.5"})
+
+    return TestClient(app)
+
+
+class TestServerTimingHeader:
+    """Every response carries the app's own duration, and nothing else."""
+
+    def test_success_response_has_server_timing(self):
+        response = _server_timing_client().get("/ok")
+
+        assert response.status_code == 200
+        assert SERVER_TIMING_RE.fullmatch(response.headers["Server-Timing"])
+        assert response.json() == {"ok": True}
+
+    def test_4xx_response_has_server_timing(self):
+        client = _server_timing_client()
+
+        for path, status in (("/denied", 403), ("/missing", 404)):
+            response = client.get(path)
+            assert response.status_code == status
+            assert SERVER_TIMING_RE.fullmatch(response.headers["Server-Timing"])
+
+    def test_existing_server_timing_metric_is_kept(self):
+        response = _server_timing_client().get("/timed")
+
+        first, app_metric = response.headers["Server-Timing"].split(", ")
+        assert first == "db;dur=1.5"
+        assert SERVER_TIMING_RE.fullmatch(app_metric)
+
+    def test_server_timing_carries_only_the_duration(self):
+        response = _server_timing_client().get("/ok?search=uji-nonpii-name")
+
+        value = response.headers["Server-Timing"]
+        assert "/ok" not in value
+        assert "uji-nonpii" not in value
+        assert value.count(";") == 1
+
+    def test_negative_duration_is_clamped_to_zero(self):
+        response = MagicMock(headers={})
+
+        _add_server_timing(response, -3.2)
+
+        assert response.headers["Server-Timing"] == "app;dur=0.0"

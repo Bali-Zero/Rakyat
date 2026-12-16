@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/pt-pma-capital-requirements.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "fr"
-source_sha256: "2fc8ab494a6a3674b9608fd2f03f61cafd29d70b92f71926b1473d337e35a30d"
+source_sha256: "47db5957f0e56a084330a33e5431808f22264ce11bfd1dd3c99eca4a3e035ebe"
 ---
 
 import {
@@ -229,11 +229,11 @@ Votre plan d'investissement de 10 milliards IDR peut inclure :
 
     let note = "";
     if (cash < minPaidUp) {
-      note = `Capital versé insuffisant de ${(paidUpShortage/1000000000).toFixed(2)} Mrd IDR. Minimum 2,5 Mrd IDR par société requis (BKPM 5/2025 Art. 26).`;
+      note = `Capital versé insuffisant de ${formatIDR(paidUpShortage)}. Minimum 2,5 Mrd IDR par société requis (BKPM 5/2025 Art. 26).`;
     } else if (qualifyingInvestment <= minInvestment) {
       note = qualifyingInvestment === minInvestment
         ? "Ajoutez > 0 IDR au-delà de 10 Mrd IDR (BKPM exige STRICTEMENT plus de 10 Mrd IDR hors terrains et bâtiments)."
-        : `Investissement éligible BKPM (hors terrains/bâtiments) insuffisant de > ${(shortage/1000000000).toFixed(2)} Mrd IDR.`;
+        : `Investissement éligible BKPM (hors terrains/bâtiments) insuffisant de > ${formatIDR(shortage)}.`;
     } else {
       note = "Critères respectés : capital versé (>= 2,5 Mrd IDR) et investissement > 10 Mrd IDR (hors terrains/bâtiments) !";
     }
@@ -329,5 +329,5 @@ R: Aucun moyen légitime. La réglementation impose clairement 2,5 milliards IDR
 ## Articles connexes
 
 - [Comment enregistrer une PT PMA](/insights/business/foreign-company-incorporation-steps)
-- [Démarrer une entreprise en Indonesia](/insights/business/starting-a-business-in-indonesia-complete-guide)
+- [Démarrer une entreprise en Indonésie](/insights/business/starting-a-business-in-indonesia-complete-guide)
 - [NIB expliqué](/insights/business/nib-explained)

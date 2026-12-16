@@ -19,9 +19,53 @@ Example: "PT PMA Restaurant in Seminyak, 3 foreign directors"
 import hashlib
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 
+from backend.services.price_amounts import SCALE_WORD, price_amount
+
 logger = logging.getLogger(__name__)
+
+# Rough USD -> IDR estimate used when a USD figure is read out of text. Its value
+# is an owner question, not a parser one.
+IDR_PER_USD_ROUGH = 15_000
+
+# The figure keeps the old capture ([0-9.,]+, marks glued on either side as written, e.g.
+# "Rp.7.000.000,-", "USD.1.000"); its outer marks are dropped before it is read by locale.
+_FIGURE = r"([0-9.,]+)"
+_SCALED_FIGURE = _FIGURE + rf"(?:[^\S\r\n]*({SCALE_WORD})\b)?"
+
+
+def _inside_a_word(text: str, start: int) -> bool:
+    """A currency token never starts inside a word ("Corp", "caféRp"): the character before it
+    is not a letter or a combining mark of any script. What follows a currency or multiplier
+    word is not checked, as before, so "Rp 5 jutanya" and "5.000 rupiahnya" still read."""
+    return start > 0 and unicodedata.category(text[start - 1])[0] in "LM"
+
+
+def parse_localized_number(raw: str) -> float:
+    """Read a localized figure using the same rules as the price grader."""
+    return float(price_amount(raw))
+
+
+NO_PRICE_DATA_ASSUMPTION = "No price data found for this scenario: this is not a quote"
+
+
+class PricingDataUnavailable(RuntimeError):
+    """The price data of a scenario could not be read (search failed or was rejected).
+
+    Raised instead of answering a quote of zero: the caller must treat it as
+    a temporary outage, never as a price.
+    """
+
+
+class ScenarioNotPriceable(RuntimeError):
+    """Figures were found in the scenario's sources but none is an official price-list entry.
+
+    Only the pricing collection is the price list; a figure read from another Oracle
+    collection (a visa investment threshold, a capital requirement) is not a fee and is never
+    summed. Raised instead of answering a total: the route answers a 422.
+    """
 
 
 @dataclass
@@ -59,16 +103,16 @@ class DynamicPricingService:
     Works with CrossOracleSynthesisService to extract cost information.
     """
 
-    # Cost extraction patterns (regex)
+    # Each pattern captures the figure, then an optional scale. Prefer a
+    # prefix when the same amount also includes a currency suffix.
     COST_PATTERNS = [
-        # IDR formats
-        r"Rp\s*([0-9.,]+)\s*(juta|million|ribu|thousand)?",
-        r"([0-9.,]+)\s*IDR",
-        # USD formats
-        r"\$\s*([0-9.,]+)",
-        r"USD\s*([0-9.,]+)",
-        # Generic number + currency
-        r"([0-9.,]+)\s*(rupiah|dollar)",
+        # Keep the Rp span and allow local suffixes such as "jutanya".
+        (r"Rp\s*" + _FIGURE + rf"\s*({SCALE_WORD})?", False, True),
+        (r"\$\s*" + _SCALED_FIGURE, True, False),
+        (r"USD\s*" + _SCALED_FIGURE, True, True),
+        (_SCALED_FIGURE + r"\s*IDR", False, False),
+        (_SCALED_FIGURE + r"\s*rupiah", False, False),
+        (_SCALED_FIGURE + r"\s*(?:dollar|USD\b)", True, False),
     ]
 
     # Known cost categories
@@ -113,68 +157,79 @@ class DynamicPricingService:
         """
         costs = []
 
-        # Try each pattern
-        for pattern in self.COST_PATTERNS:
-            matches = re.finditer(pattern, text, re.IGNORECASE)
-
-            for match in matches:
+        # Gather every pattern's readable matches; keep one only if its span is free.
+        accepted: list[tuple[int, int, re.Match[str], bool, float]] = []
+        for pattern, is_usd, starts_a_word in self.COST_PATTERNS:
+            for match in re.finditer(pattern, text, re.IGNORECASE):
+                if starts_a_word and _inside_a_word(text, match.start()):
+                    continue
+                if any(match.start() < e and s < match.end() for s, e, *_ in accepted):
+                    continue
                 try:
-                    # Extract amount
-                    amount_str = match.group(1).replace(",", "").replace(".", "")
-                    amount = float(amount_str)
-
-                    # Handle multipliers (juta, ribu, etc.)
-                    if len(match.groups()) > 1 and match.group(2):
-                        multiplier_text = match.group(2).lower()
-                        if "juta" in multiplier_text or "million" in multiplier_text:
-                            amount *= 1_000_000
-                        elif "ribu" in multiplier_text or "thousand" in multiplier_text:
-                            amount *= 1_000
-
-                    # Determine currency
-                    if "$" in match.group(0) or "USD" in match.group(0):
-                        amount *= 15_000  # Convert to IDR (rough estimate)
-
-                    # Extract context (description)
-                    # Get ~50 chars before and after match
-                    start = max(0, match.start() - 50)
-                    end = min(len(text), match.end() + 50)
-                    context = text[start:end].strip()
-
-                    # Categorize
-                    category = self._categorize_cost(context)
-
-                    # Check if recurring
-                    is_recurring = any(
-                        keyword in text.lower()
-                        for keyword in [
-                            "annual",
-                            "yearly",
-                            "monthly",
-                            "recurring",
-                            "per year",
-                            "per month",
-                        ]
-                    )
-
-                    costs.append(
-                        CostItem(
-                            category=category,
-                            description=context,
-                            amount=amount,
-                            currency="IDR",
-                            source_oracle=source_oracle,
-                            is_recurring=is_recurring,
-                        ),
-                    )
-
-                except (ValueError, IndexError) as e:
+                    figure = float(price_amount(match.group(1).strip(".,"), match.group(2)))
+                except ValueError as e:
                     logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
                     continue
+                accepted.append((match.start(), match.end(), match, is_usd, figure))
+        accepted.sort(key=lambda a: a[0])
+
+        for _, _, match, is_usd, figure in accepted:
+            try:
+                amount = figure * IDR_PER_USD_ROUGH if is_usd else figure
+
+                # Extract context (description)
+                # Get ~50 chars before and after match
+                start = max(0, match.start() - 50)
+                end = min(len(text), match.end() + 50)
+                context = text[start:end].strip()
+
+                # Categorize
+                category = self._categorize_cost(context)
+
+                # Check if recurring
+                is_recurring = any(
+                    keyword in text.lower()
+                    for keyword in [
+                        "annual",
+                        "yearly",
+                        "monthly",
+                        "recurring",
+                        "per year",
+                        "per month",
+                    ]
+                )
+
+                costs.append(
+                    CostItem(
+                        category=category,
+                        description=context,
+                        amount=amount,
+                        currency="IDR",
+                        source_oracle=source_oracle,
+                        is_recurring=is_recurring,
+                    ),
+                )
+
+            except (ValueError, IndexError) as e:
+                logger.debug(f"Could not parse cost: {match.group(0)} - {e}")
+                continue
 
         return costs
 
     PRICING_COLLECTION = "bali_zero_pricing_hybrid"
+
+    @staticmethod
+    def _is_verified_read(answer: dict | None) -> bool:
+        """True when ``answer`` is a real read of the collection it was asked for.
+
+        A verified read is not substituted (``collection_substituted`` falsy),
+        carries no truthy ``error`` and holds at least one result.
+        """
+        if not answer:
+            return False
+        if answer.get("collection_substituted") or answer.get("error"):
+            return False
+        return bool(answer.get("results"))
 
     @staticmethod
     def _chunk_key(result: dict) -> str:
@@ -230,7 +285,28 @@ class DynamicPricingService:
             user_level: User access level
 
         Returns:
-            PricingResult with detailed cost breakdown
+            PricingResult with detailed cost breakdown. Only figures read from the
+            pricing collection (``PRICING_COLLECTION``) enter the items and totals. When no cost item at
+            all was extracted but every search worked, the result is a
+            confidence 0.0 answer whose first key assumption says it is not a
+            quote. When items were extracted, the result is the same as
+            before, even if one source failed.
+
+        Raises:
+            ScenarioNotPriceable: the pricing collection was read but holds no figure for
+                the scenario while other collections did: nothing official to total.
+            PricingDataUnavailable: no cost item was extracted AND the pricing
+                collection was not read. A read counts only when it is
+                verified: not substituted by another collection, no truthy
+                ``error`` and at least one result (see ``_is_verified_read``),
+                either from the synthesis source or from the direct search.
+                A synthesis pricing source with results and an ``error`` keeps
+                its figures and skips the direct search, as before; with no
+                figure it is not verified, so it raises rather than quote 0.
+                An error, an empty answer or a substituted one is an outage.
+                A verified read without any price figure is not: it answers a
+                marked confidence 0.0 result. Exceptions raised by the search
+                service propagate unchanged.
         """
         self.pricing_stats["total_calculations"] += 1
 
@@ -245,21 +321,44 @@ class DynamicPricingService:
 
         # Step 2: Extract costs from all Oracle results
         tagged_costs: list[tuple[str, int, CostItem]] = []
+        # Figures read from a collection that is not the price list: counted, never summed.
+        excluded_unofficial = 0
+        excluded_sources: set[str] = set()
+
+        pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
+        pricing_verified = self._is_verified_read(pricing_source)
 
         for oracle_name, oracle_data in synthesis_result.sources.items():
             if not oracle_data.get("success"):
+                continue
+            if oracle_name == self.PRICING_COLLECTION and oracle_data.get("collection_substituted"):
                 continue
 
             for result in oracle_data.get("results", []):
                 text = result.get("text", "")
                 chunk_key = self._chunk_key(result)
-                for position, cost in enumerate(self.extract_costs_from_text(text, oracle_name)):
+                found = self.extract_costs_from_text(text, oracle_name)
+                if oracle_name != self.PRICING_COLLECTION:
+                    # Official = the pricing collection (PRICING_COLLECTION), the one the
+                    # direct search below also reads. Every other Oracle holds rules and
+                    # thresholds, not the price list.
+                    excluded_unofficial += len(found)
+                    if found:
+                        excluded_sources.add(oracle_name)
+                    continue
+                for position, cost in enumerate(found):
                     tagged_costs.append((chunk_key, position, cost))
 
         # Step 3: Also query bali_zero_pricing_hybrid directly, unless the
-        # synthesis already carried that collection successfully.
-        pricing_source = synthesis_result.sources.get(self.PRICING_COLLECTION) or {}
-        if not pricing_source.get("success"):
+        # synthesis already carried that collection successfully (main's rule:
+        # ``success`` truthy skips the search, an ``error`` on that source does
+        # not trigger it). A substituted source is not the pricing collection,
+        # so the direct search runs. Skipping and "verified" are separate:
+        # verified only decides the raise below.
+        skip_direct = bool(pricing_source.get("success")) and not pricing_source.get(
+            "collection_substituted"
+        )
+        if not skip_direct:
             pricing_results = await self.search.search(
                 query=scenario,
                 user_level=user_level,
@@ -267,17 +366,39 @@ class DynamicPricingService:
                 collection_override=self.PRICING_COLLECTION,
             )
 
-            for result in pricing_results.get("results", []):
-                text = result.get("text", "")
-                chunk_key = self._chunk_key(result)
-                costs = self.extract_costs_from_text(text, self.PRICING_COLLECTION)
-                for position, cost in enumerate(costs):
-                    tagged_costs.append((chunk_key, position, cost))
+            pricing_verified = pricing_verified or self._is_verified_read(pricing_results)
+            if not pricing_results.get("collection_substituted"):
+                for result in pricing_results.get("results", []):
+                    text = result.get("text", "")
+                    chunk_key = self._chunk_key(result)
+                    costs = self.extract_costs_from_text(text, self.PRICING_COLLECTION)
+                    for position, cost in enumerate(costs):
+                        tagged_costs.append((chunk_key, position, cost))
 
         # Step 4: Deduplicate (same chunk, same amount) and aggregate
         all_costs = self._dedupe_cost_items(tagged_costs)
 
         logger.info(f"   Extracted {len(all_costs)} cost items from Oracles")
+
+        if not all_costs and not pricing_verified:
+            logger.warning(
+                "Pricing data unavailable for scenario: the pricing collection was not read"
+            )
+            raise PricingDataUnavailable("Pricing data could not be read")
+
+        if not all_costs and excluded_unofficial:
+            logger.warning(
+                "Scenario not priceable: %d figures came only from non-official collections",
+                excluded_unofficial,
+            )
+            raise ScenarioNotPriceable("No official price-list entry covers this scenario.")
+
+        if excluded_unofficial:
+            logger.info(
+                "Quote excludes %d figures read from non-official collections: %s",
+                excluded_unofficial,
+                ", ".join(sorted(excluded_sources)),
+            )
 
         setup_costs = [c for c in all_costs if not c.is_recurring]
         recurring_costs = [c for c in all_costs if c.is_recurring]
@@ -298,11 +419,15 @@ class DynamicPricingService:
             f"Consulted {len(synthesis_result.oracles_consulted)} Oracle collections",
             f"Based on {len(all_costs)} cost data points",
             "Costs are estimates and subject to change",
-            "Exchange rate: 1 USD = 15,000 IDR (if applicable)",
+            f"Exchange rate: 1 USD = {IDR_PER_USD_ROUGH:,} IDR (if applicable)",
         ]
 
         if synthesis_result.risks:
             assumptions.append(f"Identified {len(synthesis_result.risks)} potential risks")
+
+        if not all_costs:
+            # Every search worked and no price figure was found: say so first.
+            assumptions.insert(0, NO_PRICE_DATA_ASSUMPTION)
 
         # Step 8: Calculate confidence
         # Base on: number of cost items, Oracle coverage, synthesis confidence
@@ -312,6 +437,8 @@ class DynamicPricingService:
             + (len(synthesis_result.oracles_consulted) / 6) * 0.3,  # Oracle coverage
             1.0,
         )
+        if not all_costs:
+            confidence = 0.0
 
         result = PricingResult(
             scenario=scenario,

@@ -18,6 +18,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from backend.services.visa_check.catalogue import VisaType
+from backend.services.visa_check.clock import uses_non_extendable_copy
+
 # Sender alignment with CLAUDE.md §14: always zantara@balizero.com, always
 # the "Zantara" display name.
 SENDER_EMAIL = "zantara@balizero.com"
@@ -74,6 +77,55 @@ _CLOCK_BODIES: dict[str, str] = {
 }
 
 
+# Variants used when uses_non_extendable_copy() is true (EXTENSION_POLICY
+# gives 0 extensions for the visa, e.g. C7, C7A, C7B, C18, E23-FREELANCE):
+# this visa cannot be extended. E23-FREELANCE is a KITAS, so D-14 flags the
+# possible exit permit (EPO).
+_CLOCK_SUBJECTS_FIXED: dict[str, str] = {
+    "visa_clock_d60": "Your {visa_type} expires in 60 days — plan your next step",
+    "visa_clock_d30": "{visa_type}: 30 days left — confirm your plans",
+    "visa_clock_d14": "{visa_type}: 14 days left — prepare to leave",
+    "visa_clock_d7": "{visa_type}: 1 week left on your stay",
+    "visa_clock_d1": "{visa_type} expires tomorrow — last day of stay",
+}
+
+_CLOCK_BODIES_FIXED: dict[str, str] = {
+    "visa_clock_d60": (
+        "Your {visa_type} expires on {expiry_date} and cannot be extended. "
+        "Plan to leave Indonesia on or before that date. If you want to stay "
+        "longer, ask us about a new application: {whatsapp_url}."
+    ),
+    "visa_clock_d30": (
+        "30 days before your {visa_type} expiry ({expiry_date}). "
+        "This visa cannot be extended, so use the remaining month to plan "
+        "your departure — or talk to us about a new application: {whatsapp_url}."
+    ),
+    "visa_clock_d14": (
+        "Two weeks out from {expiry_date}. This visa cannot be extended, so "
+        "there is no extension to apply for. If you hold a KITAS, ask us "
+        "whether you need an exit permit (EPO) before you leave: {whatsapp_url}."
+    ),
+    "visa_clock_d7": (
+        "One week from expiry. This visa cannot be extended. Confirm your "
+        "departure date: {whatsapp_url}."
+    ),
+    "visa_clock_d1": (
+        "Your {visa_type} expires tomorrow, {expiry_date} — the last day of "
+        "your stay. This visa cannot be extended, and overstaying costs "
+        "IDR 1M per day. Questions? {whatsapp_url}."
+    ),
+}
+
+
+def _uses_non_extendable_copy(visa_type: str) -> bool:
+    """Shared helper decides; unknown types keep the extendable copy."""
+    try:
+        vt = VisaType(visa_type)
+    except ValueError:
+        return False
+    return uses_non_extendable_copy(vt)
+
+
 def render_clock(
     *,
     trigger_type: str,
@@ -85,8 +137,13 @@ def render_clock(
     if trigger_type not in _CLOCK_SUBJECTS:
         raise ValueError(f"unknown clock trigger: {trigger_type}")
 
-    subject = _CLOCK_SUBJECTS[trigger_type].format(visa_type=visa_type)
-    body = _CLOCK_BODIES[trigger_type].format(
+    if not _uses_non_extendable_copy(visa_type):
+        subjects, bodies = _CLOCK_SUBJECTS, _CLOCK_BODIES
+    else:
+        subjects, bodies = _CLOCK_SUBJECTS_FIXED, _CLOCK_BODIES_FIXED
+
+    subject = subjects[trigger_type].format(visa_type=visa_type)
+    body = bodies[trigger_type].format(
         visa_type=visa_type,
         expiry_date=expiry_date,
         whatsapp_url=whatsapp_url,
@@ -100,6 +157,32 @@ def render_clock(
     )
     preheader = f"{visa_type} expires {expiry_date} — next step enclosed."
     return RenderedEmail(subject=subject, html=html, preheader=preheader)
+
+
+# ----------------------------------------------------------------------
+# Visa Clock double opt-in confirmation (neutral: no promotional content)
+# ----------------------------------------------------------------------
+
+
+def render_clock_confirmation(*, confirm_url: str) -> RenderedEmail:
+    subject = "Please confirm your Visa Clock reminders"
+    body = (
+        "This address was entered on Bali Zero's Visa Clock page to receive "
+        "reminder e-mails about a visa expiry date. Nothing will be sent until you "
+        "confirm. If it was not you, ignore this message and nothing will be sent. "
+        "The link is valid for 7 days."
+    )
+    # No unsubscribe link here: it acts on GET, so a mail scanner opening it would cancel
+    # the opt-in before the person confirms. Nothing is sent until they do.
+    html = _wrap_html(
+        title=subject,
+        body=body,
+        primary_cta=("Confirm reminders", confirm_url),
+        unsubscribe_url=None,
+    )
+    return RenderedEmail(
+        subject=subject, html=html, preheader="Confirm to start your Visa Clock reminders."
+    )
 
 
 # ----------------------------------------------------------------------
@@ -142,9 +225,10 @@ def _wrap_html(
     title: str,
     body: str,
     primary_cta: tuple[str, str],  # (label, url)
-    unsubscribe_url: str,
+    unsubscribe_url: str | None,
 ) -> str:
     cta_label, cta_url = primary_cta
+    unsubscribe_html = f' · <a href="{unsubscribe_url}">unsubscribe</a>' if unsubscribe_url else ""
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -173,8 +257,7 @@ def _wrap_html(
     <p>{body}</p>
     <p><a class="cta" href="{cta_url}">{cta_label}</a></p>
     <div class="footer">
-      Bali Zero · Jl. Hanoman, Ubud ·
-      <a href="{unsubscribe_url}">unsubscribe</a>
+      Bali Zero · Jalan Raya Anyar n.2, Kerobokan, Bali{unsubscribe_html}
     </div>
   </div>
 </body>

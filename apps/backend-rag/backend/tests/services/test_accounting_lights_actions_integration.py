@@ -16,6 +16,7 @@ from datetime import date, datetime, timezone
 import asyncpg
 import pytest
 
+from backend.services.accounting.payer_memory import load_payer_memory
 from backend.services.accounting.reconcile_service import (
     INVOICE_ALREADY_PAID,
     LINK_NOTE,
@@ -58,14 +59,17 @@ async def _full(conn) -> dict[str, list[dict]]:
     }
 
 
-async def _practice(conn, status: str | None, amount: int = 4_000_000) -> tuple[int, int]:
-    """One practice with the given payment status and one 4,000,000 invoice."""
-    cid = await conn.fetchval(
-        "INSERT INTO clients (full_name) VALUES ('Contoh Klien') RETURNING id"
-    )
+async def _practice(
+    conn, status: str | None, amount: int = 4_000_000, *, client_id: int | None = None
+) -> tuple[int, int]:
+    """One practice and invoice, for a new client unless one was supplied."""
+    if client_id is None:
+        client_id = await conn.fetchval(
+            "INSERT INTO clients (full_name) VALUES ('Contoh Klien') RETURNING id"
+        )
     pid = await conn.fetchval(
         "INSERT INTO practices (client_id, payment_status) VALUES ($1, $2) RETURNING id",
-        cid,
+        client_id,
         status,
     )
     iid = await conn.fetchval(
@@ -77,7 +81,14 @@ async def _practice(conn, status: str | None, amount: int = 4_000_000) -> tuple[
 
 
 async def _bank(
-    conn, *, direction="credit", status="unmatched", practice=None, invoice=None, amount=4_000_000
+    conn,
+    *,
+    direction="credit",
+    status="unmatched",
+    practice=None,
+    invoice=None,
+    amount=4_000_000,
+    description="TRF Contoh Klien",
 ) -> int:
     sid = await conn.fetchval("SELECT id FROM bank_statements ORDER BY id LIMIT 1")
     if sid is None:
@@ -85,7 +96,7 @@ async def _bank(
     return await conn.fetchval(
         "INSERT INTO bank_transactions (statement_id, txn_date, description, amount_idr, direction,"
         " reconciled_status, matched_practice_id, matched_invoice_id)"
-        " VALUES ($1, $2, 'TRF Contoh Klien', $7, $3, $4, $5, $6) RETURNING id",
+        " VALUES ($1, $2, $8, $7, $3, $4, $5, $6) RETURNING id",
         sid,
         date(2026, 6, 25),
         direction,
@@ -93,6 +104,7 @@ async def _bank(
         practice,
         invoice,
         amount,
+        description,
     )
 
 
@@ -396,6 +408,106 @@ async def test_inbox_suggests_only_a_linkable_recorded_invoice(
         assert row["light"] == "recorded" and row["suggestion"]["invoice_id"] == expected
     company = next(c for c in counters if c["key"] == DEFAULT_ENTITY_KEY)
     assert company["to_reconcile"] == len(rows) == 1
+
+
+@pytest.mark.parametrize("action", ["confirm", "link"])
+async def test_routes_remember_a_payer_until_the_payment_is_undone(db, action, monkeypatch):
+    from dataclasses import replace
+    from unittest.mock import MagicMock
+
+    from backend.app.routers.accounting import (
+        invoice_search,
+        match_candidates,
+        reconciliation_inbox,
+    )
+    from backend.services.accounting.reconcile_service import undo_confirmation
+    from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+
+    conn, _ = db
+    account = "000000000000017"
+    entity = replace(ENTITIES[DEFAULT_ENTITY_KEY], bank_account_number=account)
+    monkeypatch.setitem(ENTITIES, DEFAULT_ENTITY_KEY, entity)
+    await conn.execute(
+        "INSERT INTO bank_statements (source_format, account_number) VALUES ('csv', $1)", account
+    )
+    pool = MagicMock()
+    pool.acquire.return_value.__aenter__.return_value = conn
+    admin = {"role": "admin", "email": WHO}
+    client = await conn.fetchval(
+        "INSERT INTO clients (full_name) VALUES ('Contoh Klien') RETURNING id"
+    )
+    old_status = "unpaid" if action == "confirm" else "paid"
+    first_practice, first_invoice = await _practice(conn, old_status, client_id=client)
+    old_practice, old_invoice = await _practice(conn, old_status, client_id=client)
+    _, expected = await _practice(conn, "unpaid", 7_000_000, client_id=client)
+    other_practice, other = await _practice(conn, "unpaid", 7_000_000)
+    await conn.execute("UPDATE invoices SET generated_at = '2026-06-24'")
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    first = await _bank(conn, description=memo)
+    previous = await _bank(conn, description=memo)
+    current = await _bank(conn, description=memo, amount=7_000_000)
+    # Neither a debit nor an ignored or unmatched credit is evidence for the other client.
+    for direction, status in [("debit", "matched"), ("credit", "ignored"), ("credit", "unmatched")]:
+        await _bank(
+            conn, direction=direction, status=status, practice=other_practice, description=memo
+        )
+
+    pay = _confirm if action == "confirm" else _link
+    await pay(conn, first, first_practice, first_invoice)
+    assert await load_payer_memory(conn) == {}
+    await pay(conn, previous, old_practice, old_invoice)
+
+    reason = "payer paid for this client before"
+    async with conn.transaction(readonly=True):
+        rows = await reconciliation_inbox(limit=20, db_pool=pool, current_user=admin)
+        row = next(r for r in rows if r["txn_id"] == current)
+        assert (row["light"], row["open_strong"], row["suggestion"]["invoice_id"]) == (
+            "green",
+            1,
+            expected,
+        )
+        assert reason in row["suggestion"]["reasons"]
+        candidates = (await match_candidates(current, pool, admin))["candidates"]
+        search = (await invoice_search(current, "Klien", pool, admin))["results"]
+        for matches in [candidates, search]:
+            assert {c["invoice_id"]: reason in c["reasons"] for c in matches} == {
+                expected: True,
+                other: False,
+            }
+
+    if action == "confirm":
+        await undo_confirmation(conn, bank_txn_id=previous, undone_by=WHO)
+    else:
+        await reopen_transaction(conn, bank_txn_id=previous, reopened_by=WHO)
+
+    async with conn.transaction(readonly=True):
+        rows = await reconciliation_inbox(limit=20, db_pool=pool, current_user=admin)
+        row = next(r for r in rows if r["txn_id"] == current)
+        assert (row["light"], row["open_strong"], row["suggestion"]) == ("yellow", 0, None)
+        candidates = (await match_candidates(current, pool, admin))["candidates"]
+        search = (await invoice_search(current, "Klien", pool, admin))["results"]
+        assert all(reason not in c["reasons"] for c in candidates + search)
+
+
+async def test_split_confirmation_remembers_every_client_only_when_fully_applied(db):
+    conn, _ = db
+    memo = "TRF DARI PT Example Base BANK DEMO ATM"
+    client_b = await conn.fetchval(
+        "INSERT INTO clients (full_name) VALUES ('Example Meadow') RETURNING id"
+    )
+    for _ in range(2):
+        practice, invoice = await _practice(conn, "unpaid", client_id=client_b)
+        await _confirm(conn, await _bank(conn, description=memo), practice, invoice)
+    assert await load_payer_memory(conn) == {"pt example base": client_b}
+
+    split = await _bank(conn, description=memo, amount=8_000_000)
+    practice_a, invoice_a = await _practice(conn, "unpaid")
+    await _confirm(conn, split, practice_a, invoice_a)
+    assert await load_payer_memory(conn) == {"pt example base": client_b}
+
+    practice_b, invoice_b = await _practice(conn, "unpaid", client_id=client_b)
+    await _confirm(conn, split, practice_b, invoice_b)
+    assert await load_payer_memory(conn) == {}
 
 
 async def test_a1_two_part_transfers_are_accepted(db) -> None:
@@ -1233,6 +1345,38 @@ async def test_the_list_is_one_statement_and_a_newest_row_that_is_not_an_ignore_
     assert [r["ignore_note"] for r in rows] == [None]
 
 
+@pytest.mark.parametrize(
+    "note_name",
+    [
+        "LINK_NOTE",
+        "LINK_EMAILS_NOTE",
+        "REOPEN_NOTE",
+        "REOPEN_REVERSED_NOTE",
+        "UNDO_NOTE",
+        "HISTORICAL_NOTE",
+    ],
+)
+async def test_a_newest_row_another_action_wrote_is_never_shown_as_an_ignore_reason(
+    db, note_name
+) -> None:
+    """Every note an action writes, the Yes link's (LINK_EMAILS_NOTE) included, is not a reason."""
+    from backend.services.accounting import reconcile_service as rs
+    from backend.services.accounting.cashout_service import list_bank_transactions
+
+    conn, _ = db
+    txid = await _bank(conn)
+    await ignore_transaction(conn, bank_txn_id=txid, reason="bunga bank", ignored_by=WHO)
+    await conn.execute(
+        "INSERT INTO reconciliation_log (bank_txn_id, confirmed_by, confirmed_at, amount_applied_idr, note)"
+        " VALUES ($1, $2, now(), 0, $3)",
+        txid,
+        WHO,
+        getattr(rs, note_name),
+    )
+    rows = await list_bank_transactions(conn, reconciled_status="ignored")
+    assert [r["ignore_note"] for r in rows] == [None]
+
+
 async def test_the_linked_and_ignored_list_carries_the_latest_ignore_reason_only_for_ignored(
     db,
 ) -> None:
@@ -1455,7 +1599,11 @@ async def test_a5_a_confirm_holding_the_practice_and_a_link_on_the_same_invoice_
     await _park_trigger(conn, "practices", 7)
     async with _Conns(conn, dbname) as c:
         a, b = await _crossing(
-            c, 7, lambda x: _confirm(x, t_confirm, pid, iid), lambda x: _link(x, t_link, pid, iid)
+            c,
+            7,
+            lambda x: _confirm(x, t_confirm, pid, iid),
+            lambda x: _link(x, t_link, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, asyncpg.DeadlockDetectedError) and not isinstance(
         b, asyncpg.DeadlockDetectedError
@@ -1488,7 +1636,11 @@ async def test_a5_a_link_holding_the_practice_and_a_confirm_on_the_same_invoice_
     await _park_trigger(conn, "bank_transactions", 8, "WHEN (NEW.reconciled_status = 'manual')")
     async with _Conns(conn, dbname) as c:
         a, b = await _crossing(
-            c, 8, lambda x: _link(x, t_link, pid, iid), lambda x: _confirm(x, t_confirm, pid, iid)
+            c,
+            8,
+            lambda x: _link(x, t_link, pid, iid),
+            lambda x: _confirm(x, t_confirm, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, BaseException), a
     both = invoice_idr == 8_000_000
@@ -1536,6 +1688,84 @@ async def test_a5_two_confirms_crossing_on_one_invoice_pay_it_once(db) -> None:
     assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 1
     assert await conn.fetchval("SELECT count(*) FROM reconciliation_log") == 1
     assert await conn.fetchval("SELECT paid_amount FROM practices WHERE id = $1", pid) == 4_000_000
+
+
+def _seen(tx, pid, iid, amount, status, seen):
+    """A confirmation that names the balance the accountant saw."""
+    return lambda x: confirm_payment(
+        x,
+        bank_txn_id=tx,
+        practice_id=pid,
+        invoice_id=iid,
+        amount_applied_idr=amount,
+        new_status=status,
+        confirmed_by=WHO,
+        movement_date=date(2026, 6, 25),
+        seen_balance_idr=seen,
+    )
+
+
+async def test_a5_a_confirmation_queued_behind_a_part_payment_is_refused_for_the_changed_balance(
+    db,
+) -> None:
+    """Both confirmations name 8,000,000, the balance both lists showed. The part payment is
+    parked after it took the practice lock; the full one queues behind it, computes the balance
+    once it holds the lock, finds 4,000,000 and is refused with the code the page refreshes on."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid", amount=8_000_000)
+    t_part = await _bank(conn)
+    t_full = await _bank(conn, amount=8_000_000)
+    await _park_trigger(conn, "practices", 7)
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c,
+            7,
+            _seen(t_part, pid, iid, 4_000_000, "partial", 8_000_000),
+            _seen(t_full, pid, iid, 8_000_000, "paid", 8_000_000),
+            queued=True,
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and b.code == "invoice_changed", b
+    rows = await conn.fetch("SELECT id, reconciled_status FROM bank_transactions ORDER BY id")
+    assert [(r["id"], r["reconciled_status"]) for r in rows] == [
+        (t_part, "matched"),
+        (t_full, "unmatched"),
+    ]
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 1
+    case = await conn.fetchrow(
+        "SELECT payment_status, paid_amount FROM practices WHERE id = $1", pid
+    )
+    assert (case["payment_status"], case["paid_amount"]) == ("partial", 4_000_000)
+
+
+async def test_a5_a_confirmation_waits_for_a_correction_of_its_invoice_and_judges_the_new_amount(
+    db,
+) -> None:
+    """A correction of the invoice's amount is open in another transaction and holds the invoice
+    row. The confirmation takes the practice, then waits on the invoice (FOR SHARE OF i) instead
+    of reading an amount about to change; when the correction commits it sees 9,000,000, not the
+    8,000,000 the accountant saw, and is refused."""
+    conn, dbname = db
+    pid, iid = await _practice(conn, "unpaid", amount=8_000_000)
+    txid = await _bank(conn, amount=8_000_000)
+
+    async def correction(x):
+        async with x.transaction():
+            await x.execute("UPDATE invoices SET amount_idr = 9000000 WHERE id = $1", iid)
+            await x.execute("SELECT pg_advisory_xact_lock(12)")
+
+    async with _Conns(conn, dbname) as c:
+        a, b = await _crossing(
+            c, 12, correction, _seen(txid, pid, iid, 8_000_000, "paid", 8_000_000), queued=True
+        )
+    assert not isinstance(a, BaseException), a
+    assert isinstance(b, ReconcileError) and b.code == "invoice_changed", b
+    assert (
+        await conn.fetchval("SELECT reconciled_status FROM bank_transactions WHERE id = $1", txid)
+        == "unmatched"
+    )
+    assert await conn.fetchval("SELECT count(*) FROM weekly_cashout") == 0
+    assert await conn.fetchval("SELECT payment_status FROM practices WHERE id = $1", pid) == "unpaid"
 
 
 PAIRS = 200
@@ -1771,7 +2001,7 @@ async def test_invoice_search_reads_open_invoices_across_companies_with_receiver
     )
     pid, wanted = await _practice(conn, "unpaid")
     await conn.execute("UPDATE practices SET invoice_company_id=$1 WHERE id=$2", company, pid)
-    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-01545' WHERE id=$1", wanted)
+    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-90002' WHERE id=$1", wanted)
     await _practice(conn, "paid")
     foreign_key = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
     _, foreign = await _practice(conn, "unpaid")
@@ -1797,7 +2027,7 @@ async def test_invoice_search_reads_open_invoices_across_companies_with_receiver
     await conn.execute("UPDATE invoices SET generated_at='2025-01-01' WHERE id=$1", wanted)
 
     async with conn.transaction(readonly=True):
-        for q in ["oRCharD", "inv-202611", "01545", "20261101545"]:
+        for q in ["oRCharD", "inv-202611", "90002", "20261190002"]:
             result = await invoice_search(txn, q, pool, admin)
             assert [row["invoice_id"] for row in result["results"]] == [wanted]
         result = await invoice_search(txn, " klien ", pool, admin)

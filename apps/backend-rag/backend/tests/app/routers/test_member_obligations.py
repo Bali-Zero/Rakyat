@@ -300,12 +300,17 @@ async def test_source_changes_clear_items_without_another_completion_write(db):
 
 
 @pytest.mark.asyncio
-async def test_assignee_can_open_reassigned_practice_without_contact_leak(db):
+async def test_assignee_can_open_reassigned_practice_with_contacts_but_not_nationality(db):
     async with client(db) as http:
         response = await http.get("/api/crm/practices/108")
     assert response.status_code == 200, response.text
-    assert response.json()["id"] == 108
-    assert not set(crm_practices.PRACTICE_CLIENT_CONTACT_FIELDS).intersection(response.json())
+    body = response.json()
+    assert body["id"] == 108
+    assert body["client_name"] == "Client fixture B"
+    assert body["client_email"] == "private@example.test"
+    assert body["client_phone"] == "private-fixture"
+    assert body["client_lead"] == "member-b@example.test"
+    assert crm_practices.PRACTICE_CLIENT_NATIONALITY_FIELD not in body
 
 
 @pytest.mark.asyncio

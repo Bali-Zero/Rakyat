@@ -14,6 +14,7 @@ import {
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
 import { translate, type I18nKey } from "../_lib/i18n";
+import { D12VisitOption } from "./D12VisitOption";
 
 export interface ConfirmationCardProps {
   language: Language;
@@ -105,6 +106,7 @@ export function formatFactDisplay(
 export function assumptionDisplay(
   language: Language,
   questionId: string,
+  facts: OracleFacts,
 ): string {
   const key = `assumption.${questionId}` as I18nKey;
   const specific = translate(language, key);
@@ -112,7 +114,7 @@ export function assumptionDisplay(
   const question = QUESTIONS[questionId];
   return translate(language, "assumption.generic", {
     question: question
-      ? translate(language, question.i18nKey as I18nKey)
+      ? translate(language, questionPromptI18nKey(question, facts) as I18nKey)
       : questionId,
   });
 }
@@ -217,7 +219,7 @@ export function ConfirmationCard({
                 <span>
                   {a.message
                     ? localized(a.message, language)
-                    : assumptionDisplay(language, a.questionId)}
+                    : assumptionDisplay(language, a.questionId, facts)}
                 </span>
                 <button
                   type="button"
@@ -232,6 +234,7 @@ export function ConfirmationCard({
         </section>
       )}
 
+      <D12VisitOption language={language} facts={facts} />
       <p className="oracle-question__hint">
         {translate(language, "confirmation.price_preview")}
       </p>

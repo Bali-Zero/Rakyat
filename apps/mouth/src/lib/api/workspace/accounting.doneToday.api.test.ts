@@ -40,6 +40,25 @@ describe("getDoneToday", () => {
     expect(((init as RequestInit).method ?? "GET").toUpperCase()).toBe("GET");
   });
 
+  it("asks for an earlier day with ?day=, beside the period", async () => {
+    fetchMock.mockImplementation(async () => json(200, body));
+    await accountingApi.getDoneToday(undefined, "2026-11-17");
+    expect(String(fetchMock.mock.calls[0][0]).endsWith("/done-today?day=2026-11-17")).toBe(true);
+    fetchMock.mockClear();
+    await accountingApi.getDoneToday({ month: "2026-11" }, "2026-11-17");
+    const url = String(fetchMock.mock.calls[0][0]);
+    expect(url).toContain("month=2026-11");
+    expect(url).toContain("day=2026-11-17");
+  });
+
+  it("an undo names the transfer or, for a confirmation, its log id", async () => {
+    fetchMock.mockImplementation(async () => json(200, {}));
+    await accountingApi.undoConfirmation(5);
+    await accountingApi.undoConfirmation({ logId: 41 });
+    const sent = fetchMock.mock.calls.map(([, init]) => JSON.parse(String((init as RequestInit).body)));
+    expect(sent).toEqual([{ bank_txn_id: 5 }, { log_id: 41 }]);
+  });
+
   it("rejects a 404 with statusCode 404", async () => {
     fetchMock.mockResolvedValue(json(404, { detail: "Not Found" }));
     await expect(accountingApi.getDoneToday()).rejects.toMatchObject({

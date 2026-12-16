@@ -21,6 +21,7 @@ from googleapiclient.http import MediaIoBaseUpload
 from backend.app.core.config import settings
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.crm.drive_taxonomy import standard_subfolder_paths
+from backend.services.integrations.google_drive_service import _drive_id_segment
 
 logger = logging.getLogger(__name__)
 
@@ -277,19 +278,31 @@ class ServiceAccountDriveService:
         logger.info("✅ Created folder (ID: %s)", folder["id"])
         return folder
 
-    async def get_file_metadata(self, file_id: str, *, checksums: bool = False) -> dict[str, Any]:
+    async def get_file_metadata(
+        self, file_id: str, *, checksums: bool = False, app_properties: bool = False
+    ) -> dict[str, Any]:
         """Fetch file/folder metadata via Drive API v3.
 
         Returns the dict from Drive API (name, parents, mimeType, size, ...).
-        Caller paths: backend/services/crm/drive_poll_service.py:266 + :314.
+        Caller paths: backend/services/crm/drive_poll_service.py:266 + :314, and the HR own
+        document read (hr_documents.read_own_document, with `app_properties`).
         """
         fields = "id, name, mimeType, parents, trashed, size, modifiedTime, webViewLink"
         if checksums:
-            fields += ", md5Checksum, sha256Checksum, owners(emailAddress)"
+            fields += ", md5Checksum, sha256Checksum, headRevisionId, owners(emailAddress)"
+        if app_properties:
+            fields += ", appProperties"
         request = self.service.files().get(
             fileId=file_id,
             fields=fields,
             supportsAllDrives=True,
+        )
+        return await asyncio.to_thread(request.execute)
+
+    async def get_file_revision(self, file_id: str, revision_id: str) -> dict[str, Any]:
+        """Read Drive's persisted revision date and content digest for a binary file."""
+        request = self.service.revisions().get(
+            fileId=file_id, revisionId=revision_id, fields="id,modifiedTime,md5Checksum"
         )
         return await asyncio.to_thread(request.execute)
 
@@ -329,6 +342,11 @@ class ServiceAccountDriveService:
         user_id: str | None = None,  # Kept for API compatibility
     ) -> dict[str, Any]:
         """Get folder structure (list subfolders and stats)."""
+        # The id is written between quotes into the two Drive search strings below. Checked
+        # first, before any Drive call, it holds no quote that could end the string and add a
+        # clause of the caller's own; a malformed id raises ValueError (as GoogleDriveService
+        # does), and the queries are built from the value the check returned.
+        root_folder_id = _drive_id_segment(root_folder_id)
         # Get root folder info
         root_request = self.service.files().get(
             fileId=root_folder_id,
@@ -442,6 +460,8 @@ class ServiceAccountDriveService:
 
     async def find_folder(self, name: str, parent_id: str) -> dict[str, Any] | None:
         """Return one physical folder, rejecting ambiguity and shortcuts."""
+        # The parent id goes into the search string unescaped: checked before the first Drive call.
+        parent_id = _drive_id_segment(parent_id)
         escaped = name.replace("\\", "\\\\").replace("'", "\\'")
         query = f"name = '{escaped}' and '{parent_id}' in parents and trashed = false"
         files = []
@@ -522,6 +542,8 @@ class ServiceAccountDriveService:
 
     async def find_file(self, name: str, parent_id: str) -> dict[str, Any] | None:
         """Find one non-trashed file by exact name under a known parent."""
+        # The parent id goes into the search string unescaped: checked before the first Drive call.
+        parent_id = _drive_id_segment(parent_id)
         escaped = name.replace("\\", "\\\\").replace("'", "\\'")
         query = (
             f"name = '{escaped}' "
@@ -951,7 +973,7 @@ class ServiceAccountDriveService:
             supportsAllDrives=True,
         )
         result = await asyncio.to_thread(request.execute)
-        logger.info("Moved file %s from %s to %s", file_id, from_parent_id, to_parent_id)
+        logger.info("Drive file moved between folders")
         return result
 
     async def find_folders_by_app_property(
@@ -971,6 +993,35 @@ class ServiceAccountDriveService:
             params: dict[str, Any] = {
                 "q": query,
                 "fields": "nextPageToken, files(id, name, parents)",
+                "supportsAllDrives": True,
+                "includeItemsFromAllDrives": True,
+                "pageSize": 100,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            result = await asyncio.to_thread(self.service.files().list(**params).execute)
+            found.extend(result.get("files", []))
+            page_token = result.get("nextPageToken")
+            if not page_token:
+                break
+        if strict and page_token:
+            raise RuntimeError("lookup truncated")
+        return found
+
+    async def find_shortcuts_to(self, target_id: str, strict: bool = False) -> list[dict[str, Any]]:
+        """Every live (not trashed) shortcut whose target is `target_id`, with id, name, parents and
+        shortcutDetails. Caller: the retired HR tree job (backend/scripts/file_retired_hr_tree.py),
+        which trashes the shortcuts that would dangle when it trashes the tree. The lookup reads at
+        most 20 pages; with `strict` a lookup that stopped there with a page still pending raises
+        instead of returning a part."""
+        esc = lambda s: s.replace("\\", "\\\\").replace("'", "\\'")  # noqa: E731
+        query = f"shortcutDetails.targetId = '{esc(target_id)}' and trashed = false"
+        found: list[dict[str, Any]] = []
+        page_token = None
+        for _ in range(20):
+            params: dict[str, Any] = {
+                "q": query,
+                "fields": "nextPageToken, files(id, name, parents, shortcutDetails(targetId))",
                 "supportsAllDrives": True,
                 "includeItemsFromAllDrives": True,
                 "pageSize": 100,
@@ -1030,6 +1081,42 @@ class ServiceAccountDriveService:
             raise RuntimeError("listing truncated")
         return found
 
+    async def list_folder_items(
+        self, parent_id: str, limit: int = 500
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Live (not trashed) direct children of `parent_id` of any kind, shortcuts included:
+        id, name, mimeType, size and a shortcut's targetMimeType. At most `limit` items come
+        back; `truncated` says more existed. `parent_id` is one the caller resolved itself.
+        A repeated page token or too many pages raises instead of returning a part."""
+        esc = str(parent_id).replace("\\", "\\\\").replace("'", "\\'")
+        items: list[dict[str, Any]] = []
+        page_token = None
+        seen: set[str] = set()
+        for _ in range(20):
+            params: dict[str, Any] = {
+                "q": f"'{esc}' in parents and trashed = false",
+                "fields": (
+                    "nextPageToken, files(id, name, mimeType, size, "
+                    "shortcutDetails(targetMimeType))"
+                ),
+                "supportsAllDrives": True,
+                "includeItemsFromAllDrives": True,
+                "pageSize": 100,
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            result = await asyncio.to_thread(self.service.files().list(**params).execute)
+            items.extend(result.get("files", []))
+            page_token = result.get("nextPageToken")
+            if len(items) > limit or (len(items) == limit and page_token):
+                return items[:limit], True
+            if not page_token:
+                return items, False
+            if page_token in seen:
+                raise RuntimeError("Invalid Drive listing pagination")
+            seen.add(page_token)
+        raise RuntimeError("Drive listing pagination limit exceeded")
+
     async def copy_file(
         self, file_id: str, parent_id: str, name: str, app_properties: dict[str, str]
     ) -> dict[str, Any]:
@@ -1079,6 +1166,20 @@ class ServiceAccountDriveService:
         updated = await asyncio.to_thread(request.execute)
         logger.info("Replaced Drive file content %s (%s bytes)", file_id, len(file_content))
         return updated
+
+    async def set_app_properties(
+        self, file_id: str, props: dict[str, str | None]
+    ) -> dict[str, Any]:
+        """files.update of appProperties only: each key set, a None value DELETES that key (Drive
+        v3 clears null entries). Nothing else of the file changes. Caller: the HR person folder
+        tagging job (backend/scripts/tag_hr_person_folders.py)."""
+        request = self.service.files().update(
+            fileId=file_id,
+            body={"appProperties": dict(props)},
+            fields="id, appProperties",
+            supportsAllDrives=True,
+        )
+        return await asyncio.to_thread(request.execute)
 
     async def trash_file(self, file_id: str) -> None:
         """Move one file to the Drive trash (recoverable). Never a permanent delete."""

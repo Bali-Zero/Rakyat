@@ -204,7 +204,7 @@ async def test_a_link_and_a_confirmation_crossing_on_one_invoice_keep_the_latest
         await _park_trigger(conn, "practices", 11)
         pair = (do_confirm, do_link)
     async with _Conns(conn, dbname) as c:
-        a, b = await _crossing(c, 11, *pair)
+        a, b = await _crossing(c, 11, *pair, queued=True)
     assert not isinstance(a, BaseException), a
     assert not isinstance(b, BaseException), b
     assert await _paid_date(conn, iid) == _utc(date(2026, 6, 25))
@@ -303,6 +303,7 @@ async def test_a_reopen_holding_the_practice_and_a_link_on_the_same_invoice_do_n
             9,
             lambda x: reopen_transaction(x, bank_txn_id=t_old, reopened_by=WHO),
             lambda x: _link(x, t_new, pid, iid),
+            queued=True,
         )
     assert not isinstance(a, BaseException), a
     assert not isinstance(b, BaseException), b
@@ -338,6 +339,7 @@ async def test_a_link_holding_the_invoice_and_a_reopen_on_the_same_invoice_do_no
             10,
             lambda x: _link(x, t_new, pid, iid),
             lambda x: reopen_transaction(x, bank_txn_id=t_old, reopened_by=WHO),
+            queued=True,
         )
     assert not isinstance(a, BaseException), a
     assert not isinstance(b, BaseException), b

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { UploadFlow } from "./UploadFlow";
 import { CHECKLIST_ITEMS } from "./messages";
@@ -24,6 +24,29 @@ describe("UploadFlow", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("explains the photo before the picker and offers an honest alternative when payment is offline", () => {
+    render(<UploadFlow resultId="result-1" assisted />);
+    expect(screen.getByText(/before you take/i)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /continue with the team/i }),
+    ).toHaveAttribute("href", "/visa/voa/checkout/result-1");
+    expect(
+      screen.queryByText(/type your passport details instead/i),
+    ).toBeNull();
+  });
+
+  it("uses the same local checks for a dropped file without uploading an invalid document", async () => {
+    render(<UploadFlow resultId="result-1" />);
+    const target = screen.getByTestId("voa-drop");
+    fireEvent.drop(target, {
+      dataTransfer: {
+        files: [new File(["test"], "not-a-photo.txt", { type: "text/plain" })],
+      },
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(/JPG/i);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("renders every checklist item and a file input accepting the allowed image types", () => {
@@ -158,7 +181,7 @@ describe("UploadFlow", () => {
     expect(link).toHaveAttribute("href", "/visa/voa/checkout/result-1");
   });
 
-  it("renders the manual-entry link a second time, prominently, in a document-store-down error", async () => {
+  it("makes a single manual-entry link prominent when the document store is down", async () => {
     mockFetch.mockResolvedValueOnce(
       jsonResponse(503, {
         code: "PERSISTENCE_POLICY_UNAVAILABLE",
@@ -176,13 +199,18 @@ describe("UploadFlow", () => {
     });
 
     await userEvent.upload(input, file);
+    expect(
+      await screen.findByRole("link", {
+        name: /type your passport details instead/i,
+      }),
+    ).toHaveClass("voa-manual-primary");
 
     await waitFor(() =>
       expect(
         screen.getAllByRole("link", {
           name: /type your passport details instead/i,
         }),
-      ).toHaveLength(2),
+      ).toHaveLength(1),
     );
   });
 

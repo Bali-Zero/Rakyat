@@ -21,6 +21,16 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
+# Size of the shared SYNC client's pool. redis-py's ConnectionPool RAISES
+# MaxConnectionsError when exhausted, it does not wait, and the callers must not be
+# made to wait either (the rate limiter uses it on the event loop). So the pool must
+# fit every thread that can hold a connection at once: 40 (anyio's default threadpool,
+# which runs the plain `def` auth dependencies that call is_session_revoked_sync) + 1
+# (the event loop: rate limiter and health checks, one at a time) + 1 (the one-worker
+# staff-auth executor) = 42. Connections are opened on demand; after a burst the pool
+# keeps the ones it opened, at most 42 per process. Do not make the pool blocking.
+SYNC_POOL_MAX_CONNECTIONS = 42
+
 # TTL configuration by key prefix (seconds)
 TTL_CONFIG: dict[str, int] = {
     "hybrid_search": 3600,  # 1h — RAG responses
@@ -110,7 +120,7 @@ class RedisManager:
                 socket_connect_timeout=5,
                 socket_timeout=5,
                 retry_on_timeout=True,
-                max_connections=5,
+                max_connections=SYNC_POOL_MAX_CONNECTIONS,
             )
             sync_client.ping()
 
@@ -300,7 +310,7 @@ class RedisManager:
                     socket_connect_timeout=5,
                     socket_timeout=5,
                     retry_on_timeout=True,
-                    max_connections=5,
+                    max_connections=SYNC_POOL_MAX_CONNECTIONS,
                 )
                 await asyncio.to_thread(sync_client.ping)
 

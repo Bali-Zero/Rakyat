@@ -383,6 +383,50 @@ async def test_a_bare_greeting_is_served_from_the_script_before_any_io(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "response"),
+    [
+        ("Grazie mille! 🙏", "Prego!"),
+        ("ok thanks!!", "You're welcome!"),
+        ("Makasih kak 🙏", "Sama-sama!"),
+        ("Спасибо большое", "Пожалуйста!"),
+        ("Дякую!", "Будь ласка!"),
+        ("Ciao, posso chiederti una cosa?", "Certo, dimmi pure!"),
+        ("Hi, can I ask a question?", "Of course! What would you like to know?"),
+        ("Halo kak, boleh tanya?", "Tentu, silakan tanya!"),
+    ],
+)
+async def test_courtesy_turn_skips_generation(
+    monkeypatch: pytest.MonkeyPatch, query: str, response: str
+) -> None:
+    stubs = _wire_stubs(monkeypatch, query=query)
+    result = await _run()
+    assert result.text == response
+    assert result.served_by == "scripted_greeting"
+    stubs.rag_client.post.assert_not_awaited()
+    stubs.offer_job.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Grazie, quanto costa?",
+        "Hi, can I ask a question about tax?",
+        "Makasih kak, berapa lama?",
+        "Ciaooo, come rinnovo il KITAS?",
+    ],
+)
+async def test_courtesy_with_content_still_builds(
+    monkeypatch: pytest.MonkeyPatch, query: str
+) -> None:
+    stubs = _wire_stubs(monkeypatch, query=query)
+    await _run()
+    stubs.rag_client.post.assert_awaited_once()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == query
+
+
+@pytest.mark.asyncio
 async def test_a_question_that_merely_opens_with_a_greeting_takes_the_normal_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -397,6 +441,545 @@ async def test_a_question_that_merely_opens_with_a_greeting_takes_the_normal_rou
 
 
 # ── gate 2c: the scripted identity turn (B2.5-1b) ───────────────────────────
+
+_KITAS_OPEN = "Come si richiede il KITAS?"
+_KITAS_MENU = (
+    "Il KITAS può riguardare lavoro e investimento. La PT PMA ha un NIB. "
+    "CV e RPTKA sono esempi. Quale KITAS ti interessa: lavoro, investor, coniuge o pensione?"
+)
+
+
+def _pair(question, answer):
+    return [{"role": "user", "content": question}, {"role": "assistant", "content": answer}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "opening,selection,followup,wanted",
+    [
+        (_KITAS_OPEN, "investimento", "mentre per lavoro?", "lavoro"),
+        (_KITAS_OPEN, "investimento", "E per il lavoro?", "lavoro"),
+        (_KITAS_OPEN, "lavoro", "E per investimento?", "investimento"),
+        ("How do I apply for a KITAS?", "investment", "What about work?", "work"),
+        ("Bagaimana cara mengurus KITAS?", "investasi", "Kalau untuk kerja?", "kerja"),
+    ],
+)
+async def test_category_change_reaches_search_and_finalization(
+    monkeypatch, opening, selection, followup, wanted
+):
+    _wire_stubs(monkeypatch, query=opening)
+    prompt = (await _run()).text
+    previous = "Investor KITAS (E28A), PT PMA, NIB. Sponsor paperwork and work KITAS."
+    if selection == "lavoro":
+        previous = "KITAS di lavoro (E23), RPTKA e CV."
+    history = _pair(opening, prompt) + _pair(selection, previous)
+    stubs = _wire_stubs(monkeypatch, query=followup, history=history)
+    await _run(ScriptedConn(fetchrow_results=[_thread()]))
+    payload = stubs.rag_client.post.await_args.kwargs["json"]
+    question = payload["query"]
+    assert wanted in question and "KITAS" in question and selection not in question
+    assert payload["history"] == history and payload["dlp"] is True
+    assert "PT PMA" not in question and "E28A" not in question
+    assert stubs.finalize.await_args.kwargs["query"] == question
+
+
+@pytest.mark.asyncio
+async def test_short_change_carries_document_intent_and_can_continue(monkeypatch):
+    opening = "E quali documenti servono?"
+    older = _pair(_KITAS_OPEN, _KITAS_MENU)
+    _wire_stubs(monkeypatch, query=opening, history=older)
+    prompt = (await _run()).text
+    history = (
+        older + _pair(opening, prompt) + _pair("investimento", "Per l'Investor KITAS (E28A)...")
+    )
+    for q, expected, answer in [
+        ("E per lavoro?", "documenti", "Per il KITAS di lavoro E23..."),
+        ("tempi", "tempo", "Per il KITAS i tempi dipendono dal caso."),
+        ("documenti", "documenti", "KITAS lavoro"),
+    ]:
+        stubs = _wire_stubs(monkeypatch, query=q, history=history)
+        await _run()
+        question = stubs.rag_client.post.await_args.kwargs["json"]
+        assert "KITAS" in question["query"] and "lavoro" in question["query"]
+        assert expected in question["query"]
+        history += _pair(q, answer)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "E per lavoro da remoto?",
+        "Non per lavoro",
+        "E per lavoro quanto costa?",
+        "mentre per lavoro o investimento?",
+        "E per la PT PMA?",
+        "E per lavoro? Contattami.",
+    ],
+)
+async def test_change_never_drops_extra_terms(monkeypatch, query):
+    _wire_stubs(monkeypatch, query=_KITAS_OPEN)
+    prompt = (await _run()).text
+    history = _pair(_KITAS_OPEN, prompt) + _pair("investimento", "Investor KITAS E28A")
+    stubs = _wire_stubs(monkeypatch, query=query, history=history)
+    await _run()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == query
+
+
+@pytest.mark.parametrize(
+    "query", ["mentre per lavoro?", "e per lavoro?", "Come si richiede il KITAS per lavoro?"]
+)
+def test_italian_short_work_questions_are_never_english(query):
+    from backend.services.rag.agentic.query_helpers import detect_query_language
+
+    assert detect_query_language(query) == "ITALIAN"
+    assert detect_query_language("We use LavoroTech") != "ITALIAN"
+
+
+def test_old_abstention_is_recoverable_but_unrelated_exchanges_end_the_topic():
+    from backend.services.integrations.wa_dialogue import resolve_turn
+    from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
+
+    opening = resolve_turn(_KITAS_OPEN, [])[0]
+    history = [{"role": "assistant", "content": "older"}] + _pair(_KITAS_OPEN, opening)
+    history += _pair("investimento", "Investor KITAS (E28A). Direttore o commissario.")
+    history += _pair("mentre per lavoro?", get_localized_stub("abstain", "ENGLISH"))
+    q = "e per lavoro?"
+    assert resolve_turn(q, history) == (None, "Come si richiede il KITAS per lavoro?")
+    assert resolve_turn(q, history + _pair("NPWP", "La tua pratica fiscale")) == (None, q)
+    assert resolve_turn(q, history + [{"role": "user", "content": "PT PMA"}]) == (None, q)
+    assert resolve_turn(q, []) == (None, q)
+    assert resolve_turn(q, _pair("investimento", "Investor KITAS")) == (None, q)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Qual o investimento mínimo para o KITAS de investidor?",
+        "Quero fazer um investimento em Bali",
+    ],
+)
+def test_investment_alone_does_not_force_portuguese_into_italian(query):
+    from backend.services.rag.agentic.query_helpers import detect_query_language
+
+    assert detect_query_language(query) != "ITALIAN"
+
+
+@pytest.mark.parametrize(
+    "selection,reply,expected",
+    [
+        ("investimento", "Per l'ITAS E28A, hai già lo sponsor?", "investimento"),
+        ("investimento", "Per il KITAS E28A non serve inviare documenti qui.", "investimento"),
+        ("famiglia", "Per il KITAS E31A occorrono verifiche.", "famiglia"),
+        ("famiglia", "Per il KITAS E31B occorrono verifiche.", "famiglia"),
+        ("pensione", "Procedura per il KITAS E33F.", "pensione"),
+        ("pensione", "Per l'ITAS E33E ecco i passaggi.", "pensione"),
+        ("lavoro", "Per il KITAS di lavoro (E23) conferma il ruolo.", "lavoro"),
+    ],
+)
+def test_confirmed_purpose_survives_its_own_index_and_caution(selection, reply, expected):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+    from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
+
+    opener = resolve_turn(_KITAS_OPEN, [])[0]
+    for suffix in ("", get_localized_stub("low_confidence_note", "ITALIAN")):
+        history = _pair(_KITAS_OPEN, opener) + _pair(selection, reply + suffix)
+        clarify, resolved = resolve_turn("documenti", history)
+        assert clarify is None
+        assert expected in resolved and "KITAS" in resolved
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Non hai bisogno del KITAS.",
+        "Il KITAS non è necessario.",
+        "A KITAS isn't required.",
+        "KITAS tidak diperlukan.",
+        "Il KITAS non ti serve per questa attività.",
+        "Non ti serve l’ITAS.",
+        "The applicant doesn't need a KITAS.",
+        "Per il KITAS passiamo all'E33G.",
+        "Il KITAS è diverso dal KITAP.",
+        "Ti serve il KITAS oppure vuoi aprire una PT PMA?",
+    ],
+)
+def test_direct_rejection_and_product_changes_disable_inference(reply):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+
+    opener = resolve_turn(_KITAS_OPEN, [])[0]
+    history = _pair(_KITAS_OPEN, opener) + _pair("investimento", reply)
+    question = "mentre per lavoro?"
+    assert resolve_turn(question, history) == (None, question)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Dall’azienda sponsor servono invece documenti societari (atto e NIB) e RPTKA.",
+        "Per l'azienda occorrono invece gli allegati dello sponsor, compreso il NIB.",
+        "Il datore di lavoro presenta RPTKA e NIB. Hai il passaporto?",
+        "Il datore di lavoro presenta il contratto. Verifica il ruolo.",
+    ],
+)
+async def test_sponsor_paperwork_after_a_switch_keeps_the_timing_request(answer):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+    from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
+
+    change = "mentre per lavoro?"
+    history = _pair(_KITAS_OPEN, resolve_turn(_KITAS_OPEN, [])[0])
+    history += _pair("investimento", "Investor KITAS E28A.")
+    history += _pair(change, get_localized_stub("abstain", "ENGLISH"))
+    history += _pair(change, "Il KITAS di lavoro richiede lo sponsor.")
+    _, request = resolve_turn("documenti", history)
+    result = await finalize_wa_answer(
+        data={"answer": answer + "\n\n📜 Source: example", "abstain": False},
+        query=request,
+        thread_id=1,
+        tell_a_human=AsyncMock(),
+        provider="codex",
+        price_sources=[],
+        secret_scan=True,
+    )
+    assert result.text.endswith("📜 Source: example")
+    assert result.text.count("«tempi»") == (0 if "?" in answer else 1)
+    expected = (None, "Quanto tempo ci vuole per ottenere il KITAS per lavoro?")
+    assert resolve_turn("tempi", history + _pair("documenti", result.text)) == expected
+    if "NIB" in answer:
+        # A previously sent checklist may not have a continuation.
+        assert resolve_turn("tempi", history + _pair("documenti", answer)) == expected
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "Ora passiamo al NIB.",
+        "Parliamo invece della PT PMA.",
+        "Vuoi il KITAS oppure l'NPWP?",
+        "Passiamo all'E33G.",
+        "Non ti serve l'ITAS.",
+    ],
+)
+def test_a_second_switch_after_sponsor_paperwork_still_wins(change):
+    from backend.services.integrations.wa_dialogue import next_step, resolve_turn
+
+    history = _pair(_KITAS_OPEN, resolve_turn(_KITAS_OPEN, [])[0])
+    history += _pair("lavoro", "KITAS di lavoro.")
+    _, request = resolve_turn("documenti", history)
+    answer = "Dallo sponsor servono invece i documenti societari e il NIB. " + change
+    assert next_step(request, uncertain=False, answer=answer) is None
+    assert resolve_turn("tempi", history + _pair("documenti", answer)) == (None, "tempi")
+
+
+@pytest.mark.parametrize(
+    "opener,selection,choice,subject,index,cue",
+    [
+        (_KITAS_OPEN, "lavoro", "azienda indonesiana", "azienda indonesiana", "E23", "tempi"),
+        (_KITAS_OPEN, "lavoro", "da remoto", "remoto", "E33G", "documenti"),
+        (
+            "How do I apply for a KITAS?",
+            "work",
+            "Indonesian employer",
+            "Indonesian employer",
+            "E23",
+            "documents",
+        ),
+        ("How do I apply for a KITAS?", "work", "remotely", "remote", "E33G", "timeline"),
+        (
+            "Bagaimana cara mengurus KITAS?",
+            "kerja",
+            "perusahaan Indonesia",
+            "perusahaan Indonesia",
+            "E23",
+            "waktu",
+        ),
+    ],
+)
+def test_confirmed_work_clarification_uses_the_answer_in_the_next_lookup(
+    opener, selection, choice, subject, index, cue
+):
+    from backend.services.integrations.wa_dialogue import lookup_progress, next_step, resolve_turn
+
+    h = _pair(opener, resolve_turn(opener, [])[0])
+    _, question = resolve_turn(selection, h)
+    prompt = next_step(question, uncertain=True)
+    h += _pair(selection, prompt)
+    _, resolved = resolve_turn(choice, h)
+    assert "KITAS" in resolved and subject in resolved
+    assert lookup_progress(choice, h)[0] == resolved
+    assert next_step(resolved, uncertain=True) != prompt
+    assert next_step(resolved, uncertain=False, answer=f"KITAS {index}")
+    _, more = resolve_turn(cue, h + _pair(choice, f"KITAS {index}"))
+    assert subject in more and "KITAS" in more and more != resolved
+    assert resolve_turn(choice, []) == (None, choice)
+    assert resolve_turn(choice, h + _pair("NPWP", "NPWP")) == (None, choice)
+    assert resolve_turn(choice, _pair("NPWP", prompt)) == (None, choice)
+
+
+@pytest.mark.asyncio
+async def test_employer_choice_preserves_document_intent_without_copying_history(monkeypatch):
+    from backend.services.integrations.wa_dialogue import next_step, resolve_turn
+
+    history = _pair(_KITAS_OPEN, resolve_turn(_KITAS_OPEN, [])[0])
+    history += _pair("investimento", "Investor KITAS E28A.")
+    history += _pair("documenti", "Documenti KITAS per investimento.")
+    _, q = resolve_turn("mentre per lavoro?", history)
+    history += _pair("mentre per lavoro?", next_step(q, uncertain=True))
+    for raw in (
+        "azienda estera",
+        "non da remoto",
+        "azienda indonesiana o estera",
+        "da remoto quanto costa?",
+        "da remoto a Bali?",
+    ):
+        assert resolve_turn(raw, history) == (None, raw)
+    stubs = _wire_stubs(monkeypatch, query="un’azienda indonesiana", history=history)
+    await _run(ScriptedConn(fetchrow_results=[_thread()]))
+    data = stubs.rag_client.post.await_args.kwargs["json"]
+    assert "KITAS" in data["query"] and "documenti" in data["query"]
+    assert "azienda indonesiana" in data["query"] and "E28A" not in data["query"]
+    assert data["history"] == history and data["dlp"]
+    assert stubs.finalize.await_args.kwargs["query"] == data["query"]
+
+
+@pytest.mark.asyncio
+async def test_real_finalizer_suggestions_are_actionable_without_kitas_in_the_answer():
+    from backend.services.integrations.wa_dialogue import resolve_turn
+    from backend.services.integrations.wa_finalize import finalize_wa_answer
+
+    opening = resolve_turn(_KITAS_OPEN, [])[0]
+    history = _pair(_KITAS_OPEN, opening) + _pair("investimento", "Investor KITAS (E28A).")
+    q = "mentre per lavoro?"
+    _, resolved = resolve_turn(q, history)
+    result = await finalize_wa_answer(
+        data={
+            "answer": "Per il visto di lavoro e l'ITAS la procedura non è unica.\n\n📜 Source: example",
+            "abstain": False,
+        },
+        query=resolved,
+        thread_id=1,
+        tell_a_human=AsyncMock(),
+        provider="codex",
+        price_sources=[],
+        secret_scan=True,
+    )
+    assert "documenti" in result.text and "tempi" in result.text
+    assert result.text.endswith("📜 Source: example")
+    history += _pair(q, result.text)
+    for choice, word in [("documenti", "documenti"), ("tempi", "tempo")]:
+        clarify, request = resolve_turn(choice, history)
+        assert not clarify and "lavoro" in request and word in request and "KITAS" in request
+
+
+@pytest.mark.parametrize(
+    "subject,query,expected",
+    [
+        ("NPWP", "tempi", "tempi"),
+        ("PT PMA", "documents", "documents"),
+        ("KITAP", "dokumen", "dokumen"),
+        ("E33G", "tempi", "tempi"),
+    ],
+)
+def test_short_requests_can_continue_other_confirmed_subjects(subject, query, expected):
+    from backend.services.integrations.wa_dialogue import resolve_turn
+
+    history = _pair(f"Information about {subject}", f"Details about {subject}")
+    clarify, resolved = resolve_turn(query, history)
+    assert not clarify and subject in resolved and expected in resolved
+    assert "KITAS" not in resolved
+    assert resolve_turn(query, []) == (None, query)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,followup,answer,expected",
+    [
+        (_KITAS_OPEN, "E quali documenti servono?", "lavoro", "lavoro"),
+        ("How do I apply for a KITAS?", "What documents do I need?", "work", "work"),
+        ("Bagaimana cara mengurus KITAS?", "Syaratnya apa?", "kerja", "kerja"),
+    ],
+)
+async def test_kitas_clarification_keeps_the_request_across_three_turns(
+    monkeypatch, query, followup, answer, expected
+):
+    from backend.services.whatsapp_ack import should_send_ack
+
+    history = []
+    for text in (query, followup):
+        stubs = _wire_stubs(monkeypatch, query=text, history=history)
+        result = await _run()
+        assert result.served_by == "scripted_clarification"
+        assert "KITAS" in result.text and expected in result.text.casefold() and "?" in result.text
+        assert len(result.text) < 220
+        if history:
+            assert history[-1]["content"] != result.text
+        assert not should_send_ack(text, "synthetic")
+        stubs.rag_client.post.assert_not_awaited()
+        stubs.offer_job.assert_not_awaited()
+        history += _pair(text, result.text)
+    stubs = _wire_stubs(monkeypatch, query=answer, history=history)
+    await _run()
+    payload = stubs.rag_client.post.await_args.kwargs["json"]
+    assert payload["dlp"] is True
+    assert "KITAS" in payload["query"] and expected in payload["query"].lower()
+    assert any(x in payload["query"].lower() for x in ("document", "dokumen"))
+    assert payload["history"] == history
+    stubs.offer_job.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_verbose_menu_does_not_trigger_an_abstention(monkeypatch):
+    stubs = _wire_stubs(
+        monkeypatch, query="E quali documenti servono?", history=_pair(_KITAS_OPEN, _KITAS_MENU)
+    )
+    result = await _run()
+    assert result.served_by == "scripted_clarification"
+    assert "KITAS" in result.text and "document" in result.text.lower()
+    stubs.rag_client.post.assert_not_awaited()
+    stubs.offer_job.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Quanto costa il KITAS?",
+        "E quanto costa?",
+        "Come si richiede il KITAS per lavoro?",
+        "Quali documenti servono per la PT PMA?",
+        "How do I renew a KITAS?",
+        "KITAS o KITAP?",
+        "Quali documenti servono? E i costi?",
+        "Come si richiede il KITAS? Ho già uno sponsor.",
+    ],
+)
+async def test_kitas_does_not_override_explicit_content(monkeypatch, query):
+    stubs = _wire_stubs(monkeypatch, query=query, history=_pair(_KITAS_OPEN, _KITAS_MENU))
+    await _run()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == query
+
+
+@pytest.mark.asyncio
+async def test_specific_kitas_followup_reaches_the_judge_with_the_right_topic(monkeypatch):
+    history = _pair("Come posso ottenere il KITAS per lavoro?", "Il KITAS richiede il RPTKA.")
+    stubs = _wire_stubs(monkeypatch, query="E quali documenti servono?", history=history)
+    await _run()
+    question = stubs.rag_client.post.await_args.kwargs["json"]["query"]
+    assert "KITAS" in question and "lavoro" in question and "documenti" in question
+    assert "RPTKA" not in question
+
+
+@pytest.mark.asyncio
+async def test_one_word_outside_a_question_is_not_a_kitas_selection(monkeypatch):
+    stubs = _wire_stubs(monkeypatch, query="lavoro", history=_pair("PT PMA", "Una società"))
+    await _run()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == "lavoro"
+
+
+@pytest.mark.asyncio
+async def test_work_selection_drives_real_package_search_and_support_input(monkeypatch):
+    from backend.app.routers.wa_package import WaPackageBuildRequest, build_wa_package
+    from backend.services.rag.agentic._support_signal import support_inputs_from_wire
+
+    user = "E quali documenti servono?"
+    older = _pair(_KITAS_OPEN, _KITAS_MENU)
+    _wire_stubs(monkeypatch, query=user, history=older)
+    prompt = (await _run()).text
+    stubs = _wire_stubs(monkeypatch, query="per lavoro", history=older + _pair(user, prompt))
+    await _run()
+    data = stubs.rag_client.post.await_args.kwargs["json"]
+    search = AsyncMock(return_value={"results": []})
+    core = SimpleNamespace(
+        retriever=SimpleNamespace(hybrid_search=search),
+        curated_qa_grounding_block=AsyncMock(return_value=""),
+    )
+    response = await build_wa_package(WaPackageBuildRequest(**data), SimpleNamespace(core=core))
+    question, evidence = support_inputs_from_wire(response.package_wire)
+    assert "documenti" in question and "KITAS" in question and "lavoro" in question
+    assert "visa_oracle" in {call.kwargs["collection_override"] for call in search.await_args_list}
+    assert all(call.kwargs["query"] == question for call in search.await_args_list)
+    assert evidence == ""
+
+
+@pytest.mark.asyncio
+async def test_a_documents_followup_remembers_the_purpose_the_customer_chose(monkeypatch):
+    _wire_stubs(monkeypatch, query=_KITAS_OPEN)
+    prompt = (await _run()).text
+    history = _pair(_KITAS_OPEN, prompt) + _pair(
+        "investitore", "Per il KITAS, la PT PMA ha un NIB."
+    )
+    stubs = _wire_stubs(monkeypatch, query="Quali documenti servono?", history=history)
+    await _run()
+    question = stubs.rag_client.post.await_args.kwargs["json"]["query"]
+    assert "documenti" in question and "KITAS" in question and "investimento" in question
+
+
+@pytest.mark.asyncio
+async def test_alternative_choice_is_an_open_question_not_an_invented_category(monkeypatch):
+    _wire_stubs(monkeypatch, query=_KITAS_OPEN)
+    prompt = (await _run()).text
+    stubs = _wire_stubs(monkeypatch, query="altro", history=_pair(_KITAS_OPEN, prompt))
+    result = await _run()
+    assert result.served_by == "scripted_clarification" and result.text != prompt
+    stubs.rag_client.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_repeat_does_not_loop_on_the_same_kitas_menu(monkeypatch):
+    user = "E quali documenti servono?"
+    _wire_stubs(monkeypatch, query=user, history=_pair(_KITAS_OPEN, _KITAS_MENU))
+    prompt = (await _run()).text
+    stubs = _wire_stubs(monkeypatch, query=user, history=_pair(user, prompt))
+    await _run()
+    question = stubs.rag_client.post.await_args.kwargs["json"]["query"]
+    assert "KITAS" in question and user in question
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("previous", ["Non voglio un KITAS", "KITAS o KITAP?", "KITAS and C1"])
+async def test_no_choice_inferred_for_competing_or_negated_services(monkeypatch, previous):
+    query = "E quali documenti servono?"
+    stubs = _wire_stubs(monkeypatch, query=query, history=_pair(previous, _KITAS_MENU))
+    await _run()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == query
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Come si richiede il KITAS per mia moglie? Io lavoro a Bali.",
+        "Mi serve il KITAS. Sono in pensione ma vorrei lavorare.",
+        "Come si richiede il KITAS per lavoro da remoto?",
+        "My spouse needs a KITAS. I work here.",
+        "Istri saya perlu KITAS. Saya kerja di sini.",
+        "I need a KITAS for remote work",
+    ],
+)
+async def test_never_turn_incidental_words_into_a_visa_category(monkeypatch, message):
+    history = _pair(message, "Parliamo del KITAS.")
+    stubs = _wire_stubs(monkeypatch, query="E quali documenti servono?", history=history)
+    result = await _run()
+    assert result.served_by == "scripted_clarification"
+    assert "KITAS" in result.text
+    stubs.rag_client.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", ["lavoro", "per lavoro", "per il lavoro"])
+async def test_purpose_choice_also_applies_to_a_repeated_opener(monkeypatch, reply):
+    _wire_stubs(monkeypatch, query=_KITAS_OPEN)
+    prompt = (await _run()).text
+    history = _pair(_KITAS_OPEN, prompt)
+    stubs = _wire_stubs(monkeypatch, query=reply, history=history)
+    await _run()
+    resolved = stubs.rag_client.post.await_args.kwargs["json"]["query"]
+    assert "lavoro" in resolved
+    stubs = _wire_stubs(monkeypatch, query=_KITAS_OPEN, history=history + _pair(reply, "Il KITAS di lavoro..."))
+    await _run()
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == resolved
 
 
 @pytest.mark.asyncio

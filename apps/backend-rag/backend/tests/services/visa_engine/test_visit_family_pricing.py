@@ -154,7 +154,7 @@ _WALK_FOR: dict[str, str] = {
     "A1": "offshore/tourism/visa_free_30d",
     "B1": "offshore/tourism/voa_60d",
     "C1": "offshore/tourism/multiple_entry",
-    "C2": "offshore/business/exploring",
+    "C2": "offshore/business/negotiation/no_local_compensation",
     "C6": "offshore/other/no_paid_activity/medical",
     "BRIDGING": "onshore/other",
     "D1": "offshore/tourism/multiple_entry",

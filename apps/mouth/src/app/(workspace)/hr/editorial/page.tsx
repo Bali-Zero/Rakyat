@@ -8,9 +8,13 @@ import { api } from "@/lib/api";
 import {
   deleteEditorialEntry,
   editorialErrorMessage,
+  getEditorialQueue,
   listEditorialEntries,
+  reopenEditorialEntry,
+  reviewEditorialEntry,
   type EditorialEntry,
   type EditorialEntryList,
+  type EditorialQueue,
 } from "@/lib/api/hr/editorial";
 import { bonusDayLabel } from "@/lib/hr/bonus-run-format";
 import {
@@ -23,8 +27,14 @@ import {
   runLabel,
 } from "@/lib/hr/editorial-format";
 import { useEditorialAccess } from "@/lib/hr/use-editorial-access";
+import { useSentDecisions } from "../bonuses/_components/editorial-queue";
 import { witaToday } from "../bonuses/_components/manual-bonus-form";
 import { BulkPasteDrawer, type DrawerTab } from "./_components/BulkPasteDrawer";
+import {
+  EntryDecision,
+  EntryReopen,
+  type EntryDecisionBody,
+} from "./_components/entry-decision";
 import { EntryDialog } from "./_components/entry-dialog";
 import {
   BTN_PRIMARY,
@@ -67,6 +77,7 @@ export default function EditorialPage() {
   const [data, setData] = useState<EditorialEntryList | null>(null);
   const [loadError, setLoadError] = useState("");
   const [memberId, setMemberId] = useState<string | null>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
   const [dialog, setDialog] = useState<{ entry: EditorialEntry | null } | null>(
     null,
   );
@@ -74,19 +85,32 @@ export default function EditorialPage() {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const request = useRef(0);
+  // A reviewer decides in the rows: the month's queue supplies the rates.
+  const [queue, setQueue] = useState<{
+    month: string;
+    data: EditorialQueue;
+  } | null>(null);
+  const [queueFailed, setQueueFailed] = useState(false);
+  const queueRequest = useRef(0);
+  const sentDecisions = useSentDecisions();
+  const [saving, setSaving] = useState<ReadonlySet<string>>(() => new Set());
   // A mutation outlives the render that started it: it refreshes the month on screen NOW.
   const selectedMonth = useRef(month);
   selectedMonth.current = month;
 
   // A reviewer's list holds other people's rows, so ownership needs the signed-in id.
   // Anyone else is only ever sent their own.
-  useEffect(() => {
-    if (!access.can_contribute || !access.can_review) return;
+  const loadProfile = useCallback(() => {
+    setProfileFailed(false);
     api
       .getProfile()
       .then((user) => setMemberId(String(user.id)))
-      .catch(() => {});
-  }, [access.can_contribute, access.can_review]);
+      .catch(() => setProfileFailed(true));
+  }, []);
+
+  useEffect(() => {
+    if (access.can_review) loadProfile();
+  }, [access.can_review, loadProfile]);
 
   const load = useCallback(async (target: string) => {
     const mine = ++request.current;
@@ -105,7 +129,89 @@ export default function EditorialPage() {
     if (allowed) void load(month);
   }, [allowed, month, load]);
 
-  const refresh = useCallback(() => void load(selectedMonth.current), [load]);
+  const loadQueue = useCallback(async (target: string) => {
+    const mine = ++queueRequest.current;
+    setQueueFailed(false);
+    try {
+      const next = await getEditorialQueue(target);
+      if (mine === queueRequest.current)
+        setQueue({ month: target, data: next });
+    } catch {
+      if (mine !== queueRequest.current) return;
+      setQueue(null);
+      setQueueFailed(true);
+    }
+  }, []);
+
+  const canReview = access.can_review;
+  useEffect(() => {
+    if (canReview) void loadQueue(month);
+  }, [canReview, month, loadQueue]);
+
+  const refresh = useCallback(() => {
+    void load(selectedMonth.current);
+    if (canReview) void loadQueue(selectedMonth.current);
+  }, [load, loadQueue, canReview]);
+
+  const decide = async (entry: EditorialEntry, body: EntryDecisionBody) => {
+    const key = `${entry.id}:${entry.version}`;
+    sentDecisions.mark(key, true);
+    setSaving((prev) => new Set(prev).add(key));
+    let decided = false;
+    try {
+      const updated = await reviewEditorialEntry(entry.id, {
+        ...body,
+        version: entry.version,
+      });
+      decided = true;
+      setData(
+        (prev) =>
+          prev && {
+            ...prev,
+            items: prev.items.map((i) => (i.id === updated.id ? updated : i)),
+          },
+      );
+      toast.success(
+        body.decision === "rejected"
+          ? "Entry rejected"
+          : "Approved and booked in the bonus ledger",
+      );
+    } catch (err) {
+      toast.error(editorialErrorMessage(err));
+    }
+    setSaving((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    await load(selectedMonth.current);
+    if (!decided) sentDecisions.mark(key, false);
+  };
+
+  const reopen = async (entry: EditorialEntry) => {
+    const key = `${entry.id}:${entry.version}`;
+    setSaving((prev) => new Set(prev).add(key));
+    try {
+      const updated = await reopenEditorialEntry(entry.id, entry.version);
+      setData(
+        (prev) =>
+          prev && {
+            ...prev,
+            items: prev.items.map((i) => (i.id === updated.id ? updated : i)),
+          },
+      );
+      toast.success("Entry reopened: decide it again");
+    } catch (err) {
+      toast.error(editorialErrorMessage(err));
+    }
+    setSaving((prev) => {
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+    await load(selectedMonth.current);
+    if (canReview) void loadQueue(selectedMonth.current);
+  };
 
   const showMonth = (publishedOn: string) => {
     const target = publishedOn.slice(0, 7);
@@ -141,6 +247,7 @@ export default function EditorialPage() {
   }
 
   const current = data?.month === month ? data : null;
+  const rates = queue?.month === month ? queue.data.rates : null;
   const shortMonth = editorialMonthLabel(month, true).split(" ")[0];
   const showMember = access.can_review;
   const actionProps = (entry: EditorialEntry) => ({
@@ -154,6 +261,37 @@ export default function EditorialPage() {
     onAskDelete: setConfirmId,
     onDelete: remove,
   });
+
+  const actions = (entry: EditorialEntry) => {
+    const key = `${entry.id}:${entry.version}`;
+    const isSaving = saving.has(key);
+    const decidable =
+      canReview &&
+      memberId !== null &&
+      entry.status === "pending" &&
+      entry.team_member_id !== memberId &&
+      (isSaving || !sentDecisions.sent.has(key));
+    const changeable =
+      canReview &&
+      memberId !== null &&
+      entry.team_member_id !== memberId &&
+      current?.run.closed === false &&
+      (entry.status === "approved" ||
+        (entry.status === "rejected" && entry.decision === "rejected"));
+    if (changeable) {
+      return <EntryReopen entry={entry} saving={isSaving} onReopen={reopen} />;
+    }
+    return decidable ? (
+      <EntryDecision
+        entry={entry}
+        rates={rates}
+        saving={isSaving}
+        onDecide={decide}
+      />
+    ) : (
+      <EntryActions {...actionProps(entry)} />
+    );
+  };
 
   return (
     <div className="space-y-5" style={{ color: "var(--bz-text-1)" }}>
@@ -289,6 +427,41 @@ export default function EditorialPage() {
             />
           </div>
 
+          {access.can_review && profileFailed && memberId === null && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
+              style={CARD}
+            >
+              <span>
+                Your profile could not be loaded, so decisions and your own
+                entries cannot be acted on yet.
+              </span>
+              <button
+                type="button"
+                className={BTN_SECONDARY}
+                onClick={loadProfile}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {access.can_review && queueFailed && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-sm"
+              style={CARD}
+            >
+              <span>The bonus rates could not be loaded.</span>
+              <button
+                type="button"
+                className={BTN_SECONDARY}
+                onClick={() => void loadQueue(selectedMonth.current)}
+              >
+                Retry
+              </button>
+            </div>
+          )}
           {current.items.length === 0 ? (
             <p
               className="rounded-xl border p-8 text-center text-sm text-[var(--bz-text-2)]"
@@ -353,9 +526,7 @@ export default function EditorialPage() {
                         <td className="whitespace-nowrap px-3 py-3">
                           <EntryBonus entry={entry} />
                         </td>
-                        <td className="px-3 py-3">
-                          <EntryActions {...actionProps(entry)} />
-                        </td>
+                        <td className="px-3 py-3">{actions(entry)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -391,7 +562,7 @@ export default function EditorialPage() {
                       </span>
                       <ProofLink href={entry.proof_url} label="Open proof →" />
                     </div>
-                    <EntryActions {...actionProps(entry)} />
+                    {actions(entry)}
                   </li>
                 ))}
               </ul>

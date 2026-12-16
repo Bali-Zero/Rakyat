@@ -27,14 +27,42 @@ import type { VoaLocale } from "./voa-locale";
 const en = {
   "frame.title": "Visa on Arrival",
   "frame.subtitle":
-    "Know in 10 seconds, buy in 5 minutes, follow it like a parcel.",
-
-  "trust.questions.label": "quick questions",
-  "trust.price.label": "all-inclusive price",
-  "trust.government.label": "extra to pay the government after",
-
-  "hero.wa.line":
-    "Rather ask a person first? Our visa desk answers on WhatsApp.",
+    "Check your eligibility for Indonesia and see your all-inclusive price before you apply.",
+  "hero.wa.line": "Need help?",
+  "payment.assisted":
+    "Online payment is currently unavailable. Our team can help you finish on WhatsApp.",
+  "payment.online": "Review your details and price before you pay.",
+  "prep.title": "Documents to prepare",
+  "prep.passport":
+    "New visa · National passport valid for at least six months from arrival.",
+  "prep.portrait":
+    "New visa · A separate colour portrait taken in the last year.",
+  "prep.stay":
+    "Extension · Have your passport, current stay permit and local address with postcode ready.",
+  "prep.ticket": "A colour copy of your return or onward ticket.",
+  "prep.upload":
+    "The next upload is for your passport page only. Keep the other files ready for review.",
+  "prep.visit":
+    "Extensions require an in-person photo and interview at the immigration office for your local address.",
+  "quote.total": "Total for your application",
+  "quote.title": "Your Visa on Arrival quote",
+  "quote.about":
+    "Bali Zero service and applicable government fees are included.",
+  "quote.loading": "Checking your quote…",
+  "quote.missing":
+    "We couldn’t load your quote. Open your original browser or check again.",
+  "quote.restart": "Check again",
+  "quote.help": "Ask about your application",
+  "quote.contact":
+    "We can help you find the next step. Keep your passport details private.",
+  "quote.noCharge": "No payment was taken here.",
+  "quote.inclusive": "All-inclusive.",
+  "quote.ref": "Reference",
+  "quote.assist": "Finish with our team",
+  "quote.message":
+    "Hi Bali Zero, please help me with my Visa on Arrival check.",
+  "validate.travellers": "Enter a whole number of travellers, starting at 1.",
+  "dates.entryPast": "When did you enter Indonesia?",
   "hero.wa.cta": "Talk to us on WhatsApp",
   "hero.wa.message": "Hi Bali Zero, I'd like help with a Visa on Arrival.",
 
@@ -68,11 +96,12 @@ const en = {
   "trip.travellers.question": "How many travellers on this application?",
   "trip.travellers.aria": "Number of travellers",
   "trip.selfPay": "I am paying for this application myself",
-  "trip.summary": "{nationality} · {travellers} traveller(s)",
+  "trip.single": "{nationality} · 1 traveller",
+  "trip.summary": "{nationality} · {travellers} travellers",
 
   "step.dates.title": "Dates",
   "step.dates.summary": "Confirmed",
-  "dates.entry.question": "When do you arrive (or did you arrive)?",
+  "dates.entry.question": "When will you arrive in Indonesia?",
   "dates.entry.aria": "Entry date",
   "dates.passport.question": "Passport expiry date",
   "dates.passport.aria": "Passport expiry date",
@@ -100,6 +129,17 @@ const en = {
   "wizard.finish": "See result",
 
   // --- verdict leg (ACCEPT path, Safe Clock, what happens next) -------------
+  "verdict.office.confirm":
+    "I’m filing my extension at Ngurah Rai Immigration.",
+  "verdict.office.help":
+    "Filing elsewhere or unsure? Ask our visa team to confirm your deadline.",
+  "verdict.decline.stamp": "This check did not start a visa application.",
+  "next.application.file":
+    "We review the details and submit your application to Immigration.",
+  "next.application.timing":
+    "We cannot promise a processing time. Check your travel dates with our team before paying.",
+  "next.application.check":
+    "Make sure the details match your passport. Tell us about any corrections before we submit.",
   "verdict.title": "Visa on Arrival",
   "verdict.notFound":
     "We couldn't find this check. It may have expired, or the link is wrong.",
@@ -116,11 +156,11 @@ const en = {
     "We'll confirm your exact filing deadline before you pay.",
   "verdict.accept.priceFooter":
     "One all-inclusive price. Government fees, where they apply, are never billed separately from this figure.",
-  "verdict.stamp.aria": "Approved — {price}",
+  "verdict.stamp.aria": "Eligible to apply — {price}",
   "verdict.share.title": "Bali Zero — Visa on Arrival",
-  "verdict.human.headline": "Prefer a human to walk you through it?",
+  "verdict.human.headline": "Have a question before you apply?",
   "verdict.human.description":
-    "Same practice, same portal, same price — a consultant drives the same steps with you.",
+    "Talk through your dates and documents with our visa team.",
   "verdict.human.cta": "Continue on WhatsApp →",
   "verdict.wa.priceLabel": "Price",
   "verdict.wa.deadlineMsg":
@@ -129,7 +169,7 @@ const en = {
     "Hi Bali Zero, I have a question about my Visa on Arrival before I pay.",
 
   "verdict.decline.subtitle":
-    "This isn't a wall — here's what we found and what to do next.",
+    "We can help you choose a different way to apply.",
   "verdict.decline.oracle": "Try Visa Match →",
   "verdict.decline.wa": "Continue on WhatsApp →",
   "verdict.decline.wa.message":
@@ -137,11 +177,17 @@ const en = {
   "verdict.decline.share.title": "Bali Zero — Visa on Arrival check",
   "verdict.error.wa": "message us on WhatsApp",
 
+  "entry.edit": "Check or change email",
+  "entry.inbox": "Check your inbox",
+  "entry.help":
+    "No email yet? Check your spam folder or check the address you entered.",
+  "auth.invalid.help":
+    "Return to your result to request a fresh link. If you no longer have that page, start a new check.",
   "entry.heading": "Start your application",
   "entry.sent":
-    "Check your email for a link to continue — it's valid for 15 minutes. Opening it asks you to confirm which application it unlocks, and then takes you to the passport upload.",
+    "Open the link in your email within 15 minutes. We’ll ask you to confirm which application to open before you upload your passport.",
   "entry.body":
-    "We email you a one-time link — no password. It opens your upload page and expires in 15 minutes, so send it to an inbox only you read.",
+    "Use an email address only you can open. Your one-time link is valid for 15 minutes. You can review your passport details before continuing.",
   "entry.emailLabel": "Your email",
   "entry.emailPlaceholder": "you@example.com",
   "entry.sending": "Sending…",
@@ -177,35 +223,38 @@ const en = {
   "next.heading": "What happens next",
   "next.limits.heading": "What we cannot promise",
   "next.step1":
-    "Upload a photo of your passport page. We check it can actually be read before anything else happens.",
+    "Upload the page of your passport with your photo. Check that all four corners are visible.",
+  "next.assisted.payment":
+    "Confirm the total with our team before paying. Your quote includes our service and the applicable government fee.",
   "next.step2":
-    "Pay once, the price shown above. Nothing further is collected at the counter.",
+    "Check the total before you pay. It includes our service and the applicable government fee.",
   "next.step3":
-    "We prepare and file your application at the office the date above is published by.",
+    "We prepare your application for Ngurah Rai Immigration using the date above as the filing deadline.",
   "next.step3.noDeadline":
-    "We prepare and file your application at the office that publishes your filing deadline.",
+    "We confirm the filing office and deadline with you, then submit your application.",
   "next.step4":
-    "You follow it like a parcel, and the result reaches the email you gave us.",
+    "Track your application online. We’ll email you when its status changes.",
   "next.limit1":
-    "The decision is Immigration's, not ours. We prepare your application and file it correctly — we do not approve it, and nobody who says otherwise can.",
+    "The decision is Immigration's, not ours. We check your documents and submit your application.",
   "next.limit2":
-    "We do not quote a processing time. The date above is the counter's published filing deadline, which is a different thing and the only one we can stand behind.",
+    "The published filing deadline is the last day to apply. It does not predict when you’ll receive a decision.",
   "next.limit2.noDeadline":
-    "We do not quote a processing time. We confirm the counter's published filing deadline before you pay, and that date is a different thing from a processing time — it is the only one we can stand behind.",
+    "We confirm the published filing deadline before you pay. Immigration decides how long processing takes.",
   "next.limit3":
-    "That date is scoped to one office. If you end up filing somewhere else, tell us and we will confirm yours before you rely on it.",
+    "The deadline applies to Ngurah Rai only. If you’re filing elsewhere, ask us to check your local office’s deadline.",
   "next.limit3.noDeadline":
-    "A published deadline is scoped to one office. Tell us where you plan to file and we will confirm yours before you rely on it.",
+    "Filing deadlines vary by office. Tell us where you’re staying so we can check the right one.",
   "next.ask": "Ask us anything before you pay",
 
   // --- the magic-link door (a SERVER component, reached from an email) -----
   "auth.continue.heading": "Continue your application",
-  "auth.continue.lead": "You're one step from uploading your documents.",
+  "auth.continue.lead":
+    "Check the address below. Next, you can take a photo of your passport or choose one from your device.",
   "auth.continue.whose":
-    "This link opens the application for {email}. If that is not you, close this page instead.",
+    "This link opens the application for {email}. If this address is not yours, close this page.",
   "auth.continue.cta": "Continue",
   "auth.invalid.heading": "This link has been used or has expired.",
-  "auth.invalid.cta": "Send me a new link",
+  "auth.invalid.cta": "Start a new check",
 
   // --- DECLINE education (owner decision 5 / constraint 5b) -----------------
   // One key per (reason code x sentence). The three sentences are a fixed
@@ -228,9 +277,9 @@ const en = {
   "decline.PURPOSE_NOT_ELIGIBLE.mirror":
     "You told us you're coming for {purpose}.",
   "decline.PURPOSE_NOT_ELIGIBLE.forbids":
-    "The Visa on Arrival doesn't cover that purpose of travel.",
+    "This online form only takes simple tourism trips, so it can't file yours.",
   "decline.PURPOSE_NOT_ELIGIBLE.alternative":
-    "Here's what does: our Visa Match tool matches your real purpose to the right visa and its cost.",
+    "Our Visa Match tool matches your real purpose to the right visa and its cost.",
   "decline.GROUP_CASE.mirror":
     "You told us you're travelling with {travellers} people on this application.",
   "decline.GROUP_CASE.forbids":
@@ -248,11 +297,11 @@ const en = {
   "decline.PASSPORT_VALIDITY.forbids":
     "The Visa on Arrival needs more validity left on the passport than yours currently has.",
   "decline.PASSPORT_VALIDITY.alternative":
-    "Renew the passport and this same online check will clear — or a consultant can confirm the exact margin you need.",
+    "Renew the passport and run this check again — or a consultant can confirm the exact margin you need.",
   "decline.NOT_SELF_PAY.mirror":
     "You told us someone else is paying for this application.",
   "decline.NOT_SELF_PAY.forbids":
-    "The online checkout only accepts payment from the traveller's own card.",
+    "The online checkout is only for travellers who pay for their own application.",
   "decline.NOT_SELF_PAY.alternative":
     "A consultant can take a third-party payment for you.",
   "decline.EXTENSION_ALREADY_USED.mirror": "You told us you want to {case}.",
@@ -302,24 +351,25 @@ const en = {
   "decline.FASTLANE_REQUEST.alternative":
     "A consultant can set up both for you together.",
   "decline.EXPIRY_UNKNOWN.mirror":
-    "We didn't get a clear passport expiry date from your answer.",
+    "We didn't get the expiry date of your Visa on Arrival.",
   "decline.EXPIRY_UNKNOWN.forbids":
-    "We can't confirm eligibility without that date.",
+    "We can't confirm the extension without that date.",
   "decline.EXPIRY_UNKNOWN.alternative":
-    "Check your passport's data page and try again, or send it to a consultant.",
-  "decline.EXPIRES_TOO_SOON.mirror": "You told us your passport's expiry date.",
+    "Check the expiry date printed on your Visa on Arrival and try again, or send it to a consultant.",
+  "decline.EXPIRES_TOO_SOON.mirror":
+    "You told us when your Visa on Arrival expires.",
   "decline.EXPIRES_TOO_SOON.forbids":
-    "It expires too soon for the Visa on Arrival to be issued against it.",
+    "There isn't enough time left on it to file the extension through this online form.",
   "decline.EXPIRES_TOO_SOON.alternative":
-    "Renew the passport and this same online check will clear.",
+    "Don't wait: contact a consultant now, and they can look at your case by hand.",
   "decline.ARRIVAL_TOO_SOON.mirror": "You told us your arrival date.",
   "decline.ARRIVAL_TOO_SOON.forbids":
-    "It's too close for this online check to confirm eligibility yet.",
+    "The last day we could take that arrival date online has passed.",
   "decline.ARRIVAL_TOO_SOON.alternative":
-    "A consultant can fast-track the same case by hand.",
+    "A consultant can look at the same case by hand.",
   "decline.ARRIVAL_TOO_FAR.mirror": "You told us your arrival date.",
   "decline.ARRIVAL_TOO_FAR.forbids":
-    "It's too far out for us to quote a price we can stand behind today.",
+    "It's too far ahead: an online Visa on Arrival issued today would no longer be valid when you land.",
   "decline.ARRIVAL_TOO_FAR.alternative":
     "Come back closer to your travel date, or ask a consultant to watch it for you.",
   "decline.ARRIVAL_DATE_UNCONFIRMED.mirror": "You told us your arrival date.",
@@ -333,6 +383,11 @@ const en = {
     "Our records for this check aren't fresh enough for us to promise a price or a date.",
   "decline.ELIGIBILITY_UNCONFIRMED.alternative":
     "A consultant can confirm your case by hand right away.",
+  "decline.generic.mirror": "We looked at the answers you just gave us.",
+  "decline.generic.forbids":
+    "We can't confirm a Visa on Arrival for this check right now.",
+  "decline.generic.alternative":
+    "A consultant can look at your case by hand right away.",
   /**
    * Lead context, not customer copy: these two travel to the CRM with a
    * WhatsApp lead (`WhatsAppLeadButton`), where a Bahasa label would split
@@ -348,6 +403,8 @@ const en = {
    */
   "order.closed.failed.heading": "This checkout couldn't be completed.",
   "order.closed.expired.heading": "This checkout session expired.",
+  "order.closed.assisted":
+    "Online payment is currently unavailable. If your bank shows a debit, contact us first. A consultant can verify your payment status before you try again.",
   "order.closed.safetyBody":
     "If money has already left your account, contact us first: a consultant can verify your payment status before you try again. Otherwise you can start a new checkout from the same check.",
   "order.closed.payAgain": "Pay again",
@@ -358,14 +415,44 @@ export type VoaCopyKey = keyof typeof en;
 const id: Record<VoaCopyKey, string> = {
   "frame.title": "Visa on Arrival",
   "frame.subtitle":
-    "Tahu hasilnya dalam 10 detik, beli dalam 5 menit, pantau seperti paket kiriman.",
-
-  "trust.questions.label": "pertanyaan singkat",
-  "trust.price.label": "harga sudah termasuk semua biaya",
-  "trust.government.label": "biaya tambahan ke pemerintah setelahnya",
-
-  "hero.wa.line":
-    "Ingin bertanya kepada orang dulu? Tim visa kami menjawab di WhatsApp.",
+    "Cek kelayakan Anda untuk masuk ke Indonesia dan lihat harga lengkap sebelum mengajukan permohonan.",
+  "hero.wa.line": "Perlu bantuan?",
+  "payment.assisted":
+    "Pembayaran online belum tersedia. Tim kami dapat membantu Anda menyelesaikan permohonan melalui WhatsApp.",
+  "payment.online": "Periksa data dan harga Anda sebelum membayar.",
+  "prep.title": "Dokumen yang perlu disiapkan",
+  "prep.passport":
+    "Visa baru · Paspor kebangsaan yang masih berlaku minimal enam bulan sejak kedatangan.",
+  "prep.portrait":
+    "Visa baru · Pasfoto berwarna terpisah yang diambil dalam setahun terakhir.",
+  "prep.stay":
+    "Perpanjangan · Siapkan paspor, izin tinggal saat ini, serta alamat tempat menginap dan kode pos.",
+  "prep.ticket":
+    "Salinan berwarna tiket pulang atau tiket terusan ke negara lain.",
+  "prep.upload":
+    "Pada tahap unggah, cukup kirim halaman identitas paspor. Siapkan berkas lainnya untuk pemeriksaan.",
+  "prep.visit":
+    "Untuk perpanjangan, Anda wajib datang untuk foto dan wawancara di kantor imigrasi sesuai alamat tempat menginap.",
+  "quote.total": "Total biaya permohonan Anda",
+  "quote.title": "Rincian biaya Visa on Arrival Anda",
+  "quote.about":
+    "Sudah termasuk layanan Bali Zero dan biaya pemerintah yang berlaku.",
+  "quote.loading": "Memeriksa rincian biaya Anda…",
+  "quote.missing":
+    "Rincian biaya tidak dapat dimuat. Buka peramban semula atau periksa kembali.",
+  "quote.restart": "Periksa kembali",
+  "quote.help": "Tanyakan tentang permohonan Anda",
+  "quote.contact":
+    "Kami dapat membantu menentukan langkah berikutnya. Jaga kerahasiaan data paspor Anda.",
+  "quote.noCharge": "Belum ada pembayaran di halaman ini.",
+  "quote.inclusive": "Semua biaya sudah termasuk.",
+  "quote.ref": "Referensi",
+  "quote.assist": "Lanjutkan bersama tim kami",
+  "quote.message":
+    "Halo Bali Zero, mohon bantu saya dengan pengecekan Visa on Arrival.",
+  "validate.travellers":
+    "Masukkan jumlah pelancong dalam bilangan bulat, minimal 1.",
+  "dates.entryPast": "Kapan Anda masuk ke Indonesia?",
   "hero.wa.cta": "Hubungi kami di WhatsApp",
   "hero.wa.message":
     "Halo Bali Zero, saya ingin dibantu untuk Visa on Arrival.",
@@ -401,11 +488,12 @@ const id: Record<VoaCopyKey, string> = {
   "trip.travellers.question": "Berapa orang dalam permohonan ini?",
   "trip.travellers.aria": "Jumlah pemohon",
   "trip.selfPay": "Saya membayar permohonan ini sendiri",
+  "trip.single": "{nationality} · 1 orang",
   "trip.summary": "{nationality} · {travellers} orang",
 
   "step.dates.title": "Tanggal",
   "step.dates.summary": "Terkonfirmasi",
-  "dates.entry.question": "Kapan Anda tiba (atau sudah tiba)?",
+  "dates.entry.question": "Kapan Anda akan tiba di Indonesia?",
   "dates.entry.aria": "Tanggal kedatangan",
   "dates.passport.question": "Masa berlaku paspor",
   "dates.passport.aria": "Masa berlaku paspor",
@@ -438,6 +526,17 @@ const id: Record<VoaCopyKey, string> = {
   "wizard.finish": "Lihat hasil",
 
   // --- verdict leg ----------------------------------------------------------
+  "verdict.office.confirm":
+    "Saya mengajukan perpanjangan di Kantor Imigrasi Ngurah Rai.",
+  "verdict.office.help":
+    "Mengajukan di tempat lain atau belum yakin? Tanyakan batas waktu Anda kepada tim visa kami.",
+  "verdict.decline.stamp": "Pengecekan ini belum memulai permohonan visa.",
+  "next.application.file":
+    "Kami memeriksa data Anda dan mengajukan permohonan ke Imigrasi.",
+  "next.application.timing":
+    "Kami tidak dapat menjanjikan waktu pemrosesan. Konfirmasikan tanggal perjalanan Anda dengan tim kami sebelum membayar.",
+  "next.application.check":
+    "Pastikan data sesuai dengan paspor Anda. Beri tahu kami jika ada koreksi sebelum permohonan diajukan.",
   "verdict.title": "Visa on Arrival",
   "verdict.notFound":
     "Kami tidak dapat menemukan pengecekan ini. Mungkin sudah kedaluwarsa, atau tautannya keliru.",
@@ -459,9 +558,9 @@ const id: Record<VoaCopyKey, string> = {
   // job is to say Immigration decides — so the stamp says "memenuhi syarat".
   "verdict.stamp.aria": "Memenuhi syarat — {price}",
   "verdict.share.title": "Bali Zero — Visa on Arrival",
-  "verdict.human.headline": "Lebih suka ada orang yang memandu Anda?",
+  "verdict.human.headline": "Ada pertanyaan sebelum mengajukan permohonan?",
   "verdict.human.description":
-    "Praktik yang sama, portal yang sama, harga yang sama — konsultan menjalankan langkah yang sama bersama Anda.",
+    "Diskusikan tanggal perjalanan dan dokumen Anda dengan tim visa kami.",
   "verdict.human.cta": "Lanjut di WhatsApp →",
   "verdict.wa.priceLabel": "Price",
   "verdict.wa.deadlineMsg":
@@ -470,7 +569,7 @@ const id: Record<VoaCopyKey, string> = {
     "Halo Bali Zero, saya ada pertanyaan tentang Visa on Arrival saya sebelum membayar.",
 
   "verdict.decline.subtitle":
-    "Ini bukan jalan buntu — berikut yang kami temukan dan apa langkah berikutnya.",
+    "Kami dapat membantu Anda memilih cara lain untuk mengajukan permohonan.",
   "verdict.decline.oracle": "Coba Visa Match →",
   "verdict.decline.wa": "Lanjut di WhatsApp →",
   "verdict.decline.wa.message":
@@ -478,6 +577,12 @@ const id: Record<VoaCopyKey, string> = {
   "verdict.decline.share.title": "Bali Zero — pengecekan Visa on Arrival",
   "verdict.error.wa": "hubungi kami di WhatsApp",
 
+  "entry.edit": "Periksa atau ubah email",
+  "entry.inbox": "Periksa kotak masuk Anda",
+  "entry.help":
+    "Email belum diterima? Periksa folder spam atau alamat email yang Anda masukkan.",
+  "auth.invalid.help":
+    "Kembali ke hasil pengecekan untuk meminta tautan baru. Jika halaman itu sudah tertutup, mulai pengecekan baru.",
   "entry.heading": "Mulai permohonan Anda",
   "entry.sent":
     "Cek email Anda untuk tautan lanjutan — berlaku 15 menit. Saat dibuka, Anda diminta memastikan permohonan mana yang dibuka, lalu dibawa ke halaman unggah paspor.",
@@ -519,36 +624,38 @@ const id: Record<VoaCopyKey, string> = {
   "next.heading": "Yang terjadi selanjutnya",
   "next.limits.heading": "Yang tidak bisa kami janjikan",
   "next.step1":
-    "Unggah foto halaman paspor Anda. Kami memeriksa bahwa foto itu benar-benar terbaca sebelum hal lain berjalan.",
+    "Unggah halaman paspor yang memuat foto Anda. Pastikan keempat sudutnya terlihat.",
+  "next.assisted.payment":
+    "Konfirmasikan jumlahnya dengan tim kami sebelum membayar. Harga ini sudah mencakup jasa kami dan biaya resmi pemerintah yang berlaku.",
   "next.step2":
-    "Bayar satu kali, sesuai harga di atas. Tidak ada biaya lain yang dipungut di loket.",
+    "Periksa jumlahnya sebelum membayar. Harga ini sudah mencakup jasa kami dan biaya resmi pemerintah yang berlaku.",
   "next.step3":
-    "Kami menyiapkan dan mengajukan permohonan Anda di kantor yang mempublikasikan tanggal di atas.",
+    "Kami menyiapkan permohonan Anda untuk Imigrasi Ngurah Rai sesuai batas waktu pengajuan di atas.",
   "next.step3.noDeadline":
-    "Kami menyiapkan dan mengajukan permohonan Anda di kantor yang mempublikasikan batas akhir pengajuan Anda.",
+    "Kami mengonfirmasi kantor imigrasi dan batas waktu pengajuan dengan Anda sebelum mengajukan permohonan.",
   "next.step4":
-    "Anda memantaunya seperti paket kiriman, dan hasilnya dikirim ke email yang Anda berikan.",
+    "Pantau permohonan Anda secara online. Kami akan mengirimkan email saat statusnya berubah.",
   "next.limit1":
-    "Keputusan ada di tangan Imigrasi, bukan kami. Kami menyiapkan permohonan Anda dan mengajukannya dengan benar — kami tidak menyetujuinya, dan siapa pun yang mengatakan sebaliknya juga tidak bisa.",
+    "Imigrasi yang memutuskan permohonan Anda. Kami memeriksa dokumen dan mengajukan permohonan.",
   "next.limit2":
-    "Kami tidak menyebutkan lama proses. Tanggal di atas adalah batas akhir pengajuan yang dipublikasikan loket — itu hal yang berbeda, dan satu-satunya yang bisa kami pertanggungjawabkan.",
+    "Batas waktu pengajuan adalah hari terakhir untuk mengajukan permohonan. Tanggal keputusan Imigrasi belum dapat dipastikan.",
   "next.limit2.noDeadline":
-    "Kami tidak menyebutkan lama proses. Kami memastikan batas akhir pengajuan yang dipublikasikan loket sebelum Anda membayar; tanggal itu berbeda dari lama proses, dan hanya tanggal itu yang bisa kami pertanggungjawabkan.",
+    "Kami mengonfirmasi batas waktu resmi pengajuan sebelum Anda membayar. Lama proses ditentukan oleh Imigrasi.",
   "next.limit3":
-    "Tanggal itu berlaku untuk satu kantor saja. Jika Anda akhirnya mengajukan di tempat lain, beri tahu kami dan kami akan memastikan tanggal Anda sebelum Anda mengandalkannya.",
+    "Batas waktu ini hanya berlaku di Ngurah Rai. Jika Anda mengajukan di kantor lain, kami dapat memeriksa batas waktunya.",
   "next.limit3.noDeadline":
-    "Batas akhir yang dipublikasikan berlaku untuk satu kantor saja. Beri tahu kami di mana Anda berencana mengajukan dan kami akan memastikan tanggal Anda sebelum Anda mengandalkannya.",
+    "Batas waktu pengajuan berbeda di setiap kantor. Beri tahu kami tempat tinggal Anda agar kami dapat memeriksanya.",
   "next.ask": "Tanyakan apa saja sebelum Anda membayar",
 
   // --- the magic-link door ---------------------------------------------------
   "auth.continue.heading": "Lanjutkan permohonan Anda",
   "auth.continue.lead":
-    "Anda tinggal satu langkah dari mengunggah dokumen Anda.",
+    "Periksa alamat email di bawah ini. Selanjutnya, Anda dapat memotret paspor atau memilih foto dari perangkat Anda.",
   "auth.continue.whose":
-    "Tautan ini membuka permohonan milik {email}. Jika itu bukan Anda, tutup saja halaman ini.",
+    "Tautan ini membuka permohonan milik {email}. Jika alamat ini bukan milik Anda, tutup halaman ini.",
   "auth.continue.cta": "Lanjutkan",
   "auth.invalid.heading": "Tautan ini sudah dipakai atau sudah kedaluwarsa.",
-  "auth.invalid.cta": "Kirimkan tautan baru",
+  "auth.invalid.cta": "Mulai pengecekan baru",
 
   // --- DECLINE education ----------------------------------------------------
   "decline.purpose.tourism": "pariwisata",
@@ -568,9 +675,9 @@ const id: Record<VoaCopyKey, string> = {
   "decline.PURPOSE_NOT_ELIGIBLE.mirror":
     "Anda memberi tahu kami bahwa Anda datang untuk {purpose}.",
   "decline.PURPOSE_NOT_ELIGIBLE.forbids":
-    "Visa on Arrival tidak mencakup tujuan perjalanan tersebut.",
+    "Formulir online ini hanya menerima perjalanan wisata, jadi permohonan Anda tidak dapat diajukan di sini.",
   "decline.PURPOSE_NOT_ELIGIBLE.alternative":
-    "Yang mencakupnya: alat Visa Match kami mencocokkan tujuan Anda yang sebenarnya dengan visa yang tepat beserta biayanya.",
+    "Alat Visa Match kami mencocokkan tujuan Anda yang sebenarnya dengan visa yang tepat beserta biayanya.",
   "decline.GROUP_CASE.mirror":
     "Anda memberi tahu kami bahwa Anda bepergian dengan {travellers} orang dalam permohonan ini.",
   "decline.GROUP_CASE.forbids":
@@ -588,11 +695,11 @@ const id: Record<VoaCopyKey, string> = {
   "decline.PASSPORT_VALIDITY.forbids":
     "Visa on Arrival memerlukan sisa masa berlaku paspor yang lebih panjang daripada yang Anda miliki saat ini.",
   "decline.PASSPORT_VALIDITY.alternative":
-    "Perpanjang paspornya dan pengecekan online yang sama ini akan lolos — atau konsultan dapat memastikan berapa sisa masa berlaku yang Anda perlukan.",
+    "Perpanjang paspornya lalu ulangi pengecekan ini — atau konsultan dapat memastikan berapa sisa masa berlaku yang Anda perlukan.",
   "decline.NOT_SELF_PAY.mirror":
     "Anda memberi tahu kami bahwa orang lain yang membayar permohonan ini.",
   "decline.NOT_SELF_PAY.forbids":
-    "Pembayaran online hanya menerima kartu milik pelancong itu sendiri.",
+    "Pembayaran online hanya untuk pelancong yang membayar sendiri permohonannya.",
   "decline.NOT_SELF_PAY.alternative":
     "Konsultan dapat memproses pembayaran dari pihak ketiga untuk Anda.",
   "decline.EXTENSION_ALREADY_USED.mirror":
@@ -644,27 +751,27 @@ const id: Record<VoaCopyKey, string> = {
   "decline.FASTLANE_REQUEST.alternative":
     "Konsultan dapat mengurus keduanya sekaligus untuk Anda.",
   "decline.EXPIRY_UNKNOWN.mirror":
-    "Kami tidak mendapatkan masa berlaku paspor yang jelas dari jawaban Anda.",
+    "Kami tidak mendapatkan masa berlaku Visa on Arrival Anda dari jawaban Anda.",
   "decline.EXPIRY_UNKNOWN.forbids":
-    "Kami tidak dapat memastikan kelayakan tanpa tanggal itu.",
+    "Kami tidak dapat memastikan perpanjangannya tanpa tanggal itu.",
   "decline.EXPIRY_UNKNOWN.alternative":
-    "Periksa halaman data paspor Anda lalu coba lagi, atau kirimkan ke konsultan.",
+    "Periksa masa berlaku yang tercetak pada Visa on Arrival Anda lalu coba lagi, atau kirimkan ke konsultan.",
   "decline.EXPIRES_TOO_SOON.mirror":
-    "Anda memberi tahu kami masa berlaku paspor Anda.",
+    "Anda memberi tahu kami kapan Visa on Arrival Anda berakhir.",
   "decline.EXPIRES_TOO_SOON.forbids":
-    "Masa berlakunya habis terlalu cepat untuk diterbitkannya Visa on Arrival atas paspor itu.",
+    "Sisa waktunya tidak cukup untuk mengajukan perpanjangan melalui formulir online ini.",
   "decline.EXPIRES_TOO_SOON.alternative":
-    "Perpanjang paspornya dan pengecekan online yang sama ini akan lolos.",
+    "Jangan menunggu: hubungi konsultan sekarang, dan kasus Anda dapat ditinjau secara manual.",
   "decline.ARRIVAL_TOO_SOON.mirror":
     "Anda memberi tahu kami tanggal kedatangan Anda.",
   "decline.ARRIVAL_TOO_SOON.forbids":
-    "Tanggalnya terlalu dekat untuk dapat dipastikan kelayakannya lewat pengecekan online ini.",
+    "Hari terakhir kami dapat menerima tanggal kedatangan itu secara online sudah lewat.",
   "decline.ARRIVAL_TOO_SOON.alternative":
-    "Konsultan dapat mempercepat kasus yang sama secara manual.",
+    "Konsultan dapat meninjau kasus yang sama secara manual.",
   "decline.ARRIVAL_TOO_FAR.mirror":
     "Anda memberi tahu kami tanggal kedatangan Anda.",
   "decline.ARRIVAL_TOO_FAR.forbids":
-    "Tanggalnya terlalu jauh untuk kami memberikan harga yang bisa kami pertanggungjawabkan hari ini.",
+    "Tanggalnya terlalu jauh: Visa on Arrival online yang diterbitkan hari ini sudah tidak berlaku saat Anda tiba.",
   "decline.ARRIVAL_TOO_FAR.alternative":
     "Kembalilah mendekati tanggal perjalanan Anda, atau minta konsultan memantaunya untuk Anda.",
   "decline.ARRIVAL_DATE_UNCONFIRMED.mirror":
@@ -679,10 +786,18 @@ const id: Record<VoaCopyKey, string> = {
     "Catatan kami untuk pengecekan ini belum cukup mutakhir untuk menjanjikan harga atau tanggal.",
   "decline.ELIGIBILITY_UNCONFIRMED.alternative":
     "Konsultan dapat memastikan kasus Anda secara manual segera.",
+  "decline.generic.mirror":
+    "Kami telah melihat jawaban yang baru Anda berikan.",
+  "decline.generic.forbids":
+    "Saat ini kami belum dapat memastikan Visa on Arrival untuk pengecekan ini.",
+  "decline.generic.alternative":
+    "Konsultan dapat memeriksa kasus Anda secara manual segera.",
   "lead.context.pageLabel": "Page",
   "lead.context.pageValue": "Visa on Arrival — eligibility wizard",
   "order.closed.failed.heading": "Pembayaran ini tidak dapat diselesaikan.",
   "order.closed.expired.heading": "Sesi pembayaran ini telah kedaluwarsa.",
+  "order.closed.assisted":
+    "Pembayaran online belum tersedia. Jika saldo Anda sudah terpotong, hubungi tim kami untuk mengecek pembayaran sebelum mencoba lagi.",
   "order.closed.safetyBody":
     "Jika uang sudah keluar dari rekening Anda, hubungi kami terlebih dahulu: konsultan dapat memeriksa status pembayaran Anda sebelum Anda mencoba lagi. Jika belum, Anda dapat memulai pembayaran baru dari pengecekan yang sama.",
   "order.closed.payAgain": "Bayar lagi",

@@ -79,9 +79,17 @@ def _later(a: date | None, b: date | None) -> date | None:
 
 
 async def load_companies(
-    conn: asyncpg.Connection, *, month: date | None = None, since: date | None = None
+    conn: asyncpg.Connection,
+    *,
+    month: date | None = None,
+    since: date | None = None,
+    complete_statements_only: bool = False,
 ) -> list[dict[str, Any]]:
-    """Every issuing company, in the registry's order, with its statement coverage."""
+    """List statement coverage and waiting transfers for each issuing company.
+
+    Accounting shows the latest movement even in a partial export. Cashout
+    measures coverage from complete statements only. Both count all transfers.
+    """
     if since is not None:
         bounds: tuple[date, ...] = (since,)
         through = "MAX(bs.period_end)"
@@ -90,10 +98,18 @@ async def load_companies(
         bounds = month_bounds(month) if month else ()
         through = "LEAST(MAX(bs.period_end), $2::date)" if month else "MAX(bs.period_end)"
         overlap = "WHERE bs.period_end >= $1::date AND bs.period_start <= $2::date" if month else ""
+    partial = "(bs.bank_code = 'bni' AND bs.source_format = 'csv')"
+    if complete_statements_only:
+        # A legacy statement can have a NULL bank code.
+        overlap += (" AND " if overlap else "WHERE ") + partial + " IS NOT TRUE"
     statements = await conn.fetch(
         f"""
         SELECT bs.account_number, bs.account_name, {through} AS through,
-               COUNT(*) AS statements
+               COUNT(*) AS statements,
+               BOOL_OR({partial} AND EXISTS (
+                   SELECT 1 FROM bank_transactions t
+                   WHERE t.statement_id = bs.id AND t.balance IS NULL
+               )) AS has_partial_export
         FROM bank_statements bs
         {overlap}
         GROUP BY bs.account_number, bs.account_name
@@ -147,6 +163,8 @@ async def load_companies(
         entry = per_key[key]
         entry["data_through"] = _later(entry["data_through"], row["through"])
         entry["statements"] += int(row["statements"])
+        if row.get("has_partial_export"):
+            entry["has_partial_export"] = True
     for row in waiting:
         key = account_key(row)
         ensure_unknown(key, row)

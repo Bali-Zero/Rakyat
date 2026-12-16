@@ -14,8 +14,9 @@ Two behaviours are kept from the dict bodies on purpose:
 
 from datetime import date, datetime
 from typing import Any
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 def parse_iso_date(value: Any) -> date | None:
@@ -161,3 +162,74 @@ class CompanyDocumentCreate(_RequestBody):
     @classmethod
     def _dates(cls, value: Any) -> date | None:
         return parse_iso_date(value)
+
+
+class CompanyDetailAssociate(BaseModel):
+    link_id: int
+    client_id: int
+    client_name: str | None = None
+    role: str | None = None
+    is_primary: bool | None = None
+    ownership_percentage: float | None = None
+    shares_count: int | None = None
+    start_date: str | None = None
+    status: str | None = None
+
+
+class CompanyDetailDocument(BaseModel):
+    id: int
+    uuid: UUID | str | None = None
+    document_type: str | None = None
+    document_subtype: str | None = None
+    document_number: str | None = None
+    document_title: str | None = None
+    issue_date: str | None = None
+    expiry_date: str | None = None
+    status: str | None = None
+    google_drive_file_id: str | None = None
+    has_file: bool = False
+    file_name: str | None = None
+
+
+class CompanyDetailTaxRecord(BaseModel):
+    id: int
+    npwp: str | None = None
+    npwp_status: str | None = None
+    tax_center: str | None = None
+    compliance_status: str | None = None
+    next_filing_date: str | None = None
+
+
+class CompanyDetailResponse(BaseModel):
+    id: int
+    uuid: UUID | str | None = None
+    company_name: str
+    company_type: str | None = None
+    brand_name: str | None = None
+    kbli_code: str | None = None
+    kbli_description: str | None = None
+    nib: str | None = None
+    npwp_company: str | None = None
+    akta_pendirian_no: str | None = None
+    akta_pendirian_date: date | datetime | str | None = None
+    akta_perubahan_no: str | None = None
+    akta_perubahan_date: date | datetime | str | None = None
+    sk_menhumkam_no: str | None = None
+    sk_menhumkam_date: date | datetime | str | None = None
+    registered_address: str | None = None
+    office_address: str | None = None
+    city: str | None = None
+    province: str | None = None
+    postal_code: str | None = None
+    company_phone: str | None = None
+    company_email: str | None = None
+    status: str | None = None
+    setup_progress: int | str | None = None
+    google_drive_folder_id: str | None = None
+    custom_fields: Any = None
+    created_at: str | None = None
+    updated_at: str | None = None
+    created_by: str | None = None
+    associates: list[CompanyDetailAssociate] = Field(default_factory=list)
+    documents: list[CompanyDetailDocument] = Field(default_factory=list)
+    tax_record: CompanyDetailTaxRecord | None = None

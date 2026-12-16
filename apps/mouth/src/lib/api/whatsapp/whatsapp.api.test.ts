@@ -43,4 +43,29 @@ describe("WhatsAppApi", () => {
       }),
     });
   });
+
+  it("queries GET /api/whatsapp/video-clips with optional filters", async () => {
+    await whatsappApi.getVideoClips({ q: "kitas", language: "en", limit: 6 });
+
+    expect(client.request).toHaveBeenCalledWith(
+      "/api/whatsapp/video-clips?q=kitas&language=en&limit=6",
+    );
+  });
+
+  it("posts validated video_id to POST /api/whatsapp/send-video", async () => {
+    await whatsappApi.sendVideo({
+      phone: "+6284000220000",
+      videoId: "B2B-03",
+      caption: "HGB overview",
+    });
+
+    expect(client.request).toHaveBeenCalledWith("/api/whatsapp/send-video", {
+      method: "POST",
+      body: JSON.stringify({
+        phone: "+6284000220000",
+        video_id: "B2B-03",
+        caption: "HGB overview",
+      }),
+    });
+  });
 });

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FOCUS } from "@/components/workspace/r19";
 import type {
@@ -22,6 +28,7 @@ const row: ClientLeadsToRow = {
   state: "missing",
   from: [{ practice_id: 1, type_name: "Zz type", link_id: 2 }],
   has: [],
+  covered_periods: [],
 };
 const read = (rows: ClientLeadsToRow[] = [row]): ClientLeadsTo => ({
   rows,
@@ -150,6 +157,63 @@ describe("ServicesStillNeeded", () => {
       expect(
         (element.getAttribute("class") ?? "").replace(FOCUS, ""),
       ).not.toContain("copper");
+  });
+  it("gives every button a 44px height where there is no hover", () => {
+    const data = read([
+      {
+        ...row,
+        from: [
+          { practice_id: 1, type_name: "Zz type", link_id: 2 },
+          { practice_id: 5, type_name: "Zz other", link_id: 2 },
+        ],
+        has: [
+          {
+            practice_id: 3,
+            type_name: "Zz existing",
+            completed: false,
+            company_id: null,
+            created_at: "2026-11-12",
+          },
+        ],
+      },
+    ]);
+    data.practices.push({
+      id: 9,
+      type: { code: null, name: "Zz pending" },
+      completed: false,
+      company: null,
+      unanswered: 1,
+      suggested: 0,
+    });
+    render(<ServicesStillNeeded n={1} read={data} />);
+    // Already has, two Suggested by, and the practice with a question.
+    const buttons = screen.getAllByRole("button");
+    expect(buttons).toHaveLength(4);
+    for (const button of buttons) {
+      const classes = button.className.split(/\s+/);
+      for (const token of ["inline-flex", "min-h-11", "items-center"]) {
+        expect(classes).toContain(`[@media(hover:none)]:${token}`);
+        // The height is a finger's: with a pointer the sentence stays tight.
+        expect(classes).not.toContain(token);
+      }
+      // Outside the touch variant, under any other variant or none, no class is one
+      // of these heights or displays. A utility outside the two lists is not checked.
+      const outside = classes
+        .filter((c) => !c.startsWith("[@media(hover:none)]:"))
+        .map((c) => c.slice(c.lastIndexOf(":") + 1));
+      expect(
+        outside.filter((c) =>
+          /^(min-h-|h-|size-|py-|pt-|pb-|p-|leading-)|^(inline-flex|flex|inline-block|block|inline-grid|grid|table|contents)$/.test(
+            c,
+          ),
+        ),
+      ).toEqual([]);
+      // The underline is what says the name can be pressed.
+      expect(classes).toContain("underline");
+      expect(classes.some((c) => c.endsWith("no-underline"))).toBe(false);
+      // A label that wraps on a phone reads from the left, not centred.
+      expect(classes).toContain("text-left");
+    }
   });
   it("says the sentences of To check on no other row", () => {
     render(
@@ -606,5 +670,55 @@ describe("ServicesStillNeeded", () => {
     expect(servicesStillNeededShown(covered)).toBe(true);
     const { container } = render(<ServicesStillNeeded n={1} read={read([])} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+describe("covered periods of a period row", () => {
+  const periodic = (
+    over: Partial<ClientLeadsToRow> = {},
+  ): ClientLeadsToRow => ({
+    ...row,
+    one_per: "period",
+    period: "year",
+    state: "periodic",
+    ...over,
+  });
+  const covered = [
+    { period_key: "FY2026", held_by: { practice_id: 12 } },
+    { period_key: "FY2027", held_by: { hidden: true as const } },
+  ];
+  it("S1: draws Covered with a button for a visible holder and plain text for a hidden one", () => {
+    push.mockClear();
+    render(
+      <ServicesStillNeeded
+        n={1}
+        read={read([periodic({ covered_periods: covered })])}
+      />,
+    );
+    const line = screen.getByText(/^Covered:/);
+    expect(line).toHaveTextContent(
+      "Covered: FY2026 (#12), FY2027 (another practice)",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Go to FY2026 (#12)" }));
+    expect(push).toHaveBeenCalledWith("/process/12");
+    expect(within(line).getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByText("None opened yet.")).toBeNull();
+  });
+  it("S2: an empty list draws what it drew, and other states never draw it", () => {
+    const { unmount } = render(
+      <ServicesStillNeeded n={1} read={read([periodic()])} />,
+    );
+    expect(screen.getByText("None opened yet.")).toBeTruthy();
+    expect(screen.queryByText(/^Covered:/)).toBeNull();
+    unmount();
+    for (const state of ["missing", "unclear"] as const) {
+      render(
+        <ServicesStillNeeded
+          n={1}
+          read={read([periodic({ state, covered_periods: covered })])}
+        />,
+      );
+      expect(screen.queryByText(/^Covered:/)).toBeNull();
+      cleanup();
+    }
   });
 });

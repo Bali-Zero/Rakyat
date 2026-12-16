@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-from contextlib import asynccontextmanager
 import csv
 import hashlib
 import hmac
@@ -12,10 +11,11 @@ import json
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from functools import cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException, Request
 from googleapiclient.errors import HttpError
@@ -28,11 +28,33 @@ from backend.services.crm.drive_taxonomy import (
     folder_for_category,
     physical_root_layout,
 )
+from backend.services.crm.issued_visa_family_invoice import FamilyInvoice, verified_family_invoice
 from backend.services.crm.issued_visa_fields import normalized, read_grant
+from backend.services.crm.issued_visa_member_page import MemberPage, matches_grant
+from backend.services.crm.issued_visa_renewal import RenewalEvidence, verified_renewal
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 MAX_BODY = 4 * ((final.MAX_BYTES + 2) // 3) + 4096
 SLOT = "electronic_visa"
+
+
+class GrantImage(BaseModel):
+    """A signed Pro observation of the same grant in a mirror-created OCR card."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    document_id: int = Field(gt=0)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class ForeignOCRSource(BaseModel):
+    """The signed reader compared both physical passport pages to their respective holders."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    document_id: int = Field(gt=0)
+    md5: str = Field(pattern=r"^[a-f0-9]{32}$")
+    member_id: int = Field(gt=0)
+    member_name_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    member_identity_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class Instruction(BaseModel):
@@ -43,16 +65,21 @@ class Instruction(BaseModel):
     practice_id: int | None = Field(default=None, gt=0)
     passport_document_id: int | None = Field(default=None, gt=0)
     passport_document_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    foreign_ocr_source: ForeignOCRSource | None = None
+    renewal_evidence: RenewalEvidence | None = None
+    copied_grant_image: GrantImage | None = None
     full_passport_page: bool = False
     household_document_id: int | None = Field(default=None, gt=0)
     household_document_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     household_name_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     prior_visa_file_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{12,160}$")
     prior_visa_md5: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    registered_member_page: MemberPage | None = None
     vision_fields: dict[str, str] | None = None
     action: Literal["archive_only", "repair", "deliver"]
     file_content: str = Field(min_length=4, max_length=MAX_BODY)
     apply: bool
+    family_invoice: FamilyInvoice | None = None
 
 
 class Hold(Exception):
@@ -69,26 +96,37 @@ def response(
     return {"outcome": outcome, "reason": reason, "document_id": doc, "practice_id": practice}
 
 
-async def authenticated_request(request: Request) -> tuple[Instruction, bytes, dict[str, str]]:
-    group = os.getenv("ISSUED_EVISA_GROUP_SHA256", "")
+async def signed_body(request: Request, audience: str = "", max_body: int = MAX_BODY) -> bytes:
+    """Stamp, body bound and HMAC of the issued-document door; the key is ISSUED_EVISA_GRANT_KEY."""
     secret = os.getenv("ISSUED_EVISA_GRANT_KEY", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", group) or len(secret) < 32:
+    if len(secret) < 32:
         raise HTTPException(503, "Issued visa workflow disabled")
     stamp = request.headers.get("X-Issued-Evisa-Time", "")
     if not re.fullmatch(r"[0-9]{10}", stamp) or abs(time.time() - int(stamp)) > 120:
         raise HTTPException(403, "Invalid grant")
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > MAX_BODY:
+        if len(body) + len(chunk) > max_body:
             raise HTTPException(413, "Grant too large")
         body.extend(chunk)
     expected = hmac.new(
-        secret.encode(), (stamp + "." + digest(body)).encode(), hashlib.sha256
+        secret.encode(), (audience + stamp + "." + digest(body)).encode(), hashlib.sha256
     ).hexdigest()
     if not hmac.compare_digest(expected, request.headers.get("X-Issued-Evisa-Signature", "")):
         raise HTTPException(403, "Invalid grant")
+    return bytes(body)
+
+
+async def signed_pdf(request: Request, model: type[BaseModel], group_env: str) -> tuple[Any, bytes]:
+    group = os.getenv(group_env, "")
+    if not re.fullmatch(r"[a-f0-9]{64}", group) or len(os.getenv("ISSUED_EVISA_GRANT_KEY", "")) < 32:
+        raise HTTPException(503, "Issued visa workflow disabled")
+    if group_env != "ISSUED_EVISA_GROUP_SHA256" and group == os.getenv("ISSUED_EVISA_GROUP_SHA256"):
+        raise HTTPException(503, "Overlapping issued-document sources")
+    audience = "POST /api/crm/internal/stay-permits/reconcile\n" if group_env == "ISSUED_STAY_PERMIT_GROUP_SHA256" else ""
+    body = await signed_body(request, audience)
     try:
-        instruction = Instruction.model_validate_json(body)
+        instruction = model.model_validate_json(body)
         data = base64.b64decode(instruction.file_content, validate=True)
         if not data or len(data) > final.MAX_BYTES:
             raise ValueError()
@@ -96,6 +134,11 @@ async def authenticated_request(request: Request) -> tuple[Instruction, bytes, d
         raise HTTPException(422, "Invalid issued visa request") from None
     if not hmac.compare_digest(instruction.group_hash, group):
         raise HTTPException(403, "Group not granted")
+    return instruction, data
+
+
+async def authenticated_request(request: Request) -> tuple[Instruction, bytes, dict[str, str]]:
+    instruction, data = await signed_pdf(request, Instruction, "ISSUED_EVISA_GROUP_SHA256")
     try:
         grant = await asyncio.to_thread(read_grant, data, instruction.vision_fields)
     except ValueError:
@@ -212,6 +255,209 @@ async def canonical_passport_page(conn, drive, owner, document_id, fingerprint, 
     )
 
 
+async def copied_card(conn, req, grant, target, others, drive):
+    """Discount only a circular OCR observation, never a conflicting identity or a case."""
+    proof = req.copied_grant_image
+    owner = (req.client_id, req.family_member_id)
+    if not req.practice_id or owner[1] is not None or len(others) != 1:
+        raise Hold("copied_grant_scope_changed")
+    other, member = next(iter(others))
+    if member is not None or other == owner[0]:
+        raise Hold("copied_grant_scope_changed")
+    born = date.fromisoformat(grant["birth_date"])
+    if (
+        normalized(target["name"]) != grant["name"]
+        or norm_pp(target["passport"]) != grant["passport"]
+        or {calendar(target[k]) for k in ("dob", "dob2")} - {None} != {born}
+    ):
+        raise Hold("copied_grant_recipient_changed")
+
+    # The other card was made by the mirror, has no business of its own and its
+    # sole evidence file is the image from which its OCR fields were populated.
+    row = await conn.fetchrow(
+        """SELECT d.file_id, c.full_name, c.passport_number, c.passport_ocr_data->'raw_response'->>'full_name' scan_name,
+           c.passport_ocr_data->'raw_response'->>'passport_number' scan_passport,
+           c.passport_ocr_data->'raw_response'->>'date_of_birth' scan_birth
+           FROM clients c JOIN documents d ON d.client_id=c.id
+           WHERE c.id=$1 AND c.deleted_at IS NULL AND c.created_by='wa-mirror-crm-writer@balizero.com'
+           AND d.id=$2 AND d.family_member_id IS NULL AND d.practice_id IS NULL
+           AND d.document_type='passport' AND d.deleted_at IS NULL AND NOT coalesce(d.is_archived,false)
+           AND coalesce(d.status,'') NOT IN ('deleted','rejected') AND d.verified_at IS NULL
+           AND d.file_id=c.passport_ocr_data->>'file_id'
+           AND (c.date_of_birth=$8 OR c.birth_date=$8)
+           AND (c.date_of_birth IS NULL OR c.date_of_birth=$8) AND (c.birth_date IS NULL OR c.birth_date=$8)
+           AND NOT EXISTS(SELECT 1 FROM documents x WHERE x.client_id=c.id AND x.id<>d.id)
+           AND NOT EXISTS(SELECT 1 FROM practices p WHERE p.client_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM client_family_members f WHERE f.client_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM related_subject_link_reviews l WHERE l.client_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM crm_audit_log a WHERE a.entity_type='client' AND a.entity_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM visa_records v WHERE v.client_id=c.id)
+           AND EXISTS(SELECT 1 FROM crm_audit_log a WHERE a.entity_type='client' AND a.entity_id=$3
+             AND a.change_type='create' AND a.timestamp<c.created_at AND (a.timestamp AT TIME ZONE 'Asia/Makassar')::date<$4
+             AND a.new_state->>'full_name'=$5 AND a.new_state->>'passport_number'=$6
+             AND a.new_state->>'date_of_birth'=$7)""",
+        other,
+        proof.document_id,
+        owner[0],
+        date.fromisoformat(grant["issue_date"]),
+        target["name"],
+        target["passport"],
+        grant["birth_date"],
+        born,
+    )
+    if (
+        not row
+        or not normalized(row["full_name"])
+        or normalized(row["full_name"]) == grant["name"]
+        or normalized(row["scan_name"]) != grant["name"]
+        or norm_pp(row["scan_passport"]) != grant["passport"]
+        or norm_pp(row["passport_number"]) != grant["passport"]
+        or row["scan_birth"] != grant["birth_date"]
+    ):
+        raise Hold("copied_grant_provenance_changed")
+    # The authenticated Vision reader compared the labelled fields of these
+    # exact image bytes with the grant; Drive must still attest the same bytes.
+    meta = await evidence_metadata(drive, row["file_id"])
+    if (
+        meta.get("trashed") is not False
+        or meta.get("mimeType") not in {"image/png", "image/jpeg"}
+        or meta.get("sha256Checksum") != proof.sha256
+    ):
+        raise Hold("copied_grant_image_changed")
+    return (other, None)
+
+
+async def historical_ocr_subject(conn, req, grant, target, people, possible, drive):
+    """A known family member's automatic OCR can explain the entire current contradiction."""
+    owner = (req.client_id, None)
+    source = req.foreign_ocr_source
+    if (
+        req.action != "repair"
+        or req.family_member_id is not None
+        or not req.practice_id
+        or possible != {owner}
+        or normalized(target["name"]) != grant["name"]
+        or not req.passport_document_id
+        or not req.passport_document_md5
+        or source.document_id == req.passport_document_id
+        or source.md5 == req.passport_document_md5
+        or not grant.get("passport_expiry")
+    ):
+        raise Hold("historical_passport_scope_changed")
+    member = next((p for p in people if (p["cid"], p["fid"]) == (owner[0], source.member_id)), None)
+    member_name = normalized(member["name"]) if member else ""
+    if (
+        not member_name
+        or member_name == grant["name"]
+        or digest(member_name.encode()) != source.member_name_hash
+    ):
+        raise Hold("historical_passport_member_changed")
+
+    ocr = await conn.fetchrow(
+        """SELECT passport_ocr_data->>'file_id' file_id,
+           passport_ocr_data->'raw_response'->>'full_name' name,
+           passport_ocr_data->'raw_response'->>'passport_number' passport,
+           passport_ocr_data->'raw_response'->>'date_of_birth' born,
+           passport_ocr_data->'raw_response'->>'expiry_date' expiry
+           FROM clients WHERE id=$1 AND deleted_at IS NULL
+           AND passport_ocr_data->'auto_triggered'='true'::jsonb
+           AND jsonb_typeof(passport_ocr_data->'raw_response'->'full_name')='string'""",
+        req.client_id,
+    )
+    if not ocr or not normalized(ocr["name"]) or normalized(ocr["name"]) == grant["name"]:
+        raise Hold("historical_ocr_source_changed")
+    # A transcription is not the authority for the family member's name. Treat
+    # a transcription naming a third registered person as competing evidence.
+    ocr_name = normalized(ocr["name"])
+    if ocr_name != member_name:
+        names = await conn.fetch(
+            f"""SELECT name FROM (
+                SELECT full_name AS name FROM clients WHERE deleted_at IS NULL
+                UNION ALL SELECT f.full_name FROM client_family_members f JOIN clients c
+                ON c.id=f.client_id WHERE c.deleted_at IS NULL) holders
+                WHERE {sql_normalized("name")}=$1 OR octet_length(name)<>char_length(name)
+                ORDER BY name COLLATE "C" """,
+            ocr_name,
+        )
+        if any(normalized(row["name"]) == ocr_name for row in names):
+            raise Hold("historical_ocr_names_another_holder")
+    foreign = norm_pp(ocr["passport"])
+    current_births = {str(target[k]) for k in ("dob", "dob2") if target[k]}
+    if (
+        not foreign
+        or foreign == grant["passport"]
+        or foreign != norm_pp(target["passport"])
+        or foreign != norm_pp(target["scan"])
+        or not ocr["born"]
+        or current_births != {ocr["born"]}
+        or not ocr["expiry"]
+        or str(target["passport_expiry"] or "") != ocr["expiry"]
+        or norm_pp(member["passport"]) != foreign
+        or str(member["passport_expiry"] or "") != ocr["expiry"]
+        or (member["dob"] and str(member["dob"]) != ocr["born"])
+        or digest(
+            json.dumps(
+                [member_name, foreign, ocr["born"], ocr["expiry"]], separators=(",", ":")
+            ).encode()
+        )
+        != source.member_identity_hash
+    ):
+        raise Hold("historical_ocr_identity_changed")
+
+    # Check both sides of the client history. A third identity or an incomplete
+    # passport-bearing snapshot cannot be explained by the attested OCR source.
+    history = await conn.fetch(
+        """SELECT a.change_type, (a.timestamp AT TIME ZONE 'Asia/Makassar')::date as changed,
+           h.side, h.state ? 'passport_number' has_passport, h.state->>'full_name' name,
+           h.state->>'passport_number' passport, h.state->>'date_of_birth' dob,
+           h.state->>'birth_date' dob2, h.state->>'passport_expiry' expiry
+           FROM crm_audit_log a CROSS JOIN LATERAL
+           (VALUES ('old',a.old_state),('new',a.new_state)) h(side,state)
+           WHERE a.entity_type='client' AND a.entity_id=$1 ORDER BY a.timestamp,a.id,h.side""",
+        req.client_id,
+    )
+    issued = date.fromisoformat(grant["issue_date"])
+    created = 0
+    for row in history:
+        creation = row["side"] == "new" and row["change_type"] == "create"
+        if not row["has_passport"] and not creation:
+            if row["name"] is not None and normalized(row["name"]) != grant["name"]:
+                raise Hold("historical_passport_audit_conflict")
+            continue
+        born = {d for d in (row["dob"], row["dob2"]) if d}
+        original = (
+            norm_pp(row["passport"]) == grant["passport"]
+            and born == {grant["birth_date"]}
+            and row["expiry"] == grant["passport_expiry"]
+        )
+        copied = (
+            norm_pp(row["passport"]) == foreign
+            and born == {ocr["born"]}
+            and row["expiry"] == ocr["expiry"]
+        )
+        if normalized(row["name"]) != grant["name"] or not (original or copied):
+            raise Hold("historical_passport_audit_conflict")
+        if creation:
+            if not original or not row["changed"] or row["changed"] >= issued:
+                raise Hold("historical_passport_creation_unverified")
+            created += 1
+    if created != 1:
+        raise Hold("historical_passport_creation_unverified")
+    holder_file = await canonical_passport_page(
+        conn, drive, owner, req.passport_document_id, req.passport_document_md5
+    )
+    foreign_file = await canonical_passport_page(
+        conn, drive, (owner[0], source.member_id), source.document_id, source.md5
+    )
+    if (
+        not holder_file
+        or not foreign_file
+        or holder_file == foreign_file
+        or foreign_file != ocr["file_id"]
+    ):
+        raise Hold("historical_passport_files_changed")
+
+
 async def verified_subject(conn, req, g, drive):
     # Any non-ASCII card reaches the Python comparison: PostgreSQL upper() need not
     # expand characters such as sharp S and C collation does not fold accented names.
@@ -279,8 +525,47 @@ async def verified_subject(conn, req, g, drive):
             strong.add(subject)
     if target is None:
         raise Hold("subject_unavailable")
+    if (req.foreign_ocr_source or req.renewal_evidence) and (
+        (req.foreign_ocr_source and req.renewal_evidence)
+        or req.copied_grant_image
+        or req.full_passport_page
+        or req.household_document_id
+        or req.household_document_md5
+        or req.household_name_hash
+        or req.prior_visa_file_id
+        or req.prior_visa_md5
+        or req.registered_member_page
+        or getattr(req, "family_invoice", None)
+    ):
+        raise Hold("conflicting_issuer_evidence")
+    if req.renewal_evidence is not None:
+        if possible != {owner} or not await verified_renewal(conn, drive, req, g, target, people):
+            raise Hold("passport_renewal_not_verified")
+        return owner, possible, {owner}
+    if req.foreign_ocr_source is not None:
+        await historical_ocr_subject(conn, req, g, target, people, possible, drive)
+        return owner, possible, {owner}
     if target["scan"] and norm_pp(target["scan"]) != g["passport"]:
         raise Hold("registered_passport_evidence_differs")
+    if req.family_invoice is not None:
+        if (
+            req.copied_grant_image
+            or req.full_passport_page
+            or req.household_document_id
+            or req.household_document_md5
+            or req.household_name_hash
+            or req.prior_visa_file_id
+            or req.prior_visa_md5
+            or req.registered_member_page
+            or req.passport_document_id
+            or req.passport_document_md5
+            or getattr(req, "foreign_ocr_source", None)
+            or getattr(req, "renewal_evidence", None)
+        ):
+            raise Hold("conflicting_issuer_evidence")
+        if not await verified_family_invoice(conn, drive, req, g, target, people, possible):
+            raise Hold("family_invoice_not_verified")
+        return owner, possible, {owner}
     expiry_differs = bool(
         target.get("passport_expiry")
         and g.get("passport_expiry")
@@ -329,6 +614,27 @@ async def verified_subject(conn, req, g, drive):
             competing_cards.discard(parent)
     if expiry_differs and not page_verified:
         raise Hold("registered_passport_evidence_differs")
+    if req.registered_member_page is not None:
+        page = req.registered_member_page
+        # The physical page establishes the missing birth evidence. Only Kita can
+        # establish the relationship, using the very same registered passport.
+        matching_numbers = {
+            (p["cid"], p["fid"])
+            for p in people
+            if g["passport"] in {norm_pp(p["passport"]), norm_pp(p["scan"])}
+        }
+        if (
+            not owner[1]
+            or normalized(target["name"]) != g["name"]
+            or norm_pp(target["passport"]) != g["passport"]
+            or target["dob"]
+            or target["dob2"]
+            or matching_numbers != {owner}
+            or competing_cards != {owner}
+            or not matches_grant(page, g)
+        ):
+            raise Hold("independent_member_passport_changed")
+        strong.add(owner)
     if (
         owner not in strong
         and req.prior_visa_file_id
@@ -469,7 +775,12 @@ async def verified_subject(conn, req, g, drive):
                     strong.add(owner)
     if owner not in strong:
         raise Hold("passport_identity_not_verified")
-    return owner, possible, strong | competing_cards
+    contenders = strong | competing_cards
+    if req.copied_grant_image:
+        if strong != {owner}:
+            raise Hold("copied_grant_competing_identity")
+        contenders.remove(await copied_card(conn, req, g, target, contenders - {owner}, drive))
+    return owner, possible, contenders
 
 
 async def checked_case(conn, req, g, owner, possible, contenders):
@@ -576,6 +887,8 @@ async def checked_case(conn, req, g, owner, possible, contenders):
     ):
         raise Hold("visa_record_on_other_subject")
     if req.practice_id is None:
+        if getattr(req, "family_invoice", None) and candidates:
+            raise Hold("family_invoice_requires_case_proof")
         if (
             len(contenders) != 1
             or req.action != "archive_only"
@@ -695,7 +1008,7 @@ async def reserved_file(conn, key, visa_key, binding, req, folder, sha, fid):
     return dict(created)
 
 
-async def store_original(drive, r, data):
+async def store_original(drive, r, data, *, file_label="Electronic Visa"):
     try:
         meta = await drive.get_file_metadata(r["file_id"], checksums=True)
     except HttpError as e:
@@ -707,7 +1020,7 @@ async def store_original(drive, r, data):
             await drive.upload_file_to_folder(
                 r["folder_id"],
                 data,
-                "Electronic Visa " + r["emission_key"][:16] + ".pdf",
+                file_label + " " + r["emission_key"][:16] + ".pdf",
                 "application/pdf",
                 reserved_file_id=r["file_id"],
             )
@@ -725,8 +1038,7 @@ async def store_original(drive, r, data):
     return meta
 
 
-async def write_slot(conn, p, document_id, g, sha, actor):
-    key = SLOT
+async def write_slot(conn, p, document_id, g, sha, actor, *, key=SLOT):
     view = await final.state(conn, p)
     slot = final.slot_for(view, key)
     if slot["document_id"] or slot["waiver_reason"]:
@@ -738,7 +1050,7 @@ async def write_slot(conn, p, document_id, g, sha, actor):
         final.require_open(p)
     if await final.completed_company(conn, p, key, view, slot):
         raise Hold("company_bound_delivery")
-    issued = final.issue_date(view, slot, date.fromisoformat(g["issue_date"]))
+    issued = final.issue_date(view, slot, date.fromisoformat(g["issue_date"]) if key == SLOT else None)
     await final.check_fingerprint(conn, p, key, sha, record=True)
     wrote = await conn.fetchval(
         """INSERT INTO practice_delivery_slots(practice_id,service_code,slot_key,document_id,updated_by,issued_on)
@@ -755,15 +1067,17 @@ async def write_slot(conn, p, document_id, g, sha, actor):
     if repairing:
         if view["legacy_proof"]:
             await final.earn_legacy_proof(conn, p, view, key, issued)
-        await final.audit(conn, p["id"], actor, "Missing final permit repaired: electronic_visa")
+        await final.audit(conn, p["id"], actor, "Missing final permit repaired: " + key)
         return "repaired"
     await final.apply_document_milestone(
         conn, p, view, key, issued_on=issued, share_documents=False
     )
-    await final.audit(conn, p["id"], actor, "Final document uploaded: electronic_visa")
+    await final.audit(conn, p["id"], actor, "Final document uploaded: " + key)
     await final.lock_slot_documents(conn, p["id"])
     updated = await final.state(conn, p)
     if not final.proof_kind(updated):
+        if key != SLOT:
+            return "slot_verified"
         raise Hold("issued_visa_not_final_proof")
     await conn.execute("SELECT set_config('nuzantara.issued_visa_silent','on',true)")
     await final.finish(conn, p, updated, actor, share_documents=False)
@@ -921,7 +1235,10 @@ async def ensure_document(conn, r, meta, req, p, actor, grant):
 
 async def resolve_live(conn, req, g, drive):
     owner, possible, contenders = await verified_subject(conn, req, g, drive)
-    return await checked_case(conn, req, g, owner, possible, contenders)
+    case = await checked_case(conn, req, g, owner, possible, contenders)
+    if req.foreign_ocr_source is not None and (not case or case["status"] != "completed"):
+        raise Hold("historical_passport_requires_completed_practice")
+    return case
 
 
 async def existing_outcome(conn, p, req, document_id, actor):
@@ -1014,6 +1331,13 @@ class DatabaseEvidence:
 
 async def reconcile(pool, req, data, g, actor):
     sha = digest(data)
+    if getattr(req, "family_invoice", None) and sha in {
+        req.family_invoice.page_sha256,
+        req.family_invoice.invoice_sha256,
+    }:
+        raise Hold("source_is_current_grant")
+    if getattr(req, "registered_member_page", None) and req.registered_member_page.sha256 == sha:
+        raise Hold("passport_source_is_current_grant")
     key = token(g, ("visa_number", "reference", "passport"))
     visa_key = token(g, ("visa_number",))
     binding = token(g, ("name", "birth_date", "visa_type", "issue_date"))
@@ -1026,6 +1350,9 @@ async def reconcile(pool, req, data, g, actor):
             slot = await slot_snapshot(conn, p)
             slot_proof = await verified_slot(p, slot, g, sha, drive, folder)
             already = slot_proof[0] if slot_proof else None
+            if getattr(req, "foreign_ocr_source", None) and not already:
+                if not final.slot_for(await final.state(conn, p), SLOT)["can_repair"]:
+                    raise Hold("missing_permit_repair_unavailable")
             fingerprints = {sha, slot_proof[1]} if slot_proof else {sha}
             prior = await existing_receipt(conn, key, visa_key, binding, req, folder)
             if prior:
@@ -1110,6 +1437,8 @@ async def reconcile(pool, req, data, g, actor):
                     repair = False
                     if p and req.action == "repair" and p["status"] == "completed":
                         repair = final.slot_for(await final.state(conn, p), SLOT)["can_repair"]
+                        if getattr(req, "foreign_ocr_source", None) and not repair:
+                            raise Hold("missing_permit_repair_unavailable")
                     if p and (
                         repair
                         or (

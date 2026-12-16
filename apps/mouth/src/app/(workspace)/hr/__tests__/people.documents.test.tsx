@@ -46,7 +46,7 @@ import type {
   PersonOverview,
 } from "@/lib/api/hr/hr";
 import { tokenFor } from "@/lib/auth/session-test-utils";
-import PeoplePage from "../page";
+import { PeopleConsole as PeoplePage } from "../_components/people-console";
 
 interface Pending {
   url: string;
@@ -302,7 +302,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("People documents block (/hr, C13)", () => {
+describe("People documents block in My HR (C13)", () => {
   it("lists the six papers as present or missing with the Open link", async () => {
     await open("A");
     await waitFor(() =>
@@ -615,7 +615,7 @@ describe("People documents block (/hr, C13)", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Me/ }));
     const li = rowOf(/Family card/);
     expect(
-      within(li).getByText("On file — not yet in DOKUMEN KARYAWAN"),
+      within(li).getByText("On file — not yet in the HR folder"),
     ).toBeInTheDocument();
     expect(within(li).queryByRole("link")).toBeNull();
     expect(within(li).queryByText("Present")).toBeNull();

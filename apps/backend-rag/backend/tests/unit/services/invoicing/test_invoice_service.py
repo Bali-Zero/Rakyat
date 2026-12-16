@@ -372,6 +372,68 @@ class TestUpdatePracticeWithInvoice:
         assert "passport" in parsed
         assert "invoice" in parsed
 
+    @staticmethod
+    async def _persist_with_documents(service, mock_db_pool, existing):
+        conn = mock_db_pool._mock_conn
+        conn.fetchrow = AsyncMock(
+            side_effect=[{"client_id": 100, "quoted_price": 5_000_000}, _persisted_issuer_row()]
+        )
+        conn.fetchval = AsyncMock(return_value=existing)
+        conn.execute = AsyncMock()
+        await service._update_practice_with_invoice(
+            practice_id=1,
+            invoice_info={"invoice_number": "INV-001", "source": "local_pdf"},
+            triggered_by="admin@balizero.com",
+            issuer_decision=_issuer_decision(),
+            invoice_attempt_id="test-attempt",
+        )
+        return conn
+
+    @staticmethod
+    def _documents_updates(conn):
+        return [c for c in conn.execute.call_args_list if "UPDATE practices" in c.args[0]]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "existing",
+        [
+            [{"name": "doc", "drive_file_id": "file-1", "status": "received"}],
+            json.dumps([{"name": "doc", "drive_file_id": "file-1"}]),
+            json.dumps(json.dumps([{"name": "doc", "drive_file_id": "file-1"}])),
+        ],
+        ids=["list", "json", "double_json"],
+    )
+    async def test_non_empty_document_list_is_never_overwritten(
+        self, service, mock_db_pool, existing
+    ):
+        conn = await self._persist_with_documents(service, mock_db_pool, existing)
+        assert self._documents_updates(conn) == []
+        # the invoices upsert (fetchrow) and the activity log still happen
+        assert conn.fetchrow.await_count == 2
+        assert conn.execute.call_count == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "existing", [None, [], "[]", {}, {"passport": {"file_id": "abc"}}, "", "{bad"]
+    )
+    async def test_other_shapes_still_write_the_invoice_dict(self, service, mock_db_pool, existing):
+        conn = await self._persist_with_documents(service, mock_db_pool, existing)
+        updates = self._documents_updates(conn)
+        assert len(updates) == 1
+        written = updates[0].args[1]
+        assert isinstance(written, dict)
+        assert written["invoice"]["invoice_number"] == "INV-001"
+        if isinstance(existing, dict) and existing:
+            assert "passport" in written
+
+    @pytest.mark.asyncio
+    async def test_documents_update_carries_the_array_guard(self, service, mock_db_pool):
+        conn = await self._persist_with_documents(service, mock_db_pool, None)
+        sql = self._documents_updates(conn)[0].args[0]
+        assert "CASE WHEN jsonb_typeof(documents) = 'array'" in sql
+        assert "THEN jsonb_array_length(documents) = 0" in sql
+        assert "ELSE TRUE END" in sql
+
     @pytest.mark.asyncio
     async def test_handles_existing_documents_dict(self, service, mock_db_pool):
         conn = mock_db_pool._mock_conn
@@ -526,6 +588,56 @@ class TestTriggerOnSendingInvoice:
         assert result["email_sent"] is True
         assert result["accounting_notified"] is True
         assert result["drive_file_id"] == "drive-file-id"
+
+    @pytest.mark.asyncio
+    async def test_program_name_creator_is_neither_copy_nor_payload_assignee(
+        self, service, mock_db_pool, caplog
+    ):
+        """be-crm-h75e: a creator that is not an address never reaches the client
+        invoice mail — not in the cc list, not as the payload's assigned_to."""
+        program = "system_auto_practice_creator"
+        conn = mock_db_pool._mock_conn
+        conn.fetchrow = AsyncMock(
+            side_effect=[
+                _practice_data(assigned_to=None, created_by=program),
+                _client_data(),
+                _issuer_lookup_row(),
+                {"client_id": 100, "quoted_price": 5_000_000},
+                _persisted_issuer_row(),
+            ]
+        )
+        conn.fetchval = AsyncMock(return_value=None)
+        conn.execute = AsyncMock()
+
+        mock_response = MagicMock()
+        mock_response.raise_for_status = MagicMock()
+
+        with patch(
+            "backend.services.invoicing.invoice_service.httpx.AsyncClient"
+        ) as mock_client_cls:
+            mock_client = AsyncMock()
+            mock_client.post = AsyncMock(return_value=mock_response)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=False)
+            mock_client_cls.return_value = mock_client
+
+            result = await service.trigger_on_sending_invoice(1, "zero@balizero.com")
+
+        assert result["success"] is True
+        assert result["email_sent"] is True
+        payloads = [call.kwargs["json"] for call in mock_client.post.call_args_list]
+        client_payloads = [p for p in payloads if p["to"] == "john@example.com"]
+        assert len(client_payloads) == 1
+        payload = client_payloads[0]
+        assert payload["assigned_to"] is None
+        assert program not in payload["cc"]
+        for other in payloads:
+            if other is not payload:
+                assert program not in other["to"]
+        notes = [r for r in caplog.records if "no team address" in r.getMessage()]
+        assert len(notes) == 1
+        assert notes[0].args == (1,)
+        assert program not in notes[0].getMessage()
 
     @pytest.mark.asyncio
     async def test_practice_not_found(self, service, mock_db_pool):

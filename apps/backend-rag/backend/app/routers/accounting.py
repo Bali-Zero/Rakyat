@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
 import asyncpg
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, StrictInt, model_validator
@@ -52,14 +52,21 @@ from backend.services.accounting.companies import (
     load_companies,
 )
 from backend.services.accounting.done_today_service import BUSINESS_TZ, load_done_today
-from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
-from backend.services.accounting.lights import YELLOW, classify_transfer
+from backend.services.accounting.invoice_balance import (
+    PAID_IDR_SQL,
+    finite_int,
+    invoice_balance_idr,
+)
+from backend.services.accounting.lights import YELLOW, _fits, classify_transfer
 from backend.services.accounting.matcher import (
     CANDIDATE_LIMIT,
     MatchCandidate,
     OpenInvoice,
-    extract_payer_name,
+    _amount_signals,
+    payer_line,
+    payer_line_names_client,
     rank_candidates,
+    shown_payer_name,
 )
 from backend.services.accounting.outgoing_justify import (
     BATCH_LIMIT,
@@ -70,10 +77,13 @@ from backend.services.accounting.outgoing_justify import (
     undo_justification,
 )
 from backend.services.accounting.outgoings import load_outgoings
+from backend.services.accounting.payer_memory import load_payer_memory
 from backend.services.accounting.period import month_condition
 from backend.services.accounting.reconcile_service import (
     TRANSFER_APPLIED_SQL,
     ReconcileError,
+    case_waits_for_payment,
+    link_asks_emails,
     link_outcome,
 )
 from backend.services.invoicing.entities import ENTITIES
@@ -156,6 +166,7 @@ async def get_cashout(
     week_label: str | None = Query(None, description="Filter by week label, e.g. '16 - 23 JAN 26'"),
     type_filter: str | None = Query(None, alias="type", description="Filter by movement type"),
     limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
@@ -166,8 +177,37 @@ async def get_cashout(
     _one_period(month, since)
     async with db_pool.acquire() as conn:
         return await cashout_service.list_cashout(
-            conn, week_label=week_label, type_filter=type_filter, limit=limit, month=month, since=since
+            conn,
+            week_label=week_label,
+            type_filter=type_filter,
+            limit=limit,
+            month=month,
+            since=since,
+            offset=offset,
         )
+
+
+@router.get("/cashout/count")
+async def get_cashout_count(
+    week_label: str | None = Query(None, description="Filter by week label, e.g. '16 - 23 JAN 26'"),
+    type_filter: str | None = Query(None, alias="type", description="Filter by movement type"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+    since: date | None = None,
+) -> dict[str, int]:
+    """How many cashout rows the same filters reach in all pages."""
+    _require_accounting_access(current_user)
+    _one_period(month, since)
+    async with db_pool.acquire() as conn:
+        return {
+            "count": await cashout_service.count_cashout(
+                conn, week_label=week_label, type_filter=type_filter, month=month, since=since
+            )
+        }
+
+
+_BANK_STATUSES = ("unmatched", "matched", "manual", "ignored", "set_aside")
 
 
 @router.get("/bank-transactions")
@@ -176,6 +216,7 @@ async def get_bank_transactions(
         None, description="unmatched | matched | manual | ignored | set_aside"
     ),
     limit: int = Query(200, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
@@ -184,18 +225,40 @@ async def get_bank_transactions(
     """Parsed bank statement transactions, newest first."""
     _require_accounting_access(current_user)
     _one_period(month, since)
-    if reconciled_status is not None and reconciled_status not in (
-        "unmatched",
-        "matched",
-        "manual",
-        "ignored",
-        "set_aside",
-    ):
+    if reconciled_status is not None and reconciled_status not in _BANK_STATUSES:
         raise HTTPException(status_code=422, detail="invalid reconciled_status")
     async with db_pool.acquire() as conn:
         return await cashout_service.list_bank_transactions(
-            conn, reconciled_status=reconciled_status, limit=limit, month=month, since=since
+            conn,
+            reconciled_status=reconciled_status,
+            limit=limit,
+            month=month,
+            since=since,
+            offset=offset,
         )
+
+
+@router.get("/bank-transactions/count")
+async def get_bank_transactions_count(
+    reconciled_status: str | None = Query(
+        None, description="unmatched | matched | manual | ignored | set_aside"
+    ),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+    month: date | None = None,
+    since: date | None = None,
+) -> dict[str, int]:
+    """How many bank transactions the same filters reach in all pages."""
+    _require_accounting_access(current_user)
+    _one_period(month, since)
+    if reconciled_status is not None and reconciled_status not in _BANK_STATUSES:
+        raise HTTPException(status_code=422, detail="invalid reconciled_status")
+    async with db_pool.acquire() as conn:
+        return {
+            "count": await cashout_service.count_bank_transactions(
+                conn, reconciled_status=reconciled_status, month=month, since=since
+            )
+        }
 
 
 @router.get("/summary")
@@ -283,7 +346,9 @@ async def import_cashout_pdf(
     }
 
 
-# ── Bank statement preview (CIMB CSV, Mandiri PDF, Permata PDF) — read-only ───────────────────
+# ── Bank statements ────────────────────────────────────────────────────────
+
+_STATEMENT_FORMATS = "IDR statements: CIMB Niaga, Mandiri or BNI CSV, Mandiri, BNI or Permata PDF"
 
 
 async def _read_statement_upload(file: UploadFile) -> bytes:
@@ -307,7 +372,7 @@ async def _read_statement_upload(file: UploadFile) -> bytes:
 
 @router.post("/bank-statement/preview")
 async def preview_bank_statement(
-    file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    file: UploadFile = File(..., description=_STATEMENT_FORMATS),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -323,6 +388,8 @@ async def preview_bank_statement(
     try:
         async with db_pool.acquire() as conn:
             history = await bank_import_service.preview_history(conn, statement)
+    except BankImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # driver errors may include values from the file
         logger.error("accounting bank preview: history lookup failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=500, detail="bank statement history could not be checked") from None
@@ -331,7 +398,8 @@ async def preview_bank_statement(
 
 @router.post("/bank-statement/import")
 async def import_bank_statement(
-    file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    file: UploadFile = File(..., description=_STATEMENT_FORMATS),
+    confirmed_account: str | None = Form(None, description="Confirmed IDR account for BNIdirect inquiry CSV"),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -347,6 +415,9 @@ async def import_bank_statement(
         statement, report = await asyncio.to_thread(parse_and_preview_statement, data)
     except BankParseError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if statement.is_bni_csv and confirmed_account != statement.account_number:
+        raise HTTPException(status_code=422, detail="confirm the BNI IDR account for this statement")
 
     try:
         async with db_pool.acquire() as conn:
@@ -368,6 +439,7 @@ async def import_bank_statement(
             "statement_id": result.statement_id,
             "rows_inserted": result.rows_inserted,
             "rows_duplicate": result.rows_duplicate,
+            **({"balances_verified": result.balances_verified} if result.balances_verified else {}),
             "history_segments": result.history_segments,
             "nothing_new": result.nothing_new,
             "company": result.company,
@@ -406,7 +478,7 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
     """The invoices of one pool (a SELECT; the predicate is one of the two constants above)."""
     rows = await conn.fetch(
         f"""
-        SELECT i.id AS invoice_id, i.practice_id, i.amount_idr,
+        SELECT i.id AS invoice_id, i.practice_id, p.client_id, p.status AS practice_status, i.amount_idr,
                i.generated_at, COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr,
                c.full_name AS client_name, billed.company_name AS bill_to_company,
                i.invoice_number, pt.name AS service_name, i.issuer_entity_key,
@@ -419,10 +491,11 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
         WHERE {_RECORDED_POOL_SQL if recorded else _OPEN_POOL_SQL}
         """
     )
-    return [
+    pool = [
         OpenInvoice(
             invoice_id=r["invoice_id"],
             practice_id=r["practice_id"],
+            client_id=r.get("client_id"),
             client_name=r["client_name"] or "",
             amount_idr=finite_int(r["amount_idr"]),
             generated_at=r["generated_at"].date() if r["generated_at"] else None,
@@ -432,12 +505,16 @@ async def _fetch_invoice_pool(conn: asyncpg.Connection, *, recorded: bool) -> li
             service_name=r.get("service_name"),
             issuer_entity_key=r.get("issuer_entity_key"),
             bill_to_company=r.get("bill_to_company"),
+            case_waits=case_waits_for_payment(r.get("practice_status")),
             # A recorded invoice is already paid: the transfer is matched against the payment that
             # was recorded, so the whole invoice, never a balance of zero.
             paid_idr=0 if recorded else finite_int(r.get("paid_idr")),
         )
         for r in rows
     ]
+    # One row per invoice (the later wins, as _other_company_candidates reads it): the paid tier
+    # is chosen by invoice id, so a join that ever fans out must not count one invoice twice.
+    return list({inv.invoice_id: inv for inv in pool}.values())
 
 
 def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[OpenInvoice]:
@@ -450,6 +527,124 @@ def _own_company(invoices: list[OpenInvoice], company_key: str | None) -> list[O
     if company_key is None:
         return []
     return [i for i in invoices if company_key_for_issuer(i.issuer_entity_key) == company_key]
+
+
+# Other companies' invoices promoted to the top of one transfer's list, at most.
+MAX_PROMOTED = 3
+
+# The inbox counts another company's promoted invoices only up to this many survivors of the
+# pre-ranking checks. Above it the row is not counted (null) and the page keeps it under Pick,
+# which is the cautious place: the list never claims a count it did not make. The panel
+# (match-candidates) is not capped.
+OTHER_COMPANY_COUNT_CAP = CANDIDATE_LIMIT
+
+
+def _other_company_pool(
+    invoices: list[OpenInvoice],
+    company_key: str | None,
+    *,
+    remaining: int,
+    tx: asyncpg.Record,
+    limit: int | None = None,
+) -> dict[int, OpenInvoice]:
+    """The other companies' invoices that pass the checks needing no ranking (id-keyed).
+
+    Empty for an account no company owns. The inbox counts the survivors before it ranks them.
+    With a limit the walk stops as soon as it holds limit + 1 survivors: the inbox reads
+    "more than limit" as null whatever the rest of the pool holds, so stopping early changes no
+    output. The panel passes no limit and gets the whole pool.
+    """
+    if company_key is None:
+        return {}
+    others = {
+        i.invoice_id: i
+        for i in invoices
+        if (issuer := company_key_for_issuer(i.issuer_entity_key)) in ENTITIES
+        and issuer != company_key
+    }
+    # The three checks the loop in _rank_other_company applies after the ranking that need no
+    # ranking, cheapest first (dated, amount exact or net as rank_candidates reads it, the payer
+    # IS the client): the ranking, which scores every name, then runs on the invoices that pass
+    # all three alone. Applied AFTER the id-keyed dict is built, so the result is the same as
+    # without them for any input, duplicate invoice ids included.
+    pool: dict[int, OpenInvoice] = {}
+    for invoice_id, i in others.items():
+        if (
+            i.generated_at is not None
+            and _amount_signals(remaining, i)[4] in ("exact", "net")
+            and payer_line_names_client(tx["description"] or "", i.client_name)
+        ):
+            pool[invoice_id] = i
+            if limit is not None and len(pool) > limit:
+                break
+    return pool
+
+
+def _other_company_candidates(
+    invoices: list[OpenInvoice],
+    company_key: str | None,
+    *,
+    remaining: int,
+    tx: asyncpg.Record,
+) -> list[dict[str, Any]]:
+    """Open invoices of the OTHER companies that this transfer plainly pays (the top of the panel).
+
+    Added only when the matcher reads the amount as exact (or net of PPh23), the invoice is inside
+    the matcher's date window, AND the bank line's payer is the client's name word for word
+    (payer_line_names_client: no fuzzy score, payer memory or invoice number). At most
+    MAX_PROMOTED. Never the light's input and never the suggestion: those are read from the
+    receiving company's own invoices alone. Confirm still asks the other-company question.
+    """
+    if company_key is None:
+        return []
+    return _rank_other_company(
+        _other_company_pool(invoices, company_key, remaining=remaining, tx=tx),
+        company_key,
+        remaining=remaining,
+        tx=tx,
+    )
+
+
+def _rank_other_company(
+    others: dict[int, OpenInvoice],
+    company_key: str,
+    *,
+    remaining: int,
+    tx: asyncpg.Record,
+) -> list[dict[str, Any]]:
+    """Rank the pool and keep the invoices the transfer plainly pays, at most MAX_PROMOTED."""
+    ranked = rank_candidates(
+        transfer_amount_idr=remaining,
+        transfer_date=tx["txn_date"],
+        payer_memo=tx["description"] or "",
+        # Newest first, so equal rank keeps a fixed order whatever the database returned.
+        open_invoices=sorted(
+            others.values(), key=lambda i: (i.generated_at or date.min, i.invoice_id), reverse=True
+        ),
+        limit=len(others),
+    )
+    items = []
+    for c in ranked:
+        inv = others[c.invoice_id]
+        if (
+            c.amount_relation not in ("exact", "net")
+            or not c.in_window
+            or inv.generated_at is None
+            or not payer_line_names_client(tx["description"] or "", inv.client_name)
+        ):
+            continue
+        issuer = company_key_for_issuer(inv.issuer_entity_key)
+        items.append(
+            {
+                **_candidate_json(c),
+                "bill_to_company": inv.bill_to_company,
+                "issuer_company_name": ENTITIES[issuer].company_name,
+                "issuer_company_key": issuer,
+                "receiver_company_name": ENTITIES[company_key].company_name,
+                "other_company": True,
+            }
+        )
+    return items[:MAX_PROMOTED]
 
 
 def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
@@ -468,6 +663,7 @@ def _candidate_json(c: MatchCandidate) -> dict[str, Any]:
         "paid_idr": c.paid_idr,
         "balance_idr": c.balance_idr,
         "fx_tolerance_idr": c.fx_tolerance_idr,
+        "case_waits": c.case_waits,
     }
 
 
@@ -500,13 +696,20 @@ async def match_candidates(
     """Propose invoice candidates for an incoming (credit) bank transaction.
 
     The accountant picks the right one and calls /confirm. Never auto-confirms.
+
+    recorded_candidates holds at most CANDIDATE_LIMIT paid invoices: the ones the page reads
+    as the same amount (exact, net or in the FX band) first, then the others, each tier in
+    rank order. recorded_same_amount counts that first tier over the whole ranking, before
+    the cut; recorded_cut says the ranking held more.
     """
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
         tx = await _matching_transfer(conn, txn_id)
         company_key = company_key_for_account(tx["account_number"])
-        open_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=False), company_key)
+        open_pool = await _fetch_invoice_pool(conn, recorded=False)
+        open_invoices = _own_company(open_pool, company_key)
         recorded_invoices = _own_company(await _fetch_invoice_pool(conn, recorded=True), company_key)
+        payer_memory = await load_payer_memory(conn)
         # What is left of the transfer: a partly applied one is matched on its remainder.
         remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
         candidates = rank_candidates(
@@ -514,13 +717,33 @@ async def match_candidates(
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
             open_invoices=open_invoices,
+            payer_memory=payer_memory,
         )
-        recorded_candidates = rank_candidates(
+        other_company_first = _other_company_candidates(
+            open_pool, company_key, remaining=remaining, tx=tx
+        )
+        # The paid list has two tiers, each in rank order. First the invoices the page reads as
+        # the same amount (the predicate lights.py applies with fx=True: exact, net or in the
+        # FX band), so a paid invoice of the amount is cut only after every other candidate;
+        # then every other candidate. The ranking scores every invoice before its cut anyway,
+        # so it is asked for all of them and the cut is made here: CANDIDATE_LIMIT bounds the
+        # link_outcome queries below.
+        ranked_recorded = rank_candidates(
             transfer_amount_idr=remaining,
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
             open_invoices=recorded_invoices,
+            payer_memory=payer_memory,
+            limit=len(recorded_invoices),
         )
+        same_amount_ids = {
+            inv.invoice_id for inv in recorded_invoices if _fits(remaining, inv, fx=True)
+        }
+        recorded_same = [c for c in ranked_recorded if c.invoice_id in same_amount_ids]
+        recorded_candidates = [
+            *recorded_same,
+            *(c for c in ranked_recorded if c.invoice_id not in same_amount_ids),
+        ][:CANDIDATE_LIMIT]
         # A recorded candidate is the whole invoice, whatever is already attached to it: the
         # outcome of linking this transfer comes from the calculation link_recorded runs.
         recorded_json = []
@@ -536,12 +759,31 @@ async def match_candidates(
                 # Money already recorded on the invoice (bank links and cash), read-only: the
                 # screen words a refusal with it.
                 item["link_attached_idr"] = int(outcome.attached_idr + outcome.cash_idr)
+                # The panel asks the 'payment received' question before this link (link_recorded
+                # refuses it unanswered). A transfer with confirmations is never linked
+                # (_refuse_if_applied), so it is never asked about.
+                item["link_asks_emails"] = not tx.get("applied_idr") and await link_asks_emails(
+                    conn,
+                    practice_id=c.practice_id,
+                    invoice_id=c.invoice_id,
+                    transfer_idr=remaining,
+                    pos=outcome,
+                )
             recorded_json.append(item)
         return {
             "txn_id": txn_id,
             "transfer_amount_idr": remaining,
-            "candidates": [_candidate_json(c) for c in candidates],
+            # The receiving company's own candidates keep CANDIDATE_LIMIT minus the promoted ones.
+            "candidates": [
+                *other_company_first,
+                *(_candidate_json(c) for c in candidates[: CANDIDATE_LIMIT - len(other_company_first)]),
+            ],
             "recorded_candidates": recorded_json,
+            # True when the ranking held more paid candidates than the list returns.
+            "recorded_cut": len(ranked_recorded) > CANDIDATE_LIMIT,
+            # The page says this count; it equals the paid invoices of the amount the list
+            # holds unless it exceeds CANDIDATE_LIMIT (the 20 likeliest are then listed).
+            "recorded_same_amount": len(recorded_same),
         }
 
 
@@ -569,11 +811,15 @@ async def invoice_search(
         if receiver is None:
             return {"results": [], "more": 0}
         invoices = await _fetch_invoice_pool(conn, recorded=False)
+        payer_memory = await load_payer_memory(conn)
+
 
     matches: list[tuple[bool, bool, OpenInvoice]] = []
     for inv in invoices:
         issuer = company_key_for_issuer(inv.issuer_entity_key)
-        if issuer not in ENTITIES or inv.amount_idr <= inv.paid_idr:
+        # The same balance the results show: nothing left to pay, net of the recorded PPh.
+        owed = invoice_balance_idr(inv.amount_idr, inv.paid_idr, inv.pph_expected_idr)
+        if issuer not in ENTITIES or owed <= 0:
             continue
         names = (inv.client_name.casefold(), (inv.bill_to_company or "").casefold())
         number = (inv.invoice_number or "").casefold()
@@ -590,6 +836,7 @@ async def invoice_search(
         transfer_date=tx["txn_date"],
         payer_memo=tx["description"] or "",
         open_invoices=page,
+        payer_memory=payer_memory,
         limit=len(page),
         manual_search=True,
     )
@@ -650,6 +897,50 @@ async def record_cash_receipt(
     return result
 
 
+class PaidStartRequest(BaseModel):
+    review_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/practices/{practice_id}/start-review")
+async def review_paid_start(
+    practice_id: int,
+    response: Response,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any] | None:
+    """Show Accounting the invoice that would allow this case to start."""
+    _require_accounting_access(current_user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with db_pool.acquire() as conn:
+        try:
+            return await reconcile_service.paid_start_review(conn, practice_id)
+        except Exception as exc:
+            _fail_action(exc)
+
+
+@router.post("/practices/{practice_id}/start")
+async def start_paid_case(
+    practice_id: int,
+    payload: PaidStartRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Start a previously settled case without touching the payment or sending mail."""
+    _require_accounting_access(current_user)
+    actor = (current_user.get("email") or "").strip().lower()
+    if not actor:
+        raise HTTPException(status_code=403, detail="An identified accountant is required.")
+    async with db_pool.acquire() as conn:
+        try:
+            await reconcile_service.start_paid_case(conn, practice_id, payload.review_key, actor)
+        except ReconcileError as exc:
+            raise _refusal(409, exc) from exc
+        except Exception as exc:
+            _fail_action(exc)
+    await _invalidate_payment_caches()
+    return {"practice_id": practice_id, "status": "on_process"}
+
+
 class ConfirmRequest(BaseModel):
     bank_txn_id: int | None = None
     practice_id: int
@@ -668,10 +959,16 @@ class ConfirmRequest(BaseModel):
     rptka_imta_idr: int = 0
     margin_idr: int = 0
     movement_date: date | None = None
-    # Historical mode: a payment that arrived in the past, reconciled now. The same rows are
-    # written; the practice listener sends no email to the client or the team for it.
+    # Historical mode: a confirmation made without the 'payment received' emails. The page sends it
+    # on a paid-in-full confirmation whose question the accountant answered No (an old payment
+    # starts on No, a recent one on Yes); the server takes it with any new_status. The same rows
+    # are written; the practice listener sends no email to the client or the team for it.
     historical: bool = False
     other_company: bool = False
+
+
+_NO_TRANSFER_REFUSED = "A payment without a bank transfer is recorded as a cash receipt."
+_CONFIRM_REFUSED = "The payment could not be recorded: check the values entered."
 
 
 @router.post("/confirm")
@@ -688,6 +985,10 @@ async def confirm_reconciliation(
     """
     _require_accounting_access(current_user)
     confirmed_by = (current_user.get("email") or "unknown").lower()
+    if payload.bank_txn_id is None:
+        # Closed: the only writer of a payment with no transfer is the cash receipt, which keeps
+        # its own request id and ceiling. The page always sends the transfer it is reviewing.
+        raise _refusal(422, ReconcileError(_NO_TRANSFER_REFUSED))
     async with db_pool.acquire() as conn:
         try:
             result = await reconcile_service.confirm_payment(
@@ -713,6 +1014,13 @@ async def confirm_reconciliation(
             )
         except ReconcileError as exc:
             raise _refusal(422, exc) from exc
+        except (asyncpg.DataError, asyncpg.IntegrityConstraintViolationError):
+            # A value the database refuses (a CHECK, a width, a range): fixed text, never the
+            # driver's own, which can quote row values.
+            logger.warning("accounting confirm refused by the database")
+            raise HTTPException(status_code=422, detail=_CONFIRM_REFUSED) from None
+        except Exception as exc:  # total: a driver's own text can quote row values
+            _fail_action(exc)
 
     await _invalidate_payment_caches()
     return {
@@ -743,10 +1051,6 @@ async def _invalidate_payment_caches() -> None:
 # ── Lights: the reconciliation inbox and the three actions that move no money ───────────
 
 
-# The payer patterns backtrack on a long run of spaces (16 000 spaces took seconds). The inbox
-# names the payer from the first 256 characters only: the longest bank line in production is
-# 112, so every real line is read whole. Matching (classify_transfer) still reads the whole line.
-PAYER_LINE_CHARS = 256
 # A token of four or more digits is a payment code, not a name: one sending bank puts
 # "PY<8 digits> 261" in the BI-FAST name slot (5 inbox rows on 2026-11-22). Display only:
 # the matcher reads the line as it always did.
@@ -765,6 +1069,7 @@ def _classify_inbox(
     txns: list[dict[str, Any]],
     open_invoices: list[OpenInvoice],
     recorded_invoices: list[OpenInvoice],
+    payer_memory: dict[str, int],
 ) -> tuple[list[dict[str, Any]], list[_RecordedCheck]]:
     """Pure CPU work over in-memory rows; run off the event loop.
 
@@ -790,7 +1095,30 @@ def _classify_inbox(
             payer_memo=tx["description"],
             open_invoices=own_open,
             recorded_invoices=own_recorded,
+            payer_memory=payer_memory,
         )
+        # Counted only where the list reads it: a row with no open invoice of its own company and
+        # some paid one of the amount (the To do list's "Check the paid invoice"). Same rule and
+        # same open pool as the panel (match-candidates); None on every other row.
+        # Bounded: above OTHER_COMPANY_COUNT_CAP survivors of the pre-ranking checks the row is
+        # not counted (null, the page keeps it under Pick) instead of ranking them row after row.
+        other_company = None
+        if res.open_candidates == 0 and res.recorded_candidates > 0:
+            remaining = tx["amount_idr"] - tx.get("applied_idr", 0)
+            owner = key if key in ENTITIES else None
+            pool = _other_company_pool(
+                open_invoices,
+                owner,
+                remaining=remaining,
+                tx=tx,
+                limit=OTHER_COMPANY_COUNT_CAP,
+            )
+            if len(pool) <= OTHER_COMPANY_COUNT_CAP:
+                other_company = (
+                    len(_rank_other_company(pool, owner, remaining=remaining, tx=tx))
+                    if owner is not None
+                    else 0
+                )
         items.append(
             {
                 "txn_id": tx["id"],
@@ -800,15 +1128,17 @@ def _classify_inbox(
                 "applied_idr": tx.get("applied_idr", 0),
                 "description": tx["description"],
                 # The payer the bank line names ("" when it names none), for the list to show.
-                "payer_name": _display_payer(
-                    extract_payer_name((tx["description"] or "")[:PAYER_LINE_CHARS])
-                ),
+                "payer_name": _display_payer(shown_payer_name(payer_line(tx["description"]))),
                 "company_key": tx["company_key"],
                 "light": res.light,
                 "open_candidates": res.open_candidates,
                 "open_strong": res.open_strong,
                 "recorded_candidates": res.recorded_candidates,
                 "recorded_strong": res.recorded_strong,
+                # Open invoices of ANOTHER company the panel puts at its top, counted only on a row
+                # with no open invoice of its own company and some paid one of the amount; null
+                # elsewhere. Never the light's input.
+                "other_company_candidates": other_company,
                 "suggestion": _candidate_json(res.suggestion) if res.suggestion else None,
             }
         )
@@ -873,6 +1203,7 @@ async def reconciliation_inbox(
         )
         open_invoices = await _fetch_invoice_pool(conn, recorded=False)
         recorded_invoices = await _fetch_invoice_pool(conn, recorded=True)
+        payer_memory = await load_payer_memory(conn)
     txns = [
         {
             "id": r["id"],
@@ -886,7 +1217,9 @@ async def reconciliation_inbox(
         }
         for r in rows
     ]
-    items, checks = await asyncio.to_thread(_classify_inbox, txns, open_invoices, recorded_invoices)
+    items, checks = await asyncio.to_thread(
+        _classify_inbox, txns, open_invoices, recorded_invoices, payer_memory
+    )
     if checks:
         async with db_pool.acquire() as conn:
             await _check_recorded_links(conn, checks)
@@ -1050,19 +1383,36 @@ def _wita_now() -> dt.datetime:
     return dt.datetime.now(BUSINESS_TZ)
 
 
+def _done_day(day: str | None, now: dt.datetime) -> date | None:
+    """The WITA day asked for: YYYY-MM-DD, today or earlier. A bad or future day is a plain 400."""
+    if day is None:
+        return None
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        raise HTTPException(status_code=400, detail="Choose a day as YYYY-MM-DD.")
+    try:
+        chosen = date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Choose a day as YYYY-MM-DD.") from None
+    if chosen > now.astimezone(BUSINESS_TZ).date():
+        raise HTTPException(status_code=400, detail="Choose today or an earlier day.")
+    return chosen
+
+
 @router.get("/done-today")
 async def done_today(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
     month: date | None = None,
     since: date | None = None,
+    day: str | None = None,
 ) -> dict[str, Any]:
-    """Transfers handled today (WITA): counts by action and the latest items. Read-only."""
+    """Transfers and cash receipts handled on a WITA day (today unless `day`). Read-only."""
     _require_accounting_access(current_user)
     _one_period(month, since)
     now = _wita_now()
+    chosen = _done_day(day, now)
     async with db_pool.acquire() as conn:
-        return await load_done_today(conn, now, month=month, since=since)
+        return await load_done_today(conn, now, month=month, since=since, day=chosen)
 
 
 @router.get("/agent-channel")
@@ -1082,7 +1432,9 @@ async def agent_channel(
             "label": label,
             "configured": False,
             "clients_count": 0,
+            "invoices_count": 0,
             "invoices": [],
+            "truncated": False,
             "totals": {"invoiced_idr": 0, "paid_idr": 0, "set_aside_count": 0, "set_aside_idr": 0},
         }
     async with db_pool.acquire() as conn:
@@ -1099,6 +1451,11 @@ class LinkRecordedRequest(BaseModel):
     bank_txn_id: _StrictBigId
     practice_id: _StrictId
     invoice_id: _StrictId
+    # The answer to the 'payment received' question, which a link asks when it would start a case
+    # waiting for its payment and nobody was told of that payment (link_asks_emails on the
+    # candidate): True starts the case and sends the emails, False leaves it waiting. Required
+    # then; ignored on any other link.
+    send_emails: bool | None = Field(default=None, strict=True)
 
 
 class IgnoreTransactionRequest(BaseModel):
@@ -1142,7 +1499,8 @@ async def link_recorded(
 ) -> dict[str, Any]:
     """Link an unmatched credit to a payment its practice already records; it enters the cash-out.
 
-    A case still in sending_invoice starts when the link proves its invoice paid in full."""
+    A case still in sending_invoice starts when the link proves its invoice paid in full; when
+    nobody was told of its payment, only with send_emails True, which sends the payment emails."""
     _require_accounting_access(current_user)
     try:
         async with db_pool.acquire() as conn:
@@ -1152,6 +1510,7 @@ async def link_recorded(
                 practice_id=payload.practice_id,
                 invoice_id=payload.invoice_id,
                 linked_by=(current_user.get("email") or "unknown").lower(),
+                send_emails=payload.send_emails,
             )
     except ReconcileError as exc:
         raise _refusal(422, exc) from exc
@@ -1304,6 +1663,26 @@ def _export_range() -> str:
     return f"'{safe}'!A1"
 
 
+def _export_clear_range(export_range: str) -> str:
+    """The export's own columns over every row: `'<tab>'!A:<last>`.
+
+    The last column is the one of the final EXPORT_HEADERS entry, so cells the
+    export never writes (columns past it, a totals row off to the side) are not
+    cleared with it.
+    """
+    n = len(cashout_service.EXPORT_HEADERS)
+    if not 1 <= n <= 26:
+        raise ValueError(f"export has {n} columns; the clear range supports 1..26")
+    last = chr(ord("A") + n - 1)
+    return f"{export_range.rsplit('!', 1)[0]}!A:{last}"
+
+
+# One page of the export read, and the most rows one export will carry. Past the cap the
+# export refuses (422) instead of silently dropping the oldest rows: narrow it by week.
+EXPORT_PAGE_SIZE = 1000
+EXPORT_MAX_ROWS = 50_000
+
+
 @router.post("/export-sheet")
 async def export_to_sheet(
     week_label: str | None = Query(None, description="Optional week filter"),
@@ -1314,6 +1693,13 @@ async def export_to_sheet(
 
     NOT auto-sync (Zero's decision #4): Asya clicks Export. The target sheet is
     pre-created+shared by Zero; we write into it via the existing SheetsService.
+
+    Every row of the selection is exported (read page by page). The tab is
+    cleared over the export's own columns (A through the last header, every row)
+    before the new matrix is written from A1, so a shorter export never leaves
+    the previous export's rows below it; cells outside those columns are kept.
+    A write failure AFTER the clear leaves the tab empty until the next Export
+    (the data lives in the database).
     """
     _require_accounting_access(current_user)
 
@@ -1330,16 +1716,33 @@ async def export_to_sheet(
 
     export_range = _export_range()
 
+    rows: list[dict[str, Any]] = []
     async with db_pool.acquire() as conn:
-        rows = await cashout_service.list_cashout(
-            conn, week_label=week_label, limit=1000
-        )
+        while True:
+            page = await cashout_service.list_cashout(
+                conn,
+                week_label=week_label,
+                limit=EXPORT_PAGE_SIZE,
+                offset=len(rows),
+            )
+            rows.extend(page)
+            if len(rows) > EXPORT_MAX_ROWS:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        f"Too many rows to export at once (more than {EXPORT_MAX_ROWS}). "
+                        "Nothing was written; export one week at a time."
+                    ),
+                )
+            if len(page) < EXPORT_PAGE_SIZE:
+                break
     values = cashout_service.build_export_rows(rows)
 
     try:
         from backend.services.integrations.sheets_service import SheetsService
 
         svc = SheetsService()
+        await svc.clear_range(spreadsheet_id, _export_clear_range(export_range))
         result = await svc.write_range(spreadsheet_id, export_range, values)
     except FileNotFoundError as exc:
         # SA credentials not present in this environment.

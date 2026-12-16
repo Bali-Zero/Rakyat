@@ -136,6 +136,7 @@ def _listener(pool: asyncpg.Pool) -> PracticeStatusListener:
     listener = PracticeStatusListener(db_dsn="unused", db_pool=pool)
     listener._on_payment_received = AsyncMock()
     listener._on_status_changed = AsyncMock()
+    listener._prefetch = AsyncMock()  # the handlers are doubles: their reads are not under test
     return listener
 
 

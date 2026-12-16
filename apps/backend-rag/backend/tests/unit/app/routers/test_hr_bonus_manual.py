@@ -1,5 +1,6 @@
 """Manual bonus, reject, delete and practice-type endpoints (synthetic data)."""
 
+import uuid
 from datetime import date
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers import hr as hr_router
 from backend.app.services.hr.hr_service import (
+    BonusClientRequestReuseError,
     BonusPeriodLockedError,
     OffPayrollError,
     PayrollBonusesChangedError,
@@ -64,6 +66,41 @@ def test_create_manual_bonus_passes_caller_email_and_defaults_the_date(make_clie
     assert kw["created_by"] == "asya@balizero.com"
     assert isinstance(kw["awarded_on"], date)
     assert kw["practice_type_code"] is None
+    assert kw["client_request_id"] is None  # old client, no key
+
+
+def test_create_manual_bonus_forwards_the_client_request_id_as_a_uuid(make_client):
+    svc = AsyncMock()
+    svc.create_manual_bonus = AsyncMock(return_value={"id": 5})
+    key = uuid.uuid4()
+    res = make_client(ADMIN, svc).post(
+        "/api/hr/bonuses", json={**GOOD, "client_request_id": str(key)}
+    )
+    assert res.status_code == 200
+    assert svc.create_manual_bonus.await_args.kwargs["client_request_id"] == key
+
+
+def test_create_manual_bonus_rejects_a_malformed_client_request_id(make_client):
+    svc = AsyncMock()
+    res = make_client(ADMIN, svc).post(
+        "/api/hr/bonuses", json={**GOOD, "client_request_id": "not-a-uuid"}
+    )
+    assert res.status_code == 422
+    svc.create_manual_bonus.assert_not_awaited()
+
+
+def test_create_manual_bonus_a_reused_key_for_a_different_bonus_is_a_409(make_client):
+    svc = AsyncMock()
+    svc.create_manual_bonus = AsyncMock(
+        side_effect=BonusClientRequestReuseError(
+            "This request was already used for a different bonus"
+        )
+    )
+    res = make_client(ADMIN, svc).post(
+        "/api/hr/bonuses", json={**GOOD, "client_request_id": str(uuid.uuid4())}
+    )
+    assert res.status_code == 409
+    assert res.json()["detail"] == "This request was already used for a different bonus"
 
 
 def test_create_manual_bonus_is_admin_only(make_client):

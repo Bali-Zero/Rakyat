@@ -393,7 +393,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     #: table below. The phone upsert is the write path of the intake and the WhatsApp
     #: mirror, whose measured peak is about 200 a minute from one address.
     EXACT_RATE_LIMITS = {
+        "/api/visa-oracle/referral-events": (30, 60),
         "/api/crm/clients/upsert-by-phone": (600, 60),  # 600 per minute, per caller address
+        # A public form that sends one e-mail per call. The site forwards it, so many
+        # visitors can share one address: low enough against a flood, not one per person.
+        "/api/visa/clock/email": (10, 60),
     }
 
     #: What a browser may read on a 429 from another origin.

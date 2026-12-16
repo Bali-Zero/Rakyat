@@ -33,10 +33,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from types import MappingProxyType
 from typing import Literal, TypeAlias
 
+from backend.services.garuda_flow.civil_clock import GARUDA_CIVIL_TIMEZONE
 from backend.services.visa_engine.ast import FactSnapshot, KnownFact, UnknownFact
 from backend.services.visa_engine.enums import (
     COMMERCIAL_FACT_PATHS,
@@ -121,7 +122,10 @@ NO_STAY_PERMIT = "NO_STAY_PERMIT"
 #: catalog ever breaks the "E-prefix means LIMITED_STAY/PERMANENT_STAY"
 #: convention, this pattern must be revisited — it is not a closed
 #: enumeration and cannot detect its own staleness.
-_STAY_PERMIT_STATUS_CODE_SHAPE = re.compile(r"^E\d+[A-Z]?$")
+#: ASCII digits and ``fullmatch``, like the package's other shape checks:
+#: ``$`` also matches before a trailing newline and ``\d`` accepts any
+#: Unicode digit, so ``"E23\n"`` or ``"E٢٣"`` would pass as a stay permit.
+_STAY_PERMIT_STATUS_CODE_SHAPE = re.compile(r"E[0-9]+[A-Z]?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -330,6 +334,7 @@ _DEFAULT_SPECS: tuple[FactSpec, ...] = (
             }
         ),
     ),
+    _spec(FactPath.INTENT_PREINVESTMENT_SURVEY, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.INTENT_STAY_DAYS, FactValueKind.INTEGER, "non_negative_integer"),
     _spec(
         FactPath.INTENT_DESIRED_ENTRY_DATE, FactValueKind.STRING, "date", value_format="date"
@@ -347,6 +352,7 @@ _DEFAULT_SPECS: tuple[FactSpec, ...] = (
         "country_code",
         value_format="country_code",
     ),
+    _spec(FactPath.WORK_FOREIGN_EMPLOYMENT_AGREEMENT_CONFIRMED, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.WORK_EMPLOYER_IS_INDONESIAN_ENTITY, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.WORK_SERVES_INDONESIAN_CLIENTS, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.WORK_INDONESIA_SOURCE_COMPENSATION, FactValueKind.BOOLEAN, "boolean"),
@@ -430,6 +436,7 @@ _DEFAULT_SPECS: tuple[FactSpec, ...] = (
         "country_code_set",
         value_format="country_code",
     ),
+    _spec(FactPath.FAMILY_SPONSOR_GOLDEN_VISA_CONFIRMED, FactValueKind.BOOLEAN, "boolean"),
     _spec(FactPath.FAMILY_SPONSOR_STATUS_CODE, FactValueKind.STRING, "product_code"),
     _spec(FactPath.FAMILY_MARRIAGE_REGISTERED, FactValueKind.BOOLEAN, "boolean"),
     # sponsor.type — allowed_values mirror enums.SponsorType exactly. They are
@@ -729,7 +736,7 @@ class FactRegistry:
             return UnknownFact(reason=birth.reason)
 
         birth_date = date.fromisoformat(str(birth.value))
-        reference_date = effective_at.astimezone(timezone.utc).date()
+        reference_date = effective_at.astimezone(GARUDA_CIVIL_TIMEZONE).date()
         if birth_date > reference_date:
             # A birth date after the evaluation instant is logically impossible;
             # never turn contradictory evidence into a definite legal age/minor
@@ -902,7 +909,7 @@ class FactRegistry:
             # 2026-08-24 REWORKED note for why this must never be
             # overridden.
             return KnownFact(value=False)
-        if not _STAY_PERMIT_STATUS_CODE_SHAPE.match(code_value):
+        if not _STAY_PERMIT_STATUS_CODE_SHAPE.fullmatch(code_value):
             # Neither a recognized visit-class code nor shaped like a
             # LIMITED_STAY/PERMANENT_STAY product code — genuinely
             # ungrounded (could be a typo, a legacy code, or a real permit
@@ -926,7 +933,7 @@ class FactRegistry:
             return UnknownFact(reason=expiry.reason)
 
         expiry_date = date.fromisoformat(str(expiry.value))
-        reference_date = effective_at.astimezone(timezone.utc).date()
+        reference_date = effective_at.astimezone(GARUDA_CIVIL_TIMEZONE).date()
         return KnownFact(value=expiry_date >= reference_date)
 
 

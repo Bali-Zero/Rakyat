@@ -1,3 +1,5 @@
+import { parseWholeNumberInput } from "./whole-number-input";
+
 /**
  * Visa Oracle v2 — language-neutral interview registry.
  *
@@ -127,6 +129,20 @@ export interface OracleQuestion {
  * means the NotSure affordance was used on that question. */
 export type OracleFacts = Record<string, string>;
 
+export function isLocallyPaidBusinessVisit(facts: OracleFacts): boolean {
+  return (
+    facts.category === "business" && facts.work_indonesia_compensation === "yes"
+  );
+}
+
+export function isPreinvestmentBusinessVisit(facts: OracleFacts): boolean {
+  return (
+    facts.category === "business" &&
+    (facts.business_activity === "exploring" ||
+      facts.business_activity === "exploring_meetings")
+  );
+}
+
 export const CATEGORY_KEYS = [
   "tourism",
   "business",
@@ -205,6 +221,17 @@ export const STAY_PERMIT_CODES = [
   "E33G",
 ] as const;
 
+/** A concrete nonfamily permit contradicts a claimed family-reunification basis. */
+export function hasFamilySponsorPermitConflict(facts: OracleFacts): boolean {
+  return (
+    facts.family_sponsor_permit_basis === "FAMILY_REUNIFICATION" &&
+    STAY_PERMIT_CODES.some(
+      (code) =>
+        code === facts.family_sponsor_status_code && !code.startsWith("E31"),
+    )
+  );
+}
+
 /**
  * W-VO-Q (mission SAETTA-VO3): one yes/no question carrying exactly ONE of
  * the ten seq-21 qualification facts (`rulepack-prod-021.source.json`; the
@@ -234,6 +261,41 @@ function qualificationQuestion(id: string, factPath: string): OracleQuestion {
     whyWeAsk: { i18nKey: `why.${id}` },
   };
 }
+
+function studyContextQuestion(id: string): OracleQuestion {
+  return {
+    id,
+    i18nKey: `q.${id}`,
+    group: "details",
+    kind: "choice",
+    decisionMapping: { kind: "HUMAN_CONTEXT" },
+    options: [
+      { key: "no", labelI18nKey: "q.boolean.no" },
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "unknown", labelI18nKey: "q.study_context.unknown" },
+    ],
+  };
+}
+
+function socialContextQuestion(
+  id: string,
+  options: OracleOption[],
+): OracleQuestion {
+  return {
+    id,
+    i18nKey: `q.${id}`,
+    kind: "choice",
+    group: "details",
+    decisionMapping: { kind: "HUMAN_CONTEXT" },
+    options,
+  };
+}
+
+const socialDocumentOptions: OracleOption[] = [
+  { key: "no", labelI18nKey: "q.boolean.no" },
+  { key: "yes", labelI18nKey: "q.boolean.yes" },
+  { key: "unknown", labelI18nKey: "q.social.unknown" },
+];
 
 export const QUESTIONS: Record<string, OracleQuestion> = {
   in_indonesia: {
@@ -277,6 +339,7 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     },
     options: [
       { key: "A1", labelI18nKey: "q.current_status_code.opt.A1" },
+      { key: "B1", labelI18nKey: "q.current_status_code.opt.B1" },
       { key: "C1", labelI18nKey: "q.current_status_code.opt.C1" },
       { key: "C2", labelI18nKey: "q.current_status_code.opt.C2" },
       { key: "C6", labelI18nKey: "q.current_status_code.opt.C6" },
@@ -652,6 +715,10 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
         key: "exploring",
         labelI18nKey: "q.business_activity.opt.exploring",
       },
+      {
+        key: "exploring_meetings",
+        labelI18nKey: "q.business_activity.opt.exploring_meetings",
+      },
       { key: "training", labelI18nKey: "q.business_activity.opt.training" },
       { key: "other", labelI18nKey: "q.business_activity.opt.other" },
     ],
@@ -769,7 +836,7 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
       multiple: false,
     },
     whyWeAsk: { i18nKey: "why.remote_employer_country" },
-    notSure: { mode: "human-review", because: "unknown-is-inert" },
+    notSure: { mode: "human-review", because: "money-payer-clients" },
   },
   remote_annual_income_usd: {
     id: "remote_annual_income_usd",
@@ -793,6 +860,23 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     // NEEDS_INPUT; notSure deliberately omitted -- same idiom as the
     // qualification questions above: an unknown answer would only make the
     // engine ask this same question again.
+  },
+  remote_foreign_employment_agreement_confirmed: {
+    id: "remote_foreign_employment_agreement_confirmed",
+    i18nKey: "q.remote_foreign_employment_agreement_confirmed",
+    kind: "branch",
+    group: "details",
+    decisionMapping: {
+      kind: "FACT",
+      unknownValues: ["unsure"],
+      factPaths: ["work.foreign_employment_agreement_confirmed"],
+    },
+    options: [
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "no", labelI18nKey: "q.boolean.no" },
+      { key: "unsure", labelI18nKey: "q.boolean.check_evidence" },
+    ],
+    whyWeAsk: { i18nKey: "why.remote_foreign_employment_agreement_confirmed" },
   },
   remote_pt_pma: {
     id: "remote_pt_pma",
@@ -1179,6 +1263,23 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     })),
     whyWeAsk: { i18nKey: "why.family_sponsor_status_code" },
     notSure: { mode: "human-review", because: "unknown-is-inert" },
+  },
+  family_sponsor_golden_visa_confirmed: {
+    id: "family_sponsor_golden_visa_confirmed",
+    i18nKey: "q.family_sponsor_golden_visa_confirmed",
+    kind: "branch",
+    group: "details",
+    decisionMapping: {
+      kind: "FACT",
+      unknownValues: ["unsure"],
+      factPaths: ["family.sponsor_golden_visa_confirmed"],
+    },
+    options: [
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "no", labelI18nKey: "q.boolean.no" },
+      { key: "unsure", labelI18nKey: "q.boolean.check_evidence" },
+    ],
+    whyWeAsk: { i18nKey: "why.family_sponsor_golden_visa_confirmed" },
   },
   family_marriage_registered: {
     id: "family_marriage_registered",
@@ -1716,6 +1817,8 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
     // The `el.e30-*` SUPPORT family requires a confirmed sponsor.
     notSure: { mode: "conservative", conservativeValue: "no" },
   },
+  study_kek_campus: studyContextQuestion("study_kek_campus"),
+  study_formal_exchange: studyContextQuestion("study_formal_exchange"),
   diaspora_connection: {
     id: "diaspora_connection",
     i18nKey: "q.diaspora_connection",
@@ -1767,6 +1870,10 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
       { key: "transit", labelI18nKey: "q.other_purpose.opt.transit" },
       { key: "medical", labelI18nKey: "q.other_purpose.opt.medical" },
       { key: "volunteer", labelI18nKey: "q.other_purpose.opt.volunteer" },
+      {
+        key: "permit_transition",
+        labelI18nKey: "q.other_purpose.opt.permit_transition",
+      },
       { key: "religious", labelI18nKey: "q.other_purpose.opt.religious" },
       { key: "arts_sport", labelI18nKey: "q.other_purpose.opt.arts_sport" },
       { key: "journalism", labelI18nKey: "q.other_purpose.opt.journalism" },
@@ -1774,6 +1881,52 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
       { key: "other", labelI18nKey: "q.other_purpose.opt.other" },
     ],
     whyWeAsk: { i18nKey: "why.other_purpose" },
+    notSure: { mode: "human-review", because: "no-fact-path" },
+  },
+  social_activity: socialContextQuestion("social_activity", [
+    { key: "aid", labelI18nKey: "q.social_activity.opt.aid" },
+    { key: "programme", labelI18nKey: "q.social_activity.opt.programme" },
+    { key: "different", labelI18nKey: "q.social_activity.opt.different" },
+    { key: "unknown", labelI18nKey: "q.social.unknown" },
+  ]),
+  social_filing_sponsor: socialContextQuestion(
+    "social_filing_sponsor",
+    socialDocumentOptions,
+  ),
+  social_activity_letter: socialContextQuestion(
+    "social_activity_letter",
+    socialDocumentOptions,
+  ),
+  social_payment_source: socialContextQuestion("social_payment_source", [
+    { key: "indonesia", labelI18nKey: "q.social_payment_source.opt.indonesia" },
+    { key: "overseas", labelI18nKey: "q.social_payment_source.opt.overseas" },
+    { key: "unknown", labelI18nKey: "q.social.unknown" },
+  ]),
+  bridge_destination: {
+    id: "bridge_destination",
+    i18nKey: "q.bridge_destination",
+    kind: "choice",
+    group: "details",
+    decisionMapping: {
+      kind: "FACT",
+      factPaths: ["intent.requested_product_code"],
+    },
+    options: STAY_PERMIT_CODES.map((key) => ({
+      key,
+      labelI18nKey: `q.stay_permit_code.opt.${key}`,
+    })),
+    notSure: { mode: "human-review", because: "no-fact-path" },
+  },
+  bridge_filing_receipt: {
+    id: "bridge_filing_receipt",
+    i18nKey: "q.bridge_filing_receipt",
+    kind: "branch",
+    group: "details",
+    decisionMapping: { kind: "HUMAN_CONTEXT" },
+    options: [
+      { key: "yes", labelI18nKey: "q.boolean.yes" },
+      { key: "no", labelI18nKey: "q.boolean.no" },
+    ],
     notSure: { mode: "human-review", because: "no-fact-path" },
   },
   other_paid_activity: {
@@ -1823,11 +1976,16 @@ export const QUESTIONS: Record<string, OracleQuestion> = {
   },
 };
 
+export function usesGeneralSponsorQuestion(facts?: OracleFacts): boolean {
+  return facts?.category === "other" || facts?.category === "invest";
+}
+
 /**
  * The prompt to render for `question` given the answers so far.
  *
  * Almost every question has exactly one prompt and this returns
- * `question.i18nKey` unchanged. The exception is
+ * `question.i18nKey` unchanged. Sponsor confirmation uses general wording on
+ * the Other and Investment paths. A second case is
  * `wants_onshore_conversion`, which two different walks ask from opposite
  * standpoints: onshore it is about a status change from inside the
  * country, offshore it is a plan for after arrival. Adversarial review
@@ -1844,6 +2002,15 @@ export function questionPromptI18nKey(
   question: OracleQuestion,
   facts: OracleFacts,
 ): string {
+  if (question.id === "sponsor_category" && facts.category === "work") {
+    return "q.sponsor_category.work";
+  }
+  if (
+    question.id === "family_sponsor_confirmed" &&
+    usesGeneralSponsorQuestion(facts)
+  ) {
+    return "q.family_sponsor_confirmed.general";
+  }
   if (
     question.id === "wants_onshore_conversion" &&
     facts.in_indonesia === "no"
@@ -1938,6 +2105,56 @@ export function daysRemaining(
   if (expiryMs === null) return null;
   const msPerDay = 24 * 60 * 60 * 1000;
   return Math.round((expiryMs - localCalendarUtcMidnight(today)) / msPerDay);
+}
+
+export function transitionalPermitCheck(facts: OracleFacts, today: Date) {
+  if (
+    facts.in_indonesia !== "yes" ||
+    facts.application_channel !== "STATUS_BRIDGING" ||
+    facts.wants_onshore_conversion !== "yes"
+  )
+    return "bridge.check_location";
+  const eligibleOrigin =
+    (facts.holds_stay_permit === "yes" &&
+      STAY_PERMIT_CODES.some((code) => code === facts.stay_permit_code)) ||
+    (facts.holds_stay_permit === "no" && facts.current_status_code === "B1");
+  if (!eligibleOrigin) return "bridge.check_origin";
+  const remaining = daysRemaining(facts.permit_expiry, today);
+  if (remaining === null || remaining <= 3) return "bridge.check_expiry";
+  if (facts.bridge_filing_receipt !== "yes") return "bridge.check_receipt";
+  if (parseWholeNumberInput(facts.stay_days, 1, 60) === null)
+    return "bridge.check_duration";
+  if (!STAY_PERMIT_CODES.some((code) => code === facts.bridge_destination))
+    return "bridge.check_destination";
+  return null;
+}
+
+/** The already-answered interview question that explains a bridge check. */
+export function transitionalPermitQuestion(
+  check: ReturnType<typeof transitionalPermitCheck>,
+  facts: OracleFacts,
+): string | null {
+  switch (check) {
+    case "bridge.check_location":
+      if (facts.in_indonesia !== "yes") return "in_indonesia";
+      if (facts.wants_onshore_conversion !== "yes")
+        return "wants_onshore_conversion";
+      return "application_channel";
+    case "bridge.check_origin":
+      if (facts.holds_stay_permit === "yes") return "stay_permit_code";
+      if (facts.holds_stay_permit === "no") return "current_status_code";
+      return "holds_stay_permit";
+    case "bridge.check_expiry":
+      return "permit_expiry";
+    case "bridge.check_receipt":
+      return "bridge_filing_receipt";
+    case "bridge.check_duration":
+      return "stay_days";
+    case "bridge.check_destination":
+      return "bridge_destination";
+    case null:
+      return null;
+  }
 }
 
 /** Which onshore lane the user is in, or null if not yet determinable

@@ -10,13 +10,16 @@ Also covers the pure Sheets-export row formatter (cashout_service.build_export_r
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from backend.services.accounting.cashout_service import (
     EXPORT_HEADERS,
+    SYSTEM_NOTES,
     build_export_rows,
 )
+from backend.services.accounting.lights import classify_transfer
 from backend.services.accounting.matcher import (
     OpenInvoice,
     _amount_signals,
@@ -231,6 +234,60 @@ class TestExportRows:
         out = build_export_rows([])
         assert out == [EXPORT_HEADERS]
 
+    def test_header_and_an_ordinary_row_are_pinned_exactly(self) -> None:
+        # Asya's sheet today: same header, same column order, same values.
+        row = {
+            "movement_date": "2026-06-25",
+            "week_label": "2026-W26",
+            "client_name": "Placeholder Client B",
+            "category": "KITAS",
+            "pnbp_idr": 1_000_000,
+            "urgent_idr": 200_000,
+            "rptka_imta_idr": 300_000,
+            "margin_idr": 3_000_000,
+            "final_price_idr": 4_500_000,
+            "description": "ref CIMB-1",
+        }
+        out = build_export_rows([row])
+        assert out[0] == [
+            "DATE", "WEEK", "NAME", "PROCESS", "PNBP", "URGENT",
+            "RPTKA-IMTA", "MARGIN", "FINAL PRICE", "NOTE",
+        ]  # fmt: skip
+        assert out[1] == [
+            "2026-06-25", "2026-W26", "Placeholder Client B", "KITAS", "1000000", "200000",
+            "300000", "3000000", "4500000", "ref CIMB-1",
+        ]  # fmt: skip
+
+    @pytest.mark.parametrize("trigger", ["=", "+", "-", "@", "\t", "\r"])
+    @pytest.mark.parametrize("field", ["client_name", "category", "description"])
+    def test_a_text_cell_starting_with_a_formula_character_is_quoted(
+        self, trigger: str, field: str
+    ) -> None:
+        value = f"{trigger}SUM(A1)"
+        out = build_export_rows([{field: value}])
+        col = {"client_name": 2, "category": 3, "description": 9}[field]
+        assert out[1][col] == "'" + value
+
+    def test_a_counterparty_fallback_name_is_quoted_too(self) -> None:
+        out = build_export_rows([{"counterparty": "=cmd|' /C calc'!A0"}])
+        assert out[1][2] == "'=cmd|' /C calc'!A0"
+
+    def test_date_and_week_text_are_quoted_when_they_start_with_a_trigger(self) -> None:
+        out = build_export_rows([{"movement_date": "=1+1", "week_label": "-W1"}])
+        assert out[1][0] == "'=1+1"
+        assert out[1][1] == "'-W1"
+
+    def test_a_negative_amount_stays_a_plain_unquoted_number(self) -> None:
+        out = build_export_rows([{"margin_idr": -5000, "pnbp_idr": -1, "amount_idr": -7}])
+        assert out[1][7] == "-5000"
+        assert out[1][4] == "-1"
+        assert out[1][8] == "-7"
+
+    def test_ordinary_text_is_not_quoted(self) -> None:
+        out = build_export_rows([{"client_name": "Anna-Maria Lee", "description": "ref a=b @home"}])
+        assert out[1][2] == "Anna-Maria Lee"
+        assert out[1][9] == "ref a=b @home"
+
     def test_falls_back_final_price_to_amount_and_counterparty(self) -> None:
         # final_price_idr 0 -> use amount_idr; no client_name -> counterparty.
         rows = [
@@ -243,13 +300,75 @@ class TestExportRows:
         ]
         out = build_export_rows(rows)
         assert out[1][2] == "Vendor X"  # counterparty fallback
-        assert out[1][3] == "expense"  # type fallback for process
+        assert out[1][3] == "Expense"  # the type in words when there is nothing else
         assert out[1][8] == "2500000"  # amount_idr fallback for final price
 
     def test_all_cells_are_strings(self) -> None:
         rows = [{"movement_date": "2026-06-25", "pnbp_idr": 5, "amount_idr": 5}]
         out = build_export_rows(rows)
         assert all(isinstance(cell, str) for row in out for cell in row)
+
+    def test_note_column_keeps_the_accountants_note(self) -> None:
+        out = build_export_rows([{"description": "ref CIMB-1"}])
+        assert out[0][9] == "NOTE"
+        assert out[1][9] == "ref CIMB-1"
+
+    def test_note_column_leaves_out_migration_374s_system_note(self) -> None:
+        rows = [
+            {
+                "description": "older link, added to the cash-out by migration 374",
+                "amount_idr": 5_000_000,
+            }
+        ]
+        out = build_export_rows(rows)
+        assert out[1][9] == ""
+        assert out[1][8] == "5000000"  # the row itself is still exported
+
+    def test_a_note_that_only_contains_the_system_note_is_kept(self) -> None:
+        note = "older link, added to the cash-out by migration 374; checked by hand"
+        out = build_export_rows([{"description": note}])
+        assert out[1][9] == note
+
+    def test_process_is_the_service_of_the_linked_case(self) -> None:
+        # A linked invoice payment has no category: the export wrote "invoice_payment".
+        rows = [{"type": "invoice_payment", "category": None, "service_name": "KITAS Investor"}]
+        out = build_export_rows(rows)
+        assert out[0][3] == "PROCESS"
+        assert out[1][3] == "KITAS Investor"
+
+    def test_process_category_comes_before_the_service(self) -> None:
+        rows = [
+            {
+                "type": "cashout_worksheet",
+                "category": "D12 1 Year",
+                "service_name": "KITAS Investor",
+            }
+        ]
+        assert build_export_rows(rows)[1][3] == "D12 1 Year"
+
+    def test_process_says_the_type_in_words_never_the_stored_type(self) -> None:
+        rows = [
+            {"type": "invoice_payment"},
+            {"type": "tax_payment", "category": "", "service_name": ""},
+            {"type": "cashout_worksheet"},
+        ]
+        cells = [row[3] for row in build_export_rows(rows)[1:]]
+        assert cells == ["Invoice payment", "Tax payment", "Worksheet"]
+
+    def test_process_is_empty_when_the_row_has_nothing_to_say(self) -> None:
+        assert build_export_rows([{"amount_idr": 5}])[1][3] == ""
+
+    def test_system_note_is_the_text_migration_374_stores(self) -> None:
+        # Byte for byte, or the export would write the stored note again.
+        sql = (
+            Path(__file__).resolve().parents[2]
+            / "db"
+            / "migrations_v2"
+            / "374_link_cashout_backfill.sql"
+        ).read_text()
+        assert SYSTEM_NOTES
+        for note in SYSTEM_NOTES:
+            assert f"'{note}'" in sql
 
 
 class TestEqualConfidenceClosestAmountFirst:
@@ -265,7 +384,7 @@ class TestEqualConfidenceClosestAmountFirst:
         out = rank_candidates(
             transfer_amount_idr=3_400_000,
             transfer_date=date(2026, 11, 19),
-            payer_memo="BFS FR CENAIDJA UN SESEORANG LAIN",
+            payer_memo="20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN SESEORANG LAIN",
             open_invoices=invs,
         )
         assert [(c.invoice_id, c.confidence, c.amount_relation) for c in out] == [
@@ -283,7 +402,7 @@ class TestEqualConfidenceClosestAmountFirst:
         out = rank_candidates(
             transfer_amount_idr=3_400_000,
             transfer_date=date(2026, 11, 19),
-            payer_memo="BFS FR CENAIDJA UN SESEORANG LAIN",
+            payer_memo="20261204CENAIDJA010O0000000001 BFS FR CENAIDJA UN SESEORANG LAIN",
             open_invoices=invs,
         )
         assert [c.invoice_id for c in out] == [2, 1, 3]
@@ -340,6 +459,74 @@ class TestInstalmentAgainstWhatIsStillOwed:
         assert (relation, withheld) == ("over", False)
         _, _, _, withheld, relation = _amount_signals(9_800_000, _paid_inv(10_000_000, 0))
         assert (relation, withheld) == ("net", True)
+
+    def test_a_part_paid_invoice_owes_its_balance_net_of_the_recorded_pph(self) -> None:
+        # 10M, PPh 200k, 5M paid: the final instalment is 4.8M, as the cash list reckons it
+        inv = _paid_inv(10_000_000, 5_000_000, pph=200_000)
+        _, reasons, delta, withheld, relation = _amount_signals(4_800_000, inv)
+        assert (relation, delta, withheld) == ("exact", 0, False)
+        assert reasons == ["exact remaining balance (Rp 5,000,000 already paid, PPh Rp 200,000 withheld)"]
+
+    @pytest.mark.parametrize(("paid", "offered"), [(9_700_000, [100_000]), (9_800_000, []), (9_900_000, [])])
+    def test_a_manual_search_offers_only_what_is_still_owed_net_of_the_pph(self, paid, offered) -> None:
+        out = rank_candidates(
+            transfer_amount_idr=3_000_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="",
+            open_invoices=[_paid_inv(10_000_000, paid, pph=200_000)],
+            manual_search=True,
+        )
+        assert [c.balance_idr for c in out] == offered
+
+    def test_the_old_gross_balance_is_over_by_the_pph(self) -> None:
+        _, _, delta, _, relation = _amount_signals(5_000_000, _paid_inv(10_000_000, 5_000_000, pph=200_000))
+        assert (relation, delta) == ("over", 200_000)
+
+    def test_the_candidate_and_the_light_read_the_net_balance(self) -> None:
+        inv = _paid_inv(10_000_000, 5_000_000, pph=200_000)
+        out = rank_candidates(
+            transfer_amount_idr=4_800_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="CONTOH KLIEN",
+            open_invoices=[inv],
+        )
+        assert (out[0].balance_idr, out[0].amount_relation) == (4_800_000, "exact")
+        result = classify_transfer(
+            transfer_amount_idr=4_800_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="CONTOH KLIEN",
+            open_invoices=[inv],
+            recorded_invoices=[],
+        )
+        assert result.light == "green"
+
+    def test_an_unpaid_invoice_with_a_recorded_pph_keeps_the_whole_amount_and_the_net_rule(self) -> None:
+        inv = _paid_inv(10_000_000, 0, pph=200_000)
+        assert _amount_signals(10_000_000, inv)[4] == "exact"
+        _, reasons, _, withheld, relation = _amount_signals(9_800_000, inv)
+        assert (relation, withheld) == ("net", True)
+        out = rank_candidates(
+            transfer_amount_idr=9_800_000,
+            transfer_date=date(2026, 6, 25),
+            payer_memo="CONTOH KLIEN",
+            open_invoices=[inv],
+        )
+        assert out[0].balance_idr == 10_000_000
+
+    @pytest.mark.parametrize("pph", [0, None])
+    def test_part_paid_without_a_pph_is_unchanged(self, pph) -> None:
+        inv = _paid_inv(10_000_000, 6_000_000, pph=pph)
+        _, reasons, delta, _, relation = _amount_signals(4_000_000, inv)
+        assert (relation, delta) == ("exact", 0)
+        assert reasons == ["exact remaining balance (Rp 6,000,000 already paid)"]
+
+    def test_a_pph_that_leaves_nothing_to_pay_never_matches(self) -> None:
+        score, _, _, _, relation = _amount_signals(500_000, _paid_inv(10_000_000, 9_700_000, pph=300_000))
+        assert (score, relation) == (0.0, "none")
+
+    def test_the_overpayment_band_keeps_working_against_the_net_balance(self) -> None:
+        _, _, delta, _, relation = _amount_signals(5_500_000, _paid_inv(10_000_000, 5_000_000, pph=200_000))
+        assert (relation, delta) == ("over", 700_000)
 
     @pytest.mark.parametrize("paid", [10_000_000, 12_000_000])
     def test_nothing_left_to_pay_never_matches(self, paid: int) -> None:

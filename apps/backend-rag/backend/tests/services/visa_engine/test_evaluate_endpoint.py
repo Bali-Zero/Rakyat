@@ -30,6 +30,7 @@ import hashlib
 import json
 import logging
 import uuid
+from base64 import urlsafe_b64encode
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -69,7 +70,11 @@ from backend.services.visa_engine.bundle import (
     verify_rule_pack,
 )
 from backend.services.visa_engine.compiler import CompiledRulePack, build_compiled_pack
-from backend.services.visa_engine.crypto import FactsFingerprintKey, resolve_engine_hmac_keyring
+from backend.services.visa_engine.crypto import (
+    FACTS_FINGERPRINT_KEYS_ENV_VAR,
+    FactsFingerprintKey,
+    resolve_engine_hmac_keyring,
+)
 from backend.services.visa_engine.decision_seal import seal_decision, verify_decision_seal
 from backend.services.visa_engine.documentation_catalog import catalogue_codes
 from backend.services.visa_engine.enums import (
@@ -79,6 +84,7 @@ from backend.services.visa_engine.enums import (
     FactPath,
     VisaPurpose,
 )
+from backend.services.visa_engine.errors import RulePackVerificationError
 from backend.services.visa_engine.evaluator import evaluate, evaluate_with_trace
 from backend.services.visa_engine.idempotency import (
     IdempotencyConflictError,
@@ -705,9 +711,13 @@ async def test_payload_with_or_without_own_shareholding_is_200(
 
 
 @pytest.mark.parametrize("confirmation", [None, True, False])
-async def test_company_sponsorship_answer_is_backward_compatible(confirmation: bool | None) -> None:
+@pytest.mark.parametrize(
+    "key", ["investment.sponsoring_company_confirmed", "intent.preinvestment_survey"]
+)
+async def test_optional_investment_answer_is_backward_compatible(
+    confirmation: bool | None, key: str
+) -> None:
     payload = _wire_payload(_facts_with_purposes(["INVESTMENT"]))
-    key = "investment.sponsoring_company_confirmed"
     if confirmation is None:
         payload["facts"].pop(key, None)
     else:
@@ -945,6 +955,21 @@ async def test_idempotency_conflict_is_static_409(
     [
         # Frozen before each optional field was added, on the deployed 59- and 60-field contracts.
         (
+            "work.foreign_employment_agreement_confirmed",
+            False,
+            "8f01dfdd18d48b6d4d1138483c0c7624b9cb13eeac7f6cb74795e1c2fadfc31b",
+        ),
+        (
+            "family.sponsor_golden_visa_confirmed",
+            False,
+            "8f01dfdd18d48b6d4d1138483c0c7624b9cb13eeac7f6cb74795e1c2fadfc31b",
+        ),
+        (
+            "intent.preinvestment_survey",
+            False,
+            "8f01dfdd18d48b6d4d1138483c0c7624b9cb13eeac7f6cb74795e1c2fadfc31b",
+        ),
+        (
             "investment.sponsoring_company_confirmed",
             False,
             "8f01dfdd18d48b6d4d1138483c0c7624b9cb13eeac7f6cb74795e1c2fadfc31b",
@@ -982,8 +1007,11 @@ async def test_legacy_idempotency_binding_survives_company_sponsor_rollout(
     payload = _wire_payload(_facts_with_purposes(["INVESTMENT"]))
     payload["collected_at"] = "2026-11-03T00:00:00Z"
     payload["assessment_id"] = "00000000-0000-4000-8000-000000000001"
+    payload["facts"].pop("intent.preinvestment_survey")
     payload["facts"].pop("family.spouse_application_support_confirmed")
     payload["facts"].pop("investment.sponsoring_company_confirmed")
+    payload["facts"].pop("work.foreign_employment_agreement_confirmed")
+    payload["facts"].pop("family.sponsor_golden_visa_confirmed")
     if company_on_old_wire:
         payload["facts"]["investment.sponsoring_company_confirmed"] = {
             "status": "KNOWN",
@@ -1828,6 +1856,48 @@ async def test_cached_engine_response_is_not_replayed_across_pack_check_race(
         request_trace="trace-racing-pack-replay",
         canonical_request=b"{}",
         idempotency_key="cached-engine-race",
+    )
+    assert response.decision.state is DecisionState.TEMPORARILY_UNAVAILABLE
+    assert response.decision.outage is not None
+    assert response.decision.outage.code == "IDEMPOTENCY_REPLAY_AUTHORITY_CHANGED"
+    assert response.decision.candidates == ()
+
+
+# be-visa-20: when the active RulePack cannot be read or verified at replay
+# time, a cached conclusive decision must not be replayed: an unreadable
+# authority is treated as a changed one.
+@pytest.mark.parametrize(
+    "failure",
+    [
+        asyncpg.PostgresError("active rule pack lookup failed"),
+        RulePackVerificationError("active rule pack failed verification"),
+    ],
+    ids=["database-error", "verification-error"],
+)
+async def test_cached_engine_response_is_not_replayed_when_pack_check_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: Exception,
+) -> None:
+    cached = await _supported_engine_response(monkeypatch)
+    assert cached.decision.state is not DecisionState.TEMPORARILY_UNAVAILABLE
+    assert cached.decision.candidates != ()
+
+    async def _reserve(*args: object, **kwargs: object) -> IdempotencyReservation:
+        return _cached_reservation(cached)
+
+    async def _failing_pack(*args: object, **kwargs: object):
+        raise failure
+
+    monkeypatch.setattr(evaluate_path, "reserve_idempotency", _reserve)
+    monkeypatch.setattr(evaluate_path, "_current_replay_pack_identity", _failing_pack)
+    response = await evaluate_path.run_public_evaluation(
+        object(),
+        request=_public_request(),
+        traffic_source="real",
+        request_category_hint=None,
+        request_trace="trace-failing-pack-replay",
+        canonical_request=b"{}",
+        idempotency_key="cached-engine-pack-check-fails",
     )
     assert response.decision.state is DecisionState.TEMPORARILY_UNAVAILABLE
     assert response.decision.outage is not None
@@ -4465,7 +4535,7 @@ async def evaluate_schema(db_pool: asyncpg.Pool, visa_schema: None) -> AsyncIter
     # unwind_garuda_voa_retention_fk's own docstring (conftest.py) for the
     # general rule this is an instance of.
     async with db_pool.acquire() as conn:
-        await unwind_garuda_voa_retention_fk(conn)
+        await unwind_garuda_voa_retention_fk(conn, keep_garuda_checks_columns=True)
         if await conn.fetchval(
             "SELECT to_regprocedure('public.visa_decision_retention_evidence()') IS NOT NULL"
         ):
@@ -4517,7 +4587,7 @@ async def evaluate_schema(db_pool: asyncpg.Pool, visa_schema: None) -> AsyncIter
         # directory's test_shadow_match.py) and the shadow-evidence fixture
         # (test_shadow_evidence.py) already honour for their own, narrower
         # layers.
-        await unwind_garuda_voa_retention_fk(conn)
+        await unwind_garuda_voa_retention_fk(conn, keep_garuda_checks_columns=True)
         await conn.execute(rollback_266)
         await conn.execute(rollback_265)
         await conn.execute(rollback_264)
@@ -6118,6 +6188,163 @@ async def test_idempotency_missing_or_revoked_response_key_fails_closed(
         )
 
 
+def _hmac_key_env_entry(key: FactsFingerprintKey, *, revoked_at: datetime | None = None) -> dict:
+    entry = {
+        "kid": key.kid,
+        "secret": urlsafe_b64encode(key.secret).rstrip(b"=").decode(),
+        "environment": key.environment.value,
+        "valid_from": key.valid_from.isoformat(),
+    }
+    if revoked_at is not None:
+        entry["revoked_at"] = revoked_at.isoformat()
+    return entry
+
+
+@pytest.mark.integration
+@pytest.mark.database
+@pytest.mark.parametrize("key_state", ["dropped", "revoked"])
+async def test_idempotency_unknown_request_key_fails_integrity_not_conflict(
+    db_pool: asyncpg.Pool,
+    evaluate_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+    key_state: str,
+) -> None:
+    await _insert_current_test_retention_policy(db_pool)
+    now = datetime.now(timezone.utc)
+    old_key = _test_hmac_key(kid="request-old", secret_byte=b"o", now=now)
+    new_key = _test_hmac_key(kid="request-new", secret_byte=b"n", now=now)
+    canonical_request = f'{{"request_key":"{key_state}"}}'.encode()
+    reservation = await idempotency.reserve(
+        db_pool,
+        key_sha256=hashlib.sha256(canonical_request).digest(),
+        canonical_request=canonical_request,
+        environment="TEST",
+        minting_key=old_key,
+        verification_keys=(new_key, old_key),
+    )
+
+    entries = [_hmac_key_env_entry(new_key)]
+    if key_state == "revoked":
+        entries.append(_hmac_key_env_entry(old_key, revoked_at=now - timedelta(seconds=1)))
+    monkeypatch.setenv(FACTS_FINGERPRINT_KEYS_ENV_VAR, json.dumps(entries))
+    replay_ring = resolve_engine_hmac_keyring(Environment.TEST, now)
+    assert replay_ring.minting_key.kid == new_key.kid
+    assert old_key.kid not in {key.kid for key in replay_ring.verification_keys}
+
+    with pytest.raises(
+        IdempotencyIntegrityError,
+        match="idempotency reservation signed by an unavailable key",
+    ):
+        await idempotency.reserve(
+            db_pool,
+            key_sha256=reservation.key_sha256,
+            canonical_request=canonical_request,
+            environment="TEST",
+            minting_key=replay_ring.minting_key,
+            verification_keys=replay_ring.verification_keys,
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.database
+async def test_idempotency_known_request_key_replays_and_conflicts_on_mismatch(
+    db_pool: asyncpg.Pool,
+    evaluate_schema: None,
+) -> None:
+    await _insert_current_test_retention_policy(db_pool)
+    now = datetime.now(timezone.utc)
+    old_key = _test_hmac_key(kid="overlap-old", secret_byte=b"o", now=now)
+    new_key = _test_hmac_key(kid="overlap-new", secret_byte=b"n", now=now)
+    key_sha256 = b"u" * 32
+    canonical_request = b'{"request_key":"overlap"}'
+    reservation = await idempotency.reserve(
+        db_pool,
+        key_sha256=key_sha256,
+        canonical_request=canonical_request,
+        environment="TEST",
+        minting_key=new_key,
+        verification_keys=(new_key, old_key),
+    )
+    assert reservation.response is None
+
+    replay = await idempotency.reserve(
+        db_pool,
+        key_sha256=key_sha256,
+        canonical_request=canonical_request,
+        environment="TEST",
+        minting_key=new_key,
+        verification_keys=(old_key, new_key),
+    )
+    assert replay.reserved_at == reservation.reserved_at
+    assert replay.request_hmac == reservation.request_hmac
+    assert replay.request_hmac_key_id == new_key.kid
+
+    with pytest.raises(IdempotencyConflictError, match="bound to another request"):
+        await idempotency.reserve(
+            db_pool,
+            key_sha256=key_sha256,
+            canonical_request=b'{"request_key":"overlap-different"}',
+            environment="TEST",
+            minting_key=new_key,
+            verification_keys=(old_key, new_key),
+        )
+
+
+@pytest.mark.integration
+@pytest.mark.database
+async def test_public_evaluation_rotated_out_request_key_is_unavailable_not_conflict(
+    db_pool: asyncpg.Pool,
+    evaluate_schema: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _insert_current_test_retention_policy(db_pool)
+    monkeypatch.setenv(evaluate_path.EVALUATE_ENVIRONMENT_ENV, "TEST")
+    monkeypatch.setenv(evaluate_path.EVALUATE_MODE_ENV, "SHADOW")
+    now = datetime.now(timezone.utc)
+    old_key = _test_hmac_key(kid="public-old", secret_byte=b"o", now=now)
+    new_key = _test_hmac_key(kid="public-new", secret_byte=b"n", now=now)
+    calls: list[datetime] = []
+
+    async def _frozen_temp(*args: object, **kwargs: object) -> dict:
+        evaluation_time = kwargs["evaluation_time"]
+        assert isinstance(evaluation_time, datetime)
+        calls.append(evaluation_time)
+        return evaluate_path.build_temp_unavailable_body(
+            now=evaluation_time,
+            code="RULE_PACK_UNAVAILABLE",
+        )
+
+    monkeypatch.setattr(evaluate_path, "run_evaluation", _frozen_temp)
+    request = VisaOracleEvaluateRequest.model_validate(
+        _wire_payload(_facts_with_purposes(["TOURISM"]))
+    )
+    kwargs = {
+        "request": request,
+        "traffic_source": "real",
+        "request_category_hint": None,
+        "request_trace": "trace-rotated-request-key",
+        "canonical_request": b'{"canonical":"rotated-request-key"}',
+        "idempotency_key": "rotated-out-request-key",
+    }
+    monkeypatch.setenv(
+        FACTS_FINGERPRINT_KEYS_ENV_VAR,
+        json.dumps([_hmac_key_env_entry(old_key)]),
+    )
+    first = await evaluate_path.run_public_evaluation(db_pool, **kwargs)
+    assert first.decision.outage is not None
+    assert first.decision.outage.code == "RULE_PACK_UNAVAILABLE"
+
+    monkeypatch.setenv(
+        FACTS_FINGERPRINT_KEYS_ENV_VAR,
+        json.dumps([_hmac_key_env_entry(new_key)]),
+    )
+    rotated = await evaluate_path.run_public_evaluation(db_pool, **kwargs)
+    assert rotated.decision.state is DecisionState.TEMPORARILY_UNAVAILABLE
+    assert rotated.decision.outage is not None
+    assert rotated.decision.outage.code == "IDEMPOTENCY_UNAVAILABLE"
+    assert len(calls) == 1
+
+
 @pytest.mark.integration
 @pytest.mark.database
 async def test_response_hmac_and_retention_migrations_refuse_legacy_replay_binding(
@@ -6139,7 +6366,7 @@ async def test_response_hmac_and_retention_migrations_refuse_legacy_replay_bindi
     canonical_request = b'{"legacy":"bound-request"}'
     key_sha256 = b"l" * 32
     async with db_pool.acquire() as conn:
-        await unwind_garuda_voa_retention_fk(conn)
+        await unwind_garuda_voa_retention_fk(conn, keep_garuda_checks_columns=True)
         await conn.execute(rollback_264)
         await conn.execute(rollback_263)
         legacy = await conn.fetchrow(

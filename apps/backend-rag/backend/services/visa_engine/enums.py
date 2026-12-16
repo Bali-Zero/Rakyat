@@ -586,6 +586,7 @@ class FactPath(str, Enum):
     INTENT_STAY_DAYS = "intent.stay_days"
     INTENT_DESIRED_ENTRY_DATE = "intent.desired_entry_date"
     INTENT_ENTRY_PATTERN = "intent.entry_pattern"
+    INTENT_PREINVESTMENT_SURVEY = "intent.preinvestment_survey"
     INTENT_REQUESTED_PRODUCT_CODE = "intent.requested_product_code"
     # work.*
     WORK_EMPLOYER_COUNTRY_CODE = "work.employer_country_code"
@@ -599,6 +600,9 @@ class FactPath(str, Enum):
     # the separate Pasal 63(3)). The threshold lives only in the pack rule,
     # never in code.
     WORK_ANNUAL_FOREIGN_INCOME_USD = "work.annual_foreign_income_usd"
+    # E33G contract proof is distinct from employer geography: a foreign
+    # client alone must never stand in for an employment agreement.
+    WORK_FOREIGN_EMPLOYMENT_AGREEMENT_CONFIRMED = "work.foreign_employment_agreement_confirmed"
     # investment.*
     INVESTMENT_PT_PMA_COMMITTED = "investment.pt_pma_committed"
     INVESTMENT_INVESTMENT_CAPITAL_IDR = "investment.investment_capital_idr"
@@ -660,6 +664,7 @@ class FactPath(str, Enum):
     FAMILY_RELATION_TO_SPONSOR = "family.relation_to_sponsor"
     FAMILY_SPONSOR_NATIONALITIES = "family.sponsor_nationalities"
     FAMILY_SPONSOR_STATUS_CODE = "family.sponsor_status_code"
+    FAMILY_SPONSOR_GOLDEN_VISA_CONFIRMED = "family.sponsor_golden_visa_confirmed"
     FAMILY_MARRIAGE_REGISTERED = "family.marriage_registered"
     FAMILY_SPONSOR_CONFIRMED = "family.sponsor_confirmed"
     FAMILY_SPOUSE_APPLICATION_SUPPORT_CONFIRMED = "family.spouse_application_support_confirmed"

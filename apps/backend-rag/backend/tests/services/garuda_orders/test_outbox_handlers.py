@@ -520,6 +520,13 @@ async def test_a_retry_after_a_transient_failure_delivers(pool):
     finally:
         await client_a.aclose()
 
+    # The retry waits for its scheduled delay (RETRY_SCHEDULE_SECONDS[1]).
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE garuda_order_outbox SET created_at = now() - interval '2 minutes' WHERE id = $1",
+            row_id,
+        )
+
     ok = _Recorder()
     sender_b, client_b = _sender(ok)
     try:

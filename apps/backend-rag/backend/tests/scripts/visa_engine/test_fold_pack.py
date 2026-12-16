@@ -228,13 +228,12 @@ class TestAnchorGuilt:
         with pytest.raises(SystemExit, match="is not the signed artifact"):
             _run(tampered, anchor_signed, load_ledger(_LEDGER_DIR), trust)
 
-    def test_portal_stamps_that_disagree_abort_naming_the_ids(self, anchor: dict[str, Any]) -> None:
+    def test_portal_stamps_that_disagree_anchor_on_the_latest(self, anchor: dict[str, Any]) -> None:
         portals = copy.deepcopy(
             [r for r in anchor["source_records"] if r["authority_type"] == "OFFICIAL_PORTAL"]
         )
         portals[0]["verified_at"] = "2026-09-01T00:00:00Z"
-        with pytest.raises(SystemExit, match=rf"disagree.*{portals[0]['source_record_id'][:8]}"):
-            anchor_portal_stamp(portals)
+        assert anchor_portal_stamp(portals) == "2026-09-01T00:00:00Z"
 
     def test_an_anchor_without_portal_records_is_refused(self) -> None:
         with pytest.raises(SystemExit, match="no OFFICIAL_PORTAL record"):

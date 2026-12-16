@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 from typing import Any, TypeVar
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import UUID
@@ -73,7 +73,7 @@ class EditorialNotFoundError(LookupError):
 
 class EditorialConflictError(Exception):
     """409. `code`: duplicate_url|batch_duplicate_url|version_conflict|already_reviewed|
-    id_conflict|not_contributor. `rows`: batch indexes at fault, when known."""
+    id_conflict|not_contributor|not_reviewed|not_reopenable. `rows`: batch indexes at fault, when known."""
 
     def __init__(self, code: str, msg: str, rows: list[int] | None = None) -> None:
         super().__init__(msg)
@@ -407,6 +407,7 @@ class HREditorialService:
     | GET /candidates | `list_candidates() -> list[Candidate]` |
     | GET /queue | `review_queue(*, month: date \\| None = None) -> {items, booked, rates, run}` |
     | POST /entries/{id}/review | `review_entry(*, entry_id: UUID, reviewer_id: str, reviewer_email: str, decision: str, version: int, amount_idr: int \\| None = None, note: str \\| None = None) -> Entry` |
+    | POST /entries/{id}/reopen | `reopen_entry(*, entry_id: UUID, reviewer_id: str, reviewer_email: str, version: int) -> Entry` |
     | GET /historical | `list_historical(*, month: date \\| None = None, team_member_id: str \\| None = None, q: str \\| None = None, limit: int = 50, offset: int = 0) -> {items, total, months}` |
     | GET /config | `get_config() -> {contributors, rates}` |
     | PUT /config/contributors/{id} | `set_contributor(*, team_member_id: str, enabled: bool, updated_by: str) -> {team_member_id, enabled}` |
@@ -832,6 +833,71 @@ class HREditorialService:
         await invalidate_cache("zantara:hr_bonuses:*")
         logger.info("Editorial entry %s reviewed: %s", entry_id, decision)
         return result
+
+    async def reopen_entry(
+        self, *, entry_id: UUID, reviewer_id: str, reviewer_email: str, version: int
+    ) -> dict[str, Any]:
+        """Put a decided entry back to pending so it can be decided again.
+
+        A positive decision first withdraws its booked bonus: the approved ledger row becomes
+        'rejected' (a status the ledger already has and the payouts already skip), in an open
+        month only. Lock order as review_entry: allocation, entry row, bonus month, ledger row.
+        """
+        async with self.db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_bonus_allocations(conn, exclusive=False)
+                cur = await _lock_pending_entry(conn, entry_id)
+                if cur["decision"] is None:
+                    msg = "This entry has not been reviewed yet"
+                    raise EditorialConflictError("not_reviewed", msg)
+                _require_version(cur, version)
+                if str(cur["team_member_id"]) == str(reviewer_id):
+                    msg = "A bonus needs an approver other than the person it is for"
+                    raise SelfApprovalError(msg)
+                if cur["decision"] != "rejected":
+                    await self._withdraw_booking(conn, cur, reviewer_email)
+                try:
+                    await conn.execute(
+                        """UPDATE hr_editorial_entries
+                           SET decision = NULL, approved_idr = NULL, decision_note = NULL,
+                               decided_by = NULL, decided_at = NULL, ledger_id = NULL,
+                               version = version + 1, updated_at = NOW()
+                           WHERE id = $1""",
+                        entry_id,
+                    )
+                except asyncpg.UniqueViolationError as e:
+                    if e.constraint_name != CANONICAL_INDEX:
+                        raise
+                    raise _duplicate() from None
+                result = await _fetch_entry(conn, entry_id)
+        await invalidate_cache("zantara:hr_bonuses:*")
+        logger.info("Editorial entry %s reopened", entry_id)
+        return result
+
+    async def _withdraw_booking(
+        self, conn: Any, cur: Mapping[str, Any], reviewer_email: str
+    ) -> None:
+        """Approved -> rejected on the entry's ledger row, in an open month. Inside reopen_entry."""
+        published_on = cur["published_on"]
+        await _lock_bonus_month(conn, published_on.month, published_on.year, exclusive=False)
+        await _refuse_if_bonus_month_closed(conn, published_on.month, published_on.year)
+        stamp = datetime.now(UTC).isoformat(timespec="seconds")
+        line = f"[editorial reopened by {reviewer_email} at {stamp}]"
+        updated = None
+        if cur["ledger_id"] is not None:
+            updated = await conn.fetchval(
+                """UPDATE hr_bonus_ledger
+                   SET status = 'rejected', updated_at = NOW(),
+                       notes = CASE WHEN notes IS NULL OR notes = '' THEN $2
+                                    ELSE notes || chr(10) || $2 END
+                   WHERE id = $1 AND status = 'approved'
+                   RETURNING id""",
+                cur["ledger_id"],
+                line,
+            )
+        if updated is None:
+            msg = "The bonus of this entry is no longer approved (paid, reversed or withdrawn)"
+            raise EditorialConflictError("not_reopenable", msg)
 
     async def _book(
         self,

@@ -48,6 +48,14 @@
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "work.employer_is_indonesian_entity": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
@@ -123,7 +131,7 @@
     "study.level": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "study.admission_confirmed": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
     "study.sponsor_confirmed": { "status": "UNKNOWN", "reason": "NOT_ASKED" },
-    "sponsor.type": { "status": "KNOWN", "value": "NONE" },
+    "sponsor.type": { "status": "KNOWN", "value": "INDIVIDUAL" },
     "sponsor.government_invitation": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"

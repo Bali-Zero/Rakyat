@@ -22,6 +22,7 @@ from backend.phone_lock import (
 from backend.phone_lock import phone_value_state
 from backend.services.intake import crm_push
 from backend.services.intake import writer as intake_writer
+from backend.services.intake.client_enricher import _unwrap
 
 logger = logging.getLogger("zantara.intake.crm_delivery")
 
@@ -335,7 +336,40 @@ async def _resolve_and_push_locked(
                         detail="local company has no verified canonical UUID for this client",
                     )
 
+            confirmed_id = None
+            holder = payload.get("kita_holder")
+            if holder is not None:
+                selected_uuid = await conn.fetchval(
+                    "SELECT uuid FROM clients WHERE id = $1 AND deleted_at IS NULL FOR SHARE",
+                    plan.client_id,
+                )
+                fields = payload.get("extracted_fields") or {}
+                name = _unwrap(fields.get("name"))
+                passport = _unwrap(fields.get("passport_no"))
+                live = await crm_push.lookup_kitas_holder(
+                    str(name or ""), str(passport or ""), service_key=crm_write_key
+                )
+                if live.get("state") == "unavailable":
+                    return crm_push.CrmPushResult(
+                        ok=False,
+                        status="holder_lookup_unavailable",
+                        detail="Kita lookup unavailable; retry delivery of this approved document",
+                    )
+                if (
+                    live.get("state") != "exact"
+                    or live != holder
+                    or not selected_uuid
+                    or str(selected_uuid) != live["uuid"]
+                ):
+                    return crm_push.CrmPushResult(
+                        ok=False,
+                        status="identity_unresolved",
+                        detail="approved holder no longer agrees with selected local and Kita records",
+                    )
+                confirmed_id = live["id"]
+
             push = await crm_push.push_committed_document(
+                confirmed_kita_client_id=confirmed_id,
                 bearer_token=bearer_token,
                 crm_write_key=crm_write_key,
                 client_id=int(plan.client_id),  # type: ignore[arg-type]  # committed means non-None

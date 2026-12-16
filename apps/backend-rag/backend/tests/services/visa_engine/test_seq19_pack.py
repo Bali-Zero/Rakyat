@@ -900,6 +900,7 @@ _SEQ19_UNSUPPORTED_COVERAGE_PERSONAS = frozenset(
         "E28D.json",
         "E28F.json",
         "C1__180D.json",
+        "C12.json",  # Added by sequence 37.
     }
 )
 

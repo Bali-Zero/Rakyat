@@ -111,12 +111,13 @@ class _Database:
         self._monitor = monitor
         self._opened: list[tuple[asyncpg.Pool, asyncio.AbstractEventLoop]] = []
         self.asked = 0
-        self.takes = 0.0
+        # While set, an opening waits until the test sets this event.
+        self.opening_gate: asyncio.Event | None = None
 
     async def open_pool(self) -> asyncpg.Pool:
         self.asked += 1
-        if self.takes:
-            await asyncio.sleep(self.takes)
+        if self.opening_gate is not None:
+            await self.opening_gate.wait()
         pool = await database.create_database_pool(
             dsn=self._dsn, policy=_POLICY, normalize_dsn=False
         )
@@ -139,6 +140,9 @@ class _Database:
 
     async def has(self, count: int) -> bool:
         return len(await self.requests()) >= count
+
+    async def waiting_inserts_are(self, count: int) -> bool:
+        return await self.inserts_waiting_on_a_lock() == count
 
     async def inserts_waiting_on_a_lock(self) -> int:
         """Inserts waiting on the table of this test's schema, and on nothing else."""
@@ -269,6 +273,37 @@ async def _settled(recorder: LLMCostRecorder, sink: str) -> None:
     await _eventually(lambda: not _writes(recorder, sink), f"the {sink} writes end")
 
 
+async def _answer_while_held(recorder: LLMCostRecorder, number: int) -> dict[str, bool]:
+    """The answer to a recording whose slow write the test holds until after this returns.
+
+    Nothing here cancels the caller, and the held write cannot end before the test lets it go:
+    an answer that comes at all was given by the budget, not by the slow write. It comes no
+    earlier than the budget and, on a loaded runner, as late as it needs before the watchdog.
+    """
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    caller = asyncio.ensure_future(recorder.record(_call(number)))
+    done, _ = await asyncio.wait({caller}, timeout=_WATCHDOG_S)
+    if not done:
+        caller.cancel()
+        pytest.fail(f"no answer within {_WATCHDOG_S:g}s: the caller waited for the held write")
+    assert loop.time() - started >= recorder_module.SINK_WAIT_BUDGET_S - 0.01
+    return caller.result()
+
+
+async def _unhurried(
+    recorder: LLMCostRecorder, budget: Callable[[float], None], number: int
+) -> dict[str, bool]:
+    """A recording that is not about the budget: it waits for its writes, so on a loaded runner
+    its answer says whether they succeeded, not whether they ended within the budget."""
+    before = recorder_module.SINK_WAIT_BUDGET_S
+    budget(_WATCHDOG_S)
+    try:
+        return await asyncio.wait_for(recorder.record(_call(number)), _WATCHDOG_S)
+    finally:
+        budget(before)
+
+
 @contextlib.contextmanager
 def _loop_reports() -> Generator[list[str], None, None]:
     """What the running loop's exception handler is told while this is open."""
@@ -311,40 +346,52 @@ async def _collected() -> None:
 async def test_a_slow_pool_opening_answers_the_caller_and_the_row_lands_later(
     recorder: LLMCostRecorder,
     db: _Database,
+    tmp_path: Path,
     budget: Callable[[float], None],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    db.takes = 1.0
+    db.opening_gate = asyncio.Event()
     with caplog.at_level(logging.INFO, logger=recorder_module.logger.name):
-        result = await asyncio.wait_for(recorder.record(_call(1)), _WATCHDOG_S)
+        result = await _answer_while_held(recorder, 1)
         assert await db.requests() == []
-        assert result == {"prometheus": True, "postgres": False, "jsonl": True}
+        assert result["prometheus"] is True and result["postgres"] is False
         [unconfirmed] = [m for m in _messages(caplog) if "not confirmed" in m]
-        assert "postgres write" in unconfirmed and "jsonl" not in unconfirmed
+        assert "postgres write" in unconfirmed
+        # The JSONL line is not held: confirmed within the budget, or late on a loaded runner,
+        # and the line about the event says which.
+        assert ("jsonl" in unconfirmed) is not result["jsonl"]
 
+        db.opening_gate.set()
         await _settled(recorder, "postgres")
+        await _settled(recorder, "jsonl")
 
     assert await db.requests() == ["request-1"]
-    [late] = [m for m in _messages(caplog, logging.INFO) if "landed late" in m]
-    assert late.startswith("postgres write")
+    assert _lines(tmp_path) == ["request-1"]
+    [late] = [
+        m
+        for m in _messages(caplog, logging.INFO)
+        if m.startswith("postgres write") and "landed late" in m
+    ]
     assert _keys([unconfirmed]) == _keys([late])
-    db.takes = 0.0
-    assert (await recorder.record(_call(2)))["postgres"] is True
+    assert (await _unhurried(recorder, budget, 2))["postgres"] is True
     assert db.asked == 1
 
 
 async def test_a_statement_behind_a_lock_answers_the_caller_and_lands_after_the_release(
-    recorder: LLMCostRecorder, db: _Database, budget: Callable[[float], None]
+    recorder: LLMCostRecorder, db: _Database, tmp_path: Path, budget: Callable[[float], None]
 ) -> None:
-    assert (await recorder.record(_call(0)))["postgres"] is True
+    assert (await _unhurried(recorder, budget, 0))["postgres"] is True
 
     async with db.table_locked():
-        result = await asyncio.wait_for(recorder.record(_call(1)), _WATCHDOG_S)
-        assert result == {"prometheus": True, "postgres": False, "jsonl": True}
-        assert await db.inserts_waiting_on_a_lock() == 1
+        result = await _answer_while_held(recorder, 1)
+        assert result["prometheus"] is True and result["postgres"] is False
+        await _eventually(lambda: db.waiting_inserts_are(1), "the insert waits on the lock")
 
+    # The JSONL line was not held: it lands whether or not it was confirmed within the budget.
     await _settled(recorder, "postgres")
+    await _settled(recorder, "jsonl")
     assert await db.requests() == ["request-0", "request-1"]
+    assert _lines(tmp_path) == ["request-0", "request-1"]
 
 
 async def test_a_write_that_gives_up_on_a_full_pool_after_the_answer_inserts_nothing(
@@ -355,7 +402,7 @@ async def test_a_write_that_gives_up_on_a_full_pool_after_the_answer_inserts_not
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(recorder_module, "PG_ACQUIRE_TIMEOUT_S", 0.6)
-    assert (await recorder.record(_call(0)))["postgres"] is True
+    assert (await _unhurried(recorder, budget, 0))["postgres"] is True
     pool = db.pool()
     taken = [await pool.acquire() for _ in range(database._POOL_MAX_SIZE)]
     try:
@@ -371,7 +418,7 @@ async def test_a_write_that_gives_up_on_a_full_pool_after_the_answer_inserts_not
     assert late.startswith("postgres write") and "no free connection" in late
     [unconfirmed] = [m for m in _messages(caplog) if "not confirmed" in m]
     assert _keys([late]) == _keys([unconfirmed])
-    assert (await recorder.record(_call(2)))["postgres"] is True
+    assert (await _unhurried(recorder, budget, 2))["postgres"] is True
     assert await db.requests() == ["request-0", "request-2"]
 
 
@@ -879,18 +926,19 @@ async def test_a_held_jsonl_sink_is_skipped_past_the_cap_and_admitted_again_afte
         for number in range(1, 7):
             results.append(await asyncio.wait_for(recorder.record(_call(number)), _WATCHDOG_S))
             assert len(_writes(recorder, "jsonl")) <= 3
+            # The row is not held, but on a loaded runner it can land after the answer.
+            await _settled(recorder, "postgres")
         skipped = [m for m in _messages(caplog) if "admission is saturated" in m]
         held_fsync.gate.set()
         await _settled(recorder, "jsonl")
-        assert (await recorder.record(_call(7)))["jsonl"] is True
+        assert (await _unhurried(recorder, budget, 7))["jsonl"] is True
 
-    assert [r["postgres"] for r in results] == [True] * 6
     assert [r["jsonl"] for r in results] == [False] * 6
     assert len(skipped) == 1 and skipped[0].startswith("jsonl write skipped")
     [again] = [m for m in _messages(caplog) if "admitted for" in m]
     assert again.startswith("jsonl write admitted") and "after 3 skipped" in again
     assert _lines(tmp_path) == ["request-1", "request-2", "request-3", "request-7"]
-    assert len(await db.requests()) == 7
+    assert await db.requests() == [f"request-{number}" for number in range(1, 8)]
 
 
 async def test_a_held_postgres_sink_is_skipped_past_the_cap_and_admitted_again_after(
@@ -902,20 +950,21 @@ async def test_a_held_postgres_sink_is_skipped_past_the_cap_and_admitted_again_a
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(recorder_module, "MAX_OUTSTANDING_WRITES", 3)
-    assert (await recorder.record(_call(0)))["postgres"] is True
+    assert (await _unhurried(recorder, budget, 0))["postgres"] is True
     results = []
     with caplog.at_level(logging.INFO, logger=recorder_module.logger.name):
         async with db.table_locked():
             for number in range(1, 7):
                 results.append(await asyncio.wait_for(recorder.record(_call(number)), _WATCHDOG_S))
                 assert len(_writes(recorder, "postgres")) <= 3
-            assert await db.inserts_waiting_on_a_lock() == 3
+                # The line is not held, but on a loaded runner it can land after the answer.
+                await _settled(recorder, "jsonl")
+            await _eventually(lambda: db.waiting_inserts_are(3), "three inserts wait on the lock")
         skipped = [m for m in _messages(caplog) if "admission is saturated" in m]
         await _settled(recorder, "postgres")
-        assert (await recorder.record(_call(7)))["postgres"] is True
+        assert (await _unhurried(recorder, budget, 7))["postgres"] is True
 
     assert [r["postgres"] for r in results] == [False] * 6
-    assert [r["jsonl"] for r in results] == [True] * 6
     assert len(skipped) == 1 and skipped[0].startswith("postgres write skipped")
     [again] = [m for m in _messages(caplog) if "admitted for" in m]
     assert again.startswith("postgres write admitted") and "after 3 skipped" in again
@@ -927,7 +976,7 @@ async def test_a_held_postgres_sink_is_skipped_past_the_cap_and_admitted_again_a
         "request-3",
         "request-7",
     ]
-    assert len(_lines(tmp_path)) == 8
+    assert _lines(tmp_path) == [f"request-{number}" for number in range(8)]
 
 
 # ── a loop of its own ─────────────────────────────────────────────────────────────────────

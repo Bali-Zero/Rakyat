@@ -1,5 +1,6 @@
 "use client";
 
+import { formatIDR } from "@balizero/core/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -159,7 +160,7 @@ export function CRMPanel({
                   </div>
                   {p.quoted_price && (
                     <p className="text-[10px] text-[var(--foreground-muted)] mt-1">
-                      Rp {p.quoted_price.toLocaleString()}
+                      {formatIDR(p.quoted_price)}
                     </p>
                   )}
                 </div>

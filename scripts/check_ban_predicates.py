@@ -41,9 +41,9 @@ It runs the predicates that already own this ban:
       ANTHROPIC_AUTH_TOKEN, or auth_token=. RULED 2026-11-01: backend lanes
       never fall back to plan OAuth. Files the committed baseline names are
       tolerated by identity until the headless client landing drains them.
-  P3  detect-secrets, diff-scoped, exactly as .github/workflows/security.yml
-      runs it: scan the target files against a COPY of `.secrets.baseline`,
-      apply the repo's own auto-triage, then fail on any unaudited residue.
+  P3  detect-secrets scans changed files as in detect-secrets.yml. The local
+      check uses a copy of the baseline and invokes its own triage before
+      checking for unaudited results.
 
 P3 does not scan `.secrets.baseline` itself (that exact path only): it is the
 scanner's ledger of hashes, and scanning it made every audit commit need the
@@ -64,7 +64,7 @@ SCOPE, and the two halves differ. The GREP halves judge the ADDED lines of the
 staged diff only: a pre-existing line in a file you touched is not yours to
 answer for, and two such lines live in the workflow this transcribes. The
 SCANNER half judges whole files, because detect-secrets has no line-scoped
-mode and that is also how security.yml runs it — but on the STAGED BLOB, read
+mode and that is also how detect-secrets.yml runs it — but on the STAGED BLOB, read
 out of the index into a temp tree, never on the file as it sits. After
 `git add -p` the working copy holds content this commit does not carry, and
 refusing a commit for a line it does not contain is the over-match that

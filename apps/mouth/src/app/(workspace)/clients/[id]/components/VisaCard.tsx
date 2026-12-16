@@ -70,7 +70,7 @@ export function VisaCard({
   });
 
   // The current visa/KITAS — see pickCurrentVisa.
-  const latestVisa = pickCurrentVisa(documents);
+  const latestVisa = pickCurrentVisa(documents, day);
   const latestVisaFileUrl = latestVisa?.google_drive_file_url;
 
   // Find active visa process
@@ -90,7 +90,7 @@ export function VisaCard({
   const expiryDays = validity?.daysLeft ?? null;
   const share = elapsedShare(latestVisa?.issue_date, visaExpiryDate, day);
   const voidPermits = countVoidPermitsFor(documents, null);
-  const permitName = latestVisa ? permitLine(documents) : null;
+  const permitName = latestVisa ? permitLine(documents, day) : null;
   const address = client.address?.trim();
   const ocrBusy = ocrPolling || isExtracting;
 
@@ -126,6 +126,8 @@ export function VisaCard({
         },
       )) as {
         success: boolean;
+        error?: string;
+        client_updated?: boolean;
         extracted?: {
           expiry_date?: string;
           issue_date?: string;
@@ -140,12 +142,16 @@ export function VisaCard({
           details.push(`Issue: ${response.extracted.issue_date}`);
         if (response.extracted.expiry_date)
           details.push(`Expiry: ${response.extracted.expiry_date}`);
+        if (response.client_updated === false)
+          details.push("saved on this document, client card not changed");
         if (details.length > 0) {
           toast.success("Visa data extracted!", {
             description: details.join(" | "),
           });
         }
         await onRefresh();
+      } else if (!response.success) {
+        toast.error("Dates not read", { description: response.error });
       }
     } catch (err) {
       logger.error("Visa OCR failed", { metadata: { error: String(err) } });
@@ -364,6 +370,11 @@ export function VisaCard({
                 NOT_RECORDED
               )}
             </Fact>
+            {latestVisa.multiple_reentry_expiry && (
+              <Fact label="Multiple re-entry valid until" wide>
+                {formatDate(latestVisa.multiple_reentry_expiry)}
+              </Fact>
+            )}
             {latestVisa.permit_sponsor ? (
               <Fact label="Sponsor" wide>
                 {latestVisa.permit_sponsor}

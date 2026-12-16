@@ -487,10 +487,36 @@ async def test_synthesize_visa_workflow_with_rptka():
     workflow = result["workflow"]
     assert workflow["type"] == "visa_processing"
     assert workflow["id"] == "visa_processing:kitas"
-    # Should have RPTKA, VITAS, Entry, Conversion, MERP steps
+    # Work permit (for work only), visa, entry, KITAS issued at entry, change of status of a visit permit
     assert len(workflow["steps"]) == 5
-    # First step should be IMTA TKA (work permit, formerly RPTKA)
-    assert workflow["steps"][0]["entity_id"] == "imta_tka"
+    assert workflow["steps"][0]["entity_id"] == "work_permit"
+
+
+@pytest.mark.asyncio
+async def test_workflow_first_step_is_the_rptka_approval():
+    """Step 1 of a work KITAS is the RPTKA approval of PP 34/2021 art. 6(1): no IMTA, SPKP or quota
+    (zero hits in PP 34/2021 and Permenaker 8/2021), and no processing time no article states."""
+    state: VisaState = {
+        "query": "KITAS work",
+        "user_context": {},
+        "visa_type": "kitas",
+        "purpose": "work",
+        "requires_rptka": True,
+        "duration_months": 12,
+        "current_entities": [],
+        "visited_entities": set(),
+        "relationship_chains": [],
+        "workflow": None,
+    }
+
+    result = await synthesize_visa_workflow_node(state)
+
+    first = result["workflow"]["steps"][0]
+    action = first["action"].lower()
+    assert "rptka" in action
+    for wrong in ("imta", "spkp", "quota"):
+        assert wrong not in action
+    assert "2-4 weeks" not in str(first["details"])
 
 
 # ============================================================================

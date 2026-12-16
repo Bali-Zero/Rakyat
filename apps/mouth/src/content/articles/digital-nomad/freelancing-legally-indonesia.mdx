@@ -41,7 +41,7 @@ seoTitle: "Freelancing Legally in Indonesia 2026: Complete Guide"
 seoDescription: "Can foreigners freelance in Indonesia legally? Visa options, work permit reality, NPWP tax obligations, and legal structures for remote workers and..."
 aiOptimization:
   primaryQuestion: "Can foreigners freelance legally in Indonesia?"
-  answerSnippet: "Yes, but requires proper structure. Options: set up a PT PMA (foreign-owned company), work through a local company as contractor, or use the digital nomad visa (E33G). Register NPWP for tax compliance. Freelancers earning under IDR 4.8B/year can use PP 55 (0.5% tax). Working without permits risks..."
+  answerSnippet: "Yes, but requires proper structure. Options: set up a PT PMA (foreign-owned company), work through a local company as contractor, or use the digital nomad visa (E33G). Register NPWP for tax compliance. Individuals, PT perorangan and cooperatives with turnover up to IDR 4.8B/year can use PP 55 (0.5% tax); independent professional income is excluded. Working without permits risks..."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -53,7 +53,7 @@ faq:
   - question: "Do I need a company to freelance in Indonesia?"
     answer: "For full legal compliance, yes. Foreigners cannot work as individuals without a work permit. Options include forming a PT PMA ($2,000-5,000 setup), using an employer of record service, or obtaining an E33G digital nomad visa for remote work from foreign clients."
   - question: "What taxes do freelancers pay in Indonesia?"
-    answer: "If using PP 55/2022, pay 0.5% of gross revenue (for income under IDR 4.8B/year). Otherwise, progressive rates of 5-35% apply. Monthly tax installments (PPh 25) are required. Annual SPT 1770 filing due March 31. Foreign-sourced income may qualify for 0% under PMK 18/2021."
+    answer: "If using PP 55/2022, pay 0.5% of gross revenue (individuals, PT perorangan and cooperatives, turnover up to IDR 4.8B/year; independent professional services are excluded; PP 55/2022 as amended by PP 20/2026). Otherwise, progressive rates of 5-35% apply. Monthly tax installments (PPh 25) are required. Annual SPT filing due March 31. Work you do in Indonesia is taxed here even when a foreign client pays you abroad."
   - question: "Can I freelance in Bali on a tourist visa?"
     answer: "Technically no. Working on a tourist visa (B1/B2) or visa-on-arrival is illegal and can result in deportation. Many nomads do it but risk penalties. Legal options: E33G Digital Nomad Visa, B211A Social Visa (gray area), or KITAS through an employer/company."
 contentStructure:
@@ -220,7 +220,7 @@ Many digital nomads freelance while in Indonesia. Here's how to understand the l
 **The risk:**
 
 - Immigration issues (rare)
-- Tax implications if staying 183+ days
+- Tax implications if staying more than 183 days
 - No legal protection for work disputes
 
 </InfoCard>
@@ -243,7 +243,7 @@ The application and the documents around it are part of our visa work. [See our 
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia This Year",
+      label: "Days in Indonesia within 12 Months of Your Arrival",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -252,12 +252,12 @@ The application and the documents around it are part of our visa work. [See our 
     },
     {
       id: "intention",
-      label: "Plan to Stay Long-term?",
+      label: "Do You Live Here, or Are You Here to Reside?",
       type: "select",
       options: [
-        { value: "no", label: "No, temporary only" },
-        { value: "maybe", label: "Maybe, unsure" },
-        { value: "yes", label: "Yes, planning to stay" }
+        { value: "no", label: "No, a temporary stay" },
+        { value: "maybe", label: "I'm not sure" },
+        { value: "yes", label: "Yes" }
       ],
       defaultValue: "maybe"
     }
@@ -269,15 +269,12 @@ The application and the documents around it are part of our visa work. [See our 
     let status = "Non-resident";
     let risk = "Low";
 
-    if (days >= 183) {
+    if (days > 183 || intention === "yes") {
       status = "Likely Tax Resident";
       risk = "High";
-    } else if (days >= 120 && intention === "yes") {
+    } else if (intention === "maybe") {
       status = "Possible Tax Resident";
       risk = "Medium";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Low-Medium";
     }
 
     return {
@@ -292,6 +289,8 @@ The application and the documents around it are part of our visa work. [See our 
 
 }}
 />
+
+The day count is one of three tests. You are also a tax resident with fewer days if you live in Indonesia, or if you are here during the tax year with the intention to reside. A KITAS valid for more than 183 days can prove that intention (PER-23/PJ/2025, art. 4).
 
 ### Tax Rates for Residents
 
@@ -395,7 +394,7 @@ For most freelancers working only with foreign clients, PT PMA is overkill.
 
 For those wanting full legality:
 
-1. **Establish PT PMA** (~3-6 months)
+1. **Establish PT PMA** (4-8 weeks, Bali Zero estimate, excluding bank account and KITAS)
 2. **Get Director KITAS** (through your company)
 3. **Register for taxes** (NPWP, PKP if needed)
 4. **Invoice properly** (Indonesian tax invoices)
@@ -482,7 +481,7 @@ But annual costs are $2-5K+.
 Consider consulting a professional if:
 
 - Indonesian clients want to hire you
-- You're staying 183+ days
+- You're staying more than 183 days
 - You want full legal compliance
 - You're earning significant income
 - You're building a business

@@ -49,6 +49,14 @@
       "reason": "NOT_ASKED"
     },
     "work.employer_country_code": { "status": "KNOWN", "value": "IT" },
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
     "work.employer_is_indonesian_entity": { "status": "KNOWN", "value": true },
     "work.serves_indonesian_clients": { "status": "KNOWN", "value": false },
     "work.indonesia_source_compensation": { "status": "KNOWN", "value": true },

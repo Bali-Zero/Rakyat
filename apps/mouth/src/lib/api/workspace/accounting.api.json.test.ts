@@ -56,6 +56,41 @@ describe("reconciliation lights API", () => {
     expect(urls[2].endsWith("/api/crm/accounting/cashout")).toBe(true);
   });
 
+  it("offset and the two count routes carry the same filters as the lists", async () => {
+    fetchMock.mockImplementation(async () => json(200, { count: 7 }));
+    await accountingApi.getBankTransactions({
+      reconciledStatus: "ignored",
+      period: { since: "2026-11-01" },
+      limit: 5,
+      offset: 5,
+    });
+    await expect(
+      accountingApi.countBankTransactions({
+        reconciledStatus: "ignored",
+        period: { since: "2026-11-01" },
+      }),
+    ).resolves.toBe(7);
+    await accountingApi.getCashout({ limit: 200, offset: 200 });
+    await expect(accountingApi.countCashout({ period: { month: "2026-10-01" } })).resolves.toBe(7);
+    const urls = fetchMock.mock.calls.map(([u]) => String(u));
+    expect(urls[0]).toContain(
+      "bank-transactions?since=2026-11-01&reconciled_status=ignored&limit=5&offset=5",
+    );
+    expect(urls[1]).toContain(
+      "bank-transactions/count?since=2026-11-01&reconciled_status=ignored",
+    );
+    expect(urls[1]).not.toContain("limit=");
+    expect(urls[2]).toContain("cashout?limit=200&offset=200");
+    expect(urls[3]).toContain("cashout/count?month=2026-10-01");
+  });
+
+  it("a count body that is not a count throws", async () => {
+    for (const body of [{}, { count: "7" }, { count: -1 }, [], null]) {
+      fetchMock.mockResolvedValue(json(200, body));
+      await expect(accountingApi.countBankTransactions()).rejects.toThrow();
+    }
+  });
+
   it("linkRecorded POSTs the three ids", async () => {
     fetchMock.mockResolvedValue(
       json(200, {

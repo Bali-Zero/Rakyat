@@ -23,6 +23,7 @@ from backend.services.crm_guardian.base import (
     GuardianRunContext,
     record_event,
 )
+from backend.services.integrations.google_drive_service import _drive_id_segment
 from backend.services.integrations.service_account_drive_service import canonical_folder_lock
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,9 @@ def _drive_create_folder(drive, name: str, parent_id: str) -> dict:
 
 
 def _drive_list_children(drive, folder_id: str) -> list[dict]:
+    # The folder id is written between quotes into the Drive search string
+    # below: checked here, it holds no quote that could end that string.
+    folder_id = _drive_id_segment(folder_id)
     out: list[dict] = []
     page_token = None
     while True:
@@ -155,6 +159,22 @@ def _drive_move_to_dumpster(drive, file_id: str, label: str | None = None) -> di
         )
         .execute()
     )
+
+
+def _satellite_holds_files(drive: Any, folder_id: str) -> bool:
+    """Walk folder_id's whole subtree; True if any file remains or any listing fails."""
+    stack = [folder_id]
+    while stack:
+        fid = stack.pop()
+        try:
+            children = _drive_list_children(drive, fid)
+        except Exception:
+            return True
+        for child in children:
+            if child["mimeType"] != "application/vnd.google-apps.folder":
+                return True
+            stack.append(child["id"])
+    return False
 
 
 def _safe_filename_component(name: str, max_len: int = 60) -> str:
@@ -340,6 +360,7 @@ async def apply_consolidation_for_client(
 
     moved = 0
     errors = 0
+    budget_hit = False
     for op in ops:
         if context.op_count >= context.config.max_ops_per_client:
             await record_event(
@@ -352,6 +373,7 @@ async def apply_consolidation_for_client(
                     notes=f"max_ops_per_client={context.config.max_ops_per_client} reached",
                 ),
             )
+            budget_hit = True
             break
         if dry:
             await record_event(
@@ -409,18 +431,14 @@ async def apply_consolidation_for_client(
                 break
 
     # Move satellite roots to `_DA_TRASHARE_` (soft-delete, bypasses cross-domain trash 403).
-    # The satellite must be already cleared of direct files (subfolders are OK — they go
-    # along with the move and can be cleaned on a second pass).
+    # Only after a complete move pass with no errors, and only when the satellite's whole
+    # subtree holds no files (empty subfolders are OK — they go along with the move).
     trashed = 0
-    if not dry and errors == 0:
+    if not dry and errors == 0 and not budget_hit:
         client_label = f"client{plan_row.get('client_id', '?')}"
         for sat in plan_row["satellites"]:
             try:
-                remaining = _drive_list_children(drive, sat["id"])
-                any_files = any(
-                    c["mimeType"] != "application/vnd.google-apps.folder" for c in remaining
-                )
-                if any_files:
+                if _satellite_holds_files(drive, sat["id"]):
                     await record_event(
                         conn,
                         ev(
@@ -428,7 +446,7 @@ async def apply_consolidation_for_client(
                             target_type="folder",
                             target_id=sat["id"],
                             status="skipped",
-                            notes="satellite still has direct files — not moved to dumpster",
+                            notes="satellite still holds files in its subtree, or could not be listed - not moved to dumpster",
                         ),
                     )
                     continue
@@ -456,6 +474,18 @@ async def apply_consolidation_for_client(
                         error_message=str(exc)[:500],
                     ),
                 )
+    elif not dry and errors == 0 and budget_hit:
+        for sat in plan_row["satellites"]:
+            await record_event(
+                conn,
+                ev(
+                    action=GuardianAction.SKIP,
+                    target_type="folder",
+                    target_id=sat["id"],
+                    status="skipped",
+                    notes="op budget reached - satellite not moved to dumpster",
+                ),
+            )
     elif dry:
         for sat in plan_row["satellites"]:
             await record_event(

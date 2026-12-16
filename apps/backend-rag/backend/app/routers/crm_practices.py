@@ -47,6 +47,7 @@ from backend.app.deps.process_access import (
     process_assignees,
     process_session,
     process_view_grant,
+    require_process_actor,
     require_visible_process,
     visible_process_target,
 )
@@ -64,11 +65,23 @@ from backend.app.utils.service_accounts import (
     normalize_role,
 )
 from backend.core.cache import cached, invalidate_cache
+from backend.services.accounting.practice_payer import corporate_payments
 from backend.services.common.background import spawn
+from backend.services.crm import practice_supporting_documents as supporting
 from backend.services.crm.card_documents import (
     CardDocumentRefused,
     add_card_document,
     card_documents_for_practice,
+)
+from backend.services.crm.client_upload_notice import notify_consultant_of_client_upload
+from backend.services.crm.company_file_reuse import (
+    confirm_company_reuse,
+    decline_company_reuse,
+    reuse_read_with_company,
+)
+from backend.services.crm.company_link_access import (
+    CompanyLinkRefused,
+    require_company_link_right,
 )
 from backend.services.crm.document_requests import (
     DOCUMENT_TYPE_PATTERN,
@@ -83,10 +96,22 @@ from backend.services.crm.document_requests import (
     notify_reviewers_after_commit,
     reopen_request,
 )
+from backend.services.crm.document_reuse import (
+    DocumentReuseRefused,
+    confirm_reuse,
+    decline_reuse,
+)
 from backend.services.crm.entity_search import (
     build_practice_search,
     escape_like,
     smart_search_available,
+)
+from backend.services.crm.period_links import (
+    LinkPeriodRefused,
+    PeriodPlan,
+    claim_plan,
+    plan_opening,
+    replay_periods,
 )
 from backend.services.crm.practice_cases import (
     CaseRefused,
@@ -97,6 +122,13 @@ from backend.services.crm.practice_cases import (
     join_case,
     leave_case,
     lock_practices,
+)
+from backend.services.crm.practice_periods import (
+    PeriodRefused,
+    claim_period,
+    discharge_period,
+    periods_of_practice,
+    release_period,
 )
 from backend.services.crm.practice_situation import answer_situation, situation_for_practice
 from backend.services.crm.practice_state_machine import (
@@ -118,6 +150,8 @@ from backend.services.crm.practice_subject_company import (
     set_subject,
     subject_of_practice,
 )
+from backend.services.crm.practice_type_match import match_terms
+from backend.services.crm.renewal_conflicts import renewal_document_checks
 from backend.services.crm.service_cards import seed_required_documents_from_card
 from backend.services.crm.service_link_openings import (
     counting_openings,
@@ -134,6 +168,7 @@ from backend.services.crm.service_links import (
     leads_to_for_client,
     leads_to_for_practice,
 )
+from backend.services.crm.waits_for import waits_for_practice
 from backend.services.invoicing import InvoiceAutomationService
 from backend.services.invoicing import invoice_company as invoice_company_service
 from backend.services.invoicing.client_email_outcome import (
@@ -166,13 +201,7 @@ router = APIRouter(prefix="/api/crm/practices", tags=["crm-practices"])
 
 # Constants
 MAX_LIMIT = 200
-PRACTICE_CLIENT_CONTACT_FIELDS = (
-    "client_name",
-    "client_email",
-    "client_phone",
-    "client_lead",
-    "client_nationality",
-)
+PRACTICE_CLIENT_NATIONALITY_FIELD = "client_nationality"
 _ANONYMOUS_CALLERS = frozenset({"unknown", "system"})
 PRACTICE_CLEARABLE_FIELDS = {
     "assigned_to",
@@ -264,6 +293,23 @@ async def _resolve_invoice_company_http(
     await verify_client_access(
         client_id, current_user, conn, allow_assigned=True, write=not tax_create
     )
+
+    # Q37: naming an EXISTING invoice company links the client to it, which hands
+    # the caller company edit rights, so the same right as editing the company is
+    # required unless the company is free. The guard runs inside the resolver, only
+    # for a company that already existed; a refusal rolls the whole practice back.
+    async def _link_guard(guard_conn: asyncpg.Connection, existing_company_id: int) -> None:
+        try:
+            await require_company_link_right(
+                guard_conn,
+                existing_company_id,
+                client_id,
+                current_user,
+                door="practice_invoice_company",
+            )
+        except CompanyLinkRefused as exc:
+            raise invoice_company_service.InvoiceCompanyError(403, exc.detail) from exc
+
     try:
         async with conn.transaction():
             return await invoice_company_service.resolve_invoice_company(
@@ -273,6 +319,7 @@ async def _resolve_invoice_company_http(
                 name=name,
                 npwp=npwp,
                 actor=(current_user.get("email") or "system").lower(),
+                link_guard=_link_guard,
             )
     except invoice_company_service.InvoiceCompanyError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -299,9 +346,8 @@ def _practice_ownership_flags(
     reuse THIS helper rather than the other way around.
 
     Returns (user_is_admin, created_by_match, assigned_to_match). Does
-    NOT consider client-level ownership (client.assigned_to) — that is
-    a *view* concession update_practice grants separately for the
-    client-contact-field scrub, never a *write* pathway.
+    NOT consider client-level ownership (client.assigned_to) — that only
+    gates `client_nationality` on `get_practice`, never a *write* pathway.
     """
     user_is_admin = is_crm_admin(current_user)
     peers = caller_pool_peers(current_user)
@@ -329,18 +375,20 @@ def _deny_practice_mutation(practice_id: int, current_user: dict[str, Any], deta
 
 
 @asynccontextmanager
-async def _practice_locked_for_write(
+async def _practice_locked_with_owners(
     conn: asyncpg.Connection,
     practice_id: int,
     current_user: dict[str, Any],
     session_user: dict[str, Any],
     denial_message: str,
-) -> AsyncIterator[asyncpg.Record]:
+) -> AsyncIterator[tuple[asyncpg.Record, list[str] | None]]:
     """One transaction in which the practice is locked BEFORE access is decided.
 
     Visibility and ownership are read on the locked row, so a reassignment committed while the
     request waited for the lock is seen. Yields the locked row; leaving the block commits, an
     exception inside rolls back. Anything that is not a database write belongs after the block.
+    Also yields the caller's assignees as used by the visibility check, for a caller building a
+    viewer in the same transaction.
     """
     async with conn.transaction():
         practice = await conn.fetchrow(
@@ -350,13 +398,29 @@ async def _practice_locked_for_write(
         if not practice:
             raise HTTPException(status_code=404, detail="Practice not found")
 
-        await require_visible_process(conn, practice_id, session_user)
+        owners = await process_assignees(conn, session_user)
+        await require_visible_process(conn, practice_id, session_user, owners=owners)
 
         user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
             current_user, practice.get("created_by"), practice.get("assigned_to")
         )
         if not user_is_admin and not (created_by_match or assigned_to_match):
             _deny_practice_mutation(practice_id, current_user, denial_message)
+        yield practice, owners
+
+
+@asynccontextmanager
+async def _practice_locked_for_write(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    denial_message: str,
+) -> AsyncIterator[asyncpg.Record]:
+    """The same block for a caller that needs only the locked row."""
+    async with _practice_locked_with_owners(
+        conn, practice_id, current_user, session_user, denial_message
+    ) as (practice, _owners):
         yield practice
 
 
@@ -628,6 +692,66 @@ def _require_pph_role(current_user: dict) -> None:
     raise HTTPException(status_code=403, detail="Only the tax team can set PPh on a process")
 
 
+_PRICE_EDIT_FIELDS = ("quoted_price", "discount_amount", "discount_reason", "actual_price")
+_PRICE_LOCKED_STATUSES = frozenset({"sending_invoice", "on_process", "completed"})
+
+
+def _same_price_value(field: str, new: Any, old: Any) -> bool:
+    """A PATCH resending the stored value is not a change; amounts compare as Decimal."""
+    if field == "discount_reason":
+        return (new or "") == (old or "")
+    if new is None or old is None:
+        return new is old
+    return Decimal(new) == Decimal(old)
+
+
+def _price_log_entries(
+    updates: "PracticeUpdate", locked: Any, actor: str, status: str
+) -> list[dict[str, Any]]:
+    """One metadata.price_log entry per price field whose value actually changes."""
+    entries: list[dict[str, Any]] = []
+    for field in _PRICE_EDIT_FIELDS:
+        if field not in updates.model_fields_set:
+            continue
+        new_value = getattr(updates, field)
+        old_value = locked.get(field)
+        if _same_price_value(field, new_value, old_value):
+            continue
+        entries.append(
+            {
+                "field": field,
+                "previous": str(old_value) if old_value is not None else None,
+                "value": str(new_value) if new_value is not None else None,
+                "changed_by": actor,
+                "changed_at": datetime.now(tz=timezone.utc).isoformat(),
+                "status_at_change": status,
+            }
+        )
+    return entries
+
+
+def _refuse_price_edit_after_invoice(updates: "PracticeUpdate", row: Any, current_user: dict) -> None:
+    """From "sending invoice" onward a practice's prices are corrected only by CRM admins.
+
+    "Admin and administration" is the accounting gate ``is_crm_admin``. update_practice
+    calls this twice: on the early read before any work, and again inside the transaction
+    on the FOR UPDATE row, so a concurrent move into a locked status is refused too.
+    A PATCH that resends the stored value is not a change and passes.
+    """
+    if is_crm_admin(current_user):
+        return
+    if normalize_state(row.get("status") or "") not in _PRICE_LOCKED_STATUSES:
+        return
+    for field in _PRICE_EDIT_FIELDS:
+        if field in updates.model_fields_set and not _same_price_value(
+            field, getattr(updates, field), row.get(field)
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="From invoice sending onward only admin and administration can change prices.",
+            )
+
+
 def _pph_log_entry(old: dict | None, new: dict | None, actor: str, event: str) -> dict[str, Any]:
     return {
         "previous": old,
@@ -654,6 +778,9 @@ class PracticeCreate(BaseModel):
     assigned_to: str | None = None  # team member email
     start_date: datetime | None = None
     notes: str | None = None
+    # V8b: service name of a Custom practice (practices.title). Optional here,
+    # required by the Kita form only while the service is `other_custom`.
+    title: str | None = None
     internal_notes: str | None = None
     family_member_id: int | None = (
         None  # If practice is for a specific family member (dependent KITAS etc.)
@@ -669,6 +796,19 @@ class PracticeCreate(BaseModel):
         if self.invoice_company_id is not None and self.invoice_company_name:
             raise ValueError("send invoice_company_id or invoice_company_name, not both")
         return self
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v: str | None) -> str | None:
+        """Trim; blank becomes None; over 120 characters is refused."""
+        if v is None:
+            return None
+        v = v.strip()
+        if not v:
+            return None
+        if len(v) > 120:
+            raise ValueError("title must be at most 120 characters")
+        return v
 
     @field_validator("status")
     @classmethod
@@ -881,7 +1021,12 @@ def _can_import_historical_tax_completion(user: dict) -> bool:
 # ================================================
 
 
-@router.post("/historical-tax-completions", response_model=PracticeResponse, status_code=201)
+@router.post(
+    "/historical-tax-completions",
+    response_model=PracticeResponse,
+    status_code=201,
+    dependencies=[Depends(require_process_actor)],
+)
 async def create_historical_tax_completion(
     completion: HistoricalTaxCompletionCreate,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
@@ -1010,13 +1155,20 @@ def _prepare_practice_create(practice: PracticeCreate, current_user: dict) -> No
 
 
 async def create_practice_on(
-    conn: asyncpg.Connection, practice: PracticeCreate, current_user: dict
+    conn: asyncpg.Connection,
+    practice: PracticeCreate,
+    current_user: dict,
+    *,
+    inherit_assignee: bool = True,
 ) -> dict:
     """Create a practice on a connection the caller owns and return the new row as a dict.
 
     The insert and its siblings run in `conn.transaction()`: a savepoint when the caller is already
     in a transaction, so the caller decides when it commits. Cache invalidation and the kickoff stay
-    with the caller (the route), after the commit."""
+    with the caller (the route), after the commit.
+
+    With inherit_assignee false, practice.assigned_to is stored as given, None included: the duty desk, whose
+    assignee is the proposal's consultant or no one (spec BLOCK-3-TAX 5.7)."""
     _prepare_practice_create(practice, current_user)
     # Extract created_by from current user
     created_by = current_user.get("email", "").lower()
@@ -1077,7 +1229,7 @@ async def create_practice_on(
 
     # Auto-assign: if not explicitly set, inherit from client or use creator
     assigned_to = practice.assigned_to
-    if not assigned_to:
+    if not assigned_to and inherit_assignee:
         client_row = await conn.fetchrow(
             "SELECT assigned_to FROM clients WHERE id = $1",
             practice.client_id,
@@ -1112,6 +1264,9 @@ async def create_practice_on(
     if practice.start_date is not None:
         insert_columns.append("start_date")
         insert_values.append(practice.start_date)
+    if practice.title is not None:
+        insert_columns.append("title")
+        insert_values.append(practice.title)
     if practice.family_member_id is not None:
         insert_columns.append("family_member_id")
         insert_values.append(practice.family_member_id)
@@ -1289,7 +1444,9 @@ async def create_practice_on(
     return new_practice
 
 
-@router.post("/", response_model=PracticeResponse)
+@router.post(
+    "/", response_model=PracticeResponse, dependencies=[Depends(require_process_actor)]
+)
 async def create_practice(
     request: Request,
     practice: PracticeCreate,
@@ -1412,7 +1569,14 @@ async def list_practices(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(process_session),
 ) -> list[Any]:
-    """List practices visible to the authenticated staff member, then apply requested filters."""
+    """List practices visible to the authenticated staff member, then apply requested filters.
+
+    Whoever can see a practice receives the client's name, e-mail, phone and
+    lead, in the list and in the detail (decision 2026-12-15, whoever works
+    the practice must be able to contact the client). The client's nationality
+    is in the detail only, and only for the practice's creator, the client's
+    lead and full viewers.
+    """
 
     client_id = resolve_query_param(client_id)
     status = resolve_query_param(status)
@@ -1596,6 +1760,49 @@ async def get_active_practices(
         raise handle_database_error(e)
 
 
+@router.get("/renewals/review")
+async def get_renewal_review(
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict[str, Any]:
+    """Completed immigration practices by review date, independent of activity month."""
+    today = datetime.now(timezone(timedelta(hours=8))).date()  # Bali calendar day
+    through = today + timedelta(days=29)
+    async with db_pool.acquire() as conn:
+        owners = await process_assignees(conn, current_user)
+        conflicts, undated = await renewal_document_checks(
+            conn, current_user, owners, today, through
+        )
+        params = [today, through, sorted(TEAM_ROLES)]
+        query = f"""
+            SELECT p.id AS practice_id, p.next_renewal_date, p.expiry_date,
+                   CASE WHEN p.family_member_id IS NULL THEN c.full_name
+                        ELSE fm.full_name END AS holder,
+                   pt.name AS service,
+                   COALESCE(NULLIF(BTRIM(assignee.name), ''),
+                            NULLIF(split_part(BTRIM(p.assigned_to), '@', 1), '')) AS assignee
+              FROM practices p
+              JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
+              JOIN practice_types pt ON pt.id = p.practice_type_id
+              LEFT JOIN client_family_members fm
+                ON fm.id = p.family_member_id AND fm.client_id = p.client_id
+              {_process_roster_join(3)}
+             WHERE p.status = 'completed'
+               AND pt.category IN ('visa', 'kitas', 'kitap', 'single_entry_visa',
+                                   'multiple_entry_visa', 'visa_extension')
+               AND p.next_renewal_date BETWEEN $1 AND $2
+        """
+        query += assignment_clause(owners, params)
+        rows = await conn.fetch(query + " ORDER BY p.next_renewal_date, p.id", *params)
+    return {
+        "today": today,
+        "through": through,
+        "rows": [dict(row) for row in rows],
+        "document_conflicts": conflicts,
+        "undated_permits": undated,
+    }
+
+
 @router.get("/renewals/upcoming")
 async def get_upcoming_renewals(
     request: Request,
@@ -1661,12 +1868,17 @@ async def get_practice_types_catalog(
         async with db_pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT id, code, name, description, category, base_price,
-                       typical_duration_days
-                FROM practice_types
-                WHERE is_active = true
-                  AND code <> $1
-                ORDER BY category, name
+                SELECT pt.id, pt.code, pt.name, pt.description, pt.category, pt.base_price,
+                       pt.typical_duration_days, card.visa_type_code AS law_code
+                FROM practice_types pt
+                LEFT JOIN LATERAL (
+                    SELECT visa_type_code FROM service_cards
+                    WHERE practice_type_id = pt.id AND active AND stage = 'new'
+                    LIMIT 1
+                ) card ON TRUE
+                WHERE pt.is_active = true
+                  AND pt.code <> $1
+                ORDER BY pt.category, pt.name
                 """,
                 OPEN_INQUIRY_TYPE_CODE,
             )
@@ -1683,6 +1895,7 @@ async def get_practice_types_catalog(
                         "description": row["description"],
                         "base_price": float(row["base_price"]) if row["base_price"] else None,
                         "typical_duration_days": row["typical_duration_days"],
+                        "match_terms": match_terms(row["code"], row["name"], row["law_code"]),
                     }
                 )
 
@@ -1801,7 +2014,14 @@ async def get_practice(
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(process_session),
 ) -> Any:
-    """Get a visible practice and the actions available to this viewer."""
+    """Get a visible practice and the actions available to this viewer.
+
+    Whoever can see a practice receives the client's name, e-mail, phone and
+    lead, in the list and in the detail (decision 2026-12-15, whoever works
+    the practice must be able to contact the client). The client's nationality
+    is in the detail only, and only for the practice's creator, the client's
+    lead and full viewers.
+    """
     try:
         async with db_pool.acquire() as conn:
             owners = await process_assignees(conn, current_user)
@@ -1834,6 +2054,13 @@ async def get_practice(
 
             practice = dict(row)
             practice["status_history"] = await _status_history(conn, practice_id)
+            if is_crm_admin(current_user) and await supporting.available(conn):
+                docs = await supporting.personal_documents(conn, practice_id)
+                practice["beneficiary_documents"] = docs
+                practice["confirmed_company_payments"] = await corporate_payments(
+                    conn, practice, {doc["client_id"] for doc in docs}
+                )
+                practice["can_link_beneficiary_document"] = True
             await _attach_invoice_company_name(conn, practice)
             practice["can_edit_process"] = any(
                 _practice_ownership_flags(
@@ -1846,14 +2073,22 @@ async def get_practice(
                 current_user, practice.get("assigned_to")
             )
             if owners is not None:
-                # Viewing a colleague's practice does not grant their client-contact privileges.
                 caller = (current_user.get("email") or "").strip().lower()
                 if caller not in {
                     (practice.get("created_by") or "").strip().lower(),
                     (practice.get("client_lead") or "").strip().lower(),
                 }:
-                    for field in PRACTICE_CLIENT_CONTACT_FIELDS:
-                        practice.pop(field, None)
+                    practice.pop(PRACTICE_CLIENT_NATIONALITY_FIELD, None)
+            # Display-only. The status editor, payment ledger and bonus workflow
+            # must continue to use the recorded CRM fields.
+            from backend.services.garuda_portal.case_progress import is_garuda_voa, stages_for_cases
+
+            if is_garuda_voa(practice.get("created_by"), practice.get("practice_type_code")):
+                stages = await stages_for_cases(
+                    conn, practice["client_id"], [practice_id], staff=True
+                )
+                if practice_id in stages:
+                    practice["voa_stage"] = stages[practice_id]
             return practice
 
     except HTTPException:
@@ -1896,7 +2131,6 @@ async def update_practice(
             practice_client_visible: bool = True
             practice_created_by: str | None = None
             practice_assigned_to: str | None = None
-            practice_client_lead: str | None = None
             old_discount_amount: Decimal | None = None
             old_metadata: dict | None = None
             old_quoted_price: Decimal | None = None
@@ -1906,7 +2140,8 @@ async def update_practice(
                     f"""
                     SELECT p.status, p.client_id, p.client_visible, p.created_by,
                            p.assigned_to, p.start_date, p.completion_date,
-                           p.discount_amount, p.metadata, p.quoted_price,
+                           p.discount_amount, p.discount_reason, p.metadata, p.quoted_price,
+                           p.actual_price, p.payment_status,
                            c.assigned_to AS client_lead,
                            pt.code AS practice_type_code
                     FROM practices p
@@ -1926,7 +2161,6 @@ async def update_practice(
                     )
                     practice_created_by = old_row.get("created_by", "")
                     practice_assigned_to = old_row.get("assigned_to", "")
-                    practice_client_lead = old_row.get("client_lead", "")
                     old_discount_amount = old_row.get("discount_amount")
                     raw_meta = old_row.get("metadata")
                     if isinstance(raw_meta, str):
@@ -1960,7 +2194,6 @@ async def update_practice(
                         practice_client_visible = True
                         practice_created_by = old_row.get("created_by", "")
                         practice_assigned_to = old_row.get("assigned_to", "")
-                        practice_client_lead = old_row.get("client_lead", "")
                         old_quoted_price = old_row.get("quoted_price")
                         old_practice_type_code = old_row.get("practice_type_code")
                 else:
@@ -1975,9 +2208,6 @@ async def update_practice(
             created_by_match = bool(
                 practice_created_by and practice_created_by.lower() in user_peers
             )
-            client_lead_match = bool(
-                practice_client_lead and practice_client_lead.lower() in user_peers
-            )
             if not user_is_admin:
                 # Check if user is creator or assigned to this practice
                 assigned_to_match = (
@@ -1990,6 +2220,7 @@ async def update_practice(
                     )
             if not user_is_admin and normalize_state(old_status or "") == "completed":
                 _refuse_completed_anchor_edit(updates, old_row)
+            _refuse_price_edit_after_invoice(updates, old_row, current_user)
             pph_touched = "pph" in updates.model_fields_set
             if pph_touched:
                 _require_pph_role(current_user)
@@ -2022,6 +2253,27 @@ async def update_practice(
                         status_code=400,
                         detail=f"Invalid status transition: {e}",
                     ) from e
+
+            # Decision Q36 (be-crm-6c, 2026-12-15): stepping a paid AND invoiced
+            # practice back to Documents is an admin correction. A non-admin's
+            # corrections before payment (unpaid or partial) are unchanged, and so is
+            # the first step from inquiry: a case an admin reopened moves forward.
+            if (
+                updates.status
+                and updates.status != old_status
+                and normalize_state(updates.status) == "waiting_documents"
+                and normalize_state(old_status or "") not in {"waiting_documents", "inquiry"}
+                and not user_is_admin
+                and old_row.get("payment_status") == "paid"
+                and await conn.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                    practice_id,
+                )
+            ):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Only an admin can move a paid and invoiced practice back to Documents.",
+                )
 
             # Build update query dynamically
             update_fields: list[str] = []
@@ -2263,6 +2515,28 @@ async def update_practice(
 
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                price_entries: list[dict[str, Any]] = []
+                if any(field in updates.model_fields_set for field in _PRICE_EDIT_FIELDS):
+                    # Lock the practice row first and re-check on the LOCKED values: a
+                    # concurrent move to sending_invoice (or a concurrent price edit)
+                    # between the early read and this transaction cannot slip through.
+                    locked_price = await conn.fetchrow(
+                        "SELECT status, quoted_price, discount_amount, discount_reason,"
+                        " actual_price FROM practices WHERE id = $1 FOR UPDATE",
+                        practice_id,
+                    )
+                    if locked_price:
+                        _refuse_price_edit_after_invoice(updates, locked_price, current_user)
+                        price_entries = _price_log_entries(
+                            updates,
+                            locked_price,
+                            (
+                                current_user.get("email", "system")
+                                if isinstance(current_user, dict)
+                                else "system"
+                            ).lower(),
+                            normalize_state(locked_price["status"] or ""),
+                        )
                 anchor_gate = not user_is_admin and bool(
                     _COMPLETED_ANCHOR_FIELDS & updates.model_fields_set
                 )
@@ -2366,10 +2640,6 @@ async def update_practice(
                 updated_practice = dict(row)
                 await _attach_invoice_company_name(conn, updated_practice)
                 response_practice = dict(updated_practice)
-                can_view_client_details = user_is_admin or created_by_match or client_lead_match
-                if not can_view_client_details:
-                    for field in PRACTICE_CLIENT_CONTACT_FIELDS:
-                        response_practice.pop(field, None)
                 response_practice["status_history"] = await _status_history(conn, practice_id)
 
                 # Discount audit log (owner decision Q3=c, 2026-05-06): append an
@@ -2434,6 +2704,29 @@ async def update_practice(
                         practice_id,
                         type(audit_exc).__name__,
                     )
+
+                # Price audit log (owner decision Q22, 2026-12-15): append in SQL on top of
+                # whatever metadata holds now (including a discount_log write just above),
+                # in the same transaction and with no try/except — a price never changes
+                # without its history row. Pass the list directly: the pool's jsonb codec
+                # encodes once; json.dumps here would store a JSONB string scalar.
+                if price_entries:
+                    logged_row = await conn.fetchrow(
+                        """
+                        UPDATE practices SET metadata = jsonb_set(
+                            CASE WHEN jsonb_typeof(metadata) = 'object'
+                                THEN metadata ELSE '{}'::jsonb END,
+                            '{price_log}',
+                            CASE WHEN jsonb_typeof(metadata->'price_log') = 'array'
+                                THEN metadata->'price_log' ELSE '[]'::jsonb END || $1::jsonb)
+                        WHERE id = $2 RETURNING metadata
+                        """,
+                        price_entries,
+                        practice_id,
+                    )
+                    if logged_row is not None:
+                        updated_practice["metadata"] = logged_row["metadata"]
+                        response_practice["metadata"] = logged_row["metadata"]
 
                 # Create timeline event for client-visible status changes (optional)
                 if (
@@ -2519,12 +2812,18 @@ async def update_practice(
                         practice_id,
                     )
 
-            # Notify client via portal about status change
+            # Notify client via portal about status change. A practice hidden from
+            # the client (client_visible = false; NULL counts as visible, like the
+            # portal predicate) must not message the client either.
+            visible_now = updated_practice.get("client_visible")
+            if visible_now is None:
+                visible_now = practice_client_visible
             if (
                 updates.status is not None
                 and old_status is not None
                 and updates.status != old_status
                 and practice_client_id is not None
+                and visible_now
             ):
                 try:
                     from backend.services.portal.portal_notification_service import (
@@ -2565,15 +2864,37 @@ async def update_practice(
 
             # 🚀 Invoice Automation: Trigger when status changes to 'sending_invoice'
             if updates.status == "sending_invoice" and old_status != "sending_invoice":
-                invoice_service = InvoiceAutomationService(db_pool)
-                # Run in background to not block the response
-                spawn(
-                    invoice_service.trigger_on_sending_invoice(
-                        practice_id=practice_id,
-                        triggered_by=user_email,
-                    ),
+                # Decision Q21 (be-crm-6, 2026-12-15): a practice moved BACK from on_process
+                # does not send its invoice again when it is already paid or an invoice
+                # exists. The move itself succeeds. Decision Q36 (be-crm-6c, 2026-12-15):
+                # from waiting_documents the automation stays silent only when the practice
+                # is BOTH paid and invoiced — the step back was an admin correction and the
+                # invoice must not go out again. A paid-but-never-invoiced practice still
+                # gets its first invoice; an unpaid one gets its invoice or a corrected one.
+                already_settled = old_status == "on_process" and (
+                    updated_practice.get("payment_status") == "paid"
+                    or await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                        practice_id,
+                    )
                 )
-                logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
+                if not already_settled and normalize_state(old_status or "") == "waiting_documents":
+                    already_settled = updated_practice.get(
+                        "payment_status"
+                    ) == "paid" and await conn.fetchval(
+                        "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)",
+                        practice_id,
+                    )
+                if not already_settled:
+                    invoice_service = InvoiceAutomationService(db_pool)
+                    # Run in background to not block the response
+                    spawn(
+                        invoice_service.run_automatic_invoice(
+                            practice_id=practice_id,
+                            triggered_by=user_email,
+                        ),
+                    )
+                    logger.info("🚀 Invoice automation triggered for practice %s", practice_id)
 
             # NOTE: on_process automation handled by PracticeStatusListener (M5)
             # via PG NOTIFY trigger — no need to duplicate here.
@@ -2614,36 +2935,50 @@ async def delete_practice(
         user_email = current_user.get("email", "").lower()
 
         async with db_pool.acquire() as conn:
-            # Fetch practice to check ownership
-            practice_row = await conn.fetchrow(
-                """
-                SELECT created_by, assigned_to
-                FROM practices
-                WHERE id = $1
-                """,
-                practice_id,
-            )
-
-            if not practice_row:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            # RBAC: Check ownership or admin status
-            user_is_admin = is_crm_admin(current_user)
-            if not user_is_admin:
-                created_by = (practice_row.get("created_by") or "").lower()
-                assigned_to = (practice_row.get("assigned_to") or "").lower()
-                peers = caller_pool_peers(current_user)
-                created_by_match = created_by in peers
-                assigned_to_match = assigned_to in peers
-                if not (created_by_match or assigned_to_match):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="You don't have permission to delete this practice",
-                    )
-
-            # Soft delete - mark as cancelled; the status change and its activity row stand or fall together
+            # The read, the checks and the write stand or fall in one transaction;
+            # the locked row is what the ownership check and the state machine judge.
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                practice_row = await conn.fetchrow(
+                    """
+                    SELECT created_by, assigned_to, status
+                    FROM practices
+                    WHERE id = $1
+                    FOR UPDATE
+                    """,
+                    practice_id,
+                )
+
+                if not practice_row:
+                    raise HTTPException(status_code=404, detail="Practice not found")
+
+                # RBAC: Check ownership or admin status
+                user_is_admin = is_crm_admin(current_user)
+                if not user_is_admin:
+                    created_by = (practice_row.get("created_by") or "").lower()
+                    assigned_to = (practice_row.get("assigned_to") or "").lower()
+                    peers = caller_pool_peers(current_user)
+                    created_by_match = created_by in peers
+                    assigned_to_match = assigned_to in peers
+                    if not (created_by_match or assigned_to_match):
+                        raise HTTPException(
+                            status_code=403,
+                            detail="You don't have permission to delete this practice",
+                        )
+
+                # Deleting is cancelling: the state machine decides exactly as on PATCH.
+                old = normalize_state(practice_row.get("status") or "")
+                if old == "cancelled":
+                    return {"success": True, "message": "Practice marked as cancelled"}
+                try:
+                    validate_transition(old, "cancelled", current_user)
+                except InvalidTransitionError as e:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Invalid status transition: {e}",
+                    ) from e
+
+                # Soft delete - mark as cancelled; the status change and its activity row stand or fall together
                 row = await conn.fetchrow(
                     """
                     UPDATE practices
@@ -2676,6 +3011,7 @@ async def delete_practice(
                 practice_id=practice_id,
             )
             await invalidate_cache("zantara:crm_practices_stats:*")
+            await invalidate_cache(f"zantara:{REVENUE_GROWTH_CACHE_NAMESPACE}:*")
             await invalidate_cache("zantara:crm_clients_stats:*")
             return {"success": True, "message": "Practice marked as cancelled"}
 
@@ -2683,6 +3019,49 @@ async def delete_practice(
         raise
     except Exception as e:
         raise handle_database_error(e)
+
+
+class BeneficiaryDocumentLink(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    client_id: int = Field(gt=0, le=MAX_PRACTICE_ID)
+    document_id: int = Field(gt=0, le=MAX_PRACTICE_ID)
+
+
+@router.post("/{practice_id}/beneficiary-documents", dependencies=[Depends(visible_process_target)])
+async def link_beneficiary_document(
+    body: BeneficiaryDocumentLink,
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict:
+    """Attest a supporting document without changing the holder, billing or delivery."""
+    if not is_crm_admin(current_user):
+        raise HTTPException(status_code=403, detail="Admin review required")
+    async with db_pool.acquire() as conn:
+        await verify_client_access(body.client_id, current_user, conn, write=True)
+        if not await supporting.available(conn):
+            raise HTTPException(status_code=503, detail="Beneficiary linking is not ready")
+        await supporting.link_personal_document(
+            conn, practice_id, body.client_id, body.document_id, current_user["email"]
+        )
+    return {"document_id": body.document_id, "client_id": body.client_id, "practice_id": practice_id}
+
+
+@router.post("/{practice_id}/beneficiary-documents/{document_id}/withdraw", dependencies=[Depends(visible_process_target)])
+async def withdraw_beneficiary_document(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(process_session),
+) -> dict:
+    """Withdraw this case's attestation while preserving the original personal file."""
+    if not is_crm_admin(current_user):
+        raise HTTPException(status_code=403, detail="Admin review required")
+    async with db_pool.acquire() as conn:
+        if not await supporting.available(conn):
+            raise HTTPException(status_code=503, detail="Beneficiary linking is not ready")
+        await supporting.withdraw_link(conn, practice_id, document_id, current_user["email"])
+    return {"practice_id": practice_id, "document_id": document_id}
 
 
 @router.post("/{practice_id}/documents/add", dependencies=[Depends(visible_process_target)])
@@ -2819,7 +3198,15 @@ async def _scoped_practices_stats(
                     SUM(CASE WHEN payment_status = 'paid' THEN actual_price ELSE 0 END) as paid_revenue,
                     SUM(CASE WHEN payment_status IN ('unpaid', 'partial') THEN actual_price - COALESCE(paid_amount, 0) ELSE 0 END) as outstanding_revenue
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
+                """,
+                *rbac_params,
+            )
+            collected_on_cancelled_row = await conn.fetchrow(
+                f"""
+                SELECT COALESCE(SUM(COALESCE(paid_amount, 0)), 0) as collected_on_cancelled
+                FROM practices
+                WHERE status = 'cancelled'{rbac_where}
                 """,
                 *rbac_params,
             )
@@ -2837,6 +3224,11 @@ async def _scoped_practices_stats(
             by_status = {row["status"]: row["count"] for row in by_status_rows}
             by_type = [dict(row) for row in by_type_rows]
             revenue = dict(revenue_row) if revenue_row else {}
+            revenue["collected_on_cancelled"] = (
+                collected_on_cancelled_row["collected_on_cancelled"]
+                if collected_on_cancelled_row
+                else 0
+            )
             active_count = active_row["count"] if active_row else 0
 
             return {
@@ -2904,7 +3296,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                 f"""
                 SELECT {revenue_select}
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${cur_start_idx}
                   AND created_at < ${cur_end_idx}
                 """,
@@ -2920,7 +3312,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                 f"""
                 SELECT {revenue_select}
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${prev_start_idx}
                   AND created_at < ${prev_end_idx}
                 """,
@@ -2937,7 +3329,7 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
                     date_trunc('month', created_at) AS month,
                     SUM(actual_price) AS total_revenue
                 FROM practices
-                WHERE actual_price IS NOT NULL{rbac_where}
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'{rbac_where}
                   AND created_at >= ${bd_start_idx}
                 GROUP BY date_trunc('month', created_at)
                 ORDER BY month ASC
@@ -3649,7 +4041,8 @@ async def _lock_for_case_write(
     if not practice:
         raise HTTPException(status_code=404, detail="Practice not found")
 
-    await require_visible_process(conn, practice_id, session_user)
+    owners = await process_assignees(conn, session_user)
+    await require_visible_process(conn, practice_id, session_user, owners=owners)
 
     user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
         current_user, practice.get("created_by"), practice.get("assigned_to")
@@ -3660,7 +4053,7 @@ async def _lock_for_case_write(
             current_user,
             "You don't have permission to change the case of this practice",
         )
-    return _case_viewer(await process_assignees(conn, session_user), current_user)
+    return _case_viewer(owners, current_user)
 
 
 @router.get("/{practice_id}/case", dependencies=[Depends(visible_process_target)])
@@ -3674,8 +4067,9 @@ async def get_practice_case(
     caller may not see are neither listed nor counted."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, session_user)
-            viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
+            viewer = _case_viewer(owners, current_user)
             result = await case_of_practice(conn, practice_id, viewer)
             if result is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
@@ -3817,6 +4211,7 @@ async def _lock_for_subject_write(
     practice_id: int,
     current_user: dict[str, Any],
     session_user: dict[str, Any],
+    what: str = "the subject company of this practice",
 ) -> None:
     """Lock the practice, then decide on the locked row: visibility asked again, then admin,
     creator or assignee of the practice in the path."""
@@ -3833,7 +4228,7 @@ async def _lock_for_subject_write(
         _deny_practice_mutation(
             practice_id,
             current_user,
-            "You don't have permission to change the subject company of this practice",
+            f"You don't have permission to change {what}",
         )
 
 
@@ -3912,6 +4307,192 @@ async def delete_practice_subject_company(
         raise handle_database_error(e)
 
 
+PERIOD_KEY = r"^([0-9]{4}-(0[1-9]|1[0-2])|[0-9]{4}-Q[1-4]|FY[0-9]{4})$"
+
+
+class PracticePeriodClaim(BaseModel):
+    """One duty and one period, and the company when the practice has no subject yet."""
+
+    model_config = {"extra": "forbid"}
+
+    duty_key: Annotated[str, Field(strict=True, min_length=1, max_length=40)]
+    period_key: Annotated[str, Field(strict=True, pattern=PERIOD_KEY)]
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None = None
+
+    @field_validator("duty_key")
+    @classmethod
+    def _no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("the duty key cannot contain a NUL character")
+        return value
+
+
+class PracticePeriodDischarge(BaseModel):
+    """The date a round was filed, and the receipts of it."""
+
+    model_config = {"extra": "forbid"}
+
+    discharged_on: date
+    discharge_references: (
+        Annotated[
+            list[Annotated[str, Field(strict=True, min_length=1, max_length=80)]],
+            Field(min_length=1, max_length=20),
+        ]
+        | None
+    ) = None
+
+    @field_validator("discharge_references")
+    @classmethod
+    def _no_blank_receipt(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and any(not item.strip() for item in value):
+            raise ValueError("a receipt cannot be blank")
+        if value is not None and any("\x00" in item for item in value):
+            raise ValueError("a receipt cannot contain a NUL character")
+        return value
+
+
+def _period_http_error(refused: PeriodRefused) -> HTTPException:
+    if refused.code == "practice_not_found":
+        return HTTPException(status_code=404, detail="Practice not found")
+    if refused.code == "claim_not_found":
+        return HTTPException(status_code=404, detail="Claim not found")
+    detail: dict[str, Any] = {"code": refused.code, "message": refused.message}
+    if refused.holder is not None:
+        detail["holder"] = refused.holder
+    return HTTPException(status_code=409, detail=detail)
+
+
+_PERIODS_WHAT = "the periods of this practice"
+CLAIM_ID_MAX = 9_223_372_036_854_775_807
+
+
+@router.get("/{practice_id}/periods", dependencies=[Depends(visible_process_target)])
+async def get_practice_periods(
+    practice_id: int = Path(..., gt=0),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The tax or reporting periods the practice discharges, and the duties its type can claim."""
+    try:
+        async with db_pool.acquire() as conn:
+            await require_visible_process(conn, practice_id, session_user)
+            result = await periods_of_practice(conn, practice_id)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to get the practice periods: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.put("/{practice_id}/periods", dependencies=[Depends(visible_process_target)])
+async def put_practice_period(
+    practice_id: int = Path(..., gt=0),
+    payload: PracticePeriodClaim = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Make the practice the holder of one company's duty for one period (admin, creator or
+    assignee). Saying it again changes nothing; another practice holding it is a 409 naming that
+    practice when the caller may see it."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(
+                    conn, practice_id, current_user, session_user, _PERIODS_WHAT
+                )
+                viewer = _case_viewer(await process_assignees(conn, session_user), current_user)
+                try:
+                    result = await claim_period(
+                        conn,
+                        practice_id,
+                        payload.duty_key,
+                        payload.period_key,
+                        actor,
+                        company_id=payload.company_id,
+                        viewer=viewer,
+                    )
+                except PeriodRefused as refused:
+                    raise _period_http_error(refused) from refused
+        logger.info("Practice %s claimed a period", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to claim a practice period: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.delete("/{practice_id}/periods/{claim_id}", dependencies=[Depends(visible_process_target)])
+async def delete_practice_period(
+    practice_id: int = Path(..., gt=0),
+    claim_id: int = Path(..., gt=0, le=CLAIM_ID_MAX),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Give a period up (admin, creator or assignee); the claim stays as history."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(
+                    conn, practice_id, current_user, session_user, _PERIODS_WHAT
+                )
+                try:
+                    result = await release_period(conn, practice_id, claim_id)
+                except PeriodRefused as refused:
+                    raise _period_http_error(refused) from refused
+        logger.info("Practice %s released a period", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to release a practice period: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.patch("/{practice_id}/periods/{claim_id}", dependencies=[Depends(visible_process_target)])
+async def patch_practice_period(
+    practice_id: int = Path(..., gt=0),
+    claim_id: int = Path(..., gt=0, le=CLAIM_ID_MAX),
+    payload: PracticePeriodDischarge = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Mark the round filed, with the date and the receipts (admin, creator or assignee); allowed
+    after the work is completed."""
+    actor = current_user.get("email", "system")
+    try:
+        async with db_pool.acquire() as conn:
+            async with conn.transaction():
+                await _lock_for_subject_write(
+                    conn, practice_id, current_user, session_user, _PERIODS_WHAT
+                )
+                try:
+                    result = await discharge_period(
+                        conn,
+                        practice_id,
+                        claim_id,
+                        payload.discharged_on,
+                        payload.discharge_references,
+                        actor,
+                    )
+                except PeriodRefused as refused:
+                    raise _period_http_error(refused) from refused
+        logger.info("Practice %s marked a period as filed", practice_id)
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to mark a practice period as filed: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
 @router.get("/leads-to/by-client/{client_id}")
 async def get_client_leads_to(
     client_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
@@ -3954,12 +4535,13 @@ async def get_practice_leads_to(
     still leads)."""
     try:
         async with db_pool.acquire() as conn:
-            await require_visible_process(conn, practice_id, session_user)
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
             leads_to = await leads_to_for_practice(
                 conn,
                 practice_id,
                 can_act=_may_decide_on(current_user),
-                viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                viewer=_case_viewer(owners, current_user),
             )
             if leads_to is None:
                 raise HTTPException(status_code=404, detail="Practice not found")
@@ -4020,9 +4602,9 @@ async def put_practice_link_decision(
     read, computed in the same transaction."""
     try:
         async with db_pool.acquire() as conn:
-            async with _practice_locked_for_write(
+            async with _practice_locked_with_owners(
                 conn, practice_id, current_user, session_user, DECISION_DENIAL
-            ):
+            ) as (_practice, owners):
                 try:
                     await decide_link(
                         conn,
@@ -4045,7 +4627,7 @@ async def put_practice_link_decision(
                     conn,
                     practice_id,
                     can_act=_may_decide_on(current_user),
-                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                    viewer=_case_viewer(owners, current_user),
                 )
     except HTTPException:
         raise
@@ -4068,15 +4650,15 @@ async def delete_practice_link_decision(
     or for a link that is no longer listed. Answers with the read."""
     try:
         async with db_pool.acquire() as conn:
-            async with _practice_locked_for_write(
+            async with _practice_locked_with_owners(
                 conn, practice_id, current_user, session_user, DECISION_DENIAL
-            ):
+            ) as (_practice, owners):
                 await clear_decision(conn, practice_id, link_id)
                 return await leads_to_for_practice(
                     conn,
                     practice_id,
                     can_act=_may_decide_on(current_user),
-                    viewer=_case_viewer(await process_assignees(conn, session_user), current_user),
+                    viewer=_case_viewer(owners, current_user),
                 )
     except HTTPException:
         raise
@@ -4092,6 +4674,22 @@ class LinkOpening(BaseModel):
     request_id: UUID
     acknowledged: StrictBool = False
     notify_client: StrictBool = False
+    periods: (
+        Annotated[
+            list[Annotated[str, Field(strict=True, pattern=PERIOD_KEY)]],
+            Field(min_length=1, max_length=8),
+        ]
+        | None
+    ) = None
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None = None
+
+    @model_validator(mode="after")
+    def _periods(self) -> "LinkOpening":
+        if self.periods is not None and len(set(self.periods)) != len(self.periods):
+            raise ValueError("a period is listed twice")
+        if self.company_id is not None and self.periods is None:
+            raise ValueError("company_id is given only with periods")
+        return self
 
 
 OPENING_ATTEMPTS = 3
@@ -4101,8 +4699,10 @@ class _CaseMoved(Exception):
     """The case of the source changed between the first read and the locks: start again."""
 
 
-def _opening_refused(code: str, message: str) -> HTTPException:
-    return HTTPException(status_code=409, detail={"code": code, "message": message})
+def _opening_refused(code: str, message: str, extra: dict[str, Any] | None = None) -> HTTPException:
+    return HTTPException(
+        status_code=409, detail={"code": code, "message": message, **(extra or {})}
+    )
 
 
 async def _opening_already(
@@ -4142,7 +4742,14 @@ async def _open_once(
             raise _opening_refused("request_id_reused", "This request id opened another service.")
         if not await sees_both(conn, viewer, replay["opened_practice_id"], practice_id):
             raise _opening_refused("link_already_opened", "This service is already opened.")
-        return await _opening_already(conn, replay["opened_practice_id"], case_id)
+        answer, _ = await _opening_already(conn, replay["opened_practice_id"], case_id)
+        if payload.periods is not None:
+            answer.update(
+                await replay_periods(
+                    conn, replay["opened_practice_id"], link_id, payload.periods, viewer
+                )
+            )
+        return answer, None
 
     client_id, case_now, members_now = await scope_of(conn, practice_id)
     if case_now != case_id or not members_now <= set(touched):
@@ -4161,7 +4768,7 @@ async def _open_once(
             "client_busy", "The client is being changed by someone else: try again."
         ) from busy
 
-    read = await leads_to_for_practice(conn, practice_id)
+    read = await leads_to_for_practice(conn, practice_id, with_periods=False)
     if read is None:
         raise HTTPException(status_code=404, detail="Practice not found")
     if read["closed"]:
@@ -4182,6 +4789,24 @@ async def _open_once(
         )
     if link["earliest"] and not payload.acknowledged:
         raise _opening_refused("acknowledgement_required", "Confirm the timing before opening it.")
+
+    plan: PeriodPlan | None = None
+    if payload.periods is not None:
+        if link["one_per"] != "period":
+            raise _opening_refused("periods_not_offered", "This service is not kept by period.")
+        try:
+            plan = await plan_opening(
+                conn,
+                practice_id,
+                client_id,
+                link["to"]["key"],
+                payload.practice_type_id,
+                payload.periods,
+                payload.company_id,
+                viewer,
+            )
+        except LinkPeriodRefused as refused:
+            raise _opening_refused(refused.code, refused.message, refused.extra) from refused
 
     if link["one_per"] == "case":
         oldest, may_see = await counting_openings(conn, link_id, practice_id, touched, viewer)
@@ -4222,7 +4847,7 @@ async def _open_once(
         try:
             await join_case(conn, new_id, case_id, actor, viewer)
         except CaseRefused as refused:
-            # A case with no open member the caller can see is finished.
+            # A case with no open member of this client that the caller can see cannot be joined.
             # Open the service outside that case and leave the case as it is.
             if refused.code != "case_not_available":
                 raise _opening_refused(refused.code, refused.message) from refused
@@ -4236,11 +4861,21 @@ async def _open_once(
         except SubjectRefused as refused:
             raise _opening_refused(refused.code, refused.message) from refused
         carried = True
+    claims: dict[str, Any] = {}
+    if plan is not None:
+        try:
+            claimed, already = await claim_plan(conn, new_id, plan, actor, viewer)
+        except LinkPeriodRefused as refused:
+            raise _opening_refused(refused.code, refused.message, refused.extra) from refused
+        claims = {"claimed": claimed, "already_claimed": already}
+        # The subject is the plan's company: carried above, or set by the first claim.
+        carried = True
     answer = {
         "practice_id": new_id,
         "already": False,
         "case": "joined" if joined else "none",
         "subject": "carried" if carried else "none",
+        **claims,
     }
     return answer, (client_id, chosen["code"])
 
@@ -4260,8 +4895,12 @@ async def open_linked_service(
 ) -> dict[str, Any]:
     """Open a linked service from this practice with one click (admin, creator or assignee): a new
     practice of a type of the link's to-group, for the same client and assignee, in the source's case
-    and about its subject company when it has them. A case with no open member is not joined.
-    Two clicks yield one practice.
+    and about its subject company when it has them. A case with no open member of this client that
+    the caller can see is not joined: the service is opened outside it. Two clicks yield one practice.
+
+    On a link kept by period, ``periods`` claims the free ones for the new practice and the answer adds
+    ``claimed`` and ``already_claimed``; when every one is held, nothing is created (409
+    ``periods_already_claimed``). ``company_id`` names the company when the source has none.
 
     Nothing is pushed to the client unless ``notify_client`` is true and this request created the
     practice; the new practice is visible in the client's portal at once, as for every practice.
@@ -4372,6 +5011,246 @@ async def add_document_from_card(
         raise
     except Exception as e:
         logger.error("Failed to add a card document: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+REUSE_DENIAL = "You don't have permission to change documents on this practice"
+
+
+class ReuseDecline(BaseModel):
+    """The source practice whose paper the person does not want for this slot (0: an intake one)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_practice_id: Annotated[int, Field(strict=True, ge=0, le=MAX_PRACTICE_ID)]
+
+
+class ReuseConfirm(ReuseDecline):
+    """The source practice and the file the person saw proposed (null when the source has none)."""
+
+    document_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)] | None
+
+
+class CompanyReuseDecline(BaseModel):
+    """The company paper the person saw offered for this slot, and the company it belongs to."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    company_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+    company_document_id: Annotated[int, Field(strict=True, gt=0, le=MAX_PRACTICE_ID)]
+
+
+def _reuse_http_error(refused: DocumentReuseRefused) -> HTTPException:
+    return HTTPException(
+        status_code=404 if refused.code == "practice_not_found" else 409,
+        detail={"code": refused.code, "message": refused.message},
+    )
+
+
+@router.get("/{practice_id}/reuse-proposals", dependencies=[Depends(visible_process_target)])
+async def get_reuse_proposals(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The papers already verified in the practice's case that could fill its open slots (staff).
+    A source practice the caller may not see is not a source. ``company_proposals`` and
+    ``company_confirmed`` carry the company-file source beside ``proposals``, which is unchanged."""
+    try:
+        async with db_pool.acquire() as conn:
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
+            result = await reuse_read_with_company(conn, practice_id, owners)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to read document reuse proposals: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/reuse-proposals/{document_type}/confirm",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_confirm_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: ReuseConfirm = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person confirms a proposed reuse: the slot becomes verified with the same file.
+
+    The practice is locked first and the proposal is read again under the lock: one that no longer
+    names the source and the file the person saw is a 409 ``proposal_changed``. Answers with the
+    proposals read again."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_with_owners(
+                conn, practice_id, current_user, session_user, REUSE_DENIAL
+            ) as (_practice, owners):
+                try:
+                    return await confirm_reuse(
+                        conn,
+                        practice_id,
+                        document_type,
+                        payload.from_practice_id,
+                        payload.document_id,
+                        owners,
+                        current_user.get("email", "system"),
+                    )
+                except DocumentReuseRefused as refused:
+                    raise _reuse_http_error(refused) from refused
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to confirm document reuse: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/reuse-proposals/{document_type}/decline",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_decline_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: ReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person declines a proposed reuse: that source is not proposed for that slot again. The
+    slot is not touched. Answers with the proposals read again."""
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_with_owners(
+                conn, practice_id, current_user, session_user, REUSE_DENIAL
+            ) as (_practice, owners):
+                try:
+                    return await decline_reuse(
+                        conn,
+                        practice_id,
+                        document_type,
+                        payload.from_practice_id,
+                        owners,
+                        current_user.get("email", "system"),
+                    )
+                except DocumentReuseRefused as refused:
+                    raise _reuse_http_error(refused) from refused
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to decline document reuse: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+async def _company_reuse_write(
+    write: Any,
+    practice_id: int,
+    document_type: str,
+    payload: CompanyReuseDecline,
+    current_user: dict[str, Any],
+    session_user: dict[str, Any],
+    db_pool: asyncpg.Pool,
+) -> dict[str, Any]:
+    try:
+        async with db_pool.acquire() as conn:
+            async with _practice_locked_with_owners(
+                conn, practice_id, current_user, session_user, REUSE_DENIAL
+            ) as (_practice, owners):
+                try:
+                    return await write(
+                        conn,
+                        practice_id,
+                        document_type,
+                        payload.company_id,
+                        payload.company_document_id,
+                        owners,
+                        current_user.get("email", "system"),
+                    )
+                except DocumentReuseRefused as refused:
+                    raise _reuse_http_error(refused) from refused
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to write company document reuse: %s", type(e).__name__)
+        raise handle_database_error(e)
+
+
+@router.post(
+    "/{practice_id}/company-reuse/{document_type}/confirm",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_confirm_company_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: CompanyReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person picks a company paper for a slot: the slot becomes verified, with no file. A paper
+    or company that is no longer offered is a 409 ``proposal_changed``. Answers with the read."""
+    return await _company_reuse_write(
+        confirm_company_reuse,
+        practice_id,
+        document_type,
+        payload,
+        current_user,
+        session_user,
+        db_pool,
+    )
+
+
+@router.post(
+    "/{practice_id}/company-reuse/{document_type}/decline",
+    dependencies=[Depends(visible_process_target)],
+)
+async def post_decline_company_reuse(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    document_type: str = Path(..., min_length=1, max_length=50),
+    payload: CompanyReuseDecline = Body(...),
+    current_user: dict = Depends(get_current_user),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """A person declines a company paper for a slot: it is not offered again. The slot is not
+    touched. Answers with the read."""
+    return await _company_reuse_write(
+        decline_company_reuse,
+        practice_id,
+        document_type,
+        payload,
+        current_user,
+        session_user,
+        db_pool,
+    )
+
+
+@router.get("/{practice_id}/waits-for", dependencies=[Depends(visible_process_target)])
+async def get_waits_for(
+    practice_id: int = Path(..., gt=0, le=MAX_PRACTICE_ID),
+    session_user: dict = Depends(process_session),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """Read the case practices producing this practice's untouched papers."""
+    try:
+        async with db_pool.acquire() as conn:
+            owners = await process_assignees(conn, session_user)
+            await require_visible_process(conn, practice_id, session_user, owners=owners)
+            result = await waits_for_practice(conn, practice_id, owners)
+            if result is None:
+                raise HTTPException(status_code=404, detail="Practice not found")
+            return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("Failed to read waiting practices: %s", type(e).__name__)
         raise handle_database_error(e)
 
 
@@ -4526,7 +5405,9 @@ async def review_document_requests(
         raise handle_database_error(e)
 
 
-@router.post("/document-requests/{request_id}/decision")
+@router.post(
+    "/document-requests/{request_id}/decision", dependencies=[Depends(require_process_actor)]
+)
 async def decide_document_request(
     request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
     payload: DocumentRequestDecision = Body(...),
@@ -4557,7 +5438,9 @@ async def decide_document_request(
         raise handle_database_error(e)
 
 
-@router.post("/document-requests/{request_id}/reopen")
+@router.post(
+    "/document-requests/{request_id}/reopen", dependencies=[Depends(require_process_actor)]
+)
 async def reopen_document_request(
     request_id: int = Path(..., gt=0, le=_BIGINT_MAX),
     current_user: dict = Depends(get_current_user),
@@ -4773,6 +5656,7 @@ async def upload_client_document(
             req_doc = await conn.fetchrow(
                 """
                 SELECT prd.*, p.client_id, c.full_name as client_name,
+                       p.client_visible AS practice_visible, p.status AS practice_status,
                        p.created_by AS practice_created_by,
                        p.assigned_to AS practice_assigned_to
                 FROM practice_required_documents prd
@@ -4784,7 +5668,11 @@ async def upload_client_document(
                 practice_id,
             )
 
-            if not req_doc:
+            # A previously opened My tab can outlive a visibility change.
+            if not req_doc or (
+                req_doc.get("practice_visible") is False
+                and normalize_role(current_user.get("role")) in CLIENT_ROLES
+            ):
                 raise HTTPException(status_code=404, detail="Required document not found")
 
             # Verify client is uploading their own document
@@ -4807,10 +5695,35 @@ async def upload_client_document(
                 if not (user_is_admin or team_owns_practice):
                     _deny_practice_mutation(practice_id, current_user, "Not authorized")
                 await require_visible_process(conn, practice_id, current_user)
+            elif normalize_role(current_user.get("role")) in CLIENT_ROLES:
+                from backend.services.garuda_portal.case_progress import accepts_client_file
+
+                if not await accepts_client_file(
+                    conn, req_doc["client_id"], practice_id, req_doc.get("practice_created_by")
+                ):
+                    raise HTTPException(status_code=409, detail="This case no longer accepts files")
 
         # Champion Round 2 scores uploaded_source='client': only a portal client
         # session uploading for its own practice earns it, never a staff session.
         is_client_upload = owns_client and normalize_role(current_user.get("role")) in CLIENT_ROLES
+
+        if is_client_upload and (
+            req_doc["status"] not in ("pending", "rejected")
+            or req_doc["practice_status"] in ("completed", "cancelled")
+        ):
+            raise HTTPException(status_code=409, detail="This document request is no longer open")
+
+        # Queued before the upload helper adds its OCR task: a response runs its
+        # tasks in order and stops at the first that raises, so the consultant's
+        # email must not wait behind OCR. Tasks run only once the answer is sent,
+        # and the notice reads the slot again when it runs.
+        if is_client_upload:
+            background_tasks.add_task(
+                notify_consultant_of_client_upload,
+                db_pool,
+                practice_id=practice_id,
+                slot_id=request.required_doc_id,
+            )
 
         upload_result = await upload_document_base64(
             client_id=req_doc["client_id"],
@@ -4834,12 +5747,15 @@ async def upload_client_document(
 
         async with db_pool.acquire() as conn:
             # Update required document record
-            await mark_required_slot_uploaded(
+            linked = await mark_required_slot_uploaded(
                 conn,
                 slot_id=request.required_doc_id,
                 document_id=doc_id,
                 notes=request.notes,
+                client_id=req_doc["client_id"] if is_client_upload else None,
             )
+            if not linked:
+                raise HTTPException(status_code=409, detail="Refresh the document request")
 
             logger.info(
                 "Client uploaded document for practice %s",

@@ -216,3 +216,50 @@ def test_fingerprint_judgements_over_a_ledger(tmp_path: Path) -> None:
         )
         == []
     )
+
+
+OLD_URL = "https://www.imigrasi.go.id/wna/daftar-visa-indonesia/D1"
+NEW_URL = "https://www.imigrasi.go.id/id/detail-visa/d1-visa-kunjungan-wisata"
+
+
+def _ledger_at(root: Path, url: str) -> Path:
+    """A judged ledger whose one read of the record is on ``url``."""
+    led = _ledger(root, "base", TEXT, quote=QUOTE)
+    path = led / "r-receipts.jsonl"
+    row = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**row, "canonical_url": url}) + "\n", encoding="utf-8")
+    return led
+
+
+def test_innocence_a_read_on_the_records_own_address_attests_it(tmp_path: Path) -> None:
+    _ledger_at(tmp_path, NEW_URL)
+    portals = [{**PORTALS[0], "canonical_url": NEW_URL}]
+    held = bl.attested_reads(tmp_path, portals)[RID]
+    fresh = _receipt(TEXT, "2026-10-08T10:11:50Z", canonical_url=NEW_URL)
+    row = bl.unchanged_judgement(
+        RID, fresh, TEXT, held, reader="organ-x", judged_at="2026-10-08T10:12:00Z"
+    )
+    assert row is not None and row["semantic_change"] == "none"
+
+
+def test_guilt_a_read_on_another_address_attests_nothing_whatever_its_fingerprint(
+    tmp_path: Path,
+) -> None:
+    _ledger_at(tmp_path, OLD_URL)  # the same text, read on the OLD address
+    portals = [{**PORTALS[0], "canonical_url": NEW_URL}]  # the record has since moved
+    assert bl.attested_reads(tmp_path, portals) == {}
+
+
+def test_guilt_equal_text_on_a_different_address_is_never_a_none_judgement(
+    tmp_path: Path,
+) -> None:
+    _ledger_at(tmp_path, OLD_URL)
+    held = bl.attested_reads(tmp_path, [{**PORTALS[0], "canonical_url": OLD_URL}])[RID]
+    fresh = _receipt(TEXT, "2026-10-08T10:11:50Z", canonical_url=NEW_URL)
+    assert fresh["visible_text_sha256"] == held.fingerprint
+    assert (
+        bl.unchanged_judgement(
+            RID, fresh, TEXT, held, reader="organ-x", judged_at="2026-10-08T10:12:00Z"
+        )
+        is None
+    )

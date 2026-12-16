@@ -4,33 +4,124 @@
  */
 
 export const IGNORE_NOTE =
-  "Moves no money and marks no invoice. It leaves your to-do list with this label. You can put it back from Done today › Linked and ignored.";
+  "Moves no money and marks no invoice. It leaves your to-do list with this label. You can undo it from Done today.";
 
-export const SET_ASIDE_NOTE =
-  "For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can put it back from Done today › Linked and ignored.";
+/** A set-aside transfer is listed in the agent's own tab and nowhere else: the tab is named by its label. */
+export const setAsideNote = (label: string) =>
+  `For a transfer that belongs to the agent's clients. It leaves your daily work and moves no money. You can undo it from the ${label} tab.`;
+
+/** Proofs: attaching is evidence only. The words never say "link", which writes cash-out on this page. */
+export const PROOF_ATTACH_NOTE =
+  "This attaches the proof as evidence. It moves no money and marks nothing paid. You can undo it.";
+export const PROOF_DONE =
+  "Attached. Nothing was marked paid. Undo is under Attached.";
+export const PROOF_BACK =
+  "Taken back. The proof is under Proofs to attach again.";
+export const PROOF_CHANGED =
+  "This proof was just changed by someone else. The page has refreshed it.";
+export const PROOF_NOT_FOUND =
+  "That item could not be found. Reload the page and try again.";
+export const PROOF_NOT_RECEIVED = "Only money received can be chosen here.";
+
+/** The bank transfer search: what was not read, and which bank movements are in Kita. */
+export const PROOF_NOT_READ =
+  "The amount on this proof was not read. Read it on the proof. You can type it in rupiah to search the bank statements in Kita; for a transfer in another currency search without an amount; a cash receipt is attached to the invoice.";
+export const PROOF_NO_FILE =
+  "The file of this proof is not in Kita yet, so its amount cannot be shown.";
+export const PROOF_EMPTY_AMOUNT =
+  "Nothing of this amount in the bank statements in Kita for these days.";
+export const PROOF_EMPTY_DAYS =
+  "Nothing in the bank statements in Kita for these days.";
+export const PROOF_SPAN_LEAD = "Bank movements in Kita, first and last day: ";
+export const PROOF_SPAN_UNKNOWN = "Some statements may not be in Kita.";
+export const PROOF_FIRST_50 =
+  "Only the latest 50 are shown; there may be more in these days. Searching an amount narrows the list.";
+export const PROOF_FIRST_50_OF_AMOUNT =
+  "Only the latest 50 of this amount are shown; there may be more in these days.";
+export const PROOF_CENTS = "Type the amount in whole rupiah.";
+
+/** The sentence for a refused attach or undo, by what the server answered (409, 404, 422), else the generic one. */
+export function proofMessage(err: unknown): string {
+  const status = err as { statusCode?: unknown; status?: unknown } | null;
+  const code = status?.statusCode ?? status?.status;
+  if (code === 409) return PROOF_CHANGED;
+  if (code === 404) return PROOF_NOT_FOUND;
+  if (code === 422) return PROOF_NOT_RECEIVED;
+  return accountingMessage(err);
+}
 
 export const LINK_NOTE =
-  "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can reopen it later.";
+  "Links this transfer to the payment already recorded on the invoice. If the invoice is then fully paid, the case starts. You can undo the link from Done today; a case that has started stays started.";
+
+/**
+ * A link that asks the 'payment received' question (it would start a case waiting for this
+ * payment, and nobody was told of the payment yet), for each answer: Yes starts the case and sends
+ * the emails; No, an old payment, leaves the case waiting, as a confirmation without emails does.
+ */
+export const LINK_STARTS_NOTE =
+  "Links this transfer to the payment already recorded on the invoice. The invoice is then fully paid, so the case waiting for it starts. You can undo the link from Done today; the case stays started.";
+export const LINK_WAITS_NOTE =
+  "Links this transfer to the payment already recorded on the invoice. The case keeps waiting. Choose Yes to start it and send emails now. Accounting can start it later from its page without emailing anyone. You can undo the link from Done today.";
+
+/** After an Undo: a linked, ignored or set-aside transfer taken back to the inbox says TRANSFER_REOPENED; any refused Undo, a confirmation's included, is titled UNDO_FAILED. */
+export const TRANSFER_REOPENED = "Transfer reopened";
+export const UNDO_FAILED = "Undo failed";
 
 export const CONFIRM_EMAIL_NOTE =
-  "The team gets a 'payment received' email, and so does the client if they have an email address on file.";
+  "The team gets a 'payment received' email, and so does the client if they have an email address on file and the case is not hidden from them.";
 
 export const NO_EMAIL_NOTE = "No email will be sent.";
 
+/**
+ * What a confirmation paid in full does to a case waiting for the payment, said for both answers
+ * to the 'payment received' question, which every paid-in-full confirmation asks (a recent
+ * payment starts on Yes, an old one on No): Yes starts the case; No, a payment confirmed without
+ * emails (the request carries `historical`), moves no case (reconcile_service `starts`). The CRM refuses on_process by hand (practice_state_machine
+ * `require_editable_status`), so Yes, the way to start it with this click, is said before it;
+ * the case keeps waiting. Accounting can then start a fully settled case on the case page
+ * without changing any receipt or sending any email. Ordinary edits remain locked.
+ */
+export const CASE_STARTS_NOTE = "A case waiting for this payment starts.";
+export const CASE_STAYS_NOTE =
+  "The case keeps waiting. Choose Yes to start it and send emails now. Accounting can start a fully settled case later from its page without emailing anyone.";
+
+export const oldPaymentEmailQuestion = (day: string) =>
+  `This payment arrived on ${day}. Send the 'payment received' emails?`;
+
+export const SEND_OLD_PAYMENT_EMAILS = "Yes, send them";
+export const SKIP_OLD_PAYMENT_EMAILS = "No, it is an old payment";
+
+/** The same question without the day, as a recent payment (not yet 8 days old) asks it: it starts on Yes. */
+export const PAYMENT_EMAIL_QUESTION = "Send the 'payment received' emails?";
+export const SKIP_PAYMENT_EMAILS = "No, do not send them";
+
 export const CASH_EMAIL_NOTE =
-  "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file. A part payment sends no email.";
+  "If this cash completes the invoice, the team gets a 'payment received' email, and so does the client if they have an email address on file and the case is not hidden from them. A part payment sends no email.";
 
 export const PART_PAYMENT_EMAIL_NOTE =
   "No email yet: the 'payment received' email goes out when the invoice is paid in full.";
-
-export const HISTORICAL_LABEL = "Record without emails (old payments)";
 
 export const GENERIC_ERROR =
   "Something went wrong. Reload the page and try again; if it happens again, tell Zero.";
 
 const ASK_ZERO = "Ask Zero.";
 
+/** Today's text of the refusal of a confirmation whose invoice changed (its code: invoice_changed). */
+const INVOICE_CHANGED_TEXT =
+  /^the invoice balance changed since you opened the list\.$/i;
+
+/**
+ * The notice the page keeps on a transfer whose confirmation was refused because the invoice
+ * changed, once it has asked for the invoices again. It promises nothing about that reading:
+ * if it fails, the panel says so next to it.
+ */
+export const INVOICE_CHANGED_NOTICE =
+  "Another payment or a correction changed this invoice after you opened it, so nothing was recorded. Look at the invoices again and decide.";
+
 const BY_CODE: Record<string, string> = {
+  start_changed:
+    "The case or its payment changed. Reload the page and check the case before starting it.",
+  // Where nothing reads the invoices again (no page around the panel), only a reload does.
   invoice_changed:
     "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
   not_confirmed:
@@ -46,6 +137,8 @@ const BY_CODE: Record<string, string> = {
     "This transfer can't be set aside: only an incoming transfer that is still open or ignored can.",
   not_unmatched:
     "This transfer was already handled. Reload the page to see where it is now.",
+  link_asks_emails:
+    "This link would now start the case. Reload the page to say whether to send the 'payment received' emails.",
   started_case: `This payment started the case and the team is working on it, so it can't be undone here. ${ASK_ZERO}`,
   started_case_moved_on: `This payment started the case and the case has moved on since, so it can't be undone here. ${ASK_ZERO}`,
   not_found:
@@ -71,8 +164,19 @@ const BY_HAND = "Justify it by hand instead.";
 // a code. First match wins; the order matters (specific before broad).
 const BY_TEXT: Array<[RegExp, string]> = [
   [/^type at least 2 characters$/i, "Type at least two characters to search."],
-  [/^type at most 80 characters$/i, "Shorten your search to eighty characters or fewer."],
-  [/^the invoice balance changed since you opened the list\.$/i, BY_CODE.invoice_changed],
+  [
+    /^type at most 80 characters$/i,
+    "Shorten your search to eighty characters or fewer.",
+  ],
+  [INVOICE_CHANGED_TEXT, BY_CODE.invoice_changed],
+  [
+    /^the case or its payment changed\. reload the case\.$/i,
+    BY_CODE.start_changed,
+  ],
+  [
+    /^an identified accountant is required\.$/i,
+    "Sign in with your Accounting account to start this case.",
+  ],
   // undo / reopen
   [/this payment started the case on/i, BY_CODE.started_case],
   [/has a newer confirmation/i, BY_CODE.newer_entry_first],
@@ -85,6 +189,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "Choose one payment to undo, not two. Reload the page and try again.",
   ],
   [/send month or since, not both/i, BY_CODE.bad_request],
+  [
+    /^Choose a day as YYYY-MM-DD\.$|^Choose today or an earlier day\.$/,
+    "That day can't be shown. Pick today or an earlier day.",
+  ],
   [/had a link reopened after this confirmation/i, BY_CODE.link_reopened_since],
   [/has moved on since this confirmation/i, BY_CODE.case_moved_on],
   [/before its undo could be recorded/i, BY_CODE.undo_not_recordable],
@@ -103,13 +211,17 @@ const BY_TEXT: Array<[RegExp, string]> = [
   [/is not unmatched/i, BY_CODE.not_unmatched],
   [
     /is not manual or ignored/i,
-    "This transfer is already back in the inbox. Reload the page to see it.",
+    "This transfer is already back in your to-do list. Reload the page to see it.",
   ],
   [
     /has confirmations: undo its confirmations first/i,
-    "Payments were confirmed on this transfer. Undo those first (Done today), then reopen it.",
+    `Payments were confirmed on this transfer. Undo those first, then try again. They are in Done today: today's under Today, an earlier day's under its day.`,
   ],
   // confirm / link
+  [
+    /this link would start the case: say whether to send/i,
+    BY_CODE.link_asks_emails,
+  ],
   [
     /issued by another company than the owner of the account/i,
     "This invoice belongs to another company than the one whose bank account received the transfer. Pick an invoice of the same company.",
@@ -129,6 +241,45 @@ const BY_TEXT: Array<[RegExp, string]> = [
   [
     /invoice is already paid: this payment would exceed/i,
     "This invoice is already paid, and this transfer would go over its amount. Reload the page and pick another invoice, or leave this transfer for now.",
+  ],
+  // the guards of a confirmation (POST /confirm)
+  [
+    /^A payment without a bank transfer is recorded as a cash receipt\.$/,
+    'A payment that did not come by bank transfer is recorded as cash: use "Record cash receipt".',
+  ],
+  [
+    /^The case is already paid\.$/,
+    "This case is already paid, so nothing was recorded. Reload the page to see where it stands.",
+  ],
+  [
+    /^The amount exceeds the current invoice balance\.$/,
+    "The amount is more than what is still owed on this invoice, so nothing was recorded. Reload the page to see the current balance.",
+  ],
+  [
+    /^The amount to apply must be more than zero\.$/,
+    "The amount to apply must be more than zero. Check the amount you typed.",
+  ],
+  [
+    /^Withholding, fee and price parts cannot be negative\.$/,
+    "Withholding, fee and price parts cannot be below zero. Check the numbers you typed.",
+  ],
+  [
+    /^An amount is larger than the system accepts\.$/,
+    "An amount is far too large to be right. Check the numbers you typed.",
+  ],
+  [
+    /^The payment could not be recorded: check the values entered\.$/,
+    "The payment could not be recorded, so nothing changed. Check the numbers you typed and try again.",
+  ],
+  [/^payment_method must be one of/i, BY_CODE.bad_request],
+  // the export of the cashout sheet
+  [
+    /^Too many rows to export at once \(more than \d+\)\. Nothing was written; export one week at a time\.$/,
+    "There are too many rows to export at once, so nothing was written. Export one week at a time.",
+  ],
+  [
+    /^export has \d+ columns; the clear range supports 1\.\.26$/,
+    "The export could not be prepared, so nothing was written. Try again later; if it keeps failing, report it.",
   ],
   [
     /has only .* left to apply/i,
@@ -215,6 +366,10 @@ const BY_TEXT: Array<[RegExp, string]> = [
     `A PNBP debit without an e-billing code can't be justified together. ${BY_HAND}`,
   ],
   [
+    /tax or customs billing code is not a PNBP/i,
+    `A tax or customs payment is not a PNBP, so it can't be justified together. ${BY_HAND}`,
+  ],
+  [
     /e-billing code on more than one debit/i,
     `The same e-billing code is on more than one debit. ${BY_HAND}`,
   ],
@@ -256,6 +411,18 @@ const BY_TEXT: Array<[RegExp, string]> = [
   [
     /bank statement could not be stored/i,
     "The statement could not be saved. Try again; if it happens again, tell Zero.",
+  ],
+  [
+    /^confirm the BNI IDR account for this statement$/i,
+    "Choose the file again and confirm its BNI account before importing.",
+  ],
+  [
+    /^no unique BNI statement account is available$/i,
+    "We could not identify a single registered BNI account. Upload the BNIdirect Transaction Inquiry PDF with the account number.",
+  ],
+  [
+    /^(invalid|repeated) BNI statement/i,
+    "Check the original BNIdirect Transaction Inquiry CSV for missing or repeated rows. Download it again without editing it, or use the Transaction Inquiry PDF.",
   ],
   [
     /in a different order than the statement already stored/i,
@@ -303,7 +470,15 @@ const BY_TEXT: Array<[RegExp, string]> = [
 
 // Texts the cash receipt already writes in plain words with the next step: shown as they are.
 const AS_WRITTEN =
-  /^(Select an issuing company\.|Enter a positive amount and a receipt date no later than today\.|This receipt reference was already used for a different payment\.|There is no outstanding invoice for this company\. Refresh the invoice list\.|The invoice balance requires review before recording whole rupiah\.|The amount exceeds the current invoice balance\. Refresh the invoice list\.)$/;
+  /^(Select an issuing company\.|Enter a positive amount and a receipt date no later than today\.|This receipt reference was already used for a different payment\.|This receipt was undone\. Enter it again as a new receipt\.|There is no outstanding invoice for this company\. Refresh the invoice list\.|The invoice balance requires review before recording whole rupiah\.|The amount exceeds the current invoice balance\. Refresh the invoice list\.)$/;
+
+/**
+ * A confirmation refused because its invoice changed: exactly when the sentence for the failure
+ * is that refusal's, so the code and today's text are resolved in one place.
+ */
+export function isInvoiceChanged(err: unknown): boolean {
+  return accountingMessage(err) === BY_CODE.invoice_changed;
+}
 
 /**
  * The sentence for a failed accounting call: by its code, else by today's text, else the

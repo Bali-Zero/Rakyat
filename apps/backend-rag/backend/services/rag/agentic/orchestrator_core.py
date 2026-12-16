@@ -19,6 +19,7 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from langsmith import traceable
@@ -1045,7 +1046,7 @@ class OrchestratorCore:
     ) -> CoreResult | None:
         """Route to KGLangGraphOrchestrator when SurfaceRouter decides KG surface.
 
-        Returns CoreResult on KG hit, None to fall through to the standard ReAct loop.
+        Return a graph answer on a hit. A miss continues through document search.
         Failures degrade gracefully (return None) per Symbiosis Law 4.
         """
         if self._surface_router is None or self.kg_langgraph_orchestrator is None:
@@ -1080,15 +1081,35 @@ class OrchestratorCore:
             logger.warning('⚠️ [R5 KG] KGLangGraphOrchestrator.query failed: %s — falling through to ReAct', type(exc).__name__)
             return None
 
-        if not kg_result:
+        # A completed traversal can return a nonempty state with no answer.
+        # Only render a workflow if it actually has actions for the user.
+        if not isinstance(kg_result, dict) or kg_result.get("error"):
             return None
 
         answer_parts: list[str] = []
-        if kg_result.get("workflow"):
-            answer_parts.append(self._format_workflow_for_prompt(kg_result["workflow"]))
-        if kg_result.get("reasoning"):
-            answer_parts.append(str(kg_result["reasoning"]))
-        answer = "\n\n".join(answer_parts) or "Nessuna entità trovata nel Knowledge Graph."
+        workflow = kg_result.get("workflow")
+        steps = workflow.get("steps") if isinstance(workflow, dict) else None
+        if (
+            isinstance(steps, list)
+            and steps
+            and all(
+                isinstance(step, dict)
+                and isinstance(step.get("action"), str)
+                and step["action"].strip()
+                for step in steps
+            )
+        ):
+            try:
+                answer_parts.append(self._format_workflow_for_prompt(workflow))
+            except (AttributeError, TypeError, ValueError):
+                logger.warning("KG workflow could not be rendered, falling back to document search")
+                return None
+        reasoning = kg_result.get("reasoning")
+        if isinstance(reasoning, str) and reasoning.strip():
+            answer_parts.append(reasoning)
+        if not answer_parts:
+            return None
+        answer = "\n\n".join(answer_parts)
 
         sources = [
             {
@@ -1968,6 +1989,9 @@ class OrchestratorCore:
 
             # Build grading context from AgentState
             docs = []
+            document_limit = 2000
+            price_docs = []
+            has_prices = contains_pricing(answer)
             reasoning_steps = []
             sources_list: list[dict[str, Any]] = []
             for step in state.steps:
@@ -1982,13 +2006,15 @@ class OrchestratorCore:
                     # Extract source docs from tool results
                     tool_name = step.action.tool_name if step.action else ""
                     if tool_name == "vector_search" and step.observation:
-                        docs.append(
-                            RetrievedDoc(
-                                content=step.observation[:2000],
-                                score=0.7,
-                                source=tool_name,
-                            ),
+                        doc = RetrievedDoc(
+                            content=step.observation[:document_limit],
+                            score=0.7,
+                            source=tool_name,
                         )
+                        docs.append(doc)
+                        if has_prices:
+                            # Only the local price check sees the original text.
+                            price_docs.append(replace(doc, content=step.observation))
                         sources_list.append(
                             {"source": tool_name, "content": step.observation[:500]}
                         )
@@ -2036,8 +2062,10 @@ class OrchestratorCore:
                         logger.debug('[Grading] LLM hallucination verify failed: %s', type(e).__name__)
 
             # --- Gate 3: Pricing check (strict, only if pricing in answer) ---
-            if contains_pricing(answer):
-                pricing_grade = PricingGrader().grade(ctx)
+            if has_prices:
+                pricing_grade = PricingGrader(document_limit=document_limit).grade(
+                    replace(ctx, retrieved_documents=price_docs)
+                )
                 results["pricing"] = {
                     "decision": pricing_grade.decision.value,
                     "score": pricing_grade.score,

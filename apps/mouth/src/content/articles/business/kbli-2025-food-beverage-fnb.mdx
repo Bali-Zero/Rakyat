@@ -30,7 +30,7 @@ aiGenerated: true
 aiConfidenceScore: 0.91
 aiOptimization:
   primaryQuestion: "What KBLI code do I need for a restaurant or cafe in Bali?"
-  answerSnippet: "Under KBLI 2025, restaurants use code 56101 (low risk, 100% PMA allowed), cafes use 56303, and bars/nightclubs use 56302. All require hygiene sanitation certification (HSP). Bars additionally need an alcohol license (NPBBKC)."
+  answerSnippet: "Under KBLI 2025, restaurants use code 56101 (Medium-High risk above micro scale, 100% PMA allowed), cafes use 56303, bars use 56301 and nightclubs use 56302. All require hygiene sanitation certification (HSP). Bars additionally need an alcohol license (NPBBKC)."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "BPS (Badan Pusat Statistik)"
@@ -38,11 +38,11 @@ aiOptimization:
       name: "PP 28/2025"
 faq:
   - question: "Can foreigners open a restaurant in Bali?"
-    answer: "Yes. KBLI 56101 (Restoran) allows 100% foreign ownership through PT PMA with low risk classification. You need a health hygiene sanitation label (HSP), NIB through OSS, and minimum IDR 10 billion total investment commitment."
+    answer: "Yes. KBLI 56101 (Restoran) allows 100% foreign ownership through PT PMA; its risk classification is Medium-High for small, medium and large businesses (Medium-Low only at micro scale). You need a health hygiene sanitation label (HSP), NIB through OSS, and minimum IDR 10 billion total investment commitment."
   - question: "Do I need an alcohol license for my bar in Bali?"
-    answer: "Yes. Bars (56302) and nightclubs serving alcohol need NPBBKC (alcohol distribution license) covering categories A, B, and C. Bali Zero provides this service: Golongan A only IDR 4,000,000; Golongan B + C only IDR 10,000,000; Golongan A + B + C IDR 12,000,000."
+    answer: "Yes. Bars (56301) and nightclubs (56302) serving alcohol need NPBBKC (alcohol distribution license) covering categories A, B, and C. Bali Zero provides this service: Golongan A only IDR 4,000,000; Golongan B + C only IDR 10,000,000; Golongan A + B + C IDR 12,000,000."
   - question: "What is the difference between KBLI 56101 and 56103?"
-    answer: "KBLI 56101 (Restoran) is low risk with straightforward licensing, while 56103 (Kedai Makanan/Food Stall) is medium risk requiring additional LSPr certification. For most foreign-owned restaurants, 56101 is the correct classification."
+    answer: "KBLI 56101 (Restoran) is Medium-High risk above micro scale (Medium-Low at micro scale) and needs a Sertifikat Standar on top of the NIB, while KBLI 56103 (Food Stall) no longer exists in KBLI 2025: that 2020 activity (food stalls and tents) maps to 56102, the code for non-permanent food structures. For most foreign-owned restaurants in a permanent building, 56101 is the correct classification."
   - question: "How does the investment rule work for F&B chains in Bali?"
     answer: "Under KBLI 2025, F&B investment is calculated per Kabupaten/Kota. You can open multiple outlets in one regency (e.g., South Denpasar) under IDR 10B aggregate. Expanding to a different regency triggers a new threshold."
 contentStructure:
@@ -73,13 +73,13 @@ The following table covers every food and beverage code under KBLI 2025 Division
 
 | Code      | Name (EN)                                                       | Name (ID)                                                   | Risk Level            | PMA (100%)          | Key Licenses         |
 | --------- | --------------------------------------------------------------- | ----------------------------------------------------------- | --------------------- | ------------------- | -------------------- |
-| **56101** | Restaurant                                                      | Restoran                                                    | Rendah (Low)          | Yes                 | HSP, SLHS, NIB       |
-| **56103** | Food Stall                                                      | Kedai Makanan                                               | Sedang (Medium)       | Yes                 | HSP, SLHS, LSPr      |
-| **56109** | Other Restaurants (food court, food truck, bakery with service) | Restoran dan penyediaan makanan keliling lainnya            | Rendah (Low)          | Yes                 | HSP, SLHS, NIB       |
+| **56101** | Restaurant                                                      | Restoran                                                    | Menengah Rendah (micro) / Menengah Tinggi (small and above) | Yes                 | HSP, SLHS, NIB, Sertifikat Standar |
+| **56102** | Food Stall, Food Truck (KBLI 2020: 56103/56104/56109) | Kedai Makanan | Confirm in OSS | Confirm in OSS | HSP; SLHS (Kecil, Kedai Makan) |
+| **56109** | Other Restaurants and Mobile Food (KBLI 2020 code) | Restoran dan penyediaan makanan keliling lainnya            | 56101 (permanent) / 56102 (mobile) | Yes (permanent) / Confirm in OSS (mobile) | — |
 | **56210** | Event Catering                                                  | Jasa Boga Untuk Suatu Event Tertentu                        | Sedang (Medium)       | Not for small scale | HSP, SLHS, LSPr      |
 | **56290** | Period-based Catering                                           | Penyediaan Jasa Boga Periode Tertentu                       | Rendah (Low)          | Yes                 | HSP, SLHS, NIB       |
-| **56301** | Bar                                                             | Bar                                                         | Verify classification | Verify              | NPBBKC, HSP          |
-| **56302** | Nightclub / Disco (primarily serving drinks)                    | Kelab Malam Atau Diskotek Yang Utamanya Menyediakan Minuman | Rendah (Low)          | Yes                 | NPBBKC, HSP, SLHS    |
+| **56301** | Bar                                                             | Bar                                                         | Verify in OSS | Verify              | NPBBKC, HSP          |
+| **56302** | Nightclub / Disco (primarily serving drinks)                    | Kelab Malam Atau Diskotek Yang Utamanya Menyediakan Minuman | Menengah Tinggi (Medium-High)          | Not verified: check OSS                 | NIB, Sertifikat Standar, NPBBKC, HSP, SLHS |
 | **56303** | Cafe / Coffee Shop                                              | Rumah Minum/Kafe                                            | Rendah (Low)          | Yes                 | HSP, SLHS, NIB       |
 | **56305** | Traditional Medicine Shop                                       | Rumah/Kedai Obat Tradisional                                | Rendah (Low)          | Yes                 | HSP, Special permits |
 | **56702** | Warung (Local Eatery)                                           | Warung                                                      | Rendah (Low)          | Yes                 | HSP, SLHS, NIB       |
@@ -92,27 +92,17 @@ The following table covers every food and beverage code under KBLI 2025 Division
 
 ### 56101 — Restoran (Restaurant)
 
-This is the workhorse code for most foreign-owned F&B establishments in Bali. It covers formal restaurants with seated dining, table service, and a fixed menu. The risk classification is **Rendah (Low)**, which means licensing is the most straightforward path available. Foreign ownership through PT PMA is allowed at 100%.
+This is the workhorse code for most foreign-owned F&B establishments in Bali. It covers formal restaurants with seated dining, table service, and a fixed menu. The risk classification is **Menengah Rendah (Medium-Low)** for micro businesses and **Menengah Tinggi (Medium-High)** for small, medium and large businesses, so a Sertifikat Standar is required on top of the NIB (issued via LSPr, with SLHS, at small scale and above). Foreign ownership through PT PMA is allowed at 100%.
 
 If you are opening a sit-down restaurant — whether a beachfront seafood grill in Jimbaran, a fine-dining establishment in Seminyak, or a casual eatery in Canggu — this is almost certainly your code.
 
-### 56103 — Kedai Makanan (Food Stall)
+### 56102 — Kedai Makanan (Food Stall; KBLI 2020 code 56103)
 
-Here is where many operators make their first mistake. A kedai makanan is a smaller-format food establishment — think hawker-style stalls, small shop-house eateries, or counter-service spots. Despite being smaller in scale, this code carries a **Sedang (Medium)** risk classification. That means additional compliance: you will need LSPr certification on top of the standard hygiene requirements.
+KBLI 2020 code 56103 (kedai makanan: hawker-style stalls, small shop-house eateries, counter-service spots) no longer exists in KBLI 2025. That activity maps to 56102, the code for food service at non-permanent premises, which also covers food trucks, street food vendors (keliling) and food stands. For the Kedai Makan scope, the hygiene obligation is the HSP label at micro scale and the SLHS certificate at Kecil scale. For 56102 no foreign-ownership reservation was located, but OSS lists it only at Mikro and Kecil scale, so confirm in OSS whether it will license it for a PT PMA. If your establishment has proper seating, a kitchen, and table service in a permanent building, use 56101 instead.
 
-For foreign investors, 56103 still allows 100% PMA ownership, but the medium-risk classification makes 56101 the better choice for most formal restaurant concepts. If your establishment has proper seating, a kitchen, and table service, use 56101 instead.
+### 56109 — Other Restaurants and Mobile Food Service (KBLI 2020 code)
 
-### 56109 — Other Restaurants and Mobile Food Service
-
-This is the catch-all code for F&B concepts that do not fit neatly into 56101 or 56103. It covers:
-
-- **Food courts** — Multi-vendor dining halls
-- **Food trucks** — Mobile food service operations
-- **Bakeries with dine-in service** — Bakery-cafe hybrids
-- **Other restaurant formats** — Pop-up dining, ghost kitchens with pickup service
-
-Risk classification is **Rendah (Low)** and 100% PMA is allowed. If you are launching a food truck operation or a food court concept in Bali, this is your code.
-
+KBLI 2020 code 56109 (restoran dan penyediaan makanan keliling lainnya) no longer exists in KBLI 2025. Mobile and non-permanent food service — food trucks, pop-up stands, street food vendors (keliling) and food stands — is 56102 in KBLI 2025: confirm PT PMA eligibility in OSS; no risk level is stated here for 56102. Food service in a permanent building is 56101 (Restoran), which is Menengah Rendah (Medium-Low) at micro scale and Menengah Tinggi (Medium-High) from small scale up, with a Sertifikat Standar on top of the NIB, and 100% PMA allowed.
 ### 56210 — Event Catering (Jasa Boga Untuk Suatu Event Tertentu)
 
 Event catering — weddings, corporate functions, private parties — falls under 56210. The risk level is **Sedang (Medium)**, triggering additional licensing requirements including LSPr certification.
@@ -127,13 +117,13 @@ If your business model is B2B meal provision rather than event-by-event catering
 
 ### 56301 — Bar
 
-Code 56301 covers bars as standalone establishments. However, this code carries a classification note: verify the exact risk level and PMA status in the current OSS system, as data sources show inconsistencies in how 56301 is categorized versus 56302. If you are opening a bar, cross-reference both 56301 and 56302 with your licensing consultant before selecting.
+Code 56301 covers bars, including beach clubs that mainly serve drinks. A venue with a dance floor and live music is 56302. Verify the risk level and PMA status of 56301 in OSS before registering.
 
 ### 56302 — Nightclub / Disco (Primarily Serving Drinks)
 
-Nightclubs and discos that primarily serve drinks rather than food fall under 56302. Despite the entertainment-heavy nature of the business, this code is classified as **Rendah (Low)** risk and allows 100% foreign ownership.
+Nightclubs and discos that primarily serve drinks rather than food fall under 56302. This code is classified as **Menengah Tinggi (Medium-High)** risk; its foreign-ownership ceiling is not verified: check OSS.
 
-The catch is not the KBLI code itself — it is the **alcohol license**. Operating under 56302 without an NPBBKC (Nomer Pokok Pengusaha Barang Kena Cukai) is illegal. More on this in the alcohol licensing section below.
+The other point to settle is the **alcohol license**. Operating under 56302 without an NPBBKC (Nomer Pokok Pengusaha Barang Kena Cukai) is illegal. More on this in the alcohol licensing section below.
 
 ### 56303 — Rumah Minum/Kafe (Cafe / Coffee Shop)
 
@@ -153,7 +143,7 @@ The warung — Indonesia's ubiquitous local eatery — has its own dedicated cod
 
 ## Alcohol Licensing: The NPBBKC Requirement
 
-If your business serves alcohol — whether a bar (56301/56302), nightclub (56302), restaurant with a cocktail menu (56101), or even a cafe with beer on tap (56303) — you need to understand the NPBBKC licensing framework.
+If your business serves alcohol — whether a bar (56301), nightclub (56302), restaurant with a cocktail menu (56101), or even a cafe with beer on tap (56303) — you need to understand the NPBBKC licensing framework.
 
 ### What is NPBBKC?
 
@@ -173,13 +163,13 @@ Most bars and nightclubs need all three categories. A restaurant that only serve
 
 Obtaining an NPBBKC independently involves navigating customs and excise (Bea Cukai), local government approvals, and compliance documentation. Bali Zero provides a full-service NPBBKC license covering **Categories A, B, and C**, priced by Golongan: Golongan A only **IDR 4,000,000**; Golongan B + C only **IDR 10,000,000**; Golongan A + B + C **IDR 12,000,000**.
 
-This covers the complete application process, documentation, and liaison with Bea Cukai. The timeline is typically 4-8 weeks depending on the local office workload.
+This covers the complete application process, documentation, and liaison with Bea Cukai. Bea Cukai decides within 3 working days after the business-process presentation is completed; the total time is confirmed in the quote.
 
 ### Who Needs NPBBKC?
 
 | Business Type                         | NPBBKC Required?    | Notes                                      |
 | ------------------------------------- | ------------------- | ------------------------------------------ |
-| Bar (56301/56302)                     | **Yes — mandatory** | Cannot operate legally without it          |
+| Bar (56301)                     | **Yes — mandatory** | Cannot operate legally without it          |
 | Nightclub (56302)                     | **Yes — mandatory** | All three categories typically needed      |
 | Restaurant with alcohol (56101)       | **Yes**             | Even if alcohol is a minor part of revenue |
 | Cafe with beer (56303)                | **Yes**             | Category A at minimum                      |
@@ -212,11 +202,11 @@ Bali Zero provides SLHS certification assistance for **IDR 10,000,000** (third-p
 
 ### Dokumen Penilaian Mandiri (Self-Assessment Document)
 
-Medium-risk F&B businesses (56103 and 56210) are required to submit a self-assessment document through OSS as part of their licensing process. This document details your hygiene protocols, staff training, and food safety management system. Low-risk businesses (56101, 56109, 56290, 56302, 56303, 56702) are exempt from the self-assessment but still need the HSP and SLHS.
+Medium-risk F&B businesses (56210) are required to submit a self-assessment document through OSS as part of their licensing process. This document details your hygiene protocols, staff training, and food safety management system. Low-risk businesses (56290, 56303, 56702) are exempt from the self-assessment but still need the HSP and SLHS.
 
 ### Halal Certification
 
-Since October 2024, Indonesia's halal certification law (UU JPH) requires all food products — including restaurant meals — to carry either a Halal or Non-Halal declaration. For restaurants in Bali serving pork or alcohol, registering as **Non-Halal** is the compliant path.
+Since October 2024, Indonesia's halal certification law (UU JPH) requires the food products of medium and large businesses — including restaurant meals — to carry either a Halal or Non-Halal declaration; for micro and small businesses the phase-in runs until October 17, 2028 (Government Regulation 42/2024 art. 160, as amended by Government Regulation 40/2026). For restaurants in Bali serving pork or alcohol, registering as **Non-Halal** is the compliant path.
 
 Halal certification pricing depends on menu complexity and the certification body used (**price on request — contact Bali Zero**). For most Bali-based F&B businesses serving international cuisine, the Non-Halal declaration is simpler and faster.
 
@@ -257,9 +247,9 @@ For more on how KBLI 2025 impacts Bali business planning broadly, see our guide 
 
 A cafe and a restaurant are different KBLI codes with different tax benchmarks. The DGT's Coretax system compares your reported profit margins against the expected range for your KBLI code. A cafe reporting restaurant-level food costs (higher) or a restaurant reporting cafe-level margins (lower) triggers automated audit flags. Use the code that matches your actual business model.
 
-### Mistake 2: Using 56103 (Food Stall) when 56101 (Restaurant) applies
+### Mistake 2: Using 56102 (Food Stall, KBLI 2020: 56103) when 56101 (Restaurant) applies
 
-If your establishment has formal seating, a full kitchen, and table service, it is a restaurant (56101, low risk), not a food stall (56103, medium risk). Choosing 56103 unnecessarily subjects you to medium-risk compliance requirements, including LSPr certification and self-assessment documentation. There is no advantage to registering under a higher risk classification.
+If your establishment has formal seating, a full kitchen, and table service, it is a restaurant (56101), not a food stall (56103 in KBLI 2020, now 56102). The two codes cover different activities, a permanent restaurant versus a non-permanent food structure, so choose the code by the activity you actually run, not by the licensing burden.
 
 ### Mistake 3: Ignoring the alcohol license
 
@@ -271,7 +261,7 @@ If you provide daily meal boxes to offices or co-working spaces, you are running
 
 ### Mistake 5: Forgetting the Halal/Non-Halal declaration
 
-Since October 2024, this is no longer optional. Every food service business must declare. For Bali-based businesses serving pork, alcohol, or non-halal cuisine, register as Non-Halal. Failure to declare either way is a compliance gap that regulators are increasingly enforcing.
+Since October 2024, this is no longer optional for medium and large food service businesses (micro and small businesses: by October 17, 2028). Every such business must declare. For Bali-based businesses serving pork, alcohol, or non-halal cuisine, register as Non-Halal. Failure to declare either way is a compliance gap that regulators are increasingly enforcing.
 
 ---
 
@@ -279,9 +269,11 @@ Since October 2024, this is no longer optional. Every food service business must
 
 KBLI 2025 assigns every business code a risk level that directly determines your licensing pathway through OSS:
 
-**Rendah (Low Risk):** You receive your NIB and can operate immediately. No additional certification or inspection is required before opening, though you must maintain HSP and SLHS compliance. Codes: 56101, 56109, 56290, 56302, 56303, 56305, 56702.
+**Rendah (Low Risk):** You receive your NIB and can operate immediately. No additional certification or inspection is required before opening, though you must maintain HSP and SLHS compliance. Codes: 56290, 56303, 56305, 56702. KBLI 56101 (Restoran) is not in this group: it is Menengah Rendah (Medium-Low) at micro scale and Menengah Tinggi (Medium-High) from small scale up, always with a Sertifikat Standar on top of the NIB.
 
-**Sedang (Medium Risk):** You receive your NIB but must also complete a self-assessment document (Dokumen Penilaian Mandiri) and obtain LSPr certification before operating. The licensing timeline is longer, and inspections may occur before you open. Codes: 56103, 56210.
+Neither is 56302 (nightclub): it is Menengah Tinggi (Medium-High), with a Sertifikat Standar on top of the NIB.
+
+**Sedang (Medium Risk):** You receive your NIB but must also complete a self-assessment document (Dokumen Penilaian Mandiri) and obtain LSPr certification before operating. The licensing timeline is longer, and inspections may occur before you open. Codes: 56210.
 
 The practical difference is 2-4 weeks of additional processing time and IDR 3-5 million in additional certification costs for medium-risk codes. This is why code selection matters — the wrong classification costs you time and money before you serve your first customer.
 
@@ -310,14 +302,14 @@ Setting up an F&B business in Bali requires navigating multiple agencies, permit
 
 | Service                               | Cost (IDR)            | Timeline   |
 | ------------------------------------- | --------------------- | ---------- |
-| NPBBKC Alcohol License (Golongan A only) | 4,000,000             | 4-8 weeks  |
-| NPBBKC Alcohol License (Golongan B + C only) | 10,000,000            | 4-8 weeks  |
-| NPBBKC Alcohol License (Golongan A + B + C) | 12,000,000            | 4-8 weeks  |
+| NPBBKC Alcohol License (Golongan A only) | 4,000,000             | Confirmed in the quote |
+| NPBBKC Alcohol License (Golongan B + C only) | 10,000,000            | Confirmed in the quote |
+| NPBBKC Alcohol License (Golongan A + B + C) | 12,000,000            | Confirmed in the quote |
 | SLHS (Hygiene Sanitation Certificate) | 10,000,000            | 3-6 weeks  |
 | Halal Certificate                     | On request            | 4-8 weeks  |
 | PIRT (Home Industry Food)             | On request            | 2-4 weeks  |
 | KBLI Code Audit & Migration           | Contact us            | 1-2 weeks  |
-| Full PT PMA Setup (F&B)               | Contact us            | 8-12 weeks |
+| Full PT PMA Setup (F&B)               | Contact us            | 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS) |
 
 Our team handles KBLI code selection, OSS registration, hygiene certification, alcohol licensing, and ongoing compliance monitoring. Every F&B client receives a KBLI audit to ensure the correct code is registered after the June 2026 transition window.
 
@@ -327,8 +319,8 @@ For operators already running a restaurant or cafe, see our detailed guide on [S
 
 ## Key Takeaways
 
-- **Most foreign-owned restaurants should use 56101** (Restoran) — low risk, 100% PMA, simplest licensing path
-- **Cafes are 56303, not 56101** — different code, different tax benchmarks, same low-risk classification
+- **Most foreign-owned restaurants should use 56101** (Restoran) — 100% PMA, Medium-High risk above micro scale (NIB plus Sertifikat Standar)
+- **Cafes are 56303, not 56101** — different code, different tax benchmarks
 - **Bars and nightclubs need NPBBKC** — no exceptions, no grace period
 - **Event catering (56210) restricts small-scale PMA** — consider 56290 (period-based) if your model allows
 - **Investment is per Kabupaten/Kota** — plan your expansion geography before registering

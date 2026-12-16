@@ -55,9 +55,11 @@ import re
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from fractions import Fraction
 from typing import Any
 
 from backend.channels.format import format_rich_text
+from backend.services.integrations.wa_dialogue import followup_language, next_step
 from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
 from backend.services.rag.agentic.query_helpers import detect_query_language
 from backend.utils.message_chunker import chunk_message
@@ -252,7 +254,7 @@ def _safe_abstain_reply(query: str) -> str:
     fluent unsupported claims even when the endpoint correctly labels it
     ``abstain=true``.
     """
-    language = detect_query_language(query)
+    language = followup_language(query) or detect_query_language(query)
     return get_localized_stub("abstain", language)
 
 
@@ -446,37 +448,41 @@ def _canonical_currency(cur: str) -> str:
     return _CURRENCY_MARKERS.get(c, "IDR")
 
 
-def _canonical_value(amount: str, multiplier: str | None) -> int | None:
-    """Integer value of an amount string, multiplier applied. None if unparseable."""
+_Amount = int | Fraction
+
+
+def _canonical_value(amount: str, multiplier: str | None) -> _Amount | None:
+    """Keep decimal places exact, including for the unmarked source tokens.
+
+    A one- or two-digit final group is fractional. Three trailing digits
+    retain the catalogue convention for thousands (e.g. Rp 3.500).
+    """
     s = amount.strip()
-    if not s:
-        return None
-    if multiplier:
-        # A decimal form is allowed before a multiplier ("3,5 juta"); a grouped
-        # form ("3.500 juta") canonicalizes by stripping separators.
-        normalized = s.replace(",", ".")
-        multiplier_value = int(_AMOUNT_MULTIPLIERS[multiplier.lower()])
-        if normalized.count(".") == 1 and len(normalized.split(".")[1]) <= 2:
-            whole, fraction = normalized.split(".")
-            if not whole.isdigit() or not fraction.isdigit():
-                return None
-            return (
-                int(whole) * multiplier_value
-                + int(fraction) * multiplier_value // 10 ** len(fraction)
-            )
-        digits = re.sub(r"[.,]", "", s)
-        if not digits.isdigit():
+    separator = max(s.rfind("."), s.rfind(","))
+    fraction = 0
+    if separator >= 0 and len(s) - separator in (2, 3):
+        s, tail = s[:separator], s[separator + 1 :]
+        if not tail.isdecimal():
             return None
-        return int(digits) * multiplier_value
+        fraction = int(tail.ljust(2, "0"))
     digits = re.sub(r"[.,]", "", s)
-    if not digits.isdigit():
+    if not digits.isdecimal():
         return None
-    return int(digits)
+    scale = int(_AMOUNT_MULTIPLIERS[multiplier.lower()]) if multiplier else 1
+    units, cents = divmod((int(digits) * 100 + fraction) * scale, 100)
+    return Fraction(units * 100 + cents, 100) if cents else units
 
 
-def _currency_amounts(text: str) -> list[tuple[str, int]]:
+def _display_value(value: _Amount) -> str:
+    if isinstance(value, int):
+        return str(value)
+    units, cents = divmod(int(value * 100), 100)
+    return f"{units}.{cents:02d}"
+
+
+def _currency_amounts(text: str) -> list[tuple[str, _Amount]]:
     """(currency_family, canonical_value) for every currency-marked amount in text."""
-    out: list[tuple[str, int]] = []
+    out: list[tuple[str, _Amount]] = []
     for m in _CURRENCY_AMOUNT_RE.finditer(text):
         cur = m.group("cur1") or m.group("cur2") or ""
         amt = m.group("amt1") or m.group("amt2") or ""
@@ -541,7 +547,7 @@ def _currency_amounts(text: str) -> list[tuple[str, int]]:
 #   source authorizes, because `price_sources` is a flat sequence of strings
 #   carrying no provenance, no currency family and no semantic role. Closing
 #   that is a data-contract change, not a predicate change.
-def _summable_operands(price_sources: Sequence[str], cur: str) -> set[int]:
+def _summable_operands(price_sources: Sequence[str], cur: str) -> set[_Amount]:
     """Source amounts eligible to be COMPONENTS of a two-part total.
 
     Deliberately much narrower than the membership set the veto uses. Two
@@ -569,7 +575,7 @@ def _summable_operands(price_sources: Sequence[str], cur: str) -> set[int]:
     duty, admin fee) still be a component; being currency-marked is the test
     that does the work the floor was failing to do.
     """
-    operands: set[int] = set()
+    operands: set[_Amount] = set()
     for src in price_sources:
         for family, value in _currency_amounts(src):
             if family == cur and value > 0:
@@ -577,7 +583,7 @@ def _summable_operands(price_sources: Sequence[str], cur: str) -> set[int]:
     return operands
 
 
-def _is_two_component_total(value: int, operands: set[int]) -> bool:
+def _is_two_component_total(value: _Amount, operands: set[_Amount]) -> bool:
     """True when ``value`` is the sum of two DISTINCT same-currency amounts.
 
     Two terms, not three: three let unrelated chunks be laundered into a
@@ -642,7 +648,7 @@ def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> lis
     test_pricing_veto_does_not_distinguish_currency_families so it cannot rot
     into an unexamined assumption.
     """
-    source_values: set[int] = set()
+    source_values: set[_Amount] = set()
     for src in price_sources:
         for _cur, value in _currency_amounts(src):
             source_values.add(value)
@@ -654,7 +660,7 @@ def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> lis
             if value is not None:
                 source_values.add(value)
     offenders: list[str] = []
-    operands_by_family: dict[str, set[int]] = {}
+    operands_by_family: dict[str, set[_Amount]] = {}
     for cur, value in _currency_amounts(text):
         if value < _VETO_FLOORS[cur]:
             continue
@@ -666,7 +672,7 @@ def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> lis
         if cur not in operands_by_family:
             operands_by_family[cur] = _summable_operands(price_sources, cur)
         if not _is_two_component_total(value, operands_by_family[cur]):
-            offenders.append(f"{cur}:{value}")
+            offenders.append(f"{cur}:{_display_value(value)}")
     return offenders
 
 
@@ -792,7 +798,8 @@ async def finalize_wa_answer(
             Gemini leg; on the codex leg the worker builds the same shape from
             the frozen evidence (``answer``, ``abstain``, ``abstain_reason``,
             ``context_length``, ``evidence_score``).
-        query: the customer query (drives stub localization only).
+        query: the same standalone question used for retrieval and support
+            checking. Used for localized replies and optional next steps.
         thread_id: for log lines — this function never touches the DB.
         tell_a_human: REQUIRED one-argument async callable ``(reason)``. The
             pipeline calls it exactly where the pre-extraction code called
@@ -916,7 +923,7 @@ async def finalize_wa_answer(
                         defect_reason=veto[0],
                         defect_message=veto[1],
                     )
-            language = detect_query_language(query)
+            language = followup_language(query) or detect_query_language(query)
             note = get_localized_stub("low_confidence_note", language)
             text = substantive + note
             if len(text) > _WHATSAPP_HARD_SEND_LIMIT:
@@ -970,7 +977,10 @@ async def finalize_wa_answer(
             thread_id,
             data.get("abstain_reason"),
         )
-        answer = _safe_abstain_reply(query)
+        clarification = (
+            next_step(query, uncertain=True) if provider is FinalizeProvider.CODEX else None
+        )
+        answer = clarification or _safe_abstain_reply(query)
         # First cause wins (same rule as every other site): a leak or marker
         # found inside the discarded substantive text is the more specific
         # reason than the generic abstain label.
@@ -1079,6 +1089,24 @@ async def finalize_wa_answer(
             if human_reason is None:
                 human_reason = "workflow_only_output"
             answer = _safe_abstain_reply(query)
+
+    # Offer one short, supported continuation, never another message. Leave
+    # existing questions, escalations, refusals and long answers intact.
+    if (
+        provider is FinalizeProvider.CODEX
+        and not data.get("abstain")
+        and human_reason is None
+        and "?" not in answer
+    ):
+        suggestion = next_step(query, uncertain=False, answer=answer)
+        if suggestion:
+            body, marker, source = answer.partition("📜")
+            if body.strip():
+                candidate = f"{body.rstrip()}\n\n{suggestion}"
+                if marker:
+                    candidate += f"\n\n{marker}{source}"
+                if len(candidate) <= _WHATSAPP_HARD_SEND_LIMIT:
+                    answer = candidate
 
     # Codex-only egress vetoes on the candidate text. Skipped when the text is
     # the static localized stub (human_reason == "rag_abstain" is the only way

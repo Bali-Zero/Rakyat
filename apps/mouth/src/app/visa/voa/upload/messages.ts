@@ -58,7 +58,7 @@ export function messageForUnknownCode(code: string): string {
 }
 
 export const COPY_LOW_CONFIDENCE_INSTRUCTION =
-  "We could read most of your passport, but a few fields need your confirmation. Please check each one below, correcting anything that's wrong, or retake the photo.";
+  "We couldn’t read these fields clearly. Enter them exactly as printed or retake the photo.";
 
 export const COPY_UNREADABLE_INSTRUCTION =
   "We couldn't read this photo. Please retake it: good light, no glare, and the whole biodata page visible in frame.";
@@ -71,8 +71,8 @@ export const FIELD_LABELS: Record<string, string> = {
 };
 
 export const CHECKLIST_ITEMS = [
-  "The photo shows the passport's biodata page (with your photo and details) — not the cover.",
-  "All four corners of the page are visible in the frame.",
-  "The page is flat, in focus, and well lit — no glare or shadow across the text.",
-  "The photo is a JPG, PNG, or WEBP file, under 15 MB.",
+  "Open the passport flat on a plain surface.",
+  "Keep all four corners and the bottom lines in view.",
+  "Check the text is sharp and free of glare.",
+  "Choose a JPG, PNG or WebP file up to 15 MB.",
 ] as const;

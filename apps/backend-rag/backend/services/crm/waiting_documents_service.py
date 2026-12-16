@@ -6,6 +6,7 @@ Handles automated notification when practice status changes to 'waiting_document
 - Sends email to client asking them to upload/send required documents
 """
 
+import html
 import os
 from typing import Any
 
@@ -14,6 +15,7 @@ import asyncpg
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
+from backend.services.crm.automation import hidden_from_client, team_address
 from backend.services.crm.welcome.welcome_templates import PRACTICE_DOCUMENT_CHECKLISTS
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
@@ -78,7 +80,7 @@ class WaitingDocumentsService:
             if not client_data:
                 return {"success": False, "error": "Client not found"}
 
-            team_leader_email = practice_data.get("assigned_to") or practice_data.get("created_by")
+            team_leader_email = team_address(practice_data)
 
             results = {
                 "team_leader_notified": False,
@@ -103,8 +105,13 @@ class WaitingDocumentsService:
             else:
                 logger.warning("No team leader assigned for practice %s", practice_id)
 
-            # Send email to client
-            if client_data.get("email"):
+            # Send email to client (not when the practice is hidden from the client)
+            if hidden_from_client(practice_data):
+                logger.info(
+                    "Document request email skipped for practice %s: hidden from the client",
+                    practice_id,
+                )
+            elif client_data.get("email"):
                 try:
                     await self._send_client_documents_request(
                         client_email=client_data["email"],
@@ -128,7 +135,13 @@ class WaitingDocumentsService:
             await self._log_activity(
                 practice_id=practice_id,
                 triggered_by=triggered_by,
-                description="Waiting documents - notifications sent to team leader and client",
+                description=(
+                    "Waiting documents - "
+                    + ("notification sent" if results["team_leader_notified"] else "nothing sent")
+                    + " to team leader (client not notified: practice hidden from the client)"
+                    if hidden_from_client(practice_data)
+                    else "Waiting documents - notifications sent to team leader and client"
+                ),
             )
 
             logger.info("Waiting documents automation completed for practice %s", practice_id)
@@ -150,17 +163,23 @@ class WaitingDocumentsService:
         practice_data: dict,
     ) -> None:
         """Notify team leader that documents need to be collected from the client."""
-        practice_type = practice_data.get("practice_type_name", "Immigration Service")
+        # the key is present with NULL for a practice with no type: fall back, never escape None
+        practice_type = practice_data.get("practice_type_name") or "Immigration Service"
         practice_id = practice_data["id"]
 
         subject = f"[TEAM] 📋 Documents Needed — {client_name} ({practice_type})"
 
+        client_line = (
+            "The client was NOT notified because the practice is hidden from the client portal."
+            if hidden_from_client(practice_data)
+            else "A request email has already been sent to the client automatically."
+        )
         body_html = team_email_html(
-            title=f"📋 Documents Needed — {client_name}",
-            intro="This practice has moved to the <b>Document Collection</b> phase and needs your attention. A request email has already been sent to the client automatically.",
+            title=f"📋 Documents Needed — {html.escape(client_name)}",
+            intro=f"This practice has moved to the <b>Document Collection</b> phase and needs your attention. {client_line}",
             meta_rows=[
-                ("Client", client_name),
-                ("Service", practice_type),
+                ("Client", html.escape(client_name)),
+                ("Service", html.escape(practice_type)),
                 ("Practice ID", f"#{practice_id}"),
             ],
             body_html=(
@@ -295,7 +314,7 @@ Zantara — Bali Zero Team
             if prebuilt_html:
                 html_body = body
             else:
-                html_body = body.replace("\n", "<br>")
+                html_body = html.escape(body, quote=False).replace("\n", "<br>")
                 if include_logo:
                     html_body = f"{logo_header_html()}{html_body}"
             payload: dict = {"to": to_email, "subject": subject, "body": html_body}

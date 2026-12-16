@@ -7,6 +7,11 @@ import httpx
 # Import del decoratore di audit e metriche (estratto precedentemente)
 from backend.services.integrations.drive.drive_audit import drive_operation
 
+# A file id goes into the path of a Drive URL. Each method that builds one
+# passes the id through this check first, before it asks for a token, and
+# builds the URL from the value the check returned.
+from backend.services.integrations.google_drive_service import _drive_id_segment
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -65,6 +70,11 @@ class DriveOperationsManager:
         """
         Recupera la lista dei file in modo asincrono tramite l'API v3 di Google Drive.
         """
+        # The folder id is written between quotes into the Drive search string
+        # below: checked here, it holds no quote that could end that string
+        # and add a clause of the caller's own.
+        if folder_id:
+            folder_id = _drive_id_segment(folder_id)
         # 1. Recupero del token (gestisce in automatico il DB OAuth o il fallback Service Account)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
@@ -85,12 +95,15 @@ class DriveOperationsManager:
             "pageSize": page_size,
             "fields": _DRIVE_LIST_FIELDS,
         }
-        if folder_id:
+        if folder_id and not q:
             # Client folders live in a Shared Drive: without these two flags
             # Drive v3 answers `files: []` (no error) for a Shared Drive parent.
             # Only for a folder listing: a root listing / free-text query must
             # not widen to every Shared Drive (team_drive.py non-admin filter
             # only drops folders, so files would leak through).
+            # `q` is the caller's own search text and an `or` in it is not
+            # bound to the folder, so a listing that carries `q` is not
+            # widened either, with or without a folder.
             params["supportsAllDrives"] = True
             params["includeItemsFromAllDrives"] = True
         if page_token:
@@ -248,16 +261,26 @@ class DriveOperationsManager:
         }
 
     @drive_operation("get_file_metadata")
-    async def get_file_metadata(self, user_email: str, file_id: str) -> dict[str, Any]:
+    async def get_file_metadata(
+        self, user_email: str, file_id: str, shared_drive: bool = False
+    ) -> dict[str, Any]:
         """
         Recupera i metadati di un singolo file usando httpx.
+
+        ``supportsAllDrives`` only when ``shared_drive`` is set, which the router sets
+        for an item it resolved as a Shared Drive item and authorized (or for an
+        exempt caller): without the flag Drive itself refuses a Shared Drive item.
         """
+        file_id = _drive_id_segment(file_id)
         token = await self.auth_manager.get_access_token(user_email)
         if not token:
             raise PermissionError("Autenticazione fallita durante il recupero dei metadati.")
 
         headers = {"Authorization": f"Bearer {token}"}
-        params = {"fields": "id, name, mimeType, size, modifiedTime, webViewLink, thumbnailLink"}
+        params = {
+            "fields": "id, name, mimeType, size, modifiedTime, webViewLink, thumbnailLink",
+            **({"supportsAllDrives": True} if shared_drive else {}),
+        }
 
         response = await self.http_client.get(
             f"https://www.googleapis.com/drive/v3/files/{file_id}",
@@ -274,29 +297,64 @@ class DriveOperationsManager:
             raise PermissionError(f"Impossibile ottenere un token di accesso per {user_email}")
         return token
 
+    @drive_operation("get_item_scope")
+    async def get_item_scope(self, user_email: str, file_id: str) -> dict[str, Any]:
+        """Where an item lives: id, name, parents and driveId (set only on a Shared Drive).
+
+        The router reads it to decide whether a caller may touch a Shared Drive item;
+        parents are resolved from Drive, never taken from the client.
+        """
+        file_id = _drive_id_segment(file_id)
+        token = await self._token(user_email)
+        response = await self.http_client.get(
+            f"https://www.googleapis.com/drive/v3/files/{file_id}",
+            headers={"Authorization": f"Bearer {token}"},
+            params={
+                "fields": "id, name, mimeType, parents, driveId",
+                "supportsAllDrives": True,
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
     @drive_operation("delete_file")
     async def delete_file(
-        self, user_email: str, file_id: str, permanent: bool = False
+        self,
+        user_email: str,
+        file_id: str,
+        permanent: bool = False,
+        shared_drive: bool = False,
     ) -> dict[str, Any]:
         """Trash (default) or permanently delete a file via Drive API v3.
 
         ``permanent=False`` → ``PATCH {trashed:true}`` (recoverable from the bin).
         ``permanent=True``  → ``DELETE`` (irreversible). Mirrors the httpx pattern of
         the read methods above. Returns a small status dict the router surfaces.
+        The permanent DELETE carries supportsAllDrives, so it reaches a Shared Drive
+        item; the router lets only the Board use it. The trash PATCH carries it only
+        when ``shared_drive`` is set, which the router sets for the Board alone: every
+        team member may trash a My Drive item (#8767), and without the flag Drive
+        answers 404 for a Shared Drive item.
         """
+        file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
         headers = {"Authorization": f"Bearer {token}"}
         url = f"https://www.googleapis.com/drive/v3/files/{file_id}"
 
         if permanent:
-            response = await self.http_client.delete(url, headers=headers)
+            response = await self.http_client.delete(
+                url, headers=headers, params={"supportsAllDrives": True}
+            )
             response.raise_for_status()  # 204 No Content on success
             return {"id": file_id, "deleted": True, "permanent": True}
 
         response = await self.http_client.patch(
             url,
             headers={**headers, "Content-Type": "application/json"},
-            params={"fields": "id, trashed"},
+            params={
+                "fields": "id, trashed",
+                **({"supportsAllDrives": True} if shared_drive else {}),
+            },
             json={"trashed": True},
         )
         response.raise_for_status()
@@ -315,6 +373,7 @@ class DriveOperationsManager:
         When ``old_parent_id`` is omitted the current parent is looked up first so the
         file is not left multi-homed (Drive allows multiple parents; we keep exactly one).
         """
+        file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
         headers = {"Authorization": f"Bearer {token}"}
 
@@ -323,7 +382,7 @@ class DriveOperationsManager:
             meta = await self.http_client.get(
                 f"https://www.googleapis.com/drive/v3/files/{file_id}",
                 headers=headers,
-                params={"fields": "parents"},
+                params={"fields": "parents", "supportsAllDrives": True},
             )
             meta.raise_for_status()
             parents = meta.json().get("parents") or []
@@ -331,7 +390,8 @@ class DriveOperationsManager:
 
         params: dict[str, Any] = {
             "addParents": new_parent_id,
-            "fields": "id, name, parents, mimeType, modifiedTime, webViewLink",
+            "fields": "id, name, size, parents, mimeType, modifiedTime, webViewLink",
+            "supportsAllDrives": True,
         }
         if remove_parent:
             params["removeParents"] = remove_parent
@@ -343,7 +403,7 @@ class DriveOperationsManager:
             json={},
         )
         response.raise_for_status()
-        return response.json()
+        return _normalize_drive_file(response.json())
 
     @drive_operation("copy_file")
     async def copy_file(
@@ -352,8 +412,13 @@ class DriveOperationsManager:
         file_id: str,
         new_name: str | None = None,
         parent_folder_id: str | None = None,
+        shared_drive: bool = False,
     ) -> dict[str, Any]:
-        """Copy a file (Drive API v3 files.copy). Optionally rename + place in a folder."""
+        """Copy a file (Drive API v3 files.copy). Optionally rename + place in a folder.
+
+        ``supportsAllDrives`` only when ``shared_drive`` is set (see get_file_metadata).
+        """
+        file_id = _drive_id_segment(file_id)
         token = await self._token(user_email)
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
@@ -366,8 +431,11 @@ class DriveOperationsManager:
         response = await self.http_client.post(
             f"https://www.googleapis.com/drive/v3/files/{file_id}/copy",
             headers=headers,
-            params={"fields": "id, name, parents, mimeType, modifiedTime, webViewLink"},
+            params={
+                "fields": "id, name, size, parents, mimeType, modifiedTime, webViewLink",
+                **({"supportsAllDrives": True} if shared_drive else {}),
+            },
             json=body,
         )
         response.raise_for_status()
-        return response.json()
+        return _normalize_drive_file(response.json())

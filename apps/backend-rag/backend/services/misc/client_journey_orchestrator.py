@@ -76,12 +76,18 @@ class JourneyStep:
     description: str
     prerequisites: list[str]  # List of step_ids that must complete first
     required_documents: list[str]
-    estimated_duration_days: int
+    estimated_duration_days: int | None  # None: we have no source for it, so it is not known
     status: StepStatus = StepStatus.PENDING
     started_at: str | None = None
     completed_at: str | None = None
     blocked_reason: str | None = None
     notes: list[str] = field(default_factory=list)
+
+
+def total_duration_days(steps: list[JourneyStep]) -> int | None:
+    """Days of all the steps, or None when one of them has no known duration: never a partial sum."""
+    days = [s.estimated_duration_days for s in steps]
+    return None if None in days else sum(days)
 
 
 @dataclass
@@ -216,11 +222,10 @@ class ClientJourneyOrchestrator:
                     "required_documents": [
                         "Passport",
                         "Company NIB",
-                        "IMTA",
+                        "Approved RPTKA (a director or commissioner may be exempt when they hold the shareholding the law requires, PP 34/2021 art. 19; we check the case)",
                         "Sponsor letter",
                         "Health certificate",
                     ],
-                    "estimated_duration_days": 30,
                 },
             ],
         },
@@ -238,8 +243,8 @@ class ClientJourneyOrchestrator:
                 },
                 {
                     "step_id": "imta_application",
-                    "title": "IMTA Application",
-                    "description": "Apply for Foreign Worker Employment Permit (IMTA)",
+                    "title": "RPTKA Approval",
+                    "description": "Employer obtains the approval of the foreign worker plan (RPTKA) from the Ministry of Manpower",
                     "prerequisites": ["sponsor_letter"],
                     "required_documents": [
                         "Sponsor letter",
@@ -247,15 +252,13 @@ class ClientJourneyOrchestrator:
                         "CV",
                         "Educational certificates",
                     ],
-                    "estimated_duration_days": 14,
                 },
                 {
                     "step_id": "visa_approval",
                     "title": "Visa Approval (VITAS)",
                     "description": "Obtain visa approval from immigration",
                     "prerequisites": ["imta_application"],
-                    "required_documents": ["IMTA", "Passport copy", "Sponsor documents"],
-                    "estimated_duration_days": 7,
+                    "required_documents": ["Approved RPTKA", "Passport copy", "Sponsor documents"],
                 },
                 {
                     "step_id": "visa_sticker",
@@ -284,7 +287,6 @@ class ClientJourneyOrchestrator:
                         "Photos",
                         "Health certificate",
                     ],
-                    "estimated_duration_days": 14,
                 },
             ],
         },
@@ -407,10 +409,10 @@ class ClientJourneyOrchestrator:
             self.orchestrator_stats["journey_type_distribution"].get(journey_type, 0) + 1
         )
 
-        total_days = sum(s.estimated_duration_days for s in journey.steps)
+        total_days = total_duration_days(journey.steps)
         logger.info(
             f"✅ Created journey: {journey_id} ({journey_type}) - "
-            f"{len(journey.steps)} steps, estimated {total_days} days",
+            f"{len(journey.steps)} steps, estimated {'unknown' if total_days is None else total_days} days",
         )
 
         return journey
@@ -569,10 +571,8 @@ class ClientJourneyOrchestrator:
         progress = self.progress_tracker.get_progress(journey)
 
         # Calculate time estimates
-        remaining_days = sum(
-            s.estimated_duration_days
-            for s in journey.steps
-            if s.status in [StepStatus.PENDING, StepStatus.IN_PROGRESS]
+        remaining_days = total_duration_days(
+            [s for s in journey.steps if s.status in [StepStatus.PENDING, StepStatus.IN_PROGRESS]]
         )
 
         return {

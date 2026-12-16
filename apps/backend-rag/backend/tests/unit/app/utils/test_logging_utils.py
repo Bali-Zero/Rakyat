@@ -66,6 +66,44 @@ class TestSanitizeLogPath:
             assert sanitized == "/api/auth/verify-magic/[REDACTED]"
             assert raw_token not in sanitized
 
+    def test_redacts_unsubscribe_token_to_one_value(self):
+        redacted = "/api/funnel_email/unsubscribe/[REDACTED]"
+        for token in ("x" * 28, "y" * 28):
+            assert sanitize_log_path(f"/api/funnel_email/unsubscribe/{token}") == redacted
+
+        for token in ("x" * 28,):
+            for path in (
+                f"/API/Funnel_Email/Unsubscribe/{token}",
+                f"//api//funnel_email//unsubscribe//{token}",
+                f"/api/funnel_email/unsubscribe%2F{token}",
+            ):
+                sanitized = sanitize_log_path(path)
+                assert sanitized == redacted
+                assert token not in sanitized
+
+    def test_redacts_confirm_token_to_one_value(self):
+        redacted = "/api/funnel_email/confirm/[REDACTED]"
+        token = "x" * 120  # a signed token is long; low entropy on purpose, a fake
+        for path in (
+            f"/api/funnel_email/confirm/{token}",
+            f"/API/Funnel_Email/Confirm/{token}",
+            f"//api//funnel_email//confirm//{token}",
+            f"/api/funnel_email/confirm%2F{token}",
+        ):
+            sanitized = sanitize_log_path(path)
+            assert sanitized == redacted
+            assert token not in sanitized
+
+    def test_unsubscribe_rule_leaves_other_paths_alone(self):
+        for path in ("/api/funnel_email/fire-due", "/api/visa/clock/email"):
+            assert sanitize_log_path(path) == path
+
+    def test_magic_link_rule_still_applies_next_to_unsubscribe(self):
+        assert (
+            sanitize_log_path("/api/auth/verify-magic/" + "z" * 28)
+            == "/api/auth/verify-magic/[REDACTED]"
+        )
+
 
 class TestSanitizeForLog:
     """CWE-117 log injection: a value logged verbatim lets whoever controls

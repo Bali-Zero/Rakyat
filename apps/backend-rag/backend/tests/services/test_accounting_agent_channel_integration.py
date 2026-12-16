@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from backend.services.accounting import agent_channel_service
 from backend.services.accounting.agent_channel_service import load_agent_channel
 from backend.tests.services.test_accounting_lights_actions_integration import (
     _bank,
@@ -147,6 +148,31 @@ async def test_month_window_statuses_ordering_and_the_outside_client_never_appea
     }
 
 
+async def test_an_invoice_settled_on_less_reads_paid_and_a_part_payment_does_not(db) -> None:
+    conn, _ = db
+    await _prepare(conn)
+    client = await _client(conn, "Client A", created_by="team-a@example.test")
+    settled = await _invoice(conn, client, "INV-1", 1000, issued=_at(2026, 12, 2), paid=930)
+    part = await _invoice(conn, client, "INV-2", 1000, issued=_at(2026, 12, 3), paid=930)
+    await conn.execute(
+        "UPDATE practices SET payment_status = 'paid' WHERE id ="
+        " (SELECT practice_id FROM invoices WHERE id = $1)",
+        settled,
+    )
+    await conn.execute(
+        "UPDATE practices SET payment_status = 'partial' WHERE id ="
+        " (SELECT practice_id FROM invoices WHERE id = $1)",
+        part,
+    )
+
+    res = await load_agent_channel(conn, team=TEAM, month=DEC)
+
+    by_id = {i["invoice_id"]: i for i in res["invoices"]}
+    assert by_id[settled]["status"] == "paid"
+    assert by_id[settled]["paid_amount_idr"] == 930  # what was received stays visible
+    assert by_id[part]["status"] == "partial"
+
+
 async def test_ordering_is_issue_date_then_id_descending(db) -> None:
     conn, _ = db
     await _prepare(conn)
@@ -195,7 +221,9 @@ async def test_an_empty_channel_reads_as_zeroes(db) -> None:
 
     assert res == {
         "clients_count": 0,
+        "invoices_count": 0,
         "invoices": [],
+        "truncated": False,
         "totals": {"invoiced_idr": 0, "paid_idr": 0, "set_aside_count": 0, "set_aside_idr": 0},
     }
 
@@ -213,3 +241,63 @@ async def test_the_read_writes_nothing(db) -> None:
             " FOR EACH STATEMENT EXECUTE FUNCTION forbid_write()"
         )
     await load_agent_channel(conn, team=TEAM, month=DEC)
+
+
+async def test_a_payment_kept_only_on_the_practice_reads_paid(db) -> None:
+    conn, _ = db
+    await _prepare(conn)
+    c = await _client(conn, "Client A", created_by="team-a@example.test")
+    legacy = await _invoice(conn, c, "INV-1", 1000, issued=_at(2026, 12, 2))
+    await conn.execute("UPDATE invoices SET paid_amount_idr = NULL WHERE id = $1", legacy)
+    await conn.execute(
+        "UPDATE practices SET paid_amount = 1000, payment_status = 'paid' WHERE id ="
+        " (SELECT practice_id FROM invoices WHERE id = $1)",
+        legacy,
+    )
+
+    res = await load_agent_channel(conn, team=TEAM, month=DEC)
+
+    row = res["invoices"][0]
+    assert row["status"] == "paid" and row["paid_amount_idr"] == 1000
+    assert res["totals"]["paid_idr"] == 1000
+
+
+async def test_a_non_finite_stored_amount_reads_zero_and_does_not_crash(db) -> None:
+    conn, _ = db
+    await _prepare(conn)
+    c = await _client(conn, "Client A", created_by="team-a@example.test")
+    bad = await _invoice(conn, c, "INV-1", 1000, issued=_at(2026, 12, 2))
+    good = await _invoice(conn, c, "INV-2", 2000, issued=_at(2026, 12, 3), paid=2000)
+    await conn.execute("ALTER TABLE invoices ALTER COLUMN amount_idr TYPE NUMERIC")
+    await conn.execute("ALTER TABLE invoices ALTER COLUMN paid_amount_idr TYPE NUMERIC")
+    await conn.execute("UPDATE invoices SET amount_idr = 'NaN'::numeric WHERE id = $1", bad)
+    await conn.execute(
+        "UPDATE invoices SET paid_amount_idr = 'Infinity'::numeric WHERE id = $1", good
+    )
+
+    res = await load_agent_channel(conn, team=TEAM, month=DEC)
+
+    by_id = {i["invoice_id"]: i for i in res["invoices"]}
+    assert by_id[bad]["amount_idr"] == 0 and by_id[bad]["status"] == "unpaid"
+    assert by_id[good]["paid_amount_idr"] == 0 and by_id[good]["amount_idr"] == 2000
+    assert res["totals"]["invoiced_idr"] == 2000
+
+
+async def test_reaching_the_cap_marks_the_answer_truncated(db, monkeypatch) -> None:
+    conn, _ = db
+    await _prepare(conn)
+    c = await _client(conn, "Client A", created_by="team-a@example.test")
+    for n in range(3):
+        await _invoice(conn, c, f"INV-{n}", 10, issued=_at(2026, 12, 2 + n))
+    monkeypatch.setattr(agent_channel_service, "CAP", 2)
+
+    capped = await load_agent_channel(conn, team=TEAM, month=DEC)
+    monkeypatch.setattr(agent_channel_service, "CAP", 3)
+    exact = await load_agent_channel(conn, team=TEAM, month=DEC)
+
+    assert len(capped["invoices"]) == 2 and capped["truncated"] is True
+    # the totals and the count cover every invoice of the window, also the one the cap cut
+    assert capped["invoices_count"] == 3
+    assert capped["totals"]["invoiced_idr"] == 30
+    assert len(exact["invoices"]) == 3 and exact["truncated"] is False
+    assert exact["invoices_count"] == 3

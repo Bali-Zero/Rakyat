@@ -108,9 +108,8 @@ class TestMovedRuleIsTheSameObject:
         for name in (
             "_find_second_home_predicated_5_10_offenders",
             "_SECOND_HOME_DURATION_RE",
-            "_GOLDEN_VISA_RE",
-            "_SECOND_HOME_VISA_RE",
-            "_nearest_marker_distance",
+            "_NAME_RE",
+            "deciding_name",
         ):
             assert getattr(t, name) is getattr(e33_article_guard, name)
 

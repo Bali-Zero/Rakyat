@@ -628,4 +628,75 @@ describe("sitemap lists HTML pages only", () => {
     const urls = (await sitemap()).map((e) => e.url);
     expect(urls.filter((u) => /\.txt$/.test(u))).toEqual([]);
   });
+
+  it("lists /v and all /v/[slug] video briefing pages without fabricated lastModified", async () => {
+    const entries = await sitemap();
+    const hubEntry = entries.find((e) => e.url === `${BASE}/v`);
+    expect(hubEntry).toBeDefined();
+    expect(hubEntry?.lastModified).toBeUndefined();
+
+    const videoEntries = entries.filter((e) => e.url.startsWith(`${BASE}/v/`));
+    expect(videoEntries.map((e) => e.url)).toEqual([
+      `${BASE}/v/activity-code-trap`,
+      `${BASE}/v/coretax-residency-check`,
+      `${BASE}/v/remote-worker-kitas`,
+      `${BASE}/v/family-retirement-permit`,
+      `${BASE}/v/zoning-before-price`,
+      `${BASE}/v/permit-ending-exit`,
+      `${BASE}/v/pt-pma-playbook-2026`,
+      `${BASE}/v/slhs-grand-opening-id`,
+      `${BASE}/v/yellow-vs-pink-zone-villa`,
+      `${BASE}/v/pph-final-sewa-10-bruto`,
+      `${BASE}/v/b2b-hgb-via-pma-vs-leasehold`,
+      `${BASE}/v/b2b-pbg-slf-check-before-deposit`,
+      `${BASE}/v/b2b-nominee-trap-void`,
+      `${BASE}/v/b2b-kbli-55203-vs-55204`,
+      `${BASE}/v/b2b-pph-final-10-vs-pph-26-20`,
+      `${BASE}/v/pbg-slf-vila-bali-id`,
+      `${BASE}/v/coretax-spt-nihil-pt-id`,
+      `${BASE}/v/slhs-alkohol-restoran-bar-id`,
+      `${BASE}/v/kitas-investor-e28a-vs-kerja-e23-id`,
+      `${BASE}/v/leasehold-cek-sertifikat-zonasi-id`,
+      `${BASE}/v/ck-lkpm-nihil-tetap-wajib-id`,
+      `${BASE}/v/ck-kbli-55203-56303-pma-id`,
+      `${BASE}/v/ck-batas-spt-op-vs-badan-id`,
+      `${BASE}/v/ck-bahaya-nominee-hak-milik-id`,
+      `${BASE}/v/ck-wajib-epo-erp-kitas-id`,
+      `${BASE}/v/ck-pajak-sewa-10-vs-20-id`,
+      `${BASE}/v/ck-bridging-visa-h3-id`,
+      `${BASE}/v/ck-bpjs-karyawan-pt-pma-id`,
+      `${BASE}/v/ck-hotel-bintang-6000m2-bali-id`,
+      `${BASE}/v/ck-zonasi-kuning-vs-pink-id`,
+      `${BASE}/v/b2b-brokers-zoning-before-deposit`,
+      `${BASE}/v/b2b-developers-pbg-slf-55204`,
+      `${BASE}/v/b2b-architects-kkpr-setbacks`,
+      `${BASE}/v/b2b-hotels-fb-slhs-alcohol`,
+      `${BASE}/v/b2b-relocation-entry-visa-match`,
+      `${BASE}/v/b2b-villa-managers-pbjt-tax`,
+      `${BASE}/v/b2b-family-offices-pma-hgb`,
+      `${BASE}/v/b2b-retreats-wellness-visas`,
+      `${BASE}/v/b2b-coworking-e33g-desk`,
+      `${BASE}/v/b2b-franchisors-trademark-bpom`,
+      `${BASE}/v/b2b-notaries-post-deed-handoff`,
+      `${BASE}/v/green-belt-rice-field-lease`,
+      `${BASE}/v/nominee-hak-milik-trap`,
+      `${BASE}/v/nightly-sublease-slf-trap`,
+      `${BASE}/v/mortgaged-land-bpn-skpt`,
+      `${BASE}/v/landlocked-villa-road-servitude`,
+      `${BASE}/v/villa-events-slf-deposit`,
+      `${BASE}/v/green-zone-villa-reality-check`,
+      `${BASE}/v/spouse-permit-work-approval`,
+      `${BASE}/v/c7a-music-performer-visa`,
+      `${BASE}/v/c2-business-visa-paid-retreat`,
+      `${BASE}/v/e28a-investor-kitas-villa-work`,
+      `${BASE}/v/e33g-remote-worker-local-invoice`,
+      `${BASE}/v/e31b-dependent-kitas-work-rules`,
+      `${BASE}/v/e23-working-kitas-sponsor-lock`,
+      `${BASE}/v/c7a-paid-dj-set-bali`,
+      `${BASE}/v/tax-penalty-relief-principal-psa`,
+    ]);
+    for (const entry of videoEntries) {
+      expect(entry.lastModified).toBeUndefined();
+    }
+  });
 });

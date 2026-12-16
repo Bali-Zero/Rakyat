@@ -11,7 +11,7 @@ Provides endpoints for:
 import asyncio
 import logging
 import re as regex
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 import asyncpg
@@ -33,9 +33,25 @@ from backend.services.crm.admin_document_visibility import admin_document_not_te
 from backend.services.crm.client_attention import build_client_attention, today_wita
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
+from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
+from backend.services.passport_scan.doc_fields import names_company
+from backend.services.passport_scan.pro_client import (
+    ProOcrUnavailable,
+    ProOcrUnreadable,
+    read_document,
+)
 
 logger = logging.getLogger(__name__)
+
+# Private staff profile: project the printed date only for the exact receipted original.
+VERIFIED_MULTIPLE_REENTRY_EXPIRY = """CASE WHEN lower(d.document_type) IN ('itas','kitas')
+    AND d.ocr_extracted_data->'issued_stay_reentry'->>'mode' = 'multiple'
+    AND EXISTS (SELECT 1 FROM issued_visa_receipts r
+         WHERE r.document_id=d.id AND r.file_id=d.file_id AND r.client_id=d.client_id
+           AND r.family_member_id IS NOT DISTINCT FROM d.family_member_id)
+    THEN d.ocr_extracted_data->'issued_stay_reentry'->>'expires_on'
+END"""
 
 
 def _validate_document_date_string(value: str | None) -> str | None:
@@ -104,13 +120,16 @@ async def _download_drive_file(file_id: str) -> tuple[bytes, str]:
     import google.auth.transport.requests as google_auth_requests
     import httpx
 
-    # The regex is the one in documents_proxy (single definition); the failure is
+    # The check is the one in documents_proxy (single definition); the failure is
     # raised as RuntimeError, not HTTPException, because this helper runs in
     # background tasks and the Drive-poll cron, where callers handle RuntimeError.
-    from backend.app.routers.documents_proxy import _DRIVE_FILE_ID_RE
+    # Both URLs below are built from the value the check returned.
+    from backend.app.routers.documents_proxy import _checked_drive_file_id
 
-    if not _DRIVE_FILE_ID_RE.match(file_id or ""):
+    checked_id = _checked_drive_file_id(file_id)
+    if checked_id is None:
         raise RuntimeError("Malformed Drive file id")
+    file_id = checked_id
 
     drive_service = ServiceAccountDriveService()
     if not drive_service.credentials.token:
@@ -187,9 +206,13 @@ async def _gemini_ocr(image_data: bytes, mime_type: str, prompt: str) -> str:
                         f"OCR via Ollama {_OLLAMA_VISION_MODEL} (local): {len(content)} chars",
                     )
                     return content
-                logger.warning("Ollama vision returned empty; cloud OCR fallback is permanently disabled")
+                logger.warning(
+                    "Ollama vision returned empty; cloud OCR fallback is permanently disabled"
+                )
     except Exception as _e:
-        logger.warning("Ollama vision error: %s; cloud OCR fallback is permanently disabled", type(_e).__name__)
+        logger.warning(
+            "Ollama vision error: %s; cloud OCR fallback is permanently disabled", type(_e).__name__
+        )
 
     # Cloud Gemini OCR is permanently disabled (SYMBIOSIS Law 2 / UU PDP Art. 56):
     # record the degradation and raise so the caller falls back to manual handling.
@@ -219,36 +242,37 @@ async def _auto_ocr_passport(
     return result
 
 
+_OCR_UNREADABLE = "The page could not be read: type the fields by hand or upload a sharper page"
+_OCR_UNAVAILABLE = "Document reading is unavailable right now: try again later"
+_OCR_FAILED = "Document reading failed: type the fields by hand or try again later"
+
+
+def _ocr_failure(exc: Exception) -> str:
+    return _OCR_UNREADABLE if isinstance(exc, ProOcrUnreadable) else _OCR_UNAVAILABLE
+
+
+def _passport_key(value: Any) -> str:
+    return regex.sub(r"[^A-Z0-9]", "", str(value or "").upper())
+
+
 async def _auto_ocr_visa(
     db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
 ) -> dict:
     """
     OCR on visa/KITAS/KITAP document → extract visa_type, expiry, number.
     Updates documents.expiry_date and documents.ocr_extracted_data, then syncs
-    the client's visa fields unless the document belongs to a family member.
+    the client's visa expiry and type when the passport number printed on the
+    permit is the client's and the document is not a family member's.
     Uses the shared app-level pool passed in to avoid connection churn.
     """
     try:
-        # Download from Drive + OCR (CLI free → API fallback)
+        # Download from Drive, then read the page on the Pro (Apple Vision, labels)
         image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this visa/immigration document: visa_type (KITAS/KITAP/B211/C31/etc), visa_number, expiry_date (YYYY-MM-DD), issue_date (YYYY-MM-DD), full_name, sponsor, telex_number, confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info("Auto OCR visa response for client %s: %d chars", client_id, len(response_text))
-
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("Auto OCR visa JSON parsing failed for client %s", client_id)
-            return {"success": False, "error": "Could not parse OCR response"}
-
-        # Normalize date
-        for date_field in ["expiry_date", "issue_date"]:
-            if extracted.get(date_field):
-                date_str = extracted[date_field]
-                if regex.match(r"\d{2}-\d{2}-\d{4}", date_str):
-                    parts = date_str.split("-")
-                    extracted[date_field] = f"{parts[2]}-{parts[1]}-{parts[0]}"
+        try:
+            extracted = await read_document("visa", image_data, mime_type)
+        except (ProOcrUnreadable, ProOcrUnavailable) as exc:
+            logger.info("Auto OCR visa not read for client %s: %s", client_id, type(exc).__name__)
+            return {"success": False, "error": _ocr_failure(exc)}
 
         ocr_data = {
             "extracted_at": datetime.now(timezone.utc).isoformat(),
@@ -258,7 +282,8 @@ async def _auto_ocr_visa(
             "document_type": "visa",
         }
 
-        async with db_pool.acquire() as conn:
+        # One transaction: the document and the client card are both written or neither.
+        async with db_pool.acquire() as conn, conn.transaction():
             # Update document with OCR data and expiry
             update_parts = [
                 "ocr_status = 'completed'",
@@ -298,7 +323,6 @@ async def _auto_ocr_visa(
 
             # Sync visa data to clients table for notifications and CRM display
             visa_type = extracted.get("visa_type")
-            sponsor = extracted.get("sponsor")
             expiry_date_parsed = None
             if extracted.get("expiry_date"):
                 try:
@@ -313,75 +337,61 @@ async def _auto_ocr_visa(
                         extra={"raw_expiry_len": len(str(extracted.get("expiry_date")))},
                     )
 
-            sync_parts: list[str] = []
-            sync_params: list[Any] = []
-            sync_idx = 1
-
-            if expiry_date_parsed:
-                sync_parts.append(f"visa_expiry_date = ${sync_idx}")
-                sync_params.append(expiry_date_parsed)
-                sync_idx += 1
-
-            if visa_type:
-                sync_parts.append(f"current_visa_type = ${sync_idx}")
-                sync_params.append(visa_type[:50])
-                sync_idx += 1
-
-            if sponsor:
-                sync_parts.append(f"current_visa_sponsor = ${sync_idx}")
-                sync_params.append(sponsor[:255])
-                sync_idx += 1
-
-            if sync_parts:
-                # The client's visa fields describe the client's OWN permit. A
-                # document of a family member (`family_member_id` set) keeps its
-                # OCR on the document only: the guard sits in the same statement,
-                # so it holds whichever caller ran the OCR. No doc_id (NULL)
-                # matches no document and keeps the client sync as before.
-                sync_params.extend([client_id, doc_id])
+            client_updated = False
+            passport_key = _passport_key(extracted.get("passport_number"))
+            if expiry_date_parsed and passport_key:
+                # The client's visa fields describe the client's OWN permit in force: the
+                # passport number printed on it must be the one on the card, a document of a
+                # family member (`family_member_id` set) keeps its OCR on the document only, and
+                # an older permit never takes the place of a later expiry. The guards sit in the
+                # same statement, so they hold whichever caller ran the OCR. No doc_id (NULL)
+                # matches no document. The type goes only with the expiry printed beside it.
                 result = await conn.execute(
-                    f"UPDATE clients SET {', '.join(sync_parts)}, updated_at = NOW() "
-                    f"WHERE id = ${sync_idx} AND NOT EXISTS ("
-                    f"SELECT 1 FROM documents WHERE id = ${sync_idx + 1} "
+                    "UPDATE clients SET visa_expiry_date = $1, "
+                    "current_visa_type = COALESCE($2, current_visa_type), updated_at = NOW() "
+                    "WHERE regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') = $3 "
+                    "AND id = $4 AND (visa_expiry_date IS NULL OR visa_expiry_date <= $1) "
+                    "AND NOT EXISTS (SELECT 1 FROM documents WHERE id = $5 "
                     "AND family_member_id IS NOT NULL)",
-                    *sync_params,
+                    expiry_date_parsed,
+                    visa_type[:50] if visa_type else None,
+                    passport_key,
+                    client_id,
+                    doc_id,
                 )
-                if result == "UPDATE 0":
-                    logger.info(
-                        "Visa OCR not synced to client %s: family member document or no client row",
-                        client_id,
-                    )
-                else:
-                    logger.info(
-                        "Synced visa OCR to client %s: type=%s, expiry=%s, sponsor=%s",
-                        client_id,
-                        bool(visa_type),
-                        bool(expiry_date_parsed),
-                        bool(sponsor),
-                    )
+                client_updated = result != "UPDATE 0"
+            logger.info(
+                "Visa OCR client sync for client %s: updated=%s type=%s expiry=%s passport_read=%s",
+                client_id,
+                client_updated,
+                bool(visa_type),
+                bool(expiry_date_parsed),
+                bool(passport_key),
+            )
 
         logger.info(
             "Auto OCR visa completed for client %s (visa_type extracted: %s)",
             client_id,
             bool(extracted.get("visa_type")),
         )
-        return {"success": True, "extracted": extracted}
+        return {"success": True, "extracted": extracted, "client_updated": client_updated}
 
     except Exception as e:
         logger.error("Auto OCR visa failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": _OCR_FAILED}
 
 
 async def _linked_company_for_ocr(conn: Any, client_id: int) -> Any:
     """The client's linked company for an NIB/NPWP OCR write, with the link count.
 
-    One row (`id` = lowest linked company id, `linked` = distinct companies
-    linked) or None when the client has no company. With more than one linked
-    company the document cannot be tied to one of them, so the callers write to
-    no company (DAI-236, fail-closed).
+    One row (`id` and `company_name` of the lowest linked company id, `linked` = distinct
+    companies linked) or None when the client has no company. With more than one linked
+    company the callers write to no company (DAI-236, fail-closed).
     """
     return await conn.fetchrow(
-        """SELECT min(c.id) AS id, count(DISTINCT c.id) AS linked FROM companies c
+        """SELECT min(c.id) AS id, count(DISTINCT c.id) AS linked,
+               min(c.company_name) AS company_name
+        FROM companies c
         JOIN client_company_links ccl ON ccl.company_id = c.id
         WHERE ccl.client_id = $1
         HAVING count(*) > 0""",
@@ -394,40 +404,91 @@ def _links_more_than_one_company(company: Any) -> bool:
     return company is not None and (company.get("linked") or 1) > 1
 
 
-async def _auto_ocr_nib(
-    db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
+# kind -> (field of the reading, companies column)
+_TAX_DOCUMENTS = {"nib": ("nib_number", "nib"), "npwp": ("npwp_number", "npwp_company")}
+_NOT_FAMILY = "NOT EXISTS (SELECT 1 FROM documents WHERE id = $3 AND family_member_id IS NOT NULL)"
+
+
+async def _fill_company_number(
+    conn: Any, kind: str, number: str, company_id: int, doc_id: int | None
+) -> bool:
+    """Fill an empty NIB or NPWP of a company; one already set is never replaced.
+
+    The checks are in the statement, so a number set meanwhile is not overwritten either. A
+    number that another company holds (the columns are unique) is skipped, and the savepoint
+    keeps the document's reading. The values stay out of the log.
+    """
+    column = _TAX_DOCUMENTS[kind][1]
+    try:
+        async with conn.transaction():
+            result = await conn.execute(
+                f"""UPDATE companies SET {column} = $1, updated_at = NOW()
+                WHERE id = $2 AND btrim(COALESCE({column}, '')) = '' AND {_NOT_FAMILY}""",
+                number,
+                company_id,
+                doc_id,
+            )
+    except asyncpg.UniqueViolationError:
+        logger.warning(
+            "%s OCR not written to company %s: already used by another company (document %s)",
+            kind.upper(),
+            company_id,
+            doc_id,
+        )
+        return False
+    if result != "UPDATE 0":
+        return True
+    same = await conn.fetchval(
+        f"""SELECT regexp_replace({column}, '[^0-9]', '', 'g') = regexp_replace($1, '[^0-9]', '', 'g')
+        FROM companies WHERE id = $2 AND btrim(COALESCE({column}, '')) <> ''""",
+        number,
+        company_id,
+    )
+    if same is False:
+        logger.warning(
+            "%s OCR conflict: company %s already has a different one, nothing written (document %s)",
+            kind.upper(),
+            company_id,
+            doc_id,
+        )
+    return False
+
+
+async def _auto_ocr_tax_document(
+    kind: str, db_pool: Any, client_id: int, file_id: str, doc_id: int | None
 ) -> dict:
     """
-    OCR on NIB (Nomor Induk Berusaha) document → extract NIB number, company_name, KBLI codes.
-    Updates companies table if client has a linked company. A NIB already on the company is
-    never replaced: a different NIB is logged as a conflict and nothing is written to the company.
-    A client linked to more than one company gets no company write (DAI-236).
-    Uses the shared app-level pool passed in to avoid connection churn.
+    Read the number of an NPWP card or of a NIB on the Pro and store it on the document.
+
+    The number also fills the linked company's empty NPWP or NIB, only when the page prints that
+    company's whole name with its legal form (PT, CV, ...). A name without a legal form does not
+    say whether it is a person's or a company's, so its number stays on the document, where the
+    search finds it. No number is written on the client's own card. The name is only compared: it
+    is never stored, shown or logged. A family member's document updates no company, nor does one
+    of a client linked to more than one company (DAI-236).
     """
+    label, field = kind.upper(), _TAX_DOCUMENTS[kind][0]
     try:
-        # Download from Drive + OCR (CLI free → API fallback)
         image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this NIB (Nomor Induk Berusaha) document: nib_number, company_name, kbli_codes (array of strings), address, issue_date (YYYY-MM-DD), capital_amount, confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info("Auto OCR NIB response for client %s: %d chars", client_id, len(response_text))
-
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("Auto OCR NIB JSON parsing failed for client %s", client_id)
-            return {"success": False, "error": "Could not parse OCR response"}
-
+        try:
+            extracted = await read_document(kind, image_data, mime_type)
+        except (ProOcrUnreadable, ProOcrUnavailable) as exc:
+            logger.info(
+                "Auto OCR %s not read for client %s: %s", label, client_id, type(exc).__name__
+            )
+            return {"success": False, "error": _ocr_failure(exc)}
+        printed = extracted.pop("printed_name", None)
+        number = extracted[field]
         ocr_data = {
             "extracted_at": datetime.now(timezone.utc).isoformat(),
             "auto_triggered": True,
             "raw_response": extracted,
             "file_id": file_id,
-            "document_type": "nib",
+            "document_type": kind,
         }
 
-        async with db_pool.acquire() as conn:
-            # Update document with OCR data
+        card_updated = False
+        async with db_pool.acquire() as conn, conn.transaction():
             if doc_id:
                 await conn.execute(
                     """UPDATE documents
@@ -437,183 +498,41 @@ async def _auto_ocr_nib(
                     to_jsonb(ocr_data),
                     doc_id,
                 )
-
-            # Try to update linked company
-            if extracted.get("nib_number") or extracted.get("company_name"):
-                company = await _linked_company_for_ocr(conn, client_id)
-                if _links_more_than_one_company(company):
-                    # The NIB cannot be tied to one of the companies: none is written.
-                    # Ids and the count only; the values stay out of the log.
-                    logger.warning(
-                        "NIB OCR not written to any company: client %s is linked to %s "
-                        "companies (document %s)",
-                        client_id,
-                        company["linked"],
-                        doc_id,
-                    )
-                elif company:
-                    nib = str(extracted["nib_number"]) if extracted.get("nib_number") else None
-                    # Fill an empty NIB; never replace one already set. The same NIB in another
-                    # format is no conflict and keeps the stored text. The check is in the
-                    # statement, so a NIB set since the read above is not overwritten either.
-                    result = await conn.execute(
-                        """UPDATE companies
-                        SET nib = CASE WHEN btrim(COALESCE(nib, '')) = ''
-                                       THEN COALESCE($1::text, nib) ELSE nib END,
-                            company_name = COALESCE($2::text, company_name),
-                            updated_at = NOW()
-                        WHERE id = $3
-                          AND ($1::text IS NULL
-                               OR btrim(COALESCE(nib, '')) = ''
-                               OR nib = $1::text
-                               OR (regexp_replace($1::text, '[^0-9]', '', 'g') <> ''
-                                   AND regexp_replace(nib, '[^0-9]', '', 'g')
-                                       = regexp_replace($1::text, '[^0-9]', '', 'g')))""",
-                        nib,
-                        extracted.get("company_name") or None,
-                        company["id"],
-                    )
-                    if result == "UPDATE 0":
-                        # The document may belong to another company, so its name is not
-                        # written either. The values stay out of the log.
-                        logger.warning(
-                            "NIB OCR conflict: company %s already has a different NIB, nothing "
-                            "written (client %s, document %s)",
-                            company["id"],
-                            client_id,
-                            doc_id,
-                        )
+            company = await _linked_company_for_ocr(conn, client_id)
+            if _links_more_than_one_company(company):
+                logger.warning(
+                    "%s OCR not written to any company: client %s is linked to %s "
+                    "companies (document %s)",
+                    label,
+                    client_id,
+                    company["linked"],
+                    doc_id,
+                )
+            elif company and names_company(printed, company["company_name"]):
+                card_updated = await _fill_company_number(conn, kind, number, company["id"], doc_id)
 
         logger.info(
-            "Auto OCR NIB completed for client %s (nib_number extracted: %s)",
-            client_id,
-            bool(extracted.get("nib_number")),
+            "Auto OCR %s completed for client %s: card updated=%s", label, client_id, card_updated
         )
-        return {"success": True, "extracted": extracted}
+        return {"success": True, "extracted": extracted, "card_updated": card_updated}
 
     except Exception as e:
-        logger.error("Auto OCR NIB failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+        logger.error("Auto OCR %s failed for client %s: %s", label, client_id, type(e).__name__)
+        return {"success": False, "error": _OCR_FAILED}
+
+
+async def _auto_ocr_nib(
+    db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
+) -> dict:
+    """Read a NIB (Nomor Induk Berusaha); see _auto_ocr_tax_document."""
+    return await _auto_ocr_tax_document("nib", db_pool, client_id, file_id, doc_id)
 
 
 async def _auto_ocr_npwp(
     db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
 ) -> dict:
-    """
-    OCR on NPWP (tax ID) document → extract NPWP number, address, KPP.
-    Fills the linked company's empty NPWP, or the client's custom_fields when
-    there is no company; a family member's document updates neither, and a
-    client linked to more than one company gets neither write (DAI-236).
-    Uses the shared app-level pool passed in to avoid connection churn.
-    """
-    try:
-        # Download from Drive + OCR (CLI free → API fallback)
-        image_data, mime_type = await _download_drive_file(file_id)
-
-        ocr_prompt = "Extract from this NPWP (Indonesian Tax ID) document: npwp_number, full_name, address, kpp_name (Kantor Pelayanan Pajak), registration_date (YYYY-MM-DD), confidence (0-1)."
-
-        response_text = await _gemini_ocr(image_data, mime_type, ocr_prompt)
-        logger.info("Auto OCR NPWP response for client %s: %d chars", client_id, len(response_text))
-
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("Auto OCR NPWP JSON parsing failed for client %s", client_id)
-            return {"success": False, "error": "Could not parse OCR response"}
-
-        ocr_data = {
-            "extracted_at": datetime.now(timezone.utc).isoformat(),
-            "auto_triggered": True,
-            "raw_response": extracted,
-            "file_id": file_id,
-            "document_type": "npwp",
-        }
-
-        async with db_pool.acquire() as conn:
-            # Update document with OCR data
-            if doc_id:
-                await conn.execute(
-                    """UPDATE documents
-                    SET ocr_status = 'completed', ocr_completed_at = NOW(),
-                        ocr_extracted_data = $1::text::jsonb, updated_at = NOW()
-                    WHERE id = $2""",
-                    to_jsonb(ocr_data),
-                    doc_id,
-                )
-
-            # Update client NPWP fields. A family member's document carries the
-            # family member's NPWP, so its OCR stays on the document only: each
-            # write below skips a document with `family_member_id`, in the same
-            # statement, whichever caller ran the OCR. No doc_id (NULL) matches
-            # no document and keeps the write as before.
-            if extracted.get("npwp_number"):
-                # Check if this is a company NPWP (linked company exists)
-                company = await _linked_company_for_ocr(conn, client_id)
-                if _links_more_than_one_company(company):
-                    # A company NPWP that cannot be tied to one of the companies is
-                    # written to none of them, nor to the client as a personal NPWP.
-                    logger.warning(
-                        "NPWP OCR not written to any company: client %s is linked to %s "
-                        "companies (document %s)",
-                        client_id,
-                        company["linked"],
-                        doc_id,
-                    )
-                elif company:
-                    # Fill an empty company NPWP; never replace one already set.
-                    try:
-                        result = await conn.execute(
-                            """UPDATE companies SET npwp_company = $1, updated_at = NOW()
-                            WHERE id = $2
-                              AND (npwp_company IS NULL OR npwp_company = '')
-                              AND NOT EXISTS (
-                                  SELECT 1 FROM documents
-                                  WHERE id = $3 AND family_member_id IS NOT NULL
-                              )""",
-                            extracted["npwp_number"],
-                            company["id"],
-                            doc_id,
-                        )
-                        if result == "UPDATE 0":
-                            logger.info(
-                                "NPWP OCR not written to company %s: family member document "
-                                "or NPWP already set",
-                                company["id"],
-                            )
-                    except asyncpg.UniqueViolationError:
-                        # npwp_company is unique: another company already holds
-                        # this NPWP. The value stays out of the log.
-                        logger.warning(
-                            "NPWP OCR not written to company %s: NPWP already used by another company",
-                            company["id"],
-                        )
-                else:
-                    # Personal NPWP → update clients custom_fields
-                    await conn.execute(
-                        """UPDATE clients
-                        SET custom_fields = COALESCE(custom_fields, '{}'::jsonb) || $1::text::jsonb,
-                            updated_at = NOW()
-                        WHERE id = $2
-                          AND NOT EXISTS (
-                              SELECT 1 FROM documents
-                              WHERE id = $3 AND family_member_id IS NOT NULL
-                          )""",
-                        to_jsonb(
-                            {"npwp": extracted["npwp_number"], "kpp": extracted.get("kpp_name")},
-                        ),
-                        client_id,
-                        doc_id,
-                    )
-
-        logger.info(
-            "Auto OCR NPWP completed for client %s (npwp_number extracted: %s)",
-            client_id,
-            bool(extracted.get("npwp_number")),
-        )
-        return {"success": True, "extracted": extracted}
-
-    except Exception as e:
-        logger.error("Auto OCR NPWP failed for client %s: %s", client_id, type(e).__name__)
-        return {"success": False, "error": str(e)}
+    """Read an NPWP (tax ID) card; see _auto_ocr_tax_document."""
+    return await _auto_ocr_tax_document("npwp", db_pool, client_id, file_id, doc_id)
 
 
 async def _auto_ocr_company_profile(
@@ -710,19 +629,14 @@ async def _auto_ocr_company_profile(
             if company_id and custom_fields:
                 import json as json_module
 
-                # Merge custom_fields (preserve existing, add new)
-                existing_cf = await conn.fetchval(
-                    "SELECT custom_fields FROM companies WHERE id = $1",
-                    company_id,
-                )
-                merged = (
-                    json_module.loads(existing_cf) if existing_cf and existing_cf != "{}" else {}
-                )
-                merged.update(custom_fields)
-
-                # Also update dedicated columns
-                update_parts = ["custom_fields = $1::text::jsonb", "updated_at = NOW()"]
-                params: list[Any] = [json_module.dumps(merged)]
+                update_parts = [
+                    "custom_fields = CASE WHEN custom_fields IS NULL "
+                    "OR jsonb_typeof(custom_fields) = 'object' "
+                    "THEN COALESCE(custom_fields, '{}'::jsonb) || $1::text::jsonb "
+                    "ELSE custom_fields END",
+                    "updated_at = NOW()",
+                ]
+                params: list[Any] = [json_module.dumps(custom_fields)]
                 idx = 2
 
                 addr = extracted.get("registered_address")
@@ -744,12 +658,22 @@ async def _auto_ocr_company_profile(
                     idx += 1
 
                 params.append(company_id)
-                await conn.execute(
-                    f"UPDATE companies SET {', '.join(update_parts)} WHERE id = ${idx}",
+                cf_type = await conn.fetchval(
+                    f"UPDATE companies SET {', '.join(update_parts)} WHERE id = ${idx} "
+                    "RETURNING jsonb_typeof(custom_fields)",
                     *params,
                 )
+                if cf_type != "object":
+                    logger.warning(
+                        "Auto OCR company profile: company %s custom_fields is %s, "
+                        "OCR fields not merged",
+                        id_fact(company_id),
+                        cf_type,
+                    )
                 logger.info(
-                    f"Auto OCR company profile: updated company {company_id} with {len(custom_fields)} fields"
+                    "Auto OCR company profile: updated company %s with %d fields",
+                    company_id,
+                    len(custom_fields),
                 )
 
         return {"success": True, "extracted": extracted}
@@ -973,6 +897,29 @@ class ClientProfileUpdate(BaseModel):
     def validate_document_date(cls, value: str | None) -> str | None:
         return _validate_document_date_string(value)
 
+    @field_validator("date_of_birth")
+    @classmethod
+    def validate_not_minor(cls, v: str | None) -> str | None:
+        """Block standalone profiles for minors and asyncpg date-infinity sentinels."""
+        if not v:
+            return v
+        try:
+            dob = datetime.strptime(v, "%Y-%m-%d").date()
+            if dob in (date.min, date.max):
+                raise ValueError("date_of_birth cannot be 0001-01-01 or 9999-12-31")
+            today = datetime.now(tz=timezone.utc).date()
+            age = (today - dob).days // 365
+            if age < 18:
+                raise ValueError(
+                    f"MINORE ({age} anni): i clienti under 18 non possono avere profilo singolo. "
+                    "Collegare al profilo del genitore tramite family members.",
+                )
+        except ValueError as e:
+            if "MINORE" in str(e) or "0001-01-01 or 9999-12-31" in str(e):
+                raise
+            # Invalid date format — handled elsewhere
+        return v
+
 
 # ============================================
 # CLIENT PROFILE ENDPOINTS
@@ -1075,6 +1022,7 @@ async def get_client_profile(
                 d.family_member_id,
                 d.practice_id, d.created_at, d.updated_at,
                 d.deleted_at, d.uploaded_source, d.ocr_extracted_data, d.client_visible,
+                {VERIFIED_MULTIPLE_REENTRY_EXPIRY} AS multiple_reentry_expiry,
                 fm.full_name as family_member_name,
                 CASE
                     WHEN d.expiry_date <= CURRENT_DATE THEN 'expired'
@@ -1171,6 +1119,9 @@ async def get_client_profile(
                 fm.relationship as family_member_relationship,
                 COALESCE(pt.code, p.practice_type_code) as practice_type_code,
                 COALESCE(pt.name, p.title) as practice_type_name,
+                pt.category AS practice_category,
+                psc.company_id AS subject_company_id,
+                sc.company_name AS subject_company_name,
                 CASE
                     WHEN p.expiry_date <= CURRENT_DATE THEN 'expired'
                     WHEN p.expiry_date <= CURRENT_DATE + INTERVAL '8 months' THEN 'red'
@@ -1180,6 +1131,8 @@ async def get_client_profile(
             FROM practices p
             LEFT JOIN practice_types pt ON p.practice_type_id = pt.id
             LEFT JOIN client_family_members fm ON p.family_member_id = fm.id
+            LEFT JOIN practice_subject_company psc ON psc.practice_id = p.id
+            LEFT JOIN companies sc ON sc.id = psc.company_id
             WHERE p.client_id = $1
             ORDER BY
                 CASE p.status
@@ -1365,13 +1318,22 @@ async def update_client_profile(
         param_num += 1
 
     if data.date_of_birth is not None:
+        try:
+            date_of_birth = datetime.strptime(data.date_of_birth, "%Y-%m-%d").date()
+        except ValueError:
+            raise HTTPException(status_code=422, detail="date_of_birth must be YYYY-MM-DD")
         update_fields.append(f"date_of_birth = ${param_num}")
-        values.append(data.date_of_birth)
+        values.append(date_of_birth)
         param_num += 1
 
     if data.passport_expiry is not None:
+        try:
+            passport_expiry = datetime.strptime(data.passport_expiry, "%Y-%m-%d").date()
+            validate_client_document_date(passport_expiry)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="passport_expiry must be YYYY-MM-DD")
         update_fields.append(f"passport_expiry = ${param_num}")
-        values.append(data.passport_expiry)
+        values.append(passport_expiry)
         param_num += 1
 
     if data.company_name is not None:

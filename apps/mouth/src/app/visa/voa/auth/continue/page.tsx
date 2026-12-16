@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { MailCheck, MailQuestion } from "lucide-react";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { isGarudaVoaPublicEnabled } from "../../flag";
@@ -57,13 +59,24 @@ function firstValue(v: string | string[] | undefined): string | undefined {
  * reading two different-looking "invalid" pages side by side could still
  * infer which failure class they hit.
  */
-function InvalidLinkNotice({ t }: { t: VoaCopyFn }) {
+function InvalidLinkNotice({
+  t,
+  locale,
+}: {
+  t: VoaCopyFn;
+  locale: ReturnType<typeof resolveVoaLocale>;
+}) {
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-4 p-6 text-center">
-      <h1 className="text-xl font-semibold">{t("auth.invalid.heading")}</h1>
-      <a href="/visa/voa" className="rounded-md bg-black px-6 py-3 text-white">
-        {t("auth.invalid.cta")}
-      </a>
+    <main className="voa-access">
+      <ContentLangSync locale={locale} />
+      <section className="voa-letter">
+        <MailQuestion className="voa-insignia" size={32} aria-hidden="true" />
+        <h1>{t("auth.invalid.heading")}</h1>
+        <p>{t("auth.invalid.help")}</p>
+        <Link href="/visa/voa" className="voa-forward">
+          {t("auth.invalid.cta")}
+        </Link>
+      </section>
     </main>
   );
 }
@@ -163,7 +176,7 @@ export default async function GarudaVoaAuthContinuePage({
   // spelling it out here narrows `pending` to non-null for the
   // `pending.token` read below.
   if (!ready || pending === null) {
-    return <InvalidLinkNotice t={t} />;
+    return <InvalidLinkNotice t={t} locale={locale} />;
   }
 
   // Non-consuming: proves the token is still live AND says whose
@@ -174,7 +187,7 @@ export default async function GarudaVoaAuthContinuePage({
   const maskedEmail = await previewMagicLink(pending.token);
 
   if (maskedEmail === null) {
-    return <InvalidLinkNotice t={t} />;
+    return <InvalidLinkNotice t={t} locale={locale} />;
   }
 
   /**
@@ -188,40 +201,25 @@ export default async function GarudaVoaAuthContinuePage({
   const [beforeEmail, afterEmail] = t("auth.continue.whose").split("{email}");
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-6 p-6 text-center">
+    <main className="voa-access">
       <ContentLangSync locale={locale} />
-      <h1 className="text-xl font-semibold">{t("auth.continue.heading")}</h1>
-      {/*
-        Both paragraphs paint from the theme, not from Tailwind's neutral
-        ramp, because an absolute grey means a different thing on every
-        ground this funnel has worn. Measured: `text-gray-600` was 2.50:1 on
-        the ink ground these two shipped on — invisible, and unguarded, since
-        this screen is not in `voa-no-colour-literal.guard.test.ts`'s SCREENS
-        ratchet and neither shade falls in the 50-400 band it scans. The move
-        to daylight lifts that one to 6.88:1 on its own, but `text-gray-500`
-        only reaches 4.41:1 there — better than the 3.91:1 it had, still an
-        AA fail for body text, and the reason this is cured in the same
-        change rather than left to inherit a pass it does not get.
-
-        Both land on --tx-secondary (#58626b, 5.67:1) rather than two steps:
-        the daylight my-block deliberately declares no third text tone
-        (--tx-tertiary is an alias of --tx-secondary there), so the size
-        carries the hierarchy the second grey used to.
-      */}
-      <p style={{ color: "var(--tx-secondary)" }}>{t("auth.continue.lead")}</p>
-      <p className="text-sm" style={{ color: "var(--tx-secondary)" }}>
-        {beforeEmail}
-        <strong>{maskedEmail}</strong>
-        {afterEmail}
-      </p>
-      <form method="post" action="/visa/voa/auth/exchange">
-        <button
-          type="submit"
-          className="rounded-md bg-black px-6 py-3 text-white"
-        >
-          {t("auth.continue.cta")}
-        </button>
-      </form>
+      <section className="voa-letter">
+        <MailCheck className="voa-insignia" size={32} aria-hidden="true" />
+        <h1>{t("auth.continue.heading")}</h1>
+        <p style={{ color: "var(--tx-secondary)" }}>
+          {t("auth.continue.lead")}
+        </p>
+        <p className="voa-recipient" style={{ color: "var(--tx-secondary)" }}>
+          {beforeEmail}
+          <strong dir="auto">{maskedEmail}</strong>
+          {afterEmail}
+        </p>
+        <form method="post" action="/visa/voa/auth/exchange">
+          <button type="submit" className="voa-forward">
+            {t("auth.continue.cta")}
+          </button>
+        </form>
+      </section>
     </main>
   );
 }

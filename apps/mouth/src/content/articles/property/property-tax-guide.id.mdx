@@ -75,58 +75,66 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/property-tax-guide"
 ogImage: "/static/insights/property/property-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "7ef74c7c59d824708f289ff20cfc52fea3f5dff1ab897abff314e4d36bce4e06"
+source_sha256: "1648974ed60a8fa2acb5746ffcdd48edadd12d86658df9fba0b14734cf43f9df"
 ---
+
+import {
+  ComparisonTable,
+  Calculator,
+  Checklist,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Pajak Properti Indonesia 2026: Panduan Lengkap
 
-Kepemilikan properti di Indonesia memiliki kewajiban pajak. Berikut adalah semua yang perlu Anda ketahui.
+Kepemilikan properti di Indonesia disertai kewajiban pajak. Berikut semua yang perlu Anda ketahui.
 
 ## Gambaran Umum Pajak Properti
 
 <ComparisonTable
-  title="Jenis Pajak Properti"
-  description="Kapan masing-masing berlaku"
+  title="Property Tax Types"
+  description="When each applies"
   items={[
     {
       name: "PBB",
-      subtitle: "Pajak tahunan atas tanah/bangunan",
+      subtitle: "Annual land/building tax",
       values: {
-        When: "Setiap tahun",
-        Rate: "~0.1-0.5% dari NJOP",
-        "Paid by": "Pemilik",
-        Due: "Akhir Agustus",
+        When: "Every year",
+        Rate: "~0.1-0.5% of NJOP",
+        "Paid by": "Owner",
+        Due: "End of August",
       },
       highlight: true,
     },
     {
       name: "BPHTB",
-      subtitle: "Pajak transfer/perolehan",
+      subtitle: "Transfer/acquisition tax",
       values: {
-        When: "Saat pembelian",
-        Rate: "5% dari nilai",
-        "Paid by": "Pembeli",
-        Due: "Sebelum transfer",
+        When: "On purchase",
+        Rate: "5% of value",
+        "Paid by": "Buyer",
+        Due: "Before transfer",
       },
     },
     {
       name: "PPh Final",
-      subtitle: "Pajak penghasilan penjual",
+      subtitle: "Seller's income tax",
       values: {
-        When: "Saat penjualan",
-        Rate: "2.5% dari nilai",
-        "Paid by": "Penjual",
-        Due: "Sebelum transfer",
+        When: "On sale",
+        Rate: "2.5% of value",
+        "Paid by": "Seller",
+        Due: "Before transfer",
       },
     },
     {
       name: "Rental Income",
-      subtitle: "Pajak atas sewa diterima",
+      subtitle: "Tax on rent received",
       values: {
-        When: "Atas penghasilan sewa",
+        When: "On rental income",
         Rate: "10% final",
-        "Paid by": "Pemilik",
-        Due: "Bulanan/tahunan",
+        "Paid by": "Owner",
+        Due: "Monthly/annually",
       },
     },
   ]}
@@ -141,9 +149,9 @@ Kepemilikan properti di Indonesia memiliki kewajiban pajak. Berikut adalah semua
 <InfoCard variant="note" title="Pajak Bumi dan Bangunan">
 **PBB** (Pajak Bumi dan Bangunan) adalah:
 - Pajak tahunan atas kepemilikan properti
-- Berdasarkan nilai yang dinilai pemerintah (NJOP)
+- Berdasarkan nilai yang ditetapkan pemerintah (NJOP)
 - Dibayar oleh pemilik properti
-- Jatuh tempo pada akhir Agustus setiap tahun
+- Jatuh tempo setiap Agustus
 
 Semua pemilik tanah dan bangunan wajib membayar PBB.
 
@@ -151,40 +159,40 @@ Semua pemilik tanah dan bangunan wajib membayar PBB.
 
 ### Perhitungan PBB
 
-| Komponen     | Penjelasan                           |
-| ------------- | ------------------------------------- |
-| NJOP          | Nilai yang dinilai pemerintah         |
-| NJOPTKP       | Batas bebas pajak (berbeda per daerah) |
-| Nilai kena pajak | NJOP dikurangi NJOPTKP              |
-| Tarif pajak   | 0.1-0.5% (berbeda per daerah dan nilai) |
+| Komponen     | Penjelasan                              |
+| ------------ | --------------------------------------- |
+| NJOP         | Nilai yang ditetapkan pemerintah        |
+| NJOPTKP      | Batas nilai tidak kena pajak (bervariasi menurut wilayah) |
+| Nilai kena pajak | NJOP dikurangi NJOPTKP               |
+| Tarif pajak  | 0,1-0,5% (bervariasi menurut wilayah dan nilai) |
 
 ### Kalkulator PBB
 
 <Calculator
-  title="Estimasi PBB"
-  description="Estimasi pajak properti tahunan Anda"
+  title="PBB Estimate"
+  description="Estimate your annual property tax"
   fields={[
     {
       id: "njop",
-      label: "Nilai NJOP (IDR)",
+      label: "NJOP Value (IDR)",
       type: "number",
       defaultValue: 500000000,
       min: 0
     },
     {
       id: "region",
-      label: "Daerah",
+      label: "Region",
       type: "select",
       options: [
         { value: "jakarta", label: "Jakarta" },
         { value: "bali", label: "Bali" },
-        { value: "other", label: "Lainnya" }
+        { value: "other", label: "Other" }
       ],
       defaultValue: "bali"
     }
   ]}
   calculateResult={(values) => {
-    // NJOPTKP bervariasi per daerah
+    // NJOPTKP varies by region
     const njoptkp = {
       jakarta: 60000000,
       bali: 50000000,
@@ -194,7 +202,7 @@ Semua pemilik tanah dan bangunan wajib membayar PBB.
     const threshold = njoptkp[values.region];
     const taxable = Math.max(0, values.njop - threshold);
 
-    // Tarif disederhanakan (aktual bervariasi per bracket)
+    // Simplified rate (actual varies by bracket)
     let rate;
     if (values.njop < 1000000000) {
       rate = 0.001; // 0.1%
@@ -209,14 +217,14 @@ Semua pemilik tanah dan bangunan wajib membayar PBB.
     return {
       total: Math.round(tax),
       breakdown: [
-        { label: "Nilai NJOP", amount: values.njop },
-        { label: "NJOPTKP (batas)", amount: threshold },
-        { label: "Nilai kena pajak", amount: taxable },
-        { label: "Tarif efektif", amount: `${(rate * 100).toFixed(2)}%` },
-        { label: "PBB Tahunan", amount: Math.round(tax) }
+        { label: "NJOP Value", amount: values.njop },
+        { label: "NJOPTKP (threshold)", amount: threshold },
+        { label: "Taxable value", amount: taxable },
+        { label: "Effective rate", amount: `${(rate * 100).toFixed(2)}%` },
+        { label: "Annual PBB", amount: Math.round(tax) }
       ],
       currency: "IDR",
-      note: "Pajak aktual dapat bervariasi berdasarkan peraturan daerah"
+      note: "Actual tax may vary based on local regulations"
     };
 
 }}
@@ -224,167 +232,168 @@ Semua pemilik tanah dan bangunan wajib membayar PBB.
 
 ### Membayar PBB
 
-| Metode         | Detail                 |
+| Metode         | Rincian                 |
 | -------------- | ----------------------- |
 | Bank           | BCA, Mandiri, BNI, dll. |
 | Online         | Berbagai aplikasi pembayaran |
-| Kantor Pos     | Langsung               |
-| Kantor Desa    | Titik pembayaran lokal  |
+| Kantor Pos     | Datang langsung         |
+| Kantor desa    | Titik pembayaran lokal  |
 
-Simpan SPPT (surat tagihan pajak) sebagai referensi pembayaran.
+Simpan SPPT (surat pemberitahuan pajak) Anda sebagai referensi pembayaran.
 
 ---
 
-## Pajak Transfer/Perolehan (BPHTB)
+## Pajak Perolehan/Pengalihan (BPHTB)
 
-### Apa yang Dibayar Pembeli
+### Yang Dibayar Pembeli
 
-<InfoCard variant="warning" title="BPHTB - Pajak Transfer 5%">
-**BPHTB** berlaku saat Anda memperoleh properti:
+<InfoCard variant="warning" title="BPHTB - 5% Transfer Tax">
+**BPHTB** berlaku ketika Anda memperoleh properti:
 - Pembelian
-- Hadiah
+- Hibah
 - Warisan
-- Tukar menukar
+- Tukar-menukar
 
-**Tarif:** 5% dari nilai transfer dikurangi NJOPTKP
+**Tarif:** 5% dari nilai pengalihan dikurangi NJOPTKP
 **Dibayar oleh:** Pembeli/penerima
-**Kapan:** Sebelum transfer sertifikat
+**Kapan:** Sebelum pengalihan hak
 
 </InfoCard>
 
 ### Perhitungan BPHTB
 
-| Elemen           | Perhitungan             |
-| ----------------- | ----------------------- |
-| Nilai transaksi   | Yang lebih tinggi antara harga atau NJOP |
-| Kurangi NJOPTKP   | Batas bebas pajak       |
-| Dasar pajak       | Hasil                   |
-| BPHTB             | 5% dari dasar pajak      |
+| Elemen           | Perhitungan                     |
+| ---------------- | ------------------------------- |
+| Nilai transaksi  | Harga atau NJOP, yang lebih tinggi |
+| Dikurangi NJOPTKP | Batas nilai tidak kena pajak   |
+| Dasar pengenaan pajak | Hasilnya                    |
+| BPHTB            | 5% dari dasar pengenaan pajak   |
 
 ### Contoh
 
 | Item             | Jumlah             |
 | ---------------- | ------------------ |
-| Harga beli       | IDR 2,000,000,000  |
+| Harga pembelian  | IDR 2,000,000,000  |
 | NJOP             | IDR 1,500,000,000  |
-| Gunakan nilai lebih tinggi | IDR 2,000,000,000  |
+| Gunakan nilai yang lebih tinggi | IDR 2,000,000,000  |
 | NJOPTKP          | IDR 60,000,000     |
-| Dasar pajak      | IDR 1,940,000,000  |
+| Dasar pengenaan pajak | IDR 1,940,000,000  |
 | **BPHTB (5%)**   | **IDR 97,000,000** |
 
 ---
 
 ## Pajak Penjual (PPh Final)
 
-### Apa yang Dibayar Penjual
+### Yang Dibayar Penjual
 
-| Transaksi       | Tarif Pajak                  |
-| ------------- | ------------------------- |
-| Penjualan properti | 2.5% dari nilai transaksi |
-| Penjualan tanah     | 2.5% dari nilai transaksi |
+| Transaksi        | Tarif Pajak                  |
+| ---------------- | ---------------------------- |
+| Penjualan properti | 2,5% dari nilai transaksi  |
+| Penjualan tanah  | 2,5% dari nilai transaksi    |
 
-<InfoCard variant="note" title="Pajak Penjual">
+<InfoCard variant="note" title="Seller Tax">
 
-  **PPh Final 2.5%** adalah: - Dibayar oleh penjual - Berdasarkan nilai transaksi (atau NJOP jika lebih tinggi) - Jatuh tempo sebelum transfer sertifikat - Final (tidak ada pajak penghasilan tambahan atas keuntungan)
+  **PPh Final 2,5%** adalah: - Dibayar oleh penjual - Berdasarkan nilai transaksi (atau NJOP
+  jika lebih tinggi) - Jatuh tempo sebelum pengalihan hak - Final (tidak ada pajak penghasilan tambahan atas keuntungan)
 </InfoCard>
 
 ---
 
-## Total Biaya Transfer
+## Total Biaya Pengalihan
 
 <Checklist
-  title="Biaya Transfer Properti"
-  description="Kewajiban pembeli dan penjual"
+  title="Property Transfer Costs"
+  description="Buyer and seller obligations"
   persistKey="transfer-costs-checklist"
   items={[
     {
       id: "bphtb",
       label: "BPHTB (5%)",
-      description: "Dibayar pembeli",
+      description: "Buyer pays",
       required: true,
       category: "buyer",
     },
     {
       id: "notary-buyer",
-      label: "Biaya notaris (~1%)",
-      description: "Biasanya dibayar pembeli",
+      label: "Notary fee (~1%)",
+      description: "Buyer typically pays",
       required: true,
       category: "buyer",
     },
     {
       id: "registration",
-      label: "Pendaftaran BPN",
-      description: "Dibayar pembeli",
+      label: "BPN registration",
+      description: "Buyer pays",
       required: true,
       category: "buyer",
     },
     {
       id: "pph-seller",
       label: "PPh Final (2.5%)",
-      description: "Dibayar penjual",
+      description: "Seller pays",
       required: true,
       category: "seller",
     },
     {
       id: "pbb-clear",
-      label: "Lunasi tunggakan PBB",
-      description: "Penjual harus melunasi",
+      label: "Clear PBB arrears",
+      description: "Seller must clear",
       required: true,
       category: "seller",
     },
     {
       id: "agent",
-      label: "Biaya agen (jika ada)",
-      description: "Biasanya dibayar penjual",
+      label: "Agent fee (if any)",
+      description: "Usually seller pays",
       required: false,
       category: "seller",
     },
   ]}
   categories={[
-    { id: "buyer", label: "Dibayar Pembeli", color: "blue" },
-    { id: "seller", label: "Dibayar Penjual", color: "green" },
+    { id: "buyer", label: "Buyer Pays", color: "blue" },
+    { id: "seller", label: "Seller Pays", color: "green" },
   ]}
   showProgress={false}
 />
 
 ### Ringkasan Total Biaya
 
-| Pihak  | Estimasi Biaya                      |
-| ------ | ------------------------------------- |
-| Pembeli  | 6-7% dari nilai (BPHTB + notaris + biaya) |
-| Penjual | 2.5-5% dari nilai (PPh + agen jika ada)  |
+| Pihak  | Perkiraan Biaya                         |
+| ------ | --------------------------------------- |
+| Pembeli | 6-7% dari nilai (BPHTB + Notaris + biaya) |
+| Penjual | 2,5-5% dari nilai (PPh + agen jika ada) |
 
 ---
 
 ## Pajak Penghasilan Sewa
 
-### Pajak atas Sewa Diterima
+### Pajak atas Sewa yang Diterima
 
-<InfoCard variant="note" title="Pajak Final 10%">
-Penghasilan sewa dari properti dikenakan:
+<InfoCard variant="note" title="10% Final Tax">
+Penghasilan sewa dari properti dikenai:
 
-**PPh Final 10%** atas penghasilan sewa kotor
+**PPh Final 10%** atas penghasilan sewa bruto
 
 - Berlaku untuk tanah dan bangunan
 - Tidak ada pengurangan biaya
 - Final (tidak ditambahkan ke penghasilan lain)
-- Harus dipotong oleh penyewa korporasi
+- Seharusnya dipotong oleh penyewa badan usaha
 </InfoCard>
 
 ### Siapa yang Memotong?
 
 | Jenis Penyewa       | Perlakuan Pajak          |
-| ----------------- | ---------------------- |
-| Penyewa korporasi  | Wajib memotong 10%      |
-| Penyewa perorangan | Pemilik properti menghitung sendiri |
+| ------------------- | ------------------------ |
+| Penyewa badan usaha | Wajib memotong 10%       |
+| Penyewa perorangan  | Pemilik properti menghitung sendiri |
 
 ### Pelaporan
 
-| Situasi         | Tindakan                    |
-| ----------------- | ------------------------- |
-| Penyewa korporasi  | Mereka menerbitkan bukti potong   |
-| Penyewa perorangan | Anda melaporkan dan membayar        |
-| Campuran             | Deklarasikan semua dalam SPT tahunan |
+| Situasi             | Tindakan                    |
+| ------------------- | --------------------------- |
+| Penyewa badan usaha | Mereka menerbitkan bukti potong |
+| Penyewa perorangan  | Anda melaporkan dan membayar |
+| Campuran            | Nyatakan semuanya dalam SPT tahunan |
 
 ---
 
@@ -392,25 +401,25 @@ Penghasilan sewa dari properti dikenakan:
 
 ### Apa itu NJOP?
 
-<InfoCard variant="note" title="Nilai yang Dinilai Pemerintah">
+<InfoCard variant="note" title="Government Assessed Value">
 **NJOP** (Nilai Jual Objek Pajak) adalah:
-- Nilai properti yang dinilai pemerintah
+- Nilai properti yang ditetapkan pemerintah
 - Digunakan untuk perhitungan pajak
-- Biasanya lebih rendah dari nilai pasar
+- Biasanya lebih rendah daripada nilai pasar
 - Diperbarui secara berkala
 
-Cari NJOP Anda pada SPPT (surat tagihan pajak) atau cek di kantor pajak daerah.
+Temukan NJOP Anda pada SPPT (surat pemberitahuan pajak) atau periksa di kantor pajak setempat.
 
 </InfoCard>
 
 ### NJOP vs Nilai Pasar
 
-| Aspek           | NJOP             | Nilai Pasar |
-| ---------------- | ---------------- | ------------ |
-| Ditentukan oleh  | Pemerintah       | Pasar        |
-| Tingkat tipikal   | 50-80% dari pasar | 100%         |
-| Frekuensi pembaruan | Berkala         | Real-time    |
-| Digunakan untuk   | Pajak            | Transaksi    |
+| Aspek            | NJOP             | Nilai Pasar |
+| ---------------- | ---------------- | ----------- |
+| Ditetapkan oleh  | Pemerintah       | Pasar       |
+| Tingkat umum     | 50-80% dari pasar | 100%       |
+| Frekuensi pembaruan | Berkala       | Waktu nyata |
+| Digunakan untuk  | Pajak            | Transaksi   |
 
 ---
 
@@ -418,51 +427,57 @@ Cari NJOP Anda pada SPPT (surat tagihan pajak) atau cek di kantor pajak daerah.
 
 ### Cara Legal untuk Meminimalkan
 
-| Strategi            | Cara Kerjanya                |
-| ------------------- | --------------------------- |
-| Waktu perolehan     | Akhir tahun mungkin memungkinkan perencanaan |
-| Struktur kepemilikan | PT PMA vs pribadi          |
-| Gunakan NJOPTKP     | Pastikan batas diterapkan    |
-| Lunasi PBB tepat waktu   | Hindari denda             |
-| Dokumentasikan biaya   | Untuk dasar penjualan masa depan       |
+| Strategi             | Cara Kerjanya                    |
+| -------------------- | -------------------------------- |
+| Atur waktu perolehan | Akhir tahun dapat memungkinkan perencanaan |
+| Struktur kepemilikan | PT PMA vs perorangan             |
+| Gunakan NJOPTKP      | Pastikan batas diterapkan        |
+| Lunasi PBB tepat waktu | Hindari denda                  |
+| Dokumentasikan biaya | Untuk dasar penjualan di masa depan |
 
-<InfoCard variant="warning" title="Kepatuhan Pajak">
+<InfoCard variant="warning" title="Tax Compliance">
 **Jangan:**
-- Kurang melaporkan nilai transaksi
+- Melaporkan nilai transaksi lebih rendah
 - Menyembunyikan kepemilikan properti
-- Gagal membayar PBB
+- Lalai membayar PBB
 - Mengabaikan penghasilan sewa
 
-Otoritas pajak melakukan silang referensi dengan catatan BPN dan notaris. Ketidakpatuhan akan menimbulkan masalah saat Anda ingin menjual.
+Otoritas pajak melakukan pencocokan silang dengan catatan BPN dan Notaris. Ketidakpatuhan menimbulkan masalah ketika Anda ingin menjual.
 
 </InfoCard>
 
 ---
 
-## Properti via PT PMA
+## Properti melalui PT PMA
 
 ### Perlakuan Berbeda
 
-| Aspek        | Pribadi   | PT PMA             |
-| ------------- | ---------- | ------------------ |
-| PBB           | Sama       | Sama               |
-| BPHTB         | Sama       | Sama               |
-| Penjualan PPh | 2.5% final | Pajak penghasilan perusahaan |
-| Penghasilan sewa | 10% final  | Pajak penghasilan perusahaan |
-| Penyusutan    | Tidak ada   | Ya, untuk bangunan |
+| Aspek           | Perorangan | PT PMA             |
+| --------------- | ---------- | ------------------ |
+| PBB             | Sama       | Sama               |
+| BPHTB           | Sama       | Sama               |
+| PPh penjualan   | Final 2,5% | Pajak penghasilan perusahaan |
+| Penghasilan sewa | Final 10% | Pajak penghasilan perusahaan |
+| Penyusutan      | Tidak ada  | Ya, untuk bangunan |
+
+<InfoCard variant="tip" title="Want your property taxes set up before you buy?">
+
+Pemeriksaan hak, struktur kepemilikan, dan saran pembelian merupakan bagian dari layanan properti kami. [Lihat layanan properti kami](/services/property).
+
+</InfoCard>
 
 ---
 
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Pajak properti Indonesia, PBB, BPHTB, pajak penghasilan sewa, transfer properti"
-  placeholder="Tanya tentang pajak properti..."
+  context="Property tax Indonesia, PBB, BPHTB, rental income tax, property transfer"
+  placeholder="Ask about property taxes..."
   suggestedQuestions={[
-    "Kapan PBB jatuh tempo?",
-    "Berapa banyak pajak transfer pada properti?",
-    "Apakah saya membayar pajak atas penghasilan sewa?",
-    "Apa yang terjadi jika saya tidak membayar PBB?",
+    "When is PBB due?",
+    "How much is transfer tax on property?",
+    "Do I pay tax on rental income?",
+    "What happens if I don't pay PBB?",
   ]}
 />
 

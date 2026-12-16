@@ -1,4 +1,5 @@
 import { SERVICES_DATA } from "@/data/services_data";
+import { getAllVideoShorts } from "@/lib/video-shorts";
 
 import { CATEGORY_SEO } from "./category-seo";
 
@@ -30,9 +31,11 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
   assessment: ["briefing"],
   book: "*",
   kbli: "*",
+  "open-data": ["kbli-2025.csv", "kbli-2025.json", "pricing.json"],
   property: ["eligibility"],
   services: "*",
   taxes: ["gap"],
+  v: "*",
   visa: ["clock", "match", "privacy", "second-home", "terms", "voa"],
   "visa-oracle": ["privacy", "unlock"],
 };
@@ -50,9 +53,37 @@ export const PUBLIC_TWO_SEGMENT_ROUTES: Readonly<
 export const STATIC_PARAM_VALUES: Readonly<Record<string, readonly string[]>> =
   {
     services: [...Object.keys(SERVICES_DATA), "compliance"],
+    v: getAllVideoShorts().map((s) => s.slug),
   };
 
 export type TwoSegmentVerdict = "pass" | "not-found";
+
+/**
+ * True when a two-segment path (`/{first}/{second}`) is owned by a concrete
+ * non-article Next.js route in `PUBLIC_TWO_SEGMENT_ROUTES` (rather than
+ * `(blog)/[category]/[slug]`).
+ */
+export function isOwnedPublicTwoSegmentRoute(
+  first: string,
+  second: string,
+): boolean {
+  const own = Object.prototype.hasOwnProperty.call(
+    PUBLIC_TWO_SEGMENT_ROUTES,
+    first,
+  )
+    ? PUBLIC_TWO_SEGMENT_ROUTES[first]
+    : undefined;
+  if (own === "*") {
+    const known = Object.prototype.hasOwnProperty.call(
+      STATIC_PARAM_VALUES,
+      first,
+    )
+      ? STATIC_PARAM_VALUES[first]
+      : undefined;
+    return !known || known.includes(second);
+  }
+  return Boolean(own?.includes(second));
+}
 
 /**
  * - "pass": not a two-segment path, a real route owns it, or its first segment
@@ -68,21 +99,7 @@ export function classifyTwoSegmentPath(routePath: string): TwoSegmentVerdict {
   // A dotted value is a file request, and the proxy's early return owns those.
   if (second.includes(".")) return "pass";
 
-  const own = Object.prototype.hasOwnProperty.call(
-    PUBLIC_TWO_SEGMENT_ROUTES,
-    first,
-  )
-    ? PUBLIC_TWO_SEGMENT_ROUTES[first]
-    : undefined;
-  if (own === "*") {
-    const known = Object.prototype.hasOwnProperty.call(
-      STATIC_PARAM_VALUES,
-      first,
-    )
-      ? STATIC_PARAM_VALUES[first]
-      : undefined;
-    if (!known || known.includes(second)) return "pass";
-  } else if (own?.includes(second)) return "pass";
+  if (isOwnedPublicTwoSegmentRoute(first, second)) return "pass";
 
   return Object.prototype.hasOwnProperty.call(CATEGORY_SEO, first)
     ? "pass"

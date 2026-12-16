@@ -20,6 +20,7 @@ import {
   type DoneTodayResponse,
 } from "@/lib/api/workspace/accounting.api";
 import { logger } from "@/lib/logger";
+import { NO_INVOICE_NUMBER } from "../_components/CandidateIdentity";
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), toast: vi.fn(), dismiss: vi.fn(), warning: vi.fn() }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
@@ -195,10 +196,11 @@ describe("DoneTodaySection", () => {
     expect(first.getByText("Confirmed")).toBeInTheDocument();
     expect(entries[0].textContent).toContain("23:45 · Confirmed");
     expect(first.getByText("TRF PT CONTOH SATU")).toBeInTheDocument();
-    expect(first.getByText(/2026-11-17/)).toBeInTheDocument();
+    expect(entries[0].textContent).toContain("bank date Tue 17 Nov");
     expect(first.getByText(/4\.000\.000|4,000,000/)).toBeInTheDocument();
-    expect(first.getByText(/INV-000000-00001/)).toBeInTheDocument();
-    expect(first.getByText(/PT KLIEN DUA$/)).toBeInTheDocument();
+    expect(
+      first.getByText("PT KLIEN DUA · INV-000000-00001"),
+    ).toBeInTheDocument();
     const second = within(entries[1]);
     expect(second.getByText("Linked")).toBeInTheDocument();
     expect(second.getByText("No invoice number")).toBeInTheDocument();
@@ -234,7 +236,9 @@ describe("DoneTodaySection", () => {
       open();
       const entry = screen.getByTestId("done-today-item-5");
       expect(within(entry).getByText("Done")).toBeInTheDocument();
-      expect(entry.textContent).toContain("11:15 · Done · 2026-11-17");
+      expect(entry.textContent).toContain(
+        "11:15 · Done · bank date Tue 17 Nov",
+      );
       expect(entry.textContent).not.toContain("INV-000000-00001");
       expect(entry.textContent).not.toContain("No invoice number");
       expect(entry.textContent).not.toContain("PT CONTOH SATU");
@@ -260,7 +264,10 @@ describe("DoneTodaySection", () => {
     await loaded(1);
     open();
     const entry = screen.getByTestId("done-today-item-5");
-    expect(within(entry).getByText("(no memo)")).toBeInTheDocument();
+    expect(within(entry).getByTestId("done-headline")).toHaveTextContent(
+      "PT CONTOH SATU · INV-000000-00001",
+    );
+    expect(entry.textContent).not.toContain("(no memo)");
     expect(entry.textContent).not.toContain(":");
   });
 
@@ -287,11 +294,11 @@ describe("DoneTodaySection", () => {
     await loaded(2);
     open();
     const linked = screen.getByTestId("done-today-item-2");
-    expect(linked.textContent).toContain("INV-000000-00042 · PT KLIEN TIGA");
+    expect(linked.textContent).toContain("PT KLIEN TIGA · INV-000000-00042");
     expect(linked.textContent).not.toContain("No invoice number");
     const confirmed = screen.getByTestId("done-today-item-1");
     expect(confirmed.textContent).toContain(
-      "INV-000000-00007 · PT KLIEN EMPAT",
+      "PT KLIEN EMPAT · INV-000000-00007",
     );
   });
 
@@ -610,11 +617,11 @@ describe("DoneTodayList undo (owner rule b)", () => {
       />,
     );
 
-  it("only a confirmed entry gets Undo, and only when the page gives a way to undo", () => {
+  it("every entry of the day gets Undo, and only when the page gives a way to undo", () => {
     const { unmount } = list(undo());
     expect(screen.getByTestId("done-today-undo-1")).toBeEnabled();
-    expect(screen.queryByTestId("done-today-undo-2")).toBeNull();
-    expect(screen.queryByTestId("done-today-undo-3")).toBeNull();
+    expect(screen.getByTestId("done-today-undo-2")).toBeEnabled();
+    expect(screen.getByTestId("done-today-undo-3")).toBeEnabled();
     unmount();
     list();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -625,7 +632,9 @@ describe("DoneTodayList undo (owner rule b)", () => {
     list(u);
     fireEvent.click(screen.getByTestId("done-today-undo-1"));
     const ask = screen.getByRole("group", { name: "Undo this confirmation" });
-    expect(ask).toHaveTextContent("The transfer goes back to the inbox");
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to your to-do list, and the payment, the cash book row and the invoice's paid amount are taken back.",
+    );
     expect(ask).toHaveTextContent("that email is not taken back");
     fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
     expect(screen.queryByRole("group")).toBeNull();
@@ -638,7 +647,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     fireEvent.click(screen.getByTestId("done-today-undo-1"));
     fireEvent.click(screen.getByTestId("done-today-undo-confirm-1"));
     expect(u.onUndo).toHaveBeenCalledTimes(1);
-    expect(u.onUndo).toHaveBeenCalledWith(1);
+    expect(u.onUndo).toHaveBeenCalledWith({ key: "txn-1", txnId: 1 });
     expect(screen.queryByRole("group")).toBeNull();
   });
 
@@ -664,7 +673,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
         data={body([...items, item({ txn_id: 4, action: "confirmed" })])}
         status="ok"
         onRetry={vi.fn()}
-        undo={undo({ error: { txnId: 4, message: "confirmed before today" } })}
+        undo={undo({ error: { key: "txn-4", message: "confirmed before today" } })}
       />,
     );
     const alerts = screen.getAllByRole("alert");
@@ -673,7 +682,7 @@ describe("DoneTodayList undo (owner rule b)", () => {
     expect(alerts[0]).toHaveTextContent("confirmed before today");
   });
 
-  it("a set-aside entry is labelled Set aside in a neutral tone and gets no Undo", () => {
+  it("a set-aside entry is labelled Set aside in a neutral tone and is put back by a reopen", () => {
     const undo: DoneTodayUndo = { onUndo: vi.fn(), locked: false, error: null };
     render(
       <DoneTodayList
@@ -687,7 +696,251 @@ describe("DoneTodayList undo (owner rule b)", () => {
     const label = within(entry).getByText("Set aside");
     expect(label.className).toContain("--bz-text-2");
     expect(within(entry).queryByText("Done")).toBeNull();
-    expect(screen.queryByTestId("done-today-undo-8")).toBeNull();
+    fireEvent.click(screen.getByTestId("done-today-undo-8"));
+    const ask = screen.getByRole("group", { name: "Put this transfer back" });
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to your to-do list. No money moves.",
+    );
+    fireEvent.click(within(ask).getByRole("button", { name: "Put it back" }));
+    expect(undo.onUndo).toHaveBeenCalledWith({
+      key: "txn-8",
+      txnId: 8,
+      reopen: true,
+      linked: false,
+    });
   });
 
+  it("a link asks what its Undo takes back and is undone by a reopen", () => {
+    const u = undo();
+    list(u);
+    fireEvent.click(screen.getByTestId("done-today-undo-2"));
+    const ask = screen.getByRole("group", { name: "Undo this link" });
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to your to-do list and the link's cash book row is cancelled. The amount paid on the invoice stays, and a case the link started stays started.",
+    );
+    // a link sent no email and took no payment: neither line is said
+    expect(ask).not.toHaveTextContent("email");
+    expect(ask).not.toHaveTextContent("waiting for payment");
+    fireEvent.click(within(ask).getByRole("button", { name: "Undo link" }));
+    expect(u.onUndo).toHaveBeenCalledTimes(1);
+    expect(u.onUndo).toHaveBeenCalledWith({
+      key: "txn-2",
+      txnId: 2,
+      reopen: true,
+      linked: true,
+    });
+  });
+
+  it("an ignored entry says no money moves; Keep it sends nothing", () => {
+    const u = undo();
+    list(u);
+    fireEvent.click(screen.getByTestId("done-today-undo-3"));
+    const ask = screen.getByRole("group", { name: "Put this transfer back" });
+    expect(ask).toHaveTextContent(
+      "The transfer goes back to your to-do list. No money moves.",
+    );
+    expect(ask).not.toHaveTextContent("email");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep it" }));
+    expect(u.onUndo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("done-today-undo-3"));
+    fireEvent.click(screen.getByTestId("done-today-undo-confirm-3"));
+    expect(u.onUndo).toHaveBeenCalledWith({
+      key: "txn-3",
+      txnId: 3,
+      reopen: true,
+      linked: false,
+    });
+  });
+});
+
+describe("DoneTodayList entry headline", () => {
+  const cash = (over: Record<string, unknown> = {}) => ({
+    log_id: 31,
+    action: "cash_received" as const,
+    done_at: "2026-11-18T10:05:00+08:00",
+    txn_date: "2026-12-01",
+    amount_idr: 1500000,
+    description: "",
+    invoice_number: "INV-000000-00002",
+    client_name: "PT CONTOH DUA",
+    ...over,
+  });
+  const show = (
+    items: DoneTodayItem[],
+    cashRows: ReturnType<typeof cash>[] = [],
+  ) =>
+    render(
+      <DoneTodayList
+        data={body(items, { cash_receipts: cashRows })}
+        status="ok"
+        onRetry={vi.fn()}
+      />,
+    );
+
+  it("a confirmed row says client and invoice, with the bank line under the status line", () => {
+    show([
+      item({ txn_id: 1, description: "20261202BFS FR SAMPLE LONG BANK TEXT" }),
+    ]);
+    const row = screen.getByTestId("done-today-item-1");
+    expect(within(row).getByTestId("done-headline")).toHaveTextContent(
+      /^PT CONTOH SATU · INV-000000-00001$/,
+    );
+    const bank = within(row).getByTestId("done-bank-line");
+    expect(bank).toHaveTextContent("20261202BFS FR SAMPLE LONG BANK TEXT");
+    expect(bank).toHaveAttribute(
+      "title",
+      "20261202BFS FR SAMPLE LONG BANK TEXT",
+    );
+    expect(bank.className).toContain("truncate");
+  });
+
+  it("a confirmed row with no client name has the invoice number as its headline", () => {
+    show([item({ txn_id: 1, client_name: null })]);
+    expect(screen.getByTestId("done-headline")).toHaveTextContent(
+      /^INV-000000-00001$/,
+    );
+  });
+
+  it("a cash receipt with an empty description has no (no memo) and no bank line", () => {
+    show([], [cash()]);
+    const row = screen.getByTestId("done-today-cash-31");
+    expect(row.textContent).not.toContain("(no memo)");
+    expect(within(row).getByTestId("done-headline")).toHaveTextContent(
+      /^PT CONTOH DUA · INV-000000-00002$/,
+    );
+    expect(within(row).queryByTestId("done-bank-line")).toBeNull();
+  });
+
+  it("an ignored row keeps the description as headline and has no bank line", () => {
+    show([item({ txn_id: 4, action: "ignored", description: "TRF IGNORE" })]);
+    const row = screen.getByTestId("done-today-item-4");
+    expect(within(row).getByTestId("done-headline")).toHaveTextContent(
+      /^TRF IGNORE$/,
+    );
+    expect(within(row).queryByTestId("done-bank-line")).toBeNull();
+  });
+
+  it("a transfer shows its bank date in words and a cash receipt shows the day alone", () => {
+    show([item({ txn_id: 1, txn_date: "2026-12-01" })], [cash()]);
+    const row = screen.getByTestId("done-today-item-1");
+    expect(row.textContent).toContain("bank date Tue 1 Dec");
+    expect(row.textContent).not.toContain("2026-12-01");
+    const receipt = screen.getByTestId("done-today-cash-31");
+    expect(receipt.textContent).toContain("Cash received · Tue 1 Dec");
+    expect(receipt.textContent).not.toContain("bank date");
+    expect(receipt.textContent).not.toContain("2026-12-01");
+  });
+});
+
+describe("DoneTodayList narrow-row leftovers", () => {
+  const show = (items: DoneTodayItem[]) =>
+    render(
+      <DoneTodayList data={body(items)} status="ok" onRetry={vi.fn()} />,
+    );
+
+  it("shows a client's missing invoice number in the invoice headline", () => {
+    show([item({ invoice_number: null, client_name: "PT CONTOH SATU" })]);
+    expect(screen.getByTestId("done-headline")).toHaveTextContent(
+      `PT CONTOH SATU · ${NO_INVOICE_NUMBER}`,
+    );
+  });
+
+  it("keeps an ignored empty description as the no-memo headline", () => {
+    show([item({ action: "ignored", description: "" })]);
+    expect(screen.getByTestId("done-headline")).toHaveTextContent("(no memo)");
+  });
+
+  it("uses a breakable headline for an invoice row", () => {
+    show([item()]);
+    const headline = screen.getByTestId("done-headline");
+    expect(headline.className).toContain("break-words");
+    expect(headline.className).not.toContain("truncate");
+  });
+
+  it("splits a transfer bank date into no-wrap pieces", () => {
+    show([item({ txn_date: "2026-12-01" })]);
+    expect(screen.getByText("bank date").className).toContain("whitespace-nowrap");
+    expect(screen.getByText("Tue 1 Dec").className).toContain("whitespace-nowrap");
+  });
+
+  it("does not label a cash receipt day as a bank date", () => {
+    render(
+      <DoneTodayList
+        data={body([], {
+          cash_receipts: [
+            {
+              log_id: 31,
+              action: "cash_received",
+              done_at: "2026-11-18T10:05:00+08:00",
+              txn_date: "2026-12-01",
+              amount_idr: 1500000,
+              description: "",
+              invoice_number: "INV-000000-00002",
+              client_name: "PT CONTOH DUA",
+            },
+          ],
+        })}
+        status="ok"
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.queryByText("bank date")).toBeNull();
+  });
+
+  it("a date of another year than the day shown names its year; the same year does not", () => {
+    render(
+      <DoneTodayList
+        data={body(
+          [
+            item({ txn_id: 1, txn_date: "2025-10-01" }),
+            item({ txn_id: 2, txn_date: "2026-11-16" }),
+          ],
+          {
+            cash_receipts: [
+              {
+                log_id: 31,
+                action: "cash_received",
+                done_at: "2026-11-18T10:05:00+08:00",
+                txn_date: "2025-12-31",
+                amount_idr: 1500000,
+                description: "",
+                invoice_number: "INV-000000-00002",
+                client_name: "PT CONTOH DUA",
+              },
+            ],
+          },
+        )}
+        status="ok"
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("done-today-item-1").textContent).toContain(
+      "bank date Wed 1 Oct 2025",
+    );
+    expect(screen.getByTestId("done-today-item-2").textContent).toContain(
+      "bank date Mon 16 Nov",
+    );
+    expect(screen.getByTestId("done-today-item-2").textContent).not.toContain(
+      "2026",
+    );
+    expect(screen.getByTestId("done-today-cash-31").textContent).toContain(
+      "Cash received · Wed 31 Dec 2025",
+    );
+  });
+
+  it("lets the amount drop under the words on a narrow row instead of over them", () => {
+    show([item({ txn_id: 1, amount_idr: 12345678901 })]);
+    const row = screen.getByTestId("done-today-item-1");
+    const line = within(row).getByTestId("done-row-line");
+    expect(line.className).toContain("flex-wrap");
+    const words = within(row).getByTestId("done-headline").parentElement!;
+    expect(words.parentElement).toBe(line);
+    expect(words.className).toContain("flex-1");
+    expect(words.className).toContain("basis-40");
+    expect(words.className).toContain("min-w-0");
+    const amount = within(row).getByTestId("done-amount");
+    expect(amount.parentElement).toBe(line);
+    expect(amount.className).toContain("ml-auto");
+    expect(amount.className).toContain("shrink-0");
+  });
 });

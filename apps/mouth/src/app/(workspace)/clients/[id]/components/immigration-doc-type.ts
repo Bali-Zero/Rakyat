@@ -1,5 +1,9 @@
 import type { ClientDocument } from "@/lib/api/crm/crm.types";
-import { isReentryDocument, isStayPermitType } from "./pickCurrentVisa";
+import {
+  isItkDocument,
+  isReentryDocument,
+  isStayPermitType,
+} from "./pickCurrentVisa";
 
 /**
  * Whether a document's free-text `document_type` names an immigration
@@ -45,13 +49,7 @@ export function isEpoDocument(
   );
 }
 
-/** An ITK is a stay permit (visit stay), a history kind like the KITAS family. */
-export const isItkDocument = (
-  d: Pick<ClientDocument, "document_type" | "permit_family">,
-): boolean =>
-  /(^|[^a-z])itk([^a-z]|$)/i.test(
-    `${d.document_type ?? ""} ${d.permit_family ?? ""}`,
-  );
+export { isItkDocument } from "./pickCurrentVisa";
 
 export function isImmigrationDocument(
   doc: Pick<

@@ -4,7 +4,7 @@ import { formatIDR, formatIDRCompact } from "../utils/currency";
 export interface MoneyProps {
   /** Amount in rupiah. */
   value: number;
-  /** Compact "Rp 1.85M" instead of full "Rp 1.850.000". */
+  /** Compact "Rp 1,85 jt" instead of full "Rp 1.850.000"; under a million always full. */
   compact?: boolean;
   className?: string;
   style?: React.CSSProperties;

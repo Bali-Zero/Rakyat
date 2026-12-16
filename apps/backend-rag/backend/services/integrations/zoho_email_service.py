@@ -32,6 +32,24 @@ from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
 
 logger = logging.getLogger(__name__)
 
+# A Zoho id (folder, message, attachment) as one segment of a Mail API path.
+# With `/`, `?`, `#`, `%` or `.` in it the string does not name that object: put
+# into `/messages/{id}/...` it rewrites the path and reaches another endpoint of
+# the account with the user's token (CodeQL py/partial-ssrf).
+_ZOHO_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}\Z")
+
+
+def _zoho_segment(value: Any) -> str:
+    """Return `value` as text when it can be one segment of a Zoho Mail API path.
+
+    Raises ValueError otherwise: the error this service raises when Zoho refuses
+    a request, so a caller handles it the way it handles that one.
+    """
+    text = str(value)
+    if not _ZOHO_SEGMENT_RE.match(text):
+        raise ValueError("Malformed Zoho id")
+    return text
+
 
 # ============================================================================
 # UTILITY FUNCTIONS
@@ -596,6 +614,10 @@ class ZohoEmailService:
             raise ValueError(f"Email {message_id} not found in folder {folder_id}")
 
         # Step 2: Get content from the /content endpoint (this is the only way in Zoho API)
+        # The message was found, so its id is one Zoho listed or a number; the
+        # folder id is still the caller's. Both go into the path: check both.
+        folder_id = _zoho_segment(folder_id)
+        message_id = _zoho_segment(message_id)
         content_path = f"/folders/{folder_id}/messages/{message_id}/content"
         content_response = await self._request(user_id, "GET", content_path)
         content = content_response.get("data", {}).get("content", "")
@@ -647,7 +669,10 @@ class ZohoEmailService:
         Returns None when Zoho has no such message or does not answer with it;
         the request helper has already logged the status and the error code.
         """
-        if not (str(folder_id).isdigit() and str(message_id).isdigit()):
+        folder_id, message_id = str(folder_id), str(message_id)
+        if not folder_id.isdigit():
+            return None
+        if not message_id.isdigit():
             return None
         try:
             response = await self._request(
@@ -694,6 +719,8 @@ class ZohoEmailService:
         Returns:
             The message content, or "" when Zoho reports none
         """
+        folder_id = _zoho_segment(folder_id)
+        message_id = _zoho_segment(message_id)
         response = await self._request(
             user_id,
             "GET",
@@ -731,6 +758,8 @@ class ZohoEmailService:
         Returns:
             Header name -> value, last occurrence winning
         """
+        folder_id = _zoho_segment(folder_id)
+        message_id = _zoho_segment(message_id)
         response = await self._request(
             user_id,
             "GET",
@@ -956,6 +985,7 @@ class ZohoEmailService:
         if cc_address:
             payload["ccAddress"] = cc_address
 
+        message_id = _zoho_segment(message_id)
         response = await self._request(
             user_id,
             "POST",
@@ -1013,6 +1043,7 @@ class ZohoEmailService:
             payload["content"] = content
             payload["mailFormat"] = "html"
 
+        message_id = _zoho_segment(message_id)
         response = await self._request(
             user_id,
             "POST",
@@ -1095,6 +1126,7 @@ class ZohoEmailService:
             message_id,
             is_flagged,
         )
+        message_id = _zoho_segment(message_id)
         await self._request(
             user_id,
             "PUT",
@@ -1244,6 +1276,8 @@ class ZohoEmailService:
         headers = await self._get_headers(user_id)
         del headers["Content-Type"]  # Not needed for download
 
+        message_id = _zoho_segment(message_id)
+        attachment_id = _zoho_segment(attachment_id)
         url = f"{self.api_domain}/api/accounts/{account_id}/messages/{message_id}/attachments/{attachment_id}"
 
         client = self._get_client()

@@ -15,6 +15,18 @@ import { describe, expect, it } from "vitest";
  * pinned by source_sha256.
  */
 const ARTICLES: [file: string, topic: string][] = [
+  // Three nominee, pondok wisata and Sumba PMA guides (8 Dec 2026). Their
+  // topic word is one the card itself does not contain. No twin is pinned by a
+  // test. Editorial content only, not the KBLI data model.
+  [
+    "business_regulations/pt-pma-vs-nominee-the-math-of-the-bet.mdx",
+    "Hak Sewa",
+  ],
+  ["business_regulations/pondok-wisata-vs-villa.mdx", "pondok wisata"],
+  [
+    "business_regulations/how-to-open-a-pma-company-in-sumba-indoned-consultancy.mdx",
+    "Penanaman Modal Asing",
+  ],
   [
     "business_regulations/2026-guide-to-company-registration-in-indonesia-for-foreign.mdx",
     "OSS",
@@ -31,6 +43,51 @@ const ARTICLES: [file: string, topic: string][] = [
   [
     "business_regulations/indonesias-2026-oss-portal-makes-nib-registration-fully-digital.mdx",
     "OSS",
+  ],
+  // Five PT PMA guides (Ahrefs gap, 4 Dec 2026). Their topic word is one the
+  // card itself does not contain. No twin is pinned by a test.
+  [
+    "business_regulations/pt-pma-in-bali-what-foreign-investors-must-know-in-2026.mdx",
+    "nominee",
+  ],
+  [
+    "business_regulations/pt-pma-compliance-in-indonesia-what-foreign-investors-must-track.mdx",
+    "LKPM",
+  ],
+  [
+    "business_regulations/pt-pma-in-bali-the-legal-vehicle-hospitality-investors-must-understand.mdx",
+    "hospitality",
+  ],
+  [
+    "business_regulations/bali-market-entry-2026-the-regulatory-maze-foreign-investors-must-navigate.mdx",
+    "zoning",
+  ],
+  [
+    "business_regulations/virtual-offices-for-pt-pma-what-indonesias-address-rules-actually-require.mdx",
+    "virtual office",
+  ],
+  // Five LKPM, KBLI 2025, GR 28/2025 and investment-list guides (8 Dec 2026).
+  // Their topic word is one the card itself does not contain. No twin is
+  // pinned by a test. Editorial content only, not the KBLI data model.
+  [
+    "business_regulations/indonesia-extends-lkpm-quarterly-deadline-to-day-15-under-new-bkpm-rules.mdx",
+    "BKPM",
+  ],
+  [
+    "business_regulations/lkpm-q3-2026-foreign-investors-have-until-october-15-to-file.mdx",
+    "LKPM",
+  ],
+  [
+    "business_regulations/indonesias-kbli-2025-overhaul-what-the-june-2026-deadline-means-for-foreign-businesses.mdx",
+    "KBLI",
+  ],
+  [
+    "business_regulations/gr-282025-rewrites-indonesias-business-licensing-what-foreign-investors-must-know.mdx",
+    "risk-based",
+  ],
+  [
+    "business_regulations/positive-investment-list-in-indonesia-pt-pma-guide-bali-visa.mdx",
+    "Positive Investment List",
   ],
 ];
 const CARD = /<InfoCard\b[^>]*>[\s\S]*?<\/InfoCard>/g;

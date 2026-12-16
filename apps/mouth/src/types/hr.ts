@@ -80,7 +80,7 @@ export interface BonusRatePayload {
 // ─── Bonuses ──────────────────────────────────────────────────────────
 
 /** practice = created by completing a practice; manual = entered by an HR admin. */
-export type BonusSource = "practice" | "manual" | "editorial";
+export type BonusSource = "practice" | "manual" | "editorial" | "impact";
 
 export interface Bonus {
   id: number;
@@ -128,6 +128,9 @@ export interface ManualBonusPayload {
   practice_type_code?: string | null;
   /** YYYY-MM-DD, WITA calendar day; the server defaults to today. */
   awarded_on?: string;
+  /** Idempotency key of one submit attempt: a retry of the same payload reuses
+   * it, so an unconfirmed save cannot duplicate the bonus. */
+  client_request_id?: string;
 }
 
 /**

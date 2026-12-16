@@ -4,6 +4,10 @@ import React, { useEffect, useState } from "react";
 import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SERIF } from "@/components/workspace/r19/tokens";
+import {
+  OPEN_PORTAL_THREAD_EVENT,
+  portalThreadClientId,
+} from "@/lib/portal-thread-signal";
 import { CardArt } from "./cardKit";
 import { PortalAccess } from "./PortalAccess";
 import { PortalMessages } from "./PortalMessages";
@@ -33,15 +37,24 @@ export function VaultCard({
   const [messagesOpen, setMessagesOpen] = useState(false);
   // The team alert bell links here with #portal-messages: arriving that way
   // opens the whole thread, not the 300px preview. The hash only ever opens
-  // it; folding it back stays with the button.
+  // it; folding it back stays with the button. On this client's overview
+  // already open, the router adds the hash with pushState and no "hashchange"
+  // fires, so the bell also sends the same-tab open-thread signal.
   useEffect(() => {
     const openFromHash = () => {
       if (window.location.hash === "#portal-messages") setMessagesOpen(true);
     };
+    const openFromBell = (event: Event) => {
+      if (portalThreadClientId(event) === clientId) setMessagesOpen(true);
+    };
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
-    return () => window.removeEventListener("hashchange", openFromHash);
-  }, []);
+    window.addEventListener(OPEN_PORTAL_THREAD_EVENT, openFromBell);
+    return () => {
+      window.removeEventListener("hashchange", openFromHash);
+      window.removeEventListener(OPEN_PORTAL_THREAD_EVENT, openFromBell);
+    };
+  }, [clientId]);
   useEffect(() => {
     if (!messagesOpen) return;
     const thread = document.getElementById("portal-messages");

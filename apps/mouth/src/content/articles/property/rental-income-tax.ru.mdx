@@ -86,14 +86,14 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Налог на доходы от аренды в Indonesia 2026: Руководство для арендодателей
+# Налог на доходы от аренды в Индонезии 2026: Руководство для арендодателей
 
-Если вы сдаете недвижимость в Indonesia, вам необходимо понимать, как облагаются налогом доходы от аренды. Вот что нужно знать владельцам недвижимости.
+Если вы сдаете недвижимость в Индонезии, вам необходимо понимать, как облагаются налогом доходы от аренды. Вот что нужно знать владельцам недвижимости.
 
 ## Обзор налога на доходы от аренды
 
 <InfoCard variant="note" title="10% Final Tax">
-Доходы от аренды земли и зданий в Indonesia облагаются **10% окончательным подоходным налогом (PPh Final)** от валовой суммы аренды.
+Доходы от аренды земли и зданий в Индонезии облагаются **10% окончательным подоходным налогом (PPh Final)** от валовой суммы аренды.
 
 "Окончательный" означает, что это полный налог — вы не добавляете его к другим своим доходам для прогрессивных ставок.
 
@@ -160,13 +160,13 @@ import {
       total: annualTax,
       breakdown: [
         { label: "Monthly Rent", amount: monthly },
-        { label: "Months Occupied", amount: monthsOccupied },
+        { label: "Months Occupied", amount: monthsOccupied, format: "number" },
         { label: "Annual Gross Rent", amount: annualRent },
         { label: "Annual Tax (10%)", amount: annualTax },
         { label: "Net Annual Income", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Effective monthly tax: IDR ${Math.round(monthlyTax).toLocaleString()}`
+      note: `Effective monthly tax: ${formatIDR(Math.round(monthlyTax))}`
     };
 
 }}
@@ -360,7 +360,7 @@ import {
 
 ### Если вы налоговый резидент
 
-Сообщайте о доходах от аренды в своей годовой SPT (Форма 1770):
+Сообщайте о доходах от аренды в своей годовой SPT:
 
 - Включите в раздел доходов
 - Укажите уже уплаченный налог
@@ -374,7 +374,7 @@ import {
 
 <InfoCard variant="warning" title="Не игнорируйте налог на аренду">
   Неуплата налога на доходы от аренды может привести к: - Недоимкам плюс
-  процентам - Штрафам до 200% - Проблемам с будущими сделками с недвижимостью -
+  процентам или, в ряде случаев, надбавке - Проблемам с будущими сделками с недвижимостью -
   Проблемам с продлением визы (если применимо)
 </InfoCard>
 
@@ -413,4 +413,4 @@ import {
 
 - [Руководство по инвестициям в недвижимость](/insights/property/property-investment-guide)
 - [Руководство по инвестициям в виллы](/insights/property/villa-investment-guide)
-- [Руководство по налогам в Indonesia для иностранцев](/insights/tax-legal/indonesia-tax-guide-for-foreigners)
+- [Руководство по налогам в Индонезии для иностранцев](/insights/tax-legal/indonesia-tax-guide-for-foreigners)

@@ -76,6 +76,25 @@ describe("mergePracticeUpdate", () => {
     expect(picked.practice_type_code).toBe("tax");
   });
 
+  it("moves the category with the service: held for an unrelated save, taken from the picker's", () => {
+    const company = {
+      ...base,
+      practice_type_code: "company_revision",
+      practice_category: "company",
+    };
+    const older = {
+      ...base,
+      practice_type_code: "tax",
+      practice_category: "tax",
+    };
+    expect(mergePracticeUpdate(company, older).practice_category).toBe(
+      "company",
+    );
+    expect(
+      mergePracticeUpdate(company, older, { service: true }).practice_category,
+    ).toBe("tax");
+  });
+
   it("takes newer and equal status histories, but holds a newer one against an older response", () => {
     const held = {
       ...base,
@@ -257,5 +276,36 @@ describe("mergePracticeUpdate", () => {
         { ...base, status_history: answerWithDate },
       ).status_history,
     ).toBe(answerWithDate);
+  });
+});
+
+describe("reconciliation after a practice save", () => {
+  const refunded: Practice = {
+    ...base,
+    payment_status: "paid",
+    voa_stage: "refunded",
+  };
+
+  it.each(["cancelled", "rejected"])(
+    "keeps the verified refund on a %s service until the balance is reconciled",
+    (status) => {
+      const update = { ...base, payment_status: "paid", status } as Practice;
+      const saved = mergePracticeUpdate(refunded, update);
+      expect(saved.voa_stage).toBe("refunded");
+      expect(saved.payment_status).toBe("paid");
+      expect(saved.status).toBe(status);
+      expect(
+        mergePracticeUpdate({ ...base, voa_stage: "blocked" }, update)
+          .voa_stage,
+      ).toBeUndefined();
+    },
+  );
+
+  it("does not carry the earlier order over to a different service", () => {
+    const changed = { ...base, practice_type_id: 17 };
+    expect(
+      mergePracticeUpdate(refunded, changed, { service: true }).voa_stage,
+    ).toBeUndefined();
+    expect(mergePracticeUpdate(refunded, changed).voa_stage).toBe("refunded");
   });
 });

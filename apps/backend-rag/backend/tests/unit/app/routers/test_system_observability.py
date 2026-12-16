@@ -134,3 +134,38 @@ class TestSystemObservabilityRouter:
 
         response = client.get("/api/admin/postgres/data?table=test-table!")
         assert response.status_code == 400
+
+
+class TestQdrantPointsCollectionName:
+    """`collection` goes into the path of the request to Qdrant."""
+
+    @pytest.mark.parametrize(
+        "bad",
+        ["../cluster", "a/points/delete", "a?wait=true", "a#frag", "a%2Fpoints", "a.b", "a b", "a\n"],
+    )
+    def test_a_name_that_is_not_one_segment_is_refused_before_any_request(self, client, bad):
+        with patch("httpx.AsyncClient") as mock_client:
+            response = client.get("/api/admin/qdrant/points", params={"collection": bad})
+        assert response.status_code == 400
+        assert response.json()["detail"] == "Malformed collection name"
+        mock_client.assert_not_called()
+
+    def test_a_plain_name_reaches_qdrant_under_its_own_path(self, client):
+        answer = MagicMock()
+        answer.raise_for_status = MagicMock()
+        answer.json.return_value = {"result": {"points": []}}
+        http = AsyncMock()
+        http.__aenter__ = AsyncMock(return_value=http)
+        http.__aexit__ = AsyncMock(return_value=None)
+        http.post = AsyncMock(return_value=answer)
+        with patch("httpx.AsyncClient", return_value=http):
+            response = client.get("/api/admin/qdrant/points", params={"collection": "legal_unified"})
+        assert response.status_code == 200
+        assert http.post.call_args.args[0].endswith("/collections/legal_unified/points/scroll")
+
+    def test_the_address_is_built_from_the_checked_name(self):
+        import inspect
+
+        from backend.app.routers import system_observability
+
+        assert "    collection = checked\n" in inspect.getsource(system_observability)

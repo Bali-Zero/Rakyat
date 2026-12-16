@@ -36,6 +36,7 @@ import threading
 from typing import Any
 from urllib.parse import unquote, unquote_plus, urlsplit, urlunsplit
 
+from backend.app.utils.logging_utils import sanitize_log_path
 from backend.core.secret_log_redaction import redact_url_secrets
 
 PII_REDACTION_PLACEHOLDER = "[REDACTED]"
@@ -342,13 +343,24 @@ _COMPACT_CREDENTIAL_KEYS = frozenset(
 
 
 def _path_only_url(value: str) -> str:
+    # The path goes through `sanitize_log_path` too: a capability in the path (the magic link,
+    # the unsubscribe token) must not reach Sentry through `request.url` or a breadcrumb URL.
+    if value.startswith("/"):
+        # A relative path, read as such: "//api/..." is a path here, not a host.
+        path_only = re.split(r"[?#]", value, maxsplit=1)[0]
+        relative = sanitize_log_path(path_only)
+        if relative != path_only or not value.startswith("//"):
+            return relative
+        # "//host/api/...": the relative reading changed nothing, so read it as a
+        # network-path reference (host + path).
     try:
         parts = urlsplit(value)
     except ValueError:
         return PII_REDACTION_PLACEHOLDER
-    if not parts.query and not parts.fragment:
+    path = sanitize_log_path(parts.path)
+    if not parts.query and not parts.fragment and path == parts.path:
         return value
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
 def _header_name(name: Any) -> str | None:
@@ -646,6 +658,12 @@ def _before_send_impl(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, 
     `cron_notifiers.py`) in a follow-up before a dedup filter can land here.
     """
     event = _scrub_url_fields(event)
+    # Before routing the ASGI integration names the transaction with the raw absolute URL, and
+    # it stays so when a middleware errors before a route matches. A route template ("/x/{id}")
+    # or a non-URL name (a task name) passes through unchanged.
+    transaction = event.get("transaction")
+    if isinstance(transaction, str) and ("/" in transaction[:1] or "://" in transaction):
+        event = {**event, "transaction": _path_only_url(transaction)}
     if _is_hr_route_event(event):
         event = _drop_hr_request_payload(event)
     return _scrub(event)

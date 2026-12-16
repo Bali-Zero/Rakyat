@@ -31,6 +31,18 @@ MAX_TRACES = 1000
 _trace_storage: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
 
+def _add_server_timing(response: Response, duration_ms: float) -> None:
+    """Add ``Server-Timing: app;dur=<ms>`` to a response, keeping any earlier metric.
+
+    Only the duration is exposed (rounded to 0.1 ms, never negative): no path,
+    user, table, pool or other value, so the header says how long the app took
+    and nothing about what it did.
+    """
+    metric = f"app;dur={max(duration_ms, 0.0):.1f}"
+    existing = response.headers.get("Server-Timing")
+    response.headers["Server-Timing"] = f"{existing}, {metric}" if existing else metric
+
+
 class RequestTracingMiddleware(BaseHTTPMiddleware):
     """
     Middleware for end-to-end request tracing with correlation IDs.
@@ -116,6 +128,9 @@ class RequestTracingMiddleware(BaseHTTPMiddleware):
             # Add correlation ID to response headers
             response.headers["X-Correlation-ID"] = correlation_id
             response.headers["X-Request-ID"] = request_id
+            # Server time, so a slow request can be split from the network hop
+            # (Vercel -> Fly) in the browser's timing panel.
+            _add_server_timing(response, duration_ms)
 
             # Store trace
             self._store_trace(correlation_id, trace)
@@ -134,7 +149,8 @@ class RequestTracingMiddleware(BaseHTTPMiddleware):
             # Store trace
             self._store_trace(correlation_id, trace)
 
-            # Re-raise exception
+            # No response exists on this path, so there is no Server-Timing to
+            # write: the 500 is built by an outer middleware. Re-raise exception
             raise
         finally:
             reset_correlation_id(ctx_token)

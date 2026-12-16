@@ -644,7 +644,7 @@ class TestSendChainLoggingDoesNotLeakTheRecipient:
         assert "primary" in joined
 
     @pytest.mark.asyncio
-    async def test_zoho_smtp_exception_log_keeps_the_non_pii_diagnostic_text(self, caplog):
+    async def test_zoho_smtp_exception_log_keeps_the_exception_class_only(self, caplog):
         boom = RuntimeError("connection reset by peer")
         with (
             patch(
@@ -657,7 +657,8 @@ class TestSendChainLoggingDoesNotLeakTheRecipient:
         ):
             await _send_via_zoho_smtp(self.ADDR, "hi", "<p>x</p>", None)
         joined = " ".join(r.getMessage() for r in caplog.records)
-        assert "connection reset by peer" in joined
+        assert "RuntimeError" in joined
+        assert "connection reset by peer" not in joined
 
     # --- C3 (#7438 gate follow-up): the success log's SUBJECT scrub, and its
     # newline-escaping, both need their own guilt test — the #7438 gate's
@@ -665,7 +666,7 @@ class TestSendChainLoggingDoesNotLeakTheRecipient:
     # (104/104 tests still passed with the scrub removed), because no
     # existing test put an address in the subject of a SUCCESSFUL send.
     @pytest.mark.asyncio
-    async def test_success_log_does_not_leak_an_address_in_the_subject(self, caplog):
+    async def test_success_log_never_carries_the_subject(self, caplog):
         req = SendEmailRequest(
             to="ok@balizero.com",
             subject=f"Re: invoice for {self.ADDR}",
@@ -684,14 +685,11 @@ class TestSendChainLoggingDoesNotLeakTheRecipient:
         joined = " ".join(r.getMessage() for r in caplog.records)
         assert self.ADDR not in joined
         assert "sender.pii.probe" not in joined
-        # Positive assertion: the digest stands in for the redacted subject
-        # address, so the log line surviving with it removed (rather than
-        # vanishing outright) is what the negative asserts above actually prove.
-        assert "id:" in joined
-        assert "Re: invoice for" in joined
+        assert "Re: invoice for" not in joined
+        assert "Direct email sent" in joined
 
     @pytest.mark.asyncio
-    async def test_success_log_escapes_a_newline_in_the_subject(self, caplog):
+    async def test_success_log_carries_no_subject_to_forge_a_line_with(self, caplog):
         """C3 (#7438 gate, CodeQL 9217, py/log-injection): main's original
         line used ``{request.subject!r}``, whose repr escapes ``\\n``. The
         #7438 rewrite switched to %-style logging and dropped that escaping,
@@ -715,8 +713,7 @@ class TestSendChainLoggingDoesNotLeakTheRecipient:
             await send_direct_email(req, _auth={})
         record = next(r for r in caplog.records if "Direct email sent" in r.getMessage())
         assert "\n" not in record.getMessage()
-        assert "\\n" in record.getMessage()
-        assert "FORGED line" in record.getMessage()
+        assert "FORGED line" not in record.getMessage()
 
 
 class TestRecipientRedirectAtTheChokePoint:

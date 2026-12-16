@@ -43,6 +43,7 @@ def _pseudonymize_for_log(value: str) -> str:
         return "anon"
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:12]
 
+
 DEFAULT_MAX_FAILURES = 5
 DEFAULT_WINDOW_SECONDS = 300
 DEFAULT_BLOCK_SECONDS = 300

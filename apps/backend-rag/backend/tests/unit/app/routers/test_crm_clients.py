@@ -586,7 +586,7 @@ class TestExtractPassportEnhancedRBAC:
 
 
 class TestExtractNpwpRBAC:
-    """Tests for RBAC + DB storage on POST /extract-npwp"""
+    """Tests for RBAC on POST /extract-npwp"""
 
     def test_extract_npwp_requires_client_access(self, mock_db_pool):
         """Non-assigned user cannot extract NPWP for another user's client."""
@@ -637,91 +637,9 @@ class TestExtractNpwpRBAC:
             f"Expected 403 but got {response.status_code}: {response.json()}"
         )
 
-    def test_extract_npwp_saves_to_db(self, mock_db_pool):
-        """Extracted NPWP should be saved to clients.npwp after successful OCR."""
-        import base64
-        from unittest.mock import patch
-
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from backend.app.dependencies import get_current_user, get_database_pool
-        from backend.app.routers import crm_clients_documents
-
-        app = FastAPI()
-        app.include_router(crm_clients_documents.router)
-
-        pool, conn = mock_db_pool
-
-        def override_get_database_pool():
-            return pool
-
-        def override_get_current_user():
-            return {"email": "admin@balizero.com", "role": "admin"}
-
-        app.dependency_overrides[get_database_pool] = override_get_database_pool
-        app.dependency_overrides[get_current_user] = override_get_current_user
-
-        test_client = TestClient(app, raise_server_exceptions=False)
-
-        dummy_b64 = base64.b64encode(b"fake-image-data").decode()
-
-        # Mock genai client to return a valid NPWP OCR response
-        mock_genai_instance = MagicMock()
-        mock_genai_instance.is_available = True
-        mock_genai_instance.generate_content = AsyncMock(
-            return_value={
-                "text": '{"npwp": "123456789012345", "address": "Jl. Raya No. 1", "city": "Denpasar", "confidence": 0.95}',
-            },
-        )
-
-        # Mock the httpx call that hits Ollama directly in the router
-        mock_ollama_resp = MagicMock()
-        mock_ollama_resp.status_code = 200
-        mock_ollama_resp.json.return_value = {
-            "response": '{"npwp": "123456789012345", "address": "Jl. Raya No. 1", "city": "Denpasar", "confidence": 0.95}',
-        }
-        mock_http_client = AsyncMock()
-        mock_http_client.post = AsyncMock(return_value=mock_ollama_resp)
-        mock_http_client.__aenter__ = AsyncMock(return_value=mock_http_client)
-        mock_http_client.__aexit__ = AsyncMock(return_value=False)
-
-        with (
-            patch(
-                "backend.app.routers.crm_clients_documents.verify_client_access",
-                new=AsyncMock(return_value=None),
-            ),
-            patch(
-                "httpx.AsyncClient",
-                return_value=mock_http_client,
-            ),
-        ):
-            response = test_client.post(
-                "/api/crm/clients/extract-npwp",
-                json={
-                    "client_id": 42,
-                    "file": dummy_b64,
-                    "file_name": "npwp.jpg",
-                },
-            )
-
-        assert response.status_code == 200, (
-            f"Expected 200 but got {response.status_code}: {response.text}"
-        )
-        data = response.json()
-        assert data["success"] is True
-        assert data["npwp"] == "123456789012345"
-
-        # Verify DB update was called with the extracted NPWP
-        conn.execute.assert_called_once()
-        call_args = conn.execute.call_args
-        assert "UPDATE clients SET npwp" in call_args[0][0]
-        assert call_args[0][1] == "123456789012345"
-        assert call_args[0][2] == 42
-
 
 class TestExtractNibRBAC:
-    """Tests for RBAC + DB storage on POST /extract-nib"""
+    """Tests for RBAC on POST /extract-nib"""
 
     def test_extract_nib_requires_client_access(self, mock_db_pool):
         """Non-assigned user cannot extract NIB for another user's client."""
@@ -770,88 +688,6 @@ class TestExtractNibRBAC:
         assert response.status_code == 403, (
             f"Expected 403 but got {response.status_code}: {response.json()}"
         )
-
-    def test_extract_nib_saves_to_db(self, mock_db_pool):
-        """Extracted NIB should be saved to clients.nib after successful OCR."""
-        import base64
-        from unittest.mock import patch
-
-        from fastapi import FastAPI
-        from fastapi.testclient import TestClient
-
-        from backend.app.dependencies import get_current_user, get_database_pool
-        from backend.app.routers import crm_clients_documents
-
-        app = FastAPI()
-        app.include_router(crm_clients_documents.router)
-
-        pool, conn = mock_db_pool
-
-        def override_get_database_pool():
-            return pool
-
-        def override_get_current_user():
-            return {"email": "admin@balizero.com", "role": "admin"}
-
-        app.dependency_overrides[get_database_pool] = override_get_database_pool
-        app.dependency_overrides[get_current_user] = override_get_current_user
-
-        test_client = TestClient(app, raise_server_exceptions=False)
-
-        dummy_b64 = base64.b64encode(b"fake-image-data").decode()
-
-        # Mock genai client to return a valid NIB OCR response
-        mock_genai_instance = MagicMock()
-        mock_genai_instance.is_available = True
-        mock_genai_instance.generate_content = AsyncMock(
-            return_value={
-                "text": '{"nib": "1234567890123", "company_name": "PT Test Indo", "kbli_code": "56101", "confidence": 0.95}',
-            },
-        )
-
-        # Mock the httpx call that hits Ollama directly in the router
-        mock_ollama_resp_nib = MagicMock()
-        mock_ollama_resp_nib.status_code = 200
-        mock_ollama_resp_nib.json.return_value = {
-            "response": '{"nib": "1234567890123", "company_name": "PT Test Indo", "kbli_code": "56101", "confidence": 0.95}',
-        }
-        mock_http_client_nib = AsyncMock()
-        mock_http_client_nib.post = AsyncMock(return_value=mock_ollama_resp_nib)
-        mock_http_client_nib.__aenter__ = AsyncMock(return_value=mock_http_client_nib)
-        mock_http_client_nib.__aexit__ = AsyncMock(return_value=False)
-
-        with (
-            patch(
-                "backend.app.routers.crm_clients_documents.verify_client_access",
-                new=AsyncMock(return_value=None),
-            ),
-            patch(
-                "httpx.AsyncClient",
-                return_value=mock_http_client_nib,
-            ),
-        ):
-            response = test_client.post(
-                "/api/crm/clients/extract-nib",
-                json={
-                    "client_id": 42,
-                    "file": dummy_b64,
-                    "file_name": "nib.jpg",
-                },
-            )
-
-        assert response.status_code == 200, (
-            f"Expected 200 but got {response.status_code}: {response.text}"
-        )
-        data = response.json()
-        assert data["success"] is True
-        assert data["nib"] == "1234567890123"
-
-        # Verify DB update was called with the extracted NIB
-        conn.execute.assert_called_once()
-        call_args = conn.execute.call_args
-        assert "UPDATE clients SET nib" in call_args[0][0]
-        assert call_args[0][1] == "1234567890123"
-        assert call_args[0][2] == 42
 
 
 class TestExtractPassportPreviewMode:
@@ -1015,6 +851,39 @@ class TestGetClientAiSummary:
         response = client.get("/api/crm/clients/99999/ai-summary")
         assert response.status_code == 404
         assert "not found" in response.json()["detail"].lower()
+
+    @pytest.mark.parametrize("as_admin", [True, False])
+    def test_soft_deleted_client_summary_is_404(self, test_app, mock_db_pool, as_admin):
+        """A soft-deleted client's AI profile is not served, in both RBAC branches."""
+        from backend.app.dependencies import get_current_user
+
+        pool, conn = mock_db_pool
+        if not as_admin:
+            test_app.dependency_overrides[get_current_user] = lambda: {
+                "email": "staff@example.com",
+                "role": "consultant",
+            }
+        seen: list[str] = []
+
+        async def mock_fetchrow(sql, *args):
+            seen.append(sql)
+            if "FROM clients" in sql and "deleted_at IS NULL" not in sql:
+                # the row exists but is soft-deleted: only an unfiltered read returns it
+                return {
+                    "id": 70,
+                    "ai_summary": {"profile": {"tier": "standard"}},
+                    "ai_summary_generated_at": datetime.now(tz=timezone.utc),
+                    "ai_summary_schema_version": "v2.0",
+                    "ai_summary_file_hash": "deadbeef" * 8,
+                }
+            return None
+
+        conn.fetchrow = mock_fetchrow
+
+        response = TestClient(test_app).get("/api/crm/clients/70/ai-summary")
+        assert response.status_code == 404
+        assert len(seen) == 1 and "deleted_at IS NULL" in seen[0]
+        assert ("assigned_to" in seen[0]) is (not as_admin)
 
     def test_summary_payload_str_legacy_handled(self, client, mock_db_pool):
         """Older rows may have ai_summary as raw JSON text (not dict).

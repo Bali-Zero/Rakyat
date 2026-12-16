@@ -109,17 +109,23 @@ def verify_anchor(
 
 
 def anchor_portal_stamp(portals: list[dict[str, Any]]) -> str:
+    """The LATEST ``verified_at`` across the anchor's portal records.
+
+    A signed pack may carry mixed portal stamps (seq 37 appended one record with its own
+    read): the next re-stamp must postdate the newest of them, and it re-stamps every portal
+    record to one stamp again. Fails closed on no portal record or an unparsable stamp.
+    """
     if not portals:
         _fail(f"the anchor carries no {PORTAL_AUTHORITY} record — nothing to re-stamp")
-    stamps: dict[str, list[str]] = {}
+    latest: datetime | None = None
     for record in portals:
-        stamps.setdefault(str(record.get("verified_at")), []).append(record["source_record_id"][:8])
-    if len(stamps) != 1:
-        detail = "; ".join(f"{stamp}: {ids}" for stamp, ids in sorted(stamps.items()))
-        _fail(
-            f"the anchor's portal stamps disagree — someone already moved part of the set ({detail})"
+        stamp = _parse_utc(
+            str(record.get("verified_at")), what=f"{record['source_record_id'][:8]} verified_at"
         )
-    return next(iter(stamps))
+        if latest is None or stamp > latest:
+            latest = stamp
+    assert latest is not None
+    return _fmt(latest)
 
 
 def _receipt_text(ledger: Ledger, receipt: dict[str, Any]) -> str | None:
@@ -252,7 +258,7 @@ def attestation_instant(
                 _fail(
                     f"{label}: judgement verdict {verdict!r} is not one of {sorted(JUDGEMENT_VERDICTS)}"
                 )
-            if verdict == "unsure":
+            if verdict == "unsure" and record_id not in ledger.resolved_unsure:
                 _fail(f"{label}: a reader is unsure — resolve before stamping")
             held = (baseline or {}).get(record_id)
             if judgement.get("judge") == "fingerprint":

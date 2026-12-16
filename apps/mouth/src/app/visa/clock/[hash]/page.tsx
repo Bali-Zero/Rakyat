@@ -24,6 +24,8 @@ interface ClockResult {
   checkpoints: { label: string; at: string; title: string; body: string }[];
   result_url: string;
   session_jwt: string | null;
+  // True only while the job that sends the reminders is running.
+  reminders_active?: boolean;
 }
 
 export default function VisaClockResultPage({
@@ -259,18 +261,24 @@ export default function VisaClockResultPage({
 
       {/* Email opt-in */}
       <section>
-        <AppEmailOptIn
-          app="visa_clock"
-          resultHash={data.hash}
-          promise={emailPromise}
-          payload={{
-            visa_type: data.visa_type,
-            entry_date: data.entry_date,
-            expiry_date: data.expiry_date,
-          }}
-          endpoint="/api/visa/clock/email"
-          onSubscribed={() => tracker.emailSubscribed("clock_5_reminders")}
-        />
+        {data.reminders_active === true ? (
+          <AppEmailOptIn
+            app="visa_clock"
+            resultHash={data.hash}
+            promise={emailPromise}
+            payload={{
+              visa_type: data.visa_type,
+              entry_date: data.entry_date,
+              expiry_date: data.expiry_date,
+            }}
+            endpoint="/api/visa/clock/email"
+            onSubscribed={() => tracker.emailSubscribed("clock_5_reminders")}
+          />
+        ) : (
+          <p style={{ margin: 0, color: "var(--color-text-muted)" }}>
+            Email reminders are not active at the moment.
+          </p>
+        )}
       </section>
 
       {/* WhatsApp CTA — sticky after scroll past stamp */}

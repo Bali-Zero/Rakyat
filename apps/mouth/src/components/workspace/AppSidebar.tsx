@@ -27,6 +27,7 @@ import { navigation, NavSection, NavItem } from "@/types/navigation";
 import { cn } from "@/lib/utils";
 import { canSeeNavItem, type NavViewer } from "@/lib/auth/nav-access";
 import { useHrCapabilities } from "@/lib/hr/use-hr-capabilities";
+import { useRailIntentPrefetch } from "./useRailIntentPrefetch";
 
 // Icons of the portal rails (the workspace rail is text-only).
 const iconMap: Record<string, React.ElementType> = {
@@ -62,6 +63,13 @@ interface AppSidebarProps {
   ariaLabel?: string;
   onZantaraToggle?: () => void;
   isZantaraOpen?: boolean;
+  /**
+   * Prefetches a route (the layout passes router.prefetch). Given, the
+   * workspace rail prefetches an item when the pointer rests on it or it
+   * takes focus. The workspace layout hands it over only once its gate has
+   * cleared; the portal never does.
+   */
+  prefetchRoute?: (href: string) => void;
 }
 
 export function AppSidebar({
@@ -74,8 +82,11 @@ export function AppSidebar({
   ariaLabel = "Primary",
   onZantaraToggle,
   isZantaraOpen = false,
+  prefetchRoute,
 }: AppSidebarProps) {
   const pathname = usePathname();
+  // Never on the portal, whatever it is handed (see the Link comment below).
+  const intent = useRailIntentPrefetch(isPortal ? undefined : prefetchRoute);
   // The server's own answer about accounting access (the same read the HR
   // layout uses). The client portal never asks: its rails carry no `access`.
   const { capabilities } = useHrCapabilities({ enabled: !isPortal });
@@ -256,7 +267,14 @@ export function AppSidebar({
         // (/dashboard, /intelligence, /clients, ...) competed with the open
         // page's own data on first load (measured 2026-11-18 on
         // /clients/{id}). Explicit clicks keep client-side navigation.
+        // Instead, the workspace rail prefetches on intent: a pointer that
+        // rests on a row, or focus, for RAIL_INTENT_DELAY_MS (no-op on the
+        // portal and on the current page).
         prefetch={false}
+        onPointerEnter={active ? undefined : () => intent.schedule(item.href)}
+        onPointerLeave={active ? undefined : intent.cancel}
+        onFocus={active ? undefined : () => intent.schedule(item.href)}
+        onBlur={active ? undefined : intent.cancel}
         className={sharedClassName}
         style={sharedStyle}
       >

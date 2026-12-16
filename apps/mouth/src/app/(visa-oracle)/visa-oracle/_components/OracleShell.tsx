@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { MessageCircle } from "lucide-react";
+import { MessageCircle, Pause, Play, Route } from "lucide-react";
 import { useReducedMotion } from "framer-motion";
 import {
   restoreInterviewSnapshot,
@@ -20,7 +20,13 @@ import {
   type Language,
 } from "../_lib/flow";
 import { oracleInternalHref } from "../_lib/oracle-locale";
-import { CATEGORY_KEYS, QUESTIONS, getLane } from "../_lib/tree";
+import {
+  CATEGORY_KEYS,
+  QUESTIONS,
+  getLane,
+  transitionalPermitCheck,
+  transitionalPermitQuestion,
+} from "../_lib/tree";
 import { translate, type I18nKey } from "../_lib/i18n";
 import { prepareEvaluationRequest } from "../_lib/evaluation-request";
 import {
@@ -39,6 +45,7 @@ import {
   buildEngineOutcome,
   buildInternalPreviewOutcome,
   isNoPathWithoutDoors,
+  shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
 } from "../_lib/engine-adapter";
 import { VisaOracleResponseError } from "../_lib/engine-response";
@@ -47,6 +54,7 @@ import { livingAsset } from "@/lib/living/manifest";
 import { buildPreviewOutcome } from "../_lib/preview-adapter";
 import {
   buildClientGuardOutcome,
+  pendingEligibilityPolicy,
   buildDegradedHumanReviewOutcome,
   buildNetworkFailureOutcome,
   buildShadowOutcome,
@@ -82,7 +90,12 @@ import { QuestionScreen } from "./QuestionScreen";
 import { ConfirmationCard } from "./ConfirmationCard";
 import { VerdictReveal } from "./VerdictReveal";
 import { OutcomeSheet } from "./OutcomeSheet";
+import { getStudyPresentation } from "./EducationDocumentReview";
 import { ConsentHandoff, type ConsentHandoffProps } from "./ConsentHandoff";
+import {
+  sendReferralMetric,
+  type ReferralReason,
+} from "../_lib/referral-metrics";
 import { ThemeToggle, type OracleTheme } from "./ThemeToggle";
 import { LanguageToggle } from "./LanguageToggle";
 import { useOracleVisitLocale } from "./useOracleVisitLocale";
@@ -158,12 +171,13 @@ function ConsultantContact(props: ConsentHandoffProps) {
         id="oracle-consultant-toggle"
         type="button"
         className="oracle-question__back oracle-consultant__toggle"
+        title={SESSION_COPY[props.language].consultant}
         aria-expanded={open}
         aria-controls="oracle-consultant-panel"
         onClick={() => setOpen((value) => !value)}
       >
         <MessageCircle aria-hidden="true" size={18} />
-        {SESSION_COPY[props.language].consultant}
+        <span>{SESSION_COPY[props.language].consultant}</span>
       </button>
       <div
         id="oracle-consultant-panel"
@@ -176,6 +190,37 @@ function ConsultantContact(props: ConsentHandoffProps) {
       </div>
     </div>
   );
+}
+
+function referralReason(
+  outcome: OutcomeViewModel,
+  facts: Parameters<typeof transitionalPermitCheck>[0],
+): ReferralReason | null {
+  if (outcome.provenance !== "ENGINE") return null;
+  if (outcome.state === "HUMAN_REVIEW_REQUIRED") return "human_review";
+  if (outcome.state !== "NO_SUPPORTED_PATH" || !isNoPathWithoutDoors(outcome))
+    return null;
+  const bridgeCheck =
+    facts.category === "other" && facts.other_purpose === "permit_transition"
+      ? transitionalPermitCheck(
+          facts,
+          new Date(outcome.assessment.effectiveAtIso),
+        )
+      : null;
+  if (
+    transitionalPermitQuestion(bridgeCheck, facts) === "application_channel" &&
+    facts.application_channel === "ONSHORE_CONVERSION"
+  ) {
+    return "filing_channel";
+  }
+  if (
+    outcome.noPathReasons.some(
+      (reason) => reason.code === "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH",
+    )
+  ) {
+    return "activity_boundary";
+  }
+  return "other_no_path";
 }
 
 interface HydratedShell {
@@ -238,6 +283,9 @@ export function OracleShell({
         data-scene="entry"
         data-scene-layout="stage"
       >
+        <h1 className="oracle-headline oracle-atlas-entry__title">
+          Visa <em>Oracle</em>
+        </h1>
         <p className="oracle-subhead" role="status" aria-live="polite">
           {SESSION_COPY[initialLanguage].loading}
         </p>
@@ -408,6 +456,15 @@ function OracleShellRuntime({
   const evaluationGenerationRef = useRef(0);
   const evaluationCacheRef = useRef(new EvaluationRunCache<OutcomeViewModel>());
   const lastEvaluationKeyRef = useRef<string | null>(null);
+  const outcomeKeys = useRef(new WeakMap<OutcomeViewModel, string>());
+  const referralRef = useRef<{
+    attempt: number;
+    reason: ReferralReason;
+    referralKey: string;
+    channelCorrected: boolean;
+    lastSupportedKey?: string;
+    whatsappDelivery?: Promise<boolean>;
+  } | null>(null);
   const memoryIdentityStorageRef = useRef<EvaluationIdentityStorage | null>(
     null,
   );
@@ -648,9 +705,77 @@ function OracleShellRuntime({
     leaveOutcome();
     disableResumePersistence();
     evaluationCacheRef.current.clear();
+    referralRef.current = null;
     lastEvaluationKeyRef.current = null;
     restart();
   }, [disableResumePersistence, leaveOutcome, restart]);
+
+  useEffect(() => {
+    if (current.kind !== "verdict" || evaluating || !outcome) return;
+    const outcomeKey = outcomeKeys.current.get(outcome);
+    if (!outcomeKey) return;
+
+    const referral = referralRef.current;
+    if (referral?.attempt !== state.attempt) {
+      const reason = referralReason(outcome, state.facts);
+      if (!reason) return;
+      referralRef.current = {
+        attempt: state.attempt,
+        reason,
+        referralKey: outcomeKey,
+        channelCorrected: false,
+      };
+      sendReferralMetric({
+        event: "displayed",
+        reason,
+        referralKey: outcomeKey,
+      });
+      return;
+    }
+    if (
+      outcome.state === "SUPPORTED_CANDIDATES" &&
+      referral.lastSupportedKey !== outcomeKey &&
+      referral.referralKey !== outcomeKey
+    ) {
+      // Only the backend knows whether this result predates the referral.
+      // A replayed older result must leave a newer evaluation eligible.
+      referral.lastSupportedKey = outcomeKey;
+      sendReferralMetric({
+        event: "supported",
+        reason: referral.reason,
+        referralKey: referral.referralKey,
+        outcomeKey,
+      });
+    }
+  }, [current.kind, evaluating, outcome, state.attempt, state.facts]);
+
+  useEffect(() => {
+    const referral = referralRef.current;
+    if (
+      referral?.attempt === state.attempt &&
+      referral.reason === "filing_channel" &&
+      !referral.channelCorrected &&
+      state.facts.application_channel === "STATUS_BRIDGING"
+    ) {
+      referral.channelCorrected = true;
+      sendReferralMetric({
+        event: "channel_corrected",
+        reason: referral.reason,
+        referralKey: referral.referralKey,
+      });
+    }
+  }, [state.attempt, state.facts.application_channel]);
+
+  const trackReferralWhatsappOpen = useCallback(() => {
+    const referral = referralRef.current;
+    if (!referral || referral.attempt !== state.attempt) return;
+    referral.whatsappDelivery ??= sendReferralMetric({
+      event: "whatsapp_opened",
+      reason: referral.reason,
+      referralKey: referral.referralKey,
+    });
+    return referral.whatsappDelivery;
+  }, [state.attempt]);
 
   const revealVerdict = useCallback(() => {
     const assessmentClock = new Date();
@@ -797,6 +922,15 @@ function OracleShellRuntime({
                 });
               }
 
+              const update = pendingEligibilityPolicy(
+                response,
+                assumptions,
+                state.facts,
+              );
+              if (update) {
+                telemetryForFallback(update, telemetryCorrelationHash);
+                return update;
+              }
               const engineOutcome = buildEngineOutcome(response, {
                 assumptions,
                 facts: state.facts,
@@ -810,6 +944,10 @@ function OracleShellRuntime({
                 state: engineOutcome.state,
                 correlationHash: telemetryCorrelationHash,
               });
+              outcomeKeys.current.set(
+                engineOutcome,
+                prepared.identity.idempotencyKey,
+              );
               return engineOutcome;
             } catch (error) {
               if (
@@ -921,6 +1059,9 @@ function OracleShellRuntime({
 
   const lane = useMemo(() => getLane(state.facts), [state.facts]);
   // Leaving a verdict or starting/retrying evaluation clears outcome before contact renders.
+  const studyPresentation = outcome
+    ? getStudyPresentation(outcome, state.facts)
+    : null;
   const outcomeAssessmentReference =
     outcome?.provenance === "ENGINE" ? outcome.assessment.publicId : undefined;
   const guardianConsentRequired = isMinorForHandoff(
@@ -985,11 +1126,13 @@ function OracleShellRuntime({
               <button
                 type="button"
                 className="oracle-question__back"
+                title={atlasCopy(language, "tools.route")}
                 onClick={(event) =>
                   routeDialogRef.current?.open(event.currentTarget)
                 }
               >
-                {atlasCopy(language, "tools.route")}
+                <Route size={18} aria-hidden="true" />
+                <span>{atlasCopy(language, "tools.route")}</span>
               </button>
             )}
             {/* FIX-ROUND-2 S2: when the OS already asks for reduced motion,
@@ -1000,21 +1143,23 @@ function OracleShellRuntime({
               <button
                 type="button"
                 className="oracle-question__back"
-                onClick={() => setMotionPaused((value) => !value)}
-              >
-                {atlasCopy(
+                title={atlasCopy(
                   language,
                   motionPaused ? "tools.resume" : "tools.pause",
                 )}
-              </button>
-            )}
-            {hasLocalResume && (
-              <button
-                type="button"
-                className="oracle-question__back"
-                onClick={clearSavedInterview}
+                onClick={() => setMotionPaused((value) => !value)}
               >
-                {sessionCopy.clear}
+                {motionPaused ? (
+                  <Play size={17} aria-hidden="true" />
+                ) : (
+                  <Pause size={17} aria-hidden="true" />
+                )}
+                <span>
+                  {atlasCopy(
+                    language,
+                    motionPaused ? "tools.resume" : "tools.pause",
+                  )}
+                </span>
               </button>
             )}
             <LanguageToggle language={language} onChange={setLanguage} />
@@ -1024,12 +1169,8 @@ function OracleShellRuntime({
               onChange={setTheme}
             />
           </div>
-          {/* D3: a compact floating tool anchored to the header itself (not
-              a full-width strip in the document flow) so it never pushes
-              the scene down. Same component/props as before — only the
-              wrapper and its position are new. Once an outcome exists the
-              "plan this with Bali Zero" card renders inline below instead
-              (unchanged). */}
+          {/* Only the open panel overlays the scene. Results have their own
+              inline assessment contact below. */}
           {!outcome && (
             <div className="oracle-atlas-consult-float">
               <ConsultantContact
@@ -1039,6 +1180,15 @@ function OracleShellRuntime({
                 context="CONSULTATION"
               />
             </div>
+          )}
+          {hasLocalResume && (
+            <button
+              type="button"
+              className="oracle-question__back oracle-clear-save"
+              onClick={clearSavedInterview}
+            >
+              {sessionCopy.clear}
+            </button>
           )}
         </header>
 
@@ -1070,10 +1220,6 @@ function OracleShellRuntime({
                   className="oracle-atlas-start"
                   onClick={startInterview}
                 >
-                  <span
-                    className="oracle-atlas-start__dot"
-                    aria-hidden="true"
-                  />
                   {translate(language, "framing.cta")}
                   <span aria-hidden="true"> →</span>
                 </button>
@@ -1108,13 +1254,10 @@ function OracleShellRuntime({
               </div>
             )}
 
-            {current.kind === "question" && !isStageQuestion && (
-              <p className="oracle-atlas-eyebrow">{eyebrowText}</p>
-            )}
-
             {current.kind === "question" && (
               <QuestionScreen
                 key={current.questionId}
+                eyebrow={isStageQuestion ? undefined : eyebrowText}
                 language={language}
                 question={QUESTIONS[current.questionId]}
                 onAnswer={(value) => answer(current.questionId, value)}
@@ -1233,14 +1376,22 @@ function OracleShellRuntime({
                   </div>
                 ) : (
                   <>
-                    <VerdictReveal
-                      language={language}
-                      state={outcome.state}
-                      provenance={outcome.provenance}
-                      legalStatus={outcome.candidates[0]?.legal.status}
-                      isSecondHomeStudioOnly={isSecondHomeStudioOnly(outcome)}
-                      isNoPathWithoutDoors={isNoPathWithoutDoors(outcome)}
-                    />
+                    {!studyPresentation?.primary && (
+                      <VerdictReveal
+                        language={language}
+                        state={outcome.state}
+                        provenance={outcome.provenance}
+                        legalStatus={
+                          studyPresentation?.candidates[0]?.legal.status
+                        }
+                        isSecondHomeStudioOnly={isSecondHomeStudioOnly(outcome)}
+                        isNoPathWithoutDoors={isNoPathWithoutDoors(outcome)}
+                        workHandoff={shouldOfferWorkAssessment(
+                          outcome,
+                          state.facts,
+                        )}
+                      />
+                    )}
                     <OutcomeSheet
                       language={language}
                       outcome={outcome}
@@ -1251,11 +1402,13 @@ function OracleShellRuntime({
                     />
                     <ConsultantContact
                       key="assessment"
+                      onWhatsAppOpen={trackReferralWhatsappOpen}
                       language={language}
                       guardianConsentRequired={guardianConsentRequired}
                       context="ASSESSMENT"
                       state={outcome.state as VisaOracleTelemetryState}
                       assessmentReference={outcomeAssessmentReference}
+                      facts={state.facts}
                     />
                     <div className="oracle-no-print oracle-atlas-actions">
                       {outcome.state === "TEMPORARILY_UNAVAILABLE" &&

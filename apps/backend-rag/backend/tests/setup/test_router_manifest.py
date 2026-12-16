@@ -50,7 +50,6 @@ NON_ROUTER_FILES: frozenset[str] = frozenset(
 # cron_notifiers IS in routers/ but uses import_path — excluded from module set
 MODULE_ROUTER_NAMES: frozenset[str] = frozenset(
     {
-        "identity",
         "knowledge",
         "notifications",
         "notifications_admin",
@@ -265,7 +264,7 @@ class TestRouterGroupQueries:
 
 
 class TestModuleRouterImports:
-    """Module routers (identity, knowledge, notifications) have valid import paths."""
+    """Module routers (knowledge, notifications) have valid import paths."""
 
     def test_module_routers_have_import_path(self) -> None:
         """Module routers must specify import_path."""

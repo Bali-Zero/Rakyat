@@ -13,6 +13,23 @@ import {
 } from "./tree";
 
 describe("tree.ts — interview registry only", () => {
+  it("asks about the sponsor without assuming a family relationship outside the family interview", () => {
+    const question = QUESTIONS.family_sponsor_confirmed;
+    for (const category of ["other", "invest"]) {
+      expect(treeRegistry.questionPromptI18nKey(question, { category })).toBe(
+        "q.family_sponsor_confirmed.general",
+      );
+    }
+    for (const category of ["family", "diaspora"]) {
+      expect(treeRegistry.questionPromptI18nKey(question, { category })).toBe(
+        question.i18nKey,
+      );
+    }
+    expect(treeRegistry.questionPromptI18nKey(question, {})).toBe(
+      question.i18nKey,
+    );
+  });
+
   it("exports no frontend visa catalog or volatile display facts", () => {
     expect("MOCK_CATALOG" in treeRegistry).toBe(false);
     expect("MockVisaCard" in treeRegistry).toBe(false);
@@ -49,10 +66,11 @@ describe("tree.ts — interview decision boundary", () => {
     }
   });
 
-  it("uses only the verified current-status values read by the production pack", () => {
+  it("offers the verified current permit codes, including the B1 visa-on-arrival origin", () => {
     expect(QUESTIONS.current_status_code.options.map(({ key }) => key)).toEqual(
       [
         "A1",
+        "B1",
         "C1",
         "C2",
         "C6",
@@ -335,7 +353,7 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
     ).toEqual([]);
     expect(
       entries.filter(([, q]) => q.notSure?.mode === "human-review"),
-    ).toHaveLength(45);
+    ).toHaveLength(47);
     expect(
       entries.filter(([, q]) => q.notSure?.mode === "conservative"),
     ).toHaveLength(11);
@@ -350,7 +368,7 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
   // `notSure` would add an `"unsure"` edge and move the pinned edge-covering
   // covering subset (`enumerate-interview-space.test.ts`) — that is a RED to
   // report, never a fix.
-  it("holds exactly 19 questions with no notSure at all, named (A6-1/A7-M/seq-28 B/E28A B)", () => {
+  it("names the questions without a separate notSure action", () => {
     expect(
       Object.entries(QUESTIONS)
         .filter(([, q]) => q.notSure === undefined)
@@ -361,8 +379,16 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
         "family_spouse_application_support_confirmed",
         "guardian_consent",
         "investment_currency",
+        "study_kek_campus",
+        "study_formal_exchange",
+        "social_activity",
+        "social_filing_sponsor",
+        "social_activity_letter",
+        "social_payment_source",
         "retirement_age_notice",
         "remote_annual_income_usd",
+        "remote_foreign_employment_agreement_confirmed",
+        "family_sponsor_golden_visa_confirmed",
         "investment_own_shareholding_idr",
         "investment_sponsoring_company_confirmed",
         "retirement_undecided_basis",
@@ -381,7 +407,7 @@ describe("tree.ts — strict date parsing (finding #8, adversarial review 2026-0
     );
     expect(
       Object.entries(QUESTIONS).filter(([, q]) => q.notSure === undefined),
-    ).toHaveLength(19);
+    ).toHaveLength(27);
   });
 });
 

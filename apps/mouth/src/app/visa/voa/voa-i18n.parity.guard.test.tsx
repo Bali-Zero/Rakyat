@@ -66,9 +66,17 @@ const CONSUMER_SRC: Record<string, string> = Object.fromEntries(
  */
 const TRACKER_FILE = "orders/OrderTracker.tsx";
 const TRACKER_SRC = readFileSync(join(VOA_DIR, TRACKER_FILE), "utf8");
-const ALL_CONSUMER_SRC = [...Object.values(CONSUMER_SRC), TRACKER_SRC].join(
-  "\n",
+// The assisted checkout uses the journey dictionary. The legacy online
+// form still has its own English labels, like the open order tracker.
+const CHECKOUT_SRC = readFileSync(
+  join(VOA_DIR, "checkout/[resultId]/CheckoutFlow.tsx"),
+  "utf8",
 );
+const ALL_CONSUMER_SRC = [
+  ...Object.values(CONSUMER_SRC),
+  TRACKER_SRC,
+  CHECKOUT_SRC,
+].join("\n");
 
 const DECLINE_SRC =
   CONSUMER_SRC["../../../components/garuda/declineEducation.ts"];
@@ -229,8 +237,9 @@ describe("voa-i18n — every key has a consumer, every sentence has a key", () =
 describe("voa-i18n — the tracker's closed-order panel is in the dictionary", () => {
   const CLOSED = keys.filter((k) => k.startsWith("order.closed."));
 
-  it("carries the four closed-order keys in both languages", () => {
+  it("carries the assisted and online instructions in both languages", () => {
     expect(CLOSED.sort()).toEqual([
+      "order.closed.assisted",
       "order.closed.expired.heading",
       "order.closed.failed.heading",
       "order.closed.payAgain",
@@ -239,6 +248,9 @@ describe("voa-i18n — the tracker's closed-order panel is in the dictionary", (
   });
 
   it("the safety instruction survives in Indonesian", () => {
+    expect(VOA_COPY.id["order.closed.assisted"]).toMatch(
+      /belum tersedia.*terpotong.*hubungi tim kami/i,
+    );
     expect(VOA_COPY.id["order.closed.safetyBody"]).toMatch(
       /uang sudah keluar.*hubungi kami terlebih dahulu/i,
     );
@@ -404,9 +416,11 @@ describe("voa-i18n — the banned-claims guard followed the copy", () => {
   );
 
   it("the claims guard scans the tracker by name", () => {
-    expect(claimsGuardScannedFiles(CLAIMS_GUARD_SRC).has(
-      join(VOA_DIR, TRACKER_FILE),
-    )).toBe(true);
+    expect(
+      claimsGuardScannedFiles(CLAIMS_GUARD_SRC).has(
+        join(VOA_DIR, TRACKER_FILE),
+      ),
+    ).toBe(true);
   });
 
   it("every consumer this file scans is scanned by the claims guard too", () => {

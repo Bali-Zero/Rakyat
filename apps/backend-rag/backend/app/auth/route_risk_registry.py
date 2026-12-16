@@ -137,8 +137,6 @@ ROUTE_RISKS: tuple[RouteRisk, ...] = (
               note="Safe to add Depends now, but the gate MUST accept the same Bearer API-key scheme the MCP `_call_safe` client already sends (backend/app/services/api_key_auth.py) — not only a user-"),
     RouteRisk("/api/naga/research", ('POST',), RiskLevel.R3_ADMIN, gating_safe=False, owner="session",
               note="REFUTED. The original gating_note recommended 'require-admin or require-internal-service' — that would 401 the MCP tool's real live calls, since the MCP client explicitly does NOT "),
-    RouteRisk("/api/oracle/feedback", ('POST',), RiskLevel.R1_TEAM, gating_safe=True, owner="session",
-              note="CONFIRMED CORRECT AS ORIGINALLY CLASSIFIED. Safe to add require-authenticated-user given zero confirmed callers; do not require admin. Deprecation is a reasonable alternative given"),
     RouteRisk("/api/search", ('POST',), RiskLevel.R1_TEAM, gating_safe=True, owner="session",
               note="CONFIRMED CORRECT AS ORIGINALLY CLASSIFIED for the route-level gate: safe to add require-any-authenticated-user (not admin). Real gap is separate and NOT fixed by a route Depends: "),
     RouteRisk("/api/search/", ('POST',), RiskLevel.R1_TEAM, gating_safe=True, owner="session",

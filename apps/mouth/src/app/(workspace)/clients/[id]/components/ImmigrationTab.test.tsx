@@ -85,6 +85,65 @@ const renderTab = (documents: ClientDocument[]) =>
   );
 
 describe("ImmigrationTab — current permit panel vs visa history (R6 restyle)", () => {
+  it("retains the preceding entry visa in history for a combined ITAS", () => {
+    const entry: ClientDocument = {
+      ...baseDoc,
+      id: 1,
+      practice_id: 12,
+      document_type: "evisa",
+      permit_label: "Entry visa",
+      issue_date: "2026-02-01",
+      expiry_date: "2027-05-30",
+    };
+    const stay: ClientDocument = {
+      ...baseDoc,
+      id: 2,
+      practice_id: 12,
+      document_type: "itas",
+      permit_label: "Combined stay",
+      issue_date: "2026-02-04",
+      expiry_date: "2027-02-04",
+      multiple_reentry_expiry: "2026-12-31",
+    };
+    render(
+      <ImmigrationTab
+        clientId={1}
+        documents={[entry, stay]}
+        formatDate={String}
+        onAddClick={vi.fn()}
+        onEditClick={vi.fn()}
+        onRefresh={vi.fn()}
+        day="2026-11-01"
+      />,
+    );
+    expect(screen.getByText(/Multiple re-entry valid until/)).toHaveTextContent(
+      "2026-12-31",
+    );
+    const history = document.querySelector(
+      '[data-hgrid="immigration-visa-history"]',
+    )!;
+    expect(history).toHaveTextContent("Entry visa");
+    expect(history.querySelector("[data-current=true]")).toHaveTextContent(
+      "Combined stay",
+    );
+    expect(pickCurrentVisa([entry, stay], "2027-03-01")?.id).toBe(entry.id);
+    expect(pickCurrentVisa([stay], "2027-03-01")?.id).toBe(stay.id);
+    for (const expiry_date of [undefined, "2026-09-30", "2027-02-28"]) {
+      expect(
+        pickCurrentVisa([{ ...entry, expiry_date }, stay], "2027-03-01")?.id,
+      ).toBe(stay.id);
+    }
+    expect(
+      pickCurrentVisa(
+        [entry, { ...stay, family_member_name: "Sample dependent" }],
+        "2026-11-01",
+      )?.id,
+    ).toBe(entry.id);
+    expect(
+      pickCurrentVisa([entry, { ...stay, family_member_id: 3 }], "2026-11-01")
+        ?.id,
+    ).toBe(entry.id);
+  });
   it("shows an unexpired VOA in the current-permit panel, not only in history (GUILT)", () => {
     const futureDate = new Date(Date.now() + 60 * 86400000)
       .toISOString()
@@ -1872,4 +1931,63 @@ describe("ImmigrationTab — polish (v8): one-line validity, Download on copies"
     ).toHaveLength(1);
     expect(same.querySelectorAll('button[aria-label^="Edit"]')).toHaveLength(2);
   });
+});
+
+it("keeps the preceding entry visa in Visa history after the visit permit arrives", () => {
+  renderTab([
+    {
+      ...baseDoc,
+      id: 21,
+      practice_id: 4,
+      document_type: "evisa",
+      issue_date: "2026-01-01",
+      expiry_date: "2099-12-31",
+      permit_number: "ENTRY-TEST",
+    },
+    {
+      ...baseDoc,
+      id: 22,
+      practice_id: 4,
+      document_type: "itk",
+      issue_date: "2026-02-15",
+      expiry_date: "2098-03-15",
+      permit_number: "STAY-TEST",
+    },
+  ]);
+  expect(screen.getByText("Current permit")).toBeInTheDocument();
+  expect(screen.getByText("Visa history")).toBeInTheDocument();
+  const grid = document.querySelector(
+    '[data-hgrid="immigration-visa-history"]',
+  );
+  const previous = Array.from(
+    grid!.querySelector('[role="row"]')!.nextElementSibling!.children,
+  ).find((row) => row.textContent?.includes("evisa"));
+  expect(previous?.textContent).toContain("2026-01-01");
+  expect(previous).not.toHaveAttribute("data-current", "true");
+  const current = grid?.querySelector('[data-current="true"]');
+  expect(current?.textContent).toContain("itk");
+  expect(current?.textContent).toContain("2026-02-15");
+});
+
+it("uses the card day for a dossier-only stay after single and multiple entry visas", () => {
+  const visa = {
+    ...baseDoc,
+    id: 271,
+    document_type: "evisa",
+    issue_date: "2026-01-02",
+    expiry_date: "2027-02-02",
+    permit_code: "C1",
+  };
+  const stay = {
+    ...baseDoc,
+    id: 272,
+    document_type: "itk",
+    issue_date: "2026-02-03",
+    expiry_date: "2026-03-04",
+  };
+  expect(pickCurrentVisa([visa, stay], "2026-02-15")?.id).toBe(stay.id);
+  expect(pickCurrentVisa([visa, stay], "2026-06-01")?.id).toBe(stay.id);
+  expect(
+    pickCurrentVisa([{ ...visa, permit_code: "D1" }, stay], "2026-06-01")?.id,
+  ).toBe(visa.id);
 });

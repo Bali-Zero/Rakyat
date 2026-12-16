@@ -54,6 +54,7 @@ describe("editorial client", () => {
       decision: "approved",
       version: 3,
     });
+    editorial.reopenEditorialEntry(ENTRY_ID, 4);
     expect(post.mock.calls).toEqual([
       [`${BASE}/entries`, entry],
       [`${BASE}/entries/bulk`, { entries: [entry] }],
@@ -61,6 +62,7 @@ describe("editorial client", () => {
         `${BASE}/entries/${ENTRY_ID}/review`,
         { decision: "approved", version: 3 },
       ],
+      [`${BASE}/entries/${ENTRY_ID}/reopen`, { version: 4 }],
     ]);
 
     const rates = {
@@ -103,6 +105,8 @@ describe("editorial error codes", () => {
     "batch_duplicate_url",
     "version_conflict",
     "already_reviewed",
+    "not_reviewed",
+    "not_reopenable",
     "id_conflict",
     "not_contributor",
     "bonus_period_locked",

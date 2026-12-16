@@ -25,8 +25,8 @@ from backend.app.modules.notifications.service import NotificationService
 from backend.app.services.internal_email import EmailDeliveryUncertain
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.internal_api_auth import verify_internal_api_key
+from backend.app.utils.log_safety import describe_error, error_location
 from backend.security.pii_log_identifier import redact_identifier_for_log
-from backend.services.notifications.email_audit import _bounded_scrub
 from backend.services.notifications.email_http import get_email_client
 from backend.services.notifications.recipient_redirects import redirect_recipients, split_recipients
 
@@ -254,8 +254,10 @@ async def run_expiry_check(
         )
 
     except Exception as e:
-        logger.error("Expiry check failed", exc_info=e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.error("Expiry check failed: %s at %s", describe_error(e), error_location(e))
+        # A fixed detail and no chained cause: the exception text would reach the response, the
+        # global handler's WARNING and a Sentry exception event.
+        raise HTTPException(status_code=500, detail="Expiry check failed") from None
 
 
 @router.get("/status", response_model=StatusResponse)
@@ -279,8 +281,8 @@ async def get_notification_status(
         )
 
     except Exception as e:
-        logger.error("Failed to get status", exc_info=e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.error("Failed to get status: %s at %s", describe_error(e), error_location(e))
+        raise HTTPException(status_code=500, detail="Failed to get status") from None
 
 
 @router.post("/send-pending")
@@ -327,8 +329,10 @@ async def send_pending_alerts(
         }
 
     except Exception as e:
-        logger.error("Failed to send pending alerts", exc_info=e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        logger.error(
+            "Failed to send pending alerts: %s at %s", describe_error(e), error_location(e)
+        )
+        raise HTTPException(status_code=500, detail="Failed to send pending alerts") from None
 
 
 # Accounting owns invoices; everything else falls back to accounting too
@@ -358,7 +362,12 @@ _GARUDA_VOA_CC: tuple[str, ...] = (
 #: not a flag). An email_type that is absent, misspelled or unknown is NOT a
 #: credential delivery and keeps its copy, so the failure mode of a typo is
 #: an unwanted copy, never a leaked credential.
-_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset({"garuda_magic_link"})
+#:
+#: ``visa_clock_confirmation`` is the same kind of mail: its link is the proof that the
+#: OWNER of the address agreed to the reminders, so a second person who receives a copy can
+#: press the button in their place. The real reminders are not a delivery of a key and keep
+#: their copy.
+_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset({"garuda_magic_link", "visa_clock_confirmation"})
 
 
 def _is_balizero(addr: str) -> bool:
@@ -563,26 +572,14 @@ async def send_direct_email(
         )
         if result:
             tag = "primary" if idx == 0 else f"fallback={name}"
-            # C4 (PR #7385 gate follow-up): `request.to`/`request.subject` are
-            # caller-supplied PII/free-text (the latter can itself carry an
-            # address, e.g. "Re: someone@example.com") — never logged raw.
-            # Reuses email_audit's own digest + bounded scrub, not a new regex.
-            # C3 (#7438 gate, CodeQL 9217, py/log-injection): main's original
-            # line used `{request.subject!r}`, whose repr escapes `\n` — the
-            # #7438 rewrite dropped that when it switched to %-style logging,
-            # so a subject containing a real newline landed in the log
-            # unescaped (a forged log line is a `\n` away). `repr()` restores
-            # the escaping on the SCRUBBED text, same as main had on the raw
-            # one — order matters: scrub first (bounds the input, matches
-            # every other caller's contract), escape second (the digest and
-            # surrounding text can still legitimately contain a literal `\n`
-            # if the caller's subject did).
+            # `request.to` is logged only as redact_identifier_for_log's digest. The subject
+            # is NOT logged at all: it is caller-supplied free text (the team subjects carry a
+            # client's full name), so no scrub of it is good enough. Provider name and tag only.
             logger.info(
-                "Direct email sent to %s via %s (%s) — %s",
+                "Direct email sent to %s via %s (%s)",
                 redact_identifier_for_log(to_addr),
                 name,
                 tag,
-                repr(_bounded_scrub(request.subject, 120)),
             )
             return SendEmailResponse(
                 success=True,
@@ -624,13 +621,12 @@ async def _send_via_zoho_smtp(
             attachments=attachments,
         )
     except Exception as e:
-        # C4: `e`'s text is provider-supplied and can echo the recipient back
-        # (an SMTP bounce quoting the address), so it is scrubbed the same
-        # way `email_audit.notify_email_failure_critical` scrubs `error`.
+        # `e`'s text is provider-supplied and can echo the recipient or the subject back (an
+        # SMTP bounce), so it is never logged: describe_error gives a fixed class label only.
         logger.error(
             "Zoho SMTP failed for %s: %s",
             redact_identifier_for_log(to_email),
-            _bounded_scrub(str(e), 400),
+            describe_error(e),
         )
         return False
 

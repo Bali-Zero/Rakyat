@@ -14,12 +14,15 @@ the test template.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 import asyncpg
 import pytest
 
 from backend.services.notifications.email_audit import (
+    _RETRY_BACKOFF,
+    NON_RESURRECTABLE_EMAIL_TYPES,
     log_email_attempt,
     record_email_result,
 )
@@ -153,3 +156,130 @@ async def test_one_parameter_as_varchar_and_text_still_fails_to_prepare(
              WHERE id = $1
             """
         )
+
+
+async def _row_at(db_tx: asyncpg.Connection, row_id: int, attempt: int) -> None:
+    await db_tx.execute(
+        "UPDATE email_send_log SET attempt_number = $2 WHERE id = $1", row_id, attempt
+    )
+
+
+def _expected_retry_after(status: str, email_type: str, attempt: int) -> timedelta | None:
+    """What the two-step code wrote when its lookup succeeded, as a backoff or None."""
+    if status != "failed" or email_type in NON_RESURRECTABLE_EMAIL_TYPES:
+        return None
+    if attempt <= len(_RETRY_BACKOFF):
+        return _RETRY_BACKOFF[attempt - 1]
+    return None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["sent", "failed", "escalated", "skipped_idempotent"])
+@pytest.mark.parametrize("email_type", ["payment_team", "hr_bonus", "payment_client", "welcome"])
+# attempt_number is NOT NULL and CHECK >= 1 in the table, so NULL and 0 cannot exist.
+@pytest.mark.parametrize("attempt", [1, 2, 3, 4])
+async def test_the_written_row_is_what_the_lookup_then_update_wrote(
+    db_tx: asyncpg.Connection, status: str, email_type: str, attempt: int
+) -> None:
+    pool = _SingleConnectionPool(db_tx)
+    row_id = await _sending_row(pool, email_type)
+    await _row_at(db_tx, row_id, attempt)
+
+    await record_email_result(  # type: ignore[arg-type]
+        pool, row_id, status=status, provider="brevo", error_message="boom"
+    )
+
+    row = await db_tx.fetchrow(
+        "SELECT status, provider, error_message, sent_at, retry_after, NOW() AS now"
+        "  FROM email_send_log WHERE id = $1",
+        row_id,
+    )
+    assert row["status"] == status
+    assert row["provider"] == "brevo"
+    assert row["error_message"] == "boom"
+    assert (row["sent_at"] is not None) == (status == "sent")
+    expected = _expected_retry_after(status, email_type, attempt)
+    if expected is None:
+        assert row["retry_after"] is None
+    else:
+        assert row["retry_after"] == row["now"] + expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("email_type", "attempt", "backoff"),
+    [
+        ("payment_team", 1, timedelta(hours=1)),
+        ("payment_team", 2, timedelta(hours=4)),
+        ("payment_team", 3, None),
+        ("payment_client", 1, None),
+    ],
+)
+async def test_a_failed_payment_row_is_retried_or_escalated_by_its_type_and_attempt(
+    db_tx: asyncpg.Connection, email_type: str, attempt: int, backoff: timedelta | None
+) -> None:
+    pool = _SingleConnectionPool(db_tx)
+    row_id = await _sending_row(pool, email_type)
+    await _row_at(db_tx, row_id, attempt)
+
+    await record_email_result(pool, row_id, status="failed", provider="brevo")  # type: ignore[arg-type]
+
+    row = await db_tx.fetchrow(
+        "SELECT retry_after, NOW() AS now FROM email_send_log WHERE id = $1", row_id
+    )
+    if backoff is None:
+        assert row["retry_after"] is None
+    else:
+        assert row["retry_after"] == row["now"] + backoff
+
+
+@pytest.mark.asyncio
+async def test_a_missing_row_touches_nothing(db_tx: asyncpg.Connection) -> None:
+    pool = _SingleConnectionPool(db_tx)
+    row_id = await _sending_row(pool, "payment_team")
+    before = await db_tx.fetch("SELECT * FROM email_send_log ORDER BY id")
+
+    await record_email_result(pool, row_id + 1_000_000, status="failed")  # type: ignore[arg-type]
+
+    assert await db_tx.fetch("SELECT * FROM email_send_log ORDER BY id") == before
+
+
+class _CountingConnection:
+    """Wraps a connection and counts every statement sent through it."""
+
+    def __init__(self, conn: asyncpg.Connection) -> None:
+        self._conn = conn
+        self.statements = 0
+
+    def __getattr__(self, name: str) -> Any:
+        attr = getattr(self._conn, name)
+        if name in {"execute", "fetch", "fetchrow", "fetchval", "executemany"}:
+
+            async def counted(*args: Any, **kwargs: Any) -> Any:
+                self.statements += 1
+                return await attr(*args, **kwargs)
+
+            return counted
+        return attr
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["sent", "failed", "escalated"])
+async def test_a_result_is_one_acquisition_and_one_statement(
+    db_tx: asyncpg.Connection, status: str
+) -> None:
+    row_id = await _sending_row(_SingleConnectionPool(db_tx), "payment_team")
+    counting = _CountingConnection(db_tx)
+    acquisitions = 0
+
+    class _CountingPool(_SingleConnectionPool):
+        def acquire(self) -> Any:
+            nonlocal acquisitions
+            acquisitions += 1
+            return super().acquire()
+
+    pool = _CountingPool(counting)  # type: ignore[arg-type]
+    await record_email_result(pool, row_id, status=status)  # type: ignore[arg-type]
+
+    assert acquisitions == 1
+    assert counting.statements == 1

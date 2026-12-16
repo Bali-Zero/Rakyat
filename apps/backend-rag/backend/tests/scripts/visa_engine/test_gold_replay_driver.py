@@ -107,7 +107,7 @@ def test_all_canonical_personas_map_to_the_real_wire_model() -> None:
         # is derived structurally above from `ApplicantFactsData.model_fields`
         # aliases, so this literal is a redundant pin, not the source of
         # truth — bump it in lockstep whenever that model gains a field.
-        assert len(payload["facts"]) == 61
+        assert len(payload["facts"]) == 64
         assert payload["disclosed_review_flags"] == []
 
 
@@ -202,6 +202,7 @@ async def test_live_replay_uses_mocked_http_and_never_logs_token(
     secret = "driver-token-that-must-never-appear"
     token_path = tmp_path / "driver-token"
     token_path.write_text(secret + "\n", encoding="utf-8")
+    token_path.chmod(0o600)
     endpoint_decision = _fixture_decisions()[0]
     requests_seen: list[httpx.Request] = []
 
@@ -239,6 +240,73 @@ def test_driver_token_has_no_argv_surface() -> None:
 
     assert not any("token" in option for option in option_strings)
     assert not any("token" in key for key in vars(args))
+
+
+# ---------------------------------------------------------------------------
+# Driver token file custody: same fail-closed posture as probe_evaluate
+# ---------------------------------------------------------------------------
+
+
+def _token_file_at_mode(path: Path, mode: int) -> Path:
+    path.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    path.chmod(mode)
+    return path
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604])
+def test_read_driver_token_refuses_group_or_other_accessible_file(
+    tmp_path: Path, mode: int
+) -> None:
+    token_path = _token_file_at_mode(tmp_path / "driver-token", mode)
+
+    with pytest.raises(driver.GoldReplayDriverError, match="group/other-accessible"):
+        driver._read_driver_token(token_path)
+
+
+def test_read_driver_token_refuses_a_directory(tmp_path: Path) -> None:
+    token_dir = tmp_path / "driver-token-dir"
+    token_dir.mkdir()
+
+    with pytest.raises(driver.GoldReplayDriverError, match="not a regular file"):
+        driver._read_driver_token(token_dir)
+
+
+def test_read_driver_token_loads_a_0600_regular_file(tmp_path: Path) -> None:
+    token_path = tmp_path / "driver-token"
+    token_path.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    token_path.chmod(0o600)
+
+    assert driver._read_driver_token(token_path) == "test-driver-token-never-log"
+
+
+def test_read_driver_token_follows_a_symlink_to_a_0600_file(tmp_path: Path) -> None:
+    # The check stats the TARGET (path.stat(), not lstat): a symlink whose
+    # target is a 0600 regular file is accepted -- pinned on purpose.
+    target = tmp_path / "real-driver-token"
+    target.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    target.chmod(0o600)
+    link = tmp_path / "linked-driver-token"
+    link.symlink_to(target)
+
+    assert driver._read_driver_token(link) == "test-driver-token-never-log"
+
+
+@pytest.mark.asyncio
+async def test_live_replay_refuses_loose_token_file_before_any_http_call(
+    tmp_path: Path,
+) -> None:
+    token_path = _token_file_at_mode(tmp_path / "driver-token", 0o644)
+
+    def no_network(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("network must not be called when token custody fails")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(no_network)) as client:
+        with pytest.raises(driver.GoldReplayDriverError, match="group/other-accessible"):
+            await driver.build_live_report(
+                client,
+                generated_at=_OFFLINE_AT,
+                token_path=token_path,
+            )
 
 
 def test_offline_replay_uses_highest_signed_pack_without_claiming_it_is_active() -> None:
@@ -510,6 +578,11 @@ def test_public_policy_helper_preserves_endpoint_adapter_order(
         calls.append("_apply_minor_privacy_hold")
         return current
 
+    def capability(current, current_compiled):
+        assert current_compiled is compiled
+        calls.append("_apply_eligibility_capability_guard")
+        return current
+
     def decisive(current, current_compiled):
         assert current_compiled is compiled
         calls.append("_apply_decisive_source_authority_hold")
@@ -526,6 +599,7 @@ def test_public_policy_helper_preserves_endpoint_adapter_order(
         return current
 
     monkeypatch.setattr(driver.evaluate_path, "_apply_minor_privacy_hold", minor)
+    monkeypatch.setattr(driver.evaluate_path, "_apply_eligibility_capability_guard", capability)
     monkeypatch.setattr(driver.evaluate_path, "_apply_decisive_source_authority_hold", decisive)
     monkeypatch.setattr(driver.evaluate_path, "_apply_safety_critical_source_hold", safety)
     monkeypatch.setattr(driver.evaluate_path, "_apply_disclosed_review_flags", disclosed)
@@ -558,8 +632,10 @@ def test_offline_replay_applies_public_policy_adapter_to_every_persona(
 
 def test_historical_seq32_channel_gap_remains_pinned(tmp_path: Path) -> None:
     source = driver.PACKS_DIR / "rulepack-prod-032.signed.json"
-    (tmp_path / source.name).write_bytes(source.read_bytes())
-    report = driver.build_offline_report(generated_at=_OFFLINE_AT, packs_dir=tmp_path)
+    raw = source.read_bytes()
+    (tmp_path / source.name).write_bytes(raw)
+    historical_clock = datetime.fromisoformat(json.loads(raw)["protected"]["signed_at"])
+    report = driver.build_offline_report(generated_at=historical_clock, packs_dir=tmp_path)
     assert report["pack"]["sequence"] == 32
     assert report["summary"]["personas_match"] == 18
     assert {r["persona_id"] for r in report["personas"] if r["divergence"]} == {9, 10}

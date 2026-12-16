@@ -43,19 +43,35 @@ import {
   useAccountingPeriod,
 } from "./_components/accountingPeriod";
 import { ReconciliationInbox } from "./_components/ReconciliationInbox";
+import { PaidInvoiceReview } from "./_components/PaidInvoiceReview";
+import { PaymentProofs } from "./_components/PaymentProofs";
 import "./control-centre.css";
 import { formatIDR } from "@balizero/core/utils";
 import { Money } from "@balizero/core";
 import { OutgoingsView } from "./_components/OutgoingsView";
 import { accountingMessage } from "./_components/accountingMessages";
+import { CASH_BOOK_LIMIT } from "./_components/listLimits";
+import {
+  appendUnique,
+  countOrNull,
+  hasMore,
+  LOAD_MORE,
+  pageIsCurrent,
+  useLoadMoreFocus,
+} from "./_components/pagedList";
 import { CashReceiptForm } from "./_components/CashReceiptForm";
+import {
+  type PeriodChoice,
+  periodChoiceFor,
+  PERIOD_CHOICE_LABEL,
+  receiptOutsideLine,
+} from "./_components/receiptPeriod";
 import {
   accountingApi,
   type CashoutRow,
   type CashbookSummary,
 } from "@/lib/api/workspace/accounting.api";
 
-type PeriodChoice = "since-november" | "october" | "archive";
 type View = "centre" | "cashout" | "outgoings" | "cash-receipt";
 
 function BackToCentre({ onClick }: { onClick: () => void }) {
@@ -63,10 +79,10 @@ function BackToCentre({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       data-testid="back-to-centre"
-      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
+      className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)] max-sm:min-h-11"
       onClick={onClick}
     >
-      <ArrowLeft className="h-4 w-4" /> Back to reconciliation
+      <ArrowLeft className="h-4 w-4" /> Back to Accounting
     </button>
   );
 }
@@ -76,13 +92,13 @@ function BackToCentre({ onClick }: { onClick: () => void }) {
 function SummaryCards({ summary }: { summary: CashbookSummary | null }) {
   const cards = [
     {
-      label: "Income (in)",
+      label: "Received",
       value: summary?.income_idr ?? 0,
       icon: ArrowDownToLine,
       tone: "text-[var(--state-success)]",
     },
     {
-      label: "Outgoing (out)",
+      label: "Paid out",
       value: summary?.outgoing_idr ?? 0,
       icon: ArrowUpFromLine,
       tone: "text-[var(--state-danger)]",
@@ -127,16 +143,48 @@ function SummaryCards({ summary }: { summary: CashbookSummary | null }) {
 
 // ── Weekly Cashout table ─────────────────────────────────────────────────────
 
-function CashoutTable({ rows }: { rows: CashoutRow[] }) {
+// A note the system wrote on rows it added itself is not for the accountant: migration 374
+// added the cash book rows of transfers linked before PR 553, and a link made today writes none.
+// The stored text stays as it is: it is the only mark of the rows 374 added (their recorded_by
+// and recorded_at are the link's). Only the Note column leaves it out.
+const SYSTEM_NOTES = new Set(["older link, added to the cash-out by migration 374"]);
+
+function noteOf(r: CashoutRow): string {
+  return r.description && !SYSTEM_NOTES.has(r.description) ? r.description : "";
+}
+
+// A row with no category and no service says its kind in words, never the stored type.
+// A worksheet row says it with its badge just before this text.
+function processOf(r: CashoutRow): string {
+  if (r.category) return r.category;
+  if (r.service_name) return r.service_name;
+  if (r.type === "cashout_worksheet") return "";
+  if (r.type === "invoice_payment") return "Invoice payment";
+  const words = r.type.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function CashoutTable({
+  rows,
+  focus,
+}: {
+  rows: CashoutRow[];
+  /** Where focus goes after a Load more: a new row, else the table itself. */
+  focus: ReturnType<typeof useLoadMoreFocus>;
+}) {
   if (rows.length === 0) {
     return (
       <div className="rounded-lg border p-10 text-center text-[var(--bz-text-2)]">
-        No cashout rows yet.
+        Nothing in the cash book yet.
       </div>
     );
   }
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div
+      ref={focus.fallbackRef}
+      tabIndex={-1}
+      className="overflow-x-auto rounded-lg border max-sm:relative"
+    >
       <table className="w-full text-sm">
         <thead className="bg-[var(--bz-surface)]/50 text-left text-xs uppercase text-[var(--bz-text-2)]">
           <tr>
@@ -153,7 +201,12 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
         </thead>
         <tbody className="divide-y">
           {rows.map((r) => (
-            <tr key={r.id} className="hover:bg-[var(--bz-card-hover)]/30">
+            <tr
+              key={r.id}
+              tabIndex={-1}
+              ref={focus.rowRef(r.id)}
+              className="hover:bg-[var(--bz-card-hover)]/30"
+            >
               <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)]">
                 {r.movement_date ?? "—"}
               </td>
@@ -169,12 +222,12 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
                 {r.type === "cashout_worksheet" && (
                   <span
                     className="mr-1.5 inline-block rounded bg-[color-mix(in_srgb,var(--state-warning)_15%,transparent)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--state-warning)]"
-                    title="Imported from Asya's worksheet PDF — pending bank reconciliation, excluded from the totals above"
+                    title="Imported from Asya's worksheet PDF — not yet matched to the bank, so not in the totals above"
                   >
                     Worksheet
                   </span>
                 )}
-                {r.category ?? r.service_name ?? r.type}
+                {processOf(r)}
               </td>
               <td className="px-3 py-2 text-right tabular-nums">
                 {r.pnbp_idr ? <Money value={r.pnbp_idr} /> : "—"}
@@ -194,14 +247,14 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
               >
                 {r.direction === "out" && (
                   <>
-                    <span className="sr-only">Money out: </span>
+                    <span className="sr-only">Paid out: </span>
                     <span aria-hidden="true">−</span>
                   </>
                 )}
                 <Money value={r.final_price_idr || r.amount_idr} />
               </td>
               <td className="max-w-[200px] truncate px-3 py-2 text-[var(--bz-text-2)]">
-                {r.description ?? ""}
+                {noteOf(r)}
               </td>
             </tr>
           ))}
@@ -210,6 +263,12 @@ function CashoutTable({ rows }: { rows: CashoutRow[] }) {
     </div>
   );
 }
+
+// The backend refuses a 422 here only for more rows than one export carries (the cap is its own
+// EXPORT_MAX_ROWS, not a number this screen can read), and writes nothing. One week at a time is not
+// offered: this screen's button always exports the whole cash book.
+const EXPORT_TOO_MANY =
+  "There are too many rows to export at once, so nothing was written. Tell Zero.";
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
@@ -246,17 +305,34 @@ function AccountingWorkspace({
   const { success, error } = useToast();
   const [summary, setSummary] = useState<CashbookSummary | null>(null);
   const [cashout, setCashout] = useState<CashoutRow[]>([]);
+  // How many cash book rows the period holds; null when that count could not be read.
+  const [cashTotal, setCashTotal] = useState<number | null>(null);
+  // The last answer came back full: older rows may exist.
+  const [cashFull, setCashFull] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  // Token of the latest load of the cash book: an older answer never replaces the list.
+  const cashReq = useRef(0);
+  // How many rows the cash book holds now; and where focus goes once a Load more has added its page.
+  const cashHeld = useRef(0);
+  const cashFocus = useLoadMoreFocus();
+  useEffect(() => {
+    cashHeld.current = cashout.length;
+  }, [cashout]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  // The day of a cash receipt just saved outside the period shown; the cash book says so until it is left.
+  const [outsideDate, setOutsideDate] = useState<string | null>(null);
   // Bumped after every write of the Reconciliation tab: "Done today" reloads.
   const [doneVersion, setDoneVersion] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadCashout = useCallback(async () => {
+    const token = ++cashReq.current;
     try {
       setLoading(true);
-      const [s, rows] = await Promise.all([
+      const [s, rows, total] = await Promise.all([
         accountingApi.getSummary(
           period?.since
             ? { periodStart: period.since }
@@ -264,17 +340,51 @@ function AccountingWorkspace({
               ? { periodStart: OCTOBER.start, periodEnd: OCTOBER.end }
               : undefined,
         ),
-        accountingApi.getCashout({ limit: 200, period }),
+        accountingApi.getCashout({ limit: CASH_BOOK_LIMIT, period }),
+        countOrNull(() => accountingApi.countCashout({ period })),
       ]);
+      if (cashReq.current !== token) return;
       setSummary(s);
       setCashout(rows);
+      setCashTotal(total);
+      setCashFull(rows.length >= CASH_BOOK_LIMIT);
+      setMoreFailed(false);
     } catch (err) {
+      if (cashReq.current !== token) return;
       error("Failed to load accounting", "Please try again");
       logger.error("accounting page load failed", {}, err as Error);
     } finally {
-      setLoading(false);
+      if (cashReq.current === token) setLoading(false);
     }
   }, [error, period]);
+
+  const loadMoreCash = async () => {
+    const sent = { token: cashReq.current, offset: cashout.length };
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const next = await accountingApi.getCashout({
+        limit: CASH_BOOK_LIMIT,
+        offset: sent.offset,
+        period,
+      });
+      // a reload, another period or a removed row meanwhile: this page is for a list no longer shown
+      if (!pageIsCurrent(sent, { token: cashReq.current, offset: cashHeld.current })) return;
+      const held = new Set(cashout.map((r) => r.id));
+      const merged = appendUnique(cashout, next);
+      cashFocus.request(merged.filter((r) => !held.has(r.id)).map((r) => r.id));
+      setCashout(merged);
+      setCashFull(next.length >= CASH_BOOK_LIMIT);
+      // an empty page ends the list, whatever the count said
+      if (next.length === 0) setCashTotal(null);
+    } catch (err) {
+      if (!pageIsCurrent(sent, { token: cashReq.current, offset: cashHeld.current })) return;
+      setMoreFailed(true);
+      logger.error("accounting cash book load more failed", {}, err as Error);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     loadCashout();
@@ -291,16 +401,20 @@ function AccountingWorkspace({
       const res = await accountingApi.exportSheet();
       success(
         "Exported to Google Sheets",
-        `${res.rows_exported} row(s) written`,
+        `${res.rows_exported} row(s) written: the whole cash book, every date.`,
       );
     } catch (err) {
       // 503 = sheet not configured yet (Zero must create + share it). The api
       // client throws the backend `detail` as the Error's `.message` (see
       // lib/api/client.ts), so read .message — not .detail (always undefined).
-      const detail = accountingMessage(
-        err,
-        "Export failed. The Google Sheet may not be ready yet; ask Zero.",
-      );
+      // 422 = more rows than one export carries (the backend writes nothing then).
+      const tooMany = (err as { statusCode?: unknown } | null)?.statusCode === 422;
+      const detail = tooMany
+        ? EXPORT_TOO_MANY
+        : accountingMessage(
+            err,
+            "Export failed. The Google Sheet may not be ready yet; ask Zero.",
+          );
       error("Export failed", detail);
       logger.error("accounting export-sheet failed", {}, err as Error);
     } finally {
@@ -315,7 +429,7 @@ function AccountingWorkspace({
       const res = await accountingApi.importCashout(file);
       const weeks = res.weeks.length ? ` (${res.weeks.join(", ")})` : "";
       const replaced = res.replaced ? `, replaced ${res.replaced} prior` : "";
-      success("Cashout imported", `${res.imported} row(s)${weeks}${replaced}`);
+      success("Worksheet imported", `${res.imported} row(s)${weeks}${replaced}`);
       loadCashout();
     } catch (err) {
       // 422 = undated / non-cashout PDF; importCashout surfaces the backend
@@ -336,7 +450,7 @@ function AccountingWorkspace({
       <label className="my-2 flex items-center gap-2 text-sm text-[var(--bz-text-2)]">
         Period
         <select
-          className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1"
+          className="rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2 py-1 max-sm:min-h-11 max-sm:text-base"
           value={choice}
           onChange={(event) => onChoice(event.target.value as PeriodChoice)}
         >
@@ -347,20 +461,34 @@ function AccountingWorkspace({
       </label>
       {view === "centre" ? (
         <>
-          <div className="px-4 pt-3">
-            <Button variant="outline" onClick={() => setView("cash-receipt")}>Record cash received</Button>
-          </div>
-          <ReconciliationInbox
-            onConfirmed={handleConfirmed}
-            doneVersion={doneVersion}
-            onOpenCashout={() => setView("cashout")}
-            onOpenOutgoings={() => setView("outgoings")}
-          />
+        <PaidInvoiceReview key={doneVersion} />
+        <PaymentProofs />
+        <ReconciliationInbox
+          onConfirmed={handleConfirmed}
+          doneVersion={doneVersion}
+          onOpenCashout={() => setView("cashout")}
+          onOpenOutgoings={() => setView("outgoings")}
+          onRecordCash={() => {
+            setOutsideDate(null);
+            setView("cash-receipt");
+          }}
+        />
         </>
       ) : view === "cash-receipt" ? (
         <div className="space-y-6">
           <BackToCentre onClick={() => setView("centre")} />
-          <CashReceiptForm onDone={() => { void loadCashout(); setView("cashout"); }} />
+          <CashReceiptForm
+            onDone={(movementDate) => {
+              void loadCashout();
+              setOutsideDate(
+                periodChoiceFor(movementDate) === choice || choice === "archive"
+                  ? null
+                  : movementDate,
+              );
+              setView("cashout");
+            }}
+            onCancel={() => setView("centre")}
+          />
         </div>
       ) : view === "outgoings" ? (
         <div className="space-y-6">
@@ -369,16 +497,48 @@ function AccountingWorkspace({
         </div>
       ) : (
         <div className="space-y-6">
-          <BackToCentre onClick={() => setView("centre")} />
-          <div className="flex items-center justify-between">
+          <BackToCentre
+            onClick={() => {
+              setOutsideDate(null);
+              setView("centre");
+            }}
+          />
+          {outsideDate && (
+            <p
+              data-testid="receipt-outside-period"
+              className="flex flex-wrap items-center gap-3 text-sm text-[var(--state-warning)]"
+            >
+              {receiptOutsideLine(outsideDate)}
+              <Button
+                variant="outline"
+                className="max-sm:min-h-11"
+                onClick={() => {
+                  setOutsideDate(null);
+                  onChoice(periodChoiceFor(outsideDate));
+                }}
+              >
+                {`Show ${PERIOD_CHOICE_LABEL[periodChoiceFor(outsideDate)]}`}
+              </Button>
+            </p>
+          )}
+          <div className="flex items-center justify-between max-sm:flex-wrap max-sm:gap-3">
             <div className="flex items-center gap-2">
               <Wallet className="h-6 w-6 text-[var(--bz-accent)]" />
               <h1 className="text-2xl font-semibold tracking-tight">
-                Accounting
+                Cash book
               </h1>
             </div>
-            <Button variant="outline" onClick={() => setView("cash-receipt")}>Record cash received</Button>
-            <div className="flex items-center gap-2">
+            <Button
+              className="max-sm:min-h-11"
+              variant="outline"
+              onClick={() => {
+                setOutsideDate(null);
+                setView("cash-receipt");
+              }}
+            >
+              Record cash received
+            </Button>
+            <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap max-sm:gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -390,6 +550,7 @@ function AccountingWorkspace({
                 }}
               />
               <Button
+                className="max-sm:min-h-11"
                 variant="outline"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
@@ -403,6 +564,7 @@ function AccountingWorkspace({
                 Import Cashout PDF
               </Button>
               <Button
+                className="max-sm:min-h-11"
                 variant="outline"
                 onClick={handleExport}
                 disabled={exporting}
@@ -430,18 +592,50 @@ function AccountingWorkspace({
             return (
               <p className="-mt-3 text-xs text-[var(--state-warning)]">
                 {ws.n} worksheet draft(s) (<Money value={ws.total_idr} />)
-                imported from Asya&apos;s PDF — excluded from the totals above,
-                pending bank reconciliation.
+                imported from Asya&apos;s PDF — not yet matched to the bank, so
+                not in the totals above.
               </p>
             );
           })()}
 
           {loading ? (
             <div className="flex items-center justify-center p-10 text-[var(--bz-text-2)]">
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading cashout…
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading the cash book…
             </div>
           ) : (
-            <CashoutTable rows={cashout} />
+            <>
+              <CashoutTable rows={cashout} focus={cashFocus} />
+              {hasMore(cashout.length, cashTotal, cashFull) && (
+                <div className="-mt-3">
+                  <p
+                    data-testid="cashout-cut"
+                    className="text-sm text-[var(--bz-text-2)]"
+                  >
+                    {cashTotal !== null
+                      ? `Showing ${cashout.length} of ${cashTotal} rows. The totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.`
+                      : `Showing the newest ${cashout.length} rows. Older rows may not be listed here, but the totals above count the older confirmed rows. Worksheet drafts are never in the totals. Export to Sheets has every row.`}
+                  </p>
+                  {moreFailed && (
+                    <p
+                      role="alert"
+                      className="text-sm text-[var(--state-danger)]"
+                    >
+                      Could not load more. Try again.
+                    </p>
+                  )}
+                  <Button
+                    className="mt-1"
+                    ref={cashFocus.buttonRef}
+                    size="sm"
+                    variant="outline"
+                    disabled={loadingMore}
+                    onClick={() => void loadMoreCash()}
+                  >
+                    {loadingMore ? "Loading…" : LOAD_MORE}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

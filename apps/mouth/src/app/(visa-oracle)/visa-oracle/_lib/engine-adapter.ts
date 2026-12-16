@@ -3,7 +3,14 @@ import {
   VisaOracleResponseError,
 } from "./engine-response";
 import { mapStayDays } from "./fact-mapper";
-import { QUESTIONS, type OracleFacts } from "./tree";
+import {
+  QUESTIONS,
+  questionPromptI18nKey,
+  usesGeneralSponsorQuestion,
+  isLocallyPaidBusinessVisit,
+  isPreinvestmentBusinessVisit,
+  type OracleFacts,
+} from "./tree";
 import {
   E28A_OWN_SHAREHOLDING_THRESHOLD_IDR,
   E28A_PAID_UP_CAPITAL_THRESHOLD_IDR,
@@ -473,8 +480,8 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     `Kunjungan wisata atau keluarga dengan rencana total masa tinggal ${C1_MAX_STAY_DAYS} hari atau kurang.`,
   ),
   C2_BUSINESS_ELIGIBLE: text(
-    `Business meetings or investment, with a confirmed sponsor and a planned total stay of ${C2_MAX_STAY_DAYS} days or less.`,
-    `Pertemuan bisnis atau investasi, dengan penjamin terkonfirmasi dan rencana total masa tinggal ${C2_MAX_STAY_DAYS} hari atau kurang.`,
+    `C2 covers business meetings and negotiations. The initial stay is 60 days. Staying longer requires an approved extension, up to ${C2_MAX_STAY_DAYS} days in total.`,
+    `C2 mencakup rapat bisnis dan negosiasi. Masa tinggal awal 60 hari. Untuk tinggal lebih lama, perpanjangan harus disetujui, hingga total ${C2_MAX_STAY_DAYS} hari.`,
   ),
   C6_SOCIAL_ELIGIBLE: text(
     `A social or other stated purpose, with a confirmed sponsor and a planned total stay of ${C6_MAX_STAY_DAYS} days or less.`,
@@ -564,6 +571,22 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
   BRIDGING_DESTINATION_STATED: text(
     "You named a destination status other than the bridging permit itself, so a bridging route can be assessed.",
     "Anda menyebut status tujuan selain izin peralihan itu sendiri, sehingga jalur peralihan dapat dinilai.",
+  ),
+  C2_PREINVESTMENT_SURVEY_SINGLE_ENTRY_ONLY: text(
+    "The C2 allows one entry. Your plan calls for several entries on the same visa.",
+    "C2 hanya berlaku untuk satu kali masuk. Rencana Anda memerlukan beberapa kali masuk dengan visa yang sama.",
+  ),
+  C2_PREINVESTMENT_SURVEY_SPECIAL_ROUTE: text(
+    "For site surveys or feasibility studies, we assess pre-investment visas. C2 can be considered if your trip also includes business meetings or negotiations.",
+    "Untuk survei lokasi atau studi kelayakan, kami menilai visa prainvestasi. C2 dapat dipertimbangkan jika perjalanan Anda juga mencakup rapat bisnis atau negosiasi.",
+  ),
+  C12_GUARANTOR_REQUIRED: text(
+    "A sponsor must submit the C12 application. You indicated that you have no sponsor.",
+    "Permohonan C12 harus diajukan oleh penjamin. Anda menyatakan tidak memiliki penjamin.",
+  ),
+  C12_SINGLE_ENTRY_PREINVESTMENT: text(
+    "The C12 covers a single visit for site surveys or a feasibility study. Your sponsor submits the application.",
+    "C12 mencakup satu kali kunjungan untuk survei lapangan atau studi kelayakan. Penjamin Anda mengajukan permohonannya.",
   ),
   PURPOSE_PRODUCT_MATCH: text(
     "Your stated purpose and the circumstances you confirmed match what this visa covers.",
@@ -704,6 +727,22 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "This route requires an invitation from a central government body.",
     "Jalur ini memerlukan undangan dari instansi pemerintah pusat.",
   ),
+  E33G_FOREIGN_EMPLOYMENT_AGREEMENT_REQUIRED: text(
+    "The Remote Worker visa (E33G) requires an employment agreement with a company established outside Indonesia.",
+    "Visa Pekerja Jarak Jauh (E33G) memerlukan perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia.",
+  ),
+  FAMILY_REUNIFICATION_SPONSOR_EXCLUDED: text(
+    "This family stay permit requires a sponsor who holds their own qualifying stay permit. Your sponsor holds a family reunification permit.",
+    "Izin tinggal keluarga ini memerlukan sponsor dengan izin tinggal yang memenuhi syarat atas dasar lain. Sponsor Anda memegang izin tinggal penyatuan keluarga.",
+  ),
+  FAMILY_SPONSOR_SUPPORT_REQUIRED: text(
+    "Your family sponsor needs to confirm their support for this application.",
+    "Anggota keluarga yang menjadi sponsor perlu mengonfirmasi dukungannya untuk permohonan ini.",
+  ),
+  ORDINARY_FAMILY_GOLDEN_SPONSOR_EXCLUDED: text(
+    "This ordinary family route is not available when the sponsor holds a Golden Visa.",
+    "Jalur keluarga biasa ini tidak tersedia apabila sponsor memegang Golden Visa.",
+  ),
   GUARANTEE_VALUE_MUST_BE_MAINTAINED: text(
     "The deposit or property value behind this permit must be maintained for as long as you hold it.",
     "Nilai deposito atau properti yang mendasari izin ini harus dipertahankan selama izin berlaku.",
@@ -817,16 +856,20 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "You told us the pay for this activity comes from an Indonesian source. The remote-work route does not allow compensation paid from Indonesia.",
     "Anda menyampaikan bahwa bayaran untuk aktivitas ini berasal dari sumber di Indonesia. Jalur kerja jarak jauh tidak mengizinkan kompensasi yang dibayarkan dari Indonesia.",
   ),
-  // Official list: the pack's own source record for hf.a1.not-bvk-nationality
-  // (seq-29, Permen Imipas 10/2026) carries this canonical_url. The list is
-  // named, not counted: the number and members belong to the signed pack.
+  // The list stands in two acts, linked on the state's own database of laws:
+  // the annex of Perpres 95/2024 and the additions of Permen Imipas 10/2026
+  // (its title says «Penambahan»); together they are the passports of the
+  // pack's rule hf.a1.not-bvk-nationality. The old address on imigrasi.go.id
+  // now opens a page with no list. The list is named, not counted: the number
+  // and members belong to the signed pack. Part B of the first annex names
+  // holders of certain Singapore residence permits, which the engine does not ask.
   BVK_NATIONALITY_ONLY: text(
-    "Visa-free entry (Bebas Visa Kunjungan) is open only to passports on the official Immigration list (https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan), and the passport you gave is not on that list.",
-    "Bebas Visa Kunjungan hanya terbuka untuk paspor yang tercantum dalam daftar resmi Imigrasi (https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan), dan paspor yang Anda berikan tidak termasuk dalam daftar tersebut.",
+    "Visa-free entry (Bebas Visa Kunjungan) is open to the passports listed in Presidential Regulation 95/2024 (https://peraturan.bpk.go.id/Details/297164/perpres-no-95-tahun-2024) and to those added by Immigration Minister Regulation 10/2026 (https://peraturan.bpk.go.id/Details/352503/permen-imipas-no-10-tahun-2026). The passport you gave is on neither list. The first list also names holders of certain Singapore residence permits: if you hold one, an advisor can check it with you.",
+    "Bebas Visa Kunjungan terbuka untuk paspor yang tercantum dalam Peraturan Presiden Nomor 95 Tahun 2024 (https://peraturan.bpk.go.id/Details/297164/perpres-no-95-tahun-2024) dan yang ditambahkan oleh Peraturan Menteri Imigrasi dan Pemasyarakatan Nomor 10 Tahun 2026 (https://peraturan.bpk.go.id/Details/352503/permen-imipas-no-10-tahun-2026). Paspor yang Anda berikan tidak tercantum dalam keduanya. Daftar pertama juga menyebut pemegang izin tinggal tertentu dari Singapura: jika Anda memilikinya, konsultan dapat memeriksanya bersama Anda.",
   ),
   D12_CUMULATIVE_STAY_ADVISOR_CHECK: text(
-    "Long or repeated stays are counted cumulatively. A Bali Zero advisor can check your total against the limit with you.",
-    "Masa tinggal panjang atau berulang dihitung secara kumulatif. Konsultan Bali Zero dapat memeriksa total Anda terhadap batasnya bersama Anda.",
+    "A D12 starts with up to 180 days and needs approval for its one extension of up to 180 more days. One continuous D12 stay cannot exceed 360 days; an advisor can check the applicable limit with you.",
+    "D12 dimulai hingga 180 hari dan memerlukan persetujuan untuk satu perpanjangan hingga 180 hari lagi. Satu masa tinggal D12 berkelanjutan tidak dapat melebihi 360 hari; konsultan dapat memeriksa batas yang berlaku bersama Anda.",
   ),
   BRIDGING_T3_WINDOW_ADVISOR_CHECK: text(
     "The filing window for this bridging route is tight. A Bali Zero advisor can check your dates with you.",
@@ -1094,6 +1137,23 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
   ),
 };
 
+/**
+ * These two reasons share the engine's historical `family.sponsor_confirmed`
+ * fact, but Other and Investment ask it as a general sponsorship question.
+ * Keep the wording at the presentation edge conditional on the interview
+ * context; the reason code, severity, sources and decision remain untouched.
+ */
+export const GENERAL_SPONSOR_CONTEXT_COPY = {
+  MINOR_SPONSOR_NOT_CONFIRMED: text(
+    "You told us you do not have a confirmed sponsor. For a minor, the Oracle can’t assess any route without a confirmed sponsor — a consultation is the route.",
+    "Anda menyampaikan bahwa Anda belum memiliki sponsor yang terkonfirmasi. Untuk anak di bawah umur, Oracle tidak dapat menilai jalur apa pun tanpa sponsor yang sudah dikonfirmasi — konsultasi adalah jalurnya.",
+  ),
+  DISCLOSED_AMBIGUOUS_SPONSOR_REVIEW: text(
+    "This case is paused because the sponsorship information you gave is not conclusive here — confirming whether you have a sponsor is what resolves it.",
+    "Kasus ini ditunda karena informasi sponsorship yang Anda berikan belum dapat dipastikan di sini — mengonfirmasi apakah Anda memiliki sponsor adalah yang akan menyelesaikannya.",
+  ),
+} as const;
+
 /** What a client reads for a reason code with no written copy: never a raw code. */
 export const UNMAPPED_REASON_COPY: LocalizedText = text(
   "Confirmed by the rules for this visa.",
@@ -1115,6 +1175,14 @@ function ownCopy(
 
 function reasonMessage(code: string): LocalizedText {
   return ownCopy(SUPPORT_REASON_COPY, code) ?? UNMAPPED_REASON_COPY;
+}
+
+function generalSponsorReason(
+  code: string,
+  facts?: OracleFacts,
+): LocalizedText | undefined {
+  if (!facts || !usesGeneralSponsorQuestion(facts)) return undefined;
+  return ownCopy(GENERAL_SPONSOR_CONTEXT_COPY, code);
 }
 
 // D3-3 gate finding, owner escalation 2026-09-13: `el.e33.property-basis` /
@@ -1421,7 +1489,7 @@ function visitStayLimitReason(facts: OracleFacts): OutcomeReason | undefined {
   if (category === undefined) return undefined;
   const max = VISIT_STAY_MAX_DAYS_BY_CATEGORY[category];
   if (max === undefined) return undefined;
-  if (category === "business" && facts.business_activity === "exploring") {
+  if (isPreinvestmentBusinessVisit(facts)) {
     return undefined;
   }
   // The same reading the engine was sent: a stay the visitor did not declare
@@ -1475,7 +1543,7 @@ function secondHomeBasisClearsThreshold(facts: OracleFacts): boolean {
         : facts.category === "second_home"
           ? facts.secondhome_basis
           : undefined;
-    if (basis === "property") {
+  if (basis === "property") {
     if (facts.secondhome_property_title !== "completed_strata") {
       return false;
     }
@@ -1513,10 +1581,31 @@ function declaresIndonesianNationality(facts: OracleFacts): boolean {
  * returns NO product under any purpose for these walks, so naming the tourist
  * door there would be an over-match (red team B, finding 3). */
 const GLOBALLY_SHUT_NO_PATH_CODES: ReadonlySet<string> = new Set([
+  "APPLICANT_IS_INDONESIAN_CITIZEN",
   "CALLING_VISA_NATIONALITY_NOT_ASSESSED",
   "ACTIVE_OVERSTAY_SETTLE_FIRST",
   "OVERSTAY_EXCEEDS_60_DAYS",
 ]);
+
+export function shouldOfferWorkAssessment(
+  outcome: OutcomeViewModel,
+  facts: OracleFacts,
+): boolean {
+  if (
+    !isLocallyPaidBusinessVisit(facts) ||
+    declaresIndonesianNationality(facts)
+  )
+    return false;
+  if (outcome.state === "NEEDS_INPUT") return true;
+  return (
+    outcome.state === "NO_SUPPORTED_PATH" &&
+    !outcome.noPathReasons.some(
+      ({ code }) =>
+        GLOBALLY_SHUT_NO_PATH_CODES.has(code) ||
+        SOURCELESS_NO_PATH_CODES.has(code),
+    )
+  );
+}
 
 /**
  * A dead end names the door that IS open.
@@ -1693,7 +1782,8 @@ function reason(
   // SUPPORT_REASON_COPY remains the fallback for every walk whose facts do
   // not reconstruct the number.
   const message =
-    code === "RETIREMENT_INCOME_BELOW_THRESHOLD"
+    generalSponsorReason(code, facts) ??
+    (code === "RETIREMENT_INCOME_BELOW_THRESHOLD"
       ? // Its own builder only: the retirement dead end must never be
         // answered by a Second Home or paid-activity sentence drawn from
         // unrelated (stale or mixed) facts.
@@ -1708,7 +1798,7 @@ function reason(
           reasonMessage(code))
         : DEPOSIT_ROUTE_DEAD_END_CODES.has(code)
           ? (secondHomeDepositHolderReason(facts ?? {}) ?? reasonMessage(code))
-          : reasonMessage(code);
+          : reasonMessage(code));
   return {
     code,
     message,
@@ -1731,7 +1821,19 @@ function reason(
 // KNOWN_UNMAPPED_REVIEW_REASON_CODES there for the ones this map doesn't
 // cover yet), and every code the current pack can emit is accounted for,
 // either here or in that known-gap list.
+const familySponsorPermitConflict = text(
+  "The sponsor’s permit code and the stated reason it was issued do not agree. A Bali Zero advisor can check the sponsor’s permit and the document giving the basis for its issue to see whether it can support an ordinary family stay.",
+  "Kode izin tinggal sponsor dan dasar penerbitan yang Anda sebutkan berbeda. Konsultan Bali Zero dapat memeriksa izin tinggal sponsor beserta dokumen yang menyebutkan dasar penerbitannya untuk menilai apakah izin tersebut dapat digunakan untuk penyatuan keluarga biasa.",
+);
+
+const unavailableEligibilityCheck = text(
+  "The service could not verify the requirements for one of your routes. A Bali Zero advisor can check the employment contract or sponsor permit relevant to your application.",
+  "Layanan ini belum dapat memverifikasi persyaratan salah satu jalur Anda. Konsultan Bali Zero dapat memeriksa kontrak kerja atau izin tinggal sponsor yang terkait dengan permohonan Anda.",
+);
+
 export const REVIEW_REASON_COPY: Record<string, LocalizedText> = {
+  ELIGIBILITY_CHECKS_UNAVAILABLE: unavailableEligibilityCheck,
+  FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT: familySponsorPermitConflict,
   STATUS_BRIDGING_REVIEW: text(
     "The bridging route you requested from your current stay needs an immigration adviser to review the available status change.",
     "Jalur bridging yang Anda minta dari izin tinggal saat ini memerlukan peninjauan penasihat keimigrasian atas perubahan status yang tersedia.",
@@ -2048,8 +2150,7 @@ function secondHomeStudioReviewReason(
     return undefined;
   }
   if (
-    facts.secondhome_property_title ===
-    "non_qualifying_leasehold_villa_offplan"
+    facts.secondhome_property_title === "non_qualifying_leasehold_villa_offplan"
   ) {
     return SECOND_HOME_PROPERTY_TITLE_STUDIO_COPY.non_qualifying;
   }
@@ -2069,7 +2170,10 @@ function reviewReason(
     code === SECOND_HOME_STUDIO_REVIEW_REASON_CODE && facts
       ? secondHomeStudioReviewReason(facts)
       : undefined;
-  const message = factDerived ?? ownCopy(REVIEW_REASON_COPY, code);
+  const message =
+    factDerived ??
+    generalSponsorReason(code, facts) ??
+    ownCopy(REVIEW_REASON_COPY, code);
   if (message === undefined) {
     if (process.env.NODE_ENV !== "production") {
       throw new VisaOracleResponseError("RESPONSE_INVARIANT");
@@ -2106,6 +2210,12 @@ function reviewReason(
 // `6c6941e15b`) will emit once R-SEQ clears it to merge — this table ships
 // first so the channel is never dark on the day that PR opens.
 export const NOTICE_CONDITION_COPY: Record<string, LocalizedText> = {
+  ELIGIBILITY_CHECKS_UNAVAILABLE: unavailableEligibilityCheck,
+  FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT: familySponsorPermitConflict,
+  FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED: text(
+    "The visit option shown here does not settle your eligibility for a family stay permit. Check whether your sponsor holds a Golden Visa to assess the family permit.",
+    "Pilihan kunjungan ini belum menentukan kelayakan Anda untuk izin tinggal keluarga. Periksa apakah sponsor Anda memegang Golden Visa agar izin tinggal keluarga dapat dinilai.",
+  ),
   OBSOLETE_PRODUCT_CODE: text(
     "The visa code you referenced has been retired and reclassified. Your result reflects the current, equivalent product in our catalogue.",
     "Kode visa yang Anda referensikan sudah tidak berlaku dan telah diklasifikasikan ulang. Hasil Anda mencerminkan produk setara yang berlaku saat ini dalam katalog kami.",
@@ -2155,6 +2265,11 @@ export const NOTICE_CONDITION_COPY: Record<string, LocalizedText> = {
     "Anda menandai riwayat overstay dalam pengungkapan Anda. Konsultan Bali Zero dapat meninjau tanggal dan catatan sanksi terkait bersama Anda sebelum pengajuan dan memberi tahu apa yang perlu disiapkan.",
   ),
 };
+
+export const GENERAL_SPONSOR_CONDITION = text(
+  "Your sponsorship details are still unclear. A Bali Zero advisor can help you confirm them.",
+  "Rincian sponsor Anda masih belum jelas. Konsultan Bali Zero dapat membantu Anda mengonfirmasinya.",
+);
 
 export const GENERIC_NOTICE_CONDITION: LocalizedText = text(
   "An additional condition applies to this result — a Bali Zero advisor can go over it with you before submission.",
@@ -2360,8 +2475,13 @@ function condition(
   code: string,
   sourceIds: readonly string[],
   trustedIds: ReadonlySet<string>,
+  facts?: OracleFacts,
 ): OutcomeReason {
-  const message = ownCopy(NOTICE_CONDITION_COPY, code);
+  const message =
+    code === "DISCLOSED_AMBIGUOUS_SPONSOR_CONDITION" &&
+    usesGeneralSponsorQuestion(facts)
+      ? GENERAL_SPONSOR_CONDITION
+      : ownCopy(NOTICE_CONDITION_COPY, code);
   if (message === undefined) {
     if (process.env.NODE_ENV !== "production") {
       throw new VisaOracleResponseError("RESPONSE_INVARIANT");
@@ -2648,6 +2768,38 @@ function renewalCopyFor(
   ];
 }
 
+/** The D12 entry and extension are legal conditions even when pricing is pending. */
+function d12ExtensionNote(
+  candidate: VisaOracleCandidateDisplay,
+  sourceIds: readonly string[],
+): { notes?: readonly OutcomeReason[] } {
+  const stay = candidate.stay_policy?.stay;
+  const extension = candidate.stay_policy?.extension;
+  if (
+    candidate.product_code !== "D12" ||
+    stay?.kind !== "FIXED_DAYS" ||
+    stay.minimum_days !== 180 ||
+    stay.maximum_days !== 180 ||
+    extension?.status !== "VERIFIED" ||
+    extension.allowed !== true ||
+    extension.maximum_extensions !== 1 ||
+    extension.days_per_extension !== 180
+  )
+    return {};
+  return {
+    notes: [
+      {
+        code: "D12_VISIT_EXTENSION",
+        message: text(
+          translate("en", "outcome.stay_permit_renewal.d12"),
+          translate("id", "outcome.stay_permit_renewal.d12"),
+        ),
+        sourceIds,
+      },
+    ],
+  };
+}
+
 /**
  * Known engine `StayPolicyKind` values (`backend/services/visa_engine/enums.py`).
  */
@@ -2754,10 +2906,12 @@ function duration(
       const coverage =
         stay.maximum_days +
         extension.maximum_extensions * extension.days_per_extension;
-      longerStay =
-        requestedStayDays <= coverage
-          ? STAY_PERMIT_LONGER_STAY_COPY.verified
-          : STAY_PERMIT_LONGER_STAY_COPY.unknown;
+      if (requestedStayDays > coverage) {
+        longerStay = STAY_PERMIT_LONGER_STAY_COPY.unknown;
+      } else if (candidate.product_code !== "D12") {
+        // D12's own note explains Immigration approval, even without a quote.
+        longerStay = STAY_PERMIT_LONGER_STAY_COPY.verified;
+      }
     } else if (extension?.status == null || extension.status === "UNKNOWN") {
       longerStay = STAY_PERMIT_LONGER_STAY_COPY.unknown;
     }
@@ -3067,7 +3221,7 @@ function buildValidatedOutcome(
     })
     .map((item) => {
       requireReviewHoldRefs(item.source_refs);
-      return condition(item.code, item.source_refs, trustedIds);
+      return condition(item.code, item.source_refs, trustedIds, options.facts);
     });
 
   const hasE33E = response.display.candidates.some(
@@ -3112,6 +3266,9 @@ function buildValidatedOutcome(
         if (service.status !== "UNKNOWN") {
           requireDecisiveRefs(service.source_refs);
         }
+        const decisionReasons = decisionCandidate.reason_codes.map((code) =>
+          reason(code, decisionCandidate.source_refs, trustedIds),
+        );
         return {
           id: projected.product_version_id,
           code: projected.product_code,
@@ -3120,9 +3277,7 @@ function buildValidatedOutcome(
           ...(projected.tagline ? { tagline: projected.tagline } : {}),
           legal: {
             status: "SUPPORTED" as const,
-            reasons: decisionCandidate.reason_codes.map((code) =>
-              reason(code, decisionCandidate.source_refs, trustedIds),
-            ),
+            reasons: decisionReasons,
           },
           operational: {
             status: operationalStatus(operational.status),
@@ -3140,9 +3295,7 @@ function buildValidatedOutcome(
               reason(service.reason_code, service.source_refs, trustedIds),
             ],
           },
-          decisionReasons: decisionCandidate.reason_codes.map((code) =>
-            reason(code, decisionCandidate.source_refs, trustedIds),
-          ),
+          decisionReasons,
           ...(projected.product_code === "E33F" && depositNote
             ? {
                 notes: [
@@ -3156,6 +3309,7 @@ function buildValidatedOutcome(
             : {}),
           timeline: timeline(projected),
           price: price(projected, response),
+          ...d12ExtensionNote(projected, decisionCandidate.source_refs),
           ...duration(projected, response, options.facts),
           documents: documents(projected),
           prohibitedActivities: prohibitedActivitiesFor(
@@ -3192,13 +3346,16 @@ function buildValidatedOutcome(
               options.facts,
             );
             const question = match ? QUESTIONS[match.questionId] : undefined;
+            const promptKey = question
+              ? (questionPromptI18nKey(
+                  question,
+                  options.facts ?? {},
+                ) as I18nKey)
+              : undefined;
             return {
               code: path,
-              message: question
-                ? text(
-                    translate("en", question.i18nKey as I18nKey),
-                    translate("id", question.i18nKey as I18nKey),
-                  )
+              message: promptKey
+                ? text(translate("en", promptKey), translate("id", promptKey))
                 : text(
                     "Bali Zero can help clarify an additional detail needed for this assessment.",
                     "Bali Zero dapat membantu memperjelas detail tambahan yang diperlukan untuk penilaian ini.",

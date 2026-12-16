@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import random
 import re
+import signal
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -119,7 +121,7 @@ def _snapshot_row(
         "id": snapshot_id,
         "company_id": 7,
         "client_id": 3,
-        "company_name": "OCEAN CLOTHES AND SHOES PT",
+        "company_name": "EXAMPLE TRADING PT",
         "provider": "gemini",
         "notebook_id": None,
         "note_id": "crm-drive-autowatcher:v1:7:test",
@@ -219,7 +221,7 @@ def _snapshot_response(
         id=snapshot_id,
         company_id=7,
         client_id=3,
-        company_name="OCEAN CLOTHES AND SHOES PT",
+        company_name="EXAMPLE TRADING PT",
         provider="gemini",
         note_id="crm-drive-autowatcher:v1:7:test",
         source_file_ids=["drive-file-1"] if source_file_ids is None else source_file_ids,
@@ -258,7 +260,7 @@ def test_auto_approve_policy_allows_guarded_consultant_narrative_snapshot() -> N
                 category="identity",
                 label="Foundation narrative",
                 detail=(
-                    "PT Bimala Investments Bali began as a PMA company in Badung with "
+                    "PT Example Trading began as a PMA company in Badung with "
                     "foundational capital of Rp 25,000,000,000 and a real estate, "
                     "hospitality, commerce, and digital trade scope."
                 ),
@@ -690,6 +692,9 @@ def test_auto_approve_policy_does_not_flag_text_without_an_amount(detail: str) -
     assert not _amount_blocked(detail)
 
 
+_LINEAR_TIME_CPU_BUDGET_SECONDS = 1.0
+
+
 @pytest.mark.parametrize(
     "detail",
     [
@@ -724,9 +729,29 @@ def test_auto_approve_policy_does_not_flag_text_without_an_amount(detail: str) -
     ],
 )
 def test_a_long_run_of_digits_is_judged_in_linear_time(detail: str) -> None:
-    started = time.perf_counter()
-    _amount_blocked(detail)
-    assert time.perf_counter() - started < 1.0
+    # A full cyclic GC (generation 2) is triggered by the 50,000 Match objects of
+    # [repeated-terms] inside a large xdist worker heap and is CPU time of this
+    # thread, so GC is disabled for the measured call. CPU time and the timer
+    # stay as guards against descheduling and a runaway (quadratic) match.
+    def _cut(_signum: int, _frame: object) -> None:
+        raise AssertionError("amount check exceeded its CPU budget: not linear")
+
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    previous = signal.signal(signal.SIGPROF, _cut)
+    try:
+        started = time.process_time()
+        signal.setitimer(signal.ITIMER_PROF, _LINEAR_TIME_CPU_BUDGET_SECONDS)
+        try:
+            _amount_blocked(detail)
+        finally:
+            signal.setitimer(signal.ITIMER_PROF, 0)
+        elapsed = time.process_time() - started
+    finally:
+        signal.signal(signal.SIGPROF, previous)
+        if gc_was_enabled:
+            gc.enable()
+    assert elapsed < _LINEAR_TIME_CPU_BUDGET_SECONDS
 
 
 @pytest.mark.parametrize(

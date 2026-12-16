@@ -153,10 +153,9 @@ NAMED_CAUSE_WALKS: dict[str, str] = {
 }
 
 #: T06 (2026-10-14): the explorer past D12's bound is asked the investor route
-#: question, which seq-21 reads (it gains the E28 products).  Since seq-32 the bound is
-#: 180 days, so the walk sits at 181 and seq-20 already answers D12 (no state or reason
-#: moves; only the E28 products are gained).
-_T06_EXPLORER_361 = "offshore/business/exploring/offshore_application/stay_181"
+#: question, which seq-21 reads. At 361 days seq-20 has no supported path;
+#: seq-21 gains the E28 investor products.
+_T06_EXPLORER_361 = "offshore/business/exploring/offshore_application/stay_361"
 
 #: PR-13 (2026-10-15): the three onshore overstay walks, held for review on seq-20..22.
 _PR13_OVERSTAY_WALKS = (
@@ -1210,7 +1209,7 @@ class TestCensusReplay:
             assert after[label]["state"] == after_state, label
             assert before[label]["candidates"] == after[label]["candidates"] == [], label
 
-    def test_without_the_answers_the_census_is_135_answers_25_no_paths_8_questions(
+    def test_without_the_qualification_answers_the_historical_replay_matches_its_census(
         self,
         seq21_compiled: compiler.CompiledRulePack,
         unasked_walks: dict[str, dict[str, Any]],
@@ -1284,12 +1283,18 @@ class TestCensusReplay:
         read the fact): 135 / 26 / 9 / 6.
 
         Seq-32 corpus growth adds the undergraduate study walk, SUPPORTED_CANDIDATES
-        here: 136 / 26 / 9 / 6."""
+        here: 136 / 26 / 9 / 6. The volunteer interview now collects an
+        institutional sponsor in place of the unrelated family-sponsor answer.
+        The old rules ask for family sponsorship, giving 135 / 26 / 10 / 6.
+
+        The unsponsored 60-day family visit adds one C1 result. All 177
+        previous replay outcomes are unchanged, giving 136 / 26 / 10 / 6."""
         replayed = _replay(seq21_compiled, unasked_walks)
         census = Counter(actual["state"] for actual in replayed.values())
+        assert replayed["offshore/family/visit_without_sponsor"]["candidates"] == ["C1"]
         assert census["SUPPORTED_CANDIDATES"] == 136
         assert census["NO_SUPPORTED_PATH"] == 26
-        assert census["NEEDS_INPUT"] == 9
+        assert census["NEEDS_INPUT"] == 10
         assert census["HUMAN_REVIEW_REQUIRED"] == 6
         held = [
             label
@@ -1310,6 +1315,7 @@ class TestCensusReplay:
         needs_input = [
             label for label, actual in replayed.items() if actual["state"] == "NEEDS_INPUT"
         ]
+        assert "offshore/other/volunteer" in needs_input
         assert "offshore/family/PARENT/spNat=IT/minor" not in needs_input
         assert "offshore/family/PARENT/spNat=IT/minor" not in [
             label for label, actual in replayed.items() if actual["state"] == "HUMAN_REVIEW_REQUIRED"
@@ -1346,7 +1352,7 @@ class TestCensusReplay:
             if before[label]["state"] != after[label]["state"]:
                 assert (before[label]["state"], after[label]["state"]) == (
                     "NO_SUPPORTED_PATH"
-                    if label in _PR12_NO_PATH_TO_SUPPORTED
+                    if label in _PR12_NO_PATH_TO_SUPPORTED or label == _T06_EXPLORER_361
                     else "NEEDS_INPUT",
                     "SUPPORTED_CANDIDATES",
                 ), label
@@ -1397,7 +1403,7 @@ class TestCensusReplay:
             for label in before
             if before[label]["no_path_reason_codes"] != after[label]["no_path_reason_codes"]
         )
-        assert moved == sorted([*NAMED_CAUSE_WALKS, *_PR12_REASON_MOVED_WALKS])
+        assert moved == sorted([*NAMED_CAUSE_WALKS, *_PR12_REASON_MOVED_WALKS, _T06_EXPLORER_361])
 
     def test_every_no_path_code_seq21_emits_on_the_corpus_has_visitor_copy(
         self,

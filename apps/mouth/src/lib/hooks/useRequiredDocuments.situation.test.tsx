@@ -88,6 +88,157 @@ describe("useRequiredDocuments situation", () => {
     vi.clearAllMocks();
   });
 
+  it("notifies once before the accepted answer reload finishes", async () => {
+    serve({ available: true, questions: [question] });
+    apiMock.put.mockResolvedValue({
+      key: "zz",
+      value: "yes",
+      added: [],
+      no_longer_applies: [],
+    });
+    const listener = vi.fn();
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771, onSituationAnswered: listener }),
+    );
+    await waitFor(() => expect(result.current.documents).toEqual([slot]));
+    const held = deferred<unknown>();
+    apiMock.get.mockClear();
+    apiMock.get.mockImplementation((url: string) =>
+      url === DOCS_URL ? held.promise : Promise.resolve([]),
+    );
+    let pending: Promise<unknown> = Promise.resolve();
+    act(() => {
+      pending = result.current.answerSituation("zz", "yes");
+    });
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledWith(DOCS_URL));
+    expect(listener).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      held.resolve([slot]);
+      await pending;
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not notify when the answer is refused", async () => {
+    serve({ available: true, questions: [question] });
+    apiMock.put.mockRejectedValue(new Error("Zz refusal"));
+    const listener = vi.fn();
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771, onSituationAnswered: listener }),
+    );
+    await waitFor(() => expect(result.current.documents).toEqual([slot]));
+    await act(async () => {
+      await expect(result.current.answerSituation("zz", "yes")).rejects.toThrow(
+        "Zz refusal",
+      );
+    });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("notifies the original listener if the practice changes during the answer", async () => {
+    serve({ available: true, questions: [question] });
+    const held = deferred<unknown>();
+    apiMock.put.mockReturnValue(held.promise);
+    const first = vi.fn();
+    const second = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ id, listener }) =>
+        useRequiredDocuments({ practiceId: id, onSituationAnswered: listener }),
+      { initialProps: { id: 771, listener: first } },
+    );
+    await waitFor(() => expect(result.current.documents).toEqual([slot]));
+    let pending: Promise<unknown> = Promise.resolve();
+    act(() => {
+      pending = result.current.answerSituation("zz", "yes");
+    });
+    rerender({ id: 772, listener: second });
+    await waitFor(() =>
+      expect(apiMock.get).toHaveBeenCalledWith(
+        "/api/crm/practices/772/required-documents",
+      ),
+    );
+    apiMock.get.mockClear();
+    const outcome = {
+      key: "zz",
+      value: "yes",
+      added: [],
+      no_longer_applies: [],
+    };
+    await act(async () => {
+      held.resolve(outcome);
+      expect(await pending).toEqual(outcome);
+    });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    expect(apiMock.get).not.toHaveBeenCalled();
+  });
+
+  it("reloads and reports an accepted answer even when its listener throws", async () => {
+    serve({ available: true, questions: [question] });
+    const outcome = {
+      key: "zz",
+      value: "yes",
+      added: [],
+      no_longer_applies: [],
+    };
+    apiMock.put.mockResolvedValue(outcome);
+    const listener = vi.fn(() => {
+      throw new Error("Zz listener");
+    });
+    const changed = vi.fn();
+    const { result } = renderHook(() =>
+      useRequiredDocuments({
+        practiceId: 771,
+        onSituationAnswered: listener,
+        onDocumentsChanged: changed,
+      }),
+    );
+    await waitFor(() => expect(result.current.documents).toEqual([slot]));
+    apiMock.get.mockClear();
+    await act(async () => {
+      expect(await result.current.answerSituation("zz", "yes")).toEqual(
+        outcome,
+      );
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(apiMock.get).toHaveBeenCalledWith(DOCS_URL);
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not notify for loads, rereads or other writes", async () => {
+    serve({ available: true, questions: [question] });
+    apiMock.post.mockResolvedValue({ ...slot, document: slot });
+    apiMock.patch.mockResolvedValue({ ...slot, document: slot });
+    apiMock.delete.mockResolvedValue(undefined);
+    const listener = vi.fn();
+    const { result } = renderHook(() =>
+      useRequiredDocuments({ practiceId: 771, onSituationAnswered: listener }),
+    );
+    await waitFor(() => expect(result.current.documents).toEqual([slot]));
+    await act(async () => {
+      await result.current.refreshQuietly(true);
+      await result.current.addDocument({
+        document_type: "zz",
+        document_label: "Zz",
+      });
+      await result.current.requestDocument({
+        document_label: "Zz",
+        client_text: "Zz",
+        reason: "Zz",
+      });
+      await result.current.correctRequestText(1, "Zz");
+      await result.current.updateDocument(10, { status: "verified" });
+      await result.current.deleteDocument(10);
+      await result.current.uploadClientDocument({
+        required_doc_id: 10,
+        file: "zz",
+        file_name: "zz.pdf",
+      });
+      await result.current.addCardDocument("zz");
+    });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it("reads the questions with the documents and exposes them", async () => {
     serve({ available: true, questions: [question] });
     const { result } = renderHook(() =>

@@ -79,7 +79,7 @@ def make_client():
         return TestClient(app), hr
 
     yield _make
-    for p in patchers:
+    for p in reversed(patchers):  # LIFO: patches of one attribute must unwind in order
         p.stop()
 
 

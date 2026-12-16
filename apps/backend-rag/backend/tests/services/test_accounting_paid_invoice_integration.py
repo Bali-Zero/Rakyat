@@ -204,18 +204,24 @@ async def test_the_ceiling_is_the_invoice_plus_its_fx_band_to_the_rupiah(db, ove
         assert await _status(db, txid) == "unmatched"
 
 
-@pytest.mark.parametrize(("extra", "accepted"), [(80_000, True), (80_001, False)])
-async def test_attached_money_and_the_payment_reach_the_ceiling_together(db, extra, accepted):
-    """What a first transfer paid counts in full: after 4,000,000 on an invoice of 4,000,000 only
-    the band is left, as for a link."""
+@pytest.mark.parametrize("extra", [1, 80_000, 80_001])
+async def test_attached_money_and_the_payment_reach_the_ceiling_together(db, extra):
+    """What a first transfer paid counts in full: once 4,000,000 cover an invoice of 4,000,000 the
+    room above it is closed, the band included (W13-C): nothing more is accepted."""
     pid, iid = await _case(db)
     first, second = await _transfer(db), await _transfer(db, extra)
     await _confirm(db, first, pid, iid)
-    if accepted:
-        await _confirm(db, second, pid, iid, extra)
-        assert await _status(db, second) == "matched"
-    else:
-        await _refused(db, lambda: _confirm(db, second, pid, iid, extra), ALREADY_PAID)
+    await _refused(db, lambda: _confirm(db, second, pid, iid, extra), ALREADY_PAID)
+    assert await _status(db, second) == "unmatched"
+
+
+async def test_a_paid_case_with_room_left_still_takes_the_band_on_a_confirmation(db):
+    """Innocence: 2,000,000 of 4,000,000 attached leaves room: 2,080,000 is still accepted."""
+    pid, iid = await _case(db, status="paid")
+    await _link(db, await _transfer(db, 2_000_000), pid, iid)
+    last = await _transfer(db, 2_080_000)
+    await _confirm(db, last, pid, iid, 2_080_000)
+    assert await _status(db, last) == "matched"
 
 
 async def test_the_ceiling_keeps_the_invoices_cents(db) -> None:
@@ -264,3 +270,31 @@ async def test_cash_on_a_paid_case_is_refused_in_its_own_words_first(db) -> None
     )
     txid = await _transfer(db)
     await _refused(db, lambda: _confirm(db, txid, pid, iid), "Cash is already recorded")
+
+
+async def test_a_second_full_transfer_called_a_part_payment_is_refused_too(db) -> None:
+    """The ceiling judges the money, not the word the request uses for it."""
+    pid, iid = await _case(db)
+    first, second = await _transfer(db), await _transfer(db)
+    await _confirm(db, first, pid, iid)
+    await _refused(db, lambda: _confirm(db, second, pid, iid, status="partial"), ALREADY_PAID)
+    assert await _status(db, second) == "unmatched"
+
+
+async def test_the_ceiling_measures_the_part_applied_not_the_whole_transfer(db) -> None:
+    """A case marked paid by hand takes 4,000,000 of a 10,000,000 transfer; the rest stays to match."""
+    pid, iid = await _case(db, status="paid")
+    large = await _transfer(db, 10_000_000)
+    await _confirm(db, large, pid, iid, 4_000_000)
+    assert await _paid(db, pid, iid) == ("paid", 4_000_000, 1)
+    assert await _status(db, large) == "unmatched"
+
+
+async def test_an_invoice_expecting_withholding_and_paid_net_takes_no_second_full_payment(
+    db,
+) -> None:
+    pid, iid = await _case(db)
+    await db.execute("UPDATE invoices SET pph_expected_idr = 80000 WHERE id = $1", iid)
+    net, again = await _transfer(db, 3_920_000), await _transfer(db)
+    await _confirm(db, net, pid, iid, 3_920_000, pph_withheld_idr=80_000)
+    await _refused(db, lambda: _confirm(db, again, pid, iid), ALREADY_PAID)

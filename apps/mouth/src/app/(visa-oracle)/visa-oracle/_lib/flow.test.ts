@@ -142,6 +142,70 @@ function startOffshore(category?: string): FlowState {
   return state;
 }
 
+describe("Family visit without a sponsor", () => {
+  const visitor = {
+    ...startOffshore("family").facts,
+    trip_scope: "single",
+    sponsor_category: "NONE",
+  };
+  it.each(["180", "181", "365", "unsure"])(
+    "keeps the family questions reachable when the visit limit is exceeded or unknown (%s)",
+    (duration) => {
+      let state = answer(startOffshore("family"), "trip_scope", "single");
+      state = answer(state, "sponsor_category", "NONE");
+      state = answer(state, "stay_days", duration);
+      if (duration === "180") {
+        expectQuestion(state, "review_gate");
+        return;
+      }
+      expectQuestion(state, "family_relation");
+      state = answer(state, "family_relation", "SPOUSE");
+      expectQuestion(state, "marital_status");
+      expect(getCategoryQuestionIds(state.facts)).toContain(
+        "family_sponsor_nationalities",
+      );
+      state = reduce(state, { type: "EDIT", questionId: "stay_days" });
+      state = answer(state, "stay_days", "60");
+      expectQuestion(state, "review_gate");
+      expect(state.facts.family_relation).toBeUndefined();
+    },
+  );
+  it("asks only about stay length, then disclosures, and lets the visitor change their mind", () => {
+    let state = answer(startOffshore("family"), "trip_scope", "single");
+    state = answer(state, "sponsor_category", "NONE");
+    expectQuestion(state, "stay_days");
+    state = answer(state, "stay_days", "60");
+    expectQuestion(state, "review_gate");
+    expect(
+      Object.keys(state.facts).filter((key) => key.startsWith("family_")),
+    ).toEqual([]);
+    state = reduce(reduce(state, { type: "BACK" }), { type: "BACK" });
+    expectQuestion(state, "sponsor_category");
+    state = answer(state, "sponsor_category", "INDIVIDUAL");
+    expectQuestion(state, "family_relation");
+    state = answer(state, "family_relation", "SPOUSE");
+    state = reduce(state, { type: "EDIT", questionId: "sponsor_category" });
+    state = answer(state, "sponsor_category", "NONE");
+    expectQuestion(state, "stay_days");
+    expect(state.facts.family_relation).toBeUndefined();
+  });
+
+  it.each<OracleFacts>([
+    { sponsor_category: "unsure" },
+    { sponsor_category: "INDIVIDUAL" },
+    { guardian_consent: "yes" },
+    { birth_date: "unsure" },
+    { category: "diaspora" },
+    { trip_scope: "multiple" },
+    { in_indonesia: "yes" },
+    { holds_stay_permit: "yes" },
+  ])("retains the detailed questions for %o", (changes) => {
+    expect(getCategoryQuestionIds({ ...visitor, ...changes })).toContain(
+      "family_relation",
+    );
+  });
+});
+
 const CATEGORY_CASES: ReadonlyArray<{
   category: (typeof CATEGORY_KEYS)[number];
   branch: readonly [questionId: string, value: string][];
@@ -201,6 +265,7 @@ const CATEGORY_CASES: ReadonlyArray<{
       ["remote_compensation", "no"],
       ["work_payer", "no"],
       ["remote_employer_country", "US"],
+      ["remote_foreign_employment_agreement_confirmed", "yes"],
       ["remote_annual_income_usd", "60000"],
       ["remote_pt_pma", "no"],
       ["stay_days", "365"],
@@ -246,6 +311,8 @@ const CATEGORY_CASES: ReadonlyArray<{
       ["study_level", "POSTGRADUATE"],
       ["study_admission_confirmed", "yes"],
       ["study_sponsor_confirmed", "yes"],
+      ["study_kek_campus", "no"],
+      ["study_formal_exchange", "no"],
       ["stay_days", "365"],
     ],
   },
@@ -279,6 +346,97 @@ const CATEGORY_CASES: ReadonlyArray<{
 ];
 
 describe("the eleven behavioral interview branches", () => {
+  it.each(["yes", "no", "unknown"])(
+    "resumes study after a %s answer about the campus and still asks about exchange",
+    (campus) => {
+      let state = startOffshore("study");
+      state = answer(state, "trip_scope", "single");
+      for (const [id, value] of CATEGORY_CASES.find(
+        (item) => item.category === "study",
+      )!.branch) {
+        if (id === "study_kek_campus") break;
+        state = answer(state, id, value);
+      }
+      state = answer(state, "study_kek_campus", campus);
+      const restored = restoreInterviewSnapshot(
+        createInterviewSnapshot(state),
+        "id",
+      );
+      expect(restored?.facts.study_kek_campus).toBe(campus);
+      for (const exchange of ["yes", "no", "unknown"]) {
+        const next = answer(restored!, "study_formal_exchange", exchange);
+        expect(next.facts.study_formal_exchange).toBe(exchange);
+        expectQuestion(next, "stay_days");
+      }
+    },
+  );
+
+  it("resumes an older study interview at the first missing programme question", () => {
+    let state = answer(startOffshore("study"), "trip_scope", "single");
+    for (const [id, value] of CATEGORY_CASES.find(
+      (item) => item.category === "study",
+    )!.branch) {
+      state = answer(state, id, value);
+    }
+    const old = createInterviewSnapshot(state);
+    const newIds = ["study_kek_campus", "study_formal_exchange"];
+    const resumed = restoreInterviewSnapshot({
+      ...old,
+      history: old.history.filter(
+        (node) => node.kind !== "question" || !newIds.includes(node.questionId),
+      ),
+      facts: Object.fromEntries(
+        Object.entries(old.facts).filter(([id]) => !newIds.includes(id)),
+      ),
+    })!;
+    expectQuestion(resumed, "study_kek_campus");
+    expect(resumed.facts).toMatchObject({
+      study_level: "POSTGRADUATE",
+      study_admission_confirmed: "yes",
+      study_sponsor_confirmed: "yes",
+    });
+  });
+
+  it("asks an unpaid volunteer for the filing sponsor and the activity letter separately", () => {
+    const facts = {
+      category: "other",
+      other_purpose: "volunteer",
+      other_paid_activity: "no",
+    };
+    expect(getCategoryQuestionIds(facts)).toEqual([
+      "other_purpose",
+      "social_activity",
+      "other_paid_activity",
+      "social_filing_sponsor",
+      "social_activity_letter",
+      "stay_days",
+      "entry_pattern",
+    ]);
+  });
+
+  it("reopens a legacy volunteer snapshot at the new activity question and drops its family sponsor", () => {
+    let state = answer(startOffshore("other"), "trip_scope", "single");
+    state = answer(state, "other_purpose", "volunteer");
+    const snapshot = createInterviewSnapshot(state);
+    const oldHistory = [
+      ...snapshot.history.slice(0, -1),
+      ...["other_paid_activity", "family_sponsor_confirmed", "stay_days"].map(
+        (questionId) => ({ kind: "question" as const, questionId }),
+      ),
+    ];
+    const restored = restoreInterviewSnapshot({
+      ...snapshot,
+      history: oldHistory,
+      facts: {
+        ...snapshot.facts,
+        other_paid_activity: "no",
+        family_sponsor_confirmed: "yes",
+      },
+    })!;
+    expectQuestion(restored, "social_activity");
+    expect(restored.facts.family_sponsor_confirmed).toBeUndefined();
+  });
+
   it.each(CATEGORY_CASES)(
     "$category reaches review and confirmation without a dead end",
     ({ category, branch }) => {
@@ -1287,6 +1445,281 @@ describe("dead-node cleanup — E4 slice (question-registry-audit.md §2)", () =
 });
 
 describe("attempt and verdict navigation", () => {
+  function complete(answers: OracleFacts): FlowState {
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    for (let step = 0; step < 50; step++) {
+      const node = state.history[state.history.length - 1];
+      if (node.kind === "confirmation")
+        return reduce(state, { type: "ADVANCE" });
+      if (node.kind !== "question") throw new Error(node.kind);
+      state = answer(
+        state,
+        node.questionId,
+        answerFor(node.questionId, answers, state.facts),
+        PERMIT_STILL_CURRENT,
+      );
+    }
+    throw new Error("interview did not reach confirmation");
+  }
+
+  const itinerary = {
+    in_indonesia: "no",
+    holds_stay_permit: "no",
+    nationalities: "IT",
+    birth_date: "1990-02-03",
+    trip_scope: "multiple",
+    stay_days: "21",
+    business_activity: "exploring_meetings",
+    work_indonesia_compensation: "yes",
+    wants_onshore_conversion: "no",
+    entry_pattern: "SINGLE",
+    review_gate: "none",
+  };
+
+  it.each(["BACK", "EDIT"] as const)(
+    "keeps the complete saved work itinerary when %s reopens an itinerary question",
+    (action) => {
+      const visit = complete({
+        ...itinerary,
+        category: "business",
+        business_activity: "exploring",
+      });
+      const sponsor = reduce(visit, {
+        type: "SELECT_CATEGORY",
+        category: "work",
+      });
+      expectQuestion(sponsor, "sponsor_category");
+      let confirmation = answer(sponsor, "sponsor_category", "EMPLOYER");
+      confirmation = answer(confirmation, "work_payer", "yes");
+      confirmation = answer(confirmation, "work_sponsor_confirmed", "yes");
+      expect(confirmation.history[confirmation.history.length - 1].kind).toBe(
+        "confirmation",
+      );
+      let back = sponsor;
+      for (const id of ["wants_onshore_conversion", "entry_pattern"]) {
+        back = reduce(back, { type: "BACK" });
+        const opened =
+          action === "BACK"
+            ? back
+            : reduce(confirmation, { type: "EDIT", questionId: id });
+        expectQuestion(opened, id);
+        let resumed = opened;
+        for (let cycle = 0; cycle < 2; cycle++) {
+          resumed = restoreInterviewSnapshot(createInterviewSnapshot(resumed))!;
+          expect(resumed.history).toEqual(opened.history);
+          expect(resumed.carriedWorkAnswers).toEqual(opened.carriedWorkAnswers);
+          expect(resumed.facts).toEqual(opened.facts);
+        }
+        expect(
+          answer(resumed, id, opened.facts[id]).facts.wants_onshore_conversion,
+        ).toBe("no");
+      }
+    },
+  );
+
+  it.each(["sponsor_category", "confirmation", "trip_scope"])(
+    "preserves a direct work prefix when a misplaced itinerary follows %s",
+    (frontier) => {
+      const direct = complete({
+        ...itinerary,
+        category: "work",
+        sponsor_category: "EMPLOYER",
+      });
+      const saved = createInterviewSnapshot(direct);
+      const end = saved.history.findIndex((node) =>
+        node.kind === "question"
+          ? node.questionId === frontier
+          : node.kind === frontier,
+      );
+      expect(end).toBeGreaterThan(0);
+      const wrong =
+        frontier === "trip_scope"
+          ? [{ kind: "question", questionId: "wants_onshore_conversion" }]
+          : [
+              { kind: "question", questionId: "entry_pattern" },
+              { kind: "question", questionId: "wants_onshore_conversion" },
+            ];
+      const restored = restoreInterviewSnapshot({
+        ...saved,
+        history: [
+          ...saved.history.slice(0, end + 1),
+          ...wrong,
+          ...saved.history.slice(end + 1),
+        ],
+        facts: {
+          ...saved.facts,
+          ...(frontier !== "trip_scope" && { entry_pattern: "MULTIPLE" }),
+          wants_onshore_conversion: "yes",
+        },
+      });
+      expect(restored?.history).toEqual(saved.history.slice(0, end + 2));
+      expect(restored?.facts.entry_pattern).toBeUndefined();
+      expect(restored?.facts.wants_onshore_conversion).toBeUndefined();
+    },
+  );
+
+  it.each(["sponsor_category", "confirmation", "verdict"])(
+    "restores only future work answers when a saved %s contains extra carried facts",
+    (frontier) => {
+      const original = complete({
+        ...itinerary,
+        category: "work",
+        sponsor_category: "EMPLOYER",
+      });
+      const state =
+        frontier === "verdict"
+          ? original
+          : frontier === "confirmation"
+            ? reduce(original, { type: "REVIEW_ANSWERS" })
+            : reduce(original, { type: "EDIT", questionId: frontier });
+      const saved = createInterviewSnapshot(state);
+      const extra = {
+        entry_pattern: "MULTIPLE",
+        wants_onshore_conversion: "yes",
+      };
+      const restored = restoreInterviewSnapshot({
+        ...saved,
+        facts: { ...saved.facts, ...extra, sponsor_category: "EMPLOYER" },
+        carriedWorkAnswers: { ...extra, sponsor_category: "EMPLOYER" },
+      });
+      expect(restored?.history).toEqual(state.history);
+      expect(restored?.facts.entry_pattern).toBeUndefined();
+      expect(restored?.facts.wants_onshore_conversion).toBeUndefined();
+      expect(restored?.facts.sponsor_category).toBe(
+        frontier === "sponsor_category" ? undefined : "EMPLOYER",
+      );
+      expect(restored?.carriedWorkAnswers).toBeUndefined();
+    },
+  );
+
+  it("drops an offshore conversion follow-up when the paid visitor's location is unknown", () => {
+    let state = complete({
+      ...itinerary,
+      in_indonesia: "unsure",
+      category: "business",
+    });
+    state = reduce(state, {
+      type: "ASK_FOLLOW_UP",
+      questionId: "wants_onshore_conversion",
+    });
+    expectQuestion(state, "wants_onshore_conversion");
+    state = answer(state, "wants_onshore_conversion", "yes");
+    state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
+    expect(state.facts.wants_onshore_conversion).toBeUndefined();
+    for (const [id, value] of [
+      ["sponsor_category", "EMPLOYER"],
+      ["work_payer", "yes"],
+      ["work_sponsor_confirmed", "yes"],
+    ]) {
+      expectQuestion(state, id);
+      state = answer(state, id, value);
+    }
+    expect(state.history[state.history.length - 1]).toEqual({
+      kind: "confirmation",
+    });
+    expect(state.carriedWorkAnswers).toBeUndefined();
+    for (const id of Object.keys(state.facts)) {
+      expectQuestion(reduce(state, { type: "EDIT", questionId: id }), id);
+    }
+  });
+
+  it.each([
+    ["GOVERNMENT", "sponsor_government_invitation"],
+    ["INDIVIDUAL", "sponsor_diplomatic_household"],
+    ["NONE", "sponsor_government_collaboration"],
+    ["unsure", "sponsor_category"],
+  ])(
+    "resumes mixed-purpose meetings at the first unanswered work question for %s",
+    (sponsor, first) => {
+      let state = complete({ ...itinerary, category: "business" });
+      if (!state.facts.sponsor_category) {
+        state = reduce(state, {
+          type: "ASK_FOLLOW_UP",
+          questionId: "sponsor_category",
+        });
+        state = answer(state, "sponsor_category", sponsor);
+      }
+      state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
+      expectQuestion(state, first);
+      expect(state.facts.trip_scope).toBe("multiple");
+      while (state.history.length > 1) {
+        const current = state.history[state.history.length - 1];
+        if (current.kind === "question" && current.questionId === "category")
+          break;
+        state = reduce(state, { type: "BACK" });
+      }
+      expectQuestion(state, "category");
+      expect(state.carriedWorkAnswers).toBeUndefined();
+      expect(state.facts.entry_pattern).toBeUndefined();
+    },
+  );
+
+  it("keeps the onshore permit and application channel in a paid visit handoff", () => {
+    const before = complete({
+      ...itinerary,
+      category: "business",
+      in_indonesia: "yes",
+      permit_expiry: "2027-01-01",
+      current_status_code: "C1",
+      overstay_days: "0",
+    });
+    const work = reduce(before, { type: "SELECT_CATEGORY", category: "work" });
+    expectQuestion(work, "sponsor_category");
+    for (const id of [
+      "current_status_code",
+      "permit_expiry",
+      "application_channel",
+      "wants_onshore_conversion",
+    ]) {
+      expect(before.facts[id]).toBeDefined();
+      expect(work.facts[id]).toBe(before.facts[id]);
+    }
+  });
+
+  it.each([
+    ["entry_pattern", "MULTIPLE"],
+    ["wants_onshore_conversion", "yes"],
+  ])(
+    "restores the original work verdict when %s was first answered in a later follow-up",
+    (id, value) => {
+      const original = complete({
+        ...itinerary,
+        category: "work",
+        sponsor_category: "EMPLOYER",
+      });
+      expect(original.facts[id]).toBeUndefined();
+      const asked = reduce(original, { type: "ASK_FOLLOW_UP", questionId: id });
+      const answered = answer(asked, id, value);
+      expect(answered.facts[id]).toBe(value);
+      const restored = restoreInterviewSnapshot(
+        createInterviewSnapshot(answered),
+      );
+      expect(restored?.history).toEqual(original.history);
+      expect(restored?.facts).toEqual(original.facts);
+    },
+  );
+
+  it("drops post-verdict work follow-ups from confirmation before editing an earlier answer", () => {
+    let state = complete({
+      ...itinerary,
+      category: "work",
+      sponsor_category: "EMPLOYER",
+    });
+    expect(state.facts.entry_pattern).toBeUndefined();
+    state = reduce(state, {
+      type: "ASK_FOLLOW_UP",
+      questionId: "entry_pattern",
+    });
+    state = answer(state, "entry_pattern", "MULTIPLE");
+    expect(state.facts.entry_pattern).toBe("MULTIPLE");
+    state = reduce(state, { type: "REVIEW_ANSWERS" });
+    expect(state.facts.entry_pattern).toBeUndefined();
+    expect(state.carriedWorkAnswers).toBeUndefined();
+    state = reduce(state, { type: "EDIT", questionId: "trip_scope" });
+    expectQuestion(state, "trip_scope");
+    expect(state.facts.nationalities).toBe("IT");
+  });
+
   it("increments attempt only on a true restart", () => {
     let state = startOffshore("tourism");
     const attempt = state.attempt;
@@ -1307,6 +1740,72 @@ describe("attempt and verdict navigation", () => {
     expect(state.facts.sponsor_category).toBeUndefined();
     expect(state.facts.work_payer).toBeUndefined();
     expectQuestion(state, "trip_scope");
+  });
+
+  it("continues a paid visit at the unanswered work sponsor and retains the trip through confirmation", () => {
+    let state = startOffshore("business");
+    for (const [id, value] of [
+      ["trip_scope", "single"],
+      ["business_activity", "exploring"],
+      ["business_sponsor_confirmed", "yes"],
+      ["wants_onshore_conversion", "no"],
+      ["stay_days", "150"],
+      ["work_indonesia_compensation", "yes"],
+      ["entry_pattern", "SINGLE"],
+      ["review_gate", "prior_refusal"],
+    ]) {
+      expectQuestion(state, id);
+      state = answer(state, id, value);
+    }
+    state = reduce(state, { type: "ADVANCE" });
+    state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
+    expectQuestion(state, "sponsor_category");
+    const retained = {
+      nationalities: "IT",
+      birth_date: "1990-02-03",
+      trip_scope: "single",
+      wants_onshore_conversion: "no",
+      stay_days: "150",
+      work_indonesia_compensation: "yes",
+      entry_pattern: "SINGLE",
+      review_gate: "prior_refusal",
+      category: "work",
+    };
+    expect(state.facts).toMatchObject(retained);
+    expect(state.facts.business_sponsor_confirmed).toBeUndefined();
+    const resumed = restoreInterviewSnapshot(
+      createInterviewSnapshot(state),
+      "id",
+    );
+    expect(resumed?.facts).toMatchObject(retained);
+    state = answer(resumed!, "sponsor_category", "EMPLOYER");
+    expectQuestion(state, "work_payer");
+    state = answer(state, "work_payer", "yes");
+    expectQuestion(state, "work_sponsor_confirmed");
+    state = answer(state, "work_sponsor_confirmed", "yes");
+    expect(state.history[state.history.length - 1]).toEqual({
+      kind: "confirmation",
+    });
+    expect(state.facts).toMatchObject(retained);
+    for (const id of Object.keys(retained)) {
+      expectQuestion(reduce(state, { type: "EDIT", questionId: id }), id);
+    }
+    let edited = reduce(state, { type: "EDIT", questionId: "trip_scope" });
+    edited = answer(edited, "trip_scope", "single");
+    expectQuestion(edited, "work_payer");
+    expect(edited.facts).toMatchObject(retained);
+    edited = reduce(edited, { type: "EDIT", questionId: "entry_pattern" });
+    edited = answer(edited, "entry_pattern", "MULTIPLE");
+    expect(edited.facts).toMatchObject({
+      ...retained,
+      entry_pattern: "MULTIPLE",
+    });
+    expect(
+      restoreInterviewSnapshot(createInterviewSnapshot(state), "en")?.facts,
+    ).toEqual(state.facts);
+    state = reduce(state, { type: "SELECT_CATEGORY", category: "study" });
+    expectQuestion(state, "trip_scope");
+    expect(state.facts.work_indonesia_compensation).toBeUndefined();
   });
 });
 
@@ -1470,8 +1969,11 @@ describe("seq-28 Step B · annual foreign income reaches only the remote branch"
       1,
     );
     expect(ids[ids.indexOf("remote_employer_country") + 1]).toBe(
-      "remote_annual_income_usd",
+      "remote_foreign_employment_agreement_confirmed",
     );
+    expect(
+      ids[ids.indexOf("remote_foreign_employment_agreement_confirmed") + 1],
+    ).toBe("remote_annual_income_usd");
     expect(ids[ids.indexOf("remote_annual_income_usd") + 1]).toBe(
       "remote_pt_pma",
     );
@@ -1729,6 +2231,24 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
     const before = atVerdict();
     expect(
       reduce(before, { type: "ASK_FOLLOW_UP", questionId: "not-a-question" }),
+    ).toBe(before);
+  });
+
+  it("refuses a forced Golden follow-up when the sponsor permit claim conflicts with E23", () => {
+    const baseline = atVerdict();
+    const before = {
+      ...baseline,
+      facts: {
+        ...baseline.facts,
+        family_sponsor_permit_basis: "FAMILY_REUNIFICATION",
+        family_sponsor_status_code: "E23",
+      },
+    };
+    expect(
+      reduce(before, {
+        type: "ASK_FOLLOW_UP",
+        questionId: "family_sponsor_golden_visa_confirmed",
+      }),
     ).toBe(before);
   });
 
@@ -2119,12 +2639,14 @@ describe("business explorer — the D12 sequence", () => {
     business_activity: "exploring",
   };
 
-  it("offshore, asks the sponsor and the conversion question, then the stay, and nothing a business meeting reads", () => {
+  it("offshore, asks for sponsorship, conversion plans, stay length, local compensation and entries", () => {
     expect(getCategoryQuestionIds(explorer)).toEqual([
       "business_activity",
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
     ]);
     expect(
       getCategoryQuestionIds({ ...explorer, wants_onshore_conversion: "no" }),
@@ -2133,6 +2655,8 @@ describe("business explorer — the D12 sequence", () => {
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
     ]);
   });
 
@@ -2143,7 +2667,13 @@ describe("business explorer — the D12 sequence", () => {
         in_indonesia: "yes",
         wants_onshore_conversion: "no",
       }),
-    ).toEqual(["business_activity", "business_sponsor_confirmed", "stay_days"]);
+    ).toEqual([
+      "business_activity",
+      "business_sponsor_confirmed",
+      "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
+    ]);
   });
 
   const INVESTOR_FACTS_AFTER_THE_STAY = [
@@ -2151,6 +2681,8 @@ describe("business explorer — the D12 sequence", () => {
     "business_sponsor_confirmed",
     "wants_onshore_conversion",
     "stay_days",
+    "work_indonesia_compensation",
+    "entry_pattern",
     "sponsor_category",
     "investment_pt_pma",
     "investment_establishes_company",
@@ -2173,6 +2705,8 @@ describe("business explorer — the D12 sequence", () => {
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
       "sponsor_category",
       "sponsor_world_figure_invitation",
       "investment_pt_pma",
@@ -2205,6 +2739,8 @@ describe("business explorer — the D12 sequence", () => {
       "business_sponsor_confirmed",
       "wants_onshore_conversion",
       "stay_days",
+      "work_indonesia_compensation",
+      "entry_pattern",
     ]);
   });
 
@@ -2285,9 +2821,94 @@ describe("business explorer — the D12 sequence", () => {
     );
   });
 
+  it("asks the E28D/E28F company role for a foreign branch outside PT PMA, without duplicating PT PMA's role", () => {
+    const capitalMarketForeignBranch: OracleFacts = {
+      category: "invest",
+      sponsor_category: "NONE",
+      investment_vehicle: "capital_market",
+      investment_pt_pma: "no",
+      investment_establishes_company: "yes",
+      investment_foreign_branch: "yes",
+      investment_ikn_subsidiary: "yes",
+      investment_meets_threshold: "yes",
+    };
+    expect(getCategoryQuestionIds(capitalMarketForeignBranch)).toEqual(
+      expect.arrayContaining(["investment_role"]),
+    );
+
+    const ptPmaForeignBranch = getCategoryQuestionIds({
+      ...capitalMarketForeignBranch,
+      investment_vehicle: "pt_pma",
+      investment_pt_pma: "yes",
+    });
+    expect(ptPmaForeignBranch.filter((id) => id === "investment_role")).toEqual(
+      ["investment_role"],
+    );
+
+    expect(
+      getCategoryQuestionIds({
+        ...capitalMarketForeignBranch,
+        investment_foreign_branch: "no",
+      }),
+    ).not.toContain("investment_role");
+    expect(
+      getCategoryQuestionIds({
+        ...capitalMarketForeignBranch,
+        investment_foreign_branch: "unsure",
+      }),
+    ).not.toContain("investment_role");
+
+    expect(
+      getCategoryQuestionIds({
+        ...capitalMarketForeignBranch,
+        investment_role: "SHAREHOLDER_DIRECTOR",
+      }).filter((id) => id === "investment_role"),
+    ).toEqual(["investment_role"]);
+    expect(
+      computeNextNode(
+        { kind: "question", questionId: "investment_role" },
+        {
+          ...capitalMarketForeignBranch,
+          investment_role: "SHAREHOLDER_DIRECTOR",
+        },
+      ),
+    ).toEqual({ kind: "question", questionId: "family_sponsor_confirmed" });
+
+    for (const investment_pt_pma of ["no", "unsure"]) {
+      expect(
+        getCategoryQuestionIds({
+          ...capitalMarketForeignBranch,
+          investment_vehicle: "pt_pma",
+          investment_pt_pma,
+        }).filter((id) => id === "investment_role"),
+      ).toEqual(["investment_role"]);
+    }
+
+    for (const investment_pt_pma of ["yes", "no", "unsure"]) {
+      const ids = getCategoryQuestionIds({
+        ...explorer,
+        wants_onshore_conversion: "yes",
+        investment_pt_pma,
+        investment_foreign_branch: "yes",
+      });
+      expect(ids.filter((id) => id === "investment_role")).toEqual([
+        "investment_role",
+      ]);
+    }
+  });
+
+  it("asks the same trip facts when surveys also include meetings", () => {
+    expect(
+      getCategoryQuestionIds({
+        ...explorer,
+        business_activity: "exploring_meetings",
+      }),
+    ).toEqual(getCategoryQuestionIds(explorer));
+  });
+
   it("guilt: every other business answer keeps the meetings sequence", () => {
     for (const { key } of QUESTIONS.business_activity.options) {
-      if (key === "exploring") continue;
+      if (key === "exploring" || key === "exploring_meetings") continue;
       expect(
         getCategoryQuestionIds({
           ...explorer,
@@ -2310,7 +2931,51 @@ describe("business explorer — the D12 sequence", () => {
     state = answer(state, "business_sponsor_confirmed", "no");
     state = answer(state, "wants_onshore_conversion", "no");
     state = answer(state, "stay_days", "90");
+    state = answer(state, "work_indonesia_compensation", "no");
+    state = answer(state, "entry_pattern", "SINGLE");
     expectQuestion(state, "review_gate");
+  });
+
+  it.each([180, 181, 360])(
+    "keeps an offshore, unsponsored explorer on the D12-compatible route at %i days",
+    (stay_days) => {
+      expect(
+        getCategoryQuestionIds({
+          category: "business",
+          business_activity: "exploring",
+          in_indonesia: "no",
+          business_sponsor_confirmed: "no",
+          wants_onshore_conversion: "no",
+          stay_days: String(stay_days),
+        }),
+      ).toEqual([
+        "business_activity",
+        "business_sponsor_confirmed",
+        "wants_onshore_conversion",
+        "stay_days",
+        "work_indonesia_compensation",
+        "entry_pattern",
+      ]);
+    },
+  );
+
+  it("routes an offshore, unsponsored explorer above 360 days to investment facts", () => {
+    expect(
+      getCategoryQuestionIds({
+        category: "business",
+        business_activity: "exploring",
+        in_indonesia: "no",
+        business_sponsor_confirmed: "no",
+        wants_onshore_conversion: "no",
+        stay_days: "361",
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        "stay_days",
+        "sponsor_category",
+        "investment_pt_pma",
+      ]),
+    );
   });
 });
 

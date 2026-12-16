@@ -9,21 +9,33 @@ RBAC:
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date
 from typing import Any
+from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.deps.owner import OWNER_EMAILS
+from backend.app.services.hr import impact
 from backend.app.services.hr.delivery_bonus import (
     delivery_desk,
     payroll_member,
     resolve_delivery_bonus,
 )
 from backend.app.services.hr.hr_card_models import StaffCard, member_card
+from backend.app.services.hr.hr_documents import (
+    ALL_SLOTS,
+    HRDocCode,
+    HRDocError,
+    get_hr_drive_service,
+    read_own_document,
+)
+from backend.app.services.hr.hr_folder import HrFolder, list_own_folder, read_own_folder_item
 from backend.app.services.hr.hr_leave_notifier import (
     notify_leave_request_pending,
     notify_leave_request_reviewed,
@@ -35,6 +47,7 @@ from backend.app.services.hr.hr_overview_compose import (
 )
 from backend.app.services.hr.hr_overview_models import MyHrOverview
 from backend.app.services.hr.hr_service import (
+    BonusClientRequestReuseError,
     BonusPeriodLockedError,
     BonusRunRefusedError,
     HRCardError,
@@ -95,6 +108,9 @@ class ManualBonusCreate(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
     practice_type_code: str | None = Field(default=None, max_length=50)
     awarded_on: date | None = None
+    # Idempotency key of one submit attempt (migration 480): a retry of the same
+    # payload reuses it and cannot duplicate the bonus. Old clients omit it.
+    client_request_id: UUID | None = None
 
     @model_validator(mode="after")
     def reason_has_text(self) -> ManualBonusCreate:
@@ -228,15 +244,17 @@ async def get_my_capabilities(
     service = _get_hr_service(db_pool)
     employee = await service.get_employee_by_email(current_user["email"])
     scope = hr_people_scope(current_user)
+    is_owner = current_user["email"].lower().strip() in OWNER_EMAILS
     return {
         "hr_admin": is_hr_admin(current_user),
         "accounting_admin": is_crm_admin(current_user),
-        "has_employee_record": employee is not None,
+        "has_employee_record": employee is not None and not is_owner,
         "people_scope": (None if scope is None else "all" if scope == "all" else "scoped"),
         "hr_edit": is_hr_admin(current_user),
         "hr_card_write": can_write_hr_card(current_user),
         "hr_payroll_write": can_run_payroll(current_user),
         "member_desk_view": can_view_member_desk(current_user),
+        **({"impact_view": True} if await impact.viewer(current_user, db_pool) else {}),
     }
 
 
@@ -270,6 +288,169 @@ async def get_my_card(
     return own
 
 
+# ─── OWN DOCUMENT FILE (STAFF_CARD.md C14) ───
+
+_OWN_DOC_ERRORS: dict[HRDocCode, tuple[int, dict[str, str]]] = {
+    HRDocCode.NOT_ON_FILE: (404, {"code": "not_on_file", "message": "This paper is not on file"}),
+    HRDocCode.NOT_VIEWABLE: (
+        415,
+        {"code": "not_viewable", "message": "This paper cannot be opened here, ask HR"},
+    ),
+    HRDocCode.TOO_LARGE: (
+        413,
+        {"code": "too_large", "message": "This paper is too large to open here, ask HR"},
+    ),
+    HRDocCode.DRIVE_UNAVAILABLE: (
+        502,
+        {"code": "drive_unavailable", "message": "Document storage is unavailable, try again"},
+    ),
+    HRDocCode.NO_FOLDER: (  # C15 listing only
+        404,
+        {"code": "no_folder", "message": "No HR folder is on file for you yet"},
+    ),
+}
+
+
+def _own_doc_error(code: HRDocCode) -> JSONResponse:
+    status, detail = _OWN_DOC_ERRORS.get(code, (500, {"code": "failed", "message": "Failed"}))
+    return JSONResponse(status_code=status, content={"detail": detail})
+
+
+@router.get("/me/documents/{slot}/file", response_class=Response)
+async def get_my_document_file(
+    slot: str,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> Response:
+    """The bytes of one of the caller's OWN HR papers (C14), so staff open it inside kita.
+
+    No identity parameter: the member is the token's id, the row is C1's (PK, stored role,
+    active), and the file is the slot's VERIFIED id from the card projection (C13). Drive must
+    then confirm the door's appProperties for this member and slot, a PDF/JPEG/PNG type and the
+    size cap (`read_own_document`). An unknown slot, a client or a missing record never reaches
+    Drive. The answer names the slot, never the person.
+    """
+    if (current_user.get("role") or "") == "client":
+        raise HTTPException(status_code=403, detail="Staff access required")
+    if slot not in ALL_SLOTS:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {"field": "slot", "code": "unknown_slot", "message": "Unknown document slot"}
+                ]
+            },
+        )
+    member_id = _get_user_id(current_user)
+    try:
+        card = await _get_hr_service(db_pool).get_card_for_member(member_id)
+    except HRCardError:
+        raise HTTPException(status_code=500, detail="Card operation failed") from None
+    if not card:
+        raise HTTPException(status_code=404, detail="No HR employee record found for your account")
+    file_id = getattr(member_card(card).documents, slot).file_id
+    if not file_id:
+        return _own_doc_error(HRDocCode.NOT_ON_FILE)
+    try:
+        drive = await get_hr_drive_service()
+    except Exception as exc:
+        logger.error("hr own document drive client failed (%s)", type(exc).__name__)
+        return _own_doc_error(HRDocCode.DRIVE_UNAVAILABLE)
+    try:
+        data, mime, ext = await read_own_document(
+            drive, member_id=member_id, slot=slot, file_id=file_id
+        )
+    except HRDocError as exc:
+        return _own_doc_error(exc.code)
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={
+            "Content-Disposition": f'inline; filename="{slot}.{ext}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+# ─── OWN HR FOLDER (STAFF_CARD.md C15) ───
+
+_ITEM_ID = re.compile(r"[A-Za-z0-9_-]{10,200}")
+
+
+async def _own_folder_drive(current_user: dict[str, Any], db_pool: asyncpg.Pool) -> tuple[str, Any]:
+    """(member id, Drive client) for the C15 routes after their own parameter checks: C1's card
+    row must exist (404 / 500 as C14), then the delegated client is built (502 when it fails)."""
+    member_id = _get_user_id(current_user)
+    try:
+        card = await _get_hr_service(db_pool).get_card_for_member(member_id)
+    except HRCardError:
+        raise HTTPException(status_code=500, detail="Card operation failed") from None
+    if not card:
+        raise HTTPException(status_code=404, detail="No HR employee record found for your account")
+    try:
+        return member_id, await get_hr_drive_service()
+    except Exception as exc:
+        logger.error("hr own folder drive client failed (%s)", type(exc).__name__)
+        raise HTTPException(
+            status_code=502, detail=_OWN_DOC_ERRORS[HRDocCode.DRIVE_UNAVAILABLE][1]
+        ) from None
+
+
+@router.get("/me/folder", response_model=HrFolder)
+async def get_my_folder(
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> HrFolder | JSONResponse:
+    """The caller's whole HR person folder (01-04) as a listing (C15), names and kinds only.
+
+    No identity parameter: the member is the token's id. Only a direct PDF/JPEG/PNG file carries
+    an id (to open through the file route); shortcuts, sheets and the rest are list-only."""
+    if (current_user.get("role") or "") == "client":
+        raise HTTPException(status_code=403, detail="Staff access required")
+    member_id, drive = await _own_folder_drive(current_user, db_pool)
+    try:
+        sections = await list_own_folder(drive, member_id)
+    except HRDocError as exc:
+        return _own_doc_error(exc.code)
+    return HrFolder(team_member_id=str(member_id), sections=sections)
+
+
+@router.get("/me/folder/{item_id}/file", response_class=Response)
+async def get_my_folder_file(
+    item_id: str,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> Response:
+    """The bytes of ONE direct PDF/JPEG/PNG file of the caller's own HR folder (C15). The item
+    must be live and sit directly in one of the caller's four subfolders, re-derived per request."""
+    if (current_user.get("role") or "") == "client":
+        raise HTTPException(status_code=403, detail="Staff access required")
+    if not _ITEM_ID.fullmatch(item_id):
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {"field": "item_id", "code": "bad_item_id", "message": "Invalid item id"}
+                ]
+            },
+        )
+    member_id, drive = await _own_folder_drive(current_user, db_pool)
+    try:
+        data, mime, ext = await read_own_folder_item(drive, member_id, item_id)
+    except HRDocError as exc:
+        return _own_doc_error(exc.code)
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={
+            "Content-Disposition": f'inline; filename="document.{ext}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/me/overview", response_model=MyHrOverview)
 async def get_my_overview(
     current_user: dict[str, Any] = Depends(get_current_user),
@@ -301,13 +482,14 @@ async def get_my_overview(
 
 @router.get("/employees")
 async def list_employees(
+    include_inactive: bool = Query(False),
     current_user: dict[str, Any] = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> dict[str, Any]:
-    """List all HR employees."""
+    """List HR employees (active only unless include_inactive is set)."""
     _require_hr_admin(current_user)
     service = _get_hr_service(db_pool)
-    employees = await service.list_employees()
+    employees = await service.list_employees(include_inactive=include_inactive)
     return {"employees": employees, "count": len(employees)}
 
 
@@ -547,7 +729,10 @@ async def create_manual_bonus(
             practice_type_code=data.practice_type_code,
             awarded_on=data.awarded_on or business_today(),
             created_by=(current_user.get("email") or "").lower(),
+            client_request_id=data.client_request_id,
         )
+    except BonusClientRequestReuseError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except BonusPeriodLockedError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except OffPayrollError:

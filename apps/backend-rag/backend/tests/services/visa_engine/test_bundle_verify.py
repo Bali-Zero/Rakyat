@@ -330,6 +330,60 @@ class TestFutureSkewGuard:
         assert result.unsigned_dev is False
 
 
+class TestTrustKeyValidityAndSkewEdges:
+    """be-visa-10: a key's ``valid_from`` and ``valid_to`` are inclusive and
+    the future-skew tolerance is exactly five minutes. Each edge is pinned
+    one second either side, so an off-by-one edit fails a test."""
+
+    _EDGE = datetime(2026, 7, 1, tzinfo=timezone.utc)
+
+    def test_signed_exactly_at_valid_from_accepted(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_from=self._EDGE)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+
+    def test_signed_one_second_before_valid_from_rejected(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-06-30T23:59:59Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_from=self._EDGE)
+
+        with pytest.raises(RulePackVerificationError, match="not yet valid"):
+            verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+    def test_signed_exactly_at_valid_to_accepted(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_to=self._EDGE)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+
+    def test_signed_one_second_after_valid_to_rejected(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:01Z")
+        trust_store = _trust_store_with(public_key=public_key, valid_to=self._EDGE)
+
+        with pytest.raises(RulePackVerificationError, match="expired"):
+            verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+    def test_signed_exactly_five_minutes_ahead_accepted(self) -> None:
+        # _OBSERVED_AT is 2026-07-18T00:00:00Z.
+        envelope, public_key = _signed_envelope(signed_at="2026-07-18T00:05:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+
+    def test_signed_five_minutes_and_one_second_ahead_rejected(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-18T00:05:01Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        with pytest.raises(RulePackVerificationError, match="future"):
+            verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+
 class TestEnvironmentScopedTrustStoreKeys:
     """3-seat verify FIX-NOW #4: a trust-store key is now bound to a single
     `environment` at construction. A key registered for STAGING must never
@@ -1057,10 +1111,119 @@ class TestVerifiedStageMemo:
             verify_rule_pack(envelope, trust_store=revoked_trust_store, observed_at=_OBSERVED_AT)
 
     def test_memo_bounded_at_max_entries(self) -> None:
+        """A memo that never stores, or that evicts the NEWEST entry instead
+        of the oldest, must NOT pass: 9 byte-distinct envelopes are verified
+        and the memo must hold exactly the constant's worth — the FIRST
+        envelope evicted, the other 8 still present."""
+
+        keys: list[bytes] = []
         for _ in range(_VERIFIED_STAGE_MEMO_MAX_ENTRIES + 1):
             envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
             trust_store = _trust_store_with(public_key=public_key)
             result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
             assert result.unsigned_dev is False
+            memo_key = bundle_module._stage_memo_key(bundle_module._snapshot_envelope(envelope))
+            assert memo_key is not None
+            keys.append(memo_key)
 
-        assert len(bundle_module._VERIFIED_STAGE_MEMO) <= _VERIFIED_STAGE_MEMO_MAX_ENTRIES
+        memo = bundle_module._VERIFIED_STAGE_MEMO
+        assert len(memo) == _VERIFIED_STAGE_MEMO_MAX_ENTRIES
+        assert keys[0] not in memo
+        for key in keys[1:]:
+            assert key in memo
+
+    def test_memo_recency_touch_protects_entry_from_eviction(self) -> None:
+        """The memo is an LRU: re-reading envelope 1 (a memo HIT through the
+        real verify path moves it to newest), then inserting one more fresh
+        envelope must evict envelope 2 (now the oldest) while envelope 1
+        survives — a memo that ignores `move_to_end` on get would evict
+        envelope 1 instead."""
+
+        entries: list[tuple[bytes, object, StaticTrustStore]] = []
+        for _ in range(_VERIFIED_STAGE_MEMO_MAX_ENTRIES):
+            envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+            trust_store = _trust_store_with(public_key=public_key)
+            result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+            assert result.unsigned_dev is False
+            memo_key = bundle_module._stage_memo_key(bundle_module._snapshot_envelope(envelope))
+            assert memo_key is not None
+            entries.append((memo_key, envelope, trust_store))
+
+        first_key, first_envelope, first_trust_store = entries[0]
+        second_key = entries[1][0]
+
+        # Recency touch: a second verify of envelope 1 is a genuine memo HIT.
+        refreshed = verify_rule_pack(
+            first_envelope, trust_store=first_trust_store, observed_at=_OBSERVED_AT
+        )
+        assert refreshed.unsigned_dev is False
+
+        # One more fresh envelope: envelope 2 (now oldest) is evicted, not 1.
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+        assert result.unsigned_dev is False
+
+        memo = bundle_module._VERIFIED_STAGE_MEMO
+        assert len(memo) == _VERIFIED_STAGE_MEMO_MAX_ENTRIES
+        assert second_key not in memo
+        assert first_key in memo
+
+
+class TestMalformedEnvelopeTypedErrorContract:
+    """be-visa-1: the docstring contract is "always RulePackVerificationError".
+    On the signed path, an envelope whose ``signature`` is a non-empty string
+    but which lacks ``protected``/``payload`` used to be indexed before any
+    schema validation (bare ``KeyError``), and a naive ``observed_at`` used to
+    crash the future-skew comparison with a ``TypeError`` (aware vs. naive).
+    Both must surface as :class:`RulePackVerificationError` instead."""
+
+    @staticmethod
+    def _protected() -> dict:
+        payload = minimal_valid_envelope()["payload"]
+        return {
+            "domain": "balizero.visa-rulepack.v1",
+            "alg": "Ed25519",
+            "kid": _KID,
+            "signed_at": "2026-07-01T00:00:00Z",
+            "schema_version": "1.0.0",
+            "environment": payload["environment"],
+        }
+
+    def test_signature_only_envelope_raises_typed_error_not_key_error(self) -> None:
+        envelope: dict = {"signature": "A" * 86}
+
+        with pytest.raises(RulePackVerificationError, match="present JSON objects"):
+            verify_rule_pack(envelope, trust_store=_trust_store_with(), observed_at=_OBSERVED_AT)
+
+    def test_signature_and_payload_only_envelope_raises_typed_error_not_key_error(self) -> None:
+        envelope = {"signature": "A" * 86, "payload": minimal_valid_envelope()["payload"]}
+
+        with pytest.raises(RulePackVerificationError, match="present JSON objects"):
+            verify_rule_pack(envelope, trust_store=_trust_store_with(), observed_at=_OBSERVED_AT)
+
+    def test_signature_and_protected_only_envelope_raises_typed_error_not_key_error(self) -> None:
+        envelope = {"signature": "A" * 86, "protected": self._protected()}
+
+        with pytest.raises(RulePackVerificationError, match="present JSON objects"):
+            verify_rule_pack(envelope, trust_store=_trust_store_with(), observed_at=_OBSERVED_AT)
+
+    def test_naive_observed_at_rejected_with_typed_error_not_type_error(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        with pytest.raises(RulePackVerificationError, match="naive"):
+            verify_rule_pack(
+                envelope,
+                trust_store=trust_store,
+                observed_at=datetime(2026, 7, 18),  # naive — no tzinfo
+            )
+
+    def test_well_formed_signed_envelope_still_verifies(self) -> None:
+        envelope, public_key = _signed_envelope(signed_at="2026-07-01T00:00:00Z")
+        trust_store = _trust_store_with(public_key=public_key)
+
+        result = verify_rule_pack(envelope, trust_store=trust_store, observed_at=_OBSERVED_AT)
+
+        assert result.unsigned_dev is False
+        assert str(result.pack.payload.rule_pack_id) == envelope["payload"]["rule_pack_id"]

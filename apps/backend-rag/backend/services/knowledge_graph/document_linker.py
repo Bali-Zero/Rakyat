@@ -177,14 +177,16 @@ async def kg_link_document(
                 # 4. Person node (passport docs) — collapses to same node
                 #    across multiple uploads of same passport.
                 person_id_node = None
+                #    A page read without a name (a visa) makes none: the upsert would
+                #    rename the person its passport number already points to.
                 pp_num = extracted_fields.get("passport_number")
-                if pp_num:
+                if pp_num and extracted_fields.get("full_name"):
                     p_uid = _person_uid(pp_num)
                     if p_uid is not None:
                         person_id_node = await _upsert_node(
                             conn,
                             entity_type="crm_person",
-                            name=extracted_fields.get("full_name") or "person",
+                            name=extracted_fields["full_name"],
                             properties={
                                 "nationality": extracted_fields.get("nationality"),
                                 "date_of_birth": extracted_fields.get("date_of_birth"),
@@ -328,8 +330,7 @@ async def _upsert_node(
     clean_props = {k: v for k, v in properties.items() if v is not None}
 
     existing = await conn.fetchrow(
-        f"SELECT entity_id, properties FROM crm_kg_nodes "
-        f"WHERE {lookup_col} = $1",
+        f"SELECT entity_id, properties FROM crm_kg_nodes WHERE {lookup_col} = $1",
         lookup_val,
     )
     if existing:
