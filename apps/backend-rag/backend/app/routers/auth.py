@@ -301,10 +301,12 @@ async def _auto_clockin_if_needed(
                 user_id,
                 email,
             )
-            logger.info("🟢 Auto clock-in: %s (from login)", email)
+            logger.info("🟢 Auto clock-in: user_id=%s (from login)", user_id)
             return True
-    except Exception as e:
-        logger.warning("⚠️ Auto clock-in failed for %s: %s", email, e)
+    except Exception as exc:
+        logger.warning(
+            "⚠️ Auto clock-in failed for user_id=%s: %s", user_id, type(exc).__name__
+        )
         return False
 
 
@@ -432,7 +434,7 @@ async def login(
                             "auth.brute_force_record_failed",
                             extra={
                                 "error_type": type(exc).__name__,
-                                "client_ip": client_ip or "unknown",
+                                "ip_hash": hash_subject(client_ip),
                             },
                         )
                 raise HTTPException(status_code=401, detail="Invalid email or PIN")
@@ -458,7 +460,7 @@ async def login(
                             "auth.brute_force_record_failed",
                             extra={
                                 "error_type": type(exc).__name__,
-                                "client_ip": client_ip or "unknown",
+                                "ip_hash": hash_subject(client_ip),
                             },
                         )
                 raise HTTPException(status_code=401, detail="Account inactive")
@@ -484,7 +486,7 @@ async def login(
                             "auth.brute_force_record_failed",
                             extra={
                                 "error_type": type(exc).__name__,
-                                "client_ip": client_ip or "unknown",
+                                "ip_hash": hash_subject(client_ip),
                             },
                         )
                 raise HTTPException(status_code=401, detail="Invalid email or PIN")
@@ -527,7 +529,7 @@ async def login(
                         "auth.brute_force_clear_failed",
                         extra={
                             "error_type": type(exc).__name__,
-                            "client_ip": client_ip or "unknown",
+                            "ip_hash": hash_subject(client_ip),
                         },
                     )
 
