@@ -56,6 +56,11 @@ const clock = baliDate({
 });
 const shortDay = (date: Date) => day.format(date).replace(",", "");
 
+function transactionCount(count: number, isNew = false) {
+  const noun = count === 1 ? "transaction" : "transactions";
+  return `${count} ${isNew ? "new " : ""}${noun}`;
+}
+
 function storedDetails(stored: BankStatementPreview["stored"]) {
   const at = stored.uploaded_at && new Date(stored.uploaded_at);
   const who = stored.uploaded_by?.split("@")[0];
@@ -229,7 +234,7 @@ export function BankStatementUpload({
       >
         {/* On a phone the header is two lines: the title with the buttons, then the bank date. */}
         {title && (
-          <h1 className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-[var(--cc-tx)] max-md:mr-auto">
+          <h1 className="font-serif text-[26px] font-medium leading-none tracking-[-0.02em] text-[var(--cc-tx)] max-md:mr-auto max-[360px]:text-[18px]">
             {title}
           </h1>
         )}
@@ -237,17 +242,21 @@ export function BankStatementUpload({
           {status && (
             <div className="max-md:order-last max-md:basis-full">{status}</div>
           )}
-          {action}
-          {!hideTrigger && (
-            <button
-              type="button"
-              className={CC_SECONDARY}
-              onClick={() => inputRef.current?.click()}
-              disabled={busy}
-            >
-              <CcGlyph name="upload" className="h-4 w-4" />
-              <span className="max-md:sr-only">Upload statement</span>
-            </button>
+          {(action || !hideTrigger) && (
+            <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-3.5 max-md:gap-2">
+              {action}
+              {!hideTrigger && (
+                <button
+                  type="button"
+                  className={CC_SECONDARY}
+                  onClick={() => inputRef.current?.click()}
+                  disabled={busy}
+                >
+                  <CcGlyph name="upload" className="h-4 w-4" />
+                  <span className="max-md:sr-only">Upload statement</span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -378,7 +387,7 @@ export function BankStatementUpload({
 
               {!outcome && storedRows > 0 && storedRows < report.row_count && (
                 <p className="text-sm">
-                  {report.row_count - storedRows} new transactions,{" "}
+                  {transactionCount(report.row_count - storedRows, true)},{" "}
                   {storedRows} already in Kita.
                 </p>
               )}
@@ -416,7 +425,7 @@ export function BankStatementUpload({
                     )}
                     {evidenceOnly
                       ? "Save full statement"
-                      : `Import ${report.row_count - storedRows} ${storedRows > 0 ? "new transactions" : "transactions"}`}
+                      : `Import ${transactionCount(report.row_count - storedRows, storedRows > 0)}`}
                   </Button>
                 </div>
               )}
@@ -429,8 +438,11 @@ export function BankStatementUpload({
               role="status"
             >
               <p>
-                Already in Kita. All {report.row_count} transactions of this
-                file were stored{outcome ? "" : storedDetails(report.stored)}.
+                Already in Kita.{" "}
+                {report.row_count === 1
+                  ? "The transaction in this file was stored"
+                  : `All ${report.row_count} transactions of this file were stored`}
+                {outcome ? "" : storedDetails(report.stored)}.
                 Nothing to do.
               </p>
               <Button variant="outline" onClick={reset}>
@@ -447,13 +459,13 @@ export function BankStatementUpload({
           )}
           {outcome && !allStored && outcome.rows_inserted > 0 && (
             <p className="text-sm" role="status">
-              {outcome.rows_inserted} transactions added
+              {transactionCount(outcome.rows_inserted)} added
               {outcome.company === undefined
                 ? ""
                 : ` to ${outcome.company?.name ?? "Other"}`}
               .
               {outcome.rows_duplicate > 0 &&
-                ` ${outcome.rows_duplicate} were already in Kita.`}
+                ` ${outcome.rows_duplicate} ${outcome.rows_duplicate === 1 ? "was" : "were"} already in Kita.`}
             </p>
           )}
           {(outcome || allStored) && gaps.length > 0 && (
