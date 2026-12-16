@@ -1625,3 +1625,75 @@ async def test_more_than_five_thousand_files_are_compared_in_several_batches():
     assert await census_with(conn, Feed(data)).measure() == "saved"
     last = json.loads(next(v for k, v in conn.writes if k == dc.LAST_KEY))
     assert (last["files_observed"], last["missing_observed"]) == (12000, 4)
+
+
+def _plan(clients: list[dict[str, Any]], subs: list[tuple[int, str]], comps=()) -> dict[str, Any]:
+    class Rows(Conn):
+        async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+            if "FROM client_drive_subfolders" in sql:
+                return [
+                    {"client_id": c, "subfolder_name": "Docs", "subfolder_id": x} for c, x in subs
+                ]
+            if "FROM clients" in sql:
+                base = {"client_type": "individual", "deleted_at": None, "status": "active",
+                        "drive_folder_id": None}  # fmt: skip
+                return [{**base, **c} for c in clients]
+            if "FROM companies" in sql:
+                return [{"google_drive_folder_id": x, "tax_dept_folder_id": None} for x in comps]
+            return await super().fetch(sql, *args)
+
+    return asyncio.run(dc.load_plan(Rows()))
+
+
+def test_a_folder_that_holds_only_subfolders_still_counts_as_placed_for_the_control():
+    scope = folders(30)
+    data = full(scope)
+    first = sorted(scope)[0]
+    data[first] = [{"id": fid("kid", 1), "mimeType": dc.FOLDER, "parents": [first],
+                    "createdTime": "2029-01-01T00:00:00Z"}]  # fmt: skip
+    probe = Fuzzy(data, -1, "flag")
+    clean = _run(probe, scope, 1)[0]
+    target = len(probe.calls) - clean["control_folders"]  # the first control reading
+    feed = Fuzzy(data, target, "remove")  # the control of that folder answers nothing at all
+    plan = plan_for(scope)
+    r = dc.summarize(walk(feed, plan, rng=Rng(pick=[first])), plan, set(), None, NOW)
+    assert (r["reason"], r["control_mismatch"]) == ("group_mismatch", 1)
+
+
+def test_the_plan_counts_only_live_clients_and_never_a_company_folder_as_unowned():
+    R1, R2, R4, R5, C, A4, P5 = (fid(p, 1) for p in ("root1", "root2", "root4", "root5", "comp", "arch", "part"))  # fmt: skip
+    clients = [{"id": 1, "google_drive_folder_id": R1}, {"id": 2, "google_drive_folder_id": R2},
+               {"id": 4, "google_drive_folder_id": R4, "status": "archived"},
+               {"id": 5, "google_drive_folder_id": R5, "client_type": "partner"}]  # fmt: skip
+    plan = _plan(clients, [(1, C), (2, C), (4, A4), (5, P5)], comps=[C])
+    assert set(plan["scope"]) == {R1, R2}
+    assert plan["no_owner"] == 0  # the company folder, the archived and the other-type clients
+    assert plan["not_live"] == 4 and plan["company"] == 1
+
+
+def test_a_live_client_with_an_id_in_the_old_column_or_no_root_has_one_folder_without_an_owner():
+    R, OLD, S = fid("root", 1), fid("old", 1), fid("sub", 1)
+    two = _plan([{"id": 1, "google_drive_folder_id": R, "drive_folder_id": OLD}], [])
+    assert (two["no_owner"], two["not_live"], set(two["scope"])) == (1, 0, {R})
+    none = _plan([{"id": 1, "google_drive_folder_id": None}], [(1, S)])
+    assert (none["no_owner"], none["not_live"], none["scope"]) == (1, 0, {})
+
+
+def test_a_next_token_seen_two_pages_ago_stops_the_reading():
+    chain = {None: "A", "A": "B", "B": "A"}
+
+    class Cycle(Feed):
+        def answer(self, kw):
+            tok = kw.get("pageToken")
+            return {"files": [item(len(self.calls), fid("folder", 1))], "nextPageToken": chain[tok]}
+
+    feed = Cycle({})
+    far = lambda: 0 if len(feed.calls) < 50 else dc.THREAD_SECONDS + 1  # noqa: E731
+    out = walk(feed, plan_for({fid("folder", 1): 1}), clock=far)
+    assert out["reason"] == "drive_error" and len(feed.calls) == 3
+
+
+def test_a_stored_complete_row_cannot_carry_a_control_mismatch():
+    assert dc.read_census(json.dumps(good_row(control_mismatch=1))) is None
+    bad = good_row(enumeration="incomplete", reason="group_mismatch", control_mismatch=1)
+    assert dc.read_census(json.dumps(bad)) is not None
