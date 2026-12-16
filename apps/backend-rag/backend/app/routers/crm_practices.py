@@ -3439,6 +3439,23 @@ async def _scoped_revenue_growth(db_pool: asyncpg.Pool, owners: list[str] | None
         raise handle_database_error(e)
 
 
+async def _paid_and_invoiced(
+    conn: asyncpg.Connection, practice_id: int, payment_status: str | None
+) -> bool:
+    """True when the practice is paid (payment_status 'paid' only) and has an invoices row.
+
+    Partial is not paid. The amount is never looked at: paid_amount is not what says
+    "paid" in this table.
+    """
+    if payment_status != "paid":
+        return False
+    return bool(
+        await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM invoices WHERE practice_id = $1)", practice_id
+        )
+    )
+
+
 @router.post("/{practice_id}/regenerate-invoice")
 async def regenerate_invoice(
     request: Request,
@@ -3469,7 +3486,8 @@ async def regenerate_invoice(
             params = [practice_id]
             scope = assignment_clause(await process_assignees(conn, current_user), params)
             practice_row = await conn.fetchrow(
-                "SELECT p.status, p.created_by, p.assigned_to FROM practices p WHERE p.id = $1"
+                "SELECT p.status, p.created_by, p.assigned_to, p.payment_status"
+                " FROM practices p WHERE p.id = $1"
                 + scope,
                 *params,
             )
@@ -3486,6 +3504,16 @@ async def regenerate_invoice(
                 raise HTTPException(
                     status_code=400,
                     detail=f"Can only regenerate invoice for practices in 'sending_invoice' status. Current status: {practice_row['status']}",
+                )
+
+            # Same rule as the automatic path: a paid and invoiced practice is not
+            # mailed its invoice again. Paid but never invoiced still sends the first one.
+            # No lock is held past this point (the mail must not run inside a transaction),
+            # so a payment recorded after this check can still let one send through.
+            if await _paid_and_invoiced(conn, practice_id, practice_row.get("payment_status")):
+                raise HTTPException(
+                    status_code=409,
+                    detail="This practice is already paid and invoiced. The invoice was not sent again.",
                 )
 
         # Trigger invoice automation
