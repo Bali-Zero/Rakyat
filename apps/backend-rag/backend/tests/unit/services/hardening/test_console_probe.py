@@ -43,7 +43,7 @@ def calls(monkeypatch):
     made: list[dict] = []
 
     async def complete(prompt, **kwargs):
-        made.append(kwargs)
+        made.append({"prompt": prompt, **kwargs})
         return client.ClaudeOAuthResponse(
             text="PONG", token_label="console_1", elapsed_s=0.1, attempts=1, prompt_tokens=64
         )
@@ -64,6 +64,7 @@ async def test_a_turn_makes_one_small_call_in_the_listed_lane_and_writes_it(call
     assert await cp.run_turn(pool) == "answered"
     assert calls == [
         {
+            "prompt": "Reply with exactly: PONG",
             "model": "claude-haiku-4-5",
             "endpoint": "hardening.credit_sentinel",
             "max_output_tokens": 16,
@@ -72,7 +73,7 @@ async def test_a_turn_makes_one_small_call_in_the_listed_lane_and_writes_it(call
             "only_seat": 497612,
         }
     ]
-    assert pool.asked == [(cp.CLAIM_SQL, ("hardening.credit_sentinel", 0.14))]
+    assert pool.asked == [(cp.CLAIM_SQL, ("hardening.credit_sentinel", 0.14, 5))]
     assert pool.written == [(cp.OUTCOME_SQL, (497612, "answered", 64))]
 
 
@@ -91,7 +92,7 @@ async def test_an_answer_that_took_too_many_tokens_is_written_as_such(
     with caplog.at_level(logging.DEBUG):
         assert await cp.run_turn(pool) == outcome
     assert pool.written == [(cp.OUTCOME_SQL, (7, outcome, tokens))]
-    assert ("no call for 31 days" in caplog.text) is (outcome == "too_dear")
+    assert ("over the limit of 100" in caplog.text) is (outcome == "too_dear")
     assert f"outcome = '{cp.TOO_DEAR}'" in cp.CLAIM_SQL
 
 

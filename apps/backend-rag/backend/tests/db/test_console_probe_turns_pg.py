@@ -49,7 +49,7 @@ async def pool() -> AsyncIterator[asyncpg.Pool]:
 
 
 async def _claim(pool: asyncpg.Pool) -> int | None:
-    return await pool.fetchval(cp.CLAIM_SQL, cp.LANE, cp.STOP_AT_USD)
+    return await pool.fetchval(cp.CLAIM_SQL, cp.LANE, cp.STOP_AT_USD, cp.MAX_UNWRITTEN)
 
 
 async def _event(
@@ -183,6 +183,51 @@ async def test_an_answer_that_was_too_dear_stops_the_calls_for_31_days(
         outcome,
     )
     assert (await _claim(pool) is not None) is due
+
+
+@pytest.mark.parametrize(
+    ("rows", "outcome", "ago", "due"),
+    [
+        (4, None, "1 day", True),
+        (5, None, "1 day", False),
+        (5, None, "30 days", False),
+        (5, None, "32 days", True),
+        (9, "cli_exit_1", "1 day", True),
+    ],
+)
+async def test_five_turns_that_nobody_wrote_the_end_of_stop_the_calls(
+    pool: asyncpg.Pool, rows: int, outcome: str | None, ago: str, due: bool
+) -> None:
+    await pool.execute(
+        "INSERT INTO console_probe_turns (turn, claimed_at, outcome) "
+        "SELECT n, now() - $1::text::interval, $2 FROM generate_series(1, $3::int) n",
+        ago,
+        outcome,
+        rows,
+    )
+    assert (await _claim(pool) is not None) is due
+
+
+async def test_a_dear_answer_whose_row_is_never_written_is_asked_five_times_and_no_more(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = []
+
+    async def dear(*_a, **_k):
+        made.append(1)
+        return client.ClaudeOAuthResponse("PONG", "console_1", 0.1, 1, prompt_tokens=200_000)
+
+    class WritesNothing:
+        fetchval = pool.fetchval
+
+        async def execute(self, *_args):
+            raise ConnectionError
+
+    monkeypatch.setattr(client, "complete_async", dear)
+    for _hour in range(8):
+        await cp.run_turn(WritesNothing())
+        await pool.execute("UPDATE console_probe_turns SET turn = turn - 1000")  # an hour goes by
+    assert len(made) == 5
 
 
 async def test_the_tokens_of_an_answer_are_in_its_row(
