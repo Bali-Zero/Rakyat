@@ -23,6 +23,7 @@ import pytest
 import pytest_asyncio
 
 from backend.app.routers.crm_enhanced import _auto_ocr_visa
+from backend.tests.db.test_permit_evidence_pg import DDL, MIGRATION
 
 _DB_URL = os.environ.get("TEST_DATABASE_URL")
 
@@ -45,29 +46,21 @@ _CLIENT = 900101
 _OWN_DOC = 1
 _FAMILY_DOC = 2
 
-# The columns the real tables have, as far as `_auto_ocr_visa` writes them.
-_TABLES = f"""
-CREATE TABLE clients (
-    id integer PRIMARY KEY, phone text, passport_number text, full_name text,
-    current_visa_type varchar(50),
-    visa_expiry_date date, current_visa_sponsor varchar(255),
-    updated_at timestamptz DEFAULT now()
-);
-CREATE TABLE documents (
-    id integer PRIMARY KEY, client_id integer, family_member_id integer,
-    document_type text, ocr_status text, ocr_completed_at timestamptz,
-    ocr_extracted_data jsonb, expiry_date date, issue_date date,
-    updated_at timestamptz DEFAULT now()
-);
-INSERT INTO clients (id, phone, passport_number, full_name, current_visa_type,
-                     visa_expiry_date, current_visa_sponsor)
-VALUES ({_CLIENT}, '+6289000000001', 'x-123 4567', 'Synthetic Holder', 'E33G', '2027-01-15', 'PT Synthetic Own Sponsor');
-INSERT INTO documents (id, client_id, family_member_id, document_type)
-VALUES ({_OWN_DOC}, {_CLIENT}, NULL, 'visa'), ({_FAMILY_DOC}, {_CLIENT}, 7, 'visa');
+_TABLES = (
+    DDL
+    + f"""
+INSERT INTO clients (id, passport_number, full_name, current_visa_type, visa_expiry_date, current_visa_sponsor)
+VALUES ({_CLIENT}, 'x-123 4567', 'Synthetic Holder', 'E33G', '2027-01-15', 'PT Synthetic Own Sponsor');
+INSERT INTO client_family_members VALUES (7,{_CLIENT},'X1234567',NULL,NULL);
+INSERT INTO documents (id, client_id, family_member_id, document_type,file_id)
+VALUES ({_OWN_DOC}, {_CLIENT}, NULL, 'visa','synthetic-file'), ({_FAMILY_DOC}, {_CLIENT}, 7, 'visa','synthetic-family');
 """
+)
 
 _FAMILY_PERMIT_OCR = {
     "visa_type": "ITK",
+    "permit_kind": "itk",
+    "visa_index": "D122B15",
     "visa_number": "SYN-0001",
     "expiry_date": "2027-12-31",
     "issue_date": "2026-11-01",
@@ -84,7 +77,9 @@ async def pool() -> AsyncGenerator[asyncpg.Pool, None]:
     )
     try:
         async with created.acquire() as c:
-            await c.execute(_TABLES)
+            async with c.transaction():
+                await c.execute(_TABLES)
+                await c.execute(MIGRATION)
         yield created
     finally:
         await created.close()
@@ -97,15 +92,13 @@ async def _run_ocr(
 ) -> dict[str, Any]:
     with (
         patch(
-            "backend.app.routers.crm_enhanced._download_drive_file",
-            new=AsyncMock(return_value=(b"x", "image/jpeg")),
-        ),
-        patch(
-            "backend.app.routers.crm_enhanced.read_document",
+            "backend.services.documents.visa_ocr_jobs.extract",
             new=AsyncMock(return_value={**_FAMILY_PERMIT_OCR, "passport_number": passport}),
         ),
+        patch("backend.services.documents.visa_ocr_jobs.invalidate_cache", new=AsyncMock()),
     ):
-        return await _auto_ocr_visa(pool, _CLIENT, "synthetic-file", doc_id)
+        fid = "synthetic-family" if doc_id == _FAMILY_DOC else "synthetic-file"
+        return await _auto_ocr_visa(pool, _CLIENT, fid, doc_id)
 
 
 async def _client_visa(pool: asyncpg.Pool) -> tuple[Any, ...]:
@@ -141,19 +134,21 @@ async def test_the_client_own_document_still_syncs_the_client_visa(pool: asyncpg
 
     assert result["success"] is True
     assert await _client_visa(pool) == (
-        "ITK",
+        "D12",
         date(2027, 12, 31),
         "PT Synthetic Own Sponsor",  # this path never writes the sponsor
     )
 
 
 @pytest.mark.asyncio
-async def test_ocr_without_a_document_still_syncs_the_client_visa(pool: asyncpg.Pool) -> None:
+async def test_ocr_without_an_id_resolves_a_unique_document_of_this_client(
+    pool: asyncpg.Pool,
+) -> None:
     result = await _run_ocr(pool, None)
 
     assert result["success"] is True
     visa_type, expiry, _ = await _client_visa(pool)
-    assert (visa_type, expiry) == ("ITK", date(2027, 12, 31))
+    assert (visa_type, expiry) == ("D12", date(2027, 12, 31))
 
 
 @pytest.mark.asyncio
@@ -165,10 +160,10 @@ async def test_a_permit_with_another_or_no_passport_number_leaves_the_client_vis
 
     result = await _run_ocr(pool, _OWN_DOC, passport)
 
-    assert result["success"] is True and result["client_updated"] is False
+    assert result["status"] == "review" and result["client_updated"] is False
     assert await _client_visa(pool) == before
     doc = await pool.fetchrow("SELECT expiry_date FROM documents WHERE id = $1", _OWN_DOC)
-    assert doc["expiry_date"] == date(2027, 12, 31)  # the document keeps its own dates
+    assert doc["expiry_date"] is None  # wrong-holder dates must not reach Overview
 
 
 @pytest.mark.asyncio
@@ -185,18 +180,30 @@ async def test_a_client_without_a_passport_number_is_never_matched(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("on_card", "changed"),
-    [(None, True), ("2027-12-30", True), ("2027-12-31", True), ("2028-01-01", False)],
+    ("on_card", "label", "changed"),
+    [
+        # A blank summary date does not prove a renewal over a different index.
+        (None, "E33G", False),
+        (None, "Visa", True),
+        (None, "D12", True),
+        ("2027-12-30", "E33G", True),
+        ("2027-12-31", "D12", True),
+        ("2027-12-31", "VISIT STAY PERMIT", True),
+        ("2027-12-31", "E33G", False),  # A tie cannot settle two different indexes.
+        ("2028-01-01", "E33G", False),
+    ],
 )
 async def test_an_older_permit_never_takes_the_place_of_a_later_expiry(
-    pool: asyncpg.Pool, on_card: str | None, changed: bool
+    pool: asyncpg.Pool, on_card: str | None, label: str, changed: bool
 ) -> None:
     on_card = on_card and date.fromisoformat(on_card)
-    await pool.execute("UPDATE clients SET visa_expiry_date = $1", on_card)
+    await pool.execute(
+        "UPDATE clients SET visa_expiry_date = $1,current_visa_type=$2", on_card, label
+    )
     result = await _run_ocr(pool, _OWN_DOC)
 
     assert result["success"] is True and result["client_updated"] is changed
     visa_type, expiry, _ = await _client_visa(pool)
-    assert (visa_type, expiry) == (("ITK", date(2027, 12, 31)) if changed else ("E33G", on_card))
+    assert (visa_type, expiry) == (("D12", date(2027, 12, 31)) if changed else (label, on_card))
     doc = await pool.fetchrow("SELECT expiry_date FROM documents WHERE id = $1", _OWN_DOC)
     assert doc["expiry_date"] == date(2027, 12, 31)
