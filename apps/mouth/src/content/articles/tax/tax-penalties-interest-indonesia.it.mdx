@@ -56,7 +56,7 @@ faq:
   - question: "Qual è la sanzione massima per interessi per il ritardo nel pagamento delle tasse in Indonesia?"
     answer: "Le sanzioni per interessi sono limitate a un massimo di 24 mesi (2 anni) di maturazione. Dopo 24 mesi, gli interessi smettono di accumularsi ma la sanzione principale rimane. Il tasso di interesse mensile varia: il Ministero delle Finanze stabilisce un tasso di riferimento (basato sui rendimenti dei titoli di stato) più la maggiorazione applicabile alla violazione, diviso per 12 mesi."
   - question: "Posso ottenere l'annullamento di una sanzione fiscale in Indonesia?"
-    answer: "Sì, in circostanze limitate. È possibile richiedere la riduzione o l'annullamento della sanzione tramite una richiesta formale al DJP ai sensi del Pasal 36 UU KUP. Le motivazioni includono: errori amministrativi dell'ufficio delle imposte, cause di forza maggiore (disastri naturali, pandemie) e situazioni in cui la sanzione è sproporzionata rispetto alla violazione. Il tasso di approvazione è basso e le richieste richiedono 6-12 mesi per essere elaborate. La dichiarazione volontaria prima dell'inizio di un audit fiscale riceve il trattamento più favorevole."
+    answer: "Sì, in circostanze limitate. È possibile richiedere la riduzione o l'annullamento della sanzione tramite una richiesta formale al DJP ai sensi del Pasal 36 UU KUP. Le motivazioni includono: errori amministrativi dell'ufficio delle imposte, cause di forza maggiore (disastri naturali, pandemie) e situazioni in cui la sanzione è sproporzionata rispetto alla violazione. La dichiarazione volontaria prima dell'inizio di un audit fiscale riceve il trattamento più favorevole."
   - question: "Fino a quanto tempo indietro può risalire il DJP per controllare le mie tasse?"
     answer: "Il termine di prescrizione per gli accertamenti fiscali in Indonesia è di 5 anni da quando l'imposta era dovuta o il periodo è terminato, e vale anche quando non è stata presentata alcuna SPT; l'eccezione è il reato fiscale. Ad esempio, il DJP può controllare le tue tasse del 2021 fino al 31 dicembre 2026. L'azione penale non è più possibile dopo 10 anni da quando l'imposta era dovuta o il periodo è terminato."
 contentStructure:
@@ -71,7 +71,7 @@ canonicalUrl: "https://balizero.com/it/tax/tax-penalties-interest-indonesia"
 ogImage: "/static/insights/tax/tax-penalties-interest-indonesia.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "78005ace81d41574781604160ab69a92e18de3029e152e956b70750340588831"
+source_sha256: "84bfff926f65b8bed5dc130729d89652963f405e6eff6191c3d94ece1e352597"
 ---
 
 ## Panoramica del Sistema di Sanzioni Fiscali in Indonesia
@@ -194,15 +194,15 @@ Correggere autonomamente gli errori prima che DJP avvii una verifica comporta sa
 | Dopo l'inizio della verifica, prima della notifica dei suoi risultati (rapporto di dichiarazione, Pasal 8(4)) | La verifica prosegue                                      | (Tasso di riferimento + 10%) / 12 al mese, max 24 mesi |
 | Dopo i risultati della verifica, con una SKPKB (Pasal 13(2))                                                  | Nessuna maggiorazione fissa secondo il Pasal 13(2)        | (Tasso di riferimento + 15%) / 12 al mese, max 24 mesi |
 
-**La lezione è chiara:** Correggere gli errori di propria iniziativa prima dell'inizio della verifica costa solo interessi pari a (tasso di riferimento + 5%) / 12 al mese; a verifica in corso diventano (tasso di riferimento + 10%) / 12 e in una SKPKB (tasso di riferimento + 15%) / 12.
+**La lezione è chiara:** Correggere gli errori di propria iniziativa prima dell'inizio della verifica costa solo interessi pari a (tasso di riferimento + 5%) / 12 al mese; a verifica in corso diventano (tasso di riferimento + 10%) / 12 e in una SKPKB ai sensi del Pasal 13(2) (tasso di riferimento + 15%) / 12.
 
 ### Come Presentare una Pembetulan (SPT Corretta)
 
 1. Calcolare il corretto debito fiscale per il periodo
 2. Determinare l'importo del versamento insufficiente
-3. Creare un codice e-Billing per il versamento insufficiente + interessi
+3. Creare un codice billing per il versamento insufficiente + interessi (in Coretax, "Bayar dan Lapor" sulla dichiarazione corretta crea il codice per l'imposta dovuta)
 4. Pagare il versamento insufficiente + interessi tramite bonifico bancario
-5. Presentare una SPT corretta (SPT Pembetulan) tramite Coretax o DJP Online
+5. Presentare una SPT corretta (SPT Pembetulan) tramite Coretax (tramite DJP Online solo per l'anno d'imposta 2024 e precedenti)
 6. Fare riferimento al periodo SPT originale e indicare che si tratta di una correzione (Pembetulan ke-1, ke-2, ecc.)
 7. Allegare la ricevuta di pagamento (BPN) alla SPT corretta
 8. DJP può riesaminare la correzione ed emettere una STP per eventuali interessi residui
@@ -286,15 +286,15 @@ Libri, registri e documenti fiscali devono essere conservati per 10 anni in Indo
 
 ### Creazione del Codice E-Billing per le Sanzioni
 
-5. Accedere a pajak.go.id o Coretax
-6. Andare a e-Billing / Pembayaran
+5. Accedere a Coretax (i pagamenti di STP e SKP passano da Coretax per ogni anno d'imposta)
+6. Aprire il menu Pembayaran (pagamenti)
 7. Selezionare il tipo di imposta corrispondente alla sanzione:
    - Kode Akun Pajak: Corrisponde al tipo di imposta originario (ad esempio, 411121 per PPh 21)
    - Kode Jenis Setoran: 300 (STP) o 310 (SKPKB)
 8. Inserire l'importo della sanzione esattamente come indicato nella STP/SKPKB
 9. Inserire il periodo fiscale corrispondente all'accertamento
 10. Generare il codice di pagamento (kode billing)
-11. Il codice di pagamento è valido per 48 ore
+11. Il codice di pagamento è valido per 336 ore (14 giorni) dall'emissione; dopo, se ne crea uno nuovo
 
 ### Effettuare il Pagamento
 
