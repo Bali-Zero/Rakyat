@@ -111,9 +111,14 @@ def open_raster(data: bytes, mime: str) -> Image.Image:
         return img.convert("L")
 
 
-def page_text(data: bytes, width: int, height: int) -> str:
+def page_text(data: bytes, image: Image.Image) -> str:
     """Reject partial output, reading-order changes, word collisions and uncertain identifiers."""
-    _require(0 < len(data) <= _MAX_TSV)
+    _require(0 < len(data) <= _MAX_TSV and image.mode == "L")
+    width, height = image.size
+    tones = image.histogram()
+    paper = tones.index(max(tones))
+    _require(paper >= 220)
+    residual = image.copy()
     lines = data.decode("utf-8").splitlines()
     _require(
         1 < len(lines) <= 2000
@@ -152,6 +157,14 @@ def page_text(data: bytes, width: int, height: int) -> str:
         right = x + w
         bottom = max(bottom, y + h)
         rows[-1].append(text)
+        # Blank the recognized words with a four-pixel margin for resampling.
+        residual.paste(paper, (x - 4, y - 4, x + w + 4, y + h + 4))
+    # Both passes can omit an entire cancellation stamp or a pale watermark.
+    # Bound stray edges at either normalized page size. Count both visible
+    # pixels and the accumulated contrast of large, very faint marks.
+    remainder = residual.histogram()
+    _require(sum(count for tone, count in enumerate(remainder) if abs(tone - paper) >= 10) <= 96)
+    _require(sum(abs(tone - paper) * count for tone, count in enumerate(remainder)) <= 96 * 255)
     result = "\n".join(" ".join(words) for words in rows)
     _require(0 < len(result) <= 12000)
     return result
@@ -160,7 +173,8 @@ def page_text(data: bytes, width: int, height: int) -> str:
 def _observe(image: Image.Image, width: int, psm: str) -> str:
     height = round(image.height * width / image.width)
     buf = io.BytesIO()
-    image.resize((width, height), Image.Resampling.LANCZOS).save(buf, "PNG")
+    observed = image.resize((width, height), Image.Resampling.LANCZOS)
+    observed.save(buf, "PNG")
     args = ["tesseract", "stdin", "stdout", "-l", "eng", "--psm", psm, "tsv"]
     with subprocess.Popen(
         args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
@@ -174,7 +188,7 @@ def _observe(image: Image.Image, width: int, psm: str) -> str:
             raise ValueError("excessive_ocr_output")
         if proc.wait(timeout=10) != 0:
             raise RuntimeError("ocr_unavailable")
-    return page_text(data, width, height)
+    return page_text(data, observed)
 
 
 def _run() -> int:

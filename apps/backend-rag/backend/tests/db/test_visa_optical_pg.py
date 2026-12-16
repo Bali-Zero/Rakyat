@@ -9,8 +9,7 @@ from backend.services.crm import visa_optical as optical
 from backend.services.documents import visa_ocr_jobs as jobs
 from backend.tests.db.test_permit_evidence_pg import pool as pool
 from backend.tests.unit.routers.test_issued_stay_permits import pdf
-from backend.tests.unit.services.crm.test_permit_evidence import grant, stay
-from backend.tests.unit.services.crm.test_visa_optical import image_data
+from backend.tests.unit.services.crm.test_visa_optical import image_data, scan_grant, scan_stay
 
 
 def observe(monkeypatch, content, mime, rows, *, second=None, rc=0, changed=False):
@@ -49,7 +48,7 @@ def observe(monkeypatch, content, mime, rows, *, second=None, rc=0, changed=Fals
 async def test_real_lease_applies_verified_observations(pool, monkeypatch, fmt, mime, kind, code):
     await pool.execute("""UPDATE documents SET intake_proposal_id=11,status='received',
       ocr_status='completed',ocr_extracted_data='{"receipt":{"source":"intake"}}' WHERE id=1""")
-    rows = grant() if kind == "evisa" else stay(kind, code)
+    rows = scan_grant() if kind == "evisa" else scan_stay(kind, code)
     spawn = observe(monkeypatch, image_data(fmt), mime, rows)
     result = await jobs.process_one(pool)
     assert result["status"] == "completed"
@@ -75,22 +74,32 @@ async def test_real_lease_applies_verified_observations(pool, monkeypatch, fmt, 
 
 
 @pytest.mark.parametrize(
-    "risk", ["changed", "passport", "disagree", "extra", "invalid", "missing_engine", "native"]
+    "risk",
+    [
+        "changed",
+        "passport",
+        "disagree",
+        "extra",
+        "invalid",
+        "missing_engine",
+        "native",
+        "ambiguous",
+    ],
 )
 async def test_adverse_readings_cannot_change_document_fields(pool, monkeypatch, risk):
     if risk == "passport":
         await pool.execute("UPDATE clients SET passport_number='OTHER'")
-    rows = stay()
+    rows = scan_stay(number="2CO5BX8826-R") if risk == "ambiguous" else scan_stay()
     if risk == "extra":
         rows.append("DATE OF ISSUE : 01/01/2027")
     native = risk == "native"
-    content = pdf(stay() + ["UNDISCLOSED EXTRA INFO"]) if native else image_data()
+    content = pdf(scan_stay() + ["UNDISCLOSED EXTRA INFO"]) if native else image_data()
     spawn = observe(
         monkeypatch,
         content,
         "application/pdf" if native else "image/png",
         rows,
-        second=stay("itk", "C1") if risk == "disagree" else None,
+        second=scan_stay("itk", "C1") if risk == "disagree" else None,
         rc={"invalid": 2, "missing_engine": 3}.get(risk, 0),
         changed=risk == "changed",
     )

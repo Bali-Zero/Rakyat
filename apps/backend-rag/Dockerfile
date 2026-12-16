@@ -143,8 +143,8 @@ ARG GIT_SHA=""
 # Node now comes from the `node22` stage above, NOT from apt. An earlier revision of
 # this comment claimed Debian trixie "ships nodejs 20.19.2, exactly the 20.x this
 # CLI needs" — that was simply wrong: the CLI declares `node >=22.0.0`, and apt's
-# 20.19.2 made every build warn `EBADENGINE` while still succeeding. Only `curl` and
-# `ca-certificates` (for HEALTHCHECK) still come from apt.
+# 20.19.2 made every build warn `EBADENGINE` while still succeeding. Apt supplies the health
+# check dependencies and the offline English OCR engine for permit scans.
 #
 # Copying `bin/node` + `lib/node_modules` is what a working node+npm needs; the npm
 # symlink is what the official image itself creates. `npm install -g` then resolves
@@ -152,6 +152,7 @@ ARG GIT_SHA=""
 # /usr/local/bin/claude and nothing downstream moves.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl ca-certificates tesseract-ocr tesseract-ocr-eng \
+    && tesseract --list-langs 2>&1 | grep -qx eng \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 

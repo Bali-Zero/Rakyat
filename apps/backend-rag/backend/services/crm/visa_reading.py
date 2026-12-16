@@ -187,10 +187,11 @@ def _stay_details(rows: _Rows, issue: str | None) -> dict[str, str]:
 
 def _stay(rows: _Rows, data: bytes | None) -> dict[str, str]:
     printed = None
-    if rows.optional(
+    heading = rows.optional(
         "DIRECTORATE GENERAL OF IMMIGRATION|DIREKTORAT JENDERAL IMIGRASI|"
         "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA"
-    ):
+    )
+    if heading:
         printed = _CRM_TITLES.get(rows.take("[A-Z -]+")[0])
         _require(printed)
         name = rows.field("FULL NAME|NAME", _WORDS)
@@ -203,6 +204,8 @@ def _stay(rows: _Rows, data: bytes | None) -> dict[str, str]:
     if data is None:
         if not printed:
             raise ValueError("missing_optical_title")
+        if heading and heading[0] == "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA":
+            _require(printed == "itas")
         stay = None
         kind = printed
     else:
@@ -398,8 +401,15 @@ def read_scan_page(text: str) -> dict[str, str]:
     """Apply the complete CRM grammar independently to each raster reading."""
     rows = _Rows(text)
     if any(re.fullmatch("E-?VISA", r) for r in rows.lines):
-        return _grant(rows, text)
-    return _stay(rows, None)
+        fields = _grant(rows, text)
+    else:
+        fields = _stay(rows, None)
+    # The two observations share an engine. Both can confidently confuse
+    # O with zero or I/l with one. There is no independent serial to match,
+    # unlike the passport checked against the holder during settlement.
+    if re.search(r"[0O1IL]", fields["visa_number"]):
+        raise ValueError("ambiguous_optical_number")
+    return fields
 
 
 class RasterPage(ValueError):

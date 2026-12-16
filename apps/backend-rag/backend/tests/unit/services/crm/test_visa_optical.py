@@ -2,10 +2,13 @@
 
 import asyncio
 import io
+import json
+import shutil
 from unittest.mock import AsyncMock
 
+import pypdfium2
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject, NumberObject
 
@@ -14,6 +17,14 @@ from backend.services.crm import visa_optical_child as raster
 from backend.services.crm.visa_reading import RasterPage, read_pdf
 from backend.tests.unit.routers.test_issued_stay_permits import pdf
 from backend.tests.unit.services.crm.test_permit_evidence import grant, stay
+
+
+def scan_stay(kind="itk", token="D122B15", number="TEST87654"):
+    return [line.replace("ITAS-D123456", number) for line in stay(kind, token)]
+
+
+def scan_grant(number="TEST54327"):
+    return [line.replace("TEST54321", number) for line in grant()]
 
 
 def image_data(fmt="PNG", *, size=(1200, 1700), mode="RGB"):
@@ -109,7 +120,7 @@ C = "5\t1\t1\t1\t2\t1\t30\t80\t65\t20\t88\tNEXT"
 
 
 def test_geometry_orders_all_words():
-    assert raster.page_text(tsv(A, B, C), 1500, 2000) == "INDEX D12\nNEXT"
+    assert raster.page_text(tsv(A, B, C), Image.new("L", (1500, 2000), 255)) == "INDEX D12\nNEXT"
 
 
 @pytest.mark.parametrize(
@@ -129,7 +140,7 @@ def test_geometry_orders_all_words():
 )
 def test_geometry_confidence_and_text_are_mandatory(lines):
     with pytest.raises(ValueError):
-        raster.page_text(tsv(*lines), 1500, 2000)
+        raster.page_text(tsv(*lines), Image.new("L", (1500, 2000), 255))
 
 
 @pytest.mark.parametrize(
@@ -137,7 +148,7 @@ def test_geometry_confidence_and_text_are_mandatory(lines):
     [("itk", "D122B15"), ("itas", "E28A2C11"), ("itap", "E28A"), ("imk", "E28A"), ("evisa", "D12")],
 )
 def test_two_complete_readings_must_match_native_fields(kind, index):
-    rows = grant() if kind == "evisa" else stay(kind, index)
+    rows = scan_grant() if kind == "evisa" else scan_stay(kind, index)
     first = "\n".join(rows)
     second = first.replace(" : ", ": ")
     actual = optical.agreement([first, second])
@@ -154,7 +165,7 @@ def test_two_complete_readings_must_match_native_fields(kind, index):
     "alter",
     [
         lambda s: s.replace("D122B15", "C12B14"),
-        lambda s: s.replace("ITAS-D123456", "ITAS-D123457"),
+        lambda s: s.replace("TEST87654", "TEST87657"),
         lambda s: s.replace("TEST STREET", "NEW STREET"),
         lambda s: s.replace("SYNTHETIC", "REAL"),
         lambda s: s.replace("SAMPLE HOLDER", "SAMPLE OTHER"),
@@ -165,7 +176,7 @@ def test_two_complete_readings_must_match_native_fields(kind, index):
     ],
 )
 def test_disagreement_or_incomplete_fields_are_not_repaired(alter):
-    text = "\n".join(stay())
+    text = "\n".join(scan_stay())
     assert text != alter(text)
     with pytest.raises(ValueError):
         optical.agreement([text, alter(text)])
@@ -174,17 +185,95 @@ def test_disagreement_or_incomplete_fields_are_not_repaired(alter):
 @pytest.mark.parametrize(
     "rows",
     [
-        stay()[2:],
-        stay() + ["STAY PERMIT INDEX : C1"],
-        grant() + ["IMK"],
-        [r.replace("31/01/2027", "01/01/2030") for r in stay("itas", "E28A")],
-        [r.replace("31/01/2027", "01/01/2010") for r in stay("itas", "E28A")],
+        scan_stay()[2:],
+        scan_stay() + ["STAY PERMIT INDEX : C1"],
+        scan_grant() + ["IMK"],
+        [r.replace("31/01/2027", "01/01/2030") for r in scan_stay("itas", "E28A")],
+        [r.replace("31/01/2027", "01/01/2010") for r in scan_stay("itas", "E28A")],
     ],
 )
 def test_invalid_evidence_twice_is_not_agreement(rows):
     text = "\n".join(rows)
     with pytest.raises(ValueError):
         optical.agreement([text, text])
+
+
+@pytest.mark.parametrize(
+    "number", ["2CO5BX8826-R", "2C05BX8826-R", "2CI5BX8826-R", "2C15BX8826-R", "2Cl5BX8826-R"]
+)
+@pytest.mark.parametrize("form", [scan_stay, scan_grant])
+def test_two_identical_observations_cannot_settle_confusable_numbers(form, number):
+    lines = form(number=number)
+    text = "\n".join(lines)
+    with pytest.raises(ValueError, match="ambiguous_optical_number"):
+        optical.agreement([text, text])
+    assert read_pdf(pdf(lines))["visa_number"] == number.upper()
+
+
+@pytest.mark.parametrize("kind", ["itk", "imk", "itap", "itas"])
+def test_legacy_heading_is_exclusive_to_itas(kind):
+    rows = scan_stay(kind, "E28A")
+    rows[0] = "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA"
+    observations = ["\n".join(rows)] * 2
+    if kind == "itas":
+        assert optical.agreement(observations) == read_pdf(pdf(rows))
+    else:
+        with pytest.raises(ValueError):
+            optical.agreement(observations)
+
+
+@pytest.mark.parametrize("gray", [0, 80, 215, 240])
+def test_unrecognized_marks_outside_word_boxes_require_review(gray):
+    sheet = Image.new("L", (1500, 2000), 255)
+    draw = ImageDraw.Draw(sheet)
+    draw.rectangle((31, 41, 129, 59), fill=gray)
+    assert raster.page_text(tsv(A, B, C), sheet) == "INDEX D12\nNEXT"
+    draw.line((160, 1050, 950, 1100), fill=gray, width=3)
+    with pytest.raises(ValueError):
+        raster.page_text(tsv(A, B, C), sheet)
+
+
+@pytest.mark.parametrize("text,gray", [("CANCELLED", 80), ("BATAL", 215), ("BATAL", 250)])
+def test_diagonal_stamp_ignored_by_ocr_is_visible_in_the_image(text, gray):
+    sheet = Image.new("L", (1500, 2000), 255)
+    stamp = Image.new("L", (1200, 250), 255)
+    ImageDraw.Draw(stamp).text((20, 5), text, font_size=170, fill=gray)
+    sheet.paste(stamp.rotate(32, expand=True, fillcolor=255), (55, 850))
+    with pytest.raises(ValueError):
+        raster.page_text(tsv(A, B, C), sheet)
+
+
+@pytest.mark.parametrize(
+    "printed,observed",
+    [
+        ("TEST87654", "TEST87654"),
+        ("2C05LX0826-R", "2CO5LX0826-R"),
+        ("2C11OR8612-K", "2C110R8612-K"),
+        ("2CI5BX8826-R", "2C15BX8826-R"),
+        ("2C15BX8826-R", "2CI5BX8826-R"),
+    ],
+)
+async def test_raster_serials_in_both_directions(monkeypatch, printed, observed):
+    data = pdf(scan_stay(number=printed))
+    with pypdfium2.PdfDocument(data) as doc:
+        out = io.BytesIO()
+        doc[0].render(scale=3.5, grayscale=True).to_pil().save(out, "PNG")
+    if not shutil.which("tesseract"):
+        # Hosted jobs without the binary replay the correlated error.
+        child = AsyncMock()
+        child.returncode = 0
+        child.communicate.return_value = (
+            json.dumps(["\n".join(scan_stay(number=observed))] * 2).encode(),
+            None,
+        )
+        monkeypatch.setattr(
+            optical.asyncio, "create_subprocess_exec", AsyncMock(return_value=child)
+        )
+    if printed == observed:
+        assert await optical.read_scan(out.getvalue(), "image/png") == read_pdf(data)
+    else:
+        with pytest.raises(ValueError):
+            await optical.read_scan(out.getvalue(), "image/png")
 
 
 @pytest.mark.asyncio
