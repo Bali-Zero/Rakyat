@@ -90,7 +90,7 @@ def _user(**over: object) -> dict[str, object]:
         "id": USER_ID,
         "email": EMAIL,
         "name": "Jane Synthetic",
-        "password_hash": "hashed-pin",
+        "password_hash": "hashed-pin",  # pragma: allowlist secret - invented value
         "role": "admin",
         "status": "active",
         "metadata": None,
