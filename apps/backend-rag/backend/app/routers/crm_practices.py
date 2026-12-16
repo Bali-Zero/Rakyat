@@ -2079,6 +2079,16 @@ async def get_practice(
                     (practice.get("client_lead") or "").strip().lower(),
                 }:
                     practice.pop(PRACTICE_CLIENT_NATIONALITY_FIELD, None)
+            # Display-only. The status editor, payment ledger and bonus workflow
+            # must continue to use the recorded CRM fields.
+            from backend.services.garuda_portal.case_progress import VOA_CODES, stages_for_cases
+
+            if practice.get("practice_type_code") in VOA_CODES:
+                stages = await stages_for_cases(
+                    conn, practice["client_id"], [practice_id], staff=True
+                )
+                if practice_id in stages:
+                    practice["voa_stage"] = stages[practice_id]
             return practice
 
     except HTTPException:
@@ -5680,6 +5690,13 @@ async def upload_client_document(
                 if not (user_is_admin or team_owns_practice):
                     _deny_practice_mutation(practice_id, current_user, "Not authorized")
                 await require_visible_process(conn, practice_id, current_user)
+            elif normalize_role(current_user.get("role")) in CLIENT_ROLES:
+                from backend.services.garuda_portal.case_progress import accepts_client_file
+
+                if not await accepts_client_file(
+                    conn, req_doc["client_id"], practice_id, req_doc.get("practice_created_by")
+                ):
+                    raise HTTPException(status_code=409, detail="This case no longer accepts files")
 
         # Champion Round 2 scores uploaded_source='client': only a portal client
         # session uploading for its own practice earns it, never a staff session.

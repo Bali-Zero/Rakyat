@@ -1912,3 +1912,32 @@ async def test_notice_plain_text_keeps_values_as_written() -> None:
 
     text_body = zoho.send_email.call_args.kwargs["body"]
     assert "Zz <Client>" in text_body and "a&b.pdf" in text_body
+
+
+@pytest.mark.asyncio
+async def test_vault_stops_before_storage_when_a_voa_case_has_been_delivered() -> None:
+    from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA
+
+    service, conn = _make_service_with_fetchrow(None)
+    conn.fetchrow.side_effect = [None, {"id": 17, "created_by": CREATED_BY_GARUDA}]
+    conn.fetch.return_value = [
+        {
+            "id": 17,
+            "status": "on_process",
+            "practice_type_code": "visa_b1_voa",
+            "case_type": "issuance",
+            "stage": "delivered",
+        }
+    ]
+    service._upload_to_drive = AsyncMock()
+    with pytest.raises(ValueError, match="Practice not found or not accessible"):
+        await service.upload_document(
+            client_id=42,
+            file_content=b"%PDF-1.4 synthetic",
+            file_name="sample.pdf",
+            document_type="passport",
+            mime_type="application/pdf",
+            practice_id=17,
+            current_user={"client_id": 42, "email": "test@example.invalid"},
+        )
+    service._upload_to_drive.assert_not_awaited()
