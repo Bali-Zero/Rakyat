@@ -356,7 +356,7 @@ Government Regulation sets minimum values for foreign purchase:
     const price = Number(values.price);
 
     // Transfer costs
-    const bphtb = price * 0.05; // Buyer transfer tax
+    const bphtb = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
     const notary = price * 0.01; // Notary fees (approx)
     const registration = 1000000; // BPN registration
 
