@@ -185,7 +185,7 @@ def _stay_details(rows: _Rows, issue: str | None) -> dict[str, str]:
     return details
 
 
-def _stay(rows: _Rows, data: bytes) -> dict[str, str]:
+def _stay(rows: _Rows, data: bytes | None) -> dict[str, str]:
     printed = None
     if rows.optional(
         "DIRECTORATE GENERAL OF IMMIGRATION|DIREKTORAT JENDERAL IMIGRASI|"
@@ -198,11 +198,19 @@ def _stay(rows: _Rows, data: bytes) -> dict[str, str]:
         # On the artwork-only edition the independent reader checks the rendered letterhead.
         name = rows.take(_WORDS)[0]
     _text(name)
-    stay = parse_stay_pdf(data, for_crm=True)
-    if not stay:
-        raise ValueError("unsupported_stay_layout")
-    kind = stay["kind"]
-    _require(printed == kind if printed else kind in {"itk", "imk"})
+    # Optical reads must have an explicit caption. Only the native reader
+    # can corroborate an artwork-only edition by its verified letterhead.
+    if data is None:
+        if not printed:
+            raise ValueError("missing_optical_title")
+        stay = None
+        kind = printed
+    else:
+        stay = parse_stay_pdf(data, for_crm=True)
+        if not stay:
+            raise ValueError("unsupported_stay_layout")
+        kind = stay["kind"]
+        _require(printed == kind if printed else kind in {"itk", "imk"})
     label = "RE-ENTRY" if kind == "imk" else "STAY"
     number = rows.field(rf"(?:{label} )?PERMIT NUMBER", _ID)
     multiple = r"MULTIPLE (?:ENTRIES|RE[- ]ENTRY) PERMIT EXPIRY"
@@ -215,7 +223,8 @@ def _stay(rows: _Rows, data: bytes) -> dict[str, str]:
     reentry = {}
     if kind == "itas":
         until = _date(expiry if combined else rows.field(multiple, _DATE)).isoformat()
-        _check(stay, reentry_expiry_date=until)
+        if stay is not None:
+            _check(stay, reentry_expiry_date=until)
         reentry["reentry_expiry_date"] = until
     index_label = r"(?:STAY|RE-ENTRY) PERMIT INDEX" if kind == "imk" else "STAY PERMIT INDEX"
     if rows.optional(index_label):
@@ -238,7 +247,10 @@ def _stay(rows: _Rows, data: bytes) -> dict[str, str]:
     )
     details = _stay_details(rows, issue)
     dates = _dates(birth, details.pop("issue_date"), expiry)
-    _check(stay, name=name, permit_number=number, passport=passport, index=index, **dates)
+    if stay is not None:
+        _check(stay, name=name, permit_number=number, passport=passport, index=index, **dates)
+    elif reentry:
+        _require(dates["issue_date"] <= reentry["reentry_expiry_date"] <= dates["expiry_date"])
     return {
         "permit_kind": kind,
         "visa_index": index,
@@ -382,6 +394,18 @@ def _native_layers(data: bytes, pages: list[str]) -> None:
                 )
 
 
+def read_scan_page(text: str) -> dict[str, str]:
+    """Apply the complete CRM grammar independently to each raster reading."""
+    rows = _Rows(text)
+    if any(re.fullmatch("E-?VISA", r) for r in rows.lines):
+        return _grant(rows, text)
+    return _stay(rows, None)
+
+
+class RasterPage(ValueError):
+    """No native text on a single page. The raster worker must prove its contents."""
+
+
 def read_pdf(data: bytes) -> dict[str, str]:
     """No partial parse, no fallback to a second interpretation of the file."""
     from pypdf import PdfReader
@@ -397,6 +421,8 @@ def read_pdf(data: bytes) -> dict[str, str]:
                 all(a.get_object().get("/Subtype") == "/Link" for a in page.get("/Annots", []))
             )
         pages = [page.extract_text(extraction_mode="layout") for page in pdf.pages]
+        if len(pages) == 1 and not pages[0].strip():
+            raise RasterPage("no_native_text")
         _require(all(0 < len(p) <= 50000 for p in pages))
         _native_layers(data, pages)
         text = pages[0]

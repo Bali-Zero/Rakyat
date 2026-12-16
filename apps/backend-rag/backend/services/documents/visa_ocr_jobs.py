@@ -23,7 +23,8 @@ from backend.services.crm.permit_authority import (
     summary_agrees,
 )
 from backend.services.crm.permit_label import catalogue_index
-from backend.services.crm.visa_reading import index_for, read_pdf
+from backend.services.crm.visa_optical import read_scan
+from backend.services.crm.visa_reading import RasterPage, index_for, read_pdf
 from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
@@ -116,7 +117,7 @@ async def extract(job: dict[str, Any]) -> dict[str, Any]:
     if (
         meta.get("id") != file_id
         or meta.get("trashed") is not False
-        or mime != "application/pdf"
+        or mime not in {"application/pdf", "image/png", "image/jpeg"}
         or not 0 < size <= MAX_UPLOAD_BYTES
     ):
         raise ValueError("unsupported_file")
@@ -137,7 +138,13 @@ async def extract(job: dict[str, Any]) -> dict[str, Any]:
     ):
         if server_digest and server_digest.lower() != computed:
             raise ValueError("download_changed")
-    fields = await asyncio.to_thread(read_pdf, data)
+    if mime == "application/pdf":
+        try:
+            fields = await asyncio.to_thread(read_pdf, data)
+        except RasterPage:
+            fields = await read_scan(data, mime)
+    else:
+        fields = await read_scan(data, mime)
     current = await drive.get_file_metadata(file_id, checksums=True)
     if any(
         meta.get(k) != current.get(k)

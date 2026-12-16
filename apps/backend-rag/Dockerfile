@@ -151,7 +151,7 @@ ARG GIT_SHA=""
 # to the same /usr/local prefix as before, so `claude` still lands on
 # /usr/local/bin/claude and nothing downstream moves.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        curl ca-certificates \
+        curl ca-certificates tesseract-ocr tesseract-ocr-eng \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/*
 
