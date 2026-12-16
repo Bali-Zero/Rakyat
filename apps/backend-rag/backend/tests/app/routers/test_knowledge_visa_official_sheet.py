@@ -153,6 +153,30 @@ def _stored(row: dict) -> dict:
     return knowledge_visa._to_response(row).model_dump(mode="json")
 
 
+# The decree's common bans (STAY, OTHER) end the restrictions of most codes; checked apart.
+_COMMON = (
+    "Must not stay in Indonesia beyond the period of the stay permit",
+    "Dilarang tinggal di wilayah Indonesia melebihi jangka waktu izin tinggalnya",
+    "Must not carry out other activities than those of this visa, unless a request to combine or "
+    "change the type of activity has been made",
+    "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian kegiatan dan "
+    "haknya, kecuali telah melakukan pengajuan rangkap jenis kegiatan atau perubahan jenis kegiatan",
+)
+
+
+def _split(restrictions: list[str]) -> tuple[list[str], list[str]]:
+    """(what is served before the decree's common bans, those bans)."""
+    head, tail = list(restrictions), []
+    while head and head[-1] in _COMMON:
+        tail.insert(0, head.pop())
+    assert len(tail) == len(set(tail)) and len(tail) <= 2
+    return head, tail
+
+
+def _pre(field: str, out: list[str]) -> list[str]:
+    return _split(out)[0] if field == "restrictions" else out
+
+
 def _served(row: dict) -> dict:
     return knowledge_visa._to_response(row, project_law=True).model_dump(mode="json")
 
@@ -250,16 +274,23 @@ def test_a_retired_row_is_served_exactly_as_stored() -> None:
     assert _served(row) == _stored(row)
 
 
+def _assert_stored_but_the_common_ban(out: dict, stored: dict) -> None:
+    """Served as stored, except the decree's common ban that ends the restrictions of any code."""
+    head, tail = _split(out["restrictions"])
+    assert head == stored["restrictions"] and len(tail) == 1
+    assert {**out, "restrictions": head} == stored
+
+
 @pytest.mark.parametrize("status", ["NOT_FOUND", "TO_VERIFY", None])
 def test_a_card_that_is_not_verified_is_served_as_stored(status) -> None:
     card = {**_row("C1")["law_card"], "status": status}
     row = _row("C1", law_card=card)
-    assert _served(row) == _stored(row)
+    _assert_stored_but_the_common_ban(_served(row), _stored(row))
 
 
 def test_a_row_without_law_columns_is_served_as_stored() -> None:
     row = _row("C1", law=False)
-    assert _served(row) == _stored(row)
+    _assert_stored_but_the_common_ban(_served(row), _stored(row))
 
 
 @pytest.mark.parametrize(
@@ -269,6 +300,7 @@ def test_a_multiple_entry_row_differs_from_stored_only_in_the_sponsor_metadata(c
     row = _row(code)
     out, stored = _served(row), _stored(row)
     out_meta, stored_meta = out.pop("metadata"), stored.pop("metadata")
+    out["restrictions"] = _split(out["restrictions"])[0]  # the decree's common bans: their own test
     pinned = set(knowledge_visa._SHEET_LIST_FIELDS.get(code, ()))  # pinned in the K1/K2 tests
     if code in knowledge_visa._SHEET_RESTRICTIONS_ADD:
         pinned.add("restrictions")
@@ -303,7 +335,7 @@ def test_the_list_fields_of_every_other_verified_code_are_the_stored_ones(code) 
     row = _row(code)
     out, stored = _served(row), _stored(row)
     for field in _LISTS:
-        assert out[field] == stored[field], field
+        assert _pre(field, out[field]) == stored[field], field
 
 
 def test_e28c_keeps_its_stored_thresholds_with_their_durations() -> None:
@@ -340,8 +372,8 @@ def test_c1_requirements_are_the_sheets_without_the_return_ticket() -> None:
 
 
 def test_c1_restrictions_are_its_two_sheet_prohibitions() -> None:
-    out = _served(_row("C1"))["restrictions"]
-    assert len(out) == 2
+    out, tail = _split(_served(_row("C1"))["restrictions"])
+    assert len(out) == 2 and len(tail) == 1
     assert "dilarang menjual" in out[0] and "Pembicara" in out[1]
     assert "Dilarang melakukan kegiatan bisnis" not in out
 
@@ -377,7 +409,8 @@ def test_c22a_requirements_name_the_special_section() -> None:
 
 def test_c22a_restrictions_and_steps() -> None:
     out = _served(_row("C22A"))
-    assert len(out["restrictions"]) == 1 and "dilarang menjual" in out["restrictions"][0]
+    restrictions, tail = _split(out["restrictions"])
+    assert len(restrictions) == 1 and "dilarang menjual" in restrictions[0] and len(tail) == 1
     assert out["process_steps"] == _PROD["C22A"]["process_steps"]  # no fee amount in any step
 
 
