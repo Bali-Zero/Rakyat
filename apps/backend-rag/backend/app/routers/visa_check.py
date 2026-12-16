@@ -27,6 +27,7 @@ from backend.app.dependencies import get_database_pool
 from backend.app.utils.logging_utils import get_logger
 from backend.services.lead_capture.source import LeadSource
 from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
+from backend.services.notifications.funnel_email.liveness import reminders_active
 from backend.services.notifications.funnel_email.scheduler import (
     ConfirmationNotSent,
     subscribe_visa_clock,
@@ -150,6 +151,7 @@ class ClockResponse(BaseModel):
     checkpoints: list[ClockCheckpointPayload]
     result_url: str
     session_jwt: str | None = None  # populated by POST, absent on GET
+    reminders_active: bool = False  # the page offers e-mail reminders only when true
 
 
 class MatchRequest(BaseModel):
@@ -274,6 +276,7 @@ async def submit_clock(
         ],
         result_url=f"/visa/clock/{saved.hash}",
         session_jwt=_issue_visa_funnel_jwt(saved.hash),
+        reminders_active=await reminders_active(db_pool),
     )
 
 
@@ -441,6 +444,7 @@ async def get_clock(
         # Same rationale as get_match: result page loads via GET, needs
         # a JWT to authenticate chat.
         session_jwt=_issue_visa_funnel_jwt(saved.hash),
+        reminders_active=await reminders_active(db_pool),
     )
 
 
