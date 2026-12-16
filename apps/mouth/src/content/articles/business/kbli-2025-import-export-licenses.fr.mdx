@@ -131,8 +131,8 @@ L’Indonésie dispose de deux principales licences d’importation, et elles **
 | **26xxx-28xxx** | Fabrication d’électronique et de machines | API-P        | Composants électroniques, pièces industrielles                     | Certification SNI, homologation Postel pour les télécommunications               |
 | **29xxx-30xxx** | Fabrication automobile                    | API-P        | Pièces automobiles, composants de véhicules                        | SNI, TKDN (exigences de contenu local)                                          |
 | **46111-46199** | Commerce de gros de produits agricoles   | API-U        | Produits agricoles importés, céréales, semences                    | Autorisation Karantina (quarantaine), permis d’importation du ministère de l’Agriculture |
-| **46410-46499** | Commerce de gros de textiles et vêtements | API-U        | Vêtements finis, tissus                                            | Attribution de quotas Permendag                                                  |
-| **46510-46599** | Commerce de gros d’électronique          | API-U        | Électronique grand public, équipements informatiques                | Certification SNI + SDPPI (Postel) requise                                      |
+| **46411-46415** | Commerce de gros de textiles et vêtements | API-U        | Vêtements finis, tissus                                            | Attribution de quotas Permendag                                                  |
+| **46511-46523** | Commerce de gros d’électronique          | API-U        | Électronique grand public, équipements informatiques                | Certification SNI + SDPPI (Postel) requise                                      |
 | **46900**       | Commerce de gros de marchandises non spécialisées | API-U        | Marchandises générales mixtes                                       | Vérifications Lartas au cas par cas                                             |
 | **47111-47199** | Commerce de détail en supermarchés/hypermarchés | API-U        | Biens de consommation importés                                     | BPOM pour les aliments/médicaments, SNI pour l’électronique                      |
 | **47911**       | Commerce électronique de détail           | API-U        | Produits importés directement                                      | Identique au commerce de détail + licence OSS de commerce électronique           |
@@ -217,8 +217,8 @@ Les **Lartas (Larangan dan Pembatasan)** sont des restrictions gouvernementales 
 **Codes KBLI concernés :**
 
 - 26xxx (Fabrication électronique)
-- 46510-46599 (Commerce de gros d’électronique)
-- 47410-47499 (Commerce de détail d’électronique)
+- 46511-46523 (Commerce de gros d’électronique)
+- 47401-47406 (Commerce de détail d’électronique)
 
 **Remarque :** L’importation de smartphones sans enregistrement IMEI entraîne le blocage de l’appareil par Postel.
 
@@ -232,8 +232,8 @@ Les **Lartas (Larangan dan Pembatasan)** sont des restrictions gouvernementales 
 **Codes KBLI concernés :**
 
 - 13xxx-14xxx (Fabrication de textiles/vêtements)
-- 46410-46499 (Commerce de gros de textiles)
-- 47510-47599 (Commerce de détail de textiles)
+- 46411-46415 (Commerce de gros de textiles)
+- 47511-47513 (Commerce de détail de textiles)
 
 #### 4. Produits chimiques et matières dangereuses
 
@@ -260,7 +260,7 @@ Les **Lartas (Larangan dan Pembatasan)** sont des restrictions gouvernementales 
 **Codes KBLI concernés :**
 
 - 21001 (Fabrication pharmaceutique)
-- 32501 (Fabrication d’instruments médicaux)
+- 32502 (Fabrication d’instruments médicaux)
 - 46460 (Commerce de gros de produits pharmaceutiques/médicaux)
 
 ## Le problème d’alignement entre KBLI et douanes
@@ -285,7 +285,7 @@ Un importateur ne peut en avoir qu’une : API-U ou API-P (Permendag 16/2025, ar
 
 Exemple : Une usine de vêtements qui exploite également une boutique de commerce électronique :
 
-- Principal : KBLI 14111 (Fabrication de vêtements d’extérieur pour hommes)
+- Principal : KBLI 14111 (Fabrication de vêtements confectionnés en textile)
 - Secondaire : KBLI 47911 (Commerce électronique de détail)
 - Résultat : Elle doit en choisir une. L’API-P couvre les tissus pour sa propre production ; l’API-U couvre les accessoires finis à revendre
 
@@ -407,7 +407,7 @@ En supposant que votre PT PMA est déjà enregistrée avec les bons codes KBLI :
 
 **Problème :** Les douanes peuvent demander comment une seule entreprise traite des catégories Lartas aussi diverses.
 
-**Correction :** Utilisez des codes KBLI spécifiques pour chaque gamme de produits (46510 pour l’électronique, 46410 pour les textiles, 46311 pour les aliments).
+**Correction :** Utilisez des codes KBLI spécifiques pour chaque gamme de produits (46521 pour les composants électroniques, 46411 pour les textiles, 46339 pour les snacks et plats préparés).
 
 ### Erreur 4 : aucun plan pour le dédouanement
 

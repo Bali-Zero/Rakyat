@@ -131,8 +131,8 @@ Indonesia memiliki dua lisensi impor utama, dan keduanya **tidak dapat saling me
 | **26xxx-28xxx** | Manufaktur Elektronik & Mesin | API-P | Komponen elektronik, suku cadang industri | Sertifikasi SNI, persetujuan tipe Postel untuk telekomunikasi |
 | **29xxx-30xxx** | Manufaktur Otomotif | API-P | Suku cadang otomotif, komponen kendaraan | SNI, TKDN (persyaratan kandungan dalam negeri) |
 | **46111-46199** | Perdagangan Besar Produk Pertanian | API-U | Produk pertanian impor, biji-bijian, benih | Persetujuan Karantina, izin impor dari Kementerian Pertanian |
-| **46410-46499** | Perdagangan Besar Tekstil & Pakaian | API-U | Pakaian jadi, kain | Alokasi kuota Permendag |
-| **46510-46599** | Perdagangan Besar Elektronik | API-U | Elektronik konsumen, peralatan TI | Sertifikasi SNI + SDPPI (Postel) diperlukan |
+| **46411-46415** | Perdagangan Besar Tekstil & Pakaian | API-U | Pakaian jadi, kain | Alokasi kuota Permendag |
+| **46511-46523** | Perdagangan Besar Elektronik | API-U | Elektronik konsumen, peralatan TI | Sertifikasi SNI + SDPPI (Postel) diperlukan |
 | **46900** | Perdagangan Besar Barang Non-Spesialisasi | API-U | Berbagai barang dagangan umum | Pemeriksaan Lartas per kasus |
 | **47111-47199** | Perdagangan Eceran di Supermarket/Hypermarket | API-U | Barang konsumen impor | BPOM untuk makanan/obat, SNI untuk elektronik |
 | **47911** | Perdagangan Eceran E-commerce | API-U | Produk impor langsung | Sama seperti ritel + lisensi perdagangan elektronik OSS |
@@ -217,8 +217,8 @@ Indonesia dahulu menawarkan **tax holiday** dan masih menawarkan **super deducti
 **Kode KBLI yang terdampak:**
 
 - 26xxx (Manufaktur elektronik)
-- 46510-46599 (Perdagangan besar elektronik)
-- 47410-47499 (Perdagangan eceran elektronik)
+- 46511-46523 (Perdagangan besar elektronik)
+- 47401-47406 (Perdagangan eceran elektronik)
 
 **Catatan:** Mengimpor ponsel pintar tanpa pendaftaran IMEI mengakibatkan perangkat diblokir oleh Postel.
 
@@ -232,8 +232,8 @@ Indonesia dahulu menawarkan **tax holiday** dan masih menawarkan **super deducti
 **Kode KBLI yang terdampak:**
 
 - 13xxx-14xxx (Manufaktur tekstil/pakaian)
-- 46410-46499 (Perdagangan besar tekstil)
-- 47510-47599 (Perdagangan eceran tekstil)
+- 46411-46415 (Perdagangan besar tekstil)
+- 47511-47513 (Perdagangan eceran tekstil)
 
 #### 4. Bahan Kimia dan Bahan Berbahaya
 
@@ -260,7 +260,7 @@ Indonesia dahulu menawarkan **tax holiday** dan masih menawarkan **super deducti
 **Kode KBLI yang terdampak:**
 
 - 21001 (Manufaktur farmasi)
-- 32501 (Manufaktur instrumen medis)
+- 32502 (Manufaktur instrumen medis)
 - 46460 (Perdagangan besar farmasi/medis)
 
 ## Masalah Kesesuaian KBLI-Bea Cukai
@@ -285,7 +285,7 @@ Importir hanya dapat memilih satu: API-U atau API-P (Permendag 16/2025, Pasal 3)
 
 Contoh: Sebuah pabrik pakaian yang juga mengoperasikan toko e-commerce:
 
-- Utama: KBLI 14111 (Industri pakaian jadi untuk pria)
+- Utama: KBLI 14111 (Industri pakaian jadi dari tekstil)
 - Sekunder: KBLI 47911 (Perdagangan eceran e-commerce)
 - Hasil: Pabrik ini harus memilih satu. API-P mencakup kain untuk produksinya sendiri; API-U mencakup aksesori jadi untuk dijual kembali
 
@@ -407,7 +407,7 @@ Dengan asumsi PT PMA Anda telah terdaftar dengan kode KBLI yang benar:
 
 **Masalah:** Bea Cukai dapat mempertanyakan bagaimana satu perusahaan menangani kategori Lartas yang sangat beragam.
 
-**Perbaikan:** Gunakan kode KBLI yang spesifik untuk setiap lini produk (46510 untuk elektronik, 46410 untuk tekstil, 46311 untuk makanan).
+**Perbaikan:** Gunakan kode KBLI yang spesifik untuk setiap lini produk (46521 untuk suku cadang elektronik, 46411 untuk tekstil, 46339 untuk makanan ringan dan makanan siap saji).
 
 ### Kesalahan 4: Tidak Ada Rencana Pengurusan Kepabeanan
 
