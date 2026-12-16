@@ -50,8 +50,8 @@ aiOptimization:
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "SoftwareApplication"
-      name: "e-Faktur Desktop"
-      sameAs: "https://efaktur.pajak.go.id"
+      name: "Coretax DJP"
+      sameAs: "https://coretaxdjp.pajak.go.id"
 faq:
   - question: "Apakah saya masih memerlukan e-Faktur Desktop atau e-Faktur Web?"
     answer: "DJP menyatakan bahwa Coretax DJP (coretaxdjp.pajak.go.id), yang digunakan sejak 1 Januari 2025, menggantikan e-Faktur dan e-Nofa, dan petunjuknya saat ini membuat faktur pajak di sana. Halaman bantuan DJP masih mencantumkan aplikasi e-Faktur Desktop versi 3.2 sebagai masih berlaku. Jika perusahaan Anda masih memakainya, tanyakan ke Kring Pajak (1500200)."
@@ -124,12 +124,12 @@ Anda dapat mendaftar sebagai PKP secara sukarela pada tingkat pendapatan apa pun
 
 2. **Ajukan aplikasi PKP** di kantor pajak tempat terdaftar (KPP) atau melalui Coretax
 
-3. **Kunjungan verifikasi kantor pajak** (1-5 hari kerja)
+3. **Kunjungan verifikasi kantor pajak**
    - Seorang petugas pajak mengunjungi tempat usaha Anda untuk memverifikasi alamat dan operasional
    - Mereka mungkin mewawancarai direktur atau orang yang bertanggung jawab
    - Mereka memverifikasi bahwa bisnis memiliki kehadiran fisik (bukan hanya kantor virtual)
 
-4. **Sertifikat PKP diterbitkan** (3-10 hari kerja setelah verifikasi)
+4. **Sertifikat PKP diterbitkan** setelah verifikasi
    - Anda menerima Surat Pengukuhan PKP (Surat Pengukuhan PKP)
    - Status PKP Anda diaktifkan dalam sistem DJP
 
@@ -243,7 +243,7 @@ Tidak semua PPN yang dibayar memenuhi syarat sebagai kredit pajak masukan:
    - Faktur di e-Faktur tetapi tidak di akuntansi (kesalahan pencatatan)
    - Faktur yang dibatalkan atau diganti yang perlu penyesuaian
 6. **Hitung PPN yang harus dibayar atau pembayaran berlebih**
-7. **Bayar PPN yang harus dibayar** melalui e-Billing sebelum akhir bulan berikutnya
+7. **Bayar PPN yang harus dibayar** dengan kode billing dari Coretax sebelum akhir bulan berikutnya
 8. **Ajukan SPT Masa PPN** melalui Coretax sebelum akhir bulan berikutnya
 
 ### Masalah Rekonsiliasi Umum
@@ -282,8 +282,7 @@ Kode ETAX di bawah ini berasal dari aplikasi e-Faktur Desktop, bukan dari Coreta
 ### Kesalahan: ETAX-20025 (NPWP Pembeli Tidak Valid)
 
 **Penyebab:** NPWP pembeli salah, tidak aktif, atau tidak terdaftar
-**Solusi:** Verifikasi NPWP pembeli langsung dengan mereka. Periksa perbedaan format 15-digit vs 16-digit NPWP (format lama vs baru Coretax). Jika pembeli tidak memiliki NPWP, gunakan kode 00.000.000.0-000.000 untuk pembeli non-NPWP.
-
+**Solusi:** Verifikasi NPWP pembeli langsung dengan mereka. Periksa perbedaan format 15-digit vs 16-digit NPWP (format lama vs baru Coretax).
 ### Kesalahan: ETAX-30005 (Sertifikat Elektronik Kadaluarsa)
 
 **Penyebab:** Sertifikat digital yang digunakan di aplikasi lama telah kedaluwarsa

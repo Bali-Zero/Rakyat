@@ -2,7 +2,7 @@
 title: "NPWP a 16 cifre vs 15 cifre per stranieri in Indonesia 2026: Guida alla migrazione"
 slug: "coretax-npwp16-vs-npwp15-foreigners"
 description: "Guida completa alla migrazione dell'NPWP a 16 cifre per gli stranieri in Indonesia. Comprendi le differenze rispetto al vecchio formato a 15 cifre, i passaggi per la migrazione e l'impatto sulla conformità fiscale della tua PT PMA."
-excerpt: "L'Indonesia è passata dall'NPWP a 15 cifre a quello a 16 cifre nel 2025. Per gli stranieri, il nuovo formato è 0 + il vecchio numero a 15 cifre. Ecco come migrare e cosa cambia."
+excerpt: "L'Indonesia è passata dall'NPWP a 15 cifre a quello a 16 cifre nel 2025. Uno straniero senza un NIK abbinato come NPWP usa 0 + il vecchio numero a 15 cifre. Ecco come migrare e cosa cambia."
 category: "tax-legal"
 tags:
   - "NPWP"
@@ -26,7 +26,7 @@ trending: false
 coverImage: "/static/news/coretax-npwp16-vs-npwp15-foreigners-v2.jpg"
 coverImageAlt: "Guida comparativa NPWP 16 cifre vs 15 cifre per stranieri Indonesia 2026"
 seoTitle: "Guida NPWP 16 cifre vs 15 cifre per stranieri 2026"
-seoDescription: "L'NPWP è passato da 15 a 16 cifre in Indonesia. Gli stranieri usano 0 + il vecchio numero. Guida completa alla migrazione, impatto su PT PMA e passaggi CoreTax."
+seoDescription: "L'NPWP è passato da 15 a 16 cifre in Indonesia. Senza un NIK abbinato come NPWP si usa 0 + il vecchio numero. Guida completa alla migrazione, impatto su PT PMA e passaggi CoreTax."
 readingTime: 11
 aiGenerated: true
 aiConfidenceScore: 0.90
@@ -76,7 +76,7 @@ La legge fiscale fa del NIK il numero fiscale di ogni persona fisica residente i
 | Lunghezza                  | 15 cifre            | 16 cifre                 |
 | Formato (visualizzazione)        | XX.XXX.XXX.X-XXX.XXX | XXXXXXXXXXXXXXXX          |
 | Per i cittadini indonesiani | Numero fiscale unico    | NIK (numero di identità nazionale)  |
-| Per gli stranieri          | Numero fiscale unico    | "0" + vecchio numero a 15 cifre |
+| Per gli stranieri          | Numero fiscale unico    | NIK se è abbinato come NPWP, altrimenti "0" + vecchio numero a 15 cifre |
 | Per le entità (PT, CV)   | Numero fiscale unico    | "0" + vecchio numero a 15 cifre |
 | Utilizzato in CoreTax         | No (deprecato)      | Sì (obbligatorio)            |
 | Utilizzato in e-Faktur        | Solo legacy          | Obbligatorio per le nuove fatture |
@@ -107,7 +107,7 @@ Le prime due cifre indicavano il tipo di contribuente:
 
 Per i cittadini stranieri (WNA - Warga Negara Asing), la migrazione è semplice:
 
-**Il tuo nuovo NPWP a 16 cifre = "0" + il tuo vecchio NPWP a 15 cifre (senza punti e trattini)**
+**Senza un NIK abbinato come NPWP, il tuo nuovo NPWP a 16 cifre = "0" + il tuo vecchio NPWP a 15 cifre (senza punti e trattini)**
 
 **Esempio:**
 
@@ -238,7 +238,6 @@ Il tuo NPWP è registrato in un KPP a Jakarta, ma ora vivi a Bali.
 - Puoi visitare qualsiasi KPP per domande relative all'NPWP
 - Tuttavia, un cambio ufficiale di indirizzo potrebbe richiedere il tuo KPP registrato
 - Considera di presentare una richiesta di trasferimento KPP (mutasi) alla tua attuale ubicazione
-- Il processo di trasferimento richiede circa 5-10 giorni lavorativi
 
 ### Problema 4: Doppio NPWP (personale e aziendale)
 
@@ -273,7 +272,7 @@ Tutte le dichiarazioni fiscali mensili e annuali utilizzano ora il NPWP aziendal
 Per la dichiarazione PPh 21, hai bisogno del NPWP a 16 cifre (o del NIK) di ogni dipendente. Questo significa:
 
 - Dipendenti indonesiani: Utilizza il loro NIK
-- Dipendenti stranieri: Utilizza "0" + il loro NPWP a 15 cifre
+- Dipendenti stranieri: usa il loro NIK se è abbinato come NPWP, altrimenti "0" + il loro NPWP a 15 cifre
 - Dipendenti senza NPWP: Utilizza il loro NIK (indonesiano) o il numero di passaporto (straniero) come identificatore temporaneo, ma nota che il tasso di ritenuta più alto (20% di sovrattassa) si applica comunque a coloro che non hanno un NPWP valido
 
 ### Comunicazione con fornitori e clienti
@@ -289,17 +288,6 @@ La tua PT PMA deve comunicare il nuovo NPWP a 16 cifre a tutti i partner commerc
 > Vecchio NPWP (15 cifre): [XX.XXX.XXX.X-XXX.XXX]
 >
 > Tutti gli altri dettagli aziendali rimangono invariati.
-
-## Cronologia della transizione
-
-| Data          | Milestone                                           |
-| ------------- | --------------------------------------------------- |
-| Ottobre 2022  | Emissione del PMK 112/2022 - Annunciata la migrazione NPWP      |
-| Gennaio 2024  | Accettato entrambi i formati (15 e 16 cifre)         |
-| Gennaio 2025  | Lancio di CoreTax - Richiesto il formato a 16 cifre per il nuovo sistema |
-| Luglio 2025     | Non accettato il formato a 15 cifre per e-Faktur       |
-| Dicembre 2025 | Scadenza della migrazione per tutti i contribuenti           |
-| Dal 2026 in poi  | Il formato a 16 cifre è l'unico valido              |
 
 <InfoCard variant="tip" title="Bloccato nel passaggio del NPWP?">
 

@@ -49,8 +49,8 @@ aiOptimization:
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "SoftwareApplication"
-      name: "e-Faktur Desktop"
-      sameAs: "https://efaktur.pajak.go.id"
+      name: "Coretax DJP"
+      sameAs: "https://coretaxdjp.pajak.go.id"
 faq:
   - question: "Do I still need e-Faktur Desktop or e-Faktur Web?"
     answer: "The DJP says that Coretax DJP (coretaxdjp.pajak.go.id), in use since 1 January 2025, replaces e-Faktur and e-Nofa, and its current instructions make the VAT invoice there. Its help pages still list the e-Faktur Desktop application, version 3.2, as in force. If your company still uses it, check with Kring Pajak (1500200)."
@@ -122,12 +122,12 @@ You can register as PKP voluntarily at any revenue level. This is beneficial whe
 
 2. **Submit PKP application** at your registered tax office (KPP) or via Coretax
 
-3. **Tax office verification visit** (1-5 working days)
+3. **Tax office verification visit**
    - A tax officer visits your business premises to verify the address and operations
    - They may interview the director or responsible person
    - They verify that the business has physical presence (not just a virtual office)
 
-4. **PKP certificate issued** (3-10 working days after verification)
+4. **PKP certificate issued**, after the verification
    - You receive the Surat Pengukuhan PKP (PKP Confirmation Letter)
    - Your PKP status is activated in the DJP system
 
@@ -241,7 +241,7 @@ Not all PPN paid qualifies as creditable input tax:
    - Invoices in e-Faktur but not in accounting (recording errors)
    - Cancelled or replaced invoices that need adjustment
 6. **Calculate PPN payable or overpayment**
-7. **Pay PPN payable** via e-Billing by end of the following month
+7. **Pay PPN payable** with a billing code from Coretax by end of the following month
 8. **File SPT Masa PPN** in Coretax by end of the following month
 
 ### Common Reconciliation Issues
@@ -280,8 +280,7 @@ The ETAX codes below belong to the e-Faktur Desktop application, not to Coretax.
 ### Error: ETAX-20025 (NPWP Pembeli Tidak Valid)
 
 **Cause:** Buyer's NPWP is incorrect, inactive, or not registered
-**Solution:** Verify the buyer's NPWP with them directly. Check for 15-digit vs 16-digit NPWP format differences (legacy vs new Coretax format). If the buyer does not have NPWP, use code 00.000.000.0-000.000 for non-NPWP buyers.
-
+**Solution:** Verify the buyer's NPWP with them directly. Check for 15-digit vs 16-digit NPWP format differences (legacy vs new Coretax format).
 ### Error: ETAX-30005 (Sertifikat Elektronik Kadaluarsa)
 
 **Cause:** The digital certificate used in the old application has expired

@@ -2,7 +2,7 @@
 title: "NPWP 16-Digit vs 15-Digit untuk Orang Asing di Indonesia 2026: Panduan Migrasi"
 slug: "coretax-npwp16-vs-npwp15-foreigners"
 description: "Panduan lengkap migrasi NPWP 16-digit bagi orang asing di Indonesia. Pahami perbedaan dari format 15-digit lama, langkah migrasi, dan dampaknya pada kepatuhan pajak PT PMA Anda."
-excerpt: "Indonesia bermigrasi dari NPWP 15-digit ke 16-digit pada tahun 2025. Untuk orang asing, format barunya adalah 0 + nomor 15-digit lama. Inilah cara bermigrasi dan apa yang berubah."
+excerpt: "Indonesia bermigrasi dari NPWP 15-digit ke 16-digit pada tahun 2025. Orang asing yang NIK-nya belum dipadankan sebagai NPWP memakai 0 + nomor 15-digit lama. Inilah cara bermigrasi dan apa yang berubah."
 category: "tax-legal"
 tags:
   - "NPWP"
@@ -26,7 +26,7 @@ trending: false
 coverImage: "/static/news/coretax-npwp16-vs-npwp15-foreigners-v2.jpg"
 coverImageAlt: "Panduan perbandingan NPWP 16 digit vs 15 digit untuk orang asing Indonesia 2026"
 seoTitle: "Panduan NPWP 16-Digit vs 15-Digit untuk Orang Asing 2026"
-seoDescription: "NPWP bermigrasi dari 15 ke 16 digit di Indonesia. Orang asing menggunakan 0 + nomor lama. Panduan migrasi lengkap, dampak pada PT PMA, dan langkah CoreTax."
+seoDescription: "NPWP bermigrasi dari 15 ke 16 digit di Indonesia. Jika NIK belum dipadankan sebagai NPWP, gunakan 0 + nomor lama. Panduan migrasi lengkap, dampak pada PT PMA, dan langkah CoreTax."
 readingTime: 11
 aiGenerated: true
 aiConfidenceScore: 0.90
@@ -76,7 +76,7 @@ Undang-undang pajak menjadikan NIK sebagai nomor pajak setiap orang pribadi yang
 | Panjang                   | 15 digit             | 16 digit                   |
 | Format (tampilan)         | XX.XXX.XXX.X-XXX.XXX | XXXXXXXXXXXXXXXX           |
 | Untuk warga Indonesia     | Nomor pajak unik     | NIK (nomor identitas nasional) |
-| Untuk warga asing         | Nomor pajak unik     | "0" + nomor 15 digit lama  |
+| Untuk warga asing         | Nomor pajak unik     | NIK jika sudah dipadankan sebagai NPWP, jika belum "0" + nomor 15 digit lama |
 | Untuk entitas (PT, CV)    | Nomor pajak unik     | "0" + nomor 15 digit lama  |
 | Digunakan di CoreTax      | Tidak (dihentikan)   | Ya (wajib)                 |
 | Digunakan di e-Faktur     | Hanya legacy         | Wajib untuk faktur baru    |
@@ -107,7 +107,7 @@ Dua digit pertama menunjukkan jenis wajib pajak:
 
 Bagi warga asing (WNA - Warga Negara Asing), migrasi ini sederhana:
 
-**NPWP 16 digit baru Anda = "0" + NPWP 15 digit lama Anda (tanpa titik dan strip)**
+**Jika NIK belum dipadankan sebagai NPWP, NPWP 16 digit baru Anda = "0" + NPWP 15 digit lama Anda (tanpa titik dan strip)**
 
 **Contoh:**
 
@@ -238,7 +238,6 @@ NPWP Anda terdaftar di KPP di Jakarta, tetapi Anda sekarang tinggal di Bali.
 - Anda dapat mengunjungi KPP mana pun untuk pertanyaan terkait NPWP
 - Namun, perubahan alamat secara resmi mungkin memerlukan KPP terdaftar Anda
 - Pertimbangkan untuk mengajukan transfer KPP (mutasi) ke lokasi Anda saat ini
-- Proses transfer memakan waktu sekitar 5-10 hari kerja
 
 ### Masalah 4: NPWP Ganda (Pribadi dan Perusahaan)
 
@@ -273,7 +272,7 @@ Semua pelaporan pajak bulanan dan tahunan sekarang menggunakan NPWP perusahaan 1
 Untuk pelaporan PPh 21, Anda membutuhkan NPWP 16 digit (atau NIK) setiap karyawan. Ini berarti:
 
 - Karyawan Indonesia: Gunakan NIK mereka
-- Karyawan asing: Gunakan "0" + NPWP 15 digit mereka
+- Karyawan asing: Gunakan NIK mereka jika sudah dipadankan sebagai NPWP, jika belum "0" + NPWP 15 digit mereka
 - Karyawan tanpa NPWP: Gunakan NIK (Indonesia) atau nomor paspor (asing) sebagai identifikasi sementara, tetapi perhatikan bahwa tarif pemotongan yang lebih tinggi (20% denda) tetap berlaku untuk mereka yang tidak memiliki NPWP yang valid
 
 ### Komunikasi dengan Vendor dan Klien
@@ -289,17 +288,6 @@ PT PMA Anda harus mengkomunikasikan NPWP 16 digit baru ke semua mitra bisnis. Te
 > NPWP Lama (15 digit): [XX.XXX.XXX.X-XXX.XXX]
 >
 > Semua detail perusahaan lainnya tetap tidak berubah.
-
-## Jadwal Transisi
-
-| Tanggal         | Tenggat Waktu                                           |
-| --------------- | -------------------------------------------------------- |
-| Oktober 2022    | PMK 112/2022 dikeluarkan - Migrasi NPWP diumumkan       |
-| Januari 2024    | Format ganda diterima (15 dan 16 digit)                  |
-| Januari 2025    | CoreTax diluncurkan - 16 digit diperlukan untuk sistem baru |
-| Juli 2025       | NPWP 15 digit tidak lagi diterima untuk e-Faktur         |
-| Desember 2025   | Tenggat waktu migrasi penuh untuk semua wajib pajak      |
-| 2026 ke depan   | NPWP 16 digit adalah format yang sah satu-satunya        |
 
 <InfoCard variant="tip" title="Terhambat saat beralih NPWP?">
 

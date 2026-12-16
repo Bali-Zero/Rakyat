@@ -50,8 +50,8 @@ aiOptimization:
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "SoftwareApplication"
-      name: "e-Faktur Desktop"
-      sameAs: "https://efaktur.pajak.go.id"
+      name: "Coretax DJP"
+      sameAs: "https://coretaxdjp.pajak.go.id"
 faq:
   - question: "Servono ancora e-Faktur Desktop o e-Faktur Web?"
     answer: "Il DJP dice che Coretax DJP (coretaxdjp.pajak.go.id), in uso dal 1° gennaio 2025, sostituisce e-Faktur ed e-Nofa, e le sue istruzioni attuali fanno la fattura IVA lì. Le sue pagine di aiuto indicano ancora in vigore l'applicazione e-Faktur Desktop, versione 3.2. Se la tua società la usa ancora, chiedi a Kring Pajak (1500200)."
@@ -124,12 +124,12 @@ Puoi registrarti come PKP in modo volontario a qualsiasi livello di ricavo. Ques
 
 2. **Presentare la domanda PKP** presso l'ufficio fiscale registrato (KPP) o tramite Coretax
 
-3. **Visita di verifica dell'ufficio fiscale** (1-5 giorni lavorativi)
+3. **Visita di verifica dell'ufficio fiscale**
    - Un ufficiale fiscale visita i locali aziendali per verificare l'indirizzo e le operazioni
    - Potrebbe intervistare il direttore o la persona responsabile
    - Verifica che l'azienda abbia una presenza fisica (non solo un ufficio virtuale)
 
-4. **Emissione del certificato PKP** (3-10 giorni lavorativi dopo la verifica)
+4. **Emissione del certificato PKP**, dopo la verifica
    - Ricevi la Surat Pengukuhan PKP (Lettera di Conferma PKP)
    - Lo status PKP viene attivato nel sistema DJP
 
@@ -243,7 +243,7 @@ Non tutte le IVA pagate qualificano come IVA di entrata accreditabile:
    - Fatture in e-Faktur ma non nei registri contabili (errori di registrazione)
    - Fatture annullate o sostituite che richiedono aggiustamenti
 6. **Calcola l'IVA da pagare o il sovrappagamento**
-7. **Paga l'IVA da pagare** tramite e-Billing entro la fine del mese successivo
+7. **Paga l'IVA da pagare** con un codice billing di Coretax entro la fine del mese successivo
 8. **Dichiara l'SPT Masa PPN** tramite Coretax entro la fine del mese successivo
 
 ### Problemi comuni di conciliazione
@@ -282,8 +282,7 @@ I codici ETAX qui sotto appartengono all'applicazione e-Faktur Desktop, non a Co
 ### Errore: ETAX-20025 (NPWP Pembeli Tidak Valid)
 
 **Causa:** Il NPWP del cliente è errato, inattivo o non registrato
-**Soluzione:** Verifica il NPWP del cliente direttamente con loro. Controlla le differenze tra il formato a 15 e 16 cifre del NPWP (formato legacy vs nuovo Coretax). Se il cliente non ha NPWP, utilizza il codice 00.000.000.0-000.000 per acquirenti non NPWP.
-
+**Soluzione:** Verifica il NPWP del cliente direttamente con loro. Controlla le differenze tra il formato a 15 e 16 cifre del NPWP (formato legacy vs nuovo Coretax).
 ### Errore: ETAX-30005 (Sertifikat Elektronik Kadaluarsa)
 
 **Causa:** Il certificato digitale usato nella vecchia applicazione è scaduto
