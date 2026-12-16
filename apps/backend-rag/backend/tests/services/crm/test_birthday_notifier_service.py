@@ -61,7 +61,7 @@ def test_build_email_content_uses_subject_prefix_and_fallback_note() -> None:
 
 
 @pytest.mark.asyncio
-async def test_send_birthday_email_falls_back_to_zoho_when_brevo_fails(
+async def test_send_birthday_email_falls_back_to_zoho_when_brevo_is_unreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class BrokenAsyncClient:
@@ -75,7 +75,7 @@ async def test_send_birthday_email_falls_back_to_zoho_when_brevo_fails(
             return None
 
         async def post(self, *args, **kwargs) -> object:
-            raise RuntimeError("brevo down")
+            raise birthday_module.httpx.ConnectError("brevo down")
 
     class FakeEmailService:
         def __init__(self) -> None:
@@ -107,6 +107,14 @@ async def test_run_birthday_notifications_counts_successes_and_failures(
     )
     results = iter([True, False])
     service.send_birthday_email = lambda client: _async_value(next(results))
+    claims = iter([11, 12])
+    settled: list[tuple[int, bool]] = []
+    service._claim_greeting = lambda client: _async_value(next(claims))
+
+    async def settle(claim_id: int, success: bool) -> None:
+        settled.append((claim_id, success))
+
+    service._settle_claim = settle
 
     async def no_sleep(seconds: float) -> None:
         return None
@@ -118,6 +126,7 @@ async def test_run_birthday_notifications_counts_successes_and_failures(
     assert stats["birthdays_found"] == 2
     assert stats["sent"] == 1
     assert stats["failed"] == 1
+    assert settled == [(11, True), (12, False)]
 
 
 @pytest.mark.asyncio
