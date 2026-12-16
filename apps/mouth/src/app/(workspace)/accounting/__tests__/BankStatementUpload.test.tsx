@@ -530,6 +530,51 @@ describe("BankStatementUpload", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    { top: -16, covered: false, count: 1 },
+    { top: 20, covered: true, count: 1 },
+    { top: window.innerHeight - 12, covered: false, count: 1 },
+    { top: 120, covered: false, count: 0 },
+  ])("reveals an obscured upload error once (top=$top, covered=$covered)", async ({
+    top,
+    covered,
+    count,
+  }) => {
+    const paragraph = HTMLParagraphElement.prototype;
+    const rect = vi.spyOn(paragraph, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(20, top, 270, 80));
+    const scroll = vi.fn();
+    const oldScroll = Object.getOwnPropertyDescriptor(paragraph, "scrollIntoView");
+    const oldHit = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(paragraph, "scrollIntoView", { configurable: true, value: scroll });
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: (_x: number, y: number) =>
+        covered && y < 48 ? document.body : document.querySelector('[role="alert"]'),
+    });
+    try {
+      preview.mockResolvedValueOnce(previewFixture());
+      doImport.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const { rerender } = render(<BankStatementUpload onImported={vi.fn()} />);
+      choose(csv());
+      fireEvent.click(await screen.findByRole("button", { name: /Import 3/ }));
+      const alert = await screen.findByRole("alert");
+      rerender(<BankStatementUpload onImported={vi.fn()} />);
+      expect(scroll).toHaveBeenCalledTimes(count);
+      if (count) {
+        expect(scroll.mock.contexts[0]).toBe(alert);
+        expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
+      }
+      expect(doImport).toHaveBeenCalledTimes(1);
+    } finally {
+      rect.mockRestore();
+      if (oldScroll) Object.defineProperty(paragraph, "scrollIntoView", oldScroll);
+      else Reflect.deleteProperty(paragraph, "scrollIntoView");
+      if (oldHit) Object.defineProperty(document, "elementFromPoint", oldHit);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+  });
+
   it("U4: an import error shows a plain sentence and allows choosing a file again", async () => {
     preview.mockResolvedValue(previewFixture());
     doImport.mockRejectedValue(new Error("bank statement could not be stored"));
