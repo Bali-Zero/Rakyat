@@ -392,17 +392,22 @@ def _score_row(query: _PreparedQuery, profile: _RowProfile, keywords: Any) -> in
     return len(matched)
 
 
-def _asked_as(query: _PreparedQuery, shown: str, keywords: Any) -> list[str]:
-    """The curated words that answered this query and are not in the name ``shown``: ours, never the client's."""
+def _met(query: _PreparedQuery, keywords: Any) -> list[tuple[str, ...]]:
+    """The curated keywords of a row that answer this query, each as its words: ours, never the client's."""
     if query.whole_query or not isinstance(keywords, list):
         return []
+    phrases = dict.fromkeys(_keyword_phrases(tuple(str(k) for k in keywords)))
+    return [
+        phrase
+        for phrase in phrases
+        if (query.keyword_terms(phrase[0]) if len(phrase) == 1 else query.phrase_credit(phrase))
+    ]
+
+
+def _asked_as(met: list[tuple[str, ...]], shown: str) -> list[str]:
+    """Those of them that the name ``shown`` does not hold, without the ones that are inside a longer one."""
     shown_words = set(_words(shown))
-    found = []
-    for keyword in dict.fromkeys(str(k) for k in keywords):
-        phrase = tuple(_words(keyword))
-        credit = query.keyword_terms(phrase[0]) if len(phrase) == 1 else query.phrase_credit(phrase)
-        if credit and not shown_words.issuperset(phrase):
-            found.append(keyword)
+    found = [" ".join(phrase) for phrase in met if not shown_words.issuperset(phrase)]
     return [w for w in found if not any(w != other and w in other for other in found)]
 
 
@@ -850,7 +855,7 @@ class PricingService:
             )
             candidates.append(
                 (category_name, False, service_name, service_data, profile,
-                 [*(service_data.get("keywords") or []), *words_for(service_name)])
+                 [*(service_data.get("keywords") or []), *words_for(service_name, query_tokens)])
             )  # fmt: skip
 
         for category_name, category_services in services.items():
@@ -907,7 +912,7 @@ class PricingService:
         # then score every row with it.
         vocabulary = _Vocabulary(w for *_head, profile, _kw in candidates for w in profile.word_set)
         prepared = _PreparedQuery(clean_keywords, query_tokens, whole_query, vocabulary)
-        matched: dict[str, list[tuple[int, str, dict[str, Any]]]] = {}
+        matched: dict[str, list[tuple[tuple[int, bool], str, dict[str, Any]]]] = {}
         for category_name, is_list_row, service_name, payload, profile, keywords in candidates:
             match_count = _score_row(prepared, profile, keywords)
             if match_count <= 0:
@@ -915,24 +920,26 @@ class PricingService:
             if is_list_row:
                 results.setdefault(category_name, []).append((match_count, payload))
             else:
-                asked_as = _asked_as(prepared, searchable_name(service_name, payload), keywords)
-                if asked_as:
+                met = _met(prepared, keywords)
+                if asked_as := _asked_as(met, searchable_name(service_name, payload)):
                     payload = {**payload, "asked_as": asked_as}
-                matched.setdefault(category_name, []).append((match_count, service_name, payload))
+                rank = (match_count, bool(met))
+                matched.setdefault(category_name, []).append((rank, service_name, payload))
 
         # Two sub-blocks can hold a row under one name: the monthly tax tiers exist as basic
         # and as bundled. Keyed by the bare name, the second replaced the first and only one
         # price came back. Rows that share a name are returned under the qualified key that
         # get_service_by_key reads; every other row keeps its bare name.
-        # The rows that answer more of the question come first, and so do their categories: what
-        # reads the result from the top, or only its first part, then reads the right service.
+        # The rows that match more words of the question come first, then those that one of our
+        # phrases found, and so do their categories: what reads the result from the top, or only
+        # its first part, then reads the right service. ``sorted`` keeps the order of the list.
         for category_name, rows in sorted(
-            matched.items(), key=lambda item: -max(score for score, *_row in item[1])
+            matched.items(), key=lambda item: max(rank for rank, *_row in item[1]), reverse=True
         ):
-            names = [name for _score, name, _payload in rows]
+            names = [name for _rank, name, _payload in rows]
             results[category_name] = {
                 (_qualified_key(name, payload) if names.count(name) > 1 else name): payload
-                for _score, name, payload in sorted(rows, key=lambda row: -row[0])
+                for _rank, name, payload in sorted(rows, key=lambda row: row[0], reverse=True)
             }
 
         # For list results, sort by match_count descending, keep top results

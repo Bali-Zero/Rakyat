@@ -5,10 +5,13 @@ and "police clearance" found the right row but the judge of the sources, who rea
 """
 
 import copy
+import hashlib
+import json
 
 import pytest
 
 from backend.services.pricing import pricing_service as pricing
+from backend.services.pricing import search_words
 from backend.services.pricing.search_words import SEARCH_WORDS, words_for
 from backend.services.rag.agentic import wa_package_builder as builder
 from backend.services.rag.agentic.reasoning_utils import calculate_evidence_score
@@ -23,6 +26,11 @@ ASKED = {
     "biaya bikin perusahaan di Bali": ("New Company (PT PMA)",),
     "how much to set up a company": ("New Company (PT PMA)",),
     "berapa biaya ganti direktur?": ("Akta Perubahan (Revision Company)",),
+    "biaya ganti direktur PT PMA": ("Akta Perubahan (Revision Company)",),
+    "how much to open a PT PMA?": ("New Company (PT PMA)",),
+    "biaya likuidasi PT PMA": ("Close PMA Company", "Dissolving Company"),
+    "berapa harga KITAS investor untuk PT PMA?": ("Investor KITAS 2 Years (Altus/Onshore)",),
+    "extend KITAS price": ("Working KITAS (Extend)", "Investor KITAS 2 Years (Extend)"),
     "biaya pindah alamat di KITAS": ("Mutation Address", "Mutation Address 2 Kanim"),
     "biaya ganti paspor di KITAS": ("Mutation Passport",),
     "harga ganti paspor": ("Passport 5 Years", "Passport 10 Years"),
@@ -44,12 +52,14 @@ ASKED = {
     "harga perpanjangan kitas istri": ("Spouse 1 Year (Extend)", "Spouse 2 Years (Extend)"),
     "harga perpanjang KITAS saya": ("Working KITAS (Extend)", "Investor KITAS 2 Years (Extend)"),
     "biaya lapor pajak bulanan": ("monthly_tax_basic::Tier 0-50",),
-    "biaya lapor pajak tahunan": ("Annual Tax Company", "Annual Tax Personal"),
+    "harga paspor elektronik": ("Electronic Passport 5 Years", "Electronic Passport 10 Years"),
+    "berapa biaya paspor elektronik 10 tahun?": ("Electronic Passport 10 Years",),
+    "biaya perpanjang paspor elektronik": ("Electronic Passport 5 Years",),
+    "SPT tahunan pribadi berapa?": ("Annual Tax Personal", "Annual Tax Personal (additional)"),
+    "biaya SPT tahunan badan": ("Annual Tax Company",),
     "biaya SPT tahunan": ("Annual Tax Company", "Annual Tax Personal"),
     "harga surat kelakuan baik": ("SKCK",),
     "how much is a police clearance": ("SKCK",),
-    "biaya surat domisili": ("Domicilie Letter",),
-    "berapa biaya bikin SIM?": ("Driving License",),
     "harga sertifikat halal": ("Halal Certificate",),
 }
 # none of this is our business, or the list has no row for it: our words must not lead to a row. The first lines share a
@@ -63,6 +73,11 @@ NOT_OURS = (
     "harga merek dagang", "trademark price", "biaya izin restoran", "biaya PBG", "harga penerjemah tersumpah",
     "apostille cost", "biaya menikah di Bali", "biaya akta nikah", "biaya surat kuasa", "price wedding planner",
     "biaya buka rekening bank", "harga sewa kantor", "biaya perjanjian sewa",
+    "biaya pembuatan SIM internasional", "biaya mutasi alamat STNK", "biaya pajak tahunan mobil",
+    "biaya pajak kendaraan", "biaya surat domisili perusahaan", "berapa biaya pendirian PT perorangan?",
+    "biaya bikin PT lokal", "harga tutup PT perorangan", "how much to open a company bank account?",
+    "how much to register a company trademark?", "close the company bank account price",
+    "how much is a police clearance from Australia?",
 )  # fmt: skip
 # what a phrase must name, by the category of the rows it finds: one word alone never says which service is meant
 OBJECTS = {
@@ -80,17 +95,7 @@ OBJECTS = {
         "halal",
     },
     "consultant_services": {"pt", "perusahaan", "company"},
-    "other_process": {
-        "paspor",
-        "kitas",
-        "kitap",
-        "alamat",
-        "surat",
-        "police",
-        "domicile",
-        "driving",
-        "sim",
-    },
+    "other_process": {"paspor", "kitas", "kitap", "surat", "police"},
     "tax_accounting": {"pajak", "spt", "tax"},
 }
 
@@ -144,9 +149,13 @@ def test_the_question_that_was_refused_now_passes_with_the_word_that_found_the_r
 
 def test_a_row_that_shows_its_key_shows_the_word_too():
     (line,) = [
-        row for row in _sealed("biaya pajak bulanan").splitlines() if "basic::Tier 0-50" in row
+        row
+        for row in _sealed("biaya lapor pajak bulanan").splitlines()
+        if "basic::Tier 0-50" in row
     ]
-    assert "(also listed as: monthly_tax_basic::Tier 0-50) (asked as: pajak bulanan): " in line
+    assert (
+        "(also listed as: monthly_tax_basic::Tier 0-50) (asked as: lapor pajak bulanan): " in line
+    )
 
 
 @pytest.mark.parametrize("question", NOT_OURS)
@@ -162,6 +171,13 @@ def test_every_phrase_names_the_service_with_its_object(service):
             assert len(words) > 1, phrase
             for key in keys:
                 assert words & OBJECTS[category[key]], (phrase, key)
+
+
+def test_the_table_is_the_one_that_was_read():
+    """No rule can tell "pajak kendaraan" from "pajak tahunan perusahaan" (found by the first reviewer): a person reads
+    each phrase against its rows, and against what else clients ask with the same words. Then this value changes."""
+    table = json.dumps([SEARCH_WORDS, {k: sorted(v) for k, v in search_words._UNLESS.items()}])
+    assert hashlib.sha256(table.encode()).hexdigest()[:16] == "11fdaa09587d8f50"
 
 
 def test_every_row_that_has_words_is_in_the_list_and_can_be_shown(service):
@@ -192,9 +208,10 @@ def test_the_row_carries_our_words_and_never_the_words_of_the_client(service):
     assert carried == ["tutup perusahaan"] * 2 and ours.issuperset(carried)
 
 
-def test_a_word_that_is_in_the_name_is_not_repeated(service):
-    rows = dict(_rows(service, "price of the halal certificate"))
-    assert "asked_as" not in rows["Halal Certificate"]
+def test_a_phrase_that_is_in_the_name_is_not_repeated(service):
+    rows = dict(_rows(service, "extend KITAS price"))
+    assert "asked_as" not in rows["Working KITAS (Extend)"]
+    assert "asked_as" in dict(_rows(service, "perpanjang KITAS harga"))["Working KITAS (Extend)"]
 
 
 def test_the_list_itself_is_not_changed(service):
