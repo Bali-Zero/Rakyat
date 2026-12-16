@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 // a cancellation, 7 days to leave. Art. 144(6): after an exit permit, 7 days.
 // Arts. 86A and 94A (added by 11/2024): a transition stay permit of up to 60
 // days, asked at the latest 3 days before the permit ends. No rule gives a
-// "grace period" of 30 or 60 days.
+// "grace period" of 30 or 60 days. A phrase guard: it reads sentences that use
+// the words "grace period"; it cannot judge the same promise in other words.
 const articlesDir =
   process.env.ARTICLES_TEST_DIR ?? path.join(__dirname, "articles");
 const CUTOFF = "2026-12-16";
