@@ -295,3 +295,60 @@ async def test_the_drive_client_does_not_probe_the_client_folders() -> None:
     with patch(target) as service:
         bl._default_client()
     service.assert_called_once_with(validate_folders=False)
+
+
+async def test_cancelling_while_the_close_blocks_ends_the_task_as_cancelled() -> None:
+    conn = Conn(lock=False)
+    conn.close_hangs = True
+    measurer, _ = make(conn)
+    task = asyncio.create_task(
+        measurer.measure()
+    )  # no wait_for around it: a swallowed cancel shows
+    for _ in range(400):
+        if conn.closed:
+            break
+        await asyncio.sleep(0.005)
+    assert conn.closed  # inside the blocked close
+    task.cancel()
+    done, _pending = await asyncio.wait({task}, timeout=2)
+    assert done and task.cancelled()
+    assert conn.terminated
+
+
+async def test_an_abandoned_walk_that_fails_later_leaves_no_error_text(
+    monkeypatch: Any, caplog: Any
+) -> None:
+    import gc
+
+    monkeypatch.setattr(bl, "PING_SECONDS", 0.01)
+    handled: list[str] = []
+    loop = asyncio.get_running_loop()
+    loop.set_exception_handler(lambda _l, ctx: handled.append(repr(ctx)))
+    gate, conn = threading.Event(), Conn()
+    conn.dead = True
+
+    class Failing(Drive):
+        def execute(self) -> dict[str, Any]:
+            self.entered.set()
+            assert self.gate.wait(15)
+            raise RuntimeError("CANARY-marker-text")
+
+    measurer, _ = make(conn, Failing(gate))
+    try:
+        await measurer.measure()
+    except ConnectionResetError:
+        pass
+    gate.set()
+    for _ in range(600):
+        if not measurer.walking:
+            break
+        await asyncio.sleep(0.01)
+    assert not measurer.walking
+    measurer.walk_future = None  # the next measure replaces it: the abandoned future is freed
+    with caplog.at_level("DEBUG"):
+        gc.collect()
+        await asyncio.sleep(0.1)
+        gc.collect()
+    assert "CANARY-marker" not in caplog.text
+    assert not any("CANARY-marker" in h for h in handled)
+    assert not handled

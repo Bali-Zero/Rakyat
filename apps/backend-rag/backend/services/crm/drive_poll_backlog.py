@@ -213,7 +213,10 @@ def _walk(make_client: Callable[[], Any], token: str, stop: threading.Event) -> 
 async def _release(conn: Any) -> None:
     try:
         await asyncio.wait_for(conn.close(), CLOSE_SECONDS)
-    except BaseException:  # a close that hangs or fails: never keep the lock
+    except asyncio.CancelledError:
+        conn.terminate()
+        raise
+    except Exception:  # a close that hangs or fails: never keep the lock
         conn.terminate()
 
 
@@ -256,6 +259,8 @@ class BacklogMeasure:
             await conn.execute(_UPSERT_SQL, ATTEMPT_KEY, "1", await conn.fetchval("SELECT NOW()"))
             self.walk_future = self.executor.submit(_walk, self.make_client, token, stop)
             wrapped = asyncio.wrap_future(self.walk_future)
+            # An abandoned walk may fail later: read its error so the loop never logs its text.
+            wrapped.add_done_callback(lambda f: f.cancelled() or f.exception())
             while not (await asyncio.wait({wrapped}, timeout=PING_SECONDS))[0]:
                 await conn.fetchval("SELECT 1")  # a lost connection is a lost lock
             result: Backlog = wrapped.result()
