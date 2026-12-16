@@ -22,6 +22,7 @@ from backend.services.notifications.funnel_email.repository import (
     PENDING_KEY,
     EmailSubscriptionRepository,
 )
+from backend.services.notifications.funnel_email.scheduler import MAX_LATE
 
 _DSN = os.environ.get("TEST_DATABASE_URL", "postgresql://test:test@localhost:5433/test")
 ADDR = "person@example.test"
@@ -74,7 +75,7 @@ async def test_held_rows_are_never_due_until_confirmed(pool):
     await _hold(repo, "visa_clock_d30", 30)
     other = await _hold(repo, "visa_clock_d60", 60, email="other@example.test")
     assert a.next_fire_at is None and PENDING_KEY in a.payload
-    assert await repo.fetch_due() == []
+    assert await repo.fetch_due(max_late=MAX_LATE) == []
 
     assert (
         await repo.confirm_address(address_digest=_dg(ADDR), app="visa_clock") == 2
@@ -95,7 +96,7 @@ async def test_confirmed_row_becomes_due_when_its_time_comes(pool):
         "UPDATE email_subscriptions SET next_fire_at = NOW() - INTERVAL '1 minute' WHERE id = $1",
         a.id,
     )
-    assert [s.id for s in await repo.fetch_due()] == [a.id]
+    assert [s.id for s in await repo.fetch_due(max_late=MAX_LATE)] == [a.id]
 
 
 async def test_claim_is_taken_once_then_expires_and_can_be_released(pool):
