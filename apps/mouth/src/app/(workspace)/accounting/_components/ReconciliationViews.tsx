@@ -29,6 +29,7 @@ export function ReconciliationBody({
   view,
   work,
   bankDate,
+  hasPartialExport,
   done,
   doneStatus,
   doneUnavailable,
@@ -45,6 +46,7 @@ export function ReconciliationBody({
   view: CentreView;
   work: React.ReactNode;
   bankDate: BankDateState;
+  hasPartialExport?: boolean;
   done: DoneTodayResponse | null;
   doneStatus: DoneTodayStatus;
   doneUnavailable: boolean;
@@ -189,13 +191,15 @@ export function ReconciliationBody({
     <div data-testid="cc-calm" className={`${EMPTY_CARD} text-center`}>
       <CalmArt />
       <h2 className="mt-[26px] font-serif text-[26px] font-semibold leading-tight tracking-[-0.01em] text-[var(--cc-tx)]">
-        All done for today
+        {hasPartialExport ? "No uploaded transfers waiting" : "All done for today"}
       </h2>
       <p className="mt-2 text-base">
         {handled !== undefined &&
           `${handled} transfer${handled === 1 ? "" : "s"} handled. `}
         {bankDate.status === "ok" &&
-          `Bank data is in through ${ccDayDate(bankDate.date)}.`}
+          (hasPartialExport
+            ? `Includes partial exports. Latest transaction on ${ccDayDate(bankDate.date)}.`
+            : `Bank data is in through ${ccDayDate(bankDate.date)}.`)}
       </p>
       {!doneUnavailable && (
         <button

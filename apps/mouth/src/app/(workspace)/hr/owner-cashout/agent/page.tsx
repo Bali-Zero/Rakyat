@@ -372,8 +372,8 @@ function AgentMarginInner() {
                 {gaps.map((gap) => (
                   <li key={gap.company_name}>
                     {gap.data_through
-                      ? `${gap.company_name}: bank data through ${gap.data_through}`
-                      : `${gap.company_name}: no statement`}
+                      ? `${gap.company_name} · last complete statement ends ${gap.data_through}`
+                      : `${gap.company_name} · no complete statement`}
                   </li>
                 ))}
               </ul>
