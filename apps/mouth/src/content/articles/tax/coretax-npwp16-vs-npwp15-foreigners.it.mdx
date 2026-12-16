@@ -40,11 +40,11 @@ aiOptimization:
       name: "PMK 112/2022"
 faq:
   - question: "Come faccio a convertire il mio vecchio NPWP a 15 cifre in 16 cifre?"
-    answer: "Per gli stranieri, aggiungi uno 0 all'inizio del tuo vecchio NPWP a 15 cifre. Ad esempio, se il tuo vecchio NPWP era 12.345.678.9-012.345, il tuo nuovo NPWP a 16 cifre è 0123456789012345 (senza punti o trattini). I cittadini indonesiani usano invece il loro NIK a 16 cifre, e così lo straniero residente il cui NIK è abbinato come NPWP."
+    answer: "Se nessun NIK è abbinato come tuo NPWP, aggiungi uno 0 all'inizio del tuo vecchio NPWP a 15 cifre. Ad esempio, se il tuo vecchio NPWP era 12.345.678.9-012.345, il tuo nuovo NPWP a 16 cifre è 0123456789012345 (senza punti o trattini). I cittadini indonesiani usano invece il loro NIK a 16 cifre, e così lo straniero residente il cui NIK è abbinato come NPWP."
   - question: "Il vecchio NPWP a 15 cifre è ancora valido?"
     answer: "Il vecchio NPWP a 15 cifre non è più accettato per il login a CoreTax, e-Faktur o nuove dichiarazioni fiscali. Tuttavia, la tua registrazione fiscale sottostante rimane valida. Devi semplicemente usare il formato a 16 cifre d'ora in avanti."
   - question: "Devo recarmi in un ufficio delle imposte per migrare il mio NPWP?"
-    answer: "Non necessariamente. Il formato a 16 cifre viene generato automaticamente (0 + vecchio numero). Se non riesci ad accedere a CoreTax, imposta prima una nuova password o attiva l'account online: nessuna delle due cose richiede l'e-FIN. Se non basta, contatta Kring Pajak (1500200) o il KPP presso cui sei registrato."
+    answer: "Non necessariamente. Il tuo numero a 16 cifre è il NIK se è abbinato come NPWP, altrimenti 0 + il vecchio numero. Se non riesci ad accedere a CoreTax, imposta prima una nuova password o attiva l'account online: nessuna delle due cose richiede l'e-FIN. Se non basta, contatta Kring Pajak (1500200) o il KPP presso cui sei registrato."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -163,7 +163,7 @@ Il sistema OSS (Online Single Submission) per le licenze aziendali è stato aggi
 
 ### Passo 1: Determina il tuo nuovo NPWP
 
-Prendi il tuo vecchio NPWP a 15 cifre e aggiungi "0" all'inizio. Rimuovi tutti i punti e i trattini.
+Se il tuo NIK è abbinato come NPWP, il tuo numero è il NIK. Altrimenti prendi il tuo vecchio NPWP a 15 cifre, togli tutti i punti e i trattini e aggiungi "0" all'inizio.
 
 ### Passo 2: Verifica in CoreTax
 
@@ -245,7 +245,7 @@ Se sei un direttore di una PT PMA, hai due NPWPs: personale e aziendale. Entramb
 
 **Soluzione:**
 
-- NPWP personale: "0" + vecchio NPWP personale a 15 cifre
+- NPWP personale: il tuo NIK se è abbinato come NPWP, altrimenti "0" + vecchio NPWP personale a 15 cifre
 - NPWP aziendale: "0" + vecchio NPWP aziendale a 15 cifre
 - Per la società, la persona incaricata accede a CoreTax con il proprio account e seleziona l'NPWP della società dal menu a tendina
 - L'account della società non riceve un codice di firma proprio: la persona incaricata firma con il suo
@@ -299,7 +299,7 @@ L'aggiornamento dei dati NPWP e l'attivazione del tuo account CoreTax fanno part
 
 ### Come converto il mio vecchio NPWP a 15 cifre in 16 cifre?
 
-Per gli stranieri, aggiungi uno "0" all'inizio del tuo vecchio NPWP a 15 cifre. Ad esempio, se il tuo vecchio NPWP era 12.345.678.9-012.345, il tuo nuovo NPWP a 16 cifre è 0123456789012345 (senza punti o trattini). I cittadini indonesiani utilizzano il loro NIK a 16 cifre, e così lo straniero residente il cui NIK è abbinato come NPWP.
+Se nessun NIK è abbinato come tuo NPWP, aggiungi uno "0" all'inizio del tuo vecchio NPWP a 15 cifre. Ad esempio, se il tuo vecchio NPWP era 12.345.678.9-012.345, il tuo nuovo NPWP a 16 cifre è 0123456789012345 (senza punti o trattini). I cittadini indonesiani utilizzano il loro NIK a 16 cifre, e così lo straniero residente il cui NIK è abbinato come NPWP.
 
 ### Il vecchio NPWP a 15 cifre è ancora valido?
 
@@ -307,7 +307,7 @@ Il vecchio NPWP a 15 cifre non è più accettato per l'accesso a CoreTax, e-Fakt
 
 ### Devo visitare un ufficio fiscale per migrare il mio NPWP?
 
-Non necessariamente. Il formato a 16 cifre viene generato automaticamente (0 + vecchio numero). Se non riesci ad accedere a CoreTax, imposta prima una nuova password o attiva l'account online: nessuna delle due cose richiede l'e-FIN. Se non basta, contatta Kring Pajak (1500200) o il KPP presso cui sei registrato.
+Non necessariamente. Il tuo numero a 16 cifre è il NIK se è abbinato come NPWP, altrimenti 0 + il vecchio numero. Se non riesci ad accedere a CoreTax, imposta prima una nuova password o attiva l'account online: nessuna delle due cose richiede l'e-FIN. Se non basta, contatta Kring Pajak (1500200) o il KPP presso cui sei registrato.
 
 ### I miei vecchi record fiscali verranno persi dopo la migrazione?
 

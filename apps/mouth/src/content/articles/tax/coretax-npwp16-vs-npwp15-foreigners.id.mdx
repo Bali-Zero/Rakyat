@@ -40,11 +40,11 @@ aiOptimization:
       name: "PMK 112/2022"
 faq:
   - question: "Bagaimana cara mengubah NPWP 15-digit lama saya menjadi 16 digit?"
-    answer: "Untuk orang asing, tambahkan angka 0 di depan NPWP 15-digit lama Anda. Sebagai contoh, jika NPWP lama Anda adalah 12.345.678.9-012.345, maka NPWP 16-digit baru Anda adalah 0123456789012345 (tanpa titik atau garis strip). Warga negara Indonesia menggunakan NIK 16-digit mereka sebagai gantinya, begitu juga orang asing yang menjadi penduduk dan NIK-nya sudah dipadankan sebagai NPWP."
+    answer: "Jika belum ada NIK yang dipadankan sebagai NPWP Anda, tambahkan angka 0 di depan NPWP 15-digit lama Anda. Sebagai contoh, jika NPWP lama Anda adalah 12.345.678.9-012.345, maka NPWP 16-digit baru Anda adalah 0123456789012345 (tanpa titik atau garis strip). Warga negara Indonesia menggunakan NIK 16-digit mereka sebagai gantinya, begitu juga orang asing yang menjadi penduduk dan NIK-nya sudah dipadankan sebagai NPWP."
   - question: "Apakah NPWP 15-digit lama masih berlaku?"
     answer: "NPWP 15-digit lama tidak lagi diterima untuk login CoreTax, e-Faktur, atau pelaporan pajak baru. Namun, pendaftaran pajak Anda tetap valid. Anda hanya perlu menggunakan format 16-digit untuk selanjutnya."
   - question: "Apakah saya perlu mengunjungi kantor pajak untuk memigrasi NPWP saya?"
-    answer: "Tidak selalu. Format 16-digit dibuat secara otomatis (0 + nomor lama). Jika Anda tidak dapat login ke CoreTax, buat dulu kata sandi baru atau aktifkan akun Anda secara online: keduanya tidak memerlukan e-FIN. Jika tetap gagal, hubungi Kring Pajak (1500200) atau KPP terdaftar Anda."
+    answer: "Tidak selalu. Nomor 16 digit Anda adalah NIK jika sudah dipadankan sebagai NPWP, jika belum 0 + nomor lama. Jika Anda tidak dapat login ke CoreTax, buat dulu kata sandi baru atau aktifkan akun Anda secara online: keduanya tidak memerlukan e-FIN. Jika tetap gagal, hubungi Kring Pajak (1500200) atau KPP terdaftar Anda."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -163,7 +163,7 @@ Sistem OSS (Online Single Submission) untuk lisensi bisnis telah diperbarui untu
 
 ### Langkah 1: Tentukan NPWP Baru Anda
 
-Ambil NPWP lama 15 digit Anda dan tambahkan "0" di awal. Hapus semua titik dan strip.
+Jika NIK Anda sudah dipadankan sebagai NPWP, nomor Anda adalah NIK itu. Jika belum, ambil NPWP lama 15 digit Anda, hapus semua titik dan strip, lalu tambahkan "0" di awal.
 
 ### Langkah 2: Verifikasi di CoreTax
 
@@ -245,7 +245,7 @@ Jika Anda adalah direktur PT PMA, Anda memiliki dua NPWP: pribadi dan perusahaan
 
 **Solusi:**
 
-- NPWP pribadi: "0" + NPWP pribadi lama 15 digit
+- NPWP pribadi: NIK Anda jika sudah dipadankan sebagai NPWP, jika belum "0" + NPWP pribadi lama 15 digit
 - NPWP perusahaan: "0" + NPWP perusahaan lama 15 digit
 - Untuk perusahaan, penanggung jawab login ke CoreTax dengan akunnya sendiri dan memilih NPWP badan pada daftar pilihan
 - Akun badan tidak mendapat kode otorisasi sendiri: penanggung jawab menandatangani dengan kode miliknya
@@ -299,7 +299,7 @@ Memperbarui data NPWP dan mengaktifkan akun CoreTax Anda merupakan bagian dari l
 
 ### Bagaimana cara mengubah NPWP lama 15 digit saya menjadi 16 digit?
 
-Untuk warga asing, tambahkan 0 di awal NPWP lama 15 digit Anda. Misalnya, jika NPWP lama Anda adalah 12.345.678.9-012.345, NPWP 16 digit baru Anda adalah 0123456789012345 (tanpa titik atau strip). Warga Indonesia menggunakan NIK 16 digit mereka, begitu juga orang asing yang menjadi penduduk dan NIK-nya sudah dipadankan sebagai NPWP.
+Jika belum ada NIK yang dipadankan sebagai NPWP Anda, tambahkan 0 di awal NPWP lama 15 digit Anda. Misalnya, jika NPWP lama Anda adalah 12.345.678.9-012.345, NPWP 16 digit baru Anda adalah 0123456789012345 (tanpa titik atau strip). Warga Indonesia menggunakan NIK 16 digit mereka, begitu juga orang asing yang menjadi penduduk dan NIK-nya sudah dipadankan sebagai NPWP.
 
 ### Apakah NPWP lama 15 digit masih sah?
 
@@ -307,7 +307,7 @@ NPWP lama 15 digit tidak lagi diterima untuk login CoreTax, e-Faktur, atau pelap
 
 ### Apakah saya perlu mengunjungi kantor pajak untuk memigrasikan NPWP saya?
 
-Tidak selalu. Format 16 digit dihasilkan secara otomatis (0 + nomor lama). Jika Anda tidak dapat login ke CoreTax, buat dulu kata sandi baru atau aktifkan akun Anda secara online: keduanya tidak memerlukan e-FIN. Jika tetap gagal, hubungi Kring Pajak (1500200) atau KPP terdaftar Anda.
+Tidak selalu. Nomor 16 digit Anda adalah NIK jika sudah dipadankan sebagai NPWP, jika belum 0 + nomor lama. Jika Anda tidak dapat login ke CoreTax, buat dulu kata sandi baru atau aktifkan akun Anda secara online: keduanya tidak memerlukan e-FIN. Jika tetap gagal, hubungi Kring Pajak (1500200) atau KPP terdaftar Anda.
 
 ### Apakah catatan pajak lama saya akan hilang setelah migrasi?
 
