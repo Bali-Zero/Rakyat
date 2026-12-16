@@ -37,20 +37,15 @@ def _load(path: Path, name: str):
 
 @pytest.fixture(scope="module")
 def tools():
-    mp = pytest.MonkeyPatch()
-    mp.setenv("QDRANT_API_KEY", "x")  # so that importing the enrich script reads no .env
-    mp.setenv("OPENAI_API_KEY", "x")
-    try:
-        enrich = _load(ROOT / "scripts/enrich_visa_oracle_stay_rules.py", "_enrich_order_probe")
-        vm = _load(ROOT / "apps/backend-rag/scripts/visa_alias_map.py", "_alias_map_order_probe")
-    finally:
-        mp.undo()
+    enrich = _load(ROOT / "scripts/enrich_visa_oracle_stay_rules.py", "_enrich_order_probe")
+    vm = _load(ROOT / "apps/backend-rag/scripts/visa_alias_map.py", "_alias_map_order_probe")
     return enrich, vm
 
 
 CODES = ("D12", "E33", "E33E", "E33F", "E33G")
 LABEL = "Alternative names: "
-# the lines the live cards of these codes carry today (the whole old map is in test_visa_alias_map_proofs.py)
+# the lines the saved live cards of E33, E33E, E33F and E33G carry; the saved card of D12 has none: its line is the one
+# the old map would have written (the whole old map is in test_visa_alias_map_proofs.py)
 OLD_FOOTERS = {
     "D12": LABEL + "multiple entry visa, visa kunjungan beberapa kali, VKMK",
     "E33": LABEL + "second home visa, visa rumah kedua, E33 second home",

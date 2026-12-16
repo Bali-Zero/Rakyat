@@ -19,6 +19,7 @@ Run from repo root:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import logging
 import os
 import sys
@@ -30,23 +31,18 @@ import httpx
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("enrich_visa_oracle")
 
-def _load_env(key: str) -> str | None:
-    """Load a key from apps/backend-rag/.env as a fallback."""
-    env_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "apps",
-        "backend-rag",
-        ".env",
-    )
-    try:
-        with open(env_path) as fh:
-            for line in fh:
-                line = line.strip()
-                if line.startswith(f"{key}="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        return None
-    return None
+
+def _keys_module() -> Any:
+    """The shared loader of the keys (scripts/visa_oracle_keys.py), taken by path: scripts/ is no package."""
+    name = "_visa_oracle_keys"
+    if name not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "visa_oracle_keys.py")
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
 
 
 # --- Config ---
@@ -54,8 +50,8 @@ QDRANT_URL = os.environ.get(
     "QDRANT_URL",
     "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333",
 )
-QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY") or _load_env("QDRANT_API_KEY")
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY") or _load_env("OPENAI_API_KEY")
+# name -> Secret, filled by main(): importing this module (fix_visa_oracle_stay_points.py does, for RULES) reads no key
+KEYS: dict[str, Any] = {}
 COLLECTION = "visa_oracle"
 EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 dims, FROZEN per CLAUDE.md
 
@@ -960,7 +956,7 @@ async def fetch_point(client: httpx.AsyncClient, point_id: str) -> dict[str, Any
     r = await client.post(
         f"{QDRANT_URL}/collections/{COLLECTION}/points",
         json={"ids": [point_id], "with_payload": True, "with_vector": True},
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -979,7 +975,7 @@ async def find_point_id_by_code(client: httpx.AsyncClient, code: str) -> str | N
             "with_vector": False,
             "filter": {"must": [{"key": "metadata.code", "match": {"value": code}}]},
         },
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -991,7 +987,7 @@ async def embed_dense(client: httpx.AsyncClient, text: str) -> list[float]:
     r = await client.post(
         "https://api.openai.com/v1/embeddings",
         json={"model": EMBEDDING_MODEL, "input": text},
-        headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+        headers={"Authorization": f"Bearer {KEYS['OPENAI_API_KEY'].reveal()}"},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -1016,7 +1012,7 @@ async def upsert_point(
     r = await client.put(
         f"{QDRANT_URL}/collections/{COLLECTION}/points?wait=true",
         json=body,
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=60.0,
     )
     if r.status_code >= 400:
@@ -1346,7 +1342,7 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
     r = await client.put(
         f"{QDRANT_URL}/collections/{COLLECTION}/points?wait=true",
         json=body,
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=60.0,
     )
     if r.status_code >= 400:
@@ -1356,11 +1352,11 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
 
 
 async def main() -> int:
-    if not QDRANT_API_KEY:
-        logger.error("QDRANT_API_KEY missing")
-        return 1
-    if not OPENAI_API_KEY:
-        logger.error("OPENAI_API_KEY missing")
+    keys = _keys_module()
+    KEYS.update(keys.load_keys(("QDRANT_API_KEY", "OPENAI_API_KEY")))
+    lacking = keys.missing(KEYS)
+    if lacking:
+        logger.error("%s missing or not usable", ", ".join(lacking))
         return 1
 
     success = 0
