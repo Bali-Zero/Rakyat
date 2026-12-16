@@ -83,7 +83,7 @@ def _family_label(family: str) -> str:
     return code if code == label else f"{code} — {label}"
 
 
-def _family_text(text: str) -> str:
+def normalize_permit_title(text: str) -> str:
     """Normalize separators in family names only. Keep the original index tokens intact."""
     plain = re.sub(r"[\s_‐‑‒–—−-]+", " ", unicodedata.normalize("NFKC", text).casefold())
     return re.sub(r"\bijin\b", "izin", plain)
@@ -92,7 +92,7 @@ def _family_text(text: str) -> str:
 def _is_kitap(t: str) -> bool:
     return (
         "kitap" in t
-        or bool(re.search(r"\be?itap\b", t))
+        or bool(re.search(r"\be?itap(?=\b|[0-9])", t))
         or "permanent stay" in t
         or "tinggal tetap" in t
     )
@@ -101,7 +101,7 @@ def _is_kitap(t: str) -> bool:
 def _is_merp(t: str) -> bool:
     return (
         "merp" in t
-        or bool(re.search(r"\be?imk\b", t))
+        or bool(re.search(r"\be?imk(?=\b|[0-9])", t))
         or "reentry" in t
         or "re entry" in t
         or "multiple exit" in t
@@ -112,7 +112,7 @@ def _is_merp(t: str) -> bool:
 def _is_kitas(t: str) -> bool:
     return (
         "kitas" in t
-        or bool(re.search(r"\be?itas\b", t))
+        or bool(re.search(r"\be?itas(?=\b|[0-9])", t))
         or "limited stay" in t
         or "residence permit" in t
         or "tinggal terbatas" in t
@@ -126,7 +126,9 @@ def _is_itk(t: str) -> bool:
 def _is_evisa(t: str) -> bool:
     # Keep the original compact spellings, including eVisa followed by a duration.
     return (
-        "evisa" in t.replace(" ", "") or bool(re.search(r"\belectronic ?visa\b", t)) or "telex" in t
+        "evisa" in t.replace(" ", "")
+        or bool(re.search(r"\belectronic ?visa(?=\b|[0-9])", t))
+        or "telex" in t
     )
 
 
@@ -149,7 +151,7 @@ def _classify(text: str) -> str | None:
     """
     if not text:
         return None
-    t = _family_text(text)
+    t = normalize_permit_title(text)
     for family, test in _FAMILY_TESTS:
         if test(t):
             return family
@@ -160,7 +162,7 @@ def permit_families(text: str) -> frozenset[str]:
     """EVERY family whose keyword test matches ``text`` (the first match does not win)."""
     if not text:
         return frozenset()
-    t = _family_text(text)
+    t = normalize_permit_title(text)
     return frozenset(family for family, test in _FAMILY_TESTS if test(t))
 
 

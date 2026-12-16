@@ -148,6 +148,26 @@ def visit(doc_id: int = 1, expiry: date = d(20), **kw: Any) -> dict[str, Any]:
     return doc(doc_id, "visa", expiry, ocr_extracted_data=ocr("VOA"), **kw)
 
 
+def test_visit_visa_separators_preserve_the_itk_warning_and_stay_date() -> None:
+    for label in ("Visit-Visa", "Visit_Visa", "Visit   Visa", "Visit–Visa"):
+        for kind, raw in ((label, None), ("visa", label)):
+            assert classify_immigration(kind, raw)[0] == "visit"
+            entry = doc(1, kind, d(20), ocr_extracted_data=ocr(raw or ""), issue_date=d(-30))
+            missing = run([entry])["attention"][0]
+            assert (missing["note"], missing["date"]) == ("itk_missing", d(20).isoformat())
+            stamp = doc(2, "ITK", d(65), issue_date=d(-10))
+            found = run([entry, stamp])["attention"][0]
+            assert (found["note"], found["date"]) == (None, d(65).isoformat())
+    assert classify_immigration("visa", "EITK / Visit-Visa")[0] == "itk"
+
+
+def test_reentry_labels_are_never_stay_or_visit_dates() -> None:
+    for label in ("EIMK E28A", "IMK D12", "E28A Ijin Masuk Kembali", "MERP C1"):
+        assert classify_immigration("visa", label) is None
+        assert classify_immigration(label, None) is None
+    assert classify_immigration("visa", "EITAS E28A")[0] == "stay"
+
+
 def test_visit_without_itk_is_flagged_itk_missing() -> None:
     item = run([visit(expiry=d(20))])["attention"][0]
     assert (item["state"], item["note"], item["date"]) == (

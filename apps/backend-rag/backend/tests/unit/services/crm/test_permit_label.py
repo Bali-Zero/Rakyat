@@ -462,6 +462,10 @@ class TestMalformedOcrPayloadNeverRaises:
         ("ELECTRONIC-VISA", FAMILY_EVISA),
         ("electronicvisa", FAMILY_EVISA),
         ("e-Visa2Years", FAMILY_EVISA),
+        ("Electronic Visa2Years", FAMILY_EVISA),
+        ("EITAS2Years", FAMILY_KITAS),
+        ("EITAP5Years", FAMILY_KITAP),
+        ("EIMK1Year", FAMILY_MERP),
     ],
 )
 def test_indexed_electronic_labels_preserve_their_family(label: str, family: str) -> None:
