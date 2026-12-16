@@ -159,3 +159,21 @@ def test_innocence_real_catalog_keeps_all_public_rows() -> None:
     assert len(flattened) == len(expected_public_names)
     assert flattened_names == expected_public_names
     assert set(flattened_names).isdisjoint(internal_names)
+
+
+def test_the_index_shows_the_official_name_and_keeps_the_identity_of_a_renamed_row() -> None:
+    real_catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    rows = {i["name"]: i for i in prepare_mod.flatten_services(real_catalog)}
+    for months in ("12 Months", "6 Months or Less"):
+        key, shown = f"Process IMTA & RPTKA Only ({months})", f"Process RPTKA Only ({months})"
+        row = rows[key]
+        text = prepare_mod.generate_semantic_text(
+            key, row["category"], row["data"], row["contact_info"]
+        )
+        assert text.startswith(f"# {shown}\n") and "IMTA" not in text
+        assert prepare_mod.shown_name(key, row["data"]) == shown
+    assert prepare_mod.shown_name("A row with no name", {"price": "1 IDR"}) == "A row with no name"
+    # the id is made from the key, so a rename updates the point and adds no second one
+    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    assert "point_id = generate_point_id(item_name, category)" in source
+    assert '"name": shown_name(item_name, item_data),' in source
