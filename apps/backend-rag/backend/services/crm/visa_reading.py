@@ -404,10 +404,10 @@ def read_scan_page(text: str) -> dict[str, str]:
         fields = _grant(rows, text)
     else:
         fields = _stay(rows, None)
-    # The two observations share an engine. Both can confidently confuse
-    # O with zero or I/l with one. There is no independent serial to match,
-    # unlike the passport checked against the holder during settlement.
-    if re.search(r"[0O1IL]", fields["visa_number"]):
+    # One engine can give the same wrong serial twice, even at high confidence.
+    # Hold both sides of O/0, I/l/1 and S/5. The passport number has separate
+    # holder evidence at settlement. A permit serial may have none.
+    if re.search(r"[0O1ILS5]", fields["visa_number"]):
         raise ValueError("ambiguous_optical_number")
     return fields
 

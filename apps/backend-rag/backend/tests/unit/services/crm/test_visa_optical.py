@@ -4,11 +4,12 @@ import asyncio
 import io
 import json
 import shutil
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pypdfium2
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, NameObject, NumberObject
 
@@ -19,11 +20,11 @@ from backend.tests.unit.routers.test_issued_stay_permits import pdf
 from backend.tests.unit.services.crm.test_permit_evidence import grant, stay
 
 
-def scan_stay(kind="itk", token="D122B15", number="TEST87654"):
+def scan_stay(kind="itk", token="D122B15", number="AXRT74734"):
     return [line.replace("ITAS-D123456", number) for line in stay(kind, token)]
 
 
-def scan_grant(number="TEST54327"):
+def scan_grant(number="AXRT44379"):
     return [line.replace("TEST54321", number) for line in grant()]
 
 
@@ -165,7 +166,7 @@ def test_two_complete_readings_must_match_native_fields(kind, index):
     "alter",
     [
         lambda s: s.replace("D122B15", "C12B14"),
-        lambda s: s.replace("TEST87654", "TEST87657"),
+        lambda s: s.replace("AXRT74734", "AXRT74739"),
         lambda s: s.replace("TEST STREET", "NEW STREET"),
         lambda s: s.replace("SYNTHETIC", "REAL"),
         lambda s: s.replace("SAMPLE HOLDER", "SAMPLE OTHER"),
@@ -198,9 +199,7 @@ def test_invalid_evidence_twice_is_not_agreement(rows):
         optical.agreement([text, text])
 
 
-@pytest.mark.parametrize(
-    "number", ["2CO5BX8826-R", "2C05BX8826-R", "2CI5BX8826-R", "2C15BX8826-R", "2Cl5BX8826-R"]
-)
+@pytest.mark.parametrize("number", [f"2C77AG{glyph}746-R" for glyph in "O0Il1S5"])
 @pytest.mark.parametrize("form", [scan_stay, scan_grant])
 def test_two_identical_observations_cannot_settle_confusable_numbers(form, number):
     lines = form(number=number)
@@ -256,11 +255,11 @@ def test_diagonal_stamp_ignored_by_ocr_is_visible_in_the_image(text, gray):
 @pytest.mark.parametrize(
     "printed,observed",
     [
-        ("TEST87654", "TEST87654"),
+        ("AXRT74734", "AXRT74734"),
         ("2C05LX0826-R", "2CO5LX0826-R"),
         ("2C11OR8612-K", "2C110R8612-K"),
-        ("2CI5BX8826-R", "2C15BX8826-R"),
-        ("2C15BX8826-R", "2CI5BX8826-R"),
+        ("2CI7BX8826-R", "2C17BX8826-R"),
+        ("2C17BX8826-R", "2CI7BX8826-R"),
     ],
 )
 async def test_raster_serials_in_both_directions(monkeypatch, printed, observed):
@@ -284,6 +283,45 @@ async def test_raster_serials_in_both_directions(monkeypatch, printed, observed)
     else:
         with pytest.raises(ValueError):
             await optical.read_scan(out.getvalue(), "image/png")
+
+
+@pytest.mark.parametrize(
+    "printed,observed",
+    [
+        ("AXRT74734", "AXRT74734"),
+        ("2C55AG5656-S", "2CSSAGS656-S"),
+        ("2CSSAGS656-S", "2C55AG5656-S"),
+    ],
+)
+async def test_blurred_itap_with_correlated_serial_error(printed, observed):
+    # The original example held for unrelated words in the address and issue line.
+    rows = [
+        r.replace("STREET C1,", "STREET 22,").replace("05 NOVEMBER", "12 NOVEMBER")
+        for r in scan_stay("itap", "E28A", printed)
+    ]
+    expected = read_pdf(pdf(rows))
+    assert expected["visa_number"] == printed
+    face = Path("/System/Library/Fonts/Geneva.ttf")
+
+    async def read():
+        if not face.is_file() or not shutil.which("tesseract"):
+            # The hosted image need not provide the font or binary.
+            text = "\n".join(rows).replace(printed, observed)
+            return optical.agreement([text, text])
+        font = ImageFont.truetype(str(face), 21)
+        image = Image.new("L", (1300, 1838), 255)
+        draw = ImageDraw.Draw(image)
+        for i, line in enumerate(rows):
+            draw.text((100, 110 + i * 42), line, font=font, fill=0)
+        out = io.BytesIO()
+        image.filter(ImageFilter.GaussianBlur(0.8)).save(out, "PNG")
+        return await optical.read_scan(out.getvalue(), "image/png")
+
+    if printed == observed:
+        assert await read() == expected
+    else:
+        with pytest.raises(ValueError, match="ambiguous_optical_number"):
+            await read()
 
 
 @pytest.mark.asyncio

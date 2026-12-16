@@ -84,12 +84,19 @@ async def test_real_lease_applies_verified_observations(pool, monkeypatch, fmt, 
         "missing_engine",
         "native",
         "ambiguous",
+        "serial_five",
+        "serial_s",
     ],
 )
 async def test_adverse_readings_cannot_change_document_fields(pool, monkeypatch, risk):
     if risk == "passport":
         await pool.execute("UPDATE clients SET passport_number='OTHER'")
-    rows = scan_stay(number="2CO5BX8826-R") if risk == "ambiguous" else scan_stay()
+    serials = {
+        "ambiguous": "2CO7BX8826-R",
+        "serial_five": "2C57AG7676-R",
+        "serial_s": "2CS7AG7676-R",
+    }
+    rows = scan_stay(number=serials[risk]) if risk in serials else scan_stay()
     if risk == "extra":
         rows.append("DATE OF ISSUE : 01/01/2027")
     native = risk == "native"
