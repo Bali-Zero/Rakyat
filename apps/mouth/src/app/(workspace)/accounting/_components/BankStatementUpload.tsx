@@ -31,6 +31,25 @@ export const BANK_FILE_INPUT_ID = "bank-statement-file";
 const UNCONFIRMED_SAVE =
   "Kita could not confirm the save. Select the same file again to preview it. Check which transactions are already in Kita before importing.";
 
+// The tall preview can collapse above the scroll position after a failed save.
+// A stable ref checks the new alert once, without moving focus on later renders.
+function revealStatementAlert(node: HTMLParagraphElement | null) {
+  if (!node) return;
+  const { top, bottom, left, width } = node.getBoundingClientRect();
+  const covered = (y: number) => {
+    const hit = document.elementFromPoint?.(left + width / 2, y);
+    return hit && !node.contains(hit);
+  };
+  if (
+    top < 0 ||
+    bottom > window.innerHeight ||
+    covered(top + 1) ||
+    covered(bottom - 1)
+  ) {
+    node.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
+  }
+}
+
 /** Every statement the importer reads; the day-one card says the same line. */
 export const BANK_STATEMENT_FORMATS =
   "CIMB Niaga, Bank Mandiri and BNIdirect Transaction Inquiry CSV files, or Bank Mandiri, BNI and Bank Permata PDF statements (IDR).";
@@ -309,7 +328,11 @@ export function BankStatementUpload({
           )}
 
           {message && (
-            <p role="alert" className="text-sm text-[var(--state-danger)]">
+            <p
+              ref={revealStatementAlert}
+              role="alert"
+              className="text-sm text-[var(--state-danger)]"
+            >
               {message}
             </p>
           )}
