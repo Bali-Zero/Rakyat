@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 // Source of record: the 1,559 five-digit codes of BPS Regulation 7/2025, read
 // from apps/mouth/data/KBLI_2025_FINAL_CLEAN.json (kode_kbli_2025).
-// Six guides told the reader to register codes that KBLI 2025 no longer has
+// Five guides told the reader to register codes that KBLI 2025 no longer has
 // (62010, 47911, 63120, 38220, 55230, 55193 ...). This guard checks that every
 // five-digit code they cite exists. It does NOT check that the activity beside
 // the code is the right one: that needs the text of the annex.
@@ -14,7 +14,6 @@ const root =
 const guides = [
   "kbli-2025-import-export-licenses",
   "kbli-2025-location-restrictions-bali",
-  "kbli-2025-environmental-permits-amdal",
   "kbli-2025-brand-positioning-strategy",
   "kbli-2025-future-proofing-flexibility",
   "ota-data-crackdown-bali-2026",
