@@ -161,8 +161,8 @@ _SHEET_LIST_CODES = frozenset(_SHEET_LIST_FIELDS)
 # Prohibitions that the decree sets for a code and its official sheet leaves out. They follow the
 # sheet's own, in the order of the decree: Keputusan Menteri Imigrasi dan Pemasyarakatan
 # M.IP-08.GR.01.01 of 2 May 2025, annex, row of each code, "dilarang". The stored restrictions of
-# these codes are never served, so migration 494 could not say them. The bans that the decree
-# repeats for every code (stay beyond the permit) are not here.
+# these codes are not served while the sheet is usable, so migration 494 could not say them.
+# The bans that the decree repeats for every code (stay beyond the permit) are not here.
 _DECREE_RESTRICTIONS: dict[str, tuple[str, ...]] = {
     "C2": (
         "Dilarang melakukan pengawasan kegiatan produksi terhadap produsen/penjual (rapat, "
@@ -182,6 +182,68 @@ _DECREE_RESTRICTIONS: dict[str, tuple[str, ...]] = {
     ),
 }
 _VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
+
+# The two bans the decree repeats on most codes (same decree, same annex, column "Larangan"), said
+# once at the END of the restrictions of any row but a retired one, whatever its sheet, STAY first,
+# then OTHER. The codes are listed, never guessed from the text. A code that already says the ban in its own
+# words is in the *_SAID sets and gets nothing; a sentence already in the list is not added again.
+# E32E-E32H have no STAY ban in the decree. Only E codes have OTHER; E35A has it without the
+# exception (the decree text of that row ends there). Codes outside the decree table (KITAP-*,
+# D7A, D7B, D8A, D8B, BRIDGING) are in neither set.
+_DECREE_STAY_CODES = frozenset(
+    "A1 A36 A37 A4 B1 B4 C1 C10 C10A C11 C11A C12 C13 C14 C15 C16 C17 C18 C19 C2 C20 C21 C22 "
+    "C22A C22B C3 C4 C5 C5A C6 C7 C7A C7B C7C C8 C8A C8B C9 C9A C9B D1 D12 D14 D17 D2 D3 D4 "
+    "D7 D8 E23 E23A E23U E23V E23X E23Y E25 E25A E25B E25C E25D E25E E25F E26 E27 E28 E28A "
+    "E28B E28C E28D E28E E28F E29 E30 E30A E30B E30E E30F E31 E31A E31B E31C E31D E31E E31F "
+    "E31G E31H E31J E32 E32A E32B E32C E32D E33 E33A E33B E33C E33D E33E E33F E33G E34 E35 "
+    "E35A F1 F4".split()
+)
+_DECREE_OTHER_CODES = frozenset(
+    "E23 E23A E23U E23V E23X E23Y E25 E25A E25B E25C E25D E25E E25F E26 E27 E28 E28A E28B "
+    "E28C E28D E28E E28F E29 E30 E30A E30B E30E E30F E31 E31A E31B E31C E31D E31E E31F E31G "
+    "E31H E31J E32 E32A E32B E32C E32D E32E E32F E32G E32H E33 E33A E33B E33C E33D E33E E33F "
+    "E33G E34 E35 E35A".split()
+)
+_STAY_SAID = frozenset(
+    "E28A E28B E28C E28D E28F E30A E30B E31A E31C E31D E33A E33B E33C E33E E33G".split()
+)
+_OTHER_SAID = frozenset("E28B E28C E28D E28F".split())
+# Codes whose served restrictions are in English; every other code of the table is Indonesian.
+_COMMON_SENTENCE_EN = frozenset(
+    "A1 A36 A37 C11 C11A C13 C14 C15 C16 C17 C18 C19 C20 C21 C22 C5 C6 C7 C8 C8A C8B D4 D8 "
+    "E23X E28 E28A E31 E31B E31C E31D E31E E31F E31G E31H E31J E33E E33F E33G".split()
+)
+_STAY_SENTENCE = {
+    "en": "Must not stay in Indonesia beyond the period of the stay permit",
+    "id": "Dilarang tinggal di wilayah Indonesia melebihi jangka waktu izin tinggalnya",
+}
+_OTHER_SENTENCE = {
+    "en": (
+        "Must not carry out other activities than those of this visa, unless a request to "
+        "combine or change the type of activity has been made"
+    ),
+    "id": (
+        "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian "
+        "kegiatan dan haknya, kecuali telah melakukan pengajuan rangkap jenis kegiatan atau "
+        "perubahan jenis kegiatan"
+    ),
+}
+_OTHER_SENTENCE_NO_EXCEPTION = (
+    "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian kegiatan "
+    "dan haknya"
+)
+
+
+def _common_sentences(code: str, present: list[str]) -> list[str]:
+    """The decree's STAY and OTHER bans this code still lacks, in that order."""
+    lang = "en" if code in _COMMON_SENTENCE_EN else "id"
+    seen = {_norm(t) for t in present}
+    wanted = []
+    if code in _DECREE_STAY_CODES and code not in _STAY_SAID:
+        wanted.append(_STAY_SENTENCE[lang])
+    if code in _DECREE_OTHER_CODES and code not in _OTHER_SAID:
+        wanted.append(_OTHER_SENTENCE_NO_EXCEPTION if code == "E35A" else _OTHER_SENTENCE[lang])
+    return [t for t in wanted if _norm(t) not in seen]
 
 
 def _as_dict(value: object) -> dict | None:
@@ -421,6 +483,12 @@ def _to_response(row, project_law: bool = False) -> VisaTypeResponse:
     }
     if project_law:
         fields.update(_law_overrides(row))
+        # The decree's common bans do not depend on the sheet: any row but a retired one.
+        if not _is_retired(row["metadata"]):
+            code = str(row["code"] or "").upper()
+            present = [t for t in fields["restrictions"] if isinstance(t, str)]
+            if tail := _common_sentences(code, present):
+                fields["restrictions"] = [*fields["restrictions"], *tail]
     return VisaTypeResponse(**fields)
 
 

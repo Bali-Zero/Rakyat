@@ -139,6 +139,32 @@ def _row(code: str, **over) -> dict:
     return row
 
 
+# The decree's common bans (STAY, OTHER) end the restrictions of most codes; checked apart.
+_COMMON = (
+    "Must not stay in Indonesia beyond the period of the stay permit",
+    "Dilarang tinggal di wilayah Indonesia melebihi jangka waktu izin tinggalnya",
+    "Must not carry out other activities than those of this visa, unless a request to combine or "
+    "change the type of activity has been made",
+    "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian kegiatan dan "
+    "haknya, kecuali telah melakukan pengajuan rangkap jenis kegiatan atau perubahan jenis kegiatan",
+    "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian kegiatan dan "
+    "haknya",
+)
+
+
+def _split(restrictions: list[str]) -> tuple[list[str], list[str]]:
+    """(what is served before the decree's common bans, those bans)."""
+    head, tail = list(restrictions), []
+    while head and head[-1] in _COMMON:
+        tail.insert(0, head.pop())
+    assert len(tail) == len(set(tail)) and len(tail) <= 2
+    return head, tail
+
+
+def _pre(field: str, out: list[str]) -> list[str]:
+    return _split(out)[0] if field == "restrictions" else out
+
+
 def _served(row: dict) -> dict:
     return knowledge_visa._to_response(row, project_law=True).model_dump(mode="json")
 
@@ -189,7 +215,7 @@ def test_the_restrictions_and_steps_of_the_e23_e33_family_stay_stored(code):
     card["prohibited_or_conditions_verbatim"] = ["Dilarang melakukan sesuatu."]
     row = _row(code, law_card=card)
     for field in ("restrictions", "process_steps"):
-        assert _served(row)[field] == _stored(row)[field]
+        assert _pre(field, _served(row)[field]) == _stored(row)[field]
 
 
 # --- c. restrictions of A1 and B1 -------------------------------------------------------------
@@ -198,7 +224,7 @@ def test_the_restrictions_and_steps_of_the_e23_e33_family_stay_stored(code):
 @pytest.mark.parametrize("code", _REPLACE)
 def test_b1_serves_every_sheet_ban_in_order_and_drops_the_stored_text(code):
     row = _row(code)
-    out = _served(row)["restrictions"]
+    out, _ = _split(_served(row)["restrictions"])
     assert out == _bans(row["law_card"]) and len(out) == 2
     assert out[0].endswith(("fasilitas bebas visa.", "visa kunjungan saat kedatangan."))
     assert "menjual barang atau jasa" in out[1]
@@ -212,21 +238,22 @@ def test_b1_serves_every_sheet_ban_in_order_and_drops_the_stored_text(code):
 @pytest.mark.parametrize("code", _ADD)
 def test_the_stored_restrictions_stay_and_the_sheets_bans_follow_once(code):
     row = _row(code)
-    out = _served(row)["restrictions"]
+    served = _served(row)["restrictions"]
+    out, _ = _split(served)
     assert out == [*_RES[code], *(b for b in _bans(row["law_card"]) if "terkecuali" not in b)]
-    assert len(out) == len(set(out))
-    assert not any("terkecuali" in s for s in out)
+    assert len(served) == len(set(served))
+    assert not any("terkecuali" in s for s in served)
 
 
 def test_a_sentence_already_stored_is_not_added_again():
     card = _row("C6")["law_card"]
     ban = _bans(card)[0]
     row = _row("C6", restrictions=["No paid work", f"  {ban.upper()} "])
-    assert _served(row)["restrictions"] == row["restrictions"]
+    assert _split(_served(row)["restrictions"])[0] == row["restrictions"]
 
 
 def test_e31e_gets_the_golden_visa_ban_and_keeps_the_age_and_work_sentences():
-    out = _served(_row("E31E"))["restrictions"]
+    out, _ = _split(_served(_row("E31E"))["restrictions"])
     assert out[:2] == ["No work permitted", "Age restrictions apply"]
     assert out[-1] == (
         "Visa ini tidak dapat digunakan untuk tujuan bergabung dengan pemegang golden visa "
@@ -237,7 +264,7 @@ def test_e31e_gets_the_golden_visa_ban_and_keeps_the_age_and_work_sentences():
 @pytest.mark.parametrize("code", ["A36", "E30A", "E30B", "E31F", "E31G", "E31J"])
 def test_a36_and_the_two_student_permits_keep_their_stored_restrictions(code):
     row = _row(code)
-    assert _served(row)["restrictions"] == _stored(row)["restrictions"] == _RES[code]
+    assert _split(_served(row)["restrictions"])[0] == _stored(row)["restrictions"] == _RES[code]
 
 
 @pytest.mark.parametrize("code", ["A1", "A4", "A36", "A37", "B1", "B4", "E31E"])
@@ -275,7 +302,7 @@ def test_the_new_markers_change_no_list_already_served_from_the_sheet(monkeypatc
 def test_a_sheet_sentence_with_its_own_exception_is_never_put_next_to_a_plain_ban():
     for code in ("E31E", "E31F", "E31G", "E31J"):
         assert not any("terkecuali" in s for s in _served(_row(code))["restrictions"]), code
-    assert _served(_row("E31E"))["restrictions"] == [
+    assert _split(_served(_row("E31E"))["restrictions"])[0] == [
         *_RES["E31E"],
         _bans(_row("E31E")["law_card"])[-1],
     ]
