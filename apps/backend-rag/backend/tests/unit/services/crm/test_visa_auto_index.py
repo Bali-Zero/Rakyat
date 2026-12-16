@@ -103,6 +103,21 @@ def test_profile_attention_understands_stay_permits_and_reentry():
     assert items(dict(stay, subfolder="Previous Visa")) == []
     assert items(dict(stay, subfolder=" previous visa ")) == []
 
+    for category in ("e_visa", "D12", "kitas"):
+        upload = {
+            "id": 4,
+            "document_type": category,
+            "status": "active",
+            "expiry_date": date(2027, 1, 20),
+        }
+        assert items(upload)  # legacy evidence is still usable
+        for pending in (
+            dict(upload, permit_tracked=True, permit_reading=True),
+            dict(upload, permit_tracked=True, ocr_status="review"),
+        ):
+            assert items(pending) == []
+            assert items(stay, pending) == [alert]
+
 
 @pytest.mark.parametrize(
     ("filename", "expected"),

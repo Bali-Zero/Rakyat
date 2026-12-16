@@ -257,6 +257,11 @@ def _document_permit(
         code = permit["permit_code"]
         code = code if code and _INDEX_RE.match(code) else None
         return ITK if family == FAMILY_ITK else STAY, permit["permit_label"] or family.upper(), code
+    # An upload category and a prefilled date do not prove a new grant or stay.
+    if doc.get("permit_reading") or (
+        doc.get("permit_tracked") and doc.get("ocr_status") == "review"
+    ):
+        return None
     return classify_immigration(dtype, _visa_text(doc), catalogue)
 
 
