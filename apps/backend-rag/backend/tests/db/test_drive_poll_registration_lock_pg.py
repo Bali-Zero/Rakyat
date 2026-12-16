@@ -237,9 +237,8 @@ async def test_pg_a_failed_list_cleanup_leaves_no_registered_document(
     async def boom(_conn: object, *, file_id: str) -> None:
         raise asyncpg.PostgresConnectionError(f"synthetic, {file_id}")
 
-    monkeypatch.setattr(
-        "backend.services.crm.drive_poll_service.forget_forbidden_file", boom, raising=True
-    )
+    # the globals of the function under test: other tests replace the module in sys.modules
+    monkeypatch.setitem(_register_polled_document.__globals__, "forget_forbidden_file", boom)
     with pytest.raises(asyncpg.PostgresConnectionError):
         await _call_register(pool, 7, "zz-file-cleanup")
     assert await pool.fetchval("SELECT COUNT(*) FROM documents") == 0
