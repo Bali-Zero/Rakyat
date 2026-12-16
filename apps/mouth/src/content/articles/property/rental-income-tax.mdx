@@ -297,8 +297,10 @@ If your tenant is an individual:
       subtitle: "Company leases the property out",
       values: {
         "Tax Rate": "10%",
-        Collection: "Company pays",
-        Reporting: "Monthly by the 20th, then the company's annual SPT",
+        Collection:
+          "The tenant withholds if it is a company; otherwise the PT PMA pays",
+        Reporting:
+          "Monthly by the 20th if the PT PMA pays the tax itself; the company's annual SPT",
       },
     },
   ]}

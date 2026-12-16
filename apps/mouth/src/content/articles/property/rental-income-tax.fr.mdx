@@ -299,8 +299,10 @@ Si votre locataire est un particulier :
       subtitle: "La société loue le bien",
       values: {
         "Taux d'impôt": "10%",
-        Collecte: "L'entreprise paie",
-        Déclaration: "Mensuelle au plus tard le 20, puis SPT annuel de la société",
+        Collecte:
+          "Le locataire retient l'impôt s'il est une société ; sinon la PT PMA paie",
+        Déclaration:
+          "Mensuelle au plus tard le 20 si la PT PMA paie elle-même l'impôt ; SPT annuel de la société",
       },
     },
   ]}
