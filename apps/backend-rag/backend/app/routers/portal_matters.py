@@ -33,6 +33,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.delivery_progress import PARTIAL, documents_pending, wording_of
 from backend.services.crm.practice_state_machine import normalize_state
 from backend.services.crm.practice_stay import propose_entry, stay_of
+from backend.services.garuda_portal.case_progress import is_garuda_voa, stages_for_cases
 
 logger = get_logger(__name__)
 
@@ -94,6 +95,8 @@ _NEXT_STEP_COPY = {
 _MATTER_FROM = """
     SELECT p.id,
            pt.name AS title,
+           pt.code AS service_code,
+           p.created_by AS practice_creator,
            pt.category,
            p.status,
            p.missing_documents,
@@ -245,6 +248,37 @@ def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
         ),
         "filing": filing,
     }
+
+
+# Operational CRM fields stay intact. Use the order outcome for the traveller's
+# description, especially when a refund arrives after a decision.
+_VOA_COPY = {
+    "received": ("Application received", "Our team has received your application."),
+    "in_review": ("Documents in review", "Our team is checking your documents."),
+    "blocked": ("Action needed", "Check your latest request or contact the visa team."),
+    "submitted": ("Submitted to Immigration", "Immigration is reviewing your application."),
+    "approved": ("Approved", "Our team is preparing your document for delivery."),
+    "delivered": ("Document delivered", "Check the details against your passport."),
+    "rejected": ("Application declined", "Contact the visa team to discuss your options."),
+    "refunded": ("Payment refunded", "Contact the visa team if you need help tracing the refund."),
+}
+
+
+def _apply_voa_stage(matter: dict[str, Any], stage: str) -> None:
+    if stage not in _VOA_COPY:
+        return
+    label, description = _VOA_COPY[stage]
+    matter.update(voa_stage=stage, type="visa", next_step=description)
+    if "status_label" in matter:
+        matter.update(status_label=label, description=description)
+    if stage in {"rejected", "refunded"} and not (matter.get("stay") or {}).get("entry_confirmed"):
+        # A payment outcome cannot revoke an independently confirmed stay.
+        matter["stay"] = None
+    if stage in {"delivered", "rejected", "refunded"}:
+        matter.update(
+            progress=100 if stage == "delivered" else 0,
+            pending_docs=[], filing=None, next_deadline=None,
+        )
 
 
 _PARTIAL_COMPLETE = "The first documents are delivered; the remaining documents will follow."
@@ -435,9 +469,20 @@ async def list_matters(
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch(MATTERS_SQL, client_id)
+            stages = await stages_for_cases(
+                conn,
+                client_id,
+                [
+                    r["id"] for r in rows
+                    if is_garuda_voa(r.get("practice_creator"), r.get("service_code"))
+                ],
+            )
             matters = []
             for row in rows:
-                matters.append({**_shape_matter(row), "stay": await _stay_of_matter(conn, row)})
+                matter = {**_shape_matter(row), "stay": await _stay_of_matter(conn, row)}
+                if row["id"] in stages:
+                    _apply_voa_stage(matter, stages[row["id"]])
+                matters.append(matter)
     except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
         logger.error("matters list fetch failed", exc_info=True)
         raise HTTPException(
@@ -509,6 +554,10 @@ async def get_matter_detail(
                     logger.warning("matter %s completion wording failed", matter_id, exc_info=True)
             matter = _shape_matter_detail(row, wording)
             matter["stay"] = await _stay_of_matter(conn, row)
+            if is_garuda_voa(row.get("practice_creator"), row.get("service_code")):
+                stages = await stages_for_cases(conn, client_id, [matter_id])
+                if matter_id in stages:
+                    _apply_voa_stage(matter, stages[matter_id])
 
             rows = []
             category = str(row["category"] or "").lower()

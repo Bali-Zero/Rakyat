@@ -766,6 +766,32 @@ class TestPracticeTypesCatalog:
 
 class TestGetPractice:
     @pytest.mark.asyncio
+    async def test_visible_voa_case_reads_its_stage_without_altering_payment(
+        self, mock_db_pool, mock_db_conn, admin_user, practice_row
+    ):
+        from backend.app.routers.crm_practices import get_practice
+        from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA
+
+        record = dict(
+            practice_row, practice_type_code="visa_b1_voa", payment_status="paid",
+            created_by=CREATED_BY_GARUDA,
+        )
+        mock_db_conn.fetchrow = AsyncMock(return_value=record)
+        with (
+            patch("backend.app.routers.crm_practices.process_assignees", return_value=None),
+            patch(
+                "backend.services.garuda_portal.case_progress.stages_for_cases",
+                new=AsyncMock(return_value={1: "refunded"}),
+            ) as stages,
+        ):
+            result = await get_practice(
+                request=MagicMock(), practice_id=1, db_pool=mock_db_pool, current_user=admin_user
+            )
+        stages.assert_awaited_once_with(mock_db_conn, record["client_id"], [1], staff=True)
+        assert result["voa_stage"] == "refunded"
+        assert result["payment_status"] == "paid" and result["status"] == record["status"]
+
+    @pytest.mark.asyncio
     async def test_get_practice_admin(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, practice_row: dict
     ) -> None:
@@ -3634,3 +3660,62 @@ class TestRenewalReview:
         assert "p.*" not in sql and "c.email" not in sql
         assert ("LOWER(BTRIM(p.assigned_to)) = ANY($4::text[])" in sql) == (owners is not None)
         assert params[3:] == ([] if owners is None else [owners])
+
+
+@pytest.mark.asyncio
+async def test_refunded_voa_request_stops_before_storage_or_notice(mock_db_pool, mock_db_conn):
+    from fastapi import BackgroundTasks, HTTPException
+
+    from backend.app.routers import crm_practices
+    from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA
+
+    mock_db_conn.fetchrow.side_effect = [
+        {
+            "id": 11,
+            "client_id": 42,
+            "practice_created_by": CREATED_BY_GARUDA,
+            "status": "pending",
+            "practice_status": "waiting_documents",
+            "document_type": "passport",
+        },
+        {"id": 42},
+    ]
+    mock_db_conn.fetch.return_value = [
+        {
+            "id": 7,
+            "status": "waiting_documents",
+            "practice_type_code": "visa_b1_voa",
+            "case_type": "issuance",
+            "stage": "refunded",
+        }
+    ]
+    tasks = BackgroundTasks()
+    request = crm_practices.ClientDocumentUploadRequest(
+        required_doc_id=11, file="ZmlsZQ==", file_name="sample.pdf"
+    )
+    with (
+        patch.object(crm_practices, "upload_document_base64", new=AsyncMock()) as upload,
+        pytest.raises(HTTPException) as error,
+    ):
+        await crm_practices.upload_client_document(
+            7, request, {"role": "client", "email": "test@example.invalid"}, mock_db_pool, tasks
+        )
+    assert error.value.status_code == 409
+    assert not tasks.tasks
+    upload.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_manual_voa_never_reads_order_history(mock_db_pool, mock_db_conn, team_user, practice_row):
+    from backend.app.routers.crm_practices import get_practice
+
+    mock_db_conn.fetchrow.return_value = dict(practice_row, practice_type_code="ext_b1_voa")
+    with patch(
+        "backend.services.garuda_portal.case_progress.stages_for_cases",
+        new=AsyncMock(return_value={}),
+    ) as stages:
+        result = await get_practice(
+            request=None, practice_id=1, db_pool=mock_db_pool, current_user=team_user
+        )
+    stages.assert_not_awaited()
+    assert "voa_stage" not in result
