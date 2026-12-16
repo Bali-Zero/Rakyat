@@ -340,7 +340,7 @@ describe("stageForError — a broken service is not a wrong PIN", () => {
   it("every 4xx is about what was sent (guilt for the old one-state page)", () => {
     expect(stageForError(new ApiError("no", 401))).toBe("denied");
     expect(stageForError(new ApiError("no", 403))).toBe("denied");
-    // identity/router.py answers 400 when the PIN is not 4-8 digits, and
+    // POST /api/auth/login (app/routers/auth.py) answers 400 when the PIN is not 4-8 digits, and
     // pydantic answers 422 on the address. Both are "look at what you typed".
     expect(stageForError(new ApiError("bad pin", 400))).toBe("denied");
     expect(stageForError(new ApiError("bad email", 422))).toBe("denied");
