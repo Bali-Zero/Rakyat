@@ -161,7 +161,8 @@ export function VisaCard({
   const share = elapsedShare(latestVisa?.issue_date, visaExpiryDate, day);
   const voidPermits = countVoidPermitsFor(documents, null);
   const permitName = latestVisa ? permitLine(documents, day) : null;
-  const address = latestVisa?.permit_address?.trim() || client.address?.trim();
+  const permitAddress = latestVisa?.permit_address?.trim();
+  const address = permitAddress || client.address?.trim();
   const ocrBusy = ocrPolling || isExtracting;
   const retry = latestVisa?.ocr_status === "review";
   const heading = permitHeading(
@@ -544,9 +545,7 @@ export function VisaCard({
         data-testid="visa-address"
       >
         <p className="text-[12px] text-[var(--tx-secondary)]">
-          {latestVisa?.permit_address
-            ? "Address on permit"
-            : "Registered address"}
+          {permitAddress ? "Address on permit" : "Registered address"}
         </p>
         {address ? (
           <p className="mt-0.5 break-words text-[14px] leading-[1.45] text-[var(--tx-pure)]">

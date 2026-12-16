@@ -95,6 +95,8 @@ _EPO_RE = re.compile(r"\bepo\b|exit permit only")
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^(?:[A-E]\d|F[14])")
+# A compact index may touch the entry caption, never a word such as Page1.
+_ENTRY_E_INDEX = re.compile(r"(?:^|[^a-z0-9]|visa|telex)e ?\d")
 
 
 def today_wita() -> date:
@@ -308,15 +310,17 @@ def _document_permit(
     if text and (not title or title in _GENERIC_TYPES):
         title = f"{title} {text}"
     if FAMILY_EVISA in permit_families(title):
-        # A joined E reference can veto a pairing even if it cannot
-        # supply a catalogue code. Do not infer a product from a fragment.
+        # A typed entry caption also trusts earlier OCR for the index.
+        # Check those fields individually without borrowing from a non-permit
+        # title or granting an unresolved token a catalogue identity.
+        printed = str(raw.get("visa_index") or "") if isinstance(raw, dict) else ""
+        unresolved_e = not code and any(
+            _ENTRY_E_INDEX.search(normalize_permit_title(part))
+            for part in (title, text, printed)
+            if part
+        )
         if bucket == STAY or (
-            bucket == VISIT
-            and (
-                code.startswith("E")
-                if code
-                else re.search(r"(?:^|[^a-z0-9]|visa)e\d", normalize_permit_title(title))
-            )
+            bucket == VISIT and ((code and code.startswith("E")) or unresolved_e)
         ):
             return ENTRY, "e-Visa", code
     if pending and bucket == VISIT:

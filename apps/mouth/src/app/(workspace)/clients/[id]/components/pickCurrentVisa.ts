@@ -92,12 +92,19 @@ export const isEntryGrant = (doc: ClientDocument): boolean =>
 export const hasEntryDeadlineOnFile = (
   doc: ClientDocument,
   day: string,
-): boolean =>
-  doc.permit_kind === "evisa" &&
-  doc.ocr_status === "completed" &&
-  !doc.permit_reading &&
-  !isPreviousVisa(doc) &&
-  (parseCalendarDate(doc.entry_deadline) ?? "") >= day;
+): boolean => {
+  const issue = parseCalendarDate(doc.issue_date);
+  const deadline = parseCalendarDate(doc.entry_deadline);
+  return (
+    doc.permit_kind === "evisa" &&
+    doc.ocr_status === "completed" &&
+    !doc.permit_reading &&
+    !isPreviousVisa(doc) &&
+    (!doc.issue_date || (issue !== null && issue <= day)) &&
+    deadline !== null &&
+    deadline >= day
+  );
+};
 
 /** A date on an unread attachment may concern entry, re-entry or the stay. */
 export const isUnconfirmedUpload = (doc: ClientDocument): boolean =>
@@ -239,6 +246,7 @@ export const pickCurrentPermitFor = (
     );
   });
   for (const doc of candidates) {
+    if (isEntryGrant(doc)) continue;
     if (
       isUnconfirmedUpload(doc) &&
       activePermits.some((stay) => stay.client_id === doc.client_id)
@@ -247,13 +255,11 @@ export const pickCurrentPermitFor = (
     if (
       isElectronicEntryVisa(doc) &&
       activePermits.some(
-        (stay) =>
-          stay.client_id === doc.client_id &&
-          (hasStayEvidence(stay) || isEntryGrant(doc)),
+        (stay) => stay.client_id === doc.client_id && hasStayEvidence(stay),
       )
     )
       continue;
-    if (doc.expiry_date && !isEntryGrant(doc) && !isUnconfirmedUpload(doc)) {
+    if (doc.expiry_date && !isUnconfirmedUpload(doc)) {
       const diff = dated
         ? toTime(doc.expiry_date) - toTime(dated.expiry_date)
         : 1;
@@ -271,32 +277,31 @@ export const pickCurrentPermitFor = (
     !dated || (undated && receivedOrIssued(undated) > receivedOrIssued(dated))
       ? undated
       : dated;
-  // An entry deadline is never a stay expiry. After the last stay ends,
-  // show the grant on file even if it was issued before the visit.
+  // An upload timestamp can never make a grant current. Restrict the
+  // ordinary date and upload comparison to permit records. When there is
+  // only entry paperwork we still show the best document on file.
+  const grants = candidates
+    .filter(isEntryGrant)
+    .sort(
+      (a, b) =>
+        toTime(b.issue_date) - toTime(a.issue_date) ||
+        toTime(b.entry_deadline) - toTime(a.entry_deadline) ||
+        b.id - a.id,
+    );
   if (
-    winner &&
-    isStayPermitDocument(winner) &&
-    !isUnconfirmedUpload(winner) &&
-    (parseCalendarDate(winner.expiry_date) ?? today) < today
+    !activePermits.length &&
+    (!dated || (parseCalendarDate(dated.expiry_date) ?? today) < today)
   ) {
-    const grant = candidates
-      .filter((d) => {
-        const issue = parseCalendarDate(d.issue_date);
-        return (
-          d.client_id === winner.client_id &&
-          hasEntryDeadlineOnFile(d, today) &&
-          (!d.issue_date || (issue && issue <= today))
-        );
-      })
-      .sort(
-        (a, b) =>
-          receivedOrIssued(b) - receivedOrIssued(a) ||
-          toTime(b.entry_deadline) - toTime(a.entry_deadline) ||
-          b.id - a.id,
-      )[0];
+    const grant = grants.find(
+      (d) =>
+        (!winner || d.client_id === winner.client_id) &&
+        hasEntryDeadlineOnFile(d, today) &&
+        Boolean(parseCalendarDate(d.issue_date)),
+    );
     if (grant) return grant;
   }
-  if (!winner || isUnconfirmedUpload(winner) || isStayPermitDocument(winner))
+  if (!winner) return grants[0];
+  if (isUnconfirmedUpload(winner) || isStayPermitDocument(winner))
     return winner;
 
   // Among documents of the same permit the stay-permit document is the permit;
@@ -309,12 +314,6 @@ export const pickCurrentPermitFor = (
   const stay = candidates
     .filter((d) => {
       if (!isStayPermitDocument(d) || isUnconfirmedUpload(d)) return false;
-      if (
-        isEntryGrant(winner) &&
-        d.expiry_date &&
-        d.expiry_date.slice(0, 10) < today
-      )
-        return false;
       // An active visit permit can arrive before a process has been linked.
       // Its official issue date establishes precedence for the same holder.
       const embeddedItas = Boolean(d.multiple_reentry_expiry);

@@ -263,7 +263,7 @@ function visaRowFromDocument(
       headline: true,
       route: { card: "visa-card" },
       title: doc.entry_deadline
-        ? `${line} — use for entry before ${fullDate(doc.entry_deadline)}`
+        ? `${line} — entry deadline ${fullDate(doc.entry_deadline)}`
         : `${line} — entry deadline not recorded`,
       word: "Entry",
       tone: "info",

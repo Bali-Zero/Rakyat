@@ -296,3 +296,62 @@ def test_label_suffix_cannot_turn_a_recorded_visit_into_an_entry(caption, code):
     for pair in ((visit, stamp), (stamp, visit)):
         (paired,) = alerts(*pair)
         assert paired["document_id"] == 4 and paired["days"] == 0
+
+
+@pytest.mark.parametrize(
+    "caption,legacy_type,legacy_index",
+    [
+        ("TelexE28A", None, None),
+        ("TELEXE99Z", None, None),
+        ("E28ATelex", None, None),
+        ("e-Visa", "eVisaE99Z", None),
+        ("e-Visa", "TelexE28A", None),
+        ("e-Visa", None, "E28A"),
+        ("e-Visa", None, "E99Z"),
+        ("e_visa", "E28AeVisa", None),
+        ("Telex", "E99ZTelex", None),
+        ("visa", "TelexE28A", None),
+        ("immigration_document", "eVisaE99Z", None),
+    ],
+)
+def test_legacy_entry_caption_and_trusted_ocr_cannot_turn_an_e_grant_into_a_visit(
+    caption, legacy_type, legacy_index
+):
+    from backend.services.crm.client_attention import build_client_attention, permit_date_role
+
+    for holder in (None, 5):
+        stamp = {
+            "id": 4,
+            "document_type": "ITK",
+            "status": "active",
+            "family_member_id": holder,
+            "issue_date": date(2026, 12, 1),
+            "expiry_date": date(2026, 12, 17),
+        }
+        grant = {
+            **stamp,
+            "id": 5,
+            "document_type": caption,
+            "issue_date": date(2026, 10, 1),
+            "expiry_date": date(2027, 6, 1),
+            "ocr_extracted_data": {
+                "raw_response": {"visa_type": legacy_type, "visa_index": legacy_index}
+            },
+        }
+        for state in (
+            {},
+            {"permit_reading": True},
+            {"permit_tracked": True, "ocr_status": "review"},
+        ):
+            row = {**grant, **state, "permit_preexisting_expiry": bool(state)}
+            assert permit_date_role(row, CATALOGUE) == "entry"
+            for docs in ([row], [row, stamp], [stamp, row]):
+                assert not build_client_attention(
+                    client={"id": 42},
+                    family_members=[{"id": 5}],
+                    documents=docs,
+                    company_links=[],
+                    lkpm_reports=[],
+                    today=date(2026, 12, 17),
+                    catalogue=CATALOGUE,
+                )["attention"]

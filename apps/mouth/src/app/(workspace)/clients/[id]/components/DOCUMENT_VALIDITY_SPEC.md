@@ -276,6 +276,30 @@ file, holder and date. The profile never creates that binding. Review cards
 belong to the relevant person. The Family list stacks its fields when its
 four columns no longer fit the panel.
 
+#### Selection by evidence and time
+
+Use the date in Bali. First discard void, previous and other-holder rows.
+Keep IMK and MERP as re-entry records. Separate explicit entry grants from
+the ordinary permit comparison before considering upload or issue time.
+
+| Evidence on file for one holder | Primary document |
+| --- | --- |
+| A recorded stay or visit through today, plus an entry grant | The existing permit through its last day |
+| An ended stay and a completed grant with a current entry deadline | The issued grant with its entry deadline |
+| An ended stay and only expired, future, undated or provisional grants | The ended stay with its expired warning |
+| More than one eligible grant after a stay ends | The most recently issued eligible grant, then the later entry deadline, then the higher id |
+| Only grants, with none eligible for precedence | A document on file, with no stay countdown |
+
+A grant can displace an ended stay only with a completed reading, a real
+issue date on or before today and a valid entry deadline on or after today.
+An upload time cannot substitute for a missing issue date. Seeing the
+deadline makes no claim about entries remaining. A new provisional date
+never extends a recorded stay. Keep ordinary undated upload precedence
+among non-grants. An unresolved E reference on an explicit entry title
+including telex rules out a visit pairing. Check the title and its trusted
+legacy OCR fields, including joined prefixes. A page or file number is
+not an index. Only nonblank text on the permit carries its address label.
+
 ### Family: one shared result
 
 `familyPermit(member, documents, day)` and `familyPassport(member, documents, day)`

@@ -163,7 +163,7 @@ it("keeps the grant deadline separate from permission to stay", () => {
   show(grant);
   expect(screen.getByTestId("visa-card-title")).toHaveTextContent(/^e-Visa$/);
   expect(buildLedger([], [grant], Date.parse(day)).rows[0].title).toContain(
-    "use for entry before",
+    "entry deadline",
   );
   expect(screen.getAllByText(/Entry deadline/).length).toBeGreaterThanOrEqual(
     2,
@@ -1013,4 +1013,109 @@ it("does not recover a different holder's, past, pending or superseded entry", (
   for (const control of controls) {
     expect(pickCurrentVisa([control, expired], day)).toBe(expired);
   }
+});
+
+it.each([undefined, 5])(
+  "keeps noncurrent entry records out of a dated stay comparison for holder %s",
+  (holder) => {
+    const ended: ClientDocument = {
+      ...legacyStay,
+      permit_kind: "itas",
+      ocr_status: "completed",
+      family_member_id: holder,
+      issue_date: "2025-12-01",
+      created_at: "2025-12-16",
+      expiry_date: "2026-12-15",
+    };
+    const grant: ClientDocument = {
+      ...permit,
+      id: 740,
+      document_type: "e_visa",
+      family_member_id: holder,
+      permit_kind: "evisa",
+      permit_date_role: "entry",
+      permit_family: "evisa",
+      permit_tracked: true,
+      expiry_date: undefined,
+      issue_date: "2026-02-01",
+      created_at: "2026-02-03",
+      entry_deadline: "2027-05-01",
+      permit_number: "GOOD001",
+    };
+    const later: ClientDocument = {
+      ...grant,
+      id: 741,
+      issue_date: "2026-03-01",
+      created_at: "2026-12-12",
+      permit_code: "C1",
+      permit_label: "C1 — Tourism",
+      permit_number: "OTHER002",
+    };
+    const decoys: ClientDocument[] = [
+      { ...later, entry_deadline: "2026-06-01" },
+      { ...later, issue_date: "2026-12-20" },
+      { ...later, ocr_status: "review" },
+      { ...later, ocr_status: "pending", permit_reading: true },
+      { ...later, permit_reading: true },
+      { ...later, entry_deadline: undefined },
+      { ...later, issue_date: undefined },
+      { ...later, issue_date: "2026-02-30" },
+      { ...later, entry_deadline: "2027-02-30" },
+      { ...later, family_member_id: holder ? undefined : 5 },
+      { ...later, subfolder: "Previous Visa" },
+      { ...later, is_archived: true },
+    ];
+    function check(docs: ClientDocument[], selected: ClientDocument) {
+      for (const batch of [docs, [...docs].reverse()]) {
+        if (holder === undefined) {
+          expect(pickCurrentVisa(batch, day)).toBe(selected);
+          expect(permitFact(batch, [], Date.parse(day)).expiry).toBe(
+            selected.expiry_date ?? null,
+          );
+          const ledger = buildLedger([], batch, Date.parse(day));
+          expect(ledger.rows[0]?.word).toBe(
+            selected === ended ? "Expired" : "Entry",
+          );
+        } else {
+          const family = familyPermit(
+            { id: holder } as FamilyMember,
+            batch,
+            day,
+          );
+          expect(family.document).toBe(selected);
+          expect(family.expiry).toBe(selected.expiry_date ?? null);
+          expect(family.urgent).toBe(selected === ended);
+        }
+      }
+    }
+    for (const decoy of decoys) {
+      check([decoy, ended], ended);
+      check([decoy, grant, ended], grant);
+      check([decoy, grant], grant);
+    }
+    check([later, grant, ended], later);
+    const lastDay = { ...later, entry_deadline: day };
+    check([ended, lastDay], lastDay);
+    const tie = { ...later, id: 742 };
+    check([ended, later, tie], tie);
+  },
+);
+
+it("labels a registered address accurately when the document has only whitespace", () => {
+  render(
+    <VisaCard
+      clientId={7}
+      client={{ id: 7, address: "TEST ROAD" } as ClientProfile["client"]}
+      documents={[{ ...permit, permit_address: " \t " }]}
+      activePractices={[]}
+      day={day}
+      formatDate={String}
+      onRefresh={vi.fn()}
+      formatCurrency={String}
+    />,
+  );
+  const address = screen.getByTestId("visa-address");
+  expect(address).toHaveTextContent("Registered address");
+  expect(address).toHaveTextContent("TEST ROAD");
+  expect(address).not.toHaveTextContent("Address on permit");
 });
