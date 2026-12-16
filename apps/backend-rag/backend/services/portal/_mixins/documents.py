@@ -211,7 +211,7 @@ class PortalDocumentsMixin:
         *,
         current_user: ClientContext,
     ) -> list[dict[str, Any]]:
-        """Get all client-visible documents."""
+        """Get all client-visible documents. Each names its practice when it is the client's own."""
         async with self.pool.acquire() as conn:
             query = f"""
                 SELECT d.id, d.document_type, d.file_name, d.status,
@@ -221,7 +221,7 @@ class PortalDocumentsMixin:
                                    WHERE s.practice_id=d.practice_id AND s.document_id=d.id) AS can_remove,
                        p.id as practice_id, pt.name as practice_name
                 FROM documents d
-                LEFT JOIN practices p ON p.id = d.practice_id
+                LEFT JOIN practices p ON p.id = d.practice_id AND p.client_id = d.client_id
                 LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
                 WHERE d.client_id = $1
                 AND {document_visibility_clause("d")}

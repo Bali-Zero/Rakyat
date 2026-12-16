@@ -413,6 +413,7 @@ async def test_the_activity_feed_leaves_out_the_hidden_automatic_message(service
 
 SOMEONE_ELSES = 4  # a practice of another client
 NO_SUCH_PRACTICE = 98
+LAST_ID = 2**31 - 1  # the highest id a practice can have
 
 
 @pytest.mark.asyncio
@@ -422,6 +423,7 @@ NO_SUCH_PRACTICE = 98
         (VISIBLE, VISIBLE),  # the client's own practice
         (HIDDEN, HIDDEN),  # the client's own hidden practice: the team needs the link
         (UNSET, UNSET),
+        (LAST_ID, LAST_ID),
         (SOMEONE_ELSES, None),  # another client's practice
         (NO_SUCH_PRACTICE, None),  # an id that does not exist
         (2**31, None),  # ids no practice can have: the message is saved all the same
@@ -436,7 +438,7 @@ async def test_a_sent_message_keeps_the_practice_only_when_it_is_the_clients_own
     await _seed(db_tx)
     await db_tx.execute(
         "INSERT INTO practices (id, client_id, client_visible, status, practice_type_id)"
-        " VALUES (4, 910002, true, 'completed', 2)"
+        " VALUES (4, 910002, true, 'completed', 2), (2147483647, 910001, true, 'completed', 1)"
     )
 
     sent = await service.send_message(
@@ -444,15 +446,15 @@ async def test_a_sent_message_keeps_the_practice_only_when_it_is_the_clients_own
     )
 
     # the answer says the same as the thread: a hidden practice's number is withheld
-    assert sent["practice_id"] == (stored if stored in (VISIBLE, UNSET) else None)
+    assert sent["practice_id"] == (stored if stored in (VISIBLE, UNSET, LAST_ID) else None)
     row = await db_tx.fetchrow("SELECT * FROM portal_messages WHERE id = $1", sent["id"])
     assert row["practice_id"] == stored
     assert row["content"] == "Zz hello" and row["direction"] == "client_to_team"
     # the thread never names another client's practice nor a hidden one
     thread = await service.get_messages(CLIENT, current_user=USER)
     [shown] = [m for m in thread["messages"] if m["id"] == sent["id"]]
-    assert shown["practice_name"] == ("Zz Visa" if stored in (VISIBLE, UNSET) else None)
-    assert shown["practice_id"] == (stored if stored in (VISIBLE, UNSET) else None)
+    assert shown["practice_name"] == ("Zz Visa" if stored in (VISIBLE, UNSET, LAST_ID) else None)
+    assert shown["practice_id"] == (stored if stored in (VISIBLE, UNSET, LAST_ID) else None)
 
 
 @pytest.mark.asyncio
@@ -478,3 +480,51 @@ async def test_a_message_about_another_clients_practice_stays_without_its_name_a
     staff = await service.get_messages(CLIENT, current_user=USER, team_view=True)
     [kept] = [m for m in staff["messages"] if m["id"] == message_id]
     assert kept["practice_id"] == SOMEONE_ELSES and kept["practice_name"] is not None
+
+
+# ---- a document and a step filed on another client's practice ------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_document_names_the_clients_own_practice_only(service, db_tx) -> None:
+    await _seed(db_tx)
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, client_visible, status, practice_type_id)"
+        " VALUES (4, 910002, true, 'completed', 2)"
+    )
+    await db_tx.execute("UPDATE documents SET practice_id = $1 WHERE id = 14", SOMEONE_ELSES)
+
+    listed = await service.get_documents(CLIENT, current_user=USER)
+
+    # the document stays in the client's list, as a document with no practice does
+    assert {d["id"]: (d["practice_id"], d["practice_name"]) for d in listed} == {
+        12: (VISIBLE, "Zz Visa"),
+        13: (UNSET, "Zz Visa"),
+        14: (None, None),
+        15: (None, None),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_step_of_the_feed_gives_the_number_of_the_clients_own_practice_only(
+    service, db_tx
+) -> None:
+    await _seed(db_tx)
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, client_visible, status, practice_type_id)"
+        " VALUES (4, 910002, true, 'completed', 2)"
+    )
+    await db_tx.execute(
+        """INSERT INTO timeline_events VALUES
+        (22, 910001, 2, 'status_change', 'Zz two', 'd', now(), true),
+        (24, 910001, 4, 'status_change', 'Zz four', 'd', now(), true),
+        (20, 910001, NULL, 'status_change', 'Zz none', 'd', now(), true)"""
+    )
+
+    entries = (await service.get_timeline(CLIENT, limit=100, current_user=USER))["entries"]
+
+    assert {e["id"]: e["entity"] for e in entries if e["id"].startswith("event-")} == {
+        "event-22": {"practiceId": VISIBLE},
+        "event-24": {},
+        "event-20": {},
+    }
