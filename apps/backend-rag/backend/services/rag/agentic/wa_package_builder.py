@@ -106,6 +106,7 @@ _PRICING_ENTRY_FIELDS: tuple[str, ...] = (
     "duration",
     "validity",
     "notes",
+    "asked_as",  # our phrase that found the row, never the client's text
 )
 
 # Fixed, documented access level for this deterministic, unauthenticated WA
