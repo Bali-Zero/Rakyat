@@ -36,7 +36,11 @@ ASKED = {
     "cost to start a company in Indonesia as a foreigner": "start a company",
     "price to incorporate a PT PMA": "incorporate a pt",
     "how much to register a company in Bali": "register a company",
-    "Mereka mau buat PT PMA, berapa?": "buat pt",  # "mereka" is not "merek"
+    "Mereka mau buat PT PMA, berapa?": "buat pt",
+    "bisa bantu saya buat perusahaan, berapa biayanya?": "buat perusahaan",
+    "Mau langsung buat PT PMA, berapa biayanya?": "buat pt",
+    "Halo kak, mau tanya harga buka PT di Canggu": "buka pt",
+    "Hi, how much is it to open a company in Bali? Thank you": "open a company",
 }
 # no phrase of ours, or a word that switches them off: the answer of the search without the opening phrases
 NOT_ASKED = (
@@ -51,46 +55,58 @@ NOT_ASKED = (
     "biaya pembuatan SIM", "how much to start a business", "harga paspor elektronik", "harga perpanjang visa",
     "biaya SPT tahunan", "berapa biaya daftar PT PMA", "pendaftaran PT", "company", "PT", "buat", "pendirian", "",
 )  # fmt: skip
-# questions with a phrase for the closing: the closing answers, whatever else they ask
+# a phrase of ours beside another service, another kind of company or a company that exists: not an opening
+ANOTHER_THING = (
+    "biaya pembukuan setelah pendirian perusahaan", "How much is bookkeeping after company formation?",
+    "berapa biaya pendirian perusahaan dalam negeri?", "How much to register a company for payroll?",
+    "Biaya mendirikan perusahaan dengan semua pemegang saham WNI berapa?", "harga visa untuk orang yang mendirikan perusahaan",
+    "how much is the investor KITAS if I set up a company", "harga buka PT dan KITAS investor",
+    "I work for a company formation agency, how much is a visa", "berapa biaya pendirian perusahaan dan pajak tahunan?",
+    "harga konsultasi sebelum buka PT", "how much to set up a company in Singapore", "sewa kantor untuk buka PT berapa",
+)  # fmt: skip
 # "buat" here is "for": the question asks for another service, for a company that exists.
 FOR_A_COMPANY = (
     "jasa pembukuan buat perusahaan kecil", "KITAS buat PT saya berapa?", "harga KITAS investor buat PT PMA",
     "visa kerja buat perusahaan saya berapa", "harga RPTKA buat PT kami", "konsultasi hukum buat PT",
     "laporan keuangan buat perusahaan", "payroll buat PT berapa", "sewa mobil buat perusahaan",
+    "Jasa pembukuan, berapa harganya buat perusahaan?", "Pembukuan bulanan berapa biayanya buat perusahaan kecil?",
+    "KITAS kerja berapa harganya buat perusahaan saya?", "berapa harganya buat perusahaan?", "biayanya buat PT berapa",
+    "berapa buat perusahaan", "jasa buat perusahaan", "harga buat perusahaan saya", "biaya buat PT kami",
 )  # fmt: skip
-# A copy on purpose: the words after which "buat" is "make".
-BEFORE_MAKE = (
-    "akan bantu berapa biaya biayanya cara harga harganya ingin kalau kalo mau minta mo ongkos pengen pengin pingin proses "
-    "rencana tarif tolong total".split()
+# written here too, so that a phrase or a word that leaves or enters the code is seen
+PHRASES = (
+    "pendirian pt", "pendirian perusahaan", "mendirikan pt", "mendirikan perusahaan", "dirikan pt",
+    "dirikan perusahaan", "membuat pt", "membuat perusahaan", "buat pt", "buat perusahaan", "bikin pt",
+    "bikin perusahaan", "pembuatan pt", "pembuatan perusahaan", "buka pt", "membuka pt", "buka perusahaan",
+    "membuka perusahaan", "set up a pt", "set up my pt", "set up a company", "set up my company",
+    "set up a foreign company", "setting up a company", "setting up a pt", "setting up a foreign company",
+    "open a pt", "open a company", "open a foreign company", "open a foreign owned company", "start a company",
+    "start a pt", "register a pt", "register a company", "incorporate a pt", "incorporate a company",
+    "company formation", "company incorporation", "company setup", "form a company", "pt formation",
+    "pt incorporation", "pt setup",
 )  # fmt: skip
+BESIDE = (
+    "a admin afternoon akan aku an apakah are as asing bali bantu bapak baru berapa biaya biayanya bisa boleh brp "
+    "bu can canggu cara company cost costs could denpasar di do does dong estimasi evening fee for foreign "
+    "foreigner good hai halo harga harganya hello help here hi how i ibu if in indonesia info ingin is it jakarta "
+    "jasa jika kak kalau kalo kami kasih kisaran kita know kuta langsung like lombok malam mas mau mbak me mereka "
+    "min minta mo modal morning much my need new nih of ongkos owned pagi pak penanaman pengen pengin perusahaan "
+    "pingin please pma price prices pricing proses pt rencana s sanur saya selamat seminyak siang sih sore tahu "
+    "tanya tarif tau terima thank thanks the to tolong total ubud untuk us want we what would ya you your"
+).split()
+# questions with a phrase for the closing: the closing answers, whatever else they ask
 CLOSING_AND_OPENING = (
     "biaya tutup PT lalu buka PT PMA baru", "close my PT and set up a company", "biaya tutup perusahaan dan pendirian PT PMA",
     "biaya tutup PT bank dan buat PT PMA", "how much to close my company and open a foreign company",
     "berapa biaya tutup PT PMA", "biaya tutup PT non PMA", "tutup PT dan bikin perusahaan asing",
 )  # fmt: skip
-# written here too, so that a word that leaves the table is seen
+# a sample of the words that are not harmless: whatever is not in the list behaves like them
 OFF = (
-    "tutup nutup menutup penutupan bubar bubarkan membubarkan pembubaran likuidasi close closing closure dissolve "
-    "dissolution liquidate liquidation pmdn lokal local domestic cv perorangan perseorangan firma yayasan koperasi non "
-    "bukan tanpa tidak not without no bank account rekening trademark merek brand website cabang branch office kantor "
-    "virtual spt lkpm pajak tax pesangon severance denda penalt penalty ubah mengubah perubahan ganti mengganti change "
-    "amend amendment direktur director alamat address izin license licence lisensi alkohol alcohol halal slhs"
+    "tutup close pmdn lokal local domestic cv perorangan yayasan koperasi non bukan tanpa tidak not without no bank account "
+    "rekening trademark merek website cabang branch office kantor virtual spt pajak tax denda ubah perubahan ganti change "
+    "direktur director alamat address izin license alkohol halal pembukuan bookkeeping payroll kitas visa setelah after "
+    "wni negeri lalu dan and or atau kecil xyz"
 ).split()
-ENDINGS = ("", "nya", "s", "es", "d", "ed")
-# whole words that merely start or contain a word of the table
-LOOKALIKES = (
-    "mereka",
-    "bankrupt",
-    "accounting",
-    "officer",
-    "taxi",
-    "nonton",
-    "nomor",
-    "notaris",
-    "cvv",
-    "tidaklah",
-    "localize",
-)
 
 
 @pytest.fixture(scope="module")
@@ -179,28 +195,32 @@ def test_the_name_of_every_row_gets_the_same_answer_as_before(service):
 
 
 @pytest.mark.parametrize("word", OFF)
-def test_each_word_that_switches_the_opening_off_has_its_test(word):
-    """One by one, wherever it stands, with every ending that is allowed, whatever the phrase."""
-    for ending in ENDINGS:
-        for question in (
-            f"biaya pendirian PT PMA {word}{ending}",
-            f"{word}{ending}: how much to set up a PT PMA?",
-            f"berapa biaya buat PT {word}{ending} asing",
-        ):
-            assert NEW_PMA not in asked_for(pricing._words(question)), question
+def test_a_word_that_is_not_harmless_switches_the_opening_off(word):
+    for question in (
+        f"biaya pendirian PT PMA {word}",
+        f"{word}: how much to set up a PT PMA?",
+        f"berapa biaya buat PT {word} asing",
+    ):
+        assert NEW_PMA not in asked_for(pricing._words(question)), question
 
 
-@pytest.mark.parametrize("word", LOOKALIKES)
-def test_a_word_that_only_looks_like_one_of_them_switches_nothing_off(word):
-    assert not search_words._is_not_an_opening(word)
-    assert list(asked_for(pricing._words(f"{word} biaya buat PT PMA"))) == [NEW_PMA]
+@pytest.mark.parametrize("word", BESIDE)
+def test_a_harmless_word_leaves_the_opening_on(word):
+    assert list(asked_for(pricing._words(f"{word} biaya pendirian PT"))) == [NEW_PMA]
+    assert list(asked_for(pricing._words(f"company formation {word}"))) == [NEW_PMA]
 
 
-@pytest.mark.parametrize("phrase", search_words._OPEN_A_PT)
+@pytest.mark.parametrize("phrase", PHRASES)
 def test_every_phrase_names_a_company_and_finds_the_row(service, phrase):
     assert {"pt", "perusahaan", "company"} & set(phrase.split()) and len(phrase.split()) > 1
     assert [k for k, e in _rows(service, f"harga {phrase}").items() if "asked_as" in e] == [NEW_PMA]
     assert asked_for(f"x{phrase}".split()) == asked_for(f"{phrase}x".split()) == {}
+
+
+@pytest.mark.parametrize("question", ANOTHER_THING)
+def test_a_phrase_beside_another_thing_does_not_ask_for_an_opening(service, question):
+    assert asked_for(pricing._words(question)) == {}
+    assert json.dumps(service.search_service(question)) == _without_opening(service, question)
 
 
 @pytest.mark.parametrize("question", FOR_A_COMPANY)
@@ -209,27 +229,18 @@ def test_buat_that_means_for_does_not_ask_for_an_opening(service, question):
     assert json.dumps(service.search_service(question)) == _without_opening(service, question)
 
 
-def test_buat_is_make_at_the_start_and_after_its_words_only():
-    assert search_words._BEFORE_MAKE == set(BEFORE_MAKE)
-    for before in ("", *BEFORE_MAKE):
-        assert list(asked_for(pricing._words(f"{before} buat PT"))) == [NEW_PMA], before
-
-
-def test_the_table_holds_no_word_that_is_not_tested_here():
-    assert sorted(search_words._NOT_AN_OPENING) == sorted(OFF)
-    assert search_words._ENDINGS == ENDINGS
-    assert len(search_words._NOT_AN_OPENING) == len(set(search_words._NOT_AN_OPENING))
-    assert "pt pma" not in " ".join(
-        search_words._OPEN_A_PT
-    )  # the kind is a word of the list, not ours
+def test_the_code_holds_the_phrases_and_the_words_that_are_tested_here():
+    assert sorted(search_words._OPEN_A_PT) == sorted(PHRASES)
+    assert sorted(search_words._BESIDE_AN_OPENING) == sorted(BESIDE)
+    assert "pt pma" not in " ".join(PHRASES)  # the kind is a word of the list, not ours
 
 
 def test_the_row_carries_our_phrase_and_never_the_text_of_the_client(service):
-    question = "Someone Private, +62 811 000 000, berapa biaya pendirian PT PMA?"
+    question = "Halo mbak, berapa biaya pendirian PT PMA?"
     assert _rows(service, question)[NEW_PMA]["asked_as"] == "pendirian pt"
-    assert not [
-        line for line in _sealed(question).splitlines() if "Private" in line or "811" in line
-    ]
+    assert "mbak" not in _sealed(question).lower()
+    private = "Someone Private, +62 811 000 000, berapa biaya pendirian PT PMA?"
+    assert not [x for x in _sealed(private).splitlines() if "Private" in x or "811" in x]
 
 
 def test_the_row_exists_and_the_list_is_not_changed(service):

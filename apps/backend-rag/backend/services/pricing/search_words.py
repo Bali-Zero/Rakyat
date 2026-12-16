@@ -12,10 +12,10 @@ Rules of this table, learned from a wider one that three reviews refused:
   a PMA" get both rows, and each row carries what the list says about it;
 - a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
   it got before;
-- the opening of a PT PMA has one row only ("New Company (PT PMA)"), and the list has no row for a PT PMDN, a CV or a
-  one-person company: a word for another kind of company, a negation ("non PMA", "bukan", "without"), a word for the
-  closing or for a sibling service (a change of the deed, a bank account, a virtual office, a licence) switches the opening
-  phrases off, as a whole word (with an ending): "merek" does, "mereka" does not;
+- the opening of a PT PMA has one row only ("New Company (PT PMA)") and the list has no row for another new company. A list
+  of words that switch the phrases off never ends (bookkeeping, "dalam negeri", "after"), so here it is the other way
+  round: a phrase counts only when every other word of the question is in a short list of harmless ones (price, person,
+  greeting, place, the PMA kind). One unknown word, and the question gets the answer it got before;
 - a question that holds a phrase for the closing keeps the answer that the closing gives, whatever else it asks.
 """
 
@@ -52,46 +52,45 @@ _OPEN_A_PT = (
     "pembuatan perusahaan", "buka pt", "membuka pt", "buka perusahaan", "membuka perusahaan",
     "set up a pt", "set up my pt", "set up a company", "set up my company", "set up a foreign company",
     "setting up a company", "setting up a pt", "setting up a foreign company", "open a pt", "open a company",
-    "open a foreign company", "open a foreign owned company", "open a foreign-owned company", "start a company",
+    "open a foreign company", "open a foreign owned company", "start a company",
     "start a pt", "register a pt", "register a company", "incorporate a pt", "incorporate a company",
     "company formation", "company incorporation", "company setup", "form a company", "pt formation", "pt incorporation",
     "pt setup",
 )  # fmt: skip
-# Whole words, with or without an ending. They switch the opening phrases off: the closing, another kind of company
-# (the list has no row for it), a negation ("non PMA"), a thing of the company or a sibling service of the list.
-_NOT_AN_OPENING = (
-    "tutup", "nutup", "menutup", "penutupan", "bubar", "bubarkan", "membubarkan", "pembubaran", "likuidasi", "close",
-    "closing", "closure", "dissolve", "dissolution", "liquidate", "liquidation",
-    "pmdn", "lokal", "local", "domestic", "cv", "perorangan", "perseorangan", "firma", "yayasan", "koperasi",
-    "non", "bukan", "tanpa", "tidak", "not", "without", "no",
-    "bank", "account", "rekening", "trademark", "merek", "brand", "website", "cabang", "branch", "office", "kantor",
-    "virtual", "spt", "lkpm", "pajak", "tax", "pesangon", "severance", "denda", "penalt", "penalty",
-    "ubah", "mengubah", "perubahan", "ganti", "mengganti", "change", "amend", "amendment", "direktur", "director",
-    "alamat", "address", "izin", "license", "licence", "lisensi", "alkohol", "alcohol", "halal", "slhs",
+# The words that may stand beside an opening phrase. Any other word switches it off.
+_BESIDE_AN_OPENING = frozenset(
+    # the price
+    "harga harganya biaya biayanya berapa brp ongkos tarif total jasa fee estimasi kisaran proses cara price prices pricing "
+    "cost costs much how what s is are the a an for of to in it does do as "
+    # the person and the wish
+    "saya aku kami kita i we you your my me us mau ingin pengen pengin pingin mo minta tolong bantu bisa apakah boleh tanya "
+    "info tahu tau kalau kalo jika untuk akan rencana langsung mereka want would like need can could please help know if "
+    "halo hai hi hello selamat pagi siang sore malam kak min admin pak bapak bu ibu mas mbak dong ya sih nih terima kasih "
+    "thanks thank good morning afternoon evening "
+    # the kind of company of the row, and the place
+    "pt pma perusahaan company asing foreign foreigner owned modal penanaman baru new "
+    "di bali indonesia jakarta lombok denpasar canggu ubud sanur kuta seminyak here".split()
 )  # fmt: skip
-_ENDINGS = ("", "nya", "s", "es", "d", "ed")
-# "buat" is "make" and, when people chat, also "for": "jasa pembukuan buat perusahaan" asks for bookkeeping. It counts as
-# "make" at the start of the question or right after one of these words.
-_BEFORE_MAKE = frozenset(
-    "akan bantu berapa biaya biayanya cara harga harganya ingin kalau kalo mau minta mo ongkos pengen pengin pingin proses "
-    "rencana tarif tolong total".split()
-)  # fmt: skip
-
-
-def _is_not_an_opening(word: str) -> bool:
-    return any(word == base + end for base in _NOT_AN_OPENING for end in _ENDINGS)
+# "buat" is "make" and, when people chat, also "for": "berapa harganya buat perusahaan?" asks the price of something named
+# before. It is "for" after these words, and when the company is already the client's ("buat PT saya").
+_BEFORE_FOR = frozenset("harganya biayanya berapa brp jasa fee info".split())
+_MINE = frozenset("saya aku kami kita".split())
 
 
 def _opening(question: Sequence[str]) -> dict[str, str]:
-    if any(_is_not_an_opening(word) for word in question):
-        return {}
-    kept = [
-        "for" if word == "buat" and i and question[i - 1] not in _BEFORE_MAKE else word
-        for i, word in enumerate(question)
-    ]
-    text = f" {' '.join(kept)} "
-    found = [p for p in _OPEN_A_PT if f" {p} " in text]
-    return {_NEW_PMA: found[0]} if found else {}
+    words = list(question)
+    for phrase in _OPEN_A_PT:
+        size = len(parts := phrase.split())
+        for i in range(len(words) - size + 1):
+            if words[i : i + size] != parts:
+                continue
+            before, after = words[:i], words[i + size :]
+            for_a_company = parts[0] == "buat" and (
+                (before and before[-1] in _BEFORE_FOR) or (after and after[0] in _MINE)
+            )
+            if not for_a_company and _BESIDE_AN_OPENING.issuperset(before + after):
+                return {_NEW_PMA: phrase}
+    return {}
 
 
 def asked_for(question: Sequence[str]) -> dict[str, str]:
