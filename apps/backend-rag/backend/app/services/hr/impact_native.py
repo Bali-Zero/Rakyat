@@ -5,13 +5,14 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import asyncpg
 
 from backend.app.services.hr.impact import digest
 from backend.app.services.hr.impact_cohorts import Cohort, Window
 from backend.services.portal._document_visibility import document_visibility_clause
+from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
 
 ACTIVE_CLIENT = "c.deleted_at IS NULL AND c.status IN ('active','lead','prospect','client')"
 
@@ -52,6 +53,7 @@ class Sample:
     benefits: list[str] = field(default_factory=list)
     issue: str = ""
     through: datetime | None = None
+    unsent: int | None = None
 
 
 # Equal calendar duration, fixed pre-intervention comparison, current period to date.
@@ -225,16 +227,79 @@ _COMPLETION = _COMPLETION_BODY.replace("{case}", _CASE)
 _COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 
 
+# A client whose first new case of the period opened with no portal account, and whether an
+# invitation was created from that case until the period ends AND its email was sent. A client
+# team member row is not an account: creating a client with an email provisions one with a
+# placeholder PIN no one can use ($5). A registration updates that row in place and marks the
+# invitation used, so the account at the time of the case is: an invitation used by then, or a real
+# row older than the case with no invitation used after it. Known limit: a deactivated real account
+# that is reactivated by an invitation after the case reads as a first onboarding, since nothing
+# records that the row was ever real before. A client invited before the case still counts when
+# invited again after it. The sent email is an email_send_log row of the same client, status sent,
+# created from a minute before to a day after the invitation: type portal_invitation, or welcome
+# for an invitation older than the deploy that gave invitations their own type ($6).
+# team_members.created_at is a UTC timestamp without a zone: it is read as UTC, never in the session zone.
+INVITATION_TYPED_FROM = datetime(2026, 12, 16, 8, 53, 51, tzinfo=UTC)
+_SENT = """EXISTS (SELECT 1 FROM email_send_log m WHERE m.client_id=i.client_id AND m.status='sent'
+       AND m.created_at>=i.created_at-interval '1 minute'
+       AND m.created_at<=i.created_at+interval '1 day'
+       AND (m.email_type='portal_invitation'
+            OR (m.email_type='welcome' AND i.created_at<$6::timestamptz)))"""
+_INVITATIONS = (
+    _WINDOWS
+    + f"""
+ SELECT is_new,c.id::text AS unit,
+        greatest(f.first_case,max(i.created_at)) AS seen,
+        CASE WHEN marker.eligible THEN (count(i.id)>0)::int END AS value
+ FROM win
+ CROSS JOIN LATERAL (
+   SELECT p.client_id,min(p.created_at) AS first_case FROM practices p
+    WHERE p.created_at>=lo AND p.created_at<hi AND p.client_visible IS NOT FALSE
+      AND p.status NOT IN ('cancelled','canceled') GROUP BY p.client_id) f
+ JOIN clients c ON c.id=f.client_id AND {ACTIVE_CLIENT}
+ {CLIENT_MARKERS}
+ LEFT JOIN client_invitations i ON i.client_id=c.id AND i.created_at>=f.first_case
+   AND i.created_at<hi AND {_SENT}
+ WHERE marker.eligible IS NOT FALSE
+   AND NOT EXISTS (SELECT 1 FROM client_invitations u
+                   WHERE u.client_id=c.id AND u.used_at IS NOT NULL AND u.used_at<=f.first_case)
+   AND NOT (EXISTS (SELECT 1 FROM team_members t WHERE t.linked_client_id=c.id AND t.role='client'
+                    AND t.pin_hash IS DISTINCT FROM $5::text
+                    AND t.created_at AT TIME ZONE 'UTC'<=f.first_case)
+            AND NOT EXISTS (SELECT 1 FROM client_invitations u
+                            WHERE u.client_id=c.id AND u.used_at>f.first_case))
+ GROUP BY is_new,c.id,f.first_case,marker.eligible
+"""
+    + _RATES
+)
+# Invitations of the period with no sent email: reported next to the measure, never counted.
+_UNSENT = f"""
+SELECT count(*) FROM client_invitations i WHERE i.created_at>=$1 AND i.created_at<$2
+   AND NOT {_SENT.replace("$6", "$3")}
+"""
+
+
 async def compare(conn: asyncpg.Connection, key: str, c: Cohort, w: Window) -> Sample:
-    sql = {"speed": _SPEED, "usage": _USAGE, "completion": _COMPLETION}[key]
+    sql = {
+        "speed": _SPEED,
+        "usage": _USAGE,
+        "completion": _COMPLETION,
+        "invitations": _INVITATIONS,
+    }[key]
     args: tuple[object, ...] = (c.service,)
     if key == "speed":
         args = (c.workflow, c.engine, c.steps)
+    elif key == "invitations":
+        args = (PLACEHOLDER_PIN_HASH, INVITATION_TYPED_FROM)
     elif key == "completion" and c.service is None:
         sql, args = _COMPLETION_ALL, ()
     rows = await conn.fetch(sql, w.baseline, w.before_end, w.start, w.until, *args, timeout=TIMEOUT)
     data = {row["is_new"]: row for row in rows}
     s = Sample()
+    if key == "invitations":
+        s.unsent = await conn.fetchval(
+            _UNSENT, w.start, w.until, INVITATION_TYPED_FROM, timeout=TIMEOUT
+        )
     s.fingerprint = digest([data[k]["fingerprint"] for k in sorted(data)])
     for new, n, field_name in ((True, "n", "after"), (False, "base_n", "before")):
         row = data.get(new)
