@@ -86,6 +86,8 @@ async def test_real_lease_applies_verified_observations(pool, monkeypatch, fmt, 
         "ambiguous",
         "serial_five",
         "serial_s",
+        "joined_letters",
+        "split_letter",
     ],
 )
 async def test_adverse_readings_cannot_change_document_fields(pool, monkeypatch, risk):
@@ -95,6 +97,8 @@ async def test_adverse_readings_cannot_change_document_fields(pool, monkeypatch,
         "ambiguous": "2CO7BX8826-R",
         "serial_five": "2C57AG7676-R",
         "serial_s": "2CS7AG7676-R",
+        "joined_letters": "2CWAUV747-U",
+        "split_letter": "2CVVAUV747-U",
     }
     rows = scan_stay(number=serials[risk]) if risk in serials else scan_stay()
     if risk == "extra":

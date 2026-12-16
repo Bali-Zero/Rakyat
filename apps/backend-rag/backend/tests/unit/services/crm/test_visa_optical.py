@@ -199,7 +199,7 @@ def test_invalid_evidence_twice_is_not_agreement(rows):
         optical.agreement([text, text])
 
 
-@pytest.mark.parametrize("number", [f"2C77AG{glyph}746-R" for glyph in "O0Il1S5"])
+@pytest.mark.parametrize("number", [f"2C77AG{glyph}746-R" for glyph in (*"O0Il1S5W", "VV")])
 @pytest.mark.parametrize("form", [scan_stay, scan_grant])
 def test_two_identical_observations_cannot_settle_confusable_numbers(form, number):
     lines = form(number=number)
@@ -286,22 +286,29 @@ async def test_raster_serials_in_both_directions(monkeypatch, printed, observed)
 
 
 @pytest.mark.parametrize(
-    "printed,observed",
+    "kind,printed,observed",
     [
-        ("AXRT74734", "AXRT74734"),
-        ("2C55AG5656-S", "2CSSAGS656-S"),
-        ("2CSSAGS656-S", "2C55AG5656-S"),
+        ("itap", "AXRT74734", "AXRT74734"),
+        ("itap", "2C55AG5656-S", "2CSSAGS656-S"),
+        ("itap", "2CSSAGS656-S", "2C55AG5656-S"),
+        ("itas", "AXRT74734", "AXRT74734"),
+        ("itas", "2CVVAUV747-U", "2CWAUV747-U"),
+        ("itas", "2CWAUV747-U", "2CVVAUV747-U"),
     ],
 )
-async def test_blurred_itap_with_correlated_serial_error(printed, observed):
+async def test_blurred_stay_with_correlated_serial_error(kind, printed, observed):
     # The original example held for unrelated words in the address and issue line.
     rows = [
         r.replace("STREET C1,", "STREET 22,").replace("05 NOVEMBER", "12 NOVEMBER")
-        for r in scan_stay("itap", "E28A", printed)
+        for r in scan_stay(kind, "E28A", printed)
     ]
     expected = read_pdf(pdf(rows))
     assert expected["visa_number"] == printed
-    face = Path("/System/Library/Fonts/Geneva.ttf")
+    filename, x, y, step, blur = {
+        "itap": ("Geneva.ttf", 100, 110, 42, 0.8),
+        "itas": ("Avenir.ttc", 83, 70, 47, 1.1),
+    }[kind]
+    face = Path("/System/Library/Fonts") / filename
 
     async def read():
         if not face.is_file() or not shutil.which("tesseract"):
@@ -312,9 +319,9 @@ async def test_blurred_itap_with_correlated_serial_error(printed, observed):
         image = Image.new("L", (1300, 1838), 255)
         draw = ImageDraw.Draw(image)
         for i, line in enumerate(rows):
-            draw.text((100, 110 + i * 42), line, font=font, fill=0)
+            draw.text((x, y + i * step), line, font=font, fill=0)
         out = io.BytesIO()
-        image.filter(ImageFilter.GaussianBlur(0.8)).save(out, "PNG")
+        image.filter(ImageFilter.GaussianBlur(blur)).save(out, "PNG")
         return await optical.read_scan(out.getvalue(), "image/png")
 
     if printed == observed:
