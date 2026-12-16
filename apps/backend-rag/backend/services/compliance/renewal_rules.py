@@ -207,7 +207,10 @@ RENEWAL_RULES: dict[str, RenewalRule] = {
             "tax_clearance",
         ),
         complexity=3.0,
-        notes="KITAP requires 5+ years continuous KITAS. Police clearance 3-month validity.",
+        # Official page /id/saat-berada-di-indonesia, read 2026-12-16: three years in a row from the first
+        # KITAS, and for an investor shares of at least Rp 15 billion (Permenkumham 11/2024).
+        notes="An investor KITAP requires 3 years in a row in Indonesia from the first KITAS and own shares of "
+        "at least Rp 15 billion. Police clearance 3-month validity.",
     ),
     # ── Tourist / Short Stay ─────────────────────────────────────────────────
     "visa_voa_extension": RenewalRule(
