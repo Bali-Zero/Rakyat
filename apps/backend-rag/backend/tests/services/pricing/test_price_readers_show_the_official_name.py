@@ -27,6 +27,7 @@ LONG = (
     "kewajiban berikutnya terkait visa kitas tax EFIN"
 )
 HEADER = "Bali Zero official price list 2026"
+LABELS = ("", "Prices of our own services")  # a confirmed product puts its label on the second line
 LIMIT = builder._MAX_CHUNK_CHARS
 
 
@@ -115,6 +116,23 @@ def test_every_word_of_the_question_that_the_list_holds_is_in_the_text(service, 
             assert word in text or word not in whole, (question, word)
 
 
+@pytest.mark.parametrize("label", LABELS)
+def test_not_even_a_question_with_every_word_of_the_list_loses_one(service, rows, label):
+    """Found by the first reviewer: a question of 1,800 characters lost "E30B", and a label was never tried."""
+    texts = [f"{key} {entry.get('name') or key} {_price(entry)}" for key, entry in rows]
+    every = {w.strip(".,!?;:()[]{}\"'&/") for t in texts for w in t.replace("_", " ").split()}
+    crammed = "how much visa kitas tax " + " ".join(sorted(every - {""}))
+    assert len(every) > 200
+    for question in (*BROAD, LONG, crammed):
+        block = _block(service, question)
+        text, whole = _text(service, question, label), "\n".join(_lines(block)).lower()
+        assert len("\n".join([HEADER, label, *_lines(block)])) > LIMIT >= len(text)
+        for word in (w.strip(".,!?;:()[]{}\"'") for w in question.lower().split()):
+            assert word in text.lower() or word not in whole, (label, word)
+        if _score(_old_text(block), question) >= EvidenceScoreConstants.ABSTAIN_THRESHOLD:
+            assert _score(text, question) >= EvidenceScoreConstants.ABSTAIN_THRESHOLD
+
+
 def test_the_row_a_client_asks_for_is_in_the_text(service, rows):
     """The eight tiers too: the search returns their key with its sub-block in front."""
     seen = set()
@@ -173,7 +191,7 @@ def test_the_two_rows_that_share_a_key_can_be_told_apart(service):
 
 
 @pytest.mark.parametrize("question", [*BROAD, LONG])
-@pytest.mark.parametrize("label", ["", "Prices of our own services"])
+@pytest.mark.parametrize("label", LABELS)
 def test_a_broad_question_leaves_out_whole_lines_and_says_how_many(
     service, caplog, question, label
 ):
@@ -191,10 +209,11 @@ def test_a_broad_question_leaves_out_whole_lines_and_says_how_many(
     assert re.search(rf"\b{len(left)} price line\(s\) left out", caplog.text)
 
 
-def test_every_row_of_a_rare_word_stays_in_a_broad_question(service):
+@pytest.mark.parametrize("label", LABELS)
+def test_every_row_of_a_rare_word_stays_in_a_broad_question(service, label):
     for question, word in ((BROAD[2], "imta"), (LONG, "efin")):
         mine = [line for line in _lines(_block(service, question)) if word in line.lower()]
-        assert mine and set(mine) <= set(_text(service, question).splitlines())
+        assert mine and set(mine) <= set(_text(service, question, label).splitlines())
 
 
 def test_the_package_of_a_turn_is_built_with_the_words_of_the_client():
@@ -224,6 +243,18 @@ def test_the_lines_that_fit_follow_the_question_and_then_the_list():
     # one line for each word of the question, before a second line of the rarest one
     mixed = ["tax one", "tax two", "visa one", "visa two", "visa three"]
     assert fit(mixed, "visa and tax", 18) == ["tax one", "visa one"]
+    # the line that holds two of the missing words goes before the two that hold one each
+    assert fit(["a1 one", "b1 two", "a1 b1 six"], "a1 b1", 10) == ["a1 b1 six"]
+    # a word that a line already taken holds asks for no second line before the other words have theirs
+    assert fit(["x1 y1 aa", "y1 bbbb", "z1 c", "z1 d", "z1 e"], "x1 y1 z1", 17) == [
+        "x1 y1 aa",
+        "z1 c",
+    ]
+    # the next line of a word is tried when its first one is too long
+    assert fit(["rare and much too long", "other", "rare ok"], "rare", 8) == ["rare ok"]
+    # and it is tried before the more common word takes the room
+    common = ["rare very very long text", "rare ok", "zz one", "zz two", "zz six"]
+    assert fit(common, "zz rare", 9) == ["rare ok"]
 
 
 def test_the_words_of_the_client_and_the_block_are_not_touched(service):

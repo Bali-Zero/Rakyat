@@ -409,19 +409,35 @@ def _price_lines_that_fit(lines: list[str], question: str, room: int) -> list[st
     """The whole lines, in their order, that fit in ``room``; what the client names comes before the rest.
 
     The evidence gate counts the words of the question that it finds in the text, so the lines that hold one are the
-    last to be left out: first one line for each word of the question, the rarest word first; then the other lines that hold
-    one, again from the rarest; then the list from its start. The question is only compared, never copied.
+    last to be left out. First the words: the rarest one before the others, each by the line that holds most of the
+    words still missing, unless a line already taken holds it. Then the other lines that hold a word, again from the
+    rarest; then the list from its start. A question that names more than fits still loses lines: ``room`` is the
+    limit. The question is only compared, never copied.
     """
     low = [line.lower() for line in lines]
     asked = {w.strip(".,!?;:()[]{}\"'") for w in question.lower().split()} - {""}
-    holding = [[i for i, line in enumerate(low) if word in line] for word in sorted(asked)]
-    holding = sorted((found for found in holding if found), key=len)
-    order = [found[0] for found in holding] + [i for found in holding for i in found]
+    holding = {word: [i for i, line in enumerate(low) if word in line] for word in sorted(asked)}
+    rarest = sorted(
+        (word for word in holding if holding[word]), key=lambda word: len(holding[word])
+    )
     kept: set[int] = set()
-    for i in dict.fromkeys([*order, *range(len(lines))]):
-        if len(lines[i]) < room:  # its line break too
-            kept.add(i)
-            room -= len(lines[i]) + 1
+
+    def keep(i: int) -> bool:
+        nonlocal room
+        if i in kept or len(lines[i]) >= room:  # its line break too
+            return False
+        kept.add(i)
+        room -= len(lines[i]) + 1
+        return True
+
+    missing = set(rarest)
+    for word in rarest:
+        if word in missing:
+            by_use = sorted(holding[word], key=lambda i: -sum(w in low[i] for w in missing))
+            taken = next((i for i in by_use if keep(i)), None)
+            missing -= {w for w in missing if taken is not None and w in low[taken]}
+    for i in [*(i for word in rarest for i in holding[word]), *range(len(lines))]:
+        keep(i)
     return [lines[i] for i in sorted(kept)]
 
 
