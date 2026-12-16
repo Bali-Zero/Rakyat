@@ -209,7 +209,7 @@ async def send_portal_invite_email(
         ),
         log_context=f"portal invite client={client_id}",
         raise_on_failure=True,
-        email_type="welcome",
+        email_type="portal_invitation",
         pool=db_pool,
         client_id=client_id,
     )

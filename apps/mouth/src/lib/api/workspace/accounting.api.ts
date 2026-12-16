@@ -535,6 +535,8 @@ export interface BankStatementImportResponse extends StatementReport {
   import: BankStatementImportOutcome;
 }
 
+const STATEMENT_PREVIEW = "/api/crm/accounting/bank-statement/preview";
+
 /**
  * Multipart POST of a file and an optional confirmed account. fetch sets the multipart boundary. We
  * attach CSRF + Authorization and send httpOnly cookies. A non-OK response
@@ -551,24 +553,31 @@ async function postFile<T>(path: string, file: File, confirmedAccount?: string):
   const token = api.getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const resp = await fetch(`${api.getBaseUrl()}${path}`, {
-    method: "POST",
-    headers,
-    body: form,
-    credentials: "include",
-  });
+  const url = `${api.getBaseUrl()}${path}`;
+  for (let attempt = 0; ; attempt++) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers,
+      body: form,
+      credentials: "include",
+    });
+    if (resp.ok) return resp.json() as Promise<T>;
 
-  if (!resp.ok) {
-    let detail = resp.statusText;
-    try {
-      const body = await resp.json();
-      if (body?.detail) detail = String(body.detail);
-    } catch {
-      /* non-JSON error body */
+    const body = await resp.json().catch(() => null);
+    // Only preview is read-only. A proxy failure can hide a successful import.
+    if (
+      attempt === 0 &&
+      path === STATEMENT_PREVIEW &&
+      resp.status === 500 &&
+      body?.error === "Proxy error" &&
+      body?.message === "Service temporarily unavailable" &&
+      body.detail === undefined
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      continue;
     }
-    throw new Error(detail);
+    throw new Error(body?.detail ? String(body.detail) : resp.statusText);
   }
-  return resp.json() as Promise<T>;
 }
 
 const qs = (params: Record<string, string | number | undefined>): string => {
@@ -890,10 +899,7 @@ export const accountingApi = {
    * the report of the statement. 422 carries a fixed-text `detail`.
    */
   async previewBankStatement(file: File): Promise<BankStatementPreview> {
-    return postFile<BankStatementPreview>(
-      "/api/crm/accounting/bank-statement/preview",
-      file,
-    );
+    return postFile<BankStatementPreview>(STATEMENT_PREVIEW, file);
   },
 
   /**

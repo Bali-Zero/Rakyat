@@ -21,6 +21,7 @@ from backend.app.services.hr.impact_rules import TARGETS, VERSION
 from backend.app.utils.service_accounts import is_human_team_member
 
 BALI = ZoneInfo("Asia/Makassar")
+MEASURING_ACTOR = "measuring-system"
 PRIVATE = {"Cache-Control": "private, no-store", "Vary": "Authorization, Cookie"}
 
 
@@ -68,10 +69,13 @@ class Viewer:
     cohorts: dict[str, dict[str, impact_cohorts.Cohort]] = field(default_factory=dict)
     view_only: bool = False
     observer: str | None = None
+    # The measuring system is neither the owner nor the member. It can publish measured
+    # observations and nothing else: it never reads a statement or decides.
+    system: bool = False
 
     @property
     def can_write(self) -> bool:
-        return not self.view_only and self.observer is None
+        return not self.view_only and self.observer is None and not self.system
 
     @property
     def stop(self) -> date:
@@ -79,6 +83,8 @@ class Viewer:
 
     @property
     def actor(self) -> str:
+        if self.system:
+            return MEASURING_ACTOR
         return self.observer or (self.owner if self.is_owner else self.member)
 
     def months(self, now: date) -> list[str]:
@@ -183,6 +189,51 @@ async def viewer(
         or "allowed_boundaries" in user
     ):
         return None
+    configured = _configuration(ids, rate, view_only)
+    if configured is None:
+        return None
+    launch, targets, cohorts = configured
+    # Check both live identities. The designated approver must also be an actual owner.
+    try:
+        rows = await db.fetch(
+            "SELECT id,lower(btrim(email)) AS email,role FROM team_members "
+            "WHERE id=ANY($1::varchar[]) AND active" + (" FOR SHARE" if lock_accounts else ""),
+            participants,
+            timeout=3,
+        )
+    except (asyncpg.PostgresError, TimeoutError):
+        return None
+    accounts = {row["id"]: row for row in rows}
+    if (
+        set(accounts) != set(participants)
+        or any(not r["email"] or not is_human_team_member(r["role"]) for r in rows)
+        or accounts[ids[0]]["email"] not in OWNER_EMAILS
+        or accounts[ids[1]]["email"] in OWNER_EMAILS
+        or (observer is not None and accounts[observer]["email"] in OWNER_EMAILS)
+        or (observer is not None and accounts[observer]["email"] == accounts[ids[1]]["email"])
+        or str(user.get("email") or "").strip().lower() != accounts[uid]["email"]
+    ):
+        return None
+    return Viewer(
+        ids[0],
+        ids[1],
+        uid == ids[0],
+        int(rate),
+        launch,
+        targets,
+        cohorts,
+        view_only=view_only,
+        observer=observer,
+    )
+
+
+def _configuration(
+    ids: list[str], rate: str, view_only: bool
+) -> (
+    tuple[date, dict[str, dict[str, tuple[int, int]]], dict[str, dict[str, impact_cohorts.Cohort]]]
+    | None
+):
+    """The pilot's launch, agreed targets and validated cohorts, shared by every reader."""
     try:
         launch = (
             today().replace(day=1)
@@ -230,38 +281,52 @@ async def viewer(
         )
     except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
         return None
-    # Check both live identities. The designated approver must also be an actual owner.
+    return launch, targets, cohorts
+
+
+async def measuring_viewer(
+    db: asyncpg.Pool | asyncpg.Connection, *, lock_accounts: bool = False
+) -> Viewer | None:
+    """The configured pilot as seen by the measuring system, never by a user session.
+
+    Same settings, same cohorts and same two live accounts as viewer(), so a publication lands
+    on the series the owner's page reads. The result stands for no person: it is neither the
+    owner nor the member, cannot write a decision and has no observer. A view-only pilot has
+    no measuring system.
+    """
+    if "KITA_IMPACT_VIEW_PAIR" in os.environ:
+        return None
+    ids = os.getenv("KITA_IMPACT_PAIR", "").split(",")
+    rate = os.getenv("KITA_IMPACT_UNIT_IDR", "")
+    if (
+        len(ids) != 2
+        or ids[0] == ids[1]
+        or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,36}", i) for i in ids)
+        or not re.fullmatch(r"[1-9][0-9]{0,6}", rate)
+    ):
+        return None
+    configured = _configuration(ids, rate, False)
+    if configured is None:
+        return None
+    launch, targets, cohorts = configured
     try:
         rows = await db.fetch(
             "SELECT id,lower(btrim(email)) AS email,role FROM team_members "
             "WHERE id=ANY($1::varchar[]) AND active" + (" FOR SHARE" if lock_accounts else ""),
-            participants,
+            ids,
             timeout=3,
         )
     except (asyncpg.PostgresError, TimeoutError):
         return None
     accounts = {row["id"]: row for row in rows}
     if (
-        set(accounts) != set(participants)
+        set(accounts) != set(ids)
         or any(not r["email"] or not is_human_team_member(r["role"]) for r in rows)
         or accounts[ids[0]]["email"] not in OWNER_EMAILS
         or accounts[ids[1]]["email"] in OWNER_EMAILS
-        or (observer is not None and accounts[observer]["email"] in OWNER_EMAILS)
-        or (observer is not None and accounts[observer]["email"] == accounts[ids[1]]["email"])
-        or str(user.get("email") or "").strip().lower() != accounts[uid]["email"]
     ):
         return None
-    return Viewer(
-        ids[0],
-        ids[1],
-        uid == ids[0],
-        int(rate),
-        launch,
-        targets,
-        cohorts,
-        view_only=view_only,
-        observer=observer,
-    )
+    return Viewer(ids[0], ids[1], False, int(rate), launch, targets, cohorts, system=True)
 
 
 def windows(start: date, end: date, now: date) -> tuple[list[datetime], list[datetime]]:

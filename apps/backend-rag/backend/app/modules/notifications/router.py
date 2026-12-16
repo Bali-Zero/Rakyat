@@ -367,7 +367,18 @@ _GARUDA_VOA_CC: tuple[str, ...] = (
 #: OWNER of the address agreed to the reminders, so a second person who receives a copy can
 #: press the button in their place. The real reminders are not a delivery of a key and keep
 #: their copy.
-_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset({"garuda_magic_link", "visa_clock_confirmation"})
+#:
+#: The portal and newsletter types are classified here too; ``FORWARDED_EMAIL_TYPES`` of the
+#: sender helper must name every type of this set that is sent without a key.
+_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset(
+    {
+        "garuda_magic_link",
+        "visa_clock_confirmation",
+        "portal_login_link",
+        "portal_invitation",
+        "newsletter_confirmation",
+    }
+)
 
 
 def _is_balizero(addr: str) -> bool:

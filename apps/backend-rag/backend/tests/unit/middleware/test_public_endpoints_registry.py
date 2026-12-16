@@ -242,6 +242,7 @@ class TestHelperFunctions:
             "/api/crm/clients/resolve-kitas-holder",
             "/api/workspace-marketing/capabilities",
             "/api/workspace-marketing/news/pending",
+            "/api/workspace-marketing/news/import",
             "/api/workspace-marketing/news/{item_id}",
             "/api/workspace-marketing/news/{item_id}/editorial",
             "/api/workspace-marketing/news/{item_id}/cover",

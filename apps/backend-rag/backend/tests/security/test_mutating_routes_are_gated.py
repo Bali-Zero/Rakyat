@@ -117,6 +117,13 @@ class KnownUngatedMutation:
 INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     # ── Private marketing bridge: middleware bypass, route-key gated ──
     IntentionalPublicMutation(
+        "POST",
+        "/api/workspace-marketing/news/import",
+        "Private workspace import; require_workspace_marketing_key rejects missing, "
+        "wrong, unconfigured and general API keys with 401 before intake. "
+        "Covered by test_workspace_editorial_import.py with HybridAuthMiddleware.",
+    ),
+    IntentionalPublicMutation(
         "PUT",
         "/api/workspace-marketing/news/{item_id}/editorial",
         "Private workspace bridge route; an exact dedicated API-key Depends "
@@ -321,6 +328,13 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
         "/api/crm/clients/resolve-kitas-holder",
         "Read-only exact-pair lookup uses POST to keep identifiers out of the URL; "
         "verify_crm_write_key enforces the scoped service credential and enable flag.",
+    ),
+    IntentionalPublicMutation(
+        "POST",
+        "/api/hr/impact/feed/publish",
+        "My Impact measuring system — scoped X-Impact-Feed-Key checked in-router "
+        "(impact_feed.verify_feed_key); no key configured = 503. Writes only "
+        "hr_impact_observations.",
     ),
     IntentionalPublicMutation(
         "POST",
