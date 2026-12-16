@@ -190,6 +190,14 @@ async def test_http_csv_then_full_pdf_saves_evidence_and_reports_replay(scratch)
                 assert seen["stored"]["rows"] == 2 and not seen.get("balances_to_verify")
             replay = (await client.post(URL_IMPORT, files=pdf)).json()["import"]
             assert replay["nothing_new"] and replay["rows_duplicate"] == 2
+            inside = csv_bytes(B.replace("08.00.00", "10.00.00"))
+            conflict = {"file": ("partial.csv", inside, "text/csv")}
+            refused = await client.post(URL_PREVIEW, files=conflict)
+            assert refused.status_code == 422
+            assert refused.json() == {
+                "detail": "statement disagrees with rows already stored "
+                "(1 new row(s) fall inside the settled period of a stored statement)"
+            }
     assert await _counts(conn) == (2, 2)
 
 
@@ -204,7 +212,9 @@ async def test_filtered_exports_preserve_ties_retries_and_original_source(scratc
         "SELECT balance_check_ok IS NULL AND opening_balance IS NULL AND closing_balance IS NULL "
         "AND opening_balance_idr IS NULL AND closing_balance_idr IS NULL FROM bank_statements"
     )
-    result = await _import(conn, _csv(C, extra, A))
+    more = _csv(C, extra, A)
+    assert (await bank_import_service.preview_history(conn, more))["stored"]["rows"] == 1
+    result = await _import(conn, more)
     assert (result.rows_inserted, result.rows_duplicate) == (2, 1)
     assert (await _import(conn, _csv(C, A, B))).nothing_new
     assert await _counts(conn) == (2, 4)
@@ -325,9 +335,28 @@ async def test_conflicts_fail_atomically_and_no_partial_row_can_fill_a_complete_
         await bank_import_service.preview_history(conn, mismatch)
     with pytest.raises(bank_import_service.BankImportError):
         await _import(conn, mismatch)
-    with pytest.raises(bank_import_service.BankImportError):
-        await _import(conn, _csv(B.replace("08.00.00", "09.00.00")))
+    inside = _csv(B, B.replace("08.00.00", "09.00.00"), A)
+    for call in (bank_import_service.preview_history, _import):
+        with pytest.raises(bank_import_service.BankImportError, match="1 new row"):
+            await call(conn, inside)
+    assert (await bank_import_service.preview_history(conn, _csv(B)))["stored"]["rows"] == 1
     assert await _counts(conn) == (1, 2)
+
+
+async def test_saved_csv_is_still_partial_after_a_full_pdf_checks_its_balances(scratch):
+    conn, _ = scratch
+    await _import(conn, _csv(A, B))
+    await _import(conn, _pdf(), "full.pdf")
+    # A filtered list may omit the fee, or the later receipt. It may not fill the full period.
+    for row in (A, B):
+        preview = await bank_import_service.preview_history(conn, _csv(row))
+        assert preview["stored"]["rows"] == 1
+        assert (await _import(conn, _csv(row))).nothing_new
+    new = _csv(B.replace("08.00.00", "10.00.00"))
+    for call in (bank_import_service.preview_history, _import):
+        with pytest.raises(bank_import_service.BankImportError, match="1 new row"):
+            await call(conn, new)
+    assert await _counts(conn) == (2, 2)
 
 
 @pytest.mark.parametrize("pdf_first", [False, True])

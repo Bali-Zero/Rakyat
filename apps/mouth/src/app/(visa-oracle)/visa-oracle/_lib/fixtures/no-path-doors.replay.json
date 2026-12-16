@@ -1,11 +1,11 @@
 {
   "generator": "apps/mouth/scripts/visa-oracle/replay-no-path-doors.py",
   "pack": {
-    "file": "rulepack-prod-038.signed.json",
-    "sequence": 38,
-    "version": "2026.12.15"
+    "file": "rulepack-prod-039.signed.json",
+    "sequence": 39,
+    "version": "2026.12.16"
   },
-  "as_of": "2026-12-15 20:48:48.182498+00:00",
+  "as_of": "2026-12-16 07:53:16.841068+00:00",
   "age_55_birth_date": "1971-09-01",
   "walk_corpus_fingerprint": "63c827bd275e613f2202ed1346d94d6d5eafc94ef292f37ec067959a756e8f38",
   "walks": [
