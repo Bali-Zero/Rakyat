@@ -8,8 +8,9 @@ import { describe, expect, it } from "vitest";
 // ARTICLES_TEST_DIR points a run at a copy of the articles (the RED check).
 // Read: Markdown links and href="" in article files, with a full address, a path or a
 // name relative to the section of the page. Not read: a bare «#», links to a section
-// index, anchors inside the page, links to the app and the service pages, and the
-// relatedArticles list of the frontmatter.
+// index, anchors inside the page, links to the app and the service pages (/visa/… and
+// /guides/… too), http:// addresses, href={…}, reference links, a link broken over two
+// lines, and the relatedArticles list of the frontmatter.
 const articlesDir = path.resolve(
   process.env.ARTICLES_TEST_DIR ??
     path.join(process.cwd(), "src/content/articles"),
@@ -32,12 +33,13 @@ const SECTION: Record<string, string> = {
 };
 // Pages of the app that live under a section and are not articles.
 const APP_PAGES = new Set(["property/eligibility", "taxes/gap"]);
-// article-route.tsx turns these two links into the section of the same guide, in the
-// language served (page.article-links.test.tsx checks the result).
+// article-route.tsx turns these two addresses, written exactly so, into the section of
+// the same guide, in the language served (page.article-links.test.tsx checks the result).
 const OWN_SECTION: Record<string, string> = {
   "business/starting-a-business-in-indonesia-complete-guide":
-    "business/pt-pma-vs-pt-pmdn-comparison",
-  "immigration/airport-procedures": "immigration/customs-declaration",
+    "](/insights/business/pt-pma-vs-pt-pmdn-comparison)",
+  "immigration/airport-procedures":
+    "](/insights/immigration/customs-declaration)",
 };
 
 const files = fs
@@ -135,20 +137,17 @@ describe("links between articles resolve", () => {
   });
 
   it("no article links to a page that does not exist", () => {
-    const offenders = files.flatMap((rel) =>
-      fs
-        .readFileSync(path.join(articlesDir, rel), "utf8")
+    const offenders = files.flatMap((rel) => {
+      const own = OWN_SECTION[rel.replace(/(?:\.(?:id|it|fr|ru))?\.mdx$/, "")];
+      const text = fs.readFileSync(path.join(articlesDir, rel), "utf8");
+      return (own ? text.split(own).join("](#)") : text)
         .split("\n")
         .flatMap((line, i) =>
-          missing(line, rel.split("/")[0])
-            .filter(
-              (target) =>
-                OWN_SECTION[rel.replace(/(?:\.(?:id|it|fr|ru))?\.mdx$/, "")] !==
-                target,
-            )
-            .map((target) => `${rel}:${i + 1} -> /${target}`),
-        ),
-    );
+          missing(line, rel.split("/")[0]).map(
+            (target) => `${rel}:${i + 1} -> /${target}`,
+          ),
+        );
+    });
     expect(offenders).toEqual([]);
   });
 });

@@ -13,6 +13,31 @@ const plain: JourneyStep[] = [
   { id: "b", title: "Second", description: "Do the second thing" },
 ];
 
+describe("JourneyMap total time", () => {
+  const render = (steps: JourneyStep[], estimatedTotal?: string) =>
+    text(
+      renderToStaticMarkup(
+        <JourneyMap title="T" steps={steps} estimatedTotal={estimatedTotal} />,
+      ),
+    );
+
+  it("shows no total when no step has a number of days", () => {
+    expect(render(plain)).not.toContain("days");
+    expect(render([{ ...plain[0], duration: "Depends" }])).not.toContain(
+      "~0 days",
+    );
+  });
+
+  it("shows the sum of the days, or the total the page gives", () => {
+    const steps: JourneyStep[] = [
+      { ...plain[0], duration: 2 },
+      { ...plain[1], duration: 3 },
+    ];
+    expect(render(steps)).toContain("~5 days");
+    expect(render(plain, "1-2 weeks")).toContain("1-2 weeks");
+  });
+});
+
 describe("JourneyMap amounts", () => {
   it("shows no cost chip when no cost is given", () => {
     const html = renderToStaticMarkup(<JourneyMap title="T" steps={plain} />);
