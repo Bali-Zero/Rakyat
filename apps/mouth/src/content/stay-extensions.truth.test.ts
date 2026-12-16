@@ -28,14 +28,17 @@ const denied =
   /\b(?:no|not|never|cannot|tidak|bukan|jangan|non|nessun\p{L}*|pas|aucun\p{L}*|n['’]existe)\b|(?<!\p{L})(?:нет|не|никак\p{L}*)(?!\p{L})|\?/iu;
 const ofAPassport =
   /(?:extensions?|darurat|emergenza|urgence|продлен\p{L}*) (?:of |for |del |du |de )?(?:a |the |your |their |votre )?(?:passport|paspor|passaporto|passeport|паспорт)/iu;
+// A denial counts only in its own clause: «…for IDR 500,000; no appointment».
+const clauses = (line: string) => line.split(/(?<=[;.])\s+/u);
 const offersEmergencyExtension = (line: string) =>
-  emergency.test(line) &&
   offered.test(line) &&
-  !denied.test(line) &&
-  !ofAPassport.test(line);
+  clauses(line).some(
+    (part) =>
+      emergency.test(part) && !denied.test(part) && !ofAPassport.test(part),
+  );
 
 const asks =
-  /\b(?:apply|submit|file|ajukan|presenta\p{L}*|chied\p{L}*|demander|soumettre|postuler|déposer)\b|(?:подай\p{L}*|подач\p{L}*)/iu;
+  /\b(?:apply|submit|file|renew(?:ed|s)?|ajukan|diperpanjang|rinnova\p{L}*|presenta\p{L}*|chied\p{L}*|demander|soumettre|postuler|déposer)\b|(?:подай\p{L}*|подач\p{L}*)/iu;
 const oldWindow =
   /\b30\s?(?:[-–]|to|hingga|sampai|a|à|до)\s?60 (?:days?|hari|giorni|jours|дней)(?!\p{L})[^.|]{0,20}(?:before|sebelum|prima|avant|до)|за 30\s?[-–]\s?60 дней до/iu;
 const advisesAgainst =
@@ -51,7 +54,13 @@ const deadline = new RegExp(
   "iu",
 );
 const leaveAfterPaying = (line: string) =>
-  payment.test(line) && deadline.test(line) && !/\bEPO\b/u.test(line);
+  clauses(line).some(
+    (part) =>
+      payment.test(part) &&
+      deadline.test(part) &&
+      !denied.test(part) &&
+      !/\bEPO\b/u.test(part),
+  );
 const notAtTheAirport =
   /\b(?:pay\p{L}*|payment|bayar|pembayaran|pag\p{L}+|paie\p{L}*|paye\p{L}*|оплат\p{L}*)\b[^.|]{0,80}\((?:NOT|BUKAN|NON|PAS|НЕ)(?: at the| di| in| à l['’]| в)? ?(?:airport|bandara|aeroporto|aéroport|аэропорту)/iu;
 
@@ -63,6 +72,7 @@ describe("extending a stay and overstaying", () => {
     "- Emergency extension possible (short term, limited)",
     "2. **Request an emergency extension** and explain the reason",
     "Request an emergency extension; bring your passport.",
+    "Request an emergency extension for IDR 500,000; no appointment needed.",
     "- **Tourist visa emergency extension:** IDR 500,000 - 1,000,000",
     "- Perpanjangan darurat dimungkinkan (jangka pendek, terbatas)",
     "- Possibile proroga d’emergenza (breve termine, limitata)",
@@ -83,6 +93,7 @@ describe("extending a stay and overstaying", () => {
 
   it.each([
     "1. Submit extension application 30-60 days before expiry",
+    "Il KITAS si rinnova generalmente 30-60 giorni prima della scadenza.",
     "- Ajukan 30-60 hari sebelum kedaluwarsa",
     "1. Presenta la domanda di proroga 30-60 giorni prima della scadenza",
     "1. Soumettre la demande de prolongation 30 à 60 jours avant l’expiration",
@@ -107,6 +118,13 @@ describe("extending a stay and overstaying", () => {
     "7. **Вы обязаны покинуть Индонезию в течение 7 дней** после оплаты штрафа в случаях превышения срока пребывания.",
   ])("catches an invented deadline to leave: %s", (line) => {
     expect(leaveAfterPaying(line)).toBe(true);
+  });
+  it("spares a sentence that denies the deadline", () => {
+    expect(
+      leaveAfterPaying(
+        "There is no obligation to leave Indonesia within 7 days of fine payment.",
+      ),
+    ).toBe(false);
   });
   it("spares the seven days of an exit permit", () => {
     expect(

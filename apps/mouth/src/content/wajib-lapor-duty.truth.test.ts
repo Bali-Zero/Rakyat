@@ -164,6 +164,7 @@ describe("immigration reporting duty: event-based, sanction is art. 116", () => 
       );
       expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 71/u);
       expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 116/u);
+      // Law 1/2026, annex I no. 83: a fine of category II, no confinement.
       expect(raw).toMatch(/10[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
       expect(raw).not.toMatch(/25[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
     },
