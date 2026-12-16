@@ -431,17 +431,22 @@ class Census:
             # First, before anything that can fail: "running" stays only for a real cut.
             await conn.execute(_UPSERT, ATTEMPT_KEY, json.dumps({"state": "running", "n": n}), now)
             try:
-                return await self._run(conn, stop, n)
+                result = await self._run(conn, stop, n)
             except Exception:  # an ordinary failure closes the attempt: due again after 24 h
-                with contextlib.suppress(Exception):  # a lost connection leaves it "running"
-                    done = json.dumps({"state": "done", "n": n})
-                    await conn.execute(
-                        _UPSERT, ATTEMPT_KEY, done, await conn.fetchval("SELECT NOW()")
-                    )
+                await self._close_attempt(conn, n)
                 raise
+            if result == "abandoned":  # the deadline is a failed walk too, not a cut
+                await self._close_attempt(conn, n)
+            return result
         finally:
             stop.set()
             conn.terminate()  # drop the socket: the server lets the lock go with the session
+
+    @staticmethod
+    async def _close_attempt(conn: Any, n: int) -> None:
+        with contextlib.suppress(Exception):  # a lost connection leaves it "running"
+            done = json.dumps({"state": "done", "n": n})
+            await conn.execute(_UPSERT, ATTEMPT_KEY, done, await conn.fetchval("SELECT NOW()"))
 
     async def _run(self, conn: Any, stop: threading.Event, n: int) -> str:
         plan = await load_plan(conn)

@@ -203,16 +203,19 @@ def test_poll_status_response_unchanged_and_carries_no_file_id():
     assert "zz-secret-folder-id" not in resp.text
 
 
+_INSTANT = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)  # one fixed instant: no wall-clock reads
+
+
 def _census_row(**over: Any) -> str:
     row: dict[str, Any] = dict.fromkeys(dc._INTS, 1)
     row.update(folders_not_read=0, missing_before=None, missing_after=None)
     row.update(enumeration="complete", reason=None, cutoff=None, oldest_created_at=None)
-    row.update(at=datetime.now(UTC).isoformat())
+    row.update(at=_INSTANT.isoformat())
     return json.dumps({**row, **over})
 
 
 def test_poll_status_carries_the_census_rebuilt_from_an_allow_list():
-    later = (datetime.now(UTC) + timedelta(seconds=5)).isoformat()
+    later = (_INSTANT + timedelta(days=1)).isoformat()
     rows = {
         "drive_poll_worker_heartbeat_at": "2099-01-01T00:00:00+00:00",
         "drive_poll_worker_last_status": "ok",

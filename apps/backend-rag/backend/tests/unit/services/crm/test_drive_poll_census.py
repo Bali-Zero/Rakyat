@@ -513,7 +513,12 @@ async def test_a_hung_thread_is_abandoned_no_second_census_and_no_late_write():
         stop_event.set()
         await finish(task, *([loop] if loop else []))
     await asyncio.wrap_future(submitted)
-    assert conn.writes == before and [k for k, _ in before] == [dc.ATTEMPT_KEY]  # no late write
+    assert conn.writes == before  # no late write
+    assert [(k, json.loads(v)["state"]) for k, v in before] == [
+        (dc.ATTEMPT_KEY, "running"),
+        (dc.ATTEMPT_KEY, "done"),  # the deadline closes the attempt: a failed walk
+    ]
+    assert not _due_after(before, timedelta(minutes=70)) and _due_after(before, 25 * H)
     assert svc.closed == 1
 
 
@@ -715,3 +720,95 @@ async def test_a_folder_that_is_a_clients_and_a_companys_is_known_but_not_read()
     assert r["files_observed"] == 1 and r["folders_of_companies"] == 2
     asked = {i for c in feed.calls for i in re.findall(r"'([^']+)' in parents", c["q"])}
     assert fid("root", 1) not in asked
+
+
+class _SaveFails(Conn):
+    async def execute(self, sql: str, key: str, value: str, *rest: Any) -> None:
+        if key == dc.LAST_KEY:
+            raise RuntimeError("save broke")
+        await super().execute(sql, key, value, *rest)
+
+
+def _one_folder() -> Feed:
+    return Feed({fid("folder", 1): [item(1, fid("folder", 1))]})
+
+
+# exit: (conn, service, error, attempt states written, due after 70 min, due after 25 h, saved rows)
+_EXITS = {
+    "walk_raises": (Conn, lambda: Feed({}), RuntimeError, ["running", "done"], False, True, []),
+    "walk_incomplete": (Conn, lambda: Feed({}), None, ["running", "done"], False, True, ["last"]),
+    "walk_complete": (
+        Conn,
+        _one_folder,
+        None,
+        ["running", "done"],
+        False,
+        True,
+        ["last", "census"],
+    ),
+    "final_save_fails": (
+        _SaveFails,
+        _one_folder,
+        RuntimeError,
+        ["running", "done"],
+        False,
+        True,
+        [],
+    ),
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(_EXITS))
+async def test_every_exit_of_measure_leaves_the_attempt_and_the_lock_as_promised(name, monkeypatch):
+    make_conn, make_svc, error, states, soon, later, saved = _EXITS[name]
+    conn = make_conn()
+    if name == "walk_incomplete":
+        svc = Feed({})
+        svc.fail = lambda ids, token: (_ for _ in ()).throw(http_error(404))
+    else:
+        svc = make_svc()
+    if name == "walk_raises":  # a fault outside any single request, in the walk itself
+        monkeypatch.setattr(
+            dc, "census_walk", lambda *a, **k: (_ for _ in ()).throw(RuntimeError())
+        )
+    census = census_with(conn, svc)
+    if error:
+        with pytest.raises(error):
+            await census.measure()
+    else:
+        assert await census.measure() == "saved"
+    assert [json.loads(v)["state"] for k, v in conn.writes if k == dc.ATTEMPT_KEY] == states
+    assert {k for k, _ in conn.writes} - {dc.ATTEMPT_KEY} == {
+        {"last": dc.LAST_KEY, "census": dc.CENSUS_KEY}[x] for x in saved
+    }
+    attempt = [v for k, v in conn.writes if k == dc.ATTEMPT_KEY][-1]
+    assert _due_after([(dc.ATTEMPT_KEY, attempt)], timedelta(minutes=70)) is soon
+    assert _due_after([(dc.ATTEMPT_KEY, attempt)], 25 * H) is later
+    assert conn.terminated  # the lock goes with the session
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_leaves_the_attempt_running_and_writes_nothing_more():
+    conn, svc = Conn(), Blocking()
+    census = census_with(conn, svc)
+    task = asyncio.create_task(census.measure())
+    try:
+        await until(svc.entered.is_set, task)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    finally:
+        svc.release.set()
+        await finish(task)
+    await asyncio.wrap_future(census.future)
+    assert [json.loads(v)["state"] for k, v in conn.writes] == ["running"]  # a real cut
+    assert _due_after(conn.writes, timedelta(minutes=70)) and conn.terminated
+
+
+@pytest.mark.asyncio
+async def test_not_due_and_switched_off_write_nothing_and_a_taken_lock_walks_nothing():
+    for settings in ({dc.MODE_KEY: ("off", NOW)}, {dc.CENSUS_KEY: (json.dumps(good_row()), NOW)}):
+        conn = Conn(settings)
+        assert await census_with(conn, Feed({})).measure() == "not_due"
+        assert conn.writes == [] and conn.terminated

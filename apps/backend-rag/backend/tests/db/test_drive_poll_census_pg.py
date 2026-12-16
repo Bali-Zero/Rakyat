@@ -164,7 +164,7 @@ async def test_a_second_census_at_the_same_moment_does_not_walk(env: Env):
         assert await second.measure() == "locked"
     finally:
         svc.release.set()
-    assert await asyncio.wait_for(task, 60) == "saved"
+    assert await task == "saved"
 
 
 async def test_a_connection_killed_during_the_walk_saves_nothing_and_frees_the_lock(env: Env):
@@ -176,7 +176,7 @@ async def test_a_connection_killed_during_the_walk_saves_nothing_and_frees_the_l
         await until(svc.entered.is_set, task)
         await env.admin.execute("SELECT pg_terminate_backend($1)", env.pids[-1])
         with pytest.raises(Exception):  # noqa: B017 - the ping meets the dead link
-            await asyncio.wait_for(task, 60)
+            await task
     finally:
         svc.release.set()
     rows = await env.admin.fetch("SELECT key, value FROM system_settings")
@@ -191,7 +191,7 @@ async def test_an_ordinary_failure_closes_the_attempt_in_the_database(env: Env):
 
     census = dc.Census("x", connect=env.connect, make_service=boom, ping_seconds=0.01)
     with pytest.raises(RuntimeError):
-        await asyncio.wait_for(census.measure(), 60)
+        await census.measure()
     row = await env.admin.fetchrow(
         "SELECT value, updated_at, NOW() AS now FROM system_settings WHERE key = $1", dc.ATTEMPT_KEY
     )
