@@ -148,11 +148,6 @@ INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     ),
     IntentionalPublicMutation(
         "POST",
-        "/api/auth/team/login",
-        "Team member login — same as above, initial authentication step.",
-    ),
-    IntentionalPublicMutation(
-        "POST",
         "/api/auth/request-magic-link",
         "Passwordless magic-link request (FASE 6) — enumeration-safe by design "
         "per public_endpoints.py; an unauthenticated client asks for a link.",

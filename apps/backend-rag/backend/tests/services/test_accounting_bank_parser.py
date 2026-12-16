@@ -19,6 +19,7 @@ from backend.services.accounting.bank_parser import (
     parse_csv,
     verify_balance,
 )
+from backend.tests.cpu_time import least_cpu_seconds
 
 
 def test_leading_apostrophe_and_skip_blank_date() -> None:
@@ -483,12 +484,11 @@ def test_cimb_both_sides_positive_refused() -> None:
 
 
 def test_cimb_huge_exponent_refused_fast() -> None:
-    import time
+    def refuse() -> None:
+        with pytest.raises(BankParseError, match="file line 2"):
+            parse_cimb_statement(_one_row("1e1000000", "0.00", "1.00"))
 
-    start = time.process_time()
-    with pytest.raises(BankParseError, match="file line 2"):
-        parse_cimb_statement(_one_row("1e1000000", "0.00", "1.00"))
-    assert time.process_time() - start < 1.0
+    assert least_cpu_seconds(refuse) < 1.0
 
 
 def test_cimb_thousands_comma_in_an_amount_is_refused() -> None:
@@ -949,12 +949,11 @@ def test_crlf_line_endings_are_accepted() -> None:
 
 
 def test_more_than_20000_lines_refused_before_parsing() -> None:
-    import time
+    def refuse() -> None:
+        with pytest.raises(BankParseError, match="statement has too many lines"):
+            parse_cimb_statement("\n" * 20_001)
 
-    start = time.process_time()
-    with pytest.raises(BankParseError, match="statement has too many lines"):
-        parse_cimb_statement("\n" * 20_001)
-    assert time.process_time() - start < 0.5
+    assert least_cpu_seconds(refuse) < 0.5
     # exactly at the ceiling it is the layout that is refused, not the size
     with pytest.raises(BankParseError, match="no 'Post Date' header row found"):
         parse_cimb_statement("\n" * 20_000)

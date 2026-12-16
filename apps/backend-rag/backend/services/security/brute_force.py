@@ -347,33 +347,3 @@ class BruteForceDetector:
             logger.warning("S03: Brute force clear failed: %s", e)
         except Exception:
             logger.exception("S03: Brute force clear unexpected error")
-
-
-async def init_login_detector() -> BruteForceDetector | None:
-    """Arm the login brute-force detector exactly as /api/auth/login does.
-
-    The team login builds its detector through this helper so both routes run
-    the same thresholds AND the same keys: a failure recorded on one route
-    counts on the other. Returns None when the detector cannot be initialised;
-    the caller then behaves like the main login — that call is served without
-    the failure budget and the disarmed state is logged, not silent.
-    """
-    try:
-        from backend.core.redis_manager import RedisManager
-
-        redis_client = RedisManager.get_instance().get_async_client()
-        # get_async_client() RETURNS None when Redis is unavailable, it does
-        # not raise — so without this the detector below no-ops on every
-        # call and the endpoint loses its rate limiting in total silence.
-        report_armed_state(redis_client is not None)
-        return BruteForceDetector(redis_client=redis_client)
-    except Exception as e:
-        # Landing here means the rate limiter stayed unarmed for this call,
-        # so say so out loud — the same message shape as the main login.
-        logger.error(
-            "S03: login rate limiter NOT ARMED — brute-force detection could "
-            "not be initialised, so this login has only the generic 120/min "
-            "per-IP bucket: %s",
-            e,
-        )
-        return None

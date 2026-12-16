@@ -108,6 +108,8 @@ class FireDueResponse(BaseModel):
     due: int
     sent: int
     skipped_render: int
+    failed: int
+    missed: int
 
 
 @router.post("/fire-due", response_model=FireDueResponse)
@@ -118,7 +120,8 @@ async def cron_fire_due(
     """Internal cron endpoint. Runs the due-row sender.
 
     Auth: X-Internal-Key header must match INTERNAL_CRON_KEY env var.
-    Called by Air OpenClaw cron every 10 minutes.
+    No scheduled job calls this route today: reminders go out only when it is run.
+    A reminder more than 15 hours past its time is not mailed (counted in ``missed``).
     """
     import os
 

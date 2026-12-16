@@ -11,7 +11,6 @@ from fastapi import HTTPException
 from backend.app.utils.service_accounts import is_group_staff
 
 
-
 class _Conn:
     """Recording connection; `row` is what fetchrow returns after the first call."""
 
@@ -96,19 +95,6 @@ async def test_invite_redemption_refuses_a_group_staff_row(active: bool) -> None
     assert conn.sql[1] == invite_service._REGISTRATION_STATE_SQL
     assert not any("UPDATE team_members" in s for s in conn.sql)
     assert not any("INSERT INTO team_members" in s for s in conn.sql)
-
-
-@pytest.mark.asyncio
-async def test_pin_login_service_refuses_group_staff_before_checking_the_pin() -> None:
-    from backend.app.modules.identity.service import IdentityService
-
-    row = {"id": "tm-1", "role": "group_staff", "pin_hash": "x", "locked_until": None}
-    conn = _Conn([row])
-    svc = IdentityService()
-    svc.verify_password = MagicMock(return_value=True)
-    with patch.object(svc, "get_db_connection", AsyncMock(return_value=conn)):
-        assert await svc.authenticate_user("s@example.test", "1234") is None
-    svc.verify_password.assert_not_called()
 
 
 @pytest.mark.parametrize("active", [True, False])

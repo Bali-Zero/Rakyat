@@ -98,11 +98,11 @@ class FakeRepo:
                 n += 1
         return n
 
-    async def fetch_due(self, limit=100):
+    async def fetch_due(self, limit=100, *, max_late=None):
         return [self._sub(r) for r in self.rows if r["fire"] is not None and not r["unsub"]]
 
-    async def mark_fired(self, sid, *, next_fire_at):
-        next(r for r in self.rows if r["id"] == sid)["fire"] = next_fire_at
+    async def expire_late(self, *, max_late):
+        return 0
 
     async def claim_fire(self, sid, *, expected_next_fire_at):
         r = next(r for r in self.rows if r["id"] == sid)

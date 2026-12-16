@@ -48,7 +48,7 @@ echo ""
 # Test 2: Login
 echo "📋 Test 2: Login"
 echo "--------------"
-LOGIN_RESPONSE=$(curl -s -X POST "https://nuzantara-backend.fly.dev/api/auth/team/login" \
+LOGIN_RESPONSE=$(curl -s -X POST "${RAG_BACKEND_URL}/api/auth/login" \
     -H "Content-Type: application/json" \
     -d "{\"email\":\"${TEST_EMAIL}\",\"pin\":\"${TEST_PIN}\"}" 2>&1)
 
