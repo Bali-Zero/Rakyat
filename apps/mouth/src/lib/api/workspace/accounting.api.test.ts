@@ -41,6 +41,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("puts a confirmed account only in the import form alongside the same file", async () => {
+  fetchMock.mockResolvedValue(ok({}));
+  await accountingApi.previewBankStatement(file);
+  await accountingApi.importBankStatement(file, "0000017");
+  const [[, preview], [url, save]] = fetchMock.mock.calls;
+  expect(preview.body.has("confirmed_account")).toBe(false);
+  expect(save.body.get("file")).toBe(file);
+  expect(save.body.get("confirmed_account")).toBe("0000017");
+  expect(url).not.toContain("0000017");
+});
+
 describe.each([
   ["previewBankStatement", "/api/crm/accounting/bank-statement/preview"],
   ["importBankStatement", "/api/crm/accounting/bank-statement/import"],

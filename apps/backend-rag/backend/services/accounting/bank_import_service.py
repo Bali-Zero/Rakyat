@@ -1,11 +1,12 @@
 """Store a parsed bank statement (spec SPEC-bank-statement-import, guarantees I1 to I10).
 
-`import_statement` writes one parsed CIMB statement to `bank_statements` and
+`import_statement` writes one parsed statement to `bank_statements` and
 `bank_transactions` (migration 238, extended by 363) in ONE transaction: the statement
 row plus every transaction not yet stored, or nothing. A transaction's identity is its
 account number, instant, debit, credit, balance and its ordinal among identical rows of
 the statement; a unique index enforces it, and one INSERT ... ON CONFLICT DO NOTHING
-RETURNING makes the inserted count real.
+RETURNING makes the inserted count real. For partial BNIdirect CSVs, NULL balances
+cannot use that index. Compare journals under the same per-account lock instead.
 
 This module never logs and never puts content of the statement in a message: refusals
 are fixed text and counts (I9).
@@ -43,7 +44,7 @@ class ImportResult:
     statement_id: int | None
     rows_inserted: int
     rows_duplicate: int
-    history_segments: int  # unbroken balance chains in the account's stored history (I7)
+    history_segments: int | None  # unverifiable while the account has rows without balances
     nothing_new: bool
     company: dict[str, str] | None
     gaps: list[dict[str, str]]
@@ -105,6 +106,87 @@ async def _history(conn: Any, account: str) -> tuple[int, list[dict[str, str]]]:
     return segments, gaps
 
 
+_BNI_CONFLICT = "BNI statement disagrees with rows already stored or has an ambiguous journal"
+
+
+def _journal(raw: str | None) -> str:
+    # The PDF may print a journal without the CSV's left padding.
+    return raw.zfill(6) if raw and raw.isascii() and raw.isdigit() else ""
+
+
+async def _bni_overlap(conn: Any, statement: ParsedStatement) -> dict[int, Any]:
+    """Match a partial export against either format, regardless of which arrived first.
+
+    Complete vs complete still uses the balance identity. An exact timestamp and
+    amount alone cannot identify a payment (tied transfers are legitimate).
+    """
+    if statement.bank_code != "bni":
+        return {}
+    rows = await conn.fetch(
+        """
+        SELECT t.id, t.posted_at, t.debit, t.credit, t.raw_row->>'Journal No.' AS journal,
+               t.raw_row->>'Branch' AS branch, t.description, s.uploaded_at, s.uploaded_by
+        FROM bank_transactions t JOIN bank_statements s ON s.id = t.statement_id
+        WHERE t.bank_account_id = $1 AND t.posted_at::date = ANY($2::date[])
+          AND ($3::boolean OR t.balance IS NULL)
+        """,
+        statement.account_number,
+        list({t.txn_date for t in statement.transactions}),
+        statement.is_bni_csv,
+    )
+    by_journal: dict[tuple[Any, str], list[Any]] = {}
+    movements = set()
+    unidentified = set()
+    for row in rows:
+        journal = _journal(row["journal"])
+        facts = (row["posted_at"], row["debit"], row["credit"])
+        movements.add(facts)
+        if not journal:
+            unidentified.add(facts)
+        else:
+            by_journal.setdefault((row["posted_at"], journal), []).append(row)
+    covered: dict[int, Any] = {}
+    used = set()
+    for i, txn in enumerate(statement.transactions):
+        journal = _journal(txn.raw_row.get("Journal No."))
+        facts = (txn.posted_at, txn.debit, txn.credit)
+        if facts in unidentified or (not journal and facts in movements):
+            raise BankImportError(_BNI_CONFLICT)
+        matches = by_journal.get((txn.posted_at, journal), [])
+        if not matches:
+            continue
+        row = matches[0]
+        if (
+            len(matches) != 1
+            or row["id"] in used
+            or facts != (row["posted_at"], row["debit"], row["credit"])
+        ):
+            raise BankImportError(_BNI_CONFLICT)
+        if (
+            statement.is_bni_csv
+            and row["branch"]
+            and (row["branch"] != txn.raw_row["Branch"] or row["description"] != txn.description)
+        ):
+            raise BankImportError(_BNI_CONFLICT)
+        used.add(row["id"])
+        covered[i] = row
+    return covered
+
+
+async def _statement_history(
+    conn: Any, statement: ParsedStatement
+) -> tuple[int | None, list[dict[str, str]]]:
+    if statement.is_bni_csv or (
+        statement.bank_code == "bni"
+        and await conn.fetchval(
+            "SELECT EXISTS(SELECT 1 FROM bank_transactions WHERE bank_account_id = $1 AND balance IS NULL)",
+            statement.account_number,
+        )
+    ):
+        return None, []
+    return await _history(conn, statement.account_number)
+
+
 async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, Any]:
     txns = statement.transactions
     account = statement.account_number
@@ -122,11 +204,17 @@ async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, An
             account, [t.posted_at for t in txns], [t.debit for t in txns],
             [t.credit for t in txns], [t.balance for t in txns], _ordinals(txns),
         )
-        segments, gaps = await _history(conn, account)
+        covered = await _bni_overlap(conn, statement)
+        count = (latest["rows"] if latest else 0) + len(covered)
+        if covered:
+            last = max(covered.values(), key=lambda r: r["uploaded_at"])
+            if not latest or last["uploaded_at"] > latest["uploaded_at"]:
+                latest = last
+        segments, gaps = await _statement_history(conn, statement)
     return {
         "company": statement_company(account),
         "stored": {
-            "rows": latest["rows"] if latest else 0,
+            "rows": count,
             "uploaded_at": latest["uploaded_at"].isoformat() if latest else None,
             "uploaded_by": latest["uploaded_by"] if latest and latest["uploaded_by"] != "unknown" else None,
         },
@@ -136,7 +224,7 @@ async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, An
 
 
 async def _finalize_statement(
-    conn: Any, statement_id: int, inserted: int, duplicate: int, segments: int
+    conn: Any, statement_id: int, inserted: int, duplicate: int, segments: int | None
 ) -> None:
     await conn.execute(
         "UPDATE bank_statements SET rows_inserted = $2, rows_duplicate = $3, history_segments = $4 "
@@ -186,10 +274,10 @@ async def import_statement(
     account = statement.account_number
     if not txns:  # I2: also keeps min()/max() below from raising on an empty sequence
         raise BankImportError("statement has no transactions")
-    if any(t.posted_at is None or t.balance is None or t.debit is None or t.credit is None for t in txns):
-        # I2: a statement that did not come from the CIMB parser has no exact values to store
+    partial = statement.is_bni_csv
+    if any(t.posted_at is None or (t.balance is None) != partial or t.debit is None or t.credit is None for t in txns):
         raise BankImportError("statement rows lack an exact timestamp or exact amounts")
-    mismatches = check_running_balance(txns)
+    mismatches = [] if partial else check_running_balance(txns)
     if mismatches:  # I2
         raise BankImportError(
             f"statement failed its running-balance check ({len(mismatches)} row(s) out of place)"
@@ -201,7 +289,8 @@ async def import_statement(
 
     stamps = [t.posted_at for t in txns if t.posted_at is not None]  # all of them, by the guard
     first_at, last_at = min(stamps), max(stamps)
-    opening, closing = statement.opening_balance, statement.closing_balance
+    opening = None if partial else statement.opening_balance
+    closing = None if partial else statement.closing_balance
     kept = statement.kept_columns
     filename = None if source_filename is None else source_filename[:_SOURCE_FILENAME_MAX]
 
@@ -212,6 +301,16 @@ async def import_statement(
             )
             if statement.balances_derived:
                 await _refuse_reordered_days(conn, account, txns, ordinals)
+            # Re-read after the lock, never trust a previous preview. A filtered export
+            # need not contain every stored row and cannot seal a period against new rows.
+            covered = await _bni_overlap(conn, statement)
+            file_txns = txns
+            if covered:
+                txns = [t for i, t in enumerate(file_txns) if i not in covered]
+                ordinals = [n for i, n in enumerate(ordinals) if i not in covered]
+                if not txns:
+                    segments, gaps = await _statement_history(conn, statement)
+                    raise _NothingNew
             # I5 (a), part 1: what the account already stores inside the new statement's
             # SETTLED period (up to, not including, its last instant minus the jitter)
             settled_end = last_at - TIMESTAMP_JITTER
@@ -228,17 +327,18 @@ async def import_statement(
                      closing_balance_idr, txn_count, account_number, account_name,
                      period_first_at, period_last_at, opening_balance, closing_balance,
                      order_decided_by)
-                VALUES ($15, $16, 'parsed', TRUE, $1,
+                VALUES ($15, $16, 'parsed', $17, $1,
                         $2, $3, $4, $5,
                         $6, $7, $8, $9,
                         $10, $11, $12, $13,
                         $14)
                 RETURNING id
                 """,
-                uploaded_by, filename, first_at.date(), last_at.date(), _round_idr(opening),
-                _round_idr(closing), len(txns), account, statement.account_name,
+                uploaded_by, filename, first_at.date(), last_at.date(),
+                _round_idr(opening) if opening is not None else None,
+                _round_idr(closing) if closing is not None else None, len(file_txns), account, statement.account_name,
                 first_at, last_at, opening, closing,
-                statement.order_decided_by, statement.bank_code, statement.source_format,
+                statement.order_decided_by, statement.bank_code, statement.source_format, None if partial else True,
             )
             inserted_rows = await conn.fetch(
                 """
@@ -273,12 +373,12 @@ async def import_statement(
                 ordinals,
             )
             inserted = len(inserted_rows)
-            duplicate = len(txns) - inserted
+            duplicate = len(file_txns) - inserted
             # I5 (a): a stored row of the new statement's settled period that is not among its rows
-            rows_settled = sum(1 for t in txns if first_at <= t.posted_at < settled_end)  # type: ignore[operator]
+            rows_settled = sum(1 for t in file_txns if first_at <= t.posted_at < settled_end)  # type: ignore[operator]
             inserted_settled = sum(1 for r in inserted_rows if first_at <= r["posted_at"] < settled_end)
             missing = stored_settled - (rows_settled - inserted_settled)
-            if missing > 0:
+            if not partial and missing > 0:
                 raise BankImportError(
                     "statement disagrees with rows already stored "
                     f"({missing} stored row(s) in its settled period are not in it)"
@@ -290,6 +390,7 @@ async def import_statement(
                 WHERE EXISTS (
                     SELECT 1 FROM bank_statements s
                     WHERE s.account_number = $2 AND s.id <> $3
+                      AND NOT (s.bank_code = 'bni' AND s.source_format = 'csv')
                       AND p.at >= s.period_first_at AND p.at < s.period_last_at - $4::interval)
                 """,
                 [r["posted_at"] for r in inserted_rows], account, statement_id, TIMESTAMP_JITTER,
@@ -301,10 +402,10 @@ async def import_statement(
                 )
             # I7: describes the history as it will be (also on the nothing-new path, where it
             # is simply the current count)
-            segments, gaps = await _history(conn, account)
+            segments, gaps = await _statement_history(conn, statement)
             if inserted == 0:  # I4
                 raise _NothingNew
             await _finalize_statement(conn, statement_id, inserted, duplicate, segments)
     except _NothingNew:
-        return ImportResult(None, 0, len(txns), segments, True, statement_company(account), gaps)
+        return ImportResult(None, 0, len(statement.transactions), segments, True, statement_company(account), gaps)
     return ImportResult(statement_id, inserted, duplicate, segments, False, statement_company(account), gaps)

@@ -284,6 +284,11 @@ class ParsedStatement:
     )
 
     @property
+    def is_bni_csv(self) -> bool:
+        """Only the BNIdirect inquiry CSV omits the account and all balances."""
+        return self.bank_code == "bni" and self.source_format == "csv"
+
+    @property
     def opening_balance(self) -> Decimal:
         """Balance before the oldest row (the export has no opening-balance line)."""
         first = self.transactions[0]
@@ -590,7 +595,8 @@ def _money(value: Decimal) -> str:
 def build_preview_report(stmt: ParsedStatement) -> dict[str, object]:
     """Read-only summary of a parsed statement (amounts as 2-decimal strings)."""
     txns = stmt.transactions
-    mismatches = check_running_balance(txns)
+    partial = stmt.is_bni_csv
+    mismatches = [] if partial else check_running_balance(txns)
     kinds: dict[str, dict[str, object]] = {}
     for t in txns:
         slot = kinds.setdefault(t.kind, {"count": 0, "_total": Decimal(0)})
@@ -603,11 +609,12 @@ def build_preview_report(stmt: ParsedStatement) -> dict[str, object]:
             "last": max(t.posted_at for t in txns).isoformat(),  # type: ignore[type-var,union-attr]
         },
         "row_count": len(txns),
-        "opening_balance": _money(stmt.opening_balance),
-        "closing_balance": _money(stmt.closing_balance),
+        **({"partial": True} if partial else {}),
+        "opening_balance": None if partial else _money(stmt.opening_balance),
+        "closing_balance": None if partial else _money(stmt.closing_balance),
         "total_debit": _money(sum((t.debit for t in txns), Decimal(0))),
         "total_credit": _money(sum((t.credit for t in txns), Decimal(0))),
-        "balance_check": {"ok": not mismatches, "mismatch_positions": mismatches},
+        "balance_check": {"ok": None if partial else not mismatches, "mismatch_positions": mismatches},
         "order_decided_by": stmt.order_decided_by,
         "kinds": {
             k: {"count": v["count"], "total": _money(v["_total"])}  # type: ignore[arg-type]

@@ -93,7 +93,8 @@ async def load_companies(
     statements = await conn.fetch(
         f"""
         SELECT bs.account_number, bs.account_name, {through} AS through,
-               COUNT(*) AS statements
+               COUNT(*) AS statements,
+               BOOL_OR(bs.bank_code = 'bni' AND bs.source_format = 'csv') AS has_partial_export
         FROM bank_statements bs
         {overlap}
         GROUP BY bs.account_number, bs.account_name
@@ -147,6 +148,8 @@ async def load_companies(
         entry = per_key[key]
         entry["data_through"] = _later(entry["data_through"], row["through"])
         entry["statements"] += int(row["statements"])
+        if row.get("has_partial_export"):
+            entry["has_partial_export"] = True
     for row in waiting:
         key = account_key(row)
         ensure_unknown(key, row)

@@ -405,6 +405,18 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "The statement could not be saved. Try again; if it happens again, tell Zero.",
   ],
   [
+    /^confirm the BNI IDR account for this statement$/i,
+    "Choose the file again and confirm its BNI account before importing.",
+  ],
+  [
+    /^no unique BNI statement account is available$/i,
+    "We could not identify a single registered BNI account. Upload the BNIdirect Transaction Inquiry PDF with the account number.",
+  ],
+  [
+    /^(invalid|repeated) BNI statement/i,
+    "Check the original BNIdirect Transaction Inquiry CSV for missing or repeated rows. Download it again without editing it, or use the Transaction Inquiry PDF.",
+  ],
+  [
     /in a different order than the statement already stored/i,
     `This statement lists a day in a different order than the one already uploaded, so nothing was imported. Upload the bank's original PDF for the whole period, or ask Zero.`,
   ],
