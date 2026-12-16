@@ -110,6 +110,7 @@ async def test_run_dry_run_does_not_send(monkeypatch) -> None:
 @pytest.mark.asyncio
 async def test_run_sends_and_logs(monkeypatch) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://dummy")
+    monkeypatch.setenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", "true")
 
     mock_conn = AsyncMock()
     mock_conn.fetch.return_value = [
@@ -160,3 +161,123 @@ async def test_run_sends_and_logs(monkeypatch) -> None:
     assert fake_wa.send_message.await_count == 2
     # Two notification_log INSERTs expected
     assert mock_conn.execute.await_count == 2
+
+
+_ROW = {
+    "user_id": "uuid-a",
+    "wa_phone": "628400022000",
+    "ref": "practice:1",
+    "label": "KITAS renewal",
+    "due_date": datetime.now(timezone.utc) + timedelta(days=5),
+}
+
+
+def _install_fake_wa(monkeypatch):
+    import sys
+    import types
+
+    fake_wa = AsyncMock()
+    fake_wa.send_message = AsyncMock(return_value={"id": "sent"})
+    fake_module = types.ModuleType("backend.services.integrations.whatsapp_service")
+    fake_module.whatsapp_service = fake_wa  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "backend.services.integrations.whatsapp_service", fake_module)
+    return fake_wa
+
+
+async def _run_with_rows(monkeypatch, dry_run: bool):
+    import scripts.portal_deadline_watchdog as mod
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql://dummy")
+    mock_conn = AsyncMock()
+    mock_conn.fetch.return_value = [dict(_ROW), dict(_ROW, user_id="uuid-b", ref="client-visa:10")]
+    with patch.object(mod.asyncpg, "connect", new=AsyncMock(return_value=mock_conn)):
+        code = await run(dry_run=dry_run)
+    return code, mock_conn
+
+
+class TestDeadlineWhatsappSwitch:
+    @pytest.mark.asyncio
+    async def test_off_by_default_sends_nothing_and_logs_nothing_sent(self, monkeypatch) -> None:
+        monkeypatch.delenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", raising=False)
+        fake_wa = _install_fake_wa(monkeypatch)
+
+        code, conn = await _run_with_rows(monkeypatch, dry_run=False)
+
+        assert code == 0
+        assert fake_wa.send_message.await_count == 0
+        conn.execute.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_off_does_not_even_import_the_whatsapp_service(self, monkeypatch) -> None:
+        import builtins
+
+        monkeypatch.delenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", raising=False)
+        real_import = builtins.__import__
+        seen: list[str] = []
+
+        def spy(name, *args, **kwargs):
+            seen.append(name)
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", spy)
+        code, _ = await _run_with_rows(monkeypatch, dry_run=False)
+
+        assert code == 0
+        assert not any("whatsapp_service" in n for n in seen)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", ["", "1", "yes", "on", "enabled", "truee", "false", " "])
+    async def test_values_that_are_not_true_stay_off(self, monkeypatch, value) -> None:
+        monkeypatch.setenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", value)
+        fake_wa = _install_fake_wa(monkeypatch)
+
+        code, conn = await _run_with_rows(monkeypatch, dry_run=False)
+
+        assert code == 0
+        assert fake_wa.send_message.await_count == 0
+        conn.execute.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", ["true", "TRUE", " True "])
+    async def test_on_sends_and_logs_as_before(self, monkeypatch, value) -> None:
+        monkeypatch.setenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", value)
+        fake_wa = _install_fake_wa(monkeypatch)
+
+        code, conn = await _run_with_rows(monkeypatch, dry_run=False)
+
+        assert code == 0
+        assert fake_wa.send_message.await_count == 2
+        assert conn.execute.await_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("value", [None, "true"])
+    async def test_dry_run_is_the_same_with_the_switch_on_or_off(self, monkeypatch, value) -> None:
+        if value is None:
+            monkeypatch.delenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", raising=False)
+        else:
+            monkeypatch.setenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", value)
+        fake_wa = _install_fake_wa(monkeypatch)
+
+        code, conn = await _run_with_rows(monkeypatch, dry_run=True)
+
+        assert code == 0
+        assert fake_wa.send_message.await_count == 0
+        conn.execute.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_held_line_carries_the_count_and_no_personal_data(
+        self, monkeypatch, caplog
+    ) -> None:
+        import logging
+
+        monkeypatch.delenv("CLIENT_DEADLINE_WHATSAPP_ENABLED", raising=False)
+        _install_fake_wa(monkeypatch)
+
+        with caplog.at_level(logging.INFO, logger="portal_deadline_watchdog"):
+            await _run_with_rows(monkeypatch, dry_run=False)
+
+        held = [r.getMessage() for r in caplog.records if "held back" in r.getMessage()]
+        assert len(held) == 1
+        assert "2" in held[0], "the line carries the number of candidates"
+        for private in ("uuid-a", "uuid-b", "628400022000", "practice:1", "client-visa:10", "KITAS"):
+            assert private not in held[0]
