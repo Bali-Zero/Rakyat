@@ -67,16 +67,29 @@ def _page(title: str, text: str) -> HTMLResponse:
 
 
 @router.get("/confirm/{token}", response_class=HTMLResponse)
-async def confirm_page(token: str = Path(..., min_length=16, max_length=1024)) -> HTMLResponse:
+async def confirm_page(
+    token: str = Path(..., min_length=16, max_length=1024),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> HTMLResponse:
     """The e-mail link lands here. It only shows a button: a mail scanner that
     opens the link must not confirm on the owner's behalf, so the same page
-    answers every token and the state change is the POST below."""
+    answers every token and the state change is the POST below. The sentence
+    above the button promises reminders only while the job that sends them
+    runs; ``reminders_active`` answers False when the read fails, so the page
+    still opens with the honest text and the button."""
     del token
+    if await reminders_active(db_pool):
+        sentence = "Press the button to start your Visa Clock reminder e-mails."
+    else:
+        sentence = (
+            "Press the button to confirm your e-mail address. "
+            "Email reminders are not active at the moment."
+        )
     return HTMLResponse(
         "<!doctype html><html><head><meta charset=utf-8><title>Confirm reminders</title>"
         "<style>body{font-family:-apple-system,sans-serif;padding:48px;max-width:520px;"
         "margin:0 auto;text-align:center}</style></head><body><h1>Confirm reminders</h1>"
-        "<p>Press the button to start your Visa Clock reminder e-mails.</p>"
+        f"<p>{sentence}</p>"
         '<form method="post"><button type="submit">Confirm reminders</button></form>'
         "</body></html>"
     )
