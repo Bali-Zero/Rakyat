@@ -51,8 +51,10 @@ function goals(item: Measure) {
       "Baseline " +
       item.target[0] / 100 +
       "% · Target " +
-      item.target[1] / 100 +
-      "%"
+      item.target
+        .slice(1)
+        .map((goal) => goal / 100 + "%")
+        .join(" and ")
     );
   return null;
 }
@@ -78,7 +80,9 @@ function Level({ item, observer }: { item: Measure; observer?: boolean }) {
                 ? money(threshold)
                 : item.unit
                   ? threshold + " " + item.unit
-                  : "When met"}
+                  : item.target && item.target.length > 2
+                    ? "At " + item.target[threshold] / 100 + "%"
+                    : "When met"}
             </span>
             <ArrowRight size={14} aria-label="earns" />
             <b>{money(amount)}</b>
@@ -101,7 +105,9 @@ function Level({ item, observer }: { item: Measure; observer?: boolean }) {
             : item.unit
               ? value + " " + item.unit
               : value
-                ? "Requirement met"
+                ? item.target && item.target.length > 2
+                  ? "Goal of " + item.target[value] / 100 + "% met"
+                  : "Requirement met"
                 : "Requirement not met"}
         </p>
       )}
@@ -472,6 +478,18 @@ export function Impact({
           })}
         </div>
       </section>
+      {data.extra && !viewOnly && (
+        <p className={s.tip} data-testid="extra-step">
+          Extra step · {money(data.extra.cap)} when workflows, passports,
+          invitations, completion, usage and replies all reach their highest
+          step ·{" "}
+          {data.extra.amount
+            ? "Earned"
+            : data.extra.provisional
+              ? "On track"
+              : "Not reached"}
+        </p>
+      )}
       <details className={s.box}>
         <summary>
           <span className={s.badge}>

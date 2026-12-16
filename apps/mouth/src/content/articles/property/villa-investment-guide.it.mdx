@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/villa-investment-guide"
 ogImage: "/static/insights/property/villa-bali.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "32140dd14b3a2cacbdb68721763ca839bbcba56109ee2424f2d3f2c741f1d70d"
+source_sha256: "0e32fdc9d330fc12a2de5f7b25d4fad556a67155c6c5db04f62cf18f3a13e681"
 ---
 
 import {
@@ -186,12 +186,12 @@ Il successo richiede aspettative realistiche e una pianificazione adeguata.
 ## Calcolatore d'investimento
 
 <Calculator
-  title="Villa Investment Analysis"
-  description="Estimate investment costs and returns"
+  title="Analisi dell'investimento in villa"
+  description="Stima dei costi e dei rendimenti dell'investimento"
   fields={[
     {
       id: "purchasePrice",
-      label: "Purchase/Lease Price (IDR)",
+      label: "Prezzo di acquisto/affitto (IDR)",
       type: "number",
       defaultValue: 5000000000,
       min: 1000000000,
@@ -200,30 +200,30 @@ Il successo richiede aspettative realistiche e una pianificazione adeguata.
     },
     {
       id: "bedrooms",
-      label: "Bedrooms",
+      label: "Camere da letto",
       type: "select",
       options: [
-        { value: "2", label: "2 Bedroom" },
-        { value: "3", label: "3 Bedroom" },
-        { value: "4", label: "4 Bedroom" },
-        { value: "5", label: "5+ Bedroom" }
+        { value: "2", label: "2 camere" },
+        { value: "3", label: "3 camere" },
+        { value: "4", label: "4 camere" },
+        { value: "5", label: "5+ camere" }
       ],
       defaultValue: "3"
     },
     {
       id: "location",
-      label: "Location",
+      label: "Posizione",
       type: "select",
       options: [
-        { value: "premium", label: "Premium (Seminyak, Canggu center)" },
-        { value: "good", label: "Good (Pererenan, Umalas)" },
-        { value: "developing", label: "Developing (Tabanan, North)" }
+        { value: "premium", label: "Premium (Seminyak, centro di Canggu)" },
+        { value: "good", label: "Buona (Pererenan, Umalas)" },
+        { value: "developing", label: "In sviluppo (Tabanan, Nord)" }
       ],
       defaultValue: "good"
     },
     {
       id: "occupancy",
-      label: "Expected Occupancy %",
+      label: "Occupazione prevista %",
       type: "number",
       defaultValue: 60,
       min: 20,
@@ -251,9 +251,8 @@ Il successo richiede aspettative realistiche e una pianificazione adeguata.
     const utilities = 36000000; // Utilities avg
     const marketing = 24000000; // OTA fees, marketing
     const insurance = 12000000;
-    const tax = annualGross * 0.10; // Rental income tax
 
-    const totalCosts = management + maintenance + utilities + marketing + insurance + tax;
+    const totalCosts = management + maintenance + utilities + marketing + insurance;
     const netIncome = annualGross - totalCosts;
     const grossYield = (annualGross / purchase) * 100;
     const netYield = (netIncome / purchase) * 100;
@@ -261,17 +260,16 @@ Il successo richiede aspettative realistiche e una pianificazione adeguata.
     return {
       total: netIncome,
       breakdown: [
-        { label: "Gross Annual Revenue", amount: annualGross },
-        { label: "Management (20%)", amount: -management },
-        { label: "Maintenance", amount: -maintenance },
-        { label: "Utilities", amount: -utilities },
+        { label: "Ricavi annui lordi", amount: annualGross },
+        { label: "Gestione (20%)", amount: -management },
+        { label: "Manutenzione", amount: -maintenance },
+        { label: "Utenze", amount: -utilities },
         { label: "Marketing/OTA", amount: -marketing },
-        { label: "Insurance", amount: -insurance },
-        { label: "Rental Tax (10%)", amount: -tax },
-        { label: "Net Annual Income", amount: netIncome }
+        { label: "Assicurazione", amount: -insurance },
+        { label: "Reddito annuo netto (prima delle imposte sul reddito)", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Gross yield: ${grossYield.toFixed(1)}% | Net yield: ${netYield.toFixed(1)}%`
+      note: `Rendimento lordo: ${grossYield.toFixed(1)}% | Rendimento netto: ${netYield.toFixed(1)}%. Le imposte sul reddito non sono incluse: i soggiorni a notte sono tassati come reddito d'impresa, non con il 10% sulle locazioni (Regolamento Governativo 34/2017, art. 2(3)).`
     };
 
 }}

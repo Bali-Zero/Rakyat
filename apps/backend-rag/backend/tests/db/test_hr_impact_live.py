@@ -4827,3 +4827,164 @@ async def test_invitations_count_an_invitation_with_a_sent_email_after_the_first
         assert got["reading"]["status"] == "ready"
         assert "6 invitation(s) of the period have no sent email" in got["reading"]["detail"]
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+PASSPORTS = study("PASSPORT001", baseline=BASE)
+PASSPORT_SCHEMA = """
+  ALTER TABLE clients ADD full_name text, ADD passport_number text, ADD date_of_birth date,
+    ADD birth_date date, ADD passport_expiry date;
+  ALTER TABLE documents ADD document_type text DEFAULT 'passport', ADD family_member_id int,
+    ADD ocr_status text DEFAULT 'completed', ADD ocr_extracted_data jsonb;
+  CREATE TEMP TABLE crm_passport_ocr_jobs(document_id bigint, client_id bigint, status text,
+    updated_at timestamptz);
+"""
+# Functions are never found in the temporary schema without a qualifier: a scratch schema holds this one.
+PASSPORT_FUNCTION = """
+  CREATE SCHEMA passport_fn_scratch;
+  CREATE FUNCTION passport_fn_scratch.crm_passport_ocr_is_passport(value text) RETURNS boolean
+    LANGUAGE sql IMMUTABLE AS 'SELECT lower(btrim(coalesce(value,''''))) IN (''passport'',''paspor'')';
+  SET search_path TO pg_temp,passport_fn_scratch,pg_catalog;
+"""
+
+
+async def passport(
+    db, i, stamp, *, extraction=None, job="completed", card=None, doc=None, status=None, job_at=None
+):
+    """One client with a card and one uploaded passport. Synthetic values only."""
+    await practice(db, i, stamp)
+    card = {
+        "full_name": "Sample Holder",
+        "passport_number": f"T{i:07d}",
+        "date_of_birth": date(1990, 1, 1),
+        "passport_expiry": date(2030, 1, 1),
+        **(card or {}),
+    }
+    await db.execute(
+        "UPDATE clients SET full_name=$2, passport_number=$3, date_of_birth=$4, passport_expiry=$5,"
+        " birth_date=$6, status=coalesce($7,status) WHERE id=$1",
+        i,
+        card["full_name"],
+        card["passport_number"],
+        card["date_of_birth"],
+        card["passport_expiry"],
+        card.get("birth_date"),
+        status,
+    )
+    read_as = {
+        "full_name": "Holder Sample",
+        "passport_number": f"T{i:07d}",
+        "date_of_birth": "1990-01-01",
+        "expiry_date": "2030-01-01",
+    }
+    data = read_as if extraction is None else extraction
+    fields = {"created_at": stamp, "ocr_extracted_data": json.dumps(data), **(doc or {})}
+    marks = ",".join("$" + str(n + 2) for n in range(len(fields)))
+    row = await db.fetchval(
+        f"INSERT INTO documents(client_id,{','.join(fields)}) VALUES ($1,{marks}) RETURNING id",
+        i,
+        *fields.values(),
+    )
+    await db.execute(
+        "INSERT INTO crm_passport_ocr_jobs VALUES ($1,$2,$3,$4)", row, i, job, job_at or stamp
+    )
+
+
+@pytest.mark.asyncio
+async def test_passports_count_a_correct_reading_and_wait_for_the_rest_until_the_period_closes(
+    live_db, monkeypatch
+):
+    db = live_db
+    goals = {"passports": [2000, 7000, 9000]}
+    async with clients(db, monkeypatch, {"passports": PASSPORTS}, goals) as (http, user, clock):
+        await schemas(db)
+        await db.execute(PASSPORT_SCHEMA)
+        await db.execute("DROP SCHEMA IF EXISTS passport_fn_scratch CASCADE")
+        await db.execute(PASSPORT_FUNCTION)
+        try:
+            await _passports_scenario(db, http, clock)
+        finally:
+            await db.execute("SET search_path TO pg_temp,pg_catalog")
+            await db.execute("DROP SCHEMA passport_fn_scratch CASCADE")
+
+
+async def _passports_scenario(db, http, clock):
+    # Baseline: 1 correct, 2 a reading without dates, 3 a job held for review, 4 another number.
+    await passport(db, 1, PRE)
+    await passport(
+        db, 2, PRE, extraction={"full_name": "Holder Sample", "passport_number": "T0000002"}
+    )
+    await passport(db, 3, PRE, job="review", doc={"ocr_status": "review"})
+    await passport(db, 4, PRE, card={"passport_number": "X9999999"})
+    opened = STAMP - timedelta(days=10)
+    # 5 is repaired after the baseline ended: it never becomes a baseline success.
+    await passport(db, 5, PRE, job_at=STAMP)
+    # 12 is read in other letters and punctuation and only has the older birth column,
+    # 19 is correct, then archived and deleted: it stays counted.
+    await passport(db, 11, opened)
+    await passport(
+        db,
+        12,
+        opened,
+        card={
+            "passport_number": "t 0000012",
+            "birth_date": date(1990, 1, 1),
+            "date_of_birth": None,
+        },
+        extraction={
+            "full_name": "SAMPLE, holder",
+            "passport_number": "T0000012",
+            "date_of_birth": "1990-01-01",
+            "expiry_date": "2030-01-01",
+        },
+    )
+    for i in range(13, 18):
+        await passport(db, i, opened)
+    # 18 is read with a repeated word: the same set of words as the card.
+    await passport(
+        db,
+        18,
+        opened,
+        extraction={
+            "full_name": "Holder Sample Holder",
+            "passport_number": "T0000018",
+            "date_of_birth": "1990-01-01",
+            "expiry_date": "2030-01-01",
+        },
+    )
+    await passport(
+        db, 19, opened, doc={"is_archived": True, "deleted_at": opened + timedelta(days=1)}
+    )
+    # 20 is read under another name: not a success, waits then counts as not read.
+    await passport(db, 20, opened, card={"full_name": "Another Holder"})
+    # 26 carries an expiry that is no calendar date: it never equals the card and cannot break the reading.
+    await passport(
+        db,
+        26,
+        opened,
+        extraction={
+            "full_name": "Holder Sample",
+            "passport_number": "T0000026",
+            "date_of_birth": "1990-01-01",
+            "expiry_date": "2030-99-99",
+        },
+    )
+    # 27 is read the day after the period closed: not a success of this period.
+    await passport(db, 27, opened, job_at=CLOSE + timedelta(days=1))
+    # Not counted: a family document, an inactive client, a document that is not a passport,
+    # one outside the period, one with no queue row.
+    await passport(db, 21, opened, doc={"family_member_id": 5})
+    await passport(db, 22, opened, status="inactive")
+    await passport(db, 23, opened, doc={"document_type": "visa"})
+    await passport(db, 24, PRE - timedelta(days=40))
+    await passport(db, 25, opened)
+    await db.execute("DELETE FROM crm_passport_ocr_jobs WHERE client_id=25")
+    got = item(await read(http), "passports")
+    # While the period is open the unread one is waiting, never a failure.
+    assert got["reading"]["status"] == "incomplete"
+    assert (got["reading"]["counted"], got["reading"]["expected"]) == (14, 17)
+    assert got["reading"]["detail"].startswith("3 passport(s) are not decided yet")
+    clock[0] = CLOSE
+    got = item(await read(http), "passports")
+    assert got["values"] == {"n": 12, "base_n": 5, "before": 1, "after": 9}
+    assert got["reading"]["status"] == "ready"
+    assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0

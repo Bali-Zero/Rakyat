@@ -58,11 +58,11 @@ aiOptimization:
       sameAs: "https://en.wikipedia.org/wiki/Indonesia"
 faq:
   - question: "Quali rendimenti da locazione posso aspettarmi da una proprietà a Bali?"
-    answer: "I rendimenti lordi da locazione per le ville nelle zone principali di Bali (Canggu, Seminyak, Uluwatu) variano dall'8 al 15% annuo. I rendimenti netti dopo le commissioni di gestione immobiliare (20-30%), la manutenzione, l'assicurazione e l'imposta sul reddito da locazione del 10% scendono tipicamente al 5-10%. Tassi di occupazione del 60-80% sono raggiungibili in aree popolari con una gestione professionale."
+    answer: "I rendimenti lordi da locazione per le ville nelle zone principali di Bali (Canggu, Seminyak, Uluwatu) variano dall'8 al 15% annuo. I rendimenti netti dopo le commissioni di gestione immobiliare (20-30%), la manutenzione, l'assicurazione e le tasse scendono tipicamente al 5-10%. Tassi di occupazione del 60-80% sono raggiungibili in aree popolari con una gestione professionale."
   - question: "Dovrei usare una società di gestione immobiliare a Bali?"
     answer: "Sì, per la maggior parte degli investitori stranieri. Un property manager professionale gestisce la comunicazione con gli ospiti, le pulizie, la manutenzione, il marketing e la conformità alle normative locali. Le commissioni variano tipicamente tra il 20 e il 30% del reddito lordo da locazione. La gestione autonoma è difficile dall'estero e può portare a tassi di occupazione inferiori, problemi di manutenzione e di conformità."
   - question: "Qual è la migliore struttura proprietaria per l'investimento in immobili a reddito in Indonesia?"
-    answer: "Per le operazioni di affitto commerciale, si raccomanda una PT PMA in quanto consente attività commerciale legale, deduzioni fiscali per le spese aziendali e il titolo fondiario HGB. Per una singola villa personale con affitti occasionali, può essere sufficiente l'Hak Pakai con una licenza Pondok Wisata. Il Leasehold è adatto per orizzonti di investimento più brevi di 15-25 anni."
+    answer: "Per le operazioni di affitto commerciale, si raccomanda una PT PMA in quanto consente attività commerciale legale, deduzioni fiscali per le spese aziendali e il titolo fondiario HGB. Per una singola villa personale, l'Hak Pakai copre solo l'uso come abitazione propria. La licenza Pondok Wisata non può essere intestata a uno straniero né a una PT PMA: è riservata ai cittadini indonesiani come persone fisiche (Permenpar 18/2016, art. 4(3)). Per qualsiasi affitto commerciale serve quindi una PT PMA con licenza Villa (KBLI 55203). Il Leasehold è adatto per orizzonti di investimento più brevi di 15-25 anni."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/property/rental-property-investment"
 ogImage: "/static/insights/property/rental-investment.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "a64670887e71795a77bb5befbae0dc82e9e60c3b1bb3a6c9d9e0ad76b8ecf791"
+source_sha256: "6941df36efd3326764ad3f375d218a2cc6fde4d6534bc0c7cb095e1f4cd875d5"
 ---
 
 import {
@@ -135,7 +135,7 @@ Gli immobili a reddito in Indonesia possono offrire buoni rendimenti, ma servono
       result: {
         title: "Tourist Rental Villa",
         description:
-          "Villa in tourist area (Canggu, Seminyak, Ubud) for Airbnb/VRBO. Higher returns but more management. Consider PT PMA for proper structure.",
+          "Villa in tourist area (Canggu, Seminyak, Ubud) for Airbnb/VRBO. Higher returns but more management. A foreign owner needs a PT PMA with the right licence for this.",
       },
     },
     {
@@ -184,7 +184,7 @@ Gli immobili a reddito in Indonesia possono offrire buoni rendimenti, ma servono
       subtitle: "Company ownership",
       values: {
         Ownership: "Company holds title",
-        Duration: "30+20+20 years",
+        Duration: "30+20+30 anni (terreno dello Stato)",
         "Rental allowed": "Yes (commercial)",
         Complexity: "Higher",
         "Best for": "Serious investors",
@@ -193,13 +193,13 @@ Gli immobili a reddito in Indonesia possono offrire buoni rendimenti, ma servono
     },
     {
       name: "Nominee",
-      subtitle: "Indonesian holds",
+      subtitle: "Terreno intestato a un'altra persona",
       values: {
-        Ownership: "Risky indirect",
-        Duration: "Variable",
-        "Rental allowed": "Unclear",
-        Complexity: "High risk",
-        "Best for": "Not recommended",
+        Ownership: "Nullo per legge (Legge 5/1960, art. 26(2))",
+        Duration: "Nessuna",
+        "Rental allowed": "No",
+        Complexity: "Il terreno passa allo Stato",
+        "Best for": "Nessuno",
       },
     },
   ]}
@@ -276,9 +276,8 @@ Per una pianificazione realistica, puntate a un rendimento netto del 5-8%.
     const managementFee = values.managed === "yes" ? annualGross * 0.20 : 0;
     const maintenance = annualGross * 0.10; // 10% for maintenance
     const utilities = values.monthlyRate * 0.1 * 12; // Rough utility estimate
-    const tax = annualGross * 0.10; // 10% rental income tax
 
-    const totalExpenses = managementFee + maintenance + utilities + tax;
+    const totalExpenses = managementFee + maintenance + utilities;
     const netIncome = annualGross - totalExpenses;
 
     const grossYield = (annualGross / values.purchase) * 100;
@@ -291,13 +290,12 @@ Per una pianificazione realistica, puntate a un rendimento netto del 5-8%.
         { label: "Property management", amount: -Math.round(managementFee) },
         { label: "Maintenance (10%)", amount: -Math.round(maintenance) },
         { label: "Utilities estimate", amount: -Math.round(utilities) },
-        { label: "Rental tax (10%)", amount: -Math.round(tax) },
-        { label: "NET ANNUAL INCOME", amount: Math.round(netIncome) },
+        { label: "REDDITO ANNUO NETTO (prima delle imposte sul reddito)", amount: Math.round(netIncome) },
         { label: "Gross yield", amount: `${grossYield.toFixed(1)}%` },
         { label: "Net yield", amount: `${netYield.toFixed(1)}%` }
       ],
       currency: "IDR",
-      note: `Net yield: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/year)`
+      note: `Rendimento netto: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/anno). Le imposte sul reddito non sono incluse.`
     };
 
 }}
@@ -456,7 +454,7 @@ Per una pianificazione realistica, puntate a un rendimento netto del 5-8%.
 ### Imposta sui redditi da locazione
 
 <InfoCard variant="note" title="10% Final Tax">
-I redditi da locazione immobiliare sono soggetti a:
+La locazione di immobili è soggetta a:
 
 **Imposta finale del 10%** sul reddito lordo da locazione
 
@@ -464,16 +462,18 @@ I redditi da locazione immobiliare sono soggetti a:
 - Finale (non si aggiunge agli altri redditi)
 - Trattenuta dai conduttori societari
 - Autoliquidata per i conduttori individuali
+- I soggiorni a notte per i turisti sono un servizio di alloggio, fuori da questa imposta: sono tassati come reddito d'impresa (Regolamento Governativo 34/2017, art. 2(3))
 </InfoCard>
 
 ### Tramite PT PMA
 
 | Voce               | Trattamento              |
 | ------------------ | ------------------------ |
-| Reddito da locazione | Reddito societario      |
-| Spese              | Deducibili               |
-| Ammortamento       | Edificio: 5%/anno        |
-| Imposta sull'utile netto | 22% CIT             |
+| Locazione          | 10% finale sul canone lordo, nessuna deduzione |
+| Soggiorni a notte  | Reddito societario       |
+| Spese (soggiorni a notte) | Deducibili        |
+| Ammortamento (soggiorni a notte) | Edificio: 5%/anno |
+| Imposta sull'utile netto (soggiorni a notte) | 22% CIT |
 | Dividendo          | Persona fisica residente: nessuna ritenuta, fino al 10% versato dal socio se non reinvestito; non residente: 20% o aliquota del trattato |
 
 ---

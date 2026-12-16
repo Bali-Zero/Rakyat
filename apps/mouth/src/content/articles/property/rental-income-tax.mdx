@@ -4,7 +4,7 @@ coverImageAlt: "A serene tropical villa lounge with an antique brass key on a su
 title: "Rental Income Tax in Indonesia 2026: Landlord Guide"
 slug: "rental-income-tax"
 description: "How rental income is taxed in Indonesia. Tax rates, reporting requirements, and what foreign property owners need to know."
-excerpt: "Rental income in Indonesia taxed at 10% PPh Final — flat rate, no deductions. How it works for villa owners, foreign landlords, and short-term rentals in Bali."
+excerpt: "Leasing property in Indonesia is taxed at 10% PPh Final — flat rate, no deductions. Nightly stays for tourists are accommodation services and follow other rules."
 category: "property"
 tags:
   - rental income tax
@@ -44,10 +44,10 @@ kbSources:
     documentsUsed: 14
 lastKbSync: "2026-01-15T10:00:00Z"
 seoTitle: "Rental Income Tax in Indonesia 2026: Landlord Guide"
-seoDescription: "Indonesia taxes rental income at flat 10% PPh Final — withheld by tenant or paid directly. Foreign landlord rules, annual reporting, villa tax compliance..."
+seoDescription: "A lease in Indonesia pays a flat 10% PPh Final, withheld by the tenant or paid by the landlord. Nightly stays for tourists are outside that tax. See which is yours."
 aiOptimization:
   primaryQuestion: "How is rental income taxed in Indonesia?"
-  answerSnippet: "Rental income in Indonesia is subject to 10% PPh Final tax on gross rental payments. Corporate tenants must withhold and remit the tax. If the tenant is an individual, the landlord pays the tax by the 15th of the following month. This final tax applies to all property owners including foreigners. No deductions for expenses are allowed against PPh..."
+  answerSnippet: "Rental income in Indonesia is subject to 10% PPh Final tax on gross rental payments. Accommodation services, such as nightly stays for tourists, are outside this tax (Government Regulation 34/2017, art. 2(3)). Corporate tenants must withhold and remit the tax. If the tenant is an individual, the landlord pays the tax by the 15th of the following month. This final tax applies to all property owners including foreigners. No deductions for expenses are allowed against PPh..."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -57,11 +57,11 @@ aiOptimization:
       sameAs: "https://en.wikipedia.org/wiki/Indonesia"
 faq:
   - question: "Do foreign landlords pay rental income tax in Indonesia?"
-    answer: "Yes. Foreign property owners earning rental income in Indonesia are subject to the same 10% PPh Final tax as Indonesian citizens. If the foreigner is a tax resident, they report and pay through the normal system. Non-residents may face 20% withholding tax under Article 26, unless reduced by a double tax agreement with their home country."
+    answer: "Yes. The 10% PPh Final on a lease applies to any person or company that receives the rent (Government Regulation 34/2017, art. 2(1)). How a non-resident landlord is taxed, and what a tax treaty changes, depends on the case: ask a tax advisor."
   - question: "Can I deduct expenses against rental income tax in Indonesia?"
     answer: "No. The 10% PPh Final on rental income is calculated on gross rental payments with no deductions allowed for property management fees, maintenance, depreciation, or other expenses. This simplifies compliance but means the effective tax rate on net income is higher than 10% when expenses are considered."
   - question: "How do I report and pay rental income tax in Indonesia?"
-    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay with a billing code from Coretax, and report in your annual SPT. Payment is due by the 15th of the following month."
+    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay with a billing code from Coretax, and report the tax on the SPT Masa PPh Unifikasi. Payment is due by the 15th of the following month and the report by the 20th. The rent also goes in your annual SPT."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -94,6 +94,8 @@ If you rent out property in Indonesia, you need to understand how rental income 
 Rental income from land and buildings in Indonesia is subject to **10% final income tax (PPh Final)** on the gross rental amount.
 
 "Final" means this is the complete tax - you don't add it to your other income for progressive rates.
+
+This is the tax on leases. Accommodation services, such as nightly stays for tourists, are outside it (Government Regulation 34/2017, art. 2(3)).
 
 </InfoCard>
 
@@ -196,7 +198,7 @@ If your tenant is an individual:
 1. You receive full rent (100%)
 2. **You** must pay 10% tax
 3. Pay via bank or tax office
-4. Report in annual tax return
+4. Report it by the 20th on the SPT Masa PPh Unifikasi, then in the annual tax return
 
 ---
 
@@ -225,9 +227,9 @@ If your tenant is an individual:
     },
     {
       id: "spt-monthly",
-      label: "Report on monthly SPT (if applicable)",
-      description: "For business landlords",
-      required: false,
+      label: "Report it by the 20th of the following month",
+      description: "On the SPT Masa PPh Unifikasi, when you pay the tax yourself",
+      required: true,
       category: "reporting",
     },
     {
@@ -268,7 +270,7 @@ If your tenant is an individual:
       values: {
         "Tax Rate": "10%",
         Collection: "Usually self-pay",
-        Reporting: "Annual SPT",
+        Reporting: "Monthly by the 20th, then annual SPT",
       },
     },
     {
@@ -277,26 +279,28 @@ If your tenant is an individual:
       values: {
         "Tax Rate": "10%",
         Collection: "Often withheld",
-        Reporting: "Annual SPT",
+        Reporting: "Monthly if you pay the tax yourself; annual SPT",
       },
       highlight: true,
     },
     {
-      name: "Villa Rental",
-      subtitle: "Short-term vacation rental",
+      name: "Villa for Tourists",
+      subtitle: "Nightly stays",
       values: {
-        "Tax Rate": "10%",
-        Collection: "Self-pay",
+        "Tax Rate": "Business income tax, not the 10%",
+        Collection: "Operator pays",
         Reporting: "Annual SPT",
       },
     },
     {
       name: "Through PT PMA",
-      subtitle: "Company owns property",
+      subtitle: "Company leases the property out",
       values: {
         "Tax Rate": "10%",
-        Collection: "Company pays",
-        Reporting: "Corporate SPT",
+        Collection:
+          "The tenant withholds if it is a company; otherwise the PT PMA pays",
+        Reporting:
+          "Monthly by the 20th if the PT PMA pays the tax itself; the company's annual SPT",
       },
     },
   ]}
@@ -304,30 +308,23 @@ If your tenant is an individual:
 
 ---
 
-## Villa Rental Taxation
+## Villas for Tourists
 
-For short-term/vacation rentals:
+Nightly stays are accommodation services. The 10% on leases does not apply to them (Government Regulation 34/2017, art. 2(3)). The income is business income:
 
-### Tax Applies to Each Rental
+- **A PT PMA** pays corporate income tax on its profit
+- **A resident individual** pays the ordinary rates on the profit, or the 0.5% final tax when eligible
+- **The guest** pays PBJT, the local tax on hotel services
 
-- 10% on each rental payment
-- Applies even to nightly rates
-- Management company may collect and pay
+If you lease the villa itself to a tenant who lives there, that is a lease, and the 10% applies.
 
-### If Using Management Company
-
-Many villa owners use management companies that:
-
-1. Collect rent from guests
-2. Withhold and pay 10% tax
-3. Provide you with documentation
-4. Handle reporting
+### If You Use a Management Company
 
 <InfoCard variant="tip" title="Clarify Tax Handling">
 
-  When hiring a villa management company, clarify: - Who pays the 10% rental
-  tax? - Will they provide Bukti Potong? - Is tax included in their fee
-  structure?
+  Ask the management company: which tax does it pay for you, and on what
+  amount? Who collects and pays the PBJT? Which documents will you receive for
+  your annual return?
 </InfoCard>
 
 ---

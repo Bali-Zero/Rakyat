@@ -13,9 +13,11 @@ AREAS = {
     "reliability": "Reliability",
     "initiative": "Initiative",
 }
-TARGETS = {"usage", "contacts", "completion", "replies", "invitations"}
+TARGETS = {"usage", "contacts", "completion", "replies", "invitations", "passports"}
 # A target the result must stay at or below. Every other target is a floor.
 LOWER = {"contacts", "replies"}
+# A target of two goals: the baseline, then a first and a higher goal worth one step each.
+TIERED = {"passports"}
 VERSION = "impact-2"
 MAX_COUNT = 10**8
 MAX_CURRENCY = 10**14
@@ -173,6 +175,22 @@ RULES = {
         "counts when invited again after it. A client with no email on file cannot be invited.",
         "A client whose case opens today and who is invited tomorrow counts. An invitation sent last month does not.",
     ),
+    "passports": Rule(
+        "protection",
+        "Passports read correctly",
+        ((1, 5), (2, 10)),
+        {
+            "base_n": "Passports before",
+            "n": "Passports now",
+            "before": "Read correctly before",
+            "after": "Read correctly now",
+        },
+        "Increase the share of passports uploaded in the period that are read and match the client card.",
+        "Each uploaded passport of an active client counts once. It succeeds when its reading is complete "
+        "and the number, name, birth date and expiry equal the card. A passport not yet read, or whose "
+        "reading carries no dates, waits until the period closes and then counts as not read.",
+        "A passport uploaded today and read correctly tomorrow counts. A reading that cannot be checked does not.",
+    ),
     "completion": Rule(
         "experience",
         "More online completions",
@@ -240,6 +258,10 @@ RULES = {
 # The monthly ceiling is agreed money, not the sum of whichever rows exist: a new row can never
 # raise it. 120 units of the agreed unit (IDR 6,000,000 at 50,000).
 MONTHLY_CAP = 120
+# The extra step: it is earned when each of these measures stands at its highest step (the passports
+# at their higher goal). It has no reading and no record of its own: it is computed from the six.
+EXTRA_MEASURES = ("workflows", "passports", "invitations", "completion", "usage", "replies")
+EXTRA_UNITS = 5
 
 
 class EvidenceError(ValueError):
@@ -256,7 +278,7 @@ def _rate(hit: int, total: int) -> Fraction:
     return Fraction(hit, total)
 
 
-def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fraction:
+def measured(key: str, v: dict[str, int], target: tuple[int, ...] | None) -> Fraction:
     """Measure without rounding up across a step. Empty samples are never zero failures."""
     r = RULES[key]
     _require(set(v) == set(r.fields), "Complete the evidence fields.")
@@ -290,8 +312,15 @@ def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fra
     if key in TARGETS:
         _require(target is not None, "Agree a baseline and target before submitting.")
         assert target is not None
-        base, goal = target
+        base, *goals = target
+        _require(
+            len(goals) == (2 if key in TIERED else 1),
+            "Agree a baseline and target before submitting.",
+        )
         _require(round(before * 10000) == base, "The baseline differs from the agreed rate.")
+        if key in TIERED:
+            return Fraction(sum(after * 10000 >= goal for goal in goals))
+        goal = goals[0]
         return Fraction(int(after * 10000 <= goal if key in LOWER else after * 10000 >= goal))
     if key in {"duplicates", "overwrites"}:
         _require(before > 0, "A measured baseline with previous errors is required.")
@@ -307,9 +336,14 @@ def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fra
     return min(Fraction(v["attributed"]), (after - before - max(Fraction(), change)) * n)
 
 
+def extra_reached(estimates: dict[str, int], unit: int) -> bool:
+    """Every one of the six measures at its highest step. A missing or lower one is no extra."""
+    return all(estimates.get(k) == RULES[k].limit * unit for k in EXTRA_MEASURES)
+
+
 def month_total(estimates: dict[str, int], unit: int) -> int:
-    """The month's total as the statement shows it: each area clamped, then the ceiling."""
-    total = 0
+    """The month's total as the statement shows it: each area clamped, the extra step, the ceiling."""
+    total = EXTRA_UNITS * unit if extra_reached(estimates, unit) else 0
     for name in AREAS:
         cap = sum(r.limit for r in RULES.values() if r.area == name) * unit
         total += min(cap, sum(v for k, v in estimates.items() if RULES[k].area == name))
@@ -322,7 +356,7 @@ def steps(key: str, unit: int) -> list[tuple[int, int]]:
 
 
 def calculate(
-    key: str, values: dict[str, int], unit: int, target: tuple[int, int] | None = None
+    key: str, values: dict[str, int], unit: int, target: tuple[int, ...] | None = None
 ) -> tuple[int, int | float]:
     value = measured(key, values, target)
     estimate = max(

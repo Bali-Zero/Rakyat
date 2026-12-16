@@ -108,7 +108,10 @@ def count_waiting(
             except Exception:
                 if attempt == 2:
                     raise
-                sleep(1)
+                if stop is None:
+                    sleep(1)
+                elif stop.wait(1):  # told to stop while failing: no second request
+                    raise WalkStopped from None
         changes = page.get("changes") or []
         if changes and waiting == 0:
             oldest = parse_time(changes[0].get("time"))
@@ -211,13 +214,9 @@ def _walk(make_client: Callable[[], Any], token: str, stop: threading.Event) -> 
 
 
 async def _release(conn: Any) -> None:
-    try:
-        await asyncio.wait_for(conn.close(), CLOSE_SECONDS)
-    except asyncio.CancelledError:
-        conn.terminate()
-        raise
-    except Exception:  # a close that hangs or fails: never keep the lock
-        conn.terminate()
+    # Drop the socket at once: after close() has begun, terminate() does nothing in asyncpg, so
+    # a close that hangs would leave the server session, and its advisory lock, alive.
+    conn.terminate()
 
 
 class BacklogMeasure:

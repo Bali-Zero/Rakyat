@@ -57,7 +57,7 @@ aiOptimization:
       sameAs: "https://en.wikipedia.org/wiki/Indonesia"
 faq:
   - question: "What rental yields can I expect from property in Bali?"
-    answer: "Gross rental yields for villas in prime Bali locations (Canggu, Seminyak, Uluwatu) range from 8-15% annually. Net yields after property management fees (20-30%), maintenance, insurance, and 10% rental income tax typically fall to 5-10%. Occupancy rates of 60-80% are achievable in popular areas with professional management."
+    answer: "Gross rental yields for villas in prime Bali locations (Canggu, Seminyak, Uluwatu) range from 8-15% annually. Net yields after property management fees (20-30%), maintenance, insurance, and taxes typically fall to 5-10%. Occupancy rates of 60-80% are achievable in popular areas with professional management."
   - question: "Should I use a property management company in Bali?"
     answer: "Yes, for most foreign investors. A professional property manager handles guest communication, cleaning, maintenance, marketing, and local regulatory compliance. Fees typically run 20-30% of gross rental income. Self-management is challenging from abroad and can lead to lower occupancy rates, maintenance issues, and compliance problems."
   - question: "What is the best ownership structure for rental property investment in Indonesia?"
@@ -133,7 +133,7 @@ Rental property in Indonesia can provide good returns, but you need the right st
       result: {
         title: "Tourist Rental Villa",
         description:
-          "Villa in tourist area (Canggu, Seminyak, Ubud) for Airbnb/VRBO. Higher returns but more management. Consider PT PMA for proper structure.",
+          "Villa in tourist area (Canggu, Seminyak, Ubud) for Airbnb/VRBO. Higher returns but more management. A foreign owner needs a PT PMA with the right licence for this.",
       },
     },
     {
@@ -182,7 +182,7 @@ Rental property in Indonesia can provide good returns, but you need the right st
       subtitle: "Company ownership",
       values: {
         Ownership: "Company holds title",
-        Duration: "30+20+20 years",
+        Duration: "30+20+30 years (State land)",
         "Rental allowed": "Yes (commercial)",
         Complexity: "Higher",
         "Best for": "Serious investors",
@@ -191,13 +191,13 @@ Rental property in Indonesia can provide good returns, but you need the right st
     },
     {
       name: "Nominee",
-      subtitle: "Indonesian holds",
+      subtitle: "Land in another person's name",
       values: {
-        Ownership: "Risky indirect",
-        Duration: "Variable",
-        "Rental allowed": "Unclear",
-        Complexity: "High risk",
-        "Best for": "Not recommended",
+        Ownership: "Void by law (Law 5/1960, art. 26(2))",
+        Duration: "None",
+        "Rental allowed": "No",
+        Complexity: "Land falls to the State",
+        "Best for": "Nobody",
       },
     },
   ]}
@@ -274,9 +274,8 @@ Target 5-8% net return for realistic planning.
     const managementFee = values.managed === "yes" ? annualGross * 0.20 : 0;
     const maintenance = annualGross * 0.10; // 10% for maintenance
     const utilities = values.monthlyRate * 0.1 * 12; // Rough utility estimate
-    const tax = annualGross * 0.10; // 10% rental income tax
 
-    const totalExpenses = managementFee + maintenance + utilities + tax;
+    const totalExpenses = managementFee + maintenance + utilities;
     const netIncome = annualGross - totalExpenses;
 
     const grossYield = (annualGross / values.purchase) * 100;
@@ -289,13 +288,12 @@ Target 5-8% net return for realistic planning.
         { label: "Property management", amount: -Math.round(managementFee) },
         { label: "Maintenance (10%)", amount: -Math.round(maintenance) },
         { label: "Utilities estimate", amount: -Math.round(utilities) },
-        { label: "Rental tax (10%)", amount: -Math.round(tax) },
-        { label: "NET ANNUAL INCOME", amount: Math.round(netIncome) },
+        { label: "NET ANNUAL INCOME (before income tax)", amount: Math.round(netIncome) },
         { label: "Gross yield", amount: `${grossYield.toFixed(1)}%` },
         { label: "Net yield", amount: `${netYield.toFixed(1)}%` }
       ],
       currency: "IDR",
-      note: `Net yield: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/year)`
+      note: `Net yield: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/year). Income tax is not included.`
     };
 
 }}
@@ -454,7 +452,7 @@ Target 5-8% net return for realistic planning.
 ### Rental Income Tax
 
 <InfoCard variant="note" title="10% Final Tax">
-Rental income from property is subject to:
+A lease of property is subject to:
 
 **10% Final Tax** on gross rental income
 
@@ -462,16 +460,18 @@ Rental income from property is subject to:
 - Final (not added to other income)
 - Withheld by corporate tenants
 - Self-assessed for individual tenants
+- Nightly stays for tourists are accommodation services, outside this tax: they are taxed as business income (Government Regulation 34/2017, art. 2(3))
 </InfoCard>
 
 ### Via PT PMA
 
 | Item           | Treatment         |
 | -------------- | ----------------- |
-| Rental income  | Corporate income  |
-| Expenses       | Deductible        |
-| Depreciation   | Building: 5%/year |
-| Net profit tax | 22% CIT           |
+| Lease          | 10% final on the gross rent, no deductions |
+| Nightly stays  | Corporate income  |
+| Expenses (nightly stays) | Deductible |
+| Depreciation (nightly stays) | Building: 5%/year |
+| Net profit tax (nightly stays) | 22% CIT |
 | Dividend       | Resident individual: no withholding, up to 10% self-paid if not reinvested; non-resident: 20% or treaty rate |
 
 ---

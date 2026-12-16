@@ -43,7 +43,8 @@ export type Measure = {
   example: string;
   unit: string;
   steps: Step[];
-  target: Step | null;
+  // Baseline, then one goal (two for a measure with two steps), in basis points.
+  target: number[] | null;
   amount: number | null;
   observed: number | null;
   rates: [string, string] | null;
@@ -109,6 +110,14 @@ export type Statement = {
   revision: number;
   groups: Group[];
   award: Measure;
+  // Computed from six measures, with no reading or record of its own.
+  extra?: {
+    title: string;
+    measures: string[];
+    cap: number;
+    amount: number | null;
+    provisional: number | null;
+  };
   amount: number | null;
   cap: number;
   pending: number;

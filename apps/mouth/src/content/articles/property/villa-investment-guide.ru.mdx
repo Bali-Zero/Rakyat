@@ -248,9 +248,8 @@ import {
     const utilities = 36000000; // Utilities avg
     const marketing = 24000000; // OTA fees, marketing
     const insurance = 12000000;
-    const tax = annualGross * 0.10; // Rental income tax
 
-    const totalCosts = management + maintenance + utilities + marketing + insurance + tax;
+    const totalCosts = management + maintenance + utilities + marketing + insurance;
     const netIncome = annualGross - totalCosts;
     const grossYield = (annualGross / purchase) * 100;
     const netYield = (netIncome / purchase) * 100;
@@ -264,11 +263,10 @@ import {
         { label: "Коммунальные услуги", amount: -utilities },
         { label: "Маркетинг/OTA", amount: -marketing },
         { label: "Страхование", amount: -insurance },
-        { label: "Налог на аренду (10%)", amount: -tax },
-        { label: "Чистый годовой доход", amount: netIncome }
+        { label: "Чистый годовой доход (до подоходного налога)", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Валовая доходность: ${grossYield.toFixed(1)}% | Чистая доходность: ${netYield.toFixed(1)}%`
+      note: `Валовая доходность: ${grossYield.toFixed(1)}% | Чистая доходность: ${netYield.toFixed(1)}%. Подоходный налог не включен: посуточное проживание облагается как доход от бизнеса, а не 10% на аренду (Постановление правительства 34/2017, ст. 2(3)).`
     };
 
 }}

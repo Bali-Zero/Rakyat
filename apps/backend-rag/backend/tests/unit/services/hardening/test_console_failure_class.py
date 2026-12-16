@@ -97,11 +97,23 @@ def test_the_shape_of_an_unknown_exit_holds_sizes_kind_and_status_only():
     )
 
 
-def test_only_the_failure_of_a_call_has_a_class():
+def test_only_the_failure_of_a_call_and_a_missing_seat_have_a_class():
     missing = client.ClaudeOAuthNotAvailable(f"no Console seat configured {PRIVATE_TEXT}")
-    assert client.failure_class(missing) == "unknown"
+    assert client.failure_class(missing) == "not_available"
     assert sentinel.safe_detail(missing) == "ClaudeOAuthNotAvailable"
     assert client.failure_class(RuntimeError("Last error class: console_1: quota")) == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("text", "state"),
+    [
+        (f"rate limited {PRIVATE_TEXT}", sentinel.CreditState.RATE_LIMITED),
+        (f"RESOURCE_EXHAUSTED {PRIVATE_TEXT}", sentinel.CreditState.RATE_LIMITED),
+    ],
+)
+def test_the_verdict_of_a_rate_limit_does_not_hold_its_text(text, state):
+    verdict = sentinel.classify_probe_error(RuntimeError(text))
+    assert (verdict.state, verdict.detail) == (state, "RuntimeError")
 
 
 @pytest.mark.parametrize(("reply", "detail"), [(PRIVATE_TEXT, "answered"), ("", "empty answer")])

@@ -47,7 +47,7 @@ seoTitle: "Rental Property Investment Indonesia 2026: Returns Guide"
 seoDescription: "Investing in rental property in Indonesia as a foreigner. Expected yields, ownership structures, property management options, and how to maximize rental returns."
 aiOptimization:
   primaryQuestion: "Is rental property investment in Indonesia profitable for foreigners?"
-  answerSnippet: "Rental property in Bali can yield 8-15% gross returns annually for well-located villas. Net yields after management fees, taxes, and maintenance typically range 5-10%. Success depends on location, property management quality, and legal structure. PT PMA ownership offers the most flexibility for commercial rental operations."
+  answerSnippet: "L'immobilier locatif à Bali peut offrir un rendement brut de 8-15% par an pour les villas bien situées. Les rendements nets après les frais de gestion, les impôts et l'entretien se situent généralement entre 5 et 10%. Le succès dépend de l'emplacement, de la qualité de la gestion immobilière et de la structure juridique. La détention via une PT PMA offre le plus de souplesse pour les opérations de location commerciale."
   entityMentions:
     - type: "Place"
       name: "Bali"
@@ -57,11 +57,11 @@ aiOptimization:
       sameAs: "https://en.wikipedia.org/wiki/Indonesia"
 faq:
   - question: "What rental yields can I expect from property in Bali?"
-    answer: "Gross rental yields for villas in prime Bali locations (Canggu, Seminyak, Uluwatu) range from 8-15% annually. Net yields after property management fees (20-30%), maintenance, insurance, and 10% rental income tax typically fall to 5-10%. Occupancy rates of 60-80% are achievable in popular areas with professional management."
+    answer: "Les rendements locatifs bruts des villas dans les zones prisées de Bali (Canggu, Seminyak, Uluwatu) vont de 8 à 15% par an. Les rendements nets, après les frais de gestion immobilière (20-30%), l'entretien, l'assurance et les impôts, tombent généralement à 5-10%. Des taux d'occupation de 60-80% sont atteignables dans les zones populaires avec une gestion professionnelle."
   - question: "Should I use a property management company in Bali?"
     answer: "Yes, for most foreign investors. A professional property manager handles guest communication, cleaning, maintenance, marketing, and local regulatory compliance. Fees typically run 20-30% of gross rental income. Self-management is challenging from abroad and can lead to lower occupancy rates, maintenance issues, and compliance problems."
   - question: "What is the best ownership structure for rental property investment in Indonesia?"
-    answer: "For commercial rental operations, a PT PMA is recommended as it allows legal commercial activity, tax deductions for business expenses, and HGB land title. For a single personal villa with occasional rentals, Hak Pakai with a Pondok Wisata license may suffice. Leasehold is suitable for shorter investment horizons of 15-25 years."
+    answer: "For commercial rental operations, a PT PMA is recommended as it allows legal commercial activity, tax deductions for business expenses, and HGB land title. For a single personal villa, Hak Pakai covers personal residential use. Note that a Pondok Wisata license cannot be held by a foreigner or a PT PMA — it is reserved for Indonesian citizens (WNI) as individuals (Permenpar 18/2016 Pasal 4(3)) — so any commercial rental requires a PT PMA with a Villa license (KBLI 55203). Leasehold is suitable for shorter investment horizons of 15-25 years."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -134,7 +134,7 @@ L'investissement immobilier locatif en Indonésie peut offrir de bons rendements
       result: {
         title: "Villa de location touristique",
         description:
-          "Villa dans une zone touristique (Canggu, Seminyak, Ubud) pour Airbnb/VRBO. Rendements plus élevés mais plus de gestion. Envisagez une PT PMA pour une structure appropriée.",
+          "Villa dans une zone touristique (Canggu, Seminyak, Ubud) pour Airbnb/VRBO. Rendements plus élevés mais plus de gestion. Pour cela, un propriétaire étranger a besoin d’une PT PMA avec la licence adéquate.",
       },
     },
     {
@@ -183,7 +183,7 @@ L'investissement immobilier locatif en Indonésie peut offrir de bons rendements
       subtitle: "Propriété de la société",
       values: {
         Ownership: "La société détient le titre",
-        Duration: "30+20+20 ans",
+        Duration: "30+20+30 ans (terre de l’État)",
         "Rental allowed": "Oui (commercial)",
         Complexity: "Plus élevée",
         "Best for": "Investisseurs sérieux",
@@ -192,13 +192,13 @@ L'investissement immobilier locatif en Indonésie peut offrir de bons rendements
     },
     {
       name: "Nominee",
-      subtitle: "Indonesian détient",
+      subtitle: "Terrain au nom d’une autre personne",
       values: {
-        Ownership: "Indirect risqué",
-        Duration: "Variable",
-        "Rental allowed": "Non clair",
-        Complexity: "Risque élevé",
-        "Best for": "Non recommandé",
+        Ownership: "Nul de plein droit (loi 5/1960, art. 26(2))",
+        Duration: "Aucune",
+        "Rental allowed": "Non",
+        Complexity: "Le terrain revient à l’État",
+        "Best for": "Personne",
       },
     },
   ]}
@@ -275,9 +275,8 @@ Visez un rendement net de 5-8% pour une planification réaliste.
     const managementFee = values.managed === "yes" ? annualGross * 0.20 : 0;
     const maintenance = annualGross * 0.10; // 10% for maintenance
     const utilities = values.monthlyRate * 0.1 * 12; // Rough utility estimate
-    const tax = annualGross * 0.10; // 10% rental income tax
 
-    const totalExpenses = managementFee + maintenance + utilities + tax;
+    const totalExpenses = managementFee + maintenance + utilities;
     const netIncome = annualGross - totalExpenses;
 
     const grossYield = (annualGross / values.purchase) * 100;
@@ -290,13 +289,12 @@ Visez un rendement net de 5-8% pour une planification réaliste.
         { label: "Gestion immobilière", amount: -Math.round(managementFee) },
         { label: "Maintenance (10%)", amount: -Math.round(maintenance) },
         { label: "Estimation des services publics", amount: -Math.round(utilities) },
-        { label: "Taxe locative (10%)", amount: -Math.round(tax) },
-        { label: "REVENU ANNUEL NET", amount: Math.round(netIncome) },
+        { label: "REVENU ANNUEL NET (avant impôt sur le revenu)", amount: Math.round(netIncome) },
         { label: "Rendement brut", amount: `${grossYield.toFixed(1)}%` },
         { label: "Rendement net", amount: `${netYield.toFixed(1)}%` }
       ],
       currency: "IDR",
-      note: `Rendement net : ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/an)`
+      note: `Rendement net : ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/an). L'impôt sur le revenu n'est pas inclus.`
     };
 
 }}
@@ -455,7 +453,7 @@ Visez un rendement net de 5-8% pour une planification réaliste.
 ### Taxe sur les revenus locatifs
 
 <InfoCard variant="note" title="Taxe finale de 10%">
-Les revenus locatifs immobiliers sont soumis à :
+La location de biens immobiliers est soumise à :
 
 **10% de taxe finale** sur le revenu locatif brut
 
@@ -463,16 +461,18 @@ Les revenus locatifs immobiliers sont soumis à :
 - Finale (non ajoutée à d'autres revenus)
 - Retenue par les locataires corporatifs
 - Auto-évaluée pour les locataires individuels
+- Les nuitées pour les touristes sont un service d'hébergement, hors de cet impôt : elles sont imposées comme revenu d'activité (Règlement gouvernemental 34/2017, art. 2(3))
 </InfoCard>
 
 ### Via PT PMA
 
 | Article                   | Traitement              |
 | ------------------------- | ----------------------- |
-| Revenu locatif            | Revenu de la société    |
-| Dépenses                  | Déductibles             |
-| Amortissement             | Bâtiment : 5%/an        |
-| Impôt sur le bénéfice net | 22% IS                  |
+| Bail                      | 10% final sur le loyer brut, aucune déduction |
+| Nuitées                   | Revenu de la société    |
+| Dépenses (nuitées)        | Déductibles             |
+| Amortissement (nuitées)   | Bâtiment : 5%/an        |
+| Impôt sur le bénéfice net (nuitées) | 22% IS        |
 | Dividende                 | Personne physique résidente : aucune retenue, jusqu'à 10 % versés par l'actionnaire si non réinvesti ; non-résident : 20 % ou taux de la convention |
 
 ---
