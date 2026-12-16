@@ -38,7 +38,7 @@ const missing = [
   /\bavailable from the source article\b|\bcheck_failed\b|\boriginal source index\b/i,
   /\bwithout access to the full article\b|\bcontent field is empty\b|\bnot provided in this article\b/i,
   /\bsource verification could not be confirmed\b|\b(?:organi[sz]ational context is limited|appointment lacks full context)\b/i,
-  /\bverification of timelines and specifications was not possible\b|\b(?:source for this case|official press release) has not been independently verified\b/i,  // id
+  /\bverification of timelines and specifications was not possible\b|\b(?:source for this case|official press release) has not been independently verified\b/i, // id
   /\bkonten (?:lengkap )?artikel (?:spesifik |lengkap )?tidak (?:tersedia|disediakan)/i,
   /\btidak tersedia (?:dalam (?:konten yang diberikan|bahan|materi sumber)|untuk ditinjau)|\bbelum tersedia dalam materi sumber/i,
   /\b(?:sumber asli(?:nya)?|artikel sumber|sumber (?:untuk|dari) (?:artikel|kasus|berita)|peraturan ini)\b[^.]{0,60} (?:tidak|belum) (?:dapat )?(?:di|ter)verifikasi/i,
@@ -55,11 +55,13 @@ const missing = [
   // fr
   /\bcontenu (?:spécifique |complet )?de l['’]article (?:ne soit pas|n['’]est pas|n['’]a(?:it)? pas été|est) (?:fourni|disponible|indisponible)/i,
   /\bpas disponibles? dans le matériel source\b|\bsans contenu d['’]article\b|\bcet article semble\b/i,
-  /\bdisponible dans l['’]article source\b|\bsans accès au contenu complet\b|\bpas fourni dans cet article\b|\bvérification de la source n['’]a pu être\b/i,  /\b(?:source originale|article source|règlement)\b[^.]{0,60} (?:n['’]a pas pu être vérifié|manque de vérification|n['’]a fourni aucun contenu)/i,
+  /\bdisponible dans l['’]article source\b|\bsans accès au contenu complet\b|\bpas fourni dans cet article\b|\bvérification de la source n['’]a pu être\b/i,
+  /\b(?:source originale|article source|règlement)\b[^.]{0,60} (?:n['’]a pas pu être vérifié|manque de vérification|n['’]a fourni aucun contenu)/i,
   // ru
   /(?:содержание|текст) статьи (?:не был[оа]? (?:предоставлен|доступ)|недоступ)/i,
   /не были доступны в исходном материале|эта статья, по-видимому/i,
-  /из исходной статьи|без доступа к полному содержанию|не приводится в этой статье|подтверждение источника не могло/i,  /(?:первоисточник|исходная статья|постановления)[^.]{0,40} (?:не мог(?:ла)? быть независимо проверен|не имеет подтверждения|не содержал основного)/i,
+  /из исходной статьи|без доступа к полному содержанию|не приводится в этой статье|подтверждение источника не могло/i,
+  /(?:первоисточник|исходная статья|постановления)[^.]{0,40} (?:не мог(?:ла)? быть независимо проверен|не имеет подтверждения|не содержал основного)/i,
 ];
 const tellsItHadNoSource = (line: string) => missing.some((p) => p.test(line));
 
