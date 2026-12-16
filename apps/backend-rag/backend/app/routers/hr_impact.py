@@ -70,7 +70,8 @@ async def publish_feed(
     feed = await impact_feed.read_feed(request)
     try:
         result = await impact_feed.publish(pool, feed)
-    except (asyncpg.PostgresError, TimeoutError):
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError):
+        # A lost or refused connection names its host and port: answer a fixed text, never the error.
         raise impact.fail(503, "Could not store the window.") from None
     return JSONResponse(result, headers=impact.PRIVATE)
 

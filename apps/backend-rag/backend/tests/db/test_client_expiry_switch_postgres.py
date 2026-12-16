@@ -17,22 +17,9 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-try:  # the venv of a seat may lack apscheduler: the switch does not need the real one
-    import apscheduler  # noqa: F401
-except ImportError:  # pragma: no cover
-    import sys
-    import types
+from backend.tests.apscheduler_stub import install_if_missing
 
-    for _name in (
-        "apscheduler",
-        "apscheduler.schedulers",
-        "apscheduler.schedulers.asyncio",
-        "apscheduler.triggers",
-        "apscheduler.triggers.cron",
-    ):
-        sys.modules.setdefault(_name, types.ModuleType(_name))
-    sys.modules["apscheduler.schedulers.asyncio"].AsyncIOScheduler = object
-    sys.modules["apscheduler.triggers.cron"].CronTrigger = object
+install_if_missing()
 
 from backend.app.modules.notifications import admin_router, router, scheduler  # noqa: E402
 from backend.app.modules.notifications import service as svc  # noqa: E402
