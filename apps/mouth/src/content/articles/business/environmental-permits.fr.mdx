@@ -52,7 +52,7 @@ faq:
   - question: "What is the difference between AMDAL, UKL-UPL, and SPPL?"
     answer: "AMDAL is a full Environmental Impact Assessment for major projects (IDR 50-200M, government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects). UKL-UPL is a lighter environmental management plan for medium projects (cost by quote, according to the project; 1-2 months). SPPL is a simple environmental declaration for low-impact businesses (free, instant through OSS)."
   - question: "Does my restaurant need an environmental permit?"
-    answer: "Un restaurant suit la règle générale du Règlement 4/2021 : SPPL avec moins de 1 hectare de terrain bâti ou moins de 5 000 m² de surface des bâtiments, UKL-UPL au-dessus, AMDAL à partir de 5 hectares ou de 10 000 m². Vérifiez dans OSS et demandez à l'agence environnementale locale (DLH)."
+    answer: "Un restaurant suit la règle générale du Règlement 4/2021 : AMDAL à partir de 5 hectares de terrain bâti ou de 10 000 m² de surface des bâtiments, UKL-UPL au-dessus de 1 hectare ou de 5 000 m², SPPL quand le projet est en dessous des deux. Vérifiez dans OSS et demandez à l'agence environnementale locale (DLH)."
   - question: "Can I start operations before getting environmental approval?"
     answer: "For SPPL businesses, yes — it's issued instantly through OSS. For UKL-UPL and AMDAL, you cannot begin construction or operations until the environmental document is approved. Operating without proper environmental clearance carries heavy penalties."
 contentStructure:
@@ -98,11 +98,11 @@ La conformité environnementale est obligatoire pour la plupart des entreprises 
   nodes={[
     {
       id: "start",
-      question: "Quelle est votre activité commerciale ?",
+      question: "Quelle est la taille de votre projet, selon la liste du Règlement 4/2021 ?",
       options: [
-        { label: "Grande industrie/impact significatif", next: "amdal" },
-        { label: "Entreprise moyenne/impact modéré", next: "ukl" },
-        { label: "Petite entreprise/faible impact", next: "sppl" },
+        { label: "Il atteint la taille AMDAL", next: "amdal" },
+        { label: "Il se situe entre les deux limites", next: "ukl" },
+        { label: "Il est en dessous de la taille UKL-UPL", next: "sppl" },
         { label: "Bureau/commerce de détail uniquement", next: "minimal" },
       ],
     },
@@ -119,7 +119,7 @@ La conformité environnementale est obligatoire pour la plupart des entreprises 
       result: {
         title: "UKL-UPL requis",
         description:
-          "Efforts de gestion et de surveillance environnementale requis. Pour la plupart des activités, il commence au-dessus de 1 hectare de terrain bâti ou de 5 000 m² de surface des bâtiments.",
+          "Efforts de gestion et de surveillance environnementale requis. Pour la plupart des activités, il commence au-dessus de 1 hectare de terrain bâti ou de 5 000 m² de surface des bâtiments et s'arrête là où commence l'AMDAL.",
       },
     },
     {
@@ -127,7 +127,7 @@ La conformité environnementale est obligatoire pour la plupart des entreprises 
       result: {
         title: "SPPL suffisant",
         description:
-          "Lettre d'engagement de gestion environnementale, une déclaration via OSS. Pour la plupart des activités, elle couvre moins de 1 hectare de terrain bâti ou moins de 5 000 m² de surface des bâtiments.",
+          "Lettre d'engagement de gestion environnementale, une déclaration via OSS. Pour la plupart des activités, elle couvre moins de 1 hectare de terrain bâti et moins de 5 000 m² de surface des bâtiments.",
       },
     },
     {
@@ -190,8 +190,8 @@ La conformité environnementale est obligatoire pour la plupart des entreprises 
 <InfoCard variant="warning" title="Projets majeurs uniquement">
 **AMDAL est requis pour :**
 - Terrain bâti de 5 hectares ou plus, ou surface des bâtiments de 10 000 m² ou plus, pour la plupart des activités
-- Mines et carrières dont la zone de permis fait 200 hectares ou plus (les plus petites ont besoin d'un UKL-UPL)
-- Services qui traitent, utilisent ou éliminent des déchets dangereux (B3), quelle que soit la taille
+- La plupart des mines et carrières dont la zone de permis fait 200 hectares ou plus, ou 50 hectares ou plus ouverts en un an, ou la production ou les terres de couverture déplacées que fixe la liste (en dessous de toutes ces tailles, elles ont besoin d'un UKL-UPL)
+- Les services que la liste nomme pour traiter, utiliser ou éliminer des déchets dangereux (B3), quelle que soit la taille
 - Projets dans une zone protégée ou à sa limite, quelle que soit la taille
 
 Les seuils figurent dans le Règlement 4/2021 du ministère de l'Environnement et des Forêts. [Voir la liste complète par activité](/business/kbli-2025-environmental-permits-amdal?lang=fr).
@@ -231,7 +231,7 @@ Pour la plupart des activités, l'UKL-UPL couvre les tailles entre le SPPL et l'
 - Terrain bâti de plus de 1 et de moins de 5 hectares
 - Surface des bâtiments de plus de 5 000 et de moins de 10 000 m²
 
-Les restaurants, cafés, hôtels, ateliers et projets de construction suivent cette règle.
+Les restaurants, cafés, hôtels, ateliers et la plupart des projets de construction suivent cette règle. Un bâtiment résidentiel en dessous de 10 000 m² a besoin d'un UKL-UPL : sa ligne n'a pas de niveau SPPL.
 
 ### Exigences UKL-UPL
 
@@ -317,7 +317,7 @@ Souvent généré automatiquement via le système OSS en fonction de votre code 
 
 1. S'inscrire sur le système OSS
 2. Saisir les détails de l'entreprise
-3. SPPL généré si le risque est faible
+3. SPPL généré si votre projet est en dessous de la taille UKL-UPL
 4. Imprimer et conserver dans les dossiers
 5. Se conformer aux engagements déclarés
 
@@ -329,14 +329,7 @@ Souvent généré automatiquement via le système OSS en fonction de votre code 
 
 Le système OSS utilise désormais une **approche basée sur les risques** :
 
-| Niveau de risque | Exigence environnementale   |
-| ---------------- | --------------------------- |
-| Faible           | SPPL (automatique dans OSS) |
-| Moyen-faible     | UKL-UPL                     |
-| Moyen-élevé      | UKL-UPL                     |
-| Élevé            | AMDAL évaluation complète   |
-
-La taille du projet décide entre SPPL, UKL-UPL et AMDAL. OSS regarde aussi :
+Le niveau de risque et le document environnemental sont deux réponses séparées. Le type, la taille et le lieu du projet décident entre SPPL, UKL-UPL et AMDAL (Règlement 4/2021), pas le niveau de risque. OSS regarde :
 
 - Classification commerciale KBLI
 - Échelle des opérations
@@ -364,7 +357,7 @@ La taille du projet décide entre SPPL, UKL-UPL et AMDAL. OSS regarde aussi :
     {
       id: "reporting",
       label: "Rapports périodiques",
-      description: "À l'agence environnementale",
+      description: "À l'agence environnementale, comme votre UKL-UPL ou AMDAL le demande",
       required: true,
       category: "reporting",
     },

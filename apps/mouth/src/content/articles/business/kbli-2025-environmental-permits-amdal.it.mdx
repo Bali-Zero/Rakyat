@@ -30,7 +30,7 @@ aiGenerated: true
 aiConfidenceScore: 0.89
 aiOptimization:
   primaryQuestion: "Il mio codice KBLI richiede un permesso ambientale?"
-  answerSnippet: "I permessi ambientali dipendono dal codice KBLI e dalla dimensione dell'attività. Le grandi fabbriche e i grandi cantieri richiedono l'AMDAL (esame governativo max 50 giorni lavorativi dal fascicolo dichiarato completo; totale tipico, nostra stima, 3-6 mesi, 6-12 o più per i grandi progetti; IDR 50-200 milioni). Le attività medie richiedono UKL-UPL (1-2 mesi, nostra stima; costo a preventivo secondo il progetto). Le piccole attività richiedono solo SPPL (gratis, immediato). Il sistema OSS, basato sul rischio, stabilisce quale livello vale per te."
+  answerSnippet: "I permessi ambientali dipendono dall'attività, dalla sua dimensione e dal suo luogo, non dalla dimensione della tua azienda. I progetti che raggiungono la dimensione AMDAL richiedono l'AMDAL (esame governativo max 50 giorni lavorativi dal fascicolo dichiarato completo; totale tipico, nostra stima, 3-6 mesi, 6-12 o più per i grandi progetti; IDR 50-200 milioni). I progetti tra i due limiti richiedono UKL-UPL (1-2 mesi, nostra stima; costo a preventivo secondo il progetto). Quelli più piccoli richiedono solo SPPL (gratis, immediato). Il sistema OSS, basato sul rischio, stabilisce quale livello vale per te."
   entityMentions:
     - type: "Regulation"
       name: "PP 22/2021 (Environmental Protection)"
@@ -42,7 +42,7 @@ faq:
   - question: "Qual è la differenza tra AMDAL e UKL-UPL?"
     answer: "L'AMDAL è una valutazione completa dell'impatto ambientale per i progetti con un impatto grande. UKL-UPL è un piano di gestione ambientale più semplice per le dimensioni sotto. Decide la dimensione del progetto, con gli elenchi del Regolamento 4/2021 del Ministero dell'ambiente e delle foreste."
   - question: "Un ristorante ha bisogno di permessi ambientali?"
-    answer: "Un ristorante segue la regola generale del Regolamento 4/2021: SPPL con meno di 1 ettaro di terreno costruito o meno di 5.000 m² di superficie degli edifici, UKL-UPL sopra, AMDAL da 5 ettari o da 10.000 m² in su. Controlla in OSS e chiedi all'Agenzia ambientale locale (DLH)."
+    answer: "Un ristorante segue la regola generale del Regolamento 4/2021: AMDAL da 5 ettari di terreno costruito o da 10.000 m² di superficie degli edifici, UKL-UPL sopra 1 ettaro o 5.000 m², SPPL quando il progetto è sotto entrambi. Controlla in OSS e chiedi all'Agenzia ambientale locale (DLH)."
   - question: "Quali limiti ci sono nella Green Zone di Bali?"
     answer: "La Green Zone di Bali (zona hijau) limita alcune attività, qualunque sia il codice KBLI. Nella Green Zone costruzioni, fabbriche e alcune strutture ricettive hanno controlli in più e il permesso può essere negato del tutto."
   - question: "Quanto costa l'AMDAL e quanto tempo richiede?"
@@ -81,7 +81,7 @@ Il quadro di conformità ambientale dell'Indonesia, disciplinato dal **PP 22/202
 **Chi ne ha bisogno:**
 
 - Attività pari o superiori alla dimensione AMDAL del Regolamento 4/2021 del Ministero dell'ambiente e delle foreste. La regola generale è terreno costruito da 5 ettari in su, o superficie degli edifici da 10.000 m² in su
-- Servizi che trattano, usano o smaltiscono rifiuti pericolosi (B3), di qualsiasi dimensione
+- Servizi che l'elenco nomina per trattare, usare o smaltire rifiuti pericolosi (B3), di qualsiasi dimensione
 - Miniere e cave dalle dimensioni fissate dal regolamento (vedi la tabella sotto)
 - Centrali solari ed eoliche da 50 MW in su
 - Progetti dentro un'area protetta o al suo confine: lì la dimensione non conta (art. 3(3)(b))
@@ -135,7 +135,7 @@ Il quadro di conformità ambientale dell'Indonesia, disciplinato dal **PP 22/202
 
 **Chi ne ha bisogno:**
 
-- Attività sotto la dimensione UKL-UPL. La regola generale è terreno costruito di meno di 1 ettaro, o superficie degli edifici di meno di 5.000 m². Qui rientrano la maggior parte dei piccoli negozi, uffici, caffè, ristoranti e pensioni
+- Attività sotto la dimensione UKL-UPL. La regola generale è terreno costruito di meno di 1 ettaro e superficie degli edifici di meno di 5.000 m². Qui rientrano la maggior parte dei piccoli negozi, uffici, caffè, ristoranti e pensioni
 
 **Costo:** Gratuito (integrato nel rilascio del NIB OSS)
 
@@ -160,23 +160,28 @@ Le dimensioni sono nei due allegati del Regolamento 4/2021 del Ministero dell'am
 | --- | --- |
 | Terreno costruito da 5 ettari in su, o superficie degli edifici da 10.000 m² in su | AMDAL |
 | Terreno costruito di più di 1 e meno di 5 ettari, o superficie degli edifici di più di 5.000 e meno di 10.000 m² | UKL-UPL |
-| Terreno costruito di meno di 1 ettaro, o superficie degli edifici di meno di 5.000 m² | SPPL |
+| Terreno costruito di meno di 1 ettaro e superficie degli edifici di meno di 5.000 m² | SPPL |
 
-Hotel, ville, pensioni, ristoranti, palestre, negozi, magazzini e costruzione di edifici seguono questa regola. Così anche le fabbriche per i metalli e per i prodotti chimici, ma per i prodotti chimici di base l'elenco non prevede il livello SPPL. Per i cementifici nomina solo l'AMDAL: per uno piccolo chiedi all'Agenzia ambientale locale (DLH).
+Parti dall'alto: basta una delle due misure per far salire il progetto di un livello. La SPPL serve solo per le attività che non richiedono né AMDAL né UKL-UPL (art. 6). L'elenco non dice quale livello spetta a esattamente 1 ettaro o 5.000 m²: chiedi all'Agenzia ambientale locale (DLH).
+
+Hotel, ville, pensioni, ristoranti, palestre, negozi, magazzini e la maggior parte delle costruzioni di edifici seguono questa regola. Gli edifici residenziali (codice KBLI 2020 41011) hanno una riga propria: un AMDAL sopra 10.000 m², un UKL-UPL sotto, e nessun livello SPPL. Anche le fabbriche per i metalli e per i prodotti chimici seguono la regola generale, ma una fonderia di piombo richiede un AMDAL qualunque sia la sua dimensione, e per i prodotti chimici di base l'elenco non prevede il livello SPPL. Per i cementifici nomina solo l'AMDAL: per uno piccolo chiedi all'Agenzia ambientale locale (DLH).
 
 ### Attività con dimensioni proprie
 
 | Attività | AMDAL | UKL-UPL | SPPL |
 | --- | --- | --- | --- |
-| La maggior parte delle fabbriche alimentari e di bevande analcoliche, delle manifatture tessili, del riciclaggio di metalli e di altri materiali | Terreno di produzione da 20 ettari in su in una città, da 30 in su in una reggenza | Da 1 ettaro in su, sotto la dimensione AMDAL | Meno di 1 ettaro |
-| Aziende agricole di riso e cereali | Da 2.000 ettari in su | Più di 25 ettari | Meno di 25 ettari |
-| Allevamenti di pesci e gamberi in mare | Più di 100 ettari | Da 10 a 100 ettari | Meno di 10 ettari |
-| Miniere e cave | Un'area di permesso da 200 ettari in su, o da 50 ettari in su aperti in un anno, o la produzione fissata dall'elenco | Sotto queste dimensioni | - |
+| La maggior parte delle fabbriche alimentari e di bevande analcoliche, delle manifatture tessili | Terreno di produzione da 20 ettari in su in una città, da 30 in su in una reggenza | Più di 1 ettaro, sotto la dimensione AMDAL | Meno di 1 ettaro |
+| Pane e dolci, risiere e altri prodotti con una riga propria | Terreno costruito da 10 ettari in su | Da 1 a meno di 10 ettari | Meno di 1 ettaro |
+| Riciclaggio di metalli e di altri materiali | Terreno di produzione da 20 ettari in su in una città, da 30 in su in una reggenza | Da 1 ettaro in su, sotto la dimensione AMDAL | Meno di 1 ettaro |
+| Aziende agricole di riso e cereali | Da 2.000 ettari in su | Più di 25 e meno di 2.000 ettari | Meno di 25 ettari |
+| Allevamenti di pesci e gamberi in mare | Più di 100 ettari | Più di 10 e meno di 100 ettari | Meno di 10 ettari |
+| La maggior parte delle miniere e delle cave | Un'area di permesso da 200 ettari in su, o da 50 ettari in su aperti in un anno, o la produzione o il materiale di copertura spostato fissati dall'elenco | Sotto tutte queste dimensioni | - |
 | Centrali solari ed eoliche | Da 50 MW in su | Da 1 MW a meno di 50 MW | Meno di 1 MW |
-| Acque sotterranee per uso commerciale | Da 50 litri al secondo in su | Più di 1 litro al secondo | Meno di 1 litro al secondo |
-| Trattamento, uso o smaltimento di rifiuti pericolosi (B3) | Qualsiasi dimensione | - | - |
+| Acque sotterranee per uso commerciale | Da 50 litri al secondo in su | Più di 1 e meno di 50 litri al secondo | Meno di 1 litro al secondo |
+| Servizi che l'elenco nomina per il trattamento, l'uso o lo smaltimento di rifiuti pericolosi (B3) | Qualsiasi dimensione | - | - |
+| Zona turistica (Kawasan Pariwisata) | Qualsiasi dimensione | - | - |
 
-**Una piccola cava non ha bisogno di un AMDAL per il suo tipo.** Sotto le dimensioni della tabella ha bisogno di un UKL-UPL, a meno che sia dentro un'area protetta o al suo confine. Trattare il minerale metallico alla miniera richiede un AMDAL di qualsiasi dimensione.
+**Una piccola cava non ha automaticamente bisogno di un AMDAL.** Sotto le dimensioni della tabella ha bisogno di un UKL-UPL, a meno che sia dentro un'area protetta o al suo confine. Alcuni tipi di pietra e di minerali non metallici hanno una riga senza alcun livello AMDAL. Trattare il minerale metallico alla miniera richiede un AMDAL qualunque sia la dimensione.
 
 Gli elenchi usano i codici KBLI 2020. Trova la tua attività dal nome, poi conferma il livello in OSS o con l'Agenzia ambientale locale (DLH).
 
@@ -251,7 +256,7 @@ Anche con l'approvazione AMDAL, i seguenti codici KBLI sono **limitati o vietati
 
 **KBLI:** 41011 (Costruzione di edifici residenziali)  
 **Ubicazione:** Ubud (Green Zone e Yellow Zone miste)  
-**Requisito nazionale:** Segue la dimensione: SPPL con meno di 1 ettaro di terreno costruito o meno di 5.000 m² di superficie degli edifici, UKL-UPL sopra  
+**Requisito nazionale:** Gli edifici residenziali hanno una riga propria: un UKL-UPL sotto 10.000 m², un AMDAL sopra, e nessun livello SPPL. L'attività della villa, una volta aperta, segue la regola generale    
 **Requisito di Bali:** Controlla il piano locale (RDTR) del terreno: che cosa puoi costruire, quanto in alto e quanto verde devi mantenere
 
 ## Come determinare il livello del tuo permesso ambientale
@@ -298,7 +303,7 @@ Anche se il tuo codice KBLI richiede normalmente UKL-UPL, le attività su piccol
 
 **Esempio:** KBLI 10710 (Prodotti da forno)
 
-Un panificio è una fabbrica alimentare: con meno di 1 ettaro di terreno di produzione ha bisogno di un SPPL, con più di un UKL-UPL. Chiedi conferma al DLH.
+Pane e dolci hanno una riga propria: un SPPL con meno di 1 ettaro di terreno costruito, un UKL-UPL da 1 a meno di 10 ettari, un AMDAL da 10 ettari. Un forte uso di acqua può far salire il livello. Chiedi conferma al DLH.
 
 ### Passaggio 5: Coinvolgi un consulente (se AMDAL o UKL-UPL)
 
@@ -448,13 +453,13 @@ Per qualsiasi cosa oltre lo SPPL, assumi un **consulente ambientale certificato*
 
 ### Posso passare da SPPL a UKL-UPL in seguito se espando l'attività?
 
-**Sì, ma in modo proattivo.** Se il tuo progetto cresce oltre la dimensione SPPL, devi richiedere UKL-UPL **prima** di espandere le operazioni. Operare su scala UKL-UPL con il solo SPPL costituisce una violazione.
+**Sì, ma in modo proattivo.** Se il tuo progetto cresce oltre la dimensione SPPL, devi ottenere UKL-UPL, o AMDAL se la nuova dimensione lo raggiunge, **prima** di espandere le operazioni. Operare su scala UKL-UPL con il solo SPPL costituisce una violazione.
 
 **Procedura:**
 
 1. Informa il DLH dell'espansione prevista
-2. Presenta i documenti UKL-UPL
-3. Attendi l'approvazione (1-2 mesi, nostra stima)
+2. Presenta i documenti UKL-UPL, oppure avvia l'AMDAL
+3. Attendi l'approvazione (UKL-UPL: 1-2 mesi, nostra stima)
 4. Aggiorna il NIB OSS con il nuovo livello ambientale
 5. **Quindi** espandi le operazioni
 

@@ -39,7 +39,7 @@ faq:
       for low-impact businesses (free, instant through OSS).
     question: What is the difference between AMDAL, UKL-UPL, and SPPL?
   - answer:
-      "Restoran mengikuti aturan umum Permen LHK 4/2021: SPPL dengan lahan terbangun kurang dari 1 hektare atau luas bangunan kurang dari 5.000 m², UKL-UPL di atasnya, AMDAL mulai 5 hektare atau 10.000 m². Periksa di OSS dan tanyakan ke Dinas Lingkungan Hidup (DLH) setempat."
+      "Restoran mengikuti aturan umum Permen LHK 4/2021: AMDAL mulai 5 hektare lahan terbangun atau 10.000 m² luas bangunan, UKL-UPL di atas 1 hektare atau 5.000 m², SPPL jika proyek di bawah keduanya. Periksa di OSS dan tanyakan ke Dinas Lingkungan Hidup (DLH) setempat."
     question: Does my restaurant need an environmental permit?
   - answer:
       For SPPL businesses, yes — it's issued instantly through OSS. For UKL-UPL
@@ -102,11 +102,11 @@ Kepatuhan lingkungan bersifat wajib untuk sebagian besar bisnis di Indonesia. Be
   nodes={[
     {
       id: "start",
-      question: "Apa aktivitas bisnis Anda?",
+      question: "Seberapa besar proyek Anda, menurut daftar dalam Permen LHK 4/2021?",
       options: [
-        { label: "Industri besar/dampak signifikan", next: "amdal" },
-        { label: "Bisnis menengah/dampak moderat", next: "ukl" },
-        { label: "Bisnis kecil/dampak rendah", next: "sppl" },
+        { label: "Mencapai ukuran AMDAL", next: "amdal" },
+        { label: "Berada di antara kedua batas", next: "ukl" },
+        { label: "Di bawah ukuran UKL-UPL", next: "sppl" },
         { label: "Kantor/ritel saja", next: "minimal" },
       ],
     },
@@ -123,7 +123,7 @@ Kepatuhan lingkungan bersifat wajib untuk sebagian besar bisnis di Indonesia. Be
       result: {
         title: "UKL-UPL Diperlukan",
         description:
-          "Usaha Pengelolaan dan Pemantauan Lingkungan diperlukan. Untuk sebagian besar kegiatan, dimulai di atas 1 hektare lahan terbangun atau 5.000 m² luas bangunan.",
+          "Usaha Pengelolaan dan Pemantauan Lingkungan diperlukan. Untuk sebagian besar kegiatan, dimulai di atas 1 hektare lahan terbangun atau 5.000 m² luas bangunan dan berakhir di tempat AMDAL dimulai.",
       },
     },
     {
@@ -131,7 +131,7 @@ Kepatuhan lingkungan bersifat wajib untuk sebagian besar bisnis di Indonesia. Be
       result: {
         title: "SPPL Cukup",
         description:
-          "Surat Pernyataan Komitmen Pengelolaan Lingkungan, berupa pernyataan melalui OSS. Untuk sebagian besar kegiatan, berlaku untuk lahan terbangun kurang dari 1 hektare atau luas bangunan kurang dari 5.000 m².",
+          "Surat Pernyataan Komitmen Pengelolaan Lingkungan, berupa pernyataan melalui OSS. Untuk sebagian besar kegiatan, berlaku untuk lahan terbangun kurang dari 1 hektare dan luas bangunan kurang dari 5.000 m².",
       },
     },
     {
@@ -194,8 +194,8 @@ Kepatuhan lingkungan bersifat wajib untuk sebagian besar bisnis di Indonesia. Be
 <InfoCard variant="warning" title="Hanya Proyek Utama">
 **AMDAL diperlukan untuk:**
 - Lahan terbangun 5 hektare atau lebih, atau luas bangunan 10.000 m² atau lebih, untuk sebagian besar kegiatan
-- Tambang dan galian dengan luas izin 200 hektare atau lebih (yang lebih kecil memerlukan UKL-UPL)
-- Layanan yang mengolah, memanfaatkan, atau membuang limbah B3, berapa pun ukurannya
+- Sebagian besar tambang dan galian dengan luas izin 200 hektare atau lebih, atau 50 hektare atau lebih yang dibuka dalam setahun, atau produksi atau tanah penutup yang dipindahkan menurut ukuran daftar (di bawah semua ukuran itu memerlukan UKL-UPL)
+- Layanan yang disebut daftar untuk mengolah, memanfaatkan, atau membuang limbah B3, berapa pun ukurannya
 - Proyek di dalam kawasan lindung atau di perbatasannya, berapa pun ukurannya
 
 Ukuran ada di Permen LHK 4/2021. [Lihat daftar lengkap menurut kegiatan](/business/kbli-2025-environmental-permits-amdal).
@@ -235,7 +235,7 @@ Untuk sebagian besar kegiatan, UKL-UPL mencakup ukuran di antara SPPL dan AMDAL:
 - Lahan terbangun lebih dari 1 dan kurang dari 5 hektare
 - Luas bangunan lebih dari 5.000 dan kurang dari 10.000 m²
 
-Restoran, kafe, hotel, bengkel, dan proyek bangunan mengikuti aturan ini.
+Restoran, kafe, hotel, bengkel, dan sebagian besar proyek bangunan mengikuti aturan ini. Gedung hunian di bawah 10.000 m² memerlukan UKL-UPL: barisnya tidak punya tingkat SPPL.
 
 ### Persyaratan UKL-UPL
 
@@ -321,7 +321,7 @@ Seringkali digenerate secara otomatis melalui sistem OSS berdasarkan kode KBLI A
 
 1. Daftar pada sistem OSS
 2. Masukkan detail bisnis
-3. SPPL digenerate jika risikonya rendah
+3. SPPL terbit jika proyek Anda di bawah ukuran UKL-UPL
 4. Cetak dan simpan sebagai arsip
 5. Patuhi komitmen yang dinyatakan
 
@@ -333,14 +333,7 @@ Seringkali digenerate secara otomatis melalui sistem OSS berdasarkan kode KBLI A
 
 Sistem OSS sekarang menggunakan **pendekatan berbasis risiko**:
 
-| Tingkat Risiko  | Persyaratan Lingkungan       |
-| ----------- | -------------------------- |
-| Rendah         | SPPL (otomatis di OSS)    |
-| Menengah-Rendah  | UKL-UPL                  |
-| Menengah-Tinggi | UKL-UPL                   |
-| Tinggi        | AMDAL penilaian penuh      |
-
-Ukuran proyek menentukan pilihan antara SPPL, UKL-UPL, dan AMDAL. OSS juga melihat:
+Tingkat risiko dan dokumen lingkungan adalah dua jawaban yang terpisah. Jenis, ukuran, dan lokasi proyek menentukan pilihan antara SPPL, UKL-UPL, dan AMDAL (Permen LHK 4/2021), bukan tingkat risiko. OSS melihat:
 
 - Klasifikasi bisnis KBLI
 - Skala operasi
@@ -368,7 +361,7 @@ Ukuran proyek menentukan pilihan antara SPPL, UKL-UPL, dan AMDAL. OSS juga melih
     {
       id: "reporting",
       label: "Pelaporan berkala",
-      description: "Kepada badan lingkungan",
+      description: "Kepada badan lingkungan, sesuai yang diminta UKL-UPL atau AMDAL Anda",
       required: true,
       category: "reporting",
     },

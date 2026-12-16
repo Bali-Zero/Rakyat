@@ -52,7 +52,7 @@ faq:
   - question: "What is the difference between AMDAL, UKL-UPL, and SPPL?"
     answer: "AMDAL is a full Environmental Impact Assessment for major projects (IDR 50-200M, government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects). UKL-UPL is a lighter environmental management plan for medium projects (cost by quote, according to the project; 1-2 months). SPPL is a simple environmental declaration for low-impact businesses (free, instant through OSS)."
   - question: "Does my restaurant need an environmental permit?"
-    answer: "A restaurant follows the general rule of Regulation 4/2021: SPPL with less than 1 hectare of built land or less than 5,000 m² of buildings, UKL-UPL above, AMDAL from 5 hectares or 10,000 m². Check OSS and ask the local Environmental Agency (DLH)."
+    answer: "A restaurant follows the general rule of Regulation 4/2021: AMDAL from 5 hectares of built land or 10,000 m² of buildings, UKL-UPL above 1 hectare or 5,000 m², SPPL when the project is below both. Check OSS and ask the local Environmental Agency (DLH)."
   - question: "Can I start operations before getting environmental approval?"
     answer: "For SPPL businesses, yes — it's issued instantly through OSS. For UKL-UPL and AMDAL, you cannot begin construction or operations until the environmental document is approved. Operating without proper environmental clearance carries heavy penalties."
 contentStructure:
@@ -96,11 +96,11 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
   nodes={[
     {
       id: "start",
-      question: "What's your business activity?",
+      question: "How big is your project, for the list in Regulation 4/2021?",
       options: [
-        { label: "Large industry/significant impact", next: "amdal" },
-        { label: "Medium business/moderate impact", next: "ukl" },
-        { label: "Small business/low impact", next: "sppl" },
+        { label: "It reaches the AMDAL size", next: "amdal" },
+        { label: "It is between the two limits", next: "ukl" },
+        { label: "It is below the UKL-UPL size", next: "sppl" },
         { label: "Office/retail only", next: "minimal" },
       ],
     },
@@ -117,7 +117,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       result: {
         title: "UKL-UPL Required",
         description:
-          "Environmental Management and Monitoring Efforts required. For most activities it starts above 1 hectare of built land or 5,000 m² of buildings.",
+          "Environmental Management and Monitoring Efforts required. For most activities it starts above 1 hectare of built land or 5,000 m² of buildings and ends where the AMDAL begins.",
       },
     },
     {
@@ -125,7 +125,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       result: {
         title: "SPPL Sufficient",
         description:
-          "Environmental Management Commitment Letter, a declaration through OSS. For most activities it covers less than 1 hectare of built land or less than 5,000 m² of buildings.",
+          "Environmental Management Commitment Letter, a declaration through OSS. For most activities it covers less than 1 hectare of built land and less than 5,000 m² of buildings.",
       },
     },
     {
@@ -188,8 +188,8 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
 <InfoCard variant="warning" title="Major Projects Only">
 **AMDAL is required for:**
 - Built land of 5 hectares or more, or buildings of 10,000 m² or more, for most activities
-- Mines and quarries with a permit area of 200 hectares or more (smaller ones need a UKL-UPL)
-- Services that treat, use or dispose of hazardous waste (B3), at any size
+- Most mines and quarries with a permit area of 200 hectares or more, or 50 hectares or more opened in a year, or the output or the overburden moved that the list sets (below all those sizes they need a UKL-UPL)
+- The services the list names for treating, using or disposing of hazardous waste (B3), at any size
 - Projects inside a protected area or on its border, at any size
 
 The sizes are in Regulation 4/2021 of the Minister of Environment and Forestry. [See the full list by activity](/business/kbli-2025-environmental-permits-amdal).
@@ -229,7 +229,7 @@ For most activities the UKL-UPL covers the sizes between the SPPL and the AMDAL:
 - Built land of more than 1 and less than 5 hectares
 - Buildings of more than 5,000 and less than 10,000 m²
 
-Restaurants, cafes, hotels, workshops and building projects follow this rule.
+Restaurants, cafes, hotels, workshops and most building projects follow this rule. A residential building below 10,000 m² needs a UKL-UPL: its row has no SPPL tier.
 
 ### UKL-UPL Requirements
 
@@ -315,7 +315,7 @@ Often generated automatically through OSS system based on your KBLI code.
 
 1. Register on OSS system
 2. Enter business details
-3. SPPL generated if risk is low
+3. SPPL generated if your project is below the UKL-UPL size
 4. Print and keep on record
 5. Comply with stated commitments
 
@@ -327,14 +327,7 @@ Often generated automatically through OSS system based on your KBLI code.
 
 The OSS system now uses **risk-based approach**:
 
-| Risk Level  | Environmental Requirement  |
-| ----------- | -------------------------- |
-| Low         | SPPL (automatic in OSS)    |
-| Medium-Low  | UKL-UPL                    |
-| Medium-High | UKL-UPL                    |
-| High        | AMDAL full assessment      |
-
-The size of the project decides between SPPL, UKL-UPL and AMDAL. OSS also looks at:
+The risk level and the environmental document are two separate answers. The type, the size and the place of the project decide between SPPL, UKL-UPL and AMDAL (Regulation 4/2021), not the risk level. OSS looks at:
 
 - KBLI business classification
 - Scale of operations
@@ -362,7 +355,7 @@ The size of the project decides between SPPL, UKL-UPL and AMDAL. OSS also looks 
     {
       id: "reporting",
       label: "Periodic reporting",
-      description: "To environmental agency",
+      description: "To the environmental agency, as your UKL-UPL or AMDAL asks",
       required: true,
       category: "reporting",
     },
