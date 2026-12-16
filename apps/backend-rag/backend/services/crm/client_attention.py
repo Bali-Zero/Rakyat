@@ -13,7 +13,9 @@ member):
 * Documents that are deleted, archived or rejected never count.
 * Immigration documents (stay permits, visit visas, EPO) supersede each other:
   only the LATEST (max expiry; ties -> later issue date, then later upload) is
-  live; older ones produce no item. ITK stamps are not part of that race.
+  live; older ones produce no item. An ITK alone cannot create a visit.
+  A recognized entry grant can establish the visit but only its ITK can
+  supply the stay date, urgency and document id.
 * Stay permit (KITAS/KITAP): ``urgent`` at <= 90 days, ``expired`` at <= 0.
 * Visit visa: always an item; its date is the expiry of the ITK stamp that
   extends it (else its own expiry with ``note: "itk_missing"``).
@@ -50,6 +52,7 @@ from backend.services.crm.permit_label import (
     FAMILY_KITAP,
     FAMILY_KITAS,
     FAMILY_MERP,
+    PermitLabel,
     normalize_permit_title,
     permit_families,
     resolve_permit_label,
@@ -72,6 +75,8 @@ SPT_COMPANY_DEADLINE = (4, 30)
 # Classification buckets
 STAY = "stay"
 VISIT = "visit"
+ENTRY = "entry"
+VISIT_GRANT = "visit_grant"
 ITK = "itk"
 EPO = "epo"
 
@@ -84,13 +89,22 @@ _STATE_ORDER = {
     "done": 5,
 }
 
-_GENERIC_TYPES = {"visa", "misc_document", "other", "document", "immigration_document"}
+_GENERIC_TYPES = {
+    "visa",
+    "misc_document",
+    "other",
+    "document",
+    "immigration_document",
+    "visa_kunjungan",
+}
 
 _ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
 _EPO_RE = re.compile(r"\bepo\b|exit permit only")
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
-_INDEX_RE = re.compile(r"^[A-E]\d")
+_INDEX_RE = re.compile(r"^(?:[A-E]\d|F[14])")
+# A compact index may touch the entry caption, never a word such as Page1.
+_ENTRY_E_INDEX = re.compile(r"(?:^|[^a-z0-9]|visa|telex)e ?\d")
 
 
 def today_wita() -> date:
@@ -133,15 +147,21 @@ def classify_immigration(
     (family members). It is only consulted when ``document_type`` is generic or
     itself classifies, so an RPTKA that quotes a KITAS number stays "other".
     """
+    ocr = {"raw_response": {"visa_type": visa_text}} if visa_text else None
+    permit = resolve_permit_label(document_type or "visa", ocr, catalogue=catalogue)
+    return _legacy_role(document_type, visa_text, permit)
+
+
+def _legacy_role(
+    document_type: str | None, visa_text: str | None, permit: PermitLabel | None
+) -> tuple[str, str, str | None] | None:
+    # The product is already resolved, including a separately printed index.
+    # The title can supply the date meaning, never a second product.
     dt = str(document_type or "").strip().lower()
     dt_probe = dt.replace("_", " ")
     text = str(visa_text or "").strip().lower()
     trust_text = dt in _GENERIC_TYPES or not dt
     probe = normalize_permit_title(f"{dt_probe} {text}" if trust_text else dt_probe)
-
-    # Only the OCR-text path needs a synthetic raw_response for the taxonomy.
-    ocr = {"raw_response": {"visa_type": visa_text}} if visa_text else None
-    permit = resolve_permit_label(dt or "visa", ocr, catalogue=catalogue)
     family = permit["permit_family"] if permit else None
     code = permit["permit_code"] if permit else None
     code = code if code and _INDEX_RE.match(code) else None
@@ -190,6 +210,28 @@ class _Imm:
     document_id: int | None
 
 
+@dataclass
+class _EntryGrant:
+    """Context only. An entry deadline is never a stay expiry."""
+
+    code: str | None
+    issue: date | None
+    uploaded: float
+
+    def matches(self, stamp: _Imm) -> bool:
+        # E-index products are stays in the catalogue, never a visit
+        # anchor. An unindexed stamp cannot turn one into a visit.
+        if any(code and code.startswith("E") for code in (self.code, stamp.code)):
+            return False
+        if self.code and stamp.code and self.code != stamp.code:
+            return False
+        if self.issue and self.issue > stamp.expiry:
+            return False
+        if self.issue and stamp.issue:
+            return stamp.issue >= self.issue
+        return stamp.uploaded >= self.uploaded
+
+
 def _days(target: date, today: date) -> int:
     return (target - today).days
 
@@ -233,13 +275,98 @@ def _usable(doc: Mapping[str, Any]) -> bool:
     )
 
 
-def _visa_text(doc: Mapping[str, Any]) -> str | None:
+@dataclass(frozen=True)
+class DocumentPermit:
+    """One catalogue decision shared by the staff profile and the reminder ledger."""
+
+    label: PermitLabel | None
+    attention: tuple[str, str, str | None] | None
+
+    @property
+    def date_role(self) -> str | None:
+        if self.attention is None:
+            return None
+        bucket = self.attention[0]
+        if bucket == VISIT_GRANT:
+            return ENTRY
+        return bucket if bucket in (STAY, ITK, ENTRY, VISIT, "reentry") else None
+
+
+def document_permit(doc: Mapping[str, Any], catalogue: Mapping[str, str] | None) -> DocumentPermit:
+    """Resolve all trusted fields together, even on rows without a printed kind."""
     ocr = doc.get("ocr_extracted_data")
-    if isinstance(ocr, dict):
-        raw = ocr.get("raw_response")
-        if isinstance(raw, dict) and raw.get("visa_type"):
-            return str(raw["visa_type"])
-    return None
+    pending = doc.get("permit_reading") or (
+        doc.get("permit_tracked") and doc.get("ocr_status") == "review"
+    )
+    # An intake receipt may precede permit confirmation. On a staff retry
+    # retain the settled CRM read or the date bound to this same file.
+    provisional = (
+        pending
+        and not doc.get("permit_preexisting_expiry")
+        and not (
+            doc.get("ocr_status") == "completed"
+            and isinstance(ocr, dict)
+            and isinstance(ocr.get("auto_triggered"), bool)
+        )
+    )
+    if provisional:
+        ocr = None
+    dtype = doc.get("document_type") or "visa"
+    permit = resolve_permit_label(dtype, ocr, catalogue=catalogue)
+    raw = ocr.get("raw_response") if isinstance(ocr, dict) else None
+    role = None if provisional else _document_role(dtype, raw, permit, bool(pending))
+    return DocumentPermit(permit, role)
+
+
+def _document_role(
+    dtype: str, raw: Any, permit: PermitLabel | None, pending: bool
+) -> tuple[str, str, str | None] | None:
+    """A raw D12 alone cannot distinguish a grant from its ITK."""
+    if isinstance(raw, dict) and raw.get("permit_kind"):
+        if not permit:
+            return None
+        if permit["permit_family"] == FAMILY_MERP:
+            return "reentry", "IMK", None
+        family = permit["permit_family"]
+        code = permit["permit_code"]
+        code = code if code and _INDEX_RE.match(code) else None
+        if family == FAMILY_EVISA:
+            if str(raw["permit_kind"]).strip().lower() != "evisa":
+                return None
+            # An unresolved product can show its entry deadline, never
+            # establish a visit. A bare E index is not a visit either.
+            role = VISIT_GRANT if code and not code.startswith("E") else ENTRY
+            return role, "e-Visa", code
+        return ITK if family == FAMILY_ITK else STAY, permit["permit_label"] or family.upper(), code
+    text = str(raw.get("visa_type") or "") if isinstance(raw, dict) else ""
+    existing = _legacy_role(dtype, text, permit)
+    if not existing:
+        if permit and permit["permit_family"] == FAMILY_MERP:
+            return "reentry", "MERP", None
+        return None
+    bucket, _, code = existing
+    # Preserve the legacy E-index countdown unless the source explicitly
+    # names an entry grant. The fallback evisa family alone is not proof.
+    title = str(dtype or "").strip().lower()
+    if text and (not title or title in _GENERIC_TYPES):
+        title = f"{title} {text}"
+    explicit_entry = FAMILY_EVISA in permit_families(title)
+    if bucket == VISIT and code and code.startswith("E"):
+        return ENTRY, "e-Visa", code
+    if explicit_entry and bucket in (VISIT, STAY):
+        # A competing visit code cannot turn an E grant into an ITK anchor.
+        # Even an unresolved E reference vetoes this link, but a page
+        # number does not. Only entry captions consult these extra fields.
+        printed = str(raw.get("visa_index") or "") if isinstance(raw, dict) else ""
+        if bucket == STAY or any(
+            _ENTRY_E_INDEX.search(normalize_permit_title(part))
+            for part in (title, text, printed)
+            if part
+        ):
+            return ENTRY, "e-Visa", code
+    if pending and bucket == VISIT:
+        return VISIT_GRANT, "Visit visa", code
+    return existing if not pending or bucket in (ITK, STAY) else None
 
 
 def _person_permit_items(
@@ -247,9 +374,18 @@ def _person_permit_items(
     subject_id: int | None,
     name: str | None,
     immigration: list[_Imm],
+    grants: list[_EntryGrant],
     today: date,
 ) -> list[dict[str, Any]]:
     live_pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO)]
+    live_pool.extend(
+        i
+        for i in immigration
+        if i.bucket == ITK
+        and i.document_id is not None
+        and (not i.issue or i.issue <= today)
+        and any(g.matches(i) for g in grants)
+    )
     if not live_pool:
         return []
     live = max(live_pool, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))
@@ -283,8 +419,9 @@ def _person_permit_items(
     # with its ITK, not with the e-Visa's validity (Permenkumham 29/2021 art. 2),
     # so an ITK issued (or, without issue dates, uploaded) after the permit sets
     # the date even when it ends earlier: that stay is over.
-    candidates = []
-    for itk in (i for i in immigration if i.bucket == ITK):
+    # A paired stamp is already the date source. Only legacy visits need a search.
+    candidates = [live] if live.bucket == ITK else []
+    for itk in (i for i in immigration if live.bucket == VISIT and i.bucket == ITK):
         if live.issue is not None and itk.issue is not None:
             ok = itk.issue >= live.issue
         elif live.uploaded != float("-inf"):
@@ -532,31 +669,29 @@ def build_client_attention(
     for subject, subject_id, name, fm_id, row in persons:
         mine = [d for d in docs if (d.get("family_member_id") or None) == fm_id]
         immigration: list[_Imm] = []
+        grants: list[_EntryGrant] = []
         for d in mine:
-            exp = _as_date(d.get("expiry_date"))
-            if exp is None:
+            if str(d.get("subfolder") or "").strip().lower() == "previous visa":
                 continue
-            cls = classify_immigration(d.get("document_type"), _visa_text(d), catalogue)
-            if cls is None:
+            cls = document_permit(d, catalogue).attention
+            if cls is None or cls[0] == "reentry":
                 continue
             bucket, label, code = cls
-            immigration.append(
-                _Imm(
-                    bucket,
-                    label,
-                    code,
-                    exp,
-                    _as_date(d.get("issue_date")),
-                    _ts(d.get("created_at")),
-                    d.get("id"),
-                )
-            )
+            issue = _as_date(d.get("issue_date"))
+            uploaded = _ts(d.get("created_at"))
+            if bucket in (ENTRY, VISIT_GRANT):
+                if bucket == VISIT_GRANT and (not issue or issue <= today):
+                    grants.append(_EntryGrant(code, issue, uploaded))
+                continue
+            exp = _as_date(d.get("expiry_date"))
+            if exp is not None:
+                immigration.append(_Imm(bucket, label, code, exp, issue, uploaded, d.get("id")))
         if subject == "family_member":
             exp = _as_date(row.get("visa_expiry"))
             cls = classify_immigration("visa", row.get("current_visa_type"), catalogue)
             if exp and cls:
                 immigration.append(_Imm(cls[0], cls[1], cls[2], exp, None, float("-inf"), None))
-        items += _person_permit_items(subject, subject_id, name, immigration, today)
+        items += _person_permit_items(subject, subject_id, name, immigration, grants, today)
 
         passports = [d for d in mine if str(d.get("document_type") or "").lower() == "passport"]
         p = _passport_item(
