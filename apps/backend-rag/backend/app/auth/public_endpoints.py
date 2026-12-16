@@ -358,6 +358,16 @@ _INFRA = (
         methods=("POST",),
         requires_route_auth=True,
     ),
+    # My Impact measuring scripts: automatic journey and repeat-contact observations. Public to
+    # bypass HybridAuthMiddleware; the scoped X-Impact-Feed-Key (HR_IMPACT_FEED_KEY, 503 when
+    # unset, constant-time compare) is the only credential and opens this one route.
+    PublicEndpoint(
+        "/api/hr/impact/feed/publish",
+        Category.INFRA,
+        "My Impact measuring system - scoped X-Impact-Feed-Key enforced in-router, 503 when unset",
+        match="exact",
+        methods=("POST",),
+    ),
     # Related-subject registry (slice 1): the registry's own flag
     # RELATED_SUBJECT_REGISTRY_ENABLED (default off, 503) plus the same scoped
     # X-CRM-Write-Key, checked in-router (verify_related_subject_write). Public to
