@@ -433,8 +433,14 @@ class TestGetClientProfile:
         assert "ocr_extracted_data" not in doc
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("reading", ["Visa Tinggal Terbatas (E23)", "E23 EITAS 2 years"])
     async def test_profile_documents_use_catalogue_for_index_primary_label(
-        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
+        self,
+        mock_db_pool: MagicMock,
+        mock_db_conn: AsyncMock,
+        admin_user: dict,
+        client_row: dict,
+        reading: str,
     ) -> None:
         """The visa index leads the primary label, using the official name
         from a single `visa_types` catalogue query — the family label moves
@@ -458,7 +464,7 @@ class TestGetClientProfile:
             "updated_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
             "deleted_at": None,
             "uploaded_source": "team",
-            "ocr_extracted_data": {"raw_response": {"visa_type": "Visa Tinggal Terbatas (E23)"}},
+            "ocr_extracted_data": {"raw_response": {"visa_type": reading}},
             "family_member_name": None,
             "alert_color": "green",
         }

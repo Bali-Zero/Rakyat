@@ -75,7 +75,7 @@ canonicalUrl: "https://balizero.com/property/buying-apartment-indonesia"
 ogImage: "/static/insights/property/apartment.jpg"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "7f8e9dfd8d36fb10cccd5ec56fe36745eb1cd58ac0d3b7db866419b8192970d6"
+source_sha256: "3d3229ac846ced3924122f08145e6835e083a1ebc28b43083da9e7ebacfb2595"
 ---
 
 import {
@@ -342,7 +342,7 @@ Il Regolamento Governativo stabilisce valori minimi per l'acquisto da parte di s
 
 <Calculator
   title="Apartment Purchase Costs"
-  description="Calculate total buying costs"
+  description="Presuppone un primo acquisto nell'area, una soglia esente da imposta di IDR 80 milioni, un'aliquota del 5% e un valore fiscale (NJOP) non superiore al prezzo"
   fields={[
     {
       id: "price",
@@ -358,7 +358,7 @@ Il Regolamento Governativo stabilisce valori minimi per l'acquisto da parte di s
     const price = Number(values.price);
 
     // Transfer costs
-    const bphtb = price * 0.05; // Buyer transfer tax
+    const bphtb = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
     const notary = price * 0.01; // Notary fees (approx)
     const registration = 1000000; // BPN registration
 
