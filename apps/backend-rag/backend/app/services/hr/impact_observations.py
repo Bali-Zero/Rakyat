@@ -169,6 +169,13 @@ async def publish(
     async with conn.transaction():
         await conn.execute("SELECT pg_advisory_xact_lock(hashtext('hr_impact_proofs'))")
         name = series(who, month, key)
+        # A signed month refuses everything, an identical replay and a dry run included.
+        if await conn.fetchval(
+            "SELECT EXISTS(SELECT FROM hr_impact_proofs WHERE period=$1 AND action='sign')",
+            impact.bounds(month)[1],
+            timeout=TIMEOUT,
+        ):
+            raise Superseded("Superseded")
         latest = await conn.fetchrow(
             """SELECT watermark,expected,events::text AS body FROM hr_impact_observations
                WHERE series=$1 ORDER BY watermark DESC LIMIT 1""",
@@ -184,13 +191,9 @@ async def publish(
         ):
             return "unchanged"
         if await conn.fetchval(
-            """
-            SELECT EXISTS(SELECT FROM hr_impact_observations WHERE series=$1 AND watermark>=$2)
-                OR EXISTS(SELECT FROM hr_impact_proofs WHERE period=$3 AND action='sign')
-            """,
+            "SELECT EXISTS(SELECT FROM hr_impact_observations WHERE series=$1 AND watermark>=$2)",
             name,
             watermark,
-            impact.bounds(month)[1],
             timeout=TIMEOUT,
         ):
             raise Superseded("Superseded")

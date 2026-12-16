@@ -4631,3 +4631,25 @@ async def test_feed_needs_the_configured_pair_and_a_pilot_that_can_write(live_db
         monkeypatch.delenv("KITA_IMPACT_VIEW_PAIR")
         await send(http, feed_body("workflows", good, dry_run=False), status=200)
         assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+
+
+@pytest.mark.asyncio
+async def test_feed_refuses_everything_once_the_month_is_signed(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    events = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        await send(http, feed_body("workflows", events, dry_run=False))
+        await db.execute(
+            """INSERT INTO hr_impact_proofs(member_id,owner_id,period,revision,actor_id,pilot,plan,
+                 action,metric,reason,source_ref,evidence_hash,benefit_hashes,facts,estimate)
+               VALUES('member','owner',$1,1,'owner',repeat('a',64),repeat('b',64),'sign','','','',
+                 repeat('c',64),'{}','{}'::jsonb,0)""",
+            START,
+        )
+        for dry in (True, False):
+            await send(http, feed_body("workflows", events, dry_run=dry), status=409)
+            later = feed_body("workflows", events, STAMP + timedelta(minutes=5), dry_run=dry)
+            clock[0] = STAMP + timedelta(minutes=6)
+            await send(http, later, status=409)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
