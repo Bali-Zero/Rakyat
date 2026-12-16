@@ -48,7 +48,7 @@ seoTitle: "Pajak Penghasilan Sewa Indonesia 2026: PPh Final 10%, Pelaporan & Atu
 seoDescription: "Indonesia mengenakan pajak penghasilan sewa dengan tarif flat PPh Final 10% — dipotong oleh penyewa atau dibayar langsung. Aturan pemilik asing, pelaporan tahunan, kepatuhan pajak vila di Bali 2026."
 aiOptimization:
   primaryQuestion: "Bagaimana penghasilan sewa dikenakan pajak di Indonesia?"
-  answerSnippet: "Penghasilan sewa di Indonesia tunduk pada pajak PPh Final 10% dari pembayaran sewa bruto. Penyewa korporasi wajib memotong dan menyetorkan pajak tersebut. Pemilik properti perorangan melaporkan sendiri secara triwulanan. Pajak final ini berlaku untuk semua pemilik properti termasuk orang asing. Tidak ada pengurangan biaya yang diperbolehkan terhadap penghasilan sewa PPh Final."
+  answerSnippet: "Penghasilan sewa di Indonesia tunduk pada pajak PPh Final 10% dari pembayaran sewa bruto. Penyewa korporasi wajib memotong dan menyetorkan pajak tersebut. Jika penyewanya orang pribadi, pemilik properti membayar pajak paling lambat tanggal 15 bulan berikutnya. Pajak final ini berlaku untuk semua pemilik properti termasuk orang asing. Tidak ada pengurangan biaya yang diperbolehkan terhadap penghasilan sewa PPh Final."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -62,7 +62,7 @@ faq:
   - question: "Dapatkah saya mengurangi biaya terhadap pajak penghasilan sewa di Indonesia?"
     answer: "Tidak. PPh Final 10% atas penghasilan sewa dihitung dari pembayaran sewa bruto tanpa pengurangan yang diperbolehkan untuk biaya manajemen properti, pemeliharaan, penyusutan, atau biaya lainnya. Ini menyederhanakan kepatuhan tetapi berarti tarif pajak efektif atas penghasilan bersih lebih tinggi dari 10% ketika biaya dipertimbangkan."
   - question: "Bagaimana cara melaporkan dan membayar pajak penghasilan sewa di Indonesia?"
-    answer: "Jika penyewa Anda adalah entitas korporasi, mereka memotong 10% dan memberikan Anda bukti potong. Untuk penyewa perorangan, Anda harus menghitung sendiri, membayar melalui e-Billing (membuat kode billing di DJP Online), dan melaporkan dalam SPT tahunan Anda. Pembayaran jatuh tempo pada tanggal 15 bulan berikutnya."
+    answer: "Jika penyewa Anda adalah entitas korporasi, mereka memotong 10% dan memberikan Anda bukti potong. Untuk penyewa perorangan, Anda harus menghitung sendiri, membayar dengan kode billing dari Coretax, dan melaporkan dalam SPT tahunan Anda. Pembayaran jatuh tempo pada tanggal 15 bulan berikutnya."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/id/property/rental-income-tax"
 ogImage: "/static/insights/property/rental-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "be60d09bd91ec180a13c6a0132ce34b7b8a2f34544a354ab6b7b3e9d19bac81d"
+source_sha256: "e498cb6405b619ea567fdd0f486f75fbe7d1da6356fd55bd33386e64a3774ae7"
 ---
 
 import {
@@ -221,7 +221,7 @@ Jika penyewa Anda adalah individu:
     {
       id: "payment",
       label: "Pay tax by 15th of following month",
-      description: "Via bank or e-filing",
+      description: "Via bank, with a Coretax billing code",
       required: true,
       category: "payment",
     },
