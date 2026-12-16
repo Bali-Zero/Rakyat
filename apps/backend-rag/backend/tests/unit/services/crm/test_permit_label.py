@@ -1,8 +1,7 @@
 """Tests for backend.services.crm.permit_label.
 
-Every input string below is either a bare document_type value or an OCR
-`visa_type` string actually measured in prod on 2026-09-21 (no client PII —
-these are permit-type labels, not personal data). Synthetic ids only.
+These tests combine recorded permit vocabulary and synthetic variants.
+All identifiers and examples are synthetic.
 
 Owner correction (2026-09-21): the precise label must lead with the visa
 INDEX and its official catalogue name (`visa_types.code`/`.name`), not just
@@ -11,12 +10,15 @@ field, and is the fallback primary label only when no index is found at
 all. See `permit_label.py` module docstring for the parser rules.
 """
 
+import pytest
+
 from backend.services.crm.permit_label import (
     FAMILY_EVISA,
     FAMILY_ITK,
     FAMILY_KITAP,
     FAMILY_KITAS,
     FAMILY_MERP,
+    permit_families,
     resolve_permit_label,
 )
 
@@ -440,3 +442,53 @@ class TestMalformedOcrPayloadNeverRaises:
     def test_malformed_ocr_with_no_document_type_signal_returns_none(self):
         # No crash, and — correctly — no invented family either.
         assert resolve_permit_label("passport", ["not", "a", "dict"]) is None
+
+
+@pytest.mark.parametrize(
+    ("label", "family"),
+    [
+        ("EITAS 2 years", FAMILY_KITAS),
+        ("e_ITAS", FAMILY_KITAS),
+        ("e–KITAS", FAMILY_KITAS),
+        ("Electronic Limited Stay Permit", FAMILY_KITAS),
+        ("EITAP", FAMILY_KITAP),
+        ("e-itap_5_years", FAMILY_KITAP),
+        ("EITK", FAMILY_ITK),
+        ("IJIN_TINGGAL_KUNJUNGAN", FAMILY_ITK),
+        ("EIMK", FAMILY_MERP),
+        ("Ijin Masuk Kembali", FAMILY_MERP),
+        ("Electronic Visa", FAMILY_EVISA),
+        ("Electronic_Visa", FAMILY_EVISA),
+        ("ELECTRONIC-VISA", FAMILY_EVISA),
+        ("electronicvisa", FAMILY_EVISA),
+        ("e-Visa2Years", FAMILY_EVISA),
+    ],
+)
+def test_indexed_electronic_labels_preserve_their_family(label: str, family: str) -> None:
+    text = f"D12 {label}"
+    assert permit_families(text) == {family}
+    for document_type, reading in ((text, None), ("visa", _ocr(text))):
+        result = resolve_permit_label(document_type, reading, {"D12": "Example entry"})
+        assert result and result["permit_family"] == family
+        assert result["permit_label"] == "D12 — Example entry"
+
+
+@pytest.mark.parametrize(
+    ("stored", "printed"),
+    [("ITK", "EITAS 2 years"), ("KITAS", "EITAP"), ("ITK", "Electronic Visa")],
+)
+def test_the_recap_refuses_conflicting_titles_with_one_index(stored: str, printed: str) -> None:
+    from backend.services.crm.recap_permits import classify_document
+
+    result = classify_document(
+        {"document_type": stored, "ocr_extracted_data": _ocr(f"D12 {printed}")},
+        {"D12": "Example entry"},
+    )
+    assert result and not result.classifiable
+    assert len(permit_families(f"D12 {stored} / {printed}")) == 2
+
+
+@pytest.mark.parametrize("label", ["identitas", "freitas", "reiteration", "electronic invoice"])
+def test_pieces_of_unrelated_words_do_not_resolve(label: str) -> None:
+    assert not permit_families(label)
+    assert resolve_permit_label(label, _ocr("D12 EITAS")) is None
