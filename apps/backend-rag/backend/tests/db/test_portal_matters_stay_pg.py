@@ -220,3 +220,58 @@ async def test_an_opened_extension_reads_opened_without_the_practice_it_opened(p
     }
     assert "practice_id" not in stay["extension"]
     assert "zz_c1_ext" not in str(stay)
+
+
+async def _opened_from_2(pool, extension_practice, flag="unchanged"):
+    async with pool.acquire() as conn:
+        if flag != "unchanged":
+            await conn.execute(
+                "UPDATE practices SET client_visible = $1 WHERE id = $2", flag, extension_practice
+            )
+        await conn.execute(
+            """UPDATE practice_stay_dates SET extension = 'opened', extension_practice_id = $1,
+                   extension_by = 'zz@example.test', extension_at = now() WHERE practice_id = 2""",
+            extension_practice,
+        )
+
+
+@pytest.mark.asyncio
+async def test_an_extension_opened_as_a_hidden_practice_has_no_line_on_the_list_and_detail(
+    pool, read
+):
+    await _opened_from_2(pool, 6, False)
+
+    listed_stay = (await listed(pool))[2]["stay"]
+    detail_stay = (await detail(pool, 2))["stay"]
+
+    for stay in (listed_stay, detail_stay):
+        assert stay["extension"] is None
+        assert stay["entry_date"] == "2026-12-12"
+        assert stay["end_of_stay"] == "2027-02-09"
+        assert stay["stay_days"] == 60
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flag", [True, None])
+async def test_an_extension_opened_as_a_visible_or_unset_practice_keeps_its_line(pool, read, flag):
+    await _opened_from_2(pool, 6, flag)
+
+    for stay in ((await listed(pool))[2]["stay"], (await detail(pool, 2))["stay"]):
+        assert stay["extension"] == {
+            "from": "2027-01-26",
+            "service": "Zz C1 Extension",
+            "answer": "opened",
+        }
+
+
+@pytest.mark.asyncio
+async def test_an_extension_with_no_practice_keeps_its_offer(pool, read):
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """UPDATE practice_stay_dates SET extension = 'not_needed', extension_by = 'zz@example.test',
+                   extension_at = now() WHERE practice_id = 2"""
+        )
+
+    stay = (await detail(pool, 2))["stay"]
+
+    assert stay["extension"] is not None and stay["extension"]["answer"] == "not_needed"
