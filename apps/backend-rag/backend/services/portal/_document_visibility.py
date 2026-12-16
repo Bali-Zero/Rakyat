@@ -58,4 +58,53 @@ def document_visibility_clause(alias: str = "") -> str:
     )
 
 
-__all__ = ["document_visibility_clause"]
+def practice_visible_clause(alias: str = "", table: str = "documents") -> str:
+    """Return the SQL predicate for "the practice this row belongs to is not hidden".
+
+    Owner rule (Q16): a practice with ``client_visible = false`` shows the client nothing,
+    documents and timeline steps included. Only ``false`` hides: NULL and true stay visible,
+    and so does a row with no practice (``practice_id`` NULL, or an id no practice carries).
+    It is a NOT EXISTS on ``practice_id``, so it works with or without a join to practices.
+
+    Args:
+        alias: the alias of the row's table in the query, or "" when it is unaliased.
+        table: the table name used when there is no alias ("documents", "timeline_events").
+            Both are constants written in code, never request data.
+    """
+    prefix = f"{alias or table}."
+    return (
+        "NOT EXISTS (SELECT 1 FROM practices hp"
+        f" WHERE hp.id = {prefix}practice_id AND hp.client_visible IS FALSE)"
+    )
+
+
+def message_visible_clause(alias: str = "") -> str:
+    """Return the SQL predicate for "this portal message may be shown to the client".
+
+    An automatic message about a practice hidden from the client is not shown: it would name a
+    practice the client must not see. It is automatic when ``is_system_generated`` is true. The
+    status messages written before 2026-09-25 do not carry that mark: one is recognised by all of
+    its date, its direction and the whole sentence the program composed from its own subject, so
+    that nothing a person wrote is taken for one. Every other message is a person's and stays
+    visible whatever its practice, NULL in the mark included.
+    What such a message says of its practice is withheld where it is selected, in
+    ``_mixins/messaging.py``.
+
+    Args:
+        alias: the alias of ``portal_messages`` in the query, or "" when it is unaliased.
+    """
+    prefix = f"{alias}." if alias else ""
+    unmarked_status = (
+        f"{prefix}created_at < TIMESTAMPTZ '2026-09-25 00:00:00+00'"
+        f" AND {prefix}direction = 'team_to_client'"
+        f" AND {prefix}subject LIKE 'Status update: %'"
+        f" AND starts_with({prefix}content, 'Your ' || substr({prefix}subject, 16)"
+        " || ' status has been updated to ')"
+    )
+    return (
+        f"(NOT (COALESCE({prefix}is_system_generated, FALSE) OR COALESCE({unmarked_status}, FALSE))"
+        f" OR {practice_visible_clause(alias, 'portal_messages')})"
+    )
+
+
+__all__ = ["document_visibility_clause", "message_visible_clause", "practice_visible_clause"]

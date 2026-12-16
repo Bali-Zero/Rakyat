@@ -478,3 +478,30 @@ async def test_a_delivered_result_beats_an_intake_document_on_the_same_slot(db_t
     await db_tx.execute("DELETE FROM practice_delivery_completions")
     [alone] = [p for p in await proposals(db_tx, tax) if p["slot_id"] == paper]
     assert (alone["source"], alone["from_practice_id"]) == ("drive", 0)
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_holder_is_no_delivered_source_for_the_client_and_breaks_no_tie(
+    db_tx, monkeypatch
+):
+    w = await world(db_tx, monkeypatch)
+    await db_tx.execute("ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible boolean")
+    second = await practice(db_tx, w, w["zz_holder_permit"], status="completed")
+    await join(db_tx, w["case"], second)
+    await deliver(db_tx, w, second)
+
+    async def seen(**kw):
+        found = await reuse_proposals_for_practice(db_tx, w["dependent"], None, **kw)
+        return [(x["from_practice_id"], x["document_id"]) for x in found["proposals"]]
+
+    # two delivered holders of the client share the best rank: the team's read proposes nothing
+    assert await seen() == []
+    await db_tx.execute("UPDATE practices SET client_visible = false WHERE id = $1", second)
+    assert await seen() == []
+    assert await seen(client_view=True) == [(w["holder"], w["doc"])]
+    await db_tx.execute("UPDATE practices SET client_visible = false WHERE id = $1", w["holder"])
+    assert await seen(client_view=True) == []
+    await db_tx.execute("UPDATE practices SET client_visible = true WHERE id = $1", second)
+    await db_tx.execute("UPDATE practices SET client_visible = NULL WHERE id = $1", w["holder"])
+    assert await seen() == []
+    assert await seen(client_view=True) == []  # both show again: the tie is back
