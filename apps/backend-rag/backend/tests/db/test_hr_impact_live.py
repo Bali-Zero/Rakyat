@@ -4717,15 +4717,16 @@ INVITES = study("INVITES0001", baseline=BASE)
 PLACEHOLDER = "$2b$12$000000000000000000000uNOLOGIN.placeholder.hash.nevermatches"
 
 
-async def account(db, key, client, created, pin="real-hash"):
+async def account(db, key, client, created, pin="real-hash", active=True):
     await db.execute(
         "INSERT INTO team_members(id,email,role,active,linked_client_id,created_at,pin_hash)"
-        " VALUES ($1,$2,'client',true,$3,$4,$5)",
+        " VALUES ($1,$2,'client',$6,$3,$4,$5)",
         key,
         f"{key}@example.test",
         client,
         created.astimezone(UTC).replace(tzinfo=None),
         pin,
+        active,
     )
 
 
@@ -4822,10 +4823,29 @@ async def test_invitations_count_an_invitation_with_a_sent_email_after_the_first
         await mail(db, 15, sent, status="failed")
         await mail(db, 17, sent + timedelta(days=2))
         await mail(db, 18, sent, "welcome")
+        # 31 holds a real account that was deactivated before the case: it does not work, so the
+        # client counts and a later invitation with a sent mail is a success. 32 registered through an
+        # invitation used before the case, the account is deactivated now, and is invited again.
+        for i in (31, 32):
+            await practice(db, i, case)
+        await account(db, "c31", 31, case - timedelta(days=9), active=False)
+        await invite(db, 31, sent)
+        await mail(db, 31, sent)
+        await account(db, "c32", 32, case - timedelta(days=9), active=False)
+        await invite(db, 32, case - timedelta(days=5), case - timedelta(days=4))
+        await invite(db, 32, sent)
+        await mail(db, 32, sent)
+        # 33 is the same path after it registered: the account is active again and the second
+        # invitation is used after the case. It stays a success, never leaving the count.
+        await practice(db, 33, case)
+        await account(db, "c33", 33, case - timedelta(days=9), active=True)
+        await invite(db, 33, case - timedelta(days=5), case - timedelta(days=4))
+        await invite(db, 33, sent, sent + timedelta(hours=2))
+        await mail(db, 33, sent)
         got = item(await read(http), "invitations")
-        assert got["values"] == {"n": 12, "base_n": 3, "before": 1, "after": 7}
+        assert got["values"] == {"n": 15, "base_n": 3, "before": 1, "after": 10}
         assert got["reading"]["status"] == "ready"
-        assert "6 invitation(s) of the period have no sent email" in got["reading"]["detail"]
+        assert "8 invitation(s) of the period have no sent email" in got["reading"]["detail"]
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
 
 
