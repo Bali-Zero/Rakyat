@@ -422,3 +422,32 @@ def test_month_total_clamps_each_area_then_the_ceiling():
     assert month_total(every, unit) == MONTHLY_CAP * unit == 6_000_000
     assert month_total({"usage": 5 * unit, "replies": 5 * unit}, unit) == 10 * unit
     assert month_total({}, unit) == 0
+
+
+def test_the_extra_step_is_computed_from_the_six_and_never_from_fewer():
+    from backend.app.services.hr.impact_rules import (
+        EXTRA_MEASURES,
+        EXTRA_UNITS,
+        extra_reached,
+        month_total,
+    )
+
+    unit = 50_000
+    six = {k: RULES[k].limit * unit for k in EXTRA_MEASURES}
+    assert sum(six.values()) == 35 * unit
+    assert extra_reached(six, unit)
+    assert month_total(six, unit) == (35 + EXTRA_UNITS) * unit == 2_000_000
+    # Any one missing, or the passports at their first goal only, is no extra.
+    for key in EXTRA_MEASURES:
+        assert not extra_reached({k: v for k, v in six.items() if k != key}, unit)
+        assert month_total({k: v for k, v in six.items() if k != key}, unit) == (
+            sum(six.values()) - six[key]
+        )
+    lower = {**six, "passports": 5 * unit}
+    assert not extra_reached(lower, unit)
+    assert month_total(lower, unit) == 30 * unit
+    # The extra counts toward the ceiling like everything else.
+    every = {k: r.limit * unit for k, r in RULES.items() if k != "innovation"}
+    assert month_total(every, unit) == MONTHLY_CAP * unit
+    # Another amount for one of the six is not its highest step.
+    assert not extra_reached({**six, "usage": 4 * unit}, unit)

@@ -258,6 +258,10 @@ RULES = {
 # The monthly ceiling is agreed money, not the sum of whichever rows exist: a new row can never
 # raise it. 120 units of the agreed unit (IDR 6,000,000 at 50,000).
 MONTHLY_CAP = 120
+# The extra step: it is earned when each of these measures stands at its highest step (the passports
+# at their higher goal). It has no reading and no record of its own: it is computed from the six.
+EXTRA_MEASURES = ("workflows", "passports", "invitations", "completion", "usage", "replies")
+EXTRA_UNITS = 5
 
 
 class EvidenceError(ValueError):
@@ -332,9 +336,14 @@ def measured(key: str, v: dict[str, int], target: tuple[int, ...] | None) -> Fra
     return min(Fraction(v["attributed"]), (after - before - max(Fraction(), change)) * n)
 
 
+def extra_reached(estimates: dict[str, int], unit: int) -> bool:
+    """Every one of the six measures at its highest step. A missing or lower one is no extra."""
+    return all(estimates.get(k) == RULES[k].limit * unit for k in EXTRA_MEASURES)
+
+
 def month_total(estimates: dict[str, int], unit: int) -> int:
-    """The month's total as the statement shows it: each area clamped, then the ceiling."""
-    total = 0
+    """The month's total as the statement shows it: each area clamped, the extra step, the ceiling."""
+    total = EXTRA_UNITS * unit if extra_reached(estimates, unit) else 0
     for name in AREAS:
         cap = sum(r.limit for r in RULES.values() if r.area == name) * unit
         total += min(cap, sum(v for k, v in estimates.items() if RULES[k].area == name))
