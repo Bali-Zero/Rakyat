@@ -33,6 +33,8 @@ _TITLES = {
     "RE-ENTRY PERMIT": "imk",
     "MULTIPLE RE-ENTRY PERMIT": "imk",
 }
+# CRM indexing can recognise a permanent permit without changing issuance eligibility.
+_CRM_TITLES = {**_TITLES, "PERMANENT STAY PERMIT": "itap", "IZIN TINGGAL TETAP": "itap"}
 _MONTHS = dict(
     zip(
         "january february march april may june july august september october november december".split(),
@@ -49,12 +51,13 @@ class UnverifiedPermit(ValueError):
     """The document resembles a permit but does not prove one unique issuance."""
 
 
-def _kind(data: bytes, headings: list[str]) -> str | None:
+def _kind(data: bytes, headings: list[str], *, for_crm: bool = False) -> str | None:
     directorate = any(
         h in {"DIRECTORATE GENERAL OF IMMIGRATION", "DIREKTORAT JENDERAL IMIGRASI"}
         for h in headings
     )
-    kinds = {_TITLES[h] for h in headings if h in _TITLES}
+    titles = _CRM_TITLES if for_crm else _TITLES
+    kinds = {titles[h] for h in headings if h in titles}
     legacy_itas = "itas" in kinds and "KEMENTERIAN HUKUM DAN HAK ASASI MANUSIA" in headings
     if not (directorate or legacy_itas):
         kinds.clear()
@@ -86,11 +89,11 @@ def _date(raw: str) -> date:
     raise UnverifiedPermit("unreadable_date")
 
 
-def parse_stay_pdf(data: bytes) -> dict[str, str] | None:
+def parse_stay_pdf(data: bytes, *, for_crm: bool = False) -> dict[str, str] | None:
     if not data.startswith(b"%PDF-"):
         return None
     try:
-        return _parse_pdf(data)
+        return _parse_pdf(data, for_crm=for_crm)
     except UnverifiedPermit:
         raise
     except (
@@ -111,7 +114,7 @@ def parse_stay_pdf(data: bytes) -> dict[str, str] | None:
         raise
 
 
-def _parse_pdf(data: bytes) -> dict[str, str] | None:
+def _parse_pdf(data: bytes, *, for_crm: bool = False) -> dict[str, str] | None:
     reader = PdfReader(BytesIO(data))
     if reader.is_encrypted:
         raise UnverifiedPermit("encrypted_pdf")
@@ -135,7 +138,7 @@ def _parse_pdf(data: bytes) -> dict[str, str] | None:
             raise UnverifiedPermit("unreadable_permit")
         return None
     head = lines[: number_rows[0]]
-    kind = _kind(data, head)
+    kind = _kind(data, head, for_crm=for_crm)
     combined = r"STAY\s*/\s*MULTIPLE (?:ENTRIES|RE[- ]ENTRY) PERMIT EXPIRY"
     multiple = r"MULTIPLE (?:ENTRIES|RE[- ]ENTRY) PERMIT EXPIRY"
     combined_row = any(re.match(combined + r"\s*:", line) for line in lines)

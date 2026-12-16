@@ -1,0 +1,264 @@
+"""Only complete native forms may populate the CRM. All examples are synthetic."""
+
+from io import BytesIO
+
+import pytest
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
+
+from backend.services.crm.issued_stay_fields import parse_stay_pdf
+from backend.services.crm.issued_visa_fields import UnverifiedIssuedPDF, parse_layout
+from backend.services.crm.permit_label import resolve_permit_label
+from backend.services.crm.visa_reading import index_for, read_pdf
+from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
+
+CATALOGUE = {
+    "C1": "C1 - Tourism",
+    "C12": "C12 - Other",
+    "D12": "D12 - Pre-Investment (Multiple Entry)",
+    "E28A": "E28A - Investor KITAS (Standard)",
+    "F1": "F1 - Tourism (Riau Islands)",
+    "F4": "F4 - Government Assignment (Riau Islands)",
+}
+
+
+def stay(kind="itk", token="D122B15"):
+    rows = layout()
+    rows[1] = {
+        "itk": "VISIT STAY PERMIT",
+        "itas": "LIMITED STAY PERMIT",
+        "itap": "PERMANENT STAY PERMIT",
+        "imk": "RE-ENTRY PERMIT",
+    }[kind]
+    rows[3] = "PERMIT NUMBER : ITAS-D123456"
+    rows[5:6] = ["STAY PERMIT INDEX", token]
+    if kind == "imk":
+        rows[4] = "RE-ENTRY PERMIT EXPIRY : 14/05/2027"
+    if kind == "itas":
+        rows.insert(5, "MULTIPLE RE-ENTRY PERMIT EXPIRY : 31/01/2027")
+    rows.insert(-2, "Tempat / Tanggal Lahir")
+    rows[-1:] = [
+        "Nomor Paspor",
+        "Passport Expiry : 13-09-2031",
+        "Tanggal Habis Berlaku Paspor",
+        "Nationality : EXAMPLE",
+        "Kebangsaan",
+        "Gender : M",
+        "Jenis Kelamin",
+        "Address : TEST STREET C1,",
+        "Address SAMPLE CITY",
+        "Occupation : -",
+        "Jabatan",
+        "Guarantor : PT SYNTHETIC EXAMPLE",
+        "Penjamin",
+        "Activity : TEST }",
+        "Aktivitas",
+        "SAMPLE CITY, 05 NOVEMBER 2026",
+    ]
+    return rows
+
+
+def grant(token="D12"):
+    return [
+        "KEMENTERIAN HUKUM DAN HAM RI",
+        "DIREKTORAT JENDERAL IMIGRASI",
+        "Dear Mrs.",
+        "SAMPLE TEST HOLDER",
+        token,
+        "EVISA",
+        "Name : SAMPLE TEST   Reference No. : TEST90011",
+        "Nama HOLDER   Nomor Referensi",
+        "Sex : FEMALE   Visa No. : TEST54321",
+        "Jenis Kelamin   Nomor Visa",
+        "Place of Birth : EXAMPLE   Payment Receipt No. : TEST90123",
+        "Tempat Lahir   Nomor Resi Pembayaran",
+        "Date of Birth : 06/02/1980   Visa Type : Multiple Entry",
+        "Tanggal Lahir   Tipe Visa",
+        "Nationality : EXAMPLE   Date of issue : 01/11/2026",
+        "Kebangsaan   Tanggal Penerbitan",
+        "Passport No. : TEST12345   Must be used before : 01/12/2027",
+        "No. Paspor   Harus digunakan paling lambat sebelum",
+        "Passport Expiry : 28/07/2032",
+        "Date   Duration of Stay : 180 DAY",
+        "Tgl. Habis Berlaku Paspor   Lama Tinggal",
+        "Address in :",
+        "Indonesia",
+        "Alamat di Indonesia",
+        "TEST STREET C1,",
+        "TEST CITY   Sponsor : PT EXAMPLE",
+        "TEST REGION   Penjamin",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "token", "code", "family"),
+    [
+        ("itk", "D122B15", "D12", "itk"),
+        ("itas", "E28A2C11", "E28A", "kitas"),
+        ("itas", "E28A 2C11", "E28A", "kitas"),
+        ("itk", "C12B14", "C1", "itk"),
+        ("itap", "E28A", "E28A", "kitap"),
+        ("imk", "E28A", "E28A", "merp"),
+        ("itk", "F12B14", "F1", "itk"),
+    ],
+)
+def test_permit_evidence(kind, token, code, family):
+    evidence = read_pdf(pdf(stay(kind, token)))
+    assert evidence["visa_index"] == token and evidence["permit_kind"] == kind
+    assert evidence["visa_number"] == "ITAS-D123456"
+    assert evidence["passport_expiry"] == "2031-09-13"
+    assert evidence["sponsor"] == "PT SYNTHETIC EXAMPLE"
+    assert evidence["permit_address"] == "TEST STREET C1, SAMPLE CITY"
+    assert evidence["issue_date"] == "2026-11-05"
+    assert evidence["expiry_date"] == "2027-05-14"
+    assert evidence.get("reentry_expiry_date") == ("2027-01-31" if kind == "itas" else None)
+    assert index_for(evidence, CATALOGUE) == code
+    display = resolve_permit_label("visa", {"raw_response": evidence}, CATALOGUE)
+    assert display["permit_code"] == code and display["permit_family"] == family
+    assert display["permit_label"] == CATALOGUE[code].replace(" - ", " — ")
+
+
+def test_itas_with_one_combined_expiry():
+    rows = stay("itas", "E28A2C11")
+    rows[4:6] = ["STAY/MULTIPLE ENTRIES PERMIT EXPIRY: 14/05/2027"]
+    assert read_pdf(pdf(rows))["reentry_expiry_date"] == "2027-05-14"
+
+
+@pytest.mark.parametrize("token", ["C1", "D12", "E28A", "F1", "F4"])
+def test_two_column_grant(token):
+    evidence = read_pdf(pdf(grant(token)))
+    assert evidence["permit_kind"] == "evisa" and index_for(evidence, CATALOGUE) == token
+    assert evidence["holder_name"] == "SAMPLE TEST HOLDER"
+    assert evidence["entry_deadline"] == "2027-12-01" and "expiry_date" not in evidence
+    assert evidence["passport_expiry"] == "2032-07-28"
+    assert evidence["permit_address"] == "TEST STREET C1, TEST CITY TEST REGION"
+    assert evidence["sponsor"] == "PT EXAMPLE"
+
+
+def test_crm_only_titles_do_not_expand_issuance():
+    assert parse_stay_pdf(pdf(stay("itap", "E28A"))) is None
+    with pytest.raises(UnverifiedIssuedPDF):
+        parse_layout("\n".join(grant("F4")))
+
+
+@pytest.mark.parametrize(
+    "token", ["VISA", "VISIT STAY PERMIT", "D122B15009999", "D12 E28A", "C1-TEST", "E97", "F2", ""]
+)
+def test_no_guess_from_a_title_or_number(token):
+    assert index_for({"visa_index": token, "visa_number": "D122B15009999"}, CATALOGUE) is None
+
+
+def attach(*sheets):
+    writer = PdfWriter()
+    for data in sheets:
+        writer.append(BytesIO(data))
+    out = BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_timestamp_receipt_can_only_follow_a_grant():
+    receipt = pdf(["EVISA RECEIPT 06/11/2026 12:01:25"])
+    assert read_pdf(attach(pdf(grant()), receipt))["visa_index"] == "D12"
+    for sheets in [
+        (pdf(stay()), receipt),
+        (pdf(grant()), pdf(stay())),
+        (pdf(stay()), pdf(stay())),
+        (pdf(grant()), pdf(["DISCLAIMER:", "E28A2C11"])),
+        (pdf(grant()), pdf(["EVISA RECEIPT 06/11/2026 12:01:25", "SECOND HOLDER"])),
+        (pdf(grant()), pdf([])),
+        (pdf(grant()), receipt, receipt),
+    ]:
+        with pytest.raises(ValueError):
+            read_pdf(attach(*sheets))
+
+
+@pytest.mark.parametrize(
+    ("caption", "conflict"),
+    [
+        ("Name:", "   E-VISA"),
+        ("Guarantor", " RE-ENTRY PERMIT"),
+        ("Guarantor", " KITAS"),
+        ("Address :", "   NOMOR PASPOR : TEST87654"),
+        ("PERMIT NUMBER", "   VISA NO. : TEST97865"),
+        ("VISIT STAY PERMIT", " / E-VISA"),
+        ("VISIT STAY PERMIT", "   IZIN TINGGAL TETAP"),
+        ("Nomor Paspor", " E28A2C11"),
+        ("Jenis Kelamin", " Nomor Visa"),
+        ("STAY PERMIT INDEX", " : E28A2C11"),
+        ("D122B15", " C1"),
+        ("SAMPLE CITY,", "   02 NOVEMBER 2026"),
+        ("Penjamin", " HOLDER"),
+        ("Gender", " RE-ENTRY PERMIT EXPIRY : 30/12/2028"),
+    ],
+)
+def test_mixed_stay_fields(caption, conflict):
+    with pytest.raises(ValueError):
+        read_pdf(pdf([x + conflict if x.startswith(caption) else x for x in stay()]))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "E28A2C11",
+        "F4",
+        "C1",
+        "D12",
+        "NAME : SECOND HOLDER",
+        "Nama SECOND HOLDER",
+        "IZIN MASUK KEMBALI",
+        "IZIN TINGGAL TERBATAS ELEKTRONIK",
+        "PASPOR : TEST76543",
+        "PASSPORT NUMBER / NOMOR PASPOR : TEST87654",
+        "NO. VISA : SAMPLE991",
+        "ISSUE DATE : 02/11/2026",
+        "VISA INDEX : C1",
+        "STAY PERMIT INDEX",
+        "TANGGAL BERAKHIR IZIN TINGGAL : 31/12/2028",
+        "VISA NO. : SAMPLE664",
+        "PASSPORT NO.",
+        "DATE OF BIRTH",
+        "E-VISA",
+        "RE-ENTRY PERMIT",
+    ],
+)
+@pytest.mark.parametrize(
+    "following", ["Nomor Paspor", "Jenis Kelamin", "Nama HOLDER", "SAMPLE TEST HOLDER"]
+)
+def test_translation_cannot_consume_another_field(following, extra):
+    rows = stay() if following in ("Nomor Paspor", "Jenis Kelamin") else grant()
+    pos = next(i for i, x in enumerate(rows) if x.startswith(following))
+    rows.insert(pos + 1, extra)
+    with pytest.raises(ValueError):
+        read_pdf(pdf(rows))
+
+
+@pytest.mark.parametrize("pos", [3, 4, 6, 7, 8, 9, 10, 13, 14, 16, 17, 18, 20, 23, 26])
+def test_no_partial_grant(pos):
+    rows = grant()
+    del rows[pos]
+    with pytest.raises(ValueError):
+        read_pdf(pdf(rows))
+
+
+@pytest.mark.parametrize(
+    "extra", ["DISCLAIMER:", "DISCLAIMER: E28A2C11", "VISA NO: TEST87654", "NO. PASPOR"]
+)
+def test_unknown_footer_or_orphan_code_requires_review(extra):
+    for rows in (grant(), stay()):
+        with pytest.raises(ValueError):
+            read_pdf(pdf([*rows, extra]))
+
+
+def test_scans_or_invisible_text_do_not_authorize_writes():
+    reader = PdfReader(BytesIO(pdf(stay())))
+    writer = PdfWriter()
+    page = writer.add_page(reader.pages[0])
+    stream = DecodedStreamObject()
+    stream.set_data(page.get_contents().get_data().replace(b"BT ", b"BT 3 Tr "))
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    out = BytesIO()
+    writer.write(out)
+    for data in (out.getvalue(), pdf([]), b"image", b"%PDF-broken"):
+        with pytest.raises(ValueError):
+            read_pdf(data)
