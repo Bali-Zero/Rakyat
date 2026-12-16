@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
-import time
+import threading
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -82,26 +82,35 @@ async def _upload(conn: AsyncMock) -> dict[str, Any]:
 async def test_a_slow_object_store_does_not_stall_the_event_loop(
     conn: AsyncMock, store: MagicMock
 ) -> None:
-    store.put_object = MagicMock(side_effect=lambda **_: time.sleep(0.3) or {})
-    ticks: list[float] = []
+    # A handshake, not a clock: the fake store announces that the upload has started and then
+    # waits to be released by a coroutine that runs on the event loop beside the request. If the
+    # upload holds the loop nobody can release it, the wait ends by its safety limit and the
+    # record says False. In a thread the release comes at once, whatever the speed of the host.
+    started = threading.Event()
+    released = threading.Event()
+    seen: list[bool] = []
 
-    async def ticker() -> None:
-        while True:
-            ticks.append(time.monotonic())
-            await asyncio.sleep(0.01)
+    def slow_put(**_: object) -> dict[str, Any]:
+        started.set()
+        seen.append(released.wait(timeout=5))
+        return {}
 
-    tick_task = asyncio.create_task(ticker())
-    await asyncio.sleep(0.05)
+    store.put_object = MagicMock(side_effect=slow_put)
+
+    async def releaser() -> None:
+        while not started.is_set():
+            await asyncio.sleep(0)
+        released.set()
+
+    release_task = asyncio.create_task(releaser())
     try:
         result = await _upload(conn)
-        # Let the ticker run once more so a stall at the very end is still visible.
-        await asyncio.sleep(0.05)
     finally:
-        tick_task.cancel()
+        released.set()
+        release_task.cancel()
 
     assert result["success"] is True
-    gaps = [b - a for a, b in zip(ticks, ticks[1:], strict=False)]
-    assert gaps and max(gaps) < 0.15, f"event loop stalled for {max(gaps):.3f}s"
+    assert seen == [True], "the event loop was held while the object store was being written"
 
 
 @pytest.mark.asyncio
