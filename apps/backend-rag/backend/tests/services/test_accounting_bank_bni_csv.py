@@ -342,6 +342,117 @@ async def test_ambiguous_pdf_journal_refuses_without_disturbing_existing_rows(sc
     assert await _counts(conn) == (1, len(first.transactions))
 
 
+def _full_pdf(*entries, next_second=False):
+    """Print a valid bank balance chain in the last second, including reversals."""
+    rows = []
+    balance = 1000
+    for i, (journal, change) in enumerate(entries):
+        balance += change
+        stamp = "14.23.20" if next_second and i == len(entries) - 1 else "14.23.19"
+        rows.append(
+            (
+                "03/02/2026",
+                stamp,
+                journal,
+                "Example",
+                f"{abs(change):.2f}",
+                "C" if change > 0 else "D",
+                f"{balance:.2f}",
+            )
+        )
+    page = bni_page(
+        rows,
+        account=ACCOUNT,
+        beginning="1000.00",
+        total_debit=f"{sum(-d for _, d in entries if d < 0):.2f}",
+        total_credit=f"{sum(d for _, d in entries if d > 0):.2f}",
+    )
+    return parse_and_preview_statement(words_to_pdf([page]))[0]
+
+
+@pytest.mark.parametrize("preview", [True, False])
+@pytest.mark.parametrize(
+    "earlier, later",
+    [
+        # Same final second, different order. Counting both files would double the money.
+        ([("101", 10), ("102", 20)], [("102", 20), ("101", 10), ("103", 5)]),
+        # Losing a journal on one PDF must not make reordered amounts look new.
+        ([("101", 10), ("102", 20)], [("", 20), ("", 10)]),
+        ([("", 20), ("", 10)], [("101", 10), ("102", 20)]),
+        # Two PDFs split a debit, reversal and second debit. First and last share a balance.
+        ([("101", -10), ("102", 10)], [("103", -10)]),
+        ([("103", -10)], [("101", -10), ("102", 10)]),
+        # The amount and balance match but the bank printed a different journal.
+        ([("101", 10)], [("102", 10)]),
+        ([("101", 10)], [("", 10)]),
+        # A matching journal cannot legitimize a changed amount or an extra late fee.
+        ([("101", 10)], [("000101", 20)]),
+        ([("101", 10)], [("101", 10), ("101", -2)]),
+    ],
+)
+async def test_pdf_conflicts_leave_history_untouched(scratch, earlier, later, preview):
+    conn, _ = scratch
+    await _import(conn, _full_pdf(*earlier), "first.pdf")
+    await conn.execute("UPDATE bank_transactions SET reconciled_status = 'ignored'")
+    query = "SELECT * FROM bank_transactions ORDER BY id"
+    before = await conn.fetch(query)
+    other = _full_pdf(*later)
+    with pytest.raises(bank_import_service.BankImportError, match="ambiguous journal"):
+        if preview:
+            await bank_import_service.preview_history(conn, other)
+        else:
+            await _import(conn, other, "second.pdf")
+    assert await conn.fetch(query) == before
+    assert await _counts(conn) == (1, len(earlier))
+
+
+async def test_full_pdf_replay_and_clean_extension(scratch):
+    conn, _ = scratch
+    original = [("101", -10), ("102", 10), ("103", -10)]
+    await _import(conn, _full_pdf(*original), "one.pdf")
+    again = _full_pdf(("000101", -10), *original[1:])
+    assert (await bank_import_service.preview_history(conn, again))["stored"]["rows"] == 3
+    assert (await _import(conn, again, "again.pdf")).nothing_new
+    # Another equal debit with its own journal, then reuse of a journal one second later.
+    for journal, amount, later in [("104", -10, False), ("101", 5, True)]:
+        original.append((journal, amount))
+        extended = _full_pdf(*original, next_second=later)
+        preview = await bank_import_service.preview_history(conn, extended)
+        assert preview["stored"]["rows"] == len(original) - 1
+        assert (await _import(conn, extended, "more.pdf")).rows_inserted == 1
+        assert (await _import(conn, extended, "repeat.pdf")).nothing_new
+    assert await _counts(conn) == (3, 5)
+
+
+@pytest.mark.parametrize("journal", ["101", ""])
+async def test_full_pdf_exact_replay_with_shared_or_absent_journals(scratch, journal):
+    conn, _ = scratch
+    pdf = _full_pdf((journal, 100), (journal, -2))
+    await _import(conn, pdf, "one.pdf")
+    assert (await bank_import_service.preview_history(conn, pdf))["stored"]["rows"] == 2
+    assert (await _import(conn, pdf, "again.pdf")).nothing_new
+    assert await _counts(conn) == (1, 2)
+
+
+async def test_full_pdf_conflict_is_rechecked_after_two_clean_previews(scratch):
+    conn, name = scratch
+    a = _full_pdf(("101", -10), ("102", 10))
+    b = _full_pdf(("103", -10))
+    for pdf in (a, b):
+        assert (await bank_import_service.preview_history(conn, pdf))["stored"]["rows"] == 0
+    other = await asyncpg.connect(_dsn(), database=name)
+    try:
+        results = await asyncio.gather(
+            _import(conn, a, "a.pdf"), _import(other, b, "b.pdf"), return_exceptions=True
+        )
+    finally:
+        await other.close()
+    assert sum(isinstance(r, bank_import_service.BankImportError) for r in results) == 1
+    saved = next(r for r in results if isinstance(r, bank_import_service.ImportResult))
+    assert saved.rows_inserted in (1, 2) and saved.rows_duplicate == 0
+    assert await _counts(conn) == (1, saved.rows_inserted)
+
+
 async def test_two_simultaneous_imports_share_the_account_lock(scratch):
     conn, name = scratch
     other = await asyncpg.connect(_dsn(), database=name)

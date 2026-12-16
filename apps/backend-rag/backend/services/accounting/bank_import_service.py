@@ -118,10 +118,10 @@ def _journal(raw: str | None) -> str:
 
 
 async def _bni_overlap(conn: Any, statement: ParsedStatement) -> dict[int, Any]:
-    """Match a partial export against either format, regardless of which arrived first.
+    """Check BNI overlaps and return matches that the balance index cannot count.
 
-    Complete vs complete still uses the balance identity. An exact timestamp and
-    amount alone cannot identify a payment (tied transfers are legitimate).
+    Two full PDFs must agree on both the printed journal and the balance identity.
+    The last second can contain tied movements and lies outside the settled period.
     """
     if statement.bank_code != "bni":
         return {}
@@ -143,20 +143,23 @@ async def _bni_overlap(conn: Any, statement: ParsedStatement) -> dict[int, Any]:
     partial = statement.is_bni_csv
     ordinals = _ordinals(statement.transactions)
     complete = {}
+    pdf_journals = set()
     by_journal: dict[tuple[Any, str], list[Any]] = {}
     movements = set()
     unidentified = set()
     for row in rows:
         journal = _journal(row["journal"])
         facts = (row["posted_at"], row["debit"], row["credit"])
-        if not partial and row["balance"] is not None:
-            complete[(*facts, row["balance"], row["dup_ordinal"])] = row
-            if not row["from_csv"]:
-                continue  # Two complete statements use the existing identity index.
         movements.add(facts)
         if not journal:
             unidentified.add(facts)
-        else:
+        if not partial and row["balance"] is not None:
+            complete[(*facts, row["balance"], row["dup_ordinal"])] = row
+            if not row["from_csv"]:
+                if journal:
+                    pdf_journals.add((row["posted_at"], journal))
+                continue
+        if journal:
             by_journal.setdefault((row["posted_at"], journal), []).append(row)
     covered: dict[int, Any] = {}
     used = set()
@@ -164,9 +167,16 @@ async def _bni_overlap(conn: Any, statement: ParsedStatement) -> dict[int, Any]:
         journal = _journal(txn.raw_row.get("Journal No."))
         facts = (txn.posted_at, txn.debit, txn.credit)
         exact = complete.get((*facts, txn.balance, ordinals[i]))
-        if exact and exact["from_csv"] and _journal(exact["journal"]) != journal:
+        # A split debit/reversal/debit can reuse a balance and ordinal for a
+        # different journal. A reordered tie can move a journal to a new balance.
+        # Exact PDF replays still work when a transfer and its fee share a journal.
+        if exact and _journal(exact["journal"]) != journal:
             raise BankImportError(_BNI_CONFLICT)
-        if facts in unidentified or (not journal and facts in movements):
+        if not exact and (
+            (txn.posted_at, journal) in pdf_journals
+            or facts in unidentified
+            or (not journal and facts in movements)
+        ):
             raise BankImportError(_BNI_CONFLICT)
         matches = by_journal.get((txn.posted_at, journal), [])
         if not matches:
