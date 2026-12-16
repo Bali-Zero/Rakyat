@@ -100,7 +100,7 @@ rate, so the third group is the array `["every-check-passes", <the cohort's mini
 number of checks, every one of which has to pass. Each confirmation is consumed only by its own
 measure. Replies use `KITA_IMPACT_REPLIES_CONFIRMATION` and `opening-replies-v1`, bind the baseline and
 target pair like contacts (a share to stay at or below) and are read from the feed with one boolean
-per question, `late`: no human reply within 4 hours. Adding a measure never changes the fingerprint of
+per question, `late`: no human reply within 4 hours. The publisher leaves out questions younger than 4 hours at its watermark, since `late` has no "too early to tell" value, and gives `replies` events codes of their own: a code shared with another measure reads as an overlap and earns neither. Adding a measure never changes the fingerprint of
 another; a test pins the usage and completion values.
 
 This binds the configuration to the recorded agreement. It neither authenticates
