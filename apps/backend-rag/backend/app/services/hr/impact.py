@@ -284,6 +284,10 @@ def _configuration(
     return launch, targets, cohorts
 
 
+class AccountsUnavailable(Exception):
+    """The two live accounts could not be read. Not the same as a pilot that is not configured."""
+
+
 async def measuring_viewer(
     db: asyncpg.Pool | asyncpg.Connection, *, lock_accounts: bool = False
 ) -> Viewer | None:
@@ -317,7 +321,7 @@ async def measuring_viewer(
             timeout=3,
         )
     except (asyncpg.PostgresError, TimeoutError):
-        return None
+        raise AccountsUnavailable from None
     accounts = {row["id"]: row for row in rows}
     if (
         set(accounts) != set(ids)
