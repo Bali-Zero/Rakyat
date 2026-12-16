@@ -52,7 +52,7 @@ _RATE = {"userRateLimitExceeded", "rateLimitExceeded"}
 _FIELDS = "nextPageToken,incompleteSearch,files(id,mimeType,parents,createdTime)"
 REASONS = frozenset(
     "time_limit rate_limited drive_error aborted incomplete_search folders_not_read "
-    "unplaced_folder group_mismatch no_reference suspicious_empty".split()
+    "bad_item unplaced_folder group_mismatch no_reference suspicious_empty".split()
 )
 SCOPE_OUT = (
     "clients_without_registered_folder folders_below_one_unregistered_level "
@@ -63,7 +63,7 @@ _INTS = (
     "files_observed in_crm missing_observed missing_unknown_date missing_google_native "
     "folders_read folders_not_read folders_not_live folders_of_companies incomplete_pages requests "
     "deeper_folders_seen control_folders control_mismatch clients_judged clients_listing_nothing "
-    "unplaced"
+    "unplaced bad_items"
 ).split()
 _NULL_INTS = ["missing_before", "missing_after"]
 
@@ -92,6 +92,8 @@ class _ThreadFilter(logging.Filter):
 _FILTER = _ThreadFilter()
 for _name in ("", ".discovery", ".http", ".model", ".errors", ".discovery_cache", "._helpers"):
     logging.getLogger("googleapiclient" + _name).addFilter(_FILTER)
+# its constructor logs a digest of the delegated account: quiet in the census thread only
+logging.getLogger("backend.services.integrations.service_account_drive_service").addFilter(_FILTER)
 
 
 def _query(ids: list[str]) -> str:
@@ -112,7 +114,7 @@ class _Walker:
         self.unread: set[str] = set()
         self.children: dict[str, int] = {}
         self.deeper: set[str] = set()
-        self.requests = self.incomplete = self.unplaced = self.bad_dir = 0
+        self.requests = self.incomplete = self.unplaced = self.bad_dir = self.bad_items = 0
         self.control_want = self.control_done = self.control_bad = 0
         self.refused = self.extra = 0
         self.second = False
@@ -159,13 +161,31 @@ class _Walker:
         q, out, flagged, token = _query(ids), [], 0, None
         while True:  # an empty page may still carry a next token
             page = self._page(q, token)
-            out += page.get("files") or []
+            out += self._sane(page.get("files"))
             flagged += page.get("incompleteSearch") is True
             token = page.get("nextPageToken")
             if not token:
                 return out, flagged
 
+    def _sane(self, raw: Any) -> list[dict[str, Any]]:
+        """Items Drive can be believed to have returned; every other one is counted, never dropped."""
+        if raw is not None and not isinstance(raw, list):
+            self.bad_items += 1
+            return []
+        good = []
+        for f in raw or []:
+            par = f.get("parents") if isinstance(f, dict) else 0
+            ok = isinstance(f, dict) and isinstance(f.get("mimeType"), str)
+            ok = ok and isinstance(f.get("id"), str) and _ID.fullmatch(f["id"]) is not None
+            ok = ok and (
+                par is None or (isinstance(par, list) and all(isinstance(p, str) for p in par))
+            )
+            good.append(f) if ok else None
+            self.bad_items += not ok
+        return good
+
     def _halves(self, ids: list[str]) -> None:
+        """Read both halves again; the group's own answer (and its flags) is thrown away."""
         self.read(ids[: len(ids) // 2])
         self.read(ids[len(ids) // 2 :])
 
@@ -215,8 +235,6 @@ class _Walker:
         for f in files:
             fid, mime, created = f.get("id"), str(f.get("mimeType")), f.get("createdTime")
             hits = [p for p in f.get("parents") or [] if isinstance(p, str) and p in self.scope]
-            if not isinstance(fid, str):
-                continue
             self.listed.update(self.scope[p] for p in hits)
             self.unplaced += not hits  # asked for, so observed; but whose, we cannot say
             if mime == FOLDER:
@@ -306,6 +324,7 @@ def summarize(
         (obs["reason"], bool(obs["reason"])),
         ("incomplete_search", w.incomplete > 0),
         ("folders_not_read", not_read > 0),
+        ("bad_item", w.bad_items > 0),
         ("unplaced_folder", w.bad_dir > 0),
         ("group_mismatch", w.control_bad > 0 or w.control_done < w.control_want),
         ("no_reference", not judged),
@@ -321,7 +340,12 @@ def summarize(
     out.update(missing_google_native=sum(1 for r in missing.values() if r[1]))
     out.update(folders_read=len(w.read_set), folders_not_read=not_read)
     out.update(folders_not_live=plan["not_live"], folders_of_companies=plan["company"])
-    out.update(control_folders=w.control_done, control_mismatch=w.control_bad, unplaced=w.unplaced)
+    out.update(
+        control_folders=w.control_done,
+        control_mismatch=w.control_bad,
+        unplaced=w.unplaced,
+        bad_items=w.bad_items,
+    )
     out.update(clients_judged=len(judged), clients_listing_nothing=empty)
     out.update(incomplete_pages=w.incomplete, requests=w.requests)
     out.update(deeper_folders_seen=len(w.deeper))
@@ -343,7 +367,8 @@ def read_census(raw: Any, *, want_complete: bool = False) -> dict[str, Any] | No
         ok = ok and enum in ("complete", "incomplete") and reason in REASONS | {None}
         ok = ok and (enum == "complete") == (reason is None)
         ok = ok and not (
-            enum == "complete" and (out["folders_not_read"] or out["control_mismatch"])
+            enum == "complete"
+            and (out["folders_not_read"] or out["control_mismatch"] or out["bad_items"])
         )
         ok = ok and not (enum == "complete" and not out["clients_judged"])
         ok = ok and not (want_complete and enum != "complete")

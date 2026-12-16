@@ -208,7 +208,9 @@ _INSTANT = datetime(2026, 1, 2, 12, 0, tzinfo=UTC)  # one fixed instant: no wall
 
 def _census_row(**over: Any) -> str:
     row: dict[str, Any] = dict.fromkeys(dc._INTS, 1)
-    row.update(folders_not_read=0, control_mismatch=0, missing_before=None, missing_after=None)
+    row.update(
+        folders_not_read=0, control_mismatch=0, bad_items=0, missing_before=None, missing_after=None
+    )
     row.update(enumeration="complete", reason=None, cutoff=None, oldest_created_at=None)
     row.update(at=_INSTANT.isoformat())
     return json.dumps({**row, **over})

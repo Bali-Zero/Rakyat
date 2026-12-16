@@ -823,10 +823,11 @@ class Drive(Feed):
     """A Drive double: folder id -> items, with the known defects switched on by arguments."""
 
     def __init__(self, folders, *, empty_when=None, omit=(), strip=False, refuse=(), alone=(),
-                 silent=False, page: int = 1000) -> None:  # fmt: skip
+                 silent=False, hide=(), flag_alone=False, page: int = 1000) -> None:  # fmt: skip
         super().__init__(folders, page)
         self.empty_when, self.omit, self.strip = empty_when, set(omit), strip
         self.refuse, self.alone, self.silent = set(refuse), set(alone), silent
+        self.hide, self.flag_alone = set(hide), flag_alone
 
     def answer(self, kw: dict[str, Any]) -> dict[str, Any]:
         ids = re.findall(r"'([^']+)' in parents", kw["q"])
@@ -838,7 +839,11 @@ class Drive(Feed):
         if self.silent or (self.empty_when and self.empty_when(ids)):
             return {"files": []}
         items = [
-            dict(f) for i in ids if not (group and i in self.omit) for f in self.folders.get(i, [])
+            dict(f)
+            for i in ids
+            if not (group and i in self.omit)
+            for f in self.folders.get(i, [])
+            if not (group and f.get("id") in self.hide)
         ]
         for f in items:
             if self.strip:
@@ -847,6 +852,8 @@ class Drive(Feed):
         out: dict[str, Any] = {"files": items[start : start + self.page]}
         if start + self.page < len(items):
             out["nextPageToken"] = str(start + self.page)
+        if self.flag_alone and not group:
+            out["incompleteSearch"] = True
         return out
 
 
@@ -887,22 +894,134 @@ def test_an_account_that_lists_nothing_anywhere_is_never_complete():
 
 
 def _omitting(scope, data, omitted, pick, **kw):
-    rng = Rng(pick=pick)
+    rng = pick if isinstance(pick, Rng) else Rng(pick=pick)
     plan = plan_for(scope)
     out = walk(Drive(data, omit={omitted}, **kw), plan, rng=rng)
     return dc.summarize(out, plan, set(), None, NOW)
 
 
+class Sized(Rng):
+    """Returns exactly the size asked, with ``want`` in it or (``keep=False``) out of it."""
+
+    def __init__(self, want: str, keep: bool) -> None:
+        super().__init__(1)
+        self.want, self.keep = want, keep
+
+    def sample(self, population, k, **kw):  # type: ignore[no-untyped-def]
+        rest = [p for p in population if p != self.want]
+        self.chosen = (([self.want] if self.keep else []) + rest)[:k]
+        assert len(self.chosen) == k
+        return self.chosen
+
+
 def test_a_folder_dropped_from_a_groups_answer_is_caught_in_the_sample_and_not_outside_it():
-    scope = folders(30)
+    scope = folders(dc.CONTROL + 40)  # more candidates than the sample holds
     data = full(scope)
     names = sorted(scope)
-    caught = _omitting(scope, data, names[3], [names[3]])
+    caught = _omitting(scope, data, names[3], Sized(names[3], True))
     assert (caught["enumeration"], caught["reason"]) == ("incomplete", "group_mismatch")
-    assert caught["control_mismatch"] == 1 and caught["control_folders"] == 1
-    missed = _omitting(scope, data, names[3], [names[4]])  # the declared limit
-    assert missed["enumeration"] == "complete" and missed["files_observed"] == 29
+    assert caught["control_mismatch"] == 1 and caught["control_folders"] == dc.CONTROL
+    missed = _omitting(scope, data, names[3], Sized(names[3], False))  # the declared limit
+    assert missed["enumeration"] == "complete" and missed["files_observed"] == len(names) - 1
+    assert missed["control_folders"] == dc.CONTROL
     assert "group_omissions_sampled" in dc.SCOPE_OUT
+
+
+def test_an_old_unregistered_child_folder_seen_only_by_the_control_is_a_mismatch():
+    scope = folders(30)
+    data = full(scope)
+    first = sorted(scope)[0]
+    kid = {"id": fid("kid", 1), "mimeType": dc.FOLDER, "parents": [first],
+           "createdTime": "2029-01-01T00:00:00Z"}  # fmt: skip
+    data[first].append(kid)
+    plan, rng = plan_for(scope), Rng(pick=[first])
+    r = dc.summarize(walk(Drive(data, hide={kid["id"]}), plan, rng=rng), plan, set(), None, NOW)
+    assert (r["reason"], r["control_mismatch"]) == ("group_mismatch", 1)
+
+
+def test_a_flagged_page_in_the_control_is_not_complete():
+    scope = folders(30)  # two groups, so the flag shows only on the single readings of the control
+    r = row(Drive(full(scope), flag_alone=True), plan_for(scope))
+    assert (r["enumeration"], r["reason"]) == ("incomplete", "incomplete_search")
+    assert r["incomplete_pages"] == r["control_folders"] > 0
+
+
+def test_a_client_with_several_folders_one_of_them_unread_is_not_judged():
+    a, b, c = (fid("folder", i) for i in range(3))
+    scope = {a: 1, b: 1, c: 2}
+    r = row(Drive(full(scope), refuse={b}), plan_for(scope))
+    assert (r["clients_judged"], r["folders_not_read"]) == (1, 1)
+
+
+def test_grouped_follows_the_last_good_reading_both_ways():
+    scope = folders(4)
+    a, b, c, d = sorted(scope)
+    w = dc._Walker(
+        Drive(full(scope)), scope, set(scope), threading.Event(), lambda: 0, lambda s: False,
+        Rng(), NOW,
+    )  # fmt: skip
+    w.read([a, b])
+    assert w.grouped == {a, b}
+    w.read([a])  # then alone
+    assert w.grouped == {b}
+    w.read([c])
+    w.read([c, d])  # alone first, then in a group
+    assert w.grouped == {b, c, d}
+
+
+PDF = "application/pdf"
+_BAD = [
+    {"mimeType": PDF, "parents": ["P"]},
+    {"id": "", "mimeType": PDF, "parents": ["P"]},
+    {"id": 5, "mimeType": PDF, "parents": ["P"]},
+    {"id": "short", "mimeType": PDF, "parents": ["P"]},
+    {"id": "folder-bad-id!", "mimeType": dc.FOLDER, "parents": ["P"]},
+    {"mimeType": dc.FOLDER, "parents": ["P"]},
+    {"id": "item-nomime-001", "parents": ["P"]},
+    {"id": "item-oddpar-001", "mimeType": PDF, "parents": "P"},
+    {"id": "item-oddpar-002", "mimeType": PDF, "parents": [7]},
+    "not a dict",
+    None,
+]
+
+
+@pytest.mark.parametrize("bad", _BAD)
+def test_an_item_that_cannot_be_believed_is_counted_kept_out_and_stops_complete(bad):
+    f = fid("folder", 1)
+    if isinstance(bad, dict) and bad.get("parents") == ["P"]:
+        bad = {**bad, "parents": [f]}
+    r = row(Feed({f: [item(1, f), bad]}), plan_for({f: 1}))
+    assert (r["enumeration"], r["reason"], r["bad_items"]) == ("incomplete", "bad_item", 1)
+    assert r["files_observed"] == 1  # only the identifiable file is kept
+    forged = {**r, "enumeration": "complete", "reason": None}
+    assert dc.read_census(json.dumps(forged)) is None  # a stored complete row cannot carry one
+
+
+def test_a_files_field_that_is_not_a_list_and_the_control_count_the_same_way():
+    class Odd(Feed):
+        def answer(self, kw):
+            return {"files": "oops"}
+
+    r = row(Odd({}), plan_for({fid("folder", 1): 1}))
+    assert (r["reason"], r["bad_items"]) == ("bad_item", 1)
+    scope = folders(3)
+    data = full(scope)
+    data[sorted(scope)[0]].append({"mimeType": PDF})
+    r = row(Drive(data), plan_for(scope))
+    assert (
+        r["reason"] == "bad_item" and r["bad_items"] >= 2
+    )  # the group and the control: one counter
+
+
+def test_the_constructor_log_of_the_drive_client_is_quiet_in_the_census_thread(caplog):
+    log = logging.getLogger("backend.services.integrations.service_account_drive_service")
+    caplog.set_level(logging.INFO)
+    for name, expect_hidden in (("drive-census_0", True), ("other-thread", False)):
+        caplog.clear()
+        t = threading.Thread(target=lambda: log.info("impersonating: %s", SENTINEL), name=name)
+        t.start()
+        t.join()
+        assert (SENTINEL not in caplog.text) is expect_hidden
 
 
 @pytest.mark.parametrize(
