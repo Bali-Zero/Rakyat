@@ -299,6 +299,8 @@ async def run_backlog_loop(
     measurer: BacklogMeasure | None = None,
     first_delay_seconds: float = 60,
     look_every_seconds: float = LOOK_EVERY_SECONDS,
+    measure_timeout_seconds: float | None = None,
+    name: str = "backlog",
 ) -> None:
     """The maintenance task: one look every 10 minutes; any failure is a warning, nothing saved."""
     measurer = measurer or BacklogMeasure(database_url)
@@ -314,9 +316,11 @@ async def run_backlog_loop(
             if measurer.walking:
                 continue
             try:
-                await asyncio.wait_for(measurer.measure(), timeout=MEASURE_TIMEOUT_SECONDS)
+                await asyncio.wait_for(
+                    measurer.measure(), timeout=measure_timeout_seconds or MEASURE_TIMEOUT_SECONDS
+                )
             except Exception as exc:
-                logger.warning("Drive backlog measure failed: %s", type(exc).__name__)
+                logger.warning("Drive %s measure failed: %s", name, type(exc).__name__)
     finally:
         measurer.stop.set()
         measurer.executor.shutdown(wait=False, cancel_futures=True)

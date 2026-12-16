@@ -22,6 +22,7 @@ from backend.services.crm.drive_poll_backlog import (
     backlog_view,
     read_record,
 )
+from backend.services.crm.drive_poll_census import CENSUS_KEY, LAST_KEY, census_view
 from backend.services.crm.drive_poll_forbidden import read_forbidden_files
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
 
@@ -297,6 +298,8 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
         "drive_poll_worker_last_result",
         "drive_poll_worker_last_error",
         BACKLOG_KEY,
+        CENSUS_KEY,
+        LAST_KEY,
     ]
     try:
         async with pool.acquire() as conn:
@@ -372,6 +375,7 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
         ),
         "last_result": last_result,
         "backlog": backlog_view(rounds) if rounds else None,
+        "census": census_view(values.get(CENSUS_KEY), values.get(LAST_KEY), now),
         "problem": problem,
     }
 

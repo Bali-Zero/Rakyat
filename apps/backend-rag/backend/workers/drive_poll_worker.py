@@ -25,6 +25,7 @@ import asyncpg
 from googleapiclient.errors import HttpError
 
 from backend.services.crm.drive_poll_backlog import run_backlog_loop
+from backend.services.crm.drive_poll_census import ASYNC_SECONDS, Census
 from backend.services.crm.drive_poll_ownership import drive_error_text
 from backend.services.crm.drive_poll_service import poll_drive_changes
 from backend.workers.crm_kg_maintenance import load_kg_maintenance_config, run_maintenance_loop
@@ -221,6 +222,7 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
     kg_task: asyncio.Task[None] | None = None
     passport_task: asyncio.Task[None] | None = None
     backlog_task: asyncio.Task[None] | None = None
+    census_task: asyncio.Task[None] | None = None
     if not config.once:
         # CRM KG maintenance belongs to the long-running worker, not --once. It runs in
         # its own task and the poll loop never awaits it, so a stuck maintenance call
@@ -240,6 +242,20 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
             run_backlog_loop(config.database_url, stop_event), name="crm-drive-backlog"
         )
         backlog_task.add_done_callback(_log_maintenance_task_end)
+        # The census lists the clients' folders now and then, on its own lock, connection and
+        # thread: if it hangs, the poll and the backlog measure go on.
+        census_task = asyncio.create_task(
+            run_backlog_loop(
+                config.database_url,
+                stop_event,
+                measurer=Census(config.database_url),
+                first_delay_seconds=120,
+                measure_timeout_seconds=ASYNC_SECONDS + 300,
+                name="census",
+            ),
+            name="crm-drive-census",
+        )
+        census_task.add_done_callback(_log_maintenance_task_end)
 
     try:
         while not stop_event.is_set():
@@ -257,7 +273,9 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
     finally:
         stop_event.set()
         pending = {
-            task for task in (kg_task, passport_task, backlog_task) if task and not task.done()
+            task
+            for task in (kg_task, passport_task, backlog_task, census_task)
+            if task and not task.done()
         }
         if pending:
             for task in pending:
@@ -274,7 +292,9 @@ def _log_maintenance_task_end(task: asyncio.Task[None]) -> None:
         return
     exc = task.exception()
     if exc is not None:
-        logger.error("CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__)
+        logger.error(
+            "CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
