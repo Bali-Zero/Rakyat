@@ -90,13 +90,18 @@ const statesOneYear = (raw: string) =>
         oneYear.test(line) && /KITAP/u.test(line) && /62\(1\)/u.test(line),
     );
 
+// Every rule names the permit: a line without its name is skipped before the slow
+// expressions read it.
+const namesPermit = new RegExp(`${permit}|${reentry}`, "iu");
 const sentences = (raw: string) =>
   raw
     .split("\n")
     .flatMap((line, i) =>
-      line
-        .split(/(?<=[.!?])["'”»)*]*\s+(?=[\p{Lu}\d*"'“«])/u)
-        .map((text) => ({ line: i + 1, text })),
+      !namesPermit.test(line)
+        ? []
+        : line
+            .split(/(?<=[.!?])["'”»)*]*\s+(?=[\p{Lu}\d*"'“«])/u)
+            .map((text) => ({ line: i + 1, text })),
     );
 
 describe("the re-entry permit comes with the stay permit", () => {

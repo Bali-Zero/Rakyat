@@ -664,6 +664,43 @@ class TestNationalitySafetyAndNormativeFixes:
                 assert "Calling Visa" in r.reason
                 assert "whatsapp" in r.reason.lower()
 
+    def test_a_guinean_gets_the_same_answer_as_a_nigerian(self):
+        """Guinea joined the calling visa list (decree M.HH-05.GR.01.06 Tahun 2023, seq-39)."""
+        for guinea, nigeria, label in (
+            ("GN", "NG", "Guinea (GIN)"),
+            ("GIN", "NGA", "Guinea (GIN)"),
+            ("Guinea", "Nigeria", "Guinea (GIN)"),
+            ("Guinean", "Nigerian", "Guinea (GIN)"),
+        ):
+            for purpose in (Purpose.LONG_TOURISM, Purpose.WORK_EMPLOYEE, Purpose.INVESTOR):
+                kwargs = {
+                    "purpose": purpose,
+                    "duration_months": 1,
+                    "budget_band": BudgetBand.OVER_500M,
+                }
+                g = recommend_visa(nationality=guinea, **kwargs)
+                n = recommend_visa(nationality=nigeria, **kwargs)
+                assert g.recommended_visa is None and g.referral_mode is True
+                assert g.ranking == [] and n.ranking == []
+                assert (g.recommended_visa, g.referral_mode) == (n.recommended_visa, n.referral_mode)
+                assert label in g.reason
+                assert g.reason.replace(label, "X") == n.reason.replace("Nigeria (NGA)", "X")
+
+    def test_the_other_guineas_and_papua_new_guinea_are_not_calling_visa(self):
+        from backend.services.visa_check.match_tree import CALLING_VISA_ISO3
+
+        assert {"GIN", "AFG", "ISR", "PRK", "LBR", "NGA", "SOM"} == set(CALLING_VISA_ISO3)
+        for iso in ("GNB", "GNQ", "PNG"):
+            assert iso not in CALLING_VISA_ISO3
+        for code in ("GW", "GNB", "GQ", "GNQ", "PG", "PNG"):
+            r = recommend_visa(
+                nationality=code,
+                purpose=Purpose.LONG_TOURISM,
+                duration_months=1,
+                budget_band=BudgetBand.OVER_500M,
+            )
+            assert "Calling Visa" not in (r.reason or ""), code
+
     def test_non_voa_nationality_pk_pak_excludes_b1_and_recommends_c1(self):
         for code in ("PK", "PAK", "BD", "BGD"):
             r = recommend_visa(

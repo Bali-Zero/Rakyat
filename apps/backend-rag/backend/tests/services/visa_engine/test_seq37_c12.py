@@ -20,7 +20,7 @@ from backend.scripts.visa_engine.fold_pack_seq37 import (
     build_source,
 )
 from backend.services.visa_engine.compiler import build_compiled_pack
-from backend.services.visa_engine.evaluate_path import _preinvestment_tagline
+from backend.services.visa_engine.evaluate_path import _candidate_tagline
 from backend.services.visa_engine.models import ProductNames, RulePackPayload
 
 WALK = (
@@ -218,7 +218,7 @@ def test_verified_law_overlay_preserves_both_initial_options(compiled):
 @pytest.mark.parametrize("days", [None, 60, 61, 150, 180])
 def test_c12_filing_options_fit_public_text_contract(compiled, days):
     product = next(p for p in compiled.source_pack.payload.products if p.product_code == "C12")
-    message = ProductNames.model_validate(_preinvestment_tagline(product, days))
+    message = ProductNames.model_validate(_candidate_tagline(product, days))
     assert "60 or 180 days" in message.en
     assert "60 atau 180 hari" in message.id
     assert "Immigration decides" in message.en

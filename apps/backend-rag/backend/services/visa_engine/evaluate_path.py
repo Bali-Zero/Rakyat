@@ -1078,11 +1078,48 @@ def _apply_law_overlay(entry: dict[str, JsonValue], product: VisaProductVersion)
     return True
 
 
-def _preinvestment_tagline(
+#: What a product's page says when its pack policy is «extendable, count and length not stated»
+#: (VERIFIED, allowed, 0 times, no days). Keyed by product code AND the sentence is sourced:
+#: a product of another code in that shape gets no sentence until a source is read for it.
+_EXTENSION_SENTENCE_BY_CODE: dict[str, dict[str, str]] = {
+    # C12 page: «Anda dapat memperpanjang izin tinggal ini beberapa kali hingga maksimal 12 bulan».
+    "C12": {
+        "en": "It can be extended several times, up to 12 months in all.",
+        "id": "Izin tinggal ini dapat diperpanjang beberapa kali, hingga paling lama 12 bulan.",
+    },
+    # E30A, E30B pages: «Izin Tinggal ini dapat diperpanjang dan dapat dialihkan ...».
+    "E30A": {
+        "en": "This permit can be extended.",
+        "id": "Izin tinggal ini dapat diperpanjang.",
+    },
+    "E30B": {
+        "en": "This permit can be extended.",
+        "id": "Izin tinggal ini dapat diperpanjang.",
+    },
+}
+
+
+def _extension_not_stated_sentence(product: VisaProductVersion) -> dict[str, str] | None:
+    policy = product.extension_policy
+    if not (
+        policy.status == "VERIFIED"
+        and policy.allowed
+        and policy.maximum_extensions == 0
+        and policy.days_per_extension is None
+    ):
+        return None
+    return _EXTENSION_SENTENCE_BY_CODE.get(product.product_code)
+
+
+def _candidate_tagline(
     product: VisaProductVersion, stay_days: int | None
 ) -> dict[str, JsonValue] | None:
+    """The tagline of a candidate: C12 initial stays, and the extension sentence a source backs."""
+    extension = _extension_not_stated_sentence(product)
     if product.product_code != "C12":
-        return None
+        if extension is None:
+            return None
+        return {"en": extension["en"], "id": extension["id"]}
     short = product.stay_policy.minimum_days
     long = product.stay_policy.maximum_days
     if short is None or long is None or short >= long:
@@ -1091,9 +1128,28 @@ def _preinvestment_tagline(
     id_text = (
         f"C12 berlaku untuk satu kali masuk, dengan masa tinggal awal {short} atau {long} hari."
     )
-    if stay_days is not None and short < stay_days <= long:
+    if extension is not None and stay_days is not None and stay_days > long:
+        # Over the first stay (the C12 rule bound is 360 days since the C12 page allows
+        # extensions up to 12 months in all): say how the visit is made, never as one stay of
+        # more than ``long`` days. This sentence replaces the one on the initial stays (it says
+        # the same, and each text is capped at 256 characters).
+        en = (
+            f"For your {stay_days}-day visit, the first stay is at most {long} days."
+            " A longer visit needs extensions, up to 12 months in all."
+        )
+        id_text = (
+            f"Untuk kunjungan {stay_days} hari, masa tinggal awal paling lama {long} hari."
+            " Kunjungan yang lebih lama memerlukan perpanjangan,"
+            " hingga paling lama 12 bulan secara keseluruhan."
+        )
+    elif stay_days is not None and short < stay_days <= long:
         en += f" For your {stay_days}-day visit, your sponsor can request the {long}-day option without an extension."
         id_text += f" Untuk kunjungan {stay_days} hari, penjamin dapat mengajukan opsi {long} hari tanpa perpanjangan."
+    elif extension is not None:
+        # Not added next to the visit sentence above: that one already answers the client, and
+        # the two together overrun the 256 characters a text may hold.
+        en += f" {extension['en']}"
+        id_text += f" {extension['id']}"
     return {
         "en": en + " Immigration decides the application.",
         "id": id_text + " Imigrasi memutuskan permohonan Anda.",
@@ -1147,7 +1203,7 @@ def _build_display(
                 "product_version_id": str(candidate.product_version_id),
                 "rank": candidate.rank,
                 "name": {"id": product.names.id, "en": product.names.en},
-                "tagline": _preinvestment_tagline(product, stay_days),
+                "tagline": _candidate_tagline(product, stay_days),
                 "stay_policy": {
                     "stay": product.stay_policy.model_dump(mode="json"),
                     "extension": product.extension_policy.model_dump(mode="json"),
