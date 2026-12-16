@@ -57,11 +57,11 @@ REASONS = frozenset(
 SCOPE_OUT = (
     "clients_without_registered_folder folders_below_one_unregistered_level "
     "shared_drive_coverage_unproven history_deleted_moved_renamed files_in_not_live_folders "
-    "company_folders group_omissions_sampled"
+    "company_folders group_omissions_sampled folders_without_one_owner shortcuts_not_followed"
 ).split()
 _INTS = (
     "files_observed in_crm missing_observed missing_unknown_date missing_google_native "
-    "folders_read folders_not_read folders_not_live folders_of_companies incomplete_pages requests "
+    "folders_read folders_not_read folders_not_live folders_without_one_owner folders_listing_nothing folders_of_companies incomplete_pages requests "
     "deeper_folders_seen control_folders control_mismatch clients_judged clients_listing_nothing "
     "unplaced bad_items"
 ).split()
@@ -80,6 +80,9 @@ class _Stop(Exception):
 
 class _Refused(Exception):
     """Drive refused this query for good (not a rate limit, not a server fault)."""
+
+    def __init__(self, got: list[dict[str, Any]] | None = None) -> None:
+        self.got = got or []  # the good items of the pages received before the refusal
 
 
 class _ThreadFilter(logging.Filter):
@@ -110,6 +113,8 @@ class _Walker:
         self.dirs: set[str] = set()  # every folder item returned, placed or not
         self.read_set: set[str] = set()  # folders with an accepted reading
         self.grouped: set[str] = set()  # their last good reading was inside a group
+        self.placed: set[str] = set()  # folders in which the walk placed at least one item
+        self.orphans: dict[str, Any] = {}  # items of a refused reading: they must turn up again
         self.listed: set[int] = set()  # clients with at least one item in a folder of theirs
         self.unread: set[str] = set()
         self.children: dict[str, int] = {}
@@ -161,23 +166,41 @@ class _Walker:
 
     def _list(self, ids: list[str]) -> tuple[list[dict[str, Any]], int, int]:
         """One reading, judged by nobody: good items, items not believed, flagged pages."""
-        q, out, bad, flagged, token = _query(ids), [], 0, 0, None
+        q, out, bad, flagged, token, tokens = _query(ids), [], 0, 0, None, set()
         while True:  # an empty page may still carry a next token
-            page = self._page(q, token)
-            good, odd = self._sane(page.get("files"))
+            try:
+                page = self._page(q, token)
+            except _Refused:
+                raise _Refused(out) from None
+            ok = isinstance(page, dict)
+            files = page.get("files", ()) if ok else None
+            if not isinstance(files, list):  # {} or null or no dict: an empty answer is a list
+                files, bad = (
+                    [],
+                    bad
+                    + (
+                        not (
+                            ok
+                            and "files" not in page
+                            and isinstance(page.get("incompleteSearch"), bool)
+                        )
+                    ),
+                )
+            good, odd = self._sane(files)
             out, bad = out + good, bad + odd
-            flagged += page.get("incompleteSearch") is True
-            token = page.get("nextPageToken")
+            flagged += ok and page.get("incompleteSearch") is True
+            token = page.get("nextPageToken") if ok else None
             if not token:
                 return out, bad, flagged
+            if token in tokens:  # a token that comes back would pile items up until the limit
+                raise _Stop("drive_error")
+            tokens.add(token)
 
     @staticmethod
     def _sane(raw: Any) -> tuple[list[dict[str, Any]], int]:
         """Items Drive can be believed to have returned, and the number of the others."""
-        if raw is not None and not isinstance(raw, list):
-            return [], 1
         good = []
-        for f in raw or []:
+        for f in raw:
             par = f.get("parents") if isinstance(f, dict) else 0
             ok = isinstance(f, dict) and isinstance(f.get("mimeType"), str)
             ok = ok and isinstance(f.get("id"), str) and _ID.fullmatch(f["id"]) is not None
@@ -186,7 +209,7 @@ class _Walker:
             )
             if ok:
                 good.append(f)
-        return good, len(raw or []) - len(good)
+        return good, len(raw) - len(good)
 
     def _judge(
         self, asked: list[str], reading: tuple[list[dict[str, Any]], int, int]
@@ -210,7 +233,8 @@ class _Walker:
             return
         try:
             reading = self._list(ids)
-        except _Refused:  # a refused batch is halved and read again; one folder takes the blame
+        except _Refused as refused:  # halved and read again; one folder takes the blame
+            self.orphans.update({f["id"]: f for f in refused.got})
             if len(ids) > 1:
                 self._halves(ids)
             else:
@@ -232,25 +256,32 @@ class _Walker:
         return made is None or made < self.start
 
     def control(self) -> None:
-        """Ask alone a sample of the folders last read inside a group; compare with the walk."""
+        """Ask alone a sample of the folders last read inside a group; compare both ways.
+
+        An item the walk never saw is a mismatch, and so is an answer with no item in a folder where
+        the walk placed one (a file that goes away during the walk can trip it: the next run clears it).
+        """
         pool = sorted(self.grouped)
         chosen = self.rng.sample(pool, min(CONTROL, len(pool)))
         self.control_want = len(chosen)
         for folder in chosen:
             try:
                 reading = self._list([folder])
-            except _Refused:  # listed in a group, refused alone: they disagree
+            except _Refused as refused:  # listed in a group, refused alone: they disagree
+                self.orphans.update({f["id"]: f for f in refused.got})
                 self.control_bad += 1
                 continue
             files = self._judge([folder], reading)
             self.control_done += 1
             self.control_bad += sum(self._unseen(f) for f in files)
+            self.control_bad += not files and folder in self.placed  # and the other way round
 
     def _merge(self, files: list[dict[str, Any]], asked: list[str]) -> None:
         for f in files:
             fid, mime, created = f.get("id"), str(f.get("mimeType")), f.get("createdTime")
             hits = [p for p in f.get("parents") or [] if p in asked]
             self.listed.update(self.scope[p] for p in hits)
+            self.placed.update(hits)
             if mime == FOLDER:
                 self.dirs.add(fid)
                 if hits and fid not in self.known and fid not in self.scope:
@@ -273,6 +304,7 @@ class _Walker:
         for i in range(0, len(kids), BATCH):
             self.read(kids[i : i + BATCH])
         self.control()
+        self.control_bad += sum(self._unseen(f) for f in self.orphans.values())
 
 
 def census_walk(
@@ -352,6 +384,10 @@ def summarize(
     out.update(oldest_created_at=oldest.date().isoformat() if oldest else None)
     out.update(missing_google_native=sum(1 for r in missing.values() if r[1]))
     out.update(folders_read=len(w.read_set), folders_not_read=not_read)
+    out.update(
+        folders_without_one_owner=plan["no_owner"],
+        folders_listing_nothing=len(w.read_set - w.placed),
+    )
     out.update(folders_not_live=plan["not_live"], folders_of_companies=plan["company"])
     out.update(
         control_folders=w.control_done,
@@ -445,6 +481,7 @@ _PLAN_SQL = (
     "SELECT DISTINCT client_id FROM documents WHERE storage_type = 'google_drive'"
     " AND deleted_at IS NULL AND client_id IS NOT NULL",
 )
+_ROOTS = ("google_drive_folder_id", "drive_folder_id")
 _UPSERT = """INSERT INTO system_settings (key, value, updated_at) VALUES ($1, $2, $3)
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at"""
 
@@ -457,19 +494,30 @@ async def load_plan(conn: Any) -> dict[str, Any]:
         c[k] for c in comps for k in ("google_drive_folder_id", "tax_dept_folder_id") if c[k]
     }
     known = {s["subfolder_id"] for s in subs} | company
-    known |= {c[k] for c in clients for k in ("google_drive_folder_id", "drive_folder_id") if c[k]}
+    known |= {c[k] for c in clients for k in _ROOTS if c[k]}
     scope: dict[str, int] = {f: cid for f, (cid, _name) in folder_map.items()}
     scope |= dict(roots)
     for folder in company:  # a company folder is known, never read, even if a client has it too
         scope.pop(folder, None)
     judge = {r["client_id"] for r in with_docs} & set(scope.values())  # clients with a reference
-    not_live = len(known - company - scope.keys())
+    live = {  # the same notion of live as ownership_maps
+        c["id"]
+        for c in clients
+        if c["deleted_at"] is None
+        and c.get("status") != "archived"
+        and (c["client_type"] or "individual") in ("individual", "company")
+    }
+    tied = {c[k] for c in clients if c["id"] in live for k in _ROOTS if c[k]}
+    tied |= {x["subfolder_id"] for x in subs if x["client_id"] in live}
+    no_owner = tied - scope.keys() - company  # a live client's, but with no one clear owner
+    not_live = len(known - company - scope.keys() - no_owner)
     return {
         "scope": scope,
         "known": known,
         "order": sorted(scope),
         "with_docs": judge,
         "not_live": not_live,
+        "no_owner": len(no_owner),
         "company": len(company),
     }
 

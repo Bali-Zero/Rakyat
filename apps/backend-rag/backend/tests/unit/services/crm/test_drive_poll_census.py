@@ -86,7 +86,7 @@ def plan_for(scope: dict[str, int], docs: set[int] | None = None, known: set[str
     """``docs``: the clients with a live Drive document (default: all, as in production)."""
     return {"scope": scope, "known": known or set(scope), "order": sorted(scope),
             "with_docs": set(scope.values()) if docs is None else docs,
-            "not_live": 0, "company": 0}  # fmt: skip
+            "not_live": 0, "no_owner": 0, "company": 0}  # fmt: skip
 
 
 def walk(feed: Feed, plan: dict[str, Any], stop: threading.Event | None = None, waits=None, **kw):
@@ -351,6 +351,7 @@ class Conn:
         self.dead_after_fail = False  # and then the link is gone
         self.failed = False
         self.stamps: list[Any] = []
+        self.registered = {fid("file", 1)}  # the ids the CRM knows: answers are a real set
         self.depth, self.depths = 0, []  # (key, value, transaction depth) of each write
 
     def _check(self) -> None:
@@ -376,7 +377,7 @@ class Conn:
                      "client_type": "individual", "deleted_at": None, "status": "active"}]  # fmt: skip
         if "FROM companies" in sql:
             return []
-        return [{"file_id": fid("file", 1)}]
+        return [{"file_id": i} for i in args[0] if i in self.registered]
 
     async def fetchrow(self, *args: Any) -> dict[str, Any]:
         return {"now": NOW, "value": None}
@@ -863,8 +864,11 @@ class Rng(random.Random):
     def __init__(self, seed: int = 1, pick: list[str] | None = None) -> None:
         super().__init__(seed)
         self.pick, self.chosen = pick, []
+        self.feed: Any = None
+        self.mark = 0
 
     def sample(self, population, k, **kw):  # type: ignore[no-untyped-def]
+        self.mark = len(self.feed.calls) if self.feed else 0
         self.chosen = list(self.pick) if self.pick is not None else super().sample(population, k)
         return self.chosen
 
@@ -1244,35 +1248,72 @@ def test_property_complete_means_the_truth_or_a_hole_outside_the_sample(defect, 
 
 KINDS = (
     "drop_id empty_id id_type drop_parents foreign_parents parents_type drop_mime not_dict "
-    "files_not_list flag remove dup drop_created empty_second_page"
+    "files_not_list flag remove dup drop_created empty_second_page files_missing files_null "
+    "page_not_dict refuse_page2"
 ).split()
 PLACES = ("group", "half", "single", "second", "control")
+NO_ITEM = (
+    "files_not_list",
+    "flag",
+    "empty_second_page",
+    "files_missing",
+    "files_null",
+    "page_not_dict",
+)
+HARMLESS = ("remove", "dup", "drop_created", "empty_second_page", "refuse_page2")
+PARENT = ("drop_parents", "foreign_parents")
 
 
 class Fuzzy(Drive):
-    """An honest Drive that damages the response number ``target`` in the way ``kind``."""
+    """An honest Drive that damages the responses numbered in ``plan`` (first one: ``target``)."""
 
-    def __init__(self, folders, target: int, kind: str, pick: int = 0, others=(), **kw) -> None:  # type: ignore[no-untyped-def]
+    def __init__(
+        self, folders, target: int, kind: str, pick: int = 0, others=(), also=(), **kw
+    ) -> None:  # type: ignore[no-untyped-def]
         super().__init__(folders, **kw)
-        self.target, self.kind, self.pick, self.others = target, kind, pick, list(others)
-        self.hit: dict[str, Any] | None = None
-        self.sizes: list[int] = []
+        self.plan = {target: (kind, pick), **{t: (k, p) for t, k, p in also}}
+        self.others, self.sizes, self.tokens = list(others), [], []
+        self.hits: list[dict[str, Any]] = []
+        self.rid, self.believed, self.refused_rids = -1, {}, set()
+        self.returned: set[str] = set()  # every file id the double ever delivered with a valid id
 
-    def answer(self, kw: dict[str, Any]) -> dict[str, Any]:
-        if kw.get("pageToken") == "second":
-            return {"files": []}
-        page, n = super().answer(kw), len(self.calls) - 1
+    @property
+    def hit(self) -> dict[str, Any] | None:
+        return self.hits[0] if self.hits else None
+
+    def answer(self, kw: dict[str, Any]) -> Any:
+        token, n = kw.get("pageToken"), len(self.calls) - 1
+        self.tokens.append(token)
+        self.rid += not token
+        ids = re.findall(r"'([^']+)' in parents", kw["q"])
+        page: Any = {"files": []} if token == "second" else super().answer(kw)
         self.sizes.append(len(page["files"]))
-        if n != self.target:
-            return page
-        ids, items, kind = re.findall(r"'([^']+)' in parents", kw["q"]), page["files"], self.kind
-        it = items[self.pick % len(items)] if items else {}
-        self.hit = {
-            "ids": ids,
-            "parent": (it.get("parents") or [None])[0],
-            "item": dict(it),
-            "page": page,
-        }
+        if n in self.plan:
+            page = self._damage(page, ids, n, *self.plan[n])
+        files = page.get("files") if isinstance(page, dict) else None
+        for f in files if isinstance(files, list) else []:
+            if (
+                isinstance(f, dict)
+                and isinstance(f.get("id"), str)
+                and f["id"]
+                and isinstance(f.get("mimeType"), str)
+            ):
+                self.returned.add(f["id"]) if f["mimeType"] != dc.FOLDER else None
+            self.believed[self.rid] = self.believed.get(self.rid, 0) + _believed(f)
+        return page
+
+    def _damage(self, page: Any, ids: list[str], n: int, kind: str, pick: int) -> Any:
+        items = page["files"]
+        if (kind not in NO_ITEM and kind != "refuse_page2" and not items) or (
+            kind == "refuse_page2" and not self.tokens[-1]
+        ):
+            return page  # the flow moved after an earlier damage: nothing here to hit
+        it = items[pick % len(items)] if items else {}
+        self.hits.append({"n": n, "kind": kind, "ids": ids, "rid": self.rid, "item": dict(it),
+                          "parent": (it.get("parents") or [None])[0]})  # fmt: skip
+        if kind == "refuse_page2":
+            self.refused_rids.add(self.rid)
+            raise http_error(400)
         outside = [o for o in self.others if o not in ids]
         edit = {"drop_id": lambda: it.pop("id"), "empty_id": lambda: it.update(id=""),
                 "id_type": lambda: it.update(id=5), "drop_parents": lambda: it.pop("parents"),
@@ -1282,9 +1323,15 @@ class Fuzzy(Drive):
         if kind in edit:
             edit[kind]()
         elif kind == "not_dict":
-            items[self.pick % len(items)] = "junk"
+            items[pick % len(items)] = "junk"
         elif kind == "files_not_list":
             page["files"] = "oops"
+        elif kind == "files_missing":
+            page.pop("files")
+        elif kind == "files_null":
+            page["files"] = None
+        elif kind == "page_not_dict":
+            return "junk"
         elif kind == "flag":
             page["incompleteSearch"] = True
         elif kind == "remove":
@@ -1292,7 +1339,7 @@ class Fuzzy(Drive):
         elif kind == "dup":
             items.append(dict(it))
         elif kind == "empty_second_page":
-            page["nextPageToken"] = "second"
+            page.setdefault("nextPageToken", "second")  # never cut a real chain short
         return page
 
 
@@ -1305,14 +1352,14 @@ def _believed(f: Any) -> bool:
 
 
 def _fuzz_world(rng: random.Random):
-    n, share = rng.randint(25, 60), rng.choice((0.2, 0.6, 0.92))
+    n, share = rng.choice((rng.randint(25, 50), 21, 41)), rng.choice((0.2, 0.6, 0.92))
     scope = {fid("f", i): i // 2 + 1 for i in range(n)}
     data: dict[str, list[dict[str, Any]]] = {}
     for i, f in enumerate(scope):
         kids = [fid("kid", i)] if rng.random() < 0.3 else []
         data[f] = [{"id": k, "mimeType": dc.FOLDER, "parents": [f], "createdTime": "2029-01-01T00:00:00Z"} for k in kids]  # fmt: skip
         for where in [f, *kids]:
-            for k in range(rng.randint(1, 2) if rng.random() > share else 0):
+            for k in range(rng.randint(1, 3) if rng.random() > share else 0):
                 data.setdefault(where, []).append(
                     item(i * 10 + k + (500 if where != f else 0), where)
                 )
@@ -1320,10 +1367,10 @@ def _fuzz_world(rng: random.Random):
     return scope, data, truth
 
 
-def _places(calls: list[list[str]], controls: int) -> list[str]:
+def _places(calls: list[list[str]], control_from: int) -> list[str]:
     out: list[str] = []
     for i, ids in enumerate(calls):
-        if i >= len(calls) - controls:
+        if i >= control_from:
             out.append("control")
         elif any(x.startswith("kid") for x in ids):
             out.append("second")
@@ -1338,57 +1385,85 @@ def _places(calls: list[list[str]], controls: int) -> list[str]:
 
 def _run(drive: Drive, scope, seed: int):
     spy, plan = Rng(seed), plan_for(scope)
+    spy.feed = drive  # the sample is drawn when the control starts: the mark of its first call
     obs = walk(drive, plan, rng=spy)
     return dc.summarize(obs, plan, set(), None, NOW), obs["walker"], spy
 
 
-NO_ITEM = ("files_not_list", "flag", "empty_second_page")  # damages that need no item to hit
-HARMLESS = ("remove", "dup", "drop_created", "empty_second_page")
+def _fits(kind: str, probe: Fuzzy) -> list[int]:
+    ok = range(len(probe.sizes))
+    if kind == "refuse_page2":
+        return [i for i in ok if probe.tokens[i]]
+    return [i for i in ok if kind in NO_ITEM or probe.sizes[i]]
 
 
-def test_fuzz_one_damaged_response_never_gives_a_complete_run_with_a_hole_nobody_declared():
+def test_fuzz_damaged_responses_never_give_a_complete_run_with_a_hole_nobody_declared():
     table = {k: dict.fromkeys(PLACES, 0) for k in KINDS}
-    for seed in range(160):
+    for seed in range(120):
         rng = random.Random(seed)
         scope, data, truth = _fuzz_world(rng)
         k = rng.randint(1, 8)  # odd seeds: the known defect, groups above k answered empty
         honest: dict[str, Any] = {"empty_when": lambda ids, k=k: len(ids) > k} if seed % 2 else {}
-        probe = Fuzzy(data, -1, "flag", **honest)  # honest: records the size of every answer
-        clean = _run(probe, scope, seed)[0]
+        honest["page"] = rng.choice((1000, 3, 1))  # one to three pages, or more, per reading
+        probe = Fuzzy(data, -1, "flag", **honest)  # honest: records the shape of every answer
+        clean, _, spy0 = _run(probe, scope, seed)
         calls = [re.findall(r"'([^']+)' in parents", c["q"]) for c in probe.calls]
-        places = _places(calls, clean["control_folders"])
+        places = _places(calls, spy0.mark)
         for ki, kind in enumerate(KINDS):
-            fits = [i for i in range(len(calls)) if kind in NO_ITEM or probe.sizes[i]]
+            fits = _fits(kind, probe)
+            if not fits:  # e.g. no second page in this world
+                continue
             want = [i for i in fits if places[i] == PLACES[(seed + ki) % len(PLACES)]]
-            target = rng.choice(want or fits)
-            feed = Fuzzy(data, target, kind, pick=rng.randint(0, 9), others=list(scope), **honest)
+            first = rng.choice(want or fits)
+            kind2 = rng.choice(KINDS)
+            fits2 = _fits(kind2, probe) or fits
+            second = [(rng.choice(fits2), kind2, rng.randint(0, 9))] if rng.random() < 0.5 else []
+            also = [d for d in second if d[0] != first]
+            feed = Fuzzy(data, first, kind, rng.randint(0, 9), list(scope), also, **honest)
             result, walker, spy = _run(feed, scope, seed)
-            hit, tag = feed.hit, (seed, kind, places[target])
-            assert hit is not None, tag
-            table[kind][places[target]] += 1
-            page = hit["page"]["files"]
-            if len(hit["ids"]) > 1 and not any(
-                _believed(f) for f in page if isinstance(page, list)
-            ):
-                skip = {"requests", "control_folders"}  # thrown away: no trace in the final row
-                assert {k: v for k, v in result.items() if k not in skip} == {
-                    k: v for k, v in clean.items() if k not in skip
+            assert feed.hits, (seed, kind)
+            tag = (seed, kind, [h["kind"] for h in feed.hits])
+            lead = min(feed.hits, key=lambda h: h["n"])
+            table[lead["kind"]][places[lead["n"]]] += 1
+            live = [h for h in feed.hits if h["rid"] not in feed.refused_rids]
+            thrown = {id(h) for h in live if len(h["ids"]) > 1 and not feed.believed.get(h["rid"])}
+            if len(feed.hits) == 1 and thrown:  # nothing of it may be left behind
+                skip = {"requests", "control_folders"}
+                assert {a: v for a, v in result.items() if a not in skip} == {
+                    a: v for a, v in clean.items() if a not in skip
                 }, tag
-            elif result["enumeration"] == "complete":
-                lost = truth - set(walker.files)
-                if lost:  # declared: an item removed from a reading nobody asks again
-                    assert kind == "remove", tag
-                    assert places[target] == "single" or hit["parent"] not in spy.chosen, tag
-                if (
-                    kind in ("drop_parents", "foreign_parents")
-                    and hit["item"]["mimeType"] != dc.FOLDER
-                ):
-                    assert result["unplaced"] >= 1 and not lost, tag
+            if result["enumeration"] != "complete":
+                continue
+            seen = set(walker.files)
+            assert not feed.returned - seen, ("an item the double returned is missing", tag)
+            lost = truth - seen
+            if lost:  # declared: an item removed from a reading nobody asks again
+                gone = [h for h in feed.hits if h["kind"] == "remove"]
+                assert any(
+                    places[h["n"]] in ("single", "control") or h["parent"] not in spy.chosen
+                    for h in gone
+                ), ("lost without a declared removal", tag)
+            for h in live:
+                if id(h) in thrown or h["kind"] in HARMLESS:
+                    continue
+                if h["kind"] in PARENT and h["item"].get("mimeType") != dc.FOLDER:
+                    assert result["unplaced"] >= 1, tag
                 else:
-                    assert kind in HARMLESS, ("complete with damage nobody declared", tag)
-    assert sum(sum(v.values()) for v in table.values()) >= 2000
-    print("FUZZ_TABLE", table)  # noqa: T201
-    assert [(k, p) for k, v in table.items() for p, n in v.items() if n == 0] == []
+                    raise AssertionError(
+                        (
+                            "complete with damage nobody declared",
+                            tag,
+                            [(x["n"], x["rid"], len(x["ids"]), places[x["n"]]) for x in feed.hits],
+                            feed.refused_rids,
+                            feed.believed.get(h["rid"]),
+                            result["reason"],
+                            result["bad_items"],
+                        )
+                    )
+    total = sum(sum(v.values()) for v in table.values())
+    assert (
+        total >= 2000 and [(k, p) for k, v in table.items() for p, n in v.items() if n == 0] == []
+    )
 
 
 def test_a_folder_without_parents_seen_only_by_the_control_leaves_a_trace():
@@ -1424,3 +1499,129 @@ def test_a_file_with_two_parents_one_asked_and_one_not_is_placed():
         Drive({a: [{**item(1, a), "parents": ["elsewhere-0001", b]}]}), plan_for({a: 1, b: 2})
     )
     assert lone["unplaced"] == 1  # not placed in the folder that was asked: the other one is not it
+
+
+def test_an_answer_without_files_is_not_an_empty_folder():
+    f = fid("folder", 1)
+    for page in ({}, {"files": None}, "junk", {"incompleteSearch": "yes"}):
+
+        class Odd(Feed):
+            def answer(self, kw, page=page):
+                return page
+
+        r = row(Odd({}), plan_for({f: 1}))
+        assert (r["reason"], r["bad_items"]) == ("bad_item", 1), page
+
+    class Quiet(Feed):
+        def answer(self, kw):
+            return {"incompleteSearch": False}  # no files, but a flag that says it answered
+
+    assert row(Quiet({}), plan_for({f: 1}))["bad_items"] == 0
+
+
+def test_a_next_token_that_comes_back_stops_the_reading_at_once():
+    class Loop(Feed):
+        def answer(self, kw):
+            return {"files": [item(len(self.calls), fid("folder", 1))], "nextPageToken": "again"}
+
+    feed = Loop({})
+    far = lambda: 0 if len(feed.calls) < 50 else dc.THREAD_SECONDS + 1  # noqa: E731
+    out = walk(feed, plan_for({fid("folder", 1): 1}), clock=far)  # bounded, if the guard fails
+    assert out["reason"] == "drive_error" and len(feed.calls) == 2
+
+
+def test_the_control_compares_both_ways_an_empty_answer_where_the_walk_placed_an_item():
+    scope = folders(30)
+    data = full(scope)
+    first = sorted(scope)[0]
+    probe = Fuzzy(data, -1, "flag")
+    clean = _run(probe, scope, 1)[0]
+    target = len(probe.calls) - clean["control_folders"]  # the first control reading
+    feed = Fuzzy(data, target, "remove")  # the control's one item is gone
+    plan = plan_for(scope)
+    r = dc.summarize(walk(feed, plan, rng=Rng(pick=[first])), plan, set(), None, NOW)
+    assert (r["reason"], r["control_mismatch"]) == ("group_mismatch", 1)
+
+
+def test_the_good_items_of_a_refused_reading_must_turn_up_again():
+    scope = folders(4)
+    a, b, c, d = sorted(scope)
+
+    class Halved(Drive):  # the group of four is refused at page two; the halves forget a
+        def answer(self, kw):
+            page = super().answer(kw)
+            if len(re.findall("in parents", kw["q"])) == 2:
+                page["files"] = [f for f in page["files"] if f["parents"] != [a]]
+            return page
+
+    feed = Halved(full(scope), page=2)
+    feed.fail = lambda ids, token: (_ for _ in ()).throw(http_error(400)) if token and len(ids) == 4 else None  # fmt: skip
+    plan = plan_for(scope)
+
+    class Unrotated(Rng):
+        def randrange(self, *a, **k):  # type: ignore[no-untyped-def]
+            return 0
+
+    out = walk(feed, plan, rng=Unrotated(pick=[c]))  # the control does not ask for a
+    r = dc.summarize(out, plan, set(), None, NOW)
+    assert (r["enumeration"], r["reason"]) == ("incomplete", "group_mismatch")
+    assert r["control_mismatch"] == 1 and r["files_observed"] == 3
+
+
+def test_folders_listing_nothing_is_a_number_and_not_a_veto():
+    scope = folders(40)
+    data = full(scope)
+    for f in sorted(scope)[:3]:
+        data[f] = []
+    r = row(Drive(data), plan_for(scope))
+    assert (r["folders_listing_nothing"], r["enumeration"]) == (3, "complete")
+
+
+def test_a_flag_or_a_bad_item_on_page_one_of_a_two_page_folder_is_not_lost():
+    f = fid("folder", 1)
+    data = {f: [item(1, f), item(2, f)]}
+    for kind, reason in (("drop_id", "bad_item"), ("flag", "incomplete_search")):
+        r = row(Fuzzy(data, 0, kind, page=1), plan_for({f: 1}))
+        assert r["reason"] == reason, kind
+
+
+def test_the_words_of_what_the_census_does_not_cover():
+    assert {"folders_without_one_owner", "shortcuts_not_followed"} <= set(dc.SCOPE_OUT)
+    assert dc.read_census(json.dumps(good_row(clients_judged=0))) is None
+
+
+@pytest.mark.asyncio
+async def test_plan_counts_folders_without_one_owner_apart_from_the_not_live_ones():
+    R1, R2, R3, S1, X, D, LEG = (fid(p, 1) for p in ("root1", "root2", "root3", "sub", "two", "dead", "leg"))  # fmt: skip
+
+    class Owners(Conn):
+        async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+            live = {"client_type": "individual", "deleted_at": None, "status": "active"}
+            if "FROM client_drive_subfolders" in sql:
+                return [{"client_id": c, "subfolder_name": "Docs", "subfolder_id": x}
+                        for c, x in ((1, S1), (1, X), (2, X), (3, D))]  # fmt: skip
+            if "FROM clients" in sql:
+                return [{"id": 1, "google_drive_folder_id": R1, "drive_folder_id": LEG, **live},
+                        {"id": 2, "google_drive_folder_id": R2, "drive_folder_id": None, **live},
+                        {"id": 3, "google_drive_folder_id": R3, "drive_folder_id": None,
+                         **{**live, "deleted_at": NOW}}]  # fmt: skip
+            return await super().fetch(sql, *args)
+
+    plan = await dc.load_plan(Owners())
+    assert set(plan["scope"]) == {R1, R2, S1}
+    assert plan["no_owner"] == 2  # the folder of two owners, and the legacy root not read
+    assert plan["not_live"] == 2  # the deleted client's root and subfolder
+    assert LEG in plan["known"]
+
+
+@pytest.mark.asyncio
+async def test_more_than_five_thousand_files_are_compared_in_several_batches():
+    ids = [fid("file", n) for n in range(12000)]
+    left = {ids[0], ids[4999], ids[5000], ids[11999]}
+    conn = Conn()
+    conn.registered = set(ids) - left
+    data = {fid("folder", 1): [item(n, fid("folder", 1)) for n in range(6000)],
+            fid("root", 1): [item(n, fid("root", 1)) for n in range(6000, 12000)]}  # fmt: skip
+    assert await census_with(conn, Feed(data)).measure() == "saved"
+    last = json.loads(next(v for k, v in conn.writes if k == dc.LAST_KEY))
+    assert (last["files_observed"], last["missing_observed"]) == (12000, 4)
