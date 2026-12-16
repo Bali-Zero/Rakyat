@@ -33,6 +33,21 @@ def permanent_forbidden_reason(exc: HttpError) -> str | None:
     return None
 
 
+def drive_error_text(exc: BaseException) -> str:
+    """Render an HttpError as status and structured reason, without its request URL or message."""
+    if not isinstance(exc, HttpError):
+        return str(exc)
+    reason = "unknown reason"
+    try:
+        errors = json.loads(exc.content.decode("utf-8"))["error"]["errors"]
+        reasons = {entry["reason"] for entry in errors if entry["reason"]}
+        if reasons:
+            reason = ", ".join(sorted(reasons))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return f"Drive error {exc.resp.status} ({reason})"
+
+
 def ownership_maps(subfolders: list, clients: list) -> tuple[dict, dict]:
     """Keep historical references when detecting ambiguity; never choose a survivor."""
     owners: dict[str, set] = defaultdict(set)

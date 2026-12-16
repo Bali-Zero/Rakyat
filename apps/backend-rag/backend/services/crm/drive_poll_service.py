@@ -30,6 +30,7 @@ from backend.services.crm.drive_poll_forbidden import (
     record_forbidden_file,
 )
 from backend.services.crm.drive_poll_ownership import (
+    drive_error_text,
     is_billing_file,
     ownership_maps,
     permanent_forbidden_reason,
@@ -108,7 +109,7 @@ class DriveCircuitBreaker:
         except Exception as e:
             self.record_failure()
             if self._state == "open" and on_open:
-                on_open(str(e))
+                on_open(drive_error_text(e))
             raise
 
 
@@ -302,11 +303,18 @@ async def poll_drive_changes(
             return {"status": "circuit_open", "processed": 0}
         return result
     except (HttpError, asyncpg.PostgresError, OSError) as e:
-        logger.warning("Drive poll failed with known error: %s", e)
-        return {"status": "error", "error": str(e)}
+        logger.warning("Drive poll failed with known error: %s", drive_error_text(e))
+        return {"status": "error", "error": drive_error_text(e)}
     except Exception as e:
-        logger.exception("Drive poll failed with unexpected error")
-        return {"status": "error", "error": str(e)}
+        if isinstance(e, HttpError):
+            logger.error(
+                "Drive poll failed with unexpected error: %s: %s",
+                type(e).__name__,
+                drive_error_text(e),
+            )
+        else:
+            logger.exception("Drive poll failed with unexpected error")
+        return {"status": "error", "error": drive_error_text(e)}
 
 
 async def _revalidate_or_record_forbidden(
@@ -616,17 +624,35 @@ async def _do_poll_drive_changes(
                 except HttpError as e:
                     if e.resp.status != 404 and permanent_forbidden_reason(e) is None:
                         raise
-                    logger.debug("Drive poll: could not resolve parent %s: %s", parent_id, e)
+                    logger.debug(
+                        "Drive poll: could not resolve parent %s: %s",
+                        parent_id,
+                        drive_error_text(e),
+                    )
                     skipped += 1
                     continue
                 except asyncpg.PostgresError:
                     raise
                 except KeyError as e:
-                    logger.debug("Drive poll: could not resolve parent %s: %s", parent_id, e)
+                    logger.debug(
+                        "Drive poll: could not resolve parent %s: %s",
+                        parent_id,
+                        drive_error_text(e),
+                    )
                     skipped += 1
                     continue
-                except Exception:
-                    logger.exception("Drive poll: unexpected error resolving parent %s", parent_id)
+                except Exception as e:
+                    if isinstance(e, HttpError):
+                        logger.error(
+                            "Drive poll: unexpected error resolving parent %s: %s: %s",
+                            parent_id,
+                            type(e).__name__,
+                            drive_error_text(e),
+                        )
+                    else:
+                        logger.exception(
+                            "Drive poll: unexpected error resolving parent %s", parent_id
+                        )
                     skipped += 1
                     continue
 
@@ -670,9 +696,19 @@ async def _do_poll_drive_changes(
                             skipped += 1
                             continue
             except (HttpError, asyncpg.PostgresError, OSError) as e:
-                logger.debug("Could not compute content hash for %s: %s", file_name, e)
-            except Exception:
-                logger.exception("Unexpected error computing content hash for %s", file_name)
+                logger.debug(
+                    "Could not compute content hash for %s: %s", file_name, drive_error_text(e)
+                )
+            except Exception as e:
+                if isinstance(e, HttpError):
+                    logger.error(
+                        "Unexpected error computing content hash for %s: %s: %s",
+                        file_name,
+                        type(e).__name__,
+                        drive_error_text(e),
+                    )
+                else:
+                    logger.exception("Unexpected error computing content hash for %s", file_name)
 
             logger.info(
                 "Drive poll: new file '%s' in %s for client %s",
@@ -780,9 +816,21 @@ async def _do_poll_drive_changes(
                 )
                 ocr_dispatched += 1
             except (HttpError, asyncpg.PostgresError, OSError) as e:
-                logger.warning("Drive poll: OCR dispatch failed for %s: %s", file_name, e)
-            except Exception:
-                logger.exception("Drive poll: OCR dispatch failed unexpectedly for %s", file_name)
+                logger.warning(
+                    "Drive poll: OCR dispatch failed for %s: %s", file_name, drive_error_text(e)
+                )
+            except Exception as e:
+                if isinstance(e, HttpError):
+                    logger.error(
+                        "Drive poll: OCR dispatch failed unexpectedly for %s: %s: %s",
+                        file_name,
+                        type(e).__name__,
+                        drive_error_text(e),
+                    )
+                else:
+                    logger.exception(
+                        "Drive poll: OCR dispatch failed unexpectedly for %s", file_name
+                    )
 
         # 5. Save new page token
         async with db_pool.acquire() as conn:
@@ -820,10 +868,17 @@ async def _do_poll_drive_changes(
         }
 
     except (HttpError, asyncpg.PostgresError, OSError, KeyError) as e:
-        logger.warning("Drive poll failed: %s", e)
+        logger.warning("Drive poll failed: %s", drive_error_text(e))
         raise  # ri-lancia per permettere al circuit breaker di contare i failures
-    except Exception:
-        logger.exception("Drive poll failed with unexpected error")
+    except Exception as e:
+        if isinstance(e, HttpError):
+            logger.error(
+                "Drive poll failed with unexpected error: %s: %s",
+                type(e).__name__,
+                drive_error_text(e),
+            )
+        else:
+            logger.exception("Drive poll failed with unexpected error")
         raise  # ri-lancia per permettere al circuit breaker di contare i failures
     finally:
         if db_pool and lock_conn is not None:

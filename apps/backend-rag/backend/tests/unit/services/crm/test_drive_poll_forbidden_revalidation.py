@@ -1,6 +1,7 @@
 """be-crm-h38: only a permanent 403 refusal (by structured Drive reason) is skipped."""
 
 import json
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -784,3 +785,129 @@ async def test_poll_forgets_listed_file_once_registered():
     state = json.loads(stored["drive_poll_forbidden_files"])
     assert [e["file_id"] for e in state["files"]] == ["zz-file-other"]
     assert state["dropped"] == 2
+
+
+def _uri_http_error(status: int, body: bytes) -> HttpError:
+    return HttpError(
+        Response({"status": str(status)}),
+        body,
+        uri="https://www.googleapis.com/drive/v3/files/zz-secret-folder",
+    )
+
+
+async def _run_public_poll(
+    pool: MagicMock, drive: MagicMock, breaker: Any
+) -> tuple[dict[str, Any], MagicMock]:
+    from backend.services.crm import drive_poll_service
+
+    alert = MagicMock()
+    with (
+        patch(
+            "backend.services.crm.drive_poll_service.asyncpg.create_pool",
+            AsyncMock(return_value=pool),
+        ),
+        patch(
+            "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
+            return_value=drive,
+        ),
+        patch("backend.services.crm.drive_poll_service._enqueue_guardian_client", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.invalidate_crm_stats", AsyncMock()),
+        patch.object(drive_poll_service, "_drive_circuit_breaker", breaker),
+        patch.object(drive_poll_service, "_send_telegram_alert", alert),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/ownership"}),
+    ):
+        result = await drive_poll_service.poll_drive_changes(
+            inline_ocr=False, acquire_advisory_lock=False
+        )
+    return result, alert
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "site,status,reason",
+    [
+        ("folder_metadata", 503, "backendError"),
+        ("folder_metadata", 403, "rateLimitExceeded"),
+        ("revalidation_root", 503, "backendError"),
+        ("revalidation_root", 403, "rateLimitExceeded"),
+        ("revalidation_ancestor", 503, "backendError"),
+        ("revalidation_ancestor", 403, "rateLimitExceeded"),
+        ("content_hash", 503, "backendError"),
+        ("content_hash", 403, "rateLimitExceeded"),
+        ("list_changes", 503, "backendError"),
+        ("list_changes", 403, "rateLimitExceeded"),
+        ("folder_metadata", 404, "notFound"),
+        ("revalidation_root", 403, "forbidden"),
+    ],
+)
+async def test_poll_drive_error_logs_and_result_carry_no_drive_id(
+    site: str, status: int, reason: str, caplog: pytest.LogCaptureFixture
+):
+    from backend.services.crm.drive_poll_service import DriveCircuitBreaker
+
+    error = _uri_http_error(status, _reason_body(reason, message="Failed for zz-secret-folder"))
+    if site == "content_hash":
+        errors = {"zz-file-1": [error]}
+        changes = [_poll_change("zz-file-1")]
+    elif site == "list_changes":
+        errors = {}
+        changes = [_poll_change("zz-file-1")]
+    else:
+        errors = _site_errors(site, error)
+        changes = [_poll_change("zz-file-1", parent="zz-nested"), _poll_change("zz-file-2")]
+
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(changes, errors, stored)
+    if site == "list_changes":
+        drive.list_changes_since = AsyncMock(side_effect=error)
+
+    with caplog.at_level(logging.DEBUG):
+        result, alert = await _run_public_poll(pool, drive, DriveCircuitBreaker())
+
+    expected = f"Drive error {status} ({reason})"
+    if status in (503, 403) and reason != "forbidden" and site != "content_hash":
+        assert result == {"status": "error", "error": expected}
+        assert _cursor_writes(conn) == []
+        alert.assert_not_called()
+    elif site == "content_hash":
+        assert result["status"] == "ok"
+        assert result["processed"] == 1
+        assert inserted_files == ["zz-file-1"]
+        alert.assert_not_called()
+    else:
+        assert result["status"] == "ok"
+        assert result["processed"] == 1
+        assert inserted_files == ["zz-file-2"]
+        alert.assert_not_called()
+
+    formatted = [logging.Formatter().format(record) for record in caplog.records]
+    assert formatted
+    assert all("zz-secret-folder" not in line for line in formatted)
+    assert "zz-secret-folder" not in json.dumps(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,reason", [(503, "backendError"), (403, "rateLimitExceeded")])
+async def test_circuit_breaker_open_alert_carries_no_drive_id(
+    status: int, reason: str, caplog: pytest.LogCaptureFixture
+):
+    from backend.services.crm.drive_poll_service import DriveCircuitBreaker
+
+    error = _uri_http_error(status, _reason_body(reason, message="Failed for zz-secret-folder"))
+    conn, pool, drive, _ = _build_poll_mocks([], {}, {})
+    drive.list_changes_since = AsyncMock(side_effect=error)
+    breaker = DriveCircuitBreaker(failure_threshold=3)
+
+    with caplog.at_level(logging.DEBUG):
+        for _ in range(3):
+            result, alert = await _run_public_poll(pool, drive, breaker)
+
+    expected = f"Drive error {status} ({reason})"
+    assert result == {"status": "error", "error": expected}
+    assert breaker.state == "open"
+    alert.assert_called_once()
+    alert_msg = alert.call_args.args[0]
+    assert expected in alert_msg
+    assert "zz-secret-folder" not in alert_msg
+    formatted = [logging.Formatter().format(record) for record in caplog.records]
+    assert all("zz-secret-folder" not in line for line in formatted)
