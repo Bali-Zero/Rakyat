@@ -22,7 +22,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 import asyncpg
+from googleapiclient.errors import HttpError
 
+from backend.services.crm.drive_poll_ownership import drive_error_text
 from backend.services.crm.drive_poll_service import poll_drive_changes
 from backend.workers.crm_kg_maintenance import load_kg_maintenance_config, run_maintenance_loop
 from backend.workers.passport_ocr import run_passport_loop
@@ -179,14 +181,22 @@ async def run_once(config: DrivePollWorkerConfig) -> dict[str, Any]:
             "timeout_seconds": config.timeout_seconds,
         }
     except Exception as exc:
-        logger.exception("Drive poll worker cycle failed")
+        if isinstance(exc, (HttpError, asyncpg.PostgresError)):
+            logger.error(
+                "Drive poll worker cycle failed: %s: %s",
+                type(exc).__name__,
+                drive_error_text(exc),
+            )
+        else:
+            logger.exception("Drive poll worker cycle failed")
+        safe_error = drive_error_text(exc)
         await _record_state(
             pool,
             status="error",
-            error=str(exc),
+            error=safe_error,
             finished_at=_utc_now_iso(),
         )
-        return {"status": "error", "error": str(exc)}
+        return {"status": "error", "error": safe_error}
     finally:
         await pool.close()
 
@@ -268,7 +278,14 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
-        logger.exception("Drive poll worker fatal error: %s", exc)
+        if isinstance(exc, (HttpError, asyncpg.PostgresError)):
+            logger.error(
+                "Drive poll worker fatal error: %s: %s",
+                type(exc).__name__,
+                drive_error_text(exc),
+            )
+        else:
+            logger.exception("Drive poll worker fatal error: %s", exc)
         return 1
 
 

@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from typing import Any
 
+import asyncpg
 from googleapiclient.errors import HttpError
 
 from backend.app.core.config import settings
@@ -19,7 +20,7 @@ _PERMANENT_FORBIDDEN = frozenset(
 )
 
 
-def _permanent_forbidden_reason(exc: HttpError) -> str | None:
+def permanent_forbidden_reason(exc: HttpError) -> str | None:
     """Return the permanent refusal reason from Drive's structured error, or None."""
     if exc.resp.status != 403:
         return None
@@ -31,6 +32,27 @@ def _permanent_forbidden_reason(exc: HttpError) -> str | None:
     if reasons and reasons <= _PERMANENT_FORBIDDEN:
         return sorted(reasons)[0]
     return None
+
+
+def drive_error_text(exc: BaseException) -> str:
+    """Say what went wrong without what must not reach a log or the status route.
+
+    An HttpError prints its request URL, with the file or folder id; a database error can print the
+    failing row, with the file name. Any other error keeps its own text.
+    """
+    if isinstance(exc, asyncpg.PostgresError):
+        return f"Database error {type(exc).__name__}"
+    if not isinstance(exc, HttpError):
+        return str(exc)
+    reason = "unknown reason"
+    try:
+        errors = json.loads(exc.content.decode("utf-8"))["error"]["errors"]
+        reasons = {entry["reason"] for entry in errors if entry["reason"]}
+        if reasons:
+            reason = ", ".join(sorted(reasons))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return f"Drive error {exc.resp.status} ({reason})"
 
 
 def ownership_maps(subfolders: list, clients: list) -> tuple[dict, dict]:
@@ -183,12 +205,14 @@ async def revalidate_poll_owner(
     except HttpError as exc:
         if exc.resp.status == 404:
             return False
-        reason = _permanent_forbidden_reason(exc)
+        reason = permanent_forbidden_reason(exc)
         if reason is not None:
             if refusals is not None:
                 refusals.append(reason)
             return False
         raise
+    except OSError:
+        raise  # some network errors are also a ValueError: they say nothing about the owner
     except (ValueError, KeyError):
         return False
 
