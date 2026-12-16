@@ -405,8 +405,32 @@ def _sanitize_history(history: list[dict[str, str]], query: str) -> list[dict[st
     return sanitized
 
 
+def _price_lines_that_fit(lines: list[str], question: str, room: int) -> list[str]:
+    """The whole lines, in their order, that fit in ``room``; what the client names comes before the rest.
+
+    The evidence gate counts the words of the question that it finds in the text, so the lines that hold one are the
+    last to be left out: first one line for each word of the question, the rarest word first; then the other lines that hold
+    one, again from the rarest; then the list from its start. The question is only compared, never copied.
+    """
+    low = [line.lower() for line in lines]
+    asked = {w.strip(".,!?;:()[]{}\"'") for w in question.lower().split()} - {""}
+    holding = [[i for i, line in enumerate(low) if word in line] for word in sorted(asked)]
+    holding = sorted((found for found in holding if found), key=len)
+    order = [found[0] for found in holding] + [i for found in holding for i in found]
+    kept: set[int] = set()
+    for i in dict.fromkeys([*order, *range(len(lines))]):
+        if len(lines[i]) < room:  # its line break too
+            kept.add(i)
+            room -= len(lines[i]) + 1
+    return [lines[i] for i in sorted(kept)]
+
+
 def _append_pricing_evidence_chunk(
-    chunks: list[dict[str, Any]], pricing_block: dict[str, Any] | None, *, label: str = ""
+    chunks: list[dict[str, Any]],
+    pricing_block: dict[str, Any] | None,
+    *,
+    label: str = "",
+    question: str = "",
 ) -> None:
     """Let the price list COUNT as evidence, not just ride along as payload.
 
@@ -444,7 +468,9 @@ def _append_pricing_evidence_chunk(
 
     PII: only `results` is read. `search_query` — the customer's own raw
     words, which `_sanitize_pricing_block` keeps for the generator and the
-    DLP gate later redacts — is NEVER copied into a chunk.
+    DLP gate later redacts — is NEVER copied into a chunk, and neither is
+    `question`, the words the evidence gate counts: it only decides which
+    lines stay when the text is too long.
     """
     if not pricing_block:
         return
@@ -469,15 +495,12 @@ def _append_pricing_evidence_chunk(
     # the raw block (~6.6k) would be cut mid-JSON. Measured the same lift as the
     # full block on all five probe phrasings. A question over several categories
     # passes `_MAX_CHUNK_CHARS`: whole lines are left out, never half a name or a
-    # name without its price (`pricing_block` still carries every row).
+    # name without its price, and the lines that hold a word of the question are
+    # the first to stay (`pricing_block` still carries every row).
     text = "Bali Zero official price list 2026" + (f"\n{label}" if label else "")
-    left_out = 0
-    for line in lines:
-        if len(text) + 1 + len(line) <= _MAX_CHUNK_CHARS:
-            text += f"\n{line}"
-        else:
-            left_out += 1
-    if left_out:
+    kept = _price_lines_that_fit(lines, question, _MAX_CHUNK_CHARS - len(text))
+    text = "\n".join([text, *kept])
+    if left_out := len(lines) - len(kept):
         logger.info("wa_package_builder: %d price line(s) left out of the evidence text", left_out)
     chunk = {
         "collection": "pricing",
@@ -961,7 +984,7 @@ def seal_evidence(
         # Translate only an exact match using a fixed product label. The
         # English catalogue name alone can miss a localized stage query.
         label = stage_label(history, confirmed_choice) if confirmed_choice and pricing_block else ""
-        _append_pricing_evidence_chunk(chunks, pricing_block, label=label)
+        _append_pricing_evidence_chunk(chunks, pricing_block, label=label, question=user_query)
 
     payload_history = _sanitize_history(history, user_query)
 

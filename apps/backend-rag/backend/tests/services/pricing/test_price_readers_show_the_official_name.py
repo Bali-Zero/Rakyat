@@ -1,8 +1,9 @@
 """The price text that the WhatsApp assistant reads: official names, and no question that stops being answered.
 
-The text used to print the KEY of a row. A key is an identity: it keeps old words ("ERP (Exit Re-entry Permit)" for the
-TSP) and two rows can share one ("Tier 0-50", with and without LKPM). But a client may ask by a word of the key, and the
-evidence gate refuses a question whose words are not in the text. So the properties here run over the WHOLE list.
+The text used to print the KEY of a row as the search returns it: "ERP (Exit Re-entry Permit)" for the TSP,
+"monthly_tax_basic::Tier 0-50" for a monthly report. A client may ask by a word of the key, and the evidence gate refuses
+a question whose words are not in the text. So the properties here run over the WHOLE list, with the rows as the search
+returns them, and compare the new text with the old one.
 """
 
 from __future__ import annotations
@@ -19,12 +20,14 @@ from backend.services.rag.agentic import wa_package_builder as builder
 from backend.services.rag.agentic.reasoning_utils import calculate_evidence_score
 
 ASKED = ("{}", "how much is {}", "harga {}", "berapa biaya {}?", "price of {}", "quanto costa {}")
-BROAD = (
-    "how much visa kitas tax",
-    "price visa company tax kitas",
-    "how much visa kitas tax IMTA",
+BROAD = ("how much visa kitas tax", "price visa company tax kitas", "how much visa kitas tax IMTA")
+# found by the first reviewer: the only row with the word EFIN was the one left out, and the gate refused the question
+LONG = (
+    "Saya sedang membandingkan penawaran, mohon jelaskan rincian tarif persyaratan dokumen jadwal pembayaran tambahan "
+    "kewajiban berikutnya terkait visa kitas tax EFIN"
 )
 HEADER = "Bali Zero official price list 2026"
+LIMIT = builder._MAX_CHUNK_CHARS
 
 
 @pytest.fixture(scope="module")
@@ -45,12 +48,6 @@ def _block(service, question: str) -> dict | None:
     return builder._sanitize_pricing_block(service.search_service(question))
 
 
-def _text(block: dict | None, label: str = "") -> str:
-    chunks: list[dict] = []
-    builder._append_pricing_evidence_chunk(chunks, copy.deepcopy(block), label=label)
-    return chunks[0]["text"] if chunks else ""
-
-
 def _price(entry: dict) -> str:
     return entry.get("price") or " - ".join(entry.get("tier_range") or [])
 
@@ -59,48 +56,109 @@ def _entries(block: dict) -> list[tuple[str, dict]]:
     return [(k, e) for items in block["results"].values() for k, e in items.items() if _price(e)]
 
 
+def _lines(block: dict) -> list[str]:
+    return [f"{pricing.searchable_name(k, e)}: {_price(e)}" for k, e in _entries(block)]
+
+
+def _text(service, question: str, label: str = "") -> str:
+    chunks: list[dict] = []
+    builder._append_pricing_evidence_chunk(
+        chunks, copy.deepcopy(_block(service, question)), label=label, question=question
+    )
+    return chunks[0]["text"] if chunks else ""
+
+
+def _old_text(block: dict) -> str:
+    return "\n".join([HEADER, *(f"{k}: {_price(e)}" for k, e in _entries(block))])[:LIMIT]
+
+
 def _score(text: str, question: str) -> float:
     source = {"collection": "pricing", "text": text, "score": 1.0}
     return calculate_evidence_score(sources=[source], context_gathered=[text], query=question)
 
 
+def _questions(rows) -> list[str]:
+    """Every row by its key and its name in six forms, every single word of the two, and each word in a broad question."""
+    names = {
+        n for key, e in rows for n in (key, e.get("name") or key) if "_" not in n
+    }  # no client asks by an id
+    words = {w.strip("()&,/") for n in names for w in n.split()} - {""}
+    return sorted(
+        {form.format(n) for n in names for form in ASKED}
+        | {form.format(w) for w in words for form in ("harga {}", "how much visa kitas tax {}")}
+        | {*BROAD, LONG}
+    )
+
+
 def test_no_question_that_passed_the_gate_with_the_keys_is_refused_with_the_names(service, rows):
-    asked = passed = 0
+    gate = EvidenceScoreConstants.ABSTAIN_THRESHOLD
+    passed = too_long = 0
+    for question in _questions(rows):
+        block = _block(service, question)
+        if not block:
+            continue
+        too_long += len("\n".join([HEADER, *_lines(block)])) > LIMIT
+        before = _score(_old_text(block), question)
+        if before >= gate:
+            passed += 1
+            assert _score(_text(service, question), question) >= gate, question
+    assert passed > 900 and too_long > 150
+
+
+def test_every_word_of_the_question_that_the_list_holds_is_in_the_text(service, rows):
+    for question in _questions(rows):
+        block = _block(service, question)
+        if not block:
+            continue
+        text, whole = _text(service, question).lower(), "\n".join(_lines(block)).lower()
+        for word in (w.strip(".,!?;:()[]{}\"'") for w in question.lower().split()):
+            assert word in text or word not in whole, (question, word)
+
+
+def test_the_row_a_client_asks_for_is_in_the_text(service, rows):
+    """The eight tiers too: the search returns their key with its sub-block in front."""
+    seen = set()
     for key, entry in rows:
-        for word in {key, entry.get("name") or key}:
-            for question in (form.format(word) for form in ASKED):
-                block = _block(service, question)
-                if not block or "_" in word:  # nobody asks by a snake_case id
-                    continue
-                before = "\n".join([HEADER, *(f"{k}: {_price(e)}" for k, e in _entries(block))])
-                asked += 1
-                if _score(before[:4000], question) >= EvidenceScoreConstants.ABSTAIN_THRESHOLD:
-                    passed += 1
-                    score = _score(_text(block), question)
-                    assert score >= EvidenceScoreConstants.ABSTAIN_THRESHOLD, question
-    assert asked > 800 and passed > 600
+        for question in (key, f"how much is {entry.get('name') or key}"):
+            block = _block(service, question)
+            for found, e in _entries(block) if block else []:
+                if found.split("::")[-1] == key and e.get("name") == entry.get("name"):
+                    seen.add((key, entry.get("name")))
+                    line = f"{pricing.searchable_name(found, e)}: {_price(e)}"
+                    assert line in _text(service, question).splitlines(), question
+    assert sum(key.startswith("Tier ") for key, _name in seen) == 8 and len(seen) > 120
 
 
 @pytest.mark.parametrize(
     "question", ["how much is tier 0-50", "harga tier 200+", "price of the ERP permit"]
 )
 def test_a_question_by_a_word_of_the_key_is_answered(service, question):
-    assert _score(_text(_block(service, question)), question) >= 0.6
+    assert _score(_text(service, question), question) >= 0.6
 
 
-def test_the_official_name_comes_first_and_the_key_stays_only_for_a_lost_word(rows):
+def test_the_official_name_comes_first_and_the_key_stays_only_for_a_lost_word(service, rows):
     beside = {}
-    for key, entry in rows:
+    found = {
+        k: e
+        for q in ("tier 0-50", "tier 200+", "monthly tax")
+        for k, e in _entries(_block(service, q))
+    }
+    for key, entry in [*rows, *found.items()]:
         line, name = pricing.searchable_name(key, entry), entry.get("name") or key
-        assert line.startswith(name)
+        assert line.startswith(name) and "::" not in line and "_" not in line
         if line != name:
             beside[key] = line.removeprefix(name)
-    tiers = {
-        k: f" (also listed as: {k})"
-        for k in ("Tier 0-50", "Tier 50-100", "Tier 100-200", "Tier 200+")
-    }
+    tiers = ("Tier 0-50", "Tier 50-100", "Tier 100-200", "Tier 200+")
     erp = "ERP (Exit Re-entry Permit)"
-    assert beside == tiers | {erp: f" (earlier name: {erp})"}
+    assert beside == (
+        {t: f" (also listed as: {t})" for t in tiers}
+        | {
+            f"monthly_tax_{b}::{t}": f" (also listed as: monthly tax {b} {t})"
+            for b in ("basic", "bundled")
+            for t in tiers
+        }
+        | {erp: f" (earlier name: {erp})"}
+    )
 
 
 def test_a_row_without_a_name_shows_its_key():
@@ -109,47 +167,68 @@ def test_a_row_without_a_name_shows_its_key():
 
 
 def test_the_two_rows_that_share_a_key_can_be_told_apart(service):
-    lines = [
-        line for line in _text(_block(service, "tier 0-50")).splitlines() if "Tier 0-50" in line
-    ]
+    lines = [line for line in _text(service, "tier 0-50").splitlines() if "Tier 0-50" in line]
     assert len(lines) == len(set(lines)) == 2
     assert sum("without LKPM" in line for line in lines) == 1
 
 
-@pytest.mark.parametrize("question", BROAD)
+@pytest.mark.parametrize("question", [*BROAD, LONG])
 @pytest.mark.parametrize("label", ["", "Prices of our own services"])
 def test_a_broad_question_leaves_out_whole_lines_and_says_how_many(
     service, caplog, question, label
 ):
-    block = _block(service, question)
-    whole = [f"{pricing.searchable_name(k, e)}: {_price(e)}" for k, e in _entries(block)]
+    whole = _lines(_block(service, question))
     with caplog.at_level(logging.INFO, logger=builder.logger.name):
-        text = _text(block, label)
+        text = _text(service, question, label)
     head, kept = text.splitlines()[: 2 if label else 1], text.splitlines()[2 if label else 1 :]
     assert head == ([HEADER, label] if label else [HEADER])
-    assert len(text) <= builder._MAX_CHUNK_CHARS
+    assert len(text) <= LIMIT
     assert kept == [line for line in whole if line in set(kept)]  # whole lines, in their order
-    out = len(whole) - len(kept)
-    assert 0 < out < len(whole) / 4  # every row is still in the block that goes with the package
-    assert re.search(rf"\b{out} price line\(s\) left out", caplog.text)
+    left = [line for line in whole if line not in set(kept)]
+    assert left and all(
+        len(text) + 1 + len(line) > LIMIT for line in left
+    )  # none of them would still fit
+    assert re.search(rf"\b{len(left)} price line\(s\) left out", caplog.text)
 
 
-def test_the_row_a_client_asks_for_is_in_the_text_even_when_others_are_left_out(service, rows):
-    seen = 0
-    for key, entry in rows:
-        for question in {key, f"how much is {entry.get('name') or key}"}:
-            block = _block(service, question)
-            if block and (key, entry.get("name")) in [
-                (k, e.get("name")) for k, e in _entries(block)
-            ]:
-                seen += 1
-                line = f"{pricing.searchable_name(key, entry)}: {_price(entry)}"
-                assert line in _text(block).splitlines(), question
-    assert seen > 200
+def test_every_row_of_a_rare_word_stays_in_a_broad_question(service):
+    for question, word in ((BROAD[2], "imta"), (LONG, "efin")):
+        mine = [line for line in _lines(_block(service, question)) if word in line.lower()]
+        assert mine and set(mine) <= set(_text(service, question).splitlines())
 
 
-def test_the_block_that_goes_with_the_package_is_not_touched(service):
-    block = _block(service, "tier 0-50")
-    before = copy.deepcopy(block)
-    builder._append_pricing_evidence_chunk([], block)
-    assert block == before
+def test_the_package_of_a_turn_is_built_with_the_words_of_the_client():
+    """The whole road of a turn: the question reaches the cut, not only this file's helper."""
+    package = builder.seal_evidence(
+        builder.PublicEvidence(builder.QueryDomain.GENERAL, [], False),
+        user_query=LONG,
+        history=[],
+        thread_epoch=0,
+        dlp=False,
+        conversation_style=None,
+    )
+    (chunk,) = [c for c in package.chunks if c["collection"] == "pricing"]
+    assert "EFIN Application: 1.000.000 IDR" in chunk["text"].splitlines()
+    assert _score(chunk["text"], LONG) >= EvidenceScoreConstants.ABSTAIN_THRESHOLD
+
+
+def test_the_lines_that_fit_follow_the_question_and_then_the_list():
+    lines = ["visa one", "visa two", "rare visa", "other one"]
+    fit = builder._price_lines_that_fit
+    assert fit(lines, "a visa that is rare?", 10) == ["rare visa"]
+    assert fit(lines, "a visa that is rare?", 19) == ["visa one", "rare visa"]
+    assert fit(lines, "", 18) == ["visa one", "visa two"]
+    assert fit(lines, "(rare),", 1000) == lines
+    # a line that does not fit does not stop the others
+    assert fit(lines, "rare", 9) == ["visa one"]
+    # one line for each word of the question, before a second line of the rarest one
+    mixed = ["tax one", "tax two", "visa one", "visa two", "visa three"]
+    assert fit(mixed, "visa and tax", 18) == ["tax one", "visa one"]
+
+
+def test_the_words_of_the_client_and_the_block_are_not_touched(service):
+    question = "tier 0-50 for Someone Private"
+    block = _block(service, question)
+    before, chunks = copy.deepcopy(block), []
+    builder._append_pricing_evidence_chunk(chunks, block, question=question)
+    assert block == before and "someone" not in chunks[0]["text"].lower()
