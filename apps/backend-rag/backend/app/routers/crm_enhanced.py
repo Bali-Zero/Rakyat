@@ -900,8 +900,7 @@ async def get_client_profile(
             SELECT
                 d.id, d.client_id, d.document_type, d.document_category,
                 d.file_name, d.file_id, d.file_url, d.google_drive_file_url,
-                d.status, d.ocr_status,
-                d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                d.status, d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
                 d.family_member_id,
                 d.practice_id, d.created_at, d.updated_at,
                 d.deleted_at, d.uploaded_source, d.ocr_extracted_data, d.client_visible,
@@ -965,14 +964,6 @@ async def get_client_profile(
                     doc["permit_number"] = permit["permit_number"]
                 if permit["permit_sponsor"]:
                     doc["permit_sponsor"] = permit["permit_sponsor"]
-                raw = ocr_data.get("raw_response") if isinstance(ocr_data, dict) else None
-                if isinstance(raw, dict):
-                    if isinstance(raw.get("permit_address"), str):
-                        doc["permit_address"] = raw["permit_address"]
-                    if raw.get("permit_kind") == "evisa" and isinstance(
-                        raw.get("entry_deadline"), str
-                    ):
-                        doc["entry_deadline"] = raw["entry_deadline"]
             documents_out.append(doc)
 
         # Get expiry alerts

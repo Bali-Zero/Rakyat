@@ -262,3 +262,51 @@ def test_scans_or_invisible_text_do_not_authorize_writes():
     for data in (out.getvalue(), pdf([]), b"image", b"%PDF-broken"):
         with pytest.raises(ValueError):
             read_pdf(data)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "SAMPLE CITY E28A2C11",
+        "E28A D12",
+        "SAMPLE CITY F4",
+        "D12",
+        "C1 D12",
+        "TEST STREET, MULTIPLE RE-ENTRY 31/12/2028",
+        "PERMANENT STAY",
+        "STAY",
+        "TEST REGION, 31 DECEMBER 2028",
+        "VISA TINGGAL TERBATAS",
+        "E28A 2C11",
+        "TEST CITY 2029-09-09",
+        "TEST CITY 31.12.2028",
+        "EXAMPLE STREET C1, UNIT D12",
+    ],
+)
+@pytest.mark.parametrize("slot", ["translation", "grant", "address", "sponsor"])
+def test_secondary_evidence_is_not_a_location_or_sponsor(slot, extra):
+    rows = grant() if slot == "grant" else stay()
+    replace = {
+        "translation": ("Address SAMPLE CITY", f"Alamat {extra}"),
+        "grant": ("TEST REGION   Penjamin", f"{extra}   Penjamin"),
+        "address": ("Address : TEST STREET C1,", f"Address : {extra}"),
+        "sponsor": ("Guarantor : PT SYNTHETIC EXAMPLE", f"Guarantor : {extra}"),
+    }
+    old, new = replace[slot]
+    rows[rows.index(old)] = new
+    with pytest.raises(ValueError):
+        read_pdf(pdf(rows))
+
+
+def test_postal_numbers_and_one_explicit_unit_do_not_replace_the_index():
+    rows = stay()
+    rows[rows.index("Address : TEST STREET C1,")] = "Address : LOT 123, BLOCK C1, 12345"
+    fields = read_pdf(pdf(rows))
+    assert fields["permit_address"] == "LOT 123, BLOCK C1, 12345 SAMPLE CITY"
+    assert fields["visa_index"] == "D122B15"
+
+
+def test_spaced_index_keeps_code_and_suffix_without_catalogue():
+    evidence = read_pdf(pdf(stay("itas", "E28A 2C11")))
+    doc = resolve_permit_label("visa", {"raw_response": evidence}, None)
+    assert (doc["permit_code"], doc["permit_stay_index"]) == ("E28A", "2C11")

@@ -257,10 +257,14 @@ def _best_candidate(
     return max(pool, key=lambda c: len(c[0]))
 
 
+def _join_index(token: str) -> str:
+    token = token.strip().upper()
+    return re.sub(r"^([A-E]\d{1,2}[A-Z]?|F[14]) (2[A-Z]\d{0,2})$", r"\1\2", token)
+
+
 def catalogue_index(token: str, catalogue: Mapping[str, str]) -> tuple[str, str | None] | None:
     """Accept one complete printed code, possibly fused to its stay suffix."""
-    token = token.strip().upper()
-    token = re.sub(r"^([A-E]\d{1,2}[A-Z]?|F[14]) (2[A-Z]\d{0,2})$", r"\1\2", token)
+    token = _join_index(token)
     if not re.fullmatch(r"[A-F][A-Z0-9]{1,15}", token):
         return None
     matches = [pair for pair in _parse_index_token(token) if pair[0] in catalogue]
@@ -376,7 +380,7 @@ def resolve_permit_label(
             index = (
                 catalogue_index(printed, cat)
                 if cat
-                else _best_candidate(_parse_index_token(printed), cat)
+                else _best_candidate(_parse_index_token(_join_index(printed)), cat)
             )
 
     if family is None and index is None:

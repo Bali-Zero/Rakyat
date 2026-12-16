@@ -29,9 +29,12 @@ def visa_read(pool, fields, *, passport="AB123456", mime="application/pdf"):
     )
     conn.fetchval = AsyncMock(return_value="lease")
     conn.fetch = AsyncMock(
-        return_value=[
-            {"code": "D12", "name": "Pre-Investment"},
-            {"code": "E28A", "name": "Investor KITAS"},
+        side_effect=[
+            [
+                {"code": "D12", "name": "Pre-Investment"},
+                {"code": "E28A", "name": "Investor KITAS"},
+            ],
+            [],
         ]
     )
     drive = AsyncMock()

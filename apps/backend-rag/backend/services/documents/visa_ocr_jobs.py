@@ -20,6 +20,7 @@ from backend.services.crm.permit_label import (
     catalogue_index,
     code_shaped_tokens,
     declared_permit_kind,
+    permit_families,
 )
 from backend.services.crm.visa_reading import index_for, read_pdf
 from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
@@ -181,6 +182,56 @@ def _dates(raw: dict[str, Any]) -> tuple[date | None, date | None]:
     return issue, expiry
 
 
+_STAYS = {"itk", "itas", "itap"}
+_KIND = {"kitas": "itas", "kitap": "itap", "merp": "imk"}
+
+
+def _kinds(label: str | None) -> set[str]:
+    """Handle both current upload labels and the titles stored by older readers."""
+    value = str(label or "").strip()
+    plain = re.sub(r"[-_ ]+", " ", value)
+    kinds = {_KIND.get(f, f) for f in permit_families(value) | permit_families(plain)}
+    if declared := declared_permit_kind(value):
+        kinds.add(declared)
+    return kinds
+
+
+def _conflicting_kind(label: str | None, kind: str) -> bool:
+    allowed = {kind, "stay"} if kind in _STAYS else {kind}
+    return bool(_kinds(label) - allowed)
+
+
+async def _has_newer_stay(conn: Any, doc: Any, issue: date, expiry: date) -> bool:
+    # We hold the client row lock through the primary update. Use the same family
+    # classifier for a competing document and prior evidence on this document.
+    rows = await conn.fetch(
+        """SELECT d.document_type, d.ocr_extracted_data->'raw_response'->>'permit_kind' AS kind,
+           d.ocr_extracted_data->'raw_response'->>'visa_type' AS title,
+           d.ocr_extracted_data->>'visa_type' AS prior_title
+           FROM documents d WHERE d.client_id=$1 AND d.id<>$2
+             AND d.family_member_id IS NULL AND d.deleted_at IS NULL
+             AND NOT coalesce(d.is_archived,false) AND d.rejection_reason IS NULL
+             AND (d.status IN ('active','google_drive','verified') OR
+                  (d.status='received' AND d.intake_proposal_id IS NOT NULL))
+             AND lower(btrim(coalesce(d.subfolder,''))) <> 'previous visa'
+             AND (d.expiry_date>$3 OR d.issue_date>$4)""",
+        doc["client_id"],
+        doc["id"],
+        expiry,
+        issue,
+    )
+    for row in rows:
+        kinds = set().union(*(_kinds(label) for label in row.values()))
+        if kinds & (_STAYS | {"stay"}):
+            return True
+        if not kinds and (
+            (row["document_type"] or "").lower() in {"visa", "immigration_document"}
+            or code_shaped_tokens(str(row["document_type"] or ""))
+        ):
+            return True
+    return False
+
+
 async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tuple[str, bool]:
     """Keep a document's own fields. Only a proven stay may update the primary holder."""
     passport = _key(raw.get("passport_number"))
@@ -229,11 +280,7 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         return "review", False
     issue, expiry = _dates(raw)
     kind = raw.get("permit_kind")
-    declared = declared_permit_kind(doc["document_type"])
-    if declared == "stay":
-        if kind not in {"itk", "itas", "itap"}:
-            return "review", False
-    elif declared and declared != kind:
+    if _conflicting_kind(doc["document_type"], kind):
         return "review", False
     # A file label alone never proves that a bare index grants a stay.
     if kind not in {"itk", "itas", "itap", "imk", "evisa"}:
@@ -270,12 +317,7 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
             ):
                 return "review", False
         prior_type = str(prior.get("visa_type") or "")
-        prior_kind = declared_permit_kind(prior_type)
-        if _conflicting_code(prior_type, code) or (
-            prior_kind
-            and prior_kind != kind
-            and not (prior_kind == "stay" and kind in {"itk", "itas", "itap"})
-        ):
+        if _conflicting_code(prior_type, code) or _conflicting_kind(prior_type, kind):
             return "review", False
         if any(
             prior.get(key) not in (None, "", raw.get(key))
@@ -341,23 +383,15 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         )
     ):
         return status, False
+    if await _has_newer_stay(conn, doc, issue, expiry):
+        return status, False
     result = await conn.execute(
         """UPDATE clients SET visa_expiry_date=$1,current_visa_type=$2,
                current_visa_sponsor=coalesce($6,current_visa_sponsor),updated_at=now()
            WHERE regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') = $3
              AND id=$4 AND deleted_at IS NULL AND (visa_expiry_date IS NULL OR visa_expiry_date<=$1)
-             AND NOT EXISTS (
-                 SELECT 1 FROM documents other WHERE other.client_id=$4 AND other.id<>$5
-                   AND other.family_member_id IS NULL AND other.deleted_at IS NULL
-                   AND NOT coalesce(other.is_archived,false) AND other.status IN ('active','google_drive')
-                   AND lower(coalesce(other.subfolder,'')) <> 'previous visa'
-                   AND (other.ocr_extracted_data->'raw_response'->>'permit_kind' IN ('itk','itas','itap')
-                        OR lower(other.document_type) IN ('itk','itas','itap','kitas','kitap','stay_permit'))
-                   AND (other.expiry_date>$1 OR
-                        other.issue_date>(SELECT issue_date FROM documents WHERE id=$5))
-             )
              AND EXISTS (SELECT 1 FROM documents WHERE id=$5 AND family_member_id IS NULL
-                          AND client_id=$4 AND lower(coalesce(subfolder,''))<>'previous visa'
+                          AND client_id=$4 AND lower(btrim(coalesce(subfolder,'')))<>'previous visa'
                           AND crm_visa_ocr_candidate(documents))""",
         expiry,
         code,

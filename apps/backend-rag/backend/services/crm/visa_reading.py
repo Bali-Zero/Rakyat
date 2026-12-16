@@ -17,7 +17,7 @@ from backend.services.crm.issued_stay_fields import (
     parse_stay_pdf,
 )
 from backend.services.crm.issued_visa_fields import business_today, normalized, parse_layout
-from backend.services.crm.permit_label import catalogue_index
+from backend.services.crm.permit_label import catalogue_index, permit_families
 
 # Only the invariant text of the printed legal notes and office imprint.
 # Check them separately, leaving the variable issue date in a typed slot.
@@ -33,6 +33,7 @@ _WORDS = rf"{_NAME}(?:[ ,.'-]+{_NAME})*\.?"
 _INDEX = r"(?:[A-E][0-9]{1,2}[A-Z]?|F[14])(?: ?2[A-Z][0-9]{0,2})?"
 _TITLE_WORD = re.compile(
     r"\b(?:E?VISA|E?K?IT(?:K|AS|AP)|IMK|MERP|PERMIT|IZIN|IJIN|PASSPORT|PASPOR|"
+    r"STAY|TINGGAL|ENTRY|REENTRY|DATE|TANGGAL|BIRTH|LAHIR|KEMBALI|BERLAKU|"
     r"GUARANTOR|SPONSOR|PENJAMIN|NAME|NAMA|INDEX|INDEKS|NOMOR|NUMBER|EXPIRY|VALIDITY)\b"
 )
 
@@ -79,12 +80,19 @@ class _Rows:
 
 def _text(value: str, *, address: bool = False) -> str:
     _require(0 < len(value) <= 255 and not _TITLE_WORD.search(value))
+    _require(not permit_families(value))
     _require(re.fullmatch(r"[\w .,'#/()&+-]+", value) and "_" not in value)
-    # A street/lot may be called C1. No continuation row can supply the visa index.
-    if not address:
-        _require(not re.search(rf"(?<![A-Z0-9]){_INDEX}(?![A-Z0-9])", value))
-    else:
-        _require(not re.fullmatch(_INDEX, value))
+    # A literal street/unit marker may be followed by one short lot designation.
+    # Other numeric words must be a house number or a postal code. In particular,
+    # no translation line may smuggle in a bare second index or calendar date.
+    rest = value
+    if address:
+        rest = re.sub(
+            r"\b(?:STREET|ROAD|UNIT|BLOCK|BLOK|LOT|JL|NO)\.? [A-Z][0-9]{1,2}\b", " ", value, count=1
+        )
+        _require(not re.search(r"\d[./ -]+\d{1,2}[./ -]+\d|\d +[A-Z]+ +\d{4}\b", value))
+        rest = re.sub(r"\b[0-9]{1,6}[A-Z]?\b", " ", rest)
+    _require(not any(ch.isdigit() for ch in rest))
     return value
 
 

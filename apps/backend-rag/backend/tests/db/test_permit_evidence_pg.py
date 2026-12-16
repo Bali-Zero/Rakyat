@@ -484,3 +484,87 @@ async def test_parallel_claims_do_not_move_the_same_document_twice(pool):
     jobs_found = [job for job in claimed if job]
     assert len(jobs_found) == 1
     assert await jobs.finish(pool, jobs_found[0], STAY) == ("completed", True)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "ELECTRONIC LIMITED STAY PERMIT",
+        "Visa Tinggal Terbatas",
+        "ITAS 2 years",
+        "limited_stay_permit",
+        "eitas",
+        "izin-tinggal-kunjungan",
+        "ITAS / RE-ENTRY PERMIT",
+        "ELECTRONIC VISA",
+        "Kartu Izin Tinggal Tetap",
+    ],
+)
+async def test_legacy_prior_family_is_protected(pool, title):
+    await pool.execute(
+        """UPDATE documents SET ocr_extracted_data=jsonb_build_object(
+        'raw_response',jsonb_build_object('visa_type',$1::text)) WHERE id=1""",
+        title,
+    )
+    job = await jobs.claim(pool)
+    assert await jobs.finish(
+        pool, job, dict(STAY, permit_kind="imk", visa_type="E28A", visa_index="E28A")
+    ) == ("review", False)
+    assert (
+        await pool.fetchval(
+            "SELECT ocr_extracted_data->'raw_response'->>'visa_type' FROM documents WHERE id=1"
+        )
+        == title
+    )
+
+
+@pytest.mark.parametrize("status", ["verified", "active", "received", "google_drive"])
+@pytest.mark.parametrize(
+    "label",
+    [
+        "ITAS 2 years",
+        "limited_stay_permit",
+        "eitas",
+        "PERMANENT STAY PERMIT",
+        "ITK 180 days (arrival)",
+        "stay permit",
+        "visa",
+    ],
+)
+async def test_future_verified_or_approved_permit_wins_on_issue_or_expiry(pool, label, status):
+    await pool.execute(
+        """UPDATE documents SET document_type=$1,status=$2,intake_proposal_id=10,
+        issue_date='2026-12-05',expiry_date='2027-04-11' WHERE id=2""",
+        label,
+        status,
+    )
+    assert await jobs.finish(pool, await jobs.claim(pool, 42, "file-first-01", 1), STAY) == (
+        "completed",
+        False,
+    )
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") is None
+
+
+@pytest.mark.parametrize(
+    ("label", "state", "approved", "kind"),
+    [
+        ("ITAS", "received", None, None),
+        ("IMK", "verified", None, None),
+        ("visa", "received", 4, "evisa"),
+        ("visa", "active", None, "imk"),
+        ("ITAS", "rejected", None, None),
+    ],
+)
+async def test_grants_reentry_or_unapproved_files_cannot_block_new_primary(
+    pool, label, state, approved, kind
+):
+    await pool.execute(
+        """UPDATE documents SET document_type=$1,status=$2,intake_proposal_id=$3,
+        ocr_extracted_data=jsonb_build_object('raw_response',jsonb_build_object('permit_kind',$4::text)),
+        issue_date='2026-12-05',expiry_date='2027-08-01' WHERE id=2""",
+        label,
+        state,
+        approved,
+        kind,
+    )
+    assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("completed", True)
