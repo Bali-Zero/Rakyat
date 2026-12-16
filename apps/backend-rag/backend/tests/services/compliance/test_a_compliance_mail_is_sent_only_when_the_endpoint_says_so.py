@@ -125,7 +125,7 @@ def _visa_notifier(monkeypatch: pytest.MonkeyPatch, status: int, body: Any):
         "client_email": "client@example.test",
         "client_phone": "+62000",
         "nationality": "US",
-        "assigned_to": "leader@example.test",
+        "assigned_to": "leader@balizero.com",
         "document_type": "visa",
         "expiry_date": date(2027, 5, 1),
         "days_until_expiry": 21,
