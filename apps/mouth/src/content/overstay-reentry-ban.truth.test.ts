@@ -906,7 +906,7 @@ describe("a crime carries no ten-year maximum: art. 102(3) allows a life ban", (
         (l) =>
           /^\*\*(?:Penalty|Sanksi|Sanzione|Pénalité\s?|Наказание):\*\*/u.test(
             l,
-          ) && /500/u.test(l),
+          ) && /\b200\b/u.test(l),
       );
       expect(penalties.length).toBeGreaterThan(0);
       expect(penalties.filter((l) => tenYearCap.test(l))).toEqual([]);
