@@ -340,6 +340,9 @@ class ClaudeOAuthResponse:
     # The API's share of the call (the envelope's ``duration_api_ms``), so
     # ``elapsed_s - api_s`` is the CLI's own overhead. None without an envelope.
     api_s: float | None = None
+    # The whole prompt as the API counted it, in tokens, cache included. None
+    # when the answer came without an envelope and the count is an estimate.
+    prompt_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -560,6 +563,8 @@ def _recorded_class(last_error: str) -> str:
 
 def failure_class(exc: BaseException) -> str:
     """What may be written of a failed call: a word of the closed list, never a part of its text."""
+    if isinstance(exc, ClaudeOAuthNotAvailable):
+        return "not_available"
     return _recorded_class(str(exc)) if isinstance(exc, ClaudeOAuthError) else "unknown"
 
 
@@ -1039,6 +1044,7 @@ async def complete_async(
     request_id: str | None = None,
     json_schema: dict[str, Any] | None = None,
     max_output_tokens: int | None = None,
+    only_seat: int | None = None,
 ) -> ClaudeOAuthResponse:
     """Run ``claude -p`` across the Console seats and return the completion.
 
@@ -1071,6 +1077,9 @@ async def complete_async(
         request_id: HTTP correlation id if available.
         max_output_tokens: Optional per-request output cap (1..128000), passed
             to the CLI as ``CLAUDE_CODE_MAX_OUTPUT_TOKENS``; None leaves it unset.
+        only_seat: Ask one seat and no other: the one at this number, counted
+            over the configured seats and starting again after the last. It is
+            asked also while it rests, and no other seat answers for it.
 
     Returns:
         :class:`ClaudeOAuthResponse` with the completion text and the label
@@ -1106,7 +1115,7 @@ async def complete_async(
             f"for n in {CONSOLE_SEAT_SLOTS[0]}..{CONSOLE_SEAT_SLOTS[-1]} "
             "(no plan-OAuth or keychain fallback, RULED 2026-11-01)"
         )
-    seats = _drop_cooling_seats(seats)
+    seats = _drop_cooling_seats(seats) if only_seat is None else [seats[only_seat % len(seats)]]
     start = time.monotonic()
     # One span for all attempts. Keep its context in the calling task,
     # including cancellation during the schema probe, launch or communication.
@@ -1487,6 +1496,7 @@ async def _complete_on_seats(
                 api_s=parsed_api_s,
                 attempts=attempt,
                 structured=parsed_structured,
+                prompt_tokens=_recorder_input_tokens if parsed_usage is not None else None,
             )
         finally:
             await _record_claude_oauth_call(
