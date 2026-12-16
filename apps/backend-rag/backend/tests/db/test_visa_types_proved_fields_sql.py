@@ -306,7 +306,7 @@ REVIEWED = {
     ("E31B", "requirements"): 10658998386993,
     ("E31C", "requirements"): 51800435366724,
     ("E31D", "requirements"): 156671911588405,
-    ("E31E", "requirements"): 180963104142555,
+    ("E31E", "requirements"): 73987315101601,
     ("E31H", "requirements"): 254164369487513,
     ("E32A", "requirements"): 115553098364592,
     ("E32B", "requirements"): 13449388461313,
@@ -387,7 +387,12 @@ LAW_OVER_PAGE = [
     ("E35", "Surat rekomendasi dari Badan Imigrasi", "Penjamin"),
     # Permenkumham 22/2023 art. 45(2)(b)(1)
     ("E31C", "penerjemah tersumpah kecuali bahasa Inggris", "tersumpah*"),
-    ("E31E", "buku nikah orang tua yang", "buku nikah yang"),  # art. 47(2)(b)
+    (
+        "E31E",
+        "Akta perkawinan atau buku nikah orang tua yang",
+        "Surat keterangan nikah",
+    ),  # art. 47(2)(b)
+    ("E31E", "Akta kelahiran yang", "Surat keterangan lahir"),  # art. 47(2)(a)
     # art. 54(2), 53(2) and 55(2), 52(2): the 90 days run from the permit
     ("E32A", "sejak tanggal diberikannya Izin Tinggal Terbatas", "tanggal masuk"),
     ("E32B", "sejak tanggal diberikannya Izin Tinggal Terbatas", "tanggal masuk"),
