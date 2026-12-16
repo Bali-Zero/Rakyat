@@ -182,7 +182,10 @@ async def test_a_client_without_a_passport_number_is_never_matched(
 @pytest.mark.parametrize(
     ("on_card", "label", "changed"),
     [
-        (None, "E33G", True),
+        # A blank summary date does not prove a renewal over a different index.
+        (None, "E33G", False),
+        (None, "Visa", True),
+        (None, "D12", True),
         ("2027-12-30", "E33G", True),
         ("2027-12-31", "D12", True),
         ("2027-12-31", "VISIT STAY PERMIT", True),
