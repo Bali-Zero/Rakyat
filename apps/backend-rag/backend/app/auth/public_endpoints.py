@@ -280,6 +280,13 @@ _INFRA = (
         requires_route_auth=True,
     ),
     PublicEndpoint(
+        "/api/workspace-marketing/news/import",
+        Category.BRIDGE,
+        "Damar public draft import - dedicated route key and explicit confirmation enforced in-router",
+        match="exact",
+        requires_route_auth=True,
+    ),
+    PublicEndpoint(
         "/api/workspace-marketing/news/{item_id}",
         Category.BRIDGE,
         "ChatGPT Business single-news projection - dedicated route key enforced in-router",

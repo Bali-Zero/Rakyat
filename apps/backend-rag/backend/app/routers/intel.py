@@ -511,7 +511,7 @@ async def workspace_marketing_capabilities() -> dict[str, Any]:
     "/api/workspace-marketing/news/import",
     dependencies=[Depends(require_workspace_marketing_key)],
 )
-async def workspace_marketing_import_news(body: WorkspaceNewsImportRequest) -> dict[str, Any]:
+def workspace_marketing_import_news(body: WorkspaceNewsImportRequest) -> dict[str, Any]:
     """Create/reuse a pending draft through the staging writer, without publishing."""
     from backend.services.editorial_intake import (
         IntakeConflict,

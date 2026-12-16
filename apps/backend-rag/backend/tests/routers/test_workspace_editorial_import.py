@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.routers import intel, intel_scraper
 from backend.app.utils.internal_api_auth import api_key_auth
+from backend.middleware.hybrid_auth import HybridAuthMiddleware
 from backend.services.editorial_intake import intake_lock
 from backend.services.intel.intel_staging_service import IntelStagingService
 
@@ -37,6 +38,7 @@ def intake(tmp_path, monkeypatch):
     app = FastAPI()
     app.include_router(intel.router)
     app.include_router(intel_scraper.router)
+    app.add_middleware(HybridAuthMiddleware)
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client, service
 
