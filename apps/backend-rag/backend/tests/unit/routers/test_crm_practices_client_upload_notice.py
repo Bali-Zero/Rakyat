@@ -17,6 +17,8 @@ class Conn:
             return {
                 "client_id": 3,
                 "document_type": "other",
+                "status": "pending",
+                "practice_status": "waiting_documents",
                 "practice_created_by": None,
                 "practice_assigned_to": None,
             }

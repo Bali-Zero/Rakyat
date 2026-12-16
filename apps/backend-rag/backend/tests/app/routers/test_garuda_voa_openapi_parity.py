@@ -605,3 +605,27 @@ def test_transition_practice_declares_idempotency_replayed_header() -> None:
         "transitionPractice: live 200 response does not document the "
         "Idempotency-Replayed header the frozen contract declares"
     )
+
+
+def test_document_progress_is_optional_and_confined_to_the_staff_detail() -> None:
+    from jsonschema import Draft202012Validator
+
+    schemas = _frozen_schema()["components"]["schemas"]
+    view = schemas["StaffPracticeView"]
+    assert "document_request" not in view["required"]
+    for name in ("PracticeView", "StaffPracticeListItem"):
+        assert schemas[name]["additionalProperties"] is False
+        assert "document_request" not in schemas[name]["properties"]
+
+    validate = Draft202012Validator(view["properties"]["document_request"])
+    for status in ("pending", "uploaded", "verified", "rejected", "unavailable"):
+        validate.validate({"status": status})
+        validate.validate({"status": status, "practice_id": 1})
+    for invalid in (
+        {},
+        {"status": "approved"},
+        {"status": "verified", "practice_id": "1"},
+        {"status": "pending", "private_staff_note": "internal"},
+        {"status": "uploaded", "file_url": "https://example.invalid"},
+    ):
+        assert not validate.is_valid(invalid)

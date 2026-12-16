@@ -293,20 +293,45 @@ function DocumentUploadModal({
     setFileError(error);
   };
 
-  const handleSubmit = async () => {
-    if (!file) return;
+  const submitting = useRef(false);
+  const [preparing, setPreparing] = useState(false);
+  const busy = preparing || isUploading;
 
-    // Convert file to base64
-    const reader = new FileReader();
-    reader.onloadend = async () => {
-      const base64 = reader.result as string;
-      await onUpload(base64, file.name, notes);
-    };
-    reader.readAsDataURL(file);
+  const handleSubmit = async () => {
+    if (!file || submitting.current || isUploading) return;
+    // The parent only becomes busy once the browser finishes reading the file.
+    submitting.current = true;
+    setPreparing(true);
+    setFileError(null);
+    try {
+      const encoded = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (
+            reader.error ||
+            typeof reader.result !== "string" ||
+            !reader.result
+          ) {
+            reject(new Error("File read failed"));
+          } else {
+            resolve(reader.result);
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+      await onUpload(encoded, file.name, notes);
+    } catch {
+      setFileError(
+        "We couldn’t read this file. Select it again or choose another file.",
+      );
+    } finally {
+      submitting.current = false;
+      setPreparing(false);
+    }
   };
 
   const handleOpenChange = (open: boolean) => {
-    if (!open) {
+    if (!open && !submitting.current) {
       setFile(null);
       setFileError(null);
       setNotes("");
@@ -397,12 +422,12 @@ function DocumentUploadModal({
             <Button
               variant="outline"
               onClick={() => handleOpenChange(false)}
-              disabled={isUploading}
+              disabled={busy}
             >
               Cancel
             </Button>
-            <Button onClick={handleSubmit} disabled={!file || isUploading}>
-              {isUploading ? (
+            <Button onClick={handleSubmit} disabled={!file || busy}>
+              {busy ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                   Uploading...
@@ -507,6 +532,15 @@ function ProcessCard({
     process.processStatus === "waiting_documents" &&
     !firstAsked &&
     process.documents.some(comesFromCase);
+  const myUploadReceived =
+    process.processStatus === "waiting_documents" &&
+    !firstAsked &&
+    process.documents.some(
+      (doc) =>
+        /^voa_[a-f0-9]{32}$/.test(doc.document_type) &&
+        (doc.status === "uploaded" || doc.status === "verified"),
+    );
+  const teamTurn = checkingOnFile || waitingOnCase || myUploadReceived;
   const uploadedCount = process.documents.filter(
     (d) => d.status === "uploaded",
   ).length;
@@ -570,7 +604,7 @@ function ProcessCard({
               The single signal that tells the client whether THEY must act. */}
           <PracticeBaton
             status={process.processStatus}
-            baton={checkingOnFile || waitingOnCase ? "our_turn" : undefined}
+            baton={teamTurn ? "our_turn" : undefined}
             compact
             className="hidden sm:flex"
           />
@@ -672,17 +706,18 @@ function ProcessCard({
               (the first document asked of the client) so they know exactly what to do.
               A practice waiting only on papers we already have is ours to check. */}
           {(() => {
-            const baton =
-              checkingOnFile || waitingOnCase
-                ? "our_turn"
-                : statusToBaton(process.processStatus);
+            const baton = teamTurn
+              ? "our_turn"
+              : statusToBaton(process.processStatus);
             const firstPending = firstAsked;
-            const statusLabel = checkingOnFile
-              ? "We are checking papers we already have"
-              : waitingOnCase
-                ? waitingText(process.documents)
-                : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
-                  process.processStatus;
+            const statusLabel = myUploadReceived
+              ? "File received. Our visa team will review your case. No further upload is needed now."
+              : checkingOnFile
+                ? "We are checking papers we already have"
+                : waitingOnCase
+                  ? waitingText(process.documents)
+                  : PROCESS_STATUS_CONFIG[process.processStatus]?.label ||
+                    process.processStatus;
             return (
               <div
                 className="p-4"
@@ -690,9 +725,7 @@ function ProcessCard({
               >
                 <PracticeBaton
                   status={process.processStatus}
-                  baton={
-                    checkingOnFile || waitingOnCase ? "our_turn" : undefined
-                  }
+                  baton={teamTurn ? "our_turn" : undefined}
                   statusLabel={statusLabel}
                   nextActionLabel={
                     baton === "your_turn" &&
@@ -1228,8 +1261,7 @@ export default function PortalProcessPage() {
                     style={{ color: "var(--state-warning)" }}
                   >
                     You have {pendingDocs} document
-                    {pendingDocs > 1 ? "s" : ""} waiting to be uploaded. Please
-                    upload them to proceed with your process.
+                    {pendingDocs > 1 ? "s" : ""} waiting to be uploaded.
                   </p>
                 </div>
               </div>

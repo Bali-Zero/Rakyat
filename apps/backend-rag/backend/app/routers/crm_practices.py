@@ -5646,6 +5646,7 @@ async def upload_client_document(
             req_doc = await conn.fetchrow(
                 """
                 SELECT prd.*, p.client_id, c.full_name as client_name,
+                       p.client_visible AS practice_visible, p.status AS practice_status,
                        p.created_by AS practice_created_by,
                        p.assigned_to AS practice_assigned_to
                 FROM practice_required_documents prd
@@ -5657,7 +5658,11 @@ async def upload_client_document(
                 practice_id,
             )
 
-            if not req_doc:
+            # A previously opened My tab can outlive a visibility change.
+            if not req_doc or (
+                req_doc.get("practice_visible") is False
+                and normalize_role(current_user.get("role")) in CLIENT_ROLES
+            ):
                 raise HTTPException(status_code=404, detail="Required document not found")
 
             # Verify client is uploading their own document
@@ -5684,6 +5689,12 @@ async def upload_client_document(
         # Champion Round 2 scores uploaded_source='client': only a portal client
         # session uploading for its own practice earns it, never a staff session.
         is_client_upload = owns_client and normalize_role(current_user.get("role")) in CLIENT_ROLES
+
+        if is_client_upload and (
+            req_doc["status"] not in ("pending", "rejected")
+            or req_doc["practice_status"] in ("completed", "cancelled")
+        ):
+            raise HTTPException(status_code=409, detail="This document request is no longer open")
 
         # Queued before the upload helper adds its OCR task: a response runs its
         # tasks in order and stops at the first that raises, so the consultant's
@@ -5719,12 +5730,15 @@ async def upload_client_document(
 
         async with db_pool.acquire() as conn:
             # Update required document record
-            await mark_required_slot_uploaded(
+            linked = await mark_required_slot_uploaded(
                 conn,
                 slot_id=request.required_doc_id,
                 document_id=doc_id,
                 notes=request.notes,
+                client_id=req_doc["client_id"] if is_client_upload else None,
             )
+            if not linked:
+                raise HTTPException(status_code=409, detail="Refresh the document request")
 
             logger.info(
                 "Client uploaded document for practice %s",

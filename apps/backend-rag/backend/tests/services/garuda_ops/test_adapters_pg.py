@@ -1544,3 +1544,305 @@ def test_a_paid_practice_carries_an_amount_the_revenue_report_can_see() -> None:
     sql = _practices_insert_sql()
     assert "actual_price" in sql
     assert "paid_amount" in sql
+
+
+async def _my_upload_client(conn, monkeypatch, practice_id, slot):
+    """Drive My Process through the real route and document writer. Stub external effects only."""
+    import base64
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, Mock
+
+    import httpx
+    from fastapi import FastAPI
+
+    from backend.app.routers import crm_enhanced_documents as storage
+    from backend.app.routers import crm_practices as route
+
+    class TransactionPool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield conn
+
+    files = {}
+    notices = AsyncMock()
+
+    async def upload(*, folder_id, file_content, file_name, mime_type):
+        if file_name == "interrupt.pdf":
+            raise OSError("Synthetic interruption")
+        file_id = f"test-file-{len(files)}"
+        files[file_id] = file_content
+        return {"id": file_id, "webViewLink": "https://storage.example.invalid/" + file_id}
+
+    drive = AsyncMock()
+    drive.ensure_client_folder.return_value = {"root_folder_id": "test-root"}
+    drive.resolve_canonical_folder.return_value = "test-folder"
+    drive.upload_file_to_folder.side_effect = upload
+    monkeypatch.setattr(storage, "ServiceAccountDriveService", lambda: drive)
+    monkeypatch.setattr(storage, "physical_root_layout", lambda *args, **kwargs: "individual")
+    monkeypatch.setattr(storage, "_schedule_upload_ocr", Mock())
+    monkeypatch.setattr(storage, "invalidate_cache", AsyncMock())
+    monkeypatch.setattr(route, "invalidate_cache", AsyncMock())
+    monkeypatch.setattr(route, "notify_consultant_of_client_upload", notices)
+    app = FastAPI()
+    app.include_router(route.router)
+    app.dependency_overrides[route.get_database_pool] = TransactionPool
+    identity = {"role": "client", "email": "other@example.invalid"}
+    app.dependency_overrides[route.get_current_user] = lambda: identity
+
+    async def submit(name, expected):
+        payload = b"%PDF-1.4\n% synthetic fixture " + name.encode() + b"\n%%EOF"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as api:
+            response = await api.post(
+                f"/api/crm/practices/{practice_id}/upload-client-document",
+                json={
+                    "required_doc_id": slot["id"],
+                    "file": base64.b64encode(payload).decode(),
+                    "file_name": name,
+                },
+            )
+        assert response.status_code == expected, response.text
+        if expected == 200:
+            doc_id = response.json()["document_id"]
+            row = await conn.fetchrow(
+                "SELECT file_id, uploaded_source FROM documents WHERE id=$1", doc_id
+            )
+            assert files[row["file_id"]] == payload
+            assert row["uploaded_source"] == "client"
+            return doc_id
+        return None
+
+    await submit("other.pdf", 403)
+    identity["email"] = "traveller@example.invalid"
+    await conn.execute("UPDATE practices SET client_visible=false WHERE id=$1", practice_id)
+    await submit("hidden.pdf", 404)
+    await conn.execute("UPDATE practices SET client_visible=true WHERE id=$1", practice_id)
+    await submit("interrupt.pdf", 500)
+    assert not files and not notices.await_count
+    assert await conn.fetchval(
+        "SELECT status FROM practice_required_documents WHERE id=$1", slot["id"]
+    ) == "pending"
+    return submit, notices
+
+
+@pytest.mark.parametrize(
+    "block,resume,target,action,label",
+    [
+        ("PR-03", "PR-09", "In_review", "upload_passport_page", "Passport identity page"),
+        ("PR-05", "PR-09", "In_review", "upload_colour_portrait", "Colour portrait"),
+        ("PR-05", "PR-09", "In_review", "upload_return_or_onward_ticket", "Return or onward ticket"),
+        ("PR-08", "PR-10", "Submitted", "upload_current_stay_permit", "Current stay permit"),
+    ],
+)
+async def test_kita_request_requires_proven_mailbox_and_current_verified_my_file(
+    pool, block, resume, target, action, label, monkeypatch
+):
+    import hashlib
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from backend.app.core.database import init_asyncpg_connection
+    from backend.app.routers.portal import REQUIRED_DOCUMENTS_SQL
+    from backend.services.garuda_orders import journal
+    from backend.services.garuda_portal.document_bridge import document_progress
+    from backend.services.garuda_portal.staff_transitions import apply_transition
+
+    practice, event = await _seed_full_case(pool)
+    crm = await PostgresCrmWriter(pool).create_client_and_practice(
+        _snapshot(),
+        source_idempotency_key=hashlib.sha256(event.encode()).hexdigest(),
+        practice_type_code=PRACTICE_TYPE,
+    )
+    async with pool.acquire() as conn:
+        await init_asyncpg_connection(conn)
+        rollback = conn.transaction()
+        await rollback.start()
+        try:
+            # These legacy production columns and slots are not created by the CI bootstrap.
+            await conn.execute("""
+                ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_notification_sent boolean DEFAULT true;
+                CREATE TEMP TABLE practice_required_documents (
+                    id serial PRIMARY KEY, practice_id integer, document_type varchar(50),
+                    document_label text, description text, is_required boolean, created_by text,
+                    uploaded_by_client boolean DEFAULT false, uploaded_at timestamptz,
+                    client_notes text, updated_at timestamptz, created_at timestamptz default now(), uploaded_file_id int,
+                    status text DEFAULT 'pending', UNIQUE(practice_id,document_type)
+                ) ON COMMIT DROP;
+            """)
+            await conn.execute(
+                "UPDATE practices SET assigned_to='review@example.invalid' WHERE id=$1", crm
+            )
+
+            await conn.execute(
+                "UPDATE garuda_practices SET assigned_to='review@example.invalid' WHERE practice_id=$1",
+                practice,
+            )
+
+            async def progress(email="review@example.invalid"):
+                row = await conn.fetchrow(
+                    "SELECT * FROM garuda_practices WHERE practice_id=$1", practice
+                )
+                return await document_progress(conn, row, {"email": email})
+
+            async def transition(tid, **fields):
+                async with conn.transaction():
+                    return await apply_transition(
+                        conn,
+                        practice_id=practice,
+                        transition_id=tid,
+                        fields=fields,
+                        actor={"email": "review@example.invalid", "is_admin": False},
+                        key_digest=uuid.uuid4().bytes * 2,
+                        payload_digest=uuid.uuid4().bytes * 2,
+                    )
+
+            if block in ("PR-05", "PR-08"):
+                await transition("PR-02")
+            if block == "PR-08":
+                await transition("PR-04", evidence_id="evidence_filing_0000000001")
+            data = {
+                "customer_reason_key": "garuda_voa.practice.missing_document",
+                "required_action_key": f"garuda_voa.action.{action}",
+                "private_staff_note": "Internal only",
+            }
+            with pytest.raises(HTTPException) as err:
+                await transition(block, **data)
+            assert err.value.status_code == 409
+            assert not await conn.fetchval("SELECT count(*) FROM practice_required_documents")
+            result = await conn.fetchval("SELECT result_id_ref FROM garuda_orders")
+            await _seed_account_session(conn, result_id=result, email="traveller@example.invalid")
+            await conn.execute("UPDATE practices SET client_visible=false WHERE id=$1", crm)
+            with pytest.raises(HTTPException):
+                await transition(block, **data)
+            await conn.execute(
+                "UPDATE practices SET client_visible=true, assigned_to='other@example.invalid' WHERE id=$1",
+                crm,
+            )
+            with pytest.raises(HTTPException) as denied:
+                await transition(block, **data)
+            assert denied.value.status_code == 403
+            await conn.execute(
+                "UPDATE practices SET assigned_to='review@example.invalid' WHERE id=$1", crm
+            )
+            with monkeypatch.context() as patch:
+                patch.setattr(journal, "enqueue_outbox", AsyncMock(side_effect=RuntimeError("queue")))
+                with pytest.raises(RuntimeError, match="queue"):
+                    await transition(block, **data)
+            assert not await conn.fetchval("SELECT count(*) FROM practice_required_documents")
+            assert not await conn.fetchval(
+                "SELECT count(*) FROM practice_document_requests WHERE practice_id=$1", crm
+            )
+            assert await conn.fetchval(
+                "SELECT status FROM practices WHERE id=$1", crm
+            ) == "on_process"
+            await transition(block, **data)
+            assert await conn.fetchval(
+                "SELECT count(*) FROM garuda_order_outbox WHERE job_type='practice_blocked_email'"
+            ) == 1
+            with pytest.raises(HTTPException):
+                await transition(block, **data)
+            client = await conn.fetchval("SELECT client_id FROM practices WHERE id=$1", crm)
+            portal_rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, client)
+            assert len(portal_rows) == 1 and portal_rows[0]["case_requested_at"]
+            assert portal_rows[0]["process_status"] == "waiting_documents"
+            assert "Internal only" not in str(dict(portal_rows[0]))
+            assert not await conn.fetch(REQUIRED_DOCUMENTS_SQL, -1)
+            await conn.execute("UPDATE practices SET client_visible=false WHERE id=$1", crm)
+            assert not await conn.fetch(REQUIRED_DOCUMENTS_SQL, client)
+            await conn.execute("UPDATE practices SET client_visible=true WHERE id=$1", crm)
+            slot = await conn.fetchrow(
+                "SELECT * FROM practice_required_documents WHERE practice_id=$1", crm
+            )
+            assert await progress() == {"status": "pending", "practice_id": crm}
+            assert await progress("another@example.invalid") == {"status": "pending"}
+            assert slot["status"] == "pending" and slot["document_label"] == label
+            assert "Internal only" not in slot["description"]
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM practice_document_requests WHERE practice_id=$1", crm
+                )
+                == 1
+            )
+            active = await conn.fetchval(
+                "SELECT active_block_id FROM garuda_practices WHERE practice_id=$1", practice
+            )
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            upload, notices = await _my_upload_client(conn, monkeypatch, crm, slot)
+            first_doc = await upload("ticket.pdf", 200)
+            assert notices.await_count == 1
+            assert (await progress())["status"] == "uploaded"
+            assert (await conn.fetchrow(REQUIRED_DOCUMENTS_SQL, client))["status"] == "uploaded"
+            await conn.execute("UPDATE practice_required_documents SET status='rejected'")
+            assert (await progress())["status"] == "rejected"
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            doc = await upload("corrected.pdf", 200)
+            assert doc != first_doc and notices.await_count == 2
+            assert (await progress())["status"] == "uploaded"
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            await conn.execute("UPDATE practice_required_documents SET status='verified'")
+            await conn.execute("UPDATE documents SET deleted_at=now() WHERE id=$1", doc)
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            await conn.execute("UPDATE documents SET deleted_at=NULL WHERE id=$1", doc)
+            assert (await progress())["status"] == "verified"
+            if action == "upload_passport_page":
+                await upload("late-retry.pdf", 409)
+                assert notices.await_count == 2
+                assert (await progress())["status"] == "verified"
+            if action == "upload_current_stay_permit":
+                await conn.execute("UPDATE practices SET practice_type_code='other' WHERE id=$1", crm)
+                assert await progress() == {"status": "unavailable"}
+                await conn.execute(
+                    "UPDATE practices SET practice_type_code=$2 WHERE id=$1", crm, PRACTICE_TYPE
+                )
+            await conn.execute(
+                "UPDATE practices SET assigned_to='another@example.invalid' WHERE id=$1", crm
+            )
+            assert await progress() == {"status": "verified"}
+            with pytest.raises(HTTPException) as reassigned:
+                await transition(resume, resolved_block_id=active)
+            assert reassigned.value.status_code == 403
+            await conn.execute(
+                "UPDATE practices SET assigned_to='  REVIEW@example.invalid  ' WHERE id=$1", crm
+            )
+            assert (await progress())["practice_id"] == crm
+            assert (await transition(resume, resolved_block_id=active))["state"] == target
+            assert await progress() is None
+            assert (await conn.fetchrow(REQUIRED_DOCUMENTS_SQL, client))[
+                "process_status"
+            ] == "on_process"
+            assert (
+                await conn.fetchval("SELECT status FROM practices WHERE id=$1", crm) == "on_process"
+            )
+            await transition("PR-08" if target == "Submitted" else "PR-05", **data)
+            assert (await progress())["status"] == "pending"
+            new_block = await conn.fetchval(
+                "SELECT active_block_id FROM garuda_practices WHERE practice_id=$1", practice
+            )
+            assert active != new_block
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=new_block)
+            # The correct client and practice still do not make an old file current.
+            await conn.execute(
+                "UPDATE practice_required_documents SET uploaded_file_id=$1, status='verified' "
+                "WHERE practice_id=$2 AND id<>$3",
+                doc, crm, slot["id"],
+            )
+            assert (await progress())["status"] == "unavailable"
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=new_block)
+        finally:
+            await rollback.rollback()
+
+async def test_document_authority_retains_the_verified_crm_role_without_promoting_garuda_access():
+    from backend.app.utils.crm_utils import is_crm_admin
+    from backend.services.garuda_portal.staff_auth import _staff_principal_from_role
+
+    actor = _staff_principal_from_role("crm-review@example.invalid", "admin")
+    assert actor and not actor["is_admin"]
+    assert is_crm_admin(actor)
