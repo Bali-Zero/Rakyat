@@ -5,7 +5,7 @@ import json
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from backend.services.crm.related_identifiers import sql_canonical
@@ -18,6 +18,21 @@ class ReceiptRejected(ValueError):
     """Fixed reason for an operator hold. Never include receipt contents."""
 
 
+def _mrz_date(value: str, *, born: bool) -> str:
+    """A date of a checked MRZ line. A birth date is never in the future; an expiry is 20yy."""
+    year, month, day = int(value[:2]), int(value[2:4]), int(value[4:])
+    if not born:
+        return date(2000 + year, month, day).isoformat()
+    for century in (2000, 1900):
+        try:
+            candidate = date(century + year, month, day)
+        except ValueError:
+            continue
+        if candidate <= date.today():
+            return candidate.isoformat()
+    raise ValueError("no such date")
+
+
 @dataclass(frozen=True, repr=False)
 class AppleReceipt:
     document_id: int
@@ -26,6 +41,8 @@ class AppleReceipt:
     source_sha256: str
     full_name: str
     passport_number: str
+    date_of_birth: str | None = None
+    expiry_date: str | None = None
 
     @classmethod
     def parse(cls, data: dict) -> "AppleReceipt":
@@ -62,6 +79,10 @@ class AppleReceipt:
                 datetime.strptime(value, "%y%m%d")
             except ValueError:
                 raise ReceiptRejected("invalid_mrz_date") from None
+        try:
+            birth, expiry = _mrz_date(line[13:19], born=True), _mrz_date(line[21:27], born=False)
+        except ValueError:
+            raise ReceiptRejected("invalid_mrz_date") from None
         family, separator, given = data["mrz_line1"][5:44].partition("<<")
         if not family.strip("<") or (not separator and len(data["mrz_line1"]) != 44):
             raise ReceiptRejected("invalid_holder")
@@ -73,15 +94,23 @@ class AppleReceipt:
             data["source_sha256"],
             name,
             line[:9].rstrip("<"),
+            birth,
+            expiry,
         )
 
     def fields(self) -> dict[str, str]:
+        dates = {"date_of_birth": self.date_of_birth, "expiry_date": self.expiry_date}
         return {
             "full_name": self.full_name,
             "passport_number": self.passport_number,
+            **{key: value for key, value in dates.items() if value},
             "ocr_provider": "apple_vision_pro",
             "source_sha256": self.source_sha256,
         }
+
+    def earlier_fields(self) -> dict[str, str]:
+        """The payload written before the dates were kept: the same receipt, applied once."""
+        return {k: v for k, v in self.fields().items() if k not in ("date_of_birth", "expiry_date")}
 
 
 @dataclass
@@ -161,7 +190,7 @@ async def apply_apple_receipt(pool: Any, receipt: AppleReceipt) -> str:
             raise ReceiptRejected("ineligible_document")
         owners = await conn.fetch(
             f"""SELECT id,full_name,status,deleted_at FROM clients
-               WHERE {sql_canonical('passport', 'passport_number')}=$1
+               WHERE {sql_canonical("passport", "passport_number")}=$1
                FOR SHARE""",
             receipt.passport_number,
         )
@@ -181,7 +210,7 @@ async def apply_apple_receipt(pool: Any, receipt: AppleReceipt) -> str:
                 payload = json.loads(payload)
             if (
                 doc["job_status"] == doc["ocr_status"] == "completed"
-                and payload == fields
+                and payload in (fields, receipt.earlier_fields())
                 and (doc["job_client"], doc["job_file"], doc["job_hash"])
                 == (receipt.client_id, receipt.file_id, doc["content_hash"] or "")
             ):

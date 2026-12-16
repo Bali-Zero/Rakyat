@@ -16,6 +16,7 @@ CODES = {
     "usage": "PORTAL00001",
     "speed": "SPEED000001",
     "invitations": "INVITES001",
+    "passports": "PASSPORT01",
 }
 
 
@@ -262,3 +263,51 @@ def test_invitations_take_the_opening_exception_with_their_own_confirmation_only
     # Like sign-ups it needs no service, and a service is refused.
     with pytest.raises(ValueError):
         parse(raw(invitations=entry("invitations", "2026-12-10", service="example")), LAUNCH)
+
+
+def test_passports_take_the_opening_exception_with_their_own_confirmation_only():
+    late = raw(passports=entry("passports", "2026-12-16", baseline="2026-11-28"))
+    with pytest.raises(ValueError):
+        parse(late, LAUNCH)
+    for other in ("confirm_usage", "confirm_invitations", "confirm_replies"):
+        with pytest.raises(ValueError):
+            parse(late, LAUNCH, **{other: lambda c: True})
+    assert parse(late, LAUNCH, confirm_passports=lambda c: True)[MONTH]["passports"]
+    with pytest.raises(ValueError):
+        parse(late, LAUNCH, confirm_passports=lambda c: False)
+    with pytest.raises(ValueError):
+        parse(raw(passports=entry("passports", "2026-12-10", service="example")), LAUNCH)
+
+
+def test_a_passports_confirmation_binds_all_three_numbers(monkeypatch):
+    from backend.app.services.hr import impact
+    from backend.app.services.hr.impact_rules import VERSION
+
+    cohort = entry("passports", "2026-12-16", baseline="2026-11-28", minimum=20)
+    ids = ["owner-1", "member-1"]
+
+    def configured(goal, confirmation):
+        monkeypatch.setenv("KITA_IMPACT_START", "2026-12-15")
+        monkeypatch.setenv("KITA_IMPACT_TARGETS", json.dumps({MONTH: {"passports": goal}}))
+        monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({MONTH: {"passports": cohort}}))
+        monkeypatch.setenv("KITA_IMPACT_PASSPORTS_CONFIRMATION", confirmation)
+        monkeypatch.setattr(impact, "today", lambda: date(2026, 12, 16))
+        return impact._configuration(ids, "50000", False)
+
+    from backend.app.services.hr.impact_cohorts import Cohort
+
+    agreed = [0, 7000, 9000]
+    seal = impact.digest(
+        [
+            "opening-passports-v1",
+            VERSION,
+            ids,
+            50000,
+            "2026-12-15",
+            agreed,
+            Cohort(**cohort).model_dump(),
+        ]
+    )
+    assert configured(agreed, seal) is not None
+    assert configured([0, 7000, 9500], seal) is None
+    assert configured([0, 7500, 9000], seal) is None

@@ -13,9 +13,11 @@ AREAS = {
     "reliability": "Reliability",
     "initiative": "Initiative",
 }
-TARGETS = {"usage", "contacts", "completion", "replies", "invitations"}
+TARGETS = {"usage", "contacts", "completion", "replies", "invitations", "passports"}
 # A target the result must stay at or below. Every other target is a floor.
 LOWER = {"contacts", "replies"}
+# A target of two goals: the baseline, then a first and a higher goal worth one step each.
+TIERED = {"passports"}
 VERSION = "impact-2"
 MAX_COUNT = 10**8
 MAX_CURRENCY = 10**14
@@ -173,6 +175,22 @@ RULES = {
         "counts when invited again after it. A client with no email on file cannot be invited.",
         "A client whose case opens today and who is invited tomorrow counts. An invitation sent last month does not.",
     ),
+    "passports": Rule(
+        "protection",
+        "Passports read correctly",
+        ((1, 5), (2, 10)),
+        {
+            "base_n": "Passports before",
+            "n": "Passports now",
+            "before": "Read correctly before",
+            "after": "Read correctly now",
+        },
+        "Increase the share of passports uploaded in the period that are read and match the client card.",
+        "Each uploaded passport of an active client counts once. It succeeds when its reading is complete "
+        "and the number, name, birth date and expiry equal the card. A passport not yet read, or whose "
+        "reading carries no dates, waits until the period closes and then counts as not read.",
+        "A passport uploaded today and read correctly tomorrow counts. A reading that cannot be checked does not.",
+    ),
     "completion": Rule(
         "experience",
         "More online completions",
@@ -256,7 +274,7 @@ def _rate(hit: int, total: int) -> Fraction:
     return Fraction(hit, total)
 
 
-def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fraction:
+def measured(key: str, v: dict[str, int], target: tuple[int, ...] | None) -> Fraction:
     """Measure without rounding up across a step. Empty samples are never zero failures."""
     r = RULES[key]
     _require(set(v) == set(r.fields), "Complete the evidence fields.")
@@ -290,8 +308,15 @@ def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fra
     if key in TARGETS:
         _require(target is not None, "Agree a baseline and target before submitting.")
         assert target is not None
-        base, goal = target
+        base, *goals = target
+        _require(
+            len(goals) == (2 if key in TIERED else 1),
+            "Agree a baseline and target before submitting.",
+        )
         _require(round(before * 10000) == base, "The baseline differs from the agreed rate.")
+        if key in TIERED:
+            return Fraction(sum(after * 10000 >= goal for goal in goals))
+        goal = goals[0]
         return Fraction(int(after * 10000 <= goal if key in LOWER else after * 10000 >= goal))
     if key in {"duplicates", "overwrites"}:
         _require(before > 0, "A measured baseline with previous errors is required.")
@@ -322,7 +347,7 @@ def steps(key: str, unit: int) -> list[tuple[int, int]]:
 
 
 def calculate(
-    key: str, values: dict[str, int], unit: int, target: tuple[int, int] | None = None
+    key: str, values: dict[str, int], unit: int, target: tuple[int, ...] | None = None
 ) -> tuple[int, int | float]:
     value = measured(key, values, target)
     estimate = max(

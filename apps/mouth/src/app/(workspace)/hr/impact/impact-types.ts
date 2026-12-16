@@ -43,7 +43,8 @@ export type Measure = {
   example: string;
   unit: string;
   steps: Step[];
-  target: Step | null;
+  // Baseline, then one goal (two for a measure with two steps), in basis points.
+  target: number[] | null;
   amount: number | null;
   observed: number | null;
   rates: [string, string] | null;

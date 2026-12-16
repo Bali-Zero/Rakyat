@@ -7,6 +7,7 @@ uses the staff router, actual claims and writes, and a synthetic provider result
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import uuid
 from pathlib import Path
@@ -229,9 +230,12 @@ async def test_pending_intake_document_never_enrolls(pg_pool: asyncpg.Pool) -> N
                VALUES (10,99,'passport','intake-file','active','google_drive','pending','intake-key')"""
         )
         assert await conn.fetchval("SELECT count(*) FROM crm_passport_ocr_jobs") == 0
-        assert await conn.fetchval(
-            "SELECT crm_passport_ocr_staff_status(d) FROM documents d WHERE id=10"
-        ) == "intake"
+        assert (
+            await conn.fetchval(
+                "SELECT crm_passport_ocr_staff_status(d) FROM documents d WHERE id=10"
+            )
+            == "intake"
+        )
     assert await claim(pg_pool) is None
 
 
@@ -476,6 +480,16 @@ async def test_local_receipt_is_atomic_with_the_cloud_worker_and_safe_to_replay(
     before = await pg_pool.fetchrow(observation)
     assert await local.apply_apple_receipt(pg_pool, receipt) == "already_applied"
     assert await pg_pool.fetchrow(observation) == before
+    # A payload written before the dates were kept is the same receipt, not new work.
+    await pg_pool.execute(
+        "UPDATE documents SET ocr_extracted_data=$1::text::jsonb WHERE id=10",
+        json.dumps(receipt.earlier_fields()),
+    )
+    assert await local.apply_apple_receipt(pg_pool, receipt) == "already_applied"
+    await pg_pool.execute(
+        "UPDATE documents SET ocr_extracted_data=$1::text::jsonb WHERE id=10",
+        json.dumps(receipt.fields()),
+    )
     assert await pg_pool.fetchval("SELECT to_jsonb(c)::text FROM clients c WHERE id=1") == master
     assert (
         await pg_pool.fetchval(
