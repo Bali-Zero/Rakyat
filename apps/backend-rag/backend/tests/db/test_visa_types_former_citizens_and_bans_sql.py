@@ -106,10 +106,10 @@ REVIEWED = {
 }
 #: the same for the sources quoted above each UPDATE: a quote that is changed without its value turns this red
 QUOTED = {
-    "E32A": 63223453358159,
+    "E32A": 155243162533616,
     "E32C": 138317835012501,
-    "E32D": 137884487712081,
-    "E32B": 109930266083840,
+    "E32D": 260071321422273,
+    "E32B": 224475318175206,
     "E32G": 67778725186307,
     "E32H": 113279059228709,
     "E32": 259936522697274,

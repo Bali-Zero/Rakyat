@@ -49,9 +49,15 @@ BEGIN
     -- restrictions: decree: "Orang asing yang pernah menjadi warga negara Indonesia"; official page: "melakukan penjualan barang atau
     -- jasa, terkecuali diperlukan dalam pekerjaannya".
     -- requirements: official page: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit US$25.000 (dua puluh
-    -- lima ribu dolar Amerika)"; Permen Imipas 3/2025: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit
-    -- US$25.000 (dua puluh lima ribu dolar Amerika)"; our own sentence, not a quote: "The amount is confirmed with us before any money
-    -- is moved".
+    -- lima ribu dolar Amerika); pernyataan komitmen akan membeli saham pada perusahaan terbuka di Indonesia paling sedikit US$25.000
+    -- (dua puluh lima ribu dolar Amerika); pernyataan komitmen akan membeli reksa dana di Indonesia paling sedikit US$25.000 (dua
+    -- puluh lima ribu dolar Amerika); atau pernyataan komitmen akan menempatkan dana berupa deposito pada bank milik negara paling
+    -- sedikit US$25.000 (dua puluh lima ribu dolar Amerika)"; Permen Imipas 3/2025: "a. pernyataan komitmen akan membeli obligasi
+    -- pemerintah Indonesia paling sedikit US$25.000 (dua puluh lima ribu dolar Amerika); b. pernyataan komitmen akan membeli saham
+    -- pada perusahaan terbuka di Indonesia paling sedikit US$25.000 (dua puluh lima ribu dolar Amerika); c. pernyataan komitmen akan
+    -- membeli reksa dana di Indonesia paling sedikit US$25.000 (dua puluh lima ribu dolar Amerika); atau d. pernyataan komitmen akan
+    -- menempatkan dana berupa deposito pada bank milik negara paling sedikit US$25.000 (dua puluh lima ribu dolar Amerika)"; our own
+    -- sentence, not a quote: "The amount is confirmed with us before any money is moved".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Hanya untuk eks WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Halaman resmi: bekerja atau menempuh pendidikan hanya dengan pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal', 'Permen Imipas 3/2025 pasal 35 memberi hak bekerja kepada eks WNI pemegang Izin Tinggal Tetap, dan tidak menyebut izin tinggal terbatas ini', 'Keputusan Menteri M.IP-08.GR.01.01 tidak mencantumkan hak bekerja untuk kode ini dan melarang kegiatan lain, kecuali telah mengajukan rangkap atau perubahan jenis kegiatan; sebelum kegiatan berbayar apa pun, kasusnya diperiksa bersama kami']::text[],
         restrictions = ARRAY['Harus membuktikan status eks WNI', 'Mengikuti aturan izin tinggal yang berlaku', 'Dilarang menjual barang atau jasa; pengecualian hanya setelah kasusnya diperiksa bersama kami']::text[],
@@ -98,9 +104,14 @@ BEGIN
     -- restrictions: decree: "Orang asing yang pernah menjadi warga negara Indonesia"; official page: "Anda dilarang menerima imbalan,
     -- upah, atau yang serupa dari orang pribadi atau perusahaan di Indonesia"; official page: "melakukan penjualan barang atau jasa,
     -- terkecuali diperlukan dalam pekerjaannya".
-    -- requirements: official page: "dengan jumlah paling sedikit US$10.000 (sepuluh ribu dollar Amerika Serikat)"; Permen Imipas
-    -- 3/2025: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit US$10.000 (sepuluh ribu dolar Amerika)";
-    -- our own sentence, not a quote: "The amount is confirmed with us before any money is moved".
+    -- requirements: official page: "Pernyataan kesanggupan untuk membeli surat berharga negara Indonesia, saham pada perusahaan
+    -- terbuka di Indonesia, reksa dana pada perusahaan terbuka di Indonesia, atau menyimpan dana dalam bentuk deposito pada bank milik
+    -- negara dengan jumlah paling sedikit US$10.000 (sepuluh ribu dollar Amerika Serikat)"; Permen Imipas 3/2025: "a. pernyataan
+    -- komitmen akan membeli obligasi pemerintah Indonesia paling sedikit US$10.000 (sepuluh ribu dolar Amerika); b. pernyataan
+    -- komitmen akan membeli saham pada perusahaan terbuka di Indonesia paling sedikit US$10.000 (sepuluh ribu dolar Amerika); c.
+    -- pernyataan komitmen akan membeli reksa dana di Indonesia paling sedikit US$10.000 (sepuluh ribu dolar Amerika); atau d.
+    -- pernyataan komitmen akan menempatkan dana berupa deposito pada bank milik negara paling sedikit US$10.000 (sepuluh ribu dolar
+    -- Amerika)"; our own sentence, not a quote: "The amount is confirmed with us before any money is moved".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Hanya untuk eks WNI', 'Masa tinggal maksimal 1 tahun', 'Tidak membutuhkan penjamin/sponsor untuk pengajuan visa', 'Halaman resmi: aktivitas yang berhubungan dengan pekerjaan dan pendidikan selama memenuhi ketentuan rangkap izin tinggal', 'Permen Imipas 3/2025 pasal 35 memberi hak bekerja kepada eks WNI pemegang Izin Tinggal Tetap, dan tidak menyebut izin tinggal terbatas ini', 'Keputusan Menteri M.IP-08.GR.01.01 tidak mencantumkan hak bekerja untuk kode ini dan melarang kegiatan lain, kecuali telah mengajukan rangkap atau perubahan jenis kegiatan; sebelum kegiatan berbayar apa pun, kasusnya diperiksa bersama kami']::text[],
         restrictions = ARRAY['Harus membuktikan status eks WNI', 'Mengikuti aturan izin tinggal yang berlaku', 'Halaman resmi: dilarang menerima imbalan, upah, atau yang serupa dari orang pribadi atau perusahaan di Indonesia', 'Dilarang menjual barang atau jasa; pengecualian hanya setelah kasusnya diperiksa bersama kami']::text[],
@@ -126,11 +137,24 @@ BEGIN
     -- restrictions: decree: "Orang asing Keturunan eks warga negara Indonesia paling banyak derajat kedua"; official page: "melakukan
     -- penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
     -- requirements: official page: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit US$30.000 (tiga
-    -- puluh ribu dolar Amerika)"; official page: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit
-    -- US$60.000 (enam puluh ribu dolar Amerika)"; Permen Imipas 3/2025: "pernyataan komitmen akan membeli obligasi pemerintah
-    -- Indonesia paling sedikit US$30.000 (tiga puluh ribu dolar Amerika)"; Permen Imipas 3/2025: "pernyataan komitmen akan membeli
-    -- obligasi pemerintah Indonesia paling sedikit US$60.000 (enam puluh ribu dolar Amerika)"; our own sentence, not a quote: "The
-    -- amount is confirmed with us before any money is moved".
+    -- puluh ribu dolar Amerika); pernyataan komitmen akan membeli saham pada perusahaan terbuka di Indonesia paling sedikit US$30.000
+    -- (tiga puluh ribu dolar Amerika); pernyataan komitmen akan membeli reksa dana di Indonesia paling sedikit US$30.000 (tiga puluh
+    -- ribu dolar Amerika); atau pernyataan komitmen akan menempatkan dana berupa deposito pada bank milik negara paling sedikit
+    -- US$30.000 (tiga puluh ribu dolar Amerika)"; official page: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia
+    -- paling sedikit US$60.000 (enam puluh ribu dolar Amerika); pernyataan komitmen akan membeli saham pada perusahaan terbuka di
+    -- Indonesia paling sedikit US$60.000 (enam puluh ribu dolar Amerika); pernyataan komitmen akan membeli reksa dana di Indonesia
+    -- paling sedikit US$60.000 (enam puluh ribu dolar Amerika); atau pernyataan komitmen akan menempatkan dana berupa deposito pada
+    -- bank milik negara paling sedikit US$60.000 (enam puluh ribu dolar Amerika)"; Permen Imipas 3/2025: "a. pernyataan komitmen akan
+    -- membeli obligasi pemerintah Indonesia paling sedikit US$30.000 (tiga puluh ribu dolar Amerika); b. pernyataan komitmen akan
+    -- membeli saham pada perusahaan terbuka di Indonesia paling sedikit US$30.000 (tiga puluh ribu dolar Amerika); c. pernyataan
+    -- komitmen akan membeli reksa dana di Indonesia paling sedikit US$30.000 (tiga puluh ribu dolar Amerika); atau d. pernyataan
+    -- komitmen akan menempatkan dana berupa deposito pada bank milik negara paling sedikit US$30.000 (tiga puluh ribu dolar Amerika)";
+    -- Permen Imipas 3/2025: "a. pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit US$60.000 (enam puluh
+    -- ribu dolar Amerika); b. pernyataan komitmen akan membeli saham pada perusahaan terbuka di Indonesia paling sedikit US$60.000
+    -- (enam puluh ribu dolar Amerika); c. pernyataan komitmen akan membeli reksa dana di Indonesia paling sedikit US$60.000 (enam
+    -- puluh ribu dolar Amerika); atau d. pernyataan komitmen akan menempatkan dana berupa deposito pada bank milik negara paling
+    -- sedikit US$60.000 (enam puluh ribu dolar Amerika)"; our own sentence, not a quote: "The amount is confirmed with us before any
+    -- money is moved".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Hanya untuk keturunan eks WNI, paling banyak derajat kedua', 'Dapat tinggal jangka panjang di Indonesia', 'Halaman resmi: bekerja atau menempuh pendidikan hanya dengan pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal', 'Permen Imipas 3/2025 pasal 35 tidak menyebut keturunan eks WNI di antara yang boleh bekerja', 'Keputusan Menteri M.IP-08.GR.01.01 tidak mencantumkan hak bekerja untuk kode ini dan melarang kegiatan lain, kecuali telah mengajukan rangkap atau perubahan jenis kegiatan; sebelum kegiatan berbayar apa pun, kasusnya diperiksa bersama kami']::text[],
         restrictions = ARRAY['Harus membuktikan status keturunan eks WNI (paling banyak derajat kedua)', 'Mengikuti aturan izin tinggal yang berlaku', 'Dilarang menjual barang atau jasa; pengecualian hanya setelah kasusnya diperiksa bersama kami']::text[],
