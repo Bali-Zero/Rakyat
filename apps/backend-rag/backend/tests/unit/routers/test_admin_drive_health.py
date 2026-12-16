@@ -156,6 +156,74 @@ async def test_drive_poll_status_treats_worker_timeout_as_unhealthy() -> None:
     assert result["result"]["last_error_present"] is True
 
 
+def _worker_rows(status: str, **extra: str) -> list[dict[str, Any]]:
+    values = {
+        "drive_poll_worker_heartbeat_at": "2099-01-01T00:00:00+00:00",
+        "drive_poll_worker_last_status": status,
+        **extra,
+    }
+    return [{"key": k, "value": v, "updated_at": None} for k, v in values.items()]
+
+
+async def _poll_status(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    with patch.dict("os.environ", {"DRIVE_POLL_API_MODE": ""}, clear=False):
+        return await drive_poll_status(_request_with_pool(FakePool(rows)))
+
+
+@pytest.mark.asyncio
+async def test_drive_poll_status_stuck_progress_is_unhealthy_with_its_problem_word() -> None:
+    progress = '{"stuck": true, "cycles": 1}'
+    result = await _poll_status(_worker_rows("partial", drive_poll_progress=progress))
+    assert result["status"] == "stale"
+    assert result["result"]["healthy"] is False
+    assert result["result"]["problem"] == "behind_not_shrinking"
+    assert result["result"]["progress"] == {"stuck": True, "cycles": 1}
+
+
+@pytest.mark.asyncio
+async def test_drive_poll_status_circuit_open_is_unhealthy() -> None:
+    result = await _poll_status(_worker_rows("circuit_open"))
+    assert result["status"] == "stale"
+    assert result["result"]["healthy"] is False
+    assert result["result"]["problem"] == "circuit_open"
+
+
+@pytest.mark.asyncio
+async def test_drive_poll_status_problem_words_for_error_timeout_and_stale() -> None:
+    assert (await _poll_status(_worker_rows("error")))["result"]["problem"] == "error"
+    assert (await _poll_status(_worker_rows("timeout")))["result"]["problem"] == "timeout"
+    old = _worker_rows("ok")
+    old[0]["value"] = "2000-01-01T00:00:00+00:00"
+    assert (await _poll_status(old))["result"]["problem"] == "stale"
+
+
+@pytest.mark.asyncio
+async def test_drive_poll_status_healthy_shape_is_unchanged_with_a_moving_backlog() -> None:
+    backlog = '{"changes_waiting": 12, "complete": true}'
+    rows = _worker_rows(
+        "partial",
+        drive_poll_progress='{"stuck": false, "cycles": 3}',
+        drive_poll_backlog=backlog,
+    )
+    result = await _poll_status(rows)
+    assert result["status"] == "ok"
+    assert result["result"]["healthy"] is True
+    assert result["result"]["problem"] is None
+    assert result["result"]["backlog"]["changes_waiting"] == 12
+    for kept in ("mode", "available", "status", "stale", "heartbeat_at", "last_result", "last_error_present"):
+        assert kept in result["result"]
+
+
+@pytest.mark.asyncio
+async def test_drive_poll_status_absent_or_garbled_progress_and_backlog_are_none() -> None:
+    absent = (await _poll_status(_worker_rows("ok")))["result"]
+    assert absent["progress"] is None and absent["backlog"] is None and absent["healthy"] is True
+    garbled = _worker_rows("ok", drive_poll_progress="{nope", drive_poll_backlog="[1]")
+    result = (await _poll_status(garbled))["result"]
+    assert result["progress"] is None and result["backlog"] is None
+    assert result["healthy"] is True
+
+
 @pytest.mark.asyncio
 async def test_trigger_drive_poll_defaults_to_worker_status_without_polling() -> None:
     poll_drive_changes = AsyncMock(return_value={"status": "ok", "processed": 2})

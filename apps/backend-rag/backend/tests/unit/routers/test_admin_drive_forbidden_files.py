@@ -171,6 +171,9 @@ def test_poll_status_response_unchanged_and_carries_no_file_id():
             "last_error_present": False,
             "last_error_message": None,
             "last_result": {"status": "ok", "processed": 4},
+            "progress": None,
+            "backlog": None,
+            "problem": None,
         },
     }
     assert "zz-secret-drive-id" not in resp.text

@@ -269,6 +269,17 @@ def _get_request_pool(request: Request) -> Any | None:
     return None
 
 
+def _decode_setting_dict(raw: Any) -> dict[str, Any] | None:
+    """A JSON object saved in system_settings; None when absent or garbled."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        decoded = json.loads(raw)
+    except ValueError:
+        return None
+    return decoded if isinstance(decoded, dict) else None
+
+
 async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
     """Read Drive worker heartbeat keys from system_settings."""
     stale_after_seconds = _drive_poll_worker_stale_seconds()
@@ -280,6 +291,9 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
             "healthy": False,
             "stale": False,
             "stale_after_seconds": stale_after_seconds,
+            "progress": None,
+            "backlog": None,
+            "problem": None,
             "message": "db_pool unavailable",
         }
 
@@ -290,6 +304,8 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
         "drive_poll_worker_last_finished_at",
         "drive_poll_worker_last_result",
         "drive_poll_worker_last_error",
+        "drive_poll_progress",
+        "drive_poll_backlog",
     ]
     try:
         async with pool.acquire() as conn:
@@ -310,6 +326,9 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
             "healthy": False,
             "stale": False,
             "stale_after_seconds": stale_after_seconds,
+            "progress": None,
+            "backlog": None,
+            "problem": None,
             "message": "Drive poll worker status unavailable",
         }
 
@@ -332,8 +351,23 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
             last_result = {"raw": raw_result[:500], "parse_error": True}
 
     status = values.get("drive_poll_worker_last_status") or "never_seen"
-    unhealthy_statuses = {"error", "timeout"}
-    healthy = heartbeat_at is not None and not stale and status not in unhealthy_statuses
+    progress = _decode_setting_dict(values.get("drive_poll_progress"))
+    backlog = _decode_setting_dict(values.get("drive_poll_backlog"))
+    behind_not_shrinking = bool(progress and progress.get("stuck") is True)
+    unhealthy_statuses = {"error", "timeout", "circuit_open"}
+    healthy = (
+        heartbeat_at is not None
+        and not stale
+        and status not in unhealthy_statuses
+        and not behind_not_shrinking
+    )
+    problem: str | None = None
+    if stale or heartbeat_at is None:
+        problem = "stale"
+    elif status in unhealthy_statuses:
+        problem = status
+    elif behind_not_shrinking:
+        problem = "behind_not_shrinking"
     return {
         "mode": "worker",
         "available": True,
@@ -352,6 +386,9 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
             else None
         ),
         "last_result": last_result,
+        "progress": progress,
+        "backlog": backlog,
+        "problem": problem,
     }
 
 

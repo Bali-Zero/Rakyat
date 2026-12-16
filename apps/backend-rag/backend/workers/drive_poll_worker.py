@@ -18,18 +18,25 @@ import random
 import signal
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
 from googleapiclient.errors import HttpError
 
+from backend.services.crm.drive_poll_backlog import measure_backlog, next_progress, parse_time
 from backend.services.crm.drive_poll_ownership import drive_error_text
 from backend.services.crm.drive_poll_service import poll_drive_changes
+from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 from backend.workers.crm_kg_maintenance import load_kg_maintenance_config, run_maintenance_loop
 from backend.workers.passport_ocr import run_passport_loop
 
 logger = logging.getLogger(__name__)
+
+PROGRESS_KEY = "drive_poll_progress"
+BACKLOG_KEY = "drive_poll_backlog"
+MEASURE_EVERY = timedelta(hours=6)
+_MEASURED_STATUSES = frozenset({"ok", "partial", "no_changes"})
 
 
 @dataclass(frozen=True)
@@ -143,6 +150,70 @@ async def _record_state(
             await _upsert_setting(conn, key, value)
 
 
+async def _read_json_setting(pool: asyncpg.Pool, key: str) -> dict[str, Any] | None:
+    async with pool.acquire() as conn:
+        raw = await conn.fetchval("SELECT value FROM system_settings WHERE key = $1", key)
+    if not isinstance(raw, str):
+        return None
+    try:
+        decoded = json.loads(raw)
+    except ValueError:
+        return None
+    return decoded if isinstance(decoded, dict) else None
+
+
+async def _save_json_setting(pool: asyncpg.Pool, key: str, value: dict[str, Any]) -> None:
+    async with pool.acquire() as conn:
+        await _upsert_setting(conn, key, json.dumps(value, sort_keys=True))
+
+
+async def _record_progress(pool: asyncpg.Pool, result: dict[str, Any], now: datetime) -> None:
+    previous = await _read_json_setting(pool, PROGRESS_KEY)
+    progress = next_progress(
+        previous,
+        more_pages=bool(result.get("more_pages")),
+        oldest_change_at=result.get("oldest_change_time"),
+        now=now,
+    )
+    await _save_json_setting(pool, PROGRESS_KEY, progress)
+
+
+async def _record_backlog(pool: asyncpg.Pool, result: dict[str, Any], now: datetime) -> None:
+    saved = await _read_json_setting(pool, BACKLOG_KEY)
+    if not result.get("more_pages"):
+        if saved is not None and saved.get("changes_waiting") == 0:
+            return
+        await _save_json_setting(
+            pool,
+            BACKLOG_KEY,
+            {"changes_waiting": 0, "complete": True, "pages": 0, "measured_at": now.isoformat()},
+        )
+        return
+    measured_at = parse_time(saved.get("measured_at")) if saved else None
+    if measured_at is not None and now - measured_at < MEASURE_EVERY:
+        return
+    async with pool.acquire() as conn:
+        token = await conn.fetchval(
+            "SELECT value FROM system_settings WHERE key = 'drive_poll_page_token'"
+        )
+    if not isinstance(token, str) or not token:
+        return
+    measured = await measure_backlog(ServiceAccountDriveService(), pool, start_token=token)
+    await _save_json_setting(pool, BACKLOG_KEY, measured)
+
+
+async def _after_cycle(pool: asyncpg.Pool, result: dict[str, Any], now: datetime) -> None:
+    """Measure and alarm once the cycle is recorded. A failure here is one warning by kind of
+    error and changes nothing of the cycle: not its status, the saved position, nor the heartbeat."""
+    if result.get("status") not in _MEASURED_STATUSES:
+        return
+    for name, step in (("progress", _record_progress), ("backlog", _record_backlog)):
+        try:
+            await step(pool, result, now)
+        except Exception as exc:
+            logger.warning("Drive poll worker: %s step failed (%s)", name, type(exc).__name__)
+
+
 async def run_once(config: DrivePollWorkerConfig) -> dict[str, Any]:
     """Run one Drive poll cycle and persist worker heartbeat/result state."""
     started_at = _utc_now_iso()
@@ -165,6 +236,7 @@ async def run_once(config: DrivePollWorkerConfig) -> dict[str, Any]:
             finished_at=_utc_now_iso(),
         )
         logger.info("Drive poll worker cycle finished: %s", result)
+        await _after_cycle(pool, result, datetime.now(UTC))
         return result
     except TimeoutError:
         error = f"Drive poll worker exceeded {config.timeout_seconds}s"

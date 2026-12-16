@@ -445,6 +445,7 @@ async def _do_poll_drive_changes(
         new_token = result["new_page_token"]
         more_pages = bool(result.get("more_pages"))
         pages_fetched = int(result.get("pages_fetched") or 0)
+        oldest_change_time = result.get("oldest_change_time")
 
         if not changes:
             # Save new token even if no changes
@@ -464,6 +465,7 @@ async def _do_poll_drive_changes(
                 "more_pages": more_pages,
                 "pages_fetched": pages_fetched,
                 "page_size": page_size,
+                "oldest_change_time": oldest_change_time,
             }
 
         # 3. Build lookup maps: subfolder_id → (client_id, subfolder_name)
@@ -835,6 +837,7 @@ async def _do_poll_drive_changes(
             "more_pages": more_pages,
             "pages_fetched": pages_fetched,
             "page_size": page_size,
+            "oldest_change_time": oldest_change_time,
         }
 
     except (HttpError, asyncpg.PostgresError, OSError, KeyError) as e:

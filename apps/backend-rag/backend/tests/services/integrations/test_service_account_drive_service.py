@@ -147,6 +147,45 @@ async def test_list_changes_since_uses_new_start_page_token_when_complete() -> N
     assert result["pages_fetched"] == 2
 
 
+async def test_list_changes_since_asks_for_time_and_returns_the_oldest_change_time() -> None:
+    first = MagicMock()
+    first.execute.return_value = {
+        "changes": [
+            {"fileId": "a", "time": "2026-11-20T01:00:00.000Z"},
+            {"fileId": "b", "time": "2026-11-20T02:00:00.000Z"},
+        ],
+        "nextPageToken": "page-2",
+    }
+    second = MagicMock()
+    second.execute.return_value = {
+        "changes": [{"fileId": "c", "time": "2026-11-20T03:00:00.000Z"}],
+        "newStartPageToken": "fresh",
+    }
+    changes_resource = MagicMock()
+    changes_resource.list.side_effect = [first, second]
+    drive_api = MagicMock()
+    drive_api.changes.return_value = changes_resource
+
+    result = await _service_without_init(drive_api).list_changes_since("page-1")
+
+    assert result["oldest_change_time"] == "2026-11-20T01:00:00.000Z"
+    assert "time" in changes_resource.list.call_args_list[0].kwargs["fields"]
+
+
+async def test_list_changes_since_oldest_change_time_is_none_without_changes_or_time() -> None:
+    empty = MagicMock()
+    empty.execute.return_value = {"changes": [], "newStartPageToken": "fresh"}
+    no_time = MagicMock()
+    no_time.execute.return_value = {"changes": [{"fileId": "a"}], "newStartPageToken": "fresh"}
+    for request in (empty, no_time):
+        changes_resource = MagicMock()
+        changes_resource.list.return_value = request
+        drive_api = MagicMock()
+        drive_api.changes.return_value = changes_resource
+        result = await _service_without_init(drive_api).list_changes_since("page-1")
+        assert result["oldest_change_time"] is None
+
+
 async def test_create_folder_uses_root_folder_when_parent_not_supplied() -> None:
     request = MagicMock()
     request.execute.return_value = {

@@ -1213,7 +1213,10 @@ class ServiceAccountDriveService:
                 "new_page_token": "...",
                 "more_pages": bool,
                 "pages_fetched": int,
+                "oldest_change_time": "RFC 3339 time of the first change read, or None",
             }
+
+        Google lists changes oldest first, so the first change read is the oldest one waiting.
         """
         bounded_page_size = max(1, min(page_size, 1000))
         bounded_max_pages = max(1, max_pages) if max_pages is not None else None
@@ -1227,7 +1230,7 @@ class ServiceAccountDriveService:
         while True:
             request = self.service.changes().list(
                 pageToken=current_token,
-                fields="nextPageToken, newStartPageToken, changes(fileId, file(id, name, mimeType, parents, trashed), removed)",
+                fields="nextPageToken, newStartPageToken, changes(fileId, time, file(id, name, mimeType, parents, trashed), removed)",
                 supportsAllDrives=True,
                 includeItemsFromAllDrives=True,
                 pageSize=bounded_page_size,
@@ -1256,4 +1259,7 @@ class ServiceAccountDriveService:
             "more_pages": more_pages,
             "pages_fetched": pages_fetched,
             "next_page_token": next_page_token,
+            "oldest_change_time": (
+                all_changes[0].get("time") if all_changes and isinstance(all_changes[0], dict) else None
+            ),
         }
