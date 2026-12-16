@@ -129,6 +129,39 @@ class EditorialIntakeTests(unittest.TestCase):
                 self.assertEqual(self.writer.writes, 0)
                 path.unlink()
 
+    def test_later_scrape_finds_imported_source_after_age_and_archive(self):
+        first = self.submit()
+        source = self.writer.get_staging_dir("news") / (first["item_id"] + ".json")
+        item = json.loads(source.read_text())
+        item["detected_at"] = "2020-01-01"
+        source.write_text(json.dumps(item))
+        found = intake.find_imported_source(
+            self.writer.base_staging_dir, "https://EXAMPLE.ORG/report?a=1#section"
+        )
+        self.assertEqual(found["item_id"], first["item_id"])
+        archive = source.parent / "archived" / "rejected"
+        archive.mkdir(parents=True)
+        source.rename(archive / source.name)
+        found = intake.find_imported_source(
+            self.writer.base_staging_dir, "https://EXAMPLE.ORG/report?a=1#section"
+        )
+        self.assertEqual(found["status"], "rejected")
+        self.assertEqual(self.writer.writes, 1)
+
+    def test_scraper_import_lookup_preserves_legacy_retention(self):
+        path = self.writer.get_staging_dir("news") / "news_legacy.json"
+        path.write_text(json.dumps({**self.payload, "item_id": "news_legacy"}))
+        self.assertIsNone(
+            intake.find_imported_source(self.writer.base_staging_dir, self.payload["source_url"])
+        )
+
+    def test_scraper_import_lookup_rejects_corrupt_import(self):
+        result = self.submit()
+        path = self.writer.get_staging_dir("news") / (result["item_id"] + ".json")
+        path.write_text("{")
+        with self.assertRaises(intake.IntakeUnavailable):
+            intake.find_imported_source(self.writer.base_staging_dir, self.payload["source_url"])
+
     def test_source_in_visa_queue_refuses_without_move(self):
         path = self.writer.get_staging_dir("visa") / "visa_existing.json"
         path.write_text(json.dumps({**self.payload, "item_id": "visa_existing"}))

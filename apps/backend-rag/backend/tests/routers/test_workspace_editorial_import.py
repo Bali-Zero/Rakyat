@@ -158,3 +158,75 @@ def test_scraper_and_workspace_import_share_lock(intake):
         )
         assert response.status_code == 409
     assert not list(service.news_staging_dir.glob("*.json"))
+
+
+@pytest.mark.parametrize("archived", [False, True])
+def test_scraper_reuses_imported_source_even_after_age_or_archive(intake, archived):
+    client, service = intake
+    first = client.post(
+        "/api/workspace-marketing/news/import", json=payload(), headers=HEADERS
+    ).json()
+    path = service.news_staging_dir / (first["item_id"] + ".json")
+    item = json.loads(path.read_text())
+    item["detected_at"] = "2020-01-01"
+    path.write_text(json.dumps(item))
+    if archived:
+        archive = path.parent / "archived" / "rejected"
+        archive.mkdir(parents=True)
+        path = path.rename(archive / path.name)
+    before = path.read_bytes()
+    result = client.post(
+        "/api/intel/scraper/submit",
+        json={
+            "title": "Scraped title must not overwrite approved copy",
+            "content": "Scraped content",
+            "source_url": "https://EXAMPLE.ORG/public-report#section",
+            "source_name": "Synthetic",
+            "category": "business",
+            "relevance_score": 50,
+            "destination": "editorial_news",
+            "enrichment": {"the_facts": "Must not be backfilled"},
+        },
+        headers={"X-API-Key": "test-scraper-key"},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["duplicate"] is True
+    assert result.json()["item_id"] == first["item_id"]
+    assert result.json()["status"] == ("rejected" if archived else "pending")
+    assert path.read_bytes() == before
+    assert len(list(service.news_staging_dir.rglob("*.json"))) == 1
+
+
+def test_upload_releases_lock_and_rechecks_import_that_wins(intake, monkeypatch):
+    from backend.services.editorial_intake import import_editorial_draft
+
+    client, service = intake
+    imported = {}
+
+    async def upload(submission, item_id):
+        # Import obtains the actual lock while simulated network upload is active.
+        data = payload()
+        key = data.pop("request_key")
+        data.pop("confirmation")
+        imported.update(import_editorial_draft(service, data, key))
+        return {"image_drive_file_id": "unused-upload"}
+
+    monkeypatch.setattr(intel_scraper, "_upload_scraper_cover", upload)
+    result = client.post(
+        "/api/intel/scraper/submit",
+        json={
+            "title": "Scraped source",
+            "content": "Scraped content",
+            "source_url": "https://example.org/public-report",
+            "source_name": "Synthetic",
+            "category": "business",
+            "relevance_score": 50,
+            "destination": "editorial_news",
+        },
+        headers={"X-API-Key": "test-scraper-key"},
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["duplicate"] is True
+    assert result.json()["item_id"] == imported["item_id"]
+    assert len(list(service.news_staging_dir.glob("*.json"))) == 1
+    assert service.load_staging_item("news", imported["item_id"])["title"] == payload()["title"]

@@ -21,9 +21,17 @@ from backend.app.dependencies import get_current_user, get_database_pool
 def isolated_intake_lock(tmp_path, monkeypatch):
     """Whole-service mocks use a real lock in a disposable directory."""
     from backend.app.routers import intel_scraper
-    from backend.services.editorial_intake import intake_lock
+    from backend.services.editorial_intake import find_imported_source, intake_lock
 
     monkeypatch.setattr(intel_scraper, "intake_lock", lambda _base: intake_lock(tmp_path))
+    for kind in ("news", "visa"):
+        (tmp_path / kind).mkdir()
+    monkeypatch.setattr(
+        intel_scraper,
+        "find_imported_source",
+        lambda _base, url: find_imported_source(tmp_path, url),
+    )
+
 
 # ---------------------------------------------------------------------------
 # Build a minimal test app that includes the intel_scraper router directly
@@ -312,9 +320,7 @@ async def test_submit_scraper_live_news_fields_persisted(client_no_auth):
     mock_staging_svc = MagicMock()
     mock_staging_svc.generate_item_id.return_value = "news-2026-live"
     mock_staging_svc.check_duplicate.return_value = None
-    mock_staging_svc.save_staging_item.return_value = (
-        "/tmp/intel_pending/news/news-2026-live.json"
-    )
+    mock_staging_svc.save_staging_item.return_value = "/tmp/intel_pending/news/news-2026-live.json"
     mock_staging_svc.update_staging_queue_metrics = MagicMock()
 
     payload = {

@@ -108,6 +108,46 @@ def _staged_paths(root: Path) -> list[Path]:
         raise IntakeUnavailable("intake_storage_unreadable") from exc
 
 
+def find_imported_source(base: Path, source_url: str) -> dict[str, Any] | None:
+    """Under intake_lock, protect imported items from later legacy scraper intake.
+
+    Legacy scraper records retain their existing retention rules. Imported records
+    remain identities even when old, archived, or requested with URL fragments.
+    """
+    try:
+        source = public_source_url(source_url)
+    except ValueError:
+        return None
+    matches = []
+    for kind in ("news", "visa"):
+        root = base / kind
+        for path in _staged_paths(root):
+            if not path.name.startswith("news_import_"):
+                continue
+            item = _read(path)
+            item_id = item.get("item_id")
+            if item_id != path.stem or not re.fullmatch(r"news_import_[a-f0-9]{32}", path.stem):
+                raise IntakeUnavailable("invalid_existing_import")
+            try:
+                existing_source = public_source_url(item["source_url"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise IntakeUnavailable("invalid_existing_import") from exc
+            if existing_source != source:
+                continue
+            parts = path.relative_to(root).parts
+            status = item.get("status", "pending")
+            if parts[0] == "archived":
+                status = (
+                    parts[1]
+                    if len(parts) == 3 and parts[1] in {"approved", "rejected", "published"}
+                    else "archived"
+                )
+            matches.append({"item_id": item_id, "intel_type": kind, "status": status})
+    if len(matches) > 1:
+        raise IntakeConflict("multiple_source_matches_reconcile_first")
+    return matches[0] if matches else None
+
+
 def _receipt(path: Path, data: dict[str, Any]) -> None:
     """Persist intent before calling the canonical writer; tolerate process crashes."""
     temporary: str | None = None
