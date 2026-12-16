@@ -169,7 +169,8 @@ RULES = {
         RATES,
         "Increase the share of clients with a new case and no portal account who are sent a first invitation.",
         "Each client counts once, from the first new case of the period. The invitation must be created "
-        "after that case opened. A created invitation does not prove the email arrived.",
+        "after that case opened, and the client must not have been invited before it. A client with no email "
+        "on file cannot be invited. A created invitation does not prove the email arrived.",
         "A client whose case opens today and who is invited tomorrow counts. An invitation sent last month does not.",
     ),
     "completion": Rule(

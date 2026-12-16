@@ -4713,6 +4713,19 @@ async def test_opening_replies_stay_at_or_below_their_goal_and_need_their_own_co
 
 
 INVITES = study("INVITES0001", baseline=BASE)
+PLACEHOLDER = "$2b$12$000000000000000000000uNOLOGIN.placeholder.hash.nevermatches"
+
+
+async def account(db, key, client, created, pin="real-hash"):
+    await db.execute(
+        "INSERT INTO team_members(id,email,role,active,linked_client_id,created_at,pin_hash)"
+        " VALUES ($1,$2,'client',true,$3,$4,$5)",
+        key,
+        f"{key}@example.test",
+        client,
+        created.astimezone(UTC).replace(tzinfo=None),
+        pin,
+    )
 
 
 @pytest.mark.asyncio
@@ -4727,48 +4740,53 @@ async def test_invitations_count_a_first_invitation_after_the_first_new_case_wit
     ):
         await schemas(db)
         await db.execute(
-            "ALTER TABLE team_members ADD linked_client_id int, ADD created_at timestamp"
+            "ALTER TABLE team_members ADD linked_client_id int, ADD created_at timestamp,"
+            " ADD pin_hash text"
         )
+        # Account times are UTC without a zone, whatever the session zone.
+        await db.execute("SET TIME ZONE 'Asia/Makassar'")
         case = STAMP - timedelta(days=2)
         sent = STAMP - timedelta(days=1)
         old = PRE - timedelta(days=30)
+        # Baseline: 1 never invited, 2 invited only before its case.
         for i in (1, 2):
             await practice(db, i, PRE)
         await invite(db, 2, PRE - timedelta(days=1))
-        for i in (3, 4, 5, 6, 7, 8, 9):
+        for i in (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
             await practice(db, i, case)
+        # 3 invited, 4 invited and re-sent: one success each.
         await invite(db, 3, sent)
         await invite(db, 4, sent)
         await invite(db, 4, sent + timedelta(hours=1))
+        # 5 was invited only before the case: never a first invitation.
         await invite(db, 5, old)
-        await invite(db, 7, sent)
-        # 6 already had an account when the case opened, 7 got one only afterwards.
-        await db.execute(
-            "INSERT INTO team_members VALUES ('c6','six@example.test','client',true,6,$1),"
-            "('c7','seven@example.test','client',true,7,$2)",
-            (case - timedelta(days=9)).astimezone(UTC).replace(tzinfo=None),
-            (sent + timedelta(hours=2)).astimezone(UTC).replace(tzinfo=None),
-        )
-        # The boundary is exact: an account made one minute before the case excludes 10, one made one
-        # minute after leaves 11 in. Account times are UTC without a zone, whatever the session zone.
-        await practice(db, 10, case)
-        await practice(db, 11, case)
-        await invite(db, 11, sent)
-        await db.execute("SET TIME ZONE 'Asia/Makassar'")
-        await db.execute(
-            "INSERT INTO team_members VALUES ('c10','ten@example.test','client',true,10,$1),"
-            "('c11','eleven@example.test','client',true,11,$2)",
-            (case - timedelta(minutes=1)).astimezone(UTC).replace(tzinfo=None),
-            (case + timedelta(minutes=1)).astimezone(UTC).replace(tzinfo=None),
-        )
+        # 6 has a real account from before the case.
+        await account(db, "c6", 6, case - timedelta(days=9))
+        # 7 holds a placeholder row, is invited after the case and registers after it: counts.
+        await account(db, "c7", 7, case - timedelta(days=9))
+        await invite(db, 7, sent, sent + timedelta(hours=3))
+        # 8's only case is cancelled. 9 has two cases and is one client, invited after the first.
         await db.execute("UPDATE practices SET status='cancelled' WHERE client_id=8")
-        # 9 has two cases: it is one client, invited after the first.
         await db.execute(
             "INSERT INTO practices(id,client_id,created_at) VALUES(99,9,$1)",
             case + timedelta(hours=5),
         )
         await invite(db, 9, case + timedelta(hours=3))
+        # The boundary is exact: a real account one minute before the case excludes 10, one made one
+        # minute after leaves 11 in.
+        await account(db, "c10", 10, case - timedelta(minutes=1))
+        await account(db, "c11", 11, case + timedelta(minutes=1))
+        await invite(db, 11, sent)
+        # 12 holds a placeholder row only (any client with an email has one) and is invited.
+        await account(db, "c12", 12, case - timedelta(days=9), PLACEHOLDER)
+        await invite(db, 12, sent)
+        # 13 registered through an invitation used before the case: already an account.
+        await account(db, "c13", 13, case - timedelta(days=9))
+        await invite(db, 13, case - timedelta(days=5), case - timedelta(days=4))
+        # 14 was invited before the case and re-sent after it: not a first invitation.
+        await invite(db, 14, case - timedelta(days=3))
+        await invite(db, 14, sent)
         got = item(await read(http), "invitations")
-        assert got["values"] == {"n": 6, "base_n": 2, "before": 0, "after": 5}
+        assert got["values"] == {"n": 8, "base_n": 2, "before": 0, "after": 6}
         assert got["reading"]["status"] == "ready"
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0

@@ -12,6 +12,7 @@ import asyncpg
 from backend.app.services.hr.impact import digest
 from backend.app.services.hr.impact_cohorts import Cohort, Window
 from backend.services.portal._document_visibility import document_visibility_clause
+from backend.services.portal.portal_profile_service import PLACEHOLDER_PIN_HASH
 
 ACTIVE_CLIENT = "c.deleted_at IS NULL AND c.status IN ('active','lead','prospect','client')"
 
@@ -227,15 +228,22 @@ _COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 
 # A client whose first new case of the period opened with no portal account, and whether a first
 # invitation was created after that case and before the period ends. Resends are one success.
-# The invitation row is written before its email is sent and nothing stores the delivery, so a
-# created invitation is the most the register can show: it does not prove the email arrived.
+# A client team member row is not an account: creating a client with an email provisions one with
+# a placeholder PIN no one can use ($5). A registration updates that row in place and marks the
+# invitation used, so the account at the time of the case is: an invitation used by then, or a real
+# row older than the case with no invitation used after it. A client invited before the case is not
+# a first invitation, whatever is sent afterwards. The invitation row is written before its email
+# is sent and nothing stores the delivery: a created invitation does not prove the email arrived.
 # team_members.created_at is a UTC timestamp without a zone: it is read as UTC, never in the session zone.
 _INVITATIONS = (
     _WINDOWS
     + f"""
  SELECT is_new,c.id::text AS unit,
         greatest(f.first_case,max(i.created_at)) AS seen,
-        CASE WHEN marker.eligible THEN (count(i.id)>0)::int END AS value
+        CASE WHEN marker.eligible THEN (
+          count(i.id)>0 AND NOT EXISTS (SELECT 1 FROM client_invitations o
+                                        WHERE o.client_id=c.id AND o.created_at<f.first_case)
+        )::int END AS value
  FROM win
  CROSS JOIN LATERAL (
    SELECT p.client_id,min(p.created_at) AS first_case FROM practices p
@@ -245,8 +253,13 @@ _INVITATIONS = (
  {CLIENT_MARKERS}
  LEFT JOIN client_invitations i ON i.client_id=c.id AND i.created_at>=f.first_case AND i.created_at<hi
  WHERE marker.eligible IS NOT FALSE
-   AND NOT EXISTS (SELECT 1 FROM team_members t WHERE t.linked_client_id=c.id
-                   AND t.role='client' AND t.created_at AT TIME ZONE 'UTC'<=f.first_case)
+   AND NOT EXISTS (SELECT 1 FROM client_invitations u
+                   WHERE u.client_id=c.id AND u.used_at IS NOT NULL AND u.used_at<=f.first_case)
+   AND NOT (EXISTS (SELECT 1 FROM team_members t WHERE t.linked_client_id=c.id AND t.role='client'
+                    AND t.pin_hash IS DISTINCT FROM $5::text
+                    AND t.created_at AT TIME ZONE 'UTC'<=f.first_case)
+            AND NOT EXISTS (SELECT 1 FROM client_invitations u
+                            WHERE u.client_id=c.id AND u.used_at>f.first_case))
  GROUP BY is_new,c.id,f.first_case,marker.eligible
 """
     + _RATES
@@ -264,7 +277,7 @@ async def compare(conn: asyncpg.Connection, key: str, c: Cohort, w: Window) -> S
     if key == "speed":
         args = (c.workflow, c.engine, c.steps)
     elif key == "invitations":
-        args = ()
+        args = (PLACEHOLDER_PIN_HASH,)
     elif key == "completion" and c.service is None:
         sql, args = _COMPLETION_ALL, ()
     rows = await conn.fetch(sql, w.baseline, w.before_end, w.start, w.until, *args, timeout=TIMEOUT)
