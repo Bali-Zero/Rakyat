@@ -280,6 +280,8 @@ async def _auto_clockin_if_needed(
     # address, so the email guard below cannot see it — only the role can.
     if not is_human_team_member(role) or not email.endswith("@balizero.com"):
         return False
+    # A user id is free text and an old one can have the shape of an address: log its hash then.
+    user_ref = hash_subject(user_id) if "@" in str(user_id) else user_id
     try:
         async with pool.acquire() as conn:
             existing = await conn.fetchval(
@@ -301,12 +303,10 @@ async def _auto_clockin_if_needed(
                 user_id,
                 email,
             )
-            logger.info("🟢 Auto clock-in: user_id=%s (from login)", user_id)
+            logger.info("🟢 Auto clock-in: user_id=%s (from login)", user_ref)
             return True
     except Exception as exc:
-        logger.warning(
-            "⚠️ Auto clock-in failed for user_id=%s: %s", user_id, type(exc).__name__
-        )
+        logger.warning("⚠️ Auto clock-in failed for user_id=%s: %s", user_ref, type(exc).__name__)
         return False
 
 
@@ -431,11 +431,9 @@ async def login(
                         # must not hide the underlying error, even though the
                         # 401 path still proceeds (graceful degradation).
                         logger.warning(
-                            "auth.brute_force_record_failed",
-                            extra={
-                                "error_type": type(exc).__name__,
-                                "ip_hash": hash_subject(client_ip),
-                            },
+                            "auth.brute_force_record_failed error_type=%s ip_hash=%s",
+                            type(exc).__name__,
+                            hash_subject(client_ip),
                         )
                 raise HTTPException(status_code=401, detail="Invalid email or PIN")
 
@@ -457,11 +455,9 @@ async def login(
                         # must not hide the underlying error, even though the
                         # 401 path still proceeds (graceful degradation).
                         logger.warning(
-                            "auth.brute_force_record_failed",
-                            extra={
-                                "error_type": type(exc).__name__,
-                                "ip_hash": hash_subject(client_ip),
-                            },
+                            "auth.brute_force_record_failed error_type=%s ip_hash=%s",
+                            type(exc).__name__,
+                            hash_subject(client_ip),
                         )
                 raise HTTPException(status_code=401, detail="Account inactive")
 
@@ -483,11 +479,9 @@ async def login(
                         # must not hide the underlying error, even though the
                         # 401 path still proceeds (graceful degradation).
                         logger.warning(
-                            "auth.brute_force_record_failed",
-                            extra={
-                                "error_type": type(exc).__name__,
-                                "ip_hash": hash_subject(client_ip),
-                            },
+                            "auth.brute_force_record_failed error_type=%s ip_hash=%s",
+                            type(exc).__name__,
+                            hash_subject(client_ip),
                         )
                 raise HTTPException(status_code=401, detail="Invalid email or PIN")
 
@@ -526,11 +520,9 @@ async def login(
                     # UU PDP audit: failing to clear the counter only inflates
                     # lockout risk on the next attempt; login itself proceeds.
                     logger.warning(
-                        "auth.brute_force_clear_failed",
-                        extra={
-                            "error_type": type(exc).__name__,
-                            "ip_hash": hash_subject(client_ip),
-                        },
+                        "auth.brute_force_clear_failed error_type=%s ip_hash=%s",
+                        type(exc).__name__,
+                        hash_subject(client_ip),
                     )
 
             # Create JWT token with role-specific data

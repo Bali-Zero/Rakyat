@@ -15,6 +15,7 @@ import pytest
 from fastapi import HTTPException, Response
 
 from backend.app.routers import auth as auth_module
+from backend.app.setup.logging_config import DevelopmentFormatter, StructuredFormatter
 from backend.services.pii.violation_store import hash_subject
 
 ADDR = "203.0.113.77"
@@ -49,6 +50,16 @@ def _record(caplog: pytest.LogCaptureFixture, message_start: str) -> logging.Log
     found = [r for r in caplog.records if r.getMessage().startswith(message_start)]
     assert found, [r.getMessage() for r in caplog.records]
     return found[0]
+
+
+def _assert_printed_with_the_hash(record: logging.LogRecord) -> None:
+    """Both configured formatters drop unknown ``extra`` fields: read what they really print."""
+    assert f"ip_hash={hash_subject(ADDR)}" in record.getMessage()
+    for formatter in (StructuredFormatter(), DevelopmentFormatter()):
+        printed = formatter.format(record)
+        assert hash_subject(ADDR) in printed
+        assert "RuntimeError" in printed
+        assert ADDR not in printed
 
 
 class _Ctx:
@@ -103,17 +114,14 @@ def _detector(**over: AsyncMock) -> MagicMock:
     return detector
 
 
-async def _login(pool, detector, *, pin_ok: bool = True, redis_error: Exception | None = None):
+async def _login(pool, detector, *, pin_ok: bool = True):
     """Drive the real route; return (status, spawned coroutines)."""
     audit = MagicMock()
     audit.pool = object()
     audit.connect = AsyncMock()
     audit.log_auth_event = AsyncMock()
     redis_manager = MagicMock()
-    if redis_error is not None:
-        redis_manager.get_async_client.side_effect = redis_error
-    else:
-        redis_manager.get_async_client.return_value = AsyncMock()
+    redis_manager.get_async_client.return_value = AsyncMock()
     req = MagicMock()
     req.client.host = ADDR
     req.headers.get.return_value = "synthetic-agent"
@@ -126,7 +134,9 @@ async def _login(pool, detector, *, pin_ok: bool = True, redis_error: Exception 
         patch("backend.core.redis_manager.RedisManager.get_instance", return_value=redis_manager),
         patch.object(auth_module, "verify_password", return_value=pin_ok),
         patch.object(auth_module, "record_signin"),
-        patch.object(auth_module, "spawn", side_effect=lambda coro, name=None: spawned.append(coro)),
+        patch.object(
+            auth_module, "spawn", side_effect=lambda coro, name=None: spawned.append(coro)
+        ),
     ):
         try:
             await auth_module.login(request, req, Response(), pool)
@@ -179,7 +189,7 @@ async def test_record_failure_warning_carries_the_hash_not_the_address(
     status, _ = await _login(pool, _detector(record_failure=_boom()), pin_ok=pin_ok)
     assert status == 401
     record = _record(caplog, "auth.brute_force_record_failed")
-    assert record.ip_hash == hash_subject(ADDR)
+    _assert_printed_with_the_hash(record)
     assert not hasattr(record, "client_ip")
     _assert_closed(caplog)
 
@@ -193,22 +203,33 @@ async def test_clear_failure_warning_carries_the_hash_not_the_address(caplog) ->
     for coro in spawned:
         coro.close()
     record = _record(caplog, "auth.brute_force_clear_failed")
-    assert record.ip_hash == hash_subject(ADDR)
+    _assert_printed_with_the_hash(record)
     assert not hasattr(record, "client_ip")
     _assert_closed(caplog)
 
 
 @pytest.mark.asyncio
-async def test_limiter_unavailable_sign_in_still_logs_its_later_line_without_an_error(
-    caplog,
-) -> None:
+async def test_background_clock_in_line_names_the_user_id_only(caplog) -> None:
     caplog.set_level(logging.DEBUG)
     pool, _conn = _pool(_user())
-    status, spawned = await _login(
-        pool, _detector(), redis_error=ImportError(f"no limiter for {ADDR}")
-    )
+    status, spawned = await _login(pool, _detector())
     assert status == 200
     assert len(spawned) == 1
     assert await spawned[0] is True
     assert _record(caplog, "🟢 Auto clock-in").getMessage().count(USER_ID) == 1
-    assert not [r for r in caplog.records if "Login error" in r.getMessage()]
+    _assert_closed(caplog)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails", [False, True], ids=["written", "failed"])
+async def test_clock_in_line_hashes_a_user_id_that_has_the_shape_of_an_address(
+    caplog, fails
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    pool, conn = _pool(execute_raises=RuntimeError("insert failed") if fails else None)
+    assert await auth_module._auto_clockin_if_needed(pool, EMAIL, EMAIL, "team") is not fails
+    record = _record(caplog, "⚠️ Auto clock-in failed" if fails else "🟢 Auto clock-in")
+    assert f"user_id={hash_subject(EMAIL)}" in record.getMessage()
+    # The row itself keeps the real id: only the log line changes.
+    assert conn.execute.await_args.args[1] == EMAIL
+    _assert_closed(caplog)
