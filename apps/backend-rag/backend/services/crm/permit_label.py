@@ -102,8 +102,7 @@ def _is_merp(t: str) -> bool:
     return (
         "merp" in t
         or bool(re.search(r"\be?imk(?=\b|[0-9])", t))
-        or "reentry" in t
-        or "re entry" in t
+        or bool(re.search(r"\bre ?entry(?=\b|[0-9])", t))
         or "multiple exit" in t
         or "izin masuk kembali" in t
     )

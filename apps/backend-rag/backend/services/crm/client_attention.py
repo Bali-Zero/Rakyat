@@ -51,6 +51,7 @@ from backend.services.crm.permit_label import (
     FAMILY_KITAS,
     FAMILY_MERP,
     normalize_permit_title,
+    permit_families,
     resolve_permit_label,
 )
 
@@ -87,9 +88,8 @@ _GENERIC_TYPES = {"visa", "misc_document", "other", "document", "immigration_doc
 
 _ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
 _EPO_RE = re.compile(r"\bepo\b|exit permit only")
-_VISIT_RE = re.compile(
-    r"\be?-?voa\b|visa on arrival|\bb[\s-]?211|visa kunjungan|visit visa|visitor visa"
-)
+_VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
+_VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^[A-E]\d")
 
 
@@ -148,9 +148,16 @@ def classify_immigration(
 
     if _EPO_RE.search(probe):
         return EPO, "EPO", None
-    # An indexed re-entry permit cannot set the date of a stay or visit.
     if family == FAMILY_MERP:
-        return None
+        # A re-entry index alone supplies no stay date. A combined title
+        # still carries the explicit stay or visit, even when MERP displays first.
+        titles = permit_families(probe) - {FAMILY_MERP}
+        if not titles and not re.search(_VISIT_TITLE, probe):
+            return None
+        family = next(
+            (f for f in (FAMILY_KITAP, FAMILY_KITAS, FAMILY_ITK, FAMILY_EVISA) if f in titles),
+            None,
+        )
     # The taxonomy files "visit visa" under ITK; the owner's VISIT bucket wins
     # unless the text names the stay stamp itself.
     if _ITK_RE.search(probe) or (family == FAMILY_ITK and not _VISIT_RE.search(probe)):
