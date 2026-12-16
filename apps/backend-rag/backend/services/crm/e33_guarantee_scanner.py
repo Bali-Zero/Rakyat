@@ -14,9 +14,10 @@ Flow (mirrors the run_compliance_forecast integration):
      rides the stable compliance_item_ref), persistence to
      compliance_alerts, and team dispatch.
 
-Legge 5: nothing here is client-facing. Alerts are persisted and dispatched
-through the same team channels the existing compliance-forecast flow uses —
-no WhatsApp/client notifications are sent by this scanner.
+Legge 5: this scanner sends nothing itself. Alerts are persisted and dispatched
+by the same dispatcher the existing compliance-forecast flow uses: team channels
+only while CLIENT_COMPLIANCE_ALERTS_ENABLED is off (the default); with it on, a
+client who has a portal user is reached too.
 
 Kill switch: system_settings.e33_guarantee_scan_enabled must be "true"
 (same blocked-by-default posture as visa_expiry_notifier_enabled).

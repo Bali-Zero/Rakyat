@@ -21,16 +21,17 @@ PORTAL_USER = "00000000-0000-0000-0000-0000000000b1"
 
 
 class _FakeConn:
-    """Both preferences on; nothing sent before; records every notification_log insert."""
+    """Preferences as given (both on by default); nothing sent before; records every log insert."""
 
-    def __init__(self) -> None:
+    def __init__(self, email_enabled: bool = True, wa_enabled: bool = True) -> None:
         self.logged: list[str] = []
+        self._prefs = {"email_enabled": email_enabled, "wa_enabled": wa_enabled}
 
     async def fetchval(self, query: str, *args: Any) -> Any:
         return None
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, bool]:
-        return {"email_enabled": True, "wa_enabled": True}
+        return dict(self._prefs)
 
     async def execute(self, query: str, *args: Any) -> None:
         self.logged.append(args[1])
@@ -57,9 +58,11 @@ def _alert(severity: str = "critical") -> AlertRow:
     )
 
 
-def _rig() -> tuple[AlertDispatcher, _FakeConn, dict[str, AsyncMock]]:
+def _rig(
+    portal_user: str | None = PORTAL_USER, email_enabled: bool = True, wa_enabled: bool = True
+) -> tuple[AlertDispatcher, _FakeConn, dict[str, AsyncMock]]:
     svc = {k: AsyncMock() for k in ("email", "telegram", "inapp", "wa")}
-    conn = _FakeConn()
+    conn = _FakeConn(email_enabled, wa_enabled)
     dispatcher = AlertDispatcher(
         None,
         connection=conn,  # type: ignore[arg-type]
@@ -67,7 +70,7 @@ def _rig() -> tuple[AlertDispatcher, _FakeConn, dict[str, AsyncMock]]:
         telegram_service=svc["telegram"],
         inapp_service=svc["inapp"],
         wa_service=svc["wa"],
-        _resolve_portal_user_id=lambda client_id: PORTAL_USER,
+        _resolve_portal_user_id=lambda client_id: portal_user,
     )
     return dispatcher, conn, svc
 
@@ -143,4 +146,48 @@ async def test_the_hold_back_is_one_info_line_without_client_id(
 
     held = [r for r in caplog.records if "held back" in r.getMessage()]
     assert len(held) == 1 and held[0].levelno == logging.INFO
-    assert "client_id" not in held[0].getMessage()
+    # The whole line is one fixed sentence: a client number, a name or an id added to it
+    # (not only the word client_id) changes it and fails here.
+    assert held[0].getMessage() == "client compliance alerts are held back: switch is off"
+    assert not held[0].args, "the line takes no argument that could carry client data"
+
+
+async def test_on_a_client_with_no_portal_user_gets_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # _load_prefs(None) answers e-mail ON, so only the missing portal user keeps this closed.
+    monkeypatch.setenv(ENV, "true")
+    dispatcher, conn, svc = _rig(portal_user=None)
+
+    await dispatcher.dispatch(_alert("critical"))
+
+    svc["email"].send.assert_not_awaited()
+    svc["wa"].send.assert_not_awaited()
+    assert "email_client" not in conn.logged and "wa_client" not in conn.logged
+    assert "inapp_team" in conn.logged  # the team channels keep working
+
+
+async def test_on_an_info_alert_never_reaches_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV, "true")
+    dispatcher, conn, svc = _rig()
+
+    await dispatcher.dispatch(_alert("info"))
+
+    svc["email"].send.assert_not_awaited()
+    svc["wa"].send.assert_not_awaited()
+    assert "email_client" not in conn.logged and "wa_client" not in conn.logged
+
+
+async def test_on_email_disabled_in_the_prefs_sends_no_email_but_the_other_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(ENV, "true")
+    dispatcher, conn, svc = _rig(email_enabled=False, wa_enabled=True)
+
+    await dispatcher.dispatch(_alert("critical"))
+
+    svc["email"].send.assert_not_awaited()
+    svc["wa"].send.assert_awaited_once()
+    assert "email_client" not in conn.logged and "wa_client" in conn.logged

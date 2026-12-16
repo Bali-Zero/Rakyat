@@ -180,6 +180,7 @@ async def test_client_email_sent_when_prefs_enable(
 
 @pytest.mark.asyncio
 async def test_wa_suppressed_when_prefs_disable(
+    monkeypatch: pytest.MonkeyPatch,
     db_tx: asyncpg.Connection,
     sample_client,
     mock_email,
@@ -187,6 +188,7 @@ async def test_wa_suppressed_when_prefs_disable(
     mock_inapp,
     mock_wa,
 ) -> None:
+    monkeypatch.setenv("CLIENT_COMPLIANCE_ALERTS_ENABLED", "true")
     portal_user_id = "00000000-0000-0000-0000-000000000002"
     await db_tx.execute(
         "INSERT INTO notification_prefs (user_id, email_enabled, wa_enabled) "
