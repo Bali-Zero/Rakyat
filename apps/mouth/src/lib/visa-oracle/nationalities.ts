@@ -3,9 +3,11 @@ import type { Nationality } from './types';
 /**
  * Countries that require a Calling Visa (sponsor + interview at Jakarta Immigration).
  * Nationals from these countries cannot get regular eVisa or VOA.
+ * The seven of the decree M.HH-05.GR.01.06 Tahun 2023 (Guinea joined with rule pack 39).
  */
 export const CALLING_VISA_COUNTRIES = new Set([
   'Afghanistan',
+  'Guinea',
   'Israel',
   'Liberia',
   'Nigeria',
@@ -16,13 +18,13 @@ export const CALLING_VISA_COUNTRIES = new Set([
 /**
  * Countries that require a guarantor/sponsor for eVisa processing.
  * They can enter Indonesia but need company sponsorship.
+ * A calling visa country is in the list above and never in this one (Guinea moved with pack 39).
  */
 export const GUARANTOR_REQUIRED_COUNTRIES = new Set([
   'Bangladesh',
   'Cameroon',
   'Congo Republic',
   'El Salvador',
-  'Guinea',
   'Iran',
   'Niger',
   'Palestine',
