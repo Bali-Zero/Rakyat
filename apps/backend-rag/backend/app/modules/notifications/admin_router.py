@@ -275,6 +275,8 @@ async def list_alerts(
             status_code=422,
             detail=f"search must be at most {_SEARCH_MAX_LEN} characters",
         )
+    if "\x00" in search_text:
+        raise HTTPException(status_code=422, detail="search cannot contain a NUL character")
 
     # Build query — use parameterized interval for safety
     interval = timedelta(days=days)

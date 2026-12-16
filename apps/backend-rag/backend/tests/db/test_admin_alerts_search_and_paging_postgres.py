@@ -144,6 +144,13 @@ async def test_a_search_over_100_characters_is_refused(conn) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_nul_character_is_refused_not_an_error(conn) -> None:
+    """PostgreSQL cannot hold it in text: without the check the query fails."""
+    for text in ("\x00", "Aa\x00Bb"):
+        assert (await _get(conn, search=text)).status_code == 422
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "needle,literal,decoy",
     [
