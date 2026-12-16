@@ -34,18 +34,19 @@ const missing = [
   /\bno (?:article|body) content\b|\bsource material examined\b|\blimited source detail\b/i,
   /\b(?:source|article|regulation)\b[^.]{0,40} (?:could not be independently verified|lacks verification)/i,
   /\bnot (?:been )?disclosed in available sources\b|\bin the available source material\b/i,
-  /\bthe article (?:likely|probably) (?:address|cover|describe|discuss|examine|explain|explore|focus|include|outline)\w*|\barticle content is empty\b/i,
+  /\bthe article (?:likely|probably) (?:address|cover|describe|discuss|examine|explain|explore|focus|include|outline)\w*|\b(?:article content|this article|the article) is empty\b/i,
   /\bthis article appears to (?:address|be|cover|describe|discuss|examine|explain|explore|focus|include|outline|report)\b|\bthe topic reflects\b/i,
   /\blacks substantive content\b/i,
   /\bavailable from the source article\b|\bcheck_failed\b|\boriginal source index\b/i,
   /\bwithout access to the full article\b|\bcontent field is empty\b|\bnot provided in this article\b/i,
   /\bsource verification could not be confirmed\b|\b(?:organi[sz]ational context is limited|appointment lacks full context)\b/i,
-  /\bverification of timelines and specifications was not possible\b|\b(?:source for this case|official press release) has not been independently verified\b/i, // id
+  /\bverification of timelines and specifications was not possible\b|\b(?:source for this case|official press release) has not been independently verified\b/i,
+  // id
   /\bkonten (?:lengkap )?artikel (?:spesifik |lengkap )?tidak (?:tersedia|disediakan)/i,
   /\btidak tersedia (?:dalam (?:konten yang diberikan|bahan|materi sumber)|untuk ditinjau)|\bbelum tersedia dalam materi sumber/i,
   /\b(?:sumber asli(?:nya)?|artikel sumber|sumber (?:untuk|dari) (?:artikel|kasus|berita)|peraturan ini)\b[^.]{0,60} (?:tidak|belum) (?:dapat )?(?:di|ter)verifikasi/i,
   /\btanpa konten artikel\b|\bartikel ini tampaknya (?:merupakan|memuat|membahas|mencakup|menjelaskan|berisi|mengulas)\b|\btidak memiliki konten substantif\b|\bdetail sumber yang terbatas\b/i,
-  /\bartikel (?:ini|tersebut) (?:kemungkinan|mungkin) (?:membahas|memuat|menjelaskan|mencakup|mengulas|berisi)|\b(?:isi|konten) artikel (?:ini )?kosong\b/i,
+  /\bartikel (?:ini|tersebut) (?:kemungkinan|mungkin) (?:membahas|memuat|menjelaskan|mencakup|mengulas|berisi)|\b(?:(?:isi|konten) )?artikel (?:ini )?kosong\b/i,
   /\bdari artikel sumber\b|\bindeks sumber asli\b|\btanpa akses ke konten artikel\b|\btidak disampaikan dalam artikel ini\b/i,
   /\bverifikasi sumber tidak dapat dikonfirmasi\b|\bkonteks organisasinya terbatas\b/i,
   // it
@@ -53,20 +54,20 @@ const missing = [
   /\bnon (?:siano|fossero|erano|sono) (?:stati )?disponibili (?:nel (?:contenuto fornito|materiale)|per la revisione)/i,
   /\b(?:fonte originale|articolo di origine)\b[^.]{0,40} non (?:ha|è|hanno) (?:potuto essere|stat[oa]) verificat/i,
   /\bregolamento\b[^.]{0,40} non (?:ha potuto essere|è stato) verificat[oa] in modo indipendente/i,
-  /\bl['’]articolo probabilmente\b|\bcontenuto dell['’]articolo è vuoto\b/i,
+  /\bl['’]articolo probabilmente\b|\b(?:contenuto dell['’]articolo|questo articolo|l['’]articolo) è vuoto(?!\p{L})/iu,
   /\bsenza contenuti? dell['’]articolo\b|\bquesto articolo sembra (?:essere|trattare|coprire|descrivere|parlare|riguardare|esaminare|raccontare)\b|\bmanca di contenuti sostanziali\b|\bfonte originale non forniva\b/i,
   /\bdall['’]articolo di fonte\b|\bindice della fonte originale\b|\bsenza accesso al contenuto completo\b|\bnon sia fornito in questo articolo\b/i,
   /\bverifica della fonte non ha potuto\b|\bcontesto organizzativo è limitato(?!\p{L})/iu,
   // fr
-  /\bcontenu (?:spécifique |complet )?de l['’]article (?:ne soit pas|n['’]est pas|n['’]a(?:it)? pas été|est) (?:fourni|disponible|indisponible)/i,
+  /\bcontenu (?:spécifique |complet )?de l['’]article (?:(?:ne soit pas|n['’]est pas|n['’]a(?:it)? pas été) (?:fourni|disponible)|est indisponible)/i,
   /\bpas disponibles? dans le matériel source\b|\bsans contenu d['’]article\b|\bcet article semble (?:être|couvrir|décrire|traiter|parler|aborder|porter|examiner)\b|\bmanque de contenu substantiel\b/i,
-  /\bl['’]article (?:aborde|couvre|décrit|examine|explique|parle|présente|relate|traite) probablement(?!\p{L})|\bcontenu de l['’]article est vide(?!\p{L})|\bsource de cette affaire n['’]a pas été vérifiée/iu,
+  /\bl['’]article (?:aborde|couvre|décrit|examine|explique|parle|présente|relate|traite) probablement(?!\p{L})|(?:\bcontenu de |\b)(?:l['’]|cet )article est vide(?!\p{L})|\bsource de cette affaire n['’]a pas été vérifiée/iu,
   /\bdisponible dans l['’]article source\b|\bsans accès au contenu complet\b|\bpas fourni dans cet article\b|\bvérification de la source n['’]a pu être\b/i,
   /\b(?:source originale|article source|règlement)\b[^.]{0,60} (?:n['’]a pas pu être vérifié|manque de vérification|n['’]a fourni aucun contenu)/i,
   // ru
   /(?:содержание|текст) статьи (?:не был[оа]? (?:предоставлен|доступ)|недоступ)/i,
   /не были доступны в исходном материале|эта статья, по-видимому/i,
-  /статья, вероятно, (?:рассматривает|описывает|посвящена|охватывает|обсуждает|касается|содержит|объясняет)|не содержит (?:существенного контента|контента, кроме заголовка)|(?:содержание|текст) статьи (?:пуст|отсутствует)/i,
+  /статья, вероятно, (?:рассматривает|описывает|посвящена|охватывает|обсуждает|касается|содержит|объясняет)|не содержит (?:существенного контента|контента, кроме заголовка)|(?:содержание|текст) статьи (?:пуст|отсутствует)|(?:эта )?статья пуст(?:ая|а)(?!\p{L})/iu,
   /из исходной статьи|без доступа к полному содержанию|не приводится в этой статье|подтверждение источника не могло/i,
   /(?:первоисточник|исходная статья|постановления)[^.]{0,40} (?:не мог(?:ла)? быть независимо проверен|не имеет подтверждения|не содержал основного)/i,
 ];
@@ -91,6 +92,11 @@ describe("articles do not say that their source was missing", () => {
     "L'articolo intitolato 'Custom Report Excerpts' manca di contenuti sostanziali.",
     "L'article intitulé 'Custom Report Excerpts' manque de contenu substantiel.",
     "Статья под названием «Custom Report Excerpts» не содержит существенного контента.",
+    "The article is empty.",
+    "Artikel ini kosong.",
+    "L'articolo è vuoto.",
+    "L'article est vide.",
+    "Эта статья пустая.",
     "Однако представленная статья не содержит контента, кроме заголовка.",
     "Konten artikel tidak disediakan, sehingga analisis spesifik tidak dapat dilakukan.",
     "Meskipun konten artikel spesifik tidak tersedia, beberapa negara mengubah aturannya.",
@@ -135,6 +141,8 @@ describe("articles do not say that their source was missing", () => {
   });
 
   it.each([
+    "Le contenu de l'article est disponible gratuitement.",
+    "L'article est vidéo-illustré.",
     "No official number of affected travelers has been published.",
     "The first reports did not give the dates, the venue, or the reasons for the move.",
     "The visa is not available for citizens of these countries.",
