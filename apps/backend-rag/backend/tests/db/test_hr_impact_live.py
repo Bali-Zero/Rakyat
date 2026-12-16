@@ -4746,8 +4746,20 @@ async def test_invitations_count_a_first_invitation_after_the_first_new_case_wit
         await db.execute(
             "INSERT INTO team_members VALUES ('c6','six@example.test','client',true,6,$1),"
             "('c7','seven@example.test','client',true,7,$2)",
-            (case - timedelta(days=9)).replace(tzinfo=None),
-            (sent + timedelta(hours=2)).replace(tzinfo=None),
+            (case - timedelta(days=9)).astimezone(UTC).replace(tzinfo=None),
+            (sent + timedelta(hours=2)).astimezone(UTC).replace(tzinfo=None),
+        )
+        # The boundary is exact: an account made one minute before the case excludes 10, one made one
+        # minute after leaves 11 in. Account times are UTC without a zone, whatever the session zone.
+        await practice(db, 10, case)
+        await practice(db, 11, case)
+        await invite(db, 11, sent)
+        await db.execute("SET TIME ZONE 'Asia/Makassar'")
+        await db.execute(
+            "INSERT INTO team_members VALUES ('c10','ten@example.test','client',true,10,$1),"
+            "('c11','eleven@example.test','client',true,11,$2)",
+            (case - timedelta(minutes=1)).astimezone(UTC).replace(tzinfo=None),
+            (case + timedelta(minutes=1)).astimezone(UTC).replace(tzinfo=None),
         )
         await db.execute("UPDATE practices SET status='cancelled' WHERE client_id=8")
         # 9 has two cases: it is one client, invited after the first.
@@ -4757,6 +4769,6 @@ async def test_invitations_count_a_first_invitation_after_the_first_new_case_wit
         )
         await invite(db, 9, case + timedelta(hours=3))
         got = item(await read(http), "invitations")
-        assert got["values"] == {"n": 5, "base_n": 2, "before": 0, "after": 4}
+        assert got["values"] == {"n": 6, "base_n": 2, "before": 0, "after": 5}
         assert got["reading"]["status"] == "ready"
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0

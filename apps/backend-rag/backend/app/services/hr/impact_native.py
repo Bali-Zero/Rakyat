@@ -229,6 +229,7 @@ _COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 # invitation was created after that case and before the period ends. Resends are one success.
 # The invitation row is written before its email is sent and nothing stores the delivery, so a
 # created invitation is the most the register can show: it does not prove the email arrived.
+# team_members.created_at is a UTC timestamp without a zone: it is read as UTC, never in the session zone.
 _INVITATIONS = (
     _WINDOWS
     + f"""
@@ -245,7 +246,7 @@ _INVITATIONS = (
  LEFT JOIN client_invitations i ON i.client_id=c.id AND i.created_at>=f.first_case AND i.created_at<hi
  WHERE marker.eligible IS NOT FALSE
    AND NOT EXISTS (SELECT 1 FROM team_members t WHERE t.linked_client_id=c.id
-                   AND t.role='client' AND t.created_at<=f.first_case)
+                   AND t.role='client' AND t.created_at AT TIME ZONE 'UTC'<=f.first_case)
  GROUP BY is_new,c.id,f.first_case,marker.eligible
 """
     + _RATES
