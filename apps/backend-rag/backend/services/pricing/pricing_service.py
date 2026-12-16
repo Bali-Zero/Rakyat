@@ -26,6 +26,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from backend.services.pricing.search_words import words_for
+
 logger = logging.getLogger(__name__)
 
 # Authoritative pricing JSON, 2026 edition.
@@ -142,13 +144,15 @@ def searchable_name(key: str, entry: dict[str, Any]) -> str:
 
     For a text that is matched against the question of a client: they may ask by any word of the list ("Tier 0-50",
     "ERP"), and a word that is dropped here makes the assistant refuse a question it could answer. The key is written as
-    the search returns it ("monthly_tax_basic::Tier 0-50"), because the match is made on the characters.
+    the search returns it ("monthly_tax_basic::Tier 0-50"), because the match is made on the characters. A row that the
+    search found by a word which is not in its name carries that word too (``asked_as``, see ``search_service``).
     """
     name = str(entry.get("name") or key)
+    asked = f" (asked as: {', '.join(entry['asked_as'])})" if entry.get("asked_as") else ""
     if set(key.lower().split()) <= set(name.lower().split()):
-        return name
+        return name + asked
     renamed = key in _KEY_KEPT_AFTER_RENAME and "_" not in key  # an id was never a name
-    return f"{name} ({'earlier name' if renamed else 'also listed as'}: {key})"
+    return f"{name} ({'earlier name' if renamed else 'also listed as'}: {key}){asked}"
 
 
 # A negator drops the single word after it ("non alcoholic", "minuman tanpa alkohol").
@@ -383,6 +387,20 @@ def _score_row(query: _PreparedQuery, profile: _RowProfile, keywords: Any) -> in
             else:
                 matched.update(query.phrase_credit(phrase))
     return len(matched)
+
+
+def _asked_as(query: _PreparedQuery, shown: str, keywords: Any) -> list[str]:
+    """The curated words that answered this query and are not in the name ``shown``: ours, never the client's."""
+    if query.whole_query or not isinstance(keywords, list):
+        return []
+    shown_words = set(_words(shown))
+    found = []
+    for keyword in dict.fromkeys(str(k) for k in keywords):
+        phrase = tuple(_words(keyword))
+        credit = query.keyword_terms(phrase[0]) if len(phrase) == 1 else query.phrase_credit(phrase)
+        if credit and not shown_words.issuperset(phrase):
+            found.append(keyword)
+    return [w for w in found if not any(w != other and w in other for other in found)]
 
 
 def _row_texts(parts: list[Any]) -> tuple[str, ...]:
@@ -829,7 +847,7 @@ class PricingService:
             )
             candidates.append(
                 (category_name, False, service_name, service_data, profile,
-                 service_data.get("keywords", []))
+                 [*(service_data.get("keywords") or []), *words_for(service_name)])
             )  # fmt: skip
 
         for category_name, category_services in services.items():
@@ -886,7 +904,7 @@ class PricingService:
         # then score every row with it.
         vocabulary = _Vocabulary(w for *_head, profile, _kw in candidates for w in profile.word_set)
         prepared = _PreparedQuery(clean_keywords, query_tokens, whole_query, vocabulary)
-        matched: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+        matched: dict[str, list[tuple[int, str, dict[str, Any]]]] = {}
         for category_name, is_list_row, service_name, payload, profile, keywords in candidates:
             match_count = _score_row(prepared, profile, keywords)
             if match_count <= 0:
@@ -894,17 +912,24 @@ class PricingService:
             if is_list_row:
                 results.setdefault(category_name, []).append((match_count, payload))
             else:
-                matched.setdefault(category_name, []).append((service_name, payload))
+                asked_as = _asked_as(prepared, searchable_name(service_name, payload), keywords)
+                if asked_as:
+                    payload = {**payload, "asked_as": asked_as}
+                matched.setdefault(category_name, []).append((match_count, service_name, payload))
 
         # Two sub-blocks can hold a row under one name: the monthly tax tiers exist as basic
         # and as bundled. Keyed by the bare name, the second replaced the first and only one
         # price came back. Rows that share a name are returned under the qualified key that
         # get_service_by_key reads; every other row keeps its bare name.
-        for category_name, rows in matched.items():
-            names = [name for name, _payload in rows]
+        # The rows that answer more of the question come first, and so do their categories: what
+        # reads the result from the top, or only its first part, then reads the right service.
+        for category_name, rows in sorted(
+            matched.items(), key=lambda item: -max(score for score, *_row in item[1])
+        ):
+            names = [name for _score, name, _payload in rows]
             results[category_name] = {
                 (_qualified_key(name, payload) if names.count(name) > 1 else name): payload
-                for name, payload in rows
+                for _score, name, payload in sorted(rows, key=lambda row: -row[0])
             }
 
         # For list results, sort by match_count descending, keep top results
