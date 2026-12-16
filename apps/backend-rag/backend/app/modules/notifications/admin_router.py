@@ -32,10 +32,10 @@ class AlertListItem(BaseModel):
     id: int
     client_id: int
     client_name: str
-    client_email: str
+    client_email: str | None
     alert_type: str
     status: str
-    email_subject: str
+    email_subject: str | None
     created_at: datetime
     sent_at: datetime | None
     error_message: str | None

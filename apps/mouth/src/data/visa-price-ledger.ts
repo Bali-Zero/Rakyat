@@ -442,7 +442,7 @@ export const VISA_LEDGER_SPEC: ChapterSpec[] = [
         columns: ["6 months or less", "12 months"],
         rows: [
           {
-            name: "IMTA & RPTKA only",
+            name: "RPTKA only",
             cells: [
               "Process IMTA & RPTKA Only (6 Months or Less)",
               "Process IMTA & RPTKA Only (12 Months)",

@@ -13,7 +13,9 @@ AREAS = {
     "reliability": "Reliability",
     "initiative": "Initiative",
 }
-TARGETS = {"usage", "contacts", "completion"}
+TARGETS = {"usage", "contacts", "completion", "replies", "invitations"}
+# A target the result must stay at or below. Every other target is a floor.
+LOWER = {"contacts", "replies"}
 VERSION = "impact-2"
 MAX_COUNT = 10**8
 MAX_CURRENCY = 10**14
@@ -150,6 +152,27 @@ RULES = {
         "Check comparable case groups and repeated contacts using the agreed definition.",
         "An unanswered question is not evidence of better service.",
     ),
+    "replies": Rule(
+        "experience",
+        "Fewer client questions left waiting",
+        ((1, 5),),
+        RATES,
+        "Reduce the share of WhatsApp client questions with no human reply within 4 hours.",
+        "Count each client once per waiting question, across every linked team phone. "
+        "An automatic reply never counts as a reply. Compare with the agreed baseline.",
+        "An away message does not answer a question. A person has to.",
+    ),
+    "invitations": Rule(
+        "experience",
+        "More new clients invited to the portal",
+        ((1, 5),),
+        RATES,
+        "Increase the share of clients with a new case and no portal account who are sent an invitation.",
+        "Each client counts once, from the first new case of the period. The invitation must be created "
+        "after that case opened and its email must be recorded as sent. A client invited before the case "
+        "counts when invited again after it. A client with no email on file cannot be invited.",
+        "A client whose case opens today and who is invited tomorrow counts. An invitation sent last month does not.",
+    ),
     "completion": Rule(
         "experience",
         "More online completions",
@@ -214,7 +237,9 @@ RULES = {
         "IDR",
     ),
 }
-MONTHLY_CAP = sum(r.limit for r in RULES.values() if r.area in AREAS)
+# The monthly ceiling is agreed money, not the sum of whichever rows exist: a new row can never
+# raise it. 120 units of the agreed unit (IDR 6,000,000 at 50,000).
+MONTHLY_CAP = 120
 
 
 class EvidenceError(ValueError):
@@ -267,7 +292,7 @@ def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fra
         assert target is not None
         base, goal = target
         _require(round(before * 10000) == base, "The baseline differs from the agreed rate.")
-        return Fraction(int(after * 10000 <= goal if key == "contacts" else after * 10000 >= goal))
+        return Fraction(int(after * 10000 <= goal if key in LOWER else after * 10000 >= goal))
     if key in {"duplicates", "overwrites"}:
         _require(before > 0, "A measured baseline with previous errors is required.")
         return (before - after) * 100 / before if key == "duplicates" else Fraction(int(after == 0))
@@ -280,6 +305,15 @@ def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fra
         v["control_before"], v["control_base_n"]
     )
     return min(Fraction(v["attributed"]), (after - before - max(Fraction(), change)) * n)
+
+
+def month_total(estimates: dict[str, int], unit: int) -> int:
+    """The month's total as the statement shows it: each area clamped, then the ceiling."""
+    total = 0
+    for name in AREAS:
+        cap = sum(r.limit for r in RULES.values() if r.area == name) * unit
+        total += min(cap, sum(v for k, v in estimates.items() if RULES[k].area == name))
+    return min(total, MONTHLY_CAP * unit)
 
 
 def steps(key: str, unit: int) -> list[tuple[int, int]]:

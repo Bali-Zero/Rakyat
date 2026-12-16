@@ -13,8 +13,10 @@ from httpx import ASGITransport, AsyncClient
 
 from backend.app.routers import hr_impact as api
 from backend.app.services.hr import impact
+from backend.app.services.hr import impact_native as native
 from backend.app.services.hr import impact_observations as feeds
 from backend.app.services.hr.impact import BALI
+from backend.app.services.hr.impact_rules import RULES
 from backend.services.lead_capture.source import LeadSource
 from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
 
@@ -146,7 +148,7 @@ async def test_view_only_pair_reads_real_activity_without_enrolment(live_db, mon
             assert not report["can_sign"] and report["cap"] > 0
             assert item(report, "speed")["related"] == "Workflow timings"
             items = [i for group in report["groups"] for i in group["items"]]
-            assert len(items) == 14 and len(report["groups"]) == 6
+            assert len(items) == len(RULES) - 1 and len(report["groups"]) == 6
             assert all(i["steps"] and not i["actions"] for i in [*items, report["award"]])
             for action in ("submit", "sign", "verify", "release", "dispute", "reject"):
                 assert (await http.post(MONTH, json={"action": action})).status_code == 404
@@ -4664,3 +4666,164 @@ async def test_feed_rejects_bare_numbers_and_out_of_range_times_with_a_422(live_
         for stamp in ("1700000000", "0001-01-01T00:00:00+14:00", "2027-01-17 12:00:00+08:00"):
             await send(http, feed_body("workflows", [dict(good, at=stamp)]), status=422)
         await send(http, feed_body("workflows", [good], watermark="1700000000"), status=422)
+
+
+@pytest.mark.asyncio
+async def test_opening_replies_stay_at_or_below_their_goal_and_need_their_own_confirmation(
+    live_db, monkeypatch
+):
+    db = live_db
+    ask = dict(study("REPLIES0001", baseline=BASE), approved="2027-01-11", minimum=2)
+    async with clients(db, monkeypatch, {"replies": ask}, {"replies": [5000, 2000]}) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        clock[0] = STAMP.replace(day=11)
+        assert (await http.get(MONTH)).status_code == 404
+        good = opening_digest("replies", ask, [5000, 2000])
+        for wrong in (
+            opening_digest("replies", ask, [5000, 3000]),
+            opening_digest("contacts", ask, [5000, 2000]),
+        ):
+            monkeypatch.setenv("KITA_IMPACT_REPLIES_CONFIRMATION", wrong)
+            assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_CONTACTS_CONFIRMATION", good)
+        monkeypatch.delenv("KITA_IMPACT_REPLIES_CONFIRMATION")
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.delenv("KITA_IMPACT_CONTACTS_CONFIRMATION")
+        monkeypatch.setenv("KITA_IMPACT_REPLIES_CONFIRMATION", good)
+        assert (await http.get(MONTH)).status_code == 200
+        clock[0] = STAMP
+        who = await impact.viewer(user, db)
+        early = STAMP - timedelta(days=5)
+        before = [observation(11, PRE, late=True), observation(12, PRE, late=False)]
+        met = [observation(21, early, late=False), observation(22, early, late=False)]
+        await feeds.publish(db, who, MONTH, "replies", STAMP, 4, before + met)
+        data = await read(http)
+        assert item(data, "replies")["reading"]["status"] == "ready"
+        assert data["provisional"] == 7 * 5
+        clock[0] = CLOSE
+        # One late question out of two is 50%, above the goal of 20%: ready, worth nothing.
+        missed = [observation(21, early, late=True), observation(22, early, late=False)]
+        await feeds.publish(db, who, MONTH, "replies", CLOSE, 4, before + missed)
+        data = await read(http)
+        assert item(data, "replies")["reading"]["status"] == "ready"
+        assert data["provisional"] in (None, 0)
+
+
+INVITES = study("INVITES0001", baseline=BASE)
+PLACEHOLDER = "$2b$12$000000000000000000000uNOLOGIN.placeholder.hash.nevermatches"
+
+
+async def account(db, key, client, created, pin="real-hash"):
+    await db.execute(
+        "INSERT INTO team_members(id,email,role,active,linked_client_id,created_at,pin_hash)"
+        " VALUES ($1,$2,'client',true,$3,$4,$5)",
+        key,
+        f"{key}@example.test",
+        client,
+        created.astimezone(UTC).replace(tzinfo=None),
+        pin,
+    )
+
+
+async def mail(db, client, at, kind="portal_invitation", status="sent"):
+    await db.execute(
+        "INSERT INTO email_send_log(client_id,email_type,status,created_at) VALUES($1,$2,$3,$4)",
+        client,
+        kind,
+        status,
+        at,
+    )
+
+
+@pytest.mark.asyncio
+async def test_invitations_count_an_invitation_with_a_sent_email_after_the_first_new_case(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(
+        db, monkeypatch, {"invitations": INVITES}, {"invitations": [3333, 5000]}
+    ) as (
+        http,
+        user,
+        clock,
+    ):
+        await schemas(db)
+        await db.execute(
+            "ALTER TABLE team_members ADD linked_client_id int, ADD created_at timestamp,"
+            " ADD pin_hash text;"
+            "CREATE TEMP TABLE email_send_log(id serial,client_id int,email_type text,status text,"
+            "created_at timestamptz)"
+        )
+        # Account times are UTC without a zone, whatever the session zone.
+        await db.execute("SET TIME ZONE 'Asia/Makassar'")
+        # The old email type is taken only before the deploy that introduced the new one.
+        monkeypatch.setattr(native, "INVITATION_TYPED_FROM", datetime(2026, 12, 31, tzinfo=UTC))
+        case = STAMP - timedelta(days=2)
+        sent = STAMP - timedelta(days=1)
+        old = PRE - timedelta(days=30)
+        # Baseline: 1 never invited, 2 invited only before its case, 19 invited with the old
+        # email type (before invitations had their own): one success.
+        for i in (1, 2, 19):
+            await practice(db, i, PRE)
+        await invite(db, 2, PRE - timedelta(days=1))
+        await mail(db, 2, PRE - timedelta(days=1), "welcome")
+        await invite(db, 19, PRE + timedelta(hours=1))
+        await mail(db, 19, PRE + timedelta(hours=1), "welcome")
+        for i in range(3, 19):
+            await practice(db, i, case)
+        # 3 invited, 4 invited twice (one mail covers both): one success each.
+        await invite(db, 3, sent)
+        await mail(db, 3, sent)
+        await invite(db, 4, sent)
+        await invite(db, 4, sent + timedelta(hours=1))
+        await mail(db, 4, sent + timedelta(hours=1))
+        # 5 was invited only before the case: it cannot succeed.
+        await invite(db, 5, old)
+        await mail(db, 5, old)
+        # 6 has a real account from before the case.
+        await account(db, "c6", 6, case - timedelta(days=9))
+        # 7 holds a real row registered after the case by an invitation: counts.
+        await account(db, "c7", 7, case - timedelta(days=9))
+        await invite(db, 7, sent, sent + timedelta(hours=3))
+        await mail(db, 7, sent)
+        # 8's only case is cancelled. 9 has two cases and is one client, invited after the first.
+        await db.execute("UPDATE practices SET status='cancelled' WHERE client_id=8")
+        await db.execute(
+            "INSERT INTO practices(id,client_id,created_at) VALUES(99,9,$1)",
+            case + timedelta(hours=5),
+        )
+        await invite(db, 9, case + timedelta(hours=3))
+        await mail(db, 9, case + timedelta(hours=3))
+        # The boundary is exact: a real account one minute before the case excludes 10, one made one
+        # minute after leaves 11 in.
+        await account(db, "c10", 10, case - timedelta(minutes=1))
+        await account(db, "c11", 11, case + timedelta(minutes=1))
+        await invite(db, 11, sent)
+        await mail(db, 11, sent)
+        # 12 holds a placeholder row only (any client with an email has one) and is invited.
+        await account(db, "c12", 12, case - timedelta(days=9), PLACEHOLDER)
+        await invite(db, 12, sent)
+        await mail(db, 12, sent)
+        # 13 registered through an invitation used before the case: already an account.
+        await account(db, "c13", 13, case - timedelta(days=9))
+        await invite(db, 13, case - timedelta(days=5), case - timedelta(days=4))
+        # 14 was invited before the case and invited again after it: that counts.
+        await invite(db, 14, case - timedelta(days=3))
+        await invite(db, 14, sent)
+        await mail(db, 14, sent)
+        # 15 mail failed, 16 no mail row, 17 mail two days later, 18 the old type after its
+        # replacement: none counts, and the four are reported with the two unmailed ones above.
+        for i in (15, 16, 17, 18):
+            await invite(db, i, sent)
+        await mail(db, 15, sent, status="failed")
+        await mail(db, 17, sent + timedelta(days=2))
+        await mail(db, 18, sent, "welcome")
+        got = item(await read(http), "invitations")
+        assert got["values"] == {"n": 12, "base_n": 3, "before": 1, "after": 7}
+        assert got["reading"]["status"] == "ready"
+        assert "6 invitation(s) of the period have no sent email" in got["reading"]["detail"]
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0

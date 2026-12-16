@@ -35,7 +35,9 @@ SOURCES = {
     "integrity": "Recurring issue checks",
     "usage": "Client uploads to new portal cases",
     "contacts": "Reviewed WhatsApp cases",
+    "replies": "WhatsApp client questions and team replies",
     "completion": "First portal invitations and registrations",
+    "invitations": "New cases without a portal account and their first invitation",
     "speed": "Production server time (75th percentile)",
     "workflows": "Production journey checks",
     "reporting": "Report checks and approvals",
@@ -50,6 +52,7 @@ _MISSING = {
     "overwrites": "field checks before and after updates. A document scan cannot confirm accuracy",
     "integrity": "repeat incident checks before and after the change",
     "contacts": "answered cases checked for repeated questions in both periods",
+    "replies": "every client question of the period with its first human reply time, in both periods",
     "workflows": "results for every agreed production journey, including failures",
     "reporting": "accuracy checks and independent approval for each required report",
     "initiative": "independent confirmation of the idea, its use and its benefit",
@@ -119,7 +122,7 @@ def capture(who: Viewer, month: str, key: str, w: Window, s: Sample) -> dict[str
             calculate(key, s.facts, who.unit, target)
         except EvidenceError:
             status = "uncertain"
-    return {
+    reading = {
         "status": status,
         "values": s.facts,
         "observed_at": s.latest.isoformat() if s.latest else None,
@@ -133,6 +136,9 @@ def capture(who: Viewer, month: str, key: str, w: Window, s: Sample) -> dict[str
         "fingerprint": s.fingerprint,
         "refs": sorted(set(s.benefits) | {digest(study.benefit.upper())}),
     }
+    if s.unsent is not None:
+        reading["unsent"] = s.unsent
+    return reading
 
 
 def token(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> str:
@@ -159,6 +165,10 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
     )
     if reading["status"] == "unlinked" and key in _MISSING:
         visible["detail"] = f"No source has supplied {_MISSING[key]}."
+    if reading.get("unsent"):
+        visible["detail"] += (
+            f" {reading['unsent']} invitation(s) of the period have no sent email and do not count."
+        )
     if key == "speed" and reading["status"] == "incomplete":
         visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible

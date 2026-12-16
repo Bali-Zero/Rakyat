@@ -11,7 +11,12 @@ from backend.app.services.hr.impact_cohorts import parse
 
 LAUNCH = date(2026, 12, 15)
 MONTH = "2026-12"
-CODES = {"completion": "SIGNUPS0001", "usage": "PORTAL00001", "speed": "SPEED000001"}
+CODES = {
+    "completion": "SIGNUPS0001",
+    "usage": "PORTAL00001",
+    "speed": "SPEED000001",
+    "invitations": "INVITES001",
+}
 
 
 def entry(metric, approved, **extra):
@@ -112,8 +117,8 @@ def _entry(metric, approved):
     return entry(metric, approved, baseline="2026-11-28")
 
 
-CODES.update(workflows="WORKFLOW001", contacts="CONTACTS001")
-PAIR = ("workflows", "contacts")
+CODES.update(workflows="WORKFLOW001", contacts="CONTACTS001", replies="REPLIES0001")
+PAIR = ("workflows", "contacts", "replies")
 
 
 @pytest.mark.parametrize("metric", PAIR)
@@ -124,10 +129,10 @@ def test_workflows_and_contacts_may_be_agreed_beforehand(metric):
 @pytest.mark.parametrize("metric", PAIR)
 def test_opening_workflows_and_contacts_need_their_own_confirmation(metric):
     late = raw(**{metric: _entry(metric, "2026-12-16")})
-    own = {"workflows": "confirm_workflows", "contacts": "confirm_contacts"}[metric]
+    own = f"confirm_{metric}"
     with pytest.raises(ValueError):
         parse(late, LAUNCH)
-    for other in ("confirm_usage", "confirm_completion", "confirm_workflows", "confirm_contacts"):
+    for other in tuple(f"confirm_{m}" for m in ("usage", "completion", *PAIR)):
         if other != own:
             with pytest.raises(ValueError):
                 parse(late, LAUNCH, **{other: lambda c: True})
@@ -151,7 +156,7 @@ def test_all_four_opening_measures_each_consume_their_own_confirmation():
         workflows=_entry("workflows", "2026-12-16"),
         contacts=_entry("contacts", "2026-12-16"),
     )
-    names = ("usage", "completion", *PAIR)
+    names = ("usage", "completion", "workflows", "contacts")
     for missing in names:
         given = {f"confirm_{m}": (lambda c: True) for m in names if m != missing}
         with pytest.raises(ValueError):
@@ -218,3 +223,42 @@ def test_a_confirmation_without_its_late_workflows_or_contacts_cohort_blocks(met
     early = raw(**{metric: _entry(metric, "2026-12-10")})
     with pytest.raises(ValueError):
         parse(early, LAUNCH, **{f"confirm_{metric}": lambda c: True})
+
+
+def test_replies_join_the_other_opening_measures_without_loosening_any():
+    five = raw(
+        usage=entry("usage", "2026-12-16"),
+        completion=entry("completion", "2026-12-16"),
+        workflows=_entry("workflows", "2026-12-16"),
+        contacts=_entry("contacts", "2026-12-16"),
+        replies=_entry("replies", "2026-12-16"),
+    )
+    names = ("usage", "completion", *PAIR)
+    for missing in names:
+        given = {f"confirm_{m}": (lambda c: True) for m in names if m != missing}
+        with pytest.raises(ValueError):
+            parse(five, LAUNCH, **given)
+    full = {f"confirm_{m}": (lambda c: True) for m in names}
+    assert set(parse(five, LAUNCH, **full)[MONTH]) == set(names)
+
+
+def test_replies_need_a_baseline():
+    bare = _entry("replies", "2026-12-10")
+    bare.pop("baseline")
+    with pytest.raises(ValueError):
+        parse(raw(replies=bare), LAUNCH)
+
+
+def test_invitations_take_the_opening_exception_with_their_own_confirmation_only():
+    late = raw(invitations=entry("invitations", "2026-12-16", baseline="2026-11-28"))
+    with pytest.raises(ValueError):
+        parse(late, LAUNCH)
+    for other in ("confirm_usage", "confirm_completion", "confirm_replies"):
+        with pytest.raises(ValueError):
+            parse(late, LAUNCH, **{other: lambda c: True})
+    assert parse(late, LAUNCH, confirm_invitations=lambda c: True)[MONTH]["invitations"]
+    with pytest.raises(ValueError):
+        parse(late, LAUNCH, confirm_invitations=lambda c: False)
+    # Like sign-ups it needs no service, and a service is refused.
+    with pytest.raises(ValueError):
+        parse(raw(invitations=entry("invitations", "2026-12-10", service="example")), LAUNCH)

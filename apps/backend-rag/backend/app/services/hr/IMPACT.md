@@ -51,7 +51,7 @@ This requires separate authorisation, agreed scope and preflight checks. Leave `
 - `KITA_IMPACT_PAIR` contains two distinct immutable team IDs separated by a comma, owner first.
 - `KITA_IMPACT_UNIT_IDR` is the positive integer conversion for one unit, up to seven digits.
 - `KITA_IMPACT_START` is the first included Bali date in ISO form. Only the 90 days starting there count. The first and last months may be partial. Review can continue after the last day.
-- Optional `KITA_IMPACT_TARGETS` maps each agreed month (`YYYY-MM`) to measures with a two-integer array of baseline and target in basis points. The target must rise for `usage` and `completion` and fall for `contacts`. An omitted measure remains unavailable. Agree these rates before entering evidence for that month.
+- Optional `KITA_IMPACT_TARGETS` maps each agreed month (`YYYY-MM`) to measures with a two-integer array of baseline and target in basis points. The target must rise for `usage` and `completion` and fall for `contacts` and `replies`. The monthly ceiling is the constant `MONTHLY_CAP` (120 units, IDR 6,000,000 at 50,000) and does not follow the number of rules: the signed total never exceeds it. An omitted measure remains unavailable. Agree these rates before entering evidence for that month.
 
 The first record fixes the pair, start, unit and rules version. The first decision or claim in a month also fixes its agreed targets and cohorts. Changes fail closed. Disable by unsetting the pair and preserve the records. Do not revise historical settings or reuse the table for another pilot.
 
@@ -73,8 +73,8 @@ or the close of the period. Remove the setting when the comparison ends.
 ## Confirming the first portal observation
 
 An owner may explicitly confirm the opening portal observation and the opening sign-up,
-production journey and repeat-contact observations (`usage`, `completion`, `workflows`,
-`contacts`) on the second Bali day of a partial launch month. Every other
+production journey, repeat-contact and reply observations (`usage`, `completion`,
+`workflows`, `contacts`, `replies`) on the second Bali day of a partial launch month. Every other
 measure keeps the rule that its approval cannot fall after the period starts. Keep the actual approval date. Before
 activation check the dated owner decision, the original service and comparison,
 both live identities, the agreed rate, the minimum and the absence of any
@@ -98,7 +98,12 @@ Production journeys and repeat contacts use `KITA_IMPACT_WORKFLOWS_CONFIRMATION`
 Contacts bind their agreed baseline and target pair like the rates above. Journeys have no
 rate, so the third group is the array `["every-check-passes", <the cohort's minimum>]`: the agreed
 number of checks, every one of which has to pass. Each confirmation is consumed only by its own
-measure.
+measure. Replies use `KITA_IMPACT_REPLIES_CONFIRMATION` and `opening-replies-v1`, bind the baseline and
+target pair like contacts (a share to stay at or below) and are read from the feed with one boolean
+per question, `late`: no human reply within 4 hours. The publisher leaves out questions younger than 4 hours at its watermark, since `late` has no "too early to tell" value, and gives `replies` events codes of their own: a code shared with another measure reads as an overlap and earns neither. Adding a measure never changes the fingerprint of
+another; a test pins the usage and completion values.
+
+Invitations (`invitations`, own `KITA_IMPACT_INVITATIONS_CONFIRMATION`, `opening-invitations-v1`, a rate with its baseline and target, no service) is a native read-only query: each active, lead or prospect client with a new case in the period counts once, from their first new case of the period, provided no portal account existed when it opened. A client team member row is not an account: every client with an email gets one with a placeholder PIN. The account at the time of the case is an invitation used by then, or a real row older than the case with no invitation used after it; a deactivated real account that is reactivated by an invitation after the case reads as a first onboarding, since nothing records that the row was real before (known limit). Success is an invitation created from that case until the period ends whose email was sent: an `email_send_log` row of the same client, status `sent`, created from one minute before to one day after the invitation, type `portal_invitation` (type `welcome` only for an invitation created before 16 December 2026 08:53 UTC, when invitations got their own type). A client invited before the case counts when invited again after it; resends are one success. An invitation with no sent email does not count and the page reports how many there are. A client with no email on file cannot be invited and stays in the count.
 
 This binds the configuration to the recorded agreement. It neither authenticates
 an owner nor approves a payment. Keep the setting with the cohort for future
@@ -161,7 +166,7 @@ These feeds cover comparable task timings net of extra work and overlap, control
 
 ### Measuring scripts: the feed
 
-`POST /api/hr/impact/feed/publish` lets our own measuring scripts publish complete windows for `workflows` and `contacts`. It is off (503) until the private `HR_IMPACT_FEED_KEY` is set, takes that one key in `X-Impact-Feed-Key` (constant-time comparison) and opens nothing else. Rotate or remove the key to close it. It builds the configured pair as the measuring system, never as a user, the owner or the member, and checks both live accounts like the page does; a view-only pilot has no feed. The body is `month`, `metric`, `watermark`, `expected`, `events` (each an opaque `code` of 10 to 32 letters and digits, an offset-aware `at` and the boolean fields of the metric) and `dry_run`. `dry_run` defaults to true: the window is validated and nothing is stored. Only metrics with an assigned cohort in that month are accepted, with no name, number or free text.
+`POST /api/hr/impact/feed/publish` lets our own measuring scripts publish complete windows for `workflows`, `contacts` and `replies`. It is off (503) until the private `HR_IMPACT_FEED_KEY` is set, takes that one key in `X-Impact-Feed-Key` (constant-time comparison) and opens nothing else. Rotate or remove the key to close it. It builds the configured pair as the measuring system, never as a user, the owner or the member, and checks both live accounts like the page does; a view-only pilot has no feed. The body is `month`, `metric`, `watermark`, `expected`, `events` (each an opaque `code` of 10 to 32 letters and digits, an offset-aware `at` and the boolean fields of the metric) and `dry_run`. `dry_run` defaults to true: the window is validated and nothing is stored. Only metrics with an assigned cohort in that month are accepted, with no name, number or free text.
 
 The same window posted twice is stored once (`unchanged`). A changed result needs a later watermark, as in `impact_observations.publish`; an equal or earlier one, or a signed month, answers 409. The series depends on the month's agreed targets and cohorts, so publish only after both are final. The feed never writes `hr_impact_proofs`. Logs carry counts only.
 
