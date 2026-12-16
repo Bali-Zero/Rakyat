@@ -9,7 +9,7 @@
 --
 -- SOURCES: the official classification of visas, Keputusan Menteri Imigrasi dan Pemasyarakatan M.IP-08.GR.01.01 of 2 May 2025, annex,
 -- row of each code ("decree" below); the official page of the visa on www.imigrasi.go.id where one was saved on 2026-12-16;
--- Permenkumham 22/2023 and 11/2024 for a paper to bring. The quotes are above each UPDATE. A field changes only when every source
+-- Permenkumham 22/2023 and 11/2024 for a paper to bring. The sources of each changed field are above its UPDATE, quoted; a sentence of ours is named as ours. A field changes only when every source
 -- that speaks of the point contradicts it, or when it is the text of another visa. The words on permission to work were decided by
 -- the General of the campaign on 2026-12-16 (question 21): the words of the decree, "outside an employment relationship" always
 -- said, and where the decree is silent the row says that it does not list the right and that the case is checked with us.
@@ -156,7 +156,7 @@ BEGIN
     UPDATE visa_types SET
         allowed_activities = ARRAY['Doing urgent, unplanned work that cannot be delegated to another person, to deal with an event such as a natural disaster, main-engine failure or riot or unrest that needs quick handling to avoid fatal loss to a company and/or the public', 'May receive payment, wages or the like from a person or company in Indonesia', 'Tourism, purchasing goods and visiting friends and family']::text[],
         restrictions = ARRAY['Must not sell goods or services']::text[],
-        benefits = ARRAY['Emergency and urgent work', 'Natural disaster recovery', 'Urgent, unplanned handling of a main-engine failure that cannot be delegated to another person', 'Crisis management']::text[],
+        benefits = ARRAY['Emergency and urgent work', 'Natural disaster recovery', 'Urgent, unplanned handling of a main-engine failure that cannot be delegated to another person and is needed to avoid fatal loss to a company and/or the public', 'Crisis management']::text[],
         last_updated = now()
     WHERE code = 'C15'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Official government visits', 'Diplomatic duties', 'Inter-government meetings']::text[]
@@ -373,7 +373,8 @@ BEGIN
     END IF;
     total := total + n;
     -- E30 (id 249)
-    -- restrictions: .
+    -- restrictions: decree, row E30 read whole: our own sentence, not a quote, on what it does not list: "Bekerja, termasuk paruh
+    -- waktu: hak ini tidak tercantum dalam Keputusan Menteri M.IP-08.GR.01.01 untuk kode ini; kasusnya diperiksa bersama kami".
     UPDATE visa_types SET
         restrictions = ARRAY['Bekerja, termasuk paruh waktu: hak ini tidak tercantum dalam Keputusan Menteri M.IP-08.GR.01.01 untuk kode ini; kasusnya diperiksa bersama kami', 'Harus aktif mengikuti program pendidikan']::text[],
         last_updated = now()
@@ -385,7 +386,8 @@ BEGIN
     END IF;
     total := total + n;
     -- E30E (id 252)
-    -- restrictions: .
+    -- restrictions: decree, row E30E read whole: our own sentence, not a quote, on what it does not list: "Bekerja, termasuk paruh
+    -- waktu: hak ini tidak tercantum dalam Keputusan Menteri M.IP-08.GR.01.01 untuk kode ini; kasusnya diperiksa bersama kami".
     UPDATE visa_types SET
         restrictions = ARRAY['Bekerja, termasuk paruh waktu: hak ini tidak tercantum dalam Keputusan Menteri M.IP-08.GR.01.01 untuk kode ini; kasusnya diperiksa bersama kami', 'Harus aktif mengikuti program pendidikan']::text[],
         last_updated = now()
@@ -397,7 +399,8 @@ BEGIN
     END IF;
     total := total + n;
     -- E30F (id 253)
-    -- restrictions: .
+    -- restrictions: decree, row E30F read whole: our own sentence, not a quote, on what it does not list: "Bekerja, termasuk paruh
+    -- waktu: hak ini tidak tercantum dalam Keputusan Menteri M.IP-08.GR.01.01 untuk kode ini; kasusnya diperiksa bersama kami".
     UPDATE visa_types SET
         restrictions = ARRAY['Bekerja, termasuk paruh waktu: hak ini tidak tercantum dalam Keputusan Menteri M.IP-08.GR.01.01 untuk kode ini; kasusnya diperiksa bersama kami', 'Harus aktif mengikuti program pendidikan']::text[],
         last_updated = now()
@@ -439,8 +442,8 @@ BEGIN
     -- E33E (id 278)
     -- restrictions: official page: "Selain itu, anda juga dapat melakukan kegiatan bekerja, menempuh pendidikan atau kegiatan lainnya
     -- dengan melakukan pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal"; decree: "Melakukan kegiatan yang
-    -- berhubungan dengan investasi, bisnis, atau pembelian barang"; official page: "Anda dilarang tinggal di wilayah Indonesia
-    -- melebihi jangka waktu izin tinggal".
+    -- berhubungan dengan investasi, bisnis, atau pembelian barang"; our own sentence, not a quote: "Before any paid activity the case
+    -- is checked with us"; official page: "Anda dilarang tinggal di wilayah Indonesia melebihi jangka waktu izin tinggal".
     UPDATE visa_types SET
         restrictions = ARRAY['Official page: additional activities such as work or study are possible only after reporting them to the immigration office that issued the permit', 'Decree: investment, business and the purchase of goods are allowed; selling goods or services directly is not', 'Before any paid activity the case is checked with us', 'No overstay allowed', 'Must have health insurance valid in Indonesia']::text[],
         last_updated = now()
@@ -556,7 +559,7 @@ BEGIN
     WHERE code = 'C15'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Doing urgent, unplanned work that cannot be delegated to another person, to deal with an event such as a natural disaster, main-engine failure or riot or unrest that needs quick handling to avoid fatal loss to a company and/or the public', 'May receive payment, wages or the like from a person or company in Indonesia', 'Tourism, purchasing goods and visiting friends and family']::text[]
       AND restrictions IS NOT DISTINCT FROM ARRAY['Must not sell goods or services']::text[]
-      AND benefits IS NOT DISTINCT FROM ARRAY['Emergency and urgent work', 'Natural disaster recovery', 'Urgent, unplanned handling of a main-engine failure that cannot be delegated to another person', 'Crisis management']::text[];
+      AND benefits IS NOT DISTINCT FROM ARRAY['Emergency and urgent work', 'Natural disaster recovery', 'Urgent, unplanned handling of a main-engine failure that cannot be delegated to another person and is needed to avoid fatal loss to a company and/or the public', 'Crisis management']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '491 rollback: row C15 (id 186 in production) skipped: it is missing or does not hold the expected new values';

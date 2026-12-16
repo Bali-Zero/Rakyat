@@ -18,17 +18,8 @@ from backend.tests.db.test_visa_types_texts_of_another_visa_sql import (
 
 CODES = sorted(FORWARD)
 LISTS = ("benefits", "allowed_activities", "restrictions", "requirements")
-COLUMNS = (
-    "name",
-    *LISTS,
-    "category",
-    "duration",
-    "extensions",
-    "total_stay",
-    "cost_visa",
-    "process_steps",
-    "metadata",
-)
+#: not compared: the key of the row, and the two dates
+UNSEEN = ("id", "created_at", "last_updated")
 #: every (row, written field): an edit of one field alone must keep the whole row as it is
 FIELDS = [(c, f) for c in CODES for f in FORWARD[c]["guard"]]
 
@@ -42,9 +33,11 @@ async def seeded(db_tx):
         await db_tx.execute("DELETE FROM visa_types WHERE code = $1::varchar", code)
         await db_tx.execute(
             "INSERT INTO visa_types (code, name, benefits, allowed_activities, restrictions, requirements, category,"
-            " duration, extensions, total_stay, cost_visa, process_steps, metadata) VALUES ($1::varchar, $2::varchar, $3::text[],"
+            " duration, extensions, total_stay, cost_visa, process_steps, metadata, law_card, source_url, tips,"
+            " last_updated) VALUES ($1::varchar, $2::varchar, $3::text[],"
             " $4::text[], $5::text[], $6::text[], 'marker', 'marker', 'marker', 'marker', 'marker',"
-            " ARRAY['marker']::text[], jsonb_build_object('purpose', 'Training Instructor', 'marker', true))",
+            " ARRAY['marker']::text[], jsonb_build_object('purpose', 'Training Instructor', 'marker', true),"
+            " jsonb_build_object('marker', true), 'marker', ARRAY['marker']::text[], '2020-01-01'::timestamptz)",
             code,
             old.get("name", f"{code} - marker"),
             *(old.get(c, ["marker"]) for c in LISTS),
@@ -53,14 +46,20 @@ async def seeded(db_tx):
 
 
 async def _state(conn):
-    rows = await conn.fetch(
-        f"SELECT code, {', '.join(COLUMNS)} FROM visa_types WHERE code = ANY($1::text[])", CODES
-    )
-    state = {r["code"]: dict(r) for r in rows}
+    rows = await conn.fetch("SELECT * FROM visa_types WHERE code = ANY($1::text[])", CODES)
+    state = {r["code"]: {k: v for k, v in r.items() if k not in UNSEEN} for r in rows}
     for row in state.values():
         if isinstance(row["metadata"], str):
             row["metadata"] = json.loads(row["metadata"])
     return state
+
+
+async def _touched(conn):
+    rows = await conn.fetch(
+        "SELECT code FROM visa_types WHERE code = ANY($1::text[]) AND last_updated > '2020-01-01'",
+        CODES,
+    )
+    return sorted(r["code"] for r in rows)
 
 
 def _skipped(notices):
@@ -78,6 +77,7 @@ async def test_apply_twice_and_roll_back(seeded):
     await conn.execute(FORWARD_TEXT)
     after = await _state(conn)
     assert _said(notices, "forward", 26) and _skipped(notices) == []
+    assert await _touched(conn) == CODES
     for code in CODES:
         new = {c: v for c, v in FORWARD[code]["set"].items() if c != "last_updated"}
         if code == "C21":
@@ -122,15 +122,39 @@ async def test_one_edited_field_keeps_the_whole_row_both_ways(seeded, code, colu
 
 
 @pytest.mark.asyncio
-async def test_an_edited_purpose_keeps_the_whole_row_of_c21(seeded):
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        "NULL",
+        "'{}'::jsonb",
+        "jsonb_build_object('purpose', 'by hand')",
+        "to_jsonb('a string'::text)",
+    ],
+)
+async def test_another_purpose_keeps_the_whole_row_of_c21_both_ways(seeded, metadata):
     conn, notices = seeded
-    await conn.execute(
-        "UPDATE visa_types SET metadata = jsonb_set(metadata, '{purpose}', to_jsonb('by hand'::text)) WHERE code = 'C21'"
-    )
     before = await _state(conn)
+    edit = f"UPDATE visa_types SET metadata = {metadata} WHERE code = 'C21'"
+    await conn.execute(edit)
+    edited = (await _state(conn))["C21"]
     await conn.execute(FORWARD_TEXT)
     assert _said(notices, "forward", 25) and _skipped(notices) == ["C21"]
-    assert (await _state(conn))["C21"] == before["C21"]
+    assert (await _state(conn))["C21"] == edited
+    assert "C21" not in await _touched(conn)
+    # the same edit made after the migration: the rollback leaves C21 and restores the others
+    await conn.execute(ROLLBACK_TEXT)
+    await conn.execute(
+        "UPDATE visa_types SET metadata = jsonb_build_object('purpose', 'Training Instructor', 'marker', true)"
+        " WHERE code = 'C21'"
+    )
+    assert await _state(conn) == before
+    await conn.execute(FORWARD_TEXT)
+    await conn.execute(edit)
+    edited = (await _state(conn))["C21"]
+    notices.clear()
+    await conn.execute(ROLLBACK_TEXT)
+    assert _said(notices, "rollback", 25) and _skipped(notices) == ["C21"]
+    assert await _state(conn) == {**before, "C21": edited}
 
 
 @pytest.mark.asyncio

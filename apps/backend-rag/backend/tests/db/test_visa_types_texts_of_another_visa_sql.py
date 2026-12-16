@@ -10,6 +10,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from backend.tests.db.test_visa_types_proved_fields_sql import MARKER, parse
 
 PATH = (
@@ -72,7 +74,7 @@ REVIEWED = {
     "C15": {
         "allowed_activities": (82447129384725, 197292091565532),
         "restrictions": (172502962701441, 106457602096905),
-        "benefits": (131132723424546, 172181817816654),
+        "benefits": (131132723424546, 203565864058875),
     },
     "C16": {
         "allowed_activities": (184567498619131, 261443623352525),
@@ -180,6 +182,61 @@ def test_26_rows_44_fields_and_no_other_column():
     assert not any(
         c in plain for c in ("cost_", "processing_", "duration", "extensions", "total_stay")
     )
+
+
+_TEXT = r"'(?:[^']|'')*'"
+_VALUE = rf"(?:ARRAY\[{_TEXT}(?:, {_TEXT})*\]::text\[\]|{_TEXT})"
+_BLOCK = re.compile(
+    rf"    UPDATE visa_types SET\n(?P<sets>(?:        \w+ = {_VALUE},\n)+)        last_updated = now\(\)\n"
+    rf"    WHERE code = '(?P<code>\w+)'\n(?P<guards>(?:      AND \w+ IS NOT DISTINCT FROM {_VALUE}(?:\n|;\n))+)"
+    rf"    GET DIAGNOSTICS n = ROW_COUNT;\n    IF n = 0 THEN\n        RAISE NOTICE {_TEXT};\n    END IF;\n"
+    r"    total := total \+ n;\n"
+)
+_FRAME = (
+    "DO $$\nDECLARE\n    n integer;\n    total integer := 0;\nBEGIN\n"
+    "    RAISE NOTICE '491 {mode}: % of 26 rows changed', total;\nEND\n$$;\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("section", "mode", "names"),
+    [
+        (FORWARD_TEXT, "forward", ("Court Summons", "Training Instructor")),
+        (ROLLBACK_TEXT, "rollback", ("Training Instructor", "Court Summons")),
+    ],
+)
+def test_the_file_holds_the_26_updates_and_nothing_else(section, mode, names):
+    """Every character that is not a comment belongs to a block of the one allowed shape, or to the fixed frame."""
+    for piece in _purpose(*names):
+        section = section.replace(piece, "")
+    code = "".join(
+        x
+        for x in section.splitlines(keepends=True)
+        if x.strip() and not x.lstrip().startswith("--")
+    )
+    blocks = list(_BLOCK.finditer(code))
+    assert [m["code"] for m in blocks] == list(FORWARD)
+    for m in blocks:
+        written = re.findall(r"^        (\w+) = ", m["sets"], re.M)
+        guarded = re.findall(r"^      AND (\w+) IS", m["guards"], re.M)
+        assert written == guarded == list(FORWARD[m["code"]]["guard"]), m["code"]
+    frame = _FRAME.format(mode=mode)
+    if mode == "forward":
+        frame = "SET lock_timeout = '5s';\nSET statement_timeout = '60s';\n" + frame
+    assert _BLOCK.sub("", code) == frame
+
+
+def test_the_source_of_every_written_column_stands_above_its_update():
+    for code, entry in FORWARD.items():
+        above = FORWARD_TEXT.split(f"    -- {code} (id ")[1].split("    UPDATE visa_types SET")[0]
+        text = " ".join(x.strip().removeprefix("--").strip() for x in above.splitlines())
+        for column in entry["guard"]:
+            assert re.search(
+                rf'\b{column}: (decree|official page|Permenkumham|our own)[^"]*"[^"]{{20,}}', text
+            ), (
+                code,
+                column,
+            )
 
 
 def test_every_written_column_is_guarded_and_the_rollback_is_the_mirror():
