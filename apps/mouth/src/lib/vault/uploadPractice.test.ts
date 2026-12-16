@@ -8,10 +8,11 @@ import {
 const m = (id: number, status: string) => ({ id, status });
 
 describe("uploadPractice", () => {
-  it("drops completed and cancelled, keeps everything else", () => {
+  it("drops completed, cancelled and rejected services", () => {
     const all = [
       m(1, "completed"),
       m(2, "Cancelled"),
+      m(6, "rejected"),
       m(3, "on_process"),
       m(4, "approved"),
       m(5, "waiting_documents"),
@@ -52,4 +53,21 @@ describe("uploadPractice", () => {
     expect(uploadNeedsPractice([m(1, "inquiry")], null)).toBe(false);
     expect(uploadNeedsPractice([], null)).toBe(false);
   });
+});
+
+it("does not target closed VOA matters even before the CRM workflow is closed", () => {
+  const rows = (["delivered", "rejected", "refunded"] as const).map(
+    (voa_stage, i) => ({
+      id: i + 1,
+      status: "on_process",
+      voa_stage,
+    }),
+  );
+  expect(activeMatters(rows)).toEqual([]);
+  expect(
+    activeMatters([
+      ...rows,
+      { id: 7, status: "waiting_documents", voa_stage: "blocked" as const },
+    ]).map((x) => x.id),
+  ).toEqual([7]);
 });

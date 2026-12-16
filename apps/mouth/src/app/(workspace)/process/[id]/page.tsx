@@ -1,5 +1,6 @@
 "use client";
 
+import { VOA_STAGE_LABEL } from "@/lib/voa-stage";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
 import {
@@ -1049,6 +1050,26 @@ function StaffProcessDetail({
 
   return (
     <div className="p-6 max-w-7xl mx-auto">
+      {practice.voa_stage && (
+        <aside
+          aria-label="Visa on Arrival progress"
+          className="mb-4 rounded-xl border border-[var(--bz-border)] px-4 py-3 text-sm"
+        >
+          <strong>
+            Visa on Arrival ·{" "}
+            {practice.voa_stage === "blocked"
+              ? "On hold"
+              : VOA_STAGE_LABEL[practice.voa_stage]}
+          </strong>
+          {practice.voa_stage === "refunded" &&
+            practice.payment_status === "paid" && (
+              <p>
+                The order was refunded. Reconcile the CRM payment record before
+                taking further action.
+              </p>
+            )}
+        </aside>
+      )}
       {/* prettier-ignore */}
       <>{cockpitShown ? cockpitHeader : <>
       {/* Header */}

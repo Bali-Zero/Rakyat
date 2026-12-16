@@ -653,6 +653,7 @@ export interface DashboardSummary {
 }
 
 export interface PortalMatter {
+  voa_stage?: import("@/lib/voa-stage").VoaStage;
   id: number;
   title: string;
   status: string;

@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowRight, Loader, CheckCircle, Hourglass } from "lucide-react";
+import { ArrowRight, Loader, CheckCircle, Hourglass, Info } from "lucide-react";
 
 /**
  * PracticeBaton — "Your Turn / Our Turn" (FASE 2, blueprint §3.4)
@@ -28,6 +28,7 @@ export const STATUS_TO_BATON: Record<string, Baton> = {
   payment_pending: "your_turn",
   waiting_payment: "your_turn",
   waiting_documents: "your_turn",
+  voa_blocked: "your_turn",
   quotation_sent: "your_turn", // client must review/accept the quote
   sending_invoice: "your_turn", // invoice is on the client to settle
   rejected: "your_turn", // a document was rejected → client must re-supply
@@ -41,6 +42,9 @@ export const STATUS_TO_BATON: Record<string, Baton> = {
   pending: "our_turn",
 
   // ── Done: closed, no baton ──
+  voa_delivered: "done",
+  voa_refunded: "done",
+  voa_rejected: "done",
   approved: "done",
   completed: "done",
   verified: "done",
@@ -130,7 +134,19 @@ export function PracticeBaton({
   compact = false,
 }: PracticeBatonProps) {
   const baton = batonOverride ?? statusToBaton(status);
-  const s = BATON_STYLE[baton];
+  const closed = status === "voa_rejected" || status === "voa_refunded";
+  const s = closed
+    ? {
+        ...BATON_STYLE.our_turn,
+        icon: Info,
+        label: "Closed",
+        sub:
+          status === "voa_refunded"
+            ? "Payment refunded"
+            : "Application declined",
+        pulse: false,
+      }
+    : BATON_STYLE[baton];
   const Icon = s.icon;
 
   return (
