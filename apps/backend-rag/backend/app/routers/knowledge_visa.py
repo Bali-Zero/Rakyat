@@ -187,9 +187,11 @@ _VERIFIED_CARD = "VERIFIED_FROM_SOURCE"
 # once at the END of the restrictions of any row but a retired one, whatever its sheet, STAY first,
 # then OTHER. The codes are listed, never guessed from the text. A code that already says the ban in its own
 # words is in the *_SAID sets and gets nothing; a sentence already in the list is not added again.
-# E32E-E32H have no STAY ban in the decree. Only E codes have OTHER; E35A has it without the
-# exception (the decree text of that row ends there). Codes outside the decree table (KITAP-*,
-# D7A, D7B, D8A, D8B, BRIDGING) are in neither set.
+# E32E-E32H have no STAY ban in the decree. Only E codes have OTHER, all with its exception (the one
+# of E35A is on page 80, a scan without text). Codes that the decree does not list (KITAP-*, D7A,
+# D7B, D8A, D8B, BRIDGING) are in neither set, nor is E28G, which it lists and we retired. The
+# exception may stand next to "No work permitted": it is the decree's own and speaks of a request to
+# the immigration office, not of work allowed.
 _DECREE_STAY_CODES = frozenset(
     "A1 A36 A37 A4 B1 B4 C1 C10 C10A C11 C11A C12 C13 C14 C15 C16 C17 C18 C19 C2 C20 C21 C22 "
     "C22A C22B C3 C4 C5 C5A C6 C7 C7A C7B C7C C8 C8A C8B C9 C9A C9B D1 D12 D14 D17 D2 D3 D4 "
@@ -228,10 +230,6 @@ _OTHER_SENTENCE = {
         "perubahan jenis kegiatan"
     ),
 }
-_OTHER_SENTENCE_NO_EXCEPTION = (
-    "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian kegiatan "
-    "dan haknya"
-)
 
 
 def _common_sentences(code: str, present: list[str]) -> list[str]:
@@ -242,7 +240,7 @@ def _common_sentences(code: str, present: list[str]) -> list[str]:
     if code in _DECREE_STAY_CODES and code not in _STAY_SAID:
         wanted.append(_STAY_SENTENCE[lang])
     if code in _DECREE_OTHER_CODES and code not in _OTHER_SAID:
-        wanted.append(_OTHER_SENTENCE_NO_EXCEPTION if code == "E35A" else _OTHER_SENTENCE[lang])
+        wanted.append(_OTHER_SENTENCE[lang])
     return [t for t in wanted if _norm(t) not in seen]
 
 

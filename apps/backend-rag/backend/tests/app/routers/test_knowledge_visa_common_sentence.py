@@ -2,7 +2,7 @@
 end of the restrictions of a code whatever its sheet (absent, NOT_FOUND, unverified), never a retired row, in the language the row serves.
 
 Decree: Keputusan Menteri Imigrasi dan Pemasyarakatan M.IP-08.GR.01.01 of 2 May 2025, annex, column
-"Larangan": STAY on 105 codes (not E32E-E32H), OTHER on 58 E codes (E35A without its exception).
+"Larangan": STAY on 105 live codes (not E32E-E32H), OTHER on 58 live E codes.
 The sets below are written out here on purpose: the router's own are checked against them.
 """
 
@@ -46,10 +46,6 @@ _OTHER_EN = (
 _OTHER_ID = (
     "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian kegiatan dan "
     "haknya, kecuali telah melakukan pengajuan rangkap jenis kegiatan atau perubahan jenis kegiatan"
-)
-_OTHER_ID_PLAIN = (
-    "Dilarang melakukan kegiatan lain selain jenis kegiatannya sesuai dengan uraian kegiatan dan "
-    "haknya"
 )
 _TABLE = sorted(_STAY | _OTHER)  # the 109 codes of the decree table
 _OUTSIDE = ["KITAP-DEP", "KITAP-INV", "KITAP-RET", "D7A", "D7B", "D8A", "D8B", "BRIDGING"]
@@ -105,7 +101,7 @@ def _expected_tail(code: str) -> list[str]:
     if code in _STAY and code not in _STAY_SAID:
         tail.append(_STAY_EN if en else _STAY_ID)
     if code in _OTHER and code not in _OTHER_SAID:
-        tail.append(_OTHER_ID_PLAIN if code == "E35A" else _OTHER_EN if en else _OTHER_ID)
+        tail.append(_OTHER_EN if en else _OTHER_ID)
     return tail
 
 
@@ -136,7 +132,7 @@ def test_the_counts_the_decree_gives() -> None:
         _STAY_EN in r or _STAY_ID in r for r in (_served(_row(c))["restrictions"] for c in _TABLE)
     )
     other = sum(
-        any(o in r for o in (_OTHER_EN, _OTHER_ID, _OTHER_ID_PLAIN))
+        any(o in r for o in (_OTHER_EN, _OTHER_ID))
         for r in (_served(_row(c))["restrictions"] for c in _TABLE)
     )
     assert (stay, other) == (105 - 15, 58 - 4)
@@ -151,7 +147,7 @@ def test_a_code_that_says_the_ban_in_its_own_words_does_not_get_it_twice(code) -
     if code in _STAY_SAID:
         assert _STAY_EN not in out and _STAY_ID not in out
     if code in _OTHER_SAID:
-        assert not {_OTHER_EN, _OTHER_ID, _OTHER_ID_PLAIN} & set(out)
+        assert not {_OTHER_EN, _OTHER_ID} & set(out)
 
 
 @pytest.mark.parametrize("code", ["C2", "E23", "E32E", "E35A"])
@@ -162,11 +158,11 @@ def test_a_sentence_already_in_the_list_is_not_added_again(code) -> None:
     assert out == [*stored, *tail[1:]]
 
 
-def test_e35a_has_the_other_ban_without_its_exception() -> None:
-    out = _served(_row("E35A"))["restrictions"]
-    assert out[-1] == _OTHER_ID_PLAIN and "kecuali" not in out[-1]
-    assert out[-2] == _STAY_ID
-    assert "kecuali" in _served(_row("E35"))["restrictions"][-1]
+@pytest.mark.parametrize("code", sorted(_OTHER - _OTHER_SAID))
+def test_the_other_ban_never_loses_the_exception_of_the_decree(code: str) -> None:
+    """E35A too: its exception is on page 80 of the decree, a scan that a text copy leaves out."""
+    last = _served(_row(code))["restrictions"][-1]
+    assert "kecuali telah melakukan pengajuan" in last or "unless a request" in last
 
 
 @pytest.mark.parametrize("code", ["E32E", "E32F", "E32G", "E32H"])
@@ -178,7 +174,7 @@ def test_the_global_citizen_codes_get_no_stay_ban(code) -> None:
 @pytest.mark.parametrize("code", ["A1", "B1", "C1", "D12", "F1"])
 def test_codes_other_than_e_never_get_the_other_ban(code) -> None:
     out = _served(_row(code))["restrictions"]
-    assert not {_OTHER_EN, _OTHER_ID, _OTHER_ID_PLAIN} & set(out)
+    assert not {_OTHER_EN, _OTHER_ID} & set(out)
     assert out[-1] in (_STAY_EN, _STAY_ID)
 
 
