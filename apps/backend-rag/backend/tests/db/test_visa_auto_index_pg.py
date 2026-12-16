@@ -497,3 +497,41 @@ async def test_arrival_vocabulary_is_recognized_before_any_optional_dispatch(
     )
     job = await jobs.claim(pool, 42, "synthetic-file-arrival", 24)
     assert bool(job) is queued
+
+
+@pytest.mark.parametrize(
+    "bucket,category,filename,status,advance",
+    [
+        ("Residence Card", "other", "scan.pdf", "verified", False),
+        ("Temporary_Residence", "other", "scan.pdf", "verified", False),
+        ("KIMS", "other", "scan.pdf", "active", False),
+        ("other", "immigration", "scan.pdf", "active", False),
+        ("other", "immigration", "scan.pdf", "verified", False),
+        ("other", "other", "copy-ITAS.pdf", "google_drive", False),
+        ("document", "other", "ITK_new.pdf", "verified", False),
+        ("family_document", "other", "E28A.pdf", "verified", False),
+        ("other", "immigration", "passport.pdf", "verified", True),
+        ("passport", "immigration", "E28A.pdf", "active", True),
+        ("other", "other", "invoice.pdf", "active", True),
+        ("Kartu Identitas", "other", "scan.pdf", "verified", True),
+        ("IMK", "immigration", "E28A.pdf", "active", True),
+        ("E-Visa", "immigration", "D12.pdf", "active", True),
+    ],
+)
+async def test_newer_unread_permit_can_hold_an_older_automatic_summary(
+    pool, bucket, category, filename, status, advance
+):
+    await pool.execute(
+        """UPDATE documents SET document_type=$1,document_category=$2,file_name=$3,status=$4,
+        issue_date='2026-12-07',expiry_date='2027-07-17' WHERE id=2""",
+        bucket,
+        category,
+        filename,
+        status,
+    )
+    job = await jobs.claim(pool, 42, "file-first-01", 1)
+    assert await jobs.finish(pool, job, STAY) == ("completed", advance)
+    assert await pool.fetchval("SELECT expiry_date FROM documents WHERE id=1") == date(2027, 5, 14)
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") == (
+        "D12" if advance else None
+    )

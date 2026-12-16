@@ -8,9 +8,11 @@ from enum import Enum
 from functools import lru_cache
 
 from backend.services.crm.permit_label import (
+    NEUTRAL_UPLOAD_TYPES,
     catalogue_index,
     code_shaped_tokens,
     normalize_permit_title,
+    permit_upload_bucket,
 )
 
 
@@ -164,15 +166,31 @@ def _entry_pattern(codes: tuple[str, ...]) -> re.Pattern[str]:
 _REFERENCES = re.compile(rf"visa ?({_INDEX})|({_INDEX})(?: ?visa)?|{_VISIT}")
 
 
+def _unread_attachment(row: Mapping[str, str | None]) -> bool:
+    """A later attachment can withhold summary permission, never grant it."""
+    if _title(row.get("document_type") or "") not in NEUTRAL_UPLOAD_TYPES:
+        return False
+    filename = (row.get("file_name") or "").casefold()
+    if re.search(
+        r"passport|paspor|receipt|invoice|payment|application|request|sponsor|letter", filename
+    ):
+        return False
+    return bool(
+        row.get("document_category") == "immigration"
+        or permit_upload_bucket(filename, filename=True)
+        or _RESIDENCE.search(re.sub(r"[\W_]+", "", filename))
+    )
+
+
 def later_record(row: Mapping[str, str | None], catalogue: Mapping[str, str]) -> LaterRecord:
     """Give one disposition to the row, never just to its most convenient field."""
     entry_pattern = _entry_pattern(tuple(code.lower() for code in catalogue))
-    reference = False
+    reference = _unread_attachment(row)
     entry_only = False
     bases: set[str] = set()
     suffixes: set[str] = set()
     for key, value in row.items():
-        if not value or not value.strip():
+        if key in {"file_name", "document_category"} or not value or not value.strip():
             continue
         title = _title(value)
         if key in {"prior_index", "printed_index"} and not catalogue_index(value, catalogue):
@@ -225,6 +243,7 @@ def later_record(row: Mapping[str, str | None], catalogue: Mapping[str, str]) ->
     return LaterRecord.KEEP_SUMMARY if reference else LaterRecord.UNRELATED
 
 
+_RESIDENCE = re.compile(r"residenc(?:e|y)card|(?:temporary|permanent)residenc(?:e|y)|kims")
 _STAY_SIGNAL = re.compile(r"itk|itas|itap|stay|tinggal|residencepermit")
 
 
@@ -234,6 +253,7 @@ def _possible_permit(title: str) -> bool:
     compact = re.sub(r"[\W_]+", "", title)
     return bool(
         _STAY_SIGNAL.search(compact)
+        or _RESIDENCE.search(compact)
         or re.search(r"visa|voa|imk|merp|telex|reentry|masukkembali", compact)
         or re.search(
             r"immigration|imigrasi|(?:temporary|permanent|limited|entry|visit|residency)permit",
