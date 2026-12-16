@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import threading
 import uuid
 from collections.abc import AsyncIterator
@@ -23,16 +24,20 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.app.routers import funnel_email as funnel_email_router
 from backend.services.notifications.funnel_email import scheduler
 from backend.services.notifications.funnel_email.confirmation import _address_digest
 from backend.services.notifications.funnel_email.repository import (
     MISSED_KEY,
     PENDING_KEY,
     EmailSubscriptionRepository,
+    context_hash,
 )
+from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
 _DSN = os.environ.get("TEST_DATABASE_URL", "postgresql://test:test@localhost:5433/test")
 ADDR = "person@example.test"
+MAX_LATE = scheduler.MAX_LATE
 
 _PAYLOAD = {
     "result_hash": "h1",
@@ -55,6 +60,39 @@ async def pool() -> AsyncIterator[asyncpg.Pool]:
         pytest.skip("isolated test Postgres is not reachable")
     schema = f"firedue_t_{uuid.uuid4().hex[:12]}"
     _CURRENT_SCHEMA = schema
+    try:
+        await admin.execute(f"CREATE SCHEMA {schema}")
+        await admin.execute(
+            f"SET search_path = {schema};"
+            " CREATE TABLE email_subscriptions"
+            " (LIKE public.email_subscriptions INCLUDING ALL);"
+        )
+        # The pool carries the production jsonb codec: a jsonb value comes back decoded
+        # and a text-bound parameter is the only way to store an object.
+        p = await asyncpg.create_pool(
+            _DSN,
+            min_size=1,
+            max_size=2,
+            server_settings={"search_path": schema},
+            init=init_prod_shaped_connection,
+        )
+        try:
+            yield p
+        finally:
+            await p.close()
+    finally:
+        await admin.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+        await admin.close()
+
+
+@pytest_asyncio.fixture
+async def plain_pool() -> AsyncIterator[asyncpg.Pool]:
+    """The same throwaway schema on a pool WITHOUT the codec (the old test shape)."""
+    try:
+        admin = await asyncpg.connect(_DSN)
+    except Exception:
+        pytest.skip("isolated test Postgres is not reachable")
+    schema = f"firedue_p_{uuid.uuid4().hex[:12]}"
     try:
         await admin.execute(f"CREATE SCHEMA {schema}")
         await admin.execute(
@@ -107,7 +145,7 @@ async def _insert_row(
             (email, app, context_hash, trigger_type, next_fire_at,
              unsubscribed, unsubscribe_token, payload)
         VALUES ($1, 'visa_clock', 'h1', $2, NOW() - make_interval(mins => $3),
-                $4, $5, $6::jsonb)
+                $4, $5, $6::text::jsonb)
         RETURNING id, next_fire_at
         """,
         email,
@@ -116,7 +154,7 @@ async def _insert_row(
         unsubscribed,
         uuid.uuid4().hex[:28],
         json.dumps(payload if payload is not None else _PAYLOAD),
-    )
+    )  # bound as text: the codec of the pool must not encode it a second time
 
 
 def _run_update_in_thread(sql: str, *args) -> None:
@@ -186,8 +224,18 @@ async def test_claim_fire_true_once_then_false_and_honours_opt_out_and_stale_rea
     repo = EmailSubscriptionRepository(pool)
 
     row = await _insert_row(pool, due_minutes=1)
-    assert await repo.claim_fire(row["id"], expected_next_fire_at=row["next_fire_at"]) is True
-    assert await repo.claim_fire(row["id"], expected_next_fire_at=row["next_fire_at"]) is False
+    assert (
+        await repo.claim_fire(
+            row["id"], expected_next_fire_at=row["next_fire_at"], max_late=MAX_LATE
+        )
+        is True
+    )
+    assert (
+        await repo.claim_fire(
+            row["id"], expected_next_fire_at=row["next_fire_at"], max_late=MAX_LATE
+        )
+        is False
+    )
     after = await pool.fetchrow(
         "SELECT next_fire_at, fired_count FROM email_subscriptions WHERE id = $1", row["id"]
     )
@@ -198,7 +246,9 @@ async def test_claim_fire_true_once_then_false_and_honours_opt_out_and_stale_rea
         "UPDATE email_subscriptions SET unsubscribed = TRUE WHERE id = $1", opted_out["id"]
     )
     assert (
-        await repo.claim_fire(opted_out["id"], expected_next_fire_at=opted_out["next_fire_at"])
+        await repo.claim_fire(
+            opted_out["id"], expected_next_fire_at=opted_out["next_fire_at"], max_late=MAX_LATE
+        )
         is False
     )
     left = await pool.fetchrow(
@@ -208,7 +258,10 @@ async def test_claim_fire_true_once_then_false_and_honours_opt_out_and_stale_rea
 
     stale = await _insert_row(pool, due_minutes=1, email="stale@example.test")
     wrong_read = stale["next_fire_at"] + timedelta(seconds=1)
-    assert await repo.claim_fire(stale["id"], expected_next_fire_at=wrong_read) is False
+    assert (
+        await repo.claim_fire(stale["id"], expected_next_fire_at=wrong_read, max_late=MAX_LATE)
+        is False
+    )
 
 
 async def test_control_one_due_row_one_run_sends_one_mail(pool, recorded_mail):
@@ -293,7 +346,7 @@ async def test_14h50_late_is_mailed_and_15h10_late_is_missed_once(pool, recorded
     assert [m["to"] for m in recorded_mail] == ["ok@example.test"]
     after = await _state(pool, late["id"])
     assert after["next_fire_at"] is None and after["fired_count"] == 0
-    kept = json.loads(after["payload"])
+    kept = after["payload"]
     assert datetime.fromisoformat(kept[MISSED_KEY]) == late["next_fire_at"]
     assert kept[MISSED_KEY].endswith("+00:00")  # ISO text in UTC
     assert {k: v for k, v in kept.items() if k != MISSED_KEY} == _PAYLOAD
@@ -345,7 +398,7 @@ async def test_a_row_whose_render_fails_stays_due_that_day_and_is_missed_after(p
     assert second == {"due": 0, "sent": 0, "skipped_render": 0, "failed": 0, "missed": 1}
     after = await _state(pool, row["id"])
     assert after["next_fire_at"] is None and after["fired_count"] == 0
-    assert MISSED_KEY in json.loads(after["payload"])
+    assert MISSED_KEY in after["payload"]
     assert recorded_mail == []
 
 
@@ -422,7 +475,7 @@ async def test_every_reminder_fires_at_0100_utc_so_the_window_ends_at_midnight_w
     rows = await pool.fetch("SELECT trigger_type, next_fire_at, payload FROM email_subscriptions")
     times = []
     for r in rows:
-        held = json.loads(r["payload"]).get(PENDING_KEY)
+        held = r["payload"].get(PENDING_KEY)
         times.append((r["trigger_type"], r["next_fire_at"] or datetime.fromisoformat(held)))
     assert len(times) == 6
     assert {t for t, _ in times} == {
@@ -496,3 +549,303 @@ async def test_fetch_due_alone_stops_at_the_window_and_orders_by_time_then_id(po
     ]
     tied = [s.id for s in await repo.fetch_due(max_late=scheduler.MAX_LATE) if s.id in ids]
     assert tied == sorted(ids)
+
+
+# ---------------------------------------------------------------------------
+# The pool carries the production jsonb codec: the payload must be stored as an
+# OBJECT (jsonb_typeof 'object'), never as a JSON string.
+# ---------------------------------------------------------------------------
+
+_CLOCK_KW = {
+    "email": ADDR,
+    "visa_type": "C1",
+    "entry_date": date.today(),
+    "expiry_date": date.today() + timedelta(days=400),  # all five checkpoints are in the future
+    "result_hash": "h1",
+    "whatsapp_url": "https://example.test/wa",
+}
+
+
+async def _types(pool) -> list[str]:
+    return [
+        r["t"]
+        for r in await pool.fetch("SELECT jsonb_typeof(payload) AS t FROM email_subscriptions")
+    ]
+
+
+def _confirm_token(mail: dict) -> str:
+    match = re.search(r"/api/funnel_email/confirm/([^\"'\s<]+)", mail["body"])
+    assert match, "the confirmation mail carries no link"
+    return match.group(1)
+
+
+async def test_whole_path_subscribe_confirm_release_and_fire_on_the_prod_shaped_pool(
+    pool, recorded_mail, monkeypatch
+):
+    monkeypatch.setenv("INTERNAL_CRON_KEY", "synthetic-cron-key")
+    first = await scheduler.subscribe_visa_clock(pool=pool, **_CLOCK_KW)
+    assert first.confirmation == scheduler.CONFIRMATION_SENT
+    assert first.held_count == 5 and len(first) == 5
+    assert len(recorded_mail) == 1 and recorded_mail[0]["to"] == ADDR  # ONE confirmation mail
+    assert await _types(pool) == ["object"] * 5
+    held = await pool.fetch("SELECT next_fire_at, payload FROM email_subscriptions")
+    assert all(r["next_fire_at"] is None and PENDING_KEY in r["payload"] for r in held)
+
+    page = await funnel_email_router.confirm_submit(
+        token=_confirm_token(recorded_mail[0]), db_pool=pool
+    )
+    assert b"Reminders confirmed" in page.body
+    released = await pool.fetch("SELECT next_fire_at, payload FROM email_subscriptions")
+    assert len(released) == 5
+    assert all(r["next_fire_at"] is not None for r in released)  # each has its date
+    assert all(PENDING_KEY not in r["payload"] for r in released)
+    assert await _types(pool) == ["object"] * 5
+
+    # a second subscribe of the same result sends no second confirmation
+    again = await scheduler.subscribe_visa_clock(pool=pool, **_CLOCK_KW)
+    assert again.confirmation == scheduler.NOTHING_TO_CONFIRM and len(recorded_mail) == 1
+
+    # one row becomes due (the test moves its time), and is mailed once
+    due_id = await pool.fetchval(
+        "UPDATE email_subscriptions SET next_fire_at = NOW() - INTERVAL '1 minute'"
+        " WHERE trigger_type = 'visa_clock_d7' RETURNING id"
+    )
+    answer = await funnel_email_router.cron_fire_due(
+        db_pool=pool, x_internal_key="synthetic-cron-key"
+    )
+    assert answer.model_dump() == {
+        "due": 1,
+        "sent": 1,
+        "skipped_render": 0,
+        "failed": 0,
+        "missed": 0,
+    }
+    assert len(recorded_mail) == 2 and f"sub_id={due_id}" in recorded_mail[1]["log_context"]
+    again_run = await scheduler.fire_due(pool=pool)
+    assert again_run["due"] == 0 and again_run["sent"] == 0 and len(recorded_mail) == 2
+    assert await _types(pool) == ["object"] * 5
+
+
+async def test_the_same_insert_on_a_pool_without_the_codec_also_stores_an_object(plain_pool):
+    repo = EmailSubscriptionRepository(plain_pool)
+    held = await repo.upsert(
+        email=ADDR, app="visa_clock", trigger_type="visa_clock_d7", payload=_PAYLOAD,
+        next_fire_at=None, pending_fire_at=datetime.now(timezone.utc) + timedelta(days=5),
+    )  # fmt: skip
+    plain = await repo.upsert(
+        email="b@example.test", app="visa_match", trigger_type="visa_match_prearrival_d7",
+        payload={"pre_arrival_steps": ["a", "b"]},
+        next_fire_at=datetime.now(timezone.utc) + timedelta(days=5),
+    )  # fmt: skip
+    assert await _types(plain_pool) == ["object", "object"]
+    assert PENDING_KEY in held.payload and plain.payload == {"pre_arrival_steps": ["a", "b"]}
+
+
+async def test_the_insert_stores_an_object_on_the_prod_shaped_pool(pool):
+    repo = EmailSubscriptionRepository(pool)
+    sub = await repo.upsert(
+        email=ADDR, app="visa_match", trigger_type="visa_match_prearrival_d7",
+        payload={"pre_arrival_steps": ["a", "b"], "n": 1},
+        next_fire_at=datetime.now(timezone.utc) + timedelta(days=5),
+    )  # fmt: skip
+    assert await _types(pool) == ["object"]
+    assert sub.payload == {"pre_arrival_steps": ["a", "b"], "n": 1}
+
+
+# ---------------------------------------------------------------------------
+# An old row whose payload is a JSON STRING (the shape the defect left): no
+# statement of the repository raises on it, and each does what is asserted.
+# ---------------------------------------------------------------------------
+
+
+async def _insert_string_row(pool, *, email, trigger, due_minutes=None, unsubscribed=False):
+    """A row as the defect stored it: the payload is a jsonb STRING holding JSON text."""
+    text = json.dumps({**_PAYLOAD, PENDING_KEY: "2030-01-01T01:00:00+00:00"})
+    return await pool.fetchrow(
+        """
+        INSERT INTO email_subscriptions
+            (email, app, context_hash, trigger_type, next_fire_at,
+             unsubscribed, unsubscribe_token, payload)
+        VALUES ($1, 'visa_clock', $5, $2,
+                CASE WHEN $3::int IS NULL THEN NULL ELSE NOW() - make_interval(mins => $3) END,
+                $4, $6, to_jsonb($7::text))
+        RETURNING id, next_fire_at, unsubscribe_token
+        """,
+        email,
+        trigger,
+        due_minutes,
+        unsubscribed,
+        context_hash(_PAYLOAD),
+        uuid.uuid4().hex[:28],
+        text,
+    )
+
+
+async def _raw(pool, row_id):
+    return await pool.fetchrow(
+        "SELECT jsonb_typeof(payload) AS t, payload, next_fire_at, unsubscribed, fired_count"
+        " FROM email_subscriptions WHERE id = $1",
+        row_id,
+    )
+
+
+async def test_no_statement_raises_on_a_row_whose_payload_is_a_json_string(pool):
+    repo = EmailSubscriptionRepository(pool)
+    now = datetime.now(timezone.utc)
+    window = now - timedelta(days=7)
+    row = await _insert_string_row(pool, email=ADDR, trigger="visa_clock_d7")
+    assert (await _raw(pool, row["id"]))["t"] == "string"
+    before = dict(await _raw(pool, row["id"]))
+
+    # subscribe again (the same tuple): dedup returns the row, the payload parsed from the string
+    dup = await repo.upsert(
+        email=ADDR, app="visa_clock", trigger_type="visa_clock_d7", payload=_PAYLOAD,
+        next_fire_at=None, pending_fire_at=now + timedelta(days=5),
+    )  # fmt: skip
+    assert dup.id == row["id"] and dup.payload[PENDING_KEY] == "2030-01-01T01:00:00+00:00"
+    assert await pool.fetchval("SELECT COUNT(*) FROM email_subscriptions") == 1
+    assert dict(await _raw(pool, row["id"])) == before
+
+    # claim_confirmation: `payload ? key` is false on a string, so the claim is refused
+    assert await repo.claim_confirmation(row["id"], now=now, not_before=window) is False
+    assert dict(await _raw(pool, row["id"])) == before
+
+    # release_confirmation: no row matches, nothing changes
+    await repo.release_confirmation(row["id"], stamp=now)
+    assert dict(await _raw(pool, row["id"])) == before
+
+    # confirm_address: the address exists and is not opted out, but nothing is released
+    assert await repo.confirm_address(address_digest=_address_digest(ADDR), app="visa_clock") == 0
+    assert dict(await _raw(pool, row["id"])) == before
+
+    # expire_late: a late row with a string payload is retired; the string is not an
+    # object, so `||` makes an array [string, {missed_fire_at}] and the row is never due again
+    late = await _insert_string_row(pool, email="late@example.test", trigger="visa_clock_d1",
+                                    due_minutes=LATE_TOO)  # fmt: skip
+    assert await repo.expire_late(max_late=scheduler.MAX_LATE) == 1
+    after = await _raw(pool, late["id"])
+    assert after["next_fire_at"] is None and after["fired_count"] == 0
+    assert after["t"] == "array" and MISSED_KEY in after["payload"][1]
+    assert dict(await _raw(pool, row["id"])) == before  # the other row is untouched
+
+    # unsubscribe_by_token: flips the flag, does not look at the payload
+    assert await repo.unsubscribe_by_token(row["unsubscribe_token"]) == 1
+    out = await _raw(pool, row["id"])
+    assert (
+        out["unsubscribed"] is True and out["t"] == "string" and out["payload"] == before["payload"]
+    )
+
+    # and fire_due on such a row (due, string payload): the read parses it, the render runs
+    due = await _insert_string_row(pool, email="due@example.test", trigger="visa_clock_d1",
+                                   due_minutes=5)  # fmt: skip
+    result = await scheduler.fire_due(pool=pool)
+    assert result["due"] == 1 and result["failed"] == 0
+    assert (await _raw(pool, due["id"]))["fired_count"] == 1
+
+
+# ---------------------------------------------------------------------------
+# claim_fire refuses a row that crossed the limit between the read and the claim
+# ---------------------------------------------------------------------------
+
+
+async def test_claim_fire_refuses_a_row_past_the_limit_even_as_it_was_read(pool):
+    repo = EmailSubscriptionRepository(pool)
+    row = await _insert_row(pool, due_minutes=10)
+    read = row["next_fire_at"]  # the time as fetch_due read it
+    # the limit is smaller than the age of the row now: it is refused, and stays as it is
+    assert (
+        await repo.claim_fire(row["id"], expected_next_fire_at=read, max_late=timedelta(minutes=5))
+        is False
+    )
+    kept = await _state(pool, row["id"])
+    assert kept["next_fire_at"] == read and kept["fired_count"] == 0
+    # inside the limit the same call takes it
+    assert (
+        await repo.claim_fire(row["id"], expected_next_fire_at=read, max_late=timedelta(minutes=20))
+        is True
+    )
+    assert (await _state(pool, row["id"]))["fired_count"] == 1
+
+
+async def test_a_batch_that_crosses_the_limit_while_sending_mails_no_late_reminder(
+    pool, recorded_mail, monkeypatch
+):
+    await _insert_row(pool, due_minutes=10, email="older@example.test")
+    newer = await _insert_row(pool, due_minutes=9, email="newer@example.test")
+
+    async def slow(**kw):
+        # while this mail is being sent the limit passes the second row
+        monkeypatch.setattr(scheduler, "MAX_LATE", timedelta(minutes=1))
+        recorded_mail.append(kw)
+        return True
+
+    monkeypatch.setattr(scheduler, "send_internal_email", slow)
+    result = await scheduler.fire_due(pool=pool)
+    assert result == {"due": 2, "sent": 1, "skipped_render": 0, "failed": 0, "missed": 0}
+    assert [m["to"] for m in recorded_mail] == ["older@example.test"]
+    left = await _state(pool, newer["id"])
+    assert left["fired_count"] == 0 and left["next_fire_at"] is not None  # it stays
+
+    again = await scheduler.fire_due(pool=pool)  # the next run counts it as missed
+    assert again == {"due": 0, "sent": 0, "skipped_render": 0, "failed": 0, "missed": 1}
+    assert len(recorded_mail) == 1
+
+
+async def test_equal_time_is_read_in_id_order_even_when_the_heap_order_differs(pool):
+    repo = EmailSubscriptionRepository(pool)
+    same = await pool.fetchval("SELECT NOW() - INTERVAL '5 minutes'")
+    ids = []
+    for i in range(6):
+        ids.append(
+            await pool.fetchval(
+                "INSERT INTO email_subscriptions (email, app, context_hash, trigger_type,"
+                " next_fire_at, unsubscribe_token, payload) VALUES ($1, 'visa_clock', 'h1',"
+                " 'visa_clock_d1', $2, $3, '{}'::jsonb) RETURNING id",
+                f"tie{i}@example.test",
+                same,
+                uuid.uuid4().hex[:28],
+            )
+        )
+    # Move the time of the first rows away and back: their new versions (and, because the
+    # indexed time changes, their new index entries) go after the others, so neither the heap
+    # order nor the index order of the tied rows is the id order any more.
+    for rid in ids[:3]:
+        await pool.execute(
+            "UPDATE email_subscriptions SET next_fire_at = $2 WHERE id = $1",
+            rid,
+            same - timedelta(hours=1),
+        )
+        await pool.execute(
+            "UPDATE email_subscriptions SET next_fire_at = $2 WHERE id = $1", rid, same
+        )
+    got = [s.id for s in await repo.fetch_due(max_late=scheduler.MAX_LATE)]
+    assert got == sorted(ids)
+    assert [s.id for s in await repo.fetch_due(limit=2, max_late=scheduler.MAX_LATE)] == sorted(
+        ids
+    )[:2]
+
+
+async def test_the_route_answers_the_five_counts_failed_and_missed_included(
+    pool, recorded_mail, monkeypatch
+):
+    monkeypatch.setenv("INTERNAL_CRON_KEY", "synthetic-cron-key")
+    await _insert_row(pool, due_minutes=1, email="a@example.test")
+    await _insert_row(pool, due_minutes=LATE_TOO, email="late@example.test")
+    await _insert_row(
+        pool, due_minutes=1, trigger="no_such_trigger", payload={}, email="r@example.test"
+    )
+
+    async def refuses(**kw):
+        return False
+
+    monkeypatch.setattr(scheduler, "send_internal_email", refuses)
+    answer = await funnel_email_router.cron_fire_due(
+        db_pool=pool, x_internal_key="synthetic-cron-key"
+    )
+    assert answer.model_dump() == {
+        "due": 2,
+        "sent": 0,
+        "skipped_render": 1,
+        "failed": 1,
+        "missed": 1,
+    }

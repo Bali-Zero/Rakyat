@@ -124,12 +124,16 @@ class EmailSubscriptionRepository:
                         app,
                     )
                 if row is None:
+                    # `$7::text::jsonb`: the parameter is TEXT, so no pool jsonb codec
+                    # touches it. Bound as a plain jsonb parameter the production codec would encode
+                    # this already-dumped string a second time and the column would hold a
+                    # JSON string, on which every `payload ? key` is false.
                     row = await conn.fetchrow(
                         f"""
                         INSERT INTO email_subscriptions
                             (email, app, context_hash, trigger_type,
                              next_fire_at, unsubscribe_token, payload)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb)
                         ON CONFLICT DO NOTHING
                         RETURNING {cols}
                         """,
@@ -313,10 +317,18 @@ class EmailSubscriptionRepository:
             )
         return len(rows)
 
-    async def claim_fire(self, subscription_id: int, *, expected_next_fire_at: datetime) -> bool:
+    async def claim_fire(
+        self,
+        subscription_id: int,
+        *,
+        expected_next_fire_at: datetime,
+        max_late: timedelta,
+    ) -> bool:
         """Take the right to send this row once: True only when it is still due
-        as it was read and its owner has not opted out. Marks it fired in the
-        same statement."""
+        as it was read, still not more than ``max_late`` past its time (a batch that
+        crosses the limit while sending mails no late reminder; the row stays and
+        the next run counts it as missed) and its owner has not opted out. Marks it
+        fired in the same statement."""
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -325,11 +337,13 @@ class EmailSubscriptionRepository:
                        next_fire_at = NULL
                  WHERE id = $1
                    AND next_fire_at = $2
+                   AND next_fire_at > NOW() - $3::interval
                    AND unsubscribed = FALSE
                  RETURNING id
                 """,
                 subscription_id,
                 expected_next_fire_at,
+                max_late,
             )
         return row is not None
 
