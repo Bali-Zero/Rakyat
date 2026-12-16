@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.dependencies import get_current_user
 from backend.app.routers.admin_drive_health import router
+from backend.services.crm import drive_poll_census as dc
 from backend.services.crm.drive_poll_forbidden import FORBIDDEN_KEY
 
 _ADMIN = {"role": "admin", "user_id": "admin-1"}
@@ -187,9 +188,44 @@ def test_poll_status_response_unchanged_and_carries_no_file_id():
             "last_error_message": None,
             "last_result": {"status": "ok", "processed": 4},
             "backlog": resp.json()["result"]["backlog"],
+            "census": {
+                "complete": None,
+                "last_attempt": None,
+                "out_of_scope": dc.SCOPE_OUT,
+                "interval_days": 7,
+                "age_days": None,
+            },
             "problem": None,
         },
     }
     assert resp.json()["result"]["backlog"]["changes_waiting"] == 6
     assert "zz-secret-drive-id" not in resp.text
     assert "zz-secret-folder-id" not in resp.text
+
+
+def _census_row(**over: Any) -> str:
+    row: dict[str, Any] = dict.fromkeys(dc._INTS, 1)
+    row.update(folders_not_read=0, missing_before=None, missing_after=None)
+    row.update(enumeration="complete", reason=None, cutoff=None, oldest_created_at=None)
+    row.update(at=datetime.now(UTC).isoformat())
+    return json.dumps({**row, **over})
+
+
+def test_poll_status_carries_the_census_rebuilt_from_an_allow_list():
+    later = (datetime.now(UTC) + timedelta(seconds=5)).isoformat()
+    rows = {
+        "drive_poll_worker_heartbeat_at": "2099-01-01T00:00:00+00:00",
+        "drive_poll_worker_last_status": "ok",
+        dc.CENSUS_KEY: _census_row(zz_name="zz-secret-name", missing_observed=7),
+        dc.LAST_KEY: _census_row(enumeration="incomplete", reason="time_limit", at=later),
+    }
+    with _client(_Pool(rows), user=_STAFF) as tc:
+        resp = tc.get("/api/admin/drive/poll/status")
+    census = resp.json()["result"]["census"]
+    assert census["complete"]["missing_observed"] == 7 and census["complete"]["at_least"] is False
+    assert census["last_attempt"]["reason"] == "time_limit" and census["last_attempt"]["at_least"]
+    assert "zz-secret-name" not in resp.text and "zz_name" not in resp.text
+    bad = {**rows, dc.CENSUS_KEY: _census_row(requests=True)}  # a bool is not a count
+    with _client(_Pool(bad), user=_STAFF) as tc:
+        resp = tc.get("/api/admin/drive/poll/status")
+    assert resp.json()["result"]["census"]["complete"] is None

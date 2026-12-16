@@ -248,8 +248,8 @@ async def test_the_worker_starts_the_backlog_task_beside_the_others() -> None:
     stop_requested = asyncio.Event()
 
     def hang(name: str) -> Any:
-        async def _hang(*_a: Any) -> None:
-            started.append(name)
+        async def _hang(*_a: Any, **kw: Any) -> None:
+            started.append(kw.get("name", name))
             await asyncio.Event().wait()
 
         return _hang
@@ -273,7 +273,7 @@ async def test_the_worker_starts_the_backlog_task_beside_the_others() -> None:
         await asyncio.wait_for(stop_requested.wait(), 10)
         handlers[0]()
         assert await asyncio.wait_for(run, 5) == 0
-    assert sorted(started) == ["backlog", "kg", "passport"]
+    assert sorted(started) == ["backlog", "census", "kg", "passport"]
 
 
 async def test_the_record_it_saves_is_numbers_and_times_only() -> None:
