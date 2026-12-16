@@ -1,4 +1,4 @@
-"""A portal invitation was logged as a welcome until now: for the welcome mail it still counts.
+"""A portal invitation, once logged as a welcome, still counts for the welcome mail.
 
 Real PostgreSQL (``db_tx``): the three reads of the audit trail in the welcome service (the
 attempt limit before a requeue, the "already sent" check, the attempt limit before a send) must

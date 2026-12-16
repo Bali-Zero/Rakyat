@@ -170,6 +170,28 @@ async def test_a_mail_without_a_type_is_addressed_as_before():
     assert providers.calls == [("brevo", OUTSIDE, "<p>b</p>", [route._ACCOUNTING_CC], None)]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", sorted(MAIL_TYPES))
+@pytest.mark.parametrize("to", [OUTSIDE, "colleague@balizero.com"])
+async def test_the_type_decides_also_when_the_caller_passes_addresses(name, to):
+    providers = _Providers()
+    p1, p2, p3 = providers.patches()
+    with p1, p2, p3:
+        await route.send_direct_email(
+            route.SendEmailRequest(
+                to=to,
+                subject="s",
+                body="<p>b</p>",
+                cc="second@example.test",
+                bcc="third@example.test",
+                assigned_to="colleague@balizero.com",
+                email_type=name,
+            ),
+            _auth={},
+        )
+    assert [(c[1], c[3], c[4]) for c in providers.calls] == [(to, None, None)]
+
+
 @pytest.mark.parametrize("name", sorted(MAIL_TYPES))
 def test_each_type_is_in_both_sets(name):
     assert name in FORWARDED_EMAIL_TYPES

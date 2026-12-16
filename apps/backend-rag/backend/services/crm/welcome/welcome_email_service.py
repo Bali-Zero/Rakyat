@@ -66,8 +66,8 @@ WELCOME_DELAY_MINUTES = 30
 # times in all (counted in email_send_log), and ONLY when it surely did not go out.
 WELCOME_RETRY_DELAY = timedelta(hours=1)
 WELCOME_MAX_FAILED_ATTEMPTS = 3
-# A portal invitation was logged as a welcome until now: the two types must go on excluding each
-# other, so every read of the audit trail for a welcome counts both.
+# Before ``portal_invitation`` existed an invitation was logged as a welcome: the two types must
+# go on excluding each other, so every read of the audit trail for a welcome counts both.
 WELCOME_OR_INVITATION_TYPES = ["welcome", "portal_invitation"]
 WELCOME_IDEMPOTENCY_NAMESPACE = UUID("f6b0ee72-2b52-5c2c-b0df-6c4dfb69f8ef")
 
