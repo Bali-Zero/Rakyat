@@ -262,7 +262,8 @@ async def test_the_required_documents_list_leaves_out_a_hidden_practice(db_tx) -
 # the practice a message is about (1 hidden, 2 visible, 3 NULL, none, 99 no such practice)
 MESSAGE_PRACTICES = (1, 2, 3, None, 99)
 # how a message was written; the first two are automatic, a person wrote the others
-BEFORE_THE_MARK = datetime(2026, 8, 1, tzinfo=timezone.utc)
+BEFORE_THE_MARK = datetime(2026, 9, 24, 23, 59, 59, tzinfo=timezone.utc)
+SINCE_THE_MARK = datetime(2026, 9, 25, tzinfo=timezone.utc)
 STATUS = {
     "subject": "Status update: Zz Visa",
     "content": "Your Zz Visa status has been updated to In Progress.",
@@ -274,7 +275,7 @@ KINDS: dict[str, dict] = {
     "unmarked": {"mark": None},
     "no_subject": {"mark": None, "subject": None, "created_at": BEFORE_THE_MARK},
     "person_with_that_subject": {"subject": STATUS["subject"], "created_at": BEFORE_THE_MARK},
-    "person_with_that_text_later": STATUS,
+    "person_with_that_text_later": {**STATUS, "created_at": SINCE_THE_MARK},
     "client_with_that_text": {
         **STATUS,
         "created_at": BEFORE_THE_MARK,
@@ -423,6 +424,9 @@ NO_SUCH_PRACTICE = 98
         (UNSET, UNSET),
         (SOMEONE_ELSES, None),  # another client's practice
         (NO_SUCH_PRACTICE, None),  # an id that does not exist
+        (2**31, None),  # ids no practice can have: the message is saved all the same
+        (-(2**31) - 1, None),
+        (0, None),
         (None, None),
     ],
 )
@@ -449,3 +453,28 @@ async def test_a_sent_message_keeps_the_practice_only_when_it_is_the_clients_own
     [shown] = [m for m in thread["messages"] if m["id"] == sent["id"]]
     assert shown["practice_name"] == ("Zz Visa" if stored in (VISIBLE, UNSET) else None)
     assert shown["practice_id"] == (stored if stored in (VISIBLE, UNSET) else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["auto", "old_status", "person", "unmarked"])
+async def test_a_message_about_another_clients_practice_stays_without_its_name_and_id(
+    service, db_tx, kind
+) -> None:
+    await _seed(db_tx)
+    await db_tx.execute(
+        "INSERT INTO practices (id, client_id, client_visible, status, practice_type_id)"
+        " VALUES (4, 910002, true, 'completed', 2)"
+    )
+    ids = await _messages(db_tx)
+    message_id = ids[(VISIBLE, kind)]
+    await db_tx.execute(
+        "UPDATE portal_messages SET practice_id = $1 WHERE id = $2", SOMEONE_ELSES, message_id
+    )
+
+    thread = await service.get_messages(CLIENT, current_user=USER)
+    [shown] = [m for m in thread["messages"] if m["id"] == message_id]
+    assert shown["practice_id"] is None and shown["practice_name"] is None
+
+    staff = await service.get_messages(CLIENT, current_user=USER, team_view=True)
+    [kept] = [m for m in staff["messages"] if m["id"] == message_id]
+    assert kept["practice_id"] == SOMEONE_ELSES and kept["practice_name"] is not None
