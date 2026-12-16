@@ -25,15 +25,23 @@ const emergency =
 const offered =
   /\b(?:IDR|Rp|USD|\d+\s*[-–]?\s*\d*\s*(?:days?|hari|giorni|jours|дн\p{L}+))|\b(?:possible|request|apply|get|pay|granted|approved|if needed|dimungkinkan|ajukan|jika perlu|bayar|possibile|chiedi|richiedi|se necessario|demandez|possible|si nécessaire)\b|(?:возможн|запрос|подайте|при необходимости)/iu;
 const denied =
-  /\b(?:no|not|never|cannot|tidak|bukan|jangan|non|nessun\p{L}*|pas|aucun\p{L}*|n['’]existe)\b|(?<!\p{L})(?:нет|не|никак\p{L}*)(?!\p{L})|passport|paspor|passaporto|passeport|паспорт|\?/iu;
+  /\b(?:no|not|never|cannot|tidak|bukan|jangan|non|nessun\p{L}*|pas|aucun\p{L}*|n['’]existe)\b|(?<!\p{L})(?:нет|не|никак\p{L}*)(?!\p{L})|\?/iu;
+const ofAPassport =
+  /(?:extensions?|darurat|emergenza|urgence|продлен\p{L}*) (?:of |for |del |du |de )?(?:a |the |your |their |votre )?(?:passport|paspor|passaporto|passeport|паспорт)/iu;
 const offersEmergencyExtension = (line: string) =>
-  emergency.test(line) && offered.test(line) && !denied.test(line);
+  emergency.test(line) &&
+  offered.test(line) &&
+  !denied.test(line) &&
+  !ofAPassport.test(line);
 
 const asks =
   /\b(?:apply|submit|file|ajukan|presenta\p{L}*|chied\p{L}*|demander|soumettre|postuler|déposer)\b|(?:подай\p{L}*|подач\p{L}*)/iu;
 const oldWindow =
   /\b30\s?(?:[-–]|to|hingga|sampai|a|à|до)\s?60 (?:days?|hari|giorni|jours|дней)(?!\p{L})[^.|]{0,20}(?:before|sebelum|prima|avant|до)|за 30\s?[-–]\s?60 дней до/iu;
-const wrongWindow = (line: string) => asks.test(line) && oldWindow.test(line);
+const advisesAgainst =
+  /\b(?:do not|don['’]t|never|jangan|non|ne)\b|(?<!\p{L})не(?!\p{L})/iu;
+const wrongWindow = (line: string) =>
+  asks.test(line) && oldWindow.test(line) && !advisesAgainst.test(line);
 
 const days = "(?:days?|hari|giorni|jours|дн\\p{L}+)";
 const payment =
@@ -54,6 +62,7 @@ describe("extending a stay and overstaying", () => {
   it.each([
     "- Emergency extension possible (short term, limited)",
     "2. **Request an emergency extension** and explain the reason",
+    "Request an emergency extension; bring your passport.",
     "- **Tourist visa emergency extension:** IDR 500,000 - 1,000,000",
     "- Perpanjangan darurat dimungkinkan (jangka pendek, terbatas)",
     "- Possibile proroga d’emergenza (breve termine, limitata)",
@@ -85,6 +94,7 @@ describe("extending a stay and overstaying", () => {
     "Apply from 30 days before expiry (from three months before, if your KITAS lasts more than one year).",
     "Processing takes 30-60 days.",
     "Collect the papers 30-60 days before expiry.",
+    "Do not apply 30-60 days before expiry: the window opens 30 days before.",
   ])("spares: %s", (line) => {
     expect(wrongWindow(line)).toBe(false);
   });
