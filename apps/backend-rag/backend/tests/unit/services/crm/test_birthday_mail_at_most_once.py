@@ -55,12 +55,11 @@ UNCERTAIN = [
     _status_error(504),
     RuntimeError("unknown"),
 ]
+REFUSED_STATUSES = [400, 401, 403, 404, 422]
 SURELY_NOT_SENT = [
     httpx.ConnectError("down"),
     httpx.ConnectTimeout("down"),
     httpx.PoolTimeout("busy"),
-    _status_error(401),
-    _status_error(422),
 ]
 
 
@@ -143,6 +142,7 @@ async def test_a_second_run_of_the_day_skips_the_client_and_sends_nothing(monkey
     assert (second["sent"], second["failed"], second["skipped_already_greeted"]) == (0, 0, 1)
     assert service.send_birthday_email.await_count == 1
     assert pool.updates == [(7, "sent")]
+    assert pool.claims[0] == (CLIENT["id"], birthday_module._CLAIM_SUBJECT)
 
 
 @pytest.mark.asyncio
@@ -166,3 +166,23 @@ async def test_without_a_durable_claim_nothing_is_sent(monkeypatch):
     assert (stats["sent"], stats["failed"], stats["skipped_already_greeted"]) == (0, 1, 0)
     service.send_birthday_email.assert_not_awaited()
     assert pool.updates == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", REFUSED_STATUSES)
+async def test_a_refused_request_lets_zoho_take_over(monkeypatch, code):
+    service = _service()
+    _raise_on_post(monkeypatch, _status_error(code))
+
+    assert await service.send_birthday_email(CLIENT) is True
+    service.email_service.send_email.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [301, 402, 405, 409, 429, 500, 503])
+async def test_a_status_outside_the_refused_list_is_not_sent_again(monkeypatch, code):
+    service = _service()
+    _raise_on_post(monkeypatch, _status_error(code))
+
+    assert await service.send_birthday_email(CLIENT) is False
+    service.email_service.send_email.assert_not_awaited()

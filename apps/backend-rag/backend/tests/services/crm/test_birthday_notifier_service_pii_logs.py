@@ -30,6 +30,7 @@ from backend.services.crm.birthday_notifier_service import BirthdayNotifierServi
 _LOGGER_NAME = "backend.services.crm.birthday_notifier_service"
 _LEAK = "leak.probe@example.com"
 _CLIENT = {
+    "id": 900001,
     "email": _LEAK,
     "full_name": "Leak Probe",
     "nationality": "Italian",

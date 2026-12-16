@@ -12,8 +12,9 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
+from uuid import UUID, uuid5
 
 import asyncpg
 import httpx
@@ -166,15 +167,22 @@ _PRE_WRITE_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout
 # Statuses by which the endpoint validated the request and refused it: nothing was sent.
 _REFUSED_STATUSES = frozenset({400, 401, 403, 404, 422})
 
-# A greeting is claimed in notification_alerts, whose daily unique index uses the UTC date
-# while the office works in WITA (UTC+8): two runs on one WITA day, before and after 08:00,
-# fall on two UTC dates. So the claim also refuses when this client was claimed in the last
-# 36 hours (a full day plus the 8 hours of offset and some slack). A birthday comes once a
-# year, so the window never hides a real greeting. `birthday` is NOT used as alert_type: it
-# belongs to the NotificationScheduler and would collide on the same daily index.
+# One key for one greeting: the endpoint then sends through a single provider and answers
+# `delivery_uncertain` when it cannot tell, instead of running its own fallback chain.
+BIRTHDAY_IDEMPOTENCY_NAMESPACE = UUID("3b1c6f0e-9d52-5c7a-8e41-2f6a0d9b7c35")
+
+# Text of the claim row. Fixed and neutral: the admin dashboard needs a subject on every row.
+_CLAIM_SUBJECT = "Birthday greeting"
+
+# A greeting is claimed in notification_alerts, whose daily unique index uses the UTC date.
+# The claim also refuses when this client was claimed in the last 36 hours, so a run that
+# crosses 00:00 UTC (the birthday list is picked by UTC date) cannot greet the same client on
+# both dates. A birthday comes once a year, so the window never hides a real greeting.
+# `birthday` is NOT used as alert_type: it belongs to the NotificationScheduler and would
+# collide on the same daily index.
 _CLAIM_SQL = """
-    INSERT INTO notification_alerts (client_id, alert_type, status, message)
-    SELECT $1::int, 'birthday_email_sent', 'pending', 'birthday greeting claimed'
+    INSERT INTO notification_alerts (client_id, alert_type, status, message, email_subject)
+    SELECT $1::int, 'birthday_email_sent', 'pending', 'birthday greeting claimed', $2::text
     WHERE NOT EXISTS (
         SELECT 1 FROM notification_alerts
         WHERE client_id = $1::int
@@ -184,6 +192,11 @@ _CLAIM_SQL = """
     ON CONFLICT (client_id, alert_type, created_date) DO NOTHING
     RETURNING id
 """
+
+
+def birthday_idempotency_key(client_id: int, day: date) -> str:
+    """Same client and same UTC day give the same key, so a repeated send is one delivery."""
+    return str(uuid5(BIRTHDAY_IDEMPOTENCY_NAMESPACE, f"birthday:{client_id}:{day.isoformat()}"))
 
 
 def _brevo_surely_not_sent(exc: Exception) -> bool:
@@ -358,7 +371,14 @@ class BirthdayNotifierService:
             language = "en"
             subject, html_content = self.build_email_content(client, language)
 
-            # Primary: Brevo
+            idempotency_key = birthday_idempotency_key(
+                client["id"], datetime.now(timezone.utc).date()
+            )
+
+            # Primary: Brevo. A keyed request is sent by the endpoint through one provider:
+            # success=true means accepted; success=false with delivery_uncertain=false means
+            # the provider certainly sent nothing (not configured, request refused), so Zoho
+            # may take over; delivery_uncertain=true means it may have gone out, so no Zoho.
             sent_via_brevo = False
             try:
                 async with httpx.AsyncClient(timeout=30.0) as http_client:
@@ -369,6 +389,7 @@ class BirthdayNotifierService:
                             "to": client["email"],
                             "subject": subject,
                             "body": html_content,
+                            "idempotency_key": idempotency_key,
                         },
                     )
                     response.raise_for_status()
@@ -440,7 +461,7 @@ class BirthdayNotifierService:
     async def _claim_greeting(self, client: dict) -> int | None:
         """Claim today's greeting for a client; None when it was already claimed."""
         async with self.db_pool.acquire() as conn:
-            return await conn.fetchval(_CLAIM_SQL, client["id"])
+            return await conn.fetchval(_CLAIM_SQL, client["id"], _CLAIM_SUBJECT)
 
     async def _settle_claim(self, claim_id: int, success: bool) -> None:
         """Record the outcome on the claim row; the send already happened either way."""

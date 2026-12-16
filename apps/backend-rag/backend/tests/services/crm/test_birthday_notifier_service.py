@@ -89,7 +89,12 @@ async def test_send_birthday_email_falls_back_to_zoho_when_brevo_is_unreachable(
     monkeypatch.setattr(birthday_module.httpx, "AsyncClient", BrokenAsyncClient)
 
     result = await service.send_birthday_email(
-        {"full_name": "Client Name", "email": "client@example.com", "nationality": "Italian"}
+        {
+            "id": 900001,
+            "full_name": "Client Name",
+            "email": "client@example.com",
+            "nationality": "Italian",
+        }
     )
 
     assert result is True

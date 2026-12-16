@@ -154,6 +154,8 @@ async def test_a_second_run_of_the_day_mails_nobody(pool, endpoint, zoho):
     assert endpoint.posts == 1
     zoho.send_email.assert_not_awaited()
     assert await _rows(pool) == [("birthday_email_sent", "sent")]
+    subject = await pool.fetchval("SELECT email_subject FROM notification_alerts")
+    assert subject and subject.strip()
 
 
 @pytest.mark.asyncio

@@ -215,7 +215,7 @@ async def test_birthday_falls_back_when_endpoint_reports_not_delivered(monkeypat
     )
 
     assert await service.send_birthday_email(
-        {"email": "person.one@example.test", "first_name": "Person"}
+        {"id": 900001, "email": "person.one@example.test", "first_name": "Person"}
     )
     service.email_service.send_email.assert_awaited_once()
 
@@ -232,7 +232,7 @@ async def test_birthday_does_not_fallback_when_delivery_is_uncertain(monkeypatch
     )
 
     assert not await service.send_birthday_email(
-        {"email": "person.one@example.test", "first_name": "Person"}
+        {"id": 900001, "email": "person.one@example.test", "first_name": "Person"}
     )
     service.email_service.send_email.assert_not_awaited()
 
@@ -247,6 +247,6 @@ async def test_birthday_counts_explicit_success_without_fallback(monkeypatch):
     )
 
     assert await service.send_birthday_email(
-        {"email": "person.one@example.test", "first_name": "Person"}
+        {"id": 900001, "email": "person.one@example.test", "first_name": "Person"}
     )
     service.email_service.send_email.assert_not_awaited()
