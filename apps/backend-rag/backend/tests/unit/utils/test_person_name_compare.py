@@ -66,3 +66,26 @@ def test_names_identical_after_folding_are_never_far(name: str) -> None:
     for left in variants:
         for right in variants:
             assert names_far_apart(left, right) is False
+
+
+def test_words_are_matched_one_to_one() -> None:
+    """A repeated word of the shorter name cannot be matched twice by one word of the longer."""
+    assert names_far_apart("Anna Anna", "Anna Rossi Bianchi") is True
+    assert names_far_apart("Anna Rossi Bianchi", "Anna Anna") is True
+    # the same word twice on both sides is still the same name
+    assert names_far_apart("Anna Anna", "Anna Rossi Anna") is False
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "expected"),
+    [
+        # 13 letters: two edits tolerated, three are not
+        ("Maria Abdulrahmanov", "Maria Abdulrahmenev", False),
+        ("Maria Abdulrahmanov", "Maria Abdulrahmenex", True),
+        # 10 letters: the same two edits are NOT tolerated (one edit only from 6 letters)
+        ("Maria Abdulrahma", "Maria Abdulrehme", True),
+        ("Maria Abdulrahma", "Maria Abdulrahme", False),
+    ],
+)
+def test_two_edits_are_allowed_only_from_eleven_letters(a: str, b: str, expected: bool) -> None:
+    assert names_far_apart(a, b) is expected

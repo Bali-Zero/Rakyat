@@ -213,7 +213,7 @@ describe("PassportCard — far passport name asks before saving", () => {
     expect(api.crm.extractPassportForClient).toHaveBeenCalledTimes(1);
   });
 
-  it("an old backend that saves with name_match false keeps the old warning", async () => {
+  it("a saved answer with name_match false and no question shows the warning (near but different name, or an old backend)", async () => {
     vi.mocked(api.crm.extractPassportForClient).mockResolvedValue({
       success: true,
       name_match: false,

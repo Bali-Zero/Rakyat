@@ -40,8 +40,11 @@ class _Ctx:
         return None
 
 
-def _pool(record_name: str | None) -> tuple[MagicMock, AsyncMock]:
+def _pool(
+    record_name: str | None, record_birthplace: str | None = None
+) -> tuple[MagicMock, AsyncMock]:
     conn = AsyncMock()
+    conn.fetchval = AsyncMock(return_value=record_birthplace)
     conn.transaction = MagicMock(return_value=_Ctx(conn))
     conn.fetchrow = AsyncMock(return_value={"full_name": record_name})
     pool = MagicMock()
@@ -52,7 +55,7 @@ def _pool(record_name: str | None) -> tuple[MagicMock, AsyncMock]:
 class _Ocr:
     """Doubles the whole reading: httpx (no PASSPORT_OCR_URL, so the Ollama post) and the parser."""
 
-    def __init__(self, name: str | None) -> None:
+    def __init__(self, name: str | None, birthplace: str | None = None) -> None:
         self.runs = 0
         self.extracted = {
             "full_name": name,
@@ -62,6 +65,8 @@ class _Ocr:
             "gender": "F",
             "confidence": 0.9,
         }
+        if birthplace:
+            self.extracted["birthplace"] = birthplace
         reply = MagicMock(status_code=200)
         reply.json.return_value = {"response": "{}"}
         self.http = AsyncMock()
@@ -95,9 +100,11 @@ async def _call(
     *,
     confirm: bool | None = None,
     client_id: int | None = 7,
+    read_birthplace: str | None = None,
+    record_birthplace: str | None = None,
 ) -> tuple[Any, AsyncMock, _Ocr]:
-    pool, conn = _pool(record_name)
-    ocr = _Ocr(read_name)
+    pool, conn = _pool(record_name, record_birthplace)
+    ocr = _Ocr(read_name, read_birthplace)
     kwargs: dict[str, Any] = {}
     if confirm is not None:
         kwargs["confirm_name_mismatch"] = confirm
@@ -127,25 +134,56 @@ def _stored_ocr_data(call: Any) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("record", "read"),
+    ("record", "read", "warning_as_on_main"),
     [
-        (RECORD, "Maria Elena Ivanova"),  # extra middle name
-        (RECORD, "IVANOVA MARIA"),  # inverted order
-        ("Maria Iván", "Maria Ivan"),  # accent
-        ("Ivanova", "Maria Ivanova"),  # a person with a single name
-        ("Maria Ivanova", "Ivanova"),  # single name on the passport
+        (RECORD, "Maria Elena Ivanova", True),  # extra middle name
+        (RECORD, "IVANOVA MARIA", True),  # inverted order
+        ("Maria Iván", "Maria Ivan", False),  # accent: the old ratio is 0.5, the warning stays
+        ("Ivanova", "Maria Ivanova", False),  # a person with a single name (ratio 0.67)
+        ("Maria Ivanova", "Ivanova", False),  # single name on the passport (ratio 0.67)
     ],
 )
-async def test_innocent_pairs_save_without_a_question(record: str, read: str) -> None:
+async def test_innocent_pairs_save_without_a_question(
+    record: str, read: str, warning_as_on_main: bool
+) -> None:
     out, conn, _ = await _call(record, read)
     assert out.success is True
     assert out.name_confirmation_required is False
-    assert out.name_match is True
+    # name_match is the old ratio (>= 0.8), not the gate: the warning is as on main
+    assert out.name_match is warning_as_on_main
     assert out.existing_full_name is None
     assert out.message == "Passport data extracted and saved successfully"
     assert len(_updates(conn)) == 1
     assert _activity(conn) == []
     assert "name_check" not in _stored_ocr_data(_updates(conn)[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("record", "read"),
+    [
+        ("Aleksandr Ivanov", "Aleksandra Ivanova"),
+        ("Daniel Rossi", "Daniela Rossi"),
+        ("Maria", "Maria Petrova"),
+        ("Maria Ivanova", "Maria Elena Sofia Ivanova"),
+        ("\u0418\u0432\u0430\u043d \u0418\u0432\u0430\u043d\u043e\u0432", "John Smith"),
+    ],
+)
+async def test_a_near_but_different_name_is_saved_with_the_warning_as_on_main(
+    record: str, read: str
+) -> None:
+    """Q45 (A): only far names ask; every other difference stays a warning, as before the gate."""
+    out, conn, _ = await _call(record, read)
+    assert out.success is True
+    assert out.name_confirmation_required is False
+    assert out.existing_full_name is None
+    assert out.name_match is False  # the page shows "Name mismatch" on this
+    assert out.message == "Passport data extracted and saved successfully"
+    assert len(_updates(conn)) == 1
+    assert _activity(conn) == []
+    data = _stored_ocr_data(_updates(conn)[0])
+    assert "name_check" not in data
+    assert data["name_match_ratio"] < 0.8
 
 
 @pytest.mark.asyncio
@@ -229,6 +267,28 @@ async def test_preview_mode_is_unchanged_with_the_flag(confirm: bool | None) -> 
     assert out.name_confirmation_required is False
     assert out.existing_full_name is None
     conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("record_birthplace", "listed"),
+    [(None, True), ("", True), ("  ", True), ("Testville", False)],
+)
+async def test_fields_written_lists_birthplace_only_when_it_was_filled(
+    record_birthplace: str | None, listed: bool
+) -> None:
+    out, conn, _ = await _call(
+        RECORD,
+        FAR_READ,
+        confirm=True,
+        read_birthplace="Otherville",
+        record_birthplace=record_birthplace,
+    )
+    assert out.success is True
+    fields = json.loads(_activity(conn)[0].args[6])["fields_written"]
+    assert ("birthplace" in fields) is listed
+    assert "passport_number" in fields  # the other fields are listed as before
+    assert len(_updates(conn)) == 1  # the UPDATE is unchanged: COALESCE keeps the value
 
 
 @pytest.mark.asyncio

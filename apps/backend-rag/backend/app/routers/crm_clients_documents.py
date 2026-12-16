@@ -399,9 +399,10 @@ async def extract_passport_enhanced(
 
         # --- Persist mode (client_id is not None) ---
 
-        # Name check. The old token ratio stays only as stored history (name_match_ratio); the
-        # decision is names_far_apart: order, accents, extra middle names and single names are
-        # not "far". None = no comparison possible, the save goes as before.
+        # Verify name match (order-insensitive: "Sample Client" must match "Client Sample").
+        # name_match is the warning the page shows ("Name mismatch" when False) and is exactly
+        # what it was before the confirmation gate: the token ratio, true from 0.8 up, None when
+        # a name is missing. names_far_apart decides ONLY whether the question is asked.
         name_match = None
         ratio = None
         extracted_name = extracted.get("full_name")
@@ -409,8 +410,8 @@ async def extract_passport_enhanced(
             existing_tokens = sorted(existing_name.upper().replace(",", " ").split())
             extracted_tokens = sorted(extracted_name.upper().replace(",", " ").split())
             ratio = SequenceMatcher(None, existing_tokens, extracted_tokens).ratio()
+            name_match = ratio >= 0.8
         far = names_far_apart(existing_name, extracted_name)
-        name_match = None if far is None else not far
 
         if far and not request.confirm_name_mismatch:
             # Nothing is written, not even passport_ocr_data: the user must confirm first.
@@ -520,6 +521,16 @@ async def extract_passport_enhanced(
             if confirmed_far:
                 # One transaction: the confirmation row and the overwrite stand or fall together.
                 async with conn.transaction():
+                    fields_written = [p.split(" = ", 1)[0] for p in update_parts[1:]]
+                    if extracted.get("birthplace"):
+                        # COALESCE keeps a birthplace already on the record: list it only when
+                        # this save really fills it (row locked, so the read cannot go stale).
+                        current_birthplace = await conn.fetchval(
+                            "SELECT birthplace FROM clients WHERE id = $1 FOR UPDATE",
+                            request.client_id,
+                        )
+                        if (current_birthplace or "").strip():
+                            fields_written.remove("birthplace")
                     await conn.execute(update_sql, *params)
                     await conn.execute(
                         """
@@ -535,7 +546,7 @@ async def extract_passport_enhanced(
                         "is far from the client record name",
                         to_jsonb(
                             {
-                                "fields_written": [p.split(" = ", 1)[0] for p in update_parts[1:]],
+                                "fields_written": fields_written,
                                 "name_check": "far",
                             }
                         ),
