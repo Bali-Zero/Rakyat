@@ -2708,3 +2708,32 @@ async def test_no_envelope_no_api_share(
     _ledger_spy(monkeypatch)
     resp = await _run_with_stdout(monkeypatch, b"plain answer", model="claude-haiku-4-5")
     assert resp.text == "plain answer" and resp.api_s is None
+
+
+async def test_an_exit_that_no_class_explains_leaves_its_class_and_its_shape_and_never_its_text(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """2026-12-16: every seat failed for hours and the ledger said only `ClaudeOAuthError`."""
+    from unittest.mock import AsyncMock
+
+    from backend.llm import claude_oauth_client as mod
+
+    _seat(monkeypatch, 1, "t1")
+    text = "API Error: 400 an unseen refusal about org-s3cr3t-name"
+    envelope = f'{{"type":"result","subtype":"success","is_error":true,"result":"{text}"}}'.encode()
+
+    async def fake_create(*args: Any, **kwargs: Any) -> Any:
+        return _fake_proc(stdout=envelope, returncode=1)
+
+    recorded = AsyncMock()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create)
+    monkeypatch.setattr(mod, "_record_claude_oauth_call", recorded)
+
+    with caplog.at_level("DEBUG"), pytest.raises(mod.ClaudeOAuthError) as excinfo:
+        await mod.complete_async("hello")
+
+    assert recorded.await_args.kwargs["success"] is False
+    assert recorded.await_args.kwargs["error_class"] == "cli_exit_1"
+    assert f"stdout={len(envelope)} stderr=0 json=yes subtype=success" in caplog.text
+    assert "api_status=400" in caplog.text
+    assert "s3cr3t" not in caplog.text and "s3cr3t" not in str(excinfo.value)
