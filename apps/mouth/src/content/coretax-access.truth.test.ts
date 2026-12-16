@@ -41,27 +41,33 @@ const denied = word(
 );
 const oldPortal = /DJP Online|2024/iu;
 const noClaim = /\?|^#|^(?:title|seoTitle|tags|coverImageAlt|entityMentions):/u;
+// «Register for an EFIN; the process is not difficult» still asks for an e-FIN:
+// the «not» has to stand in the same clause.
+const clauses = (text: string) => text.split(/;\s+|(?<=[.!])\s+/u);
 const needsEfin = (text: string) =>
-  efin.test(text) &&
-  !denied.test(text) &&
   !oldPortal.test(text) &&
-  !noClaim.test(text);
+  !noClaim.test(text) &&
+  clauses(text).some(
+    (c) => efin.test(c) && !denied.test(c) && !before2025.test(c),
+  );
 
 const viaOldPortal =
   /(?<!\p{L})(?:file|filed|filing|submit|submitted|report|log ?in|register|generate|create|pay|lapor\p{L}*|masuk|login|buat|ajukan|daftar|accedi|accedere|presenta\p{L}*|registra\p{L}*|genera\p{L}*|crea|déclar\p{L}*|connect\p{L}*|пода\p{L}*|войд\p{L}*)(?!\p{L})[^.|?]{0,70}?(?<!\p{L})(?:via|through|at|to|on|in|melalui|lewat|di|ke|su|tramite|sur|par|через|на|в)\s+(?:the |il |le )?\**(?:DJP Online|djponline)/iu;
+const opensOldPortal =
+  /DJP Online\**:\s*(?:open|go|log|click|buka|masuk|klik|apri|accedi|clicca|ouvr|connect|clique|откро|войд|нажм)/iu;
 const before2025 =
-  /2024|(?<!\p{L})(?:old|lama|vecchi\p{L}*|ancien\p{L}*|стар\p{L}*|legacy|already|sudah|già|replac\p{L}*|menggantikan|digantikan|sostitui\p{L}*|rempla\p{L}*|замен\p{L}*|no longer|tidak lagi|non più|previous\p{L}*|sebelumnya|precedent\p{L}*|used to|had|pernah|avevi|aviez|было?)(?!\p{L})/iu;
+  /20(?:1\d|2[0-4])|(?<!\p{L})(?:old|lama|vecchi\p{L}*|ancien\p{L}*|стар\p{L}*|legacy|already|sudah|già|replac\p{L}*|menggantikan|digantikan|sostitui\p{L}*|rempla\p{L}*|замен\p{L}*|no longer|tidak lagi|non più|previous\p{L}*|sebelumnya|precedent\p{L}*|used to|had|pernah|avevi|aviez|было?)(?!\p{L})/iu;
 // The page that compares the two portals, and the news about the return of 2024.
 const aboutTheOldPortal =
   /coretax-vs-djp-online-what-changed|indonesia-extends-2024-annual-tax-return/u;
 const filesInOldPortal = (text: string) =>
   /djp ?online/iu.test(text) &&
-  viaOldPortal.test(text) &&
+  (viaOldPortal.test(text) || opensOldPortal.test(text)) &&
   !before2025.test(text) &&
   !/\?/u.test(text);
 
 const codeLife =
-  /billing[^|]{0,120}?(?<![\d.,])(?:30|7|48|24)[\s-]?(?:days?|hours?|hari|jam|giorni|ore|jours?|heures|дн\p{L}*|час\p{L}*)/iu;
+  /billing[^|.;]{0,120}?(?:(?<![\d.,])(?:30|7|48|24)[\s-]?(?:days?|hours?|hari|jam|giorni|ore|jours?|heures|дн\p{L}*|час\p{L}*)|one month|satu bulan|un mese|un mois|один месяц)/iu;
 const lives =
   /valid|berlaku|valab|действ|expir|kedaluwarsa|kadaluarsa|scad|time limit|batas waktu/iu;
 const wrongCodeLife = (text: string) => codeLife.test(text) && lives.test(text);
@@ -70,6 +76,7 @@ describe("Coretax is how the tax office is reached today", () => {
   it.each([
     "You need an EFIN to file your annual return online.",
     "4. Masukkan EFIN Anda",
+    "Register for an EFIN; the process is not difficult.",
     "Ogni titolare di NPWP deve attivare l'EFIN per i servizi telematici.",
     "Tout titulaire d'un NPWP doit activer son EFIN.",
     "Для подачи отчётности нужен EFIN.",
@@ -93,6 +100,7 @@ describe("Coretax is how the tax office is reached today", () => {
     "Laporkan SPT Masa melalui DJP Online setiap bulan.",
     "Accedi a Coretax o presenta la dichiarazione su DJP Online.",
     "Log in at **djponline.pajak.go.id**",
+    "DJP Online: open e-Filing and upload the return.",
   ])("catches the old portal given as today's: %s", (text) => {
     expect(filesInOldPortal(text)).toBe(true);
   });
@@ -100,6 +108,7 @@ describe("Coretax is how the tax office is reached today", () => {
     "Returns for tax year 2024 and before are filed in DJP Online.",
     "If you had a DJP Online account, set a new password.",
     "File through Coretax, which replaces DJP Online.",
+    "Pay the 2023 balance through DJP Online.",
   ])("spares: %s", (text) => {
     expect(filesInOldPortal(text)).toBe(false);
   });
@@ -107,6 +116,7 @@ describe("Coretax is how the tax office is reached today", () => {
   it.each([
     "The billing code is valid for 30 days.",
     "Kode billing berlaku 7 hari.",
+    "The billing code is valid for one month.",
     "Il codice billing scade dopo 48 ore.",
   ])("catches a wrong life of the billing code: %s", (text) => {
     expect(wrongCodeLife(text)).toBe(true);
@@ -114,6 +124,7 @@ describe("Coretax is how the tax office is reached today", () => {
   it.each([
     "The billing code is valid for 336 hours (14 days) from issue.",
     "Kode billing berlaku 14 hari.",
+    "The billing code is valid for 14 days; pay within 30 days of the SKPKB.",
     "The tax office answers within 30 days.",
   ])("spares: %s", (text) => {
     expect(wrongCodeLife(text)).toBe(false);
