@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from datetime import date, timedelta
-from time import process_time
 
 import pytest
 
@@ -14,6 +13,7 @@ from backend.services.accounting.matcher import (
     rank_candidates,
 )
 from backend.services.accounting.payer_memory import build_payer_memory
+from backend.tests.cpu_time import least_cpu_seconds
 
 DAY = date(2026, 6, 25)
 MEMO = "TRF DARI PT Example Base BANK DEMO ATM"
@@ -50,9 +50,8 @@ def test_memory_key_requires_a_name(slot, key):
 
 def test_memory_key_bounds_bank_pattern_work():
     line = "ATM Prima TRF FR Lumo" + " " * 60_000 + "Nivari 99999999"
-    started = process_time()
     assert payer_memory_key(line) == ""
-    assert process_time() - started < 1.0
+    assert least_cpu_seconds(lambda: payer_memory_key(line)) < 1.0
     assert payer_memory_key(" " * PAYER_LINE_CHARS + MEMO) == ""
 
 
