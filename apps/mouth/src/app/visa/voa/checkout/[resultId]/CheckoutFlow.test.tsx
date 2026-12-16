@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: mocks.push, replace: mocks.replace }),
 }));
 
@@ -72,6 +73,20 @@ describe("CheckoutFlow", () => {
     delete window.location;
     // @ts-expect-error -- test-only stub
     window.location = { href: "" };
+  });
+
+  it("opens a fresh form for a different check without showing another traveller's details", async () => {
+    writeCheckoutHandoff("result-1", {
+      full_name: "Test Traveller",
+      passport_number: "TEST123",
+    });
+    const { rerender } = render(
+      <CheckoutFlow resultId="result-1" paymentsLive={true} />,
+    );
+    await screen.findByText("Test Traveller");
+    rerender(<CheckoutFlow resultId="result-2" paymentsLive={true} />);
+    expect(screen.queryByText("Test Traveller")).toBeNull();
+    expect(screen.getByLabelText(/^passport number$/i)).toHaveValue("");
   });
 
   it("with a missing handoff, renders full_name/passport_number as editable inputs instead of bouncing to upload", () => {
@@ -227,37 +242,47 @@ describe("CheckoutFlow", () => {
     expect(wire).not.toContain("X1234567");
   });
 
-  it("redirects the browser to checkout_url on a fresh awaiting_payment order — never renders success itself", async () => {
-    writeCheckoutHandoff("result-1", {
-      full_name: "Jane Doe",
-      passport_number: "X1234567",
-    });
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse(201, {
-        order_id: "order-1",
-        order_state: "awaiting_payment",
-        price_idr: 850000,
-        checkout_url: "https://checkout.xendit.co/web/abc",
-      }),
-    );
+  it.each([
+    "https://checkout.xendit.co/web/abc",
+    "https://app.midtrans.com/snap/v2/vtweb/example-id",
+    "https://app.midtrans.com/snap/v3/redirection/example-id",
+    "https://app.midtrans.com/snap/v4/redirection/example-id",
+  ])(
+    "hands a fresh awaiting_payment order to %s without declaring success",
+    async (target) => {
+      writeCheckoutHandoff("result-1", {
+        full_name: "Jane Doe",
+        passport_number: "X1234567",
+      });
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse(201, {
+          order_id: "order-1",
+          order_state: "awaiting_payment",
+          price_idr: 850000,
+          checkout_url: target,
+        }),
+      );
 
-    const user = userEvent.setup();
-    render(<CheckoutFlow resultId="result-1" paymentsLive={true} />);
-    await screen.findByText(/Jane Doe/i);
-    await fillAndSubmit(user);
+      const user = userEvent.setup();
+      render(<CheckoutFlow resultId="result-1" paymentsLive={true} />);
+      await screen.findByText(/Jane Doe/i);
+      await fillAndSubmit(user);
 
-    await waitFor(() =>
-      expect(window.location.href).toBe("https://checkout.xendit.co/web/abc"),
-    );
-    // Never a router.push to a "success"/tracker route while handing off to the
-    // provider — the tracker is reached only via the provider's own return trip.
-    expect(mocks.push).not.toHaveBeenCalled();
-    expect(mocks.replace).not.toHaveBeenCalled();
-    expect(screen.queryByText(/success/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/paid/i)).not.toBeInTheDocument();
-  });
+      await waitFor(() => expect(window.location.href).toBe(target));
+      // Never a router.push to a "success"/tracker route while handing off to the
+      // provider — the tracker is reached only via the provider's own return trip.
+      expect(mocks.push).not.toHaveBeenCalled();
+      expect(mocks.replace).not.toHaveBeenCalled();
+      expect(screen.queryByText(/success/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/paid/i)).not.toBeInTheDocument();
+    },
+  );
 
   it.each([
+    "https://app.sandbox.midtrans.com/snap/v2/vtweb/example-id",
+    "https://app.midtrans.com/account",
+    "https://app.sandbox.midtrans.com/snap/v4/redirection/example-id",
+    "https://app.midtrans.com/snap/v3/redirection/example-id/extra",
     "https://evil.example/s",
     "https://checkout.xendit.co.evil.example/web/abc",
     "https://checkout.xendit.co:8443/web/abc",
@@ -463,6 +488,16 @@ describe("CheckoutFlow — paymentsLive=false (payment activating panel)", () =>
     window.sessionStorage.clear();
   });
 
+  it("announces the assisted checkout in the language of the journey", async () => {
+    window.sessionStorage.setItem("bz.garuda_voa.preview-locale", "id");
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, { verdict: "ACCEPT", price_idr: 850000 }),
+    );
+    render(<CheckoutFlow resultId="result-12345678" paymentsLive={false} />);
+    await screen.findByText("Rincian biaya Visa on Arrival Anda");
+    expect(document.documentElement.lang).toBe("id");
+  });
+
   it("renders no order form and never calls createOrder", () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, { verdict: "ACCEPT", price_idr: 850000 }),
@@ -534,7 +569,22 @@ describe("CheckoutFlow — paymentsLive=false (payment activating panel)", () =>
     ).toBe(true);
   });
 
-  it("shows the held all-inclusive price when the eligibility check comes back ACCEPT", async () => {
+  it("drops the old total immediately when navigating between checks", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        jsonResponse(200, { verdict: "ACCEPT", price_idr: 850000 }),
+      )
+      .mockResolvedValueOnce(jsonResponse(404, {}));
+    const { rerender } = render(
+      <CheckoutFlow resultId="result-1" paymentsLive={false} />,
+    );
+    await screen.findByText(/850.000/);
+    rerender(<CheckoutFlow resultId="result-2" paymentsLive={false} />);
+    expect(document.body.textContent).not.toContain("850.000");
+    await screen.findByRole("link", { name: /check again/i });
+  });
+
+  it("shows the quoted all-inclusive price when the eligibility check comes back ACCEPT", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(200, { verdict: "ACCEPT", price_idr: 850000 }),
     );
@@ -550,14 +600,29 @@ describe("CheckoutFlow — paymentsLive=false (payment activating panel)", () =>
     });
   });
 
+  it.each([
+    { verdict: "DECLINE", price_idr: 850000 },
+    { verdict: "ACCEPT", price_idr: -12 },
+    { verdict: "ACCEPT", price_idr: 12.5 },
+  ])("never claims readiness without a usable quote (%j)", async (body) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, body));
+    render(<CheckoutFlow resultId="result-12345678" paymentsLive={false} />);
+    expect(
+      await screen.findByRole("link", { name: /check again/i }),
+    ).toHaveAttribute("href", "/visa/voa");
+    expect(document.body.textContent).not.toMatch(
+      /price is held|ready to pay|very soon|Rp\s*\d/i,
+    );
+  });
+
   it("omits the price line — never invents a number — when the eligibility fetch fails", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(404, {}));
     render(<CheckoutFlow resultId="result-12345678" paymentsLive={false} />);
 
-    await screen.findByRole("status");
+    await screen.findByRole("link", { name: /check again/i });
     expect(screen.queryByText(/all-inclusive\./i)).not.toBeInTheDocument();
-    expect(screen.getByRole("status").textContent).toMatch(
-      /opens here very soon/i,
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /couldn.t load your quote/i,
     );
   });
 });

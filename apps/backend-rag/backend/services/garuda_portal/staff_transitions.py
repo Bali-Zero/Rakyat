@@ -29,6 +29,7 @@ import asyncpg
 from fastapi import HTTPException
 
 from backend.services.garuda_orders import journal
+from backend.services.garuda_portal.document_bridge import sync_document_hold
 
 __all__ = [
     "BLOCK_RESUME_TARGET",
@@ -186,7 +187,7 @@ async def apply_transition(
     spec = TRANSITIONS[transition_id]
     row = await conn.fetchrow(
         """
-        SELECT practice_id, order_id, state, assigned_to, resume_target, active_block_id,
+        SELECT practice_id, order_id, state, assigned_to, resume_target, active_block_id, source_paid_journal_event_id,
                customer_reason_key, required_action_key, artifact_available
           FROM garuda_practices WHERE practice_id = $1 FOR UPDATE
         """,
@@ -249,6 +250,16 @@ async def apply_transition(
     # override -- one identity, not two independently-generated ones that
     # would happen to usually agree.
     block_event_id = journal.new_opaque_id("evt") if spec.kind == "block" else None
+
+    if spec.kind in ("block", "resume"):
+        await sync_document_hold(
+            conn,
+            row=row,
+            action=fields["required_action_key"] if block_event_id else row["required_action_key"],
+            block_id=block_event_id or row["active_block_id"],
+            actor=actor,
+            opening=spec.kind == "block",
+        )
 
     set_clauses = ["state = $2"]
     params: list[Any] = [practice_id, spec.to_state, list(spec.from_states)]

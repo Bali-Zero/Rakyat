@@ -42,6 +42,25 @@ import type {
   TransitionId,
 } from "../types";
 
+const requests = [
+  ["garuda_voa.action.upload_passport_page", "Passport identity page"],
+  ["garuda_voa.action.upload_colour_portrait", "Colour portrait"],
+  [
+    "garuda_voa.action.upload_return_or_onward_ticket",
+    "Return or onward ticket",
+  ],
+  ["garuda_voa.action.upload_current_stay_permit", "Current stay permit"],
+] as const;
+
+const progressLabels = {
+  pending: "Waiting for the traveller to upload the document.",
+  uploaded: "File received. Review it in the CRM before resuming.",
+  rejected: "Waiting for a replacement in My Bali Zero.",
+  verified: "Document verified. You can resume this application.",
+  unavailable:
+    "Check the CRM case before continuing. The requested file is unavailable.",
+};
+
 function newIdempotencyKey(): string {
   return globalThis.crypto?.randomUUID?.() ?? `garuda-voa-staff-${Date.now()}`;
 }
@@ -187,6 +206,9 @@ export default function GarudaVoaStaffDetailPage() {
     try {
       const data = await getStaffPractice(practiceId);
       setPractice(data);
+      // A refresh may replace the block or revoke the CRM assignment.
+      setForm(EMPTY_FORM);
+      idempotencyKeyRef.current = newIdempotencyKey();
     } catch (error) {
       logger.error(
         "[GarudaVoaStaffDetail] Failed to load practice",
@@ -232,6 +254,10 @@ export default function GarudaVoaStaffDetailPage() {
     idempotencyKeyRef.current = newIdempotencyKey();
   };
 
+  const selectedDocument = requests.find(
+    ([key]) => key === form.requiredActionKey,
+  );
+  const isHold = ["PR-03", "PR-05", "PR-08"].includes(form.transitionId ?? "");
   const submitTransition = async () => {
     if (!practiceId) return;
     const request = buildTransitionRequest(
@@ -258,9 +284,15 @@ export default function GarudaVoaStaffDetailPage() {
       await loadPractice();
     } catch (error) {
       const message =
-        error instanceof GarudaStaffError
-          ? `${error.code}: this transition could not be applied.`
-          : "Failed to apply transition.";
+        error instanceof GarudaStaffError &&
+        error.code === "INVALID_STATE_TRANSITION" &&
+        (selectedDocument || practice?.document_request)
+          ? isHold
+            ? "Check the paid CRM case, its visibility and the traveller’s email confirmation before requesting a file."
+            : "Refresh the case and check that the current file has been verified."
+          : error instanceof GarudaStaffError
+            ? `${error.code}: this transition could not be applied.`
+            : "Failed to apply transition.";
       logger.error(
         "[GarudaVoaStaffDetail] Transition failed",
         { component: "GarudaVoaStaffDetail", action: "transition" },
@@ -452,6 +484,48 @@ export default function GarudaVoaStaffDetailPage() {
         )}
       </section>
 
+      {practice.document_request && (
+        <section
+          className={cn(CARD, "space-y-3 p-6")}
+          aria-label="My Bali Zero request"
+        >
+          <p className={EYEBROW}>My Bali Zero · Document request</p>
+          <h2 className={SECTION_H2} style={SERIF}>
+            {requests.find(
+              ([key]) => key === practice.required_action_key,
+            )?.[1] ?? "Requested document"}
+          </h2>
+          <p role="status">
+            {!practice.document_request.practice_id &&
+            practice.document_request.status !== "unavailable"
+              ? "The CRM assignee or a CRM administrator must review this request."
+              : progressLabels[practice.document_request.status]}
+          </p>
+          <div className="flex flex-wrap items-center gap-4">
+            {practice.document_request.practice_id && (
+              <a
+                className={cn(
+                  "inline-flex min-h-11 items-center underline",
+                  FOCUS,
+                )}
+                href={`/process/${practice.document_request.practice_id}`}
+              >
+                Review CRM case
+              </a>
+            )}
+            <button
+              type="button"
+              className={cn(
+                "min-h-11 rounded-full border border-[var(--bz-border)] px-4",
+                FOCUS,
+              )}
+              onClick={() => void loadPractice()}
+            >
+              Refresh document status
+            </button>
+          </div>
+        </section>
+      )}
       <section className={cn(CARD, "space-y-5 p-6")}>
         <h2 className={cn(SECTION_H2, "text-[var(--tx-pure)]")} style={SERIF}>
           Transitions
@@ -470,9 +544,15 @@ export default function GarudaVoaStaffDetailPage() {
                   type="button"
                   onClick={() => selectTransition(option.transitionId)}
                   data-testid={`transition-${option.transitionId}`}
+                  disabled={
+                    !!practice.document_request &&
+                    (!practice.document_request.practice_id ||
+                      practice.document_request.status !== "verified") &&
+                    ["PR-09", "PR-10"].includes(option.transitionId)
+                  }
                   aria-pressed={isPicked}
                   className={cn(
-                    "h-11 rounded-full border px-4 text-[13px] font-semibold transition-colors",
+                    "h-11 rounded-full border px-4 text-[13px] font-semibold transition-colors disabled:opacity-50",
                     isPicked
                       ? "border-[var(--bz-copper)] bg-[color-mix(in_srgb,var(--bz-copper)_8%,transparent)] text-[var(--bz-copper-text)]"
                       : "border-[var(--bz-border-hover)] text-[var(--tx-pure)] hover:border-[var(--bz-copper)]",
@@ -488,51 +568,105 @@ export default function GarudaVoaStaffDetailPage() {
 
         {form.transitionId && (
           <div className="space-y-4 border-t border-[var(--bz-border)] pt-5">
-            {(form.transitionId === "PR-03" ||
-              form.transitionId === "PR-05" ||
-              form.transitionId === "PR-07" ||
-              form.transitionId === "PR-08") && (
-              <div>
-                <label
-                  htmlFor="garuda-voa-customer-reason-key"
-                  className={cn(EYEBROW, "block")}
-                >
-                  Customer reason key
-                </label>
-                <input
-                  id="garuda-voa-customer-reason-key"
-                  type="text"
-                  value={form.customerReasonKey}
-                  onChange={(e) =>
-                    handleFieldChange("customerReasonKey", e.target.value)
-                  }
-                  placeholder="garuda_voa.practice.…"
-                  className={cn(FIELD, "mt-1.5 font-mono")}
-                />
-              </div>
+            {isHold && (
+              <fieldset className="space-y-3">
+                <legend className={EYEBROW}>
+                  Request a document in My Bali Zero
+                </legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {requests.map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={key === form.requiredActionKey}
+                      className={cn(
+                        "min-h-12 rounded-xl border p-3 text-left text-sm font-medium",
+                        key === form.requiredActionKey
+                          ? "border-[var(--bz-copper)] bg-[var(--bz-elevated)]"
+                          : "border-[var(--bz-border)]",
+                        FOCUS,
+                      )}
+                      onClick={() => {
+                        setForm((prev) => ({
+                          ...prev,
+                          customerReasonKey:
+                            "garuda_voa.practice.missing_document",
+                          requiredActionKey: key,
+                        }));
+                        idempotencyKeyRef.current = newIdempotencyKey();
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {selectedDocument ? (
+                  <p className="text-sm" role="status">
+                    Applying puts the case on hold and requests this file in My
+                    Bali Zero. The traveller receives an email.{" "}
+                    <button
+                      className="underline"
+                      type="button"
+                      onClick={() => selectTransition(form.transitionId!)}
+                    >
+                      Use a custom action
+                    </button>
+                  </p>
+                ) : (
+                  <p className="text-sm">
+                    Choose one file above, or use the fields below for a custom
+                    hold.
+                  </p>
+                )}
+              </fieldset>
             )}
-            {(form.transitionId === "PR-03" ||
-              form.transitionId === "PR-05" ||
-              form.transitionId === "PR-08") && (
-              <div>
-                <label
-                  htmlFor="garuda-voa-required-action-key"
-                  className={cn(EYEBROW, "block")}
-                >
-                  Required action key
-                </label>
-                <input
-                  id="garuda-voa-required-action-key"
-                  type="text"
-                  value={form.requiredActionKey}
-                  onChange={(e) =>
-                    handleFieldChange("requiredActionKey", e.target.value)
-                  }
-                  placeholder="garuda_voa.action.…"
-                  className={cn(FIELD, "mt-1.5 font-mono")}
-                />
-              </div>
-            )}
+            {!selectedDocument &&
+              (form.transitionId === "PR-03" ||
+                form.transitionId === "PR-05" ||
+                form.transitionId === "PR-07" ||
+                form.transitionId === "PR-08") && (
+                <div>
+                  <label
+                    htmlFor="garuda-voa-customer-reason-key"
+                    className={cn(EYEBROW, "block")}
+                  >
+                    Customer reason key
+                  </label>
+                  <input
+                    id="garuda-voa-customer-reason-key"
+                    type="text"
+                    value={form.customerReasonKey}
+                    onChange={(e) =>
+                      handleFieldChange("customerReasonKey", e.target.value)
+                    }
+                    placeholder="garuda_voa.practice.…"
+                    className={cn(FIELD, "mt-1.5 font-mono")}
+                  />
+                </div>
+              )}
+            {!selectedDocument &&
+              (form.transitionId === "PR-03" ||
+                form.transitionId === "PR-05" ||
+                form.transitionId === "PR-08") && (
+                <div>
+                  <label
+                    htmlFor="garuda-voa-required-action-key"
+                    className={cn(EYEBROW, "block")}
+                  >
+                    Required action key
+                  </label>
+                  <input
+                    id="garuda-voa-required-action-key"
+                    type="text"
+                    value={form.requiredActionKey}
+                    onChange={(e) =>
+                      handleFieldChange("requiredActionKey", e.target.value)
+                    }
+                    placeholder="garuda_voa.action.…"
+                    className={cn(FIELD, "mt-1.5 font-mono")}
+                  />
+                </div>
+              )}
             {(form.transitionId === "PR-03" ||
               form.transitionId === "PR-05" ||
               form.transitionId === "PR-07" ||
@@ -657,7 +791,7 @@ export default function GarudaVoaStaffDetailPage() {
                 {isSubmitting && (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 )}
-                Apply
+                {isHold && selectedDocument ? "Request document" : "Apply"}
               </Button>
               <button
                 type="button"

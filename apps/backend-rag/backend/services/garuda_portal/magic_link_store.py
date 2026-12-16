@@ -80,6 +80,7 @@ import httpx
 
 from backend.services.common.background import spawn
 from backend.services.garuda_portal import idempotency
+from backend.services.garuda_portal.customer_email import access_email
 from backend.services.garuda_portal.magic_link import (
     MAGIC_LINK_TTL_MINUTES,
     ExchangeOutcome,
@@ -151,14 +152,7 @@ async def _default_send_magic_link_email(*, email: str, result_id: str, raw_toke
         "https://nuzantara-rag.fly.dev/api/notifications/send-email",
     )
     api_key = os.getenv("NUZANTARA_API_KEY", "")
-    html_body = (
-        "Hello,<br><br>"
-        "Use the secure link below to continue your GARUDA VOA application. "
-        f"This link works once and expires in {MAGIC_LINK_TTL_MINUTES} minutes.<br><br>"
-        f'<a href="{link_url}">Continue my application</a><br><br>'
-        "If you didn't request this, you can safely ignore this email.<br><br>"
-        "— Bali Zero"
-    )
+    html_body = access_email(link_url, MAGIC_LINK_TTL_MINUTES)
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
@@ -166,7 +160,7 @@ async def _default_send_magic_link_email(*, email: str, result_id: str, raw_toke
                 headers={"X-API-Key": api_key},
                 json={
                     "to": email,
-                    "subject": "Your Bali Zero VOA result link",
+                    "subject": "Continue your Visa on Arrival application | Bali Zero",
                     "body": html_body,
                     # DECLARED, not incidental. Without this the send
                     # choke-point classifies the mail as ordinary client
@@ -180,9 +174,14 @@ async def _default_send_magic_link_email(*, email: str, result_id: str, raw_toke
                 },
             )
             resp.raise_for_status()
-        logger.info("garuda_magic_link: email dispatched via Brevo")
-    except Exception:
-        logger.warning("garuda_magic_link: email send failed", exc_info=True)
+            delivery = resp.json()
+            if not isinstance(delivery, dict) or delivery.get("success") is not True:
+                logger.warning("garuda_magic_link: email send failed or unconfirmed")
+                return
+        logger.info("garuda_magic_link: email accepted by notifications")
+    except Exception as exc:
+        # Provider exception text can include an address or the private link.
+        logger.warning("garuda_magic_link: email send failed (%s)", type(exc).__name__)
 
 
 class PostgresMagicLinkStore:

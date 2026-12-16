@@ -1,5 +1,5 @@
 import { isGarudaPaymentsLive } from "../../flag";
-import { CheckoutFlow } from "./CheckoutFlow";
+import { CheckoutReview } from "./CheckoutReview";
 
 /**
  * `/visa/voa/checkout/{resultId}` — customer-facing checkout step (L4 part 3).
@@ -17,6 +17,10 @@ export default async function CheckoutPage({
 }) {
   const { resultId } = await params;
   return (
-    <CheckoutFlow resultId={resultId} paymentsLive={isGarudaPaymentsLive()} />
+    <CheckoutReview
+      key={resultId}
+      resultId={resultId}
+      paymentsLive={isGarudaPaymentsLive()}
+    />
   );
 }

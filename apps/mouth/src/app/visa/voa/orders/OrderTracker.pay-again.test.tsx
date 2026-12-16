@@ -72,7 +72,7 @@ describe("OrderTracker — Pay again", () => {
         const L = LOCALES[loc];
         searchParams.current = new URLSearchParams(L.query);
         serve(state);
-        render(<OrderTracker orderId="order-again-1" />);
+        render(<OrderTracker paymentsLive orderId="order-again-1" />);
         const link = await screen.findByRole("link", { name: L.cta });
         expect(link.getAttribute("href")).toBe(
           `/visa/voa/checkout/${encodeURIComponent(RESULT_ID)}`,
@@ -91,7 +91,7 @@ describe("OrderTracker — Pay again", () => {
   it("does not leak the other language's CTA", async () => {
     searchParams.current = new URLSearchParams("lang=id");
     serve("failed");
-    render(<OrderTracker orderId="order-again-1" />);
+    render(<OrderTracker paymentsLive orderId="order-again-1" />);
     await screen.findByRole("link", { name: /bayar lagi/i });
     expect(screen.queryByRole("link", { name: /pay again/i })).toBeNull();
   });
@@ -100,7 +100,7 @@ describe("OrderTracker — Pay again", () => {
     "offers no Pay again link on %s",
     async (state) => {
       serve(state);
-      render(<OrderTracker orderId="order-again-1" />);
+      render(<OrderTracker paymentsLive orderId="order-again-1" />);
       await screen.findByText(/Rp/);
       expect(screen.queryByRole("link", { name: /pay again/i })).toBeNull();
     },
@@ -110,7 +110,7 @@ describe("OrderTracker — Pay again", () => {
     "renders no link when result_id %j fails the result-id pattern",
     async (bad) => {
       serve("expired", bad);
-      render(<OrderTracker orderId="order-again-1" />);
+      render(<OrderTracker paymentsLive orderId="order-again-1" />);
       await screen.findByText(/Rp/);
       expect(screen.queryByRole("link", { name: /pay again/i })).toBeNull();
       expect(

@@ -621,11 +621,15 @@ class PortalDocumentsMixin:
             # Verify practice belongs to client if provided
             if practice_id:
                 practice = await conn.fetchrow(
-                    "SELECT id FROM practices WHERE id = $1 AND client_id = $2",
+                    "SELECT id, created_by FROM practices WHERE id = $1 AND client_id = $2",
                     practice_id,
                     client_id,
                 )
-                if not practice:
+                from backend.services.garuda_portal.case_progress import accepts_client_file
+
+                if not practice or not await accepts_client_file(
+                    conn, client_id, practice_id, practice.get("created_by")
+                ):
                     raise ValueError("Practice not found or not accessible")
 
             # Get client info

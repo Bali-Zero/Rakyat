@@ -59,6 +59,7 @@ import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any, Protocol
 from urllib.parse import quote
 
@@ -73,6 +74,7 @@ from backend.services.garuda_ops.adapters_pg import (
 from backend.services.garuda_ops.crm_handoff import CrmHandoffService, HandoffOutcome
 from backend.services.garuda_ops.ports import EventEnvelope, IdempotencyIdentity
 from backend.services.garuda_orders.outbox_consumer import OutboxJob
+from backend.services.garuda_portal.customer_email import render_notice
 from backend.services.portal.invite_service import InviteService
 from backend.services.portal.portal_profile_service import PortalProfileService
 from backend.services.wa_copilot.telegram_notifier import (
@@ -103,23 +105,15 @@ TELEGRAM_OWNER_CHAT_ID_ENV = "TELEGRAM_OWNER_CHAT_ID"
 _STATES_WORTH_CONFIRMING = frozenset({"paid"})
 
 
-def _h(value: object) -> str:
-    """Escape one interpolated value for the HTML customer-email bodies below.
+def _tracker_url(order_id: str) -> str:
+    base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
+    return f"{base}/{quote(order_id, safe='')}"
 
-    GA-B-1: `case_type` (and any other non-compile-time-constant field) reaches
-    8 HTML `<br>`-joined bodies via 9 separate `*Facts` dataclass constructor
-    sites (`OrderEmailFacts` x6, `LateRefundFacts`, `PracticeTransitionEmailFacts`,
-    `OrderAnomalyFacts`) — there is no single upstream factory all 8 bodies flow
-    through, so escaping happens at render time, at each f-string site, not once
-    at construction. `quote=True` also escapes `"`/`'` (attribute-safe, though
-    none of these sites currently interpolate into an attribute). Do NOT apply
-    this to a URL's `href`/`src` value — that needs validation, not escaping —
-    and never to a value already escaped (double-escaping corrupts it). The five
-    `staff_page_*` Telegram handlers are plain text / Markdown-escaped
-    (`_escape_markdown` below) and are out of scope: this helper is HTML-only.
-    """
 
-    return html.escape(str(value), quote=True)
+_PAYMENT_CHECK = (
+    "If you see a debit or a pending charge, contact our team before trying again. "
+    "We can check the payment against your order."
+)
 
 
 class EmailSendFailed(RuntimeError):
@@ -288,20 +282,15 @@ class PaymentPaidEmailHandler:
 
     @staticmethod
     def _body(facts: OrderEmailFacts) -> str:
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        # One figure, no split, no arithmetic — see this module's docstring.
-        amount = f"IDR {facts.price_idr:,}".replace(",", ".")
-        return (
-            "Hello,<br><br>"
-            "We've received your payment for your Bali Zero Visa on Arrival "
-            f"({_h(facts.case_type)}).<br><br>"
-            f"<b>Amount paid: {amount}</b><br><br>"
-            "Our team is preparing your application now. You can follow its "
-            "progress at any time here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "We'll email you again when there is news.<br><br>"
-            "— Bali Zero"
+        return render_notice(
+            title="Payment received",
+            preview="Your payment is confirmed. Follow your application from here.",
+            message="Thank you. We have received your payment and our team is preparing your application.",
+            case_type=facts.case_type,
+            amount=("Amount paid", facts.price_idr),
+            label="Track my application",
+            url=_tracker_url(facts.order_id),
+            note="You can return to this email to check progress. Immigration makes the visa decision.",
         )
 
 
@@ -367,21 +356,20 @@ class CheckoutReadyEmailHandler:
 
     @staticmethod
     def _body(facts: OrderEmailFacts, checkout_url: str | None) -> str:
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        amount = f"IDR {facts.price_idr:,}".replace(",", ".")
-        payment_link = (
-            f'<a href="{_h(checkout_url)}">Complete my payment</a><br><br>' if checkout_url else ""
-        )
-        return (
-            "Hello,<br><br>"
-            "Your Bali Zero Visa on Arrival application "
-            f"({_h(facts.case_type)}) is ready for payment.<br><br>"
-            f"<b>Amount due: {amount}</b><br><br>"
-            f"{payment_link}"
-            "You can follow this order's status here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "— Bali Zero"
+        tracker = _tracker_url(facts.order_id)
+        return render_notice(
+            title="Your order is ready",
+            preview="Review your total and check the latest status before paying.",
+            message=(
+                "Check the amount below before you continue. If you have already paid, "
+                "open the tracker to check the status before making another payment."
+            ),
+            case_type=facts.case_type,
+            amount=("Amount due", facts.price_idr),
+            label="Complete my payment" if checkout_url else "Track my application",
+            url=checkout_url or tracker,
+            secondary_url=tracker if checkout_url else None,
+            note="If the payment page has closed, open your order for help with the next step.",
         )
 
 
@@ -394,12 +382,8 @@ class PaymentFailedEmailHandler:
     `late_case_open` on the SAME `failed`/`expired` state — see OP-F05 — it
     never flips `state` back).
 
-    CORRECTED after a cross-family gate on this same commit: the paragraph above
-    is true and was the WRONG conclusion to draw from it. Precisely BECAUSE a
-    late `paid` leaves `state = 'failed'`, the state alone cannot distinguish
-    "never charged" from "charged late" — and this email's body says "Amount not
-    charged" in as many words. The state guard is therefore not sufficient on
-    its own; `late_case_open` is the second, load-bearing half of it.
+    A late charge leaves the failed state in place. Suppress the retry
+    instructions while staff are resolving a late payment.
 
     CUSTOMER ACTION COPY. The payload carries `customer_action` — one of the
     three values `services/payments/terminal_taxonomy.py::CustomerAction`
@@ -415,11 +399,10 @@ class PaymentFailedEmailHandler:
         "TRY_A_DIFFERENT_CARD": "Please try again with a different card or payment method.",
         "TRY_AGAIN_LATER": "Please try again later.",
         "NONE_ORDER_CLOSED": (
-            "This order is now closed. If you still need a Visa on Arrival, "
-            "please start a new application."
+            "Open your order to see whether you can use the same check again."
         ),
     }
-    _DEFAULT_ACTION_COPY = "Please try again, or start a new application if the issue continues."
+    _DEFAULT_ACTION_COPY = "Open your order for help with the next step."
 
     def __init__(self, pool: asyncpg.Pool, sender: BrevoEmailSender) -> None:
         self._pool = pool
@@ -441,13 +424,7 @@ class PaymentFailedEmailHandler:
             return
 
         if facts.late_case_open:
-            # OP-F05: a late `paid` webhook arrived on this terminal order. The
-            # customer WAS charged; `state` stays `failed` by design. Sending
-            # "your payment did not go through / Amount not charged" here tells
-            # a paying customer their money was not taken. Staff already hold
-            # this case (`staff_page_late_paid_after_terminal`) and close it via
-            # resolveLateOrder, which sends its own notice — so this job resolves
-            # silently rather than racing that with a contradiction.
+            # A late payment has its own resolution notice.
             logger.warning(
                 "outbox payment_failed_email resolved WITHOUT sending: order %s has an OPEN "
                 "late-payment case — the customer was charged, a failure notice would be false",
@@ -460,7 +437,7 @@ class PaymentFailedEmailHandler:
 
         await self._sender.send(
             to=facts.email,
-            subject="Your Bali Zero Visa on Arrival — payment did not go through",
+            subject="Check the payment status of your Visa on Arrival order",
             html_body=self._body(facts, guidance),
         )
         logger.info("outbox payment_failed_email sent for order %s", facts.order_id)
@@ -488,32 +465,23 @@ class PaymentFailedEmailHandler:
 
     @staticmethod
     def _body(facts: OrderEmailFacts, guidance: str) -> str:
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        amount = f"IDR {facts.price_idr:,}".replace(",", ".")
-        return (
-            "Hello,<br><br>"
-            "We were unable to process your payment for your Bali Zero Visa on "
-            f"Arrival ({_h(facts.case_type)}).<br><br>"
-            f"<b>Amount not charged: {amount}</b><br><br>"
-            f"{guidance}<br><br>"
-            "You can follow this order's status here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "— Bali Zero"
+        return render_notice(
+            title="Payment not confirmed",
+            preview="Check your statement before trying again.",
+            message="We could not confirm payment for this order. " + _PAYMENT_CHECK,
+            case_type=facts.case_type,
+            amount=("Order total", facts.price_idr),
+            label="Check my order",
+            url=_tracker_url(facts.order_id),
+            note="If your bank shows no charge or hold, here is what to do next. " + guidance,
         )
 
 
 class PaymentExpiredEmailHandler:
     """Sends one "your payment session expired" email per `payment_expired_email` job.
 
-    STATE GUARD. `expire_if_unpaid` (repository.py, reconciliation-driven OP-04)
-    writes `state = 'expired'` only from `awaiting_payment`, and — same as
-    `failed` above — nothing in this codebase ever moves an order back out of
-    `expired` (a late payment after expiry sets `late_case_open`, never
-    `state`) — which is exactly why the state guard alone is not enough here
-    either: this body says "no payment was taken". `late_case_open` is checked
-    for the same reason, and with the same consequence, as in
-    `PaymentFailedEmailHandler`.
+    Expiry can survive a late payment. The open-case guard prevents a
+    stale notice from competing with the team's reconciliation.
     """
 
     _STATES_WORTH_EXPLAINING = frozenset({"expired"})
@@ -538,9 +506,7 @@ class PaymentExpiredEmailHandler:
             return
 
         if facts.late_case_open:
-            # OP-F05, same as the failure handler above: the late `paid` webhook
-            # left `state = 'expired'` and raised this flag. The body below says
-            # "no payment was taken" — for this order that is untrue.
+            # A late payment has its own resolution notice.
             logger.warning(
                 "outbox payment_expired_email resolved WITHOUT sending: order %s has an OPEN "
                 "late-payment case — the customer was charged, an expiry notice would be false",
@@ -578,18 +544,14 @@ class PaymentExpiredEmailHandler:
 
     @staticmethod
     def _body(facts: OrderEmailFacts) -> str:
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        return (
-            "Hello,<br><br>"
-            "The payment session for your Bali Zero Visa on Arrival application "
-            f"({_h(facts.case_type)}) expired before it was completed, so no payment "
-            "was taken.<br><br>"
-            "If you still need a Visa on Arrival, please start a new "
-            "application.<br><br>"
-            "You can follow this order's status here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "— Bali Zero"
+        return render_notice(
+            title="Your payment session expired",
+            preview="Check your order before starting another payment.",
+            message="The payment window for this order has closed. " + _PAYMENT_CHECK,
+            case_type=facts.case_type,
+            label="Check my order",
+            url=_tracker_url(facts.order_id),
+            note="If no payment was made, open the order to see your options.",
         )
 
 
@@ -656,22 +618,15 @@ class RefundEmailHandler:
 
     @staticmethod
     def _body(facts: OrderEmailFacts) -> str:
-        # NO AMOUNT LINE, deliberately. `price_idr` is the ORDER price, not a
-        # refunded amount — nothing in `garuda_orders` records what the provider
-        # actually returned, and OP-05 refunds an order that reached `refunded`
-        # from `awaiting_payment`, i.e. one this flow never marked as charged.
-        # Printing `price_idr` here would assert a figure the code cannot know.
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        return (
-            "Hello,<br><br>"
-            "We've refunded your payment for your Bali Zero Visa on Arrival "
-            f"({_h(facts.case_type)}).<br><br>"
-            "The refund goes back to the payment method you used, and follows "
-            "your card provider's own timeline to appear on your statement.<br><br>"
-            "You can follow this order's status here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "— Bali Zero"
+        # The order total is not evidence of the amount returned.
+        return render_notice(
+            title="Your refund was processed",
+            preview="See the current status of your order.",
+            message="We have recorded a refund for this order. When the credit appears depends on your payment method.",
+            case_type=facts.case_type,
+            label="View my order",
+            url=_tracker_url(facts.order_id),
+            note="If you need help locating the credit, contact the team from your order.",
         )
 
 
@@ -831,39 +786,16 @@ class LateRefundConfirmationEmailHandler:
 
     @staticmethod
     def _body(facts: LateRefundFacts) -> str:
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        # "A SECOND PAYMENT" WOULD BE FALSE ON ONE OF THE THREE PATHS, and the
-        # first draft of this copy said exactly that. Three transitions open a
-        # late-payment case (repository.py): OP-08, a genuine duplicate charge
-        # on an already-`paid` order; OP-F04, a payment landing after the order
-        # was REFUNDED; and OP-F05, a payment landing on a `failed`/`expired`
-        # order. That third one has NO earlier successful payment at all — the
-        # branch's own comment says so, "`provider_charge_id` is NULL here (a
-        # failed/expired order never reached OP-02)". Telling that customer a
-        # second payment was taken asserts something untrue about their money.
-        #
-        # The handler cannot tell the three apart: it is triggered by the
-        # `order.late_resolved` event, whose `detail` carries only
-        # `{"resolution": ...}`, not which case was opened. So the copy is
-        # written to be true on ALL THREE rather than guessing — "a payment
-        # that should not have been taken" holds for a duplicate, for one after
-        # a refund, and for one on a closed order.
-        #
-        # It also does NOT say "your application is not affected". True for
-        # OP-08; misleading for OP-F05, where the application really is failed
-        # or expired and the tracker is the honest place to look.
-        return (
-            "Hello,<br><br>"
-            "A payment was taken for your Bali Zero Visa on Arrival "
-            f"({_h(facts.case_type)}) that should not have been, and we have "
-            "returned it.<br><br>"
-            "The money goes back to the payment method you used, and follows "
-            "your card provider's own timeline to appear on your "
-            "statement.<br><br>"
-            "You can follow this order's status here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "— Bali Zero"
+        # This can be the first charge on an expired order or a later one.
+        # The event does not establish the amount or the underlying order state.
+        return render_notice(
+            title="A payment was returned",
+            preview="Open your order to see where your application stands.",
+            message="A payment reached this order when it should not have. We have returned it.",
+            case_type=facts.case_type,
+            label="View my order",
+            url=_tracker_url(facts.order_id),
+            note="Your payment method determines when the credit appears. Check the tracker before making another payment.",
         )
 
 
@@ -1087,12 +1019,19 @@ class PortalInviteHandler:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT c.id AS client_id, c.full_name, c.email
+                SELECT c.id AS client_id, c.full_name, c.email, o.state,
+                       (p.client_visible IS NOT FALSE AND p.payment_status = 'paid'
+                        AND c.deleted_at IS NULL
+                        AND lower(btrim(c.email)) = lower(btrim(o.applicant_email))) AS can_invite
                   FROM practices p
                   JOIN clients c ON c.id = p.client_id
+                  JOIN garuda_practices gp ON gp.source_paid_journal_event_id = $2
+                  JOIN garuda_orders o ON o.order_id = gp.order_id AND o.order_id = $3
                  WHERE p.source_idempotency_key = $1
                 """,
                 digest,
+                job.journal_event_id,
+                job.order_id,
             )
 
         if row is None:
@@ -1100,6 +1039,13 @@ class PortalInviteHandler:
                 f"no practices row for the payment behind outbox job {job.id}; "
                 "practice_release has not drained yet"
             )
+
+        # A refund can overtake the outbox. A hidden or reassigned case
+        # instead needs team reconciliation, never an invite to a new mailbox.
+        if row["state"] == "refunded":
+            return
+        if row["state"] != "paid" or not row["can_invite"]:
+            raise PortalInviteUndeliverable("case and paid order need reconciliation")
 
         client_id = int(row["client_id"])
         email = (row["email"] or "").strip()
@@ -1239,17 +1185,14 @@ class PracticeReceivedEmailHandler:
 
     @staticmethod
     def _body(facts: OrderEmailFacts) -> str:
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        return (
-            "Hello,<br><br>"
-            "Your Bali Zero Visa on Arrival application "
-            f"({_h(facts.case_type)}) has been received and is now open with our "
-            "team.<br><br>"
-            "You can follow its progress at any time here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "We'll email you again when there is news.<br><br>"
-            "— Bali Zero"
+        return render_notice(
+            title="We have your application",
+            preview="Your file is open with the Bali Zero visa team.",
+            message="Our team has received your application. We will check the documents and let you know if we need anything else.",
+            case_type=facts.case_type,
+            label="Track my application",
+            url=_tracker_url(facts.order_id),
+            note="Keep this email handy. The tracker shows the latest update on your application.",
         )
 
 
@@ -1269,6 +1212,7 @@ class PracticeTransitionEmailFacts:
     customer_reason_key: str | None
     required_action_key: str | None
     artifact_available: bool
+    current_notice: bool = False
 
 
 class PracticeTransitionEmailHandler:
@@ -1306,11 +1250,15 @@ class PracticeTransitionEmailHandler:
         self._announced_states = announced_states
 
     async def __call__(self, job: OutboxJob) -> None:
-        facts = await self._load(job.order_id)
+        facts = await self._load(job.order_id, job.journal_event_id)
         if facts is None:
             raise EmailSendFailed(
                 f"order {job.order_id} (or its practice) not found for a queued {self._job_type}"
             )
+        # Two requests can both say Blocked but ask for different documents.
+        # A superseded request or refunded order has no action left to announce.
+        if not facts.current_notice:
+            return
         if self._announced_states is not None and facts.state not in self._announced_states:
             logger.warning(
                 "outbox %s resolved WITHOUT sending for order %s: announced states %s, current state %s",
@@ -1324,17 +1272,31 @@ class PracticeTransitionEmailHandler:
         # order id only — never the address, the name or the passport number.
         logger.info("outbox %s sent for order %s", self._job_type, facts.order_id)
 
-    async def _load(self, order_id: str) -> PracticeTransitionEmailFacts | None:
+    async def _load(
+        self, order_id: str, event_id: str
+    ) -> PracticeTransitionEmailFacts | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
                 SELECT o.order_id, o.applicant_email, o.case_type, p.state,
-                       p.customer_reason_key, p.required_action_key, p.artifact_available
+                       p.customer_reason_key, p.required_action_key, p.artifact_available,
+                       o.state='paid' AND (p.state <> 'Blocked' OR p.active_block_id=$2)
+                         AND $2 = (
+                             SELECT q.journal_event_id
+                               FROM garuda_order_outbox q
+                               JOIN garuda_order_journal j ON j.event_id=q.journal_event_id
+                              WHERE q.order_id=o.order_id AND j.aggregate_type='practice'
+                                AND j.aggregate_id=p.practice_id AND j.customer_visible
+                                AND j.transition_id IN ('PR-02','PR-03','PR-04','PR-05','PR-06',
+                                                        'PR-07','PR-08','PR-09','PR-10','PR-11')
+                              ORDER BY q.id DESC LIMIT 1
+                         ) AS current_notice
                   FROM garuda_orders o
                   JOIN garuda_practices p ON p.order_id = o.order_id
                  WHERE o.order_id = $1
                 """,
                 order_id,
+                event_id,
             )
         if row is None:
             return None
@@ -1346,73 +1308,74 @@ class PracticeTransitionEmailHandler:
             customer_reason_key=row["customer_reason_key"],
             required_action_key=row["required_action_key"],
             artifact_available=row["artifact_available"],
+            current_notice=row["current_notice"],
         )
 
 
-def _practice_transition_body(message: str) -> Callable[[PracticeTransitionEmailFacts], str]:
-    """Same tracker-link body shape `PracticeReceivedEmailHandler._body`
-    uses above, parameterized only by the one sentence that differs per
-    transition."""
-
+def _practice_transition_body(
+    message: str, title: str = "An update on your application",
+) -> Callable[[PracticeTransitionEmailFacts], str]:
     def _body(facts: PracticeTransitionEmailFacts) -> str:
-        base = os.getenv(TRACKER_BASE_URL_ENV, DEFAULT_TRACKER_BASE_URL).rstrip("/")
-        tracker = f"{base}/{facts.order_id}"
-        return (
-            "Hello,<br><br>"
-            f"Your Bali Zero Visa on Arrival application ({_h(facts.case_type)}) {message}<br><br>"
-            "You can follow its progress at any time here:<br><br>"
-            f'<a href="{tracker}">Track my application</a><br><br>'
-            "— Bali Zero"
+        action = {
+            "Blocked": "See what I need to do",
+            "Delivered": "View delivery details",
+            "Rejected": "Review the decision",
+        }.get(facts.state, "Track my application")
+        return render_notice(
+            title=title,
+            preview=message,
+            message=message,
+            case_type=facts.case_type,
+            label=action,
+            url=_tracker_url(facts.order_id),
+            note="Your tracker has the latest status and a way to reach our team if you have questions.",
         )
 
     return _body
 
 
-#: (job_type, subject, message, announced_states) — the message completes "...application
-#: (<case_type>) {message}". Order matches `staff_transitions.py::
-#: apply_transition`'s if/elif chain (PR-02, PR-03/05/08, PR-04, PR-06,
-#: PR-07, PR-09/10, PR-11).
+# Message and allowed states travel together. Never announce a stale transition.
 _PRACTICE_TRANSITION_EMAILS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (
         "practice_in_review_email",
         "Your VOA application is now in review",
-        "is now being reviewed by our team.",
+        "We are checking your documents against the details in your application. We will contact you if anything needs correcting.",
         ("In_review",),
     ),
     (
         "practice_blocked_email",
         "Action needed on your VOA application",
-        "needs your attention before we can continue — please check your tracker for details.",
+        "Open your tracker to see what we need. If a file is requested, use the matching request in My Bali Zero. Please keep passport images out of email replies.",
         ("Blocked",),
     ),
     (
         "practice_submitted_email",
         "Your VOA application has been submitted",
-        "has been submitted to immigration.",
+        "We have sent your application to Immigration for a decision. You can follow its progress in the tracker.",
         ("Submitted",),
     ),
     (
         "practice_approved_email",
         "Your VOA application has been approved",
-        "has been approved.",
+        "Immigration has approved your application. We will let you know when your document is ready for delivery.",
         ("Approved",),
     ),
     (
         "practice_rejected_email",
         "Update on your VOA application",
-        "was not approved — please check your tracker for details.",
+        "Immigration did not approve your application. Open the tracker to review the update and discuss your options with our team.",
         ("Rejected",),
     ),
     (
         "practice_resumed_email",
         "Your VOA application is moving again",
-        "is being processed again.",
+        "Work on your application has resumed. Open your tracker to see the current stage.",
         ("In_review", "Submitted"),
     ),
     (
         "practice_delivered_email",
         "Your VOA document is ready",
-        "is complete — your document is ready.",
+        "Your Visa on Arrival document is ready. Check the email or WhatsApp conversation you used with our team. If you cannot find it, contact us from your tracker.",
         ("Delivered",),
     ),
 )
@@ -2404,7 +2367,7 @@ def build_handlers(
             pool,
             profiles=PortalProfileService(pool),
             invites=InviteService(pool),
-            send_invite_email=send_portal_invite_email,
+            send_invite_email=partial(send_portal_invite_email, garuda_voa=True),
             portal_base_url=settings.frontend_portal_url,
         ),
     }
@@ -2414,7 +2377,7 @@ def build_handlers(
             sender,
             job_type=job_type,
             subject=subject,
-            body=_practice_transition_body(message),
+            body=_practice_transition_body(message, subject),
             announced_states=frozenset(announced_states),
         )
     if staff_page_sender is not None:

@@ -27,6 +27,13 @@ const DURATION_RE =
   /\b(?:\d+|one|two|three|four|five|six|seven|ten|a few|several|an?)[\s-]*(?:business |working |calendar )?(?:second|minute|hour|day|week|month|jam|menit|hari|minggu|bulan)s?\b/i;
 
 describe("NextSteps — what it says", () => {
+  it("explains assisted payment and separates the two charges without a second bill", () => {
+    const copy = text();
+    expect(copy).toMatch(/confirm the total with our team before paying/i);
+    expect(copy).toMatch(/our service and the applicable government fee/i);
+    expect(copy).not.toMatch(/pay once|like a parcel/i);
+  });
+
   it("renders four steps and three limits", () => {
     render(<NextSteps handoffHref={HANDOFF} hasDeadline />);
     // Each list carries its own heading as accessible name: a screen reader

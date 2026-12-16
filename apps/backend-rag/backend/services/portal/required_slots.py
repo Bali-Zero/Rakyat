@@ -49,10 +49,23 @@ async def mark_required_slot_uploaded(
     document_id: int,
     notes: str | None = None,
     only_if_pending: bool = False,
+    client_id: int | None = None,
 ) -> bool:
     """Set the slot to 'uploaded' and link the document. Returns True if a row changed."""
     sql = _MARK_UPLOADED_SQL + (" AND status = 'pending'" if only_if_pending else "")
-    result = await conn.execute(sql, document_id, notes, slot_id)
+    if client_id is not None:
+        # Review or reassignment may finish while the storage call is in flight.
+        sql += """
+            AND status IN ('pending', 'rejected')
+            AND EXISTS (
+                SELECT 1 FROM practices p
+                WHERE p.id = practice_required_documents.practice_id AND p.client_id = $4
+                  AND p.client_visible IS NOT FALSE AND p.status NOT IN ('completed', 'cancelled')
+            )
+        """
+        result = await conn.execute(sql, document_id, notes, slot_id, client_id)
+    else:
+        result = await conn.execute(sql, document_id, notes, slot_id)
     return str(result).endswith(" 1")
 
 
