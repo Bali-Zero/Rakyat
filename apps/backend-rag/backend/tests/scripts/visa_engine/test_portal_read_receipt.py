@@ -12,6 +12,7 @@ import json
 import random
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -41,6 +42,29 @@ PAGE = (
     "<h2>Jenis visa</h2><h2>Masa tinggal</h2><h2>Ketentuan lain</h2>"
     "<!-- comment --><div>" + CSRF + "</div></body></html>"
 )
+
+
+def _cpu(page: str) -> float:
+    started = time.process_time()
+    prr.visible_text(page)
+    prr.flight_unreadable(page)
+    return time.process_time() - started
+
+
+def _assert_linear(page_of: Callable[[int], str], size: int) -> None:
+    """Eight times the page costs about eight times the work; a quadratic reading costs sixty-four.
+
+    Never a number of seconds: that measures the runner, not the reader (2026-12-16: 7.6 seconds there for 1.4
+    here, and main was red). Processor time, so that other tests do not count, and three turns before a verdict.
+    """
+    small, large = page_of(size), page_of(8 * size)
+    _cpu(small)  # the first reading also pays for the caches
+    turns = []
+    for _ in range(3):
+        turns.append((_cpu(small), _cpu(large)))
+        if turns[-1][1] < 24 * turns[-1][0]:
+            return
+    pytest.fail(f"a page eight times as big costs more than 24 times the work: {turns}")
 
 
 class TestVisibleText:
@@ -382,10 +406,8 @@ class TestNextFlightText:
     def test_guilt_a_chunk_that_is_a_json_bomb_or_junk_raises_nothing(self) -> None:
         bomb = "<script>self.__next_f.push(" + "[" * 200000 + ")</script>"
         junk = '<script>self.__next_f.push([1,"' + "x" * 5_000_000
-        started = time.monotonic()
         for page in (bomb, junk, "<script>self.__next_f.push(" * 100000):
             assert isinstance(prr.visible_text("<p>menu</p>" + page), str)
-        assert time.monotonic() - started < 5
 
     def test_guilt_a_row_whose_declared_length_runs_past_the_stream_is_dropped(self) -> None:
         body = "<h2>Jenis visa</h2>"
@@ -402,15 +424,12 @@ class TestNextFlightText:
         )
         assert prr.visible_text(page).endswith("Masa tinggal")
 
-    def test_an_800kb_page_parses_in_under_a_second(self) -> None:
+    def test_an_800kb_page_gives_its_body(self) -> None:
         css = _text_row("3", "@layer properties{" + "a{b:c}" * 35000 + "}")
         page = _next_page("e29_menu_only.html", css, _body_row("e29_body_row.html"))
         page += "<style>" + "z{y:x}" * 100000 + "</style>"
         assert len(page) > 800_000
-        started = time.monotonic()
-        text = prr.visible_text(page)
-        assert time.monotonic() - started < 1.0
-        assert "Ketentuan lain" in text
+        assert "Ketentuan lain" in prr.visible_text(page)
 
     def test_innocence_every_saved_text_of_the_repository_recomputes_to_itself(self) -> None:
         saved = sorted((REPO / "research" / "visa").glob("**/text/*.txt"))
@@ -923,13 +942,12 @@ class TestAsciiTagNames:
 
 
 class TestLinearScans:
-    @pytest.mark.parametrize("size", [1_000_000, 2_000_000, 5_000_000])
-    def test_script_openers_with_one_final_gt_are_linear(self, size: int) -> None:
-        page = "<script " * (size // 8) + ">"
-        started = time.monotonic()
-        prr.visible_text(page)
-        prr.visible_text("self.__next_f.push(" + page)
-        assert time.monotonic() - started < 3
+    @pytest.mark.parametrize(("before", "size"), [("", 1_000), ("self.__next_f.push(", 5_000)])
+    def test_script_openers_with_one_final_gt_are_linear(self, before: str, size: int) -> None:
+        _assert_linear(lambda n: before + "<script " * n + ">", size)
+
+    def test_pushes_that_never_close_are_linear(self) -> None:
+        _assert_linear(lambda n: "<p>menu</p>" + "<script>self.__next_f.push(" * n, 1_000)
 
 
 # --------------------------------------------------------------------------------------
@@ -1238,57 +1256,77 @@ class TestShortBlocksInnocence:
 
 
 class TestHostilePages:
-    """Pages of about 4 MB built to cost quadratic time or a crash: all stay linear."""
+    """Pages of about 4 MB built to cost quadratic time or a crash: all are read, and all stay linear."""
 
-    LIMIT = 4.0
-
-    def _timed(self, rows: list[str]) -> tuple[str, int]:
+    def _read(self, rows: list[str]) -> tuple[str, int]:
         page = _next_page("e29_menu_only.html", *rows)
-        started = time.monotonic()
-        text = prr.visible_text(page)
-        holes = _holes(page)
-        assert time.monotonic() - started < self.LIMIT
-        return text, holes
+        return prr.visible_text(page), _holes(page)
+
+    @pytest.mark.parametrize(
+        ("rows_of", "size"),
+        [
+            (lambda n: ["27:" + '{"contentBlocks":{},' * n + '"x":1}'], 3_000),
+            (lambda n: [_json_row("27", [{"contentBlocks": {"a": "<p>w</p>"}}] * n)], 5_000),
+            (
+                lambda n: [
+                    _text_row("41", "<p>" + "x" * 10 * n + "</p>"),
+                    _blocks_row({f"k{i}": "$41" for i in range(n)}),
+                ],
+                5_000,
+            ),
+            (lambda n: ["27:" + "[" * n + "]" * n], 5_000),
+            (lambda n: ["27:" + "[" * 900 + "]" * 900] * n, 50),
+            (lambda n: ['27:{"contentBlocks":{"a":"' + "x" * n], 5_000),
+            (lambda n: ["27:[" + "9" * n + "]"], 20_000),
+            (lambda n: [_text_row("41", " " * n + "a{" + ":" * n)], 5_000),
+            (lambda n: ["41:T1,a"] * n, 5_000),
+        ],
+        ids=("words maps references nesting nested_rows endless digits colons tiny_rows").split(),
+    )
+    def test_the_cost_grows_with_the_page(
+        self, rows_of: Callable[[int], list[str]], size: int
+    ) -> None:
+        _assert_linear(lambda n: _next_page("e29_menu_only.html", *rows_of(n)), size)
 
     def test_a_row_made_of_contentblocks_words(self) -> None:
-        _, holes = self._timed(["27:" + '{"contentBlocks":{},' * 200_000 + '"x":1}'])
+        _, holes = self._read(["27:" + '{"contentBlocks":{},' * 200_000 + '"x":1}'])
         assert holes == 1  # not JSON: it names contentBlocks and does not parse
 
     def test_many_maps_in_one_row(self) -> None:
         row = _json_row("27", [{"contentBlocks": {"a": "<p>w</p>"}} for _ in range(100_000)])
-        text, holes = self._timed([row])
+        text, holes = self._read([row])
         assert holes == 0 and text.count("w") >= 1
 
     def test_one_reference_a_hundred_thousand_times_to_a_big_row(self) -> None:
         big = _text_row("41", "<p>" + "x" * 1_000_000 + "</p>")
         refs = {f"k{i}": "$41" for i in range(100_000)}
-        text, holes = self._timed([big, _blocks_row(refs)])
+        text, holes = self._read([big, _blocks_row(refs)])
         assert holes == 0 and text.count("x" * 1_000_000) == 1
 
     @pytest.mark.parametrize("depth", [1000, 100_000, 2_000_000])
     def test_deep_nesting_is_a_hole_not_a_crash(self, depth: int) -> None:
-        _, holes = self._timed(["27:" + "[" * depth + "]" * depth])
+        _, holes = self._read(["27:" + "[" * depth + "]" * depth])
         assert holes <= 1
 
     def test_deep_nesting_in_a_string_of_rows(self) -> None:
         rows = ["27:" + "[" * 900 + "]" * 900 for _ in range(2000)]
-        _, holes = self._timed(rows)
+        _, holes = self._read(rows)
         assert holes >= 0
 
     def test_a_json_row_that_never_ends(self) -> None:
-        _, holes = self._timed(['27:{"contentBlocks":{"a":"' + "x" * 3_900_000])
+        _, holes = self._read(['27:{"contentBlocks":{"a":"' + "x" * 3_900_000])
         assert holes == 1
 
     def test_a_number_of_a_million_digits(self) -> None:
-        _, holes = self._timed(["27:[" + "9" * 1_000_000 + "]"])
+        _, holes = self._read(["27:[" + "9" * 1_000_000 + "]"])
         assert holes == 0
 
     def test_a_text_row_of_whitespace_and_colons(self) -> None:
-        text, holes = self._timed([_text_row("41", " " * 2_000_000 + "a{" + ":" * 1_900_000)])
+        text, holes = self._read([_text_row("41", " " * 2_000_000 + "a{" + ":" * 1_900_000)])
         assert holes == 0 and text is not None
 
     def test_a_million_tiny_rows(self) -> None:
-        _, holes = self._timed(["41:T1,a"] * 300_000)
+        _, holes = self._read(["41:T1,a"] * 300_000)
         assert holes == 0
 
 
@@ -1391,19 +1429,16 @@ class TestLinearTagStripping:
         assert prr._strip_tags(text) == OLD_TAG.sub(" ", text)
 
     @pytest.mark.parametrize("piece", ["<!--", "<", "<!-- <", "<a "])
-    def test_guilt_200_kb_of_an_opener_never_closed_costs_under_two_seconds(
-        self, piece: str
-    ) -> None:
-        block = piece * (200_000 // len(piece))
-        page = _next_page(
-            "e29_menu_only.html",
-            _text_row("41", f"<p>{block}</p>"),
-            _blocks_row({"a": f"<p>{block}</p>", "b": block}),
-        )
-        started = time.monotonic()
-        text = prr.visible_text(page)
-        assert time.monotonic() - started < 2
-        assert isinstance(text, str)
+    def test_guilt_an_opener_never_closed_is_linear(self, piece: str) -> None:
+        def page_of(size: int) -> str:
+            block = piece * (size // len(piece))
+            return _next_page(
+                "e29_menu_only.html",
+                _text_row("41", f"<p>{block}</p>"),
+                _blocks_row({"a": f"<p>{block}</p>", "b": block}),
+            )
+
+        _assert_linear(page_of, 5_000)
 
     def test_innocence_the_text_of_a_page_with_comments_and_tags_is_unchanged(self) -> None:
         assert "comment" not in prr.visible_text(PAGE)
@@ -1835,29 +1870,24 @@ class TestTheMessage:
 
 
 class TestTheWalkStaysLinear:
-    LIMIT = 4.0
+    @pytest.mark.parametrize(
+        "element",
+        [
+            _meta(name="d", content="x"),
+            ["$", "x", None, {"content": "<p>w</p>"}],
+            {"site": "$27:props:x"},
+            ["$", "x", None, {"children": "$27"}],
+            ["$", "$L24", None, {"strategy": "s", "children": "$27"}],
+        ],
+        ids=["meta", "content", "paths", "children", "strategy"],
+    )
+    def test_many_of_each_shape(self, element: object) -> None:
+        def page_of(n: int) -> str:
+            return _next_page("e29_menu_only.html", _json_row("27", [element] * n))
 
-    @pytest.mark.parametrize("shape", ["meta", "content", "paths", "children", "strategy"])
-    def test_a_hundred_thousand_of_each_shape(self, shape: str) -> None:
-        n = 100_000
-        elements = {
-            "meta": [_meta(name="d", content="x") for _ in range(n)],
-            "content": [["$", "x", None, {"content": "<p>w</p>"}] for _ in range(n)],
-            "paths": [{"site": "$27:props:x"} for _ in range(n)],
-            "children": [["$", "x", None, {"children": "$27"}] for _ in range(n)],
-            "strategy": [
-                ["$", "$L24", None, {"strategy": "s", "children": "$27"}] for _ in range(n)
-            ],
-        }[shape]
-        page = _next_page("e29_menu_only.html", _json_row("27", elements))
-        started = time.monotonic()
-        prr.visible_text(page)
-        holes = prr.flight_unreadable(page)
-        assert time.monotonic() - started < self.LIMIT
-        assert holes == 0
+        _assert_linear(page_of, 2_000)
+        assert prr.flight_unreadable(page_of(100_000)) == 0
 
-    def test_a_title_of_two_megabytes_of_spaces(self) -> None:
-        page = _e29_with().replace("<title>", "<title>" + " " * 2_000_000 + "X", 1)
-        started = time.monotonic()
-        prr.visible_text(page)
-        assert time.monotonic() - started < self.LIMIT
+    def test_a_title_of_spaces(self) -> None:
+        page = _e29_with()
+        _assert_linear(lambda n: page.replace("<title>", "<title>" + " " * n + "X", 1), 5_000)
