@@ -1,4 +1,4 @@
-"""Document-bound visa extraction shared by staff uploads, intake and the Drive worker."""
+"""Document-bound CRM permit reads with retries on the Drive worker."""
 
 from __future__ import annotations
 

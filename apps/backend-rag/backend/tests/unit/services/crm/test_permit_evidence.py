@@ -114,6 +114,19 @@ def test_native_grant_receipt_is_only_a_timestamp():
     assert fields["entry_deadline"] == "2027-10-31"
     assert fields["visa_index"] == "D12"
     assert "expiry_date" not in fields
+    # A second page with a drawing but no extractable text must not be
+    # stripped by a layout parser that trims trailing form feeds.
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    writer, out = PdfWriter(), BytesIO()
+    writer.append(BytesIO(grant))
+    page = writer.add_blank_page(width=596, height=842)
+    content = DecodedStreamObject()
+    content.set_data(b"0 g 48 60 120 90 re f")
+    page[NameObject("/Contents")] = writer._add_object(content)
+    writer.write(out)
+    with pytest.raises(ValueError):
+        read_pdf(out.getvalue())
     with pytest.raises(ValueError):
         read_pdf(attach(receipt, "Passport No. : TEST99999"))
     with pytest.raises(ValueError):
@@ -416,3 +429,130 @@ def test_a_grant_cannot_hide_stay_evidence_or_a_second_index(extra):
     ]
     with pytest.raises(ValueError):
         read_pdf(pdf(grant + [extra]))
+
+
+@pytest.mark.parametrize("sep", [" ", "        "])
+def test_native_optional_fields_stop_at_the_next_column(sep):
+    details = [
+        f"Guarantor : PT SAMPLE{sep}Occupation : MANAGER",
+        f"Address : SAMPLE STREET{sep}Nationality : INDONESIAN",
+        f"Address     EXAMPLE CITY{sep}Activity : VISIT",
+    ]
+    result = read_pdf(pdf(layout() + details))
+    assert result["sponsor"] == "PT SAMPLE"
+    assert result["permit_address"] == "SAMPLE STREET EXAMPLE CITY"
+
+
+def test_unknown_column_does_not_become_part_of_a_saved_address():
+    result = read_pdf(
+        pdf(
+            layout()
+            + [
+                "Address : SAMPLE STREET   Unknown Caption: CONFIDENTIAL",
+                "Guarantor : PT SAMPLE   Unknown Caption: CONFIDENTIAL",
+            ]
+        )
+    )
+    assert "CONFIDENTIAL" not in str(result)
+
+
+def test_exact_receipt_leaves_a_single_grant_for_the_scan_reader():
+    from io import BytesIO
+
+    from pypdf import PdfReader, PdfWriter
+
+    def attach(second):
+        out, writer = BytesIO(), PdfWriter()
+        writer.append(
+            BytesIO(
+                pdf(
+                    [
+                        "DIREKTORAT JENDERAL IMIGRASI",
+                        "E-VISA",
+                        "D12",
+                        "Name : SAMPLE HOLDER",
+                        "Passport No. : TEST12345",
+                        "Visa No. : SYNTH12345",
+                    ]
+                )
+            )
+        )
+        writer.append(BytesIO(pdf(second)))
+        writer.write(out)
+        return out.getvalue()
+
+    receipt = "EVISA RECEIPT 02/11/2026 11:34:56"
+    grant = read_pdf(attach([receipt]))
+    assert isinstance(grant, bytes)
+    pages = PdfReader(BytesIO(grant)).pages
+    assert len(pages) == 1 and "E-VISA" in pages[0].extract_text()
+    from pypdf.generic import DecodedStreamObject, NameObject
+
+    altered, out = PdfWriter(), BytesIO()
+    altered.append(BytesIO(attach([receipt])))
+    contents = DecodedStreamObject()
+    contents.set_data(altered.pages[1].get_contents().get_data() + b"\n0 g 48 60 120 90 re f")
+    altered.pages[1][NameObject("/Contents")] = altered._add_object(contents)
+    altered.write(out)
+    with pytest.raises(ValueError, match="ambiguous_receipt"):
+        read_pdf(out.getvalue())
+    with pytest.raises(ValueError):
+        read_pdf(attach([receipt, "No. Paspor : WRONG9999"]))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "Date of Expiry: 01/01/2030",
+        "Valid until: ?",
+        "Berlaku sampai :",
+        "Masa Berlaku Izin Tinggal : 02/02/2027",
+    ],
+)
+def test_scanned_reentry_expiry_must_be_unambiguous(extra):
+    from backend.services.passport_scan.doc_fields import scan_visa
+
+    data = "\n".join(layout("imk")).replace("STAY PERMIT", "RE-ENTRY PERMIT")
+    data = data.replace("PERMIT NUMBER:", "RE-ENTRY PERMIT NUMBER:")
+    fields = scan_visa(data)
+    assert agree_visa(fields, fields)["holder_corroborated"]
+    assert scan_visa(data + "\n" + extra) is None
+
+
+@pytest.mark.parametrize(
+    "above,below",
+    [
+        ("E28A", ""),
+        ("", "RE-ENTRY PERMIT NUMBER: ABC09876"),
+        ("", "Date of Expiry: 01/01/2030"),
+        ("", "ITAS"),
+    ],
+)
+def test_scans_must_not_bypass_the_grant_conflict_checks(above, below):
+    from backend.services.passport_scan.doc_fields import scan_visa
+
+    grant = """E-VISA
+C1
+Name : SAMPLE HOLDER
+Visa No. : SYNTH12345
+Passport Number : TEST12345
+Date of issue : 01/11/2026
+"""
+    clean = scan_visa(grant)
+    assert agree_visa(clean, clean)["holder_corroborated"]
+    assert scan_visa(above + "\n" + grant + below) is None
+
+
+def test_optical_sponsor_and_address_require_paired_evidence():
+    from backend.services.passport_scan.doc_fields import scan_visa
+
+    sheet = "\n".join(
+        layout() + ["Guarantor : PT SAMPLE Nationality : TEST", "Address : TEST STREET"]
+    )
+    a = scan_visa(sheet)
+    fields = agree_visa(a, scan_visa(sheet))
+    assert fields["sponsor"] == "PT SAMPLE" and fields["permit_address"] == "TEST STREET"
+    b = scan_visa(sheet.replace("PT SAMPLE", "PT OTHER").replace("TEST STREET", "OTHER STREET"))
+    fields = agree_visa(a, b)
+    assert not fields.get("sponsor") and not fields.get("permit_address")
+    assert not any(k.startswith("_") for k in fields)

@@ -437,7 +437,7 @@ def test_a_character_misread_in_one_reading_leaves_the_field_empty(printed, misr
 
 
 def test_two_titles_on_one_reading_are_told_from_none():
-    assert parse_visa(ITAS + "PERMANENT STAY PERMIT\n")["visa_type"] == ""
+    assert parse_visa(ITAS + "PERMANENT STAY PERMIT\n") is None
     untitled = ITAS.replace("LIMITED STAY PERMIT\n", "").replace("STAY PERMIT INDEX D12ZZ5", "")
     assert parse_visa(untitled)["visa_type"] is None
 

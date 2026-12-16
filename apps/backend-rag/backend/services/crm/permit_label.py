@@ -76,7 +76,7 @@ _GENERIC_DOCUMENT_TYPES = {
 
 
 def declared_permit_kind(document_type: str | None) -> str | None:
-    """Match the typed buckets (including duration suffixes) enrolled by migration 493."""
+    """Match the typed buckets (including duration suffixes) recognized by the CRM permit reader."""
     text = (document_type or "").strip().lower()
     prefix = re.match(r"^(e[ _-]?visa|k?itas|k?itap|itk|imk|merp|stay[ _-]permit)[ _-]", text)
     token = re.sub(r"[-_ ]", "", prefix[1] if prefix else text)

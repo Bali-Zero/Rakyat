@@ -4,9 +4,9 @@ Input is `apple_vision_ocr.group_rows` text (one visual row per line). No model.
 its printed captions (English and Indonesian, the fields we never return included) and a value is
 the text between a caption and the next one, accepted only when the WHOLE segment has the shape of
 its field. Captions that touch with only spaces, "/" or ":" between them are one field when they
-translate each other, otherwise the row is ambiguous and the value goes to none of them. Two
-different values for one field leave that field None. The paired scan reader compares ephemeral fingerprints
-of the holder caption. It returns only whether the names match. What may be the name on a tax card or
+translate each other, otherwise the row is ambiguous and the value goes to none of them. A
+second protected caption invalidates a permit reading. The paired scan reader compares ephemeral
+fingerprints of the holder caption. It never returns a name to the caller. What may be the name on a tax card or
 a NIB is returned to be compared with the CRM card, never stored or shown. Nothing read here is ever logged.
 """
 
@@ -350,7 +350,7 @@ def _translated_name(rows: list[str], i: int) -> bool:
     return "dear" in header and f"{start[1]} {end[1]}".casefold() in header
 
 
-def single_visa_record(text: str, *, appendix: bool = False, native: bool = False) -> bool:
+def single_visa_record(text: str, *, appendix: bool = False) -> bool:
     """Reject conflicting evidence on a page, including before OCR fallback."""
     if len(text) > _MAX_TEXT:
         return False
@@ -403,27 +403,57 @@ def single_visa_record(text: str, *, appendix: bool = False, native: bool = Fals
         above = here
     # Only a grant may use a bare letterhead index. Don't let its
     # independently parsed value hide a second labelled index or a stay.
-    if native:
-        titles = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
-        grants = [i for i, row in enumerate(rows) if row.upper() in _GRANT_TITLES]
-        if len(titles) > 1 or len(grants) > 1 or (appendix and (grants or titles)):
+    titles = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
+    grants = [i for i, row in enumerate(rows) if row.upper() in _GRANT_TITLES]
+    if len(titles) > 1 or len(grants) > 1 or (appendix and (grants or titles)):
+        return False
+    if grants:
+        if titles or seen & {"stay_expiry", "reentry_expiry", "reentry_number"}:
             return False
-        if grants:
-            if titles or seen & {"stay_expiry", "reentry_expiry", "reentry_number"}:
-                return False
-            heading = rows[
-                : next((i for i, r in enumerate(rows) if _caption_hits(r, _VISA)), len(rows))
-            ]
-            codes = sum(
-                bool(re.search(r"(?:^| )([A-E]\d\d?[A-Z0-9]{0,3})$", r, re.I)) for r in heading
-            )
-            if codes + int("index" in seen) > 1:
-                return False
-        if titles == {"RE-ENTRY PERMIT"} and (
-            {"stay_expiry", "reentry_expiry"} <= seen or {"permit_number", "reentry_number"} <= seen
-        ):
+        heading = rows[
+            : next((i for i, r in enumerate(rows) if _caption_hits(r, _VISA)), len(rows))
+        ]
+        codes = sum(bool(re.search(r"(?:^| )([A-E]\d\d?[A-Z0-9]{0,3})$", r, re.I)) for r in heading)
+        if codes + int("index" in seen) > 1:
             return False
+    if titles == {"RE-ENTRY PERMIT"} and (
+        {"stay_expiry", "reentry_expiry"} <= seen or {"permit_number", "reentry_number"} <= seen
+    ):
+        return False
     return True
+
+
+def permit_details(page: str) -> dict[str, str | None]:
+    """Optional fields end at their next printed caption, including another column."""
+    sponsor = []
+    address = []
+    for line in page.splitlines():
+        row = " ".join(line.split())
+        if re.match(r"^DISCLAIMER\b", row, re.I):
+            break
+        hits = _caption_hits(row, _VISA)
+        for j, (_, stop, field) in enumerate(hits):
+            if field not in {"guarantor", "address"}:
+                continue
+            end = hits[j + 1][0] if j + 1 < len(hits) else len(row)
+            tail = row[stop:end].strip()
+            if not tail:
+                continue
+            if tail.startswith(":"):
+                value = tail[1:].strip()
+                if field == "guarantor":
+                    sponsor.append(value)
+                else:
+                    address.append(value)
+            elif field == "address" and address and not j:
+                address[-1] += " " + tail
+
+    def complete(values: list[str], minimum: int, maximum: int) -> str | None:
+        if len(values) == 1 and minimum <= len(values[0]) <= maximum and ":" not in values[0]:
+            return values[0]
+        return None
+
+    return {"sponsor": complete(sponsor, 2, 255), "permit_address": complete(address, 6, 500)}
 
 
 def _printed_index(value: str) -> str | None:
@@ -574,6 +604,10 @@ def scan_visa(text: str) -> dict[str, Any] | None:
         ):
             return None
         fields["_holder"] = hashlib.sha256(names[0].casefold().encode()).digest()
+        details = permit_details(text)
+        fields["_sponsor"] = details["sponsor"]
+        if fields.get("permit_kind") != "evisa":
+            fields["_address"] = details["permit_address"]
     return fields
 
 
@@ -587,8 +621,13 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     """
     second = second or {}
     both = {k: v if second.get(k) == v else None for k, v in first.items()}
+    sponsor, address = both.pop("_sponsor", None), both.pop("_address", None)
     if both.pop("_holder", None):
         both["holder_corroborated"] = True
+        if sponsor:
+            both["sponsor"] = sponsor
+        if address:
+            both["permit_address"] = address
     if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
         return None
     if any(first.get(k) != second.get(k) for k in ("permit_kind", "entry_deadline", "birth_date")):

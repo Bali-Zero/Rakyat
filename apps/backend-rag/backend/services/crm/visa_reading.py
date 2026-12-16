@@ -11,7 +11,7 @@ from typing import Any
 from backend.services.crm.issued_stay_fields import _RENDER_LOCK, UnverifiedPermit, parse_stay_pdf
 from backend.services.crm.issued_visa_fields import UnverifiedIssuedPDF, parse_layout
 from backend.services.crm.permit_label import catalogue_index
-from backend.services.passport_scan.doc_fields import single_visa_record
+from backend.services.passport_scan.doc_fields import permit_details, single_visa_record
 
 
 def index_for(raw: Mapping[str, Any], catalogue: Mapping[str, str]) -> str | None:
@@ -29,28 +29,18 @@ def _caption(page: str, label: str) -> str | None:
     return value if 1 < len(value) <= 255 else None
 
 
-def _address(page: str) -> str | None:
-    # One labelled address, sometimes continued beneath a second caption.
-    rows = re.findall(r"(?im)^[ \t]*(?:Address|Alamat)[ \t]+(:?[^\r\n]*)", page)
-    parts = [r.strip() for r in rows if r.strip()]
-    if not parts or not parts[0].startswith(":") or any(":" in r for r in parts[1:]):
-        return None
-    text = " ".join(" ".join(parts).lstrip(": ").split())
-    return text if 6 <= len(text) <= 500 else None
-
-
-def _white_sheet(data: bytes, position: int) -> bool:
-    """A textless page can be a second scan. Ignore only a completely white render."""
+def _white_sheet(data: bytes, position: int, *, receipt: bool = False) -> bool:
+    """Require a white page, or a white body below an exact timestamp receipt."""
     import pypdfium2
 
     with _RENDER_LOCK, pypdfium2.PdfDocument(data) as sheet:
         page = sheet[position]
         if not all(0 < n <= 2000 for n in page.get_size()):
             return False
-        return page.render(scale=1, grayscale=True, draw_annots=True).to_pil().getextrema() == (
-            255,
-            255,
-        )
+        rendered = page.render(scale=1, grayscale=True, draw_annots=True).to_pil()
+        if receipt:
+            rendered = rendered.crop((0, rendered.height // 5, rendered.width, rendered.height))
+        return rendered.getextrema() == (255, 255)
 
 
 def read_pdf(data: bytes) -> dict[str, Any] | bytes:
@@ -78,19 +68,33 @@ def read_pdf(data: bytes) -> dict[str, Any] | bytes:
         if len(pages) != 1:
             raise ValueError("ambiguous_scan")
         return data
-    if not single_visa_record(page, native=True):
+    if not single_visa_record(page):
         raise ValueError("conflicting_permit_captions")
+    if len(pages) == 2:
+        # Never let parse_layout strip an empty text layer that is a scan.
+        if not pages[1].strip():
+            raise ValueError("ambiguous_scan")
+        if re.search(r"(?im)^\s*E-?VISA\s*$", page) and re.fullmatch(
+            r"\s*E-?VISA\s+RECEIPT\s+\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2}\s*",
+            pages[1],
+            re.I,
+        ):
+            if not _white_sheet(data, 1, receipt=True):
+                raise ValueError("ambiguous_receipt")
+            # Remove the detachable timestamp in the bytes as well as the text
+            # before allowing a paired read of an incomplete grant.
+            writer, single = PdfWriter(), BytesIO()
+            writer.add_page(pdf.pages[0])
+            writer.write(single)
+            data = single.getvalue()
+            pages.pop()
+        elif (
+            not re.search(r"(?im)^\s*DISCLAIMER\b", pages[1])
+            or not single_visa_record(pages[1], appendix=True)
+            or len(pdf.pages[1].images)
+        ):
+            raise ValueError("ambiguous_permit")
     single_page = len(pages) == 1
-    # A legacy grant has a detachable receipt containing only this heading and
-    # timestamp. Accept it only here, never loosen the delivery parser.
-    if len(pages) == 2 and re.fullmatch(
-        r"\s*E-?VISA\s+RECEIPT\s+\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}:\d{2}\s*",
-        pages[1],
-        re.I,
-    ):
-        pages.pop()
-    if len(pages) == 2 and not single_visa_record(pages[1], appendix=True, native=True):
-        raise ValueError("ambiguous_permit")
     try:
         grant = parse_layout("\f".join(pages))
     except UnverifiedIssuedPDF as exc:
@@ -110,7 +114,7 @@ def read_pdf(data: bytes) -> dict[str, Any] | bytes:
             "passport_number": grant["passport"],
             "issue_date": grant["issue_date"],
             "birth_date": grant["birth_date"],
-            "sponsor": _caption(identity, "Sponsor"),
+            "sponsor": permit_details(identity)["sponsor"],
         }
         until = _caption(page, "Must be used before")
         if not until and re.search(r"(?im)Must be used before[ \t]*:", page):
@@ -144,6 +148,5 @@ def read_pdf(data: bytes) -> dict[str, Any] | bytes:
         "issue_date": stay["issue_date"],
         "passport_number": stay["passport"],
         "birth_date": stay["birth_date"],
-        "sponsor": _caption(identity, "(?:Guarantor|Sponsor|Penjamin)"),
-        "permit_address": _address(identity),
+        **permit_details(identity),
     }
