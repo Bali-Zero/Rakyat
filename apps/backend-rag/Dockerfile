@@ -221,6 +221,16 @@ RUN useradd -m -u 1000 nuzantara && \
 
 WORKDIR /app
 
+# The cl100k_base vocabulary of tiktoken, which counts tokens before every embedding. Without it the
+# first question after each deploy downloaded it, synchronously and with no time-out, on the event
+# loop. The file name is the SHA-1 of the URL, as tiktoken looks it up, and the checksum is the one
+# tiktoken verifies; test_tiktoken_vocabulary_in_image.py holds the three to the installed version.
+# Under /app, which the runtime user owns: with this variable set, tiktoken raises if it cannot write.
+ENV TIKTOKEN_CACHE_DIR=/app/tiktoken-cache
+ADD --checksum=sha256:223921b76ee99bde995b7ff738513eef100fb51d18c93597a113bcffe865b2a7 --chmod=644 \
+    https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken \
+    /app/tiktoken-cache/9b5ad71b2ce5302211f9c61530b329a4922fc6a4
+
 # Copy Python dependencies from builder stage
 COPY --from=builder /root/.local /home/nuzantara/.local
 
