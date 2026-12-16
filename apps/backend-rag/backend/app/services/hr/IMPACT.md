@@ -98,9 +98,10 @@ reads. An unmatched confirmation blocks the pilot. Older builds reject this
 late date. Before any proof, roll back both settings together before reverting
 the code. After a proof, preserve the original plan and use a compatible build.
 
-A complete, fresh sample below the minimum can display its percentage. It cannot
-produce an estimate or a verification. Check access during the assessment and
-the individual's contribution. The owner also sees how many eligible clients
+For `usage`, a complete, fresh sample below the minimum can display its percentage. It cannot
+produce an estimate or a verification. Sign-ups below the minimum read as incomplete
+instead and show no rate. Check access during the assessment and
+the individual's contribution. For `usage` the owner also sees how many eligible clients
 have an active portal account now, when available. That advisory count cannot
 change the denominator, a review token or the approved amount.
 
