@@ -263,9 +263,9 @@ async def list_alerts(
     List alerts with filtering and pagination.
     Admin only.
 
-    Newest first, with the id as the second key: a daily check writes hundreds
-    of rows in the same instant, and paging on the time alone loses and repeats
-    rows between two pages. `total` counts the same joined rows the list pages
+    Newest first, with the id as the second key: rows written by the same burst
+    can share a time, and paging on the time alone could then lose and repeat
+    rows between two pages; the id makes the order certain. `total` counts the same joined rows the list pages
     through.
     """
     require_admin(current_user)

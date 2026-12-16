@@ -640,3 +640,198 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
+  const row = (id: number, patch: Partial<Row> = {}): Row => ({
+    ...ALERT,
+    id,
+    client_id: id,
+    client_name: `Fixture Client ${id}`,
+    client_email: `client-${id}@example.test`,
+    email_subject: `Fixture alert ${id}`,
+    ...patch,
+  });
+
+  /** Newest first, ids 1..n; `grow` puts `k` newer rows on top, as the server does. */
+  function liveList(n: number) {
+    let rows: Row[] = Array.from({ length: n }, (_, i) => row(n - i));
+    const offsets: number[] = [];
+    serve([], (url) => {
+      if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+      const offset = Number(new URL(url, "http://x").searchParams.get("offset"));
+      offsets.push(offset);
+      const page = rows.slice(offset, offset + 100);
+      return Promise.resolve({
+        alerts: page,
+        total: rows.length,
+        has_more: offset + page.length < rows.length,
+      });
+    });
+    return {
+      offsets,
+      grow(k: number) {
+        const top = rows[0].id;
+        rows = [
+          ...Array.from({ length: k }, (_, i) => row(top + k - i)),
+          ...rows,
+        ];
+      },
+    };
+  }
+
+  async function clickToTheEnd(user: ReturnType<typeof userEvent.setup>) {
+    for (let i = 0; i < 20; i += 1) {
+      const more = screen.queryByRole("button", { name: "Load more" });
+      if (!more) return;
+      await user.click(more);
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Loading…" })).toBeNull(),
+      );
+      await act(async () => {});
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each([233, 99, 200])(
+    "reaches every old alert when %i alerts arrive between two pages, and never asks for an offset twice",
+    async (added) => {
+      const user = userEvent.setup();
+      const list = liveList(450);
+      render(<NotificationsDashboardPage />);
+      await screen.findByText(/450 alerts in the last 30 days\. Showing 100\./);
+
+      list.grow(added);
+      await clickToTheEnd(user);
+
+      // Rows newer than the first page sit above what was read and are not
+      // reached by paging (Refresh shows them); every old row is, once.
+      const shown = 450 + Math.max(0, added - 100);
+      expect(
+        await screen.findByText(
+          new RegExp(`${450 + added} alerts in the last 30 days\\. Showing ${shown}\\.`),
+        ),
+      ).toBeInTheDocument();
+      for (const id of [1, 225, 450]) {
+        expect(
+          screen.getByRole("button", { name: `Notification for Fixture Client ${id}` }),
+        ).toBeInTheDocument();
+      }
+      expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+      expect(new Set(list.offsets).size).toBe(list.offsets.length);
+    },
+  );
+
+  it("does not look dead when a whole page holds only rows already shown", async () => {
+    const user = userEvent.setup();
+    const list = liveList(450);
+    render(<NotificationsDashboardPage />);
+    await screen.findByText(/Showing 100\./);
+    list.grow(200); // the first page now sits at positions 200 to 299
+
+    await user.click(screen.getByRole("button", { name: "Load more" })); // 100: new rows
+    await screen.findByText(/Showing 200\./);
+    await user.click(screen.getByRole("button", { name: "Load more" })); // 200: all shown, so it reads on
+
+    expect(await screen.findByText(/Showing 300\./)).toBeInTheDocument();
+    expect(list.offsets).toEqual([0, 100, 200, 300]);
+  });
+
+  it("drops a Load more answer that arrives after the filter changed", async () => {
+    const user = userEvent.setup();
+    let late: ((v: unknown) => void) | undefined;
+    serve([], (url) => {
+      if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+      const q = new URL(url, "http://x").searchParams;
+      if (q.get("offset") === "1") {
+        return new Promise((resolve) => {
+          late = resolve;
+        });
+      }
+      return Promise.resolve(
+        q.get("status") === "failed"
+          ? { alerts: [row(50, { status: "failed" })], total: 1, has_more: false }
+          : { alerts: [row(1)], total: 2, has_more: true },
+      );
+    });
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", { name: "Notification for Fixture Client 1" });
+    await user.click(screen.getByRole("button", { name: "Load more" })); // stays pending
+    await user.click(screen.getByRole("button", { name: "Failed" }));
+    await screen.findByRole("button", { name: "Notification for Fixture Client 50" });
+
+    await act(async () => {
+      late?.({ alerts: [row(99)], total: 2, has_more: false }); // the late page
+    });
+
+    expect(
+      screen.queryByRole("button", { name: "Notification for Fixture Client 99" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a row once when the next page repeats it", async () => {
+    const user = userEvent.setup();
+    serve([], (url) => {
+      if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+      const offset = Number(new URL(url, "http://x").searchParams.get("offset"));
+      return Promise.resolve(
+        offset === 0
+          ? { alerts: [row(1), row(2)], total: 3, has_more: true }
+          : { alerts: [row(2), row(3)], total: 3, has_more: false },
+      );
+    });
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", { name: "Notification for Fixture Client 2" });
+
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+
+    await screen.findByRole("button", { name: "Notification for Fixture Client 3" });
+    expect(
+      screen.getAllByRole("button", { name: "Notification for Fixture Client 2" }),
+    ).toHaveLength(1);
+  });
+
+  it("says the rows may be out of date when a refresh fails, and keeps them", async () => {
+    const user = userEvent.setup();
+    let failing = false;
+    serve([row(1)], (url) =>
+      failing && url.startsWith(`${ALERTS_URL}?`)
+        ? Promise.reject(new Error("boom"))
+        : undefined,
+    );
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", { name: "Notification for Fixture Client 1" });
+
+    failing = true;
+    await user.click(screen.getByRole("button", { name: /Refresh/ }));
+
+    expect(await screen.findByText(/could not be refreshed/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Notification for Fixture Client 1" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not say it is counting once the list has failed", async () => {
+    serve([], (url) =>
+      url.startsWith(`${ALERTS_URL}?`) ? Promise.reject(new Error("boom")) : undefined,
+    );
+    render(<NotificationsDashboardPage />);
+
+    await screen.findByText("The notifications could not be loaded.");
+
+    expect(screen.queryByText(/Counting the alerts/)).not.toBeInTheDocument();
+  });
+
+  it("limits the search box to the 100 characters the server accepts", async () => {
+    serve([row(1)]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", { name: "Notification for Fixture Client 1" });
+
+    expect(screen.getByPlaceholderText("Search clients…")).toHaveAttribute(
+      "maxlength",
+      "100",
+    );
+  });
+});

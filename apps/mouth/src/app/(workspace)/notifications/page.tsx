@@ -396,8 +396,12 @@ export default function NotificationsDashboardPage() {
   const listSeq = useRef(0);
   const filtersRef = useRef({ status: "", type: "", search: "" });
   filtersRef.current = { status: filterStatus, type: filterType, search };
-  const loadedCount = useRef(0);
-  loadedCount.current = alerts.length;
+  // How many positions of the server's list have been read, NOT how many rows
+  // are on screen: rows added on the server between two pages push the old ones
+  // down, so a page can repeat rows already shown, and counting rows on screen
+  // would ask for the same page again and again.
+  const readCount = useRef(0);
+  const shownIds = useRef(new Set<number>());
 
   /** The first page for the filters in force; `clear` empties the rows first. */
   const loadFirstPage = async (clear: boolean) => {
@@ -417,6 +421,8 @@ export default function NotificationsDashboardPage() {
       );
       if (seq !== listSeq.current) return;
       setAlerts(page.alerts);
+      readCount.current = page.alerts.length;
+      shownIds.current = new Set(page.alerts.map((row) => row.id));
       setTotal(page.total);
       setHasMore(page.has_more);
     } catch (err) {
@@ -434,16 +440,23 @@ export default function NotificationsDashboardPage() {
     setLoadingMore(true);
     setMoreFailed(false);
     try {
-      const page = await api.crm.request<AlertsPage>(
-        alertsUrl(loadedCount.current, filtersRef.current),
-      );
-      if (seq !== listSeq.current) return;
-      setAlerts((rows) => {
-        const have = new Set(rows.map((row) => row.id));
-        return [...rows, ...page.alerts.filter((row) => !have.has(row.id))];
-      });
-      setTotal(page.total);
-      setHasMore(page.has_more);
+      // A page that brings only rows already shown (alerts were added on the
+      // server since) would look like a dead button: read on, a page at a
+      // time, until a new row arrives or the list ends. Each read moves the
+      // offset, so the loop ends.
+      for (;;) {
+        const page = await api.crm.request<AlertsPage>(
+          alertsUrl(readCount.current, filtersRef.current),
+        );
+        if (seq !== listSeq.current) return;
+        readCount.current += page.alerts.length;
+        const fresh = page.alerts.filter((row) => !shownIds.current.has(row.id));
+        fresh.forEach((row) => shownIds.current.add(row.id));
+        if (fresh.length > 0) setAlerts((rows) => [...rows, ...fresh]);
+        setTotal(page.total);
+        setHasMore(page.has_more);
+        if (!page.has_more || page.alerts.length === 0 || fresh.length > 0) break;
+      }
     } catch (err) {
       if (seq !== listSeq.current) return;
       // The rows already on screen stay.
@@ -730,12 +743,13 @@ export default function NotificationsDashboardPage() {
                 aria-label="Search notifications"
                 placeholder="Search clients…"
                 value={searchQuery}
+                maxLength={100}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className={cn(
                   // Narrower on a phone: at w-48 the search plus the type
                   // select pushed the strip 64px past a 390 viewport, because
                   // DeskStrip gives its `right` slot shrink-0.
-                  "h-9 w-32 border border-[var(--line-control)] bg-transparent pl-8 pr-2 text-[12px] text-[var(--tx-pure)] placeholder:text-[var(--tx-secondary)] md:w-48",
+                  "h-9 w-28 border border-[var(--line-control)] bg-transparent pl-8 pr-2 text-[12px] text-[var(--tx-pure)] placeholder:text-[var(--tx-secondary)] md:w-48",
                   "focus:border-[var(--bz-copper)] focus:outline-none",
                 )}
               />
@@ -745,7 +759,7 @@ export default function NotificationsDashboardPage() {
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
               className={cn(
-                "h-9 max-w-[110px] border border-[var(--line-control)] bg-transparent px-2 text-[12px] text-[var(--tx-pure)] md:max-w-none",
+                "h-9 max-w-[96px] border border-[var(--line-control)] bg-transparent px-2 text-[12px] text-[var(--tx-pure)] md:max-w-none",
                 "focus:border-[var(--bz-copper)] focus:outline-none",
               )}
             >
@@ -761,7 +775,9 @@ export default function NotificationsDashboardPage() {
 
       <p className="mb-2 mt-2 text-[11px] text-[var(--tx-secondary)]">
         {total === null
-          ? `Counting the alerts of the last ${LOOK_BACK_DAYS} days…`
+          ? listFailed
+            ? null
+            : `Counting the alerts of the last ${LOOK_BACK_DAYS} days…`
           : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days. Showing ${filteredAlerts.length}.`}
       </p>
 
