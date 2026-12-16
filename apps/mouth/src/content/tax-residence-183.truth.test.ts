@@ -244,6 +244,11 @@ const windowWithoutArrival = (sentence: string) =>
 
 const wrongClaims = (raw: string) => sentences(raw).filter(wrongSentence);
 
+// The intention to reside counts only for a person who is in Indonesia in the tax
+// year (PER-23/PJ/2025 art. 3 letter a no. 3): planning to move is not enough.
+const intentionAlone =
+  /\b(?:live|lives|living) (?:here|in Indonesia),? (?:or )?(?:you |who |they )?intend(?:s|ing)? to reside|bertempat tinggal di (?:sini|Indonesia),? (?:atau )?berniat|\b(?:viv|abit)\p{L}+ (?:qui|in Indonesia),? (?:o )?(?:se |che )?inten\p{L}+ risiedere|(?:habite|vive)\p{L}* (?:ici|en Indonésie),? (?:ou )?(?:s['’]il a |ont |avez )?l['’]intention|жив\p{L}+ (?:здесь|в Индонезии),? (?:или )?намерен|\bresidence or (?:the |an )?inten(?:t|tion) to reside|tempat tinggal atau niat (?:untuk )?(?:bertempat tinggal|menetap)|\bresidenza o l['’]intenzione di risiedere|\brésidence ou l['’]intention d(?:e |['’]y )résider|проживани\p{L} или намерени\p{L} проживать/iu;
+
 const allArticles = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const absolute = path.join(dir, entry.name);
@@ -690,6 +695,49 @@ describe("tax residence starts after more than 183 days within 12 months counted
       expect(windowWithoutArrival(sample)).toBe(false);
     },
   );
+  it.each([
+    "You are a tax resident if you live here, intend to reside, or stay more than 183 days.",
+    "Living here, or intending to reside, does too, even with fewer days.",
+    "Foreign individuals who live in Indonesia, who intend to reside, or who are present more than 183 days",
+    "jika bertempat tinggal di sini, berniat untuk bertempat tinggal, atau tinggal lebih dari 183 hari",
+    "chi vive qui, intende risiedere o resta più di 183 giorni",
+    "uno straniero è residente se vive qui, se intende risiedere o se passa più di 183 giorni",
+    "s'il habite ici, s'il a l'intention d'y résider ou s'il passe plus de 183 jours",
+    "если живёт здесь, намерен проживать или проводит более 183 дней",
+    "abiti qui, se intendi risiedere o se resti più di 183 giorni",
+    "vous vivez ici, avez l'intention d'y résider ou restez plus de 183 jours",
+    "residence or intent to reside can establish it sooner",
+    "tempat tinggal atau niat untuk menetap dapat menetapkannya lebih awal",
+    "la residenza o l'intenzione di risiedere possono anticiparla",
+    "la résidence ou l’intention de résider peuvent établir la résidence fiscale plus tôt",
+    "проживание или намерение проживать могут установить резидентство раньше",
+  ])("catches an intention without the presence: %s", (sample) => {
+    expect(intentionAlone.test(sample)).toBe(true);
+  });
+  it.each([
+    "if you live here, if you are here in the tax year with the intention to reside, or if you stay more than 183 days",
+    "jika bertempat tinggal di sini, berada di sini dalam tahun pajak dengan niat untuk bertempat tinggal, atau",
+    "se vivi qui, sei qui nell'anno fiscale con l'intenzione di risiedere o resti più di 183 giorni",
+    "s'il habite ici, s'il est ici pendant l'année fiscale avec l'intention d'y résider ou s'il passe",
+    "если вы живёте здесь, находитесь здесь в налоговом году с намерением проживать или находитесь более 183 дней",
+    "et vivre ici, ou être ici pendant l’année fiscale avec l’intention d’y résider, peut établir la résidence fiscale plus tôt",
+    "through the residence test or the intention test",
+  ])("spares the full test: %s", (sample) => {
+    expect(intentionAlone.test(sample)).toBe(false);
+  });
+  it("never gives the intention to reside as enough on its own", () => {
+    const hits = allArticles(articlesDir).flatMap((file) =>
+      fs
+        .readFileSync(file, "utf8")
+        .split("\n")
+        .filter((line) => intentionAlone.test(line))
+        .map(
+          (line) =>
+            `${path.relative(articlesDir, file)}: ${line.trim().slice(0, 160)}`,
+        ),
+    );
+    expect(hits).toEqual([]);
+  });
   it("counts the 12 months from the arrival in every article", () => {
     const hits = allArticles(articlesDir).flatMap((file) =>
       sentences(fs.readFileSync(file, "utf8").replace(/[  ]/gu, " "))

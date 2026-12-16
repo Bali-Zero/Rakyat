@@ -28,14 +28,16 @@ const tax =
   "(?:Q?DMTT|domestic minimum (?:top-up )?tax|pajak (?:tambahan )?minimum domestik|imposta (?:integrativa )?minima nazionale|impôt (?:complémentaire )?minimum national|внутренн\\p{L}* минимальн\\p{L}* (?:дополнительн\\p{L}* )?налог\\p{L}*)";
 const stillToCome = new RegExp(
   [
-    `(?:does not|doesn't|has not|hasn't|has no|is still considering|is considering) (?:yet )?(?:enact(?:ed)?|have|introduced?|adopt(?:ed)?)?[^.]{0,30}${tax}`,
+    // The subject is Indonesia: another country, or a company below the
+    // threshold, can be without this tax.
+    `(?:Indonesia|Jakarta)\\b[^.]{0,40}(?:(?:does not|doesn't|has not|hasn't|has yet to) (?:yet )?(?:enact(?:ed)?|have|introduced?|adopt(?:ed)?)|has no|is (?:still )?considering)[^.]{0,30}${tax}`,
     `eventual ${tax} decision`,
     `${tax} scenarios?\\b`,
-    `(?:tidak|belum) (?:memberlakukan|memiliki)[^.]{0,60}${tax}`,
+    `(?:Indonesia|Jakarta)\\b[^.]{0,40}(?:tidak|belum) (?:memberlakukan|memiliki)(?:(?!dikenai|tax holiday)[^.]){0,60}${tax}`,
     `Keputusan ${tax}`,
     `skenario ${tax}`,
     `(?:Jakarta|Indonesia) non (?:introduce|ha(?: ancora)?)[^.]{0,60}${tax}`,
-    `(?:Jakarta|Indonésie) n['’]a pas (?:encore )?[^.]{0,40}${tax}`,
+    `(?:Jakarta|Indonésie) n['’]a (?:toujours )?pas (?:encore )?[^.]{0,40}${tax}`,
     `Индонези\\p{L}* (?:пока |ещё |еще )?не (?:ввела|имеет)[^.]{0,40}${tax}`,
     `В Индонезии (?:пока |ещё |еще )?нет[^.]{0,40}${tax}`,
     `(?:eventuale decisione|scenario)[^.]{0,40}${tax}`,
@@ -45,9 +47,9 @@ const stillToCome = new RegExp(
 const topUp =
   "(?:top-up tax|pajak tambahan|imposta integrativa|impôt complémentaire|дополнительн\\p{L}* налог\\p{L}*)";
 const abroad =
-  "(?:home jurisdiction|home country|negara asal|paese d'origine|paese di residenza della capogruppo|pays de la société mère|pays d'origine|parent jurisdiction|parent country|jurisdiction of the parent|yurisdiksi asal|yurisdiksi induk|negara induk|giurisdizione di origine|giurisdizione della capogruppo|Paese della capogruppo|juridiction d'origine|juridiction mère|pays parent|стране происхождения|стране материнской|юрисдикции материнской)";
+  "(?:home jurisdiction|home country|parent['’]s country|negara asal|paese d'origine|paese di residenza della capogruppo|pays de la société mère|pays d'origine|parent jurisdiction|parent country|jurisdiction of the parent|yurisdiksi asal|yurisdiksi induk|negara induk|giurisdizione di origine|giurisdizione della capogruppo|Paese della capogruppo|juridiction d'origine|juridiction mère|pays parent|стране происхождения|стране материнской|юрисдикции материнской)";
 const indonesianRate =
-  "(?:in Indonesia|low Indonesian|low-tax jurisdictions|di Indonesia|tarif pajak efektif Indonesia|pajak rendah|effettiva indonesiana|bassa imposizione|en Indonésie|faible fiscalité|в Индонезии|низким налогообложением)";
+  "(?:in Indonesia|on an Indonesian tax holiday|low Indonesian|low-tax jurisdictions|di Indonesia|tarif pajak efektif Indonesia|pajak rendah|effettiva indonesiana|bassa imposizione|en Indonésie|faible fiscalité|в Индонезии|низким налогообложением)";
 const paidAbroad = (sentence: string) =>
   new RegExp(topUp, "iu").test(sentence) &&
   new RegExp(abroad, "iu").test(sentence) &&
@@ -61,8 +63,13 @@ const floorForAll =
   /(?:no longer (?:brings|lowers) the tax (?:on its Indonesian companies )?below|pays? (?:a minimum of|at least)|tidak lagi menurunkan pajak[^.]{0,40} di bawah|membayar minimum|non porta più[^.]{0,20} sotto|pagano almeno|paient au moins|платят не менее)[^.]{0,60}15\s?%/iu;
 const aboutTheMinimum =
   /(?:Pillar Two|GloBE|GMT|EUR 750|€750|750 (?:million|juta|milioni|млн)|minimum)/iu;
+// PMK 136/2024 art. 2: the group is in scope from EUR 750 million, the figure
+// included, so "above" leaves out the group that stands exactly on it.
+const aboveThreshold =
+  /(?<!(?:or|at least|atau|o|ou|или) )(?:above|exceed(?:s|ing)?|more than|over|>|di atas|melebihi|lebih dari|superior[ei] a|oltre|supérieure?s? à|plus de|dépass\p{L}*|свыше|более|превыша\p{L}*)\s*(?:\*\*)?(?:(?:EUR|€)\s?750(?!\d)|750[ .](?:million|juta|milion|млн|миллион)\p{L}*(?: d['’]| di | )?(?:EUR|€|eur|евро))/iu;
 const wrong = (sentence: string) =>
   stillToCome.test(sentence) ||
+  aboveThreshold.test(sentence) ||
   paidAbroad(sentence) ||
   (floorForAll.test(sentence) && aboutTheMinimum.test(sentence));
 
@@ -92,6 +99,14 @@ describe("Indonesia has its own minimum top-up tax since 2025", () => {
     "Indonesia belum memiliki pajak tambahan minimum domestik.",
     "В Индонезии пока нет внутреннего минимального дополнительного налога.",
     "For a multinational group above EUR 750 million a tax holiday no longer brings the tax below 15%.",
+    "Indonesia has yet to introduce a domestic minimum top-up tax.",
+    "L'Indonésie n'a toujours pas d'impôt complémentaire minimum national.",
+    "The top-up on an Indonesian tax holiday is a top-up tax paid to the treasury of the parent's country.",
+    "Multinational groups with global revenue exceeding EUR 750 million can owe a top-up tax.",
+    "Kelompok usaha dengan pendapatan di atas EUR 750 juta dapat dikenai pajak tambahan.",
+    "I gruppi con ricavi superiori a €750M possono dovere un'imposta integrativa.",
+    "Les groupes dont le chiffre d'affaires est supérieur à 750 millions d'euros sont concernés.",
+    "Группы с выручкой свыше 750 млн евро могут быть должны дополнительный налог.",
     "OECD Pillar Two: i gruppi multinazionali con ricavi superiori a €750M pagano almeno il 15%.",
   ])("catches: %s", (text) => {
     expect(wrong(text)).toBe(true);
@@ -104,6 +119,13 @@ describe("Indonesia has its own minimum top-up tax since 2025", () => {
     "Tidak ada pajak tambahan (pajak ini bersifat final)",
     "The group can owe a top-up tax, and Indonesia collects it first through its own domestic minimum top-up tax (PMK 136/2024).",
     "Un investitore che non ha ricavi sopra la soglia non paga la DMTT.",
+    "Where a country has no domestic minimum top-up tax, the parent's home country collects the difference.",
+    "A company whose revenue is below EUR 750 million does not pay the DMTT.",
+    "Perusahaan yang tidak memiliki tax holiday tetap dapat dikenai DMTT.",
+    "Perusahaan di Indonesia yang tidak memiliki tax holiday tetap dapat dikenai DMTT.",
+    "The rule covers groups whose revenue meets or exceeds EUR 750 million in two of the last four years.",
+    "La regola vale per i gruppi con ricavi pari o superiori a EUR 750 milioni.",
+    "Un groupe dont le chiffre d'affaires est égal ou supérieur à **750 millions d'euros** paie cet impôt.",
     "Profit that a tax holiday leaves below 15% can carry a top-up tax in Indonesia for a group of at least EUR 750 million.",
   ])("spares: %s", (text) => {
     expect(wrong(text)).toBe(false);

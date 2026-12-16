@@ -26,6 +26,11 @@ import pytest_asyncio
 from backend.services.crm.drive_poll_service import _register_polled_document
 
 _SCHEMA_SQL = """
+CREATE TABLE system_settings (
+    key VARCHAR(100) PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
 CREATE TABLE documents (
     id SERIAL PRIMARY KEY,
     client_id INTEGER NOT NULL,
@@ -221,3 +226,19 @@ async def test_pg_actual_visa_rotation_and_insert_are_one_transaction(pool: asyn
         await pool.fetchval("SELECT count(*) FROM documents WHERE file_id = 'zz-rejected-visa'")
         == 0
     )
+
+
+@pytest.mark.asyncio
+async def test_pg_a_failed_list_cleanup_leaves_no_registered_document(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file leaves the refused list in the transaction that registers it."""
+
+    async def boom(_conn: object, *, file_id: str) -> None:
+        raise asyncpg.PostgresConnectionError(f"synthetic, {file_id}")
+
+    # the globals of the function under test: other tests replace the module in sys.modules
+    monkeypatch.setitem(_register_polled_document.__globals__, "forget_forbidden_file", boom)
+    with pytest.raises(asyncpg.PostgresConnectionError):
+        await _call_register(pool, 7, "zz-file-cleanup")
+    assert await pool.fetchval("SELECT COUNT(*) FROM documents") == 0

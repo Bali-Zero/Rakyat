@@ -9,6 +9,7 @@ import pytest
 from backend.services.crm.drive_poll_forbidden import (
     FORBIDDEN_KEY,
     MAX_ENTRIES,
+    forget_forbidden_file,
     merge_forbidden,
     read_forbidden_files,
     record_forbidden_file,
@@ -65,6 +66,27 @@ def test_merge_same_file_twice_keeps_one_entry_and_updates_times_and_last_seen()
     assert entry["last_seen"] == T2
     assert entry["times"] == 2
     assert entry["reason"] == "insufficientFilePermissions"
+
+
+def test_merge_same_file_twice_takes_new_folder_and_client():
+    first = _merge([], "zz-file-1", T1, folder_id="zz-folder-old", client_id=42)
+    second = _merge(
+        first["files"],
+        "zz-file-1",
+        T2,
+        folder_id="zz-folder-new",
+        client_id=43,
+        dropped=first["dropped"],
+    )
+    assert second["dropped"] == 0
+    assert len(second["files"]) == 1
+    entry = second["files"][0]
+    assert entry["file_id"] == "zz-file-1"
+    assert entry["folder_id"] == "zz-folder-new"
+    assert entry["client_id"] == 43
+    assert entry["first_seen"] == T1
+    assert entry["last_seen"] == T2
+    assert entry["times"] == 2
 
 
 def test_merge_two_files_keeps_two_entries():
@@ -215,3 +237,135 @@ async def test_read_forbidden_files_wrong_shape_counts_as_empty(raw):
     conn = AsyncMock()
     conn.fetchval.return_value = raw
     assert await read_forbidden_files(conn) == {"files": [], "dropped": 0}
+
+
+@pytest.mark.asyncio
+async def test_forget_forbidden_file_removes_only_that_file_and_keeps_dropped():
+    events: list[str] = []
+    writes: list[str] = []
+    stored = json.dumps(
+        {
+            "files": [
+                {
+                    "file_id": "zz-file-1",
+                    "folder_id": "zz-folder",
+                    "client_id": 42,
+                    "reason": "forbidden",
+                    "first_seen": T1,
+                    "last_seen": T1,
+                    "times": 1,
+                },
+                {
+                    "file_id": "zz-file-2",
+                    "folder_id": "zz-folder",
+                    "client_id": 43,
+                    "reason": "forbidden",
+                    "first_seen": T1,
+                    "last_seen": T2,
+                    "times": 1,
+                },
+            ],
+            "dropped": 3,
+        }
+    )
+
+    async def fetchval(sql, *args):
+        assert args == (FORBIDDEN_KEY,)
+        events.append("fetchval_locked" if "FOR UPDATE" in sql else "fetchval_read")
+        return stored
+
+    async def execute(sql, *args):
+        assert "UPDATE system_settings SET value = $2" in sql
+        assert args[0] == FORBIDDEN_KEY
+        events.append("execute:UPDATE")
+        writes.append(args[1])
+
+    conn = AsyncMock()
+    conn.transaction = lambda: _Tx(events)
+    conn.fetchval.side_effect = fetchval
+    conn.execute.side_effect = execute
+
+    await forget_forbidden_file(conn, file_id="zz-file-1")
+
+    assert events == ["fetchval_read", "tx_enter", "fetchval_locked", "execute:UPDATE", "tx_exit"]
+    assert len(writes) == 1
+    state = json.loads(writes[0])
+    assert [e["file_id"] for e in state["files"]] == ["zz-file-2"]
+    assert state["dropped"] == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "stored",
+    [
+        None,
+        '{"files": [], "dropped": 0}',
+        json.dumps(
+            {
+                "files": [
+                    {
+                        "file_id": "zz-file-other",
+                        "folder_id": "zz-folder",
+                        "client_id": 42,
+                        "reason": "forbidden",
+                        "first_seen": T1,
+                        "last_seen": T1,
+                        "times": 1,
+                    }
+                ],
+                "dropped": 2,
+            }
+        ),
+    ],
+    ids=["missing", "empty", "other-file"],
+)
+async def test_forget_forbidden_file_absent_file_reads_without_lock_or_write(stored):
+    conn = AsyncMock()
+    conn.fetchval.return_value = stored
+
+    await forget_forbidden_file(conn, file_id="zz-file-1")
+
+    conn.fetchval.assert_awaited_once_with(
+        "SELECT value FROM system_settings WHERE key = $1", FORBIDDEN_KEY
+    )
+    conn.execute.assert_not_awaited()
+    conn.transaction.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_forget_forbidden_file_rechecks_under_lock_before_writing():
+    events: list[str] = []
+    reads = iter(
+        [
+            json.dumps(
+                {
+                    "files": [
+                        {
+                            "file_id": "zz-file-1",
+                            "folder_id": "zz-folder",
+                            "client_id": 42,
+                            "reason": "forbidden",
+                            "first_seen": T1,
+                            "last_seen": T1,
+                            "times": 1,
+                        }
+                    ],
+                    "dropped": 0,
+                }
+            ),
+            '{"files": [], "dropped": 1}',
+        ]
+    )
+
+    async def fetchval(sql, *args):
+        events.append("fetchval_locked" if "FOR UPDATE" in sql else "fetchval_read")
+        return next(reads)
+
+    conn = AsyncMock()
+    conn.transaction = lambda: _Tx(events)
+    conn.fetchval.side_effect = fetchval
+
+    await forget_forbidden_file(conn, file_id="zz-file-1")
+
+    assert events == ["fetchval_read", "tx_enter", "fetchval_locked", "tx_exit"]
+    conn.execute.assert_not_awaited()

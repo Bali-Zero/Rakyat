@@ -45,6 +45,8 @@ def merge_forbidden(
     updated = [dict(entry) for entry in entries]
     for entry in updated:
         if entry.get("file_id") == file_id:
+            entry["folder_id"] = folder_id
+            entry["client_id"] = client_id
             entry["last_seen"] = now_iso
             entry["reason"] = reason
             entry["times"] = int(entry.get("times") or 0) + 1
@@ -100,6 +102,27 @@ async def record_forbidden_file(
             "UPDATE system_settings SET value = $2, updated_at = NOW() WHERE key = $1",
             FORBIDDEN_KEY,
             json.dumps(state),
+        )
+
+
+async def forget_forbidden_file(conn: Any, *, file_id: str) -> None:
+    """Drop a refused file once it is registered; read first and lock only when present."""
+    current = await read_forbidden_files(conn)
+    if not any(entry.get("file_id") == file_id for entry in current["files"]):
+        return
+    async with conn.transaction():
+        raw = await conn.fetchval(
+            "SELECT value FROM system_settings WHERE key = $1 FOR UPDATE",
+            FORBIDDEN_KEY,
+        )
+        locked = _decode_state(raw)
+        remaining = [entry for entry in locked["files"] if entry.get("file_id") != file_id]
+        if len(remaining) == len(locked["files"]):
+            return
+        await conn.execute(
+            "UPDATE system_settings SET value = $2, updated_at = NOW() WHERE key = $1",
+            FORBIDDEN_KEY,
+            json.dumps({"files": remaining, "dropped": locked["dropped"]}),
         )
 
 
