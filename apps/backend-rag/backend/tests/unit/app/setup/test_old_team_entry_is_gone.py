@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -13,6 +14,7 @@ from backend.app.auth.public_endpoints import find_entry, is_public_path
 from backend.app.dependencies import get_database_pool
 from backend.app.setup.route_walk import iter_leaf_routes
 from backend.app.setup.router_registration import include_heavy_routers, include_light_routers
+from backend.services.security.brute_force import _reset_armed_state_for_tests
 
 OLD_PATH = "/api/auth/team/login"
 MAIN_PATH = "/api/auth/login"
@@ -69,7 +71,7 @@ def _user_row(**overrides: object) -> dict[str, object]:
         "id": 1,
         "email": SYNTHETIC_EMAIL,
         "name": "Synthetic User",
-        "password_hash": "hashed-pin",
+        "password_hash": "x",
         "role": "admin",
         "status": "active",
         "metadata": None,
@@ -175,3 +177,34 @@ def test_main_login_wrong_sign_in_sets_no_cookies_and_records_attempt(
     assert not response.cookies.get("nz_csrf_token")
     detector.record_failure.assert_awaited_once_with("testclient", SYNTHETIC_EMAIL)
     detector.clear_on_success.assert_not_awaited()
+
+
+def test_main_login_still_answers_when_the_attempt_counter_cannot_start(
+    client: TestClient, mock_db_pool, caplog: pytest.LogCaptureFixture
+) -> None:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=None)
+    audit_service, _detector, _redis_manager = _fakes()
+    _reset_armed_state_for_tests()
+
+    try:
+        with (
+            patch(
+                "backend.services.monitoring.audit_service.get_audit_service",
+                return_value=audit_service,
+            ),
+            patch(
+                "backend.core.redis_manager.RedisManager.get_instance",
+                side_effect=RuntimeError("synthetic: no counter"),
+            ),
+            caplog.at_level(logging.ERROR),
+        ):
+            answers = [
+                client.post(MAIN_PATH, json={"email": SYNTHETIC_EMAIL, "pin": "000000"}).status_code
+                for _ in range(7)
+            ]
+    finally:
+        _reset_armed_state_for_tests()
+
+    assert answers == [401] * 7
+    assert any("NOT ARMED" in record.getMessage() for record in caplog.records)
