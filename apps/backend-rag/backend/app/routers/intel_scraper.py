@@ -47,6 +47,7 @@ from backend.services.content_guards import (
     enforce_public_article,
 )
 from backend.services.cover_images import _cover_as_jpeg
+from backend.services.editorial_intake import IntakeConflict, intake_lock
 from backend.services.intel.intel_staging_service import assert_valid_item_id
 
 logger = get_logger(__name__)
@@ -437,6 +438,15 @@ async def submit_from_scraper(
     submission: ScraperSubmission,
     _api_key_verified=Depends(verify_internal_api_key),
 ) -> dict[str, Any]:
+    """Authenticated scraper entry; share the import deduplication lock."""
+    try:
+        with intake_lock(staging_service.base_staging_dir):
+            return await _submit_from_scraper_locked(submission)
+    except IntakeConflict as exc:
+        raise HTTPException(status_code=409, detail="intake_busy") from exc
+
+
+async def _submit_from_scraper_locked(submission: ScraperSubmission) -> dict[str, Any]:
     """
     Receive article from bali-intel-scraper and save to staging.
 
