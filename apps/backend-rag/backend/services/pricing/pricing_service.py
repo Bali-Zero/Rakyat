@@ -126,6 +126,8 @@ _KEY_KEPT_AFTER_RENAME = frozenset(
     {
         "ERP (Exit Re-entry Permit)",
         "NPWP Personal + Coretax Activation",
+        "Process IMTA & RPTKA Only (12 Months)",
+        "Process IMTA & RPTKA Only (6 Months or Less)",
         "compliance_takeover",
         "compliance_core_retainer_monthly",
         "compliance_employer_retainer_monthly",
