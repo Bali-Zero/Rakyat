@@ -126,17 +126,23 @@ def normalize_permit_title(text: str) -> str:
 
 _UPLOAD_INDEX = r"(?:(?:[a-e][0-9]{1,2}[a-z]?|f[14])(?:2[a-z][0-9]{0,2})?|b211[a-z]?)"
 _UPLOAD_MARKERS = (
-    ("kitap", r"(?:e ?)?k?itap|(?:electronic ?)?permanent ?stay ?permit|i[zj]in ?tinggal ?tetap"),
+    (
+        "kitap",
+        r"(?:e ?)?k?itap|(?:electronic ?)?permanent ?stay ?permit|(?:kartu ?)?i[zj]in ?tinggal ?tetap",
+    ),
     (
         "kitas",
-        r"(?:(?:working|investor) ?)?(?:e ?)?k?itas|(?:electronic ?)?limited ?stay ?permit|i[zj]in ?tinggal ?terbatas",
+        r"(?:(?:working|investor) ?)?(?:e ?)?k?itas|(?:electronic ?)?limited ?stay ?permit|(?:kartu ?)?i[zj]in ?tinggal ?terbatas",
     ),
     ("itk", r"(?:e ?)?itk|(?:electronic ?)?visit ?stay ?permit|i[zj]in ?tinggal ?kunjungan"),
     (
         "imk",
         r"(?:e ?)?(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|i[zj]in ?masuk ?kembali",
     ),
-    ("visa", r"(?:(?:e|electronic|tourist|telex) ?)?visa|(?:e ?)?voa|telex"),
+    (
+        "visa",
+        r"(?:(?:e|electronic|tourist|telex|family|investor|working|repatriation) ?)?visa|(?:e ?)?voa|telex",
+    ),
 )
 NEUTRAL_UPLOAD_TYPES = {
     "",

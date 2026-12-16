@@ -29,7 +29,7 @@ RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
     WITH patterns AS (
         SELECT lower(regexp_replace(normalize(coalesce(label,''),NFKC),'[ _‐‑‒–—−-]+',' ','g')) AS t,
             '(([a-e][0-9]{1,2}[a-z]?|f[14])(2[a-z][0-9]{0,2})?|b211[a-z]?)' AS idx,
-            '((working ?|investor ?)?(e ?)?(k?itas|k?itap|imk|merp|itk)|(electronic ?)?((permanent|visit|limited) ?)?stay ?permit|(multiple ?(exit ?)?)?re ?entry( ?permit)?|i[zj]in ?(tinggal ?(kunjungan|terbatas|tetap)|masuk ?kembali)|(e ?|electronic ?|tourist ?|telex ?)?visa|(e ?)?voa|telex)' AS family
+            '((working ?|investor ?)?(e ?)?(k?itas|k?itap|imk|merp|itk)|(electronic ?)?((permanent|visit|limited) ?)?stay ?permit|(multiple ?(exit ?)?)?re ?entry( ?permit)?|(kartu ?)?i[zj]in ?tinggal ?(terbatas|tetap)|i[zj]in ?(tinggal ?kunjungan|masuk ?kembali)|((e|electronic|tourist|telex|family|investor|working|repatriation) ?)?visa|(e ?)?voa|telex)' AS family
     )
     SELECT t ~ ((CASE WHEN filename THEN '(^|[^a-z])' ELSE '^' END) || family || '($|[^a-z]|' || idx || ')')
         OR t ~ ((CASE WHEN filename THEN '(^|[^a-z0-9])' ELSE '^' END) || idx || '($|[^a-z0-9]|' || family || ')')

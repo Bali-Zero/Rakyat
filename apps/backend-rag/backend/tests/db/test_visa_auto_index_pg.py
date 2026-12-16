@@ -129,6 +129,34 @@ async def test_intakes_enrol_without_ocr_status_and_keep_receipt(pool, kind):
         assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
 
 
+@pytest.mark.parametrize(
+    "label,kind,code",
+    [
+        ("Kartu Izin Tinggal Terbatas", "itas", "E28A"),
+        ("Kartu Ijin Tinggal Tetap", "itap", "E28A"),
+        ("Investor Visa Example", "itas", "E28D"),
+        ("Working Visa Researcher", "itas", "E29"),
+        ("Family Visa Example", "itas", "E31F"),
+        ("Repatriation Visa 2 Tahun", "itas", "E32C"),
+    ],
+)
+async def test_uncoded_upload_title_uses_the_index_from_the_document(pool, label, kind, code):
+    if code != "E28A":
+        await pool.execute("INSERT INTO visa_types VALUES ($1,$2)", code, label)
+    await pool.execute(
+        """INSERT INTO documents(id,client_id,document_type,document_category,file_id,file_name)
+       VALUES(3,42,$1,'other','file-third-03','paper.pdf')""",
+        label,
+    )
+    assert (
+        await pool.fetchval("SELECT status FROM crm_visa_ocr_jobs WHERE document_id=3") == "pending"
+    )
+    job = await jobs.claim(pool, 42, "file-third-03", 3)
+    fields = dict(STAY, permit_kind=kind, visa_type=code, visa_index=code)
+    assert await jobs.finish(pool, job, fields) == ("completed", True)
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") == code
+
+
 async def test_common_intake_labels_and_previous_folder(pool):
     await pool.execute("""INSERT INTO documents(id,client_id,document_category,document_type,file_id)
        SELECT i,42,'immigration',t,'synthetic-file-'||i FROM
