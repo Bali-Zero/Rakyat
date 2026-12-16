@@ -53,7 +53,9 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
   [
     "halal law art. 56",
     /halal|33\/2014|халял/iu,
-    new RegExp(`(?<!\\d)2 ${billion}`, "iu"),
+    // The new maximum for a company is also 2 billion, next to the 200 million
+    // of a person: only the old figure alone is guilty.
+    new RegExp(`^(?!.*200${amount}).*(?<!\\d)2 ${billion}`, "iu"),
   ],
   [
     "traffic law art. 281",
@@ -105,6 +107,7 @@ describe("penalties of other laws after Law 1/2026", () => {
     "BPJS contributions on a payroll of IDR 1 billion a month; failure to remit them is a criminal offence.",
     "A fine of up to Rp 1,000,000 (since UU 1/2026 there is no prison term)",
     "A halal production line with an investment of IDR 2 billion",
+    "Criminal penalties (up to 5 years in prison or a fine of up to IDR 200 million, up to IDR 2 billion for a company) for a halal business",
   ])("spares: %s", (line) => {
     expect(oldPenalty(line)).toEqual([]);
   });
