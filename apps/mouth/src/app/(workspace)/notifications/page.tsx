@@ -67,7 +67,7 @@ interface NotificationStats {
   top_clients: Array<{
     id: number;
     name: string;
-    email: string;
+    email: string | null;
     alert_count: number;
   }>;
 }
@@ -150,6 +150,22 @@ const STATUS_LABEL: Record<string, string> = {
   suppressed: "Cancelled",
 };
 
+// The reason the backend writes on an alert it holds back while the automatic
+// expiry e-mails to clients are switched off. It is copied from
+// backend/app/modules/notifications/service.py (EMAILS_OFF_REASON): keep the
+// two strings identical, the page compares them exactly.
+const EMAILS_OFF_REASON = "Client expiry emails are switched off";
+const HELD_LABEL = "Not sent: e-mails are off";
+
+function isHeldByEmailSwitch(alert: {
+  status: string;
+  error_message: string | null;
+}): boolean {
+  return (
+    alert.status === "suppressed" && alert.error_message === EMAILS_OFF_REASON
+  );
+}
+
 const STATUS_TONE: Record<string, string> = {
   sent: "text-[var(--state-success)] border-[var(--state-success)]",
   pending: "text-[var(--state-warning)] border-[var(--state-warning)]",
@@ -158,15 +174,17 @@ const STATUS_TONE: Record<string, string> = {
   failed: "text-[var(--tx-secondary)] border-[var(--line-control)]",
 };
 
-function StatusPill({ status }: { status: string }) {
-  const label = STATUS_LABEL[status] ?? status;
+function StatusPill({ status, held }: { status: string; held?: boolean }) {
+  const label = held ? HELD_LABEL : (STATUS_LABEL[status] ?? status);
   const tone =
     STATUS_TONE[status] ??
     "text-[var(--tx-secondary)] border-[var(--line-control)]";
   return (
     <span
       className={cn(
-        "inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[2px] border bg-transparent px-2.5",
+        // The held label is long: let it wrap inside its column (and on a
+        // phone) instead of pushing the row wider.
+        "inline-flex min-h-6 max-w-full items-center gap-1.5 rounded-[2px] border bg-transparent px-2.5 py-0.5 text-left leading-tight",
         "text-[10px] font-[650] uppercase tracking-[0.12em]",
         tone,
       )}
@@ -189,6 +207,10 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "pending", label: "Pending" },
   { value: "sent", label: "Sent" },
   { value: "failed", label: "Failed" },
+  // Every `suppressed` alert, the held ones and the cancelled ones: the filter
+  // works on the alerts already loaded (the page never asks the server), and
+  // each row keeps its own label.
+  { value: "suppressed", label: "Not sent" },
 ];
 
 const TYPE_FILTERS: Array<{ value: string; label: string }> = [
@@ -411,6 +433,8 @@ export default function NotificationsDashboardPage() {
     });
   };
 
+  const heldCount = alerts.filter(isHeldByEmailSwitch).length;
+
   const filteredAlerts = alerts.filter((alert) => {
     if (filterStatus && alert.status !== filterStatus) return false;
     if (filterType && alert.alert_type !== filterType) return false;
@@ -538,6 +562,13 @@ export default function NotificationsDashboardPage() {
         {statusCopy.sentence}
       </DeskNotice>
 
+      {heldCount > 0 && (
+        <DeskNotice tone="wait" role="status" className="mb-4">
+          Automatic expiry e-mails to clients are switched off. These alerts
+          were not sent.
+        </DeskNotice>
+      )}
+
       {stats && (
         <div className="mb-4 grid grid-cols-2 border-y border-[var(--bz-border)] md:grid-cols-4">
           <StatCell label="24h alerts" value={stats.total_alerts_24h} />
@@ -623,7 +654,7 @@ export default function NotificationsDashboardPage() {
           (scrollWidth 728, clientWidth 390) on a dev server. Same idiom and
           same reason as /review. */}
       <HairlineGrid
-        cols="minmax(170px,1.8fr) minmax(130px,1fr) 96px minmax(160px,1.3fr) 88px 44px"
+        cols="minmax(170px,1.8fr) minmax(130px,1fr) 150px minmax(130px,1.3fr) 88px 44px"
         className="max-md:[--cols:minmax(0,1fr)_44px]"
       >
         <HairlineHead>
@@ -738,7 +769,10 @@ export default function NotificationsDashboardPage() {
                           one copy of each value is in the accessibility tree
                           at any width. */}
                       <span className="mt-1 flex flex-wrap items-center gap-2 md:hidden">
-                        <StatusPill status={alert.status} />
+                        <StatusPill
+                          status={alert.status}
+                          held={isHeldByEmailSwitch(alert)}
+                        />
                         <span className="text-[11px] text-[var(--tx-secondary)]">
                           {humanizeType(alert.alert_type)}
                         </span>
@@ -766,7 +800,10 @@ export default function NotificationsDashboardPage() {
                       />
                     </span>
                     <span className="max-md:hidden">
-                      <StatusPill status={alert.status} />
+                      <StatusPill
+                        status={alert.status}
+                        held={isHeldByEmailSwitch(alert)}
+                      />
                     </span>
                     <span
                       className="truncate text-[12px] text-[var(--tx-pure)] max-md:hidden"
@@ -799,7 +836,9 @@ export default function NotificationsDashboardPage() {
                               that is not theirs. The WORD "Error" carries the
                               meaning; the colour only raises the voice. */}
                           <p className="mt-2 text-[11px] font-[650] uppercase tracking-[0.1em] text-[var(--state-warning)]">
-                            Error
+                            {/* A held alert did not fail: its text is the
+                                reason it was not sent. */}
+                            {alert.status === "suppressed" ? "Reason" : "Error"}
                           </p>
                           <p className="mt-1 text-[13px] text-[var(--state-warning)]">
                             {alert.error_message}
