@@ -118,3 +118,50 @@ def test_what_follows_the_footer_is_kept_and_the_label_is_the_one_of_the_map(too
     text = "# E33\n\nBody.\n\n" + _old_footer(fixer, "E33") + "\n\n## Later heading\n\nkept line\n"
     out = enrich.build_full_enriched_text(text, rule)
     assert "\n\n## Later heading\n\nkept line\n" in out and _footers(out) == _footers(text)
+
+
+# ---- the stay points fixer's validator ends the stay block where the rebuild ends it ------------------------------
+
+
+@pytest.fixture(scope="module")
+def stay_fixer():
+    return _load(ROOT / "scripts/fix_visa_oracle_stay_points.py", "_stay_points_order_probe")
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize(
+    "order", ["alias footer after the stay block", "alias footer before the stay block"]
+)
+def test_the_validator_accepts_an_alias_footer_next_to_the_stay_block(
+    tools, stay_fixer, code, order
+):
+    enrich, fixer = tools
+    rule, footer = enrich.RULES[code], _old_footer(fixer, code)
+    body, block = f"# {code}\n\nBody of the card.\n", enrich.build_stay_section(rule)
+    text = (
+        body + block + "\n\n" + footer
+        if order.endswith("after the stay block")
+        else body + "\n\n" + footer + "\n\n" + block
+    )
+    assert stay_fixer.foreign_block_lines(enrich, text, rule) == []
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_the_validator_still_refuses_a_line_it_did_not_write_before_or_after_the_footer(
+    tools, stay_fixer, code
+):
+    enrich, fixer = tools
+    rule, footer = enrich.RULES[code], _old_footer(fixer, code)
+    block = enrich.build_stay_section(rule)
+    base = f"# {code}\n\nBody.\n" + block.replace("\n\n", "\n\n- an invented claim\n", 1)
+    for text in (base, base + "\n\n" + footer):
+        assert "- an invented claim" in stay_fixer.foreign_block_lines(enrich, text, rule)
+    after = f"# {code}\n\nBody.\n" + block + "\n\n" + footer + "\n\n- a line after the footer\n"
+    assert (
+        stay_fixer.foreign_block_lines(enrich, after, rule) == []
+    )  # past the footer is not the stay block
+
+
+def test_the_validator_takes_its_block_end_from_the_rebuild_and_has_no_copy_of_it(stay_fixer):
+    source = (ROOT / "scripts/fix_visa_oracle_stay_points.py").read_text(encoding="utf-8")
+    assert "src._block_end(" in source and 'find("\\n---"' not in source

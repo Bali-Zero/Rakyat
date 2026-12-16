@@ -61,11 +61,12 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import httpx
 
@@ -74,6 +75,9 @@ import visa_oracle_keys as keys  # noqa: E402  the shared loader of the three ke
 
 COLLECTION = "visa_oracle"
 SCRIPT = "scripts/fix_visa_oracle_alias_footers.py"
+Say = Callable[
+    [str], None
+]  # out(...) / err(...): the printers main builds, both redacting the loaded keys
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMS = 1536  # FROZEN, as in add_visa_aliases.py
 PAGE = 100
@@ -171,6 +175,16 @@ def _code_of(payload: dict[str, Any]) -> str | None:
     return meta.get("code") if isinstance(meta, dict) else payload.get("code")
 
 
+# What the collection or a backup holds is printed only when it has the form of an id or of a visa code: a dry run
+# does not load every key, so a value that is neither could be one that the redaction does not know.
+ID_FORM = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9]{1,20}")
+CODE_FORM = re.compile(r"[A-Z][0-9]{1,2}[A-Z]?")
+
+
+def shown(value: Any, form: re.Pattern[str]) -> str:
+    return value if isinstance(value, str) and form.fullmatch(value) else "(not shown)"
+
+
 def plan_point(point: dict[str, Any]) -> Change | str | None:
     """None: no footer. "foreign": a footer of a code outside both maps. Change: to cure. Raises RefusedError."""
     pid, payload = str(point["id"]), point.get("payload") or {}
@@ -181,10 +195,9 @@ def plan_point(point: dict[str, Any]) -> Change | str | None:
     if not spans:
         return None
     code = _code_of(payload)
+    where = f"point {shown(pid, ID_FORM)} ({shown(code, CODE_FORM)})"
     if len(spans) > 1:
-        raise RefusedError(
-            f"point {pid} ({code}): {len(spans)} footer lines, expected one"
-        )
+        raise RefusedError(f"{where}: {len(spans)} footer lines, expected one")
     old_names, new_names = (
         OLD_VISA_ALIAS_MAP.get(code or ""),
         MAP.VISA_ALIAS_MAP.get(code or ""),
@@ -193,7 +206,7 @@ def plan_point(point: dict[str, Any]) -> Change | str | None:
         return "foreign"
     if new_names is None:
         raise RefusedError(
-            f"point {pid} ({code}): the old map names this code and the new map does not"
+            f"{where}: the old map names this code and the new map does not"
         )
     start, end = spans[0]
     line = text[start:end]
@@ -201,19 +214,19 @@ def plan_point(point: dict[str, Any]) -> Change | str | None:
     old_line = MAP.footer_line(old_names) if old_names else None
     if line != new_line and line != old_line:
         raise RefusedError(
-            f"point {pid} ({code}): the footer is not the one the old map writes: {line!r}"
+            f"{where}: the footer is not the one the old map writes (its text is not shown)"
         )
     field = payload.get("aliases")
     allowed = {new_joined, ", ".join(old_names) if old_names else new_joined}
     if "aliases" in payload and field not in allowed:
         raise RefusedError(
-            f"point {pid} ({code}): the aliases field is neither the old names nor the new ones"
+            f"{where}: the aliases field is neither the old names nor the new ones"
         )
     if line == new_line and (field is None or field == new_joined):
         return None  # nothing to do: a second run lands here
     problem = vector_problem(point.get("vector"))
     if problem:
-        raise RefusedError(f"point {pid} ({code}): {problem}")
+        raise RefusedError(f"{where}: {problem}")
     return Change(
         pid,
         code or "",
@@ -234,12 +247,18 @@ def plan(
     foreign: list[tuple[str, str]] = []
     with_footer = 0
     for p in points:
+        if not ID_FORM.fullmatch(str(p["id"])):
+            raise RefusedError(
+                "the collection holds an id that has not the form of one"
+            )
         got = plan_point(p)
         text = (p.get("payload") or {}).get("text")
         if isinstance(text, str) and footer_spans(text):
             with_footer += 1
         if got == "foreign":
-            foreign.append((str(p["id"]), str(_code_of(p["payload"]))))
+            foreign.append(
+                (shown(str(p["id"]), ID_FORM), shown(_code_of(p["payload"]), CODE_FORM))
+            )
         elif got is not None:
             changes.append(got)  # type: ignore[arg-type]
     return changes, foreign, with_footer
@@ -248,17 +267,32 @@ def plan(
 # ---- comparing points: what is the same, to the byte or to the tolerance ---------------------------------------
 
 
+class _Malformed:
+    """A vector that is not well formed: equal to nothing, itself included."""
+
+    def __eq__(self, other: object) -> bool:
+        return False
+
+    __hash__ = None  # type: ignore[assignment]
+
+
 def _canon(vec: Any) -> Any:
-    """A sparse vector as sorted [index, value] pairs (Qdrant keeps sparse vectors sorted by index)."""
-    if (
-        isinstance(vec, dict)
-        and isinstance(vec.get("indices"), list)
-        and isinstance(vec.get("values"), list)
+    """A sparse vector as sorted [index, value] pairs (Qdrant keeps them sorted by index).
+
+    One value per index, whole-number indices, no index twice: anything else is malformed and equals nothing.
+    """
+    if not (isinstance(vec, dict) and ("indices" in vec or "values" in vec)):
+        return vec
+    idx, val = vec.get("indices"), vec.get("values")
+    if not (isinstance(idx, list) and isinstance(val, list)) or len(idx) != len(val):
+        return _Malformed()
+    if len(set(map(repr, idx))) != len(idx) or not all(
+        isinstance(i, int) and not isinstance(i, bool) for i in idx
     ):
-        return [
-            [i, v] for i, v in sorted(zip(vec["indices"], vec["values"], strict=False))
-        ]
-    return vec
+        return _Malformed()
+    return [
+        [i, v] for i, v in sorted(zip(idx, val, strict=True), key=lambda pair: pair[0])
+    ]
 
 
 def _close(a: Any, b: Any) -> bool:
@@ -347,28 +381,75 @@ def upsert(client: httpx.Client, point: dict[str, Any]) -> None:
     r.raise_for_status()
 
 
-def write_backup(path: str, points: list[dict[str, Any]]) -> None:
+BACKUP_KEYS = {"collection", "points"}
+POINT_KEYS = {"id", "payload", "vector"}
+
+
+def backup_text(points: list[dict[str, Any]]) -> str:
+    """The exact text of a backup file: the only format this tool writes and reads back."""
+    return json.dumps({"collection": COLLECTION, "points": points}, ensure_ascii=False)
+
+
+def write_backup(path: str, text: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        json.dump({"collection": COLLECTION, "points": points}, fh)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
 
 
-def restore_from_backup(client: httpx.Client, path: str, apply: bool) -> int:
-    saved = json.loads(Path(path).read_text())["points"]
+def load_backup(path: str) -> list[dict[str, Any]]:
+    """The points of a backup this tool wrote: nothing else is accepted (RefusedError), before any request."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except ValueError:
+        raise RefusedError("the backup is not one this tool wrote") from None
+    points = data.get("points") if isinstance(data, dict) else None
+    ok = (
+        isinstance(data, dict)
+        and set(data) == BACKUP_KEYS
+        and data["collection"] == COLLECTION
+        and isinstance(points, list)
+        and points
+        and all(
+            isinstance(p, dict)
+            and set(p) == POINT_KEYS
+            and isinstance(p["id"], str)
+            and ID_FORM.fullmatch(p["id"])
+            and isinstance(p["payload"], dict)
+            and isinstance(p["vector"], dict)
+            and set(p["vector"]) <= set(VECTOR_NAMES)
+            for p in points
+        )
+        and len({p["id"] for p in points}) == len(points)
+    )
+    if not ok:
+        raise RefusedError("the backup is not one this tool wrote")
+    return points
+
+
+def restore_from_backup(
+    client: httpx.Client, saved: list[dict[str, Any]], apply: bool, out: Say, err: Say
+) -> int:
+    ids = [str(p["id"]) for p in saved]
+    held = {str(p["id"]) for p in fetch_full(client, ids)}
+    if gone := [
+        i for i in ids if i not in held
+    ]:  # an id edited by hand would create a point, not restore one
+        err(f"REFUSED: the backup names points the collection does not hold: {gone}")
+        return 3
     for p in saved:
-        print(f"restore {p['id']}: upsert payload and vectors")
+        out(f"restore {p['id']}: upsert payload and vectors")
         if apply:
             upsert(
                 client, {"id": p["id"], "vector": p["vector"], "payload": p["payload"]}
             )
     if not apply:
-        print(f"{len(saved)} point(s) would be restored (dry-run; add --apply)")
+        out(f"{len(saved)} point(s) would be restored (dry-run; add --apply)")
         return 0
     bad = compare(saved, fetch_full(client, [str(p["id"]) for p in saved]))
     if bad:
-        print(f"RESTORE VERIFY FAILED: {bad}", file=sys.stderr)
+        err(f"RESTORE VERIFY FAILED: {bad}")
         return 4
-    print(f"restored {len(saved)} point(s); re-read matches the backup exactly")
+    out(f"restored {len(saved)} point(s); re-read matches the backup exactly")
     return 0
 
 
@@ -423,9 +504,17 @@ def describe(c: Change) -> str:
 # ---- the run ---------------------------------------------------------------------------------------------------
 
 
-def apply_changes(client, changes, args, embed, sparse, err) -> int:
+def why(exc: BaseException) -> str:
+    """All that is ever said of an exception: its type, and the HTTP status number. Never its text."""
+    status = (
+        f" {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else ""
+    )
+    return f"{type(exc).__name__}{status}"
+
+
+def apply_changes(client, changes, args, embed, sparse, secrets, out, err) -> int:
     """Embed everything, check and save the backup, write point by point, then compare the whole of every point."""
-    restore_cmd = f"python3 {SCRIPT} --restore {args.backup} --apply"
+    restore_cmd = f"python3 {SCRIPT} --restore <the backup file> --apply"
     ids = [c.point_id for c in changes]
     try:
         sparse = sparse or default_sparse()
@@ -437,11 +526,18 @@ def apply_changes(client, changes, args, embed, sparse, err) -> int:
                 f"REFUSED before any write: the points read for the backup are not the planned ones: {bad}"
             )
             return 3
-        write_backup(args.backup, backup)
+        text = backup_text(backup)
+        leaked = keys.held_in(text, secrets.values())
+        if leaked:  # a backup is a file: no key goes into it
+            err(
+                f"REFUSED before any write: the points hold the value of {', '.join(leaked)}; no backup written"
+            )
+            return 3
+        write_backup(args.backup, text)
     except Exception as exc:
-        err(f"STOPPED before any write: {type(exc).__name__}: {exc}")
+        err(f"STOPPED before any write: {why(exc)}")
         return 5
-    print(f"backup written: {args.backup} ({len(changes)} point(s), mode 0600)")
+    out(f"backup written ({len(changes)} point(s), mode 0600)")
     saved = {str(p["id"]): p for p in backup}
     done: list[str] = []
     for point in built:
@@ -452,22 +548,23 @@ def apply_changes(client, changes, args, embed, sparse, err) -> int:
             )  # right before the write
             if changed:
                 err(
-                    f"STOPPED before writing {pid}: it changed since the backup {changed}; already written: {done or 'none'}\nRestore with: {restore_cmd}"
+                    f"STOPPED before writing {pid}: it changed since the backup {changed}; "
+                    f"already written: {done or 'none'}\nRestore with: {restore_cmd}"
                 )
                 return 5
             upsert(client, point)
         except Exception as exc:  # stop at the first error; the backup is complete
             err(
-                f"STOPPED at {pid}: {type(exc).__name__}: {exc}; already written: {done or 'none'}\nRestore with: {restore_cmd}"
+                f"STOPPED at {pid}: {why(exc)}; already written: {done or 'none'}\nRestore with: {restore_cmd}"
             )
             return 5
         done.append(pid)
-        print(f"applied upsert {pid}")
+        out(f"applied upsert {pid}")
     try:  # "written" is what the re-read shows, not what the calls claimed
         bad = compare(built, fetch_full(client, ids))
         left, _, _ = plan(scroll_all(client))
     except Exception as exc:
-        err(f"VERIFY STOPPED: {type(exc).__name__}: {exc}\nRestore with: {restore_cmd}")
+        err(f"VERIFY STOPPED: {why(exc)}\nRestore with: {restore_cmd}")
         return 4
     if bad or left:
         err(
@@ -475,18 +572,23 @@ def apply_changes(client, changes, args, embed, sparse, err) -> int:
             f"what was written ({len(done)} calls made): {bad}; {len(left)} change(s) still pending\nRestore with: {restore_cmd}"
         )
         return 4
-    print(
+    out(
         f"verified: {len(built)} point(s) written, payload and vectors re-read whole, 0 pending changes"
     )
     return 0
 
 
-def run(client, args, embed, sparse, err) -> int:
+def run(client, args, embed, sparse, secrets, out, err) -> int:
     if args.restore:
         try:
-            return restore_from_backup(client, args.restore, args.apply)
+            return restore_from_backup(
+                client, load_backup(args.restore), args.apply, out, err
+            )
+        except RefusedError as exc:
+            err(f"REFUSED: {exc}")
+            return 3
         except Exception as exc:
-            err(f"RESTORE STOPPED: {type(exc).__name__}: {exc}")
+            err(f"RESTORE STOPPED: {why(exc)}")
             return 5
     try:
         changes, foreign, with_footer = plan(scroll_all(client))
@@ -494,10 +596,10 @@ def run(client, args, embed, sparse, err) -> int:
         err(f"REFUSED: {exc}")
         return 3
     for c in changes:
-        print(describe(c))
+        out(describe(c))
     for pid, code in foreign:
-        print(f"left alone: id={pid} code={code} (footer of a code outside both maps)")
-    print(
+        out(f"left alone: id={pid} code={code} (footer of a code outside both maps)")
+    out(
         f"{len(changes)} point(s) to change; {with_footer} point(s) with a footer; "
         f"{len(foreign)} left alone ({'APPLY' if args.apply else 'dry-run'})"
     )
@@ -508,7 +610,26 @@ def run(client, args, embed, sparse, err) -> int:
             f"REFUSED: the plan is {len(changes)} point(s), --expect said {args.expect}"
         )
         return 3
-    return apply_changes(client, changes, args, embed, sparse, err) if changes else 0
+    return (
+        apply_changes(client, changes, args, embed, sparse, secrets, out, err)
+        if changes
+        else 0
+    )
+
+
+class _Parser(argparse.ArgumentParser):
+    """An argument error says one fixed line: what was typed (a key pasted by mistake, say) is never echoed."""
+
+    def error(self, message: str) -> NoReturn:
+        emit("REFUSED: arguments not valid, see --help", error=True)
+        raise SystemExit(2)
+
+
+def emit(
+    message: str, secrets: Iterable[keys.Secret] = (), error: bool = False
+) -> None:
+    """The ONE place the tool prints: the message goes out with every loaded key redacted."""
+    print(keys.redact(message, secrets), file=sys.stderr if error else sys.stdout)
 
 
 def main(
@@ -519,7 +640,21 @@ def main(
     sparse: Callable[[str], dict[str, Any]] | None = None,
     env_path: Path | None = None,
 ) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    """Exit codes: 0 done, 2 refused arguments or keys, 3 refused plan or backup, 4 verification failed, 5 stopped."""
+    try:
+        return _main(argv, client_factory, env, embed, sparse, env_path)
+    except SystemExit:
+        raise  # argparse: its own code
+    except KeyboardInterrupt:
+        emit("STOPPED: KeyboardInterrupt", error=True)
+        return 130
+    except BaseException as exc:  # no traceback ever leaves
+        emit(f"STOPPED: {type(exc).__name__}", error=True)
+        return 5
+
+
+def _main(argv, client_factory, env, embed, sparse, env_path) -> int:
+    ap = _Parser(description=__doc__.split("\n")[0], allow_abbrev=False)
     ap.add_argument(
         "--apply",
         action="store_true",
@@ -541,10 +676,7 @@ def main(
     )
     args = ap.parse_args(argv)
     if args.apply and not args.restore and (not args.backup or args.expect is None):
-        print(
-            "REFUSED: --apply requires --backup <path> and --expect <N>",
-            file=sys.stderr,
-        )
+        emit("REFUSED: --apply requires --backup <path> and --expect <N>", error=True)
         return 2
 
     # The two Qdrant keys always; the embedding key only for a real --apply. env given = a test: no file unless env_path.
@@ -558,18 +690,15 @@ def main(
     )
     secrets = keys.load_keys(wanted, environ=env, env_path=path)
 
-    def err(message: str) -> None:
-        print(
-            keys.redact(message, secrets.values()), file=sys.stderr
-        )  # no value ever leaves
+    def out(message: str) -> None:
+        emit(message, secrets.values())
 
-    if any(
-        s.is_set() and s.reveal() in f"{args.backup}{args.restore}"
-        for s in secrets.values()
-    ):
-        err(
-            "REFUSED: the path of the backup holds the value of a key"
-        )  # it would be printed and be a file name
+    def err(message: str) -> None:
+        emit(message, secrets.values(), error=True)
+
+    # Nothing typed is echoed, but a backup path is also a file name on disk: it must not hold a loaded key.
+    if keys.held_in(f"{args.backup}\n{args.restore}", secrets.values()):
+        err("REFUSED: the path of the backup holds the value of a key")
         return 2
     lacking = keys.missing(secrets)
     if {"QDRANT_URL", "QDRANT_API_KEY"} & set(lacking):
@@ -590,9 +719,9 @@ def main(
         with factory(url, key) as client:
             if embed is None and "OPENAI_API_KEY" in secrets:
                 embed = default_embed(secrets["OPENAI_API_KEY"].reveal())
-            return run(client, args, embed, sparse, err)
-    except Exception as exc:  # whatever else goes wrong: one redacted line, never a traceback with a URL in it
-        err(f"STOPPED: {type(exc).__name__}: {exc}")
+            return run(client, args, embed, sparse, secrets, out, err)
+    except Exception as exc:  # whatever else goes wrong: its type, never its text
+        err(f"STOPPED: {why(exc)}")
         return 5
 
 

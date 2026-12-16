@@ -150,3 +150,66 @@ def test_redact_removes_every_value_from_a_text_and_leaves_missing_ones_alone(vk
     assert out == "GET <QDRANT_URL>/x with <QDRANT_API_KEY> and <OPENAI_API_KEY>; nothing else"
     gone = vk.load_keys(["QDRANT_URL"], environ={}, env_path=None)
     assert vk.redact("text", gone.values()) == "text"
+
+
+# rule C: the NAME is matched first; the value of another name is never cut out, never held on its own
+
+
+def test_the_value_of_a_name_that_is_not_wanted_is_never_held_in_a_variable(vk, tmp_path):
+    canary = _made_up("never-cut-out")
+    path = tmp_path / ".env"
+    path.write_text(
+        f"DATABASE_URL={canary}\nexport JWT_SECRET_KEY = '{canary}'\nQDRANT_URL_EXTRA={canary}\nQDRANT_URL=ok\n"
+        f"# QDRANT_API_KEY={canary}\n{canary}\n"
+    )
+    seen = []
+
+    def tracer(frame, event, arg):
+        if frame.f_code.co_filename == str(KEYS_PATH):
+            for name, val in frame.f_locals.items():
+                if isinstance(val, str) and val.strip(" '\"") == canary:
+                    seen.append(name)
+        return tracer
+
+    sys.settrace(tracer)
+    try:
+        got = vk.load_keys(["QDRANT_URL", "QDRANT_API_KEY"], environ={}, env_path=path)
+    finally:
+        sys.settrace(None)
+    assert seen == [] and got["QDRANT_URL"].reveal() == "ok" and not got["QDRANT_API_KEY"].is_set()
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("QDRANT_URL=a", "a"),
+        ("  export QDRANT_URL = 'a'", "a"),
+        ('QDRANT_URL="a=b"', "a=b"),
+        ("QDRANT_URL_OLD=a", None),
+        ("QDRANT_URLS=a", None),
+        ("#QDRANT_URL=a", None),
+        ("XQDRANT_URL=a", None),
+        ("QDRANT_URL", None),
+        ("QDRANT_URL a=b", None),
+    ],
+)
+def test_a_line_belongs_to_a_name_only_by_the_start_of_the_line(vk, tmp_path, line, expected):
+    path = tmp_path / ".env"
+    path.write_text(line + "\r\n")  # CRLF too
+    got = vk.load_keys(["QDRANT_URL"], environ={}, env_path=path)["QDRANT_URL"]
+    assert (got.reveal() if got.is_set() else None) == expected
+
+
+def test_held_in_finds_a_value_in_its_plain_and_json_escaped_forms(vk):
+    s = vk.Secret("QDRANT_API_KEY", 'a"b\\c-ключ')
+    import json as _json
+
+    for text in (
+        'a"b\\c-ключ',
+        _json.dumps('a"b\\c-ключ'),
+        _json.dumps('a"b\\c-ключ', ensure_ascii=False),
+    ):
+        assert vk.held_in(text, [s]) == ["QDRANT_API_KEY"]
+    assert (
+        vk.held_in("nothing", [s]) == [] and vk.held_in("x", [vk.Secret("QDRANT_URL", None)]) == []
+    )

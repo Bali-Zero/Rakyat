@@ -304,8 +304,8 @@ def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
     if heading is None:
         return []
     rest = text.split(heading, 1)[1]
-    ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
-    old = (heading + (rest[: min(ends)] if ends else rest)).splitlines()
+    end = src._block_end(rest, 1)  # the block end replace_stay_block uses: heading, "---" or the alias footer
+    old = (heading + (rest if end is None else rest[:end])).splitlines()
     mine = set(src.build_stay_section(rule).splitlines())
     labels = _labels(src)
     return [

@@ -514,7 +514,11 @@ def test_a_wrong_embedding_size_stops_before_any_write_and_before_the_backup(fx,
     fake = FakeQdrant()
     code, _, err = _apply(fx, fake, capsys, tmp_path, emb=Embedder(dims=3))
     assert (
-        code == 5 and "dims" in err and fake.writes() == [] and not (tmp_path / "bk.json").exists()
+        code == 5
+        and "RuntimeError" in err
+        and "dims" not in err
+        and fake.writes() == []
+        and not (tmp_path / "bk.json").exists()
     )
 
 
@@ -808,7 +812,7 @@ def test_an_http_error_is_printed_without_the_url_or_any_key(fx, capsys):
     env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
     code = fx.main([], client_factory=_failing_client(), env=env)
     out, err = capsys.readouterr()
-    assert code == 5 and "HTTPStatusError" in err and "<QDRANT_URL>" in err
+    assert code == 5 and "HTTPStatusError 500" in err
     assert URL not in out + err and SECRET not in out + err
 
 
@@ -824,7 +828,7 @@ def test_an_error_from_the_embedding_step_that_quotes_the_key_is_redacted(fx, ca
         capsys,
         emb=_Raises(embed),
     )
-    assert code == 5 and "<OPENAI_API_KEY>" in err and OAI not in out + err and URL not in out + err
+    assert code == 5 and "RuntimeError" in err and OAI not in out + err and URL not in out + err
     assert fake.writes() == [] and not (tmp_path / "bk.json").exists()
 
 
@@ -880,3 +884,301 @@ def test_after_a_whole_run_no_value_is_in_the_output_the_backup_or_the_restore_c
     assert code == 5
     seen = out + err + (tmp_path / "bk.json").read_text()
     assert not [v for v in (SECRET, OAI, URL) if v in seen]
+
+
+# ---- round 3: nothing typed or loaded is echoed; no key in a file; whole-vector rules; restore format ---------------
+
+FIXED_ARGS_LINE = "REFUSED: arguments not valid, see --help\n"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--expect", SECRET],
+        [f"--expect={OAI}"],
+        ["--bogus", OAI],
+        [f"--bogus={SECRET}"],
+        ["--app", SECRET],  # an abbreviation of --apply is not accepted
+        ["--exp", "3"],
+        ["--backup"],
+        [SECRET],
+        ["--apply=" + OAI],
+    ],
+)
+def test_an_argument_error_says_one_fixed_line_whatever_was_typed(fx, capsys, argv):
+    with pytest.raises(SystemExit) as stop:
+        fx.main(argv, env={"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET, "OPENAI_API_KEY": OAI})
+    got = capsys.readouterr()
+    assert stop.value.code == 2 and got.err == FIXED_ARGS_LINE and got.out == ""
+
+
+def test_the_help_still_works_and_keeps_its_own_exit_code(fx, capsys):
+    with pytest.raises(SystemExit) as stop:
+        fx.main(["--help"], env={})
+    assert stop.value.code == 0 and "--restore" in capsys.readouterr().out
+
+
+def test_the_restore_command_and_every_line_name_no_path(fx, capsys, tmp_path):
+    fake = FakeQdrant(fail_write_of=_ids(2)[0])
+    code, out, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 5 and "--restore <the backup file> --apply" in err
+    assert "bk.json" not in out + err and str(tmp_path) not in out + err
+
+
+@pytest.mark.parametrize("flag", ["--restore", "--backup"])
+def test_a_path_with_a_key_that_is_not_loaded_is_never_echoed_in_a_file_error(
+    fx, capsys, tmp_path, flag
+):
+    argv = [flag, str(tmp_path / OAI / "none.json")] + (["--apply"] if flag == "--restore" else [])
+    code, out, err = _run(
+        fx, FakeQdrant(), argv, capsys, env={"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
+    )
+    assert OAI not in out + err and str(tmp_path) not in out + err
+    assert code in (0, 5) and ("FileNotFoundError" in err if flag == "--restore" else True)
+
+
+def test_a_file_error_names_only_its_type(fx, capsys, tmp_path):
+    (tmp_path / "dir.json").mkdir()
+    code, out, err = _run(fx, FakeQdrant(), ["--restore", str(tmp_path / "dir.json")], capsys)
+    assert code == 5 and err == "RESTORE STOPPED: IsADirectoryError\n"
+
+
+class _Boom(Embedder):
+    def __init__(self, exc):
+        super().__init__()
+        self.exc = exc
+
+    def sparse(self, text):
+        raise self.exc
+
+
+@pytest.mark.parametrize(
+    "exc", [ZeroDivisionError(OAI), KeyError(SECRET), httpx.ConnectError(f"{URL} {SECRET}")]
+)
+def test_an_exception_inside_the_vector_builders_names_only_its_type(fx, capsys, tmp_path, exc):
+    emb = _Boom(exc)
+    code, out, err = _apply(fx, FakeQdrant(), capsys, tmp_path, emb=emb)
+    assert code == 5 and type(exc).__name__ in err
+    assert not [v for v in (OAI, SECRET, URL) if v in out + err]
+
+
+def test_an_http_status_error_says_its_number_and_nothing_of_its_text(fx, capsys):
+    env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
+    assert fx.main([], client_factory=_failing_client(403), env=env) == 5
+    assert capsys.readouterr().err == "STOPPED: HTTPStatusError 403\n"
+
+
+class _Weird(BaseException):  # not an Exception: only a catch of BaseException stops it
+    pass
+
+
+def test_nothing_escapes_main_as_a_traceback_and_an_interrupt_keeps_its_code(fx, capsys):
+    env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
+
+    def interrupted(u, k):
+        raise KeyboardInterrupt
+
+    def exploding(u, k):
+        raise _Weird(SECRET)
+
+    assert fx.main([], client_factory=interrupted, env=env) == 130
+    assert fx.main([], client_factory=exploding, env=env) == 5
+    got = capsys.readouterr()
+    assert SECRET not in got.out + got.err and "Traceback" not in got.err
+
+
+def test_what_the_points_hold_is_redacted_on_stdout_and_stderr_too(fx, capsys):
+    foreign = _point(2, "X" + SECRET, "n")  # a code outside both maps: listed on stdout
+    bad = _point(1, "C1", "whatever " + OAI)  # a footer the tool refuses: quoted on stderr
+    code, out, err = _run(fx, FakeQdrant([foreign]), [], capsys)
+    assert code == 0 and "left alone" in out and SECRET not in out and "code=(not shown)" in out
+    code, out, err = _run(
+        fx, FakeQdrant([bad]), ["--apply", "--expect", "0", "--backup", "x"], capsys
+    )
+    assert code == 3 and OAI not in out + err and "its text is not shown" in err
+
+
+@pytest.mark.parametrize("where", ["code", "footer", "id", "two footers", "aliases"])
+def test_a_dry_run_shows_no_served_value_that_is_not_an_id_or_a_visa_code(fx, capsys, where):
+    """A dry run does not load the OpenAI key, so the redaction cannot know it: what is served is not printed."""
+    point = _point(1, "C1", OLD["C1"])
+    if where == "code":
+        point = _point(1, OAI, "n")
+    elif where == "footer":
+        point["payload"]["text"] = _text("C1", OAI)
+    elif where == "id":
+        point["id"] = OAI
+    elif where == "two footers":
+        point = _point(1, OAI, "n")
+        point["payload"]["text"] += f"\n{_footer('n')}\n"
+    else:
+        point["payload"]["aliases"] = OAI
+    only_qdrant = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
+    code, out, err = _run(fx, FakeQdrant([point]), [], capsys, env=only_qdrant)
+    assert code in (0, 3) and OAI not in out + err
+
+
+def test_a_backup_whose_id_has_not_the_form_of_an_id_is_refused_unread(fx, capsys, tmp_path):
+    saved = _point(1, "C1", OLD["C1"])
+    path = tmp_path / "bk.json"
+    point = {"id": OAI, "payload": saved["payload"], "vector": saved["vector"]}
+    path.write_text(fx.backup_text([point]), encoding="utf-8")
+    fake = FakeQdrant([saved])
+    code, out, err = _run(fx, fake, ["--restore", str(path)], capsys)
+    assert code == 3 and OAI not in out + err and "not one this tool wrote" in err
+    assert fake.writes() == []
+
+
+@pytest.mark.parametrize("held", [OAI, SECRET, URL, "ключ-" + OAI])
+def test_a_point_that_holds_a_loaded_key_refuses_the_run_and_no_file_is_made(
+    fx, capsys, tmp_path, held
+):
+    fake = FakeQdrant()
+    fake.by_code("B1")["payload"]["metadata"]["note"] = f'see "{held}" here'
+    env = {
+        "QDRANT_URL": URL,
+        "QDRANT_API_KEY": SECRET,
+        "OPENAI_API_KEY": OAI if held != "ключ-" + OAI else "ключ-" + OAI,
+    }
+    code, out, err = _run(
+        fx,
+        fake,
+        ["--expect", "3", "--backup", str(tmp_path / "bk.json"), "--apply"],
+        capsys,
+        env=env,
+    )
+    assert code == 3 and "no backup written" in err and fake.writes() == []
+    assert not (tmp_path / "bk.json").exists() and not [
+        v for v in (OAI, SECRET, URL) if v in out + err
+    ]
+
+
+# rule D: vectors are equal only when they are the same size, the same indices, and values within the tolerance
+
+
+def _sparse(indices, values):
+    return {"dense": [0.1, 0.2], "bm25": {"indices": indices, "values": values}}
+
+
+@pytest.mark.parametrize(
+    ("got", "part"),
+    [
+        (_sparse([7, 9], [0.5, 0.5, 0.1]), "vector bm25"),  # one extra value
+        (_sparse([7, 9, 11], [0.5, 0.5]), "vector bm25"),  # one extra index
+        (_sparse([7, 9, 11], [0.5, 0.5, 0.1]), "vector bm25"),  # one more of both
+        (_sparse([7, 10], [0.5, 0.5]), "vector bm25"),  # one index changed, alone
+        (_sparse([7, 9], [0.5, 0.6]), "vector bm25"),  # one value changed, alone
+        (_sparse([7, 7], [0.5, 0.5]), "vector bm25"),  # an index twice
+        (_sparse([7.0, 9], [0.5, 0.5]), "vector bm25"),  # an index that is not a whole number
+        (
+            {"dense": [0.1], "bm25": {"indices": [7, 9], "values": [0.5, 0.5]}},
+            "vector dense",
+        ),  # shorter dense
+        (
+            {"dense": [0.1, 0.2, 0.3], "bm25": {"indices": [7, 9], "values": [0.5, 0.5]}},
+            "vector dense",
+        ),
+    ],
+)
+def test_a_vector_that_differs_in_size_index_or_value_is_a_difference(fx, got, part):
+    want = {"id": "a", "payload": {}, "vector": _sparse([7, 9], [0.5, 0.5])}
+    assert fx.point_diff(want, {"id": "a", "payload": {}, "vector": got}) == [part]
+
+
+def test_the_same_vectors_in_another_order_or_within_the_tolerance_are_equal(fx):
+    want = {"id": "a", "payload": {}, "vector": _sparse([7, 9], [0.5, 0.5])}
+    got = {"id": "a", "payload": {}, "vector": _sparse([9, 7], [0.5, 0.5 + fx.FLOAT_TOL / 10])}
+    assert fx.point_diff(want, got) == []
+
+
+def test_a_malformed_vector_equals_nothing_not_even_itself(fx):
+    bad = {"id": "a", "payload": {}, "vector": _sparse([7, 7], [0.5, 0.5])}
+    assert fx.point_diff(bad, copy.deepcopy(bad)) == ["vector bm25"]
+
+
+def test_no_zip_of_the_tool_is_loose():
+    src = FIXER_PATH.read_text(encoding="utf-8")
+    assert "strict=False" not in src and src.count("zip(") == src.count("strict=True")
+
+
+def test_an_extra_sparse_value_after_the_write_fails_the_verify(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    fake.after_write = lambda f, p: (
+        p["vector"]["bm25"]["values"].append(0.1) if p["id"] == _ids(2)[0] else None
+    )
+    code, out, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 4 and "verified" not in out and f"{_ids(2)[0]}: vector bm25" in err
+
+
+# rule E: only a backup this tool wrote is restored, and it is judged before any request
+
+
+def _backup_of(fx, fake, capsys, tmp_path):
+    assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+    return json.loads((tmp_path / "bk.json").read_text())
+
+
+def _edited(doc, how):
+    doc = copy.deepcopy(doc)
+    how(doc)
+    return doc
+
+
+BAD_BACKUPS = {
+    "another collection": lambda d: d.update(collection="visa_other"),
+    "no collection": lambda d: d.pop("collection"),
+    "an extra top key": lambda d: d.update(extra=1),
+    "points not a list": lambda d: d.update(points={"a": 1}),
+    "no points": lambda d: d.update(points=[]),
+    "a point without a vector": lambda d: d["points"][0].pop("vector"),
+    "a point with an extra field": lambda d: d["points"][0].update(extra=1),
+    "a vector named image": lambda d: d["points"][0]["vector"].update(image=[1.0]),
+    "an unnamed vector": lambda d: d["points"][0].update(vector=[0.1]),
+    "a payload that is a list": lambda d: d["points"][0].update(payload=[]),
+    "an id twice": lambda d: d["points"][1].update(id=d["points"][0]["id"]),
+    "an id that is a number": lambda d: d["points"][0].update(id=7),
+}
+
+
+@pytest.mark.parametrize("what", sorted(BAD_BACKUPS))
+def test_a_backup_of_another_shape_is_refused_before_any_read_or_write(fx, capsys, tmp_path, what):
+    doc = _backup_of(fx, FakeQdrant(), capsys, tmp_path)
+    bad = tmp_path / "edited.json"
+    bad.write_text(json.dumps(_edited(doc, BAD_BACKUPS[what])))
+    fake = FakeQdrant()
+    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply"], capsys)
+    assert code == 3 and "the backup is not one this tool wrote" in err
+    assert fake.log == [] and out == ""
+
+
+@pytest.mark.parametrize("raw", [b"not json", b"[]", b'"x"', b"\xff\xfe", b"{"])
+def test_a_file_that_is_not_a_json_backup_is_refused_before_any_request(fx, capsys, tmp_path, raw):
+    bad = tmp_path / "junk.json"
+    bad.write_bytes(raw)
+    fake = FakeQdrant()
+    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply"], capsys)
+    assert code == 3 and fake.log == []
+
+
+def test_a_backup_edited_by_hand_that_keeps_the_format_is_restored_as_it_says(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    doc = _backup_of(fx, fake, capsys, tmp_path)
+    doc["points"][0]["payload"]["metadata"]["keep"] = "by hand"
+    edited = tmp_path / "hand.json"
+    edited.write_text(json.dumps(doc))
+    code, out, err = _run(fx, fake, ["--restore", str(edited), "--apply"], capsys)
+    assert code == 0 and fake.by_id(1)["payload"]["metadata"]["keep"] == "by hand"
+
+
+def test_a_backup_that_names_a_point_the_collection_does_not_hold_restores_nothing(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    doc = _backup_of(fx, fake, capsys, tmp_path)
+    doc["points"][1]["id"] = "00000000-0000-0000-0000-0000000000ff"  # an id edited by hand
+    edited = tmp_path / "hand.json"
+    edited.write_text(json.dumps(doc))
+    writes = len(fake.writes())
+    for extra in ([], ["--apply"]):
+        code, out, err = _run(fx, fake, ["--restore", str(edited), *extra], capsys)
+        assert code == 3 and "0000000000ff" in err and len(fake.writes()) == writes
