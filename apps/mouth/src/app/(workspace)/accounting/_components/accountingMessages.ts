@@ -61,7 +61,7 @@ export const LINK_NOTE =
 export const LINK_STARTS_NOTE =
   "Links this transfer to the payment already recorded on the invoice. The invoice is then fully paid, so the case waiting for it starts. You can undo the link from Done today; the case stays started.";
 export const LINK_WAITS_NOTE =
-  "Links this transfer to the payment already recorded on the invoice. The case waiting for it keeps waiting: to start it, choose Yes, which sends the emails. You can undo the link from Done today.";
+  "Links this transfer to the payment already recorded on the invoice. The case keeps waiting. Choose Yes to start it and send emails now. Accounting can start it later from its page without emailing anyone. You can undo the link from Done today.";
 
 /** After an Undo: a linked, ignored or set-aside transfer taken back to the inbox says TRANSFER_REOPENED; any refused Undo, a confirmation's included, is titled UNDO_FAILED. */
 export const TRANSFER_REOPENED = "Transfer reopened";
@@ -78,14 +78,12 @@ export const NO_EMAIL_NOTE = "No email will be sent.";
  * payment starts on Yes, an old one on No): Yes starts the case; No, a payment confirmed without
  * emails (the request carries `historical`), moves no case (reconcile_service `starts`). The CRM refuses on_process by hand (practice_state_machine
  * `require_editable_status`), so Yes, the way to start it with this click, is said before it;
- * the case keeps waiting. What starts it afterwards: Undo the confirmation from Done today, then
- * confirm again and choose Yes; or a later transfer linked to the same invoice that would start it,
- * which asks the same question first. The case owner cannot start it by hand. Said in her words: the case starts or keeps waiting, never the name of a stage of the
- * case board.
+ * the case keeps waiting. Accounting can then start a fully settled case on the case page
+ * without changing any receipt or sending any email. Ordinary edits remain locked.
  */
 export const CASE_STARTS_NOTE = "A case waiting for this payment starts.";
 export const CASE_STAYS_NOTE =
-  "A case waiting for this payment keeps waiting: to start it, choose Yes, which sends the emails.";
+  "The case keeps waiting. Choose Yes to start it and send emails now. Accounting can start a fully settled case later from its page without emailing anyone.";
 
 export const oldPaymentEmailQuestion = (day: string) =>
   `This payment arrived on ${day}. Send the 'payment received' emails?`;

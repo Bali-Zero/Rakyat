@@ -141,6 +141,19 @@ def _start_by_link(**over) -> str:
 
 
 @pytest.mark.asyncio
+async def test_paid_start_without_link_never_sends_even_if_receipt_was_undone_since(listener):
+    listener._on_payment_received = AsyncMock()
+    listener._fetch_start = AsyncMock(return_value=({"payment_status": "unpaid"}, {"id": 1}))
+    with patch(
+        "backend.services.crm.practice_status_listener.linked_with_emails",
+        AsyncMock(return_value=False),
+    ):
+        await listener._handle_notification(_start_by_link())
+    listener._on_payment_received.assert_not_awaited()
+    listener._process_svc.trigger_on_process_start.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_a_start_by_a_link_answered_yes_sends_the_payment_emails_then_the_start(listener):
     """Owner 2026-12-06: the link's start (paid -> paid) sends the emails a confirmation's would."""
     calls: list[str] = []
