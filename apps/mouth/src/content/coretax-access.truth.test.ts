@@ -56,7 +56,7 @@ const viaOldPortal =
 const opensOldPortal =
   /DJP Online\**:\s*(?:open|go|log|click|buka|masuk|klik|apri|accedi|clicca|ouvr|connect|clique|откро|войд|нажм)/iu;
 const before2025 =
-  /20(?:1\d|2[0-4])|(?<!\p{L})(?:old|lama|vecchi\p{L}*|ancien\p{L}*|стар\p{L}*|legacy|already|sudah|già|replac\p{L}*|menggantikan|digantikan|sostitui\p{L}*|rempla\p{L}*|замен\p{L}*|no longer|tidak lagi|non più|previous\p{L}*|sebelumnya|precedent\p{L}*|used to|had|pernah|avevi|aviez|было?)(?!\p{L})/iu;
+  /(?<![\p{L}\p{N}])20(?:1\d|2[0-4])(?!\d)|(?<!\p{L})(?:old|lama|vecchi\p{L}*|ancien\p{L}*|стар\p{L}*|legacy|already|sudah|già|replac\p{L}*|menggantikan|digantikan|sostitui\p{L}*|rempla\p{L}*|замен\p{L}*|no longer|tidak lagi|non più|previous\p{L}*|sebelumnya|precedent\p{L}*|used to|had|pernah|avevi|aviez|было?)(?!\p{L})/iu;
 // The page that compares the two portals, and the news about the return of 2024.
 const aboutTheOldPortal =
   /coretax-vs-djp-online-what-changed|indonesia-extends-2024-annual-tax-return/u;
