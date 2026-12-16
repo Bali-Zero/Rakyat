@@ -210,6 +210,9 @@ async def record_birth_date(
     return result
 
 
+# The effective review of a client is the latest (created_at, id) over the member set of the
+# survivor (the subject plus every row merged into it), as record_review (related_link_reviews.py,
+# _MEMBERS_SQL / _EFFECTIVE_SQL) and _REVIEWS_SQL (related_registry_read.py) define it.
 async def confirmed_passport_relations(conn, client_id, passport, birth_date):
     """Verified registry relationships backed by a passport-page date."""
     return await conn.fetch(
@@ -218,7 +221,9 @@ async def confirmed_passport_relations(conn, client_id, passport, birth_date):
                FROM related_subjects s JOIN related_subject_identifiers i ON i.subject_id=s.id
                JOIN related_subject_birth_dates b ON b.subject_id=s.id
                JOIN LATERAL (SELECT relation,decision FROM related_subject_link_reviews
-                   WHERE subject_id=s.id AND client_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1) r ON true
+                   WHERE client_id=$1
+                     AND subject_id IN (SELECT m.id FROM related_subjects m WHERE m.id=s.id OR m.merged_into=s.id)
+                   ORDER BY created_at DESC,id DESC LIMIT 1) r ON true
                WHERE s.kind='person' AND s.merged_into IS NULL AND i.id_type='passport'
                    AND i.id_norm=$2 AND b.birth_date=$3 AND b.document_kind='passport_data_page'
                    AND r.decision='confirmed' ORDER BY s.id,r.relation,s.display_name""",
