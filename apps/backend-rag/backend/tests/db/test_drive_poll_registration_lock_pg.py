@@ -41,6 +41,7 @@ CREATE TABLE documents (
     status TEXT,
     storage_type TEXT,
     ocr_status TEXT,
+    expiry_date DATE,
     subfolder TEXT,
     content_hash TEXT,
     client_visible BOOLEAN,

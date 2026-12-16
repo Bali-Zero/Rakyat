@@ -1001,7 +1001,7 @@ describe("ImmigrationTab — precise permit label (kita.balizero.com owner repor
     expect(screen.queryByText("visa")).not.toBeInTheDocument();
   });
 
-  it("GUILT: falls back to the raw document_type when the backend found no evidence for a family (never invents one)", () => {
+  it("flags a generic visa for review when no index was found", () => {
     const futureDate = new Date(Date.now() + 60 * 86400000)
       .toISOString()
       .slice(0, 10);
@@ -1015,7 +1015,7 @@ describe("ImmigrationTab — precise permit label (kita.balizero.com owner repor
       },
     ]);
 
-    expect(screen.getByText("visa")).toBeInTheDocument();
+    expect(screen.getByText("Visa index needs review")).toBeInTheDocument();
   });
 
   it("shows the permit number and sponsor when the backend extracted them, and omits them when absent", () => {
@@ -1961,7 +1961,7 @@ it("keeps the preceding entry visa in Visa history after the visit permit arrive
   );
   const previous = Array.from(
     grid!.querySelector('[role="row"]')!.nextElementSibling!.children,
-  ).find((row) => row.textContent?.includes("evisa"));
+  ).find((row) => row.textContent?.includes("e-Visa · Index needs review"));
   expect(previous?.textContent).toContain("2026-01-01");
   expect(previous).not.toHaveAttribute("data-current", "true");
   const current = grid?.querySelector('[data-current="true"]');

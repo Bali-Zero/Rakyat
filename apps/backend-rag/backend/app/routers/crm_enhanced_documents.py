@@ -412,8 +412,8 @@ async def register_archive_document(
                 INSERT INTO documents (
                     client_id, document_type, document_category, file_name, file_id,
                     google_drive_file_url, notes, status, storage_type, uploaded_by,
-                    client_visible
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', 'google_drive', $8, $9)
+                    client_visible, ocr_status
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', 'google_drive', $8, $9, 'skipped')
                 RETURNING id
                 """,
                 client_id,
@@ -1702,8 +1702,9 @@ async def upload_document_base64(
                         )
 
                 if data.subfolder_hint == "Actual Visa" and not deduplicated_doc_in_tx:
-                    # Same transaction as the INSERT: the previous current visa of this
-                    # client and family member goes to Previous Visa, or nothing does.
+                    # An upload may be an IMK or an entry grant. Keep unexpired
+                    # stays and reads in flight on file until there is evidence.
+                    # Only rotate eligible older files in this transaction.
                     demoted_visas = list(
                         await conn.fetch(
                             """UPDATE documents SET subfolder = 'Previous Visa', updated_at = NOW()
@@ -1711,6 +1712,9 @@ async def upload_document_base64(
                                  AND (is_archived IS NOT TRUE) AND deleted_at IS NULL
                                  AND family_member_id IS NOT DISTINCT FROM $2
                                  AND id <> $3
+                                 AND (expiry_date IS NULL OR
+                                      expiry_date < (now() AT TIME ZONE 'Asia/Makassar')::date)
+                                 AND coalesce(ocr_status, '') NOT IN ('pending','processing','review')
                                RETURNING id, file_id""",
                             client_id,
                             data.family_member_id,

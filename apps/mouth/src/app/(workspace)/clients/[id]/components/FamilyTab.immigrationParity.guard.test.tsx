@@ -135,7 +135,7 @@ describe("FamilyTab — immigration parity with the main client", () => {
     // file-group label in the actions cell).
     expect(row.queryByText("visa")).not.toBeInTheDocument();
     expect(
-      row.getByText("Document on file — upload to extract data via OCR"),
+      row.getByText("Document on file — check the visa index"),
     ).toBeInTheDocument();
   });
 

@@ -549,9 +549,23 @@ export interface ClientDocument {
   /** The `2B14`-style stay-permit sub-index, when the OCR text fused one
    * onto the visa index (e.g. "E33G2C12"). Display-only, safe to ignore. */
   permit_stay_index?: string;
+  ocr_status?: string | null;
+  subfolder?: string | null;
+  permit_kind?: "itk" | "itas" | "itap" | "evisa" | "imk";
+  permit_tracked?: boolean;
+  /** Same dated file as before recent-read recovery. Never evidence for a new upload. */
+  permit_preexisting_expiry?: boolean;
+  permit_supporting?: boolean;
+  permit_reading?: boolean;
+  permit_delayed?: boolean;
+  permit_address?: string;
+  /** Last day to use the entry visa, independent of a stay's expiry. */
+  entry_deadline?: string;
   permit_number?: string;
   /** Multiple re-entry expiry printed on the verified ITAS itself. */
   multiple_reentry_expiry?: string | null;
+  /** Secondary date read from a matched ITAS. */
+  reentry_expiry_date?: string;
   permit_sponsor?: string;
   /**
    * Fiscal year of a tax filing (`spt`, `spt_personal`). Optional: the Tax tab

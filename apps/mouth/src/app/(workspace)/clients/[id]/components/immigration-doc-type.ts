@@ -54,11 +54,25 @@ export { isItkDocument } from "./pickCurrentVisa";
 export function isImmigrationDocument(
   doc: Pick<
     ClientDocument,
-    "document_type" | "document_category" | "permit_family" | "permit_label"
+    | "document_type"
+    | "document_category"
+    | "permit_family"
+    | "permit_label"
+    | "permit_kind"
+    | "permit_reading"
+    | "permit_tracked"
+    | "permit_supporting"
   >,
 ): boolean {
-  if (doc.document_type?.toLowerCase().includes("passport")) return false;
+  if (doc.permit_supporting || /passport|paspor/i.test(doc.document_type ?? ""))
+    return false;
   return (
+    Boolean(
+      doc.permit_family ||
+      doc.permit_kind ||
+      doc.permit_tracked ||
+      doc.permit_reading,
+    ) ||
     doc.document_category === "immigration" ||
     isImmigrationDocType(doc.document_type) ||
     isStayPermitType(doc.document_type) ||

@@ -238,7 +238,8 @@ class TestInferDocumentType:
         assert _infer_document_type("KITAS_2026.pdf", "01_Immigration") == "kitas"
 
     def test_kitap(self) -> None:
-        assert _infer_document_type("KITAP_permanent.pdf", "01_Immigration") == "kitas"
+        assert _infer_document_type("KITAP_permanent.pdf", "01_Immigration") == "kitap"
+        assert _infer_document_type("ITAP_renewed.pdf", "01_Immigration") == "kitap"
 
     def test_visa(self) -> None:
         assert _infer_document_type("visa_approval.pdf", "01_Immigration") == "visa"
@@ -247,7 +248,8 @@ class TestInferDocumentType:
         assert _infer_document_type("e-visa_confirmation.pdf", "01_Immigration") == "visa"
 
     def test_voa(self) -> None:
-        assert _infer_document_type("VOA_receipt.pdf", "01_Immigration") == "visa"
+        assert _infer_document_type("VOA_entry.pdf", "01_Immigration") == "visa"
+        assert _infer_document_type("VOA_receipt.pdf", "01_Immigration") == "other"
 
     def test_imk(self) -> None:
         assert _infer_document_type("IMK_notification.pdf", "01_Immigration") == "imk"

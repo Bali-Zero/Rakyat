@@ -38,6 +38,7 @@ from backend.services.crm.drive_poll_ownership import (
 )
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
 from backend.services.crm.drive_taxonomy import canonical_folders
+from backend.services.crm.permit_label import non_permit_attachment, permit_upload_bucket
 from backend.services.crm_guardian.summary_queue import (
     enqueue_client,
     enqueue_clients_for_company_folder,
@@ -882,12 +883,17 @@ async def _register_polled_document(
         if await conn.fetchval("SELECT id FROM documents WHERE file_id = $1", file_id):
             return None
         if subfolder_value == "Actual Visa":
+            # Match staff uploads. A newly arrived file has not yet proved
+            # that an existing stay is over.
             old_actual = await conn.fetchrow(
                 """SELECT id FROM documents
                            WHERE client_id = $1 AND subfolder = 'Actual Visa'
                              AND (is_archived IS NOT TRUE) AND deleted_at IS NULL
                              AND family_member_id IS NULL
-                           ORDER BY created_at DESC LIMIT 1""",
+                             AND (expiry_date IS NULL OR
+                                  expiry_date < (now() AT TIME ZONE 'Asia/Makassar')::date)
+                             AND coalesce(ocr_status, '') NOT IN ('pending','processing','review')
+                           ORDER BY created_at DESC LIMIT 1 FOR UPDATE""",
                 client_id,
             )
             if old_actual:
@@ -929,14 +935,8 @@ def _infer_document_type(filename: str, folder_name: str) -> str:
     # Keyword-based detection (priority order)
     if "passport" in fn or "paspor" in fn:
         return "passport"
-    if any(kw in fn for kw in ["kitas", "kitap", "itas"]):
-        return "kitas"
-    if any(kw in fn for kw in ["visa", "voa", "b211", "evisa", "e-visa"]):
-        return "visa"
-    if "imk" in fn or "reentry" in fn:
-        return "imk"
-    if "itk" in fn:
-        return "itk"
+    if bucket := permit_upload_bucket(filename, filename=True):
+        return bucket
     if "akta" in fn:
         return "akta"
     if "nib" in fn or "berusaha" in fn or "oss" in fn:
@@ -949,6 +949,9 @@ def _infer_document_type(filename: str, folder_name: str) -> str:
         return "lkpm"
     if "profile perseroan" in fn or "company profile" in fn:
         return "profile_perseroan"
+
+    if non_permit_attachment(filename):
+        return "other"
 
     # Fallback by folder (supports nested: "02_company/akta" → "akta")
     profile, immigration, company_tax, archive = canonical_folders("individual")

@@ -124,6 +124,88 @@ def normalize_permit_title(text: str) -> str:
     return re.sub(r"\bijin\b", "izin", plain)
 
 
+_UPLOAD_INDEX = r"(?:(?:[a-e][0-9]{1,2}[a-z]?|f[14])(?:2[a-z][0-9]{0,2})?|b211[a-z]?)"
+_UPLOAD_MARKERS = (
+    (
+        "kitap",
+        r"(?:e ?)?k?itap|(?:electronic ?)?permanent ?stay ?permit|(?:kartu ?)?i[zj]in ?tinggal ?tetap",
+    ),
+    (
+        "kitas",
+        r"(?:(?:working|investor) ?)?(?:e ?)?k?itas|(?:electronic ?)?limited ?stay ?permit|(?:kartu ?)?i[zj]in ?tinggal ?terbatas",
+    ),
+    ("itk", r"(?:e ?)?itk|(?:electronic ?)?visit ?stay ?permit|i[zj]in ?tinggal ?kunjungan"),
+    (
+        "imk",
+        r"(?:e ?)?(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|i[zj]in ?masuk ?kembali",
+    ),
+    (
+        "visa",
+        r"(?:(?:e|electronic|tourist|telex|family|investor|working|repatriation) ?)?visa|(?:e ?)?voa|telex",
+    ),
+)
+NEUTRAL_UPLOAD_TYPES = {
+    "",
+    "other",
+    "misc document",
+    "document",
+    "unknown",
+    "misc",
+    "uncategorized",
+    "profile document",
+    "family document",
+}
+
+
+# Filenames can mention an index as a paper size, attachment or invoice line.
+# Keep this veto aligned with crm_visa_ocr_other_file in migration 498.
+_OTHER_FILE = re.compile(
+    r"receipt|invoice|payment|application|request|sponsor|letter|pembayaran|tagihan|"
+    r"kuitansi|kwitansi|permohonan|(^|[^a-z])(npwp|nib|akta|oss|berusaha|spt|lkpm|pph|"
+    r"ppn|pajak|bpjs|ktp|id card|imta|rptka|sktt|tax id|bukti (potong|bayar)|"
+    r"company profile|profil(e)? (pt|perseroan|perusahaan)|kemenkumham|menkumham|"
+    r"deed|surat|billing)([^a-z]|$)"
+)
+
+
+def non_permit_attachment(value: str | None) -> bool:
+    """A document-specific tax, company, receipt or letter marker outweighs a bare code."""
+    text = normalize_permit_title(value or "")
+    # Some catalogue Investor Visa titles describe company establishment.
+    if re.search(r"(^|[^a-z])(pendirian|perubahan)([^a-z]|$)", text) and not re.search(
+        r"(^|[^a-z])investor ?visa([^a-z]|$)", text
+    ):
+        return True
+    # Retain the legacy explicitly labelled ITK_work_permit card.
+    return bool(_OTHER_FILE.search(text)) or (
+        "work permit" in text
+        and not re.search(r"(^|[^a-z])(e ?)?(itk|k?itas|k?itap)([^a-z]|$)", text)
+    )
+
+
+def permit_upload_bucket(value: str | None, *, filename: bool = False) -> str | None:
+    """Route known uploads only. Neither a path nor its guessed bucket can supply an index."""
+    text = normalize_permit_title(value or "").strip()
+    if non_permit_attachment(text) or (filename and re.search("passport|paspor", text)):
+        return None
+    if text == "immigration document" or re.match(r"^stay ?permit(?=$|[^a-z]|[a-f][0-9])", text):
+        return "visa"
+    start = r"(?<![a-z])" if filename else "^"
+    signals = {
+        bucket
+        for bucket, pattern in _UPLOAD_MARKERS
+        if re.search(rf"{start}(?:{pattern})(?=[^a-z]|$|{_UPLOAD_INDEX})", text)
+    }
+    if signals:
+        return next(iter(signals)) if len(signals) == 1 else "visa"
+    left = r"(?<![a-z0-9])" if filename else "^"
+    if re.search(
+        rf"{left}{_UPLOAD_INDEX}(?=[^a-z0-9]|$|(?:e ?)?(?:k?itas|k?itap|itk|imk|merp|visa))", text
+    ):
+        return "visa"
+    return None
+
+
 def _is_kitap(t: str) -> bool:
     return (
         "kitap" in t
@@ -366,10 +448,7 @@ def resolve_permit_label(
     typed_upload = bool(
         kind
         and (
-            not dt_norm
-            or declared_permit_kind(dt_norm) is not None
-            or dt_norm in {"voa", "evoa", "e-voa"}
-            or re.match(r"^(?:stay[ _-]permit|[a-e][0-9]{1,2}[a-z]?|f[14])(?:$|[ _-])", dt_norm)
+            normalize_permit_title(dt_norm) in NEUTRAL_UPLOAD_TYPES or permit_upload_bucket(dt_norm)
         )
     )
     is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES or typed_upload

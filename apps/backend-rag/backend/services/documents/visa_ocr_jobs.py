@@ -180,7 +180,9 @@ async def _has_newer_stay(
 ) -> bool:
     # The client row remains locked throughout both decisions.
     rows = await conn.fetch(
-        """SELECT d.document_type, d.ocr_extracted_data->'raw_response'->>'permit_kind' AS kind,
+        """SELECT d.document_type,d.document_category,d.file_name,
+           CASE WHEN crm_visa_ocr_candidate(d) THEN 'visa' END AS routing_hint,
+           d.ocr_extracted_data->'raw_response'->>'permit_kind' AS kind,
            d.ocr_extracted_data->'raw_response'->>'visa_type' AS title,
            d.ocr_extracted_data->>'visa_type' AS prior_title,
            d.ocr_extracted_data->>'permit_kind' AS prior_kind,
