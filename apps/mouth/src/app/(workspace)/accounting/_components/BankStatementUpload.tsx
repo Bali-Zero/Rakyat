@@ -37,6 +37,10 @@ function readable(report: BankStatementPreview) {
     : report.balance_check.ok === true;
 }
 
+function alreadyStored(report: BankStatementPreview) {
+  return readable(report) && report.stored?.rows === report.row_count && !report.balances_to_verify;
+}
+
 const baliDate = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Makassar", ...options });
 const calendar = baliDate({
@@ -165,7 +169,7 @@ export function BankStatementUpload({
     try {
       const res = await accountingApi.previewBankStatement(chosen);
       setChosen(chosen, res);
-      if (readable(res) && res.stored?.rows === res.row_count) {
+      if (alreadyStored(res)) {
         setPhase("done");
         onRecognised?.(res.company === null ? null : res.company?.key);
       } else {
@@ -211,9 +215,8 @@ export function BankStatementUpload({
   // A backend one release behind sends none of company, stored and gaps: the card then says
   // nothing about them rather than something false.
   const storedRows = report?.stored?.rows ?? 0;
-  const allStored =
-    report &&
-    (outcome ? outcome.nothing_new : valid && storedRows === report.row_count);
+  const allStored = report && (outcome ? outcome.nothing_new : alreadyStored(report));
+  const evidenceOnly = !!report?.balances_to_verify && storedRows === report.row_count;
   const history = outcome ?? report;
   const gaps = history?.gaps ?? [];
   const panel = phase !== "idle" || message || report || outcome;
@@ -379,6 +382,13 @@ export function BankStatementUpload({
                   {storedRows} already in Kita.
                 </p>
               )}
+              {!!report.balances_to_verify && valid && !outcome && (
+                <p className="text-sm">
+                  This full statement can verify {report.balances_to_verify}{" "}
+                  {report.balances_to_verify === 1 ? "missing balance" : "missing balances"}.
+                  {evidenceOnly && " No new transactions will be added."}
+                </p>
+              )}
               {report.partial && valid && !allStored && !outcome && (
                 <label className="flex items-start gap-2 text-sm">
                   <input
@@ -404,8 +414,9 @@ export function BankStatementUpload({
                     {phase === "importing" && (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                     )}
-                    Import {report.row_count - storedRows}{" "}
-                    {storedRows > 0 ? "new transactions" : "transactions"}
+                    {evidenceOnly
+                      ? "Save full statement"
+                      : `Import ${report.row_count - storedRows} ${storedRows > 0 ? "new transactions" : "transactions"}`}
                   </Button>
                 </div>
               )}
@@ -427,7 +438,14 @@ export function BankStatementUpload({
               </Button>
             </div>
           )}
-          {outcome && !allStored && (
+          {outcome && !allStored && !!outcome.balances_verified && (
+            <p className="text-sm" role="status">
+              Full statement saved. {outcome.balances_verified}{" "}
+              {outcome.balances_verified === 1 ? "balance" : "balances"} verified.
+              {outcome.rows_inserted === 0 && " No new transactions added."}
+            </p>
+          )}
+          {outcome && !allStored && outcome.rows_inserted > 0 && (
             <p className="text-sm" role="status">
               {outcome.rows_inserted} transactions added
               {outcome.company === undefined

@@ -508,6 +508,8 @@ type StatementCompany = { key: string; name: string } | null;
 type StatementGap = { after: string; before: string };
 
 export interface BankStatementPreview extends StatementReport {
+  /** Stored CSV movements whose balances this full statement can verify. */
+  balances_to_verify?: number;
   company?: StatementCompany;
   history_segments?: number | null;
   stored: {
@@ -519,6 +521,7 @@ export interface BankStatementPreview extends StatementReport {
 }
 
 export interface BankStatementImportOutcome {
+  balances_verified?: number;
   company?: StatementCompany;
   gaps: StatementGap[];
   statement_id: number | null;

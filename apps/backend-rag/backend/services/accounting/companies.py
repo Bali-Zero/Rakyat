@@ -106,7 +106,10 @@ async def load_companies(
         f"""
         SELECT bs.account_number, bs.account_name, {through} AS through,
                COUNT(*) AS statements,
-               BOOL_OR({partial}) AS has_partial_export
+               BOOL_OR({partial} AND EXISTS (
+                   SELECT 1 FROM bank_transactions t
+                   WHERE t.statement_id = bs.id AND t.balance IS NULL
+               )) AS has_partial_export
         FROM bank_statements bs
         {overlap}
         GROUP BY bs.account_number, bs.account_name

@@ -439,6 +439,7 @@ async def import_bank_statement(
             "statement_id": result.statement_id,
             "rows_inserted": result.rows_inserted,
             "rows_duplicate": result.rows_duplicate,
+            **({"balances_verified": result.balances_verified} if result.balances_verified else {}),
             "history_segments": result.history_segments,
             "nothing_new": result.nothing_new,
             "company": result.company,

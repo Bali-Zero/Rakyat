@@ -5,6 +5,7 @@ from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import asyncpg
+import httpx
 import pytest
 
 from backend.services.accounting import bank_import_service
@@ -14,7 +15,7 @@ from backend.services.accounting.bank_pdf_readers import (
     parse_bni_pages,
 )
 from backend.services.invoicing import entities
-from backend.tests.fixtures.bank_pdf_builder import bni_page
+from backend.tests.fixtures.bank_pdf_builder import bni_page, words_to_pdf
 from backend.tests.services.test_accounting_bank_import import (
     ADMIN,
     OUTSIDER,
@@ -146,8 +147,8 @@ def _csv(*lines):
     return parse_and_preview_statement(csv_bytes(*lines))[0]
 
 
-def _pdf():
-    page = bni_page(
+def _pdf_page():
+    return bni_page(
         [
             ("03/02/2026", "08.00.00", "000102", "Fee", "17.50", "D", "982.50"),
             ("03/02/2026", "14.23.19", "000101", "Receipt", "1,234.56", "C", "2,217.06"),
@@ -157,7 +158,39 @@ def _pdf():
         total_debit="17.50",
         total_credit="1,234.56",
     )
-    return parse_bni_pages([page])
+
+
+def _pdf():
+    return parse_bni_pages([_pdf_page()])
+
+
+async def test_http_csv_then_full_pdf_saves_evidence_and_reports_replay(scratch):
+    conn, name = scratch
+    csv = {"file": ("rows.csv", csv_bytes(A, B), "text/csv")}
+    pdf = {"file": ("full.pdf", words_to_pdf([_pdf_page()]), "application/pdf")}
+    async with asyncpg.create_pool(_dsn(), database=name, min_size=1, max_size=1) as pool:
+        app = _app((pool, None), ADMIN).app
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert (await client.post(URL_IMPORT, files=csv)).status_code == 422
+            preview = (await client.post(URL_PREVIEW, files=csv)).json()
+            assert preview["partial"] and preview["stored"]["rows"] == 0
+            assert await _counts(conn) == (0, 0)
+            result = await client.post(URL_IMPORT, files=csv, data={"confirmed_account": ACCOUNT})
+            assert result.json()["import"]["rows_inserted"] == 2
+            full = (await client.post(URL_PREVIEW, files=pdf)).json()
+            assert full["stored"]["rows"] == full["balances_to_verify"] == 2
+            assert full["balance_check"]["ok"] is True
+            saved = (await client.post(URL_IMPORT, files=pdf)).json()["import"]
+            assert saved["rows_inserted"] == 0 and saved["balances_verified"] == 2
+            assert not saved["nothing_new"]
+            for files in (csv, pdf):
+                seen = (await client.post(URL_PREVIEW, files=files)).json()
+                assert seen["stored"]["rows"] == 2 and not seen.get("balances_to_verify")
+            replay = (await client.post(URL_IMPORT, files=pdf)).json()["import"]
+            assert replay["nothing_new"] and replay["rows_duplicate"] == 2
+    assert await _counts(conn) == (2, 2)
 
 
 async def test_filtered_exports_preserve_ties_retries_and_original_source(scratch):
@@ -206,6 +239,80 @@ async def test_partial_and_full_overlap_in_both_orders(scratch, pdf_first):
     assert (await _import(conn, _csv(A, B))).nothing_new
     assert (await _counts(conn))[1] == 2
     assert await conn.fetchval("SELECT id FROM bank_transactions WHERE credit > 0") == original_id
+
+
+async def test_all_movements_stored_pdf_can_verify_balances_once(scratch):
+    from backend.services.accounting.companies import load_companies
+
+    conn, name = scratch
+    await _import(conn, _csv(A, B))
+    await conn.execute("UPDATE bank_transactions SET reconciled_status = 'ignored' WHERE debit > 0")
+    original = """
+        SELECT id, statement_id, debit, credit, txn_date, description, raw_row, reconciled_status,
+               matched_invoice_id, matched_practice_id FROM bank_transactions ORDER BY id
+    """
+    before = await conn.fetch(original)
+    preview = await bank_import_service.preview_history(conn, _pdf())
+    assert preview["stored"]["rows"] == preview["balances_to_verify"] == 2
+    assert await _counts(conn) == (1, 2)
+    assert not await conn.fetchval("SELECT count(balance) FROM bank_transactions")
+
+    other = await asyncpg.connect(_dsn(), database=name)
+    try:
+        results = await asyncio.gather(*(_import(c, _pdf(), "proof.pdf") for c in (conn, other)))
+    finally:
+        await other.close()
+    saved, replay = sorted(results, key=lambda r: r.nothing_new)
+    assert (saved.rows_inserted, saved.rows_duplicate, saved.balances_verified) == (0, 2, 2)
+    assert saved.statement_id is not None and not saved.nothing_new
+    assert replay.nothing_new and replay.balances_verified == 0
+    assert await conn.fetch(original) == before
+    assert await conn.fetchval(
+        "SELECT source_format = 'pdf' AND balance_check_ok AND rows_inserted = 0 "
+        "AND rows_duplicate = 2 AND txn_count = 2 FROM bank_statements WHERE id=$1",
+        saved.statement_id,
+    )
+    balances = await conn.fetch(
+        "SELECT balance, running_balance_idr FROM bank_transactions ORDER BY posted_at"
+    )
+    assert [tuple(r) for r in balances] == [(Decimal("982.50"), 983), (Decimal("2217.06"), 2217)]
+    assert not (await load_companies(conn))[0].get("has_partial_export")
+    assert (await load_companies(conn, complete_statements_only=True))[0]["data_through"] == "2026-02-03"
+    again = await bank_import_service.preview_history(conn, _pdf())
+    assert again["stored"]["rows"] == 2 and not again.get("balances_to_verify")
+    assert (await _import(conn, _pdf())).nothing_new
+    assert (await _import(conn, _csv(A, B))).nothing_new
+    assert await _counts(conn) == (2, 2)
+
+    # A later, internally consistent export must not overwrite an already certified balance.
+    changed = _pdf()
+    for txn in changed.transactions:
+        assert txn.balance is not None and txn.running_balance_idr is not None
+        txn.balance += Decimal("1.00")
+        txn.running_balance_idr += 1
+    with pytest.raises(bank_import_service.BankImportError, match="ambiguous journal"):
+        await _import(conn, changed)
+    assert await _counts(conn) == (2, 2)
+
+
+async def test_all_movements_stored_pdf_cannot_hide_an_extra_settled_row(scratch):
+    conn, _ = scratch
+    await _import(conn, _csv(A, B, C.replace("14.23.19", "10.25.20")))
+    with pytest.raises(bank_import_service.BankImportError, match="settled period"):
+        await bank_import_service.preview_history(conn, _pdf())
+    with pytest.raises(bank_import_service.BankImportError, match="settled period"):
+        await _import(conn, _pdf())
+    assert await _counts(conn) == (1, 3)
+    assert not await conn.fetchval("SELECT count(balance) FROM bank_transactions")
+
+
+async def test_same_csv_journal_with_a_different_value_date_requires_review(scratch):
+    conn, _ = scratch
+    await _import(conn, _csv(A))
+    changed = _csv(A.replace(",03/02/26", ",04/02/26"))
+    with pytest.raises(bank_import_service.BankImportError):
+        await _import(conn, changed)
+    assert await _counts(conn) == (1, 1)
 
 
 async def test_conflicts_fail_atomically_and_no_partial_row_can_fill_a_complete_period(scratch):

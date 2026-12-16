@@ -89,6 +89,29 @@ describe("BankStatementUpload", () => {
     expect(doImport).toHaveBeenCalledExactlyOnceWith(second, "0000000017");
   });
 
+  it("can save a full statement when all movements exist but their balances are missing", async () => {
+    const report = previewFixture({ company, balances_to_verify: 3 });
+    report.stored.rows = report.row_count;
+    preview.mockResolvedValue(report);
+    doImport.mockResolvedValue(
+      importFixture({ company, rows_inserted: 0, rows_duplicate: 3, balances_verified: 3 }),
+    );
+    const onImported = vi.fn();
+    const onRecognised = vi.fn();
+    render(<BankStatementUpload onImported={onImported} onRecognised={onRecognised} />);
+    const pdf = new File(["test"], "full.pdf", { type: "application/pdf" });
+    choose(pdf);
+    const save = await screen.findByRole("button", { name: "Save full statement" });
+    expect(screen.getByText(/no new transactions will be added/i)).toBeVisible();
+    expect(screen.queryByText(/Already in Kita|Import 0/)).toBeNull();
+    expect(onRecognised).not.toHaveBeenCalled();
+    expect(doImport).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect(await screen.findByText(/Full statement saved.*3 balances verified/)).toBeVisible();
+    expect(doImport).toHaveBeenCalledExactlyOnceWith(pdf);
+    expect(onImported).toHaveBeenCalledExactlyOnceWith(company.key);
+  });
+
   it("reports a repeated BNI inquiry without offering another import", async () => {
     const report = partial();
     report.stored.rows = report.row_count;
