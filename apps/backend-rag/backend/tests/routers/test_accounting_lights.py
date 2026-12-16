@@ -7,8 +7,6 @@ services/test_accounting_lights_actions_integration.py. All values invented.
 from __future__ import annotations
 
 import logging
-import re
-import time
 from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -23,6 +21,7 @@ from backend.services.accounting.outgoing_justify import OutgoingError
 from backend.services.accounting.payer_memory import build_payer_memory
 from backend.services.accounting.reconcile_service import ActionResult, ReconcileError
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+from backend.tests.cpu_time import least_cpu_seconds
 from backend.tests.routers.test_accounting import _build_app  # noqa: F401  (shared app builder)
 
 BASE = "/api/crm/accounting"
@@ -337,40 +336,18 @@ def test_inbox_shows_a_permata_name_in_every_spelling_of_its_channel(mock_db_poo
     assert [i["payer_name"] for i in items] == ["PT CONTOH USAHA BALI", "PT CONTOH USAHA BALI"]
 
 
-def _inbox_growth(mock_db_pool) -> float:
-    """How many times the CPU time of the inbox grows from a run of 250 spaces to one of 4 000.
-
-    The two lengths are read in turn, three times each, and the cheapest reading of each counts: a
-    pause of the process (a garbage collection, another thread) only adds time. A hosted run once
-    spent 1.008 s in a reading that takes 2 ms, and an absolute ceiling of 1 s failed on it."""
-    client = _client(mock_db_pool)
-    cheapest: dict[int, float] = {}
-    for spaces in (250, 4_000) * 3:
-        line = "INCOMING SKN x/y/A" + " " * spaces + "!"
-        _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [], [])
-        started = time.process_time()
-        items = client.get(f"{BASE}/reconciliation-inbox").json()
-        took = time.process_time() - started
-        assert items[0]["payer_name"] == ""
-        cheapest[spaces] = min(took, cheapest.get(spaces, took))
-    return cheapest[4_000] / cheapest[250]
-
-
-# Measured 2026-12-16: about 1 for the inbox, about 100 for the reader it had in November.
-_STALL_GROWTH = 20
-
-
 def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
-    assert _inbox_growth(mock_db_pool) < _STALL_GROWTH
+    client = _client(mock_db_pool)
+    line = "INCOMING SKN x/y/A" + " " * 40_000 + "!"
 
+    def read() -> None:
+        _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [], [])
+        items = client.get(f"{BASE}/reconciliation-inbox").json()
+        assert items[0]["payer_name"] == ""
 
-def test_the_stall_check_rejects_the_reader_that_stalled(mock_db_pool, monkeypatch) -> None:
-    skn = re.compile(r"\bINCOMING SKN\s+\S+/[^/]+/([A-Za-z][A-Za-z .'-]*?)\s+[A-Za-z]?\d{6,}")
-    monkeypatch.setattr(accounting_module, "payer_line", lambda text: text)
-    monkeypatch.setattr(
-        accounting_module, "shown_payer_name", lambda text: "" if skn.search(text) is None else "A"
-    )
-    assert _inbox_growth(mock_db_pool) > _STALL_GROWTH
+    # 2 ms on 2026-12-16 (1.3 s with four other threads always busy); 21 s with the reader that
+    # stalled the inbox in November, whose time grew with the square of the spaces.
+    assert least_cpu_seconds(read) < 3.0
 
 
 def test_the_payer_bound_leaves_matching_on_a_long_line_as_it_was(mock_db_pool) -> None:

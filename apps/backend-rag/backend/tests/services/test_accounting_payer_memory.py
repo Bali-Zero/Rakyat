@@ -50,8 +50,11 @@ def test_memory_key_requires_a_name(slot, key):
 
 def test_memory_key_bounds_bank_pattern_work():
     line = "ATM Prima TRF FR Lumo" + " " * 60_000 + "Nivari 99999999"
-    assert payer_memory_key(line) == ""
-    assert least_cpu_seconds(lambda: payer_memory_key(line)) < 1.0
+
+    def read() -> None:
+        assert payer_memory_key(line) == ""
+
+    assert least_cpu_seconds(read) < 1.0
     assert payer_memory_key(" " * PAYER_LINE_CHARS + MEMO) == ""
 
 
