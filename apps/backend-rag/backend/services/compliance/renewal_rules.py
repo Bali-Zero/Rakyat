@@ -187,7 +187,7 @@ RENEWAL_RULES: dict[str, RenewalRule] = {
             "employee_agreement",
         ),
         complexity=2.0,
-        notes="Bundle: RPTKA → IMTA → KITAS. Allow 30 working days.",
+        notes="KITAS of a foreign worker: check the approved RPTKA of the employer too.",
     ),
     # ── KITAP upgrade (long process, high value) ─────────────────────────────
     "kitap_investor_upgrade": RenewalRule(
@@ -269,7 +269,7 @@ RENEWAL_RULES: dict[str, RenewalRule] = {
         processing_days=21,
         lead_time_days=60,
         recommended_start_days=75,
-        renewal_pricing_key="Working KITAS (Extend)",  # Bundled in working package
+        renewal_pricing_key="Working KITAS (Extend)",
         required_docs=(
             "current_imta",
             "current_rptka",
@@ -278,7 +278,7 @@ RENEWAL_RULES: dict[str, RenewalRule] = {
             "employee_agreement",
         ),
         complexity=2.0,
-        notes="Annual permit for foreign workers. Usually bundled with Working KITAS renewal.",
+        notes="Approved RPTKA: the employer's permit to employ a foreign worker.",
     ),
     # ── E33 Second Home senior routes (55+) ──────────────────────────────
     # These MUST be matched before "e33_second_home_renewal": the generic
