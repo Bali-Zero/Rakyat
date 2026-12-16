@@ -157,12 +157,36 @@ NEUTRAL_UPLOAD_TYPES = {
 }
 
 
+# Filenames can mention an index as a paper size, attachment or invoice line.
+# Keep this veto aligned with crm_visa_ocr_other_file in migration 498.
+_OTHER_FILE = re.compile(
+    r"receipt|invoice|payment|application|request|sponsor|letter|pembayaran|tagihan|"
+    r"kuitansi|kwitansi|permohonan|(^|[^a-z])(npwp|nib|akta|oss|berusaha|spt|lkpm|pph|"
+    r"ppn|pajak|bpjs|ktp|id card|imta|rptka|sktt|tax id|bukti (potong|bayar)|"
+    r"company profile|profil(e)? (pt|perseroan|perusahaan)|kemenkumham|menkumham|"
+    r"deed|surat|billing)([^a-z]|$)"
+)
+
+
+def non_permit_attachment(value: str | None) -> bool:
+    """A document-specific tax, company, receipt or letter marker outweighs a bare code."""
+    text = normalize_permit_title(value or "")
+    # Some catalogue Investor Visa titles describe company establishment.
+    if re.search(r"(^|[^a-z])(pendirian|perubahan)([^a-z]|$)", text) and not re.search(
+        r"(^|[^a-z])investor ?visa([^a-z]|$)", text
+    ):
+        return True
+    # Retain the legacy explicitly labelled ITK_work_permit card.
+    return bool(_OTHER_FILE.search(text)) or (
+        "work permit" in text
+        and not re.search(r"(^|[^a-z])(e ?)?(itk|k?itas|k?itap)([^a-z]|$)", text)
+    )
+
+
 def permit_upload_bucket(value: str | None, *, filename: bool = False) -> str | None:
     """Route known uploads only. Neither a path nor its guessed bucket can supply an index."""
     text = normalize_permit_title(value or "").strip()
-    if not filename and re.search(
-        r"receipt|invoice|payment|application|request|sponsor|letter", text
-    ):
+    if non_permit_attachment(text) or (filename and re.search("passport|paspor", text)):
         return None
     if text == "immigration document" or re.match(r"^stay ?permit(?=$|[^a-z]|[a-f][0-9])", text):
         return "visa"

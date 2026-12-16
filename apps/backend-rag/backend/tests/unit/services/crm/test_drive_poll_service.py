@@ -248,7 +248,8 @@ class TestInferDocumentType:
         assert _infer_document_type("e-visa_confirmation.pdf", "01_Immigration") == "visa"
 
     def test_voa(self) -> None:
-        assert _infer_document_type("VOA_receipt.pdf", "01_Immigration") == "visa"
+        assert _infer_document_type("VOA_entry.pdf", "01_Immigration") == "visa"
+        assert _infer_document_type("VOA_receipt.pdf", "01_Immigration") == "other"
 
     def test_imk(self) -> None:
         assert _infer_document_type("IMK_notification.pdf", "01_Immigration") == "imk"

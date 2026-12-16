@@ -24,7 +24,7 @@ from backend.services.crm.drive_poll_backlog import (
 )
 from backend.services.crm.drive_poll_forbidden import read_forbidden_files
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
-from backend.services.crm.permit_label import permit_upload_bucket
+from backend.services.crm.permit_label import non_permit_attachment, permit_upload_bucket
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +114,10 @@ def _is_schema_compliant(filename: str) -> tuple[str | None, str | None]:
         and (permit := permit_upload_bucket(fn, filename=True))
     ):
         return ("family" if is_family else "immigration"), permit
+    other_file = non_permit_attachment(fn)
     for cat, keywords in SCHEMA_KEYWORDS.items():
+        if cat == "immigration" and other_file:
+            keywords = ["imta", "rptka", "work permit", "sktt"]
         if cat == "family":
             continue
         for kw in keywords:
@@ -676,7 +679,7 @@ async def backfill_drive_documents(
                                 "INSERT INTO documents "
                                 "(client_id, document_type, document_category, file_name, file_id, "
                                 "google_drive_file_url, status, storage_type, ocr_status, "
-                                "client_visible, subfolder) "
+                                "subfolder, client_visible) "
                                 "VALUES ($1,$2,$3,$4,$5,$6,'active','google_drive','pending',$7,$8) "
                                 "ON CONFLICT DO NOTHING",
                                 cid,
@@ -685,10 +688,10 @@ async def backfill_drive_documents(
                                 file_name,
                                 file_id,
                                 url,
-                                drive_default_client_visible(file_name),
                                 "Previous Visa"
                                 if (folder_name or "").strip().lower() == "previous visa"
                                 else None,
+                                drive_default_client_visible(file_name),
                             )
                         existing_fids.add(file_id)
                         added += 1

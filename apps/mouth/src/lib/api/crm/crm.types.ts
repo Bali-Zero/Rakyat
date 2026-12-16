@@ -553,6 +553,7 @@ export interface ClientDocument {
   subfolder?: string | null;
   permit_kind?: "itk" | "itas" | "itap" | "evisa" | "imk";
   permit_tracked?: boolean;
+  permit_supporting?: boolean;
   permit_reading?: boolean;
   permit_delayed?: boolean;
   permit_address?: string;

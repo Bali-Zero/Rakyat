@@ -144,3 +144,59 @@ def test_drive_registration_uses_the_same_permit_family(filename, expected):
 
     assert _is_schema_compliant(filename)[0] == "immigration"
     assert _infer_type(filename) == _infer_document_type(filename, "01_Immigration") == expected
+
+
+@pytest.mark.parametrize(
+    "filename,dtype,category",
+    [
+        ("NPWP_2026_A4.pdf", "npwp", "pma"),
+        ("NIB_C1_company.pdf", "nib", "pma"),
+        ("Akta_A1_2026.pdf", "akta", "pma"),
+        ("SPT_1770_A4.pdf", "spt", "tax"),
+        ("LKPM_Q1_B2.pdf", "lkpm", "tax"),
+        ("visa_sponsor_nib.pdf", "nib", "pma"),
+        ("D12 payment receipt.pdf", "other", None),
+        ("KITAS_invoice_2026.pdf", "other", None),
+        ("E28A_sponsor_letter.pdf", "other", None),
+    ],
+)
+def test_competing_filename_evidence(filename, dtype, category):
+    from backend.app.routers.admin_drive_health import _infer_type, _is_schema_compliant
+    from backend.services.crm.drive_poll_service import _infer_document_type
+    from backend.services.crm.permit_label import permit_upload_bucket
+
+    assert permit_upload_bucket(filename, filename=True) is None
+    assert _infer_document_type(filename, "01_Immigration") == _infer_type(filename) == dtype
+    assert _is_schema_compliant(filename)[0] == category
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "dtype,filename,expected",
+    [
+        ("other", "NPWP_A4.pdf", "npwp"),
+        ("profile document", "NIB_C1_company.pdf", "nib"),
+        ("unknown", "visa_sponsor_nib.pdf", "nib"),
+        ("other", "D12 payment receipt.pdf", None),
+        ("visa", "D12_invoice.pdf", None),
+        ("other", "E28A_sponsor_letter.pdf", None),
+    ],
+)
+async def test_competing_evidence_never_dispatches_visa(monkeypatch, dtype, filename, expected):
+    from backend.app.routers import crm_enhanced as route
+    from backend.services.documents import ocr_dispatcher_service as dispatcher
+
+    for name in ("nib", "npwp", "visa"):
+        monkeypatch.setattr(route, "_auto_ocr_" + name, AsyncMock(return_value={"success": True}))
+    monkeypatch.setattr(
+        route,
+        "_auto_classify_content",
+        AsyncMock(side_effect=AssertionError("unexpected classification")),
+    )
+    monkeypatch.setattr(dispatcher, "_kg_link_after_ocr", AsyncMock())
+    result = await dispatcher.dispatch_ocr_by_folder(
+        AsyncMock(), 42, "file-test-01", "misc", filename, 9, dtype
+    )
+    assert result.get("handler") == expected
+    route._auto_ocr_visa.assert_not_awaited()
+    route._auto_classify_content.assert_not_awaited()

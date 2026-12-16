@@ -556,3 +556,44 @@ it("shows a separate current entry deadline alongside a confirmed stay", () => {
   expect(card).toHaveTextContent("Use for entry before 2027-08-15");
   expect(card).not.toHaveTextContent(/FAMILY001|OLD002|OLD003/);
 });
+
+it.each(["skipped", "not_applicable"])(
+  "keeps an undated filing marked %s out of the current stay and manual retry",
+  (ocr_status) => {
+    const filing = {
+      id: 150,
+      client_id: 7,
+      file_id: "synthetic-filing-01",
+      created_at: "2026-12-12",
+      document_type: "visa",
+      document_category: "immigration",
+      status: "active",
+      ocr_status,
+    } as ClientDocument;
+    expect(pickCurrentVisa([filing, permit], day)).toBe(permit);
+    expect(pickCurrentVisa([filing], day)).toBeUndefined();
+    show(filing);
+    expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
+    expect(api.post).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps a receipt filed under a generic visa bucket in Documents", () => {
+  const receipt = {
+    id: 250,
+    client_id: 7,
+    created_at: "2026-12-14",
+    file_id: "synthetic-receipt-id",
+    document_type: "visa",
+    document_category: "immigration",
+    file_name: "D12_receipt.pdf",
+    status: "active",
+    ocr_status: "pending",
+    permit_supporting: true,
+  } as ClientDocument;
+  expect(isImmigrationDocument(receipt)).toBe(false);
+  expect(pickCurrentVisa([receipt, permit], day)).toBe(permit);
+  show(receipt, permit);
+  expect(screen.getAllByText("TEST00001")).toHaveLength(2);
+  expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
+});

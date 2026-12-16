@@ -412,8 +412,8 @@ async def register_archive_document(
                 INSERT INTO documents (
                     client_id, document_type, document_category, file_name, file_id,
                     google_drive_file_url, notes, status, storage_type, uploaded_by,
-                    client_visible
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', 'google_drive', $8, $9)
+                    client_visible, ocr_status
+                ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'active', 'google_drive', $8, $9, 'skipped')
                 RETURNING id
                 """,
                 client_id,

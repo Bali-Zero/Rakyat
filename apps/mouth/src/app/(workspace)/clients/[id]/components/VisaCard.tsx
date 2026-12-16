@@ -115,6 +115,7 @@ export function VisaCard({
   const additional = documents.filter(
     (doc) =>
       doc !== latestVisa &&
+      !doc.permit_supporting &&
       doc.client_id === clientId &&
       !doc.family_member_id &&
       !doc.family_member_name &&

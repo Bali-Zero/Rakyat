@@ -426,7 +426,17 @@ async def test_profile_projects_the_enrolled_row_without_starting_work(
         assert result["attention_error"] is None
         return next(d for d in result["documents"] if d["id"] == 1)
 
+    await pool.execute(
+        "UPDATE documents SET document_type='visa', file_name='D12_permohonan.pdf' WHERE id=1"
+    )
+    supporting = await profile()
+    assert supporting["permit_supporting"] and not supporting["permit_reading"]
+    await pool.execute(
+        "UPDATE documents SET document_type='other', file_name='scan.pdf' WHERE id=1"
+    )
+    await pool.execute("UPDATE crm_visa_ocr_jobs SET available_at=now()-interval '12 minutes'")
     before = await profile()
+    assert not before.get("permit_supporting")
     assert before["permit_reading"] and before["permit_tracked"] and before["permit_delayed"]
     assert await pool.fetchval("SELECT attempts FROM crm_visa_ocr_jobs WHERE document_id=1") == 0
     fields = dict(STAY, permit_kind=kind, permit_address="EXAMPLE ROAD")
@@ -479,6 +489,27 @@ async def test_profile_projects_the_enrolled_row_without_starting_work(
         ("unknown", "ElectronicVisaD12.png", True),
         ("uncategorized", "D12 pre-investment.png", True),
         ("other", "Identitas.pdf", False),
+        ("misc document", "ITK.pdf", True),
+        ("family   document", "E28A.pdf", True),
+        ("Profile—Document", "C1-visa.pdf", True),
+        ("profile_document", "NPWP_A4.pdf", False),
+        ("profile_document", "NIB_C1.pdf", False),
+        ("other", "Akta-A1.pdf", False),
+        ("other", "SPT_1770_A4.pdf", False),
+        ("other", "LKPM_Q1_B2.pdf", False),
+        ("other", "invoice_D12.pdf", False),
+        ("visa", "D12 payment receipt.pdf", False),
+        ("ITK", "ITK_sponsor_letter.pdf", False),
+        ("Kitas", "KITAS_invoice.pdf", False),
+        ("immigration_document", "IMK_application.pdf", False),
+        ("other", "E28A_Bukti_Pembayaran.pdf", False),
+        ("e_visa", "D12_tourism.pdf", True),
+        ("other", "ROSS_D12.pdf", True),
+        ("other", "VOA_receipt.pdf", False),
+        ("other", "A4_work_permit.pdf", False),
+        ("other", "ITK_work_permit.pdf", True),
+        ("other", "A4 Akta Pendirian.pdf", False),
+        ("other", "Investor Visa Pendirian Cabang atau Anak Perusahaan.pdf", True),
         ("other", "ticket123.pdf", False),
     ],
 )
@@ -535,3 +566,26 @@ async def test_newer_unread_permit_can_hold_an_older_automatic_summary(
     assert await pool.fetchval("SELECT current_visa_type FROM clients") == (
         "D12" if advance else None
     )
+
+
+async def test_archive_registration_never_enrolls(pool, monkeypatch):
+    from backend.app.routers import crm_enhanced_documents as route
+
+    await pool.execute("ALTER TABLE documents ADD COLUMN uploaded_by text")
+    for key in ("verify_client_access", "_assert_document_drive_files", "invalidate_cache"):
+        monkeypatch.setattr(route, key, AsyncMock())
+    body = route.ClientArchiveDocumentCreate(
+        file_id="archive-file-001", document_type="visa", file_name="D12.pdf", client_visible=False
+    )
+    result = await route.register_archive_document(
+        42, body, pool, {"role": "admin", "email": "admin@example.test"}
+    )
+    assert not result["ocr_triggered"]
+    assert not await pool.fetchval(
+        "SELECT EXISTS(SELECT FROM crm_visa_ocr_jobs WHERE document_id=$1)", result["id"]
+    )
+    assert (
+        await pool.fetchval("SELECT ocr_status FROM documents WHERE id=$1", result["id"])
+        == "skipped"
+    )
+    assert not await jobs.claim(pool, 42, body.file_id, result["id"], manual=True)

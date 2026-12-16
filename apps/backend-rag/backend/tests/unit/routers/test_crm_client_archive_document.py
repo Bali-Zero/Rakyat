@@ -182,7 +182,8 @@ async def test_new_file_inserts_once_hidden_with_no_side_effects(guards):
     guards.portal.assert_not_called()
     assert not any("clients" in s.lower().replace("client_id", "") for s in _sql_calls(db))
     assert not any("UPDATE" in s for s in _sql_calls(db))
-    assert not any("ocr_status" in s for s in _sql_calls(db))
+    # An explicit opt-out also excludes the document-bound permit queue.
+    assert "ocr_status" in sql and "'skipped'" in sql
     executes = [c for c in db.log if c["op"] == "execute"]
     assert len(executes) == 1 and "pg_advisory_xact_lock(742021" in executes[0]["sql"]
     guards.cache.assert_awaited_once_with("zantara:crm_clients_stats:*")

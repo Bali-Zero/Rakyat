@@ -14,12 +14,26 @@ $$;
 
 ALTER FUNCTION crm_visa_ocr_candidate(documents) RENAME TO crm_visa_ocr_typed;
 
+-- Mirror neutral upload aliases and competing filename evidence in permit_label.py.
+CREATE FUNCTION crm_visa_ocr_neutral(label text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT btrim(lower(regexp_replace(normalize(coalesce(label,''),NFKC),'[[:space:]_‐‑‒–—−-]+',' ','g')))
+        IN ('','other','misc document','document','unknown','misc','uncategorized','profile document','family document')
+$$;
+
+CREATE FUNCTION crm_visa_ocr_other_file(label text) RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
+    SELECT (t LIKE '%work permit%' AND t !~ '(^|[^a-z])(e ?)?(itk|k?itas|k?itap)([^a-z]|$)')
+        OR (t ~ '(^|[^a-z])(pendirian|perubahan)([^a-z]|$)' AND t !~ '(^|[^a-z])investor ?visa([^a-z]|$)')
+        OR t ~ 'receipt|invoice|payment|application|request|sponsor|letter|pembayaran|tagihan|kuitansi|kwitansi|permohonan|(^|[^a-z])(npwp|nib|akta|oss|berusaha|spt|lkpm|pph|ppn|pajak|bpjs|ktp|id card|imta|rptka|sktt|tax id|bukti (potong|bayar)|company profile|profil(e)? (pt|perseroan|perusahaan)|kemenkumham|menkumham|deed|surat|billing)([^a-z]|$)'
+    FROM (SELECT lower(regexp_replace(normalize(coalesce(label,''),NFKC),'[[:space:]_‐‑‒–—−-]+',' ','g')) AS t) names
+$$;
+
 -- Apply precisely the original lifecycle, Drive and staff protection checks
 -- to a neutral bucket or a named index, before accepting a routing hint.
 CREATE FUNCTION crm_visa_ocr_generic(d documents) RETURNS boolean LANGUAGE sql STABLE AS $$
-    SELECT lower(btrim(coalesce(d.document_type,''))) IN
-        ('','other','misc_document','document','unknown','misc','uncategorized','profile_document','family_document')
-    AND coalesce(d.file_name,'') !~* '(passport|paspor|receipt|invoice|payment|application|request|sponsor|letter)'
+    SELECT crm_visa_ocr_neutral(d.document_type)
+    AND coalesce(d.ocr_status,'pending') NOT IN ('skipped','not_applicable')
+    AND coalesce(d.file_name,'') !~* '(passport|paspor)'
+    AND NOT crm_visa_ocr_other_file(d.file_name)
     AND crm_visa_ocr_typed(jsonb_populate_record(d, '{"document_type":"visa"}'::jsonb))
 $$;
 
@@ -27,7 +41,7 @@ $$;
 CREATE FUNCTION crm_visa_ocr_signal(label text, filename boolean)
 RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
     WITH patterns AS (
-        SELECT lower(regexp_replace(normalize(coalesce(label,''),NFKC),'[ _‐‑‒–—−-]+',' ','g')) AS t,
+        SELECT btrim(lower(regexp_replace(normalize(coalesce(label,''),NFKC),'[[:space:]_‐‑‒–—−-]+',' ','g'))) AS t,
             '(([a-e][0-9]{1,2}[a-z]?|f[14])(2[a-z][0-9]{0,2})?|b211[a-z]?)' AS idx,
             '((working ?|investor ?)?(e ?)?(k?itas|k?itap|imk|merp|itk)|(electronic ?)?((permanent|visit|limited) ?)?stay ?permit|(multiple ?(exit ?)?)?re ?entry( ?permit)?|(kartu ?)?i[zj]in ?tinggal ?(terbatas|tetap)|i[zj]in ?(tinggal ?kunjungan|masuk ?kembali)|((e|electronic|tourist|telex|family|investor|working|repatriation) ?)?visa|(e ?)?voa|telex)' AS family
     )
@@ -38,14 +52,14 @@ $$;
 
 CREATE FUNCTION crm_visa_ocr_candidate(d documents) RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT coalesce(CASE
-        WHEN lower(btrim(coalesce(d.document_type,''))) IN
-            ('','other','misc_document','document','unknown','misc','uncategorized','profile_document','family_document')
+        WHEN coalesce(d.ocr_status,'pending') IN ('skipped','not_applicable') THEN false
+        WHEN crm_visa_ocr_neutral(d.document_type)
         THEN crm_visa_ocr_generic(d) AND (
             d.document_category='immigration' OR crm_visa_ocr_signal(d.file_name,true)
             OR EXISTS (SELECT FROM crm_visa_ocr_jobs j WHERE j.document_id=d.id
                        AND j.classified_source=crm_visa_ocr_source(d))
         )
-        ELSE d.document_type !~* '(receipt|invoice|payment|application|request|sponsor|letter)'
+        ELSE NOT crm_visa_ocr_other_file(d.document_type) AND NOT crm_visa_ocr_other_file(d.file_name)
             AND (crm_visa_ocr_typed(d) OR (
                 crm_visa_ocr_signal(d.document_type,false)
                 AND crm_visa_ocr_typed(jsonb_populate_record(d, '{"document_type":"visa"}'::jsonb))
@@ -102,6 +116,8 @@ DROP TRIGGER IF EXISTS crm_visa_ocr_enqueue_trg ON documents;
 DROP FUNCTION IF EXISTS crm_visa_ocr_enqueue();
 DROP FUNCTION IF EXISTS crm_visa_ocr_candidate(documents);
 DROP FUNCTION IF EXISTS crm_visa_ocr_generic(documents);
+DROP FUNCTION IF EXISTS crm_visa_ocr_neutral(text);
+DROP FUNCTION IF EXISTS crm_visa_ocr_other_file(text);
 DROP FUNCTION IF EXISTS crm_visa_ocr_signal(text,boolean);
 ALTER FUNCTION crm_visa_ocr_typed(documents) RENAME TO crm_visa_ocr_candidate;
 DROP FUNCTION IF EXISTS crm_visa_ocr_source(documents);

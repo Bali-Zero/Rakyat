@@ -232,6 +232,7 @@ async def dispatch_ocr_by_folder(
     )
     from backend.services.crm.permit_label import (
         NEUTRAL_UPLOAD_TYPES,
+        non_permit_attachment,
         normalize_permit_title,
         permit_upload_bucket,
     )
@@ -265,6 +266,9 @@ async def dispatch_ocr_by_folder(
         )
         return {"dispatched": True, "handler": "visa", "tier": "filename", "result": result}
 
+    other_file = non_permit_attachment(filename)
+    if typed_visa and other_file:
+        return {"dispatched": False}
     if typed_visa or (neutral and permit_upload_bucket(filename, filename=True)):
         return await run_visa(doc_id)
 
@@ -339,6 +343,13 @@ async def dispatch_ocr_by_folder(
             result.setdefault("handler", "company_profile")
             result.setdefault("tier", "filename")
         return result
+
+    if (
+        other_file
+        and neutral
+        and any(permit_upload_bucket(part) for part in normalize_permit_title(filename).split())
+    ):
+        return {"dispatched": False}
 
     # ─── Tier 2: Gemini Vision content classifier (fallback) ─────────────
     #

@@ -61,9 +61,11 @@ export function isImmigrationDocument(
     | "permit_kind"
     | "permit_reading"
     | "permit_tracked"
+    | "permit_supporting"
   >,
 ): boolean {
-  if (/passport|paspor/i.test(doc.document_type ?? "")) return false;
+  if (doc.permit_supporting || /passport|paspor/i.test(doc.document_type ?? ""))
+    return false;
   return (
     Boolean(
       doc.permit_family ||

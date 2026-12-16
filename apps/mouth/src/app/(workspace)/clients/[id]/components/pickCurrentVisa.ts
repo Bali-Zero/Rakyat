@@ -40,6 +40,7 @@ export const isStayPermitType = (type?: string | null): boolean =>
 
 const isVisaDocument = (doc: ClientDocument): boolean =>
   // A resolved family is authoritative for uncategorized and generic intakes.
+  !doc.permit_supporting &&
   !/passport|paspor/i.test(doc.document_type ?? "") &&
   !isReentryDocument(doc) &&
   (Boolean(
@@ -182,6 +183,12 @@ export const pickCurrentPermitFor = (
     (doc) =>
       isVisaDocument(doc) &&
       !isPreviousVisa(doc) &&
+      // Filing-only registrations carry no reading mandate or dated stay.
+      !(
+        (doc.ocr_status === "skipped" || doc.ocr_status === "not_applicable") &&
+        !doc.expiry_date &&
+        !doc.permit_kind
+      ) &&
       (doc.family_member_id ?? null) === familyMemberId &&
       !(familyMemberId === null && doc.family_member_name) &&
       (!doc.multiple_reentry_expiry ||
