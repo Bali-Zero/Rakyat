@@ -86,8 +86,8 @@ def _score(text: str, question: str) -> float:
 def _questions(rows) -> list[str]:
     """Every row by its key and its name in six forms, every single word of the two, and each word in a broad question."""
     names = {
-        n for key, e in rows for n in (key, e.get("name") or key) if "_" not in n
-    }  # no client asks by an id
+        n for key, e in rows for n in (key, e.get("name") or key)
+    }  # ids with an underscore too
     words = {w.strip("()&,/") for n in names for w in n.split()} - {""}
     return sorted(
         {form.format(n) for n in names for form in ASKED}
@@ -125,15 +125,16 @@ def test_every_row_that_the_search_found_is_in_the_text_whole_and_in_order(servi
     assert longest > OLD_LIMIT + 1000  # the broadest one: far over the old cut, nothing lost
 
 
-def test_no_row_and_no_word_of_the_old_text_is_lost(service, rows):
+def test_every_word_of_the_old_line_is_in_the_new_one_as_it_was_written(service, rows):
+    """The gate matches characters: "compliance_takeover" is not found in "Compliance Takeover" (found by a reviewer)."""
+    seen = set()
     for question in _questions(rows):
-        if block := _block(service, question):
-            old, new = _old_text(block), _text(service, question).lower()
-            whole = (
-                old.splitlines() if len(old) < OLD_LIMIT else old.splitlines()[:-1]
-            )  # the cut row is half a row
-            for word in {w for line in whole for w in pricing._words(line.replace("_", " "))}:
-                assert word in pricing._words(new), (question, word)
+        block = _block(service, question)
+        for (key, entry), line in zip(_entries(block), _lines(block), strict=True) if block else []:
+            seen.add(key)
+            for word in (*key.split(), _price(entry)):
+                assert word.lower() in line.lower(), (key, word)
+    assert len(seen) > 120 and sum("_" in key for key in seen) >= 5
 
 
 @pytest.mark.parametrize(("question", "services"), SYNONYMS.items())
@@ -155,10 +156,27 @@ def test_a_row_asked_for_by_a_synonym_in_a_broad_question_reaches_the_judge(
     assert len(found) >= len(services) and all(line.split(": ")[-1] for line in found)
 
 
-def test_the_whole_list_stays_a_size_that_can_be_sent(rows):
+def test_the_broadest_question_stays_a_size_that_can_be_sent(service, rows):
     """Nothing is cut in production: when the list outgrows this, a person decides, not the client's answer."""
-    whole = "\n".join(f"{pricing.searchable_name(k, e)}: {_price(e)}" for k, e in rows if _price(e))
-    assert OLD_LIMIT < len(whole) < 8000
+    texts = [f"{key} {entry.get('name') or key} {_price(entry)}" for key, entry in rows]
+    question = " ".join(sorted({w for t in texts for w in t.split()}))
+    text = _text(service, question, LABELS[1])
+    assert (
+        len(text.splitlines()) > 125
+    )  # nearly every row of the list: what is sent, header and label included
+    assert OLD_LIMIT + 1000 < len(text) < 8000
+
+
+def test_a_longer_list_is_not_cut_in_silence():
+    items = {
+        f"Service number {n}": {"name": f"Service number {n}", "price": f"{n}.000 IDR"}
+        for n in range(600)
+    }
+    chunks: list[dict] = []
+    builder._append_pricing_evidence_chunk(chunks, {"results": {"other": items}}, label="")
+    assert len(chunks[0]["text"]) > 16000 and chunks[0]["text"].endswith(
+        "Service number 599: 599.000 IDR"
+    )
 
 
 def test_the_row_a_client_asks_for_is_in_the_text(service, rows):
@@ -191,20 +209,22 @@ def test_the_official_name_comes_first_and_the_key_stays_only_for_a_lost_word(se
     }
     for key, entry in [*rows, *found.items()]:
         line, name = pricing.searchable_name(key, entry), entry.get("name") or key
-        assert line.startswith(name) and "::" not in line and "_" not in line
+        assert line.startswith(name)
         if line != name:
             beside[key] = line.removeprefix(name)
     tiers = ("Tier 0-50", "Tier 50-100", "Tier 100-200", "Tier 200+")
-    erp = "ERP (Exit Re-entry Permit)"
-    assert beside == (
-        {t: f" (also listed as: {t})" for t in tiers}
-        | {
-            f"monthly_tax_{b}::{t}": f" (also listed as: monthly tax {b} {t})"
-            for b in ("basic", "bundled")
-            for t in tiers
-        }
-        | {erp: f" (earlier name: {erp})"}
+    ids = (
+        "compliance_takeover",
+        "compliance_core_retainer_monthly",
+        "compliance_employer_retainer_monthly",
+        "pse_registration_fixed",
+        "pmse_vat_assessment",
     )
+    reports = [f"monthly_tax_{kind}::{tier}" for kind in ("basic", "bundled") for tier in tiers]
+    erp = "ERP (Exit Re-entry Permit)"
+    assert beside == {key: f" (also listed as: {key})" for key in (*tiers, *reports, *ids)} | {
+        erp: f" (earlier name: {erp})"
+    }
 
 
 def test_a_row_without_a_name_shows_its_key():
