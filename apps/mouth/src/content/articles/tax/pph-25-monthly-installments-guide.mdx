@@ -166,7 +166,7 @@ The monthly PPh 25 amount is not always constant throughout the year. It changes
 
 ## Payment and Filing Deadlines
 
-You make one payment each month. Once it is validated, it also counts as the monthly return:
+If your installment is not zero, you make one payment each month. Once it is validated, it also counts as the monthly return:
 
 | Obligation                   | Deadline                    | How                                           |
 | ---------------------------- | --------------------------- | --------------------------------------------- |
@@ -176,8 +176,8 @@ You make one payment each month. Once it is validated, it also counts as the mon
 ### Example Timeline for January 2026 PPh 25:
 
 1. **January 2026**: Tax period
-2. **February 15, 2026**: Payment deadline - generate billing code in CoreTax, pay through bank
-3. **February 20, 2026**: Last day for the return - a payment validated by then already counts
+2. **February 15, 2026**: Payment deadline (a Sunday, so it moves to the next working day) - generate billing code in CoreTax, pay through bank
+3. **February 20, 2026**: Last day for the return - a validated payment made by this date already counts
 
 ### How to Pay PPh 25
 
@@ -204,15 +204,15 @@ Missing PPh 25 deadlines triggers the penalties below:
 | Violation                    | Penalty                                                                |
 | ---------------------------- | ---------------------------------------------------------------------- |
 | Late payment (past the 15th) | Variable monthly KMK interest rate under UU HPP on unpaid amount (max 24 months) |
-| Late return (paid after the 20th) | IDR 100,000 per month, for a company or an individual (Law 28/2007, art. 7(1)) |
+| Late return (paid after the 20th) | IDR 100,000 for each late monthly return, for a company or an individual (Law 28/2007, art. 7(1)) |
 | Zero installment, no return sent | None: a zero PPh 25 needs no monthly return (PMK 81/2024, art. 171(11)) |
 
 ### Penalty Calculation Example
 
-The same hypothetical company misses the February 15 payment deadline for January 2026 PPh 25 (illustrative KMK monthly interest rate ~0.95%/month under UU HPP):
+The same hypothetical company misses the February payment deadline for January 2026 PPh 25 (illustrative KMK monthly interest rate ~0.95%/month under UU HPP):
 
 - PPh 25 amount: IDR 20,000,000
-- Paid on March 5 (18 days late = 1 month for penalty calculation)
+- Paid on March 5 (less than a month late: part of a month counts as a full month)
 - Late payment interest (illustrative ~0.95% KMK rate): IDR 20,000,000 x 0.95% x 1 month = IDR 190,000 (actual rate follows the monthly KMK published by the Ministry of Finance)
 - Late return (the payment came after February 20): IDR 100,000
 - Total illustrative penalties: IDR 290,000
@@ -289,7 +289,7 @@ Indonesia's corporate income tax rate directly impacts your PPh 25 calculation:
 | Standard corporate rate                       | 22%                                           | Taxable income              |
 | Listed companies (IDX) with >40% public float | 19% (3% discount)                             | Taxable income              |
 | UMKM (revenue < IDR 4.8B)                     | 0.5% final                                    | Gross revenue               |
-| Companies with revenue up to IDR 50B          | 50% discount on first IDR 4.8B taxable income | Proportional taxable income |
+| Companies with revenue up to IDR 50B          | 50% lower rate on the share of taxable income from the first IDR 4.8B of revenue | Proportional taxable income |
 
 ### The Article 31E Facility (50% Discount)
 
@@ -358,8 +358,8 @@ PPh 25 is not a separate tax. It is a monthly prepayment of your annual corporat
 
 ## Professional Tax Management
 
-Managing PPh 25 correctly requires an accurate calculation and a payment on time every single month. For PT PMA companies, getting this wrong creates compounding penalties and potential audit triggers.
+Managing PPh 25 correctly requires an accurate calculation and, when the installment is not zero, a payment on time every month. For PT PMA companies, getting this wrong creates compounding penalties and potential audit triggers.
 
-Bali Zero's Monthly Tax Report (0–50 transactions, excluding LKPM & Annual Tax) starts from IDR 1,800,000–2,000,000/month (scaling by transaction volume up to IDR 5,000,000/month for 200+ transactions), covering monthly PPh 25 calculation, Coretax billing code generation, and SPT Masa filing. Our bundled Monthly Tax Report (including LKPM and Annual Corporate Tax) starts at IDR 2,500,000/month for 0–50 transactions (up to IDR 6,500,000/month for 200+ transactions), alongside full Compliance Core Retainers (IDR 9,500,000/month).
+Bali Zero's Monthly Tax Report (0–50 transactions, excluding LKPM & Annual Tax) starts from IDR 1,800,000–2,000,000/month (scaling by transaction volume up to IDR 5,000,000/month for 200+ transactions), covering monthly PPh 25 calculation, Coretax billing code generation, and filing of the other monthly returns (SPT Masa). Our bundled Monthly Tax Report (including LKPM and Annual Corporate Tax) starts at IDR 2,500,000/month for 0–50 transactions (up to IDR 6,500,000/month for 200+ transactions), alongside full Compliance Core Retainers (IDR 9,500,000/month).
 
 Contact Bali Zero at info@balizero.com or WhatsApp +62 821 3454 721 for monthly tax compliance management.

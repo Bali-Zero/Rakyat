@@ -168,7 +168,7 @@ Jumlah PPh 25 bulanan tidak selalu sama sepanjang tahun. Jumlahnya berubah berda
 
 ## Batas Waktu Pembayaran dan Pelaporan
 
-Anda membayar satu kali setiap bulan. Setelah divalidasi, pembayaran itu juga dianggap sebagai laporan bulanan:
+Jika angsuran Anda tidak nihil, Anda membayar satu kali setiap bulan. Setelah divalidasi, pembayaran itu juga dianggap sebagai laporan bulanan:
 
 | Kewajiban                   | Batas Waktu                 | Cara                                          |
 | ---------------------------- | --------------------------- | --------------------------------------------- |
@@ -178,8 +178,8 @@ Anda membayar satu kali setiap bulan. Setelah divalidasi, pembayaran itu juga di
 ### Contoh Jadwal untuk PPh 25 Januari 2026:
 
 1. **Januari 2026**: Masa pajak
-2. **15 Februari 2026**: Batas waktu pembayaran - buat kode billing di CoreTax, bayar melalui bank
-3. **20 Februari 2026**: Batas akhir pelaporan - pembayaran yang sudah divalidasi sebelum tanggal itu sudah dihitung
+2. **15 Februari 2026**: Batas waktu pembayaran (hari Minggu, jadi mundur ke hari kerja berikutnya) - buat kode billing di CoreTax, bayar melalui bank
+3. **20 Februari 2026**: Batas akhir pelaporan - pembayaran tervalidasi yang dilakukan paling lambat tanggal ini sudah dihitung
 
 ### Cara Membayar PPh 25
 
@@ -206,15 +206,15 @@ Keterlambatan memenuhi batas waktu PPh 25 memicu sanksi berikut:
 | Pelanggaran                  | Sanksi                                                                 |
 | ---------------------------- | ---------------------------------------------------------------------- |
 | Terlambat membayar (melewati tanggal 15) | Sanksi bunga bulanan variabel sesuai KMK (UU HPP) atas jumlah kurang bayar (maksimal 24 bulan) |
-| Terlambat melapor (dibayar setelah tanggal 20) | IDR 100,000 per bulan, untuk badan maupun orang pribadi (UU 28/2007, Pasal 7 ayat (1)) |
+| Terlambat melapor (dibayar setelah tanggal 20) | IDR 100,000 untuk setiap SPT Masa yang terlambat, untuk badan maupun orang pribadi (UU 28/2007, Pasal 7 ayat (1)) |
 | Angsuran nihil, tanpa laporan | Tidak ada: PPh 25 nihil tidak perlu dilaporkan setiap bulan (PMK 81/2024, Pasal 171 ayat (11)) |
 
 ### Contoh Perhitungan Sanksi
 
-Perusahaan hipotetis yang sama melewati batas waktu pembayaran 15 Februari untuk PPh 25 Januari 2026 (menggunakan contoh suku bunga bulanan KMK ~0,95%/bulan sesuai UU HPP):
+Perusahaan hipotetis yang sama melewati batas waktu pembayaran bulan Februari untuk PPh 25 Januari 2026 (menggunakan contoh suku bunga bulanan KMK ~0,95%/bulan sesuai UU HPP):
 
 - Jumlah PPh 25: IDR 20,000,000
-- Dibayar pada 5 Maret (terlambat 18 hari = 1 bulan untuk perhitungan sanksi)
+- Dibayar pada 5 Maret (terlambat kurang dari sebulan: bagian dari bulan dihitung penuh satu bulan)
 - Sanksi bunga keterlambatan (ilustrasi suku bunga KMK ~0,95%): IDR 20,000,000 x 0,95% x 1 bulan = IDR 190,000 (tarif aktual mengikuti KMK bulanan Kementerian Keuangan)
 - Terlambat melapor (pembayaran masuk setelah 20 Februari): IDR 100,000
 - Total sanksi ilustratif: IDR 290,000
@@ -291,7 +291,7 @@ Tarif pajak penghasilan badan di Indonesia secara langsung memengaruhi perhitung
 | Tarif badan standar                          | 22%                                           | Penghasilan kena pajak       |
 | Perusahaan tercatat (IDX) dengan saham publik >40% | 19% (diskon 3%)                         | Penghasilan kena pajak       |
 | UMKM (pendapatan < IDR 4,8 miliar)           | Final 0,5%                                    | Pendapatan bruto             |
-| Perusahaan dengan pendapatan hingga IDR 50 miliar | Diskon 50% atas penghasilan kena pajak pertama senilai IDR 4,8 miliar | Penghasilan kena pajak proporsional |
+| Perusahaan dengan pendapatan hingga IDR 50 miliar | Tarif 50% lebih rendah atas bagian penghasilan kena pajak dari peredaran bruto IDR 4,8 miliar pertama | Penghasilan kena pajak proporsional |
 
 ### Fasilitas Pasal 31E (Diskon 50%)
 
@@ -360,8 +360,8 @@ PPh 25 bukan pajak terpisah. PPh 25 adalah pembayaran di muka bulanan atas pajak
 
 ## Pengelolaan Pajak Profesional
 
-Mengelola PPh 25 dengan benar memerlukan perhitungan yang akurat dan pembayaran tepat waktu setiap bulan. Bagi perusahaan PT PMA, kesalahan dalam hal ini menimbulkan sanksi yang terus bertambah serta potensi pemicu pemeriksaan.
+Mengelola PPh 25 dengan benar memerlukan perhitungan yang akurat dan, jika angsurannya tidak nihil, pembayaran tepat waktu setiap bulan. Bagi perusahaan PT PMA, kesalahan dalam hal ini menimbulkan sanksi yang terus bertambah serta potensi pemicu pemeriksaan.
 
-Paket Laporan Pajak Bulanan Bali Zero (0–50 transaksi, tanpa LKPM & SPT Tahunan) dimulai dari IDR 1.800.000–2.000.000/bulan (menyesuaikan volume transaksi hingga IDR 5.000.000/bulan untuk 200+ transaksi) yang mencakup perhitungan PPh 25 bulanan, pembuatan kode billing Coretax, dan pelaporan SPT Masa. Paket Bundled (termasuk LKPM dan SPT Tahunan Perusahaan) tersedia mulai IDR 2.500.000/bulan untuk 0–50 transaksi (hingga IDR 6.500.000/bulan untuk 200+ transaksi), atau Compliance Core Retainer sebesar IDR 9.500.000/bulan.
+Paket Laporan Pajak Bulanan Bali Zero (0–50 transaksi, tanpa LKPM & SPT Tahunan) dimulai dari IDR 1.800.000–2.000.000/bulan (menyesuaikan volume transaksi hingga IDR 5.000.000/bulan untuk 200+ transaksi) yang mencakup perhitungan PPh 25 bulanan, pembuatan kode billing Coretax, dan pelaporan SPT Masa lainnya. Paket Bundled (termasuk LKPM dan SPT Tahunan Perusahaan) tersedia mulai IDR 2.500.000/bulan untuk 0–50 transaksi (hingga IDR 6.500.000/bulan untuk 200+ transaksi), atau Compliance Core Retainer sebesar IDR 9.500.000/bulan.
 
 Hubungi Bali Zero di info@balizero.com atau WhatsApp +62 821 3454 721 untuk pengelolaan kepatuhan pajak bulanan.

@@ -168,7 +168,7 @@ L'importo mensile del PPh 25 non è sempre costante durante l'anno. Cambia in ba
 
 ## Termini di pagamento e dichiarazione
 
-Fai un solo pagamento al mese. Una volta convalidato, vale anche come dichiarazione mensile:
+Se la rata non è zero, fai un solo pagamento al mese. Una volta convalidato, vale anche come dichiarazione mensile:
 
 | Obbligo                   | Scadenza                    | Come                                           |
 | ---------------------------- | --------------------------- | --------------------------------------------- |
@@ -178,8 +178,8 @@ Fai un solo pagamento al mese. Una volta convalidato, vale anche come dichiarazi
 ### Esempio di tempistica per il PPh 25 di gennaio 2026:
 
 1. **Gennaio 2026**: Periodo d'imposta
-2. **15 febbraio 2026**: Scadenza pagamento - genera il codice di fatturazione in CoreTax, paga tramite banca
-3. **20 febbraio 2026**: Ultimo giorno per la dichiarazione - un pagamento già convalidato vale
+2. **15 febbraio 2026**: Scadenza pagamento (è domenica, quindi passa al primo giorno lavorativo) - genera il codice di fatturazione in CoreTax, paga tramite banca
+3. **20 febbraio 2026**: Ultimo giorno per la dichiarazione - un pagamento convalidato, fatto entro questa data, vale già
 
 ### Come pagare il PPh 25
 
@@ -206,15 +206,15 @@ Il mancato rispetto delle scadenze PPh 25 comporta le sanzioni seguenti:
 | Violazione                    | Sanzione                                                                |
 | ---------------------------- | ---------------------------------------------------------------------- |
 | Ritardato pagamento (oltre il 15) | Tasso di interesse mensile variabile KMK ai sensi della legge UU HPP (max 24 mesi) |
-| Dichiarazione in ritardo (pagamento dopo il 20) | IDR 100,000 al mese, per una società come per una persona (Legge 28/2007, art. 7(1)) |
+| Dichiarazione in ritardo (pagamento dopo il 20) | IDR 100,000 per ogni dichiarazione mensile in ritardo, per una società come per una persona (Legge 28/2007, art. 7(1)) |
 | Rata pari a zero, nessuna dichiarazione | Nessuna: un PPh 25 pari a zero non va dichiarato ogni mese (PMK 81/2024, art. 171(11)) |
 
 ### Esempio di calcolo delle sanzioni
 
-La stessa società ipotetica manca la scadenza di pagamento del 15 febbraio per il PPh 25 di gennaio 2026 (esempio con tasso di interesse mensile KMK ~0,95%/mese ai sensi della UU HPP):
+La stessa società ipotetica manca la scadenza di pagamento di febbraio per il PPh 25 di gennaio 2026 (esempio con tasso di interesse mensile KMK ~0,95%/mese ai sensi della UU HPP):
 
 - Importo PPh 25: IDR 20,000,000
-- Pagato il 5 marzo (18 giorni di ritardo = 1 mese ai fini del calcolo della sanzione)
+- Pagato il 5 marzo (meno di un mese di ritardo: la parte di mese conta come mese intero)
 - Interessi di mora indicativi (tasso KMK ~0,95%): IDR 20,000,000 x 0,95% x 1 mese = IDR 190,000 (il tasso effettivo segue il decreto KMK mensile del Ministero delle Finanze)
 - Dichiarazione in ritardo (il pagamento è arrivato dopo il 20 febbraio): IDR 100,000
 - Totale sanzioni indicative: IDR 290,000
@@ -291,7 +291,7 @@ L'aliquota dell'imposta sul reddito delle società in Indonesia incide direttame
 | Aliquota societaria ordinaria                       | 22%                                           | Reddito imponibile              |
 | Società quotate (IDX) con flottante pubblico >40% | 19% (sconto del 3%)                             | Reddito imponibile              |
 | UMKM (ricavi < IDR 4.8B)                     | 0,5% finale                                    | Ricavi lordi               |
-| Società con ricavi fino a IDR 50B          | Sconto del 50% sui primi IDR 4.8B di reddito imponibile | Reddito imponibile proporzionale |
+| Società con ricavi fino a IDR 50B          | Aliquota ridotta del 50% sulla parte di reddito imponibile dei primi IDR 4.8B di ricavi | Reddito imponibile proporzionale |
 
 ### L'agevolazione dell'Articolo 31E (sconto del 50%)
 
@@ -360,8 +360,8 @@ Il PPh 25 non è un'imposta separata. È un acconto mensile sulla tua imposta an
 
 ## Gestione fiscale professionale
 
-Gestire correttamente il PPh 25 richiede un calcolo accurato e un pagamento puntuale ogni singolo mese. Per le società PT PMA, errori in questo ambito comportano sanzioni cumulative e potenziali controlli fiscali.
+Gestire correttamente il PPh 25 richiede un calcolo accurato e, se la rata non è zero, un pagamento puntuale ogni mese. Per le società PT PMA, errori in questo ambito comportano sanzioni cumulative e potenziali controlli fiscali.
 
-Il servizio Monthly Tax Report di Bali Zero (0–50 transazioni, esclusi LKPM e dichiarazione annuale) parte da IDR 1.800.000–2.000.000/mese (fino a IDR 5.000.000/mese per oltre 200 transazioni) e include calcolo mensile del PPh 25, codici di pagamento Coretax e presentazione SPT Masa. Il pacchetto Monthly Tax Report Bundled (con LKPM e SPT Tahunan aziendale inclusi) parte da IDR 2.500.000/mese per 0–50 transazioni (fino a IDR 6.500.000/mese per 200+ transazioni), affiancato dal Compliance Core Retainer a IDR 9.500.000/mese.
+Il servizio Monthly Tax Report di Bali Zero (0–50 transazioni, esclusi LKPM e dichiarazione annuale) parte da IDR 1.800.000–2.000.000/mese (fino a IDR 5.000.000/mese per oltre 200 transazioni) e include calcolo mensile del PPh 25, codici di pagamento Coretax e presentazione delle altre SPT Masa. Il pacchetto Monthly Tax Report Bundled (con LKPM e SPT Tahunan aziendale inclusi) parte da IDR 2.500.000/mese per 0–50 transazioni (fino a IDR 6.500.000/mese per 200+ transazioni), affiancato dal Compliance Core Retainer a IDR 9.500.000/mese.
 
 Contatta Bali Zero a info@balizero.com o WhatsApp +62 821 3454 721 per la gestione della conformità fiscale mensile.
