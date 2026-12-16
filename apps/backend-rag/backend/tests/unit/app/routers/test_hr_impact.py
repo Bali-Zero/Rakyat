@@ -124,7 +124,7 @@ def test_six_limits_and_unconfigured_goals():
     assert [sum(r.limit for r in RULES.values() if r.area == area) for area in AREAS] == [
         30,
         30,
-        20,
+        30,
         25,
         15,
         10,
@@ -132,7 +132,7 @@ def test_six_limits_and_unconfigured_goals():
     # The rows add up to more than the ceiling since the December package. The ceiling is agreed.
     assert MONTHLY_CAP == 120 and MONTHLY_CAP * 50_000 == 6_000_000
     result = statement(MEMBER, MONTH, OPEN, [])
-    assert result["amount"] is None and result["unconfigured"] == 5 and result["pending"] == 0
+    assert result["amount"] is None and result["unconfigured"] == 6 and result["pending"] == 0
     assert result["award"]["state"] == "missing"
     assert result["cap"] == 840 and result["signed_at"] is None
     with pytest.raises(EvidenceError):
@@ -165,6 +165,42 @@ def test_six_limits_and_unconfigured_goals():
         '{"2027-01":{"replies":[1000,1625]}}',
         '{"2027-01":{"speed":[1,2]}}',
         "[]",
+    ):
+        with pytest.raises(ValueError):
+            impact.agreements(goals)
+
+
+def test_passports_have_two_goals_worth_one_step_each():
+    goals = (0, 7000, 9000)
+
+    def read(after):
+        return calculate(
+            "passports", {"base_n": 28, "before": 0, "n": 100, "after": after}, 50_000, goals
+        )
+
+    assert read(69)[0] == 0
+    assert read(70) == (250_000, 1)
+    assert read(89)[0] == 250_000
+    assert read(90) == (500_000, 2)
+    assert read(100)[0] == 500_000
+    # The baseline has to be the measured one, and both goals have to be agreed.
+    with pytest.raises(EvidenceError):
+        calculate("passports", {"base_n": 28, "before": 1, "n": 100, "after": 95}, 50_000, goals)
+    with pytest.raises(EvidenceError):
+        calculate(
+            "passports", {"base_n": 28, "before": 0, "n": 100, "after": 95}, 50_000, (0, 7000)
+        )
+    with pytest.raises(EvidenceError):
+        calculate("passports", {"base_n": 28, "before": 0, "n": 100, "after": 95}, 50_000, None)
+    assert impact.agreements('{"2027-01":{"passports":[0,7000,9000]}}') == {
+        "2027-01": {"passports": (0, 7000, 9000)}
+    }
+    for goals in (
+        '{"2027-01":{"passports":[0,7000]}}',
+        '{"2027-01":{"passports":[0,9000,7000]}}',
+        '{"2027-01":{"passports":[0,7000,7000]}}',
+        '{"2027-01":{"passports":[5000,4000,9000]}}',
+        '{"2027-01":{"usage":[0,5000,9000]}}',
     ):
         with pytest.raises(ValueError):
             impact.agreements(goals)
@@ -382,7 +418,7 @@ def test_month_total_clamps_each_area_then_the_ceiling():
 
     unit = 50_000
     every = {k: r.limit * unit for k, r in RULES.items() if k != "innovation"}
-    assert sum(every.values()) == 130 * unit
+    assert sum(every.values()) == 140 * unit
     assert month_total(every, unit) == MONTHLY_CAP * unit == 6_000_000
     assert month_total({"usage": 5 * unit, "replies": 5 * unit}, unit) == 10 * unit
     assert month_total({}, unit) == 0

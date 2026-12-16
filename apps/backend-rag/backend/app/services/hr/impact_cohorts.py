@@ -20,6 +20,7 @@ BASELINE = {
     "usage",
     "completion",
     "invitations",
+    "passports",
     "leads",
     "paid",
     "contacts",
@@ -32,8 +33,8 @@ SERVICE = {"usage", "leads", "paid", "stalls"}
 # Sign-ups may name one service. Without one they cover every active client and service.
 OPTIONAL_SERVICE = {"completion"}
 # Measures whose first reading may be confirmed by the owner on the second day of a partial launch.
-OPENING = {"usage", "completion", "workflows", "contacts", "replies", "invitations"}
-NATIVE = {"usage", "completion", "invitations", "speed", "paid", "stalls"}
+OPENING = {"usage", "completion", "workflows", "contacts", "replies", "invitations", "passports"}
+NATIVE = {"usage", "completion", "invitations", "passports", "speed", "paid", "stalls"}
 
 
 class Cohort(BaseModel):
@@ -73,6 +74,7 @@ def parse(
     confirm_contacts: Callable[[Cohort], bool] | None = None,
     confirm_replies: Callable[[Cohort], bool] | None = None,
     confirm_invitations: Callable[[Cohort], bool] | None = None,
+    confirm_passports: Callable[[Cohort], bool] | None = None,
 ) -> dict[str, dict[str, Cohort]]:
     """Require prior agreement except for an explicitly confirmed opening observation."""
     confirms = {
@@ -82,6 +84,7 @@ def parse(
         "contacts": confirm_contacts,
         "replies": confirm_replies,
         "invitations": confirm_invitations,
+        "passports": confirm_passports,
     }
     if len(raw) > 32_768:
         raise ValueError

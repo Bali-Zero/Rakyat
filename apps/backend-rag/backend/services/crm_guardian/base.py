@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -33,7 +34,7 @@ logger = logging.getLogger(__name__)
 class Rule(str, Enum):
     """Five mutually-exclusive outcomes for each client scanned by the deep audit."""
 
-    R1_TEST_DATA = "R1_test_data"  # name contains test/demo/autocheck → archive
+    R1_TEST_DATA = "R1_test_data"  # a whole name word is test/demo/autocheck → archive
     R2_CLEAN = "R2_clean"  # has canonical, zero satellites → no-op
     R3_MERGE = "R3_merge"  # has canonical, satellites → consolidate
     R4_PROVISION_CONSOLIDATE = (
@@ -44,28 +45,43 @@ class Rule(str, Enum):
     SKIP_TEAM_INTERNAL = "SKIP_team_internal"  # status == team_internal
     SKIP_ARCHIVED = "SKIP_archived"  # status == archived
     SKIP_EXCEPTION = "SKIP_exception"  # listed in crm_guardian_exceptions
-    SKIP_ANTONELLO = "SKIP_antonello"  # client_id == 68 (owner himself)
+    SKIP_OWNER = "SKIP_owner"  # client_id == 68 (the owner)
 
 
 TEST_NAME_MARKERS: tuple[str, ...] = ("test", "demo", "autocheck")
-OWNER_CLIENT_ID = 68  # Antonello Siano — always excluded
+OWNER_CLIENT_ID = 68  # the owner - always excluded
 
 
 def _name_word_tokens(name: str) -> list[str]:
     """Split a display name into lowercase word tokens.
 
-    Tokens are separated by any run of characters that is not a Unicode letter
-    or digit (accented letters stay inside their word) and by camelCase
-    boundaries: "TestUser" -> ["test", "user"], "TEST_RUN" -> ["test", "run"],
-    "Sim_ad038dcc" -> ["sim", "ad038dcc"], "DémoLtd" -> ["démo", "ltd"].
+    The name is first put in NFC form, so a letter written as base letter plus
+    combining accent is one character, not a word break. Tokens are separated by
+    any run of characters that is not a Unicode letter or digit (accented letters
+    stay inside their word) and by these boundaries inside a run: lower or digit
+    then Upper ("TestUser" -> ["test", "user"]), letter then digit and digit then
+    letter ("test01" -> ["test", "01"], "Sim_ad038dcc" -> ["sim", "ad", "038",
+    "dcc"]), and an acronym before a capitalised word ("QATest" -> ["qa", "test"],
+    "TESTUser" -> ["test", "user"]).
     Test-data classification only fires when a whole token equals a marker;
     a token that merely contains one ("Testini", "Contestabile", "Demos",
-    "Testé") is not a match.
+    "Testé") is not a match. All-lowercase fused text ("qatest") has no
+    boundary and stays one token, on purpose: splitting it would bring back the
+    substring match that wrongly flagged ordinary names.
     """
+    name = unicodedata.normalize("NFC", name)
     chars: list[str] = []
     for i, ch in enumerate(name):
-        if i and (name[i - 1].islower() or name[i - 1].isdigit()) and ch.isupper():
-            chars.append(" ")
+        if i:
+            prev = name[i - 1]
+            nxt = name[i + 1] if i + 1 < len(name) else ""
+            if (
+                ((prev.islower() or prev.isdigit()) and ch.isupper())
+                or (prev.isalpha() and ch.isdigit())
+                or (prev.isdigit() and ch.isalpha())
+                or (prev.isupper() and ch.isupper() and nxt.islower())
+            ):
+                chars.append(" ")
         chars.append(ch)
     spaced = "".join(chars)
     return [tok.lower() for tok in re.split(r"[\W_]+", spaced) if tok]
@@ -88,7 +104,7 @@ def compute_rule(plan_row: dict, *, exceptions: set[tuple[str, str]] | None = No
         return Rule.SKIP_EXCEPTION
 
     if cid == OWNER_CLIENT_ID:
-        return Rule.SKIP_ANTONELLO
+        return Rule.SKIP_OWNER
 
     status = (plan_row.get("status") or "").lower()
     if status == "team_internal":

@@ -148,6 +148,61 @@ def visit(doc_id: int = 1, expiry: date = d(20), **kw: Any) -> dict[str, Any]:
     return doc(doc_id, "visa", expiry, ocr_extracted_data=ocr("VOA"), **kw)
 
 
+def test_visit_visa_separators_preserve_the_itk_warning_and_stay_date() -> None:
+    for label in ("Visit-Visa", "Visit_Visa", "Visit   Visa", "Visit–Visa"):
+        for kind, raw in ((label, None), ("visa", label)):
+            assert classify_immigration(kind, raw)[0] == "visit"
+            entry = doc(1, kind, d(20), ocr_extracted_data=ocr(raw or ""), issue_date=d(-30))
+            missing = run([entry])["attention"][0]
+            assert (missing["note"], missing["date"]) == ("itk_missing", d(20).isoformat())
+            stamp = doc(2, "ITK", d(65), issue_date=d(-10))
+            found = run([entry, stamp])["attention"][0]
+            assert (found["note"], found["date"]) == (None, d(65).isoformat())
+    assert classify_immigration("visa", "EITK / Visit-Visa")[0] == "itk"
+
+
+def test_reentry_labels_are_never_stay_or_visit_dates() -> None:
+    for label in ("EIMK E28A", "IMK D12", "E28A Ijin Masuk Kembali", "MERP C1", "B211 IMK"):
+        assert classify_immigration("visa", label) is None
+        assert classify_immigration(label, None) is None
+    assert classify_immigration("visa", "EITAS E28A")[0] == "stay"
+
+
+def test_combined_stay_and_reentry_keep_urgent_and_expired_alerts() -> None:
+    for title, days, state in (
+        ("E28A LIMITED STAY PERMIT / RE-ENTRY PERMIT", 20, "urgent"),
+        ("E28A KITAS + MERP", -5, "expired"),
+        ("EITAS / EIMK", 5, "urgent"),
+        ("KITAS / IMK C1", 5, "urgent"),
+    ):
+        item = run([doc(1, "visa", d(days), ocr_extracted_data=ocr(title))])["attention"]
+        assert [(i["label"], i["state"]) for i in item] == [("KITAS", state)]
+
+
+def test_combined_renewal_supersedes_the_expired_stay() -> None:
+    old = doc(1, "visa", d(-5), ocr_extracted_data=ocr("E28A KITAS"))
+    new = doc(2, "visa", d(330), ocr_extracted_data=ocr("E28A KITAS + MERP"))
+    assert run([old, new])["attention"] == []
+
+
+def test_combined_itk_stamp_sets_the_visit_date() -> None:
+    entry = visit(expiry=d(5), issue_date=d(-30))
+    stamp = doc(2, "visa", d(100), issue_date=d(-10), ocr_extracted_data=ocr("ITK / IMK"))
+    result = run([entry, stamp])["attention"][0]
+    assert (result["date"], result["note"], result["document_id"]) == (d(100).isoformat(), None, 2)
+
+
+def test_merp_is_not_the_only_signal_on_a_combined_visit_title() -> None:
+    for title in (
+        "D12 Visit Visa + MERP",
+        "D12 Pre-Entry Visa",
+        "VOA / IMK",
+        "C1 Electronic Visa / IMK",
+    ):
+        assert classify_immigration("visa", title)[0] == "visit"
+    assert classify_immigration("visa", "D12 Re-entry Permit") is None
+
+
 def test_visit_without_itk_is_flagged_itk_missing() -> None:
     item = run([visit(expiry=d(20))])["attention"][0]
     assert (item["state"], item["note"], item["date"]) == (
