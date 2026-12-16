@@ -551,6 +551,7 @@ export interface ClientDocument {
   permit_stay_index?: string;
   ocr_status?: string | null;
   permit_reading?: boolean;
+  permit_delayed?: boolean;
   permit_address?: string;
   /** Last day to use the entry visa, independent of a stay's expiry. */
   entry_deadline?: string;

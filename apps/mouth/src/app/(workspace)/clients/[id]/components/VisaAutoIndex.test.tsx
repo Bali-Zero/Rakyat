@@ -119,3 +119,21 @@ it("a re-entry permit cannot displace the indexed stay", () => {
   };
   expect(permitLine([imk, permit], day)).toBe("D12 · Pre-Investment");
 });
+
+it("keeps delayed reads queued without exposing manual extraction", () => {
+  const doc = {
+    ...permit,
+    file_id: "synthetic-drive-waiting",
+    permit_label: undefined,
+    permit_code: undefined,
+    ocr_status: "pending",
+    permit_reading: true,
+    permit_delayed: true,
+  };
+  show(doc);
+  expect(
+    screen.getAllByText("Queued for visa reading").length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});

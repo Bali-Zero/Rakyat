@@ -26,6 +26,7 @@ def test_itas_layout_is_read():
     assert parse_visa(ITAS) == {
         "visa_type": "ITAS",
         "visa_index": "D12ZZ5",
+        "birth_date": "1998-11-12",
         "visa_number": "D12ZZ500ZZ260500001",
         "expiry_date": "2027-06-08",
         "issue_date": "2026-12-11",

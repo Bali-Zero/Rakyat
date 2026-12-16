@@ -75,6 +75,31 @@ _GENERIC_DOCUMENT_TYPES = {
 }
 
 
+def declared_permit_kind(document_type: str | None) -> str | None:
+    """Match the typed buckets (including duration suffixes) enrolled by migration 493."""
+    text = (document_type or "").strip().lower()
+    prefix = re.match(r"^(e[ _-]?visa|k?itas|k?itap|itk|imk|merp|stay[ _-]permit)[ _-]", text)
+    token = re.sub(r"[-_ ]", "", prefix[1] if prefix else text)
+    return {
+        "imk": "imk",
+        "merp": "imk",
+        "reentrypermit": "imk",
+        "itk": "itk",
+        "visitstaypermit": "itk",
+        "itas": "itas",
+        "kitas": "itas",
+        "eitas": "itas",
+        "limitedstaypermit": "itas",
+        "itap": "itap",
+        "kitap": "itap",
+        "permanentstaypermit": "itap",
+        "evisa": "evisa",
+        "electronicvisa": "evisa",
+        "telexvisa": "evisa",
+        "staypermit": "stay",
+    }.get(token)
+
+
 def _family_label(family: str) -> str:
     code = _FAMILY_CODE[family]
     label = _FAMILY_LABEL[family]
@@ -319,7 +344,8 @@ def resolve_permit_label(
         kind
         and (
             not dt_norm
-            or dt_norm in {"voa", "evoa", "e-voa", "electronic visa"}
+            or declared_permit_kind(dt_norm) is not None
+            or dt_norm in {"voa", "evoa", "e-voa"}
             or re.match(r"^(?:stay[ _-]permit|[a-e][0-9]{1,2}[a-z]?)(?:$|[ _-])", dt_norm)
         )
     )
@@ -341,7 +367,7 @@ def resolve_permit_label(
     # Preserve its printed family even when the visa_type is just a catalogue code.
     if trust_ocr:
         proven = _classify(kind)
-        if proven and (is_generic or dt_family == proven):
+        if proven:
             family = proven
         printed = str(raw_response.get("visa_index") or "").strip().upper()
         if printed:

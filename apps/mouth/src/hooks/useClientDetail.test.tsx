@@ -25,7 +25,7 @@ vi.mock("@/lib/api", () => ({
   api: { get: vi.fn(), crm: { getClientProfile: vi.fn() } },
 }));
 
-it("only refreshes while a recent permit job is running, then stops on the indexed result", async () => {
+it("slows down for queued work and stops on the indexed result", async () => {
   vi.useFakeTimers();
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -40,7 +40,13 @@ it("only refreshes while a recent permit job is running, then stops on the index
       { permit_code: "D12", permit_reading: false },
     ],
   } as ClientProfile;
-  getProfile.mockResolvedValueOnce(pending).mockResolvedValue(settled);
+  const delayed = {
+    documents: [{ permit_reading: true, permit_delayed: true }],
+  } as ClientProfile;
+  getProfile
+    .mockResolvedValueOnce(pending)
+    .mockResolvedValueOnce(delayed)
+    .mockResolvedValue(settled);
   const view = renderHook(() => useClientDetail(7), {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={cache}>{children}</QueryClientProvider>
@@ -54,11 +60,19 @@ it("only refreshes while a recent permit job is running, then stops on the index
     await act(async () => {
       await vi.advanceTimersByTimeAsync(4100);
     });
+    expect(view.result.current.data?.documents[0].permit_delayed).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(59_000);
+    });
+    expect(getProfile).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
     expect(view.result.current.data?.documents[1].permit_code).toBe("D12");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(16000);
     });
-    expect(getProfile).toHaveBeenCalledTimes(2);
+    expect(getProfile).toHaveBeenCalledTimes(3);
   } finally {
     view.unmount();
     cache.clear();

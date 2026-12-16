@@ -904,8 +904,9 @@ async def get_client_profile(
                     AND (d.ocr_status IS DISTINCT FROM 'completed' OR d.intake_proposal_id IS NOT NULL)
                     THEN 'review' ELSE d.ocr_status END AS ocr_status,
                 d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                coalesce(vj.status IN ('pending','leased'), false) AS permit_reading,
                 coalesce(vj.status IN ('pending','leased')
-                    AND vj.available_at > now() - interval '10 minutes', false) AS permit_reading,
+                    AND vj.available_at <= now() - interval '10 minutes', false) AS permit_delayed,
                 d.family_member_id,
                 d.practice_id, d.created_at, d.updated_at,
                 d.deleted_at, d.uploaded_source, d.ocr_extracted_data, d.client_visible,

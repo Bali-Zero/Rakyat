@@ -16,6 +16,7 @@ from backend.app.utils.json_utils import from_jsonb, to_jsonb
 from backend.core.cache import invalidate_cache
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.issued_visa_fields import business_today
+from backend.services.crm.permit_label import declared_permit_kind
 from backend.services.crm.visa_reading import index_for, read_pdf
 from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
@@ -119,8 +120,8 @@ async def extract(job: dict[str, Any]) -> dict[str, Any]:
     ):
         raise ValueError("file_changed")
     fields = await asyncio.to_thread(read_pdf, data)
-    if fields is None:
-        fields = await read_document("visa", data, mime)
+    if isinstance(fields, bytes):
+        fields = await read_document("visa", fields, mime)
     current = await drive.get_file_metadata(file_id)
     if any(
         meta.get(k) != current.get(k) for k in ("id", "parents", "modifiedTime", "trashed", "size")
@@ -139,6 +140,10 @@ def _dates(raw: dict[str, Any]) -> tuple[date | None, date | None]:
         validate_client_document_date(expiry)
     if (issue and issue > business_today()) or (issue and expiry and issue > expiry):
         raise ValueError("invalid_dates")
+    if raw.get("entry_deadline"):
+        deadline = date.fromisoformat(raw["entry_deadline"])
+        if not issue or deadline < issue or expiry:
+            raise ValueError("invalid_entry_deadline")
     return issue, expiry
 
 
@@ -194,23 +199,19 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         "kitap": "itap",
         "re-entry permit": "imk",
         "imk": "imk",
-    }.get(title)
-    dtype = (doc["document_type"] or "").lower().replace("-", "").replace("_", "").replace(" ", "")
-    declared = {
-        "imk": "imk",
         "merp": "imk",
-        "reentrypermit": "imk",
-        "itk": "itk",
-        "itas": "itas",
-        "kitas": "itas",
-        "itap": "itap",
-        "kitap": "itap",
+        "e-visa": "evisa",
         "evisa": "evisa",
-        "electronicvisa": "evisa",
-    }.get(dtype)
-    if declared and kind and declared != kind:
+    }.get(title)
+    declared = declared_permit_kind(doc["document_type"])
+    if declared == "stay":
+        if kind not in {"itk", "itas", "itap"}:
+            return "review", False
+    elif declared and declared != kind:
         return "review", False
-    kind = kind or declared
+    # A file label alone never proves that a bare index grants a stay.
+    if kind not in {"itk", "itas", "itap", "imk", "evisa"}:
+        return "review", False
     if kind == "evisa" and (expiry or doc["expiry_date"]):  # a grant is not permission to stay
         return "review", False
     if (issue and doc["issue_date"] not in (None, issue)) or (

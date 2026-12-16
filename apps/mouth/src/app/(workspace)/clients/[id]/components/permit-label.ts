@@ -48,8 +48,12 @@ export function unresolvedIndex(doc: {
   permit_code?: string | null;
   ocr_status?: string | null;
   permit_reading?: boolean;
+  permit_delayed?: boolean;
 }): string | null {
-  if (doc.permit_reading) return "Reading visa index…";
+  if (doc.permit_reading)
+    return doc.permit_delayed
+      ? "Queued for visa reading"
+      : "Reading visa index…";
   if (doc.permit_code && /^[A-E]\d{1,2}[A-Z]?$/i.test(doc.permit_code))
     return doc.ocr_status === "review"
       ? `${documentPermitLabel(doc) || doc.permit_code} · Check document`

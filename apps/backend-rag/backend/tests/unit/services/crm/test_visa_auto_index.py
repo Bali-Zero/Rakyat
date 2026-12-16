@@ -230,3 +230,88 @@ def test_drive_registration_uses_the_same_permit_family(filename, expected):
 
     assert _is_schema_compliant(filename)[0] == "immigration"
     assert _infer_type(filename) == _infer_document_type(filename, "01_Immigration") == expected
+
+
+@pytest.mark.parametrize(
+    ("label", "kind", "family"),
+    [
+        ("ITAS 2 years", "imk", "merp"),
+        ("ITK 180 days", "evisa", "evisa"),
+        ("E-Visa 2 years", "itk", "itk"),
+        ("D12 - Pre Investment", "imk", "merp"),
+    ],
+)
+def test_typed_buckets_cannot_reclassify_a_bound_reading(label, kind, family):
+    raw = {"visa_index": "D122B15", "permit_kind": kind}
+    assert resolve_permit_label(label, {"raw_response": raw}, CATALOGUE)["permit_family"] == family
+
+
+def test_bare_entry_index_must_precede_body_and_deadline_must_be_valid():
+    page = """E-VISA
+Name : TEST HOLDER
+Address : SYNTHETIC STREET
+B1
+Visa No. : SYNTH12345
+Passport No. : TEST12345
+Date of issue : 01/11/2026
+Must be used before : 12/01/2027
+"""
+    a = parse_visa(page)
+    assert agree_visa(a, a)["visa_index"] is None
+    with_header = page.replace("E-VISA", "E-VISA\nC1")
+    assert parse_visa(with_header)["visa_index"] == "C1"
+    assert parse_visa(with_header.replace("12/01/2027", "12/01/2026")) is None
+    assert parse_visa(with_header + "Must be used before : 04/10/2027\n") is None
+
+
+def test_spaced_stay_index_and_corroborated_caption_fields():
+    page = """LIMITED STAY PERMIT
+PERMIT NUMBER : SYN9876543
+STAY PERMIT EXPIRY : 10/11/2027
+STAY PERMIT INDEX : E28A 2C11
+Date of Birth : 01/04/1980
+Guarantor : PT SAMPLE
+Address : TEST STREET
+Passport Number : TEST12345
+"""
+    first = parse_visa(page)
+    second = parse_visa(page.replace(" : E28A", "\nE28A"))
+    both = agree_visa(first, second)
+    assert index_for(both, CATALOGUE) == "E28A"
+    assert "PT SAMPLE" not in both.values()
+    assert "TEST STREET" not in both.values()
+    assert both["birth_date"] == "1980-04-01"
+    assert agree_visa(first, parse_visa(page.replace("1980", "1981"))) is None
+    assert index_for({"visa_type": "C1", "visa_index": None}, CATALOGUE) is None
+
+
+def test_only_an_unambiguous_incomplete_text_layer_can_fall_back_to_vision():
+    partial = pdf([r for r in layout() if "Birth" not in r])
+    assert read_pdf(partial) == partial
+    with pytest.raises(ValueError):
+        read_pdf(pdf(layout() + ["Passport Number: TEST33333"]))
+    with pytest.raises(ValueError):
+        read_pdf(pdf(layout() + ["STAY PERMIT INDEX: E28A"]))
+
+
+@pytest.mark.parametrize("blank_first", [True, False])
+def test_ignore_only_empty_sheets_and_never_select_between_two_permits(blank_first):
+    from io import BytesIO
+
+    from pypdf import PdfReader, PdfWriter
+
+    def join(a, b):
+        writer, out = PdfWriter(), BytesIO()
+        for page in (a, b):
+            writer.append(BytesIO(page))
+        writer.write(out)
+        return out.getvalue()
+
+    permit = pdf(layout())
+    empty = pdf([""])
+    result = read_pdf(join(empty, permit) if blank_first else join(permit, empty))
+    assert result["permit_kind"] == "itk"
+    raster = read_pdf(join(empty, empty))
+    assert isinstance(raster, bytes) and len(PdfReader(BytesIO(raster)).pages) == 1
+    with pytest.raises(ValueError):
+        read_pdf(join(permit, pdf(layout("imk"))))

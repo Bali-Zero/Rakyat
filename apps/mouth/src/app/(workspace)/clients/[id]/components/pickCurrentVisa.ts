@@ -46,7 +46,9 @@ const isVisaDocument = (doc: ClientDocument): boolean =>
 
 export const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
   Boolean(doc.entry_deadline) ||
-  /^e[ _-]?visa$/i.test(doc.document_type?.trim() ?? "");
+  /^(?:e[ _-]?visa|electronic[ _-]?visa)(?:$|[ _-])/i.test(
+    doc.document_type?.trim() ?? "",
+  );
 
 const typeOf = (doc: ClientDocument): string =>
   `${doc.document_type ?? ""} ${doc.permit_family ?? ""}`.toLowerCase();
@@ -109,7 +111,7 @@ const receivedOrIssued = (doc: ClientDocument): number =>
 // Among dated documents the farthest expiry wins, as before. A document with
 // no expiry_date yet wins only when it was uploaded AFTER that one: a new
 // KITAS whose dates are not filled in is the current permit, and selecting it
-// lets the card's auto-OCR fill its dates. Before this, an undated document
+// shows progress while the worker reads it. Before this, an undated document
 // always sorted last, so a new KITAS stayed hidden behind the old visa and was
 // never sent to OCR (client 10247, 6 Oct).
 export const pickCurrentVisa = (

@@ -290,6 +290,11 @@ def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str |
     return (i.isoformat() if i else None), (e.isoformat() if e else None)
 
 
+def _printed_index(value: str) -> str | None:
+    value = re.sub(r"^([A-E]\d{1,2}[A-Z]?) (2[A-Z]\d{0,2})$", r"\1\2", value.upper())
+    return value if re.fullmatch(r"[A-E][0-9][A-Z0-9]{0,14}", value) else None
+
+
 def parse_visa(text: str) -> dict[str, Any] | None:
     if len(text) > _MAX_TEXT:
         return None
@@ -302,9 +307,9 @@ def parse_visa(text: str) -> dict[str, Any] | None:
     notes = next((i for i, r in enumerate(rows) if re.match(r"DISCLAIMER\b", r, re.I)), len(rows))
     captions = rows[:notes]
     for i in range(len(captions) - 1):
-        if re.fullmatch(r"(?:STAY|RE-ENTRY) PERMIT INDEX\s*:?", captions[i], re.I) and re.fullmatch(
-            r"[A-E]\d[A-Z0-9]{0,14}", captions[i + 1], re.I
-        ):
+        if re.fullmatch(
+            r"(?:STAY|RE-ENTRY) PERMIT INDEX\s*:?", captions[i], re.I
+        ) and _printed_index(captions[i + 1]):
             captions[i] += " " + captions[i + 1]
     scans = _scan(captions, _VISA)
     kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
@@ -338,12 +343,28 @@ def parse_visa(text: str) -> dict[str, Any] | None:
             if (m := re.fullmatch(r"Must be used before\s*:\s*(.+)", r, re.I))
         ]
         deadline = _one(deadlines)
-        if deadline and issue and deadline >= issue:
+        if deadlines:
+            if len(deadlines) != 1 or not deadline or not issue or deadline < issue:
+                return None
             extra["entry_deadline"] = deadline
-        indexes += [r for r in captions if re.fullmatch(r"[A-E]\d\d?[A-Z]?", r, re.I)]
-    index = _one(
-        [v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{2,16}", v) else None for v in indexes]
-    )
+        # A bare index belongs to the letterhead. Body rows (including
+        # wrapped street and unit numbers) cannot supply the visa type.
+        start = next(
+            i for i, r in enumerate(captions) if r.upper() in {"E-VISA", "EVISA", "ELECTRONIC VISA"}
+        )
+        for i in range(start + 1, len(captions)):
+            if scans[i] or ":" in captions[i]:
+                break
+            if re.fullmatch(r"[A-E]\d\d?[A-Z]?", captions[i], re.I):
+                indexes.append(captions[i])
+    index = _printed_index(indexes[0]) if len(indexes) == 1 else None
+    births = _values(scans, "birth")
+    if births:
+        birth = _iso(re.split(r" / |, ", births[0])[-1])
+        if len(births) > 1 or (birth and issue and birth >= issue):
+            return None
+        if birth:
+            extra["birth_date"] = birth
     return {
         "visa_type": next(iter(kinds)) if len(kinds) == 1 else "" if kinds else index,
         **extra,
@@ -372,7 +393,7 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     both = {k: v if second.get(k) == v else None for k, v in first.items()}
     if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
         return None
-    if first.get("permit_kind") != second.get("permit_kind"):
+    if any(first.get(k) != second.get(k) for k in ("permit_kind", "entry_deadline", "birth_date")):
         return None
     types = {first["visa_type"], second["visa_type"]}
     titles = types & set(_TITLES.values())

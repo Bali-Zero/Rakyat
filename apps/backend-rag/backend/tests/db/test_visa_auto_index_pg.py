@@ -299,3 +299,37 @@ async def test_no_cross_holder_read_or_late_commit(pool):
     assert await jobs.claim(pool, 42, "file-first-01", 1, manual=True) is None
     assert await pool.fetchval("SELECT current_visa_type FROM clients") is None
     assert await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1") is None
+
+
+@pytest.mark.parametrize(
+    ("label", "kind"),
+    [
+        ("ITAS 2 years", "imk"),
+        ("ITK 180 days (arrival)", "imk"),
+        ("E-Visa 2 years", "itk"),
+        ("IMK-1 year", "itas"),
+        ("KITAP_5 years", "itas"),
+        ("Stay Permit 1 year", "imk"),
+        ("re-entry permit", "itap"),
+        ("Electronic Visa", "itk"),
+    ],
+)
+async def test_conflicting_declared_type_never_saves_a_stay(pool, label, kind):
+    await pool.execute("UPDATE documents SET document_type=$1 WHERE id=1", label)
+    job = await jobs.claim(pool)
+    assert job and job["document_type"] == label
+    assert await jobs.finish(pool, job, dict(STAY, permit_kind=kind)) == ("review", False)
+    assert tuple(
+        await pool.fetchrow(
+            "SELECT ocr_status,expiry_date,ocr_extracted_data FROM documents WHERE id=1"
+        )
+    ) == ("review", None, None)
+    assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
+
+
+async def test_typed_upload_is_not_a_substitute_for_a_printed_stay(pool):
+    await pool.execute("UPDATE documents SET document_type='ITAS 2 years' WHERE id=1")
+    job = await jobs.claim(pool)
+    fields = dict(STAY, permit_kind=None, visa_type="E28A", visa_index="E28A")
+    assert await jobs.finish(pool, job, fields) == ("review", False)
+    assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None

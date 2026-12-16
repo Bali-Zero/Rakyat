@@ -54,7 +54,8 @@ only to choose the Valid / Rejected pill. No other surface reads it when decidin
   when their date is NULL.
 - **Day mismatch.** The server computes the ledger for its own WITA day at fetch time
   (`client_attention.py:93-94`). The card never refreshes those rows at midnight
-  (`useClientDetail.ts:61-68`: no interval).
+  on a dedicated timer. `useClientDetail.ts` polls only for active permit reads, every
+  four seconds initially and once a minute when all reads are overdue by ten minutes.
 - **Formatter.** Dates are formatted in the browser's timezone (`ClientDetailClient.tsx:460-468`).
   In a browser west of UTC, a date-only expiry shows the previous day.
 
