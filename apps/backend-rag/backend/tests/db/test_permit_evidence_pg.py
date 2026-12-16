@@ -667,6 +667,28 @@ async def test_a_newer_renewal_may_change_the_sponsor_but_a_tie_may_not(pool, pr
         "Electronic Visa D12",
         "EITAS 2 years",
         "EITAP 5 years",
+        "D12 / 2C11",
+        "D12 — 2C11",
+        "ITK D12/2C11",
+        "D12 (2C11) ITK",
+        "D12 ITK 2C11",
+        "D12 / 2B15 · 2C",
+        "D12 / 2B15 / 2C11",
+        "D12 (２Ｃ１１)",
+        "ITK Ｅ28A",
+        "ITK Ｅ２８Ａ",
+        "ITK Ｆ４",
+        "D12 / 2​C11",
+        "D12 ITK 2 C 11",
+        "ITK E28A2C11",
+        "ITK E28A / D12",
+        "ITK D12/2C11 / D122B15",
+        "D12 REENTRYPERMIT",
+        "D12 MULTIPLEREENTRY",
+        "D12 LimitedStayPermit",
+        "ITK E-28A",
+        "ITK C 1",
+        "ITK E_28A",
     ],
 )
 @pytest.mark.parametrize("source", ["declared", "prior", "raw_response"])
@@ -747,6 +769,15 @@ async def test_sponsor_guard_on_tie_and_unknown_expiry(pool, stored, printed, ex
     [
         ("D122B15 ITK", True),
         ("D12 2B15 ITK", True),
+        ("D12 / 2B15 ITK", True),
+        ("D12 (２Ｂ１５)", True),
+        ("ITK D12 — 2B15", True),
+        ("ITK D12 2B15", True),
+        ("ITK 180 days", True),
+        ("ITK Ｄ１２", True),
+        ("D12 ITK 2B15", True),
+        ("D12/2C11 ITK", False),
+        ("Ｅ28A", False),
         ("D12", True),
         ("D122C11 ITK", False),
         ("D12 2C11 ITK", False),
@@ -767,3 +798,30 @@ async def test_prior_title_cannot_silently_change_the_stay_suffix(pool, title, a
     assert await pool.fetchval(
         "SELECT ocr_extracted_data->'raw_response'->>'visa_type' FROM documents WHERE id=1"
     ) == ("D122B15" if accepted else title)
+
+
+@pytest.mark.parametrize(
+    ("kind", "apply"),
+    [("itk", False), ("itas", False), ("itap", False), ("imk", True), ("evisa", True)],
+)
+async def test_later_holder_kind_in_original_receipt(pool, kind, apply):
+    await pool.execute(
+        """UPDATE documents SET document_type='other',status='verified',
+        ocr_extracted_data=jsonb_build_object('permit_kind',$1::text),
+        issue_date='2026-12-05',expiry_date='2027-04-11' WHERE id=2""",
+        kind,
+    )
+    assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("completed", apply)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["[]", '{"visa_type":true}', '{"raw_response":{"visa_type":["ITK"]}}', '{"visa_index":false}'],
+)
+async def test_invalid_earlier_index_or_title_stays_untouched(pool, payload):
+    await pool.execute("UPDATE documents SET ocr_extracted_data=$1::jsonb WHERE id=1", payload)
+    assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("review", False)
+    assert await pool.fetchval(
+        "SELECT ocr_extracted_data=$1::jsonb AND expiry_date IS NULL FROM documents WHERE id=1",
+        payload,
+    )

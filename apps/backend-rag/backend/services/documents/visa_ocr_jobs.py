@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import logging
 import re
+import unicodedata
 from datetime import date
 from typing import Any
 from uuid import uuid4
@@ -39,13 +40,20 @@ def _name(s: str) -> str:
 
 
 def _conflicting_code(label: str | None, code: str, suffix: str | None = None) -> bool:
-    # A stay suffix can be attached or printed in an adjacent column. A
-    # different suffix in prior evidence cannot be erased by matching the base.
-    text = re.sub(
-        r"\b([A-E][0-9]{1,2}[A-Z]?|F[14])[\s-]+(2[A-Z][0-9]{0,2})\b",
-        r"\1\2",
-        str(label or "").replace("_", " ").upper(),
-    )
+    # Evaluate every printed token, irrespective of which column contains the
+    # suffix. Joining only an adjacent pair loses e.g. "D12 / ITK (2C11)".
+    text = normalize_permit_title(str(label or "")).upper()
+    if any(
+        unicodedata.category(ch) in {"Cf", "Mn"} or (ch.isdigit() and not ch.isascii())
+        for ch in text
+    ):
+        return True
+    # A letter detached from its digits is an ambiguous second index.
+    if re.search(r"\b[A-F][\W_]+\d", text):
+        return True
+    for letter, digits in re.findall(r"\b2[\W_]*([A-Z])(?:[\W_]*(\d+))?\b", text):
+        if "2" + letter + digits != suffix:
+            return True
     return any(
         not any(base == code and ext in (None, suffix) for base, ext in choices)
         for choices in code_shaped_tokens(text)
@@ -197,8 +205,10 @@ def _kinds(label: str | None) -> set[str]:
     """Handle both current upload labels and the titles stored by older readers."""
     value = str(label or "").strip()
     kinds = {_KIND.get(f, f) for f in permit_families(value)}
-    if declared := declared_permit_kind(value):
-        kinds.add(declared)
+    # Compact legacy titles can flank a code at either end of a label.
+    for part in (value, *re.findall(r"[^\W_\d]+", normalize_permit_title(value))):
+        if declared := declared_permit_kind(part):
+            kinds.add(declared)
     return kinds
 
 
@@ -253,7 +263,8 @@ async def _has_newer_stay(conn: Any, doc: Any, issue: date, expiry: date) -> boo
     rows = await conn.fetch(
         """SELECT d.document_type, d.ocr_extracted_data->'raw_response'->>'permit_kind' AS kind,
            d.ocr_extracted_data->'raw_response'->>'visa_type' AS title,
-           d.ocr_extracted_data->>'visa_type' AS prior_title
+           d.ocr_extracted_data->>'visa_type' AS prior_title,
+           d.ocr_extracted_data->>'permit_kind' AS prior_kind
            FROM documents d WHERE d.client_id=$1 AND d.id<>$2
              AND d.family_member_id IS NULL AND d.deleted_at IS NULL
              AND NOT coalesce(d.is_archived,false) AND d.rejection_reason IS NULL
@@ -311,7 +322,9 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     ):
         return "review", False
 
-    old = from_jsonb(doc["ocr_extracted_data"]) or {}
+    old = from_jsonb(doc["ocr_extracted_data"])
+    if old is None:
+        old = {}
     if not isinstance(old, dict) or not isinstance(old.get("raw_response", {}), dict):
         return "review", False
     previous = old.get("raw_response") or {}
@@ -354,6 +367,11 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     if not code or not printed or _conflicting_code(doc["document_type"], code, printed[1]):
         return "review", False
     for prior in (old, previous):
+        if any(
+            prior.get(key) is not None and not isinstance(prior[key], str)
+            for key in ("visa_type", "visa_index")
+        ):
+            return "review", False
         before = prior.get("visa_index")
         if before:
             old_index = catalogue_index(str(before), catalogue)
