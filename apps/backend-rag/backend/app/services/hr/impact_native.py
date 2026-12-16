@@ -281,29 +281,28 @@ SELECT count(*) FROM client_invitations i WHERE i.created_at>=$1 AND i.created_a
 
 # A passport is one uploaded passport document that entered the reading queue, counted once for its
 # upload date whatever happens to it later (deleted and archived ones stay). It succeeds when the reading
-# is complete and the number, the name (as a set of words), the birth date and the expiry of the
-# extraction equal the client card. Anything else waits while the period is open ($5 false) and
+# was complete before the window ended (a repair made later changes neither window) and the number, the
+# name (as a set of words), the birth date and the expiry of the extraction equal the client card. Anything else waits while the period is open ($5 false) and
 # counts as not read once it has closed. A reading without dates cannot be checked and never
 # succeeds. A document with no queue row (team intake) and a document removed for good are not seen.
 _TOKENS = """(SELECT array_agg(DISTINCT t ORDER BY t) FROM regexp_split_to_table(
         lower(normalize({text}, NFKC)), '[^[:alnum:]]+') AS t WHERE t <> '')"""
 _NUMBER = "upper(regexp_replace(coalesce({text},''), '[^A-Za-z0-9]', '', 'g'))"
 # Dates are compared as text, never cast: a reading that is not a calendar date simply never equals.
-_ISO = "{text}"
 _DAY = "to_char({date}, 'YYYY-MM-DD')"
 _READ = "d.ocr_extracted_data->>'{field}'"
-_CORRECT = f"""j.status='completed' AND d.ocr_status='completed'
+_CORRECT = f"""j.updated_at<hi AND j.status='completed' AND d.ocr_status='completed'
    AND jsonb_typeof(d.ocr_extracted_data)='object'
    AND {_NUMBER.format(text=_READ.format(field="passport_number"))} <> ''
    AND {_NUMBER.format(text=_READ.format(field="passport_number"))} = {_NUMBER.format(text="c.passport_number")}
    AND {_TOKENS.format(text=_READ.format(field="full_name"))} = {_TOKENS.format(text="c.full_name")}
-   AND {_ISO.format(text=_READ.format(field="date_of_birth"))}
+   AND {_READ.format(field="date_of_birth")}
        = {_DAY.format(date="coalesce(c.date_of_birth, c.birth_date)")}
-   AND {_ISO.format(text=_READ.format(field="expiry_date"))} = {_DAY.format(date="c.passport_expiry")}"""
+   AND {_READ.format(field="expiry_date")} = {_DAY.format(date="c.passport_expiry")}"""
 _PASSPORTS = (
     _WINDOWS
     + f"""
- SELECT is_new,d.id::text AS unit,greatest(d.created_at,j.updated_at) AS seen,
+ SELECT is_new,d.id::text AS unit,greatest(d.created_at,CASE WHEN j.updated_at<hi THEN j.updated_at ELSE d.created_at END) AS seen,
         CASE WHEN marker.eligible THEN
           CASE WHEN {_CORRECT} THEN 1 WHEN is_new AND NOT $5::boolean THEN NULL ELSE 0 END
         END AS value

@@ -174,8 +174,8 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
         waiting = reading["expected"] - reading["counted"]
         if waiting > 0:
             visible["detail"] = (
-                f"{waiting} passport(s) are not read correctly yet. They wait until the period "
-                "closes, then count as not read."
+                f"{waiting} passport(s) are not decided yet. A passport still not read correctly "
+                "when the period closes counts as not read."
             )
     if key == "speed" and reading["status"] == "incomplete":
         visible["detail"] = "Waiting for complete, consistent production timings in both periods."

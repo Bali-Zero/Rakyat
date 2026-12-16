@@ -4848,7 +4848,7 @@ PASSPORT_FUNCTION = """
 
 
 async def passport(
-    db, i, stamp, *, extraction=None, job="completed", card=None, doc=None, status=None
+    db, i, stamp, *, extraction=None, job="completed", card=None, doc=None, status=None, job_at=None
 ):
     """One client with a card and one uploaded passport. Synthetic values only."""
     await practice(db, i, stamp)
@@ -4884,7 +4884,9 @@ async def passport(
         i,
         *fields.values(),
     )
-    await db.execute("INSERT INTO crm_passport_ocr_jobs VALUES ($1,$2,$3,$4)", row, i, job, stamp)
+    await db.execute(
+        "INSERT INTO crm_passport_ocr_jobs VALUES ($1,$2,$3,$4)", row, i, job, job_at or stamp
+    )
 
 
 @pytest.mark.asyncio
@@ -4892,7 +4894,7 @@ async def test_passports_count_a_correct_reading_and_wait_for_the_rest_until_the
     live_db, monkeypatch
 ):
     db = live_db
-    goals = {"passports": [2500, 7000, 9000]}
+    goals = {"passports": [2000, 7000, 9000]}
     async with clients(db, monkeypatch, {"passports": PASSPORTS}, goals) as (http, user, clock):
         await schemas(db)
         await db.execute(PASSPORT_SCHEMA)
@@ -4914,6 +4916,8 @@ async def _passports_scenario(db, http, clock):
     await passport(db, 3, PRE, job="review", doc={"ocr_status": "review"})
     await passport(db, 4, PRE, card={"passport_number": "X9999999"})
     opened = STAMP - timedelta(days=10)
+    # 5 is repaired after the baseline ended: it never becomes a baseline success.
+    await passport(db, 5, PRE, job_at=STAMP)
     # 12 is read in other letters and punctuation and only has the older birth column,
     # 19 is correct, then archived and deleted: it stays counted.
     await passport(db, 11, opened)
@@ -4964,6 +4968,8 @@ async def _passports_scenario(db, http, clock):
             "expiry_date": "2030-99-99",
         },
     )
+    # 27 is read the day after the period closed: not a success of this period.
+    await passport(db, 27, opened, job_at=CLOSE + timedelta(days=1))
     # Not counted: a family document, an inactive client, a document that is not a passport,
     # one outside the period, one with no queue row.
     await passport(db, 21, opened, doc={"family_member_id": 5})
@@ -4975,10 +4981,10 @@ async def _passports_scenario(db, http, clock):
     got = item(await read(http), "passports")
     # While the period is open the unread one is waiting, never a failure.
     assert got["reading"]["status"] == "incomplete"
-    assert (got["reading"]["counted"], got["reading"]["expected"]) == (13, 15)
-    assert got["reading"]["detail"].startswith("2 passport(s) are not read correctly yet")
+    assert (got["reading"]["counted"], got["reading"]["expected"]) == (14, 17)
+    assert got["reading"]["detail"].startswith("3 passport(s) are not decided yet")
     clock[0] = CLOSE
     got = item(await read(http), "passports")
-    assert got["values"] == {"n": 11, "base_n": 4, "before": 1, "after": 9}
+    assert got["values"] == {"n": 12, "base_n": 5, "before": 1, "after": 9}
     assert got["reading"]["status"] == "ready"
     assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
