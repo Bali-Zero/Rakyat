@@ -1031,31 +1031,48 @@ def test_e32b_pays_30000_for_five_years_and_60000_for_ten_in_that_order():
     assert ENRICH.RULES["E32B"].guarantee.startswith("at least USD 30,000 (5 years) or USD 60,000 (10 years), official page")
 
 
-# The guarantee: the amount of the official page (E32A.txt, E32B.txt, E32D.txt, read 2026-12-16) beside the one of
-# Permenkumham 22/2023 Pasal 54, 53 and 55, 52. The act that lowered it was not found.
+# The guarantee: the official page (E32A.txt, E32B.txt, E32D.txt, read 2026-12-16) and Permen Imipas 3/2025 Pasal 7(2),
+# 10(2) and 11(2), 6(2) give the same amounts. Pasal 45 of the same act revokes Pasal 52 to 55 of Permenkumham 22/2023,
+# which asked more: a revoked article or its amount is never on a card.
 GUARANTEES = {
-    "E32A": ("USD 25,000", "Pasal 54", "USD 35,000"),
-    "E32B": ("USD 30,000 (5 years) or USD 60,000 (10 years)", "Pasal 53 and 55", "USD 50,000 and 100,000"),
-    "E32D": ("USD 10,000", "Pasal 52", "USD 15,000"),
+    "E32A": ("USD 25,000", "Pasal 7"),
+    "E32B": ("USD 30,000 (5 years) or USD 60,000 (10 years)", "Pasal 10 and 11"),
+    "E32D": ("USD 10,000", "Pasal 6"),
 }
 
 
 @pytest.mark.parametrize("code", GUARANTEES)
 def test_the_guarantee_names_both_sources_and_asks_to_confirm_before_money_moves(code):
-    page, pasal, law = GUARANTEES[code]
+    amount, pasal = GUARANTEES[code]
     line = (
-        f"- **Immigration guarantee**: at least {page}, official page read 2026-12-16. Permenkumham 22/2023 {pasal} set "
-        f"{law}; the act that changed it was not found. Confirm the amount with us before moving money"
+        f"- **Immigration guarantee**: at least {amount}, official page read 2026-12-16 and Permen Imipas 3/2025 {pasal}. "
+        "Confirm the amount with us before moving money"
     )
     rule = ENRICH.RULES[code]
     block = ENRICH.build_stay_section(rule)
-    assert block.splitlines().count(line) == 1
+    lines = block.splitlines()
+    assert lines.count(line) == 1
+    assert lines[lines.index(line) + 1].startswith("- **KITAP conversion**")  # read before what depends on it
     # no one reads the amount without the rest of that line: it is nowhere else in the block or in the metadata
     rest = block.replace(line, "") + str(ENRICH.build_metadata({}, rule))
-    for amount in re.findall(r"\d+,000", page + law):
-        assert amount not in rest
+    for found in re.findall(r"\d+,000", amount):
+        assert found not in rest
     # Pasal 178 holds without an "if": these three visas always carry the guarantee
     assert rule.kitap_note.endswith("; the guarantee must be fulfilled first (Pasal 178)")
+
+
+def test_no_card_cites_an_article_that_permen_imipas_3_2025_revoked():
+    for code, rule in ENRICH.RULES.items():
+        text = ENRICH.build_stay_section(rule)
+        assert not re.search(r"22/2023[^;.]*Pasal (43|45|52|53|54|55)\b", text), code
+        for old in ("35,000", "50,000", "100,000", "15,000"):
+            assert code not in GUARANTEES or old not in text, (code, old)
+
+
+def test_what_the_guarantee_asks_stays_on_the_cards():
+    assert "government bonds, listed shares, mutual funds or a state-bank deposit" in ENRICH.RULES["E32A"].notes
+    for code, words in (("E32A", "met and reported within 90 days of entry"), ("E32B", "met and reported within 90 days of entry"), ("E32D", "Guarantee met within 90 days of entry")):
+        assert words in ENRICH.RULES[code].notes
 
 
 def test_only_those_three_cards_carry_a_guarantee_line():

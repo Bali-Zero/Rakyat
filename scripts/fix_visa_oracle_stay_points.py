@@ -511,15 +511,16 @@ def main(
     )
     args = ap.parse_args(argv)
 
+    for flag, path in (("--restore", args.restore), ("--env-file", args.env_file)):
+        if path == "":  # an empty variable in a shell: an undo would become a write, the file the default one
+            print(f"REFUSED: {flag} needs a path", file=sys.stderr)
+            return 2
     if args.apply and not args.backup and not args.restore:
         print("REFUSED: --apply requires --backup <path>", file=sys.stderr)
         return 2
     if args.concept_only and args.restore:
         # A restore puts back every point of its file: the flag could not keep its promise.
         print("REFUSED: --concept-only does not limit --restore; restore its own backup", file=sys.stderr)
-        return 2
-    if args.env_file == "":  # an empty variable in a shell: never fall back to the default file in silence
-        print("REFUSED: --env-file needs a path", file=sys.stderr)
         return 2
     keys = _KEYS.load_keys(("QDRANT_URL", "QDRANT_API_KEY"), environ=env, env_path=args.env_file)
     if args.env_file and (also := [s.name for s in keys.values() if s.origin == "environment"]):

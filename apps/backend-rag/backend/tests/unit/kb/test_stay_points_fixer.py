@@ -945,6 +945,15 @@ def test_an_empty_path_never_means_the_default_file(fx, capsys, monkeypatch, tmp
     assert capsys.readouterr().err == "REFUSED: --env-file needs a path\n"
 
 
+def test_an_undo_with_an_empty_path_never_becomes_a_write(fx, capsys, monkeypatch, tmp_path):
+    backup = tmp_path / "bk.json"
+    argv = ["--restore", "", "--apply", "--backup", str(backup)]
+    env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
+    assert fx.main(argv, client_factory=lambda u, k: pytest.fail("no client"), env=env) == 2
+    assert capsys.readouterr().err == "REFUSED: --restore needs a path\n"
+    assert not backup.exists()
+
+
 def test_the_keys_come_from_the_file_it_is_given_and_the_undo_command_names_it(fx, capsys, monkeypatch, tmp_path):
     monkeypatch.setattr(fx._KEYS, "DEFAULT_ENV_PATH", tmp_path / "default.env")
     (tmp_path / "default.env").write_text("QDRANT_URL=http://another\nQDRANT_API_KEY=another\n")
