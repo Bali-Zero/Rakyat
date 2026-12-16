@@ -255,6 +255,30 @@ def _refuse_missing(missing: int) -> None:
         )
 
 
+async def _refuse_added(
+    conn: Any, account: str, stamps: list[datetime], statement_id: int | None = None
+) -> None:
+    """I5 (b). Only full statements seal a period. Exclude the current insert, if any."""
+    if not stamps:
+        return
+    added = await conn.fetchval(
+        """
+        SELECT count(*) FROM unnest($1::timestamp[]) AS p(at)
+        WHERE EXISTS (
+            SELECT 1 FROM bank_statements s
+            WHERE s.account_number = $2 AND s.id IS DISTINCT FROM $3
+              AND (s.bank_code = 'bni' AND s.source_format = 'csv') IS NOT TRUE
+              AND p.at >= s.period_first_at AND p.at < s.period_last_at - $4::interval)
+        """,
+        stamps, account, statement_id, TIMESTAMP_JITTER,
+    )
+    if added:
+        raise BankImportError(
+            "statement disagrees with rows already stored "
+            f"({added} new row(s) fall inside the settled period of a stored statement)"
+        )
+
+
 async def _statement_history(
     conn: Any, statement: ParsedStatement
 ) -> tuple[int | None, list[dict[str, str]]]:
@@ -273,31 +297,38 @@ async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, An
     txns = statement.transactions
     account = statement.account_number
     full_bni = statement.bank_code == "bni" and statement.source_format == "pdf"
-    stamps = [t.posted_at for t in txns if t.posted_at is not None]
-    cutoff = max(stamps) - TIMESTAMP_JITTER if full_bni and stamps else None
+    stamps = {i: t.posted_at for i, t in enumerate(txns) if t.posted_at is not None}
+    ordinals = _ordinals(txns)
     async with conn.transaction(isolation="repeatable_read", readonly=True):
+        if statement.balances_derived:
+            await _refuse_reordered_days(conn, account, txns, ordinals)
+        covered = await _bni_overlap(conn, statement)
+        # I5 needs the exact file positions. A timestamp may have both saved and new rows.
         latest = await conn.fetchrow(
             """
-            SELECT count(*) OVER () AS rows, s.uploaded_at, s.uploaded_by,
-                   count(*) FILTER (WHERE t.posted_at < $7::timestamp) OVER () AS settled
-            FROM unnest($2::timestamp[], $3::numeric[], $4::numeric[], $5::numeric[], $6::int[])
-                 AS f(posted_at, debit, credit, balance, dup_ordinal)
-            JOIN bank_transactions t USING (posted_at, debit, credit, balance, dup_ordinal)
-            JOIN bank_statements s ON s.id = t.statement_id
-            WHERE t.bank_account_id = $1
+            WITH matched AS (
+                SELECT f.pos - 1 AS idx, t.statement_id
+                FROM unnest($2::timestamp[], $3::numeric[], $4::numeric[], $5::numeric[], $6::int[])
+                     WITH ORDINALITY AS f(posted_at, debit, credit, balance, dup_ordinal, pos)
+                JOIN bank_transactions t USING (posted_at, debit, credit, balance, dup_ordinal)
+                WHERE t.bank_account_id = $1
+            )
+            SELECT s.uploaded_at, s.uploaded_by, ARRAY(SELECT idx FROM matched) AS indices
+            FROM bank_statements s WHERE s.id IN (SELECT statement_id FROM matched)
             ORDER BY s.uploaded_at DESC, s.id DESC LIMIT 1
             """,
             account, [t.posted_at for t in txns], [t.debit for t in txns],
-            [t.credit for t in txns], [t.balance for t in txns], _ordinals(txns), cutoff,
+            [t.credit for t in txns], [t.balance for t in txns], ordinals,
         )
-        covered = await _bni_overlap(conn, statement)
-        count = (latest["rows"] if latest else 0) + len(covered)
-        if cutoff is not None:
-            stored = await _stored_settled(conn, account, min(stamps), cutoff)
-            matched = (latest["settled"] if latest else 0) + sum(
-                row["posted_at"] < cutoff for row in covered.values()
-            )
-            _refuse_missing(stored - matched)
+        matched = set(covered)
+        if latest:
+            matched.update(latest["indices"])
+        if stamps and not statement.is_bni_csv:
+            cutoff = max(stamps.values()) - TIMESTAMP_JITTER
+            stored = await _stored_settled(conn, account, min(stamps.values()), cutoff)
+            settled = sum(at < cutoff for i, at in stamps.items() if i in matched)
+            _refuse_missing(stored - settled)
+        await _refuse_added(conn, account, [at for i, at in stamps.items() if i not in matched])
         if covered:
             last = max(covered.values(), key=lambda r: r["uploaded_at"])
             if not latest or last["uploaded_at"] > latest["uploaded_at"]:
@@ -307,7 +338,7 @@ async def preview_history(conn: Any, statement: ParsedStatement) -> dict[str, An
         "company": statement_company(account),
         **({"balances_to_verify": len(covered)} if full_bni and covered else {}),
         "stored": {
-            "rows": count,
+            "rows": len(matched),
             "uploaded_at": latest["uploaded_at"].isoformat() if latest else None,
             "uploaded_by": latest["uploaded_by"] if latest and latest["uploaded_by"] != "unknown" else None,
         },
@@ -469,23 +500,7 @@ async def import_statement(
             inserted_settled = sum(1 for r in inserted_rows if first_at <= r["posted_at"] < settled_end)
             if not partial:
                 _refuse_missing(stored_settled - (rows_settled - inserted_settled))
-            # I5 (b): a row not yet stored inside the settled period of an already stored statement
-            added = await conn.fetchval(
-                """
-                SELECT count(*) FROM unnest($1::timestamp[]) AS p(at)
-                WHERE EXISTS (
-                    SELECT 1 FROM bank_statements s
-                    WHERE s.account_number = $2 AND s.id <> $3
-                      AND (s.bank_code = 'bni' AND s.source_format = 'csv') IS NOT TRUE
-                      AND p.at >= s.period_first_at AND p.at < s.period_last_at - $4::interval)
-                """,
-                [r["posted_at"] for r in inserted_rows], account, statement_id, TIMESTAMP_JITTER,
-            )
-            if added:
-                raise BankImportError(
-                    "statement disagrees with rows already stored "
-                    f"({added} new row(s) fall inside the settled period of a stored statement)"
-                )
+            await _refuse_added(conn, account, [r["posted_at"] for r in inserted_rows], statement_id)
             # I7: describes the history as it will be (also on the nothing-new path, where it
             # is simply the current count)
             segments, gaps = await _statement_history(conn, statement)

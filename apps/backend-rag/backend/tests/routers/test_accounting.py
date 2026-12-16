@@ -814,6 +814,11 @@ _STATEMENT_FIXTURE = (
 class TestBankStatementPreview:
     URL = "/api/crm/accounting/bank-statement/preview"
 
+    @pytest.fixture(autouse=True)
+    def empty_statement_history(self, mock_db_pool):
+        # SELECT count(*) returns zero on empty history.
+        mock_db_pool[1].fetchval.return_value = 0
+
     def _post(self, mock_db_pool, user, data: bytes, name: str = "statement.csv"):
         client = TestClient(_build_app(mock_db_pool, user), raise_server_exceptions=False)
         return client.post(self.URL, files={"file": (name, data, "text/csv")})
