@@ -32,6 +32,13 @@ const SECTION: Record<string, string> = {
 };
 // Pages of the app that live under a section and are not articles.
 const APP_PAGES = new Set(["property/eligibility", "taxes/gap"]);
+// article-route.tsx turns these two links into the section of the same guide, in the
+// language served (page.article-links.test.tsx checks the result).
+const OWN_SECTION: Record<string, string> = {
+  "business/starting-a-business-in-indonesia-complete-guide":
+    "business/pt-pma-vs-pt-pmdn-comparison",
+  "immigration/airport-procedures": "immigration/customs-declaration",
+};
 
 const files = fs
   .readdirSync(articlesDir, { withFileTypes: true })
@@ -133,9 +140,13 @@ describe("links between articles resolve", () => {
         .readFileSync(path.join(articlesDir, rel), "utf8")
         .split("\n")
         .flatMap((line, i) =>
-          missing(line, rel.split("/")[0]).map(
-            (target) => `${rel}:${i + 1} -> /${target}`,
-          ),
+          missing(line, rel.split("/")[0])
+            .filter(
+              (target) =>
+                OWN_SECTION[rel.replace(/(?:\.(?:id|it|fr|ru))?\.mdx$/, "")] !==
+                target,
+            )
+            .map((target) => `${rel}:${i + 1} -> /${target}`),
         ),
     );
     expect(offenders).toEqual([]);
