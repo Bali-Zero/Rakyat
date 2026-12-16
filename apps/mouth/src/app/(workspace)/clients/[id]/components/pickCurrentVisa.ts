@@ -77,6 +77,15 @@ export const isEntryGrant = (doc: ClientDocument): boolean =>
   (Boolean(doc.permit_tracked || doc.permit_reading) &&
     isElectronicEntryVisa(doc));
 
+/** A date on an unread attachment may concern entry, re-entry or the stay. */
+export const isUnconfirmedUpload = (doc: ClientDocument): boolean =>
+  Boolean(
+    doc.permit_reading || (doc.permit_tracked && doc.ocr_status === "review"),
+  ) &&
+  !doc.permit_kind &&
+  !isEntryGrant(doc) &&
+  isVisaDocument(doc);
+
 const typeOf = (doc: ClientDocument): string =>
   `${doc.document_type ?? ""} ${doc.permit_family ?? ""}`.toLowerCase();
 
@@ -178,12 +187,18 @@ export const pickCurrentPermitFor = (
   const activeStays = candidates.filter(
     (d) =>
       isStayPermitDocument(d) &&
+      !isUnconfirmedUpload(d) &&
       d.issue_date &&
       d.issue_date.slice(0, 10) <= today &&
       d.expiry_date &&
       d.expiry_date.slice(0, 10) >= today,
   );
   for (const doc of candidates) {
+    if (
+      isUnconfirmedUpload(doc) &&
+      activeStays.some((stay) => stay.client_id === doc.client_id)
+    )
+      continue;
     if (
       isElectronicEntryVisa(doc) &&
       activeStays.some(
@@ -211,7 +226,8 @@ export const pickCurrentPermitFor = (
     !dated || (undated && receivedOrIssued(undated) > receivedOrIssued(dated))
       ? undated
       : dated;
-  if (!winner || isStayPermitDocument(winner)) return winner;
+  if (!winner || isUnconfirmedUpload(winner) || isStayPermitDocument(winner))
+    return winner;
 
   // Among documents of the same permit the stay-permit document is the permit;
   // an e-Visa (entry visa) is only a copy of it. Then the latest issue date,
@@ -222,7 +238,7 @@ export const pickCurrentPermitFor = (
     Boolean(winner.expiry_date && winner.expiry_date.slice(0, 10) >= today);
   const stay = candidates
     .filter((d) => {
-      if (!isStayPermitDocument(d)) return false;
+      if (!isStayPermitDocument(d) || isUnconfirmedUpload(d)) return false;
       if (
         isEntryGrant(winner) &&
         d.expiry_date &&

@@ -6,7 +6,11 @@ import type {
 } from "@/lib/api/crm/crm.types";
 import { formatLongSpan } from "@/lib/utils/format-date";
 import { documentPermitLabel, unresolvedIndex } from "./permit-label";
-import { isEntryGrant, pickCurrentVisa } from "./pickCurrentVisa";
+import {
+  isEntryGrant,
+  isUnconfirmedUpload,
+  pickCurrentVisa,
+} from "./pickCurrentVisa";
 import { pickCurrentPassport } from "./utils";
 import {
   EXPIRY_WARNING_DAYS,
@@ -160,7 +164,10 @@ export function permitFact(
     unresolvedIndex(doc) ||
     documentPermitLabel(doc) ||
     humanize(doc.document_type);
-  const days = isEntryGrant(doc) ? null : daysUntil(doc.expiry_date, day);
+  const days =
+    isEntryGrant(doc) || isUnconfirmedUpload(doc)
+      ? null
+      : daysUntil(doc.expiry_date, day);
   if (days === null)
     return {
       kind: "undated",

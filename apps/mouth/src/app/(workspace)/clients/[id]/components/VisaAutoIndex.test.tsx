@@ -7,7 +7,8 @@ import type {
   ClientProfile,
   FamilyMember,
 } from "@/lib/api/crm/crm.types";
-import { ImmigrationTab } from "./ImmigrationTab";
+import { permitFact } from "./overview-brief";
+import { ImmigrationTab, isRenewable } from "./ImmigrationTab";
 import { VisaCard } from "./VisaCard";
 import { permitLine } from "./header-facts";
 import { buildLedger } from "./attention";
@@ -69,6 +70,7 @@ function show(doc: ClientDocument, ...other: ClientDocument[]) {
 it("shows the same indexed document and holder fields on both surfaces without posting", () => {
   show(permit);
   expect(screen.getByTestId("visa-card-title")).toHaveTextContent(/^ITK$/);
+  expect(screen.getAllByText("Address on permit")).toHaveLength(2);
   for (const text of [
     "D12 · Pre-Investment",
     "TEST00001",
@@ -243,6 +245,54 @@ it("never promotes a passport, family, void or standalone re-entry record", () =
     expect(pickCurrentVisa([candidate as ClientDocument], day)).toBeUndefined();
   }
 });
+
+it.each(["pending", "review"])(
+  "holds a prefilled date apart from stay validity on a %s upload",
+  (status) => {
+    const doc: ClientDocument = {
+      ...permit,
+      id: 96,
+      issue_date: undefined,
+      expiry_date: "2027-01-19",
+      permit_family: undefined,
+      permit_code: undefined,
+      permit_label: undefined,
+      ocr_status: status,
+      permit_tracked: true,
+      permit_reading: status === "pending",
+    };
+    show(doc);
+    expect(screen.queryByText(/Days to expiry/)).toBeNull();
+    expect(screen.queryByText("Current permit")).toBeNull();
+    expect(screen.getAllByText("2027-01-19")).toHaveLength(2);
+    expect(isRenewable(doc, day)).toBe(false);
+    expect(permitFact([doc], [], Date.parse(day)).days).toBeNull();
+    expect(buildLedger([], [doc], Date.parse(day)).rows[0].word).toBe(
+      status === "pending" ? "Reading" : "Review",
+    );
+    const holder = { id: 9 } as FamilyMember;
+    const own = { ...doc, family_member_id: 9 };
+    expect(familyPermit(holder, [own], day).expiry).toBeNull();
+    expect(
+      familyPermit({ ...holder, visa_expiry: "2028-01-01" }, [own], day).expiry,
+    ).toBe("2028-01-01");
+    cleanup();
+    const stay: ClientDocument = {
+      ...permit,
+      permit_kind: "itk",
+      expiry_date: "2027-01-01",
+    };
+    expect(pickCurrentVisa([doc, stay], day)).toBe(stay);
+    show(stay, doc);
+    expect(screen.getByTestId("visa-permit-name").textContent).toBe(
+      "D12 · Pre-Investment",
+    );
+    expect(screen.getByText("Days to expiry")).toBeInTheDocument();
+    const state =
+      status === "pending" ? "Reading visa index…" : "Visa index needs review";
+    expect(screen.getAllByText(state).length).toBeGreaterThanOrEqual(2);
+  },
+);
 
 it("shows queued neutral files on both tabs before their type is available", () => {
   const doc: ClientDocument = {

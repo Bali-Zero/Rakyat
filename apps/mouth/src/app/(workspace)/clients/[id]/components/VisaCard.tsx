@@ -28,6 +28,7 @@ import {
   isReentryDocument,
   isPreviousVisa,
   isEntryGrant,
+  isUnconfirmedUpload,
   pickCurrentVisa,
 } from "./pickCurrentVisa";
 import { elapsedShare, humanize } from "./overview-brief";
@@ -109,6 +110,17 @@ export function VisaCard({
 
   // The current visa/KITAS — see pickCurrentVisa.
   const latestVisa = pickCurrentVisa(documents, day);
+  const unconfirmed = latestVisa && isUnconfirmedUpload(latestVisa);
+  const otherReadings = documents.filter(
+    (doc) =>
+      doc !== latestVisa &&
+      doc.client_id === clientId &&
+      !doc.family_member_id &&
+      !doc.family_member_name &&
+      isLive(doc) &&
+      !isPreviousVisa(doc) &&
+      isUnconfirmedUpload(doc),
+  );
   const stayIndex = confirmedStayIndex(latestVisa);
   const entry = latestVisa && isEntryGrant(latestVisa);
   const embeddedReentry =
@@ -142,7 +154,9 @@ export function VisaCard({
   // A practice can start before the document is issued.
   const visaStartDate = latestVisa?.issue_date;
   const validity =
-    latestVisa && !entry ? documentValidity(latestVisa, day) : null;
+    latestVisa && !entry && !unconfirmed
+      ? documentValidity(latestVisa, day)
+      : null;
   const visaExpiryDate = validity?.expiry ?? null;
   const expiryDays = validity?.daysLeft ?? null;
   const share = elapsedShare(latestVisa?.issue_date, visaExpiryDate, day);
@@ -436,7 +450,13 @@ export function VisaCard({
             <Fact label="Issued">
               {visaStartDate ? formatDate(visaStartDate) : NOT_RECORDED}
             </Fact>
-            {entry ? (
+            {unconfirmed ? (
+              <Fact label="Date on file">
+                {latestVisa.expiry_date
+                  ? formatDate(latestVisa.expiry_date)
+                  : NOT_RECORDED}
+              </Fact>
+            ) : entry ? (
               <Fact label="Use for entry before">
                 {latestVisa.entry_deadline
                   ? formatDate(latestVisa.entry_deadline)
@@ -513,6 +533,12 @@ export function VisaCard({
           and its dates are read from it.
         </p>
       )}
+      {otherReadings.map((doc) => (
+        <p key={doc.id} className="mt-3 text-[13px] text-[var(--tx-secondary)]">
+          Additional document ·{" "}
+          <span>{unresolvedIndex(doc) || "Index needs review"}</span>
+        </p>
+      ))}
       {reentries.map((doc) => {
         const href = getDocumentOpenUrl(doc);
         const expiry = documentValidity(doc, day).expiry;

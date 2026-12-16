@@ -9,7 +9,11 @@ import {
   type DateValidity,
 } from "./documentValidity";
 import { documentPermitLabel, unresolvedIndex } from "./permit-label";
-import { isEntryGrant, pickCurrentPermitFor } from "./pickCurrentVisa";
+import {
+  isEntryGrant,
+  isUnconfirmedUpload,
+  pickCurrentPermitFor,
+} from "./pickCurrentVisa";
 
 /**
  * One shared result for a family member's permit and passport. The FamilyTab
@@ -80,7 +84,7 @@ export function familyPermit(
   const grant = doc && isEntryGrant(doc);
   const { expiry, source } = resolve(
     member.visa_expiry,
-    grant ? undefined : doc,
+    grant || (doc && isUnconfirmedUpload(doc)) ? undefined : doc,
   );
   const field = member.current_visa_type?.trim();
   const typed =

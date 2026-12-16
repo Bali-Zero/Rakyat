@@ -47,6 +47,7 @@ import {
   isStayPermitDocument,
   isElectronicEntryVisa,
   isEntryGrant,
+  isUnconfirmedUpload,
   isPreviousVisa,
   pickCurrentVisa,
 } from "./pickCurrentVisa";
@@ -70,6 +71,7 @@ export function isRenewable(doc: ClientDocument, day: string): boolean {
   if (
     !isLive(doc) ||
     isEntryGrant(doc) ||
+    isUnconfirmedUpload(doc) ||
     isMerpDocument(doc) ||
     isPreviousVisa(doc)
   )
@@ -290,6 +292,7 @@ export function ImmigrationTab({
           !isMerpDocument(d) &&
           !isPreviousVisa(d) &&
           !isEntryGrant(d) &&
+          !isUnconfirmedUpload(d) &&
           !(
             (isItkDocument(actualVisa) || actualVisa.multiple_reentry_expiry) &&
             isElectronicEntryVisa(d)
@@ -348,6 +351,10 @@ export function ImmigrationTab({
   // alone, "Issued" for an issue date or (last resort) the upload date, so a
   // row never reads as two dashes while the record carries any date.
   const historyDateText = (doc: ClientDocument): string => {
+    if (isUnconfirmedUpload(doc))
+      return doc.expiry_date
+        ? `Date on file ${formatDate(doc.expiry_date)}`
+        : "—";
     if (doc.entry_deadline)
       return `Use for entry before ${formatDate(doc.entry_deadline)}`;
     if (isEntryGrant(doc))
@@ -549,10 +556,13 @@ export function ImmigrationTab({
 
   const stayIndex = confirmedStayIndex(actualVisa);
   const entry = actualVisa && isEntryGrant(actualVisa);
+  const unconfirmed = actualVisa && isUnconfirmedUpload(actualVisa);
   const embeddedReentry =
     actualVisa?.multiple_reentry_expiry || actualVisa?.reentry_expiry_date;
   const currentValidity =
-    actualVisa && !entry ? documentValidity(actualVisa, day) : null;
+    actualVisa && !entry && !unconfirmed
+      ? documentValidity(actualVisa, day)
+      : null;
   const expiryTone = actualVisa
     ? isUrgent(actualVisa, day)
       ? "text-[var(--state-warning)]"
@@ -581,14 +591,20 @@ export function ImmigrationTab({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="mb-2 text-[10px] font-[650] uppercase tracking-[0.14em] text-[var(--tx-secondary)]">
-                {entry ? "Entry visa" : "Current permit"}
+                {entry
+                  ? "Entry visa"
+                  : unconfirmed
+                    ? "Immigration document"
+                    : "Current permit"}
               </p>
               <span
                 className={cn(
                   "inline-flex items-center rounded-[6px] bg-[var(--bz-kita-ink-fill)] px-3 py-1.5 text-[19px] font-medium text-[var(--bz-base)]",
                   // Capitalize only the raw
                   // document_type fallback, never an official catalogue name.
-                  !actualVisa.permit_label && "capitalize",
+                  !actualVisa.permit_label &&
+                    !unresolvedIndex(actualVisa) &&
+                    "capitalize",
                 )}
                 style={{ fontFamily: "var(--font-serif)" }}
               >
@@ -641,23 +657,25 @@ export function ImmigrationTab({
           </div>
 
           <div className="mt-4 flex flex-wrap items-end gap-7">
-            {!entry && parseCalendarDate(actualVisa.issue_date) && (
-              <div>
-                <Numeral
-                  n={Math.max(
-                    0,
-                    dayNumber(day) -
-                      dayNumber(parseCalendarDate(actualVisa.issue_date)!),
-                  )}
-                  size="kpi"
-                  tone="wait"
-                  className="text-[var(--tx-pure)]"
-                />
-                <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
-                  Days on this permit
-                </p>
-              </div>
-            )}
+            {!entry &&
+              !unconfirmed &&
+              parseCalendarDate(actualVisa.issue_date) && (
+                <div>
+                  <Numeral
+                    n={Math.max(
+                      0,
+                      dayNumber(day) -
+                        dayNumber(parseCalendarDate(actualVisa.issue_date)!),
+                    )}
+                    size="kpi"
+                    tone="wait"
+                    className="text-[var(--tx-pure)]"
+                  />
+                  <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
+                    Days on this permit
+                  </p>
+                </div>
+              )}
             {currentValidity && currentValidity.daysLeft !== null && (
               <div>
                 <Numeral
@@ -679,7 +697,7 @@ export function ImmigrationTab({
             )}
           </div>
 
-          {!entry && (
+          {!entry && !unconfirmed && (
             <ValidityTrack
               issueDate={actualVisa.issue_date}
               expiryDate={actualVisa.expiry_date}
@@ -703,6 +721,11 @@ export function ImmigrationTab({
                   {formatDate(currentValidity.expiry)} ·{" "}
                   {expiryWording(currentValidity.daysLeft)}
                 </b>
+              </span>
+            )}
+            {unconfirmed && actualVisa.expiry_date && (
+              <span>
+                Date on file <b>{formatDate(actualVisa.expiry_date)}</b>
               </span>
             )}
             {actualVisa.entry_deadline && (
@@ -745,7 +768,7 @@ export function ImmigrationTab({
             )}
             {actualVisa.permit_address && (
               <span>
-                Registered address <b>{actualVisa.permit_address}</b>
+                Address on permit <b>{actualVisa.permit_address}</b>
               </span>
             )}
             {actualVisa.family_member_name && (
@@ -860,11 +883,15 @@ export function ImmigrationTab({
                       current ? CURRENT_PILL : COMPLETED_PILL,
                     )}
                   >
-                    {current
-                      ? doc.status === "verified"
-                        ? "Verified"
-                        : "Current"
-                      : "Completed"}
+                    {doc.permit_reading
+                      ? "Reading"
+                      : doc.ocr_status === "review"
+                        ? "Review"
+                        : current
+                          ? doc.status === "verified"
+                            ? "Verified"
+                            : "Current"
+                          : "Completed"}
                   </span>
                 );
                 const expiresText = historyDateText(doc);
