@@ -218,6 +218,11 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
       name: "Notification for Fixture Client Beta",
     });
 
+    // Before the search: Beta is still on the page, so a "null" here would
+    // be a real defect. After the search Beta is gone and the check proves
+    // nothing.
+    expect(screen.queryByText("null")).not.toBeInTheDocument();
+
     await user.type(screen.getByPlaceholderText("Search clients…"), "alpha");
 
     expect(
@@ -225,6 +230,118 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
         name: "Notification for Fixture Client Alpha",
       }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("null")).not.toBeInTheDocument();
+  });
+
+  describe("alerts held by the e-mail switch", () => {
+    const REASON = "Client expiry emails are switched off";
+    const HELD_NOTICE =
+      "Automatic expiry e-mails to clients are switched off. These alerts were not sent.";
+    const held = {
+      ...ALERT,
+      id: 601,
+      client_name: "Fixture Client Held",
+      status: "suppressed",
+      error_message: REASON,
+    };
+    const cancelled = {
+      ...ALERT,
+      id: 602,
+      client_name: "Fixture Client Cancelled",
+      status: "suppressed",
+      error_message: null,
+    };
+
+    it("labels a held alert apart from a cancelled one", async () => {
+      requestMock.mockResolvedValue({
+        ...DASHBOARD_RESPONSE,
+        recent_alerts: [held, cancelled],
+      });
+      render(<NotificationsDashboardPage />);
+      await screen.findByRole("button", {
+        name: "Notification for Fixture Client Held",
+      });
+      // jsdom applies no CSS, so each pill shows twice (phone line and grid
+      // column); the point is that only the held row says "Not sent".
+      expect(screen.getAllByText("Not sent: e-mails are off")).toHaveLength(2);
+      expect(screen.getAllByText("Cancelled")).toHaveLength(2);
+    });
+
+    it("puts the reason of a held alert under Reason, a failure under Error", async () => {
+      const user = userEvent.setup();
+      requestMock.mockResolvedValue({
+        ...DASHBOARD_RESPONSE,
+        recent_alerts: [
+          held,
+          { ...ALERT, id: 603, status: "failed", error_message: "boom" },
+        ],
+      });
+      render(<NotificationsDashboardPage />);
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Notification for Fixture Client Held",
+        }),
+      );
+      expect(screen.getByText("Reason")).toBeInTheDocument();
+      expect(screen.getByText(REASON)).toBeInTheDocument();
+      expect(screen.queryByText("Error")).not.toBeInTheDocument();
+      await user.click(
+        screen.getByRole("button", {
+          name: "Notification for Fixture Client Alpha",
+        }),
+      );
+      expect(screen.getByText("Error")).toBeInTheDocument();
+    });
+
+    it("the Not sent filter keeps the suppressed alerts and drops the rest", async () => {
+      const user = userEvent.setup();
+      requestMock.mockResolvedValue({
+        ...DASHBOARD_RESPONSE,
+        recent_alerts: [ALERT, held, cancelled],
+      });
+      render(<NotificationsDashboardPage />);
+      await screen.findByRole("button", {
+        name: "Notification for Fixture Client Alpha",
+      });
+      const pill = screen.getByRole("button", { name: /Not sent$/ });
+      pill.focus();
+      await user.keyboard("{Enter}");
+      expect(pill).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.queryByRole("button", {
+          name: "Notification for Fixture Client Alpha",
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: "Notification for Fixture Client Held",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: "Notification for Fixture Client Cancelled",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("shows the plain line only while a held alert is in hand", async () => {
+      requestMock.mockResolvedValue({
+        ...DASHBOARD_RESPONSE,
+        recent_alerts: [held],
+      });
+      const { unmount } = render(<NotificationsDashboardPage />);
+      expect(await screen.findByText(HELD_NOTICE)).toBeInTheDocument();
+      expect(screen.getByText(/All systems operational/)).toBeInTheDocument();
+      unmount();
+
+      requestMock.mockResolvedValue({
+        ...DASHBOARD_RESPONSE,
+        recent_alerts: [ALERT, cancelled],
+      });
+      render(<NotificationsDashboardPage />);
+      await screen.findByRole("button", {
+        name: "Notification for Fixture Client Alpha",
+      });
+      expect(screen.queryByText(HELD_NOTICE)).not.toBeInTheDocument();
+    });
   });
 });
