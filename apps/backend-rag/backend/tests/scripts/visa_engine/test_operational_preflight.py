@@ -3,13 +3,13 @@ from __future__ import annotations
 import ast
 import io
 import pathlib
-import time
 import tokenize
 from typing import Any
 
 import pytest
 
 from backend.scripts.visa_engine import operational_preflight
+from backend.tests.cpu_time import assert_linear
 
 RUNTIME_ROLE = "backend_rag_v2"
 
@@ -989,13 +989,12 @@ def test_plain_noise_is_judged_not_refused(noise: str) -> None:
     ids=["spaces", "dashes", "dollars", "digit-dollar", "comment-openers", "quotes", "tags", "dq"],
 )
 def test_the_preflight_lexing_is_linear_on_adversarial_input(run: str) -> None:
-    body = run * (200_000 // len(run))
-    started = time.perf_counter()
-    assert operational_preflight._active_lookups_are_scoped(body) is not None
-    assert time.perf_counter() - started < 1.0
-    started = time.perf_counter()
-    operational_preflight._noise_mask(body)
-    assert time.perf_counter() - started < 1.0
+    def body(size: int) -> str:
+        return run * (size // len(run))
+
+    assert_linear(operational_preflight._active_lookups_are_scoped, body, 5_000, 25_000)
+    assert_linear(operational_preflight._noise_mask, body, 5_000, 25_000)
+    assert operational_preflight._active_lookups_are_scoped(body(200_000)) is not None
 
 
 def test_noise_mask_covers_line_comment_but_not_the_newline_or_surrounding_code() -> None:
