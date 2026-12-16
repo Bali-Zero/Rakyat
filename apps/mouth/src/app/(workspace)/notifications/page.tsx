@@ -207,11 +207,39 @@ const STATUS_FILTERS: Array<{ value: string; label: string }> = [
   { value: "pending", label: "Pending" },
   { value: "sent", label: "Sent" },
   { value: "failed", label: "Failed" },
-  // Every `suppressed` alert, the held ones and the cancelled ones: the filter
-  // works on the alerts already loaded (the page never asks the server), and
-  // each row keeps its own label.
+  // Every `suppressed` alert, the held ones and the cancelled ones: each row
+  // keeps its own label.
   { value: "suppressed", label: "Not sent" },
 ];
+
+// The list is read from /alerts, a page at a time, with the filters sent to the
+// server: the dashboard route only carries the latest 50, so a client outside
+// them used to read as "no notifications match".
+const ALERTS_PATH = "/api/admin/notifications/alerts";
+const PAGE_SIZE = 100;
+const LOOK_BACK_DAYS = 30;
+const SEARCH_DELAY_MS = 300;
+
+interface AlertsPage {
+  alerts: Alert[];
+  total: number;
+  has_more: boolean;
+}
+
+function alertsUrl(
+  offset: number,
+  filters: { status: string; type: string; search: string },
+): string {
+  const query = new URLSearchParams({
+    limit: String(PAGE_SIZE),
+    days: String(LOOK_BACK_DAYS),
+    offset: String(offset),
+  });
+  if (filters.status) query.set("status", filters.status);
+  if (filters.type) query.set("alert_type", filters.type);
+  if (filters.search) query.set("search", filters.search);
+  return `${ALERTS_PATH}?${query.toString()}`;
+}
 
 const TYPE_FILTERS: Array<{ value: string; label: string }> = [
   { value: "", label: "All types" },
@@ -342,26 +370,97 @@ export default function NotificationsDashboardPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [stats, setStats] = useState<NotificationStats | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  // The list has its own loading and failure, apart from the tiles: a list
+  // that failed is never shown as "no notifications".
+  const [listLoading, setListLoading] = useState(true);
+  const [listFailed, setListFailed] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [systemStatus, setSystemStatus] = useState<string>("unknown");
   const [filterStatus, setFilterStatus] = useState<string>("");
   const [filterType, setFilterType] = useState<string>("");
+  // `searchQuery` is what the box shows; `search` is what the server is asked
+  // for, about 300 ms after the last key.
   const [searchQuery, setSearchQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [expandedAlert, setExpandedAlert] = useState<number | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
   // Read and set in the same tick as the click: two clicks in one frame both
   // pass a check on state, and each request re-sends every failed alert to
   // its client. The state only drives what the button shows.
   const retryInFlight = useRef(false);
+  // Each list request takes a number; an answer whose number is no longer the
+  // latest arrived late and is dropped.
+  const listSeq = useRef(0);
+  const filtersRef = useRef({ status: "", type: "", search: "" });
+  filtersRef.current = { status: filterStatus, type: filterType, search };
+  const loadedCount = useRef(0);
+  loadedCount.current = alerts.length;
+
+  /** The first page for the filters in force; `clear` empties the rows first. */
+  const loadFirstPage = async (clear: boolean) => {
+    const seq = ++listSeq.current;
+    setLoadingMore(false);
+    setMoreFailed(false);
+    setListFailed(false);
+    setListLoading(true);
+    if (clear) {
+      setAlerts([]);
+      setTotal(null);
+      setHasMore(false);
+    }
+    try {
+      const page = await api.crm.request<AlertsPage>(
+        alertsUrl(0, filtersRef.current),
+      );
+      if (seq !== listSeq.current) return;
+      setAlerts(page.alerts);
+      setTotal(page.total);
+      setHasMore(page.has_more);
+    } catch (err) {
+      if (seq !== listSeq.current) return;
+      setListFailed(true);
+      logger.error("Failed to load notification alerts", {}, err as Error);
+    } finally {
+      if (seq === listSeq.current) setListLoading(false);
+    }
+  };
+
+  const loadMore = async () => {
+    if (loadingMore || listLoading) return;
+    const seq = ++listSeq.current;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const page = await api.crm.request<AlertsPage>(
+        alertsUrl(loadedCount.current, filtersRef.current),
+      );
+      if (seq !== listSeq.current) return;
+      setAlerts((rows) => {
+        const have = new Set(rows.map((row) => row.id));
+        return [...rows, ...page.alerts.filter((row) => !have.has(row.id))];
+      });
+      setTotal(page.total);
+      setHasMore(page.has_more);
+    } catch (err) {
+      if (seq !== listSeq.current) return;
+      // The rows already on screen stay.
+      setMoreFailed(true);
+      logger.error("Failed to load more notification alerts", {}, err as Error);
+    } finally {
+      if (seq === listSeq.current) setLoadingMore(false);
+    }
+  };
 
   const loadDashboard = async () => {
     try {
       const data = await api.crm.request<{
         stats: typeof stats;
-        recent_alerts: typeof alerts;
         system_status: typeof systemStatus;
       }>("/api/admin/notifications/dashboard");
       setStats(data.stats);
-      setAlerts(data.recent_alerts);
       // dashboard_summary.py returns a STRING here ("healthy" / "degraded"),
       // and every read below calls string methods on it. Anything else took
       // the whole page down to its error boundary — `systemStatus.charAt is
@@ -380,11 +479,31 @@ export default function NotificationsDashboardPage() {
     }
   };
 
+  // The tiles are read again every 30 s; the list is not, so a poll never
+  // takes away rows the reader has paged in. Refresh, Retry and Pause read
+  // both.
   useEffect(() => {
     loadDashboard();
     const interval = setInterval(loadDashboard, 30000);
     return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    const wanted = searchQuery.trim();
+    if (wanted === search) return;
+    const timer = setTimeout(() => setSearch(wanted), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery, search]);
+
+  // A change of filter starts again from the first page.
+  useEffect(() => {
+    loadFirstPage(true);
+  }, [filterStatus, filterType, search]);
+
+  const refreshAll = () => {
+    loadDashboard();
+    loadFirstPage(false);
+  };
 
   const handleRetryFailed = async () => {
     if (retryInFlight.current) return;
@@ -396,7 +515,7 @@ export default function NotificationsDashboardPage() {
         body: JSON.stringify({}),
       });
       success("Retry completed", (result as { message: string }).message);
-      loadDashboard();
+      refreshAll();
     } catch (err) {
       // No answer is not "nothing was sent": the server may still be working
       // through the list, and a second request would send those mails again.
@@ -423,7 +542,7 @@ export default function NotificationsDashboardPage() {
               },
             );
             success("Cancel request done", PAUSE_DONE_COPY);
-            loadDashboard();
+            refreshAll();
           } catch (err) {
             error("Could not cancel the waiting reminders", "Please try again");
           }
@@ -433,21 +552,9 @@ export default function NotificationsDashboardPage() {
     });
   };
 
-  const heldCount = alerts.filter(isHeldByEmailSwitch).length;
-
-  const filteredAlerts = alerts.filter((alert) => {
-    if (filterStatus && alert.status !== filterStatus) return false;
-    if (filterType && alert.alert_type !== filterType) return false;
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      return (
-        alert.client_name.toLowerCase().includes(query) ||
-        (alert.client_email ?? "").toLowerCase().includes(query) ||
-        (alert.email_subject ?? "").toLowerCase().includes(query)
-      );
-    }
-    return true;
-  });
+  // The server already applied the filters: these are the rows on screen.
+  const filteredAlerts = alerts;
+  const heldCount = filteredAlerts.filter(isHeldByEmailSwitch).length;
 
   if (isLoading) {
     return (
@@ -463,6 +570,7 @@ export default function NotificationsDashboardPage() {
   const filtersActive = Boolean(searchQuery || filterStatus || filterType);
   const clearFilters = () => {
     setSearchQuery("");
+    setSearch("");
     setFilterStatus("");
     setFilterType("");
   };
@@ -510,7 +618,7 @@ export default function NotificationsDashboardPage() {
           <>
             <button
               type="button"
-              onClick={loadDashboard}
+              onClick={refreshAll}
               className={cn(
                 "inline-flex min-h-11 items-center gap-2 border border-[var(--line-control)] bg-transparent px-3.5 text-[12px] font-[650] text-[var(--tx-pure)] hover:bg-[var(--bz-card-hover)]",
                 FOCUS,
@@ -585,8 +693,12 @@ export default function NotificationsDashboardPage() {
       )}
 
       <DeskStrip
-        count={filteredAlerts.length}
-        countLabel={`${filteredAlerts.length} alerts`}
+        count={total ?? "–"}
+        countLabel={
+          total === null
+            ? "Alerts: counting"
+            : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days`
+        }
         filters={
           // DeskStrip clips its filter group with overflow-hidden and lets
           // `right` keep its width, so at 390 the render showed NONE of these
@@ -647,6 +759,12 @@ export default function NotificationsDashboardPage() {
         }
       />
 
+      <p className="mb-2 mt-2 text-[11px] text-[var(--tx-secondary)]">
+        {total === null
+          ? `Counting the alerts of the last ${LOOK_BACK_DAYS} days…`
+          : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days. Showing ${filteredAlerts.length}.`}
+      </p>
+
       {/* Below 768px the Type, Status, Subject and Time columns LEAVE the
           grid and their values move onto the row's secondary line — moved,
           not hidden. Measured before this cure: the six tracks summed past
@@ -666,7 +784,28 @@ export default function NotificationsDashboardPage() {
           <span className="sr-only">Actions</span>
         </HairlineHead>
         <HairlineBody>
-          {filteredAlerts.length === 0 ? (
+          {filteredAlerts.length === 0 && listLoading ? (
+            <div className="flex h-24 items-center justify-center">
+              <Loader2
+                className="h-6 w-6 animate-spin text-[var(--tx-secondary)]"
+                aria-hidden="true"
+              />
+            </div>
+          ) : filteredAlerts.length === 0 && listFailed ? (
+            <EmptyState
+              action={
+                <button
+                  type="button"
+                  onClick={() => loadFirstPage(false)}
+                  className="text-[12px] font-[650] text-[var(--bz-copper-text)] underline underline-offset-2"
+                >
+                  Try again
+                </button>
+              }
+            >
+              The notifications could not be loaded.
+            </EmptyState>
+          ) : filteredAlerts.length === 0 ? (
             <EmptyState
               action={
                 filtersActive ? (
@@ -870,6 +1009,47 @@ export default function NotificationsDashboardPage() {
           )}
         </HairlineBody>
       </HairlineGrid>
+
+      {listFailed && filteredAlerts.length > 0 && (
+        <DeskNotice tone="warn" role="alert" className="mt-3">
+          The notifications could not be refreshed; the rows below may be out of
+          date.{" "}
+          <button
+            type="button"
+            onClick={() => loadFirstPage(false)}
+            className="font-[650] underline underline-offset-2"
+          >
+            Try again
+          </button>
+        </DeskNotice>
+      )}
+
+      {(hasMore || moreFailed) && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={loadingMore}
+            aria-busy={loadingMore}
+            className={cn(
+              "inline-flex min-h-11 items-center gap-2 border border-[var(--line-control)] bg-transparent px-3.5 text-[12px] font-[650] text-[var(--tx-pure)] hover:bg-[var(--bz-card-hover)]",
+              loadingMore && "cursor-not-allowed opacity-60",
+              FOCUS,
+            )}
+          >
+            {loadingMore ? "Loading…" : "Load more"}
+          </button>
+          {moreFailed && (
+            <span
+              role="alert"
+              className="text-[12px] text-[var(--state-warning)]"
+            >
+              The next alerts could not be loaded. The rows above are still
+              here.
+            </span>
+          )}
+        </div>
+      )}
 
       {topClientItems.length > 0 && (
         <section className="mt-6">

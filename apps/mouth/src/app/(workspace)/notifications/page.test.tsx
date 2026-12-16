@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import NotificationsDashboardPage from "./page";
@@ -59,14 +59,63 @@ const DASHBOARD_RESPONSE = {
     alerts_by_status: {},
     top_clients: [],
   },
-  recent_alerts: [ALERT],
   system_status: "healthy",
 };
+
+const DASHBOARD_URL = "/api/admin/notifications/dashboard";
+const ALERTS_URL = "/api/admin/notifications/alerts";
+
+type Row = Omit<
+  typeof ALERT,
+  "error_message" | "sent_at" | "client_email" | "email_subject"
+> & {
+  error_message: string | null;
+  sent_at: string | null;
+  client_email: string | null;
+  email_subject: string | null;
+};
+
+/**
+ * The two routes the page reads. The alerts route honours the filters the page
+ * sends, as the server does, so a test sees what a reader would.
+ */
+function serve(rows: Row[] = [ALERT], extra?: (url: string) => unknown) {
+  requestMock.mockImplementation((url: string) => {
+    const hit = extra?.(url);
+    if (hit !== undefined) return hit;
+    if (url === DASHBOARD_URL) return Promise.resolve(DASHBOARD_RESPONSE);
+    if (url.startsWith(`${ALERTS_URL}?`)) {
+      const q = new URL(url, "http://x").searchParams;
+      const needle = (q.get("search") ?? "").toLowerCase();
+      const out = rows.filter(
+        (r) =>
+          (!q.get("status") || r.status === q.get("status")) &&
+          (!q.get("alert_type") || r.alert_type === q.get("alert_type")) &&
+          (!needle ||
+            r.client_name.toLowerCase().includes(needle) ||
+            (r.client_email ?? "").toLowerCase().includes(needle) ||
+            (r.email_subject ?? "").toLowerCase().includes(needle)),
+      );
+      return Promise.resolve({
+        alerts: out,
+        total: out.length,
+        has_more: false,
+      });
+    }
+    return Promise.resolve({});
+  });
+}
+
+function callsTo(prefix: string) {
+  return requestMock.mock.calls.filter(([url]) =>
+    String(url).startsWith(prefix),
+  );
+}
 
 describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    requestMock.mockResolvedValue(DASHBOARD_RESPONSE);
+    serve();
   });
 
   it("Enter on the Pause control runs the pause path and does not toggle the row", async () => {
@@ -153,10 +202,10 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
   });
 
   it("words the failure without 'pause'", async () => {
-    requestMock.mockImplementation((url: string) =>
-      String(url).includes("pause-client")
+    serve([ALERT], (url) =>
+      url.includes("pause-client")
         ? Promise.reject(new Error("boom"))
-        : Promise.resolve(DASHBOARD_RESPONSE),
+        : undefined,
     );
     const user = userEvent.setup();
     render(<NotificationsDashboardPage />);
@@ -172,10 +221,7 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
   });
 
   it("shows a suppressed row as Cancelled, not the raw word", async () => {
-    requestMock.mockResolvedValue({
-      ...DASHBOARD_RESPONSE,
-      recent_alerts: [{ ...ALERT, status: "suppressed" }],
-    });
+    serve([{ ...ALERT, status: "suppressed" }]);
     render(<NotificationsDashboardPage />);
     await screen.findByRole("button", {
       name: "Notification for Fixture Client Alpha",
@@ -200,19 +246,16 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
 
   it("opens and searches when an alert has no subject and its client has no e-mail", async () => {
     const user = userEvent.setup();
-    requestMock.mockResolvedValue({
-      ...DASHBOARD_RESPONSE,
-      recent_alerts: [
-        ALERT,
-        {
-          ...ALERT,
-          id: 502,
-          client_name: "Fixture Client Beta",
-          client_email: null,
-          email_subject: null,
-        },
-      ],
-    });
+    serve([
+      ALERT,
+      {
+        ...ALERT,
+        id: 502,
+        client_name: "Fixture Client Beta",
+        client_email: null,
+        email_subject: null,
+      },
+    ]);
     render(<NotificationsDashboardPage />);
     await screen.findByRole("button", {
       name: "Notification for Fixture Client Beta",
@@ -252,10 +295,7 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
     };
 
     it("labels a held alert apart from a cancelled one", async () => {
-      requestMock.mockResolvedValue({
-        ...DASHBOARD_RESPONSE,
-        recent_alerts: [held, cancelled],
-      });
+      serve([held, cancelled]);
       render(<NotificationsDashboardPage />);
       await screen.findByRole("button", {
         name: "Notification for Fixture Client Held",
@@ -268,13 +308,10 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
 
     it("puts the reason of a held alert under Reason, a failure under Error", async () => {
       const user = userEvent.setup();
-      requestMock.mockResolvedValue({
-        ...DASHBOARD_RESPONSE,
-        recent_alerts: [
-          held,
-          { ...ALERT, id: 603, status: "failed", error_message: "boom" },
-        ],
-      });
+      serve([
+        held,
+        { ...ALERT, id: 603, status: "failed", error_message: "boom" },
+      ]);
       render(<NotificationsDashboardPage />);
       await user.click(
         await screen.findByRole("button", {
@@ -294,10 +331,7 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
 
     it("the Not sent filter keeps the suppressed alerts and drops the rest", async () => {
       const user = userEvent.setup();
-      requestMock.mockResolvedValue({
-        ...DASHBOARD_RESPONSE,
-        recent_alerts: [ALERT, held, cancelled],
-      });
+      serve([ALERT, held, cancelled]);
       render(<NotificationsDashboardPage />);
       await screen.findByRole("button", {
         name: "Notification for Fixture Client Alpha",
@@ -324,24 +358,285 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
     });
 
     it("shows the plain line only while a held alert is in hand", async () => {
-      requestMock.mockResolvedValue({
-        ...DASHBOARD_RESPONSE,
-        recent_alerts: [held],
-      });
+      serve([held]);
       const { unmount } = render(<NotificationsDashboardPage />);
       expect(await screen.findByText(HELD_NOTICE)).toBeInTheDocument();
       expect(screen.getByText(/All systems operational/)).toBeInTheDocument();
       unmount();
 
-      requestMock.mockResolvedValue({
-        ...DASHBOARD_RESPONSE,
-        recent_alerts: [ALERT, cancelled],
-      });
+      serve([ALERT, cancelled]);
       render(<NotificationsDashboardPage />);
       await screen.findByRole("button", {
         name: "Notification for Fixture Client Alpha",
       });
       expect(screen.queryByText(HELD_NOTICE)).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("NotificationsDashboardPage — the list reaches every alert", () => {
+  const row = (id: number, patch: Partial<Row> = {}): Row => ({
+    ...ALERT,
+    id,
+    client_id: id,
+    client_name: `Fixture Client ${id}`,
+    client_email: `client-${id}@example.test`,
+    email_subject: `Fixture alert ${id}`,
+    ...patch,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function lastAlertsQuery() {
+    const calls = callsTo(`${ALERTS_URL}?`);
+    return new URL(String(calls[calls.length - 1][0]), "http://x").searchParams;
+  }
+
+  it("reads the list from the alerts route, 100 at a time over 30 days, and not from the dashboard", async () => {
+    serve([row(1)]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 1",
+    });
+
+    const q = lastAlertsQuery();
+    expect(q.get("limit")).toBe("100");
+    expect(q.get("days")).toBe("30");
+    expect(q.get("offset")).toBe("0");
+    expect(q.has("status")).toBe(false);
+    expect(q.has("alert_type")).toBe(false);
+    expect(q.has("search")).toBe(false);
+  });
+
+  it("sends the status and the type to the server and starts again from the first page", async () => {
+    const user = userEvent.setup();
+    serve([row(1, { status: "failed", alert_type: "visa_critical" }), row(2)]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 2",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Failed" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Filter by type" }),
+      "visa_critical",
+    );
+
+    await waitFor(() => {
+      const q = lastAlertsQuery();
+      expect(q.get("status")).toBe("failed");
+      expect(q.get("alert_type")).toBe("visa_critical");
+      expect(q.get("offset")).toBe("0");
+    });
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 1",
+    });
+    expect(
+      screen.queryByRole("button", {
+        name: "Notification for Fixture Client 2",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("finds a client that no 50-row list holds: the search goes to the server, after a pause", async () => {
+    const user = userEvent.setup();
+    serve([row(1), row(2, { client_name: "Zzz Far Client" })]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 1",
+    });
+    const before = callsTo(`${ALERTS_URL}?`).length;
+
+    await user.type(
+      screen.getByPlaceholderText("Search clients…"),
+      "  zzz far ",
+    );
+
+    // Nothing is asked while the keys are still coming.
+    expect(callsTo(`${ALERTS_URL}?`).length).toBe(before);
+    await waitFor(() =>
+      expect(lastAlertsQuery().get("search")).toBe("zzz far"),
+    );
+    expect(callsTo(`${ALERTS_URL}?`).length).toBe(before + 1);
+    expect(
+      await screen.findByRole("button", {
+        name: "Notification for Zzz Far Client",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("appends the next page on Load more, and the button goes when there is no more", async () => {
+    const user = userEvent.setup();
+    serve([], (url) => {
+      if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+      const offset = Number(
+        new URL(url, "http://x").searchParams.get("offset"),
+      );
+      return Promise.resolve(
+        offset === 0
+          ? { alerts: [row(1), row(2)], total: 3, has_more: true }
+          : { alerts: [row(3)], total: 3, has_more: false },
+      );
+    });
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 2",
+    });
+    expect(
+      screen.getByText(/3 alerts in the last 30 days\. Showing 2\./),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 3",
+    });
+    expect(lastAlertsQuery().get("offset")).toBe("2");
+    expect(
+      screen.getByRole("button", { name: "Notification for Fixture Client 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Load more" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the rows on screen when Load more fails, and says so", async () => {
+    const user = userEvent.setup();
+    serve([], (url) => {
+      if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+      const offset = Number(
+        new URL(url, "http://x").searchParams.get("offset"),
+      );
+      return offset === 0
+        ? Promise.resolve({ alerts: [row(1)], total: 2, has_more: true })
+        : Promise.reject(new Error("boom"));
+    });
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 1",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+
+    expect(
+      await screen.findByText(/next alerts could not be loaded/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Notification for Fixture Client 1" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+  });
+
+  it("drops an answer that arrives after a newer request", async () => {
+    const user = userEvent.setup();
+    const slow: Array<(v: unknown) => void> = [];
+    serve([], (url) => {
+      if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+      const status = new URL(url, "http://x").searchParams.get("status");
+      if (status === "failed") {
+        return new Promise((resolve) => slow.push(resolve)); // answered by hand
+      }
+      return Promise.resolve({
+        alerts: [
+          row(status === "sent" ? 20 : 10, { status: status ?? "pending" }),
+        ],
+        total: 1,
+        has_more: false,
+      });
+    });
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 10",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Failed" })); // stays pending
+    await user.click(screen.getByRole("button", { name: "Sent" })); // newer, answers at once
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 20",
+    });
+
+    await act(async () => {
+      slow[0]({ alerts: [row(30)], total: 1, has_more: false }); // the late one
+    });
+
+    expect(
+      screen.queryByRole("button", {
+        name: "Notification for Fixture Client 30",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Notification for Fixture Client 20",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("says the list could not be loaded, and offers to try again; it never says there are no notifications", async () => {
+    const user = userEvent.setup();
+    let failing = true;
+    serve([row(1)], (url) =>
+      failing && url.startsWith(`${ALERTS_URL}?`)
+        ? Promise.reject(new Error("boom"))
+        : undefined,
+    );
+    render(<NotificationsDashboardPage />);
+
+    expect(
+      await screen.findByText("The notifications could not be loaded."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No notifications/)).not.toBeInTheDocument();
+    // The tiles are separate: they loaded.
+    expect(screen.getByText("Failed · 24h")).toBeInTheDocument();
+
+    failing = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "Notification for Fixture Client 1",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the held line only while a held alert is among the rows on screen", async () => {
+    const user = userEvent.setup();
+    const HELD_NOTICE =
+      "Automatic expiry e-mails to clients are switched off. These alerts were not sent.";
+    serve([
+      row(1, { status: "sent" }),
+      row(2, {
+        status: "suppressed",
+        error_message: "Client expiry emails are switched off",
+      }),
+    ]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 1",
+    });
+    expect(screen.getByText(HELD_NOTICE)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sent" }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", {
+          name: "Notification for Fixture Client 2",
+        }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText(HELD_NOTICE)).not.toBeInTheDocument();
+  });
+
+  it("says that the count covers the last 30 days, in words", async () => {
+    serve([row(1), row(2)]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 1",
+    });
+
+    expect(
+      screen.getByText(/2 alerts in the last 30 days\. Showing 2\./),
+    ).toBeInTheDocument();
   });
 });

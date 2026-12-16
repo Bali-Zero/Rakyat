@@ -36,9 +36,26 @@ function dashboard(
       alerts_by_status: {},
       top_clients: [],
     },
-    recent_alerts: alerts,
     system_status: systemStatus,
   };
+}
+
+const DASHBOARD_URL = "/api/admin/notifications/dashboard";
+
+/** Both routes the page reads: the tiles and the list. */
+function serve(
+  alerts: ReturnType<typeof alert>[] = [],
+  systemStatus = "healthy",
+) {
+  requestMock.mockImplementation((url: string) =>
+    url === DASHBOARD_URL
+      ? Promise.resolve(dashboard(alerts, systemStatus))
+      : Promise.resolve({ alerts, total: alerts.length, has_more: false }),
+  );
+}
+
+function callsTo(url: string) {
+  return requestMock.mock.calls.filter((call) => call[0] === url);
 }
 
 function alert(id: number, alertType: string) {
@@ -59,7 +76,7 @@ function alert(id: number, alertType: string) {
 describe("NotificationsDashboardPage — desk status and refresh", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    requestMock.mockResolvedValue(dashboard());
+    serve();
   });
 
   afterEach(() => {
@@ -68,16 +85,14 @@ describe("NotificationsDashboardPage — desk status and refresh", () => {
   });
 
   it("marks emergency and expired alerts as Critical", async () => {
-    requestMock.mockResolvedValue(
-      dashboard([
-        alert(1, "visa_emergency"),
-        alert(2, "visa_expired"),
-        alert(3, "passport_expired"),
-        alert(4, "visa_warning"),
-        alert(5, "birthday"),
-        alert(6, "visa_critical"),
-      ]),
-    );
+    serve([
+      alert(1, "visa_emergency"),
+      alert(2, "visa_expired"),
+      alert(3, "passport_expired"),
+      alert(4, "visa_warning"),
+      alert(5, "birthday"),
+      alert(6, "visa_critical"),
+    ]);
 
     render(<NotificationsDashboardPage />);
 
@@ -85,13 +100,11 @@ describe("NotificationsDashboardPage — desk status and refresh", () => {
   });
 
   it("keeps the established warning, birthday, and critical severities", async () => {
-    requestMock.mockResolvedValue(
-      dashboard([
-        alert(1, "visa_warning"),
-        alert(2, "birthday"),
-        alert(3, "visa_critical"),
-      ]),
-    );
+    serve([
+      alert(1, "visa_warning"),
+      alert(2, "birthday"),
+      alert(3, "visa_critical"),
+    ]);
 
     render(<NotificationsDashboardPage />);
 
@@ -101,7 +114,7 @@ describe("NotificationsDashboardPage — desk status and refresh", () => {
   });
 
   it("describes a backlogged system as a pending alerts backlog", async () => {
-    requestMock.mockResolvedValue(dashboard([], "backlogged"));
+    serve([], "backlogged");
 
     render(<NotificationsDashboardPage />);
 
@@ -112,7 +125,7 @@ describe("NotificationsDashboardPage — desk status and refresh", () => {
   });
 
   it("keeps the fallback copy for an unknown system status", async () => {
-    requestMock.mockResolvedValue(dashboard([], "fixture_unknown"));
+    serve([], "fixture_unknown");
 
     render(<NotificationsDashboardPage />);
 
@@ -130,11 +143,18 @@ describe("NotificationsDashboardPage — desk status and refresh", () => {
   it("refreshes a poll without unmounting the focused search box", async () => {
     vi.useFakeTimers();
     let failPoll!: (reason: Error) => void;
-    requestMock.mockResolvedValueOnce(dashboard()).mockReturnValueOnce(
-      new Promise((_resolve, reject) => {
-        failPoll = reject;
-      }),
-    );
+    let dashboardReads = 0;
+    requestMock.mockImplementation((url: string) => {
+      if (url !== DASHBOARD_URL) {
+        return Promise.resolve({ alerts: [], total: 0, has_more: false });
+      }
+      dashboardReads += 1;
+      return dashboardReads === 1
+        ? Promise.resolve(dashboard())
+        : new Promise((_resolve, reject) => {
+            failPoll = reject;
+          });
+    });
 
     const { container } = render(<NotificationsDashboardPage />);
     await act(async () => {});
@@ -148,7 +168,7 @@ describe("NotificationsDashboardPage — desk status and refresh", () => {
       await vi.advanceTimersByTimeAsync(30000);
     });
 
-    expect(requestMock).toHaveBeenCalledTimes(2);
+    expect(callsTo(DASHBOARD_URL)).toHaveLength(2);
     expect(container.querySelector("svg.animate-spin")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(search);
 
