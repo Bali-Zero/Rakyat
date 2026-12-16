@@ -4,12 +4,14 @@ import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncpg
 import pytest
 from googleapiclient.errors import HttpError
 from httplib2 import Response
 
 from backend.app.core.config import settings
 from backend.services.crm import drive_poll_ownership
+from backend.services.crm.drive_poll_forbidden import record_forbidden_file
 from backend.services.crm.drive_poll_ownership import FOLDER_MIME, revalidate_poll_owner
 
 
@@ -225,16 +227,16 @@ async def test_404_still_skips_without_recording_a_refusal():
     ],
 )
 def test_permanent_forbidden_reason_table(status, body, expected):
-    assert drive_poll_ownership._permanent_forbidden_reason(_http_error(status, body)) == expected
+    assert drive_poll_ownership.permanent_forbidden_reason(_http_error(status, body)) == expected
 
 
-def _poll_change(file_id: str) -> dict[str, Any]:
+def _poll_change(file_id: str, parent: str = "zz-profile") -> dict[str, Any]:
     return {
         "file": {
             "id": file_id,
             "name": f"{file_id}.pdf",
             "mimeType": "application/pdf",
-            "parents": ["zz-profile"],
+            "parents": [parent],
         },
         "removed": False,
     }
@@ -242,7 +244,7 @@ def _poll_change(file_id: str) -> dict[str, Any]:
 
 def _build_poll_mocks(
     changes: list[dict[str, Any]],
-    root_errors: dict[str, list[HttpError]],
+    metadata_errors: dict[str, list[Any]],
     stored_settings: dict[str, str] | None = None,
 ):
     from backend.services.crm.drive_poll_service import _do_poll_drive_changes  # noqa: F401
@@ -283,6 +285,12 @@ def _build_poll_mocks(
         if "INSERT INTO documents" in sql:
             inserted_files.append(args[4])
             return 900 + len(inserted_files)
+        if "INSERT INTO client_drive_subfolders" in sql:
+            if not any(sf["subfolder_id"] == args[2] for sf in subfolders):
+                subfolders.append(
+                    {"client_id": args[0], "subfolder_name": args[1], "subfolder_id": args[2]}
+                )
+            return args[2]
         raise AssertionError(sql)
 
     async def execute(sql, *args):
@@ -317,20 +325,173 @@ def _build_poll_mocks(
         "zz-file-2": {"id": "zz-file-2", "size": "0"},
         "zz-root": metadata("zz-root", "Client", "individuals"),
         "zz-profile": metadata("zz-profile", "01_Profile", "zz-root"),
+        "zz-nested": metadata("zz-nested", "Attachments", "zz-profile"),
     }
-    root_calls = 0
+    metadata_calls: dict[str, int] = {}
 
     async def get_metadata(fid):
-        nonlocal root_calls
-        if fid == "zz-root":
-            root_calls += 1
-            queued = root_errors.get("zz-root")
-            if queued and root_calls <= len(queued):
-                raise queued[root_calls - 1]
+        metadata_calls[fid] = metadata_calls.get(fid, 0) + 1
+        queued = metadata_errors.get(fid)
+        if queued and metadata_calls[fid] <= len(queued):
+            item = queued[metadata_calls[fid] - 1]
+            if isinstance(item, Exception):
+                raise item
+            return item
         return metadata_by_id[fid]
 
     drive.get_file_metadata = AsyncMock(side_effect=get_metadata)
     return conn, pool, drive, inserted_files
+
+
+async def _run_poll(pool: MagicMock, drive: MagicMock) -> dict[str, Any]:
+    from backend.services.crm.drive_poll_service import _do_poll_drive_changes
+
+    with (
+        patch(
+            "backend.services.crm.drive_poll_service.asyncpg.create_pool",
+            AsyncMock(return_value=pool),
+        ),
+        patch(
+            "backend.services.integrations.service_account_drive_service.ServiceAccountDriveService",
+            return_value=drive,
+        ),
+        patch("backend.services.crm.drive_poll_service._enqueue_guardian_client", AsyncMock()),
+        patch("backend.services.crm.drive_poll_service.invalidate_crm_stats", AsyncMock()),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/ownership"}),
+    ):
+        return await _do_poll_drive_changes(inline_ocr=False, acquire_advisory_lock=False)
+
+
+def _cursor_writes(conn: AsyncMock) -> list[Any]:
+    return [
+        c
+        for c in conn.execute.call_args_list
+        if "UPDATE system_settings" in c.args[0] and "drive_poll_page_token" in c.args[0]
+    ]
+
+
+def _site_errors(site: str, error: Exception) -> dict[str, list[Any]]:
+    ok_nested = metadata("zz-nested", "Attachments", "zz-profile")
+    return {
+        "folder_metadata": {"zz-nested": [error]},
+        "revalidation_root": {"zz-root": [error]},
+        "revalidation_ancestor": {"zz-nested": [ok_nested, error]},
+    }[site]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", ["folder_metadata", "revalidation_root", "revalidation_ancestor"])
+@pytest.mark.parametrize(
+    "error",
+    [
+        _http_error(503, b'{"error":{"message":"synthetic"}}'),
+        _http_error(429, _reason_body("rateLimitExceeded")),
+        _http_error(403, _reason_body("rateLimitExceeded", message="User Rate Limit Exceeded")),
+        _http_error(401, _reason_body("authError")),
+        asyncpg.PostgresError("synthetic db unavailable"),
+    ],
+    ids=["503", "429", "403-rateLimitExceeded", "401", "postgres"],
+)
+async def test_unknown_parent_temporary_error_stops_cycle_without_cursor_or_entry(site, error):
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1", parent="zz-nested"), _poll_change("zz-file-2")],
+        _site_errors(site, error),
+        stored,
+    )
+    record = AsyncMock(wraps=record_forbidden_file)
+    with patch("backend.services.crm.drive_poll_service.record_forbidden_file", record):
+        with pytest.raises((HttpError, asyncpg.PostgresError)) as caught:
+            await _run_poll(pool, drive)
+
+    assert caught.value is error
+    record.assert_not_awaited()
+    assert inserted_files == []
+    assert stored == {}
+    assert _cursor_writes(conn) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", ["folder_metadata", "revalidation_root", "revalidation_ancestor"])
+@pytest.mark.parametrize(
+    "error,expected_reason",
+    [
+        (_http_error(404, _reason_body("notFound")), None),
+        (_http_error(403, _reason_body("forbidden")), "forbidden"),
+        (
+            _http_error(403, _reason_body("insufficientFilePermissions")),
+            "insufficientFilePermissions",
+        ),
+        (
+            _http_error(403, _reason_body("appNotAuthorizedToFile")),
+            "appNotAuthorizedToFile",
+        ),
+    ],
+    ids=["404", "403-forbidden", "403-insufficientFilePermissions", "403-appNotAuthorizedToFile"],
+)
+async def test_unknown_parent_permanent_refusal_skips_one_file_and_registers_next(
+    site, error, expected_reason
+):
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1", parent="zz-nested"), _poll_change("zz-file-2")],
+        _site_errors(site, error),
+        stored,
+    )
+    result = await _run_poll(pool, drive)
+
+    assert result["processed"] == 1
+    assert result["skipped"] == 1
+    assert inserted_files == ["zz-file-2"]
+    cursor_writes = _cursor_writes(conn)
+    assert len(cursor_writes) == 1
+    assert cursor_writes[0].args[1:] == ("next-token",)
+    if site == "folder_metadata" or expected_reason is None:
+        assert result["forbidden_skipped"] == 0
+        assert stored == {}
+    else:
+        assert result["forbidden_skipped"] == 1
+        state = json.loads(stored["drive_poll_forbidden_files"])
+        assert state["dropped"] == 0
+        assert len(state["files"]) == 1
+        entry = state["files"][0]
+        assert entry["file_id"] == "zz-file-1"
+        assert entry["folder_id"] == "zz-nested"
+        assert entry["client_id"] == 42
+        assert entry["reason"] == expected_reason
+        assert entry["times"] == 1
+
+
+@pytest.mark.asyncio
+async def test_unknown_parent_permanent_403_of_known_client_is_listed_once():
+    stored: dict[str, str] = {}
+    refusal = _http_error(403, _reason_body("forbidden"))
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1", parent="zz-nested")],
+        {"zz-root": [refusal, refusal]},
+        stored,
+    )
+    record = AsyncMock(wraps=record_forbidden_file)
+    with patch("backend.services.crm.drive_poll_service.record_forbidden_file", record):
+        first = await _run_poll(pool, drive)
+        second = await _run_poll(pool, drive)
+
+    assert first["processed"] == 0
+    assert first["forbidden_skipped"] == 1
+    assert second["processed"] == 0
+    assert second["forbidden_skipped"] == 1
+    assert record.await_count == 2
+    assert inserted_files == []
+    assert len(_cursor_writes(conn)) == 2
+    state = json.loads(stored["drive_poll_forbidden_files"])
+    assert state["dropped"] == 0
+    assert len(state["files"]) == 1
+    entry = state["files"][0]
+    assert entry["file_id"] == "zz-file-1"
+    assert entry["folder_id"] == "zz-nested"
+    assert entry["client_id"] == 42
+    assert entry["reason"] == "forbidden"
+    assert entry["times"] == 2
 
 
 @pytest.mark.asyncio

@@ -19,7 +19,7 @@ _PERMANENT_FORBIDDEN = frozenset(
 )
 
 
-def _permanent_forbidden_reason(exc: HttpError) -> str | None:
+def permanent_forbidden_reason(exc: HttpError) -> str | None:
     """Return the permanent refusal reason from Drive's structured error, or None."""
     if exc.resp.status != 403:
         return None
@@ -183,7 +183,7 @@ async def revalidate_poll_owner(
     except HttpError as exc:
         if exc.resp.status == 404:
             return False
-        reason = _permanent_forbidden_reason(exc)
+        reason = permanent_forbidden_reason(exc)
         if reason is not None:
             if refusals is not None:
                 refusals.append(reason)

@@ -29,6 +29,7 @@ from backend.services.crm.drive_poll_forbidden import record_forbidden_file
 from backend.services.crm.drive_poll_ownership import (
     is_billing_file,
     ownership_maps,
+    permanent_forbidden_reason,
     revalidate_poll_owner,
 )
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
@@ -305,6 +306,43 @@ async def poll_drive_changes(
         return {"status": "error", "error": str(e)}
 
 
+async def _revalidate_or_record_forbidden(
+    conn: Any,
+    drive_service: Any,
+    *,
+    client_id: int,
+    root_id: str,
+    file_id: str,
+    folder_id: str,
+    folder_name: str,
+) -> tuple[bool, bool]:
+    """Revalidate ownership at the write boundary; record a permanent 403 refusal.
+
+    Returns ``(allowed, forbidden)``: ``forbidden`` is True only when a permanent
+    refusal was recorded in the forbidden-file register.
+    """
+    refusals: list[str] = []
+    if await revalidate_poll_owner(
+        conn,
+        drive_service,
+        client_id,
+        root_id,
+        folder_id,
+        folder_name,
+        refusals=refusals,
+    ):
+        return True, False
+    if refusals:
+        await record_forbidden_file(
+            conn,
+            file_id=file_id,
+            folder_id=folder_id,
+            client_id=client_id,
+            reason=refusals[0],
+        )
+    return False, bool(refusals)
+
+
 async def _do_poll_drive_changes(
     *,
     inline_ocr: bool = True,
@@ -530,14 +568,18 @@ async def _do_poll_drive_changes(
                         folder_name = parent_name
                         # Recheck the current owner before registering a discovered child.
                         async with db_pool.acquire() as conn:
-                            if not await revalidate_poll_owner(
+                            allowed, forbidden = await _revalidate_or_record_forbidden(
                                 conn,
                                 drive_service,
-                                client_id,
-                                client_roots[client_id],
-                                parent_id,
-                                folder_name,
-                            ):
+                                client_id=client_id,
+                                root_id=client_roots[client_id],
+                                file_id=file_id,
+                                folder_id=parent_id,
+                                folder_name=folder_name,
+                            )
+                            if not allowed:
+                                if forbidden:
+                                    forbidden_skipped += 1
                                 skipped += 1
                                 continue
                             registered = await conn.fetchval(
@@ -568,7 +610,15 @@ async def _do_poll_drive_changes(
                     else:
                         skipped += 1
                         continue
-                except (HttpError, asyncpg.PostgresError, KeyError) as e:
+                except HttpError as e:
+                    if e.resp.status != 404 and permanent_forbidden_reason(e) is None:
+                        raise
+                    logger.debug("Drive poll: could not resolve parent %s: %s", parent_id, e)
+                    skipped += 1
+                    continue
+                except asyncpg.PostgresError:
+                    raise
+                except KeyError as e:
                     logger.debug("Drive poll: could not resolve parent %s: %s", parent_id, e)
                     skipped += 1
                     continue
@@ -656,24 +706,17 @@ async def _do_poll_drive_changes(
                 doc_category = "immigration"
 
             async with db_pool.acquire() as conn:
-                refusals: list[str] = []
-                if not await revalidate_poll_owner(
+                allowed, forbidden = await _revalidate_or_record_forbidden(
                     conn,
                     drive_service,
-                    client_id,
-                    client_roots[client_id],
-                    parent_id,
-                    folder_name,
-                    refusals=refusals,
-                ):
-                    if refusals:
-                        await record_forbidden_file(
-                            conn,
-                            file_id=file_id,
-                            folder_id=parent_id,
-                            client_id=client_id,
-                            reason=refusals[0],
-                        )
+                    client_id=client_id,
+                    root_id=client_roots[client_id],
+                    file_id=file_id,
+                    folder_id=parent_id,
+                    folder_name=folder_name,
+                )
+                if not allowed:
+                    if forbidden:
                         forbidden_skipped += 1
                     skipped += 1
                     continue
