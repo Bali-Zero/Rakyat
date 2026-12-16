@@ -52,6 +52,14 @@ const wrong = (sentence: string) =>
     !fourYears.test(sentence) &&
     !denied.test(sentence)) ||
   (keptAbroad.test(sentence) && /(?<![\d.,])0\s?%/u.test(sentence)) ||
+  // "Not remitted" is the condition, not a denial of the exemption.
+  (keptAbroad.test(sentence) &&
+    foreignIncome.test(sentence) &&
+    exempt.test(sentence) &&
+    !fourYears.test(sentence) &&
+    !invested.test(sentence) &&
+    !nonResident.test(sentence) &&
+    !denied.test(sentence.replace(exempt, " ").replace(keptAbroad, " "))) ||
   (foreignIncome.test(sentence) &&
     exempt.test(sentence) &&
     !fourYears.test(sentence) &&
@@ -88,6 +96,7 @@ describe("a tax resident of Indonesia is taxed on foreign income too", () => {
     "Dal 2021, l'Indonesia applica un **sistema fiscale territoriale** ai sensi del PMK 18/2021.",
     "Il reddito di fonte estera può beneficiare dello 0% secondo le regole della PMK 18/2021.",
     "I redditi esteri sono tassati allo 0% se non vengono trasferiti su conti bancari indonesiani.",
+    "Penghasilan luar negeri bebas pajak selama tidak dibawa ke Indonesia.",
     "Les revenus étrangers sont imposés à 0 % s'ils ne sont pas rapatriés en Indonésie.",
     "L'Indonésie applique un système d'imposition territorial.",
     "Иностранный доход облагается по ставке 0%, если не переводится в Индонезию.",
@@ -107,6 +116,8 @@ describe("a tax resident of Indonesia is taxed on foreign income too", () => {
     "Un reddito non è esente solo perché il cliente è estero.",
     "Il n'existe aucune exonération générale des revenus étrangers perçus par les télétravailleurs.",
     "Доход не освобождается от налога только потому, что клиент иностранный.",
+    "Penghasilan luar negeri tidak bebas pajak meskipun tidak dibawa ke Indonesia.",
+    "Foreign income is not exempt because it is not remitted.",
     "Money that never reaches Indonesia is still taxable income.",
     "**Non-resident (183 days or fewer):**\n\n- Foreign income not taxed in Indonesia",
     "Due tipi di reddito estero possono essere esenti, ma solo se li investi in Indonesia.",
