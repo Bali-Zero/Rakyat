@@ -550,6 +550,49 @@ describe("BankStatementUpload", () => {
     await screen.findByRole("button", { name: /import 9 transactions/i });
   });
 
+  it.each([
+    { reason: new Error(""), saved: true },
+    { reason: new TypeError("Failed to fetch"), saved: false },
+    { reason: new Error("Internal Server Error"), saved: true },
+    { reason: new SyntaxError("private response"), saved: false },
+  ])("asks for a fresh preview after a lost receipt ($reason, saved=$saved)", async ({
+    reason,
+    saved,
+  }) => {
+    const report = partial();
+    const next = partial();
+    if (saved) next.stored.rows = next.row_count;
+    preview.mockResolvedValueOnce(report);
+    doImport.mockRejectedValueOnce(reason);
+    const onImported = vi.fn();
+    render(<BankStatementUpload onImported={onImported} />);
+    const original = csv();
+    choose(original);
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Import 3/ }));
+
+    const guidance =
+      "Kita could not confirm the save. Select the same file again to preview it. Check which transactions are already in Kita before importing.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(guidance);
+    expect(toastError).toHaveBeenCalledWith("Statement save unconfirmed", guidance);
+    expect(screen.queryByRole("button", { name: /Import/ })).toBeNull();
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(input()).toBeEnabled();
+
+    preview.mockResolvedValueOnce(next);
+    choose(original);
+    if (saved) {
+      expect(await screen.findByText(/Already in Kita/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Import/ })).toBeNull();
+    } else {
+      expect(await screen.findByRole("checkbox")).not.toBeChecked();
+      expect(screen.getByRole("button", { name: /Import 3/ })).toBeDisabled();
+    }
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(doImport).toHaveBeenCalledTimes(1);
+    expect(onImported).not.toHaveBeenCalled();
+  });
+
   it("U5: a second click while the import is pending sends one request; controls are disabled", async () => {
     preview.mockResolvedValue(previewFixture());
     const d = deferred<ReturnType<typeof importFixture>>();
