@@ -597,3 +597,148 @@ it("keeps a receipt filed under a generic visa bucket in Documents", () => {
   expect(screen.getAllByText("TEST00001")).toHaveLength(2);
   expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
 });
+
+const legacyStay = {
+  id: 731,
+  client_id: 7,
+  document_type: "kitas",
+  document_category: "immigration",
+  file_name: "stay.pdf",
+  status: "active",
+  created_at: "2026-01-01",
+  expiry_date: "2027-01-10",
+  permit_family: "kitas",
+  permit_label: "E28A — Investor KITAS",
+  permit_code: "E28A",
+} as ClientDocument;
+
+function incoming(document_type: string, status: string): ClientDocument {
+  return {
+    id: 732,
+    client_id: 7,
+    document_type,
+    document_category: "immigration",
+    status: "active",
+    file_name: "pas_foto.jpg",
+    created_at: "2026-12-16",
+    permit_tracked: true,
+    ocr_status: status,
+    permit_reading: status === "pending",
+  } as ClientDocument;
+}
+
+it.each([
+  ["immigration_document", "pending"],
+  ["immigration_document", "review"],
+  ["other", "pending"],
+  ["other", "review"],
+])(
+  "preserves a live KITAS without an issue date alongside %s in %s",
+  (type, status) => {
+    const attachment = incoming(type, status);
+    const member = { id: 9 } as FamilyMember;
+    const held = { ...legacyStay, family_member_id: 9 };
+    for (const newer of [
+      attachment,
+      { ...attachment, expiry_date: "2028-01-01" },
+    ]) {
+      const familyFile = { ...newer, family_member_id: 9 };
+      for (const pair of [
+        [newer, legacyStay],
+        [legacyStay, newer],
+      ]) {
+        expect(pickCurrentVisa(pair, day)).toBe(legacyStay);
+        expect(permitFact(pair, [], Date.parse(day)).days).toBe(25);
+        const family = familyPermit(
+          member,
+          pair.map((d) => (d === legacyStay ? held : familyFile)),
+          day,
+        );
+        expect(family.document).toBe(held);
+        expect(family.expiry).toBe("2027-01-10");
+        expect(family.urgent).toBe(true);
+      }
+    }
+    show(attachment, legacyStay);
+    expect(screen.getByTestId("visa-permit-name")).toHaveTextContent(
+      "E28A · Investor KITAS",
+    );
+    expect(screen.getByText("Days to expiry")).toBeInTheDocument();
+    expect(screen.getByText("Current permit")).toBeInTheDocument();
+    expect(screen.getByText("2027-01-10")).toBeInTheDocument();
+    expect(screen.getByText(/2027-01-10 · .*25d left/)).toBeInTheDocument();
+    expect(screen.queryByText("Days on this permit")).toBeNull();
+    expect(
+      screen.getAllByText(
+        status === "pending"
+          ? "Reading visa index…"
+          : "Visa index needs review",
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+  },
+);
+
+it.each(["itk", "itas", "kitas", "itap", "kitap"])(
+  "protects a %s through its last day without fabricating issue dates",
+  (document_type) => {
+    const held = {
+      ...legacyStay,
+      document_type,
+      permit_family: undefined,
+      expiry_date: day,
+    };
+    const file = incoming("other", "review");
+    expect(pickCurrentVisa([held, file], day)).toBe(held);
+    expect(pickCurrentVisa([file], day)).toBe(file);
+    for (const prior of [
+      { ...held, expiry_date: "2026-12-15" },
+      { ...held, issue_date: "2027-01-01", expiry_date: "2027-05-01" },
+      { ...held, family_member_id: 9 },
+      { ...held, is_archived: true },
+      { ...held, status: "rejected" as const },
+    ]) {
+      expect(pickCurrentVisa([prior, file], day)).toBe(file);
+    }
+    const otherMember = { ...file, family_member_id: 12 };
+    const facts = familyPermit(
+      { id: 12 } as FamilyMember,
+      [held, otherMember],
+      day,
+    );
+    expect(facts.document).toBe(otherMember);
+    expect(facts.expiry).toBeNull();
+  },
+);
+
+it("holds the urgent last day even with a later manually dated unread file", () => {
+  const current = { ...legacyStay, expiry_date: day };
+  const file = {
+    ...incoming("immigration_document", "review"),
+    expiry_date: "2027-12-16",
+  };
+  for (const pair of [
+    [current, file],
+    [file, current],
+  ]) {
+    const fact = permitFact(pair, [], Date.parse(day));
+    expect(fact.days).toBe(0);
+    expect(fact.issued).toBeNull();
+    const family = familyPermit(
+      { id: 14 } as FamilyMember,
+      pair.map((doc) => ({ ...doc, family_member_id: 14 })),
+      day,
+    );
+    expect(family.document?.id).toBe(current.id);
+    expect(family.expiry).toBe(day);
+    expect(family.urgent).toBe(true);
+  }
+  show(file, current);
+  expect(screen.getByTestId("visa-permit-name")).toHaveTextContent(
+    "E28A · Investor KITAS",
+  );
+  expect(screen.getByText("Days past expiry")).toBeInTheDocument();
+  expect(screen.getByText(/2026-12-16 · Expired today/)).toBeInTheDocument();
+  expect(
+    screen.getAllByText("Visa index needs review").length,
+  ).toBeGreaterThanOrEqual(2);
+});

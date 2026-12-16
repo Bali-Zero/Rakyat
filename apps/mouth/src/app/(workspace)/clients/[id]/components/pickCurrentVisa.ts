@@ -200,17 +200,19 @@ export const pickCurrentPermitFor = (
 
   let dated: ClientDocument | undefined;
   let undated: ClientDocument | undefined;
-  // An entry document never displaces an active stay of the same holder.
-  // Historical stays may have the family and issue date without the new kind.
-  const activeStays = candidates.filter(
-    (d) =>
+  // Staff registrations can have a reliable stay expiry without an issue
+  // date. A later attachment cannot displace that stay while still unread.
+  const activeStays = candidates.filter((d) => {
+    const issue = parseCalendarDate(d.issue_date);
+    const expiry = parseCalendarDate(d.expiry_date);
+    return (
       isStayPermitDocument(d) &&
       !isUnconfirmedUpload(d) &&
-      d.issue_date &&
-      d.issue_date.slice(0, 10) <= today &&
-      d.expiry_date &&
-      d.expiry_date.slice(0, 10) >= today,
-  );
+      (!d.issue_date || (issue && issue <= today)) &&
+      expiry &&
+      expiry >= today
+    );
+  });
   for (const doc of candidates) {
     if (
       isUnconfirmedUpload(doc) &&
