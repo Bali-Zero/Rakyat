@@ -173,7 +173,7 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "immigration/immigration-checks-documents-carry-indonesia.mdx",
     "Kantor Imigrasi",
   ],
-  ["immigration/border-runs-indonesia-reality-check-2026.mdx", "SIMKIM"],
+  ["immigration/border-runs-indonesia-reality-check-2026.mdx", "Changi"],
   ["immigration/indonesia-immigration-blacklist-guide.mdx", "Cekal"],
   ["immigration/passport-renewal-active-kitas-guide.mdx", "new passport"],
   ["immigration/rptka-foreign-worker-plan-guide.mdx", "DKP-TKA"],
