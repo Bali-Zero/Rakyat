@@ -179,7 +179,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
     bgColor: "bg-[var(--r19-wash)]",
     iconColor: "text-[var(--r19-copper)]",
     timeline:
-      "PT PMA: 4-8 weeks (our estimate, excluding the bank account and the KITAS); licences depend on the activity",
+      "PT PMA: 4-8 weeks (our estimate, without bank account and KITAS)",
     documentsRequired: "10-15 docs",
     validity: "Perpetual",
     packages: [

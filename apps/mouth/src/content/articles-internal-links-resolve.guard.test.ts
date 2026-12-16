@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 // that serves it. The section page answers 200 with «page not found» for an unknown
 // slug, so a wrong slug never shows up as an error.
 // ARTICLES_TEST_DIR points a run at a copy of the articles (the RED check).
-// Limits: Markdown links and href="" in article files; anchors, query strings and
-// links to a section index are not checked.
+// Read: Markdown links and href="" in article files, with a full address, a path or a
+// name relative to the section of the page. Not read: a bare «#», links to a section
+// index, anchors inside the page, links to the app and the service pages, and the
+// relatedArticles list of the frontmatter.
 const articlesDir = path.resolve(
   process.env.ARTICLES_TEST_DIR ??
     path.join(process.cwd(), "src/content/articles"),
@@ -50,19 +52,35 @@ const served = new Set(
 );
 
 const LINK =
-  /(?:\]\(|href=")(?:https:\/\/(?:www\.)?balizero\.com)?\/(?:(?:id|it|fr|ru)\/)?(?:(insights|news)\/)?([a-z_-]+)(?:\/([a-z0-9-]+))?\/?(?=[)"#?])/g;
+  /\]\(\s*([^)\s]+)(?:\s+["'][^)]*)?\)|href=(?:"([^"]+)"|'([^']+)')/g;
 
-const missing = (text: string) =>
-  [...text.matchAll(LINK)].flatMap(([, prefix, section, slug]) => {
+// dir: the folder of the article that carries the link.
+const missing = (text: string, dir = "business") =>
+  [...text.matchAll(LINK)].flatMap(([, markdown, double, single]) => {
+    const target = (markdown ?? double ?? single)
+      .replace(/^https:\/\/(?:www\.)?balizero\.com(?=\/)/, "")
+      .replace(/[?#].*$/, "");
+    if (!target || /^[a-z][a-z+.-]*:/i.test(target)) return [];
+    const parts = path.posix
+      .join("/", SECTION[dir] ?? dir, "/")
+      .concat(target)
+      .split("/");
+    const route = target.startsWith("/")
+      ? target.split("/").filter(Boolean)
+      : path.posix.normalize(parts.join("/")).split("/").filter(Boolean);
+    if (/^(?:id|it|fr|ru)$/.test(route[0] ?? "")) route.shift();
+    const prefix = /^(?:insights|news|articles)$/.test(route[0] ?? "")
+      ? route.shift()
+      : undefined;
+    const [section, slug] = route;
+    if (!section) return [];
     if (!slug) {
-      // /insights/<slug>, without a section, is served by no route.
-      return prefix === "insights" && !(section in SECTION)
-        ? [`insights/${section}`]
-        : [];
+      // /insights/<slug>, /news/<slug> and /articles/<slug> name no section: no page.
+      return prefix && !(section in SECTION) ? [`${prefix}/${section}`] : [];
     }
     if (!(section in SECTION)) return [];
-    const target = `${SECTION[section]}/${slug}`;
-    return served.has(target) || APP_PAGES.has(target)
+    const page = `${SECTION[section]}/${slug}`;
+    return served.has(page) || APP_PAGES.has(page)
       ? []
       : [`${section}/${slug}`];
   });
@@ -79,6 +97,13 @@ describe("links between articles resolve", () => {
     ["[x](/insights/no-such-article)", "insights/no-such-article"],
     ["[x](/insights/business/no-such-article#faq)", "business/no-such-article"],
     ['<a href="/taxes/no-such-article">x</a>', "taxes/no-such-article"],
+    ["[x](/insights/no-such-article-2026)", "insights/no-such-article-2026"],
+    ["[x](/articles/no-such-article)", "articles/no-such-article"],
+    // A name without a path is read in the section of the page.
+    ["[x](no-such-article)", "business/no-such-article"],
+    ["[x](original-url)", "business/original-url"],
+    ['[x](/taxes/no-such-article "a title")', "taxes/no-such-article"],
+    ["<a href='/taxes/no-such-article'>x</a>", "taxes/no-such-article"],
     // The slug exists, but in another section.
     [
       "[x](/business/kitas-extension-renewal-guide)",
@@ -91,6 +116,9 @@ describe("links between articles resolve", () => {
     "[x](/immigration/kitas-extension-renewal-guide)",
     "[x](/visas/kitas-extension-renewal-guide#faq)",
     "[x](https://balizero.com/insights/immigration/kitas-extension-renewal-guide)",
+    "[x](kbli-2025-construction-building)",
+    "[x](#)",
+    "[x](mailto:someone@example.com)",
     "[x](/property/eligibility)",
     "[x](/insights/business)",
     "[x](/services/visa)",
@@ -105,7 +133,9 @@ describe("links between articles resolve", () => {
         .readFileSync(path.join(articlesDir, rel), "utf8")
         .split("\n")
         .flatMap((line, i) =>
-          missing(line).map((target) => `${rel}:${i + 1} -> /${target}`),
+          missing(line, rel.split("/")[0]).map(
+            (target) => `${rel}:${i + 1} -> /${target}`,
+          ),
         ),
     );
     expect(offenders).toEqual([]);

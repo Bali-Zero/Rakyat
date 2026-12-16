@@ -39,7 +39,7 @@ seoTitle: "NIB & OSS Registration Guide Indonesia 2026"
 seoDescription: "Get your NIB via Indonesia's OSS: step-by-step registration, KBLI code selection, risk classification, and permit application process for 2026."
 aiOptimization:
   primaryQuestion: "How do I register on OSS and get my NIB?"
-  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues NIB instantly after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval. Total process: 1-7 days for NIB."
+  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues the NIB after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "OSS (Online Single Submission)"
@@ -99,7 +99,7 @@ Le NIB (Nomor Induk Berusaha) via l'OSS (Online Single Submission) est la porte 
 - Un identifiant unique à 13 chiffres
 - Remplace plusieurs anciennes licences
 - La base de tous les autres permis
-- Délivré instantanément via l'OSS
+- Délivré via l'OSS
 
 Le NIB fonctionne comme le TDP (Enregistrement de la Société), l'API (ID d'importateur) et l'accès douanier en un seul.
 
@@ -159,7 +159,6 @@ Le NIB fonctionne comme le TDP (Enregistrement de la Société), l'API (ID d'imp
 <JourneyMap
   title="Obtenir votre NIB"
   description="Enregistrement OSS étape par étape"
-  estimatedTotal="1 à 3 jours"
   steps={[
     {
       id: "prerequisites",
@@ -209,7 +208,7 @@ Le NIB fonctionne comme le TDP (Enregistrement de la Société), l'API (ID d'imp
       status: "required",
       tips: [
         "Correspondre aux activités réelles",
-        "Vérifier les restrictions DNI",
+        "Vérifier les limites de participation étrangère (Perpres 10/2021)",
         "Plusieurs codes possibles",
         "Principal vs secondaire",
       ],
@@ -230,12 +229,11 @@ Le NIB fonctionne comme le TDP (Enregistrement de la Société), l'API (ID d'imp
       id: "submit",
       title: "Soumettre et obtenir le NIB",
       description: "Le système génère le NIB",
-      duration: "Instantané",
       status: "final",
       tips: [
         "Vérifier toutes les informations",
         "Soumettre la demande",
-        "NIB délivré instantanément",
+        "L'OSS délivre le NIB",
         "Télécharger le certificat NIB",
       ],
     },
@@ -255,7 +253,7 @@ La **KBLI (Klasifikasi Baku Lapangan Usaha Indonesia)** est cruciale :
 - Doit correspondre à l'activité réelle
 - Les modifications nécessitent des avenants
 
-Un KBLI erroné peut entraîner des permis incorrects ou des violations du DNI.
+Un KBLI erroné peut entraîner des permis incorrects ou un dépassement des limites de participation étrangère.
 
 </InfoCard>
 
@@ -287,7 +285,7 @@ Après la saisie du KBLI, l'OSS détermine le niveau de risque :
 
 | Niveau       | Exigences                 | Traitement          |
 | ------------ | ------------------------- | ------------------- |
-| Faible       | NIB uniquement            | Instantané          |
+| Faible       | NIB uniquement            | Le NIB suffit       |
 | Moyen-faible | NIB + Certificat Standard | Auto-déclaration    |
 | Moyen-élevé  | NIB + Certificat Standard | Vérification        |
 | Élevé        | NIB + Permis              | Évaluation complète |
