@@ -56,7 +56,7 @@ class Conn:
             await asyncio.Event().wait()
 
     def terminate(self) -> None:
-        self.terminated = True
+        self.terminated = self.closed = True  # the connection is dropped, never closed softly
 
 
 class Drive:
@@ -234,8 +234,7 @@ async def test_a_database_that_refuses_the_connection_is_a_warning_and_the_loop_
     assert "OSError" in caplog.text and "CANARY" not in caplog.text
 
 
-async def test_a_close_that_hangs_is_terminated(monkeypatch: Any) -> None:
-    monkeypatch.setattr(bl, "CLOSE_SECONDS", 0.05)
+async def test_the_connection_is_dropped_at_once_even_when_a_close_would_hang() -> None:
     conn = Conn(lock=False)
     conn.close_hangs = True
     measurer, _ = make(conn)
@@ -304,24 +303,6 @@ async def test_the_drive_client_does_not_probe_the_client_folders() -> None:
     with patch(target) as service:
         bl._default_client()
     service.assert_called_once_with(validate_folders=False)
-
-
-async def test_cancelling_while_the_close_blocks_ends_the_task_as_cancelled() -> None:
-    conn = Conn(lock=False)
-    conn.close_hangs = True
-    measurer, _ = make(conn)
-    task = asyncio.create_task(
-        measurer.measure()
-    )  # no wait_for around it: a swallowed cancel shows
-    for _ in range(400):
-        if conn.closed:
-            break
-        await asyncio.sleep(0.005)
-    assert conn.closed  # inside the blocked close
-    task.cancel()
-    done, _pending = await asyncio.wait({task}, timeout=10)
-    assert done and task.cancelled()
-    assert conn.terminated
 
 
 async def test_an_abandoned_walk_that_fails_later_leaves_no_error_text(
