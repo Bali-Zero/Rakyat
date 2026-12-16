@@ -15,9 +15,11 @@ Points are not hard-coded: each code is found by a read-only scroll on ``metadat
 the enrich script uses). A code with 0 or more than 1 point, or a payload whose code differs: refuse.
 
 Scope of the refusals. For a visa row the fixer overwrites the stay block (from its heading to the next
-``## `` heading or ``---`` footer) and rewrites its metadata. It refuses when the heading line or a line of the OLD block is neither
-a line of the new block nor a label line (``- **Label**:``) that ``build_stay_section`` writes, so an operator's
-line or a ``###`` part inside the block is never lost silently, and when an old claim (``OLD_CAPS``,
+``## `` heading, ``---`` footer or "Alternative names" line, which it keeps) and rewrites its metadata. It refuses
+when the heading line or a line of the OLD block is neither a line of the new block nor a label line
+(``- **Label**:``) that ``build_stay_section`` writes, so an operator's line or a ``###`` part inside the block is
+never lost silently; when ANY line stands between the "Alternative names" line and the next heading or ``---``, a
+label line too, because nothing rewrites it; and when an old claim (``OLD_CAPS``,
 ``OLD_CLAIMS``) is left outside the block. Two whole lines OUTSIDE the block are taken off (``WRONG_LINES``): on
 E32A the line of the spouse visa names, on E32B the line of the company of US$2,500,000. The rest of the text is kept
 as it is, and a foreign line outside the block is not refused. The KITAP-conversion concept note is stricter: it must carry its deterministic uuid5,
@@ -299,7 +301,11 @@ def _headings(src: Any) -> set[str]:
 
 
 def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
-    """Lines of the old stay block (the span replace_stay_block overwrites) that the script did not write."""
+    """Lines between the stay heading and the next heading or ``---`` that the script did not write.
+
+    The "Alternative names" line is not ours and not an invention. replace_stay_block stops there, so a line after
+    it would stay on the card as it is: each one is foreign, one that starts with a label of ours too.
+    """
     heading = next((h for h in STAY_HEADINGS if h in text), None)
     if heading is None:
         return []
@@ -308,14 +314,22 @@ def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
     old = (heading + (rest[: min(ends)] if ends else rest)).splitlines()
     mine = set(src.build_stay_section(rule).splitlines())
     labels = _labels(src)
-    return [
-        ln
-        for i, ln in enumerate(old)
-        if ln.strip()
-        and ln not in mine
-        and not any(ln.startswith(lab) for lab in labels)
-        and not (i == 0 and ln in _headings(src))
-    ]
+    foreign: list[str] = []
+    after_footer = False
+    for i, ln in enumerate(old):
+        if not ln.strip():
+            continue
+        if ln.startswith(src.ALIAS_FOOTER_LABEL):
+            after_footer = True
+        elif after_footer:
+            foreign.append(ln)
+        elif not (
+            ln in mine
+            or any(ln.startswith(lab) for lab in labels)
+            or (i == 0 and ln in _headings(src))
+        ):
+            foreign.append(ln)
+    return foreign
 
 
 def plan_changes(
@@ -329,16 +343,16 @@ def plan_changes(
         _expect_code(pid, payload, code)
         rule = src.RULES[code]
         meta = payload["metadata"]
+        foreign = foreign_block_lines(src, payload["text"], rule)
+        if foreign:
+            raise RefusedError(
+                f"point {pid} ({code}): the old stay block holds a line the script did not write: {foreign[0]!r}"
+            )
         new_text = src.replace_stay_block(drop_wrong_lines(code, payload["text"]), rule)
         for claim in surviving_claims(code, new_text):
             kind = "cap" if claim == OLD_CAPS.get(code) else "claim"
             raise RefusedError(
                 f"point {pid} ({code}): the old {kind} {claim!r} survives outside the stay block"
-            )
-        foreign = foreign_block_lines(src, payload["text"], rule)
-        if foreign:
-            raise RefusedError(
-                f"point {pid} ({code}): the old stay block holds a line the script did not write: {foreign[0]!r}"
             )
         if sum(new_text.count(h) for h in STAY_HEADINGS) > 1:
             raise RefusedError(f"point {pid} ({code}): more than one stay heading after the rewrite")

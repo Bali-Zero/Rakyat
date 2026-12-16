@@ -7,7 +7,6 @@ services/test_accounting_lights_actions_integration.py. All values invented.
 from __future__ import annotations
 
 import logging
-import time
 from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -22,6 +21,7 @@ from backend.services.accounting.outgoing_justify import OutgoingError
 from backend.services.accounting.payer_memory import build_payer_memory
 from backend.services.accounting.reconcile_service import ActionResult, ReconcileError
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+from backend.tests.cpu_time import least_cpu_seconds
 from backend.tests.routers.test_accounting import _build_app  # noqa: F401  (shared app builder)
 
 BASE = "/api/crm/accounting"
@@ -337,11 +337,17 @@ def test_inbox_shows_a_permata_name_in_every_spelling_of_its_channel(mock_db_poo
 
 
 def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
-    _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, "INCOMING SKN x/y/A" + " " * 16000 + "!")], [], [])
-    started = time.process_time()
-    items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
-    assert time.process_time() - started < 1.0
-    assert items[0]["payer_name"] == ""
+    client = _client(mock_db_pool)
+    line = "INCOMING SKN x/y/A" + " " * 40_000 + "!"
+
+    def read() -> None:
+        _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [], [])
+        items = client.get(f"{BASE}/reconciliation-inbox").json()
+        assert items[0]["payer_name"] == ""
+
+    # 2 ms on 2026-12-16 (1.3 s with four other threads always busy); 21 s with the reader that
+    # stalled the inbox in November, whose time grew with the square of the spaces.
+    assert least_cpu_seconds(read) < 3.0
 
 
 def test_the_payer_bound_leaves_matching_on_a_long_line_as_it_was(mock_db_pool) -> None:

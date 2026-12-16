@@ -12,18 +12,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import threading
 import uuid
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import asyncpg
 import pytest
 import pytest_asyncio
 
 from backend.services.notifications.funnel_email import scheduler
-from backend.services.notifications.funnel_email.repository import EmailSubscriptionRepository
+from backend.services.notifications.funnel_email.confirmation import _address_digest
+from backend.services.notifications.funnel_email.repository import (
+    MISSED_KEY,
+    PENDING_KEY,
+    EmailSubscriptionRepository,
+)
 
 _DSN = os.environ.get("TEST_DATABASE_URL", "postgresql://test:test@localhost:5433/test")
 ADDR = "person@example.test"
@@ -208,7 +214,7 @@ async def test_claim_fire_true_once_then_false_and_honours_opt_out_and_stale_rea
 async def test_control_one_due_row_one_run_sends_one_mail(pool, recorded_mail):
     row = await _insert_row(pool, due_minutes=1)
     result = await scheduler.fire_due(pool=pool)
-    assert result == {"due": 1, "sent": 1, "skipped_render": 0}
+    assert result == {"due": 1, "sent": 1, "skipped_render": 0, "failed": 0, "missed": 0}
     assert len(recorded_mail) == 1 and recorded_mail[0]["to"] == ADDR
     after = await pool.fetchrow(
         "SELECT next_fire_at, fired_count FROM email_subscriptions WHERE id = $1", row["id"]
@@ -220,14 +226,14 @@ async def test_control_future_and_unsubscribed_rows_are_never_mailed(pool, recor
     await _insert_row(pool, due_minutes=-1440, email="future@example.test")
     await _insert_row(pool, due_minutes=1, unsubscribed=True, email="out@example.test")
     result = await scheduler.fire_due(pool=pool)
-    assert result == {"due": 0, "sent": 0, "skipped_render": 0}
+    assert result == {"due": 0, "sent": 0, "skipped_render": 0, "failed": 0, "missed": 0}
     assert recorded_mail == []
 
 
 async def test_control_a_row_whose_render_raises_is_skipped_with_no_db_write(pool, recorded_mail):
     row = await _insert_row(pool, due_minutes=1, trigger="no_such_trigger", payload={})
     result = await scheduler.fire_due(pool=pool)
-    assert result == {"due": 1, "sent": 0, "skipped_render": 1}
+    assert result == {"due": 1, "sent": 0, "skipped_render": 1, "failed": 0, "missed": 0}
     assert recorded_mail == []
     after = await pool.fetchrow(
         "SELECT next_fire_at, fired_count FROM email_subscriptions WHERE id = $1", row["id"]
@@ -261,3 +267,232 @@ async def test_a_crash_between_claim_and_send_loses_that_one_reminder(
     again = await scheduler.fire_due(pool=pool)
     assert again["due"] == 0 and again["sent"] == 0
     assert recorded_mail == []  # the crash did not resend the reminder
+
+
+# ---------------------------------------------------------------------------
+# A reminder that is late is not mailed (MAX_LATE), a failed send is not "sent"
+# ---------------------------------------------------------------------------
+
+LATE_OK = 14 * 60 + 50  # minutes: still inside the window
+LATE_TOO = 15 * 60 + 10  # minutes: past it
+
+
+async def _state(pool, row_id):
+    return await pool.fetchrow(
+        "SELECT next_fire_at, fired_count, unsubscribed, payload FROM email_subscriptions"
+        " WHERE id = $1",
+        row_id,
+    )
+
+
+async def test_14h50_late_is_mailed_and_15h10_late_is_missed_once(pool, recorded_mail):
+    ok = await _insert_row(pool, due_minutes=LATE_OK, email="ok@example.test")
+    late = await _insert_row(pool, due_minutes=LATE_TOO, email="late@example.test")
+    result = await scheduler.fire_due(pool=pool)
+    assert result == {"due": 1, "sent": 1, "skipped_render": 0, "failed": 0, "missed": 1}
+    assert [m["to"] for m in recorded_mail] == ["ok@example.test"]
+    after = await _state(pool, late["id"])
+    assert after["next_fire_at"] is None and after["fired_count"] == 0
+    kept = json.loads(after["payload"])
+    assert datetime.fromisoformat(kept[MISSED_KEY]) == late["next_fire_at"]
+    assert kept[MISSED_KEY].endswith("+00:00")  # ISO text in UTC
+    assert {k: v for k, v in kept.items() if k != MISSED_KEY} == _PAYLOAD
+    assert (await _state(pool, ok["id"]))["fired_count"] == 1
+
+    again = await scheduler.fire_due(pool=pool)
+    assert again == {"due": 0, "sent": 0, "skipped_render": 0, "failed": 0, "missed": 0}
+    assert len(recorded_mail) == 1
+
+
+async def test_three_late_reminders_of_one_person_and_one_of_today_send_one_mail(
+    pool, recorded_mail
+):
+    for trig, days in (("visa_clock_d30", 4), ("visa_clock_d14", 3), ("visa_clock_d7", 2)):
+        await _insert_row(pool, trigger=trig, due_minutes=days * 24 * 60)
+    today = await _insert_row(pool, trigger="visa_clock_d1", due_minutes=30)
+    result = await scheduler.fire_due(pool=pool)
+    assert result == {"due": 1, "sent": 1, "skipped_render": 0, "failed": 0, "missed": 3}
+    assert len(recorded_mail) == 1 and recorded_mail[0]["to"] == ADDR
+    assert (
+        "d1" in recorded_mail[0]["log_context"]
+        or "visa_clock_d1" in recorded_mail[0]["log_context"]
+    )
+    assert (await _state(pool, today["id"]))["fired_count"] == 1
+
+
+async def test_an_opted_out_late_row_is_left_exactly_as_it_was(pool, recorded_mail):
+    row = await _insert_row(pool, due_minutes=LATE_TOO, unsubscribed=True)
+    before = dict(await _state(pool, row["id"]))
+    result = await scheduler.fire_due(pool=pool)
+    assert result["missed"] == 0 and result["sent"] == 0
+    assert dict(await _state(pool, row["id"])) == before
+    assert recorded_mail == []
+
+
+async def test_a_row_whose_render_fails_stays_due_that_day_and_is_missed_after(pool, recorded_mail):
+    row = await _insert_row(pool, due_minutes=60, trigger="no_such_trigger", payload={})
+    first = await scheduler.fire_due(pool=pool)
+    assert first["due"] == 1 and first["skipped_render"] == 1 and first["missed"] == 0
+    assert (await _state(pool, row["id"]))["next_fire_at"] == row["next_fire_at"]
+
+    await pool.execute(
+        "UPDATE email_subscriptions SET next_fire_at = NOW() - make_interval(mins => $2)"
+        " WHERE id = $1",
+        row["id"],
+        LATE_TOO,
+    )
+    second = await scheduler.fire_due(pool=pool)
+    assert second == {"due": 0, "sent": 0, "skipped_render": 0, "failed": 0, "missed": 1}
+    after = await _state(pool, row["id"])
+    assert after["next_fire_at"] is None and after["fired_count"] == 0
+    assert MISSED_KEY in json.loads(after["payload"])
+    assert recorded_mail == []
+
+
+async def test_two_runs_that_both_read_the_row_before_either_claims_send_one_mail(
+    pool, recorded_mail, monkeypatch
+):
+    await _insert_row(pool, due_minutes=1)
+    real_fetch = EmailSubscriptionRepository.fetch_due
+    arrived = 0
+    both_read = asyncio.Event()
+
+    async def held_fetch(self, *a, **kw):
+        nonlocal arrived
+        rows = await real_fetch(self, *a, **kw)
+        arrived += 1
+        if arrived == 2:
+            both_read.set()
+        await asyncio.wait_for(both_read.wait(), timeout=10)  # neither claims before both read
+        return rows
+
+    monkeypatch.setattr(EmailSubscriptionRepository, "fetch_due", held_fetch)
+    first, second = await asyncio.gather(
+        scheduler.fire_due(pool=pool), scheduler.fire_due(pool=pool)
+    )
+    assert first["due"] == 1 and second["due"] == 1  # both saw the same row
+    assert len(recorded_mail) == 1
+    assert first["sent"] + second["sent"] == 1
+
+
+async def test_a_sender_that_returns_false_is_failed_not_sent_and_not_retried(
+    pool, recorded_mail, monkeypatch, caplog
+):
+    row = await _insert_row(pool, due_minutes=1)
+
+    async def refuses(**kw):
+        recorded_mail.append(kw)
+        return False
+
+    monkeypatch.setattr(scheduler, "send_internal_email", refuses)
+    with caplog.at_level(logging.DEBUG):
+        result = await scheduler.fire_due(pool=pool)
+    assert result == {"due": 1, "sent": 0, "skipped_render": 0, "failed": 1, "missed": 0}
+    after = await _state(pool, row["id"])
+    assert after["next_fire_at"] is None and after["fired_count"] == 1  # claim stays
+    assert ADDR not in caplog.text and "example.test" not in caplog.text
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert (
+        str(row["id"]) in warnings[0].getMessage() and "visa_clock_d7" in warnings[0].getMessage()
+    )
+    again = await scheduler.fire_due(pool=pool)
+    assert again["due"] == 0 and len(recorded_mail) == 1
+
+
+async def test_the_send_keeps_the_fallback_providers(pool, recorded_mail):
+    """A keyed mail goes to one provider only, so a reminder carries no key."""
+    await _insert_row(pool, due_minutes=1)
+    await scheduler.fire_due(pool=pool)
+    assert not recorded_mail[0].get("idempotency_key")
+
+
+async def test_every_reminder_fires_at_0100_utc_so_the_window_ends_at_midnight_wita(
+    pool, recorded_mail
+):
+    wita = timezone(timedelta(hours=8))
+    await scheduler.subscribe_visa_clock(
+        email=ADDR, visa_type="C1", entry_date=date(2099, 1, 1), expiry_date=date(2099, 6, 30),
+        result_hash="h9", whatsapp_url="https://example.test/wa", pool=pool,
+    )  # fmt: skip
+    await scheduler.subscribe_visa_match_prearrival(
+        email=ADDR, recommended_visa="B211", arrival_date=date(2099, 9, 15),
+        pre_arrival_steps=[], result_hash="h9", whatsapp_url="https://example.test/wa", pool=pool,
+    )  # fmt: skip
+    rows = await pool.fetch("SELECT trigger_type, next_fire_at, payload FROM email_subscriptions")
+    times = []
+    for r in rows:
+        held = json.loads(r["payload"]).get(PENDING_KEY)
+        times.append((r["trigger_type"], r["next_fire_at"] or datetime.fromisoformat(held)))
+    assert len(times) == 6
+    assert {t for t, _ in times} == {
+        "visa_clock_d60", "visa_clock_d30", "visa_clock_d14", "visa_clock_d7", "visa_clock_d1",
+        "visa_match_prearrival_d7",
+    }  # fmt: skip
+    for trigger, at in times:
+        assert (at.hour, at.minute, at.second) == (1, 0, 0), trigger
+        end = (at + scheduler.MAX_LATE).astimezone(wita)
+        assert end.time().isoformat() == "00:00:00", trigger  # midnight WITA ...
+        assert end.date() == at.astimezone(wita).date() + timedelta(days=1), (
+            trigger
+        )  # ... of that day
+
+
+async def test_a_missed_row_behaves_like_a_sent_one_for_a_later_subscribe(pool, recorded_mail):
+    repo = EmailSubscriptionRepository(pool)
+    held = await repo.upsert(
+        email=ADDR, app="visa_clock", trigger_type="visa_clock_d7", payload=_PAYLOAD,
+        next_fire_at=None, pending_fire_at=datetime.now(timezone.utc) + timedelta(days=5),
+    )  # fmt: skip
+    digest = _address_digest(ADDR)
+    assert await repo.confirm_address(address_digest=digest, app="visa_clock") == 1
+    await pool.execute(
+        "UPDATE email_subscriptions SET next_fire_at = NOW() - make_interval(mins => $2)"
+        " WHERE id = $1",
+        held.id,
+        LATE_TOO,
+    )
+    assert await repo.expire_late(max_late=scheduler.MAX_LATE) == 1
+    missed = await _state(pool, held.id)
+    again = await repo.upsert(
+        email=ADDR, app="visa_clock", trigger_type="visa_clock_d7", payload=_PAYLOAD,
+        next_fire_at=None, pending_fire_at=datetime.now(timezone.utc) + timedelta(days=5),
+    )  # fmt: skip
+    assert again.id == held.id and again.next_fire_at is None
+    assert PENDING_KEY not in again.payload  # not held again: no reason for a second confirmation
+    assert dict(await _state(pool, held.id)) == dict(missed)
+    now = datetime.now(timezone.utc)
+    assert (
+        await repo.claim_confirmation(held.id, now=now, not_before=now - timedelta(days=7)) is False
+    )
+    assert await repo.confirm_address(address_digest=digest, app="visa_clock") == 0
+    assert await pool.fetchval("SELECT COUNT(*) FROM email_subscriptions") == 1
+    assert await repo.fetch_due(max_late=scheduler.MAX_LATE) == []
+
+
+async def test_fetch_due_alone_stops_at_the_window_and_orders_by_time_then_id(pool):
+    repo = EmailSubscriptionRepository(pool)
+    too_late = await _insert_row(pool, due_minutes=LATE_TOO, email="a@example.test")
+    newer = await _insert_row(pool, due_minutes=10, email="b@example.test")
+    older = await _insert_row(pool, due_minutes=LATE_OK, email="c@example.test")
+    await _insert_row(pool, due_minutes=-60, email="future@example.test")
+    due = await repo.fetch_due(max_late=scheduler.MAX_LATE)
+    assert [s.id for s in due] == [older["id"], newer["id"]]
+    assert too_late["id"] not in [s.id for s in due]
+    # the same instant: the lower id first
+    same = await pool.fetchval("SELECT NOW() - INTERVAL '5 minutes'")
+    ids = [
+        (
+            await pool.fetchrow(
+                "INSERT INTO email_subscriptions (email, app, context_hash, trigger_type,"
+                " next_fire_at, unsubscribe_token, payload) VALUES ($1, 'visa_clock', 'h1',"
+                " 'visa_clock_d1', $2, $3, '{}'::jsonb) RETURNING id",
+                f"tie{i}@example.test",
+                same,
+                uuid.uuid4().hex[:28],
+            )
+        )["id"]
+        for i in range(3)
+    ]
+    tied = [s.id for s in await repo.fetch_due(max_late=scheduler.MAX_LATE) if s.id in ids]
+    assert tied == sorted(ids)
