@@ -49,7 +49,7 @@ async def test_client_sync_skips_a_family_member_document(
     sql = " ".join(call.args[0].split())
 
     assert "EXISTS (SELECT 1 FROM documents WHERE id=$5 AND family_member_id IS NULL" in sql
-    assert "AND client_id=$4 AND lower(coalesce(subfolder,''))<>'previous visa'" in sql
+    assert "AND client_id=$4 AND lower(btrim(coalesce(subfolder,'')))<>'previous visa'" in sql
     assert "AND crm_visa_ocr_candidate(documents)" in sql
     assert call.args[4:6] == (42, 5)
 

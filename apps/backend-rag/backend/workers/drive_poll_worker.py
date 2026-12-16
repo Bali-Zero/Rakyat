@@ -263,10 +263,10 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
     finally:
         stop_event.set()
         pending = {
-            task
-            for task in (kg_task, passport_task, visa_task, backlog_task)
-            if task and not task.done()
+            task for task in (kg_task, passport_task, backlog_task) if task and not task.done()
         }
+        if visa_task and not visa_task.done():
+            pending.add(visa_task)
         if pending:
             for task in pending:
                 task.cancel()
