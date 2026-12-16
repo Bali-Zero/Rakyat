@@ -178,7 +178,8 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
     icon: Building2,
     bgColor: "bg-[var(--r19-wash)]",
     iconColor: "text-[var(--r19-copper)]",
-    timeline: "2-12 weeks",
+    timeline:
+      "PT PMA: 4-8 weeks (our estimate, without bank account and KITAS)",
     documentsRequired: "10-15 docs",
     validity: "Perpetual",
     packages: [
@@ -610,7 +611,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "Is nominee ownership safe?",
         answer:
-          "Nominee arrangements are legally risky and can result in total loss of your investment. We strongly recommend proper structures like PT PMA or notarized leases.",
+          "No. A nominee agreement over land or over company shares is void by law (Law 5/1960 art. 26(2) and Law 25/2007 art. 33), and you can lose the whole investment. Use a PT PMA or a notarized lease.",
       },
       {
         question: "What is the difference between IMB and PBG?",

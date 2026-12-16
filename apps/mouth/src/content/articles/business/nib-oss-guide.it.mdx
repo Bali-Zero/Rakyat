@@ -39,7 +39,7 @@ seoTitle: "NIB & OSS Registration Guide Indonesia 2026"
 seoDescription: "Get your NIB via Indonesia's OSS: step-by-step registration, KBLI code selection, risk classification, and permit application process for 2026."
 aiOptimization:
   primaryQuestion: "How do I register on OSS and get my NIB?"
-  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues NIB instantly after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval. Total process: 1-7 days for NIB."
+  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues the NIB after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "OSS (Online Single Submission)"
@@ -49,12 +49,12 @@ aiOptimization:
     - type: "Product"
       name: "NIB (Nomor Induk Berusaha)"
 faq:
-  - question: "What documents do I need for OSS registration?"
-    answer: "For PT PMA: AHU-approved company deed, shareholder details, director KITAS/passport, NPWP, company address, selected KBLI codes, and investment plan (LKPM projection). All documents must be uploaded digitally."
-  - question: "How long does OSS registration take?"
-    answer: "NIB is issued within minutes once data is submitted and verified. However, preparation (AHU deed, NPWP) takes 2-4 weeks. Post-NIB permits (Sertifikat Standar, Izin) take additional 1-8 weeks depending on risk level."
-  - question: "Can I add KBLI codes to my NIB after registration?"
-    answer: "Yes. You can add or remove KBLI codes through OSS by updating your NIB. Each new code may trigger additional licensing requirements based on its risk classification. No need to re-register the company."
+  - question: "Quali documenti servono per la registrazione OSS?"
+    answer: "Per una PT PMA: atto della società approvato da AHU, dati dei soci, KITAS/passaporto del direttore, NPWP, indirizzo della società, codici KBLI scelti e piano di investimento (proiezione LKPM). Tutti i documenti si caricano in formato digitale."
+  - question: "Quanto tempo richiede la registrazione OSS?"
+    answer: "OSS rilascia il NIB dopo l'invio e la verifica dei dati. Prima servono l'atto della società (AHU) e il NPWP. I permessi successivi al NIB (Sertifikat Standar, Izin) dipendono dal livello di rischio dell'attività, quindi i loro tempi si confermano nel preventivo."
+  - question: "Posso aggiungere codici KBLI al NIB dopo la registrazione?"
+    answer: "Sì. Puoi aggiungere o togliere codici KBLI tramite OSS aggiornando il NIB. Ogni nuovo codice può comportare altri requisiti di licenza in base alla sua classe di rischio. Non serve registrare di nuovo la società."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/nib-oss-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "41ba0138c4938d8afb243bcc77f4d387b72625d81c1fa1cec65d6018ceeb2358"
+source_sha256: "3b6b36b1d8718d9eafc9e0a9e42235644b98392805ac26eaabbe3fb1680e4636"
 ---
 
 # Sistema NIB & OSS Indonesia 2026: Guida Completa alla Registrazione
@@ -91,7 +91,7 @@ NIB (Nomor Induk Berusaha) tramite OSS (Online Single Submission) è il portale 
 - Identificatore unico a 13 cifre
 - Sostituisce molteplici vecchie licenze
 - Fondamento per tutti gli altri permessi
-- Erogato istantaneamente tramite OSS
+- Rilasciato tramite OSS
 
 Il NIB funge da TDP (Registrazione Aziendale), API (ID Importatore) e accesso doganale in un unico documento.
 
@@ -152,7 +152,6 @@ Il NIB funge da TDP (Registrazione Aziendale), API (ID Importatore) e accesso do
 <JourneyMap
   title="Ottieni il tuo NIB"
   description="Registrazione OSS passo dopo passo"
-  estimatedTotal="1-3 giorni"
   steps={[
     {
       id: "prerequisites",
@@ -202,7 +201,7 @@ Il NIB funge da TDP (Registrazione Aziendale), API (ID Importatore) e accesso do
       status: "required",
       tips: [
         "Corrispondi alle attività reali",
-        "Controlla restrizioni DNI",
+        "Controlla i limiti alla proprietà straniera (Perpres 10/2021)",
         "Possibili più codici",
         "Primario vs secondario",
       ],
@@ -223,12 +222,11 @@ Il NIB funge da TDP (Registrazione Aziendale), API (ID Importatore) e accesso do
       id: "submit",
       title: "Invia e Ottieni NIB",
       description: "Il sistema genera il NIB",
-      duration: "Istantaneo",
       status: "final",
       tips: [
         "Rivedi tutte le informazioni",
         "Invia la domanda",
-        "NIB emesso istantaneamente",
+        "OSS rilascia il NIB",
         "Scarica certificato NIB",
       ],
     },
@@ -248,7 +246,7 @@ Il NIB funge da TDP (Registrazione Aziendale), API (ID Importatore) e accesso do
 - Deve corrispondere all'attività reale
 - Le modifiche richiedono integrazioni
 
-Un KBLI errato può comportare permessi sbagliati o violazioni DNI.
+Un KBLI errato può comportare permessi sbagliati o una violazione dei limiti alla proprietà straniera.
 
 </InfoCard>
 
@@ -280,7 +278,7 @@ Dopo aver inserito i codici KBLI, l'OSS determina il livello di rischio:
 
 | Livello       | Requisiti               | Elaborazione      |
 | ----------- | -------------------------- | --------------- |
-| Basso         | Solo NIB                   | Istantaneo         |
+| Basso         | Solo NIB                   | Basta il NIB       |
 | Medio-Basso  | NIB + Certificato Standard | Dichiarazione autonoma    |
 | Medio-Alto   | NIB + Certificato Standard | Verifica           |
 | Alto         | NIB + Permesso               | Valutazione completa |

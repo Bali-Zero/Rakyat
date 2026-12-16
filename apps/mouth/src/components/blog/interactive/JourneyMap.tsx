@@ -101,6 +101,10 @@ export function JourneyMap({
     if (typeof step.duration === "number") return acc + step.duration;
     return acc;
   }, 0);
+  // Steps with a duration in words have no sum: no chip, never «~0 days».
+  const durationLabel =
+    effectiveTotalDuration ||
+    (calculatedDuration > 0 ? `~${calculatedDuration} days` : null);
 
   const calculatedCost = activeSteps.reduce((acc, step) => {
     if (typeof step.cost === "number") return acc + step.cost;
@@ -170,12 +174,12 @@ export function JourneyMap({
 
         {/* Summary stats */}
         <div className="flex items-center gap-6 mt-4">
-          <div className="flex items-center gap-2 text-white/60">
-            <Clock className="w-4 h-4" />
-            <span className="text-sm">
-              {effectiveTotalDuration || `~${calculatedDuration} days`}
-            </span>
-          </div>
+          {durationLabel !== null && (
+            <div className="flex items-center gap-2 text-white/60">
+              <Clock className="w-4 h-4" />
+              <span className="text-sm">{durationLabel}</span>
+            </div>
+          )}
           {totalCostLabel !== null && (
             <div className="flex items-center gap-2 text-white/60">
               <DollarSign className="w-4 h-4" />
