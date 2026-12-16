@@ -125,13 +125,14 @@ def test_six_limits_and_unconfigured_goals():
         30,
         30,
         20,
-        15,
+        20,
         15,
         10,
     ]
-    assert MONTHLY_CAP == 120
+    # The rows add up to more than the ceiling since the December package. The ceiling is agreed.
+    assert MONTHLY_CAP == 120 and MONTHLY_CAP * 50_000 == 6_000_000
     result = statement(MEMBER, MONTH, OPEN, [])
-    assert result["amount"] is None and result["unconfigured"] == 3 and result["pending"] == 0
+    assert result["amount"] is None and result["unconfigured"] == 4 and result["pending"] == 0
     assert result["award"]["state"] == "missing"
     assert result["cap"] == 840 and result["signed_at"] is None
     with pytest.raises(EvidenceError):
@@ -139,11 +140,29 @@ def test_six_limits_and_unconfigured_goals():
     assert calculate("usage", sample(30, 40), 7, (3000, 4000))[0] == 35
     assert calculate("completion", sample(30, 39), 7, (3000, 4000))[0] == 0
     assert calculate("contacts", sample(50, 20), 7, (5000, 2000))[0] == 35
+    # Replies: 204 of 1,255 before is 1,625 basis points. The goal is 10% or less.
+    assert (
+        calculate(
+            "replies", {"base_n": 1255, "before": 204, "n": 300, "after": 30}, 50_000, (1625, 1000)
+        )[0]
+        == 250_000
+    )
+    assert (
+        calculate(
+            "replies", {"base_n": 1255, "before": 204, "n": 300, "after": 31}, 50_000, (1625, 1000)
+        )[0]
+        == 0
+    )
+    with pytest.raises(EvidenceError):
+        calculate(
+            "replies", {"base_n": 1255, "before": 204, "n": 300, "after": 30}, 50_000, (1500, 1000)
+        )
     with pytest.raises(EvidenceError):
         calculate("contacts", sample(80, 20), 7, (5000, 2000))
     for goals in (
         '{"2027-01":{"usage":[10,5]}}',
         '{"2027-01":{"contacts":[2,3]}}',
+        '{"2027-01":{"replies":[1000,1625]}}',
         '{"2027-01":{"speed":[1,2]}}',
         "[]",
     ):

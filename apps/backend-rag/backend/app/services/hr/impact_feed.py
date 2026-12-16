@@ -33,7 +33,7 @@ from backend.app.services.hr.impact_native import LIMIT
 logger = logging.getLogger(__name__)
 
 MAX_BODY = 2_097_152
-METRICS = ("workflows", "contacts")
+METRICS = ("workflows", "contacts", "replies")
 KEY_HEADER = "X-Impact-Feed-Key"
 
 
@@ -74,7 +74,7 @@ class _Event(_Strict):
 
 class Feed(_Strict):
     month: Annotated[str, Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
-    metric: Literal["workflows", "contacts"]
+    metric: Literal["workflows", "contacts", "replies"]
     watermark: Stamp
     expected: Annotated[int, Field(ge=0, le=LIMIT)]
     events: Annotated[list[_Event], Field(max_length=LIMIT)]

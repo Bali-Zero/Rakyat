@@ -35,6 +35,7 @@ SOURCES = {
     "integrity": "Recurring issue checks",
     "usage": "Client uploads to new portal cases",
     "contacts": "Reviewed WhatsApp cases",
+    "replies": "WhatsApp client questions and team replies",
     "completion": "First portal invitations and registrations",
     "speed": "Production server time (75th percentile)",
     "workflows": "Production journey checks",

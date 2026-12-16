@@ -17,7 +17,7 @@ from fastapi import HTTPException
 
 from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.services.hr import impact_cohorts
-from backend.app.services.hr.impact_rules import TARGETS, VERSION
+from backend.app.services.hr.impact_rules import LOWER, TARGETS, VERSION
 from backend.app.utils.service_accounts import is_human_team_member
 
 BALI = ZoneInfo("Asia/Makassar")
@@ -139,7 +139,7 @@ def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
             ):
                 raise ValueError
             base, goal = pair
-            if goal >= base if key == "contacts" else goal <= base:
+            if goal >= base if key in LOWER else goal <= base:
                 raise ValueError
             result[month][key] = (base, goal)
     return result
@@ -162,6 +162,7 @@ async def viewer(
             "COMPLETION_CONFIRMATION",
             "WORKFLOWS_CONFIRMATION",
             "CONTACTS_CONFIRMATION",
+            "REPLIES_CONFIRMATION",
         )
     ):
         return None
@@ -278,6 +279,7 @@ def _configuration(
             confirm_completion=opening("completion", "COMPLETION"),
             confirm_workflows=opening("workflows", "WORKFLOWS"),
             confirm_contacts=opening("contacts", "CONTACTS"),
+            confirm_replies=opening("replies", "REPLIES"),
         )
     except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
         return None
