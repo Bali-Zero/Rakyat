@@ -6,14 +6,15 @@ calls that somebody makes. This loop makes one call an hour in the sentinel's ow
 The client writes its outcome in `llm_cost_events`, as for every call, and this loop writes it in
 `console_probe_turns`. It alerts nobody and messages nobody.
 
-The spending limit is the table, not this process. An hour is taken by one INSERT on a primary key, so it holds one
-call at most, however many processes run or restart: 745 calls in 31 days, at 0.000178 USD each (the dearest of the
-thirty days before 2026-12-16), are 0.133 USD. The hour is not taken when a Console call was answered in the last
-sixty minutes, or when the ledger says that the lane has spent `STOP_AT_USD` in 31 days. What cannot be taken is not
-spent: with the database down there is no call.
+The spending limit is a table and a fixed model. An hour of the database's clock is taken by one INSERT on a primary
+key, so it holds one call at most, however many processes run or restart: 745 in any 31 days. The model is named here,
+never taken from the configuration: at its list price, 100 tokens in (the same prompt took 64 on `claude-sonnet-5-5`)
+and the 16 allowed out make 745 answers cost 0.134 USD. The hour is not taken when a Console call was answered in the
+last sixty minutes, or when the ledger says that the lane has spent `STOP_AT_USD` in 31 days. What cannot be taken is
+not spent: with the database down there is no call.
 
-It asks the same seats as the clients, on purpose: it must find what a client would find. A seat that answers with a
-quota or a login failure rests for fifteen minutes in this process, as after a client's call.
+It asks the same seats as the clients, on purpose. A seat that answers with a quota or a login failure rests for
+fifteen minutes in this process, as after a client's call. A fault of one model alone is not found here.
 
 Kill switch, read at the start: CONSOLE_PROBE_ENABLED=false.
 """
@@ -21,7 +22,6 @@ Kill switch, read at the start: CONSOLE_PROBE_ENABLED=false.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import os
 from typing import Any
@@ -29,9 +29,12 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 LANE = "hardening.credit_sentinel"
+MODEL = "claude-haiku-4-5"
+MAX_ANSWER_TOKENS = 16
 TICK_SECONDS = 600  # how often a process looks; the table decides who calls
 DB_WAIT_SECONDS = 15.0
 STOP_AT_USD = 0.14  # the approved limit is 0.15 a month
+STOP_TRIES, STOP_TRY_SECONDS = 5, 1.0
 
 CLAIM_SQL = """
 INSERT INTO console_probe_turns (turn)
@@ -53,8 +56,9 @@ async def probe() -> str:
 
     resp = await complete_async(
         "Reply with exactly: PONG",
+        model=MODEL,
         endpoint=LANE,
-        max_output_tokens=16,
+        max_output_tokens=MAX_ANSWER_TOKENS,
         timeout_s=15.0,
         total_timeout_s=30.0,
     )
@@ -111,8 +115,16 @@ def start_console_probe_task(db_pool: Any) -> asyncio.Task | None:
 
 
 async def stop_console_probe_task(task: asyncio.Task | None) -> None:
-    """End the loop before the pool closes: a turn in flight would hold a connection."""
-    if task is not None:
+    """End the loop before the pool closes, in a few seconds at most.
+
+    One cancellation is not enough: the cost recorder takes the one that reaches it and answers its caller, and the
+    loop would go back to its sleep with the shutdown waiting for it.
+    """
+    if task is None:
+        return
+    for _ in range(STOP_TRIES):
         task.cancel()
-        with contextlib.suppress(asyncio.CancelledError, Exception):
-            await task
+        await asyncio.wait({task}, timeout=STOP_TRY_SECONDS)
+        if task.done():
+            return
+    logger.warning("[console-probe] still running after %d cancellations", STOP_TRIES)

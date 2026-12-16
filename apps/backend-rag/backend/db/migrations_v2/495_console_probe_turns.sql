@@ -1,12 +1,14 @@
 -- 495: one row per hour in which the backend took the turn to call the Claude Console once
 -- (backend/services/hardening/console_probe.py).
 --
--- The primary key IS the spending limit: turn is the number of the hour since 1970 on the clock of the
--- database, and the INSERT that takes it is one statement. However many processes run, restart or lose Redis,
--- an hour holds one call at most, also when the ledger of costs did not get its row.
--- outcome is 'answered' or a class of failure from a closed list, never a text. It is written for every turn, so a
--- failure before any seat was asked (no seat configured, no command line) is not lost, as it is in llm_cost_events.
--- NULL means that the process died between the two. About 8,800 rows a year, a few bytes each: nothing prunes them.
+-- The primary key limits the calls: turn is the number of the hour since 1970 on the clock of the database, and
+-- the INSERT that takes it is one statement. However many processes run, restart or lose Redis, such an hour holds
+-- one call at most, also when the ledger of costs did not get its row.
+-- outcome is 'answered' or a class of failure. The closed list of classes is in the code (failure_class in
+-- backend/llm/claude_oauth_client.py); the CHECK holds the shape only, one short word and never a sentence. A failure
+-- before any seat was asked (no seat configured, no command line) is written here and not in llm_cost_events.
+-- NULL: the turn was taken and nobody wrote how it ended (the process stopped or died, or a write failed).
+-- About 8,800 rows a year, a few bytes each: nothing prunes them.
 
 CREATE TABLE console_probe_turns (
     turn       bigint PRIMARY KEY,

@@ -6,6 +6,7 @@ Whether a turn is due is decided by SQL: that is proved on a real Postgres, in t
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from backend.llm import claude_oauth_client as client
 from backend.services.hardening import console_probe as cp
 from backend.services.hardening import llm_credit_sentinel as sentinel
+from backend.services.llm_clients.pricing import calculate_cost
 
 PRIVATE_TEXT = "cannot reach host=db user=u with s3cr3t-value"
 
@@ -61,8 +63,14 @@ def _fails(monkeypatch, error):
 async def test_a_turn_makes_one_small_call_in_the_listed_lane_and_writes_it(calls):
     pool = Pool(497612)
     assert await cp.run_turn(pool) == "answered"
-    assert [(c["endpoint"], c["max_output_tokens"]) for c in calls] == [
-        ("hardening.credit_sentinel", 16)
+    assert calls == [
+        {
+            "model": "claude-haiku-4-5",
+            "endpoint": "hardening.credit_sentinel",
+            "max_output_tokens": 16,
+            "timeout_s": 15.0,
+            "total_timeout_s": 30.0,
+        }
     ]
     assert pool.asked == [(cp.CLAIM_SQL, ("hardening.credit_sentinel", 0.14))]
     assert pool.written == [(cp.OUTCOME_SQL, (497612, "answered"))]
@@ -116,10 +124,17 @@ async def test_an_outcome_that_cannot_be_written_is_said_without_its_text(calls,
     assert "outcome not written (OSError)" in caplog.text and "s3cr3t" not in caplog.text
 
 
-def test_a_call_every_hour_stays_under_the_approved_limit():
-    dearest = 0.000178  # of the 29 probes of the thirty days before 2026-12-16
-    assert (31 * 24 + 1) * dearest < cp.STOP_AT_USD < 0.15 - dearest
+def test_an_answer_every_hour_stays_under_the_approved_limit():
+    """At the list price of the fixed model, with the longest answer allowed; the same prompt took 64 tokens in."""
+    dearest = calculate_cost(100, cp.MAX_ANSWER_TOKENS, cp.MODEL)
+    assert 0 < (31 * 24 + 1) * dearest < cp.STOP_AT_USD < 0.15 - dearest
     assert cp.TICK_SECONDS < 3600
+
+
+async def test_the_configured_model_does_not_change_the_price_of_the_probe(monkeypatch, calls):
+    monkeypatch.setenv(client.DEFAULT_MODEL_ENV, "claude-opus-5")
+    await cp.probe()
+    assert calls[0]["model"] == "claude-haiku-4-5"
 
 
 @pytest.mark.parametrize("value", ["false", "0", "no", "off", " False "])
@@ -183,6 +198,58 @@ async def test_the_stop_ends_a_turn_in_flight(monkeypatch):
     )
     assert not still_waiting and task.cancelled()
     await cp.stop_console_probe_task(None)
+
+
+async def test_the_stop_ends_a_loop_whose_call_swallows_the_first_cancellation(monkeypatch):
+    """As the cost recorder does: it takes the cancellation and answers its caller with what it knows."""
+    reached = asyncio.Event()
+
+    async def swallows(*_a, **_k):
+        reached.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.Event().wait()
+
+    slept = []
+
+    async def sleep(_seconds):
+        slept.append(1)
+        if len(slept) > 1:  # the sleep after the turn, which nothing ends but a second cancellation
+            await asyncio.Event().wait()
+
+    pool = Pool(1)
+    monkeypatch.setattr(client, "complete_async", swallows)
+    monkeypatch.setattr(cp.asyncio, "sleep", sleep)
+    monkeypatch.setattr(cp, "STOP_TRY_SECONDS", 0.05)
+    monkeypatch.delenv("CONSOLE_PROBE_ENABLED", raising=False)
+    task = cp.start_console_probe_task(pool)
+    await asyncio.wait_for(reached.wait(), 30)
+    _, still_waiting = await asyncio.wait(
+        [asyncio.create_task(cp.stop_console_probe_task(task))], timeout=10
+    )
+    assert not still_waiting and task.cancelled() and len(pool.written) == 1 and len(slept) == 2
+
+
+async def test_the_stop_gives_up_on_a_loop_that_never_ends(monkeypatch, caplog):
+    let_go = asyncio.Event()
+
+    async def stubborn():
+        while not let_go.is_set():
+            with contextlib.suppress(asyncio.CancelledError):
+                await let_go.wait()
+
+    monkeypatch.setattr(cp, "STOP_TRY_SECONDS", 0.01)
+    task = asyncio.create_task(stubborn())
+    await asyncio.wait({task}, timeout=0.01)
+    _, still_waiting = await asyncio.wait(
+        [asyncio.create_task(cp.stop_console_probe_task(task))], timeout=10
+    )
+    assert not still_waiting and not task.done() and "still running after 5" in caplog.text
+    let_go.set()
+    await asyncio.wait({task}, timeout=10)
+
+
+def test_the_stop_costs_a_shutdown_a_few_seconds_at_most():
+    assert cp.STOP_TRIES >= 2 and cp.STOP_TRIES * cp.STOP_TRY_SECONDS <= 5
 
 
 def test_the_always_on_process_starts_it_and_stops_it_before_the_pool():

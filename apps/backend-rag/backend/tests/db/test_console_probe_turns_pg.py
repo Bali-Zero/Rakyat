@@ -73,7 +73,8 @@ async def _within_one_hour(pool: asyncpg.Pool) -> None:
         await asyncio.sleep(left + 1)
 
 
-async def test_forty_processes_at_once_take_one_turn(pool: asyncpg.Pool) -> None:
+async def test_forty_claims_at_once_take_one_turn(pool: asyncpg.Pool) -> None:
+    """Over eight connections: what one statement on one key does for processes, it does for connections."""
     await _within_one_hour(pool)
     taken = await asyncio.gather(*(_claim(pool) for _ in range(40)))
     turns = [t for t in taken if t is not None]
@@ -97,12 +98,43 @@ async def test_a_call_that_left_no_cost_row_still_used_the_hour(
     assert await pool.fetchval("SELECT outcome FROM console_probe_turns") == "not_available"
 
 
-async def test_the_next_hour_has_a_turn_of_its_own(pool: asyncpg.Pool) -> None:
+async def test_a_turn_taken_and_never_handed_over_is_lost_and_not_called_twice(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The database commits the claim, then the wait for its answer runs out."""
+    await _within_one_hour(pool)
+    made = []
+
+    async def complete(*_a, **_k):
+        made.append(1)
+
+    class AnswersTooLate:
+        execute = pool.execute
+
+        async def fetchval(self, *args):
+            await pool.fetchval(*args)
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(client, "complete_async", complete)
+    monkeypatch.setattr(cp, "DB_WAIT_SECONDS", 2.0)
+    assert await cp.run_turn(AnswersTooLate()) is None
+    assert await cp.run_turn(pool) is None and made == []
+    assert [
+        tuple(r) for r in await pool.fetch("SELECT count(*), max(outcome) FROM console_probe_turns")
+    ] == [(1, None)]
+
+
+async def test_the_next_hour_has_a_turn_and_an_outcome_of_its_own(pool: asyncpg.Pool) -> None:
     await _within_one_hour(pool)
     await pool.execute(
-        "INSERT INTO console_probe_turns (turn) VALUES (extract(epoch FROM now())::bigint / 3600 - 1)"
+        "INSERT INTO console_probe_turns (turn, outcome) "
+        "VALUES (extract(epoch FROM now())::bigint / 3600 - 1, 'cli_exit_1')"
     )
-    assert await _claim(pool) is not None and await _claim(pool) is None
+    turn = await _claim(pool)
+    assert turn is not None and await _claim(pool) is None
+    await pool.execute(cp.OUTCOME_SQL, turn, "answered")
+    rows = await pool.fetch("SELECT turn, outcome FROM console_probe_turns ORDER BY turn")
+    assert [tuple(r) for r in rows] == [(turn - 1, "cli_exit_1"), (turn, "answered")]
 
 
 @pytest.mark.parametrize(
@@ -128,6 +160,29 @@ async def test_the_spend_of_the_lane_is_summed(pool: asyncpg.Pool) -> None:
     for _ in range(2):
         await _event(pool, "2 days", cost=0.07)
     assert await _claim(pool) is None
+
+
+async def test_the_reading_role_reads_and_does_not_write(pool: asyncpg.Pool) -> None:
+    """In a transaction that is undone: the role exists in production and not on every test server."""
+    async with pool.acquire() as conn:
+        undone = conn.transaction()
+        await undone.start()
+        try:
+            if not await conn.fetchval(
+                "SELECT 1 FROM pg_roles WHERE rolname = 'nuzantara_readonly'"
+            ):
+                await conn.execute("CREATE ROLE nuzantara_readonly")
+            await conn.execute("DROP TABLE console_probe_turns")
+            await conn.execute(_parts("495_console_probe_turns.sql")[0])
+            rights = [
+                await conn.fetchval(
+                    "SELECT has_table_privilege('nuzantara_readonly', 'console_probe_turns', $1)", p
+                )
+                for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
+            ]
+        finally:
+            await undone.rollback()
+    assert rights == [True, False, False, False]
 
 
 async def test_an_outcome_is_a_word_and_the_undo_leaves_no_table(pool: asyncpg.Pool) -> None:
