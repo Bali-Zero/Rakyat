@@ -6,8 +6,9 @@ Rules of this table, learned from a wider one that three reviews refused:
 - a phrase names the service AND its object, side by side in the question as the client wrote it ("tutup PT", never
   "tutup");
 - a word that says the question is about something else switches the phrases off, also with an ending ("perorangannya");
-- the two rows have different prices, so a word for the kind of company keeps one, and each row carries what the list
-  says about it;
+- the two rows have different prices. The kind of company keeps one of them only where it stands right after the phrase
+  ("tutup PT PMA") and the question names no other kind. "PT non PMA", "a PT with foreign staff", "close this PT and open
+  a PMA" get both rows, and each row carries what the list says about it;
 - a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
   it got before.
 """
@@ -25,24 +26,34 @@ _CLOSE_A_COMPANY = (
     "dissolve a company", "dissolve my company", "dissolve pt", "dissolve my pt", "company dissolution",
     "liquidate a company", "liquidate my company", "liquidate pt", "liquidate my pt", "company liquidation",
 )  # fmt: skip
-# The question is about a thing of the company, or about another kind of entity, for which the list has no row.
-_SOMETHING_ELSE = frozenset({
-    "bank", "account", "accounts", "rekening", "trademark", "merek", "brand", "website", "cabang", "branch", "office", "perorangan", "perseorangan", "cv", "yayasan", "koperasi", "firma",
-})  # fmt: skip
-
-# key of the row: (the phrases, the words that switch them off)
-SEARCH_WORDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
-    "Dissolving Company": (_CLOSE_A_COMPANY, _SOMETHING_ELSE | {"pma", "asing", "foreign"}),
-    "Close PMA Company": (_CLOSE_A_COMPANY, _SOMETHING_ELSE | {"pmdn", "lokal", "local"}),
+# The question is about a thing of the company, or about another kind of entity, for which the list has no row, or it asks
+# the price of something else that comes with the closing.
+_SOMETHING_ELSE = (
+    "bank", "account", "rekening", "trademark", "merek", "brand", "website", "cabang", "branch", "office",
+    "perorangan", "perseorangan", "cv", "yayasan", "koperasi", "firma",
+    "spt", "pesangon", "severance", "denda", "penalt",
+)  # fmt: skip
+# key of the row: the words for its kind of company
+_KINDS = {
+    "Dissolving Company": ("pmdn", "lokal", "local"),
+    "Close PMA Company": ("pma", "asing", "foreign"),
 }
 
 
 def asked_for(question: Sequence[str]) -> dict[str, str]:
     """The rows that the words of a question ask for by a phrase of ours: {key of the row: the phrase}."""
+    if any(word.startswith(_SOMETHING_ELSE) for word in question):
+        return {}
     text = f" {' '.join(question)} "
-    found = {}
-    for key, (phrases, others) in SEARCH_WORDS.items():
-        phrase = next((phrase for phrase in phrases if f" {phrase} " in text), None)
-        if phrase and not any(word.startswith(tuple(others)) for word in question):
-            found[key] = phrase
-    return found
+    # (the phrase, what follows it) for each place where the question holds one
+    places = [(p, after) for p in _CLOSE_A_COMPANY for after in text.split(f" {p} ")[1:]]
+    if not places:
+        return {}
+    keys = list(_KINDS)
+    for key, kind in _KINDS.items():
+        others = tuple(word for other, words in _KINDS.items() if other != key for word in words)
+        if all(after.startswith(kind) for _p, after in places) and not any(
+            w.startswith(others) for w in question
+        ):
+            keys = [key]
+    return dict.fromkeys(keys, places[0][0])

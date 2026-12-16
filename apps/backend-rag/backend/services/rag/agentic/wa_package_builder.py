@@ -467,7 +467,8 @@ def _append_pricing_evidence_chunk(
     if not lines:
         return
 
-    # Names and figures only, no descriptions: ~2k chars for one subject, where
+    # Names and figures only, no descriptions but the ones of the rows that a phrase
+    # of `search_words` found: ~2k chars for one subject, where
     # the raw block (~6.6k) would be cut mid-JSON. Measured the same lift as the
     # full block on all five probe phrasings. Every row is written, whole, and
     # `_MAX_CHUNK_CHARS` does not apply: this is our own list, not a retrieved
