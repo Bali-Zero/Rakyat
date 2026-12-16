@@ -3594,14 +3594,17 @@ async def _seed_practice_required_documents(
 
 
 class RequiredDocumentCreate(BaseModel):
-    document_type: str
-    document_label: str
+    # The widths of practice_required_documents (migration_054): a longer value is refused here
+    # with a 422 instead of reaching the table as a string-truncation error answered as a 503.
+    document_type: str = Field(max_length=50)
+    document_label: str = Field(max_length=100)
     description: str | None = None
     is_required: bool = True
 
 
 class RequiredDocumentUpdate(BaseModel):
-    status: str | None = None  # pending, uploaded, verified, rejected
+    # The four values of the table's CHECK (valid_status); anything else is a 422, not a 400/503.
+    status: Literal["pending", "uploaded", "verified", "rejected"] | None = None
     team_member_notes: str | None = None
 
 
