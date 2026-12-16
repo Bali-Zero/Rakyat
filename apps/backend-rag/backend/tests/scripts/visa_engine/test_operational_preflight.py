@@ -3,13 +3,13 @@ from __future__ import annotations
 import ast
 import io
 import pathlib
-import time
 import tokenize
 from typing import Any
 
 import pytest
 
 from backend.scripts.visa_engine import operational_preflight
+from backend.tests.cpu_time import assert_linear
 
 RUNTIME_ROLE = "backend_rag_v2"
 
@@ -101,9 +101,7 @@ class FakePreflightConnection:
         # query really returns.
         self.security_definer_functions: dict[str, str] = {
             "bind_garuda_magic_link_token_retention_policy()": "visa_ledger_owner",
-            "purge_garuda_voa_checks(p_limit integer, p_requested_by text)": (
-                "visa_ledger_owner"
-            ),
+            "purge_garuda_voa_checks(p_limit integer, p_requested_by text)": ("visa_ledger_owner"),
             "visa_activate_rule_pack(p_rule_pack_id uuid, p_activated_by text, "
             "p_activation_reason text)": "visa_ledger_owner",
         }
@@ -774,9 +772,7 @@ _ADVERSARIAL_SCOPE_CASES: tuple[tuple[str, str, bool], ...] = (
     [(body, expected) for _, body, expected in _ADVERSARIAL_SCOPE_CASES],
     ids=[case_id for case_id, _, _ in _ADVERSARIAL_SCOPE_CASES],
 )
-def test_active_lookups_are_scoped_resists_adversarial_bodies(
-    body: str, expected: bool
-) -> None:
+def test_active_lookups_are_scoped_resists_adversarial_bodies(body: str, expected: bool) -> None:
     assert operational_preflight._active_lookups_are_scoped(body) is expected
 
 
@@ -878,13 +874,9 @@ def test_each_classifier_rule_names_itself(noise: str, construct: str) -> None:
     list(_RULE_CASES.values()),
     ids=list(_RULE_CASES),
 )
-async def test_binder_check_detail_carries_the_construct_name(
-    noise: str, construct: str
-) -> None:
+async def test_binder_check_detail_carries_the_construct_name(noise: str, construct: str) -> None:
     connection = FakePreflightConnection()
-    connection.binder_bodies["bind_visa_decision_retention_policy"] = _noisy_unscoped_body(
-        noise
-    )
+    connection.binder_bodies["bind_visa_decision_retention_policy"] = _noisy_unscoped_body(noise)
     check = await _scoped_binder_check(connection)
     assert check.ok is False
     assert f"binder body uses {construct}" in check.detail
@@ -989,13 +981,12 @@ def test_plain_noise_is_judged_not_refused(noise: str) -> None:
     ids=["spaces", "dashes", "dollars", "digit-dollar", "comment-openers", "quotes", "tags", "dq"],
 )
 def test_the_preflight_lexing_is_linear_on_adversarial_input(run: str) -> None:
-    body = run * (200_000 // len(run))
-    started = time.perf_counter()
-    assert operational_preflight._active_lookups_are_scoped(body) is not None
-    assert time.perf_counter() - started < 1.0
-    started = time.perf_counter()
-    operational_preflight._noise_mask(body)
-    assert time.perf_counter() - started < 1.0
+    def body(size: int) -> str:
+        return run * (size // len(run))
+
+    assert_linear(operational_preflight._active_lookups_are_scoped, body, 5_000, 25_000)
+    assert_linear(operational_preflight._noise_mask, body, 5_000, 25_000)
+    assert operational_preflight._active_lookups_are_scoped(body(200_000)) is not None
 
 
 def test_noise_mask_covers_line_comment_but_not_the_newline_or_surrounding_code() -> None:
@@ -1063,9 +1054,9 @@ async def test_definer_owner_check_catches_a_function_named_in_no_list() -> None
     """
 
     connection = FakePreflightConnection()
-    connection.security_definer_functions[
-        "garuda_new_thing_nobody_listed(p_limit integer)"
-    ] = RUNTIME_ROLE
+    connection.security_definer_functions["garuda_new_thing_nobody_listed(p_limit integer)"] = (
+        RUNTIME_ROLE
+    )
 
     check = await _definer_check(connection)
     assert check.ok is False, (
@@ -1083,9 +1074,9 @@ async def test_definer_owner_check_catches_the_exact_285_regression() -> None:
     `POST /api/visa/voa/auth/magic-links` answered 500 to every call."""
 
     connection = FakePreflightConnection()
-    connection.security_definer_functions[
-        "bind_garuda_magic_link_token_retention_policy()"
-    ] = RUNTIME_ROLE
+    connection.security_definer_functions["bind_garuda_magic_link_token_retention_policy()"] = (
+        RUNTIME_ROLE
+    )
 
     check = await _definer_check(connection)
     assert check.ok is False
@@ -1160,9 +1151,7 @@ def test_definer_violations_helper_is_indifferent_to_every_module_list() -> None
     ]
     violations = operational_preflight._security_definer_violations(rows)
 
-    assert violations == [
-        f"visa_activate_rule_pack(p_id uuid) [function] owned by {RUNTIME_ROLE}"
-    ]
+    assert violations == [f"visa_activate_rule_pack(p_id uuid) [function] owned by {RUNTIME_ROLE}"]
 
 
 def test_definer_census_sql_selects_on_prosecdef_and_scopes_to_public() -> None:
@@ -1201,9 +1190,7 @@ async def test_definer_owner_check_catches_a_security_definer_PROCEDURE() -> Non
     """
 
     connection = FakePreflightConnection()
-    connection.security_definer_functions["purge_something(p_limit integer)"] = (
-        RUNTIME_ROLE
-    )
+    connection.security_definer_functions["purge_something(p_limit integer)"] = RUNTIME_ROLE
     connection.security_definer_kinds["purge_something(p_limit integer)"] = "p"
 
     check = await _definer_check(connection)
@@ -1237,9 +1224,7 @@ def _module_source_without_prose() -> str:
     tree = ast.parse(source)
     docstring_positions: set[tuple[int, int]] = set()
     for node in ast.walk(tree):
-        if not isinstance(
-            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-        ):
+        if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         body = getattr(node, "body", None)
         if not body:
@@ -1352,5 +1337,3 @@ def test_every_catalog_reference_in_this_module_is_schema_qualified() -> None:
             "search_path = public, pg_catalog the checked role can shadow it "
             "and forge this check's answer"
         )
-
-
