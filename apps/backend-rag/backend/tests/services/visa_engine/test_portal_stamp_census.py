@@ -74,7 +74,7 @@ HEAD_PACK_PORTAL_DEBT = {
 }
 # The debt belongs to a pack, not to whichever pack is the head: 38 re-read every portal record
 # on its new address from one tracked ledger and owes nothing.
-PORTAL_DEBT_BY_SEQUENCE: dict[int, dict[str, str]] = {37: HEAD_PACK_PORTAL_DEBT, 38: {}}
+PORTAL_DEBT_BY_SEQUENCE: dict[int, dict[str, str]] = {37: HEAD_PACK_PORTAL_DEBT, 38: {}, 39: {}}
 
 
 def _aware(value: Any) -> datetime | None:
@@ -186,6 +186,15 @@ def test_the_seq38_source_owes_no_portal_read() -> None:
     pack = json.loads((PACKS_DIR / "rulepack-prod-038.source.json").read_text(encoding="utf-8"))
     assert len(_portals(pack)) == 16
     _assert_census(pack, _tracked_ledgers(), PORTAL_DEBT_BY_SEQUENCE[38])
+
+
+def test_the_seq39_source_owes_no_portal_read() -> None:
+    """39 reads no page: its sixteen portal stamps are those of 38, from the same tracked ledger."""
+    pack = json.loads((PACKS_DIR / "rulepack-prod-039.source.json").read_text(encoding="utf-8"))
+    parent = json.loads((PACKS_DIR / "rulepack-prod-038.source.json").read_text(encoding="utf-8"))
+    assert len(_portals(pack)) == 16
+    assert _portals(pack) == _portals(parent)
+    _assert_census(pack, _tracked_ledgers(), PORTAL_DEBT_BY_SEQUENCE[39])
 
 
 def test_seq37_debt_reasons_are_true() -> None:
