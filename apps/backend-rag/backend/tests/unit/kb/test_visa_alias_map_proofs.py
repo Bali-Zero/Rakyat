@@ -221,4 +221,67 @@ def test_the_footer_the_old_script_wrote_for_every_code_is_recognised_and_cured(
 
 def test_e25b_has_the_director_names_of_the_old_map_and_e33f_no_age():
     assert set(OLD_MAP_AS_RAN["E25B"]) <= set(VM.VISA_ALIAS_MAP["E25B"])
-    assert VM.VISA_ALIAS_MAP["E33F"] == ["visa lansia"]
+    assert "retirement visa 55+" not in VM.VISA_ALIAS_MAP["E33F"]
+
+
+# every name of the codes whose footer changed, pinned literally: a name added, dropped or reordered is a decision
+PINNED = {
+    "B1": [
+        "Visa on Arrival",
+        "VOA",
+        "e-VOA",
+        "Visa Kunjungan Saat Kedatangan",
+        "B1 Visa Kunjungan Wisata",
+        "tourist visa",
+        "tourism visa",
+        "visa wisata",
+    ],
+    "C1": ["tourism visa", "tourist visa", "visa wisata", "C1 Visa Kunjungan Wisata"],
+    "C2": ["business visa", "visa bisnis", "C2 Visa Kunjungan Bisnis"],
+    "C6": [
+        "social visa",
+        "visa sosial",
+        "C6 Visa Kunjungan Kegiatan Sosial",
+        "Visit Visa Social Activity",
+    ],
+    "C7": [
+        "cultural visa",
+        "visa budaya",
+        "seni budaya",
+        "C7 Visa Kunjungan Penampilan Seni dan Budaya",
+    ],
+    "D12": [
+        "pre-investment visa",
+        "D12 Visa Kunjungan Pra-Investasi",
+        "D12 Business Investigation",
+    ],
+    "E23": ["working KITAS", "KITAS kerja", "employee KITAS", "E23 Visa Kerja"],
+    "E25B": ["director KITAS", "KITAS direktur", "direksi KITAS", "Working Visa Company Director"],
+    "E33E": [
+        "retirement visa",
+        "visa pensiun",
+        "retirement KITAS",
+        "visa lansia",
+    ],
+    "E33F": ["visa lansia"],
+}
+
+
+@pytest.mark.parametrize("code", sorted(PINNED))
+def test_the_names_of_a_changed_code_are_pinned_literally_and_in_order(code):
+    assert VM.VISA_ALIAS_MAP[code] == PINNED[code]
+
+
+def test_the_codes_whose_footer_changes_are_exactly_these_ten():
+    changed = {c for c, names in VM.VISA_ALIAS_MAP.items() if FX.OLD_VISA_ALIAS_MAP.get(c) != names}
+    assert changed == set(PINNED)
+
+
+def test_the_names_of_the_codes_that_keep_their_footer_are_pinned_too():
+    assert {c: VM.VISA_ALIAS_MAP[c] for c in ("C18", "E28A", "E28B", "E33", "E33G")} == {
+        "C18": ["work trial visa", "visa uji coba kerja"],
+        "E28A": ["investor KITAS", "KITAS investor", "investor visa"],
+        "E28B": ["investor company setup", "KITAS investor pendirian"],
+        "E33": ["second home visa", "visa rumah kedua", "E33 second home"],
+        "E33G": ["digital nomad KITAS", "remote worker visa", "E33G digital nomad"],
+    }

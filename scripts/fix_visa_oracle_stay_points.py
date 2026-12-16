@@ -304,8 +304,8 @@ def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
     if heading is None:
         return []
     rest = text.split(heading, 1)[1]
-    end = src._block_end(rest, 1)  # the block end replace_stay_block uses: heading, "---" or the alias footer
-    old = (heading + (rest if end is None else rest[:end])).splitlines()
+    ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
+    old = (heading + (rest[: min(ends)] if ends else rest)).splitlines()
     mine = set(src.build_stay_section(rule).splitlines())
     labels = _labels(src)
     return [
@@ -314,6 +314,7 @@ def foreign_block_lines(src: Any, text: str, rule: Any) -> list[str]:
         if ln.strip()
         and ln not in mine
         and not any(ln.startswith(lab) for lab in labels)
+        and not ln.startswith(src.ALIAS_FOOTER_LABEL)  # the alias footer line is not ours and not an invention
         and not (i == 0 and ln in _headings(src))
     ]
 

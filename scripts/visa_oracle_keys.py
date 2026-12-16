@@ -16,8 +16,10 @@ lacks.
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
@@ -66,31 +68,79 @@ class Secret:
         raise TypeError("a Secret is not copied or pickled")
 
 
-def _wanted_name(line: str, wanted: set[str]) -> str | None:
-    """The wanted name a line starts with (``NAME=`` or ``export NAME =``), else None. Only the name is looked at."""
-    line = line.lstrip().removeprefix("export ").lstrip()
-    for name in wanted:
-        if line.startswith(name) and line[len(name) :].lstrip().startswith("="):
-            return name
-    return None
+_ESCAPES = re.compile(
+    r"\\[\\'\"abfnrtv]"
+)  # the escapes python-dotenv decodes in a double quoted value
+_SINGLE_ESCAPES = re.compile(r"\\[\\']")
+_DOUBLE = re.compile(r'"((?:\\"|[^"])*)"[ \t]*(?:#.*)?$')
+_SINGLE = re.compile(r"'((?:\\'|[^'])*)'[ \t]*(?:#.*)?$")
+_BINDING: dict[str, re.Pattern[bytes]] = {}
 
 
-def _read_file(path: Path, wanted: set[str]) -> dict[str, str]:
-    """The wanted names from a ``NAME=value`` file, one line at a time.
+def _binding(name: str) -> re.Pattern[bytes]:
+    """The start of a line that defines ``name``: blanks, ``export`` + a blank, the name, blanks. Bytes: the file may
+    hold lines that are not UTF-8, and only a line that starts with a wanted name is ever decoded."""
+    if name not in _BINDING:
+        _BINDING[name] = re.compile(
+            rb"[ \t]*(?:export[ \t]+)?" + name.encode("ascii") + rb"[ \t]*(.*)", re.S
+        )
+    return _BINDING[name]
 
-    The name is matched first, on the start of the line; the value is cut out only of a line whose name is wanted, so
-    the value of any other name is never separated, never held on its own, never named by a variable.
+
+def _value(tail: str) -> tuple[bool, str | None]:
+    """(is it a definition, its value) for what follows ``NAME`` and blanks, as python-dotenv reads it.
+
+    ``NAME`` alone or followed by a comment defines None; ``NAME=`` a value: quoted (ends at its closing quote, a
+    comment may follow), or unquoted (ends at a blank followed by ``#``). Anything else is not a definition.
     """
-    found: dict[str, str] = {}
+    tail = tail.rstrip("\r\n")
+    if tail == "" or tail.startswith("#"):
+        return True, None
+    if not tail.startswith("="):
+        return False, None
+    rest = tail[1:].lstrip(" \t")
+    for quote, pattern, escapes in (
+        ('"', _DOUBLE, _ESCAPES),
+        ("'", _SINGLE, _SINGLE_ESCAPES),
+    ):
+        if rest.startswith(quote):
+            m = pattern.match(rest)
+            if m is None:
+                return False, None
+            decode = (
+                (lambda x: codecs.decode(x.group(0), "unicode_escape"))
+                if quote == '"'
+                else (lambda x: x.group(0)[1:])
+            )
+            return True, escapes.sub(decode, m.group(1))
+    return True, re.sub(r"\s+#.*", "", rest).rstrip()
+
+
+def _read_file(path: Path, wanted: set[str]) -> dict[str, str | None]:
+    """The wanted names from a ``NAME=value`` file, with the meaning python-dotenv gives it: the last definition wins,
+    also when an earlier one is empty.
+
+    The file is read line by line, as bytes. A line is looked at for its start only: the wanted name is matched first,
+    and only after it the rest of THAT line is decoded and parsed. The line of any other name is read and dropped: its
+    value is never cut out, stored, returned or printed. A line that is not UTF-8 costs nothing but itself. A quoted
+    value that runs over several lines, and a quoted name, are not read (the three keys are neither).
+    """
+    found: dict[str, str | None] = {}
     try:
-        with open(path, encoding="utf-8") as fh:
-            for line in fh:
-                name = _wanted_name(line, wanted - found.keys())
-                if name is not None:
-                    found[name] = line.split("=", 1)[1].strip().strip('"').strip("'")
-                    if len(found) == len(wanted):
+        with open(path, "rb") as fh:
+            for raw in fh:
+                for name in wanted:
+                    m = _binding(name).match(raw)
+                    if m is None:
+                        continue
+                    try:
+                        ok, value = _value(m.group(1).decode("utf-8"))
+                    except UnicodeDecodeError:
                         break
-    except (OSError, UnicodeDecodeError):
+                    if ok:
+                        found[name] = value
+                    break
+    except OSError:
         return {}
     return found
 

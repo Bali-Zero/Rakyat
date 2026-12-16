@@ -147,21 +147,81 @@ def test_the_validator_accepts_an_alias_footer_next_to_the_stay_block(
 
 
 @pytest.mark.parametrize("code", CODES)
-def test_the_validator_still_refuses_a_line_it_did_not_write_before_or_after_the_footer(
+def test_the_validator_refuses_an_invented_line_before_inside_or_after_the_footer(
     tools, stay_fixer, code
 ):
     enrich, fixer = tools
     rule, footer = enrich.RULES[code], _old_footer(fixer, code)
     block = enrich.build_stay_section(rule)
-    base = f"# {code}\n\nBody.\n" + block.replace("\n\n", "\n\n- an invented claim\n", 1)
-    for text in (base, base + "\n\n" + footer):
-        assert "- an invented claim" in stay_fixer.foreign_block_lines(enrich, text, rule)
-    after = f"# {code}\n\nBody.\n" + block + "\n\n" + footer + "\n\n- a line after the footer\n"
+    invented = "- an invented claim"
+    before = (
+        f"# {code}\n\nBody.\n" + block.replace("\n\n", f"\n\n{invented}\n", 1) + "\n\n" + footer
+    )
+    inside = f"# {code}\n\nBody.\n" + block + "\n\n" + footer.replace(", ", f", \n{invented}\n", 1)
+    after = f"# {code}\n\nBody.\n" + block + "\n\n" + footer + f"\n\n{invented}\n"
+    for text in (before, inside, after):
+        assert invented in stay_fixer.foreign_block_lines(enrich, text, rule)
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_only_a_line_that_starts_with_the_footer_label_is_accepted_as_the_footer(
+    tools, stay_fixer, code
+):
+    enrich, fixer = tools
+    rule = enrich.RULES[code]
+    block = enrich.build_stay_section(rule)
+    text = f"# {code}\n\nBody.\n" + block
+    for line, accepted in (
+        (_old_footer(fixer, code), True),
+        ("Alternative names:" + "x", False),
+        (" Alternative names: x", False),
+        ("alternative names: x", False),
+        ("Alternative name: x", False),
+    ):
+        got = stay_fixer.foreign_block_lines(enrich, text + "\n\n" + line, rule)
+        assert (got == []) is accepted, line
+
+
+# ---- a footer in the MIDDLE of the procedural notes ----------------------------------------------------------------
+
+
+def _notes_split(enrich):
+    lines = enrich.PROCEDURAL_NOTES_BLOCK.lstrip("\n").split("\n")
+    half = len(lines) // 2
+    return "\n".join(lines[:half]), "\n".join(lines[half:])
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("after", ["", "\n\n## Later heading\n\nkept line\n"])
+def test_a_footer_in_the_middle_of_the_notes_leaves_no_orphan_and_keeps_every_other_byte(
+    tools, code, after
+):
+    enrich, fixer = tools
+    first, second = _notes_split(enrich)
+    footer = _old_footer(fixer, code)
+    old = f"# {code}\n\nBody of the card.\n\n{first}\n\n{footer}\n\n{second}{after}"
+    once = enrich.build_full_enriched_text(old, enrich.RULES[code])
+    assert _footers(once) == [footer]
+    assert once.count(second.strip().splitlines()[-1]) == 1  # the notes are there once, not twice
+    assert once.count("## Procedural Notes (Indonesia Immigration 2024-2026)") == 1
+    assert once.startswith(f"# {code}\n\nBody of the card.\n") and after in once
     assert (
-        stay_fixer.foreign_block_lines(enrich, after, rule) == []
-    )  # past the footer is not the stay block
+        enrich.build_full_enriched_text(once, enrich.RULES[code]) == once
+    )  # a second pass changes nothing
 
 
-def test_the_validator_takes_its_block_end_from_the_rebuild_and_has_no_copy_of_it(stay_fixer):
-    source = (ROOT / "scripts/fix_visa_oracle_stay_points.py").read_text(encoding="utf-8")
-    assert "src._block_end(" in source and 'find("\\n---"' not in source
+def test_a_footer_in_the_middle_of_the_notes_followed_by_a_line_that_is_not_ours_is_refused(tools):
+    enrich, fixer = tools
+    first, _ = _notes_split(enrich)
+    old = f"# E33\n\nBody.\n\n{first}\n\n{_old_footer(fixer, 'E33')}\n\na line somebody wrote\n"
+    with pytest.raises(ValueError, match="refused, nothing guessed"):
+        enrich.build_full_enriched_text(old, enrich.RULES["E33"])
+
+
+def test_a_footer_after_the_whole_notes_still_changes_nothing_but_the_notes(tools):
+    enrich, fixer = tools
+    rule = enrich.RULES["E33"]
+    text = (
+        enrich.build_full_enriched_text("# E33\n\nBody.\n", rule) + "\n" + _old_footer(fixer, "E33")
+    )
+    assert enrich.build_full_enriched_text(text, rule) == text

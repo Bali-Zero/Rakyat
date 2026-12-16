@@ -213,3 +213,72 @@ def test_held_in_finds_a_value_in_its_plain_and_json_escaped_forms(vk):
     assert (
         vk.held_in("nothing", [s]) == [] and vk.held_in("x", [vk.Secret("QDRANT_URL", None)]) == []
     )
+
+
+# the meaning of python-dotenv (add_visa_aliases.py reads its keys with it): side by side on a table of files
+
+DOTENV_TABLE = [
+    "QDRANT_URL=a",
+    "export QDRANT_URL=a",
+    "export\tQDRANT_URL=a",
+    "export   QDRANT_URL = a",
+    "QDRANT_URL=a # comment",
+    "QDRANT_URL=a#notacomment",
+    'QDRANT_URL="a # kept"',
+    'QDRANT_URL="a" # comment',
+    "QDRANT_URL='a # kept' # comment",
+    'QDRANT_URL="a\\"b"',
+    "QDRANT_URL='a\\'b'",
+    'QDRANT_URL="a\\nb"',
+    "QDRANT_URL='a\\nb'",
+    "QDRANT_URL=a\nQDRANT_URL=b",
+    "QDRANT_URL=a\nQDRANT_URL=",
+    "QDRANT_URL=\nQDRANT_URL=b",
+    "QDRANT_URL=a\nQDRANT_URL",
+    'QDRANT_URL="unterminated',
+    'QDRANT_URL="a"trailing',
+    "QDRANT_URL=a\r\nOTHER=b\r\n",
+    "   QDRANT_URL=a",
+    "QDRANT_URL =a",
+    "QDRANT_URL= a",
+    "QDRANT_URL_X=a",
+    "QDRANT_URLS=a",
+    "#QDRANT_URL=a",
+    "QDRANT_URL=#a",
+    "QDRANT_URL=a=b",
+    "QDRANT_URL=a b  c",
+    "OTHER=1\nQDRANT_URL=a\nOTHER=2",
+]
+
+
+@pytest.mark.parametrize(
+    "content", DOTENV_TABLE, ids=[f"line{i}" for i in range(len(DOTENV_TABLE))]
+)
+def test_the_loader_reads_a_line_as_python_dotenv_does(vk, tmp_path, content):
+    dotenv = pytest.importorskip("dotenv")
+    path = tmp_path / ".env"
+    path.write_bytes(content.encode())
+    want = dotenv.dotenv_values(path).get("QDRANT_URL") or None
+    got = vk.load_keys(["QDRANT_URL"], environ={}, env_path=path)["QDRANT_URL"]
+    assert (got.reveal() if got.is_set() else None) == want
+
+
+def test_a_file_that_is_not_utf8_elsewhere_keeps_its_wanted_lines(vk, tmp_path):
+    path = tmp_path / ".env"
+    path.write_bytes(b"\xff\xfe broken\nOTHER=\xc3\x28\nQDRANT_URL=ok\nQDRANT_API_KEY=\xff\n")
+    got = vk.load_keys(["QDRANT_URL", "QDRANT_API_KEY"], environ={}, env_path=path)
+    assert got["QDRANT_URL"].reveal() == "ok" and not got["QDRANT_API_KEY"].is_set()
+
+
+def test_the_last_definition_wins_also_over_an_empty_one_and_the_environment_wins_over_both(
+    vk, tmp_path
+):
+    path = tmp_path / ".env"
+    path.write_text("QDRANT_URL=\nQDRANT_URL=second\nQDRANT_URL=third\n")
+    assert vk.load_keys(["QDRANT_URL"], environ={}, env_path=path)["QDRANT_URL"].reveal() == "third"
+    assert (
+        vk.load_keys(["QDRANT_URL"], environ={"QDRANT_URL": "env"}, env_path=path)[
+            "QDRANT_URL"
+        ].reveal()
+        == "env"
+    )

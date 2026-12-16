@@ -34,8 +34,11 @@ Modes
                 run stops and says which points were already written; the first write error stops the run and
                 prints the restore command; after the writes every point is re-read and compared WHOLE (payload,
                 ``aliases`` and every vector) with what was meant to be written, and the plan must be empty.
-  --restore P   put every point of the backup P back (payload and vectors); dry-run unless --apply is given. After
-                --apply every restored point is re-read and compared whole with the backup.
+  --restore P   put every point of the backup P back (payload and vectors); dry-run unless --apply is given, and
+                --apply wants --expect N equal to the number of points of the backup. The backup carries a sha256 of
+                its points: any edit by hand (text, vectors, ids, a point added, dropped or moved) is refused before
+                any request, as is a file of another shape or collection. After --apply every restored point is
+                re-read and compared whole with the backup.
 
 Vectors: the points are read with all their vectors. A point to change that has a vector name other than ``dense``
 and ``bm25`` is REFUSED (the run stops before any write and names the point): the tool rebuilds only those two and
@@ -57,6 +60,7 @@ ever printed: every message is redacted before it leaves.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import logging
@@ -81,6 +85,7 @@ Say = Callable[
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMS = 1536  # FROZEN, as in add_visa_aliases.py
 PAGE = 100
+MAX_PAGES = 1000  # 100 000 points: a scroll that goes on longer is not a scroll
 VECTOR_NAMES = ("dense", "bm25")  # the only vectors this tool rebuilds
 # Qdrant stores float32 and may renormalise a cosine vector: two reads of the same vector agree far below this,
 # a different vector differs far above it.
@@ -281,9 +286,14 @@ def _canon(vec: Any) -> Any:
 
     One value per index, whole-number indices, no index twice: anything else is malformed and equals nothing.
     """
-    if not (isinstance(vec, dict) and ("indices" in vec or "values" in vec)):
+    if not isinstance(vec, dict):
         return vec
-    idx, val = vec.get("indices"), vec.get("values")
+    if set(vec) != {
+        "indices",
+        "values",
+    }:  # exactly these two keys, nothing more, nothing less
+        return _Malformed()
+    idx, val = vec["indices"], vec["values"]
     if not (isinstance(idx, list) and isinstance(val, list)) or len(idx) != len(val):
         return _Malformed()
     if len(set(map(repr, idx))) != len(idx) or not all(
@@ -303,9 +313,14 @@ def _close(a: Any, b: Any) -> bool:
     return a == b
 
 
+def _json(value: Any) -> str:
+    """Canonical JSON: 1, 1.0 and true are three different payload values, key order is not a difference."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
 def point_diff(want: dict[str, Any], got: dict[str, Any]) -> list[str]:
-    """The parts that differ between two full points: "payload" (exact, ``aliases`` included) and each vector."""
-    out = [] if want.get("payload") == got.get("payload") else ["payload"]
+    """The parts that differ between two full points: "payload" (canonical JSON, ``aliases`` included), each vector."""
+    out = [] if _json(want.get("payload")) == _json(got.get("payload")) else ["payload"]
     wv, gv = want.get("vector"), got.get("vector")
     if isinstance(wv, dict) and isinstance(gv, dict):
         out += [
@@ -325,16 +340,17 @@ def compare(expected: list[dict[str, Any]], fetched: list[dict[str, Any]]) -> li
     for p in fetched:
         pid = str(p["id"])
         if pid in got:
-            out.append(f"{pid}: returned twice")
+            out.append(f"{shown(pid, ID_FORM)}: returned twice")
         got[pid] = p
     asked = {str(e["id"]) for e in expected}
-    out += [f"{pid}: not asked for" for pid in sorted(set(got) - asked)]
+    out += [f"{shown(pid, ID_FORM)}: not asked for" for pid in sorted(set(got) - asked)]
     for e in expected:
         pid = str(e["id"])
+        name = shown(pid, ID_FORM)
         out += (
-            [f"{pid}: missing"]
+            [f"{name}: missing"]
             if pid not in got
-            else [f"{pid}: {d}" for d in point_diff(e, got[pid])]
+            else [f"{name}: {d}" for d in point_diff(e, got[pid])]
         )
     return out
 
@@ -346,7 +362,9 @@ def scroll_all(client: httpx.Client) -> list[dict[str, Any]]:
     """Read-only scroll of the whole collection: payload and ALL vectors."""
     out: list[dict[str, Any]] = []
     offset: Any = None
-    while True:
+    seen_offsets: set[str] = set()
+    seen_ids: set[str] = set()
+    for _page in range(MAX_PAGES):
         body: dict[str, Any] = {
             "limit": PAGE,
             "with_payload": True,
@@ -357,10 +375,20 @@ def scroll_all(client: httpx.Client) -> list[dict[str, Any]]:
         r = client.post(f"/collections/{COLLECTION}/points/scroll", json=body)
         r.raise_for_status()
         res = r.json()["result"]
+        for p in res["points"]:
+            if (
+                str(p["id"]) in seen_ids
+            ):  # a point counted twice would be planned and written twice
+                raise RefusedError("the scroll returned a point twice")
+            seen_ids.add(str(p["id"]))
         out.extend(res["points"])
         offset = res.get("next_page_offset")
         if offset is None:
             return out
+        if json.dumps(offset) in seen_offsets:
+            raise RefusedError("the scroll came back to an offset it had seen")
+        seen_offsets.add(json.dumps(offset))
+    raise RefusedError(f"the scroll has more than {MAX_PAGES} pages")
 
 
 def fetch_full(client: httpx.Client, ids: list[str]) -> list[dict[str, Any]]:
@@ -381,13 +409,21 @@ def upsert(client: httpx.Client, point: dict[str, Any]) -> None:
     r.raise_for_status()
 
 
-BACKUP_KEYS = {"collection", "points"}
+BACKUP_KEYS = {"collection", "points", "sha256"}
 POINT_KEYS = {"id", "payload", "vector"}
+
+
+def seal(points: list[dict[str, Any]]) -> str:
+    """The sha256 of the canonical JSON of the points: what a backup is signed with, so that no edit goes unseen."""
+    return hashlib.sha256(_json(points).encode("utf-8")).hexdigest()
 
 
 def backup_text(points: list[dict[str, Any]]) -> str:
     """The exact text of a backup file: the only format this tool writes and reads back."""
-    return json.dumps({"collection": COLLECTION, "points": points}, ensure_ascii=False)
+    return json.dumps(
+        {"collection": COLLECTION, "points": points, "sha256": seal(points)},
+        ensure_ascii=False,
+    )
 
 
 def write_backup(path: str, text: str) -> None:
@@ -396,8 +432,34 @@ def write_backup(path: str, text: str) -> None:
         fh.write(text)
 
 
+def _is_number(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _point_is_whole(p: Any) -> bool:
+    """A point of the shape this tool reads: id, a payload with a text, dense of 1536 numbers, bm25 well formed."""
+    if not (isinstance(p, dict) and set(p) == POINT_KEYS):
+        return False
+    vec = p["vector"]
+    ok = (
+        isinstance(p["id"], str)
+        and ID_FORM.fullmatch(p["id"])
+        and isinstance(p["payload"], dict)
+        and isinstance(p["payload"].get("text"), str)
+        and isinstance(vec, dict)
+        and set(vec) <= set(VECTOR_NAMES)
+        and isinstance(vec.get("dense"), list)
+        and len(vec["dense"]) == EMBEDDING_DIMS
+        and all(_is_number(x) for x in vec["dense"])
+    )
+    if ok and "bm25" in vec:
+        sp = _canon(vec["bm25"])
+        ok = isinstance(sp, list) and all(_is_number(v) for _, v in sp)
+    return bool(ok)
+
+
 def load_backup(path: str) -> list[dict[str, Any]]:
-    """The points of a backup this tool wrote: nothing else is accepted (RefusedError), before any request."""
+    """The points of a backup this tool wrote and nobody edited: anything else is refused, before any request."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except ValueError:
@@ -409,20 +471,12 @@ def load_backup(path: str) -> list[dict[str, Any]]:
         and data["collection"] == COLLECTION
         and isinstance(points, list)
         and points
-        and all(
-            isinstance(p, dict)
-            and set(p) == POINT_KEYS
-            and isinstance(p["id"], str)
-            and ID_FORM.fullmatch(p["id"])
-            and isinstance(p["payload"], dict)
-            and isinstance(p["vector"], dict)
-            and set(p["vector"]) <= set(VECTOR_NAMES)
-            for p in points
-        )
+        and all(_point_is_whole(p) for p in points)
         and len({p["id"] for p in points}) == len(points)
+        and data["sha256"] == seal(points)
     )
     if not ok:
-        raise RefusedError("the backup is not one this tool wrote")
+        raise RefusedError("the backup is not one this tool wrote, or was edited")
     return points
 
 
@@ -436,12 +490,24 @@ def restore_from_backup(
     ]:  # an id edited by hand would create a point, not restore one
         err(f"REFUSED: the backup names points the collection does not hold: {gone}")
         return 3
+    done: list[str] = []
     for p in saved:
         out(f"restore {p['id']}: upsert payload and vectors")
         if apply:
-            upsert(
-                client, {"id": p["id"], "vector": p["vector"], "payload": p["payload"]}
-            )
+            try:
+                upsert(
+                    client,
+                    {"id": p["id"], "vector": p["vector"], "payload": p["payload"]},
+                )
+            except (
+                Exception
+            ) as exc:  # the cards before this one are back; this one may or may not be
+                err(
+                    f"RESTORE STOPPED at {p['id']}: {why(exc)}; already restored: {done or 'none'}; "
+                    f"in doubt: {p['id']}"
+                )
+                return 5
+            done.append(p["id"])
     if not apply:
         out(f"{len(saved)} point(s) would be restored (dry-run; add --apply)")
         return 0
@@ -555,7 +621,8 @@ def apply_changes(client, changes, args, embed, sparse, secrets, out, err) -> in
             upsert(client, point)
         except Exception as exc:  # stop at the first error; the backup is complete
             err(
-                f"STOPPED at {pid}: {why(exc)}; already written: {done or 'none'}\nRestore with: {restore_cmd}"
+                f"STOPPED at {pid}: {why(exc)}; already written: {done or 'none'}; in doubt: {pid}\n"
+                f"Restore with: {restore_cmd}"
             )
             return 5
         done.append(pid)
@@ -581,9 +648,13 @@ def apply_changes(client, changes, args, embed, sparse, secrets, out, err) -> in
 def run(client, args, embed, sparse, secrets, out, err) -> int:
     if args.restore:
         try:
-            return restore_from_backup(
-                client, load_backup(args.restore), args.apply, out, err
-            )
+            saved = load_backup(args.restore)
+            if args.apply and args.expect != len(saved):
+                err(
+                    f"REFUSED: the backup holds {len(saved)} point(s), --expect said {args.expect}"
+                )
+                return 3
+            return restore_from_backup(client, saved, args.apply, out, err)
         except RefusedError as exc:
             err(f"REFUSED: {exc}")
             return 3
@@ -675,8 +746,11 @@ def _main(argv, client_factory, env, embed, sparse, env_path) -> int:
         "--restore", metavar="PATH", help="put the points back from a backup"
     )
     args = ap.parse_args(argv)
-    if args.apply and not args.restore and (not args.backup or args.expect is None):
-        emit("REFUSED: --apply requires --backup <path> and --expect <N>", error=True)
+    if args.apply and (args.expect is None or not (args.restore or args.backup)):
+        emit(
+            "REFUSED: --apply requires --expect <N>, and --backup <path> unless it restores",
+            error=True,
+        )
         return 2
 
     # The two Qdrant keys always; the embedding key only for a real --apply. env given = a test: no file unless env_path.

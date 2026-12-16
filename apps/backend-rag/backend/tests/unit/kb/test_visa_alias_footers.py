@@ -1,7 +1,8 @@
 """The alias map with its proof, and the footer fixer against a FAKE Qdrant (no network, no key, no SDK).
 
-1. every name of ``visa_alias_map.py`` is on the line of the file that gives it to its code, no old or generic
-   name is on any code, no name is on two codes, and add_visa_aliases.py cannot write the old map again;
+1. no old, false or generic name is on any code; a name is on two codes only when it is true for both (rule B,
+   the DOUBLES of ``visa_alias_map.py``, pinned below); and add_visa_aliases.py cannot write the old map again.
+   The proof of each name is in test_visa_alias_map_proofs.py;
 2. ``scripts/fix_visa_oracle_alias_footers.py`` replaces the footer line and the aliases field, and nothing else.
 """
 
@@ -11,6 +12,7 @@ import ast
 import copy
 import importlib.util
 import json
+import logging
 import re
 import stat
 import sys
@@ -115,14 +117,26 @@ def test_a_colloquial_name_that_is_true_stays_and_one_true_for_two_codes_is_on_b
 
 def test_a_code_without_a_false_name_keeps_its_footer_word_for_word(fx, vm):
     kept = {c for c, names in fx.OLD_VISA_ALIAS_MAP.items() if vm.VISA_ALIAS_MAP[c] == names}
-    assert kept == {"C18", "E28A", "E28B", "E33", "E33E", "E33G"}
+    assert kept == {"C18", "E28A", "E28B", "E33", "E33G"}
 
 
-def test_second_home_names_are_on_e33_alone_because_its_siblings_have_other_conditions(vm):
-    for name in ("second home visa", "visa rumah kedua"):
-        assert [c for c, ns in vm.VISA_ALIAS_MAP.items() if name in {n.lower() for n in ns}] == [
-            "E33"
-        ]
+def test_the_names_on_more_than_one_code_are_exactly_the_deliberate_doubles(vm):
+    seen: dict[str, list[str]] = {}
+    for code, names in vm.VISA_ALIAS_MAP.items():
+        for n in names:
+            seen.setdefault(n.lower(), []).append(code)
+    assert {n: tuple(c) for n, c in seen.items() if len(c) > 1} == vm.DOUBLES
+    for name in (
+        "second home visa",
+        "visa rumah kedua",
+    ):  # the family's name stays on the base card alone (D)
+        assert seen[name] == ["E33"]
+    assert vm.DOUBLES == {
+        "tourist visa": ("B1", "C1"),
+        "tourism visa": ("B1", "C1"),
+        "visa wisata": ("B1", "C1"),
+        "visa lansia": ("E33E", "E33F"),
+    }
 
 
 def test_no_name_carries_the_minimum_age_our_own_law_card_calls_a_conflict(vm):
@@ -207,7 +221,10 @@ def _point(n: int, code: str, names: str | None, **extra) -> dict:
     payload = {"text": text, "metadata": {"code": code, "keep": "me"}, **extra}
     return {
         "id": f"00000000-0000-0000-0000-{n:012d}",
-        "vector": {"dense": [0.1 * n], "bm25": {"indices": [n], "values": [1.0]}},
+        "vector": {
+            "dense": [round(0.001 * n, 6)] * 1536,
+            "bm25": {"indices": [n], "values": [1.0]},
+        },
         "payload": payload,
     }
 
@@ -232,6 +249,7 @@ class FakeQdrant:
             ]
         )
         self.log: list[tuple[str, str]] = []
+        self.queries: list[tuple[str, str]] = []
         self.drop_write_of, self.fail_write_of = drop_write_of, fail_write_of
         self.extra_after_write = extra_after_write
         self.reads = 0
@@ -244,6 +262,7 @@ class FakeQdrant:
         body = json.loads(request.content or b"{}")
         path = request.url.path
         self.log.append((request.method, path))
+        self.queries.append((request.method, request.url.query.decode()))
         assert request.headers["api-key"] == SECRET and request.url.host == "qdrant.invalid"
         if path == "/collections/visa_oracle/points/scroll":
             start = int(body.get("offset") or 0)
@@ -561,7 +580,7 @@ def test_restore_puts_payload_and_vectors_back_exactly(fx, capsys, tmp_path):
     bk = str(tmp_path / "bk.json")
     code, out, _ = _run(fx, fake, ["--restore", bk], capsys)
     assert code == 0 and "dry-run" in out and fake.points != before
-    code, out, _ = _run(fx, fake, ["--restore", bk, "--apply"], capsys)
+    code, out, _ = _run(fx, fake, ["--restore", bk, "--apply", "--expect", "3"], capsys)
     assert code == 0 and "matches the backup exactly" in out and fake.points == before
 
 
@@ -588,7 +607,9 @@ def test_a_restore_the_database_does_not_keep_fails_the_read_back(fx, capsys, tm
     fake = FakeQdrant()
     assert _apply(fx, fake, capsys, tmp_path)[0] == 0
     fake.drop_write_of = fake.points[0]["id"]
-    code, _, err = _run(fx, fake, ["--restore", str(tmp_path / "bk.json"), "--apply"], capsys)
+    code, _, err = _run(
+        fx, fake, ["--restore", str(tmp_path / "bk.json"), "--apply", "--expect", "3"], capsys
+    )
     assert code == 4 and "RESTORE VERIFY FAILED" in err
 
 
@@ -767,7 +788,9 @@ def test_a_restore_that_leaves_a_wrong_vector_or_field_fails_with_no_matches_lin
     fake = FakeQdrant()
     assert _apply(fx, fake, capsys, tmp_path)[0] == 0
     fake.after_write = lambda f, p: damage(f, p) if p["id"] == _ids(1)[0] else None
-    code, out, err = _run(fx, fake, ["--restore", str(tmp_path / "bk.json"), "--apply"], capsys)
+    code, out, err = _run(
+        fx, fake, ["--restore", str(tmp_path / "bk.json"), "--apply", "--expect", "3"], capsys
+    )
     assert code == 4 and "RESTORE VERIFY FAILED" in err and "matches" not in out
     assert _ids(1)[0] in err
 
@@ -929,7 +952,9 @@ def test_the_restore_command_and_every_line_name_no_path(fx, capsys, tmp_path):
 def test_a_path_with_a_key_that_is_not_loaded_is_never_echoed_in_a_file_error(
     fx, capsys, tmp_path, flag
 ):
-    argv = [flag, str(tmp_path / OAI / "none.json")] + (["--apply"] if flag == "--restore" else [])
+    argv = [flag, str(tmp_path / OAI / "none.json")] + (
+        ["--apply", "--expect", "1"] if flag == "--restore" else []
+    )
     code, out, err = _run(
         fx, FakeQdrant(), argv, capsys, env={"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
     )
@@ -1137,6 +1162,19 @@ BAD_BACKUPS = {
     "a payload that is a list": lambda d: d["points"][0].update(payload=[]),
     "an id twice": lambda d: d["points"][1].update(id=d["points"][0]["id"]),
     "an id that is a number": lambda d: d["points"][0].update(id=7),
+    "a text that is a number": lambda d: d["points"][0]["payload"].update(text=7),
+    "no text": lambda d: d["points"][0]["payload"].pop("text"),
+    "a dense of 3 numbers": lambda d: d["points"][0]["vector"].update(dense=[0.1, 0.2, 0.3]),
+    "a dense with a string": lambda d: d["points"][0]["vector"]["dense"].__setitem__(0, "x"),
+    "no dense": lambda d: d["points"][0]["vector"].pop("dense"),
+    "a sparse with an extra key": lambda d: d["points"][0]["vector"]["bm25"].update(extra=[1]),
+    "a sparse with one value less": lambda d: d["points"][0]["vector"]["bm25"].update(values=[]),
+    "a sparse with an index twice": lambda d: d["points"][0]["vector"]["bm25"].update(
+        indices=[1, 1], values=[0.5, 0.5]
+    ),
+    "an id in capital letters": lambda d: d["points"][0].update(
+        id=d["points"][0]["id"].replace("0", "A")
+    ),
 }
 
 
@@ -1146,7 +1184,7 @@ def test_a_backup_of_another_shape_is_refused_before_any_read_or_write(fx, capsy
     bad = tmp_path / "edited.json"
     bad.write_text(json.dumps(_edited(doc, BAD_BACKUPS[what])))
     fake = FakeQdrant()
-    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply"], capsys)
+    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply", "--expect", "3"], capsys)
     assert code == 3 and "the backup is not one this tool wrote" in err
     assert fake.log == [] and out == ""
 
@@ -1156,29 +1194,279 @@ def test_a_file_that_is_not_a_json_backup_is_refused_before_any_request(fx, caps
     bad = tmp_path / "junk.json"
     bad.write_bytes(raw)
     fake = FakeQdrant()
-    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply"], capsys)
+    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply", "--expect", "3"], capsys)
     assert code == 3 and fake.log == []
 
 
-def test_a_backup_edited_by_hand_that_keeps_the_format_is_restored_as_it_says(fx, capsys, tmp_path):
+def _resealed(fx, doc):
+    """A hand edit that also recomputes the seal: what is left to refuse it is the shape of the points."""
+    doc = copy.deepcopy(doc)
+    if isinstance(doc.get("points"), list):
+        doc["sha256"] = fx.seal(doc["points"])
+    return doc
+
+
+@pytest.mark.parametrize("what", sorted(BAD_BACKUPS))
+def test_a_backup_of_another_shape_is_refused_even_when_its_seal_is_recomputed(
+    fx, capsys, tmp_path, what
+):
+    doc = _backup_of(fx, FakeQdrant(), capsys, tmp_path)
+    bad = tmp_path / "resealed.json"
+    bad.write_text(json.dumps(_resealed(fx, _edited(doc, BAD_BACKUPS[what]))))
     fake = FakeQdrant()
-    doc = _backup_of(fx, fake, capsys, tmp_path)
-    doc["points"][0]["payload"]["metadata"]["keep"] = "by hand"
-    edited = tmp_path / "hand.json"
-    edited.write_text(json.dumps(doc))
-    code, out, err = _run(fx, fake, ["--restore", str(edited), "--apply"], capsys)
-    assert code == 0 and fake.by_id(1)["payload"]["metadata"]["keep"] == "by hand"
+    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply", "--expect", "3"], capsys)
+    assert code == 3 and fake.log == [], what
 
 
-def test_a_backup_that_names_a_point_the_collection_does_not_hold_restores_nothing(
+SEAL_EDITS = {
+    "the text": lambda d: d["points"][0]["payload"].update(
+        text=d["points"][0]["payload"]["text"] + " "
+    ),
+    "an extra payload key": lambda d: d["points"][0]["payload"].update(extra=1),
+    "a payload key that held a number": lambda d: d["points"][0]["payload"]["metadata"].update(
+        keep=1
+    ),
+    "one dense value": lambda d: d["points"][0]["vector"]["dense"].__setitem__(5, 0.5),
+    "the sparse values": lambda d: d["points"][0]["vector"]["bm25"].update(values=[0.9]),
+    "an empty payload": lambda d: d["points"][0].update(payload={}),
+    "an empty vector": lambda d: d["points"][0].update(vector={}),
+    "an id changed to another card": lambda d: d["points"][0].update(id=d["points"][1]["id"]),
+    "a point dropped": lambda d: d["points"].pop(),
+    "two points swapped": lambda d: d["points"].reverse(),
+    "the seal itself": lambda d: d.update(sha256="0" * 64),
+    "no seal": lambda d: d.pop("sha256"),
+}
+
+
+@pytest.mark.parametrize("what", sorted(SEAL_EDITS))
+def test_every_edit_of_a_backup_by_hand_is_refused_with_no_request(fx, capsys, tmp_path, what):
+    doc = _backup_of(fx, FakeQdrant(), capsys, tmp_path)
+    bad = tmp_path / "hand.json"
+    bad.write_text(json.dumps(_edited(doc, SEAL_EDITS[what])))
+    fake = FakeQdrant()
+    for extra in ([], ["--apply", "--expect", "3"]):
+        code, out, err = _run(fx, fake, ["--restore", str(bad), *extra], capsys)
+        assert code == 3 and fake.log == [] and "edited" in err, what
+
+
+def test_a_backup_nobody_touched_is_restored_and_its_dry_run_lists_the_points_and_the_count(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    before = copy.deepcopy(fake.points)
+    assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+    code, out, err = _run(fx, fake, ["--restore", str(tmp_path / "bk.json")], capsys)
+    assert code == 0 and _ids(1)[0] in out and "3 point(s) would be restored" in out
+    assert fake.points != before and len(fake.writes()) == 3  # a dry run wrote nothing more
+    code, out, err = _run(
+        fx, fake, ["--restore", str(tmp_path / "bk.json"), "--apply", "--expect", "3"], capsys
+    )
+    assert code == 0 and fake.points == before
+
+
+def test_restore_with_apply_wants_an_expect_equal_to_the_points_of_the_backup(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+    log, bk = len(fake.log), str(tmp_path / "bk.json")
+    code, out, err = _run(fx, fake, ["--restore", bk, "--apply"], capsys)
+    assert code == 2 and "--expect" in err and len(fake.log) == log
+    for n in ("0", "2", "4"):
+        code, out, err = _run(fx, fake, ["--restore", bk, "--apply", "--expect", n], capsys)
+        assert code == 3 and "the backup holds 3 point(s)" in err and len(fake.log) == log
+    assert _run(fx, fake, ["--restore", bk, "--apply", "--expect", "3"], capsys)[0] == 0
+
+
+def test_apply_without_expect_or_without_backup_is_refused_but_a_restore_needs_no_backup(
+    fx, capsys
+):
+    assert _run(fx, FakeQdrant(), ["--apply", "--backup", "x"], capsys)[0] == 2
+    assert _run(fx, FakeQdrant(), ["--apply", "--expect", "3"], capsys)[0] == 2
+
+
+def test_a_restore_that_stops_midway_names_the_points_restored_and_the_one_in_doubt(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+    fake.fail_write_of = _ids(2)[0]
+    code, out, err = _run(
+        fx, fake, ["--restore", str(tmp_path / "bk.json"), "--apply", "--expect", "3"], capsys
+    )
+    assert (
+        code == 5
+        and f"already restored: ['{_ids(1)[0]}']" in err
+        and f"in doubt: {_ids(2)[0]}" in err
+    )
+
+
+def test_an_apply_that_stops_midway_names_the_points_written_and_the_one_in_doubt(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant(fail_write_of=_ids(2)[0])
+    code, out, err = _apply(fx, fake, capsys, tmp_path)
+    assert (
+        code == 5
+        and f"already written: ['{_ids(1)[0]}']" in err
+        and f"in doubt: {_ids(2)[0]}" in err
+    )
+
+
+def test_a_resealed_backup_that_names_a_point_the_collection_does_not_hold_restores_nothing(
     fx, capsys, tmp_path
 ):
     fake = FakeQdrant()
     doc = _backup_of(fx, fake, capsys, tmp_path)
-    doc["points"][1]["id"] = "00000000-0000-0000-0000-0000000000ff"  # an id edited by hand
+    doc["points"][1]["id"] = "00000000-0000-0000-0000-0000000000ff"
     edited = tmp_path / "hand.json"
-    edited.write_text(json.dumps(doc))
+    edited.write_text(json.dumps(_resealed(fx, doc)))
     writes = len(fake.writes())
-    for extra in ([], ["--apply"]):
+    for extra in ([], ["--apply", "--expect", "3"]):
         code, out, err = _run(fx, fake, ["--restore", str(edited), *extra], capsys)
         assert code == 3 and "0000000000ff" in err and len(fake.writes()) == writes
+
+
+# ---- round 3b: the scroll, the canonical payload, the tolerance, the upsert, and the survivors ------------------------
+
+
+def _scroller(pages):
+    """A client whose scroll answers the given (points, next_offset) pages in turn, then repeats the last."""
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        points, nxt = pages[min(len(calls), len(pages)) - 1]
+        return httpx.Response(200, json={"result": {"points": points, "next_page_offset": nxt}})
+
+    return httpx.Client(base_url=URL, transport=httpx.MockTransport(handler)), calls
+
+
+def test_a_scroll_that_comes_back_to_an_offset_it_has_seen_is_refused(fx):
+    client, calls = _scroller(
+        [
+            ([_point(1, "C2", None)], "a"),
+            ([_point(2, "C2", None)], "b"),
+            ([_point(3, "C2", None)], "a"),
+        ]
+    )
+    with pytest.raises(fx.RefusedError, match="offset it had seen"):
+        fx.scroll_all(client)
+    assert len(calls) == 3
+
+
+def test_a_scroll_with_more_pages_than_the_limit_is_refused(fx, monkeypatch):
+    monkeypatch.setattr(fx, "MAX_PAGES", 5)
+    pages = [([_point(i, "C2", None)], f"o{i}") for i in range(1, 50)]
+    client, calls = _scroller(pages)
+    with pytest.raises(fx.RefusedError, match="more than 5 pages"):
+        fx.scroll_all(client)
+    assert len(calls) == 5
+
+
+def test_a_point_id_returned_twice_by_the_scroll_is_refused_and_not_counted_twice(fx, capsys):
+    client, _ = _scroller(
+        [([_point(1, "C1", OLD["C1"])], "a"), ([_point(1, "C1", OLD["C1"])], None)]
+    )
+    with pytest.raises(fx.RefusedError, match="point twice"):
+        fx.scroll_all(client)
+    fake = FakeQdrant([_point(1, "C1", OLD["C1"])])
+    real = fake.handler
+
+    def twice(request):
+        r = real(request)
+        if request.url.path.endswith("/scroll"):
+            body = r.json()
+            body["result"]["points"] *= 2
+            return httpx.Response(200, json=body)
+        return r
+
+    fake.handler = twice
+    code, out, err = _run(fx, fake, [], capsys)
+    assert code == 3 and "REFUSED: the scroll returned a point twice" in err
+
+
+def test_the_payloads_are_equal_only_as_canonical_json(fx):
+    def diff(a, b):
+        return fx.point_diff({"payload": a, "vector": {}}, {"payload": b, "vector": {}})
+
+    assert diff({"n": 1}, {"n": 1.0}) == ["payload"] and diff({"n": 1}, {"n": True}) == ["payload"]
+    assert diff({"n": 0}, {"n": False}) == ["payload"] and diff({"n": 1.0}, {"n": True}) == [
+        "payload"
+    ]
+    assert diff({"a": 1, "b": [1, 2]}, {"b": [1, 2], "a": 1}) == []  # key order is not a difference
+    assert diff({"a": [1, 2]}, {"a": [2, 1]}) == ["payload"] and diff({"a": "é"}, {"a": "e"}) == [
+        "payload"
+    ]
+
+
+@pytest.mark.parametrize(
+    "vec", [{"indices": [1], "values": [0.5], "x": 1}, {"indices": [1]}, {"values": [0.5]}, {}]
+)
+def test_a_sparse_vector_has_exactly_the_keys_indices_and_values(fx, vec):
+    ok = {"dense": [0.1], "bm25": {"indices": [1], "values": [0.5]}}
+    other = {"dense": [0.1], "bm25": vec}
+    assert fx.point_diff({"payload": {}, "vector": ok}, {"payload": {}, "vector": other}) == [
+        "vector bm25"
+    ]
+    assert fx.point_diff({"payload": {}, "vector": other}, {"payload": {}, "vector": other}) == [
+        "vector bm25"
+    ]
+
+
+def test_the_tolerance_is_pinned_from_both_sides(fx):
+    assert fx.FLOAT_TOL == 1e-4
+
+    def diff(delta):
+        want = {"payload": {}, "vector": {"dense": [0.5, 0.25]}}
+        got = {"payload": {}, "vector": {"dense": [0.5 + delta, 0.25]}}
+        return fx.point_diff(want, got)
+
+    assert diff(0.9e-4) == [] and diff(-0.9e-4) == []
+    assert diff(1.1e-4) == ["vector dense"] and diff(-1.1e-4) == ["vector dense"]
+
+
+def test_every_write_waits_for_the_database(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+    puts = [q for m, q in fake.queries if m == "PUT"]
+    assert len(puts) == 3 and all(q == "wait=true" for q in puts)
+
+
+def test_the_httpx_logger_is_kept_quiet_so_that_no_url_is_logged(fx, capsys):
+    logging.getLogger("httpx").setLevel(logging.DEBUG)
+    _run(fx, FakeQdrant(), [], capsys)
+    assert logging.getLogger("httpx").level == logging.WARNING
+
+
+def test_the_code_is_read_from_a_flat_payload_too_and_a_capital_letter_id_is_refused(fx):
+    flat = {"id": _ids(1)[0], "payload": {"text": _text("C1", OLD["C1"]), "code": "C1"}}
+    assert fx.plan_point(flat).code == "C1"
+    assert fx._code_of({"code": "B1"}) == "B1" and fx._code_of({"metadata": {"code": "C2"}}) == "C2"
+    upper = _point(1, "C1", OLD["C1"])
+    upper["id"] = upper["id"].replace("0", "A")
+    with pytest.raises(fx.RefusedError, match="has not the form"):
+        fx.plan([upper])
+    assert fx.shown("0000000a-0000-0000-0000-00000000000f", fx.ID_FORM) != "(not shown)"
+    assert fx.shown("0000000A-0000-0000-0000-00000000000F", fx.ID_FORM) == "(not shown)"
+
+
+def test_a_difference_message_prints_an_id_only_in_the_form_of_an_id(fx):
+    got = [
+        {"id": "Not-An-Id " + SECRET, "payload": {}, "vector": {}},
+        {"id": _ids(1)[0], "payload": {"x": 1}, "vector": {}},
+    ]
+    bad = fx.compare([{"id": _ids(1)[0], "payload": {}, "vector": {}}], got)
+    assert f"{_ids(1)[0]}: payload" in bad and "(not shown): not asked for" in bad
+    assert not [m for m in bad if SECRET in m]
+    bad = fx.compare([{"id": "Odd id", "payload": {}, "vector": {}}], [])
+    assert bad == ["(not shown): missing"]
+
+
+def test_a_backup_with_an_empty_list_of_points_is_refused_even_with_its_seal(fx, capsys, tmp_path):
+    doc = _backup_of(fx, FakeQdrant(), capsys, tmp_path)
+    doc["points"] = []
+    doc["sha256"] = fx.seal([])
+    bad = tmp_path / "empty.json"
+    bad.write_text(json.dumps(doc))
+    fake = FakeQdrant()
+    code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply", "--expect", "0"], capsys)
+    assert code == 3 and fake.log == []
