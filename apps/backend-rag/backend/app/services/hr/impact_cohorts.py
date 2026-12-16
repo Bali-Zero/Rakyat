@@ -30,7 +30,7 @@ SERVICE = {"usage", "leads", "paid", "stalls"}
 # Sign-ups may name one service. Without one they cover every active client and service.
 OPTIONAL_SERVICE = {"completion"}
 # Measures whose first reading may be confirmed by the owner on the second day of a partial launch.
-OPENING = {"usage", "completion"}
+OPENING = {"usage", "completion", "workflows", "contacts"}
 NATIVE = {"usage", "completion", "speed", "paid", "stalls"}
 
 
@@ -67,9 +67,16 @@ def parse(
     *,
     confirm_usage: Callable[[Cohort], bool] | None = None,
     confirm_completion: Callable[[Cohort], bool] | None = None,
+    confirm_workflows: Callable[[Cohort], bool] | None = None,
+    confirm_contacts: Callable[[Cohort], bool] | None = None,
 ) -> dict[str, dict[str, Cohort]]:
     """Require prior agreement except for an explicitly confirmed opening observation."""
-    confirms = {"usage": confirm_usage, "completion": confirm_completion}
+    confirms = {
+        "usage": confirm_usage,
+        "completion": confirm_completion,
+        "workflows": confirm_workflows,
+        "contacts": confirm_contacts,
+    }
     if len(raw) > 32_768:
         raise ValueError
     config = json.loads(raw, object_pairs_hook=_unique)

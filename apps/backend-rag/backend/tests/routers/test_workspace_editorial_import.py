@@ -8,7 +8,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.app.routers import intel, intel_scraper
-from backend.app.utils.internal_api_auth import api_key_auth
+from backend.app.services.api_key_auth import APIKeyAuth
+from backend.app.utils import internal_api_auth
 from backend.middleware.hybrid_auth import HybridAuthMiddleware
 from backend.services.editorial_intake import intake_lock
 from backend.services.intel.intel_staging_service import IntelStagingService
@@ -30,11 +31,11 @@ def intake(tmp_path, monkeypatch):
         intel.settings, "workspace_marketing_api_key", HEADERS["X-Workspace-Marketing-Key"]
     )
     monkeypatch.setattr(intel_scraper, "invalidate_cache", AsyncMock())
-    monkeypatch.setattr(
-        api_key_auth,
-        "validate_api_key",
-        lambda key: {"role": "internal"} if key == "test-scraper-key" else None,
-    )
+    # Both middleware and scraper dependency must authenticate the same synthetic
+    # test credential. Keep the real validators instead of bypassing either gate.
+    monkeypatch.setattr(intel.settings, "api_keys", "test-scraper-key")
+    monkeypatch.setattr(intel.settings, "api_key_roles", "test-scraper-key:user")
+    monkeypatch.setattr(internal_api_auth, "api_key_auth", APIKeyAuth())
     app = FastAPI()
     app.include_router(intel.router)
     app.include_router(intel_scraper.router)

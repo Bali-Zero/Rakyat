@@ -268,7 +268,8 @@ class TestCrmPracticesLogs:
             await update_required_document(
                 practice_id=1,
                 doc_id=5,
-                update=RequiredDocumentUpdate(status=FAKE_STATUS),
+                # The model refuses an unknown status; the marker must still never reach a log.
+                update=RequiredDocumentUpdate.model_construct(status=FAKE_STATUS),
                 current_user=admin_user,
                 db_pool=pool,
             )

@@ -66,6 +66,66 @@ describe("BankStatementUpload", () => {
       history_segments: null,
     });
 
+  it("keeps the two actions together when the bank date wraps", () => {
+    render(
+      <BankStatementUpload
+        title="Accounting"
+        status={<span>Statement status</span>}
+        action={<button type="button">Record cash received</button>}
+        onImported={vi.fn()}
+      />,
+    );
+    const cash = screen.getByRole("button", { name: "Record cash received" });
+    const upload = screen.getByRole("button", { name: "Upload statement" });
+    expect(cash.nextElementSibling).toBe(upload);
+    expect(upload.parentElement).toHaveClass("flex-nowrap", "shrink-0");
+    expect(upload.parentElement).not.toContainElement(
+      screen.getByText("Statement status"),
+    );
+  });
+
+  it.each([0, 1])("labels one new movement with %i stored", async (stored) => {
+    const report = previewFixture({
+      company,
+      row_count: stored + 1,
+      stored: { rows: stored, uploaded_at: null, uploaded_by: null },
+    });
+    preview.mockResolvedValue(report);
+    doImport.mockResolvedValue({
+      ...importFixture({ company, rows_inserted: 1, rows_duplicate: stored }),
+      ...report,
+    });
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    const name = stored ? "Import 1 new transaction" : "Import 1 transaction";
+    const button = await screen.findByRole("button", { name });
+    if (stored) {
+      expect(screen.getByText("1 new transaction, 1 already in Kita.")).toBeVisible();
+    }
+    fireEvent.click(button);
+    const ending = stored ? " 1 was already in Kita." : "";
+    expect(
+      await screen.findByText(`1 transaction added to Sample Company.${ending}`),
+    ).toBeVisible();
+  });
+
+  it("names the only stored transaction without offering to import it again", async () => {
+    preview.mockResolvedValue(
+      previewFixture({
+        row_count: 1,
+        stored: { rows: 1, uploaded_at: null, uploaded_by: null },
+      }),
+    );
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    expect(
+      await screen.findByText(
+        "Already in Kita. The transaction in this file was stored. Nothing to do.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Import/ })).toBeNull();
+  });
+
   it("requires a fresh confirmation of the proposed BNI account for each partial CSV", async () => {
     preview.mockResolvedValue(partial());
     doImport.mockResolvedValue(importFixture({ company }));
@@ -234,7 +294,7 @@ describe("BankStatementUpload", () => {
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
     await screen.findByText(
-      "2 transactions added to Sample Company. 1 were already in Kita.",
+      "2 transactions added to Sample Company. 1 was already in Kita.",
     );
 
     expect(doImport).toHaveBeenCalledTimes(1);

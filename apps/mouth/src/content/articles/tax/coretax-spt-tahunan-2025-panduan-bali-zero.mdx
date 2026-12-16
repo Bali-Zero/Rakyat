@@ -39,12 +39,12 @@ faq:
   - question: "Apa deadline SPT Tahunan 2025 untuk PT PMA?"
     answer: "SPT Tahunan Badan untuk tahun pajak 2025 memiliki deadline 30 April 2026. Batas waktu tidak diperpanjang, tetapi KEP-71/PJ/2026 menghapus sanksi administrasi atas keterlambatan pelaporan dan pembayaran hingga 31 Mei 2026 (penghapusan sanksi, bukan perpanjangan batas waktu). Setelah 31 Mei 2026, denda keterlambatan IDR 1.000.000 berlaku."
   - question: "Apakah semua PT PMA wajib pakai CoreTax untuk SPT 2025?"
-    answer: "Ya. Mulai tahun pajak 2025 (dilaporkan 2026), seluruh Wajib Pajak Badan termasuk PT PMA diwajibkan menggunakan sistem CoreTax di coretaxdjp.pajak.go.id untuk pelaporan SPT Tahunan. DJP Online tidak lagi menerima SPT Tahunan baru."
+    answer: "Ya. Mulai tahun pajak 2025 (dilaporkan 2026), seluruh Wajib Pajak Badan termasuk PT PMA diwajibkan menggunakan sistem CoreTax di coretaxdjp.pajak.go.id untuk pelaporan SPT Tahunan. DJP Online hanya tersisa untuk tahun pajak 2024 dan sebelumnya."
   - question: "Kenapa SPT Tahunan Badan di CoreTax sering error 'Operasi Gagal'?"
     answer: "Error 'Operasi Gagal' saat menyimpan data SPT Badan di CoreTax paling sering disebabkan oleh Lampiran L6 (Angsuran PPh Pasal 25) yang tidak terisi lengkap. Periksa kembali bagian ini meskipun perusahaan Anda tidak wajib angsuran — kolom perlu diisi atau disesuaikan agar sistem dapat memproses."
 aiOptimization:
   primaryQuestion: "Bagaimana cara melaporkan SPT Tahunan 2025 via CoreTax DJP untuk PT PMA?"
-  answerSnippet: "Login ke coretaxdjp.pajak.go.id menggunakan NPWP 16 digit (tambahkan '0' di depan NPWP 15 digit lama). Masuk ke menu SPT > Buat Konsep SPT > pilih PPh Badan tahun pajak 2025. Isi mulai dari induk, lampiran keuangan, rekonsiliasi fiskal, dan lampiran-lampiran. Tandatangani dengan sertifikat elektronik + passphrase. Deadline: 30 April 2026 (sanksi dihapus s/d 31 Mei 2026 per KEP-71/PJ/2026, bukan perpanjangan). Denda keterlambatan: IDR 1.000.000."
+  answerSnippet: "Penanggung jawab login ke coretaxdjp.pajak.go.id dengan akunnya sendiri dan memilih NPWP badan. Buka menu Surat Pemberitahuan (SPT) > Buat Konsep SPT, pilih PPh Badan, tahun pajak 2025, model Normal. Isi induk lebih dulu, lalu lampiran yang diminta sistem. Klik Bayar dan Lapor, lalu tandatangani dengan kode otorisasi DJP atau sertifikat elektronik dan passphrase. e-FIN tidak diperlukan. Deadline: 30 April 2026 (sanksi dihapus s/d 31 Mei 2026 per KEP-71/PJ/2026, bukan perpanjangan). Denda keterlambatan: IDR 1.000.000."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak (DJP)"
@@ -73,9 +73,9 @@ import {
 <KeyTakeaway>
   **TL;DR:** SPT Tahunan 2025 wajib melalui CoreTax (coretaxdjp.pajak.go.id).
   Deadline SPT Badan: 30 April 2026 (tidak diperpanjang); sanksi dihapus s/d **31 Mei 2026** (KEP-71/PJ/2026).
-  Login: NPWP 16 digit + password + passphrase sertifikat elektronik. Error
-  paling umum: Lampiran L6 kosong, sertifikat tidak valid, data tidak sinkron
-  dengan e-Bupot. Bali Zero handle proses dari persiapan dokumen sampai submit —
+  Login: NPWP 16 digit + password, tanpa e-FIN. Tanda tangan: kode otorisasi DJP atau
+  sertifikat elektronik + passphrase. Error paling umum: Lampiran L6 kosong, kode otorisasi
+  atau sertifikat tidak valid, data tidak sinkron dengan e-Bupot. Bali Zero handle proses dari persiapan dokumen sampai submit —
   klien hanya perlu approve dan tanda tangan digital.
 </KeyTakeaway>
 
@@ -85,7 +85,7 @@ import {
 
 ## CoreTax: Bukan Pilihan, Tapi Kewajiban
 
-Sejak 2025, **DJP Online resmi tidak lagi menerima SPT Tahunan baru**. Seluruh pelaporan — termasuk SPT PPh Badan (Form 1771) untuk PT PMA — wajib dilakukan melalui sistem CoreTax Administration System (Sistem Inti Administrasi Perpajakan) di **coretaxdjp.pajak.go.id**.
+Untuk tahun pajak 2025 dan seterusnya, **SPT Tahunan tidak lagi dilaporkan di DJP Online**. Seluruh pelaporan — termasuk SPT Tahunan PPh Badan untuk PT PMA — wajib dilakukan melalui sistem CoreTax Administration System (Sistem Inti Administrasi Perpajakan) di **coretaxdjp.pajak.go.id**. DJP Online hanya tersisa untuk pelaporan, pembayaran, dan kode billing tahun pajak 2024 dan sebelumnya.
 
 Ini bukan sekadar pergantian tampilan website. CoreTax adalah infrastruktur perpajakan baru yang mengintegrasikan e-Filing, e-Faktur, e-Bupot, e-Billing, dan manajemen sertifikat elektronik ke dalam satu platform. Prosesnya berbeda secara fundamental dari DJP Online, dan kurva belajarnya — terutama untuk asing yang baru kenal sistem perpajakan Indonesia — curam.
 
@@ -101,9 +101,9 @@ Setiap PT PMA yang:
 
 - Terdaftar sebagai Wajib Pajak Badan di Indonesia
 - Aktif selama tahun pajak 2025, bahkan jika belum ada pendapatan
-- Memiliki NPWP aktif (termasuk yang statusnya Non-Efektif — perlu konfirmasi ke KPP)
+- Memiliki NPWP aktif (wajib pajak berstatus nonaktif, dulu Non-Efektif, tidak wajib lapor SPT sejak tahun pajak penetapannya)
 
-**Form yang digunakan: SPT 1771**
+**SPT yang digunakan: SPT Tahunan PPh Badan**
 
 ### Wajib Pajak Orang Pribadi (Praktisi, Konsultan)
 
@@ -111,7 +111,7 @@ Klien individu — pengacara, konsultan, freelancer asing dengan NPWP — juga w
 
 <InfoCard variant="note" title="Status PKP dan SPT Tahunan">
 
-Untuk SPT Tahunan, pembedaan yang relevan adalah Wajib Pajak Badan (Form 1771) dan Wajib Pajak Orang Pribadi (satu formulir SPT Tahunan). Status PKP memengaruhi kewajiban PPN, bukan kewajiban SPT Tahunan PPh.
+Untuk SPT Tahunan, pembedaan yang relevan adalah Wajib Pajak Badan (SPT Tahunan PPh Badan) dan Wajib Pajak Orang Pribadi (satu formulir SPT Tahunan). Status PKP memengaruhi kewajiban PPN, bukan kewajiban SPT Tahunan PPh.
 
 </InfoCard>
 
@@ -121,9 +121,9 @@ Untuk SPT Tahunan, pembedaan yang relevan adalah Wajib Pajak Badan (Form 1771) d
 
 | Jenis WP                   | Form                  | Deadline Normal                  | Sanksi dihapus        | Denda Terlambat |
 | -------------------------- | --------------------- | -------------------------------- | --------------------- | --------------- |
-| **Orang Pribadi**          | Satu formulir         | 31 Maret 2026                    | _tidak ada_           | IDR 100.000     |
-| **Badan (PT PMA)**         | 1771                  | 30 April 2026                    | **31 Mei 2026**       | IDR 1.000.000   |
-| **Badan (periode khusus)** | 1771                  | 4 bulan setelah akhir tahun buku | _sesuai periode_      | IDR 1.000.000   |
+| **Orang Pribadi**          | Satu formulir         | 31 Maret 2026                    | **30 April 2026**     | IDR 100.000     |
+| **Badan (PT PMA)**         | SPT Tahunan PPh Badan | 30 April 2026                    | **31 Mei 2026**       | IDR 1.000.000   |
+| **Badan (periode khusus)** | SPT Tahunan PPh Badan | 4 bulan setelah akhir tahun buku | _sesuai periode_      | IDR 1.000.000   |
 
 <InfoCard variant="warning" title="Sanksi Badan Hanya Dihapus Sampai 31 Mei 2026">
 
@@ -147,16 +147,12 @@ Keterlambatan SPT Tahunan bukan hanya soal denda. Konsekuensi praktis yang serin
 
 ### 1. Pengisian Online Terintegrasi
 
-Berbeda dengan DJP Online yang menerima upload file CSV/XML, CoreTax mengharuskan pengisian langsung di sistem. Form 1771 diisi secara terstruktur:
+CoreTax mengharuskan pengisian langsung di sistem. SPT Tahunan PPh Badan selalu dimulai dari formulir induk:
 
-- **Induk SPT**: Identitas WP, jenis usaha, ringkasan keuangan
-- **Lampiran I**: Penghasilan neto komersial
-- **Lampiran II**: Harga Pokok Penjualan (HPP)
-- **Lampiran III**: Kredit pajak (PPh 22, 23, 24, 25)
-- **Lampiran IV**: PPh Final dan penghasilan bukan objek pajak
-- **Lampiran V**: Daftar pemegang saham dan penyertaan modal
-- **Lampiran VI**: Angsuran PPh 25 _(ini yang sering jadi sumber error)_
-- **Rekonsiliasi Fiskal**: Koreksi antara laba komersial dan laba fiskal
+- **Induk SPT**: sepuluh bagian, yaitu identitas wajib pajak, informasi laporan keuangan, penghasilan yang dikenakan PPh final dan bukan objek pajak, penghitungan PPh, pengurang PPh terutang, PPh kurang/lebih bayar, angsuran PPh Pasal 25, pernyataan transaksi, lampiran lainnya, dan pernyataan
+- **Lampiran 1**: rekonsiliasi laporan keuangan. Jenisnya ditentukan oleh sektor usaha yang dipilih di induk
+- **Lampiran lainnya**: diminta sistem setiap kali Anda menjawab "Ya" pada pernyataan transaksi, misalnya penyusutan fiskal atau transaksi dengan pihak berelasi
+- **Lampiran L6**: angsuran PPh 25 _(ini yang sering jadi sumber error)_
 
 ### 2. Validasi Real-Time
 
@@ -173,11 +169,11 @@ CoreTax secara otomatis mencocokkan Bukti Potong yang diterima klien dengan SPT 
 - Jika ada klien Anda yang memotong PPh 23 atas jasa yang dibayarkan ke PT Anda, data itu sudah ada di CoreTax sebelum Anda mengisinya
 - Ketidaksesuaian (mismatch) antara bukti potong yang diterima dan kredit pajak yang diklaim akan dideteksi secara otomatis
 
-### 4. Tanda Tangan Digital dengan Passphrase
+### 4. Tanda Tangan Elektronik dengan Passphrase
 
-Semua submission di CoreTax memerlukan **sertifikat elektronik** yang dikeluarkan DJP, dilengkapi dengan **passphrase** — bukan sekadar password login biasa. Ini adalah lapisan keamanan untuk tanda tangan digital pada dokumen resmi.
+SPT di CoreTax ditandatangani dengan **kode otorisasi DJP** atau dengan **sertifikat elektronik** dari penyelenggara terdaftar (PSrE), disertai **passphrase** — bukan sekadar password login biasa.
 
-Dalam praktiknya, konsultan pajak bersertifikat seperti Bali Zero beroperasi menggunakan akun direktur sebagai Person in Charge (PIC) PT — tidak diperlukan surat kuasa bermeterai terpisah untuk akses operasional harian di CoreTax.
+Akun badan tidak mendapat kode otorisasi sendiri. Penanggung jawab, biasanya direktur, login dengan akunnya sendiri, memilih NPWP badan pada daftar pilihan, dan menandatangani dengan kode atau sertifikat miliknya.
 
 ---
 
@@ -203,26 +199,24 @@ Berdasarkan pengalaman proses SPT klien Bali Zero dan laporan publik dari para a
 
 1. Bersihkan cache dan cookies browser sepenuhnya
 2. Gunakan mode Incognito/Private Window
-3. Coba browser berbeda (Chrome direkomendasikan DJP)
+3. Coba browser berbeda
 4. Akses di luar jam sibuk: sebelum pukul 08.00 WIB atau setelah pukul 20.00 WIB
 5. Simpan draft secara berkala — CoreTax menyediakan fitur "Simpan Konsep" yang sebaiknya digunakan setiap 10-15 menit
 
-Satu hal yang perlu dipahami dengan tegas: DJP tidak menyediakan tanda terima pelaporan manual sebagai pengganti submission CoreTax jika server mengalami gangguan di hari tenggat. Tidak ada mekanisme backup resmi yang menjamin keabsahan laporan yang gagal terkirim akibat downtime. Oleh karena itu, praktik terbaik yang konsisten diterapkan konsultan pajak berpengalaman adalah menyelesaikan dan mengajukan SPT jauh sebelum batas waktu — minimal tiga hingga lima hari kerja sebelum tanggal tenggat.
+Bukti pelaporan adalah Bukti Penerimaan Elektronik (BPE), yang dikirim CoreTax hanya melalui email. Untuk mengirim ulang, buka _Surat Pemberitahuan (SPT) > SPT Dilaporkan_ dan klik ikon email di samping SPT. Oleh karena itu, selesaikan dan ajukan SPT jauh sebelum batas waktu.
 
-### Error 3: Sertifikat Elektronik Tidak Valid / Passphrase Ditolak
+### Error 3: Kode Otorisasi atau Sertifikat Tidak Valid
 
-**Penyebab:** Sertifikat kedaluwarsa, passphrase lupa, atau sertifikat belum divalidasi setelah reset.
+**Penyebab:** Kode otorisasi DJP atau sertifikat elektronik belum berstatus "Valid".
 
 **Solusi:**
 
-1. Akses: _Portal Saya > Profil Saya > Nomor Identifikasi Eksternal > Digital Certificate_
-2. Klik **"Periksa Status"** — pastikan status "Valid"
-3. Jika kedaluwarsa atau invalid: minta pembaruan melalui _Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik_
-4. Setelah reset passphrase, validasi ulang status sebelum submit SPT
+1. Akses: _Portal Saya > Profil Saya > Nomor Identifikasi Eksternal_, tab _Digital Certificate_
+2. Jika statusnya "Invalid", klik **"Periksa Status"**, lalu **"Menghasilkan"**
+3. Jika Anda belum memiliki kode: ajukan melalui _Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik_, pilih kode otorisasi DJP, buat passphrase, dan klik **"Simpan"**
+4. Pastikan statusnya "Valid" sebelum submit SPT
 
-**Catatan Sertel/EFIN:** Berdasarkan konfirmasi DJP, prosedur ini tidak dapat dikuasakan kepada pihak ketiga mana pun di seluruh KPP Indonesia. Hanya salah satu pemegang saham (shareholder) perusahaan yang dapat hadir langsung untuk mengajukan permohonan.
-
-Passphrase berbeda dari password login. Passphrase digunakan khusus untuk tanda tangan dokumen dan harus memenuhi syarat: minimal 8 karakter, mengandung huruf kapital, huruf kecil, angka, dan karakter khusus.
+Passphrase berbeda dari password login: passphrase digunakan untuk menandatangani dokumen. Prosedur ini tidak memerlukan e-FIN.
 
 ### Error 4: Data Tidak Sinkron dengan E-Bupot
 
@@ -242,7 +236,7 @@ Passphrase berbeda dari password login. Passphrase digunakan khusus untuk tanda 
 
 ---
 
-## Dokumen yang Perlu Disiapkan Sebelum Mengisi SPT 1771
+## Dokumen yang Perlu Disiapkan Sebelum Mengisi SPT Tahunan PPh Badan
 
 Untuk PT PMA, dokumen-dokumen ini perlu tersedia sebelum mulai mengisi:
 
@@ -250,17 +244,17 @@ Untuk PT PMA, dokumen-dokumen ini perlu tersedia sebelum mulai mengisi:
 | -------------------------------------- | ------------------------------------------ |
 | **Laporan Keuangan** (P&L + Neraca)    | Per 31 Desember 2025, dalam Rupiah         |
 | **Rekonsiliasi Fiskal**                | Koreksi beda tetap dan beda waktu          |
-| **Bukti Potong yang Diterima**         | PPh 22, 23, 24 dari pihak ketiga           |
+| **Bukti Potong yang Diterima**         | PPh 22 dan 23 dari pihak ketiga            |
 | **Slip Setoran PPh 25**                | Semua bukti cicilan bulanan sepanjang 2025 |
 | **Daftar Penyusutan Fiskal**           | Per metode fiskal, bukan komersial         |
 | **Data Pemegang Saham**                | Nama, NPWP/NIK, persentase kepemilikan     |
-| **Sertifikat Elektronik + Passphrase** | Untuk tanda tangan digital submission      |
+| **Kode otorisasi DJP atau sertifikat elektronik** | Milik penanggung jawab, dengan passphrase |
 | **Bukti Bagi Hasil / Dividen**         | Jika ada distribusi ke pemegang saham 2025 |
 
 <InfoCard variant="note" title="Laporan Keuangan Audit: Wajib atau Tidak?">
 
-PT PMA dengan omzet di atas IDR 50 miliar wajib melampirkan laporan keuangan
-yang telah diaudit oleh Akuntan Publik terdaftar. Di bawah IDR 50 miliar,
+PT PMA dengan aset dan/atau peredaran usaha paling sedikit IDR 50 miliar wajib
+diaudit oleh akuntan publik (UU 40/2007 Pasal 68) dan melampirkan laporan keuangan auditan. Jika tidak wajib diaudit,
 laporan keuangan internal sudah cukup sebagai lampiran SPT — meskipun tetap
 disarankan untuk memiliki laporan yang dipersiapkan secara profesional untuk
 menghindari koreksi fiskal yang signifikan.
@@ -279,9 +273,9 @@ Untuk klien Bali Zero, ini timeline kerja yang kami ikuti:
 | **April**                  | Rekonsiliasi fiskal, kalkulasi PPh Badan terutang, review e-Bupot   | Bali Zero                       |
 | **Pertengahan April**      | Draft SPT dikirim ke klien untuk review dan persetujuan             | Bali Zero → Klien               |
 | **Akhir April** | Input ke CoreTax, validasi sistem, resolve errors                   | Bali Zero                       |
-| **Sebelum 30 April**         | Pengiriman passphrase sertifikat dari klien → Submit final          | Klien approve, Bali Zero submit |
+| **Sebelum 30 April**         | Penanggung jawab menandatangani dengan kode otorisasi atau sertifikat miliknya → Submit final | Klien menandatangani            |
 
-**Peran klien di proses ini:** Review laporan keuangan yang sudah disiapkan tim kami, berikan persetujuan, dan kirimkan passphrase sertifikat elektronik untuk tanda tangan. Proses teknis di CoreTax kami handle sepenuhnya.
+**Peran klien di proses ini:** Review laporan keuangan yang sudah disiapkan tim kami, berikan persetujuan, dan tandatangani SPT dengan kode otorisasi DJP atau sertifikat elektronik Anda sendiri. Proses teknis lainnya di CoreTax kami handle.
 
 ---
 
@@ -289,14 +283,13 @@ Untuk klien Bali Zero, ini timeline kerja yang kami ikuti:
 
 Jika Anda (atau akuntan Anda) sudah pernah lapor via DJP Online, ini yang berubah signifikan:
 
-| Aspek               | DJP Online (Sebelum 2025)                  | CoreTax (2025 dan seterusnya)                 |
+| Aspek               | DJP Online (tahun pajak 2024 dan sebelumnya) | CoreTax (tahun pajak 2025 dan seterusnya)    |
 | ------------------- | ------------------------------------------ | --------------------------------------------- |
 | Cara pengisian      | Upload file CSV/XML                        | Input langsung online                         |
-| Tanda tangan        | EFIN atau e-Signature terpisah             | Passphrase sertifikat elektronik terintegrasi |
+| Akses dan tanda tangan | e-FIN untuk akun DJP Online             | Tanpa e-FIN; kode otorisasi DJP atau sertifikat elektronik + passphrase |
 | Validasi            | Setelah upload/submit                      | Real-time saat pengisian                      |
 | Cross-check e-Bupot | Manual                                     | Otomatis dari sistem                          |
 | Error langsung      | Tidak ada (baru tahu setelah diproses DJP) | Terdeteksi sebelum submit                     |
-| Akses multi-user    | Tidak ada                                  | Admin bisa ditetapkan per akun                |
 
 ---
 
@@ -307,8 +300,8 @@ Jika Anda (atau akuntan Anda) sudah pernah lapor via DJP Online, ini yang beruba
 Jika SPT Badan 2025 belum dilaporkan dan sudah melewati 31 Mei 2026:
 
 1. **Laporkan segera** — semakin lama ditunda, semakin besar risiko SP2DK atau pemeriksaan
-2. **Hitung dan bayar denda** — IDR 1.000.000 via Kode Billing di CoreTax (menu e-Billing > Denda/Sanksi SPT)
-3. **Bayar kekurangan pajak** (jika ada) — sebelum submit SPT, karena SPT harus dalam kondisi "nihil" atau "lebih bayar" saat diajukan
+2. **Siapkan denda** — IDR 1.000.000, ditambah bunga per bulan atas pajak yang terlambat dibayar. Tagihan pajak (STP) dibayar melalui CoreTax
+3. **Bayar kekurangan pajak** (jika ada) — saat klik _Bayar dan Lapor_, dari saldo deposit atau dengan kode billing 15 digit yang dibuat sistem. Kode billing berlaku 14 hari; SPT berstatus _Menunggu Pembayaran_ sampai kode itu dibayar
 4. **Tidak ada amnesti untuk ini** — penghapusan sanksi 31 Mei sudah berakhir; sanksi berlaku langsung
 
 ---
@@ -321,7 +314,7 @@ _PT PMA Anda belum lapor SPT 2025, atau masih stuck di proses CoreTax? Tim Bali 
   suggestedQuestions={[
     "Sudah lewat 31 Mei 2026, apa yang harus saya lakukan sekarang?",
     "Bagaimana cara setup akun CoreTax untuk PT PMA baru?",
-    "Error 'Operasi Gagal' di SPT 1771 — cara memperbaikinya?",
+    "Error 'Operasi Gagal' di SPT PPh Badan — cara memperbaikinya?",
     "Berapa biaya Bali Zero untuk handle SPT Tahunan PT PMA?",
   ]}
 />

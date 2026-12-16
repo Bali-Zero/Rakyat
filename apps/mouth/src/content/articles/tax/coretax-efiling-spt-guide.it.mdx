@@ -3,10 +3,10 @@ id: "coretax-efiling-spt-guide"
 slug: "coretax-efiling-spt-guide"
 title: "Guida all'e-Filing CoreTax: Tutorial Completo per la Dichiarazione dei Redditi SPT 2026"
 subtitle: "Padroneggia il nuovo sistema CoreTax indonesiano per una presentazione fiscale senza intoppi"
-description: "Guida completa passo-passo per la presentazione dell'SPT Tahunan (dichiarazione dei redditi annuale) utilizzando il sistema di e-filing CoreTax indonesiano. Scopri come inviare la SPT Tahunan delle persone fisiche (un unico modulo) e il modulo 1771."
-excerpt: "Naviga nel sistema CoreTax DJP Online indonesiano con sicurezza. Guida completa alla presentazione elettronica delle dichiarazioni dei redditi personali e aziendali con screenshot e suggerimenti."
+description: "Guida passo per passo alla presentazione della SPT Tahunan (dichiarazione dei redditi annuale) nel sistema CoreTax indonesiano: accesso, codice per firmare, dichiarazione delle persone fisiche, dichiarazione delle società (PPh Badan) e ricevuta. Scadenza 31 marzo per le persone fisiche, 30 aprile per le società."
+excerpt: "Come presentare la dichiarazione annuale nel sistema CoreTax indonesiano: ottenere l'accesso, firmare, i passaggi per le persone fisiche e per le società, e la ricevuta che prova l'invio."
 coverImage: "/static/news/coretax-efiling-spt-guide-v2.jpg"
-coverImageAlt: "Professionista fiscale indonesiano che presenta l'SPT tramite il sistema CoreTax DJP Online su laptop"
+coverImageAlt: "Professionista fiscale indonesiano che presenta l'SPT tramite il sistema CoreTax DJP su laptop"
 category: "tax"
 tags:
   [
@@ -39,16 +39,16 @@ featured: false
 trending: false
 status: "published"
 seoTitle: "Guida SPT e-Filing CoreTax 2026: Presenta la Tua Dichiarazione | Bali Zero"
-seoDescription: "Come presentare l'SPT Tahunan tramite CoreTax DJP Online. Guida passo-passo per l'invio della SPT Tahunan delle persone fisiche e del modulo 1771 (aziendali)."
+seoDescription: "Come presentare la SPT Tahunan su CoreTax: entro il 31 marzo (persone fisiche) o il 30 aprile (società). Accesso senza e-FIN, codice di firma, passaggi e ricevuta."
 aiOptimization:
   primaryQuestion: "Come presento la mia dichiarazione dei redditi SPT utilizzando il sistema di e-filing CoreTax in Indonesia?"
-  answerSnippet: "Accedi a CoreTax DJP Online su coretaxdjp.pajak.go.id, crea una bozza di SPT, scegli PPh Orang Pribadi (un unico modulo per tutte le persone fisiche) oppure PPh Badan per le società (1771), poi SPT Tahunan, compila i dettagli su redditi e deduzioni, allega i documenti richiesti, applica la firma elettronica e invia entro la scadenza del 31 marzo (privati) o del 30 aprile (aziende)."
+  answerSnippet: "Accedi a CoreTax DJP su coretaxdjp.pajak.go.id (l'e-FIN non serve), apri Surat Pemberitahuan (SPT), fai clic su Buat Konsep SPT e scegli PPh Orang Pribadi (un unico modulo per tutte le persone fisiche) oppure PPh Badan per una società. Compila il modulo principale e gli allegati richiesti, fai clic su Bayar dan Lapor, firma con un codice di autorizzazione DJP o un certificato elettronico e presenta entro il 31 marzo (persone fisiche) o il 30 aprile (società). La ricevuta (BPE) arriva per e-mail."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "SoftwareApplication"
-      name: "CoreTax DJP Online"
+      name: "CoreTax DJP"
       sameAs: "https://coretaxdjp.pajak.go.id"
 faq:
   - question: "Qual è la scadenza per la presentazione dell'SPT Tahunan in Indonesia?"
@@ -56,7 +56,7 @@ faq:
   - question: "Quale modulo SPT Tahunan devo usare come persona fisica in CoreTax?"
     answer: "Per le persone fisiche esiste un unico modulo SPT Tahunan per l'anno d'imposta 2025 e successivi, composto da un modulo principale (induk) e da allegati (lampiran); la DJP dichiara che è conforme al PER-11/PJ/2025. In CoreTax crei una bozza di SPT, scegli PPh Orang Pribadi e poi SPT Tahunan e, dopo aver fatto clic su Posting, il sistema compila automaticamente alcuni dati. Gli allegati Lampiran 1 Bagian A (beni) e Bagian C (familiari a carico) sono obbligatori per ogni persona fisica; gli altri dipendono dalle tue risposte nel modulo principale."
   - question: "Posso presentare l'SPT se non ho un certificato di firma elettronica?"
-    answer: "Sì, CoreTax offre una firma elettronica temporanea per chi presenta la dichiarazione per la prima volta. Riceverai un codice tramite l'email o il telefono registrati. Per le presentazioni regolari, è consigliabile ottenere un certificato digitale permanente da fornitori approvati dal DJP come Peruri, Privy o Mekari Sign per agevolare gli invii futuri."
+    answer: "Sì. Se non hai un certificato elettronico di un fornitore registrato (PSrE), puoi firmare con un codice di autorizzazione DJP (kode otorisasi DJP). Lo chiedi in CoreTax da Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik, crei una passphrase e controlli che lo stato sia Valid prima di presentare. L'account di una società non riceve un codice proprio: la persona incaricata firma con il suo."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -70,7 +70,7 @@ ogImage: "/static/insights/tax/coretax-efiling-spt-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "5413dd78773b7abf66414a67e3adadeacbdde066de27564740830d2cac12dd9c"
+source_sha256: "4ec94be7e2615c35a9ee4c80ee6824ab4b1311e9aced426e69a9576af09e9581"
 ---
 
 import { HeaderWhatsAppCTA } from "@/components/blog/HeaderWhatsAppCTA";
@@ -80,20 +80,22 @@ import { KeyTakeaway } from "@/components/blog/interactive";
 # Guida a CoreTax e-Filing 2026: Come presentare SPT Tahunan online in Indonesia
 
 <KeyTakeaway>
-  **TL;DR:** Presenta SPT Tahunan su CoreTax (coretaxdjp.pajak.go.id) entro il 31 marzo
-  (persone fisiche) o il 30 aprile (società). Accedi con NPWP16 + password. Le
+  **TL;DR:** Presenta la SPT Tahunan su CoreTax (coretaxdjp.pajak.go.id) entro il 31 marzo
+  (persone fisiche) o il 30 aprile (società). Accedi con NPWP16 + password; l'e-FIN non
+  serve. Firma con un codice di autorizzazione DJP o un certificato elettronico. Le
   persone fisiche usano un unico modulo SPT Tahunan (induk e allegati) per ogni tipo
-  di reddito, le società il 1771. Problema comune: accesso con
-  NPWP15 — passa a NPWP16 (aggiungi uno 0 iniziale prima del tuo vecchio numero).
+  di reddito, le società presentano la SPT Tahunan PPh Badan. La ricevuta (BPE) arriva
+  per e-mail. Problema comune: accesso con
+  NPWP15 — passa a NPWP16 (il tuo NIK se è abbinato come NPWP, altrimenti 0 davanti al vecchio numero).
 </KeyTakeaway>
 
 <HeaderWhatsAppCTA />
 
 ## Comprendere il sistema CoreTax E-Filing dell'Indonesia
 
-Il Direktorat Jenderal Pajak (DJP) dell'Indonesia ha modernizzato l'amministrazione fiscale attraverso la piattaforma CoreTax, sostituendo il precedente sistema e-Filing. Dal suo lancio completo nel 2025, CoreTax DJP Online è diventato il canale obbligatorio per l'invio elettronico delle dichiarazioni fiscali SPT (Surat Pemberitahuan Tahunan). Questa guida completa illustra ogni fase della presentazione della dichiarazione fiscale annuale, sia per i contribuenti persone fisiche sia per le entità societarie.
+CoreTax DJP è in uso dal 1° gennaio 2025. Sostituisce i sistemi separati del Direktorat Jenderal Pajak (DJP), tra cui DJP Online, e-Nofa, e-Faktur, e-Filing ed e-Form, con un solo portale: coretaxdjp.pajak.go.id. La dichiarazione annuale dei redditi (SPT Tahunan) per l'anno d'imposta 2025 e successivi si presenta lì. Il DJP ha chiuso e-Filing ed e-Form per la dichiarazione annuale.
 
-Il sistema CoreTax integra tutti i servizi fiscali in un'unica piattaforma accessibile all'indirizzo coretaxdjp.pajak.go.id. Offre convalida in tempo reale, calcoli automatici e archiviazione sicura dei documenti, riducendo sensibilmente gli errori di presentazione e i tempi di elaborazione. Capire come utilizzare questo sistema è essenziale per adempiere ai propri obblighi fiscali ed evitare sanzioni.
+DJP Online resta in uso in modo limitato: dichiarazioni, pagamenti e codici di fatturazione (billing) per l'anno d'imposta 2024 e precedenti. Questa guida riguarda il percorso CoreTax, per le persone fisiche e per le società.
 
 ## Scadenze critiche per la dichiarazione fiscale 2026
 
@@ -102,10 +104,10 @@ L'Indonesia impone scadenze rigorose per la presentazione della dichiarazione fi
 | Tipo di contribuente             | Tipo di modulo      | Fine dell'anno fiscale | Scadenza di presentazione  | Sanzione per ritardo |
 | ------------------------- | ------------------- | ----------------- | ------------------------- | ------------- |
 | Persona fisica            | Modulo unico        | 31 dicembre 2025 | 31 marzo 2026             | IDR 100.000   |
-| Entità societaria (PT)    | 1771                | 31 dicembre 2025 | 30 aprile 2026            | IDR 1.000.000 |
-| Periodo contabile speciale | 1771               | Variabile         | 4 mesi dopo la fine del periodo | IDR 1.000.000 |
+| Entità societaria (PT)    | PPh Badan           | 31 dicembre 2025 | 30 aprile 2026            | IDR 1.000.000 |
+| Periodo contabile speciale | PPh Badan          | Variabile         | 4 mesi dopo la fine del periodo | IDR 1.000.000 |
 
-I contribuenti persone fisiche hanno esattamente tre mesi dalla fine dell'anno per presentare la propria SPT Tahunan Pribadi, mentre le società hanno quattro mesi. Queste scadenze sono tassative: la presentazione il 1° aprile per le dichiarazioni personali o il 1° maggio per quelle societarie comporta automaticamente l'applicazione della sanzione, indipendentemente dal fatto che vi siano ulteriori imposte dovute.
+I contribuenti persone fisiche hanno esattamente tre mesi dalla fine dell'anno per presentare la propria SPT Tahunan Pribadi, mentre le società hanno quattro mesi. Una dichiarazione in ritardo comporta la multa anche quando non ci sono altre imposte da pagare. Per le dichiarazioni 2025 le scadenze non si sono spostate, ma il DJP ha cancellato multe e interessi su dichiarazioni e pagamenti in ritardo: fino al 30 aprile 2026 per le persone fisiche (KEP-55/PJ/2026), e fino a un mese dopo la scadenza per le società (KEP-71/PJ/2026). Chi presenta dopo quelle date paga la multa.
 
 Oltre alle sanzioni pecuniarie, la presentazione tardiva crea complicazioni per le domande di visto, le gare pubbliche, i prestiti bancari e i rinnovi delle licenze commerciali. Molti processi amministrativi richiedono una prova di conformità fiscale tramite una recente conferma di presentazione della SPT.
 
@@ -124,9 +126,9 @@ Nei passaggi Coretax indicati dalla DJP non c'è alcuna scelta tra diversi numer
 
 *Fonte: DJP, Formulir SPT Tahunan PPh Wajib Pajak Orang Pribadi (Petunjuk Umum, punti 1 e 5) e Coretaxpedia DJP "Lapor SPT tahunan orang pribadi".*
 
-### Modulo 1771 (Societario)
+### Società (SPT Tahunan PPh Badan)
 
-Tutte le entità societarie indonesiane devono presentare il Modulo 1771 per la dichiarazione annuale dell'imposta sul reddito:
+Le società presentano la dichiarazione annuale che in CoreTax si chiama **SPT Tahunan PPh Badan**. Nel vecchio sistema era nota con il numero del modulo, 1771.
 
 **Applicabile a:**
 
@@ -136,77 +138,79 @@ Tutte le entità societarie indonesiane devono presentare il Modulo 1771 per la 
 - Stabili organizzazioni di società estere
 - Fondazioni con attività commerciali
 
-**Cosa dichiarare:**
+**Cosa contiene il modulo principale:**
 
-- Ricavi e costo del venduto
-- Spese operative
-- Altri ricavi e costi
-- Rettifiche e riconciliazioni fiscali
-- Riporto delle perdite fiscali
-- Calcoli fiscali finali
-- Acconti (PPh 25, crediti per ritenute)
+La dichiarazione societaria parte da un modulo principale (induk) in dieci parti:
 
-La dichiarazione societaria richiede bilanci completi, prospetti di riconciliazione fiscale e vari allegati. La preparazione richiede in genere diversi giorni e spesso coinvolge consulenti fiscali professionisti.
+1. Identità del contribuente
+2. Informazioni sul bilancio
+3. Redditi soggetti a imposta finale e redditi non imponibili
+4. Calcolo dell'imposta sul reddito
+5. Importi che riducono l'imposta dovuta
+6. Imposta a debito o a credito
+7. Calcolo delle rate PPh 25 dell'anno in corso
+8. Dichiarazione sulle operazioni
+9. Altri allegati
+10. Dichiarazione finale
 
-## Passo dopo passo: accesso a CoreTax DJP Online
+Il settore di attività e le tue risposte "sì" o "no" nel modulo principale decidono quali allegati devi compilare.
 
-### Registrazione iniziale e accesso
+*Fonte: Coretaxpedia DJP, "Lapor SPT tahunan badan".*
 
-Se utilizzi CoreTax per la prima volta, segui questi passaggi:
+## Passo dopo passo: accesso a CoreTax
 
-**1. Accedi al portale CoreTax**
-Apri il browser e vai a https://coretaxdjp.pajak.go.id. Assicurati di essere sul sito governativo ufficiale: verifica che l'URL contenga "pajak.go.id" per evitare siti di phishing.
+Il portale è https://coretaxdjp.pajak.go.id. Controlla che l'indirizzo finisca con "pajak.go.id" prima di inserire i tuoi dati.
 
-**2. Prepara le tue credenziali**
-Ti serviranno:
+CoreTax non usa l'e-FIN: né per l'accesso, né per reimpostare la password, né per presentare la dichiarazione. L'e-FIN appartiene al vecchio DJP Online. Serve solo a chi deve ancora presentare lì una dichiarazione per l'anno d'imposta 2024 o precedente.
 
-- NPWP (Nomor Pokok Wajib Pajak) - il tuo numero di identificazione fiscale di 15 cifre
-- NIK (Nomor Induk Kependudukan) - il tuo numero di carta d'identità nazionale di 16 cifre
-- Password creata durante la registrazione dell'account DJP
-- Indirizzo e-mail e numero di telefono registrati
+Il primo accesso dipende dalla tua situazione.
 
-**3. Prima registrazione**
-Se non ti sei registrato ai servizi DJP Online:
+### Avevi un account DJP Online
 
-- Clicca su "Daftar" (Registrati)
-- Inserisci NPWP e NIK
-- Verifica l'identità tramite il codice di conferma e-mail
-- Crea una password sicura (minimo 8 caratteri, combinazione di lettere, numeri e simboli)
-- Imposta domande di sicurezza per il recupero della password
-- Registra e-mail e telefono per la verifica OTP
+Questo percorso vale per chi ha già il NIK abbinato come NPWP:
 
-**4. Procedura di accesso**
+1. Nella pagina di accesso fai clic su **Lupa Kata Sandi?**
+2. Scegli e-mail o telefono e inserisci l'indirizzo o il numero
+3. Inserisci il captcha, spunta la dichiarazione e fai clic su **Kirim**
+4. Apri il link che ricevi e controlla che l'e-mail arrivi da un indirizzo @pajak.go.id
+5. Imposta una nuova password e crea una passphrase
 
-- Inserisci il tuo NPWP (formato: XX.XXX.XXX.X-XXX.XXX)
-- Inserisci la password
-- Completa la verifica CAPTCHA
-- Clicca su "Login"
+### Hai un NPWP ma non hai mai avuto un account DJP Online
 
-**5. Autenticazione a due fattori**
-CoreTax richiede la verifica OTP:
+1. Apri il menu **Aktivasi Akun Wajib Pajak**
+2. Spunta **Apakah Wajib Pajak sudah terdaftar?**
+3. Inserisci il tuo NPWP e fai clic su **Cari**
+4. Scatta un selfie e fai clic su **Validasi Foto**
+5. Inserisci l'e-mail e il telefono registrati presso il DJP. Se sono cambiati, inserisci qui quelli nuovi e confermali con un OTP
+6. Spunta la dichiarazione e fai clic su **Simpan**
+7. Apri il link nell'e-mail per attivare l'account
 
-- Seleziona il metodo di verifica (e-mail o SMS)
-- Inserisci il codice di 6 cifre ricevuto entro 5 minuti
-- Completa l'autenticazione
+### Sei un cittadino straniero o un soggetto fiscale estero che ha bisogno dell'accesso
 
-### Navigazione della dashboard
+1. Apri il menu **Aktivasi Akun Wajib Pajak**
+2. Scegli il tipo **Orang Pribadi atau Warisan Belum Terbagi**
+3. Inserisci numero di passaporto, paese d'origine, telefono ed e-mail
+4. Carica le foto richieste, compresa quella del passaporto
+5. Spunta la dichiarazione e fai clic su **Simpan**
+6. Apri il link nell'e-mail per attivare l'account
 
-Dopo l'accesso, la dashboard di CoreTax mostra:
+### Hai dimenticato la password
 
-**Sezioni del menu principale:**
+1. Nella pagina di accesso fai clic su **Lupa Kata Sandi?** e inserisci il tuo numero fiscale
+2. Scegli l'e-mail o il telefono registrati
+3. Inserisci il captcha, spunta la dichiarazione e fai clic su **Kirim**
+4. Apri il link inviato da un indirizzo @pajak.go.id e imposta una nuova password
 
-- **Profil** - Aggiorna informazioni del contribuente, conti bancari e recapiti
-- **Surat Pemberitahuan (SPT)** - Crea e presenta le SPT, inclusa la SPT Tahunan
-- **Bayar** - Effettua pagamenti fiscali e visualizza codici di fatturazione
-- **Layanan** - Richiedi certificati fiscali, presenta opposizioni e accedi ai servizi per contribuenti
-- **Korespondensi** - Messaggi ufficiali da DJP, avvisi di controllo, notifiche di rimborso
+Se non hai più accesso all'e-mail e al telefono registrati, ripeti l'attivazione dell'account con i nuovi recapiti.
 
-**Indicatori chiave della dashboard:**
+### I menu che userai
 
-- Stato di conformità (verde per conforme, rosso per problemi)
-- Obblighi pendenti (dichiarazioni non presentate, accertamenti non pagati)
-- Invii recenti e relativo stato di elaborazione
-- Promemoria delle scadenze importanti
+- **Portal Saya** - il tuo profilo e la richiesta del codice per firmare
+- **Surat Pemberitahuan (SPT)** - crea e presenta le SPT, inclusa la SPT Tahunan, e ritrova quelle già presentate
+- **eBupot** - certificati di ritenuta
+- **Pembayaran** - codici di fatturazione (billing) non ancora pagati
+
+Prima di presentare ti serve anche un modo per firmare: vedi "Come firmare la dichiarazione" più sotto.
 
 ## Presentazione della SPT Tahunan Pribadi (dichiarazione fiscale personale)
 
@@ -228,342 +232,102 @@ La DJP raggruppa i tutorial Coretax per tipo di reddito: dipendenti (karyawan), 
 
 ## Presentazione della SPT Tahunan Badan (dichiarazione fiscale societaria)
 
-### Presentazione societaria del Modulo 1771
+### Presentare la SPT PPh Badan
 
-Le dichiarazioni fiscali societarie comportano una complessità e una documentazione sostanzialmente maggiori:
+I passaggi seguenti seguono la pagina Coretaxpedia della DJP "Lapor SPT tahunan badan". Il percorso è lo stesso per ogni settore di attività; cambiano solo gli allegati.
 
-**Passaggio 1: crea la bozza della SPT societaria**
+**Passaggio 1: prepara i documenti**
 
-- Accedi con l'account della persona incaricata della dichiarazione, poi seleziona l'NPWP della società dal menu a tendina
+- Conto economico
+- Stato patrimoniale
+- Certificati delle ritenute operate dalle controparti
+- Altri documenti di supporto
+
+**Passaggio 2: crea la bozza della SPT societaria**
+
+- La persona incaricata della dichiarazione accede con il proprio account, poi seleziona l'NPWP della società dal menu a tendina (impersonate)
 - Apri **Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT) > Buat Konsep SPT**
-- Scegli **PPh Badan**, poi il periodo della SPT annuale e l'anno d'imposta 2025
+- Scegli **PPh Badan**, poi il periodo della SPT annuale e l'anno d'imposta
+- Scegli il modello **Normal** e fai clic su **Buat Konsep SPT**
+- Fai clic sull'icona a forma di matita per aprire la bozza
 
-**Passaggio 2: verifica del profilo aziendale**
-Conferma i dati registrati:
+**Passaggio 3: compila prima il modulo principale (induk)**
 
-- Denominazione legale e nome commerciale dell'azienda
-- Classificazione dell'attività (codice KBLI)
-- Indirizzo registrato e indirizzo operativo
-- Dettagli del direttore/persona responsabile
-- Periodo contabile (anno solare o periodo speciale)
+- **Metodo contabile:** per competenza (predefinito) o per cassa
+- **Settore di attività:** decide quale Lampiran 1 (riconciliazione del bilancio) devi compilare
+- **Revisione:** indica se il bilancio è stato sottoposto a revisione da un revisore pubblico. Se sì, inserisci il giudizio del revisore e il numero fiscale dello studio
+- **Dichiarazione a credito:** scegli la procedura di rimborso e il conto bancario
+- **Domande sulle operazioni:** rispondi sì o no su parti correlate, documenti di transfer pricing, ammortamenti e altro. Ogni **Ya** (sì) aggiunge un allegato
 
-**Passaggio 3: inserimento dei bilanci**
+**Passaggio 4: compila gli allegati**
 
-**Conto economico:**
+Completa gli allegati che il sistema richiede in base alle tue risposte.
 
-- Ricavi operativi
-- Costo del venduto / costo dei servizi
-- Utile lordo
-- Spese operative (dettagliate)
-- Altri ricavi e costi
-- Reddito prima delle imposte
+**Passaggio 5: paga e presenta**
 
-**Stato patrimoniale:**
+- Torna al modulo principale, controlla l'imposta dovuta e spunta la dichiarazione
+- Fai clic su **Bayar dan Lapor**. Se c'è un'imposta da versare, paga con il deposito o con un codice di fatturazione (billing)
+- Scegli il fornitore della firma, inserisci la passphrase, fai clic su **Simpan** e poi su **Konfirmasi Tanda Tangan**
 
-- Attività (correnti e non correnti)
-- Passività (correnti e non correnti)
-- Componenti del patrimonio netto
-- Saldi di fine anno
+Una SPT a zero, a credito o pagata con il deposito passa subito a **Dilaporkan** (presentata). Se scegli il codice di fatturazione, lo stato è **Menunggu Pembayaran** (in attesa di pagamento) finché non lo paghi.
 
-Molte aziende caricano i dati finanziari tramite i modelli Excel forniti da CoreTax per la compilazione automatica.
+Quel codice lo crea il sistema: non devi chiederne uno a parte. Ha 15 cifre e vale 14 giorni (336 ore) dall'emissione. Poi scade e ne crei uno nuovo.
 
-**Passaggio 4: rettifiche fiscali**
-Riconcilia l'utile contabile con il reddito imponibile:
+Per le aliquote, vedi la nostra guida all'[imposta sul reddito delle società in Indonesia](/tax/corporate-income-tax).
 
-**Costi indeducibili da riaggiungere:**
+## Come firmare la dichiarazione
 
-- Spese di rappresentanza superiori al 50% dei ricavi lordi
-- Spese personali degli azionisti
-- Sanzioni e multe
-- Donazioni a organizzazioni non approvate
-- Ammortamenti che non utilizzano metodi fiscali
-- Riserve e accantonamenti (salvo specifica ammissione)
+Ogni dichiarazione presentata in CoreTax si firma elettronicamente, in uno di questi due modi:
 
-**Rettifiche dei redditi:**
+- **Un certificato elettronico** di un fornitore registrato (Penyelenggara Sertifikat Elektronik, PSrE)
+- **Un codice di autorizzazione DJP** (kode otorisasi DJP), se non hai un certificato
 
-- Redditi soggetti a imposta finale già dichiarati separatamente
-- Dividendi esenti da controllate indonesiane
-- Plusvalenze esenti da riorganizzazioni
+### Ottenere il codice di autorizzazione DJP
 
-**Riporto delle perdite fiscali:**
-Se gli anni precedenti hanno registrato perdite, applica i saldi non utilizzati (riportabili per massimo 5 anni).
+1. Accedi e apri **Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik**
+2. Scegli il codice di autorizzazione DJP come tipo di certificato digitale
+3. Crea una passphrase, spunta la dichiarazione e fai clic su **Simpan**
+4. Controlla il risultato in **Portal Saya > Profil Saya > Nomor Identifikasi Eksternal**, scheda **Digital Certificate**: lo stato deve essere **Valid**
 
-**Passaggio 5: calcolo dell'imposta**
-Aliquote dell'imposta societaria per il 2026:
+### Chi firma per una società
 
-| Stato societario                 | Ricavi annuali        | Aliquota fiscale                         |
-| -------------------------------- | --------------------- | ---------------------------------------- |
-| PT standard                      | Oltre IDR 50 miliardi | 22%                                      |
-| PT media                         | Sotto IDR 50 miliardi | 22% sui ricavi > 4,8B, 11% sui primi 4,8B |
-| PT quotata (40%+ negoziato pubblicamente) | Qualsiasi importo | 19%                                      |
-| PT perorangan (fondatore unico), ricavi fino a 4,8B | Fino a IDR 4,8 miliardi | 0,5% dei ricavi lordi (PP 55/2022 come modificato dal PP 20/2026) |
-
-**Passaggio 6: acconti e crediti**
-Dichiara tutti gli acconti fiscali effettuati durante l'anno:
-
-- Rate mensili PPh 25
-- PPh 22 sulle importazioni
-- PPh 23 trattenuta dai clienti
-- PPh 24 su reddito estero
-- PPh 26 trattenuta sulle distribuzioni di dividendi
-
-Somma tutti i crediti rispetto all'imposta calcolata per determinare il pagamento finale o la posizione di rimborso.
-
-**Passaggio 7: allegati richiesti**
-Carica tutti i documenti di supporto:
-
-**Allegati obbligatori:**
-
-- Bilanci sottoposti a revisione contabile (se ricavi > IDR 50 miliardi o se richiesto dalla legge)
-- Report di riconciliazione fiscale
-- Elenco degli azionisti con percentuali di partecipazione
-- Informativa sulle transazioni con parti correlate
-- Documentazione sul transfer pricing (se applicabile)
-- Piano di ammortamento
-- Elenco dei redditi finali soggetti a PPh 4(2)
-
-**Requisiti di formato:**
-
-- Solo file PDF
-- Massimo 10MB per documento
-- Nomi dei file chiaramente etichettati
-- Tutte le pagine devono essere complete e leggibili
-
-**Passaggio 8: dichiarazione del direttore**
-La presentazione societaria richiede una dichiarazione formale:
-
-- Il direttore o firmatario autorizzato deve confermare l'accuratezza
-- Dichiarazione che i bilanci sono preparati secondo gli standard applicabili
-- Riconoscimento delle sanzioni per dichiarazioni false
-- Applicazione della firma elettronica
-
-## Procedura di firma elettronica
-
-Tutti gli invii SPT richiedono una firma elettronica per essere validi:
-
-### Firma elettronica temporanea (per chi presenta per la prima volta)
-
-Se non disponi di un certificato digitale:
-
-**Passaggio 1: richiedi la firma temporanea**
-
-- Dopo aver completato la SPT, fai clic su **Bayar dan Lapor**
-- Scegli il fornitore della firma
-- Il sistema invia un codice di verifica alla tua e-mail e al telefono registrati
-
-**Passaggio 2: verifica**
-
-- Controlla e-mail e SMS per il codice di 6 cifre
-- Inserisci il codice entro 5 minuti
-- Conferma la verifica dell'identità
-
-**Passaggio 3: applica la firma**
-
-- Il sistema genera la firma temporanea
-- La SPT viene firmata digitalmente e presentata
-- Ricevi un numero di conferma (NTPS - Nomor Tanda Penerimaan Surat)
-
-La firma temporanea è valida, ma è consigliata solo per chi presenta occasionalmente.
-
-### Certificato digitale permanente
-
-Per chi presenta regolarmente, ottieni un certificato dai fornitori autorizzati da DJP:
-
-**Fornitori di certificati approvati:**
-
-- Peruri (azienda governativa di stampa)
-- Privy
-- Mekari Sign
-- PrivyID
-- Tilaka
-
-**Tipi di certificato:**
-
-- Certificato personale (per persone fisiche)
-- Certificato societario (per direttori aziendali)
-- Validità: in genere 1-3 anni
-- Costo: IDR 150.000 - 500.000 a seconda del fornitore e del periodo di validità
-
-**Utilizzo del certificato digitale:**
-
-- Installa il certificato sul computer
-- Quando la SPT è pronta, fai clic su **Bayar dan Lapor**
-- Seleziona il certificato dall'elenco
-- Inserisci il PIN del certificato
-- Conferma l'applicazione della firma
-- La SPT viene presentata immediatamente
-
-I certificati digitali semplificano il processo e sono richiesti per le dichiarazioni societarie e le transazioni di valore elevato.
+L'account di una società non riceve un codice proprio. La persona incaricata firma la dichiarazione della società con il proprio codice o certificato.
 
 ## Conferma di presentazione e conservazione dei documenti
 
-### Ricezione del tuo NTPS
+### La tua ricevuta: la BPE
 
-Dopo una presentazione riuscita:
+La prova della presentazione è la ricevuta elettronica, la **Bukti Penerimaan Elektronik (BPE)**. Arriva solo per e-mail: non è un PDF e non si trova nel menu **Dokumen Saya**.
 
-**Conferma immediata:**
+Per riceverla di nuovo:
 
-- Lo schermo mostra un messaggio di successo con il numero NTPS
-- Formato: XXXXXX/XX/XX/XXXX/XX/XX
-- Questa è la prova dell'avvenuta presentazione
-- Scarica la pagina di conferma in PDF
+1. Apri **Surat Pemberitahuan (SPT)** e fai clic su **SPT Dilaporkan**
+2. Fai clic sull'icona dell'e-mail accanto alla SPT
 
-**Conferma e-mail:**
-Entro 15 minuti, riceverai un'e-mail all'indirizzo registrato:
+Conserva quell'e-mail: è la prova che hai presentato la dichiarazione.
 
-- Numero NTPS
-- Data e ora della presentazione
-- Tipo di modulo
-- Anno fiscale
-- Riepilogo del reddito e dell'imposta dichiarati
-- Allegato PDF della SPT presentata
+### Per quanto tempo conservare i documenti
 
-Conserva questa e-mail in modo permanente: è richiesta per varie finalità amministrative.
+Conserva libri, registrazioni e documenti alla base delle tue dichiarazioni per 10 anni (legge KUP, art. 28(11)). Il termine entro cui il DJP può emettere un accertamento è un altro: 5 anni (legge KUP, art. 13).
 
-### Requisiti di conservazione dei documenti
+### Correzioni (Pembetulan)
 
-La normativa fiscale indonesiana richiede di conservare:
+Per correggere una SPT già presentata, crea una nuova bozza per lo stesso periodo e lo stesso anno d'imposta e scegli il modello **Pembetulan** invece di **Normal**. Poi completala, firmala e presentala allo stesso modo.
 
-**Contribuenti persone fisiche:**
+## Lista di controllo
 
-- Copie delle SPT presentate: 10 anni
-- Documenti di supporto (ricevute, certificati): 10 anni
-- Certificati di reddito da lavoro dipendente: 10 anni
+**Prima di presentare:**
 
-**Contribuenti societari:**
+- Riesci ad accedere a CoreTax con il tuo account
+- Il tuo codice di autorizzazione o certificato ha lo stato **Valid**
+- Usi ancora l'e-mail e il telefono registrati presso il DJP
+- Per una società: la persona incaricata può selezionare l'NPWP della società dopo l'accesso
 
-- SPT presentate e allegati: 10 anni
-- Registrazioni contabili complete: 10 anni
-- Fatture e documenti delle transazioni: 10 anni
-- Registrazioni bancarie: 10 anni
+**Dopo aver presentato:**
 
-Conserva i documenti in modo sicuro, in formato fisico o elettronico. DJP può sottoporre le dichiarazioni a controllo retrospettivo fino a 10 anni.
-
-### Modifiche e correzioni
-
-Se scopri errori dopo l'invio:
-
-**Entro il periodo di scadenza:**
-
-- Presenta una nuova SPT contrassegnata come "Pembetulan" (correzione)
-- Spiega le modifiche in una lettera allegata
-- Nessuna sanzione per correzioni effettuate prima della scadenza
-
-**Dopo la scadenza:**
-
-- È ancora possibile presentare una SPT corretta
-- Si applica la sanzione per ritardo se non è stata ancora accertata
-- Allega una spiegazione dettagliata delle correzioni
-- Potrebbe attivare una revisione o un controllo da parte di DJP
-
-Presenta le correzioni tempestivamente quando scopri errori: è meglio autocorreggersi che far scoprire a DJP delle discrepanze.
-
-## Errori comuni di presentazione e soluzioni
-
-### Messaggi di errore e correzioni
-
-**"NPWP tidak terdaftar atau tidak valid"**
-
-- **Causa:** NPWP non attivo o inserito in modo errato
-- **Soluzione:** Verifica il formato NPWP (15 cifre con punti/trattini), conferma lo stato presso KPP, riattivalo se necessario
-
-**"Data tidak sesuai dengan database DJP"**
-
-- **Causa:** Dati personali non corrispondenti tra KTP e registri DJP
-- **Soluzione:** Visita KPP con il KTP, richiedi l'aggiornamento del profilo, attendi 3-7 giorni per la sincronizzazione del sistema
-
-**"Bukti potong tidak ditemukan"**
-
-- **Causa:** Numero del certificato di ritenuta non presente nel sistema DJP
-- **Soluzione:** Contatta il soggetto che ha effettuato la ritenuta (datore di lavoro/cliente) per confermare l'invio del report di ritenuta e fornire il numero corretto del certificato
-
-**"Upload dokumen gagal"**
-
-- **Causa:** Dimensione del file superiore al limite, formato errato o file danneggiato
-- **Soluzione:** Comprimi il PDF sotto i 5MB, assicurati che sia un singolo PDF (non immagini o altri formati), esegui una nuova scansione se danneggiato
-
-**"Perhitungan tidak seimbang"**
-
-- **Causa:** Errori di calcolo manuale, dati mancanti in determinati campi
-- **Soluzione:** Ricontrolla tutte le voci di reddito e credito, assicurati che PTKP sia selezionato correttamente, utilizza il calcolo automatico del sistema
-
-**"E-Signature gagal"**
-
-- **Causa:** OTP scaduto, certificato non installato, PIN errato
-- **Soluzione:** Richiedi un nuovo OTP entro la finestra di 5 minuti, reinstalla il certificato digitale, reimposta il PIN tramite il fornitore
-
-### Problemi tecnici
-
-**Timeout del sistema o prestazioni lente:**
-I periodi di picco per la presentazione (fine marzo, fine aprile) comportano un carico elevato sul sistema:
-
-- Presenta durante le ore non di punta (mattina o tarda serata)
-- Utilizza una connessione Internet stabile
-- Evita il WiFi pubblico per motivi di sicurezza
-- Salva frequentemente la bozza per evitare la perdita di dati
-
-**Compatibilità del browser:**
-CoreTax funziona al meglio con:
-
-- Google Chrome (consigliato)
-- Mozilla Firefox
-- Microsoft Edge
-- Safari (con alcune limitazioni)
-
-Disabilita le estensioni del browser che potrebbero interferire con la funzionalità dei moduli.
-
-**Presentazione da mobile:**
-Sebbene CoreTax sia responsive per dispositivi mobili, le dichiarazioni annuali, delle persone fisiche e delle società (modulo 1771), si completano più facilmente da desktop/laptop per una gestione e revisione più agevole dei documenti.
-
-## Dopo la presentazione: cosa aspettarsi
-
-### Tempistiche di elaborazione
-
-**Ricevuta:** immediata (NTPS emesso al momento della presentazione)
-
-**Elaborazione della convalida:** 1-3 giorni lavorativi
-
-- I sistemi DJP convalidano i dati rispetto ai report sulle ritenute
-- Verifica incrociata con la reportistica di terze parti
-- Segnalazione delle discrepanze per revisione
-
-**Aggiornamento dello stato di conformità:** 3-7 giorni lavorativi
-
-- Il tuo stato di conformità viene aggiornato a "Conforme" per l'anno in corso
-- Disponibile per il download/la visualizzazione nella dashboard
-
-**Elaborazione del rimborso (se applicabile):**
-
-- Revisione preliminare: 30 giorni
-- Richiesta di documenti aggiuntivi: caso per caso
-- Approvazione e trasferimento del rimborso: 3-12 mesi a seconda dell'importo
-- Rimborsi inferiori a IDR 100 milioni: in genere 3-6 mesi
-- Rimborsi maggiori: possono richiedere un controllo, 6-12 mesi
-
-### Fattori di rischio di controllo fiscale
-
-Alcune caratteristiche della SPT aumentano la probabilità di controllo:
-
-**Indicatori di rischio più elevato:**
-
-- Richieste di rimborso elevate (specialmente la prima volta)
-- Diminuzione significativa del reddito anno su anno
-- Rapporti elevati tra spese e ricavi
-- Transazioni con parti correlate
-- Redditi o attività estere
-- Attività ad alta intensità di contante
-- Precedenti esiti di controlli
-- Tendenze di non conformità nel settore
-
-**Indicatori di rischio più basso:**
-
-- Storico di presentazioni coerente
-- Reddito corrispondente alla reportistica di terze parti
-- Rapporti tra spese e ricavi ragionevoli
-- Tutti i certificati di ritenuta verificati
-- Nessuna modifica significativa rispetto all'anno precedente
-
-Se selezionato per un controllo, DJP invierà un avviso formale tramite posta registrata ed e-mail. Rispondi tempestivamente e fornisci tutta la documentazione richiesta.
+- Se c'era un'imposta da versare e hai scelto il codice di fatturazione, pagalo prima che scada
+- La SPT compare in **SPT Dilaporkan**
+- La BPE è arrivata nella tua e-mail
 
 <InfoCard variant="tip" title="Want your SPT filed for you?">
 
