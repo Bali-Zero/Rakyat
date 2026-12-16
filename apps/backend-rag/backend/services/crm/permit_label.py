@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, TypedDict
 
 # ── Families ────────────────────────────────────────────────────────────────
@@ -423,6 +424,45 @@ class PermitLabel(TypedDict):
     permit_sponsor: str | None
 
 
+_READER_FAMILY = {
+    "itas": FAMILY_KITAS,
+    "itap": FAMILY_KITAP,
+    "imk": FAMILY_MERP,
+    "itk": FAMILY_ITK,
+    "evisa": FAMILY_EVISA,
+}
+_SERVICES = {"KITAP-INV", "KITAP-DEP", "KITAP-RET", "BRIDGING"}
+_SUPPORTING_TITLE = re.compile(
+    r"\b(?:alamat|address|itinerary|flight|boarding pass|ticket|photo|foto|insurance|"
+    r"bank statement|booking|tax|proof of|company documents?)\b|^company(?:$| [a-f]\d)"
+)
+
+
+def _service_code(title: str) -> str | None:
+    if normalize_permit_title(title) == "bridging visa":
+        return "BRIDGING"
+    return title.upper() if title.upper() in _SERVICES else None
+
+
+def _reader_text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def is_exit_permit(title: str) -> bool:
+    return bool(re.search(r"\bepo\b|exit permit only", normalize_permit_title(title)))
+
+
+@dataclass(frozen=True)
+class PermitEvidence:
+    """Only these values may affect a profile or a reminder. Raw OCR stays private."""
+
+    label: PermitLabel | None = None
+    settled_kind: str | None = None
+    visa_type: str = ""
+    printed_index: str = ""
+    attachment: bool = False
+
+
 def resolve_permit_label(
     document_type: str | None,
     ocr_extracted_data: Any | None,
@@ -444,37 +484,60 @@ def resolve_permit_label(
     Treated as "no OCR" rather than raised: a bad JSONB value on ONE
     document must never break the whole client profile.
     """
+    return resolve_permit_evidence(document_type, ocr_extracted_data, catalogue).label
+
+
+def resolve_permit_evidence(
+    document_type: str | None,
+    ocr_extracted_data: Any | None,
+    catalogue: Mapping[str, str] | None = None,
+) -> PermitEvidence:
+    """Resolve the product and the authority to use family-specific fields together."""
     if not isinstance(ocr_extracted_data, dict):
         ocr_extracted_data = None
     raw_response = (ocr_extracted_data or {}).get("raw_response")
     if not isinstance(raw_response, dict):
         raw_response = {}
-    ocr_visa_type = str(raw_response.get("visa_type") or "").strip()
+    ocr_visa_type = _reader_text(raw_response.get("visa_type"))
     dt = str(document_type or "").strip()
     dt_probe = dt.replace("_", " ")
     dt_norm = dt.strip().lower()
     cat = catalogue or {}
 
-    # A specific (non-generic) document_type is trusted on its own; OCR text
-    # is consulted for family/index ONLY when document_type itself carries
-    # no signal (the generic buckets) OR it already classifies as a permit
-    # family. A specific, NON-permit document_type (an RPTKA/IMTA approval,
-    # an address slip, a travel itinerary, ...) must never borrow a family
-    # or an index from unrelated OCR text sitting on the same row — measured
-    # prod bug: those documents' OCR text sometimes quotes the client's own
-    # KITAS/visa index (e.g. the sponsor's permit number on an RPTKA form).
-    kind = str(raw_response.get("permit_kind") or "").strip().lower()
-    # Only a bound CRM reading can refine a code-only or legacy upload bucket.
-    typed_upload = bool(
-        kind
-        and (
-            normalize_permit_title(dt_norm).strip() in NEUTRAL_UPLOAD_TYPES
-            or permit_upload_bucket(dt_norm)
-        )
+    title = normalize_permit_title(dt).strip()
+    if (
+        non_permit_attachment(title)
+        or is_passport_filename(title)
+        or _SUPPORTING_TITLE.search(title)
+    ):
+        return PermitEvidence(attachment=True)
+    if is_exit_permit(title):
+        return PermitEvidence()
+    generic = dt_norm in _GENERIC_DOCUMENT_TYPES
+    if generic and is_exit_permit(ocr_visa_type):
+        return PermitEvidence(visa_type=ocr_visa_type)
+
+    # A service selection is display evidence only. A specific document
+    # never borrows a reader kind from an unrelated or stale OCR response.
+    service = _service_code(dt)
+    selected = (
+        generic
+        and _service_code(ocr_visa_type)
+        and not _reader_text(raw_response.get("visa_index"))
     )
-    is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES or typed_upload
+    kind: str | None = _reader_text(raw_response.get("permit_kind")).lower()
+    if (
+        kind not in _READER_FAMILY
+        or service
+        or selected
+        or not (generic or title in NEUTRAL_UPLOAD_TYPES or permit_upload_bucket(title))
+    ):
+        kind = None
+    is_generic = generic or kind is not None
     dt_family = _classify(dt_probe)
-    trust_ocr = is_generic or dt_family is not None
+    trust_ocr = not service and (is_generic or dt_family is not None)
+    if not trust_ocr:
+        ocr_visa_type = ""
 
     if is_generic:
         family = _classify(ocr_visa_type) or dt_family
@@ -490,11 +553,13 @@ def resolve_permit_label(
     # Preserve its printed family even when the visa_type is just a catalogue code.
     printed = ""
     if trust_ocr:
-        proven = _classify(kind)
-        if proven:
-            family = proven
-        printed = str(raw_response.get("visa_index") or "").strip().upper()
-        if printed:
+        if kind:
+            family = _READER_FAMILY[kind]
+        token = raw_response.get("visa_index")
+        printed = _reader_text(token).upper()
+        if token is not None and not isinstance(token, str):
+            index = None
+        elif printed:
             index = (
                 catalogue_index(printed, cat)
                 if cat
@@ -504,19 +569,13 @@ def resolve_permit_label(
     # Four catalogue entries have service names rather than a printed
     # immigration index. Preserve an explicit selection for display only.
     # Keep them outside catalogue_index and the worker's proof grammar.
-    named = (ocr_visa_type if is_generic and ocr_visa_type else dt).upper()
-    if (
-        not (trust_ocr and kind)
-        and not printed
-        and index is None
-        and named in {"KITAP-INV", "KITAP-DEP", "KITAP-RET", "BRIDGING"}
-        and cat.get(named)
-    ):
+    named = _service_code(ocr_visa_type) if is_generic and ocr_visa_type else service
+    if not kind and not printed and index is None and named and cat.get(named):
         index = (named, None)
         if named == "BRIDGING":
             family = FAMILY_BRIDGING
     if family is None and index is None:
-        return None
+        return PermitEvidence(visa_type=ocr_visa_type, printed_index=printed)
 
     # An index with no family keyword still surfaces as an e-Visa bucket —
     # today's behaviour, kept: most bare-index OCR text ("D12") belongs to
@@ -540,15 +599,16 @@ def resolve_permit_label(
         primary_label = permit_family_label
         permit_stay_index = None
 
-    permit_number = raw_response.get("visa_number")
-    permit_sponsor = raw_response.get("sponsor")
+    permit_number = _reader_text(raw_response.get("visa_number")) if trust_ocr else ""
+    permit_sponsor = _reader_text(raw_response.get("sponsor")) if trust_ocr else ""
 
-    return PermitLabel(
+    label = PermitLabel(
         permit_family=effective_family,
         permit_code=permit_code,
         permit_label=primary_label,
         permit_family_label=permit_family_label,
         permit_stay_index=permit_stay_index,
-        permit_number=str(permit_number).strip() if permit_number else None,
-        permit_sponsor=str(permit_sponsor).strip() if permit_sponsor else None,
+        permit_number=permit_number or None,
+        permit_sponsor=permit_sponsor or None,
     )
+    return PermitEvidence(label, kind, ocr_visa_type, printed)

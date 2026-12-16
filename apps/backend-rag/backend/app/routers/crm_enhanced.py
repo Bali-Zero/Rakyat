@@ -1003,26 +1003,18 @@ async def get_client_profile(
                 if permit["permit_sponsor"]:
                     doc["permit_sponsor"] = permit["permit_sponsor"]
                 raw = ocr_data.get("raw_response") if isinstance(ocr_data, dict) else None
-                if resolved.date_role and isinstance(raw, dict):
-                    kind = str(raw.get("permit_kind") or "").strip().lower()
-                    expected = {
-                        "itk": "itk",
-                        "itas": "kitas",
-                        "itap": "kitap",
-                        "imk": "merp",
-                        "evisa": "evisa",
-                    }
-                    if expected.get(kind) == permit["permit_family"]:
-                        doc["permit_kind"] = kind
-                        fields = ["permit_address"]
-                        if kind == "evisa":
-                            fields.append("entry_deadline")
-                        if kind == "itas":
-                            fields.append("reentry_expiry_date")
-                        for field in fields:
-                            value = raw.get(field)
-                            if isinstance(value, str) and value.strip():
-                                doc[field] = value.strip()
+                kind = resolved.settled_kind
+                if kind and isinstance(raw, dict):
+                    doc["permit_kind"] = kind
+                    fields = ["permit_address"]
+                    if kind == "evisa":
+                        fields.append("entry_deadline")
+                    if kind == "itas":
+                        fields.append("reentry_expiry_date")
+                    for field in fields:
+                        value = raw.get(field)
+                        if isinstance(value, str) and value.strip():
+                            doc[field] = value.strip()
             documents_out.append(doc)
 
         # Get expiry alerts

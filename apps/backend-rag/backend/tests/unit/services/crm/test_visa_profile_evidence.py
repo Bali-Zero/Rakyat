@@ -514,3 +514,55 @@ def test_empty_or_untrusted_ocr_cannot_suppress_named_services():
         assert resolve_permit_label(service, {"raw_response": raw}, cat)["permit_code"] == service
     raw = {"visa_index": "C1", "visa_type": "BRIDGING"}
     assert resolve_permit_label("visa", {"raw_response": raw}, cat)["permit_code"] == "C1"
+
+
+@pytest.mark.parametrize(
+    "kind", ["visit", "im-k", "kitas", " e-visa ", "itk1", ["imk"], {"kind": "itap"}, 1, True]
+)
+def test_noncanonical_kind_has_no_authority(kind):
+    from backend.services.crm.client_attention import document_permit
+
+    for title, raw, role in (
+        ("Visit Visa (C1)", {}, "visit"),
+        ("visa", {"visa_type": "E28A"}, "stay"),
+        ("ITK", {"visa_index": "D122B15"}, "itk"),
+        ("EPO", {}, None),
+    ):
+
+        def resolve(title=title, raw=raw, **extra):
+            data = {"raw_response": {**raw, **extra}}
+            return document_permit({"document_type": title, "ocr_extracted_data": data}, CATALOGUE)
+
+        expected = resolve()
+        assert expected.date_role == role
+        assert resolve(permit_kind=kind) == expected
+
+
+@pytest.mark.parametrize(
+    "name", ["BRIDGING", "Bridging Visa", "KITAP-INV", "KITAP-DEP", "KITAP-RET"]
+)
+def test_named_product_does_not_authorize_a_reader_kind(name):
+    from backend.services.crm.client_attention import document_permit
+
+    code = "BRIDGING" if name == "Bridging Visa" else name
+    cat = {**CATALOGUE, code: "Sample product"}
+    for title, extra in ((name, {}), ("visa", {"visa_type": name})):
+        for kind in ("imk", "evisa", "itas", "itk", "itap"):
+            raw = {"permit_kind": kind, "visa_index": "  ", **extra}
+            row = {"document_type": title, "ocr_extracted_data": {"raw_response": raw}}
+            result = document_permit(row, cat)
+            assert result.label["permit_code"] == code
+            assert result.settled_kind is None
+            assert result.date_role == (None if code == "BRIDGING" else "stay")
+
+
+def test_structured_fields_do_not_supply_text_or_a_product():
+    from backend.services.crm.client_attention import document_permit
+
+    nested = {"ignored": "RAW_OCR_SENTINEL E28A"}
+    raw = {"visa_type": nested, "visa_index": ["D12"], "visa_number": nested, "sponsor": nested}
+    for title in ("visa", "KITAS E28A"):
+        row = {"document_type": title, "ocr_extracted_data": {"raw_response": raw}}
+        resolved = document_permit(row, CATALOGUE)
+        assert "RAW_OCR_SENTINEL" not in str(resolved)
+        assert not resolved.label or resolved.label["permit_code"] == "KITAS / ITAS"

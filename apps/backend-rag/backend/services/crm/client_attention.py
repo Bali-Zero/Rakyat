@@ -52,10 +52,12 @@ from backend.services.crm.permit_label import (
     FAMILY_KITAP,
     FAMILY_KITAS,
     FAMILY_MERP,
+    PermitEvidence,
     PermitLabel,
+    is_exit_permit,
     normalize_permit_title,
     permit_families,
-    resolve_permit_label,
+    resolve_permit_evidence,
 )
 
 WITA = ZoneInfo("Asia/Makassar")
@@ -99,7 +101,6 @@ _GENERIC_TYPES = {
 }
 
 _ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
-_EPO_RE = re.compile(r"\bepo\b|exit permit only")
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^(?:[A-E]\d|F[14])")
@@ -154,8 +155,10 @@ def classify_immigration(
     itself classifies, so an RPTKA that quotes a KITAS number stays "other".
     """
     ocr = {"raw_response": {"visa_type": visa_text}} if visa_text else None
-    permit = resolve_permit_label(document_type or "visa", ocr, catalogue=catalogue)
-    return _legacy_role(document_type, visa_text, permit)
+    evidence = resolve_permit_evidence(document_type or "visa", ocr, catalogue)
+    if evidence.attachment:
+        return None
+    return _legacy_role(document_type, evidence.visa_type, evidence.label)
 
 
 def _legacy_role(
@@ -172,7 +175,7 @@ def _legacy_role(
     code = permit["permit_code"] if permit else None
     code = code if code and _INDEX_RE.match(code) else None
 
-    if _EPO_RE.search(probe):
+    if is_exit_permit(probe):
         return EPO, "EPO", None
     if family == FAMILY_MERP:
         # A re-entry index alone supplies no stay date. A combined title
@@ -287,6 +290,7 @@ class DocumentPermit:
 
     label: PermitLabel | None
     attention: tuple[str, str, str | None] | None
+    settled_kind: str | None
 
     @property
     def date_role(self) -> str | None:
@@ -318,34 +322,33 @@ def document_permit(doc: Mapping[str, Any], catalogue: Mapping[str, str] | None)
     if provisional:
         ocr = None
     dtype = doc.get("document_type") or "visa"
-    permit = resolve_permit_label(dtype, ocr, catalogue=catalogue)
-    raw = ocr.get("raw_response") if isinstance(ocr, dict) else None
-    role = None if provisional else _document_role(dtype, raw, permit, bool(pending))
-    return DocumentPermit(permit, role)
+    evidence = resolve_permit_evidence(dtype, ocr, catalogue)
+    role = (
+        None
+        if provisional or evidence.attachment
+        else _document_role(dtype, evidence, bool(pending))
+    )
+    return DocumentPermit(evidence.label, role, evidence.settled_kind)
 
 
 def _document_role(
-    dtype: str, raw: Any, permit: PermitLabel | None, pending: bool
+    dtype: str, evidence: PermitEvidence, pending: bool
 ) -> tuple[str, str, str | None] | None:
     """A raw D12 alone cannot distinguish a grant from its ITK."""
-    kind = str(raw.get("permit_kind") or "").strip().lower() if isinstance(raw, dict) else ""
-    if kind:
-        if not permit:
-            return None
+    permit = evidence.label
+    if evidence.settled_kind and permit:
         if permit["permit_family"] == FAMILY_MERP:
             return "reentry", "IMK", None
         family = permit["permit_family"]
         code = permit["permit_code"]
         code = code if code and _INDEX_RE.match(code) else None
         if family == FAMILY_EVISA:
-            if kind != "evisa":
-                return None
             # An unresolved product can show its entry deadline, never
             # establish a visit. A bare E index is not a visit either.
             role = VISIT_GRANT if code and not code.startswith("E") else ENTRY
             return role, "e-Visa", code
         return ITK if family == FAMILY_ITK else STAY, permit["permit_label"] or family.upper(), code
-    text = str(raw.get("visa_type") or "") if isinstance(raw, dict) else ""
+    text = evidence.visa_type
     existing = _legacy_role(dtype, text, permit)
     if not existing:
         if permit and permit["permit_family"] == FAMILY_MERP:
@@ -364,7 +367,7 @@ def _document_role(
         # A competing visit code cannot turn an E grant into an ITK anchor.
         # Even an unresolved E reference vetoes this link, but a page
         # number does not. Only entry captions consult these extra fields.
-        printed = str(raw.get("visa_index") or "") if isinstance(raw, dict) else ""
+        printed = evidence.printed_index
         if (code and code.startswith("E")) or any(
             _ENTRY_E_INDEX.search(normalize_permit_title(part))
             for part in (title, text, printed)

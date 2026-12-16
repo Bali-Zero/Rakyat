@@ -277,3 +277,70 @@ async def test_no_blank_permit_dates(pool, read_profile, kind, key):
             assert doc[key] == value.strip()
         else:
             assert key not in doc
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+async def test_profile_and_alerts_share_the_same_trust_decision(pool, read_profile, holder):
+    await pool.execute("""INSERT INTO visa_types(code,name) VALUES('BRIDGING','Sample product') ON CONFLICT DO NOTHING;
+        UPDATE documents SET document_type='KITAS E28A', issue_date='2026-11-02', expiry_date='2026-12-22' WHERE id=2;
+        INSERT INTO documents(id,client_id,document_type,file_id,ocr_status,expiry_date,issue_date)
+        VALUES(3,42,'BRIDGING','file-third-03','completed','2027-08-01','2026-10-01');""")
+    await pool.execute("UPDATE documents SET family_member_id=$1", holder)
+
+    async def project(title, kind, **extra):
+        raw = {
+            "permit_kind": kind,
+            "permit_address": " SAMPLE ",
+            "entry_deadline": "2027-08-01",
+            **extra,
+        }
+        await pool.execute(
+            "UPDATE documents SET document_type=$1,ocr_extracted_data=$2 WHERE id=3",
+            title,
+            json.dumps({"raw_response": raw}),
+        )
+        profile = await read_profile()
+        row = next(d for d in profile["documents"] if d["id"] == 3)
+        if "permit_kind" not in row:
+            assert "permit_address" not in row and "entry_deadline" not in row
+        return row, [(a["document_id"], a["subject_id"], a["days"]) for a in profile["attention"]]
+
+    for kind in ("evisa", "imk", "itas", "itk", "itap"):
+        row, alerts = await project("BRIDGING", kind)
+        assert row["permit_code"] == "BRIDGING" and "permit_date_role" not in row
+        assert alerts == [(2, holder, 5)]
+        row, alerts = await project("EPO", kind)
+        assert "permit_kind" not in row and not alerts
+
+    await pool.execute("UPDATE documents SET document_type='ITK D12' WHERE id=2")
+    for title in (
+        "Invoice D12",
+        "Travel Itinerary D12",
+        "passport E28A",
+        "D12 application",
+        "RPTKA KITAS",
+        "ITK receipt",
+        "Visit Visa (C1) invoice",
+        "Address slip E28A",
+    ):
+        row, alerts = await project(
+            title, "evisa", visa_index="D12", sponsor="HIDDEN", visa_number="HIDDEN"
+        )
+        assert "permit_family" not in row and "permit_date_role" not in row
+        assert "HIDDEN" not in str(row) and not alerts
+
+    row, alerts = await project("visa", " EVISA ", visa_index="D12")
+    assert (row["permit_kind"], row["permit_date_role"], row["permit_address"]) == (
+        "evisa",
+        "entry",
+        "SAMPLE",
+    )
+    assert alerts == [(2, holder, 5)]
+    # Start the next visit after the previous stamp. The legacy visit
+    # chronology would otherwise use that stamp for its countdown.
+    await pool.execute(
+        "UPDATE documents SET issue_date='2026-12-01',expiry_date='2026-12-27' WHERE id=3"
+    )
+    row, alerts = await project("Visit Visa (C1)", "visit")
+    assert "permit_kind" not in row and row["permit_date_role"] == "visit"
+    assert alerts == [(3, holder, 10)]
