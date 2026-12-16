@@ -136,6 +136,21 @@ _KEY_KEPT_AFTER_RENAME = frozenset(
     }
 )
 
+
+def shown_name(key: str, entry: dict[str, Any]) -> str:
+    """The name a client reads: the official one. The key is only the identity of the row."""
+    return str(entry.get("name") or key)
+
+
+def earlier_name(key: str, entry: dict[str, Any]) -> str | None:
+    """The key of a renamed row, when it holds a word that the new name lost ("IMTA", "ERP").
+
+    A client may still ask by that word, so a text that is matched against the question keeps it beside the new name.
+    """
+    words = [set(re.findall(r"[a-z]{3,}", t.lower())) for t in (key, shown_name(key, entry))]
+    return key if key in _KEY_KEPT_AFTER_RENAME and words[0] - words[1] else None
+
+
 # A negator drops the single word after it ("non alcoholic", "minuman tanpa alkohol").
 _NEGATORS = frozenset({"non", "tanpa", "senza", "without"})
 

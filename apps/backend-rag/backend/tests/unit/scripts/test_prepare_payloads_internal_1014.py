@@ -164,13 +164,14 @@ def test_innocence_real_catalog_keeps_all_public_rows() -> None:
 def test_the_index_shows_the_official_name_and_keeps_the_identity_of_a_renamed_row() -> None:
     real_catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
     rows = {i["name"]: i for i in prepare_mod.flatten_services(real_catalog)}
-    key = "Process IMTA & RPTKA Only (12 Months)"
-    row = rows[key]
-    text = prepare_mod.generate_semantic_text(
-        key, row["category"], row["data"], row["contact_info"]
-    )
-    assert text.startswith("# Process RPTKA Only (12 Months)\n") and "IMTA" not in text
-    assert prepare_mod.shown_name(key, row["data"]) == "Process RPTKA Only (12 Months)"
+    for months in ("12 Months", "6 Months or Less"):
+        key, shown = f"Process IMTA & RPTKA Only ({months})", f"Process RPTKA Only ({months})"
+        row = rows[key]
+        text = prepare_mod.generate_semantic_text(
+            key, row["category"], row["data"], row["contact_info"]
+        )
+        assert text.startswith(f"# {shown}\n") and "IMTA" not in text
+        assert prepare_mod.shown_name(key, row["data"]) == shown
     assert prepare_mod.shown_name("A row with no name", {"price": "1 IDR"}) == "A row with no name"
     # the id is made from the key, so a rename updates the point and adds no second one
     source = SCRIPT_PATH.read_text(encoding="utf-8")

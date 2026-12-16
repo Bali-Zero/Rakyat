@@ -97,6 +97,55 @@ def test_the_llm_price_list_prints_the_new_names_only(pricing_service):
         assert f"- {key}:" not in context
 
 
+def _whatsapp_text(pricing_service, query):
+    from backend.services.rag.agentic import wa_package_builder as builder
+
+    chunks = []
+    block = builder._sanitize_pricing_block(pricing_service.search_service(query))
+    builder._append_pricing_evidence_chunk(chunks, block)
+    return chunks[0]["text"]
+
+
+@pytest.mark.parametrize("query", ["RPTKA", "how much is IMTA", "harga IMTA 6 bulan"])
+def test_the_whatsapp_price_text_says_the_new_name_first_and_the_old_one_as_old(
+    pricing_service, query
+):
+    lines = _whatsapp_text(pricing_service, query).splitlines()
+    for key, name, price in ROWS.values():
+        assert f"{name} (earlier name: {key}): {price}" in lines
+    assert not [line for line in lines if line.startswith("Process IMTA")]
+
+
+@pytest.mark.parametrize("query", ["how much is IMTA", "berapa biaya IMTA?", "harga IMTA 6 bulan"])
+def test_a_client_who_asks_by_the_old_word_is_still_answered(pricing_service, query):
+    """With the new name alone this text scores 0.08 on these questions and the assistant refuses to answer."""
+    from backend.app.core.constants import EvidenceScoreConstants
+    from backend.services.rag.agentic.reasoning_utils import calculate_evidence_score
+
+    def score(text):
+        source = {"collection": "pricing", "text": text, "score": 1.0}
+        return calculate_evidence_score(sources=[source], context_gathered=[text], query=query)
+
+    text = _whatsapp_text(pricing_service, query)
+    assert score(text) >= 0.6
+    assert (
+        score(re.sub(r" \(earlier name: [^)]*\)\)", "", text))
+        < EvidenceScoreConstants.ABSTAIN_THRESHOLD
+    )
+
+
+def test_only_a_renamed_row_that_lost_a_word_keeps_its_earlier_name():
+    from backend.services.pricing.pricing_service import earlier_name
+
+    services = json.loads(_SHEET.read_text(encoding="utf-8"))["services"]
+    flat = {}
+    for rows in services.values():
+        for key, row in rows.items():
+            flat |= {key: row} if "price" in row or "tier_range" in row else row
+    kept = {key for key, row in flat.items() if earlier_name(key, row)}
+    assert kept == {key for key, _name, _price in ROWS.values()} | {"ERP (Exit Re-entry Permit)"}
+
+
 def test_the_delivery_catalogue_shows_the_same_names():
     path = _BACKEND / "services" / "crm" / "delivery_catalog.csv"
     with path.open(encoding="utf-8", newline="") as handle:

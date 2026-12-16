@@ -67,7 +67,7 @@ from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
 from backend.services.misc.pricing_intent import catalogue_query
-from backend.services.pricing.pricing_service import get_pricing_service
+from backend.services.pricing.pricing_service import earlier_name, get_pricing_service, shown_name
 from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
 from backend.services.rag.agentic._support_signal import SupportVerdict
@@ -461,7 +461,11 @@ def _append_pricing_evidence_chunk(
                 continue
             price = entry.get("price") or " - ".join(entry.get("tier_range") or [])
             if price:
-                lines.append(f"{name}: {price}")
+                # The official name first. The earlier one stays beside it only on a renamed row: without it a
+                # question that says "IMTA" scores 0.08 on this text, under the gate, and the client is refused.
+                before = earlier_name(name, entry)
+                shown = shown_name(name, entry) + (f" (earlier name: {before})" if before else "")
+                lines.append(f"{shown}: {price}")
     if not lines:
         return
 
