@@ -138,11 +138,16 @@ async def test_a_type_outside_the_fixed_set_with_a_key_keeps_its_old_request():
     }
 
 
-def test_only_the_confirmation_is_forwarded_without_a_key():
-    assert FORWARDED_EMAIL_TYPES == {"visa_clock_confirmation"}
+def test_only_the_named_types_are_forwarded_without_a_key():
+    assert FORWARDED_EMAIL_TYPES == {
+        "visa_clock_confirmation",
+        "portal_login_link",
+        "portal_invitation",
+        "newsletter_confirmation",
+    }
     assert route._CREDENTIAL_DELIVERY_EMAIL_TYPES == {
         "garuda_magic_link",
-        "visa_clock_confirmation",
+        *FORWARDED_EMAIL_TYPES,
     }
 
 

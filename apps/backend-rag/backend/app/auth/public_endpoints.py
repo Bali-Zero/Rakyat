@@ -280,6 +280,13 @@ _INFRA = (
         requires_route_auth=True,
     ),
     PublicEndpoint(
+        "/api/workspace-marketing/news/import",
+        Category.BRIDGE,
+        "Damar public draft import - dedicated route key and explicit confirmation enforced in-router",
+        match="exact",
+        requires_route_auth=True,
+    ),
+    PublicEndpoint(
         "/api/workspace-marketing/news/{item_id}",
         Category.BRIDGE,
         "ChatGPT Business single-news projection - dedicated route key enforced in-router",
@@ -357,6 +364,16 @@ _INFRA = (
         match="exact",
         methods=("POST",),
         requires_route_auth=True,
+    ),
+    # My Impact measuring scripts: automatic journey and repeat-contact observations. Public to
+    # bypass HybridAuthMiddleware; the scoped X-Impact-Feed-Key (HR_IMPACT_FEED_KEY, 503 when
+    # unset, constant-time compare) is the only credential and opens this one route.
+    PublicEndpoint(
+        "/api/hr/impact/feed/publish",
+        Category.INFRA,
+        "My Impact measuring system - scoped X-Impact-Feed-Key enforced in-router, 503 when unset",
+        match="exact",
+        methods=("POST",),
     ),
     # Related-subject registry (slice 1): the registry's own flag
     # RELATED_SUBJECT_REGISTRY_ENABLED (default off, 503) plus the same scoped

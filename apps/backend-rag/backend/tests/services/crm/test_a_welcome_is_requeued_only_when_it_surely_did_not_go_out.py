@@ -108,7 +108,8 @@ class FakeConn:
             # The idempotency question: the alert marker, and (when asked) the audit's 'sent'.
             asks_audit = "FROM email_send_log" in sql
             sent_row = any(
-                r["status"] == "sent" and r["client_id"] == args[0] for r in self.s["log"]
+                r["status"] == "sent" and r["client_id"] == args[0] and r["email_type"] in args[2]
+                for r in self.s["log"]
             )
             return (
                 1
@@ -117,7 +118,8 @@ class FakeConn:
             )
         if "FROM email_send_log" in sql:
             # The cap: count the rows by the statuses THIS query names, not by a list kept here.
-            assert "'welcome'" in sql
+            assert "ANY($2::text[])" in sql
+            types = args[1]
             self.s["events"].append("cap")
             listed = re.search(r"status IN \(([^)]*)\)", sql)
             assert listed, sql
@@ -125,9 +127,7 @@ class FakeConn:
             return sum(
                 1
                 for r in self.s["log"]
-                if r["email_type"] == "welcome"
-                and r["client_id"] == args[0]
-                and r["status"] in names
+                if r["email_type"] in types and r["client_id"] == args[0] and r["status"] in names
             )
         if "FROM team_members" in sql:
             return None

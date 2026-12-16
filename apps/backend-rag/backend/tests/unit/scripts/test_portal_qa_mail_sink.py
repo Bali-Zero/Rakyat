@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import functools
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.routers import auth as auth_module
 from backend.scripts.portal_qa_mail_sink import QAMailSinkSettings, create_app
 
 _KEY = "synthetic_portal_sink_key_84000001"
@@ -142,6 +146,34 @@ def test_sink_captures_one_valid_link_in_memory() -> None:
         ).status_code
         == 404
     )
+
+
+@pytest.mark.asyncio
+async def test_sink_accepts_the_mail_of_the_real_sender(monkeypatch) -> None:
+    app = create_app(_settings())
+    link = f"{_ORIGIN}/portal/magic?token={_TOKEN}"
+    monkeypatch.setenv(
+        "INTERNAL_EMAIL_API_URL", "http://127.0.0.1:3199/api/notifications/send-email"
+    )
+    monkeypatch.setenv("NUZANTARA_API_KEY", _KEY)
+    monkeypatch.setattr(
+        httpx,
+        "AsyncClient",
+        functools.partial(httpx.AsyncClient, transport=httpx.ASGITransport(app=app)),
+    )
+
+    assert await auth_module._send_magic_link_email(_RECIPIENT, None, link) is True
+
+    latest = TestClient(app).get("/qa/latest-magic-link", headers={"X-QA-Sink-Key": _KEY})
+    assert latest.json() == {"magic_link": link}
+
+
+def test_sink_still_refuses_an_unknown_field() -> None:
+    payload = _payload(f"{_ORIGIN}/portal/magic?token={_TOKEN}") | {"cc": "another@example.com"}
+    answer = TestClient(create_app(_settings())).post(
+        "/api/notifications/send-email", headers={"X-API-Key": _KEY}, json=payload
+    )
+    assert answer.status_code == 422
 
 
 def _support_payload(
