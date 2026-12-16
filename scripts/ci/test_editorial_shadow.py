@@ -610,6 +610,10 @@ PINS = {
     "actionlint.yml": {"02dc8cff": "top", "0a5dbd01": "lint"},
     "catE-sovereignty-lint.yml": {"f4a4834c": "top", "1c3754f0": "catE-sovereignty-lint"},
     "detect-secrets.yml": {"03f66b7e": "top", "91d0c4fa": "detect-secrets"},
+    "editorial-verdict.yml": {
+        "b9c05622": "top", "f4d8c573": "compose", "b1160cc7": "verdict",
+        "eed6c537": "perimeter", "b9fbba2b": "secrets-scan", "6e84019c": "result",
+    },
     "fly-deploy.yml": {"c065ee7c": "top"},
     "indexnow-after-deploy.yml": {"cbc81b7a": "top", "23f6c954": "announce"},
     "lint-garuda-environment-values.yml": {"36c4cb0f": "top", "3ae339cb": "lint"},
@@ -648,7 +652,7 @@ def parts(name, doc):
 
 def undecided(docs):
     out = []
-    for name in sorted((set(docs) | set(PINS)) - {"editorial-verdict.yml"}):
+    for name in sorted(set(docs) | set(PINS)):
         now = parts(name, docs[name]) if name in docs else {}
         was = {part: v for v, part in PINS.get(name, {}).items()}
         out += [
@@ -713,6 +717,9 @@ CHANGES = {
     "a judge that may fail": ("tests.yml repo-scanners", lambda d: d["tests.yml"]["jobs"]["repo-scanners"].update({"continue-on-error": True})),
     "an env over a left-out workflow": ("security.yml top", lambda d: d["security.yml"].update(env={"X": "1"})),
     "a trigger on a deploy": ("fly-deploy.yml top", lambda d: d["fly-deploy.yml"].update({True: {"pull_request_review": None}})),
+    "a softer check in the verdict itself": (
+        "editorial-verdict.yml perimeter", lambda d: d["editorial-verdict.yml"]["jobs"]["perimeter"].update({"continue-on-error": True})
+    ),
     "a workflow on every push": ("image.yaml", lambda d: d.update({"image.yaml": {True: "push", "jobs": {"image": IMAGE_JOB}}})),
 }
 
@@ -722,7 +729,7 @@ def test_a_change_to_what_a_verdict_runs_or_leaves_out_is_undecided(docs, change
     where, edit = CHANGES[change]
     edited = copy.deepcopy(docs)
     edit(edited)
-    problems = undecided(edited)
+    problems = [p for p in undecided(edited) if p not in undecided(docs)]
     assert problems and all(p.startswith(where) and "decide" in p for p in problems), problems
 
 
