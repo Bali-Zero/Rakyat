@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any, TypedDict
 
 # ── Families ────────────────────────────────────────────────────────────────
@@ -47,8 +48,10 @@ FAMILY_KITAS = "kitas"
 FAMILY_ITK = "itk"
 FAMILY_MERP = "merp"
 FAMILY_EVISA = "evisa"
+FAMILY_BRIDGING = "bridging"
 
 _FAMILY_LABEL: dict[str, str] = {
+    FAMILY_BRIDGING: "BRIDGING",
     FAMILY_KITAP: "Permanent Stay Permit",
     FAMILY_KITAS: "Limited Stay Permit",
     FAMILY_ITK: "Visit Stay Permit",
@@ -57,22 +60,12 @@ _FAMILY_LABEL: dict[str, str] = {
 }
 
 _FAMILY_CODE: dict[str, str] = {
+    FAMILY_BRIDGING: "BRIDGING",
     FAMILY_KITAP: "KITAP / ITAP",
     FAMILY_KITAS: "KITAS / ITAS",
     FAMILY_ITK: "ITK",
     FAMILY_MERP: "MERP",
     FAMILY_EVISA: "e-Visa",
-}
-
-# document_type values too generic to carry their own signal — for these we
-# trust the OCR-extracted `visa_type` text over the stored column.
-_GENERIC_DOCUMENT_TYPES = {
-    "visa",
-    "misc_document",
-    "other",
-    "document",
-    "immigration_document",
-    "visa_kunjungan",
 }
 
 
@@ -122,6 +115,115 @@ def normalize_permit_title(text: str) -> str:
     """Normalize separators in family names only. Keep the original index tokens intact."""
     plain = re.sub(r"[\s_‐‑‒–—−-]+", " ", unicodedata.normalize("NFKC", text).casefold())
     return re.sub(r"\bijin\b", "izin", plain)
+
+
+_UPLOAD_INDEX = r"(?:(?:[a-e][0-9]{1,2}[a-z]?|f[14])(?:2[a-z][0-9]{0,2})?|b211[a-z]?)"
+_CARD_PREFIX = r"(?:(?:working|investor) ?)?(?:e ?)?"
+_STAY_UPLOAD = r"(?:electronic ?)?stay ?permit"
+_UPLOAD_MARKERS = (
+    (
+        "kitap",
+        _CARD_PREFIX
+        + r"k?itap|(?:electronic ?)?permanent ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?tetap",
+    ),
+    (
+        "kitas",
+        _CARD_PREFIX
+        + r"k?itas|(?:electronic ?)?limited ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?terbatas|residence ?permit",
+    ),
+    ("itk", _CARD_PREFIX + r"itk|(?:electronic ?)?visit ?stay ?permit|i[zj]in ?tinggal ?kunjungan"),
+    (
+        "imk",
+        _CARD_PREFIX
+        + r"(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|i[zj]in ?masuk ?kembali",
+    ),
+    (
+        "visa",
+        r"(?:(?:e|electronic|tourist|telex|family|investor|working|repatriation|visit) ?)?visa|visa ?(?:kunjungan|on ?arrival)|(?:e ?)?voa|telex",
+    ),
+)
+# Use the same phrases on either side of an index, including joined titles.
+_UPLOAD_FAMILY = "|".join(pattern for _, pattern in _UPLOAD_MARKERS) + "|" + _STAY_UPLOAD
+NEUTRAL_UPLOAD_TYPES = {
+    "",
+    "other",
+    "misc document",
+    "document",
+    "unknown",
+    "misc",
+    "uncategorized",
+    "profile document",
+    "family document",
+}
+
+
+def neutral_permit_title(value: str | None) -> bool:
+    """Every uninformative bucket uses the same policy, including its OCR caption."""
+    return normalize_permit_title(value or "").strip() in NEUTRAL_UPLOAD_TYPES | {
+        "visa",
+        "immigration document",
+        "visa kunjungan",
+    }
+
+
+# Filenames can mention an index as a paper size, attachment or invoice line.
+# A mention on such a file cannot turn it into a permit.
+_OTHER_FILE = re.compile(
+    r"receipt|invoice|payment|application|request|(?<![a-z])sponsor(?!ed\b)|letter|pembayaran|tagihan|"
+    r"kuitansi|kwitansi|permohonan|(^|[^a-z])(npwp|nib|akta|oss|berusaha|spt|lkpm|pph|"
+    r"ppn|pajak|bpjs|ktp|id card|imta|rptka|sktt|tax id|bukti (potong|bayar)|"
+    r"company profile|profil(e)? (pt|perseroan|perusahaan)|kemenkumham|menkumham|"
+    r"deed|surat|billing)([^a-z]|$)"
+)
+
+
+def non_permit_attachment(value: str | None) -> bool:
+    """A document-specific tax, company, receipt or letter marker outweighs a bare code."""
+    text = normalize_permit_title(value or "")
+    # Indonesian and English catalogue names can both describe company
+    # formation. Stronger markers such as a deed or invoice still win.
+    if re.search(r"(^|[^a-z])(pendirian|perubahan)([^a-z]|$)", text) and not re.search(
+        r"\b(?:investor ?visa|visa ?investor|visa rumah kedua tokoh dunia) pendirian\b", text
+    ):
+        return True
+    # Retain the legacy explicitly labelled ITK_work_permit card.
+    return bool(_OTHER_FILE.search(text)) or (
+        "work permit" in text
+        and not re.search(r"(^|[^a-z])(e ?)?(itk|k?itas|k?itap)([^a-z]|$)", text)
+    )
+
+
+def is_passport_filename(value: str | None) -> bool:
+    """Include the existing PPORT marker, without matching words such as support."""
+    return bool(
+        re.search(
+            r"passport|paspor|(?<![a-z])pport(?=[^a-z]|$|[a-f][0-9])",
+            normalize_permit_title(value or ""),
+        )
+    )
+
+
+def permit_upload_bucket(value: str | None, *, filename: bool = False) -> str | None:
+    """Route known uploads only. Neither a path nor its guessed bucket can supply an index."""
+    text = normalize_permit_title(value or "").strip()
+    if non_permit_attachment(text) or (filename and is_passport_filename(text)):
+        return None
+    if text == "immigration document" and not filename:
+        return "visa"
+    start = r"(?<![a-z])" if filename else "^"
+    signals = {
+        bucket
+        for bucket, pattern in _UPLOAD_MARKERS
+        if re.search(rf"{start}(?:{pattern})(?=[^a-z]|$|{_UPLOAD_INDEX})", text)
+    }
+    if signals:
+        return next(iter(signals)) if len(signals) == 1 else "visa"
+    if re.search(rf"{start}{_STAY_UPLOAD}(?=[^a-z]|$|{_UPLOAD_INDEX})", text):
+        return "visa"
+    left = r"(?<![a-z0-9])" if filename else "^"
+    if re.search(rf"{left}{_UPLOAD_INDEX}(?=[^a-z0-9]|$|{_UPLOAD_FAMILY})", text):
+        return "visa"
+    return None
 
 
 def _is_kitap(t: str) -> bool:
@@ -321,6 +423,65 @@ class PermitLabel(TypedDict):
     permit_sponsor: str | None
 
 
+_READER_FAMILY = {
+    "itas": FAMILY_KITAS,
+    "itap": FAMILY_KITAP,
+    "imk": FAMILY_MERP,
+    "itk": FAMILY_ITK,
+    "evisa": FAMILY_EVISA,
+}
+_SERVICES = {"KITAP-INV", "KITAP-DEP", "KITAP-RET", "BRIDGING"}
+_SUPPORTING_TITLE = re.compile(
+    r"\b(?:alamat|address|itinerary|flight|boarding pass|ticket|photo|foto|insurance|"
+    r"bank statement|booking|tax|proof of|company documents?)\b|^company(?:$| [a-f]\d)"
+)
+
+
+def _service_code(title: str, catalogue: Mapping[str, str]) -> str | None:
+    name = normalize_permit_title(title).strip()
+    if not name:
+        return None
+    if name in {"bridging", "bridging visa", "izin tinggal peralihan"}:
+        return "BRIDGING"
+    for code in _SERVICES:
+        if name == normalize_permit_title(code):
+            return code
+    matches = [
+        code
+        for code in _SERVICES
+        if name == normalize_permit_title(catalogue.get(code) or "").strip()
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _supporting(title: str) -> bool:
+    return (
+        non_permit_attachment(title)
+        or is_passport_filename(title)
+        or bool(_SUPPORTING_TITLE.search(normalize_permit_title(title)))
+    )
+
+
+def _reader_text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def is_exit_permit(title: str) -> bool:
+    return bool(re.search(r"\bepo\b|exit permit only", normalize_permit_title(title)))
+
+
+@dataclass(frozen=True)
+class PermitEvidence:
+    """Only these values may affect a profile or a reminder. Raw OCR stays private."""
+
+    label: PermitLabel | None = None
+    settled_kind: str | None = None
+    visa_type: str = ""
+    printed_index: str = ""
+    attachment: bool = False
+    exit_permit: bool = False
+
+
 def resolve_permit_label(
     document_type: str | None,
     ocr_extracted_data: Any | None,
@@ -342,66 +503,77 @@ def resolve_permit_label(
     Treated as "no OCR" rather than raised: a bad JSONB value on ONE
     document must never break the whole client profile.
     """
-    if not isinstance(ocr_extracted_data, dict):
-        ocr_extracted_data = None
-    raw_response = (ocr_extracted_data or {}).get("raw_response")
-    if not isinstance(raw_response, dict):
-        raw_response = {}
-    ocr_visa_type = str(raw_response.get("visa_type") or "").strip()
+    return resolve_permit_evidence(document_type, ocr_extracted_data, catalogue).label
+
+
+def resolve_permit_evidence(
+    document_type: str | None,
+    ocr_extracted_data: Any | None,
+    catalogue: Mapping[str, str] | None = None,
+) -> PermitEvidence:
+    """Resolve the product and the authority to use family-specific fields together."""
+    raw = ocr_extracted_data.get("raw_response") if isinstance(ocr_extracted_data, dict) else None
+    fields = raw if isinstance(raw, dict) else {}
+    caption = _reader_text(fields.get("visa_type"))
     dt = str(document_type or "").strip()
-    dt_probe = dt.replace("_", " ")
-    dt_norm = dt.strip().lower()
     cat = catalogue or {}
+    neutral = neutral_permit_title(dt)
+    source = caption if neutral else dt
 
-    # A specific (non-generic) document_type is trusted on its own; OCR text
-    # is consulted for family/index ONLY when document_type itself carries
-    # no signal (the generic buckets) OR it already classifies as a permit
-    # family. A specific, NON-permit document_type (an RPTKA/IMTA approval,
-    # an address slip, a travel itinerary, ...) must never borrow a family
-    # or an index from unrelated OCR text sitting on the same row — measured
-    # prod bug: those documents' OCR text sometimes quotes the client's own
-    # KITAS/visa index (e.g. the sponsor's permit number on an RPTKA form).
-    kind = str(raw_response.get("permit_kind") or "").lower()
-    # Only a bound CRM reading can refine a code-only or legacy upload bucket.
-    typed_upload = bool(
-        kind
-        and (
-            not dt_norm
-            or declared_permit_kind(dt_norm) is not None
-            or dt_norm in {"voa", "evoa", "e-voa"}
-            or re.match(r"^(?:stay[ _-]permit|[a-e][0-9]{1,2}[a-z]?|f[14])(?:$|[ _-])", dt_norm)
+    # Classify the source before looking at the reader kind. The same file
+    # can arrive with a specific title or a neutral title and an OCR caption.
+    if _supporting(source):
+        # Legacy OCR sometimes lists a residence card followed by its
+        # employment authorization. Keep only the family in this shorthand.
+        card = re.fullmatch(r"(e? ?k?itas) (?:imta|rptka)", normalize_permit_title(source))
+        if not neutral or not card:
+            return PermitEvidence(attachment=True)
+        caption = card[1]
+        fields = {}
+    if is_exit_permit(source):
+        return PermitEvidence(exit_permit=True)
+
+    service = _service_code(source, cat)
+    dt_family = _classify(dt)
+    candidate = _reader_text(fields.get("permit_kind")).lower()
+    printed_family = _READER_FAMILY.get(candidate)
+    kind = None
+    if (
+        printed_family
+        and not service
+        and (neutral or permit_upload_bucket(dt) or dt_family == printed_family)
+    ):
+        kind = candidate
+
+    # A text-only code in a specific title keeps its legacy meaning. An
+    # accepted reader can refine that bucket, a mismatched caption cannot.
+    trusted = not service and (neutral or kind is not None or dt_family is not None)
+    token = fields.get("visa_index") if trusted or (neutral and service) else None
+    printed = _reader_text(token).upper()
+    if not trusted:
+        caption = ""
+        fields = {}
+
+    family = _READER_FAMILY[kind] if kind else dt_family
+    if not kind and neutral and not service:
+        family = _classify(caption)
+    index = None
+    if token is not None and not isinstance(token, str):
+        # Invalid printed evidence cannot silently use a different product.
+        pass
+    elif printed:
+        index = (
+            catalogue_index(printed, cat)
+            if cat
+            else _best_candidate(_parse_index_token(_join_index(printed)), cat)
         )
-    )
-    is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES or typed_upload
-    dt_family = _classify(dt_probe)
-    trust_ocr = is_generic or dt_family is not None
-
-    if is_generic:
-        family = _classify(ocr_visa_type) or dt_family
+    elif service:
+        family = FAMILY_BRIDGING if service == "BRIDGING" else FAMILY_KITAP
+        index = (service, None)
     else:
-        family = dt_family
-
-    if trust_ocr:
-        index = _extract_index(ocr_visa_type, cat) or _extract_index(dt_probe, cat)
-    else:
-        index = _extract_index(dt_probe, cat)
-
-    # A generic upload can contain a stay permit, an entry visa or a separate IMK.
-    # Preserve its printed family even when the visa_type is just a catalogue code.
-    if trust_ocr:
-        proven = _classify(kind)
-        if proven:
-            family = proven
-        printed = str(raw_response.get("visa_index") or "").strip().upper()
-        if printed:
-            index = (
-                catalogue_index(printed, cat)
-                if cat
-                else _best_candidate(_parse_index_token(_join_index(printed)), cat)
-            )
-
+        index = _extract_index(caption, cat) or _extract_index(dt, cat)
     if family is None and index is None:
-        return None
+        return PermitEvidence(visa_type=caption, printed_index=printed)
 
     # An index with no family keyword still surfaces as an e-Visa bucket —
     # today's behaviour, kept: most bare-index OCR text ("D12") belongs to
@@ -425,15 +597,13 @@ def resolve_permit_label(
         primary_label = permit_family_label
         permit_stay_index = None
 
-    permit_number = raw_response.get("visa_number")
-    permit_sponsor = raw_response.get("sponsor")
-
-    return PermitLabel(
+    label = PermitLabel(
         permit_family=effective_family,
         permit_code=permit_code,
         permit_label=primary_label,
         permit_family_label=permit_family_label,
         permit_stay_index=permit_stay_index,
-        permit_number=str(permit_number).strip() if permit_number else None,
-        permit_sponsor=str(permit_sponsor).strip() if permit_sponsor else None,
+        permit_number=_reader_text(fields.get("visa_number")) or None,
+        permit_sponsor=_reader_text(fields.get("sponsor")) or None,
     )
+    return PermitEvidence(label, kind, caption, printed)
