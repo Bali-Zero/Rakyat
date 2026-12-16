@@ -29,6 +29,7 @@ _FIELDS = {
     "overwrites": {"incorrect"},
     "integrity": {"recurrence"},
     "contacts": {"repeat", "answered"},
+    "replies": {"late"},
     "workflows": {"production", "passed"},
     "reporting": {"accurate", "approved"},
     "initiative": {"self_initiated", "used", "benefited"},
@@ -257,8 +258,13 @@ def _facts(key: str, before: list[dict[str, Any]], after: list[dict[str, Any]]) 
             "overhead": sum(d["overhead"] for d in after),
             "overlap": sum(d["overlap"] for d in after),
         }
-    if key in {"duplicates", "overwrites", "contacts"}:
-        flag = {"duplicates": "duplicate", "overwrites": "incorrect", "contacts": "repeat"}[key]
+    if key in {"duplicates", "overwrites", "contacts", "replies"}:
+        flag = {
+            "duplicates": "duplicate",
+            "overwrites": "incorrect",
+            "contacts": "repeat",
+            "replies": "late",
+        }[key]
         _check(key != "contacts" or all(d["answered"] for d in before + after))
         return {
             "n": n,

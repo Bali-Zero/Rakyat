@@ -12,7 +12,14 @@ from backend.app.services.hr.impact_rules import RULES
 MONTH = "2027-01"
 LAUNCH = date(2027, 1, 1)
 END = date(2027, 2, 1)
-GOALS = {MONTH: {"usage": (1000, 1200), "contacts": (1000, 800), "completion": (1000, 1100)}}
+GOALS = {
+    MONTH: {
+        "usage": (1000, 1200),
+        "contacts": (1000, 800),
+        "replies": (1000, 800),
+        "completion": (1000, 1100),
+    }
+}
 MEMBER = impact.Viewer("a", "b", False, 7, LAUNCH, GOALS)
 OWNER = impact.Viewer("a", "b", True, 7, LAUNCH, GOALS)
 SOURCE = "SOURCE00001"
@@ -449,6 +456,7 @@ async def test_exact_monthly_cap_and_extra_award(db_tx):
         "integrity": {"incidents": 2, "n": 30, "recurrences": 0},
         "usage": rates,
         "contacts": {**rates, "after": 8},
+        "replies": {**rates, "after": 8},
         "completion": rates,
         "speed": {**rates, "before": 43},
         "workflows": {"n": 3, "passed": 3},
@@ -474,6 +482,7 @@ async def test_exact_monthly_cap_and_extra_award(db_tx):
                 ),
             )
     view = await read(db_tx, OWNER)
+    # The rows add up to 875, more than the ceiling: the total is clamped to 840, signed alike.
     assert view["cap"] == view["amount"] == 840
     assert all(a["amount"] == a["cap"] for a in view["groups"])
     assert view["award"]["amount"] == 2100
