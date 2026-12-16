@@ -91,6 +91,12 @@ class _FakeConnection:
     async def fetchval(self, query: str, *args: Any) -> Any:
         if "active_garuda_order_policy_available" in query:
             return True
+        if "pg_try_advisory_xact_lock" in query:
+            # The PostgreSQL suite covers actual lock contention. Here an
+            # old writer can still race the saved state during a rollout.
+            return True
+        if "SELECT idempotency_key_digest FROM garuda_order_journal" in query:
+            return self._state.orders[args[0]]["provider_key"]
         raise AssertionError(f"Unexpected fetchval SQL: {query}")
 
     async def fetchrow(self, query: str, *args: Any) -> dict[str, Any] | None:
@@ -177,6 +183,8 @@ class _FakeConnection:
             return "INSERT 0 1"
 
         if "INSERT INTO garuda_order_journal" in query:
+            if args[4] == "OP-00":
+                self._state.orders[args[3]]["provider_key"] = args[5]
             return "INSERT 0 1"
 
         if "INSERT INTO garuda_order_outbox" in query:
@@ -327,7 +335,8 @@ async def test_only_the_saved_checkout_returns_its_link(winning_state: str) -> N
             self, *, order_id: str, price_idr: int, idempotency_key: str
         ) -> CheckoutSession:
             self.create_calls.append(order_id)
-            if idempotency_key == loser.hex():
+            assert idempotency_key == loser.hex()
+            if len(self.create_calls) == 1:
                 # Complete the competing request while the first provider call is in flight.
                 saved, replayed = await submit(winner)
                 assert not replayed and saved["order_id"] == order_id

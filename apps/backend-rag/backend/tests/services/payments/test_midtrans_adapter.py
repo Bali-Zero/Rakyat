@@ -572,7 +572,7 @@ async def test_verify_failure_refuses_authoritative_status_signed_code_cannot_ca
 @pytest.mark.parametrize(
     "body",
     [
-        None, [], "not an object", {}, {"token": "t"},
+        b"invalid JSON", None, [], "not an object", {}, {"token": "t"},
         {"token": 1, "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/1"},
         {"token": "", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/"},
         {"token": "a/b", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/a/b"},
@@ -580,7 +580,8 @@ async def test_verify_failure_refuses_authoritative_status_signed_code_cannot_ca
     ],
 )
 async def test_malformed_snap_reply_is_rejected_consistently(body):
-    provider = _provider(lambda _: httpx.Response(201, content=json.dumps(body)))
+    content = body if isinstance(body, bytes) else json.dumps(body)
+    provider = _provider(lambda _: httpx.Response(201, content=content))
     with pytest.raises(WebhookUnparseable, match="redirect"):
         await provider.create_checkout_session(
             order_id="ord_fixture", price_idr=790000, idempotency_key="fixture"

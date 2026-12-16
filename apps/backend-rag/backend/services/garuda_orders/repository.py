@@ -33,8 +33,11 @@ double-create.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -484,20 +487,50 @@ class GarudaOrderRepository:
         if row is None:  # pragma: no cover - defensive, cannot happen post-insert
             raise OrderNotFound(order_id)
 
-        if row["state"] == OrderState.CREATED.value:
-            try:
-                checkout = await self._provider.create_checkout_session(
-                    order_id=order_id,
-                    price_idr=row["price_idr"],
-                    idempotency_key=idempotency_key_sha256.hex(),
-                )
-            except Exception as exc:  # provider transport/HTTP errors
-                logger.warning(
-                    "garuda_orders: checkout session creation failed for %s: %s", order_id, exc
-                )
-                raise PaymentProviderUnavailable(order_id) from exc
+        # OP-00 is durable before any network I/O. Re-read the reservation
+        # and order under one order-scoped lock, including for fresh keys.
+        async with self._checkout_turn(order_id) as conn:
+            outcome = await idempotency.reserve(
+                conn,
+                key_sha256=idempotency_key_sha256,
+                payload_sha256=canonical_payload_sha256,
+            )
+            if outcome.replayed:
+                assert outcome.response_body is not None
+                return {**outcome.response_body, "checkout_url": None}, True
 
-            async with self._pool.acquire() as conn, conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT state, price_idr FROM garuda_orders WHERE order_id = $1", order_id
+            )
+            if row is None or outcome.order_id != order_id:
+                raise OrderNotFound(order_id)
+            final_state = row["state"]
+            checkout_url = None
+            if final_state == OrderState.CREATED.value:
+                self._require_checkout_provider(self._provider)
+                # A lost HTTP reply can leave the provider ahead of us. Even
+                # a new browser key must retry with the original OP-00 key.
+                key = await conn.fetchval(
+                    """
+                    SELECT idempotency_key_digest FROM garuda_order_journal
+                     WHERE aggregate_type='order' AND aggregate_id=$1
+                       AND transition_id='OP-00' AND event_name='order.created'
+                    """,
+                    order_id,
+                )
+                if not key:
+                    raise PaymentProviderUnavailable("checkout identity unavailable")
+                try:
+                    async with asyncio.timeout(10):
+                        checkout = await self._provider.create_checkout_session(
+                            order_id=order_id,
+                            price_idr=row["price_idr"],
+                            idempotency_key=bytes(key).hex(),
+                        )
+                except Exception as exc:
+                    logger.warning("garuda_orders: checkout failed (%s)", type(exc).__name__)
+                    raise PaymentProviderUnavailable(order_id) from exc
+
                 updated = await conn.fetchrow(
                     """
                     UPDATE garuda_orders
@@ -541,38 +574,42 @@ class GarudaOrderRepository:
                         raise OrderNotFound(order_id)
                     checkout_url = None
                     final_state = row["state"]
-        else:
-            # Resume path: `order_id` was bound to a previously-reserved
-            # idempotency key OR to a still-live order found by the
-            # result_id_ref lookup above. Either way it can be in ANY
-            # state by now -- a webhook may have advanced it past
-            # `awaiting_payment` while the original attempt was crashed or
-            # in flight. CORRECTED (gate finding): this used to hardcode
-            # `order_state: "awaiting_payment"` and always return a
-            # checkout_url regardless of the order's REAL state, so a
-            # customer whose order was already `paid` (or refunded/failed/
-            # expired) was told to pay again. Report the real state, and
-            # offer a checkout action ONLY while the order is genuinely
-            # still awaiting payment.
-            final_state = row["state"]
-            # CheckoutFlow goes to the tracker on resume. The provider URL
-            # is a capability available only on the initial checkout.
-            checkout_url = None
 
-        response_body = {
-            "order_id": order_id,
-            "order_state": final_state,
-            "price_idr": row["price_idr"],
-            "checkout_url": checkout_url,
-        }
-        async with self._pool.acquire() as conn:
+            response_body = {
+                "order_id": order_id,
+                "order_state": final_state,
+                "price_idr": row["price_idr"],
+                "checkout_url": checkout_url,
+            }
+            # Commit OP-01, its single notice and the capability-free replay
+            # together. Only the browser that won the CAS receives the URL.
             await idempotency.complete(
                 conn,
                 key_sha256=idempotency_key_sha256,
                 response_status=201,
                 response_body={**response_body, "checkout_url": None},
             )
-        return response_body, False
+            return response_body, False
+
+    @asynccontextmanager
+    async def _checkout_turn(self, order_id: str) -> AsyncIterator[asyncpg.Connection]:
+        """One bounded OP-01 at a time across workers, including under transaction pooling."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + 12
+        while True:
+            async with self._pool.acquire() as conn, conn.transaction():
+                # A transaction-scoped advisory lock releases on cancellation
+                # or rollback. No order row lock spans the provider request.
+                if await conn.fetchval(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))",
+                    f"garuda:checkout:{order_id}",
+                ):
+                    yield conn
+                    return
+            # A competing request never sleeps on a pool connection.
+            if loop.time() >= deadline:
+                raise PaymentProviderUnavailable("checkout is still in progress")
+            await asyncio.sleep(0.1)
 
     async def _active_order_policy_available(self) -> bool:
         async with self._pool.acquire() as conn:

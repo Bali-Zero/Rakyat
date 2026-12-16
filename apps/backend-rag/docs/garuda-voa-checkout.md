@@ -1,7 +1,8 @@
 # Garuda VOA checkout
 
-The shared address `/voa-garuda` redirects to the existing gated journey at
-`/visa/voa`. The result is an eligibility check. Immigration decides the application.
+The gated journey starts at `/visa/voa`. Verify the companion web redirect
+from `/voa-garuda` before sharing that address. The result is an eligibility
+check. Immigration decides the application.
 
 ## Midtrans preparation
 
@@ -36,3 +37,17 @@ quote. A mismatch returns `PRICE_UNRESOLVABLE` so the traveller can check
 again. A new live Snap handoff uses the provider's transaction URL. Browser
 return is never proof of payment. A fresh Midtrans session cannot be resumed
 through the legacy invoice lookup.
+
+## Overlapping requests
+
+The API commits the order, price and browser reservation before contacting
+the provider. A second transaction takes an advisory lock for that order,
+checks the reservation and state again, and gives the provider call ten
+seconds. Competing requests release their connection between checks and
+return a retryable error after twelve seconds of contention. The winning
+transaction saves the checkout session, notice and replay together.
+
+A retry after a transport failure uses the provider key from the original
+order creation event, even if a new tab supplies a different browser key.
+The integration tests use synthetic providers for concurrent requests,
+interruption and cancellation. They do not certify a live payment provider.
