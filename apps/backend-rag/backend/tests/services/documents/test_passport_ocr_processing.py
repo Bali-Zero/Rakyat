@@ -183,6 +183,22 @@ def test_local_receipt_keeps_the_checked_birth_and_expiry_dates():
     assert AppleReceipt.parse({**base, "mrz_line2": line("050630", "350101")}).date_of_birth == (
         "2005-06-30"
     )
+    # The whole date decides the century, not the year alone: later this year is the last century.
+    from datetime import date as real_date
+    from unittest.mock import patch
+
+    class Today(real_date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 16)
+
+    with patch("backend.services.documents.passport_ocr_receipt.date", Today):
+        assert AppleReceipt.parse(
+            {**base, "mrz_line2": line("261231", "350101")}
+        ).date_of_birth == ("1926-12-31")
+        assert AppleReceipt.parse(
+            {**base, "mrz_line2": line("261216", "350101")}
+        ).date_of_birth == ("2026-12-16")
     # A receipt built by hand without dates still produces the earlier payload.
     plain = AppleReceipt(1, 2, "sample-file", "a" * 64, "Sample Holder", "T10000001")
     assert plain.fields() == plain.earlier_fields()

@@ -21,10 +21,16 @@ class ReceiptRejected(ValueError):
 def _mrz_date(value: str, *, born: bool) -> str:
     """A date of a checked MRZ line. A birth date is never in the future; an expiry is 20yy."""
     year, month, day = int(value[:2]), int(value[2:4]), int(value[4:])
-    century = 2000
-    if born and century + year > date.today().year:
-        century = 1900
-    return date(century + year, month, day).isoformat()
+    if not born:
+        return date(2000 + year, month, day).isoformat()
+    for century in (2000, 1900):
+        try:
+            candidate = date(century + year, month, day)
+        except ValueError:
+            continue
+        if candidate <= date.today():
+            return candidate.isoformat()
+    raise ValueError("no such date")
 
 
 @dataclass(frozen=True, repr=False)
