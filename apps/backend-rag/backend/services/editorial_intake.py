@@ -92,6 +92,22 @@ def _read(path: Path) -> dict[str, Any]:
         raise IntakeUnavailable("intake_storage_unreadable") from exc
 
 
+def _staged_paths(root: Path) -> list[Path]:
+    """Do not use glob: it can hide unreadable directories as empty results."""
+    try:
+        paths = [p for p in root.iterdir() if p.suffix == ".json"]
+        archive = root / "archived"
+        if archive.exists():
+            for child in archive.iterdir():
+                if child.is_dir():
+                    paths.extend(p for p in child.iterdir() if p.suffix == ".json")
+                elif child.suffix == ".json":
+                    paths.append(child)
+        return paths
+    except OSError as exc:
+        raise IntakeUnavailable("intake_storage_unreadable") from exc
+
+
 def _receipt(path: Path, data: dict[str, Any]) -> None:
     """Persist intent before calling the canonical writer; tolerate process crashes."""
     temporary: str | None = None
@@ -136,7 +152,7 @@ def import_editorial_draft(
             if not root.is_dir():
                 raise IntakeUnavailable("intake_storage_unavailable")
             # A corrupt/unreadable record is uncertainty, never proof of absence.
-            paths = list(root.glob("*.json")) + list((root / "archived").glob("*/*.json"))
+            paths = _staged_paths(root)
             for path in paths:
                 item = _read(path)
                 source = item.get("source_url") or item.get("url")

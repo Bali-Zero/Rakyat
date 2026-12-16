@@ -134,6 +134,35 @@ class EditorialIntakeTests(unittest.TestCase):
             self.submit()
         self.assertEqual(self.writer.writes, 0)
 
+    def test_unreadable_directory_does_not_mean_empty_queue(self):
+        original = Path.iterdir
+        denied = self.writer.get_staging_dir("news")
+
+        def listing(path):
+            if path == denied:
+                raise PermissionError("cannot enumerate")
+            return original(path)
+
+        with patch.object(Path, "iterdir", listing):
+            with self.assertRaises(intake.IntakeUnavailable):
+                self.submit()
+        self.assertEqual(self.writer.writes, 0)
+
+    def test_unreadable_archive_does_not_mean_no_old_publication(self):
+        original = Path.iterdir
+        denied = self.writer.get_staging_dir("news") / "archived" / "published"
+        denied.mkdir(parents=True)
+
+        def listing(path):
+            if path == denied:
+                raise PermissionError("cannot enumerate archive")
+            return original(path)
+
+        with patch.object(Path, "iterdir", listing):
+            with self.assertRaises(intake.IntakeUnavailable):
+                self.submit()
+        self.assertEqual(self.writer.writes, 0)
+
     def test_completed_receipt_with_missing_article_refuses_recreation(self):
         first = self.submit()
         (self.writer.get_staging_dir("news") / (first["item_id"] + ".json")).unlink()
