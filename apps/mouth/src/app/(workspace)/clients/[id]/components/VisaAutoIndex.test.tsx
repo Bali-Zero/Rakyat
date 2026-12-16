@@ -100,6 +100,36 @@ it("shows the complete stay index alongside its product on both tabs only after 
   expect(screen.queryByText("D122B15")).toBeNull();
 });
 
+it("never displays a practice start date as a document issue date while reading", () => {
+  const props = {
+    clientId: 7,
+    client: { id: 7 } as ClientProfile["client"],
+    activePractices: [
+      {
+        practice_type_code: "visa",
+        status: "in_progress",
+        start_date: "2026-03-19",
+      },
+    ] as ClientProfile["practices"],
+    formatDate: String,
+    formatCurrency: String,
+    day,
+    onRefresh: vi.fn(),
+  };
+  const { rerender } = render(<VisaCard {...props} documents={[]} />);
+  expect(screen.getByText("2026-03-19")).toBeInTheDocument();
+  const reading = {
+    ...permit,
+    issue_date: undefined,
+    permit_reading: true,
+    ocr_status: "pending",
+  };
+  rerender(<VisaCard {...props} documents={[reading]} />);
+  expect(screen.queryByText("2026-03-19")).toBeNull();
+  rerender(<VisaCard {...props} documents={[permit]} />);
+  expect(screen.getByText("2026-11-05")).toBeInTheDocument();
+});
+
 it("uses a review state instead of a generic document type, including for an already dated file", () => {
   const doc = {
     ...permit,

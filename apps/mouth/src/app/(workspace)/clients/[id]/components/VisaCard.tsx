@@ -139,8 +139,8 @@ export function VisaCard({
       p.practice_type_name?.toLowerCase().includes("kitas"),
   );
 
-  // Get visa dates from document metadata or practice
-  const visaStartDate = latestVisa?.issue_date || visaProcess?.start_date;
+  // A practice can start before the document is issued.
+  const visaStartDate = latestVisa?.issue_date;
   const validity =
     latestVisa && !entry ? documentValidity(latestVisa, day) : null;
   const visaExpiryDate = validity?.expiry ?? null;
