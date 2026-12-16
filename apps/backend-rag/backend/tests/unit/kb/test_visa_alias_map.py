@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import logging
 import re
 import sys
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -159,10 +162,10 @@ def test_the_alias_script_takes_the_map_from_the_module_and_writes_no_map_of_its
     assert '"E32A"' not in source  # the spouse names must not come back (test_stay_points_fixer)
 
 
-def _alias_script_functions() -> dict:
+def _alias_script_functions(*more: str) -> dict:
     """The helpers of add_visa_aliases.py, taken out of its source (the module opens .env at import)."""
     tree = ast.parse(ADD_PATH.read_text(encoding="utf-8"))
-    wanted = {"_extract_text", "_is_already_enriched", "_build_alias_text"}
+    wanted = {"_extract_text", "_is_already_enriched", "_build_alias_text", *more}
     funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in wanted]
     vm = _load(MAP_PATH, "_alias_map_for_the_script")
     ns: dict = {
@@ -170,7 +173,9 @@ def _alias_script_functions() -> dict:
         "FOOTER_LABEL": vm.FOOTER_LABEL,
         "ALIAS_SUFFIX_PREFIX": vm.ALIAS_SUFFIX_PREFIX,
     }
-    exec(compile(ast.Module(body=funcs, type_ignores=[]), "add_visa_aliases", "exec"), ns)  # noqa: S102
+    future = ast.ImportFrom(module="__future__", names=[ast.alias("annotations")], level=0)
+    tree = ast.fix_missing_locations(ast.Module(body=[future, *funcs], type_ignores=[]))
+    exec(compile(tree, "add_visa_aliases", "exec"), ns)  # noqa: S102
     return ns
 
 
@@ -180,6 +185,63 @@ def test_the_alias_script_skips_a_point_that_has_a_footer_but_no_aliases_field()
     assert ns["_is_already_enriched"]({"text": "x", "aliases": "a"})
     assert ns["_is_already_enriched"]({"content": "x\n\nAlternative names: a, b"})
     assert not ns["_is_already_enriched"]({"text": "x\n\nplain"})
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_a_run_of_the_alias_script_writes_only_the_cards_without_the_line_and_a_dry_run_none(
+    vm, dry_run
+):
+    ns = _alias_script_functions("process_and_upsert", "_extract_code", "_embed_batch")
+    ns |= {
+        "VISA_ALIAS_MAP": vm.VISA_ALIAS_MAP,
+        "BATCH_SIZE": 2,
+        "COLLECTION_NAME": "visa_oracle",
+        "EMBEDDING_MODEL": "m",
+        "logger": logging.getLogger("alias-run"),
+        "time": time,
+        "PointStruct": SimpleNamespace,
+        "SparseVector": SimpleNamespace,
+    }
+
+    def card(n, code, text, **more):
+        return SimpleNamespace(
+            id=n, payload={"text": text, "metadata": {"code": code}, **more}, vector={}
+        )
+
+    names = vm.VISA_ALIAS_MAP
+    cards = [
+        card(1, "E33G", "# E33G\n\n" + vm.footer_line(names["E33G"])),  # the line of the map
+        card(2, "E33", "# E33\n\nAlternative names: an older line\n\n## More\n"),
+        card(3, "E23", "# E23", aliases="working KITAS"),
+        card(4, "E33E", "# E33E"),
+        card(5, "B1", "# B1"),
+        card(6, "C1", ""),  # no text: nothing to write on
+        card(7, "ZZ9", "# not a code of the map"),
+        card(8, "E33F", "# E33F"),
+    ]
+    before, written, embedded = [dict(c.payload) for c in cards], [], []
+
+    def create(model, input):
+        embedded.extend(input)
+        return SimpleNamespace(
+            data=[SimpleNamespace(index=i, embedding=[0.0]) for i in range(len(input))]
+        )
+
+    stats = ns["process_and_upsert"](
+        SimpleNamespace(upsert=lambda collection_name, points, **k: written.extend(points)),
+        SimpleNamespace(embeddings=SimpleNamespace(create=create)),
+        SimpleNamespace(generate_sparse_vector=lambda text: {"indices": [1], "values": [1.0]}),
+        cards,
+        dry_run,
+    )
+    assert [c.payload for c in cards] == before
+    assert (stats["matched"], stats["already_enriched"], stats["skipped_no_text"]) == (7, 3, 1)
+    if dry_run:
+        assert written == [] and embedded == []
+        return
+    assert [p.id for p in written] == [4, 5, 8]
+    for p, code in zip(written, ("E33E", "B1", "E33F"), strict=True):
+        assert p.payload["text"] == f"# {code}\n\n" + vm.footer_line(names[code])
 
 
 def test_what_the_alias_script_appends_is_the_one_line_of_the_map(vm):

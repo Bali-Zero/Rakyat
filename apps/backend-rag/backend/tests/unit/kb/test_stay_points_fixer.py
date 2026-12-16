@@ -410,6 +410,72 @@ def test_missing_credentials_refuse_without_a_request(fx, capsys):
     fake = FakeQdrant()
     assert fx.main([], client_factory=lambda u, k: pytest.fail("no client"), env={}) == 2
     assert fake.log == []
+    err = capsys.readouterr().err
+    assert "QDRANT_URL and QDRANT_API_KEY missing or not usable" in err
+    env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET + " x"}
+    assert fx.main([], client_factory=lambda u, k: pytest.fail("no client"), env=env) == 2
+    err = capsys.readouterr().err
+    assert "REFUSED: QDRANT_API_KEY missing or not usable" in err and SECRET not in err
+
+
+def test_the_dry_run_takes_its_two_keys_from_the_file_and_asks_for_no_other(
+    fx, capsys, monkeypatch, tmp_path
+):
+    """Nobody loads a key by hand; the OpenAI key, which the enrichment script needs, is not even looked up."""
+    canary = "other-" + "c" * 20
+    path = tmp_path / ".env"
+    path.write_text(f"OPENAI_API_KEY={canary}\nQDRANT_URL={URL}\nQDRANT_API_KEY='{SECRET}'\n")
+    for name in ("QDRANT_URL", "QDRANT_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(fx._KEYS, "DEFAULT_ENV_PATH", path)
+    asked, opened, real = [], [], open
+    real_load = fx._KEYS.load_keys
+    monkeypatch.setattr(
+        fx._KEYS, "load_keys", lambda names, **k: (asked.extend(names), real_load(names, **k))[1]
+    )
+    monkeypatch.setattr(
+        "builtins.open", lambda f, *a, **k: (opened.append(str(f)), real(f, *a, **k))[1]
+    )
+    fake, given = FakeQdrant(), []
+
+    def factory(u, k):
+        given.append((u, k))
+        return httpx.Client(
+            base_url=u, headers={"api-key": k}, transport=httpx.MockTransport(fake.handler)
+        )
+
+    assert fx.main([], client_factory=factory) == 0
+    out = "".join(capsys.readouterr())
+    assert given == [(URL, SECRET)] and asked == ["QDRANT_URL", "QDRANT_API_KEY"]
+    assert [p for p in opened if p.endswith(".env")] == [str(path)]
+    assert "planned (dry-run)" in out and fake.writes() == []
+    assert SECRET not in out and canary not in out
+
+
+@pytest.mark.parametrize("where", ["read", "write", "verify", "restore"])
+def test_an_error_that_quotes_the_key_is_printed_without_it(fx, capsys, tmp_path, where):
+    fake, bk = FakeQdrant(), tmp_path / "bk.json"
+    argv = ["--backup", str(bk), "--apply"]
+    if where == "restore":
+        assert _run(fx, FakeQdrant(), ["--backup", str(bk)], capsys)[0] == 0
+        argv = ["--restore", str(bk), "--apply"]
+    plain = fake.handler
+
+    def handler(request):
+        writing = request.url.path.endswith("/payload")
+        if (
+            where == "read"
+            or (where in ("write", "restore") and writing)
+            or (where == "verify" and fake.writes() and not writing)
+        ):
+            raise httpx.ConnectError(f"no answer to a request with {request.headers['api-key']}")
+        return plain(request)
+
+    fake.handler = handler
+    code, out, err = _run(fx, fake, argv, capsys)
+    assert code == {"read": 3, "write": 5, "verify": 4, "restore": 5}[where]
+    assert "ConnectError: no answer to a request with <QDRANT_API_KEY>" in err
+    assert SECRET not in out + err and "Traceback" not in err
 
 
 @pytest.mark.parametrize(
