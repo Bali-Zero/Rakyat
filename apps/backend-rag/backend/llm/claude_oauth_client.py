@@ -556,6 +556,13 @@ def _recorded_class(last_error: str) -> str:
     return "unknown"
 
 
+def failure_class(exc: BaseException) -> str:
+    """What may be written of a failed call: a word of the closed list, never a part of its text."""
+    if isinstance(exc, ClaudeOAuthNotAvailable):
+        return "not_available"
+    return _recorded_class(str(exc)) if isinstance(exc, ClaudeOAuthError) else "unknown"
+
+
 # ---------------------------------------------------------------------------
 # Seat cooldown — measured 2026-07-25, not theorised
 # ---------------------------------------------------------------------------
@@ -1649,7 +1656,7 @@ async def _record_claude_oauth_call(
             cache_hit_tokens=cache_hit_tokens,
         )
     except Exception as exc:
-        logger.warning("llm_cost recorder failed for %s: %s", LEDGER_PROVIDER, exc)
+        logger.warning("llm_cost recorder failed for %s: %s", LEDGER_PROVIDER, type(exc).__name__)
 
 
 def complete(

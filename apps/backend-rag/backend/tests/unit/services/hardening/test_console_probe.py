@@ -1,4 +1,7 @@
-"""The hourly Console probe: when it calls, when it stays silent, and what it never writes."""
+"""The hourly Console probe: one turn, the loop around it, and what is never written.
+
+Whether a turn is due is decided by SQL: that is proved on a real Postgres, in tests/db/test_console_probe_turns_pg.py.
+"""
 
 from __future__ import annotations
 
@@ -10,24 +13,28 @@ import pytest
 from backend.llm import claude_oauth_client as client
 from backend.services.hardening import console_probe as cp
 from backend.services.hardening import llm_credit_sentinel as sentinel
-from backend.services.misc import autonomous_scheduler as scheduler
 
 PRIVATE_TEXT = "cannot reach host=db user=u with s3cr3t-value"
 
 
 class Pool:
-    def __init__(self, answered=False, tried=False, spent=0.0, error=None):
-        self.row, self.error, self.asked = (
-            {"answered": answered, "tried": tried, "spent": spent},
-            error,
-            [],
-        )
+    """A database that gives the next turn of the list, or fails as the list says."""
 
-    async def fetchrow(self, sql, *args):
+    def __init__(self, *turns, write_error=None):
+        self.turns, self.write_error = list(turns), write_error
+        self.asked, self.written = [], []
+
+    async def fetchval(self, sql, *args):
         self.asked.append((sql, args))
-        if self.error:
-            raise self.error
-        return self.row
+        turn = self.turns.pop(0) if self.turns else None
+        if isinstance(turn, Exception):
+            raise turn
+        return turn
+
+    async def execute(self, sql, *args):
+        if self.write_error:
+            raise self.write_error
+        self.written.append((sql, args))
 
 
 @pytest.fixture
@@ -44,50 +51,75 @@ def calls(monkeypatch):
     return made
 
 
-async def test_a_silent_hour_makes_one_small_call_in_the_listed_lane(calls):
-    pool = Pool()
-    assert await cp.run_once(pool) == "answered"
+def _fails(monkeypatch, error):
+    async def broken(*_a, **_k):
+        raise error
+
+    monkeypatch.setattr(client, "complete_async", broken)
+
+
+async def test_a_turn_makes_one_small_call_in_the_listed_lane_and_writes_it(calls):
+    pool = Pool(497612)
+    assert await cp.run_turn(pool) == "answered"
     assert [(c["endpoint"], c["max_output_tokens"]) for c in calls] == [
         ("hardening.credit_sentinel", 16)
     ]
-    assert pool.asked[0][1] == ("hardening.credit_sentinel",)
+    assert pool.asked == [(cp.CLAIM_SQL, ("hardening.credit_sentinel", 0.14))]
+    assert pool.written == [(cp.OUTCOME_SQL, (497612, "answered"))]
+
+
+@pytest.mark.parametrize("turn", [None, OSError(PRIVATE_TEXT)])
+async def test_without_a_turn_there_is_no_call(calls, caplog, turn):
+    pool = Pool(turn)
+    with caplog.at_level(logging.DEBUG):
+        assert await cp.run_turn(pool) is None
+    assert calls == [] and pool.written == [] and "s3cr3t" not in caplog.text
+
+
+async def test_a_database_that_never_answers_costs_one_turn_and_no_call(monkeypatch, calls):
+    class Stuck(Pool):
+        async def fetchval(self, *_a):
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(cp, "DB_WAIT_SECONDS", 0.01)
+    assert await asyncio.wait_for(cp.run_turn(Stuck()), 30) is None
+    assert calls == []
 
 
 @pytest.mark.parametrize(
-    ("pool", "reason"),
+    ("error", "outcome"),
     [
-        (Pool(answered=True), "answered_this_hour"),
-        (Pool(tried=True), "tried_this_hour"),
-        (Pool(spent=0.14), "monthly_limit"),
-        (Pool(error=OSError(PRIVATE_TEXT)), "table_unreadable"),
-        (None, "no_table"),
+        (
+            client.ClaudeOAuthError("failed. Last error class: console_3: cli_exit_1"),
+            "cli_exit_1",
+        ),
+        (client.ClaudeOAuthError(f"failed. Last error class: {PRIVATE_TEXT}"), "unknown"),
+        (client.ClaudeOAuthNotAvailable(f"no Console seat {PRIVATE_TEXT}"), "not_available"),
+        (RuntimeError(PRIVATE_TEXT), "unknown"),
     ],
 )
-async def test_it_spends_nothing_when_there_is_no_need_or_no_count(calls, caplog, pool, reason):
+async def test_a_failure_is_written_as_a_class_and_never_as_a_text(
+    monkeypatch, caplog, error, outcome
+):
+    """Also the failure before any seat, which leaves no row in the ledger of costs."""
+    _fails(monkeypatch, error)
+    pool = Pool(7)
     with caplog.at_level(logging.DEBUG):
-        assert await cp.run_once(pool) == reason
-    assert calls == [] and "s3cr3t" not in caplog.text
+        assert await cp.run_turn(pool) == outcome
+    assert pool.written == [(cp.OUTCOME_SQL, (7, outcome))]
+    assert f"no seat answered ({outcome})" in caplog.text and "s3cr3t" not in caplog.text
 
 
-async def test_just_under_the_limit_it_still_calls(calls):
-    assert await cp.run_once(Pool(spent=0.1399)) == "answered"
-
-
-def test_a_probe_an_hour_for_a_month_stays_under_the_approved_limit():
-    measured = 0.000178  # the dearest of the 29 probes of the thirty days before 2026-12-16
-    shortest_gap = min(cp.LOCK_SECONDS, 50 * 60)
-    assert cp.STOP_AT_USD + measured < 0.15
-    assert 31 * 86400 / shortest_gap * measured < 0.16 and cp.TICK_SECONDS < shortest_gap
-
-
-async def test_a_failure_is_named_by_its_type_and_never_by_its_text(monkeypatch, caplog):
-    async def broken(*_a, **_k):
-        raise RuntimeError(PRIVATE_TEXT)
-
-    monkeypatch.setattr(client, "complete_async", broken)
+async def test_an_outcome_that_cannot_be_written_is_said_without_its_text(calls, caplog):
     with caplog.at_level(logging.DEBUG):
-        assert await cp.run_once(Pool()) == "RuntimeError"
-    assert "RuntimeError" in caplog.text and "s3cr3t" not in caplog.text
+        assert await cp.run_turn(Pool(7, write_error=OSError(PRIVATE_TEXT))) == "answered"
+    assert "outcome not written (OSError)" in caplog.text and "s3cr3t" not in caplog.text
+
+
+def test_a_call_every_hour_stays_under_the_approved_limit():
+    dearest = 0.000178  # of the 29 probes of the thirty days before 2026-12-16
+    assert (31 * 24 + 1) * dearest < cp.STOP_AT_USD < 0.15 - dearest
+    assert cp.TICK_SECONDS < 3600
 
 
 @pytest.mark.parametrize("value", ["false", "0", "no", "off", " False "])
@@ -96,68 +128,77 @@ async def test_the_switch_turns_it_off(monkeypatch, value):
     assert cp.start_console_probe_task(Pool()) is None
 
 
-async def _turns(monkeypatch, pool, lock, turns):
-    """Run the loop for some turns: every sleep returns at once, the last one stops it."""
+async def test_without_a_database_it_does_not_start(monkeypatch):
+    monkeypatch.delenv("CONSOLE_PROBE_ENABLED", raising=False)
+    assert cp.start_console_probe_task(None) is None
+
+
+async def test_the_loop_looks_every_ten_minutes_and_outlives_a_broken_turn(
+    monkeypatch, calls, caplog
+):
     slept: list[float] = []
 
     async def sleep(seconds):
         slept.append(seconds)
-        if len(slept) > turns:
+        if len(slept) > 4:
             raise asyncio.CancelledError
 
-    monkeypatch.setattr(scheduler, "_acquire_task_lock", lock)
+    real_turn, seen = cp.run_turn, []
+
+    async def turn(pool):
+        seen.append(pool)
+        if len(seen) == 2:
+            raise ImportError(PRIVATE_TEXT)
+        return await real_turn(pool)
+
     monkeypatch.setattr(cp.asyncio, "sleep", sleep)
+    monkeypatch.setattr(cp, "run_turn", turn)
     monkeypatch.delenv("CONSOLE_PROBE_ENABLED", raising=False)
-    task = cp.start_console_probe_task(pool)
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    return slept
-
-
-async def test_the_loop_calls_when_it_holds_the_lock_and_looks_every_ten_minutes(
-    monkeypatch, calls
-):
-    asked = []
-
-    async def lock(name, ttl):
-        asked.append((name, ttl))
-        return len(asked) == 1
-
-    assert await _turns(monkeypatch, Pool(), lock, 3) == [60, 600, 600, 600]
-    assert len(calls) == 1 and asked == [("console_probe", 3300)] * 3
-
-
-async def test_an_answered_hour_does_not_take_the_lock(monkeypatch, calls):
-    """Taken for nothing, the lock would silence the probe that the next hour needs."""
-    taken = []
-
-    async def lock(*args):
-        taken.append(args)
-        return True
-
-    await _turns(monkeypatch, Pool(answered=True), lock, 2)
-    assert calls == [] and taken == []
-
-
-async def test_the_loop_survives_a_broken_turn(monkeypatch, calls, caplog):
-    async def lock(*_a):
-        raise OSError(PRIVATE_TEXT)
-
     with caplog.at_level(logging.DEBUG):
-        assert len(await _turns(monkeypatch, Pool(), lock, 3)) == 4
-    assert calls == [] and "OSError" in caplog.text and "s3cr3t" not in caplog.text
+        task = cp.start_console_probe_task(Pool(1, OSError("x"), None))
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert slept == [60, 600, 600, 600, 600] and len(seen) == 4 and len(calls) == 1
+    assert "turn failed (ImportError)" in caplog.text and "s3cr3t" not in caplog.text
 
 
-def test_the_always_on_process_starts_it_and_the_command_uses_the_same_probe():
+async def test_the_stop_ends_a_turn_in_flight(monkeypatch):
+    reached = asyncio.Event()
+
+    async def hangs(*_a, **_k):
+        reached.set()
+        await asyncio.Event().wait()
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(client, "complete_async", hangs)
+    monkeypatch.setattr(cp.asyncio, "sleep", no_sleep)
+    monkeypatch.delenv("CONSOLE_PROBE_ENABLED", raising=False)
+    task = cp.start_console_probe_task(Pool(1))
+    await asyncio.wait_for(reached.wait(), 30)
+    # asyncio.wait, not wait_for: a timeout of wait_for would cancel the loop and hide a stop that does not stop
+    _, still_waiting = await asyncio.wait(
+        [asyncio.create_task(cp.stop_console_probe_task(task))], timeout=10
+    )
+    assert not still_waiting and task.cancelled()
+    await cp.stop_console_probe_task(None)
+
+
+def test_the_always_on_process_starts_it_and_stops_it_before_the_pool():
     import inspect
 
+    from backend.app import main_api
     from backend.app.setup import service_initializer as setup
     from backend.services.hardening import llm_credit_sentinel_cli as cli
 
     light = inspect.getsource(setup.initialize_services_light)
-    assert "start_console_probe_task(db_pool)" in light
+    assert "app.state.console_probe_task = start_console_probe_task(db_pool)" in light
     assert light.index('"DISABLE_BACKGROUND_WORKERS"') < light.index("start_console_probe_task")
     assert "console_probe" not in inspect.getsource(setup.initialize_services)
+    end = inspect.getsource(main_api)
+    stop = 'await stop_console_probe_task(getattr(app.state, "console_probe_task", None))'
+    assert end.index(stop) < end.index("await db_pool.close()")
     assert cli._probe is cp.probe
 
 
@@ -191,9 +232,11 @@ async def test_the_sentinel_writes_the_class_and_never_the_text(caplog):
     ("tail", "seen"),
     [
         ("console_3: cli_exit_1", "ClaudeOAuthError: cli_exit_1"),
-        ("console_1: rate limited", "ClaudeOAuthError: rate limited"),
+        ("console_1: rate limited", "ClaudeOAuthError: rate_limited"),
         ("global_deadline", "ClaudeOAuthError: global_deadline"),
-        (f"console_1: {PRIVATE_TEXT}", "ClaudeOAuthError"),
+        (f"console_1: {PRIVATE_TEXT}", "ClaudeOAuthError: unknown"),
+        ("john smith", "ClaudeOAuthError: unknown"),
+        ("console_1: sk_live_secret", "ClaudeOAuthError: unknown"),
     ],
 )
 def test_only_a_class_is_taken_from_the_sentence_of_the_client(tail, seen):

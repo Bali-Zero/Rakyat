@@ -2,21 +2,26 @@
 
 Born 2026-12-16: every Console seat of the server was failing and nothing said so. The credit sentinel ran from a
 scheduled job outside the backend, one to three times a day, and the alarm that reads `llm_cost_events` sees only the
-calls that somebody makes. This loop makes one call an hour in the sentinel's own lane, `hardening.credit_sentinel`. The
-client writes its outcome in `llm_cost_events`, as for every call, and the alarm reads it there. The loop itself alerts
-nobody and messages nobody.
+calls that somebody makes. This loop makes one call an hour in the sentinel's own lane, `hardening.credit_sentinel`.
+The client writes its outcome in `llm_cost_events`, as for every call, and this loop writes it in
+`console_probe_turns`. It alerts nobody and messages nobody.
 
-It costs next to nothing, and the limit is in the code. It stays silent when a Console call was answered in the last
-hour, when it already tried in the last fifty minutes, when the lane has spent `STOP_AT_USD` in thirty days, and when the
-table cannot be read. One probe cost 0.000178 USD in the thirty days before 2026-12-16, so one an hour is about 0.13 a
-month.
+The spending limit is the table, not this process. An hour is taken by one INSERT on a primary key, so it holds one
+call at most, however many processes run or restart: 745 calls in 31 days, at 0.000178 USD each (the dearest of the
+thirty days before 2026-12-16), are 0.133 USD. The hour is not taken when a Console call was answered in the last
+sixty minutes, or when the ledger says that the lane has spent `STOP_AT_USD` in 31 days. What cannot be taken is not
+spent: with the database down there is no call.
 
-Kill switch: CONSOLE_PROBE_ENABLED=false.
+It asks the same seats as the clients, on purpose: it must find what a client would find. A seat that answers with a
+quota or a login failure rests for fifteen minutes in this process, as after a client's call.
+
+Kill switch, read at the start: CONSOLE_PROBE_ENABLED=false.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 from typing import Any
@@ -24,18 +29,22 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 LANE = "hardening.credit_sentinel"
-TICK_SECONDS = 600  # how often a worker looks; the lock and the table decide whether it calls
-LOCK_SECONDS = 3300
-STOP_AT_USD = 0.14  # thirty days of this lane: the approved limit is 0.15
+TICK_SECONDS = 600  # how often a process looks; the table decides who calls
+DB_WAIT_SECONDS = 15.0
+STOP_AT_USD = 0.14  # the approved limit is 0.15 a month
 
-_DUE_SQL = """
-SELECT coalesce(bool_or(success AND ts_utc > now() - interval '1 hour'), false) AS answered,
-       coalesce(bool_or(endpoint = $1 AND ts_utc > now() - interval '50 minutes'), false) AS tried,
-       coalesce(sum(cost_usd) FILTER (WHERE endpoint = $1), 0)::float8 AS spent
-  FROM llm_cost_events
- WHERE provider = 'claude_console'
-   AND ts_utc > now() - interval '30 days'
+CLAIM_SQL = """
+INSERT INTO console_probe_turns (turn)
+SELECT floor(extract(epoch FROM now()) / 3600)::bigint
+ WHERE NOT EXISTS (
+         SELECT 1 FROM llm_cost_events
+          WHERE provider = 'claude_console' AND success AND ts_utc > now() - interval '1 hour')
+   AND (SELECT coalesce(sum(cost_usd), 0)::float8 FROM llm_cost_events
+         WHERE endpoint = $1 AND ts_utc > now() - interval '31 days') < $2::float8
+ON CONFLICT (turn) DO NOTHING
+RETURNING turn
 """
+OUTCOME_SQL = "UPDATE console_probe_turns SET outcome = $2 WHERE turn = $1"
 
 
 async def probe() -> str:
@@ -52,64 +61,58 @@ async def probe() -> str:
     return (resp.text or "")[:120]
 
 
-async def why_not_now(db_pool: Any) -> str | None:
-    """The reason to stay silent in this hour, or None when a probe is due."""
-    if db_pool is None:
-        return "no_table"
-    row = await db_pool.fetchrow(_DUE_SQL, LANE)
-    if row["answered"]:
-        return "answered_this_hour"
-    if row["tried"]:
-        return "tried_this_hour"
-    if row["spent"] >= STOP_AT_USD:
-        logger.warning("[console-probe] the lane reached its monthly limit, no probe")
-        return "monthly_limit"
-    return None
+async def run_turn(db_pool: Any) -> str | None:
+    """One look: None when no call is due or it cannot be claimed, else what the call found.
 
+    Never raises, and never logs or writes the text of a failure.
+    """
+    from backend.llm.claude_oauth_client import failure_class
 
-async def run_once(db_pool: Any) -> str:
-    """One turn: the reason for silence, "answered", or the type of the failure. Never raises, never logs a text."""
     try:
-        reason = await why_not_now(db_pool)
-    except Exception as exc:  # what cannot be counted is not spent
-        logger.warning("[console-probe] cost table not readable (%s), no probe", type(exc).__name__)
-        return "table_unreadable"
-    if reason:
-        return reason
+        turn = await asyncio.wait_for(
+            db_pool.fetchval(CLAIM_SQL, LANE, STOP_AT_USD), DB_WAIT_SECONDS
+        )
+    except Exception as exc:
+        logger.warning("[console-probe] no turn taken (%s), no call", type(exc).__name__)
+        return None
+    if turn is None:
+        return None
     try:
         await probe()
-    except Exception as exc:  # the client has written the failure and its class
-        logger.warning("[console-probe] no seat answered (%s)", type(exc).__name__)
-        return type(exc).__name__
-    logger.info("[console-probe] answered")
-    return "answered"
+        outcome = "answered"
+        logger.info("[console-probe] answered")
+    except Exception as exc:
+        outcome = failure_class(exc)
+        logger.warning("[console-probe] no seat answered (%s)", outcome)
+    try:
+        await asyncio.wait_for(db_pool.execute(OUTCOME_SQL, turn, outcome), DB_WAIT_SECONDS)
+    except Exception as exc:
+        logger.warning("[console-probe] outcome not written (%s)", type(exc).__name__)
+    return outcome
 
 
 async def _loop(db_pool: Any) -> None:
-    from backend.services.misc.autonomous_scheduler import _acquire_task_lock
-
     await asyncio.sleep(60)  # let the app finish booting
     while True:
         try:
-            if await why_not_now(db_pool) is None and await _acquire_task_lock(
-                "console_probe", LOCK_SECONDS
-            ):
-                await run_once(db_pool)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # the loop must survive anything
+            await run_turn(db_pool)
+        except Exception as exc:  # an import that fails must not end the loop
             logger.warning("[console-probe] turn failed (%s)", type(exc).__name__)
         await asyncio.sleep(TICK_SECONDS)
 
 
-def start_console_probe_task(db_pool: Any = None) -> asyncio.Task | None:
-    """Start the loop on the running event loop, unless it is switched off."""
-    if os.environ.get("CONSOLE_PROBE_ENABLED", "true").strip().lower() in {
-        "false",
-        "0",
-        "no",
-        "off",
-    }:
-        logger.info("[console-probe] disabled via CONSOLE_PROBE_ENABLED")
+def start_console_probe_task(db_pool: Any) -> asyncio.Task | None:
+    """Start the loop on the running event loop, unless it is switched off or there is no database."""
+    switch = os.environ.get("CONSOLE_PROBE_ENABLED", "true").strip().lower()
+    if db_pool is None or switch in {"false", "0", "no", "off"}:
+        logger.info("[console-probe] not started")
         return None
     return asyncio.get_running_loop().create_task(_loop(db_pool), name="console_probe")
+
+
+async def stop_console_probe_task(task: asyncio.Task | None) -> None:
+    """End the loop before the pool closes: a turn in flight would hold a connection."""
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await task

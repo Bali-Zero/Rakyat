@@ -1356,6 +1356,10 @@ async def lifespan_light(app: FastAPI):
         except (asyncio.CancelledError, Exception):
             pass
 
+    from backend.services.hardening.console_probe import stop_console_probe_task
+
+    await stop_console_probe_task(getattr(app.state, "console_probe_task", None))
+
     db_pool = getattr(app.state, "db_pool", None)
     if db_pool:
         await db_pool.close()

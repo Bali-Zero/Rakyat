@@ -76,21 +76,16 @@ class CreditVerdict:
         return self.state is CreditState.DEPLETED
 
 
-_LAST_CLASS_RE = re.compile(
-    r"last error class: (?:console_\d+: )?([a-z]+(?:[ _][a-z]+){0,3}(?:_-?\d{1,3})?)\Z",
-    re.IGNORECASE,
-)
-
-
 def safe_detail(exc: BaseException) -> str:
     """What a log, a table or the scheduled job may read of a failure: its type and its class, never its text.
 
-    The text of an unknown exception can quote a connection string or a command line. Only the client's own sentence
-    has a class at its end, and the client builds it from a closed list.
+    The text of an unknown exception can quote a connection string or a command line. The client's own failures
+    have a class, and it comes from the client's closed list.
     """
+    from backend.llm.claude_oauth_client import ClaudeOAuthError, failure_class
+
     name = type(exc).__name__
-    found = _LAST_CLASS_RE.search(str(exc)) if name == "ClaudeOAuthError" else None
-    return f"{name}: {found.group(1)}" if found else name
+    return f"{name}: {failure_class(exc)}" if isinstance(exc, ClaudeOAuthError) else name
 
 
 def classify_probe_error(exc: BaseException) -> CreditVerdict:
