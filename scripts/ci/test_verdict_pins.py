@@ -11,7 +11,8 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
 
-# Every workflow is in a verdict, left out of it, or does not start for a pull request (its own triggers say so).
+# Every workflow is in a verdict, left out of it, or does not start for a pull request (its own triggers say so: off_prs).
+# IndexNow does start for one: the Vercel preview of a pull request is a deployment, and its job shows on that head, skipped.
 JUDGED = {"tests.yml", "perimeter-check.yml", "detect-secrets.yml"}
 OMITTED = {
     "actionlint.yml",
@@ -100,11 +101,28 @@ def docs():
     return {p.name: yaml.safe_load(p.read_text()) for p in workflow_files()}
 
 
+def off_prs(on):
+    """Nothing that a pull request does can start it: not its pushes, not its preview deployment, not another workflow."""
+    on = {on: None} if isinstance(on, str) else dict.fromkeys(on) if isinstance(on, list) else on
+    return set(on) <= {"push", "schedule", "workflow_dispatch"} and ("push" not in on or (on["push"] or {}).get("branches") == ["main"])
+
+
+@pytest.mark.parametrize("on", [{"push": {"branches": ["main"]}}, "schedule", ["workflow_dispatch", "schedule"]])
+def test_a_workflow_of_main_is_off_pull_requests(on):
+    assert off_prs(on)
+
+
+@pytest.mark.parametrize("on", ["pull_request", ["push"], {"push": None}, {"push": {"branches": ["**"]}}, "workflow_call",
+                                {"schedule": [], "merge_group": None}, {"deployment_status": None}])
+def test_a_workflow_that_a_pull_request_can_start_is_not(on):
+    assert not off_prs(on)
+
+
 def test_every_workflow_is_decided(docs, tmp_path):
     assert undecided(docs) == []
     assert set(docs) - {"editorial-verdict.yml"} == JUDGED | OMITTED | NOT_FOR_A_PR
     for name in NOT_FOR_A_PR:
-        assert not set(docs[name].get("on", docs[name].get(True))) & {"pull_request", "pull_request_target", "merge_group"}, name
+        assert off_prs(docs[name].get("on", docs[name].get(True))), name
     for name in ("a.yml", "b.yaml", "c.md"):
         (tmp_path / name).write_text("on: pull_request\n")
     assert [p.name for p in workflow_files(tmp_path)] == ["a.yml", "b.yaml"]
@@ -148,6 +166,8 @@ CHANGES = {
     "a softer check in the verdict itself": (
         "editorial-verdict.yml perimeter", lambda d: d["editorial-verdict.yml"]["jobs"]["perimeter"].update({"continue-on-error": True})
     ),
+    "a job taken away": ("security.yml bandit", lambda d: d["security.yml"]["jobs"].pop("bandit")),
+    "a workflow taken away": ("actionlint.yml", lambda d: d.pop("actionlint.yml")),
     "a workflow on every push": ("image.yaml", lambda d: d.update({"image.yaml": {True: "push", "jobs": {"image": IMAGE_JOB}}})),
 }
 
