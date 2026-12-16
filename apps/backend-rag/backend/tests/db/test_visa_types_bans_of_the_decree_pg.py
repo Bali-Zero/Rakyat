@@ -122,9 +122,9 @@ async def test_one_edited_field_keeps_the_whole_row_both_ways(seeded, code, colu
 @pytest.mark.asyncio
 async def test_a_missing_row_and_an_empty_table_pass(seeded):
     conn, notices = seeded
-    await conn.execute("DELETE FROM visa_types WHERE code = 'E33F'")
+    await conn.execute("DELETE FROM visa_types WHERE code = 'E33G'")
     await conn.execute(FORWARD_TEXT)
-    assert _said(notices, "forward", 57) and _skipped(notices) == ["E33F"]
+    assert _said(notices, "forward", 57) and _skipped(notices) == ["E33G"]
     await conn.execute("DELETE FROM visa_types")
     notices.clear()
     await conn.execute(FORWARD_TEXT)

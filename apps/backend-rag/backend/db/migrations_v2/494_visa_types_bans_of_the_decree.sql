@@ -66,7 +66,7 @@ BEGIN
     -- restrictions: decree: "Melakukan pengawasan kegiatan produksi terhadap produsen/penjual (rapat, presentasi, paparan, melihat,
     -- atau sejenisnya terhadap produsen/ penjual) secara terus menerus"; decree: "Mengoperasikan, memperbaiki, atau memasang mesin".
     UPDATE visa_types SET
-        restrictions = ARRAY['Maritime crew only', 'Must have seafarer documentation', 'Dilarang melakukan pengawasan kegiatan produksi terhadap produsen/penjual (rapat, presentasi, paparan, melihat, atau sejenisnya) secara terus menerus', 'Dilarang mengoperasikan, memperbaiki, atau memasang mesin']::text[],
+        restrictions = ARRAY['Maritime crew only', 'Must have seafarer documentation', 'Must not continuously supervise the production activity of producers or sellers (meetings, presentations, briefings, observing or the like)', 'Must not operate, repair or install machinery']::text[],
         last_updated = now()
     WHERE code = 'A37'
       AND restrictions IS NOT DISTINCT FROM ARRAY['Maritime crew only', 'Must have seafarer documentation']::text[];
@@ -868,7 +868,7 @@ BEGIN
         restrictions = ARRAY['Maritime crew only', 'Must have seafarer documentation']::text[],
         last_updated = now()
     WHERE code = 'A37'
-      AND restrictions IS NOT DISTINCT FROM ARRAY['Maritime crew only', 'Must have seafarer documentation', 'Dilarang melakukan pengawasan kegiatan produksi terhadap produsen/penjual (rapat, presentasi, paparan, melihat, atau sejenisnya) secara terus menerus', 'Dilarang mengoperasikan, memperbaiki, atau memasang mesin']::text[];
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Maritime crew only', 'Must have seafarer documentation', 'Must not continuously supervise the production activity of producers or sellers (meetings, presentations, briefings, observing or the like)', 'Must not operate, repair or install machinery']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '494 rollback: row A37 (id 174 in production) skipped: it is missing or does not hold the expected new values';

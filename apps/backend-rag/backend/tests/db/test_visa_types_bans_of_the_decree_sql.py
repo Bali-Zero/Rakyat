@@ -35,7 +35,7 @@ REVIEWED = {
         "restrictions": (40788824474708, 62832265370279),
     },
     "A37": {
-        "restrictions": (210249356206686, 219932249171929),
+        "restrictions": (210249356206686, 104941896981803),
     },
     "F1": {
         "restrictions": (33004213807410, 111931983813100),
@@ -376,6 +376,10 @@ def test_the_quoted_sources_are_the_reviewed_ones():
     assert found == QUOTED
 
 
+INDONESIAN = re.compile(
+    r"\b(dilarang|tidak|wajib|hanya|maksimal|harus|untuk|dengan|tanpa|izin|dan|atau|dapat|bekerja|hari|bukan|jika|yang|keahlian|undangan)\b",
+    re.I,
+)
 NOT_OURS = {"E30A", "E30B", "E31D", "E33C", "E33G"}
 WORKERS = {
     "E23",
@@ -476,6 +480,11 @@ def test_every_new_sentence_is_a_ban_in_one_language():
                 text,
             )
         assert len({x.split()[0] for x in _added(code)}) == 1, code
+        indonesian = _added(code)[0].startswith("Dilarang")
+        for text in _new(
+            code, "restrictions"
+        ):  # the language of the whole list, the old sentences included
+            assert bool(INDONESIAN.search(text)) is indonesian, (code, text)
 
 
 def test_the_exception_for_the_work_is_only_where_the_decree_writes_it():
