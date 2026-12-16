@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 // Five guides told the reader to register codes that KBLI 2025 no longer has
 // (62010, 47911, 63120, 38220, 55230, 55193 ...). This guard checks that every
 // five-digit code they cite exists. It does NOT check that the activity beside
-// the code is the right one: that needs the text of the annex.
+// the code is the right one: that needs the text of the annex. It does not read
+// a code written right after a slash, a dot, a comma, a hash or a hyphen, except
+// the end of a range. A page that is missing makes its own test fail.
 const root =
   process.env.ARTICLES_TEST_DIR ??
   path.join(process.cwd(), "src/content/articles");
@@ -64,7 +66,6 @@ describe("the KBLI codes of the guides exist in KBLI 2025", () => {
   for (const guide of guides)
     for (const locale of locales) {
       const file = path.join(root, "business", `${guide}${locale}.mdx`);
-      if (!fs.existsSync(file)) continue;
       it(`${guide}${locale}`, () =>
         expect(unknownCodes(fs.readFileSync(file, "utf8"))).toEqual([]));
     }
