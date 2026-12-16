@@ -147,11 +147,11 @@ def _csv(*lines):
     return parse_and_preview_statement(csv_bytes(*lines))[0]
 
 
-def _pdf_page():
+def _pdf_page(journal="000101"):
     return bni_page(
         [
             ("03/02/2026", "08.00.00", "000102", "Fee", "17.50", "D", "982.50"),
-            ("03/02/2026", "14.23.19", "000101", "Receipt", "1,234.56", "C", "2,217.06"),
+            ("03/02/2026", "14.23.19", journal, "Receipt", "1,234.56", "C", "2,217.06"),
         ],
         account=ACCOUNT,
         beginning="1,000.00",
@@ -226,9 +226,11 @@ async def test_filtered_exports_preserve_ties_retries_and_original_source(scratc
 
 
 @pytest.mark.parametrize("pdf_first", [False, True])
-async def test_partial_and_full_overlap_in_both_orders(scratch, pdf_first):
+@pytest.mark.parametrize("journal", ["000101", "0000101"])
+async def test_partial_and_full_overlap_in_both_orders(scratch, pdf_first, journal):
     conn, _ = scratch
-    first, second = (_pdf(), _csv(A)) if pdf_first else (_csv(A), _pdf())
+    pdf = parse_and_preview_statement(words_to_pdf([_pdf_page(journal)]))[0]
+    first, second = (pdf, _csv(A)) if pdf_first else (_csv(A), pdf)
     await _import(conn, first)
     original_id = await conn.fetchval("SELECT id FROM bank_transactions WHERE credit > 0")
     preview = await bank_import_service.preview_history(conn, second)
@@ -404,6 +406,24 @@ async def test_pdf_conflicts_leave_history_untouched(scratch, earlier, later, pr
             await _import(conn, other, "second.pdf")
     assert await conn.fetch(query) == before
     assert await _counts(conn) == (1, len(earlier))
+
+
+async def test_full_pdf_padding_across_three_tied_statements(scratch):
+    conn, _ = scratch
+    await _import(conn, _full_pdf(("101", 10)), "one.pdf")
+    extended = _full_pdf(("101", 10), ("102", 20))
+    assert (await _import(conn, extended, "two.pdf")).rows_inserted == 1
+    query = "SELECT * FROM bank_transactions ORDER BY id"
+    before = await conn.fetch(query)
+    reordered = _full_pdf(("0000102", 20), ("00000101", 10))
+    for call in (bank_import_service.preview_history, _import):
+        with pytest.raises(bank_import_service.BankImportError, match="ambiguous journal"):
+            await call(conn, reordered)
+    replay = _full_pdf(("00000101", 10), ("0000102", 20))
+    assert (await bank_import_service.preview_history(conn, replay))["stored"]["rows"] == 2
+    assert (await _import(conn, replay, "three.pdf")).nothing_new
+    assert await conn.fetch(query) == before
+    assert await _counts(conn) == (2, 2)
 
 
 async def test_full_pdf_replay_and_clean_extension(scratch):

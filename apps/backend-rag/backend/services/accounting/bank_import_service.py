@@ -113,8 +113,8 @@ _BNI_CONFLICT = "BNI statement disagrees with rows already stored or has an ambi
 
 
 def _journal(raw: str | None) -> str:
-    # The PDF may print a journal without the CSV's left padding.
-    return raw.zfill(6) if raw and raw.isascii() and raw.isdigit() else ""
+    # PDF padding varies. Compare at CSV width without truncating significant digits.
+    return raw.lstrip("0").zfill(6) if raw and raw.isascii() and raw.isdigit() else ""
 
 
 async def _bni_overlap(conn: Any, statement: ParsedStatement) -> dict[int, Any]:
