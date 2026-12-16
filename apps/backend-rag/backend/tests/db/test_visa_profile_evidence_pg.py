@@ -295,7 +295,7 @@ async def test_profile_and_alerts_share_the_same_trust_decision(pool, read_profi
             **extra,
         }
         await pool.execute(
-            "UPDATE documents SET document_type=$1,ocr_extracted_data=$2 WHERE id=3",
+            "UPDATE documents SET document_type=$1,document_category='immigration',ocr_extracted_data=$2 WHERE id=3",
             title,
             json.dumps({"raw_response": raw}),
         )
@@ -328,6 +328,7 @@ async def test_profile_and_alerts_share_the_same_trust_decision(pool, read_profi
         )
         assert "permit_family" not in row and "permit_date_role" not in row
         assert "HIDDEN" not in str(row) and not alerts
+        assert bool(row.get("permit_supporting")) == ("passport" not in title)
 
     row, alerts = await project("visa", " EVISA ", visa_index="D12")
     assert (row["permit_kind"], row["permit_date_role"], row["permit_address"]) == (

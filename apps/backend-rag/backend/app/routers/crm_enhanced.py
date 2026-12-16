@@ -37,6 +37,7 @@ from backend.services.crm.client_attention import (
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import (
     NEUTRAL_UPLOAD_TYPES,
+    is_passport_filename,
     non_permit_attachment,
     normalize_permit_title,
     permit_upload_bucket,
@@ -989,6 +990,14 @@ async def get_client_profile(
             evidence = {**doc, "ocr_extracted_data": ocr_data}
             attention_docs.append(evidence)
             resolved = document_permit(evidence, visa_catalogue)
+            # The staff UI also recognizes words such as KITAS and ITK in
+            # old titles. An invoice quoting those words is still a filing.
+            if (
+                resolved.attachment
+                and not is_passport_filename(dtype)
+                and doc.get("document_category") in (None, "", "immigration")
+            ):
+                doc["permit_supporting"] = True
             if resolved.date_role:
                 doc["permit_date_role"] = resolved.date_role
             permit = resolved.label

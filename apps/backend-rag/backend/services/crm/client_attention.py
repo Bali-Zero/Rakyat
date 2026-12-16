@@ -291,6 +291,7 @@ class DocumentPermit:
     label: PermitLabel | None
     attention: tuple[str, str, str | None] | None
     settled_kind: str | None
+    attachment: bool
 
     @property
     def date_role(self) -> str | None:
@@ -328,7 +329,7 @@ def document_permit(doc: Mapping[str, Any], catalogue: Mapping[str, str] | None)
         if provisional or evidence.attachment
         else _document_role(dtype, evidence, bool(pending))
     )
-    return DocumentPermit(evidence.label, role, evidence.settled_kind)
+    return DocumentPermit(evidence.label, role, evidence.settled_kind, evidence.attachment)
 
 
 def _document_role(
