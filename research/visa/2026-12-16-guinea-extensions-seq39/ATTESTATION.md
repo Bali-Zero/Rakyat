@@ -1,12 +1,12 @@
 ---
 date: 2026-12-16
 domain: visa
-adversarial_review: pending
+adversarial_review: kimi
 ---
 
 # Attestation for the candidate of rule pack 39 (unsigned)
 
-Nothing here is signed or active. No page was read for this candidate: the sources, read dates and
+Written for the unsigned candidate; the review and the signature are recorded at the end. No page was read for this candidate: the sources, read dates and
 freshness windows (32 days, the first stamp expires on 2027-01-16T17:19:57Z) are those of the
 signed pack 38, and the saved pages it quotes are the ledger of
 `research/visa/2026-12-16-portal-addresses-seq38/`.
@@ -31,10 +31,17 @@ D12 (180 days, once), the VoA lists, the sources, read dates and freshness, ever
 
 ## Limits
 
-- The engine with the new `ExtensionPolicy` must be in production before pack 39 is activated: an older engine refuses the three products. Pack 38 loads on the new engine, so going back is possible.
-- The extension is said, not counted: nothing in the answer tells how many times or how long each, only «up to 12 months in all» on C12.
-- The mouth result page draws no extension line of its own for C12 or E30 (it needs both numbers); the client reads the tagline.
+- The engine with the new `ExtensionPolicy` must be in production before pack 39 is activated. An older engine rejects the three products and with them the **whole** pack: every visitor, for every visa, would get `RULE_PACK_UNAVAILABLE`. Pack 38 loads on the new engine. To go back once 39 is active, activate 38 again first, and only then an older engine.
+- The pack says the extension, it does not count it: no sentence that comes from the pack tells how many times or how long each, only «up to 12 months in all» on C12. The C12 block of the site, next point, does name a length.
+- For E30A and E30B the result page draws no extension line of its own (it needs both numbers): the client reads the tagline. For C12 it already shows, whatever the pack, the block «Extending your C12 stay» (`OutcomeSheet.tsx`, texts in `i18n.ts`): with an initial permit of 180 days, «a further 180 days», at most 12 months from arrival. The new sentences and the block agree on 12 months in all.
 
-## Review and signature
+## Adversarial review
 
-Not reviewed or signed. Payload digest of the candidate (JCS): see the PR body and `--check`.
+Both reviews are on head `3954075d949adaac3db8ce8cc1aa6bdf1d4343b7` of PR #2634, first round of its gate (gear 2), and neither reviewer built the candidate:
+
+- `kimi-code/k3.1-pro`, first instance, 2026-12-16T00:09:07Z: PASS-WITH-CONDITIONS. Sign only the digest below, after a green `--check`; new engine in production before the activation; activate before the first source expires.
+- `claude-opus-5-5` at xhigh, final signer, 2026-12-16T00:18:30Z: PASS, with the same conditions on the signature and the activation, and one more: correct the three points of «Limits» above, which were incomplete or wrong. This version corrects them.
+
+## Signature
+
+`rulepack-prod-039.signed.json` carries `kid` `prod-2026-07-1`, `signed_at` 2026-12-16T07:53:16.841068Z and `payload_sha256` `1537d8d58cfcfbded1b351982be11cb624675a9ddf574b3bcae55c1c47491f21`, the only digest the gate authorised; `--check` exited 0 immediately before. The first source expires on 2027-01-16T17:19:57Z, as in pack 38.
