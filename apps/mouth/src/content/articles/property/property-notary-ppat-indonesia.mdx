@@ -142,13 +142,13 @@ Both buyer and seller must pay their respective taxes before AJB execution:
 
 | Tax                                 | Who Pays              | Rate                      | Example (IDR 5B property) |
 | ----------------------------------- | --------------------- | ------------------------- | ------------------------- |
-| **BPHTB** (Buyer's transfer tax)    | Buyer                 | 5% of (NJOP - NPOPTKP)    | IDR 246,000,000           |
+| **BPHTB** (Buyer's transfer tax)    | Buyer                 | 5% of (price - NPOPTKP)   | IDR 246,000,000           |
 | **PPh Final** (Seller's income tax) | Seller                | 2.5% of transaction value | IDR 125,000,000           |
 | **PBB** (Annual property tax)       | Seller (current year) | 0.1-0.3% of NJOP          | Varies                    |
 
-**NPOPTKP** (tax-free threshold) is set by each region. By law it is at least IDR 80,000,000 for the first right the buyer acquires in that region (Law 1/2022, art. 46). The example uses that minimum.
+**NPOPTKP** (tax-free threshold) is set by each region. By law it is at least IDR 80,000,000 for the first right the buyer acquires in that region (Law 1/2022, art. 46). The tax base is the sale price, or the NJOP when the NJOP is higher. The example uses the minimum threshold.
 
-**Example calculation for a property with NJOP of IDR 5 billion:**
+**Example calculation for a property sold at IDR 5 billion:**
 
 - BPHTB = 5% x (IDR 5,000,000,000 - IDR 80,000,000) = IDR 246,000,000
 - PPh Final = 2.5% x IDR 5,000,000,000 = IDR 125,000,000

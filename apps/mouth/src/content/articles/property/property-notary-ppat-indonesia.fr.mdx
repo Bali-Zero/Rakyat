@@ -143,13 +143,13 @@ L'acheteur et le vendeur doivent payer leurs impôts respectifs avant l'exécuti
 
 | Impôt                                          | Qui paie                 | Taux                                | Exemple (propriété à IDR 5B) |
 | ---------------------------------------------- | ------------------------ | ----------------------------------- | ---------------------------- |
-| **BPHTB** (Taxe de transfert de l'acheteur)    | Acheteur                 | 5% de (NJOP - NPOPTKP)              | IDR 246 000 000              |
+| **BPHTB** (Taxe de transfert de l'acheteur)    | Acheteur                 | 5% de (prix - NPOPTKP)              | IDR 246 000 000              |
 | **PPh Final** (Impôt sur le revenu du vendeur) | Vendeur                  | 2,5% de la valeur de la transaction | IDR 125 000 000              |
 | **PBB** (Impôt foncier annuel)                 | Vendeur (année en cours) | 0,1-0,3% du NJOP                    | Variable                     |
 
-Le **NPOPTKP** (seuil d'exonération fiscale) est fixé par chaque région. Selon la loi, il est d'au moins IDR 80 000 000 pour le premier droit que l'acheteur acquiert dans cette région (loi 1/2022, art. 46). L'exemple utilise ce minimum.
+Le **NPOPTKP** (seuil d'exonération fiscale) est fixé par chaque région. Selon la loi, il est d'au moins IDR 80 000 000 pour le premier droit que l'acheteur acquiert dans cette région (loi 1/2022, art. 46). La base est le prix de vente, ou le NJOP s'il est plus élevé. L'exemple utilise le seuil minimum.
 
-**Exemple de calcul pour une propriété avec un NJOP de 5 milliards IDR :**
+**Exemple de calcul pour une propriété vendue 5 milliards IDR :**
 
 - BPHTB = 5% x (IDR 5 000 000 000 - IDR 80 000 000) = IDR 246 000 000
 - PPh Final = 2,5% x IDR 5 000 000 000 = IDR 125 000 000
