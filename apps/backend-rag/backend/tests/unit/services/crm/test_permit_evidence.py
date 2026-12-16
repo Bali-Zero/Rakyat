@@ -75,31 +75,33 @@ def test_native_stay_fields_are_used_without_vision():
     assert date.fromisoformat(result["issue_date"]) < date.fromisoformat(result["expiry_date"])
 
 
+def _grant_rows():
+    return [
+        "DIREKTORAT JENDERAL IMIGRASI",
+        "E-VISA",
+        "Dear",
+        "SAMPLE HOLDER",
+        "D12",
+        "Name : SAMPLE HOLDER",
+        "Sex : M",
+        "Reference No. : REFSYN123",
+        "Nomor Referensi",
+        "Visa No. : SYNTH12345",
+        "Nomor Visa",
+        "Tipe Visa",
+        "Date of Birth : 06/02/1980",
+        "Passport No. : TEST12345",
+        "Date of issue : 01/11/2026",
+        "Must be used before : 31/10/2027",
+    ]
+
+
 def test_native_grant_receipt_is_only_a_timestamp():
     from io import BytesIO
 
     from pypdf import PdfWriter
 
-    grant = pdf(
-        [
-            "DIREKTORAT JENDERAL IMIGRASI",
-            "E-VISA",
-            "Dear",
-            "SAMPLE HOLDER",
-            "D12",
-            "Name : SAMPLE HOLDER",
-            "Sex : M",
-            "Reference No. : REFSYN123",
-            "Nomor Referensi",
-            "Visa No. : SYNTH12345",
-            "Nomor Visa",
-            "Tipe Visa",
-            "Date of Birth : 06/02/1980",
-            "Passport No. : TEST12345",
-            "Date of issue : 01/11/2026",
-            "Must be used before : 31/10/2027",
-        ]
-    )
+    grant = pdf(_grant_rows())
 
     def attach(*lines):
         writer, out = PdfWriter(), BytesIO()
@@ -556,3 +558,206 @@ def test_optical_sponsor_and_address_require_paired_evidence():
     fields = agree_visa(a, b)
     assert not fields.get("sponsor") and not fields.get("permit_address")
     assert not any(k.startswith("_") for k in fields)
+
+
+def _expect_conflict(lines):
+    from backend.services.passport_scan.doc_fields import scan_visa
+
+    with pytest.raises(ValueError):
+        read_pdf(pdf(lines))
+    assert scan_visa("\n".join(lines)) is None
+
+
+@pytest.mark.parametrize(
+    "head,extra",
+    [
+        (["C1      D12"], []),
+        (["C1 / D12"], []),
+        (["D12, E28A"], []),
+        (["C1    D12"], ["Visa Index : D12"]),
+        (["Place of Birth: TEST CITY", "E28A"], ["Index : C1"]),
+        (["Nationality : SAMPLE", "C1", "D12"], []),
+        (["D12"], ["Sex : M   Indeks Visa : C1"]),
+        (["D12"], ["Visa Type : C1"]),
+        (["D12"], ["Visa Index", "C1"]),
+        (["D12"], ["Masa Berlaku Izin Masuk Kembali : 01/01/2029"]),
+        (["D12"], ["Date of Expiration :"]),
+        (["D12"], ["No. Visa :"]),
+        (["D12"], ["No. Izin :"]),
+        (["D12"], ["Sex : M   Indeks Izin Masuk Kembali :"]),
+        (["D12"], ["Tanggal Terbit Visa : 04/04/2004"]),
+        (["D12"], ["Berlaku Hingga : 01/01/2029"]),
+    ],
+)
+def test_all_heading_tokens_and_competing_captions_count(head, extra):
+    lines = _grant_rows()
+    lines[4:5] = head
+    _expect_conflict(lines + extra)
+
+
+def test_salutation_index_cannot_hide_a_second_one():
+    from backend.services.passport_scan.doc_fields import scan_visa
+
+    rows = _grant_rows()
+    rows[1:5] = ["Dear SAMPLE HOLDER D12", "E-VISA"]
+    clean = scan_visa("\n".join(rows))
+    assert agree_visa(clean, clean)["holder_corroborated"]
+    assert clean["visa_index"] == "D12"
+    rows[1] = "Dear SAMPLE HOLDER C1 D12"
+    _expect_conflict(rows)
+
+
+def test_one_code_and_non_competing_fields_are_preserved():
+    from backend.services.passport_scan.doc_fields import scan_visa
+
+    rows = _grant_rows()
+    rows.insert(4, "Place of Birth: TEST CITY")
+    rows += ["Duration of Stay : 90 DAYS", "Payment Receipt No. : C112345", "Address : BLOCK C1"]
+    assert read_pdf(pdf(rows))["visa_index"] == "D12"
+    labelled = "E-VISA\nIndex : C1\n" + "\n".join(rows[6:])
+    first = scan_visa(labelled)
+    assert agree_visa(first, first)["visa_index"] == "C1"
+
+
+@pytest.mark.parametrize("kind", ["itk", "imk"])
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "No. Izin Tinggal : WRONG999",
+        "No. Izin :",
+        "No Izin Tinggal",
+        "Permit No.: ???",
+        "No. Permit : 44444",
+        "Sex : M   Indeks Izin Tinggal : E28A",
+        "Sex : M   Indeks Izin Masuk Kembali : E28A",
+        "Sex : M   Index Izin Tinggal E28A",
+        "Index of Stay Permit :",
+        "Indeks Izin\nTinggal :",
+        "Stay Permit\nNumber : WRONG999",
+        "Nomor\nIzin :",
+        "Masa Berlaku\nIzin Tinggal : 15/01/2028",
+        "Tanggal Berakhir Izin Tinggal : 01/01/2030",
+        "Izin Tinggal Berlaku Sampai :",
+        "Date of Expiration : 01/01/2030",
+        "Sex : M   Expiration Date :",
+        "Issued on : 01/01/2024",
+        "Tgl. Terbit :",
+        "Tgl Lahir :",
+        "Passport # : ABC98765",
+        "Passport No :",
+        "Paspor No. : ???",
+        "Sex : M   Passport-No. :",
+        "Sex : M   Nama Pemegang : EXTRA HOLDER",
+        "Sex : M   Holder Name :",
+        "Passport\nNumber: BAD123",
+    ],
+)
+def test_abbreviated_wrapped_and_reordered_caption_conflicts(kind, extra):
+    _expect_conflict(layout(kind) + extra.splitlines())
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "Masa Berlaku Izin Masuk Kembali : 01/01/2029",
+        "Tanggal Berakhir Izin Masuk Kembali :",
+        "No. Izin Masuk Kembali : OTHER9876",
+        "No. IMK :",
+        "Re-entry Permit No. :",
+        "Expiration of Re-entry Permit :",
+    ],
+)
+def test_a_second_reentry_field_in_either_language_is_a_conflict(extra):
+    lines = [
+        row.replace("STAY PERMIT", "RE-ENTRY PERMIT").replace(
+            "PERMIT NUMBER:", "RE-ENTRY PERMIT NUMBER:"
+        )
+        for row in layout("imk")
+    ]
+    assert read_pdf(pdf(lines))["permit_kind"] == "imk"
+    _expect_conflict(lines + [extra])
+
+
+@pytest.mark.parametrize(
+    "conflict",
+    [
+        "No.Izin Tinggal:",
+        "No.Paspor:",
+        "Tanggal Berakhirnya Izin Tinggal : 01/01/2031",
+        "Nomor Dokumen Perjalanan : ALT12345",
+        "End Date :",
+        "Passport ID :",
+        "Date Issued:",
+        "Passport : TEST54321",
+        "Stay Permit Serial No.: OTHER123",
+        "Indeks Jenis Visa : C1",
+        "Visa Classification : D12",
+        "Permit Class: E28A",
+        "Valid up to : 01/01/2031",
+        "Tgl. Berakhir :",
+        "Index No.:",
+        "Visa Category: C1",
+    ],
+)
+def test_competing_heading_in_second_column(conflict):
+    _expect_conflict(layout() + ["Sex: M   " + conflict])
+
+
+def test_vertical_bilingual_pair_is_one_value_in_each_column():
+    from backend.services.passport_scan.doc_fields import scan_visa
+
+    rows = layout()
+    rows.insert(-1, "Tanggal Penerbitan")
+    rows.insert(3, "Nomor Izin Tinggal")
+    rows.insert(-3, "No. Paspor")
+    assert read_pdf(pdf(rows))["visa_index"] == "C12B14"
+    first = scan_visa("\n".join(rows))
+    assert agree_visa(first, first)["holder_corroborated"]
+    grant = _grant_rows()
+    grant[5:6] = ["Nama   Nomor Referensi", "Name: SAMPLE HOLDER   Reference No.: REFSYN123"]
+    grant.remove("Reference No. : REFSYN123")
+    grant.remove("Nomor Referensi")
+    # Keep the required bare translation in the same pair above the values.
+    assert read_pdf(pdf(grant))["visa_index"] == "D12"
+    scanned = scan_visa("\n".join(grant))
+    assert agree_visa(scanned, scanned)["holder_corroborated"]
+
+
+def test_a_heading_column_with_an_address_never_supplies_the_grant_code():
+    grant = _grant_rows()
+    grant[4] = "Address: SAMPLE STREET      C1"
+    _expect_conflict(grant)
+
+
+def test_legacy_preview_does_not_corroborate_a_wrapped_identity():
+    rows = layout()
+    rows[-3:-2] = ["Place / Date of", "Birth: SAMPLE / 17-02-1994"]
+    assert parse_visa("\n".join(rows))["visa_number"] == "TEST00001"
+    _expect_conflict(rows)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "E28A",
+        "MUST BE USED BY : 05/12/2026",
+        "Harus Dipakai Sebelum: 31/12/2026",
+        "Must Use Before :",
+        "Use before : ???",
+        "Valid for Entry Until: 31/12/2026",
+    ],
+)
+def test_second_entry_deadline_or_unattached_grant_code(line):
+    _expect_conflict(_grant_rows() + [line])
+
+
+def test_bare_road_number_and_passport_validity_do_not_compete():
+    grant = _grant_rows() + ["Passport Valid Until : 01/01/2033", "Address: EXAMPLE STREET", "C1"]
+    assert read_pdf(pdf(grant))["visa_index"] == "D12"
+
+
+def test_disclaimer_cannot_conceal_a_separate_index():
+    from backend.services.passport_scan.doc_fields import single_visa_record
+
+    assert single_visa_record("DISCLAIMER\nKeep this receipt.", appendix=True)
+    assert not single_visa_record("DISCLAIMER\nE28A\n", appendix=True)
