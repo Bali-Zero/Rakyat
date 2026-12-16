@@ -11,7 +11,10 @@ from httplib2 import Response
 
 from backend.app.core.config import settings
 from backend.services.crm import drive_poll_ownership
-from backend.services.crm.drive_poll_forbidden import record_forbidden_file
+from backend.services.crm.drive_poll_forbidden import (
+    forget_forbidden_file,
+    record_forbidden_file,
+)
 from backend.services.crm.drive_poll_ownership import FOLDER_MIME, revalidate_poll_owner
 
 
@@ -275,7 +278,7 @@ def _build_poll_mocks(
         raise AssertionError(sql)
 
     async def fetchval(sql, *args):
-        if "FROM system_settings" in sql and "FOR UPDATE" in sql:
+        if "FROM system_settings" in sql:
             assert stored_settings is not None
             return stored_settings.get(args[0])
         if "EXISTS" in sql:
@@ -677,3 +680,107 @@ async def test_poll_failing_forbidden_record_propagates_without_cursor_or_docume
         if "UPDATE system_settings" in c.args[0] and "drive_poll_page_token" in c.args[0]
     ]
     assert cursor_writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "domainPolicy",
+        "teamDriveMembershipRequired",
+        "accessNotConfigured",
+        "insufficientPermissions",
+    ],
+)
+async def test_non_permanent_403_reason_reraises(reason):
+    conn, drive = valid_context()
+    error = _http_error(403, _reason_body(reason))
+    assert drive_poll_ownership.permanent_forbidden_reason(error) is None
+    drive.get_file_metadata.side_effect = [error]
+    refusals: list[str] = []
+    with pytest.raises(HttpError) as caught:
+        await revalidate_poll_owner(
+            conn, drive, 11, "root", "profile", "01_Profile", refusals=refusals
+        )
+    assert caught.value is error
+    assert refusals == []
+    conn.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", ["known_folder", "unknown_parent"])
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "domainPolicy",
+        "teamDriveMembershipRequired",
+        "accessNotConfigured",
+        "insufficientPermissions",
+    ],
+)
+async def test_poll_non_permanent_403_reason_stops_cycle_without_cursor_or_entry(site, reason):
+    stored: dict[str, str] = {}
+    parent = "zz-profile" if site == "known_folder" else "zz-nested"
+    error = _http_error(403, _reason_body(reason))
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1", parent=parent), _poll_change("zz-file-2")],
+        {"zz-root": [error]},
+        stored,
+    )
+    record = AsyncMock(wraps=record_forbidden_file)
+    with patch("backend.services.crm.drive_poll_service.record_forbidden_file", record):
+        with pytest.raises(HttpError) as caught:
+            await _run_poll(pool, drive)
+
+    assert caught.value is error
+    record.assert_not_awaited()
+    assert inserted_files == []
+    assert stored == {}
+    assert _cursor_writes(conn) == []
+
+
+@pytest.mark.asyncio
+async def test_poll_forgets_listed_file_once_registered():
+    stored = {
+        "drive_poll_forbidden_files": json.dumps(
+            {
+                "files": [
+                    {
+                        "file_id": file_id,
+                        "folder_id": "zz-profile",
+                        "client_id": 42,
+                        "reason": "forbidden",
+                        "first_seen": "2026-12-16T10:00:00+00:00",
+                        "last_seen": "2026-12-16T10:00:00+00:00",
+                        "times": 1,
+                    }
+                    for file_id in ("zz-file-1", "zz-file-other")
+                ],
+                "dropped": 2,
+            }
+        )
+    }
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1"), _poll_change("zz-file-2")],
+        {},
+        stored,
+    )
+    forget = AsyncMock(wraps=forget_forbidden_file)
+    with patch("backend.services.crm.drive_poll_service.forget_forbidden_file", forget):
+        result = await _run_poll(pool, drive)
+
+    assert result["processed"] == 2
+    assert inserted_files == ["zz-file-1", "zz-file-2"]
+    assert [c.kwargs["file_id"] for c in forget.await_args_list] == [
+        "zz-file-1",
+        "zz-file-2",
+    ]
+    locked_reads = [
+        c
+        for c in conn.fetchval.call_args_list
+        if "FROM system_settings" in c.args[0] and "FOR UPDATE" in c.args[0]
+    ]
+    assert len(locked_reads) == 1
+    state = json.loads(stored["drive_poll_forbidden_files"])
+    assert [e["file_id"] for e in state["files"]] == ["zz-file-other"]
+    assert state["dropped"] == 2

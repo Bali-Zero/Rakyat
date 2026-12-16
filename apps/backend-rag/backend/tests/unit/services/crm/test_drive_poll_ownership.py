@@ -198,6 +198,8 @@ async def test_poll_write_boundary_and_nested_conflict(scenario):
             return scenario == "late-billing" and bill_checks > 1
         if "SELECT EXISTS" in sql:
             return False
+        if "FROM system_settings" in sql:
+            return None
         if "INSERT INTO client_drive_subfolders" in sql:
             assert "ON CONFLICT (client_id, subfolder_name)" in sql
             assert "WHERE client_drive_subfolders.subfolder_id = EXCLUDED.subfolder_id" in sql

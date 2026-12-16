@@ -52,6 +52,8 @@ def _configure_current_ownership(conn, drive):
     async def fetchval(sql, *_args):
         if "EXISTS" in sql:
             return False
+        if "FROM system_settings" in sql:
+            return None
         return next(original_values)
 
     conn.fetch.side_effect = fetch

@@ -25,7 +25,10 @@ from backend.core.cache import invalidate_crm_stats
 from backend.core.secret_log_redaction import install_telegram_token_redaction
 from backend.core.telegram_retirement import telegram_is_retired
 from backend.services.crm.document_categorizer import auto_categorize_document
-from backend.services.crm.drive_poll_forbidden import record_forbidden_file
+from backend.services.crm.drive_poll_forbidden import (
+    forget_forbidden_file,
+    record_forbidden_file,
+)
 from backend.services.crm.drive_poll_ownership import (
     is_billing_file,
     ownership_maps,
@@ -738,6 +741,7 @@ async def _do_poll_drive_changes(
                 if doc_id is None:
                     skipped += 1
                     continue
+                await forget_forbidden_file(conn, file_id=file_id)
             await invalidate_crm_stats()  # F32
 
             # Touch client updated_at so CRM reflects new document
