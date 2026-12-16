@@ -134,6 +134,21 @@ _KEY_KEPT_AFTER_RENAME = frozenset(
     }
 )
 
+
+def searchable_name(key: str, entry: dict[str, Any]) -> str:
+    """The official name of a row, with its key beside it, as it is, when the key holds a word that the name does not.
+
+    For a text that is matched against the question of a client: they may ask by any word of the list ("Tier 0-50",
+    "ERP"), and a word that is dropped here makes the assistant refuse a question it could answer. The key is written as
+    the search returns it ("monthly_tax_basic::Tier 0-50"), because the match is made on the characters.
+    """
+    name = str(entry.get("name") or key)
+    if set(key.lower().split()) <= set(name.lower().split()):
+        return name
+    renamed = key in _KEY_KEPT_AFTER_RENAME and "_" not in key  # an id was never a name
+    return f"{name} ({'earlier name' if renamed else 'also listed as'}: {key})"
+
+
 # A negator drops the single word after it ("non alcoholic", "minuman tanpa alkohol").
 _NEGATORS = frozenset({"non", "tanpa", "senza", "without"})
 
