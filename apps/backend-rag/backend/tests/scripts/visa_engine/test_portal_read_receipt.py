@@ -11,13 +11,13 @@ import hashlib
 import json
 import random
 import re
-import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from backend.scripts.visa_engine import portal_read_receipt as prr
+from backend.tests.cpu_time import assert_linear
 
 E31B = {
     "source_record_id": "570f2bc4-5120-561f-90ba-58fcd9507514",
@@ -44,32 +44,13 @@ PAGE = (
 )
 
 
-def _cpu(page: str) -> float:
-    started = time.process_time()
+def _read_both_ways(page: str) -> None:
     prr.visible_text(page)
     prr.flight_unreadable(page)
-    return time.process_time() - started
 
 
 def _assert_linear(page_of: Callable[[int], str], *sizes: int) -> None:
-    """Eight times the page costs about eight times the work; a quadratic reading costs sixty-four.
-
-    Never a number of seconds: that measures the runner, not the reader (2026-12-16: 7.6 seconds there for 1.4
-    here, and main was red). Processor time, so that other tests do not count, and three turns before a verdict.
-
-    Two sizes where one is not enough: a fast copy of the page at every step (``bytes[i:]``) shows only on a big
-    page, and there a slow one would take minutes. The small page comes first and stops the slow one.
-    """
-    for size in sizes:
-        small, large = page_of(size), page_of(8 * size)
-        _cpu(small)  # the first reading also pays for the caches
-        turns = []
-        for _ in range(3):
-            turns.append((_cpu(small), _cpu(large)))
-            if turns[-1][1] < 24 * turns[-1][0]:
-                break
-        else:
-            pytest.fail(f"eight times {size} costs more than 24 times the work: {turns}")
+    assert_linear(_read_both_ways, page_of, *sizes)
 
 
 class TestVisibleText:
