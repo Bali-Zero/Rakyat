@@ -51,8 +51,10 @@ function goals(item: Measure) {
       "Baseline " +
       item.target[0] / 100 +
       "% · Target " +
-      item.target[1] / 100 +
-      "%"
+      item.target
+        .slice(1)
+        .map((goal) => goal / 100 + "%")
+        .join(" and ")
     );
   return null;
 }
@@ -78,7 +80,9 @@ function Level({ item, observer }: { item: Measure; observer?: boolean }) {
                 ? money(threshold)
                 : item.unit
                   ? threshold + " " + item.unit
-                  : "When met"}
+                  : item.target && item.target.length > 2
+                    ? "At " + item.target[threshold] / 100 + "%"
+                    : "When met"}
             </span>
             <ArrowRight size={14} aria-label="earns" />
             <b>{money(amount)}</b>
@@ -101,7 +105,9 @@ function Level({ item, observer }: { item: Measure; observer?: boolean }) {
             : item.unit
               ? value + " " + item.unit
               : value
-                ? "Requirement met"
+                ? item.target && item.target.length > 2
+                  ? "Goal of " + item.target[value] / 100 + "% met"
+                  : "Requirement met"
                 : "Requirement not met"}
         </p>
       )}

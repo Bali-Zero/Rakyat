@@ -19,6 +19,7 @@ GOALS = {
         "replies": (1000, 800),
         "invitations": (1000, 1100),
         "completion": (1000, 1100),
+        "passports": (0, 7000, 9000),
     }
 }
 MEMBER = impact.Viewer("a", "b", False, 7, LAUNCH, GOALS)
@@ -459,6 +460,7 @@ async def test_exact_monthly_cap_and_extra_award(db_tx):
         "contacts": {**rates, "after": 8},
         "replies": {**rates, "after": 8},
         "invitations": rates,
+        "passports": {**rates, "before": 0, "after": 95},
         "completion": rates,
         "speed": {**rates, "before": 43},
         "workflows": {"n": 3, "passed": 3},
@@ -484,7 +486,7 @@ async def test_exact_monthly_cap_and_extra_award(db_tx):
                 ),
             )
     view = await read(db_tx, OWNER)
-    # The rows add up to 910, more than the ceiling: the total is clamped to 840, signed alike.
+    # The rows add up to 980, more than the ceiling: the total is clamped to 840, signed alike.
     assert view["cap"] == view["amount"] == 840
     assert all(a["amount"] == a["cap"] for a in view["groups"])
     assert view["award"]["amount"] == 2100
