@@ -973,8 +973,8 @@ async def test_opening_usage_displays_the_rate_but_pays_only_after_review(bonus_
         # The recount of the earlier period moved (0 of 3 to 1 of 4): shown with both figures, the
         # agreed baseline stays fixed, nothing stops and nothing is paid before the review.
         assert changed["reading"]["status"] == "small_sample"
-        assert "now counts 1 of 4" in changed["reading"]["detail"]
-        assert "agreed baseline of 0% stays fixed" in changed["reading"]["detail"]
+        assert "now counts 1 of 4" in changed["reading"]["baseline_note"]
+        assert "agreed baseline of 0% stays fixed" in changed["reading"]["baseline_note"]
         assert changed["provisional"] is None
         await db.execute("DELETE FROM documents WHERE client_id=1")
         await db.execute("UPDATE clients SET tags=ARRAY['possible test'] WHERE id=8")

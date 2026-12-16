@@ -199,7 +199,7 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
             )
     note = drift(who.targets.get(month, {}).get(key), key, reading["values"])
     if note:
-        visible["detail"] += note
+        visible["baseline_note"] = note.strip()
     if key == "speed" and reading["status"] == "incomplete":
         visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible

@@ -100,7 +100,8 @@ def apply_reading(
         sample = f"{minimum} eligible client" + ("s" if minimum != 1 else "")
         item["measure"] = (
             "Measure the share of clients who upload a valid document to a new case. "
-            f"Each client counts once. Both periods require at least {sample}."
+            f"Each client counts once. The period requires at least {sample}; "
+            "the earlier period is not checked again once the target is agreed."
         )
         item["evidence"] = (
             "Check portal access and individual contribution. All portal upload paths count. "
@@ -112,7 +113,6 @@ def apply_reading(
                 noun = "client" if missing == 1 else "clients"
                 visible["detail"] = (
                     f"Waiting for {missing} more eligible {noun} before estimating a bonus."
-                    + impact_live.drift(who.targets.get(month, {}).get(key), key, values)
                 )
             visible["detail"] = (
                 f"{values['after']} of {values['n']} uploaded a document. {visible['detail']}"
