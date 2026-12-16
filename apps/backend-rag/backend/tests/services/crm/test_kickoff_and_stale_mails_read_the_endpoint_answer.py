@@ -10,6 +10,7 @@ Not claimed here: a retry job for the kickoff, or email_send_log audit rows.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -107,7 +108,10 @@ async def test_delivered_kickoff_mail_writes_the_plain_marker(
 # ── stale practice notifier ───────────────────────────────────────────────────
 
 
-def _notifier(monkeypatch: pytest.MonkeyPatch) -> stale_mod.StalePracticeNotifier:
+def _notifier(
+    monkeypatch: pytest.MonkeyPatch,
+    assignees: tuple[Any, ...] = ("zz.leader1@balizero.com", "zz.leader2@balizero.com"),
+) -> stale_mod.StalePracticeNotifier:
     notifier = stale_mod.StalePracticeNotifier(MagicMock())
     stale = [
         {
@@ -115,11 +119,11 @@ def _notifier(monkeypatch: pytest.MonkeyPatch) -> stale_mod.StalePracticeNotifie
             "client_name": f"Client {i}",
             "practice_type_name": "Type",
             "status": "in_progress",
-            "assigned_to": f"leader{i}@example.test",
+            "assigned_to": assignee,
             "days_stale": 9,
             "updated_at": None,
         }
-        for i in (1, 2)
+        for i, assignee in enumerate(assignees, start=1)
     ]
     monkeypatch.setattr(notifier, "_get_stale_practices", AsyncMock(return_value=stale))
     return notifier
@@ -147,3 +151,37 @@ async def test_stale_notifier_keeps_its_counts_when_the_mails_went_out(
     assert result["admin_notified"] is True
     assert result["leaders_notified"] == 2
     assert result["errors"] == []
+
+
+ONE, TWO = "zz.leader1@balizero.com", "zz.leader2@balizero.com"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("assignees", "written_to"),
+    [
+        ((ONE, ONE, TWO), [ONE, TWO]),  # one mail per leader, as before
+        ((f"{ONE}, {TWO}",), [ONE, TWO]),
+        ((f"{ONE},{ONE}",), [ONE]),
+        (("client@example.test",), []),  # an outside address, the client's own included
+        ((f"client@example.test,{ONE}",), [ONE]),
+        ((f"Client <{ONE}>", "client@balizero.com.example.test", "garuda"), []),
+        ((None, ""), []),
+    ],
+)
+async def test_the_reminder_is_written_to_company_mailboxes_only(
+    monkeypatch: pytest.MonkeyPatch, assignees: tuple[Any, ...], written_to: list[str]
+) -> None:
+    calls = _patch_http(monkeypatch, SENT)
+    result = await _notifier(monkeypatch, assignees).check_and_notify()
+
+    summary, *reminders = [json.loads(call.content) for call in calls]
+    assert [mail["to"] for mail in reminders] == written_to
+    assert result["leaders_notified"] == len(written_to) and result["errors"] == []
+    # whoever the assignee is, the practice is in the summary, once
+    assert summary["to"] == stale_mod.settings.admin_notification_email
+    for i in range(1, len(assignees) + 1):
+        assert f"Client {i}<" in summary["body"]
+    # a leader reads a practice once, however often the assignee field names them
+    for mail in reminders:
+        assert mail["body"].count(">#1</a>") <= 1
