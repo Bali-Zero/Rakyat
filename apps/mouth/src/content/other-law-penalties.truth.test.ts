@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 
 // Law 1/2026 (in force since 2 January 2026) removed the special minimums and
 // the short detention, and tied the fines to the categories of KUHP art. 79.
-// Labour law art. 185(1): up to 4 years and/or category IV (IDR 200 million).
+// Law 27/2026 (in force since 28 October 2026) replaced the labour law 13/2003:
+// art. 288, wage below the minimum, up to 4 years and/or category IV (IDR 200
+// million), category IV to VI (IDR 2 billion) for a company.
 // BPJS law art. 55: up to 8 years or category V (IDR 500 million). Halal law
 // art. 56: up to 5 years or category IV. Traffic law art. 281: the fine only.
 // ITE law art. 51(1): up to 12 years and/or category VII (IDR 5 billion).
@@ -29,6 +31,7 @@ const money = "(?:IDR|Rp\\.?)";
 const amount = `[.,\\s]?(?:000[.,\\s]000|${million})`;
 const billion = "(?:billion|miliar|miliard|milliard|млрд|миллиард)";
 const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
+  ["repealed labour law", /./u, /13\/2003|13 (?:Tahun|of) 2003/iu],
   [
     "labour law art. 185",
     /./u,
@@ -65,7 +68,7 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
 ];
 const oldPenalty = (line: string) =>
   line
-    .split(/(?<=[.!?;])\s+/u)
+    .split(/(?<=[.!?;])(?<!\bNo\.)\s+/u)
     .flatMap((s) =>
       OLD.filter(
         ([, subject, figure]) =>
@@ -89,11 +92,13 @@ describe("penalties of other laws after Law 1/2026", () => {
     "- Sanctions pénales pouvant aller jusqu'à 400 000 000 IDR",
     "Sanksi pidana: denda sampai Rp 400 juta bagi yang mempekerjakan orang asing tanpa izin",
     "Pagare meno del salario minimo è un reato penale: 1-4 anni di carcere",
+    "Paying below minimum wage is a criminal offence under UU 13/2003 (art. 185)",
+    "UU ITE No. 11 Tahun 2008: penjara dan denda hingga 12 miliar rupiah",
   ])("catches an old penalty: %s", (line) => {
     expect(oldPenalty(line)).not.toEqual([]);
   });
   it.each([
-    "Paying below minimum wage: up to 4 years in prison and/or a fine of up to IDR 200 million (UU 1/2026).",
+    "Paying below minimum wage: up to 4 years in prison and/or a fine of up to IDR 200 million (UU 27/2026 art. 288).",
     "Up to 8 years in prison or a fine of up to IDR 500 million (UU 24/2011 art. 55, as changed by UU 1/2026)",
     "In this example, the accounting profit is IDR 400 million.",
     "La cybercriminalité a causé 400 millions d'attaques : un crime pénal",
