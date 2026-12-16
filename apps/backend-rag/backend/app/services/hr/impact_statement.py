@@ -112,6 +112,7 @@ def apply_reading(
                 noun = "client" if missing == 1 else "clients"
                 visible["detail"] = (
                     f"Waiting for {missing} more eligible {noun} before estimating a bonus."
+                    + impact_live.drift(who.targets.get(month, {}).get(key), key, values)
                 )
             visible["detail"] = (
                 f"{values['after']} of {values['n']} uploaded a document. {visible['detail']}"
