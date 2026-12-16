@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import random
 import re
 import threading
 from datetime import UTC, datetime, timedelta
@@ -81,18 +82,22 @@ def item(
     return {"id": fid("file", n), "mimeType": mime, "parents": [parent], "createdTime": created}
 
 
-def plan_for(scope: dict[str, int], docs: set[str] | None = None, known: set[str] | None = None):
-    order = sorted(scope, key=lambda f: (f not in (docs or set()), f))
-    return {"scope": scope, "known": known or set(scope), "order": order,
-            "with_docs": docs or set(), "not_live": 0, "company": 0}  # fmt: skip
+def plan_for(scope: dict[str, int], docs: set[int] | None = None, known: set[str] | None = None):
+    """``docs``: the clients with a live Drive document (default: all, as in production)."""
+    return {"scope": scope, "known": known or set(scope), "order": sorted(scope),
+            "with_docs": set(scope.values()) if docs is None else docs,
+            "not_live": 0, "company": 0}  # fmt: skip
 
 
-def walk(feed: Feed, plan: dict[str, Any], stop: threading.Event | None = None, waits=None):
+def walk(feed: Feed, plan: dict[str, Any], stop: threading.Event | None = None, waits=None, **kw):
+    kw.setdefault("rng", random.Random(1))
     return dc.census_walk(
         feed,
         plan,
         stop or threading.Event(),
         wait=lambda s: waits.append(s) or False if waits is not None else False,
+        utc_now=lambda: NOW,
+        **kw,
     )
 
 
@@ -102,16 +107,6 @@ def row(feed, plan, registered=frozenset(), cutoff=None):
 
 def folders(n: int, client_base: int = 1) -> dict[str, int]:
     return {fid("folder", i): client_base + i for i in range(n)}
-
-
-def test_unreadable_folder_that_lists_empty_is_caught_over_the_share():
-    scope = folders(20)
-    feed = Feed({f: [item(i, f)] for i, f in enumerate(list(scope)[:19])})  # one folder empty
-    ok = row(feed, plan_for(scope, set(scope)))
-    assert ok["enumeration"] == "complete" and ok["suspicious_empty"] == 1  # 5%, not over
-    feed = Feed({f: [item(i, f)] for i, f in enumerate(list(scope)[:18])})  # two empty: 10%
-    bad = row(feed, plan_for(scope, set(scope)))
-    assert (bad["enumeration"], bad["reason"]) == ("incomplete", "suspicious_empty")
 
 
 def test_refused_batch_is_halved_and_read_again_with_equal_totals():
@@ -134,7 +129,7 @@ def test_refused_batch_is_halved_and_read_again_with_equal_totals():
 def test_rate_limits_and_server_faults_retry_the_same_request_and_never_halve():
     scope = folders(4)
     for err in (http_error(429), http_error(403, "userRateLimitExceeded"), http_error(503)):
-        feed, waits, count = Feed({}), [], {"n": 0}
+        feed, waits, count = Feed({fid("folder", 0): [item(1, fid("folder", 0))]}), [], {"n": 0}
 
         def fail(ids, token, err=err, count=count):
             count["n"] += 1
@@ -143,7 +138,7 @@ def test_rate_limits_and_server_faults_retry_the_same_request_and_never_halve():
 
         feed.fail = fail
         assert walk(feed, plan_for(scope), waits=waits)["reason"] is None
-        assert {len(re.findall("in parents", c["q"])) for c in feed.calls} == {4}  # never split
+        assert {len(re.findall("in parents", c["q"])) for c in feed.calls[:3]} == {4}  # never split
         assert len(waits) == 2
     feed = Feed({})
     feed.fail = lambda ids, token: (_ for _ in ()).throw(http_error(429))
@@ -356,6 +351,7 @@ class Conn:
         self.dead_after_fail = False  # and then the link is gone
         self.failed = False
         self.stamps: list[Any] = []
+        self.depth, self.depths = 0, []  # (key, value, transaction depth) of each write
 
     def _check(self) -> None:
         if self.failed and self.dead_after_fail:
@@ -371,8 +367,8 @@ class Conn:
             raise RuntimeError("boom")
         if "FROM system_settings" in sql:
             return [{"key": k, "value": v, "updated_at": t} for k, (v, t) in self.settings.items()]
-        if "EXISTS" in sql:
-            return [{"subfolder_id": fid("folder", 1)}]
+        if "DISTINCT client_id" in sql:
+            return [{"client_id": 1}]
         if "client_drive_subfolders" in sql:
             return [{"client_id": 1, "subfolder_name": "Docs", "subfolder_id": fid("folder", 1)}]
         if "FROM clients" in sql:
@@ -388,12 +384,18 @@ class Conn:
     async def execute(self, sql: str, key: str, value: str, *rest: Any) -> None:
         self._check()
         self.writes.append((key, value))
+        self.depths.append((key, value, self.depth))
         self.stamps.append(rest[0] if rest else None)
 
     def transaction(self) -> Any:
+        conn = self
+
         class T:
-            async def __aenter__(self) -> None: ...
-            async def __aexit__(self, *a: Any) -> None: ...
+            async def __aenter__(self) -> None:
+                conn.depth += 1
+
+            async def __aexit__(self, *a: Any) -> None:
+                conn.depth -= 1
 
         return T()
 
@@ -812,3 +814,308 @@ async def test_not_due_and_switched_off_write_nothing_and_a_taken_lock_walks_not
         conn = Conn(settings)
         assert await census_with(conn, Feed({})).measure() == "not_due"
         assert conn.writes == [] and conn.terminated
+
+
+# --- v4: nothing returned is believed without a comparison ---
+
+
+class Drive(Feed):
+    """A Drive double: folder id -> items, with the known defects switched on by arguments."""
+
+    def __init__(self, folders, *, empty_when=None, omit=(), strip=False, refuse=(), alone=(),
+                 silent=False, page: int = 1000) -> None:  # fmt: skip
+        super().__init__(folders, page)
+        self.empty_when, self.omit, self.strip = empty_when, set(omit), strip
+        self.refuse, self.alone, self.silent = set(refuse), set(alone), silent
+
+    def answer(self, kw: dict[str, Any]) -> dict[str, Any]:
+        ids = re.findall(r"'([^']+)' in parents", kw["q"])
+        group = len(ids) > 1
+        if self.fail:
+            self.fail(ids, kw.get("pageToken"))
+        if self.refuse & set(ids) or (not group and self.alone & set(ids)):
+            raise http_error(403)
+        if self.silent or (self.empty_when and self.empty_when(ids)):
+            return {"files": []}
+        items = [
+            dict(f) for i in ids if not (group and i in self.omit) for f in self.folders.get(i, [])
+        ]
+        for f in items:
+            if self.strip:
+                f.pop("parents")
+        start = int(kw.get("pageToken") or 0)
+        out: dict[str, Any] = {"files": items[start : start + self.page]}
+        if start + self.page < len(items):
+            out["nextPageToken"] = str(start + self.page)
+        return out
+
+
+class Rng(random.Random):
+    """Seeded; ``pick`` forces the control sample; ``chosen`` records it."""
+
+    def __init__(self, seed: int = 1, pick: list[str] | None = None) -> None:
+        super().__init__(seed)
+        self.pick, self.chosen = pick, []
+
+    def sample(self, population, k, **kw):  # type: ignore[no-untyped-def]
+        self.chosen = list(self.pick) if self.pick is not None else super().sample(population, k)
+        return self.chosen
+
+
+def full(scope: dict[str, int], per: int = 1) -> dict[str, list[dict[str, Any]]]:
+    return {f: [item(i * 10 + k, f) for k in range(per)] for i, f in enumerate(scope)}
+
+
+def test_groups_answered_empty_while_the_single_folders_hold_files_lose_nothing():
+    scope = folders(60)
+    data = full(scope)
+    every = row(Drive(data, empty_when=lambda ids: len(ids) > 1), plan_for(scope))
+    assert every["enumeration"] == "complete" and every["files_observed"] == 60
+    turn = iter(range(10**6))
+    half = row(
+        Drive(data, empty_when=lambda ids: len(ids) > 1 and next(turn) % 2 == 0), plan_for(scope)
+    )
+    assert half["enumeration"] == "complete" and half["files_observed"] == 60
+    assert row(Drive(data), plan_for(scope))["requests"] < every["requests"]
+
+
+def test_an_account_that_lists_nothing_anywhere_is_never_complete():
+    scope = folders(40)
+    r = row(Drive(full(scope), silent=True), plan_for(scope))
+    assert (r["enumeration"], r["reason"]) == ("incomplete", "suspicious_empty")
+    assert (r["clients_judged"], r["clients_listing_nothing"], r["files_observed"]) == (40, 40, 0)
+
+
+def _omitting(scope, data, omitted, pick, **kw):
+    rng = Rng(pick=pick)
+    plan = plan_for(scope)
+    out = walk(Drive(data, omit={omitted}, **kw), plan, rng=rng)
+    return dc.summarize(out, plan, set(), None, NOW)
+
+
+def test_a_folder_dropped_from_a_groups_answer_is_caught_in_the_sample_and_not_outside_it():
+    scope = folders(30)
+    data = full(scope)
+    names = sorted(scope)
+    caught = _omitting(scope, data, names[3], [names[3]])
+    assert (caught["enumeration"], caught["reason"]) == ("incomplete", "group_mismatch")
+    assert caught["control_mismatch"] == 1 and caught["control_folders"] == 1
+    missed = _omitting(scope, data, names[3], [names[4]])  # the declared limit
+    assert missed["enumeration"] == "complete" and missed["files_observed"] == 29
+    assert "group_omissions_sampled" in dc.SCOPE_OUT
+
+
+@pytest.mark.parametrize(
+    ("created", "bad"),
+    [("2030-01-10T12:00:00Z", False), ("2030-02-01T00:00:00Z", False), ("2030-01-10T11:59:59Z", True),
+     (None, True), ("not a date", True)],
+)  # fmt: skip
+def test_a_control_item_is_new_only_with_a_valid_date_from_the_start_of_the_walk(created, bad):
+    scope = folders(4)
+    data = full(scope)
+    late = sorted(scope)[1]
+    data[late] = [item(99, late, created=created)]
+    r = _omitting(scope, data, late, [late])
+    assert (r["control_mismatch"] > 0) is bad
+    assert (r["reason"] == "group_mismatch") is bad
+
+
+def test_the_control_size_is_min_of_the_limit_and_the_candidates_and_is_not_a_folder_read():
+    for n, want in ((1, 0), (12, 12), (dc.CONTROL + 20, dc.CONTROL)):
+        scope = folders(n)
+        plain = row(Drive(full(scope)), plan_for(scope))
+        assert plain["enumeration"] == "complete" and plain["control_folders"] == want, n
+        assert plain["folders_read"] == n  # a control is not read again
+    one = row(Drive(full(folders(1))), plan_for(folders(1)))
+    assert one["control_folders"] == 0 and one["enumeration"] == "complete"  # the single reading
+
+
+def test_a_control_cut_short_or_refused_or_stopped_is_never_complete():
+    scope = folders(40)
+    data = full(scope)
+    feed = Drive(data)
+    cut = lambda: 0 if len(feed.calls) < 2 else dc.THREAD_SECONDS + 1  # noqa: E731
+    r = dc.summarize(walk(feed, plan_for(scope), clock=cut), plan_for(scope), set(), None, NOW)
+    assert (r["enumeration"], r["reason"]) == ("incomplete", "time_limit")
+    names = sorted(scope)
+    refused = _omitting(scope, data, names[0], [names[0]], alone={names[0]})
+    assert (refused["enumeration"], refused["reason"]) == ("incomplete", "group_mismatch")
+    stop, feed = threading.Event(), Drive(data)
+    plan = plan_for(scope)
+    feed.fail = lambda ids, token: stop.set() if len(ids) == 1 else None
+    stopped = dc.summarize(walk(feed, plan, stop), plan, set(), None, NOW)
+    assert (stopped["enumeration"], stopped["reason"]) == ("incomplete", "aborted")
+
+
+def test_nobody_to_judge_is_not_complete():
+    scope = folders(5)
+    r = row(Drive(full(scope)), plan_for(scope, docs=set()))
+    assert (r["enumeration"], r["reason"], r["clients_judged"]) == ("incomplete", "no_reference", 0)
+
+
+def test_more_than_half_of_the_judged_clients_listing_nothing_is_a_loss_of_access():
+    scope = folders(4)
+    names = sorted(scope)
+    for empty, reason in ((2, None), (3, "suspicious_empty")):
+        data = full(scope)
+        for f in names[:empty]:
+            data[f] = []
+        r = row(Drive(data), plan_for(scope))
+        assert r["reason"] == reason and r["clients_judged"] == 4
+        assert r["clients_listing_nothing"] == empty
+
+
+def test_a_small_share_of_clients_listing_nothing_is_complete_with_the_number_shown():
+    scope = folders(60)
+    data = full(scope)
+    for f in sorted(scope)[::13]:
+        data[f] = []
+    r = row(Drive(data), plan_for(scope))
+    assert (r["enumeration"], r["clients_judged"], r["clients_listing_nothing"]) == (
+        "complete",
+        60,
+        5,
+    )
+
+
+def test_a_client_whose_only_file_is_in_an_unregistered_child_is_not_listing_nothing():
+    root, kid = fid("root", 1), fid("kid", 1)
+    data = {root: [{"id": kid, "mimeType": dc.FOLDER, "parents": [root]}], kid: [item(1, kid)]}
+    r = row(Drive(data), plan_for({root: 1}))
+    assert (r["clients_judged"], r["clients_listing_nothing"], r["files_observed"]) == (1, 0, 1)
+    assert r["enumeration"] == "complete"
+
+
+def test_a_client_with_a_folder_not_read_is_not_judged():
+    scope = folders(4)
+    dead = sorted(scope)[0]
+    r = row(Drive(full(scope), refuse={dead}), plan_for(scope))
+    assert (r["clients_judged"], r["folders_not_read"], r["reason"]) == (3, 1, "folders_not_read")
+
+
+def test_the_starting_point_moves_and_a_time_limit_leaves_different_folders_out():
+    scope = folders(200)
+    data = full(scope)
+    runs = []
+    for seed in (1, 2):
+        feed = Drive(data)
+        cut = lambda feed=feed: 0 if len(feed.calls) < 3 else dc.THREAD_SECONDS + 1  # noqa: E731
+        obs = walk(feed, plan_for(scope), clock=cut, rng=Rng(seed))
+        runs.append(set(obs["walker"].files))
+        assert obs["reason"] == "time_limit"
+    assert runs[0] != runs[1] and len(runs[0]) < 200 and len(runs[1]) < 200
+    whole = [set(walk(Drive(data), plan_for(scope), rng=Rng(s))["walker"].files) for s in (1, 2)]
+    assert whole[0] == whole[1] and len(whole[0]) == 200  # the same set at the end
+
+
+def test_a_file_without_a_parent_is_observed_and_counted_and_a_folder_without_one_stops_it():
+    scope = folders(3)
+    data = full(scope)
+    first = sorted(scope)[0]
+    data[first].append({"id": fid("file", 900), "mimeType": "application/pdf", "createdTime": None})
+    r = row(Drive(data), plan_for(scope))
+    assert (r["files_observed"], r["unplaced"], r["enumeration"]) == (4, 1, "complete")
+    data[first].append({"id": fid("dir", 1), "mimeType": dc.FOLDER})
+    r = row(Drive(data), plan_for(scope))
+    assert (r["unplaced"], r["enumeration"], r["reason"]) == (2, "incomplete", "unplaced_folder")
+
+
+def test_refused_starts_again_after_a_good_answer_so_scattered_dead_folders_do_not_stop_a_run():
+    scope = folders(600)
+    names = sorted(scope)
+    dead = {names[i] for i in range(10, 600, 24)}  # one in each of 25 batches
+    assert len(dead) > dc.MAX_REFUSED
+    obs = walk(Drive(full(scope), refuse=dead), plan_for(scope))
+    assert obs["reason"] is None  # not "drive_error"
+    r = dc.summarize(obs, plan_for(scope), set(), None, NOW)
+    assert (r["reason"], r["folders_not_read"]) == ("folders_not_read", len(dead))
+
+
+def test_the_final_save_is_one_transaction():
+    conn = Conn()
+    svc = _one_folder()
+    assert asyncio.run(census_with(conn, svc).measure()) == "saved"
+    inside = {
+        (k, json.loads(v).get("state") if k == dc.ATTEMPT_KEY else None): d
+        for k, v, d in conn.depths
+    }
+    assert inside == {(dc.ATTEMPT_KEY, "running"): 0, (dc.LAST_KEY, None): 1,
+                      (dc.CENSUS_KEY, None): 1, (dc.ATTEMPT_KEY, "done"): 1}  # fmt: skip
+
+
+def test_the_production_shape_plan_no_document_names_a_folder():
+    class Production(Conn):
+        async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+            if "FROM documents" in sql:
+                assert "subfolder" not in sql  # production has it NULL or matching nothing
+                return [{"client_id": 1}, {"client_id": 77}]  # 77 has no live folder
+            return await super().fetch(sql, *args)
+
+    plan = asyncio.run(dc.load_plan(Production()))
+    assert plan["with_docs"] == {1}
+    feed = Drive(full(plan["scope"]), empty_when=lambda ids: len(ids) > 1)
+    r = dc.summarize(walk(feed, plan), plan, set(), None, NOW)
+    assert (r["enumeration"], r["files_observed"], r["clients_judged"]) == ("complete", 2, 1)
+
+
+# --- property: on random worlds and every defect, never "complete" with a hole that was sampled ---
+
+
+def _world(rng: random.Random):
+    scope = {fid("f", i): i // 2 + 1 for i in range(rng.randint(2, 70))}
+    data: dict[str, list[dict[str, Any]]] = {}
+    holder: dict[str, str] = {}
+    for n, f in enumerate(scope):
+        here = [f] + ([fid("kid", n)] if rng.random() < 0.15 else [])
+        if len(here) > 1:
+            data[f] = [{"id": here[1], "mimeType": dc.FOLDER, "parents": [f], "createdTime": "2029-01-01T00:00:00Z"}]  # fmt: skip
+        p = rng.choice((0.1, 0.5, 0.9))
+        for where in here:
+            for k in range(rng.randint(1, 3) if rng.random() < p else 0):
+                it = item(n * 10 + k + (500 if where != f else 0), where)
+                data.setdefault(where, []).append(it)
+                holder[it["id"]] = where
+    return scope, data, holder
+
+
+def _defects(name: str, rng: random.Random, scope, data) -> dict[str, Any]:
+    k = rng.randint(1, 5)
+    every = list(scope) + [i["id"] for v in data.values() for i in v if i["mimeType"] == dc.FOLDER]
+    kinds = {
+        "empty": {"empty_when": lambda ids: len(ids) > k},
+        "omit": {"omit": {f for f in every if rng.random() < 0.3}},
+        "strip": {"strip": True},
+        "refuse": {"refuse": set(rng.sample(every, min(2, len(every))))},
+        "silent": {"silent": True},
+    }
+    if name == "none":
+        return {}
+    if name == "all":
+        return {k2: v for d in kinds.values() for k2, v in d.items()}
+    return kinds[name]
+
+
+@pytest.mark.parametrize("defect", ["none", "empty", "omit", "strip", "refuse", "silent", "all"])
+def test_property_complete_means_the_truth_or_a_hole_outside_the_sample(defect, monkeypatch):
+    monkeypatch.setattr(dc, "CONTROL", 4)  # a small sample, so the declared limit shows
+    caught = limit = 0
+    for seed in range(150):
+        rng = random.Random(seed)
+        scope, data, holder = _world(rng)
+        feed = Drive(data, **_defects(defect, rng, scope, data))
+        spy, plan = Rng(seed), plan_for(scope)
+        obs = walk(feed, plan, rng=spy)
+        r = dc.summarize(obs, plan, set(), None, NOW)
+        lost = set(holder) - set(obs["walker"].files)
+        assert set(obs["walker"].files) <= set(holder), (defect, seed)
+        if defect in ("none", "empty"):
+            assert not lost, (defect, seed)
+        if r["enumeration"] == "complete":
+            assert not (lost and {holder[i] for i in lost} & set(spy.chosen)), (defect, seed)
+            limit += bool(lost)
+        else:
+            caught += bool(lost)
+    if defect in ("none", "empty"):
+        assert limit == 0
+    if defect == "omit":
+        assert caught > 0 and limit > 0  # both sides are exercised: not a vacuous property

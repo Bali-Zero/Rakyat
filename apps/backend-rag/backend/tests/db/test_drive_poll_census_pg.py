@@ -200,3 +200,58 @@ async def test_an_ordinary_failure_closes_the_attempt_in_the_database(env: Env):
     assert not dc.census_due(rows, row["now"] + timedelta(minutes=70))  # not the restart rule
     assert dc.census_due(rows, row["now"] + timedelta(hours=25))
     assert await env.lock_free()
+
+
+async def _saved(env: Env) -> dict[str, Any]:
+    rows = await env.admin.fetch("SELECT key, value FROM system_settings")
+    return {r["key"]: json.loads(r["value"]) for r in rows}
+
+
+async def test_production_shape_no_document_names_a_folder_and_the_client_is_judged(env: Env):
+    # documents.subfolder is NULL (or matches nothing): the guard judges the client, not the folder
+    await env.admin.execute(
+        "INSERT INTO documents (client_id, subfolder, storage_type, file_id, status, deleted_at)"
+        " VALUES (1, NULL, 'google_drive', 'file-0000000001', 'active', NULL),"
+        " (1, 'Unknown', 'google_drive', 'file-0000000002', 'active', NULL)"
+    )
+    census = dc.Census("x", connect=env.connect, make_service=lambda: drive({SUB: [f(1), f(2)]}))
+    assert await census.measure() == "saved"
+    row = (await _saved(env))[dc.CENSUS_KEY]
+    assert (row["enumeration"], row["clients_judged"], row["clients_listing_nothing"]) == (
+        "complete", 1, 0)  # fmt: skip
+
+
+async def test_a_deleted_or_not_drive_document_gives_nobody_to_judge(env: Env):
+    await env.admin.execute(
+        "INSERT INTO documents (client_id, subfolder, storage_type, file_id, status, deleted_at)"
+        " VALUES (1, NULL, 'google_drive', 'file-0000000001', 'active', NOW()),"
+        " (1, NULL, 'local', 'file-0000000002', 'active', NULL)"
+    )
+    census = dc.Census("x", connect=env.connect, make_service=lambda: drive({SUB: [f(1)]}))
+    assert await census.measure() == "saved"
+    last = (await _saved(env))[dc.LAST_KEY]
+    assert (last["enumeration"], last["reason"], last["clients_judged"]) == (
+        "incomplete",
+        "no_reference",
+        0,
+    )
+
+
+async def test_the_final_save_is_one_transaction_a_failure_inside_it_leaves_no_row(env: Env):
+    await env.admin.execute(
+        "INSERT INTO documents (client_id, storage_type, file_id, status)"
+        " VALUES (1, 'google_drive', 'file-0000000001', 'active')"
+    )
+    await env.admin.execute(  # the last statement of the save fails, after the other two ran
+        "CREATE FUNCTION fail_on_done() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+        "IF NEW.key = 'drive_poll_census_attempt' AND NEW.value LIKE '%done%' THEN "
+        "RAISE EXCEPTION 'save broke'; END IF; RETURN NEW; END $$"
+    )
+    await env.admin.execute(
+        "CREATE TRIGGER t BEFORE INSERT OR UPDATE ON system_settings"
+        " FOR EACH ROW EXECUTE FUNCTION fail_on_done()"
+    )
+    census = dc.Census("x", connect=env.connect, make_service=lambda: drive({SUB: [f(1)]}))
+    with pytest.raises(asyncpg.PostgresError):
+        await census.measure()
+    assert set(await _saved(env)) == {dc.ATTEMPT_KEY}  # no last, no complete row

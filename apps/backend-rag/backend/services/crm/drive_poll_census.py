@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
@@ -43,7 +43,7 @@ ATTEMPT_KEY, MODE_KEY = "drive_poll_census_attempt", "drive_poll_census_mode"
 CENSUS_LOCK_ID = 614_238_904_713  # its own key; the poll's is ..._711, the backlog's ..._712
 BATCH, URL_MAX, RETRIES, MAX_REFUSED = 20, 4000, 6, 20
 REQUEST_TIMEOUT, THREAD_SECONDS, ASYNC_SECONDS = 30, 2700, 3000
-EMPTY_SHARE, MAX_RESTARTS = 0.05, 4
+EMPTY_SHARE, MAX_RESTARTS, CONTROL = 0.5, 4, 60
 REFRESH, DAY, RESTART_RETRY = timedelta(days=7), timedelta(hours=24), timedelta(hours=1)
 NATIVE = "application/vnd.google-apps."
 FOLDER, SHORTCUT = NATIVE + "folder", NATIVE + "shortcut"
@@ -51,18 +51,19 @@ _ID = re.compile(r"[A-Za-z0-9_-]{10,120}")
 _RATE = {"userRateLimitExceeded", "rateLimitExceeded"}
 _FIELDS = "nextPageToken,incompleteSearch,files(id,mimeType,parents,createdTime)"
 REASONS = frozenset(
-    "time_limit rate_limited drive_error aborted folders_not_read incomplete_search "
-    "suspicious_empty".split()
+    "time_limit rate_limited drive_error aborted incomplete_search folders_not_read "
+    "unplaced_folder group_mismatch no_reference suspicious_empty".split()
 )
 SCOPE_OUT = (
     "clients_without_registered_folder folders_below_one_unregistered_level "
     "shared_drive_coverage_unproven history_deleted_moved_renamed files_in_not_live_folders "
-    "company_folders"
+    "company_folders group_omissions_sampled"
 ).split()
 _INTS = (
     "files_observed in_crm missing_observed missing_unknown_date missing_google_native "
-    "folders_read folders_not_read folders_not_live folders_of_companies suspicious_empty incomplete_pages requests "
-    "deeper_folders_seen"
+    "folders_read folders_not_read folders_not_live folders_of_companies incomplete_pages requests "
+    "deeper_folders_seen control_folders control_mismatch clients_judged clients_listing_nothing "
+    "unplaced"
 ).split()
 _NULL_INTS = ["missing_before", "missing_after"]
 
@@ -100,15 +101,19 @@ def _query(ids: list[str]) -> str:
 class _Walker:
     """The thread's work: list folder contents in batches, merge a batch only when it is whole."""
 
-    def __init__(self, service, scope, known, stop, clock, wait) -> None:  # type: ignore[no-untyped-def]
+    def __init__(self, service, scope, known, stop, clock, wait, rng, start) -> None:  # type: ignore[no-untyped-def]
         self.service, self.scope, self.known, self.stop = service, dict(scope), known, stop
-        self.clock, self.wait, self.t0 = clock, wait, clock()
+        self.clock, self.wait, self.t0, self.rng, self.start = clock, wait, clock(), rng, start
         self.files: dict[str, list[Any]] = {}  # id -> [created, kind]
-        self.nonempty: set[str] = set()
+        self.dirs: set[str] = set()  # every folder item returned, placed or not
+        self.read_set: set[str] = set()  # folders with an accepted reading
+        self.grouped: set[str] = set()  # their last good reading was inside a group
+        self.listed: set[int] = set()  # clients with at least one item in a folder of theirs
         self.unread: set[str] = set()
         self.children: dict[str, int] = {}
         self.deeper: set[str] = set()
-        self.requests = self.incomplete = self.done = 0
+        self.requests = self.incomplete = self.unplaced = self.bad_dir = 0
+        self.control_want = self.control_done = self.control_bad = 0
         self.refused = self.extra = 0
         self.second = False
 
@@ -176,19 +181,48 @@ class _Walker:
             else:
                 self.unread.add(ids[0])
             return
+        if not files and len(ids) > 1:  # a group's empty answer is never believed
+            self._halves(ids)
+            return
         self.incomplete += flagged
-        self.done += len(ids)
+        self.read_set.update(ids)
+        (self.grouped.update if len(ids) > 1 else self.grouped.difference_update)(ids)
         self._merge(files)
+
+    def _unseen(self, f: dict[str, Any]) -> bool:
+        """An item the walk missed that was there before it began (or has no readable date)."""
+        if f.get("id") in self.files or f.get("id") in self.dirs:
+            return False
+        made = parse_time(f.get("createdTime"))
+        return made is None or made < self.start
+
+    def control(self) -> None:
+        """Ask alone a sample of the folders last read inside a group; compare with the walk."""
+        pool = sorted(self.grouped)
+        chosen = self.rng.sample(pool, min(CONTROL, len(pool)))
+        self.control_want = len(chosen)
+        for folder in chosen:
+            try:
+                files, flagged = self._list([folder])
+            except _Refused:  # listed in a group, refused alone: they disagree
+                self.control_bad += 1
+                continue
+            self.incomplete += flagged
+            self.control_done += 1
+            self.control_bad += sum(self._unseen(f) for f in files)
 
     def _merge(self, files: list[dict[str, Any]]) -> None:
         for f in files:
             fid, mime, created = f.get("id"), str(f.get("mimeType")), f.get("createdTime")
             hits = [p for p in f.get("parents") or [] if isinstance(p, str) and p in self.scope]
-            if not hits or not isinstance(fid, str):
+            if not isinstance(fid, str):
                 continue
-            self.nonempty.update(hits)
+            self.listed.update(self.scope[p] for p in hits)
+            self.unplaced += not hits  # asked for, so observed; but whose, we cannot say
             if mime == FOLDER:
-                if fid not in self.known and fid not in self.scope:
+                self.dirs.add(fid)
+                self.bad_dir += not hits  # it cannot be descended with a client
+                if hits and fid not in self.known and fid not in self.scope:
                     if self.second:
                         self.deeper.add(fid)
                     else:
@@ -198,6 +232,8 @@ class _Walker:
             self.files.setdefault(fid, [created if isinstance(created, str) else None, native])
 
     def run(self, order: list[str]) -> None:
+        cut = self.rng.randrange(len(order)) if order else 0
+        order = order[cut:] + order[:cut]  # a different starting point at every run
         for i in range(0, len(order), BATCH):
             self.read(order[i : i + BATCH])
         kids = list(self.children)  # one more level: unregistered folders found inside
@@ -205,6 +241,7 @@ class _Walker:
         self.second, self.extra = True, len(kids)
         for i in range(0, len(kids), BATCH):
             self.read(kids[i : i + BATCH])
+        self.control()
 
 
 def census_walk(
@@ -213,10 +250,21 @@ def census_walk(
     stop: threading.Event,
     clock: Callable[[], float] = time.monotonic,
     wait: Callable[[float], Any] | None = None,
+    rng: random.Random | None = None,
+    utc_now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
     """The thread body: Drive only, no database. Returns what was seen, in memory."""
     ids = [f for f in plan["order"] if _ID.fullmatch(f)]
-    w = _Walker(service, plan["scope"], plan["known"], stop, clock, wait or stop.wait)
+    w = _Walker(
+        service,
+        plan["scope"],
+        plan["known"],
+        stop,
+        clock,
+        wait or stop.wait,
+        rng or random.Random(),
+        utc_now(),
+    )
     w.unread |= set(plan["order"]) - set(ids)
     reason = None
     try:
@@ -248,14 +296,20 @@ def summarize(
         oldest = t if oldest is None or t < oldest else oldest
         if cutoff is not None:
             before, after = before + (t < cutoff), after + (t >= cutoff)
-    docs = [f for f in plan["with_docs"] if f not in w.unread]
-    empty = sum(1 for f in docs if f not in w.nonempty)
-    not_read = max(obs["planned"] - w.done, len(w.unread))
+    owned: dict[int, set[str]] = {}
+    for folder, client in w.scope.items():
+        owned.setdefault(client, set()).add(folder)
+    judged = [c for c in plan["with_docs"] if owned.get(c) and owned[c] <= w.read_set]
+    empty = sum(1 for c in judged if c not in w.listed)
+    not_read = max(obs["planned"] - len(w.read_set), len(w.unread))
     checks = [
         (obs["reason"], bool(obs["reason"])),
         ("incomplete_search", w.incomplete > 0),
         ("folders_not_read", not_read > 0),
-        ("suspicious_empty", bool(docs) and empty / len(docs) > EMPTY_SHARE),
+        ("unplaced_folder", w.bad_dir > 0),
+        ("group_mismatch", w.control_bad > 0 or w.control_done < w.control_want),
+        ("no_reference", not judged),
+        ("suspicious_empty", empty > EMPTY_SHARE * len(judged)),
     ]
     reason = next((word for word, bad in checks if bad), None)
     out = {"enumeration": "incomplete" if reason else "complete", "reason": reason}
@@ -265,8 +319,10 @@ def summarize(
     out.update(missing_before=before if cutoff else None, missing_after=after if cutoff else None)
     out.update(oldest_created_at=oldest.date().isoformat() if oldest else None)
     out.update(missing_google_native=sum(1 for r in missing.values() if r[1]))
-    out.update(folders_read=w.done, folders_not_read=not_read, folders_not_live=plan["not_live"])
-    out.update(folders_of_companies=plan["company"], suspicious_empty=empty)
+    out.update(folders_read=len(w.read_set), folders_not_read=not_read)
+    out.update(folders_not_live=plan["not_live"], folders_of_companies=plan["company"])
+    out.update(control_folders=w.control_done, control_mismatch=w.control_bad, unplaced=w.unplaced)
+    out.update(clients_judged=len(judged), clients_listing_nothing=empty)
     out.update(incomplete_pages=w.incomplete, requests=w.requests)
     out.update(deeper_folders_seen=len(w.deeper))
     return out
@@ -286,7 +342,10 @@ def read_census(raw: Any, *, want_complete: bool = False) -> dict[str, Any] | No
         ok = ok and (cutoff is None) == (cut is None) and at is not None
         ok = ok and enum in ("complete", "incomplete") and reason in REASONS | {None}
         ok = ok and (enum == "complete") == (reason is None)
-        ok = ok and not (enum == "complete" and out["folders_not_read"])
+        ok = ok and not (
+            enum == "complete" and (out["folders_not_read"] or out["control_mismatch"])
+        )
+        ok = ok and not (enum == "complete" and not out["clients_judged"])
         ok = ok and not (want_complete and enum != "complete")
         if oldest is not None:
             ok = ok and isinstance(oldest, str) and len(oldest) == 10
@@ -324,7 +383,7 @@ def _attempt(raw: Any) -> tuple[str, int] | None:
 
 
 def census_due(rows: dict[str, tuple[Any, datetime | None]], now: datetime) -> bool:
-    """Once if no complete census, then every 7 days; a failure waits 24 h, a restart cut 1 h."""
+    """Every 7 days after a COMPLETE run; until one, once a day (a failure waits 24 h, a cut 1 h)."""
     if str((rows.get(MODE_KEY) or ("",))[0]).strip() == "off":
         return False
     done = rows.get(CENSUS_KEY)
@@ -345,10 +404,8 @@ _PLAN_SQL = (
     "SELECT id, google_drive_folder_id, drive_folder_id, client_type, deleted_at, status"
     " FROM clients",
     "SELECT google_drive_folder_id, tax_dept_folder_id FROM companies",
-    """SELECT s.subfolder_id FROM client_drive_subfolders s WHERE EXISTS (
-         SELECT 1 FROM documents d WHERE d.client_id = s.client_id
-           AND d.subfolder = s.subfolder_name AND d.storage_type = 'google_drive'
-           AND d.deleted_at IS NULL)""",
+    "SELECT DISTINCT client_id FROM documents WHERE storage_type = 'google_drive'"
+    " AND deleted_at IS NULL AND client_id IS NOT NULL",
 )
 _UPSERT = """INSERT INTO system_settings (key, value, updated_at) VALUES ($1, $2, $3)
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at"""
@@ -367,14 +424,13 @@ async def load_plan(conn: Any) -> dict[str, Any]:
     scope |= dict(roots)
     for folder in company:  # a company folder is known, never read, even if a client has it too
         scope.pop(folder, None)
-    docs = {r["subfolder_id"] for r in with_docs} & scope.keys()
-    order = sorted(scope, key=lambda f: (f not in docs, f))  # folders with documents lead
+    judge = {r["client_id"] for r in with_docs} & set(scope.values())  # clients with a reference
     not_live = len(known - company - scope.keys())
     return {
         "scope": scope,
         "known": known,
-        "order": order,
-        "with_docs": docs,
+        "order": sorted(scope),
+        "with_docs": judge,
         "not_live": not_live,
         "company": len(company),
     }
