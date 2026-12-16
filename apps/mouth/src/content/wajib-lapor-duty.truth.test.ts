@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 
 // The duty to report to immigration is event-based (UU 6/2011 art. 71: changes of
 // civil status, nationality, occupation, guarantor, address) and its sanction is the
-// one of art. 116 (confinement up to 3 months or a fine up to Rp25,000,000). No source
+// one of art. 116 (a fine of category II, up to Rp10,000,000, since Law 1/2026, annex I no.
+// 83; before it, confinement up to 3 months or a fine up to Rp25,000,000). No source
 // read fixes a periodic cadence (every 3 months, annual) or a fine of IDR 5,000,000 /
 // IDR 100,000-500,000 per report. Owner decision 2026-12-15 (rows fv-Q28, fv-Q36).
 const slugs = [
@@ -163,7 +164,8 @@ describe("immigration reporting duty: event-based, sanction is art. 116", () => 
       );
       expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 71/u);
       expect(raw).toMatch(/(?:art\.|Pasal|ст\.) 116/u);
-      expect(raw).toMatch(/25[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
+      expect(raw).toMatch(/10[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
+      expect(raw).not.toMatch(/25[,.\s\u00a0\u202f]000[,.\s\u00a0\u202f]000/u);
     },
   );
 });
