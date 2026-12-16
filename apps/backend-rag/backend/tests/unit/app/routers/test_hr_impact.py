@@ -125,14 +125,14 @@ def test_six_limits_and_unconfigured_goals():
         30,
         30,
         20,
-        20,
+        25,
         15,
         10,
     ]
     # The rows add up to more than the ceiling since the December package. The ceiling is agreed.
     assert MONTHLY_CAP == 120 and MONTHLY_CAP * 50_000 == 6_000_000
     result = statement(MEMBER, MONTH, OPEN, [])
-    assert result["amount"] is None and result["unconfigured"] == 4 and result["pending"] == 0
+    assert result["amount"] is None and result["unconfigured"] == 5 and result["pending"] == 0
     assert result["award"]["state"] == "missing"
     assert result["cap"] == 840 and result["signed_at"] is None
     with pytest.raises(EvidenceError):
@@ -382,7 +382,7 @@ def test_month_total_clamps_each_area_then_the_ceiling():
 
     unit = 50_000
     every = {k: r.limit * unit for k, r in RULES.items() if k != "innovation"}
-    assert sum(every.values()) == 125 * unit
+    assert sum(every.values()) == 130 * unit
     assert month_total(every, unit) == MONTHLY_CAP * unit == 6_000_000
     assert month_total({"usage": 5 * unit, "replies": 5 * unit}, unit) == 10 * unit
     assert month_total({}, unit) == 0
