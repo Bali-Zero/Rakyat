@@ -662,3 +662,57 @@ describe("VoaResultPage — result not found", () => {
     );
   });
 });
+
+describe("Sharing an eligibility check", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.sessionStorage.clear();
+  });
+
+  it.each([
+    ["en", "ACCEPT"],
+    ["en", "DECLINE"],
+    ["id", "ACCEPT"],
+    ["id", "DECLINE"],
+  ])(
+    "shares a new %s form after %s across all channels",
+    async (lang, verdict) => {
+      window.sessionStorage.setItem("bz.garuda_voa.preview-locale", lang);
+      fetchMock.mockReset().mockResolvedValue({
+        ok: true,
+        json: async () =>
+          verdict === "ACCEPT"
+            ? { verdict, reason_codes: [], price_idr: 750000 }
+            : { verdict, reason_codes: ["GROUP_CASE"] },
+      });
+      const expected = window.location.origin + "/visa/voa?lang=" + lang;
+      const write = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockResolvedValue();
+      renderWithHash("private-check-fixture");
+      const copy = await screen.findByRole("button", {
+        name: lang === "id" ? "Salin tautan" : "Copy link",
+      });
+      fireEvent.click(copy);
+      await waitFor(() => expect(write).toHaveBeenCalledWith(expected));
+      expect(
+        await screen.findByText(lang === "id" ? "Tersalin ✓" : "Copied ✓"),
+      ).toBeTruthy();
+      for (const [label, key] of [
+        ["Twitter / X", "url"],
+        ["Email", "body"],
+      ]) {
+        const href = screen
+          .getByRole("link", { name: label })
+          .getAttribute("href");
+        expect(new URL(href!).searchParams.get(key)).toBe(expected);
+        expect(href).not.toContain("private-check-fixture");
+      }
+      expect(
+        screen.getByText(
+          lang === "id" ? /tanpa jawaban Anda/i : /without your answers/i,
+        ),
+      ).toBeTruthy();
+    },
+  );
+});

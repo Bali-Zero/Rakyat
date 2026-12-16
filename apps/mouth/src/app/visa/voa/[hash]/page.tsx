@@ -248,10 +248,29 @@ export default function VoaResultPage({
     );
   }
 
-  const publicUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/visa/voa/${hash}`
-      : `/visa/voa/${hash}`;
+  // Only the original browser can open a result. A recipient starts a
+  // fresh check in the selected language, with no submission identifier.
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const share = (
+    <div>
+      <p>{t("share.note")}</p>
+      <AppShareBar
+        url={`${origin}/visa/voa?lang=${locale}`}
+        title={
+          data.verdict === "DECLINE"
+            ? t("verdict.decline.share.title")
+            : t("verdict.share.title")
+        }
+        labels={{
+          group: t("share.group"),
+          copy: t("share.copy"),
+          copied: t("share.copied"),
+          manual: t("share.manual"),
+        }}
+        onShare={(channel) => tracker.shareClicked(channel)}
+      />
+    </div>
+  );
 
   if (data.verdict === "DECLINE") {
     const rawAnswers = readSubmittedAnswers(hash);
@@ -359,11 +378,7 @@ export default function VoaResultPage({
           resultId={hash ?? ""}
           onDeleted={() => setDeleted(true)}
         />
-        <AppShareBar
-          url={publicUrl}
-          title={t("verdict.decline.share.title")}
-          onShare={(c) => tracker.shareClicked(c)}
-        />
+        {share}
       </AppFrame>
     );
   }
@@ -471,11 +486,7 @@ export default function VoaResultPage({
         resultId={hash ?? ""}
         onDeleted={() => setDeleted(true)}
       />
-      <AppShareBar
-        url={publicUrl}
-        title={t("verdict.share.title")}
-        onShare={(c) => tracker.shareClicked(c)}
-      />
+      {share}
     </AppFrame>
   );
 }
