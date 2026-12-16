@@ -33,6 +33,7 @@ from backend.services.intake import apple_vision_ocr
 from backend.services.intake.extract import _find_td3_mrz_pair
 from backend.services.passport_scan import doc_fields
 from backend.services.passport_scan.prompt import PASSPORT_BIRTHPLACE_PROMPT, PASSPORT_OCR_PROMPT
+from backend.services.passport_scan.visa_evidence import single_visa_record
 from backend.utils.passport_normalize import (
     mrz_check_digit,
     mrz_check_ok,
@@ -410,12 +411,22 @@ class DocumentOcrUnavailable(RuntimeError):
     """Apple Vision is absent, warming, timed out or failed (not 'nothing readable')."""
 
 
+class _ConflictingVisa(ValueError):
+    """A conflict in a PDF text layer must preclude retrying a different raster."""
+
+
+def _checked_visa(text: str) -> dict[str, Any] | None:
+    if not single_visa_record(text):
+        raise _ConflictingVisa
+    return doc_fields.parse_visa(text)
+
+
 # kind -> (parse one reading, keep what two readings agree on, smallest long side in pixels).
 # Under about 100 dpi two readings of a photo or scan can repeat the same mistake, so their
 # agreement proves nothing. A permit and a NIB are A4 pages, a tax card is a quarter as long;
 # WhatsApp sends 1280 or 1600.
 _DOC_PARSERS = {
-    "visa": (doc_fields.parse_visa, doc_fields.agree_visa, 1200),
+    "visa": (_checked_visa, doc_fields.agree_visa, 1200),
     "npwp": (doc_fields.parse_npwp, doc_fields.agree_named, 600),
     "nib": (doc_fields.parse_nib, doc_fields.agree_named, 1200),
 }
@@ -485,6 +496,8 @@ async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, An
         fields = parse(await _vision_rows(img))
         if fields is not None:
             fields = agree(fields, await _second_reading(image, mime_type, parse, floor))
+    except _ConflictingVisa:
+        return None
     except Exception as exc:  # AppleVisionUnavailable / AppleVisionError / bad output
         logger.warning("document_ocr kind=%s apple_vision failed: %s", kind, type(exc).__name__)
         raise DocumentOcrUnavailable(type(exc).__name__) from exc

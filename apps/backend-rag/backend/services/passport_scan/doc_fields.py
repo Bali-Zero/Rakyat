@@ -124,9 +124,10 @@ def _compile(table: dict[str, list[str]]) -> list[tuple[str, re.Pattern[str]]]:
 Group = tuple[frozenset[str], str]
 
 
-def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
-    """(fields, value) per caption group of the row; touching captions of different fields
-    are one ambiguous group (several fields)."""
+def _caption_hits(
+    row: str, table: list[tuple[str, re.Pattern[str]]], *, columns: tuple[int, ...] = ()
+) -> list[tuple[int, int, str]]:
+    """Keep the longest non-overlapping captions, before grouping any translations."""
     hits = [(m.start(), m.end(), f, m[0]) for f, rx in table for m in rx.finditer(row)]
     hits.sort(key=lambda h: (h[0], h[0] - h[1]))
     kept: list[tuple[int, int, str]] = []
@@ -137,9 +138,15 @@ def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
         # at the start of the row, touching the caption before it, or followed by its colon: inside
         # a value ("PT NAME", "SYNTHETIC SPONSOR") or a sentence ("Guarantor, or ...") it is not.
         touching = bool(kept) and not row[kept[-1][1] : s].strip(" /:")
-        opens = (s == 0 or touching) and re.match(r"[ :/]|$", row[e:])
+        opens = (s == 0 or s in columns or touching) and re.match(r"[ :/]|$", row[e:])
         if " " in m or opens or re.match(r" ?:", row[e:]):
             kept.append((s, e, f))
+    return kept
+
+
+def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
+    """Touching captions of different fields are one ambiguous group."""
+    kept = _caption_hits(row, table)
     merged: list[list[Any]] = []  # [fields, first_start, last_end]
     for s, e, f in kept:
         if merged and not row[merged[-1][2] : s].strip(" /:"):
