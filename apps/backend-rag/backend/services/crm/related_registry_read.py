@@ -524,8 +524,12 @@ async def get_subject(conn: asyncpg.Connection, subject_id: int) -> dict[str, An
 _IDENTIFIED_PASSPORT_SQL = """SELECT s.id,s.display_name,s.date_of_birth,
                 EXISTS (SELECT 1 FROM related_subject_documents d WHERE d.subject_id=s.id
                             AND d.doc_type='passport' AND d.sha256=$3) AS matches_original,
-                EXISTS(SELECT 1 FROM related_subject_link_reviews r WHERE r.subject_id=s.id
-                          AND (r.client_id<>$1 OR r.decision NOT IN ('confirmed'))) AS disputed,
+                EXISTS(SELECT 1 FROM (SELECT DISTINCT ON (r.client_id) r.client_id, r.decision
+                            FROM related_subject_link_reviews r
+                            WHERE r.subject_id IN (SELECT m.id FROM related_subjects m
+                                                   WHERE m.id=s.id OR m.merged_into=s.id)
+                            ORDER BY r.client_id, r.created_at DESC, r.id DESC) e
+                          WHERE e.client_id<>$1 OR e.decision<>'confirmed') AS disputed,
                 EXISTS(SELECT 1 FROM related_subject_links l WHERE l.subject_id=s.id AND l.client_id<>$1) AS another_household
                 FROM related_subject_identifiers i JOIN related_subjects s ON s.id=i.subject_id
                 WHERE i.id_type='passport' AND i.id_norm=$2 AND s.kind='person' AND s.merged_into IS NULL"""

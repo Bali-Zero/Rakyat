@@ -32,7 +32,7 @@ async def family_dossier(monkeypatch):
             passport_number text,passport_expiry date,date_of_birth date,created_at timestamptz);
           CREATE TEMP TABLE related_subjects(id int,display_name text,date_of_birth date,kind text,merged_into int);
           CREATE TEMP TABLE related_subject_identifiers(subject_id int,id_type text,id_norm text);
-          CREATE TEMP TABLE related_subject_link_reviews(subject_id int,client_id int,decision text);
+          CREATE TEMP TABLE related_subject_link_reviews(subject_id int,client_id int,decision text,id serial,created_at timestamptz DEFAULT now());
           CREATE TEMP TABLE related_subject_links(subject_id int,client_id int);
           CREATE TEMP TABLE related_subject_documents(subject_id int,doc_type text,sha256 text);
           CREATE TEMP TABLE invoices(id int,invoice_number text,drive_file_id text,practice_id int,
