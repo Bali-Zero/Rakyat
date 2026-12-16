@@ -9,7 +9,7 @@
 -- before any seat was asked (no seat configured, no command line) is written here and not in llm_cost_events.
 -- tokens_in is the prompt of an answered call as the API counted it. Over the limit of the code the outcome is
 -- 'too_dear' and no turn is taken for 31 days from that row.
--- NULL: the turn was taken and nobody wrote how it ended (the process stopped or died, or a write failed). After a
+-- NULL: the call is under way, or nobody wrote how it ended (the process stopped or died, or a write failed). After a
 -- few of these in 31 days (MAX_UNWRITTEN in the code) no turn is taken either: nobody knows what those calls took.
 -- About 8,800 rows a year, a few bytes each: nothing prunes them.
 

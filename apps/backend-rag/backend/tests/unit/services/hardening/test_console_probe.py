@@ -18,6 +18,27 @@ from backend.services.llm_clients.pricing import calculate_cost
 PRIVATE_TEXT = "cannot reach host=db user=u with s3cr3t-value"
 
 
+class Connection:
+    """Asks in a transaction or not at all, as the lock of the claim needs."""
+
+    def __init__(self, pool):
+        self.pool, self.open = pool, False
+
+    @contextlib.asynccontextmanager
+    async def transaction(self):
+        self.open = True
+        yield
+        self.open = False
+
+    async def execute(self, sql, *args):
+        assert self.open
+        self.pool.asked.append((sql, args))
+
+    async def fetchval(self, sql, *args):
+        assert self.open
+        return await self.pool.next_turn(sql, *args)
+
+
 class Pool:
     """A database that gives the next turn of the list, or fails as the list says."""
 
@@ -25,7 +46,11 @@ class Pool:
         self.turns, self.write_error = list(turns), write_error
         self.asked, self.written = [], []
 
-    async def fetchval(self, sql, *args):
+    @contextlib.asynccontextmanager
+    async def acquire(self):
+        yield Connection(self)
+
+    async def next_turn(self, sql, *args):
         self.asked.append((sql, args))
         turn = self.turns.pop(0) if self.turns else None
         if isinstance(turn, Exception):
@@ -73,7 +98,10 @@ async def test_a_turn_makes_one_small_call_in_the_listed_lane_and_writes_it(call
             "only_seat": 497612,
         }
     ]
-    assert pool.asked == [(cp.CLAIM_SQL, ("hardening.credit_sentinel", 0.14, 5))]
+    assert pool.asked == [
+        (cp.LOCK_SQL, ()),
+        (cp.CLAIM_SQL, ("hardening.credit_sentinel", 0.14, 5)),
+    ]
     assert pool.written == [(cp.OUTCOME_SQL, (497612, "answered", 64))]
 
 
@@ -111,7 +139,7 @@ async def test_without_a_turn_there_is_no_call(calls, caplog, turn):
 
 async def test_a_database_that_never_answers_costs_one_turn_and_no_call(monkeypatch, calls):
     class Stuck(Pool):
-        async def fetchval(self, *_a):
+        async def next_turn(self, *_a):
             await asyncio.Event().wait()
 
     monkeypatch.setattr(cp, "DB_WAIT_SECONDS", 0.01)

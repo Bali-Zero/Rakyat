@@ -14,7 +14,8 @@ answers cost 0.134 USD.
 
 What a call took is known only after it. So the limit holds for calls of that size, and the first sign of another size
 stops the calls for 31 days: an answer that took more tokens in is written as `too_dear`, and `MAX_UNWRITTEN` turns
-with no outcome stop them too, because nobody knows what those took. The call that gives the sign is paid. No turn is
+with no outcome stop them too, because nobody knows what those took. The call that gives the sign is paid. Turns are
+taken one at a time (`LOCK_SQL`), so that two processes on the two sides of an hour count each other's. No turn is
 taken either when a Console call was answered in the last sixty minutes, or when the ledger says that the lane has
 spent `STOP_AT_USD` in 31 days. With the database down there is no call.
 
@@ -46,6 +47,8 @@ DB_WAIT_SECONDS = 15.0
 STOP_AT_USD = 0.14  # the approved limit is 0.15 a month
 STOP_TRIES, STOP_TRY_SECONDS = 5, 1.0
 
+# Its own statement, before the claim: the claim then counts every turn that was committed before it got the lock.
+LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('console_probe_turns'))"
 CLAIM_SQL = """
 INSERT INTO console_probe_turns (turn)
 SELECT floor(extract(epoch FROM now()) / 3600)::bigint
@@ -85,6 +88,13 @@ async def probe() -> str:
     return ((await _ask()).text or "")[:120]
 
 
+async def _claim(db_pool: Any) -> int | None:
+    """The turn of this hour, or None when no call is due."""
+    async with db_pool.acquire() as conn, conn.transaction():
+        await conn.execute(LOCK_SQL)
+        return await conn.fetchval(CLAIM_SQL, LANE, STOP_AT_USD, MAX_UNWRITTEN)
+
+
 async def run_turn(db_pool: Any) -> str | None:
     """One look: None when no call is due or it cannot be claimed, else what the call found.
 
@@ -93,9 +103,7 @@ async def run_turn(db_pool: Any) -> str | None:
     from backend.llm.claude_oauth_client import failure_class
 
     try:
-        turn = await asyncio.wait_for(
-            db_pool.fetchval(CLAIM_SQL, LANE, STOP_AT_USD, MAX_UNWRITTEN), DB_WAIT_SECONDS
-        )
+        turn = await asyncio.wait_for(_claim(db_pool), DB_WAIT_SECONDS)
     except Exception as exc:
         logger.warning("[console-probe] no turn taken (%s), no call", type(exc).__name__)
         return None

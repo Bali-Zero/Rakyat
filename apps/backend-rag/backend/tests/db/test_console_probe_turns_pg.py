@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -49,7 +50,7 @@ async def pool() -> AsyncIterator[asyncpg.Pool]:
 
 
 async def _claim(pool: asyncpg.Pool) -> int | None:
-    return await pool.fetchval(cp.CLAIM_SQL, cp.LANE, cp.STOP_AT_USD, cp.MAX_UNWRITTEN)
+    return await cp._claim(pool)
 
 
 async def _event(
@@ -111,8 +112,10 @@ async def test_a_turn_taken_and_never_handed_over_is_lost_and_not_called_twice(
     class AnswersTooLate:
         execute = pool.execute
 
-        async def fetchval(self, *args):
-            await pool.fetchval(*args)
+        @contextlib.asynccontextmanager
+        async def acquire(self):
+            async with pool.acquire() as conn:
+                yield conn
             await asyncio.Event().wait()
 
     monkeypatch.setattr(client, "complete_async", complete)
@@ -208,6 +211,32 @@ async def test_five_turns_that_nobody_wrote_the_end_of_stop_the_calls(
     assert (await _claim(pool) is not None) is due
 
 
+async def test_two_processes_on_the_two_sides_of_an_hour_count_each_others_turn(
+    pool: asyncpg.Pool,
+) -> None:
+    """Found by the first reviewer: with different keys both saw four unwritten turns, and there were six."""
+    await pool.execute("INSERT INTO console_probe_turns (turn) SELECT generate_series(1, 4)")
+    async with pool.acquire() as other, other.transaction():
+        await other.execute(cp.LOCK_SQL)
+        await other.execute("INSERT INTO console_probe_turns (turn) VALUES (5)")
+        waiting = asyncio.create_task(_claim(pool))
+        done, _ = await asyncio.wait({waiting}, timeout=1.0)
+        assert not done
+    assert await waiting is None
+    assert await pool.fetchval("SELECT count(*) FROM console_probe_turns") == 5
+
+
+async def test_the_fifth_turn_holds_the_next_one_only_until_its_outcome_is_written(
+    pool: asyncpg.Pool,
+) -> None:
+    await pool.execute("INSERT INTO console_probe_turns (turn) SELECT generate_series(1, 4)")
+    assert (turn := await _claim(pool)) is not None
+    await pool.execute("UPDATE console_probe_turns SET turn = 5 WHERE turn = $1", turn)
+    assert await _claim(pool) is None  # an hour later the fifth is still under way
+    await pool.execute(cp.OUTCOME_SQL, 5, "answered", 64)
+    assert await _claim(pool) is not None
+
+
 async def test_a_dear_answer_whose_row_is_never_written_is_asked_five_times_and_no_more(
     pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -218,7 +247,7 @@ async def test_a_dear_answer_whose_row_is_never_written_is_asked_five_times_and_
         return client.ClaudeOAuthResponse("PONG", "console_1", 0.1, 1, prompt_tokens=200_000)
 
     class WritesNothing:
-        fetchval = pool.fetchval
+        acquire = pool.acquire
 
         async def execute(self, *_args):
             raise ConnectionError
