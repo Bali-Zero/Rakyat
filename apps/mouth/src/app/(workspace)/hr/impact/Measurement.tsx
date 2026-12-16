@@ -28,7 +28,7 @@ export function nextStep(item: Measure) {
   }
   if (item.target)
     return (
-      (item.key === "contacts" ? "Reduce to " : "Reach ") +
+      (item.key === "contacts" || item.key === "replies" ? "Reduce to " : "Reach ") +
       item.target[1] / 100 +
       "%"
     );
