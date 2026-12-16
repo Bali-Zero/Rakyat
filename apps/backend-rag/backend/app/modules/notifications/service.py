@@ -47,6 +47,14 @@ from backend.services.notifications.recipient_redirects import redirect_recipien
 
 logger = logging.getLogger(__name__)
 
+CLIENT_EXPIRY_EMAILS_ENV = "CLIENT_EXPIRY_EMAILS_ENABLED"
+EMAILS_OFF_REASON = "Client expiry emails are switched off"
+
+
+def client_expiry_emails_enabled() -> bool:
+    """Read the switch at call time: only the word true (any case) is on."""
+    return os.getenv(CLIENT_EXPIRY_EMAILS_ENV, "").strip().lower() == "true"
+
 
 class EmailProvider:
     """Base class for email providers."""
@@ -261,7 +269,9 @@ class NotificationService:
 
     def __init__(self, db_pool, email_provider: EmailProvider | None = None) -> None:
         self.db_pool = db_pool
-        self.email_provider = email_provider or self._create_provider()
+        self.email_provider = email_provider
+        if email_provider is None and client_expiry_emails_enabled():
+            self.email_provider = self._create_provider()
 
     def _create_provider(self) -> EmailProvider:
         """Create email provider based on configuration."""
@@ -287,7 +297,25 @@ class NotificationService:
         Returns:
             NotificationResult with success status
         """
+        if not client_expiry_emails_enabled():
+            try:
+                await self._update_alert_status(alert, AlertStatus.SUPPRESSED, EMAILS_OFF_REASON)
+            except Exception as status_error:
+                logger.error(
+                    "Could not record alert suppression (%s at %s); the row stays pending",
+                    describe_error(status_error),
+                    error_location(status_error),
+                    extra={"alert_id": alert.id},
+                )
+            return NotificationResult(
+                success=False,
+                alert_id=alert.id,
+                error_message=EMAILS_OFF_REASON,
+            )
+
         try:
+            if self.email_provider is None:
+                self.email_provider = self._create_provider()
             # Determine if team leader should be BCC'd
             bcc = []
             if alert.alert_type in [
@@ -589,7 +617,8 @@ class NotificationService:
                 SELECT * FROM notification_alerts
                 WHERE status = 'pending'
                 AND alert_type = ANY($1::text[])
-                AND created_at > NOW() - INTERVAL '7 days'
+                AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Makassar')
+                                  AT TIME ZONE 'Asia/Makassar'
                 ORDER BY created_at ASC
                 """,
                 list(SENDABLE_ALERT_TYPES),

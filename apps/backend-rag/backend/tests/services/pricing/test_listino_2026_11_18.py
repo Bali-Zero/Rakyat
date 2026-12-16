@@ -34,7 +34,7 @@ _LLMS = _BACKEND.parents[1] / "mouth" / "public" / "llms.txt"
 #: the onshore row's price and verified_on (its other fields stay inside the
 #: digest), and the new row, which is pinned whole by _DISSOLVING_ROW instead.
 _BASE_DIGEST = (
-    "d5b1e84d162ea19dcd4efc23ec525262f3102cd2eaf659c9f7d9d56ee95f2e19"  # pragma: allowlist secret
+    "b689849e1afc1bcc37cc52bbb8b0dec9a5c9aebbd0a0143708af7536f1c4467d"  # pragma: allowlist secret
 )
 
 _DISSOLVING_ROW = {

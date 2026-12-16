@@ -1374,23 +1374,23 @@
         "icon_id": "other-cancel"
       },
       "Process IMTA & RPTKA Only (12 Months)": {
-        "name": "Process IMTA & RPTKA Only (12 Months)",
+        "name": "Process RPTKA Only (12 Months)",
         "price": "3.500.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "12 months",
         "notes": "",
-        "description_en": "Stand-alone processing of IMTA and RPTKA work permit documents, valid for 12 months.",
+        "description_en": "Stand-alone processing of the RPTKA approval (the plan to employ a foreign worker), valid for 12 months.",
         "icon_id": "other-cancel"
       },
       "Process IMTA & RPTKA Only (6 Months or Less)": {
-        "name": "Process IMTA & RPTKA Only (6 Months or Less)",
+        "name": "Process RPTKA Only (6 Months or Less)",
         "price": "6.000.000 IDR",
         "tier_range": null,
         "duration": "",
         "validity": "6 months or less",
         "notes": "",
-        "description_en": "Stand-alone processing of IMTA and RPTKA work permit documents, valid for 6 months or less.",
+        "description_en": "Stand-alone processing of the RPTKA approval (the plan to employ a foreign worker), valid for 6 months or less.",
         "icon_id": "other-cancel"
       },
       "Driving License": {
