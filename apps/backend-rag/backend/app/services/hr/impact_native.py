@@ -231,10 +231,11 @@ _COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 # invitation was created from that case until the period ends AND its email was sent. A client
 # team member row is not an account: creating a client with an email provisions one with a
 # placeholder PIN no one can use ($5). A registration updates that row in place and marks the
-# invitation used, so the account at the time of the case is: an invitation used by then, or a real
-# row older than the case with no invitation used after it. Known limit: a deactivated real account
-# that is reactivated by an invitation after the case reads as a first onboarding, since nothing
-# records that the row was ever real before. A client invited before the case still counts when
+# invitation used, so the account at the time of the case is an ACTIVE real row with an invitation used
+# by then, or one older than the case with no invitation used after it. A deactivated real account
+# does not work, so that client still needs an invitation and a later registration is a true success.
+# Known limit: a row deactivated after the case reads as no account only from then on, and nothing
+# records when it was deactivated. A client invited before the case still counts when
 # invited again after it. The sent email is an email_send_log row of the same client, status sent,
 # created from a minute before to a day after the invitation: type portal_invitation, or welcome
 # for an invitation older than the deploy that gave invitations their own type ($6).
@@ -261,13 +262,15 @@ _INVITATIONS = (
  LEFT JOIN client_invitations i ON i.client_id=c.id AND i.created_at>=f.first_case
    AND i.created_at<hi AND {_SENT}
  WHERE marker.eligible IS NOT FALSE
-   AND NOT EXISTS (SELECT 1 FROM client_invitations u
-                   WHERE u.client_id=c.id AND u.used_at IS NOT NULL AND u.used_at<=f.first_case)
-   AND NOT (EXISTS (SELECT 1 FROM team_members t WHERE t.linked_client_id=c.id AND t.role='client'
-                    AND t.pin_hash IS DISTINCT FROM $5::text
-                    AND t.created_at AT TIME ZONE 'UTC'<=f.first_case)
-            AND NOT EXISTS (SELECT 1 FROM client_invitations u
-                            WHERE u.client_id=c.id AND u.used_at>f.first_case))
+   AND NOT EXISTS (
+     SELECT 1 FROM team_members t
+      WHERE t.linked_client_id=c.id AND t.role='client' AND t.active
+        AND t.pin_hash IS DISTINCT FROM $5::text
+        AND (EXISTS (SELECT 1 FROM client_invitations u
+                     WHERE u.client_id=c.id AND u.used_at IS NOT NULL AND u.used_at<=f.first_case)
+             OR (t.created_at AT TIME ZONE 'UTC'<=f.first_case
+                 AND NOT EXISTS (SELECT 1 FROM client_invitations u
+                                 WHERE u.client_id=c.id AND u.used_at>f.first_case))))
  GROUP BY is_new,c.id,f.first_case,marker.eligible
 """
     + _RATES
