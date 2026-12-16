@@ -46,11 +46,11 @@ const cases: Case[] = [
       ],
       ".fr": [
         "Visa touristique C1 (anciennement B211A) (180 jours)",
-        "180-day C1 tourist visa (formerly B211A)",
+        "visa touristique C1 (anciennement B211A) de 180 jours",
       ],
       ".ru": [
         "Туристическая виза C1 (ранее B211A) (180 дней)",
-        "180-day C1 tourist visa (formerly B211A)",
+        "туристическая виза C1 (ранее B211A) на 180 дней",
       ],
     },
   },
