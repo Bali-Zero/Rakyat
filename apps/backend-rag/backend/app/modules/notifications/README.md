@@ -34,6 +34,9 @@ Environment variables:
 # Email Provider
 EMAIL_PROVIDER=sendgrid  # or ses, smtp
 SENDGRID_API_KEY=your_api_key
+# Client expiry emails stay off until CLIENT_EXPIRY_EMAILS_ENABLED=true.
+# The provider key alone sends nothing, the switch does. Turning it on is the
+# owner's decision, because it mails clients the same day.
 
 # Scheduling (optional)
 NOTIFICATION_CHECK_HOUR=9      # Bali time
