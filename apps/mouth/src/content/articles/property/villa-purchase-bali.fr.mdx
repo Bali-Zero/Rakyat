@@ -44,10 +44,10 @@ kbSources:
     documentsUsed: 18
 lastKbSync: "2026-01-15T10:00:00Z"
 seoTitle: "Buying a Villa in Bali 2026: Complete Foreigner Guide"
-seoDescription: "How foreigners can buy villas in Bali. Legal structures, best areas, costs from USD 150K-1M+, step-by-step process, and essential due diligence before purchasing."
+seoDescription: "How foreigners can buy villas in Bali. Legal structures, best areas, costs, step-by-step process, and essential due diligence before purchasing."
 aiOptimization:
   primaryQuestion: "How can a foreigner buy a villa in Bali?"
-  answerSnippet: "Foreigners buy villas in Bali through leasehold agreements (25-30 years), Hak Pakai title for personal residences, or via a PT PMA company holding HGB. The process involves location research, legal due diligence at BPN, engaging a PPAT notary, negotiating terms, and completing the title transfer. Budget USD 150,000 to over USD 1 million depending on area and size."
+  answerSnippet: "Foreigners buy villas in Bali through leasehold agreements (25-30 years), Hak Pakai title for personal residences, or via a PT PMA company holding HGB. The process involves location research, legal due diligence at BPN, engaging a PPAT notary, negotiating terms, and completing the title transfer."
   entityMentions:
     - type: "Place"
       name: "Bali"
@@ -57,9 +57,9 @@ aiOptimization:
       sameAs: "https://www.atrbpn.go.id"
 faq:
   - question: "What is the step-by-step process to buy a villa in Bali?"
-    answer: "1) Define budget and preferred area. 2) Engage a reputable agent and lawyer. 3) Find the property and negotiate price. 4) Conduct legal due diligence: verify land certificate at BPN, check zoning (green/yellow zone), confirm building permits. 5) Sign a binding agreement with deposit (typically 10%). 6) Complete payment and sign the notarial deed at PPAT. 7) Process title transfer or lease registration."
+    answer: "1) Define budget and preferred area. 2) Engage a reputable agent and lawyer. 3) Find the property and negotiate price. 4) Conduct legal due diligence: verify land certificate at BPN, check zoning (green/yellow zone), confirm building permits. 5) Sign a binding agreement with a deposit. 6) Complete payment and sign the notarial deed at PPAT. 7) Process title transfer or lease registration."
   - question: "What are the best areas to buy a villa in Bali in 2026?"
-    answer: "Popular areas include Canggu (trendy, high rental demand, USD 200K-600K), Seminyak (established, premium pricing, USD 300K-1M), Uluwatu (luxury cliff-top, USD 400K-1.5M), Ubud (culture and wellness, USD 150K-400K), and Pererenan (emerging next Canggu, USD 180K-500K). Each area serves different buyer profiles and investment strategies."
+    answer: "Popular areas include Canggu (trendy, surf), Seminyak (upscale, beach clubs), Uluwatu (cliffs, surf), Ubud (cultural, rice fields), Sanur (relaxed, family) and Nusa Dua (resort, golf). Each area serves different buyer profiles and investment strategies."
   - question: "What due diligence is essential before buying a Bali villa?"
     answer: "Essential checks include: verify the land certificate (SHM/HGB) authenticity at BPN, confirm the land is in a buildable zone (not green zone), check for disputes or encumbrances, verify building permits (IMB/PBG), confirm the seller is the registered owner, check tax payment history (PBB), and engage an independent surveyor to verify boundaries."
 contentStructure:
@@ -278,11 +278,11 @@ Visitez en basse saison pour voir les conditions réalistes.
       transferTax = 0; // No BPHTB on lease
       legal = 30000000;
     } else if (values.structure === "hakpakai") {
-      transferTax = price * 0.05; // BPHTB
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 50000000;
     } else {
-      structureCost = 150000000; // PT PMA setup
-      transferTax = price * 0.05; // BPHTB
+      structureCost = 25000000; // PT PMA setup, Bali Zero price list 2026
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 75000000;
     }
 
@@ -397,16 +397,16 @@ Visitez en basse saison pour voir les conditions réalistes.
 
 ### Étape par étape
 
-| Étape | Action                                    | Durée         |
-| ----- | ----------------------------------------- | ------------- |
-| 1     | Trouver une propriété                     | Semaines-mois |
-| 2     | Négocier le prix/les termes               | 1-2 semaines  |
-| 3     | Diligence raisonnable                     | 2-4 semaines  |
-| 4     | Mise en place de la structure (si PT PMA) | 4-8 semaines (estimation Bali Zero, hors compte bancaire et KITAS) |
-| 5     | Rédiger les contrats                      | 1-2 semaines  |
-| 6     | Signer et payer l'acompte                 | 1 jour        |
-| 7     | Finaliser le transfert                    | 2-4 semaines  |
-| 8     | Remise des clés                           | 1 jour        |
+| Étape | Action                                                                                                        |
+| ----- | ------------------------------------------------------------------------------------------------------------- |
+| 1     | Trouver une propriété                                                                                         |
+| 2     | Négocier le prix/les termes                                                                                   |
+| 3     | Diligence raisonnable                                                                                         |
+| 4     | Mise en place de la structure (si PT PMA): 4-8 semaines (estimation Bali Zero, hors compte bancaire et KITAS) |
+| 5     | Rédiger les contrats                                                                                          |
+| 6     | Signer et payer l'acompte                                                                                     |
+| 7     | Finaliser le transfert                                                                                        |
+| 8     | Remise des clés                                                                                               |
 
 ---
 
@@ -415,14 +415,14 @@ Visitez en basse saison pour voir les conditions réalistes.
 <InfoCard variant="warning" title="Évitez-les">
 **Erreurs courantes des acheteurs :**
 
-1.  **Ne pas faire la diligence raisonnable** - Les problèmes de titre sont courants
-2.  **Utiliser un prête-nom** - Un accord de prête-nom est nul de plein droit (UU 25/2007, art. 33)
+1.  **Ne pas faire la diligence raisonnable** - Un titre peut avoir des problèmes que seule une vérification révèle
+2.  **Utiliser un prête-nom** - L’achat d’un terrain en pleine propriété par prête-nom est nul de plein droit (loi 5/1960, art. 26(2)), tout comme un accord de prête-nom sur les parts d’une société (loi 25/2007, art. 33)
 3.  **Ignorer l'examen juridique** - Toujours utiliser un avocat
 4.  **Payer trop vite** - Retenir jusqu'à ce que tout soit clair
 5.  **Mauvaise structure** - Adapter à vos besoins
 6.  **Ignorer le zonage** - Pourrait ne pas pouvoir louer
 7.  **Accords verbaux** - Tout mettre par écrit
-8.  **Ne pas budgétiser les extras** - 10-15% en plus du prix
+8.  **Ne pas budgétiser les extras** - Les taxes, le notaire et les frais juridiques s’ajoutent au prix
 </InfoCard>
 
 ---

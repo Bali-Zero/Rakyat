@@ -45,10 +45,10 @@ kbSources:
     documentsUsed: 18
 lastKbSync: "2026-01-15T10:00:00Z"
 seoTitle: "Comprare una Villa a Bali 2026: Guida Completa per Stranieri"
-seoDescription: "Come gli stranieri possono comprare ville a Bali. Strutture legali, migliori aree, costi da 150.000 USD a oltre 1 milione, processo passo dopo passo e due diligence essenziale prima dell'acquisto."
+seoDescription: "Come gli stranieri possono comprare ville a Bali. Strutture legali, migliori aree, costi, processo passo dopo passo e due diligence essenziale prima dell'acquisto."
 aiOptimization:
   primaryQuestion: "In che modo uno straniero può comprare una villa a Bali?"
-  answerSnippet: "Gli stranieri acquistano ville a Bali tramite contratti di leasehold (25-30 anni), il titolo Hak Pakai per residenze personali, o attraverso una società PT PMA che detiene l'HGB. Il processo prevede la ricerca della posizione, la due diligence legale presso il BPN, l'incarico di un notaio PPAT, la negoziazione dei termini e il completamento del trasferimento del titolo. Budget da 150.000 USD a oltre 1 milione di USD a seconda della zona e delle dimensioni."
+  answerSnippet: "Gli stranieri acquistano ville a Bali tramite contratti di leasehold (25-30 anni), il titolo Hak Pakai per residenze personali, o attraverso una società PT PMA che detiene l'HGB. Il processo prevede la ricerca della posizione, la due diligence legale presso il BPN, l'incarico di un notaio PPAT, la negoziazione dei termini e il completamento del trasferimento del titolo."
   entityMentions:
     - type: "Place"
       name: "Bali"
@@ -58,9 +58,9 @@ aiOptimization:
       sameAs: "https://www.atrbpn.go.id"
 faq:
   - question: "Qual è il processo passo dopo passo per comprare una villa a Bali?"
-    answer: "1) Definisci il budget e l'area preferita. 2) Incarica un agente e un avvocato affidabili. 3) Trova la proprietà e negozia il prezzo. 4) Conduci la due diligence legale: verifica il certificato fondiario al BPN, controlla la zonizzazione (zona verde/gialla), conferma i permessi di costruire. 5) Firma un accordo vincolante con deposito (tipicamente il 10%). 6) Completa il pagamento e firma l'atto notarile presso un PPAT. 7) Procedi al trasferimento del titolo o alla registrazione del leasing."
+    answer: "1) Definisci il budget e l'area preferita. 2) Incarica un agente e un avvocato affidabili. 3) Trova la proprietà e negozia il prezzo. 4) Conduci la due diligence legale: verifica il certificato fondiario al BPN, controlla la zonizzazione (zona verde/gialla), conferma i permessi di costruire. 5) Firma un accordo vincolante con un deposito. 6) Completa il pagamento e firma l'atto notarile presso un PPAT. 7) Procedi al trasferimento del titolo o alla registrazione del leasing."
   - question: "Quali sono le migliori zone per comprare una villa a Bali nel 2026?"
-    answer: "Le zone popolari includono Canggu (alla moda, alta domanda di affitto, 200.000-600.000 USD), Seminyak (affermata, prezzi premium, 300.000 USD - 1 milione), Uluwatu (lusso sulle scogliere, 400.000 USD - 1,5 milioni), Ubud (cultura e benessere, 150.000-400.000 USD) e Pererenan (emergente dopo Canggu, 180.000-500.000 USD). Ogni zona serve diversi profili di acquirenti e strategie di investimento."
+    answer: "Le zone popolari includono Canggu (alla moda, surf), Seminyak (elegante, beach club), Uluwatu (scogliere, surf), Ubud (cultura, risaie), Sanur (tranquilla, famiglie) e Nusa Dua (resort, golf). Ogni zona serve diversi profili di acquirenti e strategie di investimento."
   - question: "Quale due diligence è essenziale prima di comprare una villa a Bali?"
     answer: "I controlli essenziali includono: verificare l'autenticità del certificato fondiario (SHM/HGB) presso il BPN, confermare che il terreno sia in una zona edificabile (non zona verde), controllare eventuali controversie o gravami, verificare i permessi di costruire (IMB/PBG), confermare che il venditore sia il proprietario registrato, controllare lo storico dei pagamenti delle tasse (PBB) e incaricare un geometra indipendente per verificare i confini."
 contentStructure:
@@ -190,7 +190,7 @@ Ogni opzione presenta vantaggi e svantaggi: scegli in base alla tua situazione.
       subtitle: "Right to use",
       values: {
         Security: "Very good (title)",
-        Duration: "30+20+30 years",
+        Duration: "30+20+30 anni",
         "Rental allowed": "Personal use only",
         "Setup cost": "Medium",
         "Best for": "Personal residence",
@@ -201,7 +201,7 @@ Ogni opzione presenta vantaggi e svantaggi: scegli in base alla tua situazione.
       subtitle: "Company ownership",
       values: {
         Security: "Excellent (title)",
-        Duration: "30+20+30 years",
+        Duration: "30+20+30 anni",
         "Rental allowed": "Yes (commercial)",
         "Setup cost": "Higher",
         "Best for": "Investment, rental",
@@ -278,11 +278,11 @@ Visita durante la bassa stagione per valutare le condizioni realistiche.
       transferTax = 0; // No BPHTB on lease
       legal = 30000000;
     } else if (values.structure === "hakpakai") {
-      transferTax = price * 0.05; // BPHTB
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 50000000;
     } else {
-      structureCost = 150000000; // PT PMA setup
-      transferTax = price * 0.05; // BPHTB
+      structureCost = 25000000; // PT PMA setup, Bali Zero price list 2026
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 75000000;
     }
 
@@ -403,16 +403,16 @@ Le verifiche del certificato fondiario, le strutture di proprietà per stranieri
 
 ### Passo dopo passo
 
-| Fase | Azione                      | Durata        |
-| ---- | --------------------------- | ------------- |
-| 1    | Trovare la proprietà        | Settimane-mesi |
-| 2    | Negoziare prezzo/condizioni | 1-2 settimane |
-| 3    | Due diligence               | 2-4 settimane |
-| 4    | Costituzione della struttura (se PT PMA) | 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS) |
-| 5    | Redigere i contratti        | 1-2 settimane |
-| 6    | Firmare e versare la caparra | 1 giorno     |
-| 7    | Completare il trasferimento | 2-4 settimane |
-| 8    | Consegna                    | 1 giorno      |
+| Fase | Azione                                                                                                    |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| 1    | Trovare la proprietà                                                                                      |
+| 2    | Negoziare prezzo/condizioni                                                                               |
+| 3    | Due diligence                                                                                             |
+| 4    | Costituzione della struttura (se PT PMA): 4-8 settimane (stima Bali Zero, esclusi conto bancario e KITAS) |
+| 5    | Redigere i contratti                                                                                      |
+| 6    | Firmare e versare la caparra                                                                              |
+| 7    | Completare il trasferimento                                                                               |
+| 8    | Consegna                                                                                                  |
 
 ---
 
@@ -421,14 +421,14 @@ Le verifiche del certificato fondiario, le strutture di proprietà per stranieri
 <InfoCard variant="warning" title="Avoid These">
 **Errori comuni degli acquirenti:**
 
-1. **Non effettuare la due diligence** - I problemi relativi al titolo sono comuni
-2. **Usare un prestanome** - L'accordo di prestanome è nullo per legge (UU 25/2007, art. 33)
+1. **Non effettuare la due diligence** - Un titolo può avere problemi che si vedono solo con una verifica
+2. **Usare un prestanome** - L'acquisto di un terreno in piena proprietà tramite prestanome è nullo per legge (Legge 5/1960, art. 26(2)), e lo è anche l'accordo di prestanome sulle quote di una società (Legge 25/2007, art. 33)
 3. **Saltare la revisione legale** - Rivolgiti sempre a un avvocato
 4. **Pagare troppo rapidamente** - Trattieni il pagamento finché non è tutto chiaro
 5. **Scegliere la struttura sbagliata** - Adattala alle tue esigenze
 6. **Ignorare la zonizzazione** - Potresti non poter affittare
 7. **Accordi verbali** - Metti tutto per iscritto
-8. **Non prevedere costi aggiuntivi** - 10-15% oltre al prezzo
+8. **Non prevedere costi aggiuntivi** - Imposte, notaio e spese legali si aggiungono al prezzo
 </InfoCard>
 
 ---

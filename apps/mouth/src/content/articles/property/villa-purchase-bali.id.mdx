@@ -45,10 +45,10 @@ kbSources:
     documentsUsed: 18
 lastKbSync: "2026-01-15T10:00:00Z"
 seoTitle: "Membeli Villa di Bali 2026: Panduan Lengkap Orang Asing"
-seoDescription: "Cara orang asing dapat membeli villa di Bali. Struktur hukum, area terbaik, biaya dari USD 150K-1M+, proses langkah demi langkah, dan uji tuntas penting sebelum membeli."
+seoDescription: "Cara orang asing dapat membeli villa di Bali. Struktur hukum, area terbaik, biaya, proses langkah demi langkah, dan uji tuntas penting sebelum membeli."
 aiOptimization:
   primaryQuestion: "Bagaimana cara orang asing membeli villa di Bali?"
-  answerSnippet: "Orang asing membeli villa di Bali melalui perjanjian sewa jangka panjang (leasehold 25-30 tahun), hak Pakai untuk tempat tinggal pribadi, atau melalui perusahaan PT PMA yang memegang hak HGB. Prosesnya melibatkan riset lokasi, uji tuntas hukum di BPN, melibatkan notaris PPAT, negosiasi syarat, dan menyelesaikan pengalihan hak. Anggaran mulai USD 150.000 hingga lebih dari USD 1 juta tergantung pada area dan ukuran."
+  answerSnippet: "Orang asing membeli villa di Bali melalui perjanjian sewa jangka panjang (leasehold 25-30 tahun), hak Pakai untuk tempat tinggal pribadi, atau melalui perusahaan PT PMA yang memegang hak HGB. Prosesnya melibatkan riset lokasi, uji tuntas hukum di BPN, melibatkan notaris PPAT, negosiasi syarat, dan menyelesaikan pengalihan hak."
   entityMentions:
     - type: "Place"
       name: "Bali"
@@ -58,9 +58,9 @@ aiOptimization:
       sameAs: "https://www.atrbpn.go.id"
 faq:
   - question: "Bagaimana proses langkah demi langkah untuk membeli villa di Bali?"
-    answer: "1) Tentukan anggaran dan area yang diinginkan. 2) Libatkan agen dan pengacara terpercaya. 3) Cari properti dan negosiasikan harga. 4) Lakukan uji tuntas hukum: verifikasi sertifikat tanah di BPN, periksa zonasi (jalur hijau/kuning), konfirmasi izin bangunan. 5) Tanda tangani perjanjian pengikatan dengan deposit (biasanya 10%). 6) Selesaikan pembayaran dan tanda tangani akta notaris di PPAT. 7) Proses pengalihan hak atau pendaftaran sewa."
+    answer: "1) Tentukan anggaran dan area yang diinginkan. 2) Libatkan agen dan pengacara terpercaya. 3) Cari properti dan negosiasikan harga. 4) Lakukan uji tuntas hukum: verifikasi sertifikat tanah di BPN, periksa zonasi (jalur hijau/kuning), konfirmasi izin bangunan. 5) Tanda tangani perjanjian pengikatan dengan deposit. 6) Selesaikan pembayaran dan tanda tangani akta notaris di PPAT. 7) Proses pengalihan hak atau pendaftaran sewa."
   - question: "Mana area terbaik untuk membeli villa di Bali pada tahun 2026?"
-    answer: "Area populer meliputi Canggu (tren, permintaan sewa tinggi, USD 200rb-600rb), Seminyak (mapan, harga premium, USD 300rb-1jt), Uluwatu (mewah di atas tebing, USD 400rb-1,5jt), Ubud (budaya dan kesehatan, USD 150rb-400rb), dan Pererenan (berkembang menyusul Canggu, USD 180rb-500rb). Setiap area melayani profil pembeli dan strategi investasi yang berbeda."
+    answer: "Area populer meliputi Canggu (tren, selancar), Seminyak (kelas atas, beach club), Uluwatu (tebing, selancar), Ubud (budaya, sawah), Sanur (santai, keluarga), dan Nusa Dua (resor, golf). Setiap area melayani profil pembeli dan strategi investasi yang berbeda."
   - question: "Uji tuntas apa yang penting sebelum membeli villa di Bali?"
     answer: "Pemeriksaan penting meliputi: verifikasi keaslian sertifikat tanah (SHM/HGB) di BPN, konfirmasi tanah berada di zona yang dapat dibangun (bukan jalur hijau), periksa sengketa atau beban, verifikasi izin bangunan (IMB/PBG), konfirmasi penjual adalah pemilik terdaftar, periksa riwayat pembayaran pajak (PBB), dan libatkan surveyor independen untuk memverifikasi batas-batas tanah."
 contentStructure:
@@ -190,7 +190,7 @@ Masing-masing memiliki kelebihan dan kekurangan - pilih berdasarkan situasi Anda
       subtitle: "Right to use",
       values: {
         Security: "Very good (title)",
-        Duration: "30+20+30 years",
+        Duration: "30+20+30 tahun",
         "Rental allowed": "Personal use only",
         "Setup cost": "Medium",
         "Best for": "Personal residence",
@@ -201,7 +201,7 @@ Masing-masing memiliki kelebihan dan kekurangan - pilih berdasarkan situasi Anda
       subtitle: "Company ownership",
       values: {
         Security: "Excellent (title)",
-        Duration: "30+20+30 years",
+        Duration: "30+20+30 tahun",
         "Rental allowed": "Yes (commercial)",
         "Setup cost": "Higher",
         "Best for": "Investment, rental",
@@ -278,11 +278,11 @@ Kunjungi pada musim sepi untuk melihat kondisi yang realistis.
       transferTax = 0; // No BPHTB on lease
       legal = 30000000;
     } else if (values.structure === "hakpakai") {
-      transferTax = price * 0.05; // BPHTB
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 50000000;
     } else {
-      structureCost = 150000000; // PT PMA setup
-      transferTax = price * 0.05; // BPHTB
+      structureCost = 25000000; // PT PMA setup, Bali Zero price list 2026
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 75000000;
     }
 
@@ -403,16 +403,16 @@ Pemeriksaan sertifikat tanah, struktur kepemilikan warga asing, dan saran invest
 
 ### Tahap demi Tahap
 
-| Tahap | Tindakan                    | Durasi        |
-| ----- | --------------------------- | ------------- |
-| 1     | Mencari properti            | Minggu-bulan  |
-| 2     | Negosiasi harga/ketentuan   | 1-2 minggu    |
-| 3     | Uji tuntas                  | 2-4 minggu    |
-| 4     | Penyiapan struktur (jika PT PMA) | 4-8 minggu (estimasi Bali Zero, di luar rekening bank dan KITAS) |
-| 5     | Menyusun kontrak            | 1-2 minggu    |
-| 6     | Menandatangani dan membayar uang muka | 1 hari |
-| 7     | Menyelesaikan pengalihan    | 2-4 minggu    |
-| 8     | Serah terima                | 1 hari        |
+| Tahap | Tindakan                                                                                           |
+| ----- | -------------------------------------------------------------------------------------------------- |
+| 1     | Mencari properti                                                                                   |
+| 2     | Negosiasi harga/ketentuan                                                                          |
+| 3     | Uji tuntas                                                                                         |
+| 4     | Penyiapan struktur (jika PT PMA): 4-8 minggu (estimasi Bali Zero, di luar rekening bank dan KITAS) |
+| 5     | Menyusun kontrak                                                                                   |
+| 6     | Menandatangani dan membayar uang muka                                                              |
+| 7     | Menyelesaikan pengalihan                                                                           |
+| 8     | Serah terima                                                                                       |
 
 ---
 
@@ -421,14 +421,14 @@ Pemeriksaan sertifikat tanah, struktur kepemilikan warga asing, dan saran invest
 <InfoCard variant="warning" title="Avoid These">
 **Kesalahan umum pembeli:**
 
-1. **Tidak melakukan uji tuntas** - Masalah sertifikat sering terjadi
-2. **Menggunakan nominee** - Perjanjian nominee batal demi hukum (UU 25/2007, Pasal 33)
+1. **Tidak melakukan uji tuntas** - Sertifikat dapat memiliki masalah yang hanya terlihat saat diperiksa
+2. **Menggunakan nominee** - Pembelian tanah Hak Milik melalui nominee batal karena hukum (UU 5/1960, Pasal 26(2)), begitu juga perjanjian nominee atas saham perusahaan (UU 25/2007, Pasal 33)
 3. **Melewatkan peninjauan hukum** - Selalu gunakan pengacara
 4. **Membayar terlalu cepat** - Tahan pembayaran sampai semuanya jelas
 5. **Struktur yang salah** - Sesuaikan dengan kebutuhan Anda
 6. **Mengabaikan zonasi** - Anda mungkin tidak dapat menyewakannya
 7. **Perjanjian lisan** - Buat semuanya secara tertulis
-8. **Tidak menganggarkan biaya tambahan** - Tambahkan 10-15% di atas harga
+8. **Tidak menganggarkan biaya tambahan** - Pajak, notaris, dan biaya hukum ditambahkan di atas harga
 </InfoCard>
 
 ---
