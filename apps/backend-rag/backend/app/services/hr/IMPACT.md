@@ -51,7 +51,7 @@ This requires separate authorisation, agreed scope and preflight checks. Leave `
 - `KITA_IMPACT_PAIR` contains two distinct immutable team IDs separated by a comma, owner first.
 - `KITA_IMPACT_UNIT_IDR` is the positive integer conversion for one unit, up to seven digits.
 - `KITA_IMPACT_START` is the first included Bali date in ISO form. Only the 90 days starting there count. The first and last months may be partial. Review can continue after the last day.
-- Optional `KITA_IMPACT_TARGETS` maps each agreed month (`YYYY-MM`) to measures with a two-integer array of baseline and target in basis points. The target must rise for `usage` and `completion` and fall for `contacts`. An omitted measure remains unavailable. Agree these rates before entering evidence for that month.
+- Optional `KITA_IMPACT_TARGETS` maps each agreed month (`YYYY-MM`) to measures with a two-integer array of baseline and target in basis points. The target must rise for `usage` and `completion` and fall for `contacts` and `replies`. The monthly ceiling is the constant `MONTHLY_CAP` (120 units, IDR 6,000,000 at 50,000) and does not follow the number of rules: the signed total never exceeds it. An omitted measure remains unavailable. Agree these rates before entering evidence for that month.
 
 The first record fixes the pair, start, unit and rules version. The first decision or claim in a month also fixes its agreed targets and cohorts. Changes fail closed. Disable by unsetting the pair and preserve the records. Do not revise historical settings or reuse the table for another pilot.
 
@@ -72,8 +72,10 @@ or the close of the period. Remove the setting when the comparison ends.
 
 ## Confirming the first portal observation
 
-An owner may explicitly confirm the opening portal observation on the second
-Bali day of a partial launch month. Keep the actual approval date. Before
+An owner may explicitly confirm the opening portal observation and the opening sign-up,
+production journey, repeat-contact and reply observations (`usage`, `completion`,
+`workflows`, `contacts`, `replies`) on the second Bali day of a partial launch month. Every other
+measure keeps the rule that its approval cannot fall after the period starts. Keep the actual approval date. Before
 activation check the dated owner decision, the original service and comparison,
 both live identities, the agreed rate, the minimum and the absence of any
 existing proof in that month. A preview or a target alone cannot assign credit.
@@ -87,15 +89,30 @@ support. The setting is `impact.digest` of an array containing these values in o
 2. The ordered pair of owner and member IDs as one array, the integer unit and the launch ISO date
 3. The two usage rates in basis points as one array and the full validated usage cohort from `model_dump()`
 
+Sign-ups use their own `KITA_IMPACT_COMPLETION_CONFIRMATION`, computed the same way with
+`opening-completion-v1` as the first string, the agreed `completion` rates and the validated
+`completion` cohort. A confirmation that matches no late cohort blocks the pilot, per measure.
+
+Production journeys and repeat contacts use `KITA_IMPACT_WORKFLOWS_CONFIRMATION` and
+`KITA_IMPACT_CONTACTS_CONFIRMATION`, with `opening-workflows-v1` and `opening-contacts-v1`.
+Contacts bind their agreed baseline and target pair like the rates above. Journeys have no
+rate, so the third group is the array `["every-check-passes", <the cohort's minimum>]`: the agreed
+number of checks, every one of which has to pass. Each confirmation is consumed only by its own
+measure. Replies use `KITA_IMPACT_REPLIES_CONFIRMATION` and `opening-replies-v1`, bind the baseline and
+target pair like contacts (a share to stay at or below) and are read from the feed with one boolean
+per question, `late`: no human reply within 4 hours. The publisher leaves out questions younger than 4 hours at its watermark, since `late` has no "too early to tell" value, and gives `replies` events codes of their own: a code shared with another measure reads as an overlap and earns neither. Adding a measure never changes the fingerprint of
+another; a test pins the usage and completion values.
+
 This binds the configuration to the recorded agreement. It neither authenticates
 an owner nor approves a payment. Keep the setting with the cohort for future
 reads. An unmatched confirmation blocks the pilot. Older builds reject this
 late date. Before any proof, roll back both settings together before reverting
 the code. After a proof, preserve the original plan and use a compatible build.
 
-A complete, fresh sample below the minimum can display its percentage. It cannot
-produce an estimate or a verification. Check access during the assessment and
-the individual's contribution. The owner also sees how many eligible clients
+For `usage`, a complete, fresh sample below the minimum can display its percentage. It cannot
+produce an estimate or a verification. Sign-ups below the minimum read as incomplete
+instead and show no rate. Check access during the assessment and
+the individual's contribution. For `usage` the owner also sees how many eligible clients
 have an active portal account now, when available. That advisory count cannot
 change the denominator, a review token or the approved amount.
 
@@ -108,7 +125,7 @@ change the denominator, a review token or the approved amount.
 - From migration 482, the writer marks serving processes using the production app, environment, API or RAG group and machine presence. It stores a nullable boolean. Exclude a workflow ID only if every matching run across both periods is known to be nonproduction. Matching events with missing or conflicting origin, including older unmarked rows, block the comparison. Never backfill by date. A quiet closed period needs a consistent later production run of the same series with an ID distinct from both periods.
 - Before assignment, check the deployment marker, agreement, traffic composition and capture completeness independently in both periods. Requests sent to a serving machine can include tests. The marker alone proves neither organic demand nor attribution. Where the legacy analytics table is absent the migration skips it. Apply the additive column when provisioning that source before using it.
 - Verify indexes and cost for the selected series and post-close period. Use a fresh pool connection outside a transaction for the analytics insert during rollout. Older binaries can run with the column in place. If removal is necessary before the first marked write, allow for an exclusive table scan. The lock timeout limits acquisition only.
-- For a specific `service`, `usage` counts new visible case clients who uploaded a retained document. `completion` counts first invitation recipients who registered. Check the agreed target for each rate. Exclude inactive, deleted and flagged clients in both samples. Follow the portal visibility rules for cases and vault files. A valid stored client upload can be smaller than a kilobyte. Ignore invitation uses outside the validity interval.
+- For a specific `service`, `usage` counts new visible case clients who uploaded a retained document. `completion` counts first invitation recipients who registered. With a `service` it counts only clients with a visible case of that service at invitation. Without one it covers every active client and service, with no case filter: a client counts when their first ever invitation falls in the period, and succeeds when any invitation of that period is used before it expires and before the period closes. Resends are one start. Check the agreed target for each rate. Exclude inactive, deleted and flagged clients in both samples. Follow the portal visibility rules for cases and vault files. A valid stored client upload can be smaller than a kilobyte. Ignore invitation uses outside the validity interval.
 - `leads` requires a service, `article` and entry `journey`. Authenticated conversions must match the server handoff, CRM match and service. Compare a verified exposure census including a control group. Each window closes its own follow-up. The current exposure comparison stops at the instrument watermark.
 - For both enquiries and purchases the WhatsApp link must end with the generated intent code in its message. An inbound match independently stamps the linked client's `lead_metadata` with `match_method=lead_id`, the same `lead_intent_id`, `source_app` and `context`. A session claim proves identity only. A lone touch in a time window can produce the same database joins with `phone_window`. That method supplies no evidence of the code.
 - The client receipt is mutable. A missing, replaced or conflicting receipt on an otherwise eligible opportunity holds the measure in either period, including controls and open opportunities. Dropping it could improve the comparison. An unsigned decision needs rechecking after a loss of evidence. Signed results keep their snapshot. No message content or client identifiers enter the statement.
@@ -141,9 +158,15 @@ The server reads portal use, registrations, first purchases, delay evidence and 
 
 For staff time an independent instrument must time comparable completed tasks in both periods and measure extra work and overlap. Apply the earlier time per task to the current volume and subtract actual work, overhead and overlap. Attendance, conversation counts and server latency cannot establish any of those savings. Leave the result unavailable until that evidence arrives.
 
-Trusted server adapters can publish complete versioned windows with `impact_observations.publish`. No web route accepts writes to that table. Each publication needs a unique increasing watermark, an independent expected census size and records with a stable opaque `code`, an offset-aware `at` and exactly the typed `data` fields in `_FIELDS`. Supply observations of individual units, including failures, with no identity, free text, score or payout. A correction republishes the whole observation window. Windows contain at most 5,000 units. The server normalizes timestamps and stores at most two MiB per window. Partial delivery withholds credit. Do not invent historical observations.
+Trusted server adapters can publish complete versioned windows with `impact_observations.publish`. The only web route that writes to that table is the measuring system's scoped-key feed below; no user session does. Each publication needs a unique increasing watermark, an independent expected census size and records with a stable opaque `code`, an offset-aware `at` and exactly the typed `data` fields in `_FIELDS`. Supply observations of individual units, including failures, with no identity, free text, score or payout. A correction republishes the whole observation window. Windows contain at most 5,000 units. The server normalizes timestamps and stores at most two MiB per window. Partial delivery withholds credit. Do not invent historical observations.
 
 These feeds cover comparable task timings net of extra work and overlap, controlled visits, checked duplicates, incorrect overwrites, recurrences, answered contact cases, production checks, approved reports and adopted initiatives. The separate innovation assessment requires one closed year ending at the exclusive `annual_end` and includes actual delivery and upkeep costs. Sources without an independent producer stay unlinked. The isolated database tests exercise each contract.
+
+### Measuring scripts: the feed
+
+`POST /api/hr/impact/feed/publish` lets our own measuring scripts publish complete windows for `workflows`, `contacts` and `replies`. It is off (503) until the private `HR_IMPACT_FEED_KEY` is set, takes that one key in `X-Impact-Feed-Key` (constant-time comparison) and opens nothing else. Rotate or remove the key to close it. It builds the configured pair as the measuring system, never as a user, the owner or the member, and checks both live accounts like the page does; a view-only pilot has no feed. The body is `month`, `metric`, `watermark`, `expected`, `events` (each an opaque `code` of 10 to 32 letters and digits, an offset-aware `at` and the boolean fields of the metric) and `dry_run`. `dry_run` defaults to true: the window is validated and nothing is stored. Only metrics with an assigned cohort in that month are accepted, with no name, number or free text.
+
+The same window posted twice is stored once (`unchanged`). A changed result needs a later watermark, as in `impact_observations.publish`; an equal or earlier one, or a signed month, answers 409. The series depends on the month's agreed targets and cohorts, so publish only after both are final. The feed never writes `hr_impact_proofs`. Logs carry counts only.
 
 ## Exceptions without an automatic source
 

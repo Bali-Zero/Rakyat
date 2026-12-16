@@ -180,6 +180,18 @@ describe("the companies strip", () => {
     expect(api.getBankTransactions).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps partial coverage visible when a company is reopened", async () => {
+    const partial = { ...COMPANIES[1], has_partial_export: true };
+    api.getCompanies.mockResolvedValue([COMPANIES[0], partial]);
+    api.getBankTransactions.mockResolvedValue([{ txn_date: "2026-01-17" } as never]);
+    renderInbox();
+    await screen.findAllByText("SATU A");
+    expect(companyCoverage(partial, undefined)).toMatch(/^Partial export/);
+    expect(screen.getByTestId("cc-bank-date")).toHaveTextContent("Includes partial exports");
+    fireEvent.click(card("co_dua"));
+    expect(screen.getByTestId("cc-bank-date")).toHaveTextContent("partial export · latest");
+  });
+
   it("asks for the whole waiting list, not the newest page", async () => {
     renderInbox();
     await screen.findByTestId("cc-companies");

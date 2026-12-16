@@ -22,11 +22,16 @@ BASELINE = {
     "leads",
     "paid",
     "contacts",
+    "replies",
     "duplicates",
     "overwrites",
     "integrity",
 }
-SERVICE = {"usage", "completion", "leads", "paid", "stalls"}
+SERVICE = {"usage", "leads", "paid", "stalls"}
+# Sign-ups may name one service. Without one they cover every active client and service.
+OPTIONAL_SERVICE = {"completion"}
+# Measures whose first reading may be confirmed by the owner on the second day of a partial launch.
+OPENING = {"usage", "completion", "workflows", "contacts", "replies"}
 NATIVE = {"usage", "completion", "speed", "paid", "stalls"}
 
 
@@ -58,9 +63,23 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def parse(
-    raw: str, launch: date, *, confirm_usage: Callable[[Cohort], bool] | None = None
+    raw: str,
+    launch: date,
+    *,
+    confirm_usage: Callable[[Cohort], bool] | None = None,
+    confirm_completion: Callable[[Cohort], bool] | None = None,
+    confirm_workflows: Callable[[Cohort], bool] | None = None,
+    confirm_contacts: Callable[[Cohort], bool] | None = None,
+    confirm_replies: Callable[[Cohort], bool] | None = None,
 ) -> dict[str, dict[str, Cohort]]:
     """Require prior agreement except for an explicitly confirmed opening observation."""
+    confirms = {
+        "usage": confirm_usage,
+        "completion": confirm_completion,
+        "workflows": confirm_workflows,
+        "contacts": confirm_contacts,
+        "replies": confirm_replies,
+    }
     if len(raw) > 32_768:
         raise ValueError
     config = json.loads(raw, object_pairs_hook=_unique)
@@ -85,7 +104,8 @@ def parse(
             c = Cohort.model_validate(payload)
             if (
                 c.benefit.upper() in reserved
-                or bool(c.service) != (metric in SERVICE)
+                or (metric in SERVICE and not c.service)
+                or (c.service is not None and metric not in SERVICE | OPTIONAL_SERVICE)
                 or (bool(c.article), bool(c.journey)) != (metric in {"leads", "paid"},) * 2
                 or (bool(c.workflow), bool(c.engine), bool(c.steps)) != (metric == "speed",) * 3
                 or (c.baseline is not None) != (metric in BASELINE)
@@ -104,22 +124,23 @@ def parse(
                     raise ValueError
             approved = date.fromisoformat(c.approved)
             if approved > start:
+                confirm = confirms.get(metric)
                 if (
-                    metric != "usage"
+                    metric not in OPENING
                     or start != launch
                     or launch.day == 1
                     or c.approved != approved.isoformat()
                     or approved != launch + timedelta(days=1)
                     or approved >= stop
-                    or confirm_usage is None
-                    or not confirm_usage(c)
+                    or confirm is None
+                    or not confirm(c)
                 ):
                     raise ValueError
-                confirm_usage = None
+                confirms[metric] = None
             reserved.add(c.benefit.upper())
             result[key][metric] = c
     # Never silently drop a confirmed measurement or fall back to self-reporting.
-    if confirm_usage is not None:
+    if any(confirm is not None for confirm in confirms.values()):
         raise ValueError
     return result
 

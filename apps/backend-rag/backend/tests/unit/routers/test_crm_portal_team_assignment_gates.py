@@ -39,7 +39,7 @@ Synthetic fixtures only — no real client name, email, or id.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import HTTPException
@@ -52,6 +52,7 @@ from backend.app.routers.team_invites_messaging import (
     send_portal_invite,
 )
 
+SENDER = "backend.app.routers.team_invites_messaging.send_portal_invite_email"
 ADMIN_EMAIL = "admin@example.test"  # backend.app.utils.crm_utils.CRM_EXTRA_ADMIN_EMAILS
 
 
@@ -96,8 +97,16 @@ def _raw_invitation(*, suffix: str) -> dict[str, object]:
 # ================================================
 
 
+@pytest.fixture
+def sender():
+    """The mail sender is always a double here: no mail can leave these tests."""
+    double = AsyncMock()
+    with patch(SENDER, double):
+        yield double
+
+
 @pytest.mark.asyncio
-async def test_b1_non_assigned_non_admin_denied_403_not_500(mock_db_pool) -> None:
+async def test_b1_non_assigned_non_admin_denied_403_not_500(mock_db_pool, sender) -> None:
     """GUILT: a non-assigned, non-admin team member must not mint an invite."""
     mock_db_pool._mock_conn.fetchrow.return_value = _client_row(
         assigned_to="alice@balizero.com", created_by="alice@balizero.com"
@@ -117,10 +126,11 @@ async def test_b1_non_assigned_non_admin_denied_403_not_500(mock_db_pool) -> Non
     assert exc_info.value.status_code == 403
     assert exc_info.value.status_code != 500
     invite_service.create_invitation.assert_not_awaited()
+    sender.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_b1_assigned_team_member_allowed_secrets_stripped(mock_db_pool) -> None:
+async def test_b1_assigned_team_member_allowed_secrets_stripped(mock_db_pool, sender) -> None:
     """INNOCENCE: assigned caller succeeds, and the response has no raw secret."""
     mock_db_pool._mock_conn.fetchrow.return_value = _client_row(assigned_to="alice@balizero.com")
     invite_service = AsyncMock()
@@ -144,7 +154,7 @@ async def test_b1_assigned_team_member_allowed_secrets_stripped(mock_db_pool) ->
 
 
 @pytest.mark.asyncio
-async def test_b1_admin_allowed_secrets_stripped(mock_db_pool) -> None:
+async def test_b1_admin_allowed_secrets_stripped(mock_db_pool, sender) -> None:
     """INNOCENCE: admin bypasses assignment, and the response still has no secret."""
     mock_db_pool._mock_conn.fetchrow.return_value = _client_row(assigned_to="bob@balizero.com")
     invite_service = AsyncMock()
@@ -162,6 +172,77 @@ async def test_b1_admin_allowed_secrets_stripped(mock_db_pool) -> None:
     assert result["success"] is True
     assert "token" not in result["data"]
     assert "invite_url" not in result["data"]
+
+
+@pytest.mark.asyncio
+async def test_b1_sender_succeeds_reports_sent_and_mails_the_stored_address(
+    mock_db_pool, sender
+) -> None:
+    mock_db_pool._mock_conn.fetchrow.return_value = _client_row(assigned_to="alice@balizero.com")
+    invite_service = AsyncMock()
+    invite_service.create_invitation.return_value = _raw_invitation(suffix="mailed")
+
+    result = await send_portal_invite(
+        client_id=1,
+        request=None,
+        current_user={"email": "alice@balizero.com", "role": "team"},
+        invite_service=invite_service,
+        db_pool=mock_db_pool,
+    )
+
+    assert result["success"] is True
+    assert result["message"] == "Invitation created and email sent"
+    assert result["email_sent"] is True
+    assert result["email_error"] is None
+    sender.assert_awaited_once()
+    kwargs = sender.await_args.kwargs
+    assert kwargs["to"] == "synthetic-client@example.com"
+    assert kwargs["client_id"] == 1
+    assert "raw-secret-token-mailed" in kwargs["invite_url"]
+    assert "raw-secret-token-mailed" not in repr(result)
+
+
+@pytest.mark.asyncio
+async def test_b1_sender_raises_still_answers_200_and_says_not_sent(mock_db_pool, sender) -> None:
+    mock_db_pool._mock_conn.fetchrow.return_value = _client_row(assigned_to="alice@balizero.com")
+    invite_service = AsyncMock()
+    invite_service.create_invitation.return_value = _raw_invitation(suffix="failed")
+    sender.side_effect = RuntimeError("smtp-secret-detail synthetic-client@example.com")
+
+    result = await send_portal_invite(
+        client_id=1,
+        request=None,
+        current_user={"email": "alice@balizero.com", "role": "team"},
+        invite_service=invite_service,
+        db_pool=mock_db_pool,
+    )
+
+    assert result["success"] is True
+    assert result["email_sent"] is False
+    assert result["email_error"] == "delivery_failed"
+    assert "not sent" in result["message"]
+    assert "Invitation sent" not in result["message"]
+    assert "smtp-secret-detail" not in repr(result)
+    assert "raw-secret-token-failed" not in repr(result)
+
+
+@pytest.mark.asyncio
+async def test_b1_address_not_on_record_is_422_and_sends_nothing(mock_db_pool, sender) -> None:
+    mock_db_pool._mock_conn.fetchrow.return_value = _client_row(assigned_to="alice@balizero.com")
+    invite_service = AsyncMock()
+
+    with pytest.raises(HTTPException) as exc_info:
+        await send_portal_invite(
+            client_id=1,
+            request=SendInviteRequest(email="elsewhere@example.com"),
+            current_user={"email": "alice@balizero.com", "role": "team"},
+            invite_service=invite_service,
+            db_pool=mock_db_pool,
+        )
+
+    assert exc_info.value.status_code == 422
+    invite_service.create_invitation.assert_not_awaited()
+    sender.assert_not_awaited()
 
 
 # ================================================

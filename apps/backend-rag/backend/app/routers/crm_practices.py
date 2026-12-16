@@ -52,6 +52,7 @@ from backend.app.deps.process_access import (
     visible_process_target,
 )
 from backend.app.routers.crm_enhanced_documents import DocumentUploadBase64, upload_document_base64
+from backend.app.routers.documents_proxy import _DRIVE_FILE_ID_RE
 from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import COMPANY_CREATE_ROLES, is_crm_admin, verify_client_access
@@ -1496,25 +1497,30 @@ async def create_practice(
         raise handle_database_error(e)
 
 
+_MONTH_FILTER_ZONE = ZoneInfo("Asia/Makassar")
+_MONTH_PARAM_RE = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+
+
 def _parse_month_param(month: str | None) -> tuple[datetime, datetime] | None:
-    """Parse 'YYYY-MM' string into (start_of_month, start_of_next_month) datetimes."""
+    """Parse 'YYYY-MM' into (start_of_month, start_of_next_month) at Bali midnight.
+
+    Empty means no filter. A non-empty value that is not a real month is a 422,
+    never the whole list. The detail does not echo the received value.
+    """
     if not month:
         return None
-    try:
-        parts = month.split("-")
-        year, m = int(parts[0]), int(parts[1])
-        start = datetime(year, m, 1, tzinfo=timezone.utc)
-        if m == 12:
-            end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
-        else:
-            end = datetime(year, m + 1, 1, tzinfo=timezone.utc)
-        return start, end
-    except (ValueError, IndexError) as exc:
-        logger.debug(
-            "crm_practices.month_param_invalid",
-            extra={"error_type": type(exc).__name__},
+    if _MONTH_PARAM_RE.fullmatch(month) is None or int(month[:4]) < 1:
+        raise HTTPException(
+            status_code=422,
+            detail="month must be YYYY-MM with a month from 01 to 12",
         )
-        return None
+    year, m = int(month[:4]), int(month[5:7])
+    start = datetime(year, m, 1, tzinfo=_MONTH_FILTER_ZONE)
+    if m == 12:
+        end = datetime(year + 1, 1, 1, tzinfo=_MONTH_FILTER_ZONE)
+    else:
+        end = datetime(year, m + 1, 1, tzinfo=_MONTH_FILTER_ZONE)
+    return start, end
 
 
 def _build_status_transitions(rows: list[dict]) -> dict[int, list[dict]]:
@@ -1584,6 +1590,7 @@ async def list_practices(
     practice_type = resolve_query_param(practice_type)
     priority = resolve_query_param(priority)
     month = resolve_query_param(month)
+    month_range = _parse_month_param(month)
     search = resolve_query_param(search)
     include_history = resolve_query_param(include_history, False)
     limit = resolve_query_param(limit, DEFAULT_LIMIT)
@@ -1669,7 +1676,6 @@ async def list_practices(
                     param_index += 1
 
             # Month filter
-            month_range = _parse_month_param(month)
             if month_range:
                 month_start, month_end = month_range
                 query_parts[0] = query_parts[0].replace(
@@ -1682,8 +1688,8 @@ async def list_practices(
                 query_parts.append(
                     f" AND p.status != 'cancelled'"
                     f" AND CASE WHEN p.metadata ? 'historical_tax_completion' THEN"
-                    f" p.completion_date >= (${param_index}::timestamptz AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Makassar')"
-                    f" AND p.completion_date < (${param_index + 1}::timestamptz AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Makassar')"
+                    f" p.completion_date >= ${param_index}"
+                    f" AND p.completion_date < ${param_index + 1}"
                     f" ELSE ((p.created_at >= ${param_index} AND p.created_at < ${param_index + 1})"
                     f" OR (al.performed_at >= ${param_index} AND al.performed_at < ${param_index + 1})) END",
                 )
@@ -2095,6 +2101,40 @@ async def get_practice(
         raise
     except Exception as e:
         raise handle_database_error(e)
+
+
+DOCUMENTS_HOLD_INVOICE_DETAIL = {
+    "code": "documents_hold_invoice_record",
+    "message": (
+        "This practice's document list already holds its invoice record; "
+        "add the file through the document intake instead."
+    ),
+}
+
+
+def _decode_documents_column(raw: Any) -> Any:
+    """practices.documents as Python, with or without the pool's jsonb codec.
+
+    None is an empty list; a str is JSON text (a codec-less pool, or a value stored as a
+    jsonb string); the result is a list, or anything else the column may hold (the
+    ``{"invoice": ...}`` object an issued invoice leaves there).
+    """
+    if raw is None:
+        return []
+    value = raw
+    for _ in range(2):
+        if not isinstance(value, str):
+            break
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return value
+    return [] if value is None else value
+
+
+def _documents_hold_invoice_record(raw: Any) -> bool:
+    """True when the stored documents value is not a list (the invoice object)."""
+    return not isinstance(_decode_documents_column(raw), list)
 
 
 @router.patch("/{practice_id}")
@@ -2515,6 +2555,17 @@ async def update_practice(
 
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                if "documents" in updates.model_fields_set:
+                    # A PATCH must not replace the invoice object with a list: decide on the
+                    # LOCKED row, the early read above is not this transaction's.
+                    locked_documents = await conn.fetchrow(
+                        "SELECT documents FROM practices WHERE id = $1 FOR UPDATE",
+                        practice_id,
+                    )
+                    if locked_documents and _documents_hold_invoice_record(
+                        locked_documents["documents"]
+                    ):
+                        raise HTTPException(status_code=409, detail=DOCUMENTS_HOLD_INVOICE_DETAIL)
                 price_entries: list[dict[str, Any]] = []
                 if any(field in updates.model_fields_set for field in _PRICE_EDIT_FIELDS):
                     # Lock the practice row first and re-check on the LOCKED values: a
@@ -3068,9 +3119,11 @@ async def withdraw_beneficiary_document(
 async def add_document_to_practice(
     request: Request,
     practice_id: int = Path(..., gt=0, description="Practice ID"),
-    document_name: str = Query(...),
-    drive_file_id: str = Query(...),
-    uploaded_by: str = Query(...),
+    document_name: str = Query(..., min_length=1, max_length=200),
+    drive_file_id: str = Query(..., min_length=10, max_length=256),
+    uploaded_by: str | None = Query(
+        None, deprecated=True, description="Ignored; the session user is recorded"
+    ),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -3084,52 +3137,62 @@ async def add_document_to_practice(
 
     - **document_name**: Name/type of document (e.g., "Passport Copy")
     - **drive_file_id**: Google Drive file ID
-    - **uploaded_by**: Email of person uploading
+    - **uploaded_by**: ignored; the document is recorded as uploaded by the session user
     """
+    # Validated here and not only in the Query signature, so a direct call is checked too,
+    # and before any database access.
+    document_name = document_name.strip()
+    if not document_name or len(document_name) > 200:
+        raise HTTPException(status_code=422, detail="document_name must be 1 to 200 characters")
+    if not _DRIVE_FILE_ID_RE.match(drive_file_id):
+        raise HTTPException(status_code=422, detail="drive_file_id is not a valid Drive file id")
+    session_email = (current_user.get("email") or "").strip().lower()
     try:
         async with db_pool.acquire() as conn:
-            # Get current documents + ownership fields (for the RBAC gate below)
-            row = await conn.fetchrow(
-                "SELECT documents, created_by, assigned_to FROM practices WHERE id = $1",
-                practice_id,
-            )
-
-            if not row:
-                raise HTTPException(status_code=404, detail="Practice not found")
-
-            user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
-                current_user, row.get("created_by"), row.get("assigned_to")
-            )
-            if not user_is_admin and not (created_by_match or assigned_to_match):
-                _deny_practice_mutation(
+            async with conn.transaction():
+                # Locked: two concurrent adds append one after the other, none is lost.
+                row = await conn.fetchrow(
+                    "SELECT documents, created_by, assigned_to FROM practices"
+                    " WHERE id = $1 FOR UPDATE",
                     practice_id,
-                    current_user,
-                    "You don't have permission to add documents to this practice",
                 )
 
-            documents = row["documents"] or []
+                if not row:
+                    raise HTTPException(status_code=404, detail="Practice not found")
 
-            # Add new document
-            new_doc = {
-                "name": document_name,
-                "drive_file_id": drive_file_id,
-                "uploaded_at": datetime.now(tz=timezone.utc).isoformat(),
-                "uploaded_by": uploaded_by,
-                "status": "received",
-            }
+                user_is_admin, created_by_match, assigned_to_match = _practice_ownership_flags(
+                    current_user, row.get("created_by"), row.get("assigned_to")
+                )
+                if not user_is_admin and not (created_by_match or assigned_to_match):
+                    _deny_practice_mutation(
+                        practice_id,
+                        current_user,
+                        "You don't have permission to add documents to this practice",
+                    )
 
-            documents.append(new_doc)
+                documents = _decode_documents_column(row["documents"])
+                if not isinstance(documents, list):
+                    raise HTTPException(status_code=409, detail=DOCUMENTS_HOLD_INVOICE_DETAIL)
 
-            # Update practice
-            await conn.execute(
-                """
-                UPDATE practices
-                SET documents = $1, updated_at = NOW()
-                WHERE id = $2
-                """,
-                documents,
-                practice_id,
-            )
+                new_doc = {
+                    "name": document_name,
+                    "drive_file_id": drive_file_id,
+                    "uploaded_at": datetime.now(tz=timezone.utc).isoformat(),
+                    "uploaded_by": session_email,
+                    "status": "received",
+                }
+                documents.append(new_doc)
+
+                # Text cast: right with or without the pool's jsonb codec.
+                await conn.execute(
+                    """
+                    UPDATE practices
+                    SET documents = $1::text::jsonb, updated_at = NOW()
+                    WHERE id = $2
+                    """,
+                    json.dumps(documents),
+                    practice_id,
+                )
 
             log_success(
                 logger,
@@ -3546,14 +3609,17 @@ async def _seed_practice_required_documents(
 
 
 class RequiredDocumentCreate(BaseModel):
-    document_type: str
-    document_label: str
+    # The widths of practice_required_documents (migration_054): a longer value is refused here
+    # with a 422 instead of reaching the table as a string-truncation error answered as a 503.
+    document_type: str = Field(max_length=50)
+    document_label: str = Field(max_length=100)
     description: str | None = None
     is_required: bool = True
 
 
 class RequiredDocumentUpdate(BaseModel):
-    status: str | None = None  # pending, uploaded, verified, rejected
+    # The four values of the table's CHECK (valid_status); anything else is a 422, not a 400/503.
+    status: Literal["pending", "uploaded", "verified", "rejected"] | None = None
     team_member_notes: str | None = None
 
 

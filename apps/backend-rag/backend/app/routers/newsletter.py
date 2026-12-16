@@ -136,6 +136,7 @@ async def send_confirmation_email(
             subject=subject,
             body=body,
             log_context="newsletter-double-optin",
+            email_type="newsletter_confirmation",
         )
     except Exception as e:
         logger.warning(

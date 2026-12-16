@@ -250,8 +250,9 @@ export interface AccountingCompany {
   company_name: string;
   bank_name: string | null;
   account_number: string | null;
-  /** Last day covered by an imported statement (YYYY-MM-DD), null when none is imported. */
+  /** Last reported movement in the period. Filtered exports do not establish full coverage. */
   data_through: string | null;
+  has_partial_export?: boolean;
   statements: number;
   /** Incoming transfers of this account still waiting to be reconciled. */
   to_reconcile: number;
@@ -492,11 +493,13 @@ interface StatementReport {
   account: { number: string; name: string };
   period: { first: string; last: string };
   row_count: number;
-  opening_balance: string;
-  closing_balance: string;
+  /** BNIdirect inquiry CSV has no account or balances. Confirm the proposed destination. */
+  partial?: boolean;
+  opening_balance: string | null;
+  closing_balance: string | null;
   total_debit: string;
   total_credit: string;
-  balance_check: { ok: boolean; mismatch_positions: number[] };
+  balance_check: { ok: boolean | null; mismatch_positions: number[] };
   order_decided_by: string;
   kinds: Record<string, BankStatementKindSum>;
 }
@@ -505,8 +508,10 @@ type StatementCompany = { key: string; name: string } | null;
 type StatementGap = { after: string; before: string };
 
 export interface BankStatementPreview extends StatementReport {
+  /** Stored CSV movements whose balances this full statement can verify. */
+  balances_to_verify?: number;
   company?: StatementCompany;
-  history_segments?: number;
+  history_segments?: number | null;
   stored: {
     rows: number;
     uploaded_at: string | null;
@@ -516,12 +521,13 @@ export interface BankStatementPreview extends StatementReport {
 }
 
 export interface BankStatementImportOutcome {
+  balances_verified?: number;
   company?: StatementCompany;
   gaps: StatementGap[];
   statement_id: number | null;
   rows_inserted: number;
   rows_duplicate: number;
-  history_segments: number;
+  history_segments: number | null;
   nothing_new: boolean;
 }
 
@@ -529,14 +535,17 @@ export interface BankStatementImportResponse extends StatementReport {
   import: BankStatementImportOutcome;
 }
 
+const STATEMENT_PREVIEW = "/api/crm/accounting/bank-statement/preview";
+
 /**
- * Multipart POST of one `file` field. fetch sets the multipart boundary; we only
+ * Multipart POST of a file and an optional confirmed account. fetch sets the multipart boundary. We
  * attach CSRF + Authorization and send httpOnly cookies. A non-OK response
  * throws an Error whose message is the backend's `detail` (or the statusText).
  */
-async function postFile<T>(path: string, file: File): Promise<T> {
+async function postFile<T>(path: string, file: File, confirmedAccount?: string): Promise<T> {
   const form = new FormData();
   form.append("file", file);
+  if (confirmedAccount) form.append("confirmed_account", confirmedAccount);
 
   const headers: Record<string, string> = {};
   const csrf = api.getCsrfToken();
@@ -544,24 +553,31 @@ async function postFile<T>(path: string, file: File): Promise<T> {
   const token = api.getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const resp = await fetch(`${api.getBaseUrl()}${path}`, {
-    method: "POST",
-    headers,
-    body: form,
-    credentials: "include",
-  });
+  const url = `${api.getBaseUrl()}${path}`;
+  for (let attempt = 0; ; attempt++) {
+    const resp = await fetch(url, {
+      method: "POST",
+      headers,
+      body: form,
+      credentials: "include",
+    });
+    if (resp.ok) return resp.json() as Promise<T>;
 
-  if (!resp.ok) {
-    let detail = resp.statusText;
-    try {
-      const body = await resp.json();
-      if (body?.detail) detail = String(body.detail);
-    } catch {
-      /* non-JSON error body */
+    const body = await resp.json().catch(() => null);
+    // Only preview is read-only. A proxy failure can hide a successful import.
+    if (
+      attempt === 0 &&
+      path === STATEMENT_PREVIEW &&
+      resp.status === 500 &&
+      body?.error === "Proxy error" &&
+      body?.message === "Service temporarily unavailable" &&
+      body.detail === undefined
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      continue;
     }
-    throw new Error(detail);
+    throw new Error(body?.detail ? String(body.detail) : resp.statusText);
   }
-  return resp.json() as Promise<T>;
 }
 
 const qs = (params: Record<string, string | number | undefined>): string => {
@@ -879,24 +895,22 @@ export const accountingApi = {
   },
 
   /**
-   * Preview a bank statement (CIMB CSV, Mandiri or Permata PDF; max 2 MB, admin only). Stores nothing; returns
+   * Preview an IDR statement (CSV or PDF, max 2 MB, admin only). Stores nothing. Returns
    * the report of the statement. 422 carries a fixed-text `detail`.
    */
   async previewBankStatement(file: File): Promise<BankStatementPreview> {
-    return postFile<BankStatementPreview>(
-      "/api/crm/accounting/bank-statement/preview",
-      file,
-    );
+    return postFile<BankStatementPreview>(STATEMENT_PREVIEW, file);
   },
 
   /**
    * Store a bank statement: the preview report plus an `import` result.
    * Idempotent: sending the same file again stores nothing new.
    */
-  async importBankStatement(file: File): Promise<BankStatementImportResponse> {
+  async importBankStatement(file: File, confirmedAccount?: string): Promise<BankStatementImportResponse> {
     return postFile<BankStatementImportResponse>(
       "/api/crm/accounting/bank-statement/import",
       file,
+      confirmedAccount,
     );
   },
 };

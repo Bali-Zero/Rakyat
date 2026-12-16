@@ -140,7 +140,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "How long does KITAS processing take?",
         answer:
-          "Most visas and KITAS (C, D, E series) take 7-10 days from application to e-visa issuance. Only Working and Impresariat KITAS (E23) take 4-6 weeks due to RPTKA and IMTA work permit approval process.",
+          "Most visas and KITAS (C, D, E series) take 7-10 days from application to e-visa issuance. Only Working and Impresariat KITAS (E23) take 4-6 weeks due to the RPTKA approval process.",
       },
       {
         question: "What's the difference between offshore and onshore?",
@@ -148,14 +148,14 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
           "Offshore means applying from outside Indonesia before arrival; onshore means converting from within Indonesia while on another visa. They are distinct PricingTool services and may have different current all-inclusive prices.",
       },
       {
-        question: "Do I need a work permit (IMTA) for all KITAS?",
+        question: "Do I need a work permit (RPTKA approval) for all KITAS?",
         answer:
-          "No. Only Working KITAS (E23) requires IMTA. Digital Nomad (E33G), Investor (E28), Retirement (E33E/F), and Family visas (E31) do NOT require IMTA - they use different legal frameworks.",
+          "No. The RPTKA approval is asked of the company that employs you, so the Working KITAS (E23) needs it; the IMTA is no longer a separate permit. Digital Nomad (E33G), Retirement (E33E/F), and Family visas (E31) use different legal frameworks. With an Investor KITAS (E28), a director or commissioner can be exempt when they hold the shareholding that the law requires (Government Regulation 34/2021, art. 19): we check your case first.",
       },
       {
         question: "What is the Digital Nomad KITAS (E33G)?",
         answer:
-          "E33G is for remote workers earning foreign income while living in Indonesia. No IMTA needed, 1-year validity, 7-10 days processing. You cannot work for Indonesian companies - only foreign employers/clients.",
+          "E33G is for remote workers earning foreign income while living in Indonesia. No RPTKA approval needed, 1-year validity, 7-10 days processing. You cannot work for Indonesian companies - only foreign employers/clients.",
       },
       {
         question: "What is the path to permanent residency (KITAP)?",

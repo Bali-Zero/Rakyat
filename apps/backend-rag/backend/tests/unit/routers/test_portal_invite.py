@@ -66,7 +66,7 @@ async def test_send_portal_invite_email_uses_internal_brevo_adapter() -> None:
     assert kwargs["to"] == "client@example.com"
     assert kwargs["subject"] == "Welcome to Bali Zero Client Portal"
     assert kwargs["raise_on_failure"] is True
-    assert kwargs["email_type"] == "welcome"
+    assert kwargs["email_type"] == "portal_invitation"
     assert kwargs["pool"] is db_pool
     assert kwargs["client_id"] == 11898
     assert "Test Client &amp; &quot;Demo&quot;" in kwargs["body"]

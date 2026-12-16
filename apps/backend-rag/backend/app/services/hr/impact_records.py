@@ -12,7 +12,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.app.services.hr import impact, impact_bonus, impact_live
 from backend.app.services.hr.impact import Viewer, bounds, digest, fail
 from backend.app.services.hr.impact_live import RETURNED, move_reference
-from backend.app.services.hr.impact_rules import RULES, TARGETS, VERSION, EvidenceError, calculate
+from backend.app.services.hr.impact_rules import (
+    RULES,
+    TARGETS,
+    VERSION,
+    EvidenceError,
+    calculate,
+    month_total,
+)
 
 REASONS = {
     "reject": {
@@ -247,10 +254,13 @@ def event(
         return {
             "source_ref": "",
             "facts": {},
-            "estimate": sum(
-                r["estimate"]
-                for k, r in latest.items()
-                if k != "innovation" and r["action"] == "verify"
+            "estimate": month_total(
+                {
+                    k: r["estimate"]
+                    for k, r in latest.items()
+                    if k != "innovation" and r["action"] == "verify"
+                },
+                who.unit,
             ),
             "benefit_hashes": [],
             "evidence_hash": _evidence_hash(latest),

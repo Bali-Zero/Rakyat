@@ -145,6 +145,7 @@ async def _send_confirmation_once(
         to=anchor.email,
         subject=rendered.subject,
         body=rendered.html,
+        email_type="visa_clock_confirmation",  # one recipient: the route strips every copy
         log_context=f"funnel=visa_clock trigger=confirmation sub_id={anchor.id}",
     )
     if not sent:

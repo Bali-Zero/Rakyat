@@ -110,7 +110,8 @@ export const PricingTable: React.FC<PricingTableProps> = ({ data }) => {
               </div>
 
               <h4 className="font-semibold text-white/90 mb-1 leading-tight">
-                {name}
+                {/* the key is the identity of the row; its name is what a client reads */}
+                {details.name || name}
               </h4>
 
               {/* If it's a search result, it might be nested differently, adapt if needed */}

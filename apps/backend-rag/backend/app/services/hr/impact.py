@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -16,10 +17,11 @@ from fastapi import HTTPException
 
 from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.services.hr import impact_cohorts
-from backend.app.services.hr.impact_rules import TARGETS, VERSION
+from backend.app.services.hr.impact_rules import LOWER, TARGETS, VERSION
 from backend.app.utils.service_accounts import is_human_team_member
 
 BALI = ZoneInfo("Asia/Makassar")
+MEASURING_ACTOR = "measuring-system"
 PRIVATE = {"Cache-Control": "private, no-store", "Vary": "Authorization, Cookie"}
 
 
@@ -67,10 +69,13 @@ class Viewer:
     cohorts: dict[str, dict[str, impact_cohorts.Cohort]] = field(default_factory=dict)
     view_only: bool = False
     observer: str | None = None
+    # The measuring system is neither the owner nor the member. It can publish measured
+    # observations and nothing else: it never reads a statement or decides.
+    system: bool = False
 
     @property
     def can_write(self) -> bool:
-        return not self.view_only and self.observer is None
+        return not self.view_only and self.observer is None and not self.system
 
     @property
     def stop(self) -> date:
@@ -78,6 +83,8 @@ class Viewer:
 
     @property
     def actor(self) -> str:
+        if self.system:
+            return MEASURING_ACTOR
         return self.observer or (self.owner if self.is_owner else self.member)
 
     def months(self, now: date) -> list[str]:
@@ -132,7 +139,7 @@ def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
             ):
                 raise ValueError
             base, goal = pair
-            if goal >= base if key == "contacts" else goal <= base:
+            if goal >= base if key in LOWER else goal <= base:
                 raise ValueError
             result[month][key] = (base, goal)
     return result
@@ -146,7 +153,17 @@ async def viewer(
     view_only = "KITA_IMPACT_VIEW_PAIR" in os.environ
     if view_only and any(
         f"KITA_IMPACT_{key}" in os.environ
-        for key in ("PAIR", "START", "TARGETS", "COHORTS", "USAGE_CONFIRMATION")
+        for key in (
+            "PAIR",
+            "START",
+            "TARGETS",
+            "COHORTS",
+            "USAGE_CONFIRMATION",
+            "COMPLETION_CONFIRMATION",
+            "WORKFLOWS_CONFIRMATION",
+            "CONTACTS_CONFIRMATION",
+            "REPLIES_CONFIRMATION",
+        )
     ):
         return None
     pair = "KITA_IMPACT_VIEW_PAIR" if view_only else "KITA_IMPACT_PAIR"
@@ -173,40 +190,10 @@ async def viewer(
         or "allowed_boundaries" in user
     ):
         return None
-    try:
-        launch = (
-            today().replace(day=1)
-            if view_only
-            else date.fromisoformat(os.getenv("KITA_IMPACT_START", ""))
-        )
-        if launch > today() or not 2000 <= launch.year <= 2098:
-            return None
-        targets = agreements(os.getenv("KITA_IMPACT_TARGETS", "{}"))
-        confirmation = os.getenv("KITA_IMPACT_USAGE_CONFIRMATION")
-
-        def confirmed(study: impact_cohorts.Cohort) -> bool:
-            goal = targets.get(launch.strftime("%Y-%m"), {}).get("usage")
-            if goal is None or today() <= launch:
-                return False
-            return confirmation == digest(
-                [
-                    "opening-usage-v1",
-                    VERSION,
-                    ids,
-                    int(rate),
-                    launch.isoformat(),
-                    goal,
-                    study.model_dump(),
-                ]
-            )
-
-        cohorts = impact_cohorts.parse(
-            os.getenv("KITA_IMPACT_COHORTS", "{}"),
-            launch,
-            confirm_usage=confirmed if confirmation is not None else None,
-        )
-    except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
+    configured = _configuration(ids, rate, view_only)
+    if configured is None:
         return None
+    launch, targets, cohorts = configured
     # Check both live identities. The designated approver must also be an actual owner.
     try:
         rows = await db.fetch(
@@ -239,6 +226,113 @@ async def viewer(
         view_only=view_only,
         observer=observer,
     )
+
+
+def _configuration(
+    ids: list[str], rate: str, view_only: bool
+) -> (
+    tuple[date, dict[str, dict[str, tuple[int, int]]], dict[str, dict[str, impact_cohorts.Cohort]]]
+    | None
+):
+    """The pilot's launch, agreed targets and validated cohorts, shared by every reader."""
+    try:
+        launch = (
+            today().replace(day=1)
+            if view_only
+            else date.fromisoformat(os.getenv("KITA_IMPACT_START", ""))
+        )
+        if launch > today() or not 2000 <= launch.year <= 2098:
+            return None
+        targets = agreements(os.getenv("KITA_IMPACT_TARGETS", "{}"))
+
+        def opening(metric: str, name: str) -> Callable[[impact_cohorts.Cohort], bool] | None:
+            confirmation = os.getenv(f"KITA_IMPACT_{name}_CONFIRMATION")
+
+            def confirmed(study: impact_cohorts.Cohort) -> bool:
+                # A rate measure binds its agreed baseline and target. Workflows have no
+                # rate: the agreed number of checks, every one of which has to pass.
+                goal = (
+                    ["every-check-passes", study.minimum]
+                    if metric == "workflows"
+                    else targets.get(launch.strftime("%Y-%m"), {}).get(metric)
+                )
+                if goal is None or today() <= launch:
+                    return False
+                return confirmation == digest(
+                    [
+                        f"opening-{name.lower()}-v1",
+                        VERSION,
+                        ids,
+                        int(rate),
+                        launch.isoformat(),
+                        goal,
+                        study.model_dump(),
+                    ]
+                )
+
+            return confirmed if confirmation is not None else None
+
+        cohorts = impact_cohorts.parse(
+            os.getenv("KITA_IMPACT_COHORTS", "{}"),
+            launch,
+            confirm_usage=opening("usage", "USAGE"),
+            confirm_completion=opening("completion", "COMPLETION"),
+            confirm_workflows=opening("workflows", "WORKFLOWS"),
+            confirm_contacts=opening("contacts", "CONTACTS"),
+            confirm_replies=opening("replies", "REPLIES"),
+        )
+    except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
+        return None
+    return launch, targets, cohorts
+
+
+class AccountsUnavailable(Exception):
+    """The two live accounts could not be read. Not the same as a pilot that is not configured."""
+
+
+async def measuring_viewer(
+    db: asyncpg.Pool | asyncpg.Connection, *, lock_accounts: bool = False
+) -> Viewer | None:
+    """The configured pilot as seen by the measuring system, never by a user session.
+
+    Same settings, same cohorts and same two live accounts as viewer(), so a publication lands
+    on the series the owner's page reads. The result stands for no person: it is neither the
+    owner nor the member, cannot write a decision and has no observer. A view-only pilot has
+    no measuring system.
+    """
+    if "KITA_IMPACT_VIEW_PAIR" in os.environ:
+        return None
+    ids = os.getenv("KITA_IMPACT_PAIR", "").split(",")
+    rate = os.getenv("KITA_IMPACT_UNIT_IDR", "")
+    if (
+        len(ids) != 2
+        or ids[0] == ids[1]
+        or not all(re.fullmatch(r"[A-Za-z0-9_-]{1,36}", i) for i in ids)
+        or not re.fullmatch(r"[1-9][0-9]{0,6}", rate)
+    ):
+        return None
+    configured = _configuration(ids, rate, False)
+    if configured is None:
+        return None
+    launch, targets, cohorts = configured
+    try:
+        rows = await db.fetch(
+            "SELECT id,lower(btrim(email)) AS email,role FROM team_members "
+            "WHERE id=ANY($1::varchar[]) AND active" + (" FOR SHARE" if lock_accounts else ""),
+            ids,
+            timeout=3,
+        )
+    except (asyncpg.PostgresError, TimeoutError):
+        raise AccountsUnavailable from None
+    accounts = {row["id"]: row for row in rows}
+    if (
+        set(accounts) != set(ids)
+        or any(not r["email"] or not is_human_team_member(r["role"]) for r in rows)
+        or accounts[ids[0]]["email"] not in OWNER_EMAILS
+        or accounts[ids[1]]["email"] in OWNER_EMAILS
+    ):
+        return None
+    return Viewer(ids[0], ids[1], False, int(rate), launch, targets, cohorts, system=True)
 
 
 def windows(start: date, end: date, now: date) -> tuple[list[datetime], list[datetime]]:

@@ -270,8 +270,9 @@ export default function LoginPage() {
                 id="pin"
                 name="pin"
                 type="password"
-                // The backend's PIN is digits (identity/router.py:39,78),
-                // so a phone should offer the number pad. `pattern` is what
+                // The PIN is digits, 4 to 6, chosen at registration (the rule is checked in
+                // services/portal/invite_service.py, not by the login route, which answers 401
+                // for a wrong PIN), so a phone should offer the number pad. `pattern` is what
                 // iOS Safari reads for the numeric keypad; inputMode alone is
                 // not enough there.
                 inputMode="numeric"

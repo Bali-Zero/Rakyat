@@ -151,9 +151,30 @@ class TestParseMonthParam:
         assert end.month == 1
 
     def test_invalid_month(self) -> None:
+        from fastapi import HTTPException
+
         from backend.app.routers.crm_practices import _parse_month_param
 
-        assert _parse_month_param("bad") is None
+        with pytest.raises(HTTPException) as caught:
+            _parse_month_param("bad")
+        assert caught.value.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_list_practices_refuses_a_bad_month_before_the_database(self) -> None:
+        from fastapi import HTTPException
+
+        from backend.app.routers.crm_practices import list_practices
+
+        pool = MagicMock()
+        pool.acquire = MagicMock(side_effect=AssertionError("database touched"))
+        with pytest.raises(HTTPException) as caught:
+            await list_practices(
+                db_pool=pool,
+                current_user={"email": "admin@example.test", "role": "admin"},
+                month="2026-13",
+            )
+        assert caught.value.status_code == 422
+        pool.acquire.assert_not_called()
 
     def test_none(self) -> None:
         from backend.app.routers.crm_practices import _parse_month_param
@@ -1971,7 +1992,7 @@ class TestAddDocument:
                 request=MagicMock(),
                 practice_id=1,
                 document_name="Passport Copy",
-                drive_file_id="drive123",
+                drive_file_id="drive12345",
                 uploaded_by="team@balizero.com",
                 db_pool=mock_db_pool,
                 current_user=admin_user,
@@ -1994,7 +2015,7 @@ class TestAddDocument:
                 request=MagicMock(),
                 practice_id=999,
                 document_name="Test",
-                drive_file_id="x",
+                drive_file_id="drive12345",
                 uploaded_by="v@b.com",
                 db_pool=mock_db_pool,
                 current_user=admin_user,
@@ -2027,7 +2048,7 @@ class TestAddDocument:
                 request=MagicMock(),
                 practice_id=1,
                 document_name="Passport Copy",
-                drive_file_id="drive123",
+                drive_file_id="drive12345",
                 uploaded_by=team_user["email"],
                 db_pool=mock_db_pool,
                 current_user=team_user,
@@ -2056,7 +2077,7 @@ class TestAddDocument:
                 request=MagicMock(),
                 practice_id=1,
                 document_name="Passport Copy",
-                drive_file_id="drive123",
+                drive_file_id="drive12345",
                 uploaded_by=team_user["email"],
                 db_pool=mock_db_pool,
                 current_user=team_user,
@@ -2092,7 +2113,7 @@ class TestAddDocument:
                     request=MagicMock(),
                     practice_id=1,
                     document_name="Passport Copy",
-                    drive_file_id="drive123",
+                    drive_file_id="drive12345",
                     uploaded_by=team_user["email"],
                     db_pool=mock_db_pool,
                     current_user=team_user,

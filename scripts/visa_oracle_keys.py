@@ -4,10 +4,11 @@ It reads those three names and nothing else; any other name is refused BEFORE a 
 first; ``apps/backend-rag/.env`` is opened only for a name the environment lacks, and only its lines that start with a
 wanted name are decoded. Importing this module opens no file.
 
-It hands back a ``Secret`` per name: its repr, str and format say the name and ``set`` or ``missing``; the value is
-asked for with ``.reveal()`` at the one place that needs it. ``redact`` takes the values out of a text (the message of
-an error) before it is printed. A value that cannot be a header or an address (a blank, a line break, a letter outside
-ASCII, a ``${NAME}``) counts as missing: an HTTP library would quote it in its error.
+It hands back a ``Secret`` per name: its repr, str and format say the name and ``set`` or ``missing``, ``.origin`` says
+where it came from (``environment`` or ``file``); the value is asked for with ``.reveal()`` at the one place that needs
+it. ``redact`` takes the values out of a text (the message of an error) before it is printed. A value that cannot be a
+header or an address (a blank, a line break, a letter outside ASCII, a ``${NAME}``) counts as missing: an HTTP library
+would quote it in its error.
 
 Limits of the reading of the file: no value over several lines, no ``${NAME}`` put in place, no file whose lines end
 with CR alone, and blanks are the space and the tab. Within them a line means what it means for python-dotenv.
@@ -35,15 +36,21 @@ class KeyNameRefused(ValueError):
 class Secret:
     """A value that never shows itself: ``repr``, ``str`` and ``format`` give the name and set/missing only."""
 
-    __slots__ = ("_name", "_value")
+    __slots__ = ("_name", "_origin", "_value")
 
-    def __init__(self, name: str, value: str | None) -> None:
+    def __init__(self, name: str, value: str | None, origin: str = "environment") -> None:
         self._name = name
+        self._origin = origin
         self._value = value if value and _USABLE.fullmatch(value) and "${" not in value else None
 
     @property
     def name(self) -> str:
         return self._name
+
+    @property
+    def origin(self) -> str | None:
+        """Where the value came from: ``environment`` or ``file``; None when it is missing."""
+        return self._origin if self.is_set() else None
 
     def is_set(self) -> bool:
         return self._value is not None
@@ -166,7 +173,7 @@ def load_keys(
     lacking = {n for n in names if not values[n]}
     if lacking and env_path is not None:
         values.update(_read_file(Path(env_path), lacking))
-    return {n: Secret(n, values.get(n)) for n in names}
+    return {n: Secret(n, values.get(n), "file" if n in lacking else "environment") for n in names}
 
 
 def missing(secrets: Mapping[str, Secret]) -> list[str]:

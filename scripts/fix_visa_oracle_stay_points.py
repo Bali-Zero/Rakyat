@@ -41,7 +41,10 @@ Idempotent: a second run plans 0 changes. Stops at the FIRST write error and pri
 restore command; a refusal during the post-apply verify prints it too.
 
 Keys: QDRANT_URL and QDRANT_API_KEY, from the environment or from apps/backend-rag/.env, through
-``scripts/visa_oracle_keys.py``; no other name is read and no value is printed.
+``scripts/visa_oracle_keys.py``; no other name is read and no value is printed. Both from one place: an address left in
+a shell would receive the key of the file. A checkout with no .env takes ``--env-file PATH``, read the same way, and
+refuses to start when the shell holds one of the two names as well (never link the file into a checkout: its tests
+would load every key in it). It runs with the Python of apps/backend-rag/.venv (it needs httpx).
 
     python3 scripts/fix_visa_oracle_stay_points.py                      # dry-run
     python3 scripts/fix_visa_oracle_stay_points.py --backup ~/visa_oracle_stay_backup.json --apply
@@ -59,6 +62,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import sys
 import uuid
 from collections.abc import Callable
@@ -500,8 +504,17 @@ def main(
     )
     ap.add_argument("--backup", metavar="PATH", help="write the full current points here (0600) first")
     ap.add_argument("--restore", metavar="PATH", help="put the payloads back from a backup")
+    ap.add_argument(
+        "--env-file",
+        metavar="PATH",
+        help="the file of the keys when this checkout has none (default: its apps/backend-rag/.env)",
+    )
     args = ap.parse_args(argv)
 
+    for flag, path in (("--restore", args.restore), ("--env-file", args.env_file)):
+        if path == "":  # an empty variable in a shell: an undo would become a write, the file the default one
+            print(f"REFUSED: {flag} needs a path", file=sys.stderr)
+            return 2
     if args.apply and not args.backup and not args.restore:
         print("REFUSED: --apply requires --backup <path>", file=sys.stderr)
         return 2
@@ -509,13 +522,29 @@ def main(
         # A restore puts back every point of its file: the flag could not keep its promise.
         print("REFUSED: --concept-only does not limit --restore; restore its own backup", file=sys.stderr)
         return 2
-    keys = _KEYS.load_keys(("QDRANT_URL", "QDRANT_API_KEY"), environ=env)
-    if lacking := _KEYS.missing(keys):
+    keys = _KEYS.load_keys(("QDRANT_URL", "QDRANT_API_KEY"), environ=env, env_path=args.env_file)
+    if args.env_file and (also := [s.name for s in keys.values() if s.origin == "environment"]):
+        # the environment would win: the write would go to one service and an undo from a clean shell to another
         print(
-            f"REFUSED: {' and '.join(lacking)} missing or not usable, in the environment and in apps/backend-rag/.env",
+            f"REFUSED: {' and '.join(also)} set in the environment too: unset them, or leave --env-file out",
             file=sys.stderr,
         )
         return 2
+    if lacking := _KEYS.missing(keys):
+        print(
+            f"REFUSED: {' and '.join(lacking)} missing or not usable, in the environment and in "
+            f"{args.env_file or 'apps/backend-rag/.env'}",
+            file=sys.stderr,
+        )
+        return 2
+    origins = ", ".join(f"{s.name} from the {s.origin}" for s in keys.values())
+    if len({s.origin for s in keys.values()}) > 1:  # an address left in a shell would receive the key of the file
+        print(
+            f"REFUSED: {origins}: the address and its key must come from one place, set both or neither",
+            file=sys.stderr,
+        )
+        return 2
+    print(origins)
     url, key = (keys[n].reveal() for n in ("QDRANT_URL", "QDRANT_API_KEY"))
 
     def said(exc: Exception) -> str:
@@ -525,23 +554,29 @@ def main(
         lambda u, k: httpx.Client(base_url=u, headers={"api-key": k}, timeout=60.0)
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # never log request URLs
-    restore_cmd = f"python3 {SCRIPT} --restore {args.backup} --apply"
+    undo = [sys.executable, SCRIPT, "--restore", args.backup or "", "--apply"]
+    restore_cmd = shlex.join([*undo, "--env-file", args.env_file] if args.env_file else undo)
     if args.restore:
-        with factory(url, key) as client:
-            try:
+        try:
+            with factory(url, key) as client:
                 return restore_from_backup(client, args.restore, args.apply)
-            except Exception as exc:  # stop at once, say what failed
-                print(f"RESTORE STOPPED: {said(exc)}", file=sys.stderr)
-                return 5
+        except Exception as exc:  # stop at once, say what failed
+            print(f"RESTORE STOPPED: {said(exc)}", file=sys.stderr)
+            return 5
     src = _load_source()
-    with factory(url, key) as client:
+    try:
+        made = factory(url, key)
+    except Exception as exc:  # an address the client cannot read
+        print(f"READ STOPPED, nothing written: {said(exc)}", file=sys.stderr)
+        return 3
+    with made as client:
         try:
             found = find_points(client, with_vector=True, only_concept=args.concept_only)
             changes = plan_changes(src, found, only_concept=args.concept_only)
         except RefusedError as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
             return 3
-        except httpx.HTTPError as exc:
+        except Exception as exc:  # the network, a status, a body that is not the one expected
             print(f"READ STOPPED, nothing written: {said(exc)}", file=sys.stderr)
             return 3
 

@@ -785,6 +785,10 @@ export interface PassportOcrResult {
   name_match?: boolean | null;
   /** True when the MRZ was read but the birthplace still has to be fetched. */
   birthplace_pending?: boolean;
+  /** Persist mode: the passport name is far from the record's and nothing was saved. */
+  name_confirmation_required?: boolean;
+  /** The client record's name, set together with name_confirmation_required. */
+  existing_full_name?: string | null;
   warnings: string[];
   message: string | null;
 }

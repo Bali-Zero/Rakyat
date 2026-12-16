@@ -480,11 +480,13 @@ export function ReconciliationInbox({
     company === null
       ? null
       : (companies.rows.find((row) => row.key === company) ?? null);
+  const hasPartialExport = companies.rows.some((row) => row.has_partial_export);
   const status = selectedCompany ? (
     <p data-testid="cc-bank-date" className="text-sm text-[var(--cc-tx-2)]">
       {selectedCompany.data_through ? (
         <>
-          {selectedCompany.company_name}: bank data through{" "}
+          {selectedCompany.company_name}:{" "}
+          {selectedCompany.has_partial_export ? "partial export · latest" : "bank data through"}{" "}
           <b className="font-bold text-[var(--cc-tx)]">
             {ccDayDate(selectedCompany.data_through)}
           </b>
@@ -497,7 +499,7 @@ export function ReconciliationInbox({
     <p data-testid="cc-bank-date" className="text-sm text-[var(--cc-tx-2)]">
       {bankDate.status === "ok" ? (
         <>
-          Bank data through{" "}
+          {hasPartialExport ? "Includes partial exports · latest" : "Bank data through"}{" "}
           <b className="font-bold text-[var(--cc-tx)]">
             {ccDayDate(bankDate.date)}
           </b>
@@ -762,6 +764,7 @@ export function ReconciliationInbox({
         view={view}
         work={work}
         bankDate={bankDate}
+        hasPartialExport={hasPartialExport}
         companyEmpty={{
           name: selectedCompany?.company_name ?? null,
           waiting: items.length - rows.length,

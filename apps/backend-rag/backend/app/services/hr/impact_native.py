@@ -199,7 +199,12 @@ async def usage_preview(
 # Portal registration is completed only when the server consumes the invitation.
 # Resends to one person are a single start. Historical invitations do not restart a cohort.
 _USED = "i.used_at>=i.created_at AND i.used_at<hi AND i.used_at<=i.expires_at"
-_COMPLETION = (
+# The case filter belongs to a service-scoped cohort only. Sign-ups for every service need none.
+_CASE = """
+   AND EXISTS (SELECT 1 FROM practices p JOIN practice_types t ON p.practice_type_id=t.id
+               WHERE p.client_id=i.client_id AND p.created_at<=i.created_at AND p.client_visible IS NOT FALSE
+                 AND t.code=$5 AND p.status NOT IN ('cancelled','canceled'))"""
+_COMPLETION_BODY = (
     _WINDOWS
     + f"""
  SELECT is_new,i.client_id::text AS unit,
@@ -210,19 +215,23 @@ _COMPLETION = (
  {CLIENT_MARKERS}
  WHERE NOT EXISTS (SELECT 1 FROM client_invitations old
                    WHERE old.client_id=i.client_id AND old.created_at<lo)
-   AND EXISTS (SELECT 1 FROM practices p JOIN practice_types t ON p.practice_type_id=t.id
-               WHERE p.client_id=i.client_id AND p.created_at<=i.created_at AND p.client_visible IS NOT FALSE
-                 AND t.code=$5 AND p.status NOT IN ('cancelled','canceled'))
+{{case}}
    AND marker.eligible IS NOT FALSE
  GROUP BY is_new,i.client_id,marker.eligible
 """
     + _RATES
 )
+_COMPLETION = _COMPLETION_BODY.replace("{case}", _CASE)
+_COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 
 
 async def compare(conn: asyncpg.Connection, key: str, c: Cohort, w: Window) -> Sample:
     sql = {"speed": _SPEED, "usage": _USAGE, "completion": _COMPLETION}[key]
-    args = (c.workflow, c.engine, c.steps) if key == "speed" else (c.service,)
+    args: tuple[object, ...] = (c.service,)
+    if key == "speed":
+        args = (c.workflow, c.engine, c.steps)
+    elif key == "completion" and c.service is None:
+        sql, args = _COMPLETION_ALL, ()
     rows = await conn.fetch(sql, w.baseline, w.before_end, w.start, w.until, *args, timeout=TIMEOUT)
     data = {row["is_new"]: row for row in rows}
     s = Sample()

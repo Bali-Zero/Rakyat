@@ -362,7 +362,23 @@ _GARUDA_VOA_CC: tuple[str, ...] = (
 #: not a flag). An email_type that is absent, misspelled or unknown is NOT a
 #: credential delivery and keeps its copy, so the failure mode of a typo is
 #: an unwanted copy, never a leaked credential.
-_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset({"garuda_magic_link"})
+#:
+#: ``visa_clock_confirmation`` is the same kind of mail: its link is the proof that the
+#: OWNER of the address agreed to the reminders, so a second person who receives a copy can
+#: press the button in their place. The real reminders are not a delivery of a key and keep
+#: their copy.
+#:
+#: The portal and newsletter types are classified here too; ``FORWARDED_EMAIL_TYPES`` of the
+#: sender helper must name every type of this set that is sent without a key.
+_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset(
+    {
+        "garuda_magic_link",
+        "visa_clock_confirmation",
+        "portal_login_link",
+        "portal_invitation",
+        "newsletter_confirmation",
+    }
+)
 
 
 def _is_balizero(addr: str) -> bool:

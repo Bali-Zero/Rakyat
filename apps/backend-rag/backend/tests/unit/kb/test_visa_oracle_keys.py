@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import importlib.util
 import logging
@@ -130,8 +131,13 @@ def test_the_value_is_in_no_repr_str_format_log_traceback_or_exception(vk, envfi
         shown.append(traceback.format_exc())
     for text in shown:
         assert not [v for v in (URL, QKEY, OKEY, OTHER) if v in text], text
-    assert "QDRANT_API_KEY: set" in repr(got["QDRANT_API_KEY"])
-    assert "missing" in repr(vk.load_keys(["QDRANT_URL"], environ={}, env_path=None)["QDRANT_URL"])
+    for name in (
+        vk.ALLOWED_NAMES
+    ):  # the whole text: a hint of the value (its length, its end) would be one too
+        none = vk.load_keys([name], environ={}, env_path=None)[name]
+        for show in (repr, str, format, "{!r}".format):
+            assert show(got[name]) == f"Secret({name}: set)"
+            assert show(none) == f"Secret({name}: missing)"
 
 
 def test_a_secret_cannot_be_pickled_copied_or_inspected_for_its_value(vk, envfile):
@@ -280,6 +286,63 @@ def test_an_injected_environment_reads_no_file_and_the_real_one_reads_the_defaul
     monkeypatch.delenv("QDRANT_URL", raising=False)
     assert vk.load_keys(["QDRANT_URL"])["QDRANT_URL"].reveal() == URL
     assert _load("_default_path_probe").DEFAULT_ENV_PATH == ROOT / "apps/backend-rag/.env"
+
+
+def test_a_secret_says_where_its_value_came_from(vk, envfile):
+    got = vk.load_keys(
+        vk.ALLOWED_NAMES, environ={"QDRANT_URL": "e", "OPENAI_API_KEY": ""}, env_path=envfile
+    )
+    assert [got[n].origin for n in vk.ALLOWED_NAMES] == ["environment", "file", "file"]
+    assert vk.load_keys(["QDRANT_URL"], environ={})["QDRANT_URL"].origin is None
+
+
+def test_the_twin_fills_its_keys_and_sends_each_one_to_its_own_service_only(monkeypatch, envfile):
+    monkeypatch.setattr(logging, "basicConfig", lambda **_k: None)
+    spec = importlib.util.spec_from_file_location(
+        "_twin_under_test", ROOT / "scripts/enrich_visa_oracle_stay_rules.py"
+    )
+    twin = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "_twin_under_test", twin)
+    spec.loader.exec_module(twin)
+    assert twin.KEYS == {}
+    for name in ("QDRANT_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(twin._keys_module(), "DEFAULT_ENV_PATH", envfile)
+    code = next(iter(twin.RULES))
+    monkeypatch.setattr(twin, "RULES", {code: twin.RULES[code]})
+    monkeypatch.setattr(twin, "CONCEPT_DOCS", twin.CONCEPT_DOCS[:1])
+    point = {
+        "id": "p",
+        "payload": {"text": "# a card", "metadata": {"code": code}},
+        "vector": {"dense": [0.0]},
+    }
+    asked: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        if request.url.host == "api.openai.com":
+            return httpx.Response(200, json={"data": [{"embedding": [0.0]}]})
+        scroll = request.url.path.endswith("/scroll")
+        return httpx.Response(200, json={"result": {"points": [point]} if scroll else [point]})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        twin.httpx, "AsyncClient", lambda: real(transport=httpx.MockTransport(handler))
+    )
+    assert asyncio.run(twin.main()) == 0
+    assert {n: s.reveal() for n, s in twin.KEYS.items()} == {
+        "QDRANT_API_KEY": QKEY,
+        "OPENAI_API_KEY": OKEY,
+    }
+    hosts = {r.url.host for r in asked}
+    assert hosts == {"api.openai.com", httpx.URL(twin.QDRANT_URL).host}
+    assert {r.method for r in asked} == {"POST", "PUT"}
+    for request in asked:
+        openai = request.url.host == "api.openai.com"
+        mine = ("authorization", f"Bearer {OKEY}") if openai else ("api-key", QKEY)
+        assert request.headers[mine[0]] == mine[1]
+        assert (QKEY if openai else OKEY) not in str(request.headers.raw) + str(request.url)
+        assert request.content.count((QKEY if openai else OKEY).encode()) == 0
 
 
 def test_a_file_that_is_not_utf8_elsewhere_keeps_its_wanted_lines(vk, tmp_path):

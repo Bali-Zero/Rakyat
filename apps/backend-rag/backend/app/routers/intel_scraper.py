@@ -47,6 +47,12 @@ from backend.services.content_guards import (
     enforce_public_article,
 )
 from backend.services.cover_images import _cover_as_jpeg
+from backend.services.editorial_intake import (
+    IntakeConflict,
+    IntakeUnavailable,
+    find_imported_source,
+    intake_lock,
+)
 from backend.services.intel.intel_staging_service import assert_valid_item_id
 
 logger = get_logger(__name__)
@@ -437,257 +443,271 @@ async def submit_from_scraper(
     submission: ScraperSubmission,
     _api_key_verified=Depends(verify_internal_api_key),
 ) -> dict[str, Any]:
-    """
-    Receive article from bali-intel-scraper and save to staging.
-
-    This endpoint acts as the bridge between the scraper and Intelligence Center.
-    Articles are classified as 'visa' or 'news' and saved to the appropriate
-    staging folder for team approval.
-
-    Editorial callers may set ``destination: "editorial_news"`` to stage in
-    News Room while retaining their topic category, including ``immigration``.
-    Omitting it preserves automatic classification. A source URL already staged
-    in the other destination returns 409; this endpoint never moves an item.
-
-    Flow:
-    1. Scraper POSTs article here
-    2. Backend classifies type (visa/news)
-    3. Saves to data/staging/{type}/{item_id}.json
-    4. Intelligence Center UI shows for manual approval
-    5. Team votes via Telegram
-    6. If approved → ingested to Qdrant
-    """
+    """Authenticate, deduplicate and save; never hold intake lock over network IO."""
     start_time = time.time()
-
     try:
-        # Classify intel type using service
         intel_type = (
             "news"
             if submission.destination == "editorial_news"
             else classification_service.classify_intel_type(
-                submission.category,
-                submission.title,
-                submission.content,
+                submission.category, submission.title, submission.content
             )
         )
-
-        # Generate unique item ID
         item_id = staging_service.generate_item_id(
-            intel_type,
-            submission.title,
-            submission.source_url,
+            intel_type, submission.title, submission.source_url
         )
+        with intake_lock(staging_service.base_staging_dir):
+            existing = _existing_scraper_item(submission, intel_type, start_time)
+            if existing:
+                return existing
+        cover_data = await _upload_scraper_cover(submission, item_id)
+        # Recheck after optional upload: an import/scrape may have won meanwhile.
+        with intake_lock(staging_service.base_staging_dir):
+            existing = _existing_scraper_item(submission, intel_type, start_time)
+            if existing:
+                return existing
+            result = _save_scraper_item(submission, intel_type, item_id, cover_data, start_time)
+        await invalidate_cache("zantara:intel_scraper:*")
+        return result
+    except IntakeConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except IntakeUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Failed to submit article from scraper: %s", exc)
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-        # Check for duplicates
-        duplicate = staging_service.check_duplicate(intel_type, submission.source_url)
-        if duplicate:
-            logger.info(
-                f"Duplicate article detected (same URL): {submission.source_url}",
-                extra={"item_id": item_id, "existing_id": duplicate.get("item_id")},
-            )
 
-            intel_articles_duplicates.labels(intel_type=intel_type).inc()
-            intel_scraper_latency.labels(scraper_type=submission.source_name).observe(
-                time.time() - start_time,
-            )
-
-            # Round-2 red-team MUST-FIX #3 (scar family #9): the early
-            # return above happens BEFORE staging_data (with enrichment) is
-            # built below, so a duplicate hit against an item written by an
-            # older/partial-deploy scraper — enrichment absent or `{}` —
-            # would leave that item's future draft stuck at `{}` forever
-            # (7-day dedup window). Heal it in place: merge the new
-            # submission's enrichment into the existing staging file when
-            # the existing item doesn't already have a usable one. Never
-            # let a heal failure turn a successful dedup into a 500 —
-            # log and fall through to the unchanged response shape.
-            #
-            # The merge itself goes through `backfill_enrichment_if_absent`
-            # (per-item fcntl advisory lock, same one `compare_and_set_status`
-            # uses) rather than a raw load/save here: two same-URL submissions
-            # racing this read-modify-write could both see "empty" and both
-            # write, silently losing one payload under last-write-wins
-            # (W-L610). The lock serializes the racers instead.
-            enrichment_backfilled = False
-            new_enrichment = submission.enrichment
-            dup_item_id = duplicate.get("item_id")
-            if (
-                isinstance(new_enrichment, dict)
-                and new_enrichment
-                and dup_item_id
-                and duplicate.get("status") in (None, "pending")
-            ):
-                try:
-                    enrichment_backfilled = staging_service.backfill_enrichment_if_absent(
-                        intel_type, dup_item_id, new_enrichment
-                    )
-                    if enrichment_backfilled:
-                        logger.info(
-                            "Backfilled enrichment onto duplicate staging item",
-                            extra={"item_id": dup_item_id},
-                        )
-                except Exception:
-                    logger.warning(
-                        "Enrichment backfill failed for duplicate staging item "
-                        "— dedup response unaffected",
-                        extra={"item_id": dup_item_id},
-                        exc_info=True,
-                    )
-
-            response: dict[str, Any] = {
-                "success": True,
-                "message": "Article already exists in staging",
-                "item_id": duplicate.get("item_id"),
-                "intel_type": intel_type,
-                "duplicate": True,
-            }
-            if enrichment_backfilled:
-                response["enrichment_backfilled"] = True
-            return response
-
-        # A destination override must not create another copy of the same source.
-        # Check both directions so a later automatic scrape cannot duplicate an
-        # explicitly editorial item in the visa queue either.
-        other_type = "visa" if intel_type == "news" else "news"
-        conflict = staging_service.check_duplicate(other_type, submission.source_url)
-        if conflict:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "source_destination_conflict",
-                    "message": "Source URL already exists in another staging destination",
-                    "item_id": conflict.get("item_id"),
-                    "intel_type": other_type,
-                },
-            )
-
-        # WR2 liveness rewire (SPRINT B1, scar family #9 break #2; red-team
-        # FIX3 2026-07-18): normalize with uniform defaults so every staging
-        # item — scraper sent them or not — has a consistent liveness shape
-        # downstream. When liveness_tier is absent but a score IS present,
-        # derive the tier from the score instead of defaulting to
-        # "evergreen" — a validated, explicitly-provided tier is always
-        # trusted as-is.
-        _live_news_score = (
-            submission.live_news_score if submission.live_news_score is not None else 0
-        )
-        _liveness_tier = (
-            submission.liveness_tier
-            if submission.liveness_tier is not None
-            else _derive_tier_from_score(_live_news_score)
-        )
-
-        # Prepare staging data
-        staging_data = {
-            "item_id": item_id,
-            "title": submission.title,
-            "content": submission.content,
-            "source_url": submission.source_url,
-            "source_name": submission.source_name,
-            "category": submission.category,
-            "relevance_score": submission.relevance_score,
-            "published_at": submission.published_at or "unknown",
-            "extraction_method": submission.extraction_method,
-            "tier": submission.tier,
-            "intel_type": intel_type,
-            "status": "pending",
-            "detection_type": "scraper_auto",
-            "detected_at": datetime.now(timezone.utc).isoformat(),
-            "live_news_score": _live_news_score,
-            "liveness_tier": _liveness_tier,
-            "live_news_reasons": [r.strip()[:200] for r in (submission.live_news_reasons or [])][
-                :3
-            ],
-            # WR2 enrichment passthrough (scar family #9): carry the full
-            # structured enricher object into staging so it survives to
-            # wr2_topic_selector via list_pending_items' projection. Default
-            # {} preserves today's behavior for legacy/partial-deploy
-            # scrapers that don't send it yet.
-            "enrichment": submission.enrichment or {},
+def _existing_scraper_item(
+    submission: ScraperSubmission, intel_type: str, start_time: float
+) -> dict[str, Any] | None:
+    imported = find_imported_source(staging_service.base_staging_dir, submission.source_url)
+    if imported:
+        if imported["intel_type"] != intel_type:
+            raise HTTPException(status_code=409, detail="source_destination_conflict")
+        return {
+            "success": True,
+            "message": "Imported source already exists",
+            "duplicate": True,
+            **imported,
         }
+    # Check for duplicates
+    duplicate = staging_service.check_duplicate(intel_type, submission.source_url)
+    if duplicate:
+        logger.info(
+            f"Duplicate article detected (same URL): {submission.source_url}",
+            extra={"existing_id": duplicate.get("item_id")},
+        )
 
-        if submission.cover_image:
-            staging_data["cover_image"] = submission.cover_image
-
-        # Upload cover image to Google Drive if base64 provided
-        if submission.cover_image_base64:
-            try:
-                from backend.services.integrations.service_account_drive_service import (
-                    ServiceAccountDriveService,
-                )
-
-                drive_svc = ServiceAccountDriveService()
-                if drive_svc.service:
-                    image_bytes = base64.b64decode(submission.cover_image_base64)
-                    # Use Intel_Images folder on Drive (create if needed)
-                    intel_images_folder_id = os.getenv("INTEL_IMAGES_DRIVE_FOLDER_ID", "root")
-                    file_ext = (
-                        "png" if len(image_bytes) > 0 and image_bytes[:4] == b"\x89PNG" else "jpg"
-                    )
-                    drive_result = await drive_svc.upload_file_to_folder(
-                        folder_id=intel_images_folder_id,
-                        file_content=image_bytes,
-                        file_name=f"{item_id}.{file_ext}",
-                        mime_type=f"image/{file_ext}",
-                    )
-                    staging_data["image_drive_file_id"] = drive_result.get("id")
-                    staging_data["image_drive_url"] = drive_result.get("webViewLink")
-                    logger.info(
-                        "Cover image uploaded to Drive",
-                        extra={
-                            "item_id": item_id,
-                            "drive_file_id": drive_result.get("id"),
-                        },
-                    )
-                else:
-                    logger.warning("Drive service not configured, skipping image upload")
-            except Exception as e:
-                logger.warning(
-                    "Failed to upload cover image to Drive: %s",
-                    e,
-                    extra={"item_id": item_id},
-                )
-
-        # Save to staging using service
-        staging_file = staging_service.save_staging_item(intel_type, item_id, staging_data)
-
-        # Metrics
-        intel_articles_submitted.labels(
-            scraper_type=submission.source_name,
-            intel_type=intel_type,
-            tier=submission.tier,
-        ).inc()
+        intel_articles_duplicates.labels(intel_type=intel_type).inc()
         intel_scraper_latency.labels(scraper_type=submission.source_name).observe(
             time.time() - start_time,
         )
-        staging_service.update_staging_queue_metrics()
 
-        logger.info(
-            "Article submitted from scraper",
-            extra={
-                "item_id": item_id,
-                "intel_type": intel_type,
-                "title": submission.title[:50],
-                "source": submission.source_name,
-                "score": submission.relevance_score,
+        # Round-2 red-team MUST-FIX #3 (scar family #9): the early
+        # return above happens BEFORE staging_data (with enrichment) is
+        # built below, so a duplicate hit against an item written by an
+        # older/partial-deploy scraper — enrichment absent or `{}` —
+        # would leave that item's future draft stuck at `{}` forever
+        # (7-day dedup window). Heal it in place: merge the new
+        # submission's enrichment into the existing staging file when
+        # the existing item doesn't already have a usable one. Never
+        # let a heal failure turn a successful dedup into a 500 —
+        # log and fall through to the unchanged response shape.
+        #
+        # The merge itself goes through `backfill_enrichment_if_absent`
+        # (per-item fcntl advisory lock, same one `compare_and_set_status`
+        # uses) rather than a raw load/save here: two same-URL submissions
+        # racing this read-modify-write could both see "empty" and both
+        # write, silently losing one payload under last-write-wins
+        # (W-L610). The lock serializes the racers instead.
+        enrichment_backfilled = False
+        new_enrichment = submission.enrichment
+        dup_item_id = duplicate.get("item_id")
+        if (
+            isinstance(new_enrichment, dict)
+            and new_enrichment
+            and dup_item_id
+            and duplicate.get("status") in (None, "pending")
+        ):
+            try:
+                enrichment_backfilled = staging_service.backfill_enrichment_if_absent(
+                    intel_type, dup_item_id, new_enrichment
+                )
+                if enrichment_backfilled:
+                    logger.info(
+                        "Backfilled enrichment onto duplicate staging item",
+                        extra={"item_id": dup_item_id},
+                    )
+            except Exception:
+                logger.warning(
+                    "Enrichment backfill failed for duplicate staging item "
+                    "— dedup response unaffected",
+                    extra={"item_id": dup_item_id},
+                    exc_info=True,
+                )
+
+        response: dict[str, Any] = {
+            "success": True,
+            "message": "Article already exists in staging",
+            "item_id": duplicate.get("item_id"),
+            "intel_type": intel_type,
+            "duplicate": True,
+        }
+        if enrichment_backfilled:
+            response["enrichment_backfilled"] = True
+        return response
+
+    # A destination override must not create another copy of the same source.
+    # Check both directions so a later automatic scrape cannot duplicate an
+    # explicitly editorial item in the visa queue either.
+    other_type = "visa" if intel_type == "news" else "news"
+    conflict = staging_service.check_duplicate(other_type, submission.source_url)
+    if conflict:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "source_destination_conflict",
+                "message": "Source URL already exists in another staging destination",
+                "item_id": conflict.get("item_id"),
+                "intel_type": other_type,
             },
         )
 
-        await invalidate_cache("zantara:intel_scraper:*")
-        return {
-            "success": True,
-            "message": f"Article saved to {intel_type} staging",
+    return None
+
+
+async def _upload_scraper_cover(submission: ScraperSubmission, item_id: str) -> dict[str, Any]:
+    staging_data: dict[str, Any] = {}
+    # Upload cover image to Google Drive if base64 provided
+    if submission.cover_image_base64:
+        try:
+            from backend.services.integrations.service_account_drive_service import (
+                ServiceAccountDriveService,
+            )
+
+            drive_svc = ServiceAccountDriveService()
+            if drive_svc.service:
+                image_bytes = base64.b64decode(submission.cover_image_base64)
+                # Use Intel_Images folder on Drive (create if needed)
+                intel_images_folder_id = os.getenv("INTEL_IMAGES_DRIVE_FOLDER_ID", "root")
+                file_ext = (
+                    "png" if len(image_bytes) > 0 and image_bytes[:4] == b"\x89PNG" else "jpg"
+                )
+                drive_result = await drive_svc.upload_file_to_folder(
+                    folder_id=intel_images_folder_id,
+                    file_content=image_bytes,
+                    file_name=f"{item_id}.{file_ext}",
+                    mime_type=f"image/{file_ext}",
+                )
+                staging_data["image_drive_file_id"] = drive_result.get("id")
+                staging_data["image_drive_url"] = drive_result.get("webViewLink")
+                logger.info(
+                    "Cover image uploaded to Drive",
+                    extra={
+                        "item_id": item_id,
+                        "drive_file_id": drive_result.get("id"),
+                    },
+                )
+            else:
+                logger.warning("Drive service not configured, skipping image upload")
+        except Exception as e:
+            logger.warning(
+                "Failed to upload cover image to Drive: %s",
+                e,
+                extra={"item_id": item_id},
+            )
+
+    return staging_data
+
+
+def _save_scraper_item(
+    submission: ScraperSubmission,
+    intel_type: str,
+    item_id: str,
+    cover_data: dict[str, Any],
+    start_time: float,
+) -> dict[str, Any]:
+    # WR2 liveness rewire (SPRINT B1, scar family #9 break #2; red-team
+    # FIX3 2026-07-18): normalize with uniform defaults so every staging
+    # item — scraper sent them or not — has a consistent liveness shape
+    # downstream. When liveness_tier is absent but a score IS present,
+    # derive the tier from the score instead of defaulting to
+    # "evergreen" — a validated, explicitly-provided tier is always
+    # trusted as-is.
+    _live_news_score = submission.live_news_score if submission.live_news_score is not None else 0
+    _liveness_tier = (
+        submission.liveness_tier
+        if submission.liveness_tier is not None
+        else _derive_tier_from_score(_live_news_score)
+    )
+
+    # Prepare staging data
+    staging_data = {
+        "item_id": item_id,
+        "title": submission.title,
+        "content": submission.content,
+        "source_url": submission.source_url,
+        "source_name": submission.source_name,
+        "category": submission.category,
+        "relevance_score": submission.relevance_score,
+        "published_at": submission.published_at or "unknown",
+        "extraction_method": submission.extraction_method,
+        "tier": submission.tier,
+        "intel_type": intel_type,
+        "status": "pending",
+        "detection_type": "scraper_auto",
+        "detected_at": datetime.now(timezone.utc).isoformat(),
+        "live_news_score": _live_news_score,
+        "liveness_tier": _liveness_tier,
+        "live_news_reasons": [r.strip()[:200] for r in (submission.live_news_reasons or [])][:3],
+        # WR2 enrichment passthrough (scar family #9): carry the full
+        # structured enricher object into staging so it survives to
+        # wr2_topic_selector via list_pending_items' projection. Default
+        # {} preserves today's behavior for legacy/partial-deploy
+        # scrapers that don't send it yet.
+        "enrichment": submission.enrichment or {},
+    }
+
+    if submission.cover_image:
+        staging_data["cover_image"] = submission.cover_image
+
+    staging_data.update(cover_data)
+    # Save to staging using service
+    staging_file = staging_service.save_staging_item(intel_type, item_id, staging_data)
+
+    # Metrics
+    intel_articles_submitted.labels(
+        scraper_type=submission.source_name,
+        intel_type=intel_type,
+        tier=submission.tier,
+    ).inc()
+    intel_scraper_latency.labels(scraper_type=submission.source_name).observe(
+        time.time() - start_time,
+    )
+    staging_service.update_staging_queue_metrics()
+
+    logger.info(
+        "Article submitted from scraper",
+        extra={
             "item_id": item_id,
             "intel_type": intel_type,
-            "staging_path": str(staging_file),
-            "duplicate": False,
-        }
+            "title": submission.title[:50],
+            "source": submission.source_name,
+            "score": submission.relevance_score,
+        },
+    )
 
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.exception("Failed to submit article from scraper: %s", e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    return {
+        "success": True,
+        "message": f"Article saved to {intel_type} staging",
+        "item_id": item_id,
+        "intel_type": intel_type,
+        "staging_path": str(staging_file),
+        "duplicate": False,
+    }
 
 
 # One fixed namespace for the Qdrant point ids of staged intel items. Qdrant accepts only an
@@ -975,9 +995,7 @@ def enforce_staging_guards(data: dict[str, Any], item_id: str) -> None:
     try:
         article = _build_enriched_article(data)
     except Exception as exc:
-        logger.warning(
-            "article_guard staging render skipped: %s", exc, extra={"item_id": item_id}
-        )
+        logger.warning("article_guard staging render skipped: %s", exc, extra={"item_id": item_id})
         enforce_public_article(fields)
         return
     slug = data.get("slug") or generate_slug(article.headline)
@@ -1169,7 +1187,9 @@ async def _publish_staging_item(
 
                     if cover_image_path.exists():
                         image_bytes = cover_image_path.read_bytes()
-                        cover_image_base64 = base64.b64encode(_cover_as_jpeg(image_bytes)).decode("utf-8")
+                        cover_image_base64 = base64.b64encode(_cover_as_jpeg(image_bytes)).decode(
+                            "utf-8"
+                        )
                         cover_image_filename = f"{cover_slug}.jpg"
                         logger.info(
                             "Cover image found on local filesystem",
@@ -1386,13 +1406,10 @@ async def _publish_staging_item(
                     )
                     ai_tags = data.get("tags") or []
                     if (
-                        (
-                            publish_result is not None
-                            and publish_result.success
-                            and publish_result.image_path
-                        )
-                        or data.get("published_cover_path")
-                    ):
+                        publish_result is not None
+                        and publish_result.success
+                        and publish_result.image_path
+                    ) or data.get("published_cover_path"):
                         image_url = f"/static/news/{slug}.jpg"
                     else:
                         image_url = data.get("image_url") or data.get("cover_image")
