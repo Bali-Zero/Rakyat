@@ -306,15 +306,8 @@ async def poll_drive_changes(
         logger.warning("Drive poll failed with known error: %s", drive_error_text(e))
         return {"status": "error", "error": drive_error_text(e)}
     except Exception as e:
-        if isinstance(e, HttpError):
-            logger.error(
-                "Drive poll failed with unexpected error: %s: %s",
-                type(e).__name__,
-                drive_error_text(e),
-            )
-        else:
-            logger.exception("Drive poll failed with unexpected error")
-        return {"status": "error", "error": drive_error_text(e)}
+        logger.exception("Drive poll failed with unexpected error")
+        return {"status": "error", "error": str(e)}
 
 
 async def _revalidate_or_record_forbidden(
@@ -622,37 +615,18 @@ async def _do_poll_drive_changes(
                         skipped += 1
                         continue
                 except HttpError as e:
+                    # Only a refusal that a retry would not change skips the file. Any other
+                    # failure, of Drive, the network or the database, stops the cycle: the page
+                    # token stays and the next cycle meets the file again.
                     if e.resp.status != 404 and permanent_forbidden_reason(e) is None:
                         raise
                     logger.debug(
-                        "Drive poll: could not resolve parent %s: %s",
-                        parent_id,
-                        drive_error_text(e),
+                        "Drive poll: could not read a file's folder: %s", drive_error_text(e)
                     )
                     skipped += 1
                     continue
-                except asyncpg.PostgresError:
-                    raise
-                except KeyError as e:
-                    logger.debug(
-                        "Drive poll: could not resolve parent %s: %s",
-                        parent_id,
-                        drive_error_text(e),
-                    )
-                    skipped += 1
-                    continue
-                except Exception as e:
-                    if isinstance(e, HttpError):
-                        logger.error(
-                            "Drive poll: unexpected error resolving parent %s: %s: %s",
-                            parent_id,
-                            type(e).__name__,
-                            drive_error_text(e),
-                        )
-                    else:
-                        logger.exception(
-                            "Drive poll: unexpected error resolving parent %s", parent_id
-                        )
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    logger.exception("Drive poll: unreadable answer about a file's folder")
                     skipped += 1
                     continue
 
@@ -689,33 +663,21 @@ async def _do_poll_drive_changes(
                         )
                         if hash_dup:
                             logger.info(
-                                "Drive poll: skipped duplicate content hash for %s (matches doc %s)",
-                                file_name,
+                                "Drive poll: skipped a duplicate content hash for client %s (matches doc %s)",
+                                client_id,
                                 hash_dup,
                             )
                             skipped += 1
                             continue
             except (HttpError, asyncpg.PostgresError, OSError) as e:
                 logger.debug(
-                    "Could not compute content hash for %s: %s", file_name, drive_error_text(e)
+                    "Drive poll: could not compute a content hash: %s", drive_error_text(e)
                 )
-            except Exception as e:
-                if isinstance(e, HttpError):
-                    logger.error(
-                        "Unexpected error computing content hash for %s: %s: %s",
-                        file_name,
-                        type(e).__name__,
-                        drive_error_text(e),
-                    )
-                else:
-                    logger.exception("Unexpected error computing content hash for %s", file_name)
+            except Exception:
+                logger.exception("Drive poll: unexpected error computing a content hash")
 
-            logger.info(
-                "Drive poll: new file '%s' in %s for client %s",
-                file_name,
-                folder_name,
-                client_id,
-            )
+            # A file is often named after the client: the log says whose file it is by id only.
+            logger.info("Drive poll: new file for client %s", client_id)
 
             # Create document record with auto-categorization
             cat_result = auto_categorize_document(file_name)
@@ -731,8 +693,7 @@ async def _do_poll_drive_changes(
                 ):
                     doc_category = "immigration"
                     logger.info(
-                        "Drive poll: folder hint upgraded '%s' from 'other' to 'immigration'",
-                        file_name,
+                        "Drive poll: folder hint upgraded a file from 'other' to 'immigration'"
                     )
 
             # Detect if file is in Actual Visa / Previous Visa subfolder
@@ -777,7 +738,6 @@ async def _do_poll_drive_changes(
                 if doc_id is None:
                     skipped += 1
                     continue
-                await forget_forbidden_file(conn, file_id=file_id)
             await invalidate_crm_stats()  # F32
 
             # Touch client updated_at so CRM reflects new document
@@ -798,8 +758,7 @@ async def _do_poll_drive_changes(
             # Dispatch OCR
             if not inline_ocr:
                 logger.info(
-                    "Drive poll: inline OCR disabled for '%s'; document %s remains pending",
-                    file_name,
+                    "Drive poll: inline OCR disabled; document %s remains pending",
                     doc_id,
                 )
                 continue
@@ -817,20 +776,10 @@ async def _do_poll_drive_changes(
                 ocr_dispatched += 1
             except (HttpError, asyncpg.PostgresError, OSError) as e:
                 logger.warning(
-                    "Drive poll: OCR dispatch failed for %s: %s", file_name, drive_error_text(e)
+                    "Drive poll: OCR dispatch failed for doc %s: %s", doc_id, drive_error_text(e)
                 )
-            except Exception as e:
-                if isinstance(e, HttpError):
-                    logger.error(
-                        "Drive poll: OCR dispatch failed unexpectedly for %s: %s: %s",
-                        file_name,
-                        type(e).__name__,
-                        drive_error_text(e),
-                    )
-                else:
-                    logger.exception(
-                        "Drive poll: OCR dispatch failed unexpectedly for %s", file_name
-                    )
+            except Exception:
+                logger.exception("Drive poll: OCR dispatch failed unexpectedly for doc %s", doc_id)
 
         # 5. Save new page token
         async with db_pool.acquire() as conn:
@@ -870,15 +819,8 @@ async def _do_poll_drive_changes(
     except (HttpError, asyncpg.PostgresError, OSError, KeyError) as e:
         logger.warning("Drive poll failed: %s", drive_error_text(e))
         raise  # ri-lancia per permettere al circuit breaker di contare i failures
-    except Exception as e:
-        if isinstance(e, HttpError):
-            logger.error(
-                "Drive poll failed with unexpected error: %s: %s",
-                type(e).__name__,
-                drive_error_text(e),
-            )
-        else:
-            logger.exception("Drive poll failed with unexpected error")
+    except Exception:
+        logger.exception("Drive poll failed with unexpected error")
         raise  # ri-lancia per permettere al circuit breaker di contare i failures
     finally:
         if db_pool and lock_conn is not None:
@@ -934,7 +876,7 @@ async def _register_polled_document(
                 )
                 logger.info(f"Drive poll: rotated doc {old_actual['id']} to Previous Visa")
 
-        return await conn.fetchval(
+        doc_id = await conn.fetchval(
             """INSERT INTO documents (
                         client_id, document_type, document_category, file_name, file_id,
                         status, storage_type, ocr_status, subfolder, content_hash,
@@ -950,6 +892,8 @@ async def _register_polled_document(
             content_hash,
             client_visible,
         )
+        await forget_forbidden_file(conn, file_id=file_id)
+        return doc_id
 
 
 def _infer_document_type(filename: str, folder_name: str) -> str:

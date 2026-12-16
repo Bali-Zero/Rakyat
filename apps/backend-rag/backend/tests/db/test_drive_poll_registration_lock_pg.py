@@ -26,6 +26,11 @@ import pytest_asyncio
 from backend.services.crm.drive_poll_service import _register_polled_document
 
 _SCHEMA_SQL = """
+CREATE TABLE system_settings (
+    key VARCHAR(100) PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
 CREATE TABLE documents (
     id SERIAL PRIMARY KEY,
     client_id INTEGER NOT NULL,

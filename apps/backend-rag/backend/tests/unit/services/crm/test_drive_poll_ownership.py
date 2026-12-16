@@ -3,7 +3,6 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import asyncpg
 import pytest
 from googleapiclient.errors import HttpError
 from httplib2 import Response
@@ -519,10 +518,9 @@ def test_drive_error_text_strips_uri_and_message(status, body, expected):
     "error",
     [
         RuntimeError("synthetic runtime failure"),
-        asyncpg.PostgresError("synthetic db failure"),
         OSError("synthetic io failure"),
         KeyError("zz-missing-key"),
     ],
 )
-def test_drive_error_text_keeps_non_drive_exception_text(error):
+def test_drive_error_text_keeps_the_text_of_other_errors(error):
     assert drive_error_text(error) == str(error)

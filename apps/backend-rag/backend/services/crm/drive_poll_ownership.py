@@ -4,6 +4,7 @@ import json
 from collections import defaultdict
 from typing import Any
 
+import asyncpg
 from googleapiclient.errors import HttpError
 
 from backend.app.core.config import settings
@@ -34,7 +35,13 @@ def permanent_forbidden_reason(exc: HttpError) -> str | None:
 
 
 def drive_error_text(exc: BaseException) -> str:
-    """Render an HttpError as status and structured reason, without its request URL or message."""
+    """Say what went wrong without what must not reach a log or the status route.
+
+    An HttpError prints its request URL, with the file or folder id; a database error can print the
+    failing row, with the file name. Any other error keeps its own text.
+    """
+    if isinstance(exc, asyncpg.PostgresError):
+        return f"Database error {type(exc).__name__}"
     if not isinstance(exc, HttpError):
         return str(exc)
     reason = "unknown reason"

@@ -16,7 +16,11 @@ from backend.services.crm.drive_poll_forbidden import (
     forget_forbidden_file,
     record_forbidden_file,
 )
-from backend.services.crm.drive_poll_ownership import FOLDER_MIME, revalidate_poll_owner
+from backend.services.crm.drive_poll_ownership import (
+    FOLDER_MIME,
+    drive_error_text,
+    revalidate_poll_owner,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -393,8 +397,10 @@ def _site_errors(site: str, error: Exception) -> dict[str, list[Any]]:
         _http_error(403, _reason_body("rateLimitExceeded", message="User Rate Limit Exceeded")),
         _http_error(401, _reason_body("authError")),
         asyncpg.PostgresError("synthetic db unavailable"),
+        TimeoutError("synthetic timeout"),
+        ConnectionResetError("synthetic reset"),
     ],
-    ids=["503", "429", "403-rateLimitExceeded", "401", "postgres"],
+    ids=["503", "429", "403-rateLimitExceeded", "401", "postgres", "timeout", "reset"],
 )
 async def test_unknown_parent_temporary_error_stops_cycle_without_cursor_or_entry(site, error):
     stored: dict[str, str] = {}
@@ -405,7 +411,7 @@ async def test_unknown_parent_temporary_error_stops_cycle_without_cursor_or_entr
     )
     record = AsyncMock(wraps=record_forbidden_file)
     with patch("backend.services.crm.drive_poll_service.record_forbidden_file", record):
-        with pytest.raises((HttpError, asyncpg.PostgresError)) as caught:
+        with pytest.raises((HttpError, asyncpg.PostgresError, OSError)) as caught:
             await _run_poll(pool, drive)
 
     assert caught.value is error
@@ -911,3 +917,38 @@ async def test_circuit_breaker_open_alert_carries_no_drive_id(
     assert "zz-secret-folder" not in alert_msg
     formatted = [logging.Formatter().format(record) for record in caplog.records]
     assert all("zz-secret-folder" not in line for line in formatted)
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_answer_about_a_folder_skips_that_file_only():
+    stored: dict[str, str] = {}
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1", parent="zz-nested"), _poll_change("zz-file-2")],
+        {"zz-nested": [None]},
+        stored,
+    )
+    result = await _run_poll(pool, drive)
+
+    assert result["skipped"] == 1
+    assert inserted_files == ["zz-file-2"]
+    assert len(_cursor_writes(conn)) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_poll_log_never_holds_the_name_of_a_client_file(caplog):
+    change = _poll_change("zz-file-1")
+    change["file"]["name"] = "zz-person-name scan.pdf"
+    _, pool, drive, inserted_files = _build_poll_mocks([change], {}, {})
+    with caplog.at_level(logging.DEBUG):
+        await _run_poll(pool, drive)
+
+    assert inserted_files == ["zz-file-1"]
+    lines = [logging.Formatter().format(record) for record in caplog.records]
+    assert any("new file for client" in line for line in lines)
+    assert all("zz-person-name" not in line for line in lines)
+
+
+def test_a_database_error_is_told_by_its_kind_only():
+    error = asyncpg.UniqueViolationError("Failing row contains (zz-person-name scan.pdf)")
+    assert drive_error_text(error) == "Database error UniqueViolationError"
+    assert drive_error_text(TimeoutError("synthetic timeout")) == "synthetic timeout"

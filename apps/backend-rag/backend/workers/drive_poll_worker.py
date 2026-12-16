@@ -264,9 +264,7 @@ def _log_maintenance_task_end(task: asyncio.Task[None]) -> None:
         return
     exc = task.exception()
     if exc is not None:
-        logger.error(
-            "CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__
-        )
+        logger.error("CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__)
 
 
 def main(argv: list[str] | None = None) -> int:
