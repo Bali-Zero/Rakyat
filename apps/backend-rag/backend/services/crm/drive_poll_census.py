@@ -114,7 +114,9 @@ class _Walker:
         self.unread: set[str] = set()
         self.children: dict[str, int] = {}
         self.deeper: set[str] = set()
-        self.requests = self.incomplete = self.unplaced = self.bad_dir = self.bad_items = 0
+        self.requests = self.incomplete = self.bad_items = 0
+        self.lost_files: set[str] = set()  # returned without a parent among the folders asked
+        self.lost_dirs: set[str] = set()
         self.control_want = self.control_done = self.control_bad = 0
         self.refused = self.extra = 0
         self.second = False
@@ -157,21 +159,23 @@ class _Walker:
                 raise _Stop("aborted")
         raise _Stop(cause)
 
-    def _list(self, ids: list[str]) -> tuple[list[dict[str, Any]], int]:
-        q, out, flagged, token = _query(ids), [], 0, None
+    def _list(self, ids: list[str]) -> tuple[list[dict[str, Any]], int, int]:
+        """One reading, judged by nobody: good items, items not believed, flagged pages."""
+        q, out, bad, flagged, token = _query(ids), [], 0, 0, None
         while True:  # an empty page may still carry a next token
             page = self._page(q, token)
-            out += self._sane(page.get("files"))
+            good, odd = self._sane(page.get("files"))
+            out, bad = out + good, bad + odd
             flagged += page.get("incompleteSearch") is True
             token = page.get("nextPageToken")
             if not token:
-                return out, flagged
+                return out, bad, flagged
 
-    def _sane(self, raw: Any) -> list[dict[str, Any]]:
-        """Items Drive can be believed to have returned; every other one is counted, never dropped."""
+    @staticmethod
+    def _sane(raw: Any) -> tuple[list[dict[str, Any]], int]:
+        """Items Drive can be believed to have returned, and the number of the others."""
         if raw is not None and not isinstance(raw, list):
-            self.bad_items += 1
-            return []
+            return [], 1
         good = []
         for f in raw or []:
             par = f.get("parents") if isinstance(f, dict) else 0
@@ -180,9 +184,20 @@ class _Walker:
             ok = ok and (
                 par is None or (isinstance(par, list) and all(isinstance(p, str) for p in par))
             )
-            good.append(f) if ok else None
-            self.bad_items += not ok
-        return good
+            if ok:
+                good.append(f)
+        return good, len(raw or []) - len(good)
+
+    def _judge(
+        self, asked: list[str], reading: tuple[list[dict[str, Any]], int, int]
+    ) -> list[dict[str, Any]]:
+        """The only place that counts: an ACCEPTED reading (kept in the walk, or a control)."""
+        files, bad, flagged = reading
+        self.bad_items, self.incomplete = self.bad_items + bad, self.incomplete + flagged
+        for f in files:
+            if not set(asked) & set(f.get("parents") or []):  # placed against the folders asked
+                (self.lost_dirs if f["mimeType"] == FOLDER else self.lost_files).add(f["id"])
+        return files
 
     def _halves(self, ids: list[str]) -> None:
         """Read both halves again; the group's own answer (and its flags) is thrown away."""
@@ -194,20 +209,20 @@ class _Walker:
             self._halves(ids)  # the encoded text is bounded, not the raw one
             return
         try:
-            files, flagged = self._list(ids)
+            reading = self._list(ids)
         except _Refused:  # a refused batch is halved and read again; one folder takes the blame
             if len(ids) > 1:
                 self._halves(ids)
             else:
                 self.unread.add(ids[0])
             return
-        if not files and len(ids) > 1:  # a group's empty answer is never believed
+        if not reading[0] and len(ids) > 1:  # a group's empty answer is never believed
             self._halves(ids)
             return
-        self.incomplete += flagged
+        files = self._judge(ids, reading)
         self.read_set.update(ids)
         (self.grouped.update if len(ids) > 1 else self.grouped.difference_update)(ids)
-        self._merge(files)
+        self._merge(files, ids)
 
     def _unseen(self, f: dict[str, Any]) -> bool:
         """An item the walk missed that was there before it began (or has no readable date)."""
@@ -223,23 +238,21 @@ class _Walker:
         self.control_want = len(chosen)
         for folder in chosen:
             try:
-                files, flagged = self._list([folder])
+                reading = self._list([folder])
             except _Refused:  # listed in a group, refused alone: they disagree
                 self.control_bad += 1
                 continue
-            self.incomplete += flagged
+            files = self._judge([folder], reading)
             self.control_done += 1
             self.control_bad += sum(self._unseen(f) for f in files)
 
-    def _merge(self, files: list[dict[str, Any]]) -> None:
+    def _merge(self, files: list[dict[str, Any]], asked: list[str]) -> None:
         for f in files:
             fid, mime, created = f.get("id"), str(f.get("mimeType")), f.get("createdTime")
-            hits = [p for p in f.get("parents") or [] if isinstance(p, str) and p in self.scope]
+            hits = [p for p in f.get("parents") or [] if p in asked]
             self.listed.update(self.scope[p] for p in hits)
-            self.unplaced += not hits  # asked for, so observed; but whose, we cannot say
             if mime == FOLDER:
                 self.dirs.add(fid)
-                self.bad_dir += not hits  # it cannot be descended with a client
                 if hits and fid not in self.known and fid not in self.scope:
                     if self.second:
                         self.deeper.add(fid)
@@ -325,7 +338,7 @@ def summarize(
         ("incomplete_search", w.incomplete > 0),
         ("folders_not_read", not_read > 0),
         ("bad_item", w.bad_items > 0),
-        ("unplaced_folder", w.bad_dir > 0),
+        ("unplaced_folder", bool(w.lost_dirs)),
         ("group_mismatch", w.control_bad > 0 or w.control_done < w.control_want),
         ("no_reference", not judged),
         ("suspicious_empty", empty > EMPTY_SHARE * len(judged)),
@@ -343,7 +356,7 @@ def summarize(
     out.update(
         control_folders=w.control_done,
         control_mismatch=w.control_bad,
-        unplaced=w.unplaced,
+        unplaced=len(w.lost_files | w.lost_dirs),
         bad_items=w.bad_items,
     )
     out.update(clients_judged=len(judged), clients_listing_nothing=empty)

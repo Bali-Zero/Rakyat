@@ -420,15 +420,15 @@ class Blocking:
         self.closed += 1
 
 
-async def until(cond: Any, *tasks: Any, bound: int = 3000) -> None:
-    """Wait for a condition, but never for ever: also give up when a task has ended."""
-    for _ in range(bound):
-        if cond():
-            return
-        if any(t.done() for t in tasks):
-            break
-        await asyncio.sleep(0.01)
-    raise AssertionError("the awaited moment did not come")
+async def until(ready: Any, *tasks: Any, bound: float = 60) -> None:
+    """Wake on the event (or the task) itself, never on a poll; ``bound`` only ends a failure."""
+    thread = isinstance(ready, threading.Event)
+    waiter = (
+        asyncio.get_running_loop().run_in_executor(None, ready.wait, bound) if thread else ready
+    )
+    await asyncio.wait({waiter, *tasks}, timeout=bound, return_when=asyncio.FIRST_COMPLETED)
+    if not (ready.is_set() if thread else ready.done()):
+        raise AssertionError("the awaited moment did not come")
 
 
 async def finish(*tasks: Any) -> None:
@@ -477,7 +477,7 @@ async def test_cancel_during_the_walk_drops_the_connection_and_stops_the_thread(
     census = census_with(conn, svc)
     task = asyncio.create_task(census.measure())
     try:
-        await until(svc.entered.is_set, task)
+        await until(svc.entered, task)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -497,7 +497,7 @@ async def test_a_hung_thread_is_abandoned_no_second_census_and_no_late_write():
     stop_event = asyncio.Event()
     loop = None
     try:
-        await until(task.done)  # a measure that waits for the thread would never end
+        await until(task)  # a measure that waits for the thread would never end
         assert task.result() == "abandoned"
         assert census.walking and census.stop.is_set() and conn.terminated
         submitted = census.future
@@ -537,7 +537,7 @@ async def test_the_census_hanging_does_not_stop_the_backlog_measure():
             return False if "make_interval" in sql else NOW
 
     try:
-        await until(svc.entered.is_set, task)
+        await until(svc.entered, task)
         measure = bl.BacklogMeasure("x", connect=_connector(BConn()))
         assert measure.executor is not census.executor
         assert await measure.measure() == "not_due"  # it ran to its end while the census hangs
@@ -796,7 +796,7 @@ async def test_a_cancel_leaves_the_attempt_running_and_writes_nothing_more():
     census = census_with(conn, svc)
     task = asyncio.create_task(census.measure())
     try:
-        await until(svc.entered.is_set, task)
+        await until(svc.entered, task)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -1238,3 +1238,189 @@ def test_property_complete_means_the_truth_or_a_hole_outside_the_sample(defect, 
         assert limit == 0
     if defect == "omit":
         assert caught > 0 and limit > 0  # both sides are exercised: not a vacuous property
+
+
+# --- the family: one reading, one judgement. A fuzz damages ONE response of an honest Drive ---
+
+KINDS = (
+    "drop_id empty_id id_type drop_parents foreign_parents parents_type drop_mime not_dict "
+    "files_not_list flag remove dup drop_created empty_second_page"
+).split()
+PLACES = ("group", "half", "single", "second", "control")
+
+
+class Fuzzy(Drive):
+    """An honest Drive that damages the response number ``target`` in the way ``kind``."""
+
+    def __init__(self, folders, target: int, kind: str, pick: int = 0, others=(), **kw) -> None:  # type: ignore[no-untyped-def]
+        super().__init__(folders, **kw)
+        self.target, self.kind, self.pick, self.others = target, kind, pick, list(others)
+        self.hit: dict[str, Any] | None = None
+        self.sizes: list[int] = []
+
+    def answer(self, kw: dict[str, Any]) -> dict[str, Any]:
+        if kw.get("pageToken") == "second":
+            return {"files": []}
+        page, n = super().answer(kw), len(self.calls) - 1
+        self.sizes.append(len(page["files"]))
+        if n != self.target:
+            return page
+        ids, items, kind = re.findall(r"'([^']+)' in parents", kw["q"]), page["files"], self.kind
+        it = items[self.pick % len(items)] if items else {}
+        self.hit = {
+            "ids": ids,
+            "parent": (it.get("parents") or [None])[0],
+            "item": dict(it),
+            "page": page,
+        }
+        outside = [o for o in self.others if o not in ids]
+        edit = {"drop_id": lambda: it.pop("id"), "empty_id": lambda: it.update(id=""),
+                "id_type": lambda: it.update(id=5), "drop_parents": lambda: it.pop("parents"),
+                "foreign_parents": lambda: it.update(parents=[outside[0]]),
+                "parents_type": lambda: it.update(parents="P"), "drop_mime": lambda: it.pop("mimeType"),
+                "drop_created": lambda: it.pop("createdTime")}  # fmt: skip
+        if kind in edit:
+            edit[kind]()
+        elif kind == "not_dict":
+            items[self.pick % len(items)] = "junk"
+        elif kind == "files_not_list":
+            page["files"] = "oops"
+        elif kind == "flag":
+            page["incompleteSearch"] = True
+        elif kind == "remove":
+            items.remove(it)
+        elif kind == "dup":
+            items.append(dict(it))
+        elif kind == "empty_second_page":
+            page["nextPageToken"] = "second"
+        return page
+
+
+def _believed(f: Any) -> bool:
+    """The test's own idea of an item worth believing, written apart from the walker's."""
+    return (isinstance(f, dict) and isinstance(f.get("id"), str) and f["id"] != ""
+            and isinstance(f.get("mimeType"), str)
+            and (f.get("parents") is None or (isinstance(f["parents"], list)
+                                              and all(isinstance(p, str) for p in f["parents"]))))  # fmt: skip
+
+
+def _fuzz_world(rng: random.Random):
+    n, share = rng.randint(25, 60), rng.choice((0.2, 0.6, 0.92))
+    scope = {fid("f", i): i // 2 + 1 for i in range(n)}
+    data: dict[str, list[dict[str, Any]]] = {}
+    for i, f in enumerate(scope):
+        kids = [fid("kid", i)] if rng.random() < 0.3 else []
+        data[f] = [{"id": k, "mimeType": dc.FOLDER, "parents": [f], "createdTime": "2029-01-01T00:00:00Z"} for k in kids]  # fmt: skip
+        for where in [f, *kids]:
+            for k in range(rng.randint(1, 2) if rng.random() > share else 0):
+                data.setdefault(where, []).append(
+                    item(i * 10 + k + (500 if where != f else 0), where)
+                )
+    truth = {x["id"] for v in data.values() for x in v if x["mimeType"] != dc.FOLDER}
+    return scope, data, truth
+
+
+def _places(calls: list[list[str]], controls: int) -> list[str]:
+    out: list[str] = []
+    for i, ids in enumerate(calls):
+        if i >= len(calls) - controls:
+            out.append("control")
+        elif any(x.startswith("kid") for x in ids):
+            out.append("second")
+        elif len(ids) == 1:
+            out.append("single")
+        elif any(set(ids) < set(c) for c in calls[:i]):
+            out.append("half")
+        else:
+            out.append("group")
+    return out
+
+
+def _run(drive: Drive, scope, seed: int):
+    spy, plan = Rng(seed), plan_for(scope)
+    obs = walk(drive, plan, rng=spy)
+    return dc.summarize(obs, plan, set(), None, NOW), obs["walker"], spy
+
+
+NO_ITEM = ("files_not_list", "flag", "empty_second_page")  # damages that need no item to hit
+HARMLESS = ("remove", "dup", "drop_created", "empty_second_page")
+
+
+def test_fuzz_one_damaged_response_never_gives_a_complete_run_with_a_hole_nobody_declared():
+    table = {k: dict.fromkeys(PLACES, 0) for k in KINDS}
+    for seed in range(160):
+        rng = random.Random(seed)
+        scope, data, truth = _fuzz_world(rng)
+        k = rng.randint(1, 8)  # odd seeds: the known defect, groups above k answered empty
+        honest: dict[str, Any] = {"empty_when": lambda ids, k=k: len(ids) > k} if seed % 2 else {}
+        probe = Fuzzy(data, -1, "flag", **honest)  # honest: records the size of every answer
+        clean = _run(probe, scope, seed)[0]
+        calls = [re.findall(r"'([^']+)' in parents", c["q"]) for c in probe.calls]
+        places = _places(calls, clean["control_folders"])
+        for ki, kind in enumerate(KINDS):
+            fits = [i for i in range(len(calls)) if kind in NO_ITEM or probe.sizes[i]]
+            want = [i for i in fits if places[i] == PLACES[(seed + ki) % len(PLACES)]]
+            target = rng.choice(want or fits)
+            feed = Fuzzy(data, target, kind, pick=rng.randint(0, 9), others=list(scope), **honest)
+            result, walker, spy = _run(feed, scope, seed)
+            hit, tag = feed.hit, (seed, kind, places[target])
+            assert hit is not None, tag
+            table[kind][places[target]] += 1
+            page = hit["page"]["files"]
+            if len(hit["ids"]) > 1 and not any(
+                _believed(f) for f in page if isinstance(page, list)
+            ):
+                skip = {"requests", "control_folders"}  # thrown away: no trace in the final row
+                assert {k: v for k, v in result.items() if k not in skip} == {
+                    k: v for k, v in clean.items() if k not in skip
+                }, tag
+            elif result["enumeration"] == "complete":
+                lost = truth - set(walker.files)
+                if lost:  # declared: an item removed from a reading nobody asks again
+                    assert kind == "remove", tag
+                    assert places[target] == "single" or hit["parent"] not in spy.chosen, tag
+                if (
+                    kind in ("drop_parents", "foreign_parents")
+                    and hit["item"]["mimeType"] != dc.FOLDER
+                ):
+                    assert result["unplaced"] >= 1 and not lost, tag
+                else:
+                    assert kind in HARMLESS, ("complete with damage nobody declared", tag)
+    assert sum(sum(v.values()) for v in table.values()) >= 2000
+    print("FUZZ_TABLE", table)  # noqa: T201
+    assert [(k, p) for k, v in table.items() for p, n in v.items() if n == 0] == []
+
+
+def test_a_folder_without_parents_seen_only_by_the_control_leaves_a_trace():
+    scope = folders(30)
+    data = full(scope)
+    first = sorted(scope)[0]
+    for made in ("2029-01-01T00:00:00Z", "2031-01-01T00:00:00Z"):  # before and after the start
+        data[first] = [item(0, first), {"id": fid("kid", 1), "mimeType": dc.FOLDER, "parents": [first], "createdTime": made}]  # fmt: skip
+        probe = Fuzzy(data, -1, "flag")
+        clean = _run(probe, scope, 1)[0]
+        target = len(probe.calls) - clean["control_folders"]  # the first control reading
+        feed = Fuzzy(data, target, "drop_parents", pick=1)
+        plan = plan_for(scope)
+        r = dc.summarize(walk(feed, plan, rng=Rng(pick=[first])), plan, set(), None, NOW)
+        assert (r["reason"], r["unplaced"]) == ("unplaced_folder", 1), made
+
+
+def test_a_group_answer_thrown_away_leaves_no_trace_of_its_bad_item():
+    scope = folders(2)
+    a, b = sorted(scope)
+    data = {a: [item(1, a)], b: []}
+    feed = Fuzzy(data, 0, "drop_id")  # the group's only believable item loses its id
+    r = row(feed, plan_for(scope))
+    assert feed.hit["ids"] == [a, b] and (r["bad_items"], r["reason"]) == (0, None)
+
+
+def test_a_file_with_two_parents_one_asked_and_one_not_is_placed():
+    a, b = sorted(folders(2))
+    data = {a: [{**item(1, a), "parents": [a, b]}], b: [item(2, b)]}
+    r = row(Drive(data), plan_for({a: 1, b: 2}))
+    assert (r["unplaced"], r["enumeration"]) == (0, "complete")
+    lone = row(
+        Drive({a: [{**item(1, a), "parents": ["elsewhere-0001", b]}]}), plan_for({a: 1, b: 2})
+    )
+    assert lone["unplaced"] == 1  # not placed in the folder that was asked: the other one is not it

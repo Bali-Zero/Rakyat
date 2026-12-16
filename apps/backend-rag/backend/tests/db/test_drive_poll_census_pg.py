@@ -143,14 +143,15 @@ async def test_in_the_crm_means_any_row_of_any_status(env: Env):
     assert row["enumeration"] == "complete" and row["folders_read"] == 2
 
 
-async def until(cond: Any, *tasks: Any, bound: int = 3000) -> None:
-    for _ in range(bound):
-        if cond():
-            return
-        if any(t.done() for t in tasks):
-            break
-        await asyncio.sleep(0.01)
-    raise AssertionError("the awaited moment did not come")
+async def until(ready: Any, *tasks: Any, bound: float = 60) -> None:
+    """Wake on the event (or the task) itself, never on a poll; ``bound`` only ends a failure."""
+    thread = isinstance(ready, threading.Event)
+    waiter = (
+        asyncio.get_running_loop().run_in_executor(None, ready.wait, bound) if thread else ready
+    )
+    await asyncio.wait({waiter, *tasks}, timeout=bound, return_when=asyncio.FIRST_COMPLETED)
+    if not (ready.is_set() if thread else ready.done()):
+        raise AssertionError("the awaited moment did not come")
 
 
 async def test_a_second_census_at_the_same_moment_does_not_walk(env: Env):
@@ -159,7 +160,7 @@ async def test_a_second_census_at_the_same_moment_does_not_walk(env: Env):
     first = dc.Census("x", connect=env.connect, make_service=lambda: svc, ping_seconds=0.01)
     task = asyncio.create_task(first.measure())
     try:
-        await until(svc.entered.is_set, task)
+        await until(svc.entered, task)
         second = dc.Census("x", connect=env.connect, make_service=lambda: drive({}))
         assert await second.measure() == "locked"
     finally:
@@ -173,7 +174,7 @@ async def test_a_connection_killed_during_the_walk_saves_nothing_and_frees_the_l
     census = dc.Census("x", connect=env.connect, make_service=lambda: svc, ping_seconds=0.01)
     task = asyncio.create_task(census.measure())
     try:
-        await until(svc.entered.is_set, task)
+        await until(svc.entered, task)
         await env.admin.execute("SELECT pg_terminate_backend($1)", env.pids[-1])
         with pytest.raises(Exception):  # noqa: B017 - the ping meets the dead link
             await task
