@@ -51,20 +51,25 @@ def _cpu(page: str) -> float:
     return time.process_time() - started
 
 
-def _assert_linear(page_of: Callable[[int], str], size: int) -> None:
+def _assert_linear(page_of: Callable[[int], str], *sizes: int) -> None:
     """Eight times the page costs about eight times the work; a quadratic reading costs sixty-four.
 
     Never a number of seconds: that measures the runner, not the reader (2026-12-16: 7.6 seconds there for 1.4
     here, and main was red). Processor time, so that other tests do not count, and three turns before a verdict.
+
+    Two sizes where one is not enough: a fast copy of the page at every step (``bytes[i:]``) shows only on a big
+    page, and there a slow one would take minutes. The small page comes first and stops the slow one.
     """
-    small, large = page_of(size), page_of(8 * size)
-    _cpu(small)  # the first reading also pays for the caches
-    turns = []
-    for _ in range(3):
-        turns.append((_cpu(small), _cpu(large)))
-        if turns[-1][1] < 24 * turns[-1][0]:
-            return
-    pytest.fail(f"a page eight times as big costs more than 24 times the work: {turns}")
+    for size in sizes:
+        small, large = page_of(size), page_of(8 * size)
+        _cpu(small)  # the first reading also pays for the caches
+        turns = []
+        for _ in range(3):
+            turns.append((_cpu(small), _cpu(large)))
+            if turns[-1][1] < 24 * turns[-1][0]:
+                break
+        else:
+            pytest.fail(f"eight times {size} costs more than 24 times the work: {turns}")
 
 
 class TestVisibleText:
@@ -942,12 +947,36 @@ class TestAsciiTagNames:
 
 
 class TestLinearScans:
-    @pytest.mark.parametrize(("before", "size"), [("", 1_000), ("self.__next_f.push(", 5_000)])
-    def test_script_openers_with_one_final_gt_are_linear(self, before: str, size: int) -> None:
-        _assert_linear(lambda n: before + "<script " * n + ">", size)
+    @pytest.mark.parametrize(
+        ("before", "sizes"), [("", (1_000, 20_000)), ("self.__next_f.push(", (5_000,))]
+    )
+    def test_script_openers_with_one_final_gt_are_linear(
+        self, before: str, sizes: tuple[int, ...]
+    ) -> None:
+        _assert_linear(lambda n: before + "<script " * n + ">", *sizes)
 
     def test_pushes_that_never_close_are_linear(self) -> None:
         _assert_linear(lambda n: "<p>menu</p>" + "<script>self.__next_f.push(" * n, 1_000)
+
+    @pytest.mark.parametrize(
+        ("page_of", "size"),
+        [
+            (lambda n: "<script>self.__next_f.push(" + "[" * n + ")</script>", 5_000),
+            (
+                lambda n: _next_page(
+                    "e29_menu_only.html", _text_row("3", "@layer properties{" + "a{b:c}" * n + "}")
+                ),
+                2_000,
+            ),
+            (
+                lambda n: _next_page("e29_menu_only.html") + "<style>" + "z{y:x}" * n + "</style>",
+                2_000,
+            ),
+        ],
+        ids=["brackets_in_a_push", "css_row", "style_block"],
+    )
+    def test_brackets_and_styles_are_linear(self, page_of: Callable[[int], str], size: int) -> None:
+        _assert_linear(page_of, size)
 
 
 # --------------------------------------------------------------------------------------
@@ -1256,37 +1285,37 @@ class TestShortBlocksInnocence:
 
 
 class TestHostilePages:
-    """Pages of about 4 MB built to cost quadratic time or a crash: all are read, and all stay linear."""
+    """Pages built to cost quadratic time or a crash: what each shape costs, then pages of about 4 MB, all read."""
 
     def _read(self, rows: list[str]) -> tuple[str, int]:
         page = _next_page("e29_menu_only.html", *rows)
         return prr.visible_text(page), _holes(page)
 
     @pytest.mark.parametrize(
-        ("rows_of", "size"),
+        ("rows_of", "sizes"),
         [
-            (lambda n: ["27:" + '{"contentBlocks":{},' * n + '"x":1}'], 3_000),
-            (lambda n: [_json_row("27", [{"contentBlocks": {"a": "<p>w</p>"}}] * n)], 5_000),
+            (lambda n: ["27:" + '{"contentBlocks":{},' * n + '"x":1}'], (3_000,)),
+            (lambda n: [_json_row("27", [{"contentBlocks": {"a": "<p>w</p>"}}] * n)], (5_000,)),
             (
                 lambda n: [
                     _text_row("41", "<p>" + "x" * 10 * n + "</p>"),
                     _blocks_row({f"k{i}": "$41" for i in range(n)}),
                 ],
-                5_000,
+                (1_000, 5_000),
             ),
-            (lambda n: ["27:" + "[" * n + "]" * n], 5_000),
-            (lambda n: ["27:" + "[" * 900 + "]" * 900] * n, 50),
-            (lambda n: ['27:{"contentBlocks":{"a":"' + "x" * n], 5_000),
-            (lambda n: ["27:[" + "9" * n + "]"], 20_000),
-            (lambda n: [_text_row("41", " " * n + "a{" + ":" * n)], 5_000),
-            (lambda n: ["41:T1,a"] * n, 5_000),
+            (lambda n: ["27:" + "[" * n + "]" * n], (5_000,)),
+            (lambda n: ["27:" + "[" * 900 + "]" * 900] * n, (50,)),
+            (lambda n: ['27:{"contentBlocks":{"a":"' + "x" * n], (5_000,)),
+            (lambda n: ["27:[" + "9" * n + "]"], (20_000,)),
+            (lambda n: [_text_row("41", " " * n + "a{" + ":" * n)], (5_000,)),
+            (lambda n: ["41:T1,a"] * n, (5_000, 20_000)),
         ],
         ids=("words maps references nesting nested_rows endless digits colons tiny_rows").split(),
     )
     def test_the_cost_grows_with_the_page(
-        self, rows_of: Callable[[int], list[str]], size: int
+        self, rows_of: Callable[[int], list[str]], sizes: tuple[int, ...]
     ) -> None:
-        _assert_linear(lambda n: _next_page("e29_menu_only.html", *rows_of(n)), size)
+        _assert_linear(lambda n: _next_page("e29_menu_only.html", *rows_of(n)), *sizes)
 
     def test_a_row_made_of_contentblocks_words(self) -> None:
         _, holes = self._read(["27:" + '{"contentBlocks":{},' * 200_000 + '"x":1}'])
