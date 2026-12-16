@@ -85,3 +85,23 @@ async def test_team_leader_alert_body_has_no_italian_strings(practices):
     assert "Alcune pratiche" not in body
     assert "Grazie mille" not in body
     assert "9 giorni" not in body
+
+
+@pytest.mark.asyncio
+async def test_the_team_alert_is_written_to_company_mailboxes_only(practices, monkeypatch):
+    """The assignee is free text: an outside address, the client's own included, gets no alert."""
+    one, two = "zz.leader1@balizero.com", "zz.leader2@balizero.com"
+    assignees = [one, f"{one}, {two}", "client@example.test", f"client@example.test,{two}", None]
+    stale = [{**practices[0], "id": i, "assigned_to": a} for i, a in enumerate(assignees)]
+    notifier = StalePracticeNotifier(MagicMock())
+    summary, alert = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(notifier, "_get_stale_practices", AsyncMock(return_value=stale))
+    monkeypatch.setattr(notifier, "_send_zero_summary", summary)
+    monkeypatch.setattr(notifier, "_send_team_leader_alert", alert)
+
+    result = await notifier.check_and_notify()
+
+    sent = {call.args[0]: [p["id"] for p in call.args[1]] for call in alert.await_args_list}
+    assert sent == {one: [0, 1], two: [1, 3]}
+    assert result["leaders_notified"] == 2 and result["errors"] == []
+    summary.assert_awaited_once_with(stale)  # every practice, whoever its assignee is

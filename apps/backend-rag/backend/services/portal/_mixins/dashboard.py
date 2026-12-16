@@ -1164,7 +1164,10 @@ class PortalDashboardMixin:
             try:
                 timeline_events = await conn.fetch(
                     f"""
-                    SELECT id, practice_id, event_type, title, description, event_date
+                    SELECT id, event_type, title, description, event_date,
+                           (SELECT p.id FROM practices p
+                            WHERE p.id = timeline_events.practice_id
+                              AND p.client_id = timeline_events.client_id) AS practice_id
                     FROM timeline_events
                     WHERE client_id = $1
                       AND client_visible = true

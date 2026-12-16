@@ -21,6 +21,7 @@ from backend.app.services.internal_email import (
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.integrations.zoho_email_service import ZohoEmailService
+from backend.services.notifications.practice_contact import company_mailboxes
 
 logger = get_logger(__name__)
 
@@ -418,10 +419,8 @@ class StalePracticeNotifier:
 
         by_leader: dict[str, list[dict[str, Any]]] = {}
         for practice in stale:
-            leader_email: str | None = practice.get("assigned_to")
-            if not leader_email:
-                continue
-            by_leader.setdefault(leader_email, []).append(practice)
+            for leader_email in dict.fromkeys(company_mailboxes(practice.get("assigned_to"))):
+                by_leader.setdefault(leader_email, []).append(practice)
 
         for leader_email, practices in by_leader.items():
             try:

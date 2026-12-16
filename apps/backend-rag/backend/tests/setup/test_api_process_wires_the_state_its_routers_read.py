@@ -408,6 +408,37 @@ class TestTheWiringActuallyRuns:
         )
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_sandbox_key", [False, True])
+async def test_midtrans_preparation_never_falls_back_or_opens_live_checkout(
+    monkeypatch: pytest.MonkeyPatch, with_sandbox_key: bool
+) -> None:
+    from fastapi import FastAPI
+
+    from backend.app.setup.service_initializer import initialize_garuda_services
+
+    monkeypatch.setenv("GARUDA_PAYMENT_PROVIDER", "midtrans")
+    monkeypatch.setenv("GARUDA_PAYMENTS_LIVE", "false")
+    monkeypatch.setenv("GARUDA_ENVIRONMENT", "TEST")
+    monkeypatch.setenv("GARUDA_XENDIT_SECRET_KEY", "xnd_development_TESTKEY")
+    monkeypatch.setenv("GARUDA_XENDIT_CALLBACK_TOKEN", "test-only")
+    monkeypatch.delenv("GARUDA_MIDTRANS_SERVER_KEY", raising=False)
+    if with_sandbox_key:
+        monkeypatch.setenv("GARUDA_MIDTRANS_SERVER_KEY", "SB-Mid-server-test-only")
+    app = FastAPI()
+    await initialize_garuda_services(app, object())
+    if not with_sandbox_key:
+        assert getattr(app.state, "garuda_payment_provider", None) is None
+        assert getattr(app.state, "garuda_order_repository", None) is None
+        return
+    try:
+        assert app.state.garuda_payment_provider.name == "midtrans"
+        assert app.state.garuda_payment_provider.mode == "sandbox"
+        assert set(app.state.garuda_payment_providers) == {"midtrans", "xendit"}
+    finally:
+        await app.state.garuda_payment_http_client.aclose()
+
+
 class TestThePaymentModeSwitchIsWired:
     """Executes §5.7 with the env pair set (spalla-review finding, W-L 2026-09-15).
 

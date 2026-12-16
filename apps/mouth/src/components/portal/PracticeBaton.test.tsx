@@ -47,7 +47,13 @@ describe("statusToBaton — Your Turn / Our Turn derivation", () => {
   it("never leaves a client-actionable status as our_turn by accident", () => {
     // Defensive: any status whose name signals client action should be your_turn
     for (const [status, baton] of Object.entries(STATUS_TO_BATON)) {
-      if (/waiting_(payment|documents)|payment_pending|rejected/.test(status)) {
+      // A declined immigration application is final. A rejected document
+      // still asks the client for a replacement.
+      if (status === "voa_rejected") {
+        expect(baton).toBe("done");
+      } else if (
+        /waiting_(payment|documents)|payment_pending|rejected/.test(status)
+      ) {
         expect(baton).toBe("your_turn");
       }
     }
@@ -55,6 +61,16 @@ describe("statusToBaton — Your Turn / Our Turn derivation", () => {
 });
 
 describe("PracticeBaton — rendering", () => {
+  it.each(["voa_rejected", "voa_refunded"])(
+    "marks %s closed without asking for a file",
+    (status) => {
+      render(<PracticeBaton status={status} nextActionLabel="Upload" />);
+      expect(screen.getByText("Closed")).toBeVisible();
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(statusToBaton("rejected")).toBe("your_turn");
+    },
+  );
+
   it("renders a vibrant CTA with the concrete next action when it's the client's turn", () => {
     const onAction = vi.fn();
     render(
@@ -105,4 +121,8 @@ describe("PracticeBaton — rendering", () => {
     const { container } = render(<PracticeBaton status="approved" />);
     expect(container.querySelector('[data-baton="done"]')).toBeTruthy();
   });
+});
+
+it("marks a VOA hold actionable even when no file slot was requested", () => {
+  expect(statusToBaton("voa_blocked")).toBe("your_turn");
 });

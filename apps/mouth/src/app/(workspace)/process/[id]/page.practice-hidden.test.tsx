@@ -292,3 +292,28 @@ describe("the hidden-from-client notice on the page", () => {
     ).toBeNull();
   });
 });
+
+it("distinguishes the VOA refund from the existing CRM workflow and payment record", async () => {
+  await drawCockpit({
+    practice: practice({
+      status: "on_process",
+      payment_status: "paid",
+      voa_stage: "refunded",
+    }),
+  });
+  expect(screen.getByText(/Visa on Arrival · Payment refunded/i)).toBeVisible();
+  expect(screen.getByText(/reconcile the CRM payment record/i)).toBeVisible();
+  expect(mocks.updatePractice).not.toHaveBeenCalled();
+});
+
+it("clears the payment reminder after reconciliation but retains the recorded outcome", async () => {
+  await drawCockpit({
+    practice: practice({
+      status: "on_process",
+      payment_status: "unpaid",
+      voa_stage: "refunded",
+    }),
+  });
+  expect(screen.getByText(/Visa on Arrival · Payment refunded/i)).toBeVisible();
+  expect(screen.queryByText(/reconcile the CRM payment record/i)).toBeNull();
+});

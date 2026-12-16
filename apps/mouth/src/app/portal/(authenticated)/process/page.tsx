@@ -17,6 +17,8 @@ import {
   PlayCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { closedVoaStage, VOA_STAGE_LABEL } from "@/lib/voa-stage";
+import { isActiveMatter } from "@/lib/vault/uploadPractice";
 import { logger } from "@/lib/logger";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -116,6 +118,20 @@ function chipStyle(fg: string): React.CSSProperties {
 // early/neutral → --text-tertiary (4.77:1 on paper), money-in-flight →
 // copper via --bz-copper-text (slice-1 fallback until PR #3050 merges).
 const PROCESS_STATUS_CONFIG: Record<string, { label: string; fg: string }> = {
+  ...Object.fromEntries(
+    Object.entries(VOA_STAGE_LABEL).map(([stage, label]) => [
+      `voa_${stage}`,
+      {
+        label,
+        fg:
+          stage === "blocked"
+            ? "var(--state-warning)"
+            : stage === "delivered"
+              ? "var(--state-success)"
+              : "var(--state-info)",
+      },
+    ]),
+  ),
   inquiry: { label: "Inquiry", fg: "var(--text-tertiary, var(--tx-tertiary))" },
   quotation_sent: {
     label: "Quotation Sent",
@@ -679,7 +695,8 @@ function ProcessCard({
                   }
                   statusLabel={statusLabel}
                   nextActionLabel={
-                    baton === "your_turn"
+                    baton === "your_turn" &&
+                    (firstPending || process.processStatus !== "voa_blocked")
                       ? firstPending
                         ? `Upload: ${firstPending.document_label}`
                         : "Review what's needed below"
@@ -887,7 +904,19 @@ export default function PortalProcessPage() {
         ]);
         setProfile({ id: profileData.id, fullName: profileData.fullName });
         setMatters(mattersData.matters);
-        setDocuments(docs);
+        // A refund or final decision takes precedence over a delayed checklist.
+        const closed = new Set(
+          mattersData.matters
+            .filter((m) => !isActiveMatter(m))
+            .map((m) => m.id),
+        );
+        setDocuments(
+          docs.filter(
+            (d) =>
+              !closed.has(d.practice_id) ||
+              (d.status !== "pending" && d.status !== "rejected"),
+          ),
+        );
       } catch (err) {
         if (showErrorToast) {
           toastRef.current.error(
@@ -994,7 +1023,11 @@ export default function PortalProcessPage() {
   const processGroups: ProcessGroup[] = matters.map((matter) => ({
     practiceId: matter.id,
     processName: matter.title,
-    processStatus: matter.status,
+    processStatus:
+      matter.voa_stage &&
+      !(matter.voa_stage === "blocked" && matter.status === "waiting_documents")
+        ? `voa_${matter.voa_stage}`
+        : matter.status,
     filing: matter.filing ?? null,
     stay: matter.stay ?? null,
     documents: documents.filter((doc) => doc.practice_id === matter.id),
@@ -1104,7 +1137,9 @@ export default function PortalProcessPage() {
             style={PORTAL_CARD_STYLE}
           >
             <p className="text-sm" style={{ color: "var(--bz-text-2)" }}>
-              Active Processes
+              {matters.some((m) => closedVoaStage(m.voa_stage))
+                ? "Processes"
+                : "Active Processes"}
             </p>
             <p className="text-2xl font-bold">{processGroups.length}</p>
           </div>
@@ -1235,10 +1270,7 @@ export default function PortalProcessPage() {
       />
 
       {/* Video Guides Drawer */}
-      <PortalVideoGuideDrawer
-        open={guidesOpen}
-        onOpenChange={setGuidesOpen}
-      />
+      <PortalVideoGuideDrawer open={guidesOpen} onOpenChange={setGuidesOpen} />
     </div>
   );
 }

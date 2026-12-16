@@ -19,6 +19,7 @@ reachable database in CI is a finding, not a reason to pass.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -62,6 +63,7 @@ class _FakeLookup:
 
     async def get_reviewed_check(self, result_id: str) -> ReviewedCheckSnapshot | None:
         return ReviewedCheckSnapshot(
+            price_idr=790_000,
             result_id=result_id, case_type=self._case_type, review_confirmed=True
         )
 
@@ -2755,3 +2757,171 @@ async def test_storable_text_agrees_with_the_database(pool, value: str) -> None:
     except (asyncpg.DataError, asyncpg.CharacterNotInRepertoireError, UnicodeEncodeError):
         kept = False
     assert _storable_text(value) is kept
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stale", [(800_000, "test"), (None, None), (790_000, None)])
+async def test_price_refusal_rolls_back_reservation_before_a_corrected_retry(
+    pool, repository, monkeypatch, stale
+):
+    from backend.services.garuda_orders.errors import PriceUnresolvable
+    from backend.services.garuda_orders.repository import pricing
+
+    args = {
+        "result_id": "result-quote-retry-0000001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"r" * 32,
+        "canonical_payload_sha256": b"v" * 32,
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr(pricing, "price_for_case", lambda *a, **kw: stale)
+        with pytest.raises(PriceUnresolvable):
+            await repository.create_order_and_checkout(**args)
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 0
+    assert await pool.fetchval("SELECT count(*) FROM garuda_order_idempotency") == 0
+    args.update(canonical_payload_sha256=b"w" * 32)
+    response, replay = await repository.create_order_and_checkout(**args)
+    assert not replay and response["price_idr"] == 790_000
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+
+
+@pytest.mark.asyncio
+async def test_parked_provider_preserves_order_reads_but_cannot_resume(pool, repository, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from backend.services.garuda_orders.errors import PaymentProviderUnavailable
+
+    args = {
+        "result_id": "result-quote-resume-000001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"q" * 32,
+        "canonical_payload_sha256": b"p" * 32,
+    }
+    body, _ = await repository.create_order_and_checkout(**args)
+    monkeypatch.setattr(repository, "_environment", "PRODUCTION")
+    monkeypatch.setattr(repository, "_active_order_policy_available", AsyncMock(return_value=True))
+    provider = repository.provider_for("xendit")
+    resume = AsyncMock(side_effect=AssertionError("must not contact a parked provider"))
+    monkeypatch.setattr(provider, "resume_checkout_session", resume, raising=False)
+    with pytest.raises(PaymentProviderUnavailable):
+        await repository.resume_checkout(order_id=body["order_id"], result_id=args["result_id"])
+    resume.assert_not_awaited()
+    for digest, replayed in ((b"q", True), (b"s", False)):
+        args.update(idempotency_key_sha256=digest * 32)
+        read, replay = await repository.create_order_and_checkout(**args)
+        assert replay is replayed
+        assert read == {**body, "checkout_url": None}
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("same_key", [True, False])
+async def test_overlapping_checkouts_share_one_session_and_one_notice(
+    pool, repository, monkeypatch, same_key
+):
+    provider = repository.provider_for("xendit")
+    original = provider.create_checkout_session
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def delayed(**kwargs):
+        calls.append(kwargs["order_id"])
+        entered.set()
+        await asyncio.wait_for(release.wait(), timeout=5)
+        return await original(**kwargs)
+
+    monkeypatch.setattr(provider, "create_checkout_session", delayed)
+
+    async def submit(key):
+        return await repository.create_order_and_checkout(
+            result_id="result-synthetic-inflight-0001",
+            applicant=_applicant(),
+            review_confirmed=True,
+            idempotency_key_sha256=key * 32,
+            canonical_payload_sha256=b"p" * 32,
+        )
+
+    first = asyncio.create_task(submit(b"a"))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    # The order and reservation must be durable before the first provider call.
+    assert await pool.fetchval("SELECT state FROM garuda_orders") == "created"
+    second = asyncio.create_task(submit(b"a" if same_key else b"b"))
+    try:
+        await asyncio.sleep(0.15)
+    finally:
+        release.set()
+    replies = await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+    (initial, replay1), (copy, replay2) = replies
+    assert not replay1 and replay2 is same_key
+    assert initial["checkout_url"] and copy == {**initial, "checkout_url": None}
+    assert calls == [initial["order_id"]]
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+    assert await pool.fetchval(
+        "SELECT count(*) FROM garuda_order_journal WHERE event_name='payment.awaiting'"
+    ) == 1
+    assert await pool.fetchval(
+        "SELECT count(*) FROM garuda_order_outbox WHERE job_type='checkout_ready_email'"
+    ) == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_with_a_new_browser_key_reuses_the_original_provider_key(
+    pool, repository, monkeypatch
+):
+    provider = repository.provider_for("xendit")
+    original = provider.create_checkout_session
+    keys = []
+
+    async def interrupted(**kwargs):
+        keys.append(kwargs["idempotency_key"])
+        if len(keys) == 1:
+            raise TimeoutError("synthetic interruption")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(provider, "create_checkout_session", interrupted)
+    args = {
+        "result_id": "result-synthetic-interrupt-01",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "canonical_payload_sha256": b"h" * 32,
+    }
+    with pytest.raises(PaymentProviderUnavailable):
+        await repository.create_order_and_checkout(**args, idempotency_key_sha256=b"a" * 32)
+    saved, _ = await repository.create_order_and_checkout(**args, idempotency_key_sha256=b"b" * 32)
+    assert keys == [(b"a" * 32).hex()] * 2
+    assert saved["checkout_url"] and saved["order_state"] == "awaiting_payment"
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_checkout_releases_its_turn_and_can_resume(pool, repository, monkeypatch):
+    provider = repository.provider_for("xendit")
+    entered = asyncio.Event()
+
+    async def parked(**kwargs):
+        entered.set()
+        await asyncio.Event().wait()
+
+    args = {
+        "result_id": "result-synthetic-cancel-0001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"x" * 32,
+        "canonical_payload_sha256": b"y" * 32,
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr(provider, "create_checkout_session", parked)
+        pending = asyncio.create_task(repository.create_order_and_checkout(**args))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+
+    assert await pool.fetchval("SELECT state FROM garuda_orders") == "created"
+    assert await pool.fetchval("SELECT count(*) FROM garuda_order_outbox") == 0
+    body, replay = await asyncio.wait_for(repository.create_order_and_checkout(**args), timeout=5)
+    assert body["checkout_url"] and not replay
+    assert await pool.fetchval("SELECT count(*) FROM garuda_order_outbox") == 1

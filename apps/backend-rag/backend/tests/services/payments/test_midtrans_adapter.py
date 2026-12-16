@@ -101,26 +101,46 @@ def test_unknown_key_prefix_refuses():
 
 
 @pytest.mark.asyncio
-async def test_checkout_is_snap_with_explicit_methods_and_integer_amount():
+@pytest.mark.parametrize("path", ["v2/vtweb", "v3/redirection", "v4/redirection"])
+async def test_checkout_is_snap_with_explicit_methods_and_integer_amount(path):
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
         seen["json"] = json.loads(request.content)
-        return httpx.Response(200, json={"token": "t", "redirect_url": "https://app.sandbox.midtrans.com/snap/x"})
+        return httpx.Response(
+            201, json={"token": "t", "redirect_url": f"https://app.sandbox.midtrans.com/snap/{path}/t"}
+        )
 
     provider = _provider(handler)
     session = await provider.create_checkout_session(
         order_id="ord_test_1", price_idr=790000, idempotency_key="idem-1"
     )
     assert session.provider_session_id == "ord_test_1"
-    assert session.checkout_url.startswith("https://app.sandbox.midtrans.com/")
+    assert session.checkout_url == f"https://app.sandbox.midtrans.com/snap/{path}/t"
     assert seen["url"].startswith("https://app.sandbox.midtrans.com/snap/")
     assert seen["url"].endswith("/snap/v1/transactions")
     assert seen["json"]["transaction_details"] == {"order_id": "ord_test_1", "gross_amount": 790000}
     assert seen["json"]["enabled_payments"] == ENABLED_PAYMENTS
     assert "bank_transfer" not in seen["json"]["enabled_payments"]  # alias would include BCA
     assert "return_nonce=" in seen["json"]["callbacks"]["finish"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redirect", [
+    "https://app.midtrans.com/snap/v2/vtweb/t",
+    "https://app.sandbox.midtrans.com/dashboard",
+    "https://app.sandbox.midtrans.com/snap/v2/vtweb/other",
+    "https://example.invalid/snap/v2/vtweb/t",
+    "https://app.sandbox.midtrans.com/snap/v4/redirection/other",
+    "https://app.sandbox.midtrans.com/snap/v3/redirection/t/extra",
+])
+async def test_snap_handoff_matches_the_selected_environment_and_transaction(redirect):
+    provider = _provider(lambda _: httpx.Response(200, json={"token": "t", "redirect_url": redirect}))
+    with pytest.raises(WebhookUnparseable, match="redirect"):
+        await provider.create_checkout_session(
+            order_id="ord_test", price_idr=790000, idempotency_key="idem-test"
+        )
 
 
 # -- signature + parse --------------------------------------------------------
@@ -130,6 +150,10 @@ def test_signature_uses_raw_decimal_string():
     provider = _provider()
     body = _sign(_body())
     provider.verify_signature(raw_body=json.dumps(body).encode(), headers={})
+    # The amount is numerically unchanged, but its signed representation differs.
+    body["gross_amount"] = body["gross_amount"].removesuffix(".00")
+    with pytest.raises(WebhookSignatureInvalid):
+        provider.verify_signature(raw_body=json.dumps(body).encode(), headers={})
 
 
 def test_signature_rejects_tampered_amount():
@@ -542,3 +566,23 @@ async def test_verify_failure_refuses_authoritative_status_signed_code_cannot_ca
     event = _failure_from_body(provider, "expire", code="407")
     with pytest.raises(WebhookUnparseable, match="incoherent"):
         await provider.verify_failure_event(event)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"invalid JSON", None, [], "not an object", {}, {"token": "t"},
+        {"token": 1, "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/1"},
+        {"token": "", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/"},
+        {"token": "a/b", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/a/b"},
+        {"token": "t", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/t?q=1"},
+    ],
+)
+async def test_malformed_snap_reply_is_rejected_consistently(body):
+    content = body if isinstance(body, bytes) else json.dumps(body)
+    provider = _provider(lambda _: httpx.Response(201, content=content))
+    with pytest.raises(WebhookUnparseable, match="redirect"):
+        await provider.create_checkout_session(
+            order_id="ord_fixture", price_idr=790000, idempotency_key="fixture"
+        )
