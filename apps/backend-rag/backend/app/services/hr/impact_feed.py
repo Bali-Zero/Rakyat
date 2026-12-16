@@ -102,7 +102,10 @@ async def read_feed(request: Request) -> Feed:
 async def publish(pool: asyncpg.Pool, feed: Feed) -> dict[str, Any]:
     async with pool.acquire() as conn:
         async with conn.transaction():
-            who = await impact.measuring_viewer(conn, lock_accounts=True)
+            try:
+                who = await impact.measuring_viewer(conn, lock_accounts=True)
+            except impact.AccountsUnavailable:
+                raise HTTPException(status_code=503, detail="try again later") from None
             if who is None:
                 raise HTTPException(status_code=409, detail="pilot not configured")
             try:
