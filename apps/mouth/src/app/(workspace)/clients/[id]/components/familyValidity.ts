@@ -8,7 +8,8 @@ import {
   type AlertLevel,
   type DateValidity,
 } from "./documentValidity";
-import { pickCurrentPermitFor } from "./pickCurrentVisa";
+import { documentPermitLabel, unresolvedIndex } from "./permit-label";
+import { isEntryGrant, pickCurrentPermitFor } from "./pickCurrentVisa";
 
 /**
  * One shared result for a family member's permit and passport. The FamilyTab
@@ -70,15 +71,48 @@ export function familyPermit(
   member: FamilyMember,
   documents: readonly ClientDocument[],
   day: string,
-): FamilyDate {
-  const doc = pickCurrentPermitFor([...documents], member.id);
-  const { expiry, source } = resolve(member.visa_expiry, doc);
+): FamilyDate & {
+  document?: ClientDocument;
+  label?: string;
+  entryDeadline?: string;
+} {
+  const doc = pickCurrentPermitFor([...documents], member.id, day);
+  const grant = doc && isEntryGrant(doc);
+  const { expiry, source } = resolve(
+    member.visa_expiry,
+    grant ? undefined : doc,
+  );
+  const field = member.current_visa_type?.trim();
+  const typed =
+    field && !/^(?:(?:e|electronic)[ _-]?)?visa$/i.test(field)
+      ? field
+      : undefined;
+  const known =
+    doc &&
+    (doc.permit_tracked || doc.permit_reading || doc.ocr_status === "review"
+      ? unresolvedIndex(doc) || documentPermitLabel(doc)
+      : documentPermitLabel(doc));
+  const label =
+    source === "field" ? typed || (grant ? undefined : known) : known || typed;
+  const evidence = {
+    document: doc,
+    label: label || undefined,
+    entryDeadline: grant && source !== "field" ? doc.entry_deadline : undefined,
+  };
   if (!expiry) {
-    return { expiry, source, validity: null, level: null, urgent: false };
+    return {
+      ...evidence,
+      expiry,
+      source,
+      validity: null,
+      level: null,
+      urgent: false,
+    };
   }
   const validity = dateValidity(expiry, day);
   const alert = source === "field" ? member.visa_alert : null;
   return {
+    ...evidence,
     expiry,
     source,
     validity,

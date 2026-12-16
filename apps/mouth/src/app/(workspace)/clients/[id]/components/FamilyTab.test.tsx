@@ -185,7 +185,7 @@ describe("FamilyTab — r19 family ledger", () => {
     expect(screen.getByText(/⏰ 30d left/)).toBeInTheDocument();
   });
 
-  it("GUILT: a visa document with nothing extracted shows the OCR note and an em-dash, never the literal 'visa' as a type", () => {
+  it("GUILT: a visa document with nothing extracted shows the index review note and an em-dash, never the literal 'visa' as a type", () => {
     renderTab(
       [{ ...MEMBER, current_visa_type: undefined }],
       [
@@ -201,7 +201,7 @@ describe("FamilyTab — r19 family ledger", () => {
     );
 
     expect(
-      screen.getByText("Document on file — upload to extract data via OCR"),
+      screen.getByText("Document on file — check the visa index"),
     ).toBeInTheDocument();
     expect(screen.getByText("—")).toBeInTheDocument();
     expect(screen.queryByText("visa")).not.toBeInTheDocument();

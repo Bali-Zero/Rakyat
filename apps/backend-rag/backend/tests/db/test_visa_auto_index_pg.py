@@ -1,0 +1,471 @@
+"""PostgreSQL arrival, late association and automatic permit worker tests."""
+
+import asyncio
+import json
+import os
+from datetime import date
+from pathlib import Path
+from unittest.mock import AsyncMock
+from urllib.parse import urlparse
+from uuid import uuid4
+
+import asyncpg
+import pytest
+import pytest_asyncio
+
+from backend.services.documents import visa_ocr_jobs as jobs
+from backend.tests.db.test_permit_evidence_pg import DDL, SEED, STAY
+from backend.tests.db.test_permit_evidence_pg import MIGRATION as READER
+from backend.tests.unit.routers.test_issued_stay_permits import pdf
+from backend.tests.unit.services.crm.test_permit_evidence import stay
+
+SCRIPT = (
+    Path(__file__).parents[2] / "db/migrations_v2/497_crm_visa_ocr_enrollment.sql"
+).read_text()
+MIGRATION, ROLLBACK = SCRIPT.split("-- === ROLLBACK ===")
+
+
+@pytest_asyncio.fixture
+async def pool(monkeypatch):
+    url = os.environ["TEST_DATABASE_URL"]
+    target = urlparse(url)
+    assert target.hostname in {"localhost", "127.0.0.1"}
+    assert target.path == "/test" or target.path.split("_gw")[0].endswith("_test")
+    schema = "visa_auto_" + uuid4().hex
+    admin = await asyncpg.connect(url)
+    await admin.execute(f'CREATE SCHEMA "{schema}"')
+    db = await asyncpg.create_pool(
+        url, min_size=1, max_size=3, server_settings={"search_path": schema}
+    )
+    try:
+        async with db.acquire() as conn, conn.transaction():
+            await conn.execute(DDL + SEED)
+            await conn.execute(READER)
+            await conn.execute(MIGRATION)
+        monkeypatch.setattr(jobs, "invalidate_cache", AsyncMock())
+        monkeypatch.setattr(jobs, "business_today", lambda: date(2026, 12, 16))
+        yield db
+    finally:
+        await db.close()
+        await admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+        await admin.close()
+
+
+async def test_real_worker_read_and_idempotence(pool, monkeypatch):
+    data = pdf(stay())
+    drive = AsyncMock()
+    drive.get_file_metadata.return_value = {
+        "id": "file-first-01",
+        "trashed": False,
+        "size": len(data),
+        "mimeType": "application/pdf",
+    }
+    drive.download_file_content.return_value = data
+    monkeypatch.setattr(jobs, "ServiceAccountDriveService", lambda: drive)
+    assert await pool.fetchval("SELECT count(*) FROM crm_visa_ocr_jobs") == 1
+    worker, api = await asyncio.gather(
+        jobs.process_one(pool), jobs.process_one(pool, 42, "file-first-01", 1)
+    )
+    assert sorted([worker["status"], api["status"]]) == ["completed", "not_claimed"]
+    drive.download_file_content.assert_awaited_once()
+    assert tuple(
+        await pool.fetchrow(
+            "SELECT current_visa_type,visa_expiry_date,current_visa_sponsor FROM clients"
+        )
+    ) == ("D12", date(2027, 5, 14), "PT SYNTHETIC EXAMPLE")
+    assert tuple(
+        await pool.fetchrow(
+            "SELECT issue_date,expiry_date,ocr_extracted_data->'raw_response'->>'visa_index' FROM documents WHERE id=1"
+        )
+    ) == (date(2026, 11, 5), date(2027, 5, 14), "D122B15")
+    assert (await jobs.process_one(pool))["status"] == "not_claimed"
+
+
+async def test_reassociation_and_protected_documents(pool):
+    await pool.execute("""INSERT INTO documents(id,document_type,file_id) VALUES(3,'IMK','file-third-03');
+        INSERT INTO documents(id,client_id,document_type,file_id,is_archived) VALUES
+        (4,42,'ITK','file-fourth-04',true),(5,42,'passport','file-other-05',false);
+        UPDATE documents SET client_id=42 WHERE id=3;""")
+    assert await pool.fetchval(
+        "SELECT array_agg(document_id ORDER BY document_id) FROM crm_visa_ocr_jobs"
+    ) == [1, 3]
+    job = await jobs.claim(pool, 42, "file-first-01", 1)
+    await pool.execute("UPDATE documents SET family_member_id=5 WHERE id=1")
+    assert (await jobs.finish(pool, job, STAY))[0] == "superseded"
+    other = await jobs.claim(pool, 42, "file-first-01", 1)
+    assert await jobs.finish(pool, other, STAY) == ("review", False)
+    assert await pool.fetchval("SELECT expiry_date FROM documents WHERE id=1") is None
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") is None
+
+
+@pytest.mark.parametrize("kind", ["evisa", "imk", "itas", "itk", "itap"])
+async def test_intakes_enrol_without_ocr_status_and_keep_receipt(pool, kind):
+    grant = kind == "evisa"
+    value = "E28A" if kind == "itas" else "C1"
+    old = {
+        "source": "issued_visa_pdf" if grant else "issued_stay_pdf",
+        "raw_response": {"visa_type": value, "application_reference": "reference"},
+    }
+    await pool.execute(
+        """INSERT INTO documents(id,client_id,document_type,file_id,ocr_extracted_data)
+                           VALUES(3,42,$1,'file-third-03',$2::jsonb)""",
+        kind,
+        json.dumps(old),
+    )
+    job = await jobs.claim(pool, 42, "file-third-03", 3)
+    fields = dict(STAY, permit_kind=kind, visa_index=value, visa_type=value)
+    if grant:
+        fields.pop("expiry_date")
+        fields["entry_deadline"] = "2027-01-09"
+    assert await jobs.finish(pool, job, fields) == ("completed", kind not in ("evisa", "imk"))
+    saved = await pool.fetchrow("SELECT expiry_date,ocr_extracted_data FROM documents WHERE id=3")
+    payload = json.loads(saved["ocr_extracted_data"])
+    assert payload["source"] == old["source"]
+    assert payload["raw_response"]["application_reference"] == "reference"
+    if grant:
+        assert saved["expiry_date"] is None
+        assert payload["raw_response"]["entry_deadline"] == "2027-01-09"
+    if kind in ("evisa", "imk"):
+        assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
+
+
+async def test_common_intake_labels_and_previous_folder(pool):
+    await pool.execute("""INSERT INTO documents(id,client_id,document_category,document_type,file_id)
+       SELECT i,42,'immigration',t,'synthetic-file-'||i FROM
+         (VALUES (3,'ITK 180 days (arrival)'),(4,'E-Visa 2 years'),(5,'D12 - Pre Investment'),
+           (6,'document'),(7,'e28a - Investor KITAS'),(8,'working permit'),
+           (9,'sponsor letter'),(10,'evisa payment receipt'),(11,'RPTKA')) AS labels(i,t)""")
+    assert await pool.fetchval(
+        "SELECT array_agg(document_id ORDER BY document_id) FROM crm_visa_ocr_jobs"
+    ) == [1, 3, 4, 5, 6, 7]
+    await pool.execute("UPDATE documents SET subfolder='Previous Visa' WHERE id=3")
+    job = await jobs.claim(pool, 42, "synthetic-file-3", 3)
+    assert await jobs.finish(pool, job, STAY) == ("completed", False)
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") is None
+
+
+async def test_real_approved_intake_is_idempotent_and_keeps_its_receipt(pool):
+    from backend.services.intake.writer import write_client_document
+
+    async def intake():
+        async with pool.acquire() as conn, conn.transaction():
+            return await write_client_document(
+                conn,
+                42,
+                {
+                    "file_id": "approved-file-01",
+                    "document_type": "visa_kunjungan",
+                    "document_category": "immigration",
+                    "file_name": "scan.pdf",
+                    "ocr_status": "completed",
+                },
+                proposal_id=11,
+                idempotency_key="approved-synthetic-01",
+            )
+
+    doc_id = await intake()
+    job = await jobs.claim(pool, 42, "approved-file-01", doc_id)
+    assert job is not None
+    assert await intake() == doc_id
+    assert await jobs.finish(pool, job, STAY) == ("completed", True)
+    assert await intake() == doc_id
+    assert await jobs.claim(pool, 42, "approved-file-01", doc_id) is None
+    assert tuple(
+        await pool.fetchrow(
+            "SELECT status,ocr_status,expiry_date,intake_proposal_id FROM documents WHERE id=$1",
+            doc_id,
+        )
+    ) == ("received", "completed", date(2027, 5, 14), 11)
+
+
+async def _neutral(pool):
+    await pool.execute("""INSERT INTO documents(id,client_id,document_type,file_id,ocr_status)
+           VALUES(11,42,'other','file-synthetic-11','pending')""")
+    return (pool, 42, "file-synthetic-11", "misc", "photo.pdf", 11, "other")
+
+
+async def test_classifier_routes_only_the_exact_bound_source(pool, monkeypatch):
+    from backend.app.routers import crm_enhanced
+    from backend.services.documents import ocr_dispatcher_service as routing
+
+    args = await _neutral(pool)
+    extract = AsyncMock(return_value=STAY)
+    monkeypatch.setattr(jobs, "extract", extract)
+    monkeypatch.setattr(routing, "_kg_link_after_ocr", AsyncMock())
+    result = {"document_type": "visa", "confidence": 0.995, "visa_index": "C1"}
+    classifier = AsyncMock(return_value=result)
+    monkeypatch.setattr(crm_enhanced, "_auto_classify_content", classifier)
+    dispatched = await routing.dispatch_ocr_by_folder(*args)
+    assert dispatched["tier"] == "content"
+    assert dispatched["result"]["status"] == "completed"
+    classifier.assert_awaited_once_with("file-synthetic-11")
+    extract.assert_awaited_once()
+    assert tuple(
+        await pool.fetchrow("""SELECT document_type,ocr_status,ocr_extracted_data
+      ->'raw_response'->>'visa_index' FROM documents WHERE id=11""")
+    ) == ("other", "completed", "D122B15")
+    assert await jobs.claim(pool, 42, args[2], 11) is None
+    await pool.execute(
+        "UPDATE documents SET content_hash=repeat('a',32),ocr_status='pending' WHERE id=11"
+    )
+    assert not await pool.fetchval("SELECT crm_visa_ocr_candidate(d) FROM documents d WHERE id=11")
+    assert await jobs.claim(pool, 42, args[2], 11) is None
+
+
+@pytest.mark.parametrize("confidence", [0.5, 1.1, True, float("nan"), None, "unknown"])
+async def test_low_or_invalid_confidence_cannot_route(pool, monkeypatch, confidence):
+    from backend.app.routers import crm_enhanced
+    from backend.services.documents.ocr_dispatcher_service import dispatch_ocr_by_folder
+
+    args = await _neutral(pool)
+    monkeypatch.setattr(
+        crm_enhanced,
+        "_auto_classify_content",
+        AsyncMock(return_value={"document_type": "visa", "confidence": confidence}),
+    )
+    assert not (await dispatch_ocr_by_folder(*args))["dispatched"]
+    assert not await pool.fetchval("SELECT 1 FROM crm_visa_ocr_jobs WHERE document_id=11")
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        "expiry_date='2028-01-02'",
+        "file_id='file-changed-11'",
+        "verified_at=now()",
+        "family_member_id=5",
+        "document_type='passport'",
+    ],
+)
+async def test_classifier_observation_cannot_cross_an_edit(pool, monkeypatch, edit):
+    from backend.app.routers import crm_enhanced
+    from backend.services.documents.ocr_dispatcher_service import dispatch_ocr_by_folder
+
+    args = await _neutral(pool)
+
+    async def classify(_):
+        await pool.execute("UPDATE documents SET " + edit + " WHERE id=11")
+        return {"document_type": "visa", "confidence": 1}
+
+    monkeypatch.setattr(crm_enhanced, "_auto_classify_content", classify)
+    assert not (await dispatch_ocr_by_folder(*args))["dispatched"]
+    assert not await pool.fetchval("SELECT 1 FROM crm_visa_ocr_jobs WHERE document_id=11")
+
+
+async def test_seed_is_recent_bounded_and_reversible(pool):
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(ROLLBACK)
+        assert await conn.fetchval("SELECT crm_visa_ocr_candidate(d) FROM documents d WHERE id=1")
+        await conn.execute("""DELETE FROM crm_visa_ocr_jobs;
+            INSERT INTO documents (id,client_id,file_id,document_type,ocr_status,expiry_date)
+            SELECT i,42,'file-synthetic-' || i,'ITK','pending','2027-05-14'
+            FROM generate_series(10,115) i""")
+        await conn.execute(MIGRATION)
+        assert tuple(
+            await conn.fetchrow(
+                "SELECT count(*),min(document_id),max(document_id) FROM crm_visa_ocr_jobs"
+            )
+        ) == (100, 16, 115)
+    job = await jobs.claim(pool, 42, "file-synthetic-115", 115)
+    assert await jobs.finish(pool, job, STAY) == ("completed", True)
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") == "D12"
+
+
+@pytest.mark.parametrize("origin", ["staff", "drive"])
+async def test_new_imk_does_not_retire_a_live_stay_before_reading(pool, monkeypatch, origin):
+    import base64
+
+    from fastapi import BackgroundTasks
+
+    from backend.app.core.config import settings
+    from backend.app.routers import crm_enhanced_documents as route
+    from backend.services.crm import drive_poll_service as polling
+    from backend.services.documents import ocr_dispatcher_service as routing
+
+    await pool.execute("""ALTER TABLE clients ADD COLUMN google_drive_folder_id text DEFAULT 'root',
+          ADD COLUMN client_type text DEFAULT 'individual',ADD COLUMN phone text,
+          ADD COLUMN phone_normalized text, ADD COLUMN whatsapp text;
+        ALTER TABLE documents ADD COLUMN uploaded_by text, ADD COLUMN uploaded_source text;
+        UPDATE documents SET ocr_status='completed',document_type='ITK',subfolder='Actual Visa',
+            expiry_date=current_date + 180, issue_date=current_date - 2 WHERE id=1;
+        UPDATE clients SET current_visa_type='D12',visa_expiry_date=current_date + 180;""")
+    key = "file-enter-31"
+    data = pdf(stay("imk", "E28A"))
+    drive = AsyncMock()
+    drive.download_file_content.return_value = data
+    drive.get_file_metadata.return_value = {
+        "id": key,
+        "mimeType": "application/pdf",
+        "size": len(data),
+        "trashed": False,
+    }
+    monkeypatch.setattr(jobs, "ServiceAccountDriveService", lambda: drive)
+    monkeypatch.setattr(routing, "_kg_link_after_ocr", AsyncMock())
+    if origin == "drive":
+        monkeypatch.setattr(polling, "forget_forbidden_file", AsyncMock())
+        async with pool.acquire() as conn:
+            ident = await polling._register_polled_document(
+                conn,
+                client_id=42,
+                file_id=key,
+                file_name="IMK.pdf",
+                document_type="imk",
+                doc_category="immigration",
+                subfolder_value="Actual Visa",
+                content_hash=None,
+                client_visible=False,
+            )
+        assert (await jobs.process_one(pool, 42, key, ident))["status"] == "completed"
+    else:
+        uploader = AsyncMock()
+        uploader.get_file_metadata.return_value = {
+            "id": "root",
+            "name": "Root",
+            "trashed": False,
+            "parents": ["individuals"],
+            "mimeType": "application/vnd.google-apps.folder",
+        }
+        uploader.resolve_canonical_folder.return_value = "folder"
+        uploader.upload_file_to_folder.return_value = {
+            "id": key,
+            "webViewLink": "https://drive.google.com/file/d/" + key + "/view",
+        }
+        monkeypatch.setattr(route, "ServiceAccountDriveService", lambda: uploader)
+        monkeypatch.setattr(route, "invalidate_cache", AsyncMock())
+        monkeypatch.setattr(settings, "gdrive_individuals_folder_id", "individuals")
+        monkeypatch.setattr(settings, "gdrive_companies_folder_id", "companies")
+        tasks = BackgroundTasks()
+        response = await route.upload_document_base64(
+            client_id=42,
+            data=route.DocumentUploadBase64(
+                file=base64.b64encode(data).decode(),
+                file_name="scan.pdf",
+                document_type="visa",
+                document_category="immigration",
+                subfolder_hint="Actual Visa",
+            ),
+            current_user={"email": "staff@example.test", "role": "admin"},
+            access_already_verified=True,
+            background_tasks=tasks,
+            pool=pool,
+        )
+        ident = response["document_id"]
+        await tasks()
+        uploader.move_file.assert_not_awaited()
+    assert await pool.fetchval("SELECT subfolder FROM documents WHERE id=1") == "Actual Visa"
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") == "D12"
+    assert (
+        await pool.fetchval(
+            "SELECT ocr_extracted_data->'raw_response'->>'permit_kind' FROM documents WHERE id=$1",
+            ident,
+        )
+        == "imk"
+    )
+    drive.download_file_content.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("kind", "family"),
+    [("itk", "itk"), ("itas", "kitas"), ("itap", "kitap"), ("imk", "merp"), ("evisa", "evisa")],
+)
+async def test_profile_projects_the_enrolled_row_without_starting_work(
+    pool, monkeypatch, kind, family
+):
+    from unittest.mock import MagicMock
+
+    from backend.app.routers import crm_enhanced as route
+
+    await pool.execute("""ALTER TABLE documents ADD COLUMN fiscal_year int, ADD COLUMN fiscal_period text,
+          ADD COLUMN uploaded_source text;
+        CREATE TABLE issued_visa_receipts(document_id int,file_id text,client_id int,family_member_id int);
+        UPDATE documents SET document_type='other',document_category='immigration' WHERE id=1;
+        UPDATE crm_visa_ocr_jobs SET available_at=now()-interval '12 minutes';""")
+
+    async def read(sql, *args):
+        if "FROM documents d" in sql or "FROM visa_types" in sql:
+            return await pool.fetch(sql, *args)
+        return []
+
+    connection = AsyncMock()
+    connection.fetch.side_effect = read
+    connection.fetchrow.return_value = {"id": 42, "status": "lead"}
+    proxy = MagicMock()
+    proxy.acquire.return_value.__aenter__.return_value = connection
+    monkeypatch.setattr(route, "verify_client_access", AsyncMock())
+
+    async def profile():
+        result = await route.get_client_profile(42, pool=proxy, current_user={"role": "admin"})
+        assert result["attention_error"] is None
+        return next(d for d in result["documents"] if d["id"] == 1)
+
+    before = await profile()
+    assert before["permit_reading"] and before["permit_tracked"] and before["permit_delayed"]
+    assert await pool.fetchval("SELECT attempts FROM crm_visa_ocr_jobs WHERE document_id=1") == 0
+    fields = dict(STAY, permit_kind=kind, permit_address="EXAMPLE ROAD")
+    if kind == "itas":
+        fields["reentry_expiry_date"] = "2027-03-05"
+    if kind == "evisa":
+        fields["entry_deadline"] = fields.pop("expiry_date")
+    assert (await jobs.finish(pool, await jobs.claim(pool), fields))[0] == "completed"
+    doc = await profile()
+    assert doc["permit_tracked"] and not doc["permit_reading"] and not doc["permit_delayed"]
+    assert doc["permit_family"] == family and doc["permit_kind"] == kind
+    assert (
+        doc["permit_label"],
+        doc["permit_address"],
+        doc["permit_sponsor"],
+        doc["permit_number"],
+    ) == ("D12 — Pre-Investment", "EXAMPLE ROAD", STAY["sponsor"], STAY["visa_number"])
+    assert not {"ocr_extracted_data", "passport_number", "holder_name"}.intersection(doc)
+    assert doc.get("entry_deadline") == fields.get("entry_deadline")
+    assert doc.get("reentry_expiry_date") == fields.get("reentry_expiry_date")
+    if kind == "evisa":
+        assert doc["expiry_date"] is None
+
+
+@pytest.mark.parametrize(
+    "dtype,filename,queued",
+    [
+        ("Visa D12", "entry.pdf", True),
+        ("Visa C1", "scan.pdf", True),
+        ("D122B15", "scan.pdf", True),
+        ("EITASE28A", "form.pdf", True),
+        ("ITKD122B15", "form.pdf", True),
+        ("ElectronicVisaD12", "form.pdf", True),
+        ("Visit Stay Permit D12", "form.pdf", True),
+        ("Electronic Limited Stay Permit", "form.pdf", True),
+        ("Multiple Exit Re-Entry Permit", "scan.pdf", True),
+        ("REENTRY_PERMIT E28A", "scan.pdf", True),
+        ("ITK", "passport cover.pdf", True),
+        ("passport", "D122B15.pdf", False),
+        ("other", "passport-D122B15.pdf", False),
+        ("other", "D12 payment receipt.pdf", False),
+        ("other", "visa letter.pdf", False),
+        ("visa payment receipt", "D12.pdf", False),
+        ("other", "EITASE28A.pdf", True),
+        ("other", "Izin Masuk Kembali.pdf", True),
+        ("document", "Re-entry permit.jpg", True),
+        ("profile_document", "C1.pdf", True),
+        ("family_document", "MERP.pdf", True),
+        ("family_document", "ID.pdf", False),
+        ("unknown", "ElectronicVisaD12.png", True),
+        ("uncategorized", "D12 pre-investment.png", True),
+        ("other", "Identitas.pdf", False),
+        ("other", "ticket123.pdf", False),
+    ],
+)
+async def test_arrival_vocabulary_is_recognized_before_any_optional_dispatch(
+    pool, dtype, filename, queued
+):
+    await pool.execute(
+        """INSERT INTO documents(id,client_id,document_type,file_id,file_name)
+       VALUES(24,42,$1,'synthetic-file-arrival',$2)""",
+        dtype,
+        filename,
+    )
+    assert (
+        await pool.fetchval("SELECT EXISTS(SELECT FROM crm_visa_ocr_jobs WHERE document_id=24)")
+        is queued
+    )
+    job = await jobs.claim(pool, 42, "synthetic-file-arrival", 24)
+    assert bool(job) is queued

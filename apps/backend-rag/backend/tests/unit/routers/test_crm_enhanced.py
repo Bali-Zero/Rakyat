@@ -464,7 +464,15 @@ class TestGetClientProfile:
             "updated_at": datetime(2026, 1, 1, tzinfo=timezone.utc),
             "deleted_at": None,
             "uploaded_source": "team",
-            "ocr_extracted_data": {"raw_response": {"visa_type": reading}},
+            "ocr_extracted_data": {
+                "raw_response": {
+                    "visa_type": reading,
+                    "permit_kind": "itas",
+                    "visa_index": "E232C11",
+                    "permit_address": "TEST STREET",
+                    "passport_number": "SYNTHETIC123",
+                }
+            },
             "family_member_name": None,
             "alert_color": "green",
         }
@@ -486,6 +494,9 @@ class TestGetClientProfile:
         doc = result["documents"][0]
         assert doc["permit_code"] == "E23"
         assert doc["permit_label"] == "E23 — Working KITAS"
+        assert doc["permit_address"] == "TEST STREET"
+        assert doc["permit_stay_index"] == "2C11"
+        assert "ocr_extracted_data" not in doc and "passport_number" not in doc
         assert doc["permit_family_label"] == "KITAS / ITAS — Limited Stay Permit"
 
     @pytest.mark.asyncio

@@ -24,6 +24,7 @@ from backend.services.crm.drive_poll_backlog import (
 )
 from backend.services.crm.drive_poll_forbidden import read_forbidden_files
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
+from backend.services.crm.permit_label import permit_upload_bucket
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +48,6 @@ SCHEMA_KEYWORDS: dict[str, list[str]] = {
     "immigration": [
         "kitas",
         "kitap",
-        "itas",
         "visa",
         "voa",
         "b211",
@@ -108,6 +108,12 @@ def _is_schema_compliant(filename: str) -> tuple[str | None, str | None]:
     """Return (category, keyword) if file belongs in frontend, else (None, None)."""
     fn = filename.lower().replace("_", " ").replace("-", " ")
     is_family = any(kw in fn for kw in SCHEMA_KEYWORDS["family"])
+    if (
+        "passport" not in fn
+        and "paspor" not in fn
+        and (permit := permit_upload_bucket(fn, filename=True))
+    ):
+        return ("family" if is_family else "immigration"), permit
     for cat, keywords in SCHEMA_KEYWORDS.items():
         if cat == "family":
             continue
@@ -122,14 +128,8 @@ def _infer_type(filename: str) -> str:
     fn = filename.lower()
     if "passport" in fn or "paspor" in fn:
         return "passport"
-    if "kitas" in fn or "kitap" in fn:
-        return "kitas"
-    if any(k in fn for k in ["visa", "voa", "b211", "evisa", "e-visa"]):
-        return "visa"
-    if "imk" in fn:
-        return "imk"
-    if "itk" in fn:
-        return "itk"
+    if bucket := permit_upload_bucket(filename, filename=True):
+        return bucket
     if "akta" in fn:
         return "akta"
     if "nib" in fn or "berusaha" in fn or "oss" in fn:
@@ -659,7 +659,7 @@ async def backfill_drive_documents(
                     # List all files recursively (top-level + subfolders + nested) off the event loop
                     files = await asyncio.to_thread(_list_client_drive_files_sync, drive, folder_id)
 
-                    for file_id, file_name, _folder_name in files:
+                    for file_id, file_name, folder_name in files:
                         if file_id in existing_fids:
                             continue
 
@@ -676,8 +676,8 @@ async def backfill_drive_documents(
                                 "INSERT INTO documents "
                                 "(client_id, document_type, document_category, file_name, file_id, "
                                 "google_drive_file_url, status, storage_type, ocr_status, "
-                                "client_visible) "
-                                "VALUES ($1,$2,$3,$4,$5,$6,'active','google_drive','pending',$7) "
+                                "client_visible, subfolder) "
+                                "VALUES ($1,$2,$3,$4,$5,$6,'active','google_drive','pending',$7,$8) "
                                 "ON CONFLICT DO NOTHING",
                                 cid,
                                 doc_type,
@@ -686,6 +686,9 @@ async def backfill_drive_documents(
                                 file_id,
                                 url,
                                 drive_default_client_visible(file_name),
+                                "Previous Visa"
+                                if (folder_name or "").strip().lower() == "previous visa"
+                                else None,
                             )
                         existing_fids.add(file_id)
                         added += 1

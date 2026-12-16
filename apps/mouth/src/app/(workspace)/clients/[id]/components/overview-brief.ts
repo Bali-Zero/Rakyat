@@ -5,7 +5,8 @@ import type {
   Interaction,
 } from "@/lib/api/crm/crm.types";
 import { formatLongSpan } from "@/lib/utils/format-date";
-import { pickCurrentVisa } from "./pickCurrentVisa";
+import { documentPermitLabel, unresolvedIndex } from "./permit-label";
+import { isEntryGrant, pickCurrentVisa } from "./pickCurrentVisa";
 import { pickCurrentPassport } from "./utils";
 import {
   EXPIRY_WARNING_DAYS,
@@ -155,8 +156,11 @@ export function permitFact(
       expiry: null,
       openVisaPractice,
     };
-  const label = doc.permit_label || humanize(doc.document_type);
-  const days = daysUntil(doc.expiry_date, day);
+  const label =
+    unresolvedIndex(doc) ||
+    documentPermitLabel(doc) ||
+    humanize(doc.document_type);
+  const days = isEntryGrant(doc) ? null : daysUntil(doc.expiry_date, day);
   if (days === null)
     return {
       kind: "undated",

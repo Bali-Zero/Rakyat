@@ -17,10 +17,15 @@ const VISA_TYPE_MARKERS = [
 // A MERP (re-entry permit) rides along with the current permit; it is never
 // the permit itself, even when its stored document_type is a generic "visa".
 export const isReentryDocument = (
-  doc: Pick<ClientDocument, "document_type" | "permit_family">,
+  doc: Pick<ClientDocument, "document_type" | "permit_family" | "permit_kind">,
 ): boolean =>
-  doc.permit_family === "merp" ||
-  /\b(?:merp|imk)\b/i.test((doc.document_type ?? "").replaceAll("_", " "));
+  doc.permit_kind
+    ? doc.permit_kind === "imk"
+    : doc.permit_family === "merp" ||
+      (!doc.permit_family &&
+        /\b(?:e[ -]?)?(?:merp|imk|(?:multiple[ -]?)?re[ -]?entry[ -]?permit)\b/i.test(
+          (doc.document_type ?? "").replaceAll("_", " "),
+        ));
 
 /** An ITK is a stay permit (visit stay), a history kind like the KITAS family. */
 export const isItkDocument = (
@@ -34,17 +39,43 @@ export const isStayPermitType = (type?: string | null): boolean =>
   /\b(?:k?itas|k?itap|itk)\b/i.test((type ?? "").replaceAll("_", " "));
 
 const isVisaDocument = (doc: ClientDocument): boolean =>
-  // An absent category is accepted: the Immigration tab's own filter already
-  // keyed on the document type, and old rows carry no category.
-  (!doc.document_category || doc.document_category === "immigration") &&
+  // A resolved family is authoritative for uncategorized and generic intakes.
+  !/passport|paspor/i.test(doc.document_type ?? "") &&
   !isReentryDocument(doc) &&
-  (isStayPermitType(doc.document_type) ||
-    VISA_TYPE_MARKERS.some((marker) =>
-      doc.document_type?.toLowerCase().includes(marker),
-    ));
+  (Boolean(
+    doc.permit_family ||
+    doc.permit_kind ||
+    doc.permit_tracked ||
+    doc.permit_reading,
+  ) ||
+    ((!doc.document_category || doc.document_category === "immigration") &&
+      (isStayPermitType(doc.document_type) ||
+        VISA_TYPE_MARKERS.some((marker) =>
+          doc.document_type?.toLowerCase().includes(marker),
+        ))));
 
 export const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
-  /^e[ _-]?visa$/i.test(doc.document_type?.trim() ?? "");
+  doc.permit_kind
+    ? doc.permit_kind === "evisa"
+    : Boolean(doc.entry_deadline) ||
+      /^(?:e[ _-]?visa|electronic[ _-]?visa)(?:$|[ _-]|[a-f]?[0-9])/i.test(
+        doc.document_type?.trim() ?? "",
+      );
+
+/** Reader-confirmed kinds do not depend on the upload bucket or practice. */
+const hasStayEvidence = (doc: ClientDocument): boolean =>
+  doc.permit_kind === "itk" ||
+  doc.permit_kind === "itas" ||
+  doc.permit_kind === "itap";
+
+export const isPreviousVisa = (doc: ClientDocument): boolean =>
+  doc.subfolder?.trim().toLowerCase() === "previous visa";
+
+export const isEntryGrant = (doc: ClientDocument): boolean =>
+  doc.permit_kind === "evisa" ||
+  Boolean(doc.entry_deadline) ||
+  (Boolean(doc.permit_tracked || doc.permit_reading) &&
+    isElectronicEntryVisa(doc));
 
 const typeOf = (doc: ClientDocument): string =>
   `${doc.document_type ?? ""} ${doc.permit_family ?? ""}`.toLowerCase();
@@ -52,7 +83,8 @@ const typeOf = (doc: ClientDocument): string =>
 /** A stay-permit document (the card itself): KITAS/ITAS, KITAP/ITAP, ITK. */
 export const isStayPermitDocument = (doc: ClientDocument): boolean =>
   !isElectronicEntryVisa(doc) &&
-  (isStayPermitType(typeOf(doc)) ||
+  (hasStayEvidence(doc) ||
+    isStayPermitType(typeOf(doc)) ||
     /\bstay\b/.test(typeOf(doc).replaceAll("_", " ")));
 
 /**
@@ -107,7 +139,7 @@ const receivedOrIssued = (doc: ClientDocument): number =>
 // Among dated documents the farthest expiry wins, as before. A document with
 // no expiry_date yet wins only when it was uploaded AFTER that one: a new
 // KITAS whose dates are not filled in is the current permit, and selecting it
-// lets the card's auto-OCR fill its dates. Before this, an undated document
+// shows progress while the worker reads it. Before this, an undated document
 // always sorted last, so a new KITAS stayed hidden behind the old visa and was
 // never sent to OCR (client 10247, 6 Oct).
 export const pickCurrentVisa = (
@@ -129,6 +161,7 @@ export const pickCurrentPermitFor = (
   const candidates = documents.filter(
     (doc) =>
       isVisaDocument(doc) &&
+      !isPreviousVisa(doc) &&
       (doc.family_member_id ?? null) === familyMemberId &&
       !(familyMemberId === null && doc.family_member_name) &&
       (!doc.multiple_reentry_expiry ||
@@ -140,8 +173,27 @@ export const pickCurrentPermitFor = (
 
   let dated: ClientDocument | undefined;
   let undated: ClientDocument | undefined;
+  // An entry document never displaces an active stay of the same holder.
+  // Historical stays may have the family and issue date without the new kind.
+  const activeStays = candidates.filter(
+    (d) =>
+      isStayPermitDocument(d) &&
+      d.issue_date &&
+      d.issue_date.slice(0, 10) <= today &&
+      d.expiry_date &&
+      d.expiry_date.slice(0, 10) >= today,
+  );
   for (const doc of candidates) {
-    if (doc.expiry_date) {
+    if (
+      isElectronicEntryVisa(doc) &&
+      activeStays.some(
+        (stay) =>
+          stay.client_id === doc.client_id &&
+          (hasStayEvidence(stay) || isEntryGrant(doc)),
+      )
+    )
+      continue;
+    if (doc.expiry_date && !isEntryGrant(doc)) {
       const diff = dated
         ? toTime(doc.expiry_date) - toTime(dated.expiry_date)
         : 1;
@@ -171,6 +223,12 @@ export const pickCurrentPermitFor = (
   const stay = candidates
     .filter((d) => {
       if (!isStayPermitDocument(d)) return false;
+      if (
+        isEntryGrant(winner) &&
+        d.expiry_date &&
+        d.expiry_date.slice(0, 10) < today
+      )
+        return false;
       // An active visit permit can arrive before a process has been linked.
       // Its official issue date establishes precedence for the same holder.
       const embeddedItas = Boolean(d.multiple_reentry_expiry);

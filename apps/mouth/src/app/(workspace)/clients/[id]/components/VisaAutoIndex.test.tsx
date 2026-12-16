@@ -1,0 +1,392 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import { familyPermit } from "./familyValidity";
+import type {
+  ClientDocument,
+  ClientProfile,
+  FamilyMember,
+} from "@/lib/api/crm/crm.types";
+import { ImmigrationTab } from "./ImmigrationTab";
+import { VisaCard } from "./VisaCard";
+import { permitLine } from "./header-facts";
+import { buildLedger } from "./attention";
+import { isImmigrationDocument } from "./immigration-doc-type";
+import { pickCurrentVisa } from "./pickCurrentVisa";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    post: vi.fn(),
+    crm: { getClientRecap: vi.fn().mockResolvedValue(null) },
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("./AiSummaryCard", () => ({ AiSummaryCard: () => null }));
+afterEach(() => cleanup());
+
+const day = "2026-12-16";
+const permit = {
+  id: 12,
+  client_id: 7,
+  document_type: "visa",
+  document_category: "immigration",
+  file_name: "scan.pdf",
+  status: "active",
+  created_at: "2026-11-06",
+  issue_date: "2026-11-05",
+  expiry_date: "2027-05-14",
+  permit_family: "itk",
+  permit_code: "D12",
+  permit_stay_index: "2B15",
+  permit_label: "D12 — Pre-Investment (Multiple Entry)",
+  permit_number: "TEST00001",
+  permit_sponsor: "PT EXAMPLE",
+  permit_address: "TEST STREET EXAMPLE CITY",
+  ocr_status: "completed",
+} as ClientDocument;
+
+function show(doc: ClientDocument, ...other: ClientDocument[]) {
+  const props = {
+    clientId: 7,
+    documents: [doc, ...other],
+    day,
+    onRefresh: vi.fn(),
+    formatDate: String,
+  };
+  return render(
+    <>
+      <VisaCard
+        {...props}
+        client={{ id: 7 } as ClientProfile["client"]}
+        activePractices={[]}
+        formatCurrency={String}
+      />
+      <ImmigrationTab {...props} onAddClick={vi.fn()} onEditClick={vi.fn()} />
+    </>,
+  );
+}
+
+it("shows the same indexed document and holder fields on both surfaces without posting", () => {
+  show(permit);
+  for (const text of [
+    "D12 · Pre-Investment",
+    "TEST00001",
+    "PT EXAMPLE",
+    "TEST STREET EXAMPLE CITY",
+  ]) {
+    expect(screen.getAllByText(text).length).toBeGreaterThanOrEqual(2);
+  }
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("uses a review state instead of a generic document type, including for an already dated file", () => {
+  const doc = {
+    ...permit,
+    permit_label: undefined,
+    permit_code: undefined,
+    ocr_status: "review",
+  };
+  expect(permitLine([doc], day)).toBe("Visa index needs review");
+  show(doc);
+  expect(
+    screen.getAllByText("Visa index needs review").length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("keeps the grant deadline separate from permission to stay", () => {
+  const grant = {
+    ...permit,
+    permit_family: "evisa",
+    document_type: "evisa",
+    expiry_date: undefined,
+    entry_deadline: "2027-01-09",
+    file_id: "synthetic-drive-grant",
+  } as ClientDocument;
+  show(grant);
+  expect(buildLedger([], [grant], Date.parse(day)).rows[0].title).toContain(
+    "use for entry before",
+  );
+  expect(
+    screen.getAllByText(/Use for entry before/).length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText(/Days to expiry/)).toBeNull();
+  expect(screen.queryByText(/Days on this permit/)).toBeNull();
+  expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
+});
+
+it("a re-entry permit cannot displace the indexed stay", () => {
+  const imk = {
+    ...permit,
+    id: 99,
+    permit_family: "merp",
+    permit_code: "C1",
+    permit_label: "C1 — Tourism",
+    expiry_date: "2029-01-01",
+  };
+  expect(permitLine([imk, permit], day)).toBe("D12 · Pre-Investment");
+});
+
+it("keeps delayed reads queued without exposing manual extraction", () => {
+  const doc = {
+    ...permit,
+    file_id: "synthetic-drive-waiting",
+    permit_label: undefined,
+    permit_code: undefined,
+    ocr_status: "pending",
+    permit_reading: true,
+    permit_delayed: true,
+  };
+  show(doc);
+  expect(
+    screen.getAllByText("Queued for visa reading").length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["other", "kitas", undefined],
+  ["document", "kitap", undefined],
+  ["misc_document", "evisa", undefined],
+  ["", "itk", undefined],
+  ["other", "kitas", "other"],
+] as const)(
+  "shows the resolved %s / %s after intake on both views",
+  (type, family, category) => {
+    const doc = {
+      ...permit,
+      document_type: type,
+      document_category: category,
+      permit_family: family,
+    } as ClientDocument;
+    expect(isImmigrationDocument(doc)).toBe(true);
+    expect(pickCurrentVisa([doc], day)).toBe(doc);
+    show(doc);
+    expect(
+      screen.getAllByText("D12 · Pre-Investment").length,
+    ).toBeGreaterThanOrEqual(2);
+  },
+);
+
+it("never promotes a passport, family, void or standalone re-entry record", () => {
+  const doc = {
+    ...permit,
+    document_type: "other",
+    document_category: undefined,
+  };
+  const passport = { ...doc, document_type: "passport" };
+  expect(isImmigrationDocument(passport)).toBe(false);
+  expect(isImmigrationDocument({ ...doc, permit_family: "merp" })).toBe(true);
+  for (const candidate of [
+    passport,
+    { ...doc, family_member_id: 8 },
+    { ...doc, status: "rejected" },
+    { ...doc, permit_family: "merp" },
+  ]) {
+    expect(pickCurrentVisa([candidate as ClientDocument], day)).toBeUndefined();
+  }
+});
+
+it("shows queued neutral files on both tabs before their type is available", () => {
+  const doc: ClientDocument = {
+    ...permit,
+    document_type: "other",
+    document_category: undefined,
+    permit_family: undefined,
+    permit_code: undefined,
+    permit_label: undefined,
+    ocr_status: "pending",
+    permit_tracked: true,
+    permit_reading: true,
+  };
+  expect(isImmigrationDocument(doc)).toBe(true);
+  expect(pickCurrentVisa([doc], day)).toBe(doc);
+  show(doc);
+  expect(
+    screen.getAllByText("Reading visa index…").length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+it("keeps a verified active stay current across practices and a later grant", () => {
+  const stay: ClientDocument = {
+    ...permit,
+    permit_kind: "itk",
+    practice_id: 14,
+  };
+  const grant: ClientDocument = {
+    ...permit,
+    id: 94,
+    permit_code: "C1",
+    permit_label: "C1 — Tourism",
+    permit_kind: "evisa",
+    permit_family: "evisa",
+    practice_id: 19,
+    issue_date: "2026-12-01",
+    created_at: "2026-12-05",
+    entry_deadline: "2027-08-18",
+    expiry_date: "2027-08-18",
+  };
+  const previous: ClientDocument = {
+    ...stay,
+    id: 55,
+    subfolder: "Previous Visa ",
+    expiry_date: "2027-10-08",
+  };
+  expect(pickCurrentVisa([previous], day)).toBeUndefined();
+  expect(pickCurrentVisa([grant, stay, previous], day)).toBe(stay);
+  expect(pickCurrentVisa([stay, grant], day)).toBe(stay);
+  expect(pickCurrentVisa([grant, stay], "2027-06-10")).toBe(grant);
+  show(stay, grant, previous);
+  expect(screen.getByTestId("visa-permit-name").textContent).toBe(
+    "D12 · Pre-Investment",
+  );
+  expect(screen.getAllByText(/Use for entry before/).length).toBeGreaterThan(0);
+});
+
+it("never counts an entry deadline as stay expiry even when the upload had a date", () => {
+  const doc: ClientDocument = {
+    ...permit,
+    permit_kind: "evisa",
+    permit_family: "evisa",
+    entry_deadline: permit.expiry_date,
+  };
+  show(doc);
+  expect(
+    screen.getAllByText(/Use for entry before/).length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText(/Days to expiry/)).toBeNull();
+  expect(screen.queryByText(/Days on this permit/)).toBeNull();
+  expect(screen.queryByText("Expires")).toBeNull();
+});
+
+it("keeps the IMK visible on both views without creating a current stay", () => {
+  const imk: ClientDocument = {
+    ...permit,
+    id: 31,
+    permit_family: "merp",
+    permit_kind: "imk",
+    permit_number: "REENTRY001",
+  };
+  expect(pickCurrentVisa([imk], day)).toBeUndefined();
+  show(imk, {
+    ...imk,
+    id: 32,
+    family_member_id: 9,
+    permit_number: "FAMILY002",
+  });
+  expect(screen.getAllByText(/REENTRY001/).length).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText(/FAMILY002/)).toBeNull();
+  expect(
+    screen.getAllByText(/D12 · Pre-Investment/).length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(screen.queryByText(/Days on this permit/)).toBeNull();
+});
+
+it("keeps the document's second re-entry date distinct from stay expiry", () => {
+  const itas: ClientDocument = {
+    ...permit,
+    permit_kind: "itas",
+    permit_family: "kitas",
+    permit_code: "E28A",
+    permit_label: "E28A — Investor KITAS",
+    reentry_expiry_date: "2027-03-21",
+  };
+  show(itas);
+  expect(screen.getAllByText("2027-03-21").length).toBeGreaterThanOrEqual(2);
+  expect(
+    screen.getAllByText("E28A · Investor KITAS").length,
+  ).toBeGreaterThanOrEqual(2);
+});
+
+it.each(["D12", "C1", "E28A", "F4"])(
+  "retains a known %s without a generic label",
+  (code) => {
+    const doc: ClientDocument = {
+      ...permit,
+      permit_code: code,
+      permit_label: "Visa",
+    };
+    expect(permitLine([doc], day)).toBe(code);
+    show(doc);
+    expect(screen.getAllByText(code).length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/^visa$/i)).toBeNull();
+  },
+);
+
+it("distinguishes a family-only classification from an index", () => {
+  const doc: ClientDocument = {
+    ...permit,
+    permit_tracked: true,
+    document_type: "ITK",
+    permit_label: "Visit stay permit",
+    permit_code: undefined,
+  };
+  expect(permitLine([doc], day)).toMatch(/index needs review/i);
+});
+
+it("keeps a dependent's indexed grant out of the stay countdown and principal", () => {
+  const grant: ClientDocument = {
+    ...permit,
+    permit_kind: "evisa",
+    family_member_id: 9,
+    permit_family: "evisa",
+    entry_deadline: "2027-01-09",
+    expiry_date: "2027-01-09",
+    permit_tracked: true,
+  };
+  const holder = { id: 9, current_visa_type: "VISA" } as FamilyMember;
+  const facts = familyPermit(holder, [grant], day);
+  expect(facts.label).toBe("D12 · Pre-Investment");
+  expect(facts.entryDeadline).toBe("2027-01-09");
+  expect(facts.expiry).toBeNull();
+  expect(facts.urgent).toBe(false);
+  expect(pickCurrentVisa([grant], day)).toBeUndefined();
+  const edited = familyPermit(
+    { ...holder, current_visa_type: "E28A", visa_expiry: "2028-01-01" },
+    [grant],
+    day,
+  );
+  expect(edited.expiry).toBe("2028-01-01");
+  expect(edited.label).toBe("E28A");
+  expect(edited.entryDeadline).toBeUndefined();
+});
+
+it("keeps a dated legacy ITK when a later entry grant arrives on another practice", () => {
+  const stay = { ...permit, practice_id: 11 };
+  const entry: ClientDocument = {
+    ...permit,
+    id: 112,
+    practice_id: 12,
+    permit_number: "GRANT002",
+    permit_kind: "evisa",
+    permit_family: "evisa",
+    permit_code: "C1",
+    permit_label: "C1 — Tourism",
+    issue_date: "2026-12-11",
+    created_at: "2026-12-14",
+    entry_deadline: "2027-07-21",
+  };
+  expect(pickCurrentVisa([entry, stay], day)).toBe(stay);
+  expect(pickCurrentVisa([stay, entry], day)).toBe(stay);
+  expect(pickCurrentVisa([stay, entry], "2027-06-01")).toBe(entry);
+});
+
+it("does not start a stay countdown for a dated e-Visa being read", () => {
+  const entry: ClientDocument = {
+    ...permit,
+    document_type: "e_visa",
+    permit_family: undefined,
+    permit_code: undefined,
+    permit_label: undefined,
+    permit_tracked: true,
+    permit_reading: true,
+    ocr_status: "pending",
+  };
+  show(entry);
+  expect(screen.queryByText(/Days to expiry/)).toBeNull();
+  expect(screen.queryByText(/Days on this permit/)).toBeNull();
+  expect(screen.queryByText("Expires")).toBeNull();
+  expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
+});

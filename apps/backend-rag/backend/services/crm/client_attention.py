@@ -90,7 +90,7 @@ _ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
 _EPO_RE = re.compile(r"\bepo\b|exit permit only")
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
-_INDEX_RE = re.compile(r"^[A-E]\d")
+_INDEX_RE = re.compile(r"^(?:[A-E]\d|F[14])")
 
 
 def today_wita() -> date:
@@ -240,6 +240,24 @@ def _visa_text(doc: Mapping[str, Any]) -> str | None:
         if isinstance(raw, dict) and raw.get("visa_type"):
             return str(raw["visa_type"])
     return None
+
+
+def _document_permit(
+    doc: Mapping[str, Any], catalogue: Mapping[str, str] | None
+) -> tuple[str, str, str | None] | None:
+    """Use the printed family too. A raw D12 alone cannot distinguish a grant from its ITK."""
+    ocr = doc.get("ocr_extracted_data")
+    raw = ocr.get("raw_response") if isinstance(ocr, dict) else None
+    dtype = doc.get("document_type")
+    if isinstance(raw, dict) and raw.get("permit_kind"):
+        permit = resolve_permit_label(dtype, ocr, catalogue=catalogue)
+        if not permit or permit["permit_family"] in (FAMILY_MERP, FAMILY_EVISA):
+            return None
+        family = permit["permit_family"]
+        code = permit["permit_code"]
+        code = code if code and _INDEX_RE.match(code) else None
+        return ITK if family == FAMILY_ITK else STAY, permit["permit_label"] or family.upper(), code
+    return classify_immigration(dtype, _visa_text(doc), catalogue)
 
 
 def _person_permit_items(
@@ -536,7 +554,9 @@ def build_client_attention(
             exp = _as_date(d.get("expiry_date"))
             if exp is None:
                 continue
-            cls = classify_immigration(d.get("document_type"), _visa_text(d), catalogue)
+            if str(d.get("subfolder") or "").strip().lower() == "previous visa":
+                continue
+            cls = _document_permit(d, catalogue)
             if cls is None:
                 continue
             bucket, label, code = cls

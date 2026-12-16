@@ -54,7 +54,8 @@ only to choose the Valid / Rejected pill. No other surface reads it when decidin
   when their date is NULL.
 - **Day mismatch.** The server computes the ledger for its own WITA day at fetch time
   (`client_attention.py:93-94`). The card never refreshes those rows at midnight
-  (`useClientDetail.ts:61-68`: no interval).
+  on a dedicated timer. `useClientDetail.ts` polls only for active permit reads, every
+  four seconds initially and once a minute when all reads are overdue by ten minutes.
 - **Formatter.** Dates are formatted in the browser's timezone (`ClientDetailClient.tsx:460-468`).
   In a browser west of UTC, a date-only expiry shows the previous day.
 
@@ -310,7 +311,7 @@ precedence.
 
 | # | Surface | Today | After |
 |---|---|---|---|
-| 1 | `pickCurrentPermitFor` / `pickCurrentVisa` (`pickCurrentVisa.ts:79-125`) | Filter on `deleted_at`, `is_archived` | The filter becomes `live`. **Comparator unchanged:** farthest stored `expiry_date`, ties to the higher id. An undated candidate (newest `created_at`, then id) wins only when uploaded after the dated winner. A non-stay winner yields to the live stay-permit document of the same permit, by issue date, then upload, then id. `pickCurrentVisa.guard.test.ts` passes unchanged. |
+| 1 | `pickCurrentPermitFor` / `pickCurrentVisa` | Filter on deletion and archive flags | Select within one holder. Omit void records, Previous Visa files and standalone re-entry permits. A confirmed active stay takes precedence over entry grants across practices. For stays, prefer the farthest expiry, then the higher id. A newer undated upload can show progress. An entry deadline never drives a stay countdown. |
 | 2 | `pickCurrentPassport` (`utils.ts:294-311`) | Same filter; newest upload | Filter becomes `live`; comparator unchanged. |
 | 3 | VisaCard Expires, `ExpiryText`, runway, empty state | `spanValue` sign | Model state and ladder. No live permit: "No valid visa or KITAS on file" plus the signpost when a void permit exists, otherwise today's text. |
 | 4 | PassportCard Expires, colour, alert | 30-day months | `dateValidity(client.passport_expiry, day)` and the passport windows. The scan is the live pick. |

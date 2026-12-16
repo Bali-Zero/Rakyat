@@ -16,7 +16,7 @@ Used by both CRM uploads and Portal uploads.
 """
 
 import os
-from typing import Any
+from typing import Any, NamedTuple
 
 from backend.app.utils.logging_utils import get_logger
 
@@ -65,6 +65,10 @@ async def _kg_link_after_ocr(
         {"success": bool, "extracted": {<fields>}, ...}
 
     """
+    if doc_type == "visa" and (
+        not isinstance(handler_result, dict) or handler_result.get("status") != "completed"
+    ):
+        return
     if doc_type == "passport" or not _kg_enabled():
         return
 
@@ -135,6 +139,65 @@ async def _kg_link_after_ocr(
         )
 
 
+class _PermitSource(NamedTuple):
+    document_id: int
+    source: bytes
+    snapshot: bytes
+    candidate: bool
+
+
+async def _visa_source(
+    pool: Any, client_id: int, file_id: str, doc_id: int | None
+) -> _PermitSource | None:
+    """Bind the existing content classifier to exactly one eligible file."""
+    rows = await pool.fetch(
+        """SELECT d.id, crm_visa_ocr_source(d) AS source, crm_visa_ocr_snapshot(d) AS snapshot,
+                  crm_visa_ocr_candidate(d) AS candidate
+           FROM documents d
+           WHERE d.client_id=$1 AND crm_visa_ocr_file(d)=$2 AND ($3::bigint IS NULL OR d.id=$3)
+             AND (crm_visa_ocr_generic(d) OR crm_visa_ocr_candidate(d))
+             AND crm_visa_ocr_needed(d) AND crm_visa_ocr_bound(d)
+           LIMIT 2""",
+        client_id,
+        file_id,
+        doc_id,
+    )
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    return _PermitSource(row["id"], row["source"], row["snapshot"], row["candidate"])
+
+
+async def _route_confirmed_visa(pool: Any, before: _PermitSource) -> bool:
+    """A content hint can enqueue an unchanged neutral file. It cannot edit it."""
+    async with pool.acquire() as conn, conn.transaction():
+        proven = await conn.fetchval(
+            """SELECT true FROM documents d
+               WHERE d.id=$1 AND crm_visa_ocr_generic(d) AND crm_visa_ocr_needed(d)
+                 AND crm_visa_ocr_bound(d) AND crm_visa_ocr_source(d)=$2
+                 AND crm_visa_ocr_snapshot(d)=$3 FOR UPDATE""",
+            before.document_id,
+            before.source,
+            before.snapshot,
+        )
+        if not proven:
+            return False
+        return bool(
+            await conn.fetchval(
+                """INSERT INTO crm_visa_ocr_jobs(document_id,classified_source) VALUES($1,$2)
+               ON CONFLICT(document_id) DO UPDATE
+                 SET classified_source=EXCLUDED.classified_source, status='pending',
+                     lease_token=NULL,attempts=0,available_at=now()
+               WHERE crm_visa_ocr_jobs.classified_source IS DISTINCT FROM EXCLUDED.classified_source
+                 AND crm_visa_ocr_jobs.requested_snapshot IS NULL
+                 AND crm_visa_ocr_jobs.status <> 'leased'
+               RETURNING true""",
+                before.document_id,
+                before.source,
+            )
+        )
+
+
 async def dispatch_ocr_by_folder(
     db_pool: Any,
     client_id: int,
@@ -167,14 +230,20 @@ async def dispatch_ocr_by_folder(
         _auto_ocr_passport,
         _auto_ocr_visa,
     )
+    from backend.services.crm.permit_label import (
+        NEUTRAL_UPLOAD_TYPES,
+        normalize_permit_title,
+        permit_upload_bucket,
+    )
 
     fn_lower = filename.lower()
-    dtype_lower = (document_type or "").strip().lower().replace("_", " ")
-
-    # ─── Tier 1: filename / folder keyword match ─────────────────────────
-
-    # Passport detection
-    if is_passport_document_type(document_type) or "passport" in fn_lower or "paspor" in fn_lower:
+    dtype = normalize_permit_title(document_type or "").strip()
+    neutral = dtype in NEUTRAL_UPLOAD_TYPES
+    typed_visa = permit_upload_bucket(dtype) is not None
+    # A declared identity or immigration record wins over a misleading filename.
+    if is_passport_document_type(document_type) or (
+        not typed_visa and ("passport" in fn_lower or "paspor" in fn_lower)
+    ):
         ocr_result = await _auto_ocr_passport(db_pool, client_id, file_id, doc_id)
         return {
             "dispatched": True,
@@ -183,42 +252,21 @@ async def dispatch_ocr_by_folder(
             "result": ocr_result,
         }
 
-    # Visa / KITAS / KITAP detection
-    visa_keywords = [
-        "kitas",
-        "kitap",
-        "visa",
-        "voa",
-        "b211",
-        "c31",
-        "itas",
-        "itap",
-        "telex",
-        "evisa",
-    ]
-    if any(kw in fn_lower for kw in visa_keywords):
-        if (
-            any(kw in fn_lower for kw in visa_keywords)
-            or "permit" in fn_lower
-            or "stay" in fn_lower
-        ):
-            logger.info("OCR dispatch: visa detected for client %s, file %s", client_id, filename)
-            ocr_result = await _auto_ocr_visa(db_pool, client_id, file_id, doc_id)
-            await _kg_link_after_ocr(
-                db_pool,
-                file_id=file_id,
-                client_id=client_id,
-                doc_type="visa",
-                handler_result=ocr_result,
-                doc_id=doc_id,
-                filename=filename,
-            )
-            return {
-                "dispatched": True,
-                "handler": "visa",
-                "tier": "filename",
-                "result": ocr_result,
-            }
+    async def run_visa(document_id: int | None) -> dict[str, Any]:
+        result = await _auto_ocr_visa(db_pool, client_id, file_id, document_id, manual=False)
+        await _kg_link_after_ocr(
+            db_pool,
+            file_id=file_id,
+            client_id=client_id,
+            doc_type="visa",
+            handler_result=result,
+            doc_id=document_id,
+            filename=filename,
+        )
+        return {"dispatched": True, "handler": "visa", "tier": "filename", "result": result}
+
+    if typed_visa or (neutral and permit_upload_bucket(filename, filename=True)):
+        return await run_visa(doc_id)
 
     # NIB detection
     if "nib" in fn_lower or "berusaha" in fn_lower or "oss" in fn_lower:
@@ -268,7 +316,7 @@ async def dispatch_ocr_by_folder(
         "profil perusahaan",
         "profile perseroan",
     ]
-    if any(kw in fn_lower for kw in profile_keywords) or dtype_lower in (
+    if any(kw in fn_lower for kw in profile_keywords) or dtype in (
         "company profile",
         "profile perseroan",
         "company_profile",
@@ -302,6 +350,14 @@ async def dispatch_ocr_by_folder(
         "OCR dispatch: trying content classifier for client %s",
         client_id,
     )
+    # A registered permit has its own lease. Only neutral files may take a
+    # new routing hint from the existing fall-through classifier.
+    before = await _visa_source(db_pool, client_id, file_id, doc_id) if neutral else None
+    if before and before.candidate:
+        return await run_visa(before.document_id)
+    # Do not redirect a rejected legacy keyword match into a new paid call.
+    if any(key in fn_lower for key in ("visa", "voa", "b211", "c31", "itas", "itap", "telex")):
+        return {"dispatched": False}
     classification = await _auto_classify_content(file_id)
 
     if "error" in classification:
@@ -309,15 +365,23 @@ async def dispatch_ocr_by_folder(
         return {"dispatched": False, "tier": "content", "classifier": classification}
 
     detected_type = classification.get("document_type", "unknown")
-    confidence = float(classification.get("confidence", 0.0))
-
-    if confidence < _CONTENT_CONFIDENCE_THRESHOLD or detected_type == "unknown":
-        logger.info(
-            f"OCR dispatch: content classifier returned {detected_type} "
-            f"(confidence {confidence:.2f} < {_CONTENT_CONFIDENCE_THRESHOLD}) — "
-            f"no handler triggered for client {client_id}",
-        )
+    raw_confidence = classification.get("confidence")
+    try:
+        confidence = 0.0 if isinstance(raw_confidence, bool) else float(raw_confidence)
+    except (TypeError, ValueError, OverflowError):
+        confidence = 0.0
+    if (
+        not isinstance(detected_type, str)
+        or detected_type == "unknown"
+        or not _CONTENT_CONFIDENCE_THRESHOLD <= confidence <= 1
+    ):
         return {"dispatched": False, "tier": "content", "classifier": classification}
+
+    if permit_upload_bucket(detected_type):
+        if not before or not await _route_confirmed_visa(db_pool, before):
+            return {"dispatched": False, "tier": "content", "classifier": classification}
+        response = await run_visa(before.document_id)
+        return {**response, "tier": "content", "classifier": classification}
 
     # Confidence high enough → re-route to the matching OCR handler.
     # Only types that already have a handler are listed here. Akta / SPT /
@@ -326,7 +390,6 @@ async def dispatch_ocr_by_folder(
     # their handlers ship in Phase 2.
     handler_map = {
         "passport": ("passport", lambda: _auto_ocr_passport(db_pool, client_id, file_id, doc_id)),
-        "visa": ("visa", lambda: _auto_ocr_visa(db_pool, client_id, file_id, doc_id)),
         "nib": ("nib", lambda: _auto_ocr_nib(db_pool, client_id, file_id, doc_id)),
         "npwp": ("npwp", lambda: _auto_ocr_npwp(db_pool, client_id, file_id, doc_id)),
         "company_profile": (

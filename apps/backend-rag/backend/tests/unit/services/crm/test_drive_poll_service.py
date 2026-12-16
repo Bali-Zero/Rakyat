@@ -238,7 +238,8 @@ class TestInferDocumentType:
         assert _infer_document_type("KITAS_2026.pdf", "01_Immigration") == "kitas"
 
     def test_kitap(self) -> None:
-        assert _infer_document_type("KITAP_permanent.pdf", "01_Immigration") == "kitas"
+        assert _infer_document_type("KITAP_permanent.pdf", "01_Immigration") == "kitap"
+        assert _infer_document_type("ITAP_renewed.pdf", "01_Immigration") == "kitap"
 
     def test_visa(self) -> None:
         assert _infer_document_type("visa_approval.pdf", "01_Immigration") == "visa"

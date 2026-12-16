@@ -18,7 +18,8 @@ export function documentPermitLabel(doc: {
   permit_code?: string | null;
   permit_label?: string | null;
 }): string {
-  if (!doc.permit_label) return "";
+  if (!doc.permit_label)
+    return isIndex(doc.permit_code) ? doc.permit_code!.trim() : "";
   // A label that leads with its own visa index ("E23 — Working KITAS") reads
   // "E23 · Working KITAS" even when the backend sent no separate code.
   const code =
@@ -34,9 +35,51 @@ export function permitDisplay(
   const clean = cleanPermitLabel(label);
   const c = (code ?? "").trim();
   if (!c) return clean;
+  if (genericBucket.test(clean)) return c;
   if (clean.toLowerCase() === c.toLowerCase()) return c;
   const escaped = c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const prefix = new RegExp(`^${escaped}\\s*[—–·-]\\s*`, "i");
   const rest = clean.replace(prefix, "").trim();
   return rest ? `${c} · ${rest}` : c;
+}
+
+const genericBucket = /^(?:(?:e|electronic)[-_ ]?)?visa$/i;
+const isIndex = (code?: string | null) =>
+  /^(?:[A-E]\d{1,2}[A-Z]?|F[14]|B211[A-Z]?)$/i.test(code?.trim() || "");
+
+/** Never present the upload bucket itself as a visa classification. */
+export function unresolvedIndex(doc: {
+  document_type?: string;
+  permit_label?: string | null;
+  permit_code?: string | null;
+  ocr_status?: string | null;
+  permit_reading?: boolean;
+  permit_tracked?: boolean;
+  permit_kind?: string;
+  permit_delayed?: boolean;
+}): string | null {
+  if (doc.permit_reading)
+    return doc.permit_delayed
+      ? "Queued for visa reading"
+      : "Reading visa index…";
+  if (isIndex(doc.permit_code))
+    return doc.ocr_status === "review"
+      ? `${documentPermitLabel(doc) || doc.permit_code} · Check document`
+      : null;
+  const label = doc.permit_label?.trim();
+  if (isIndex(label?.match(/^([A-Z]\d{1,3}[A-Z]?)\s*[—–·-]\s*/i)?.[1]))
+    return null;
+  const generic = genericBucket.test(label || doc.document_type?.trim() || "");
+  if (
+    !generic &&
+    !doc.permit_tracked &&
+    !doc.permit_kind &&
+    doc.ocr_status !== "review"
+  )
+    return null;
+  return doc.ocr_status === "processing"
+    ? "Reading visa index…"
+    : /^e[-_ ]?visa$/i.test(doc.document_type ?? "")
+      ? "e-Visa · Index needs review"
+      : "Visa index needs review";
 }

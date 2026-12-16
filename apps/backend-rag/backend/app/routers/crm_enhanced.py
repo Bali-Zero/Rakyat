@@ -600,7 +600,7 @@ async def _auto_classify_content(file_id: str) -> dict[str, Any]:
             "(immigration, visa, company setup, tax). "
             "Classify the document shown in the image/PDF into ONE of these types:\n"
             "- passport: any passport bio page (any nationality)\n"
-            "- visa: KITAS, KITAP, ITAS, ITAP, VOA, B211, C2, C7, telex visa, e-visa\n"
+            "- visa: ITK, KITAS, KITAP, ITAS, ITAP, IMK, MERP, stay permit, re-entry permit, VOA, B211, C2, C7, telex visa, e-visa\n"
             "- nib: Nomor Induk Berusaha (Indonesian business ID), OSS document\n"
             "- npwp: Nomor Pokok Wajib Pajak (Indonesian tax ID), personal or company\n"
             "- company_profile: Profil Perseroan, company presentation, profilo aziendale\n"
@@ -900,7 +900,14 @@ async def get_client_profile(
             SELECT
                 d.id, d.client_id, d.document_type, d.document_category,
                 d.file_name, d.file_id, d.file_url, d.google_drive_file_url,
-                d.status, d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                d.status, d.subfolder, vj.document_id IS NOT NULL AS permit_tracked,
+                CASE WHEN vj.status='review'
+                    AND (d.ocr_status IS DISTINCT FROM 'completed' OR d.intake_proposal_id IS NOT NULL)
+                    THEN 'review' ELSE d.ocr_status END AS ocr_status,
+                d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                coalesce(vj.status IN ('pending','leased'), false) AS permit_reading,
+                coalesce(vj.status IN ('pending','leased')
+                    AND vj.available_at <= now() - interval '10 minutes', false) AS permit_delayed,
                 d.family_member_id,
                 d.practice_id, d.created_at, d.updated_at,
                 d.deleted_at, d.uploaded_source, d.ocr_extracted_data, d.client_visible,
@@ -914,6 +921,8 @@ async def get_client_profile(
                 END as alert_color
             FROM documents d
             LEFT JOIN client_family_members fm ON d.family_member_id = fm.id
+            LEFT JOIN crm_visa_ocr_jobs vj ON vj.document_id=d.id
+              AND crm_visa_ocr_candidate(d)
             WHERE d.client_id = $1
               AND (d.is_archived IS NULL OR d.is_archived = false)
               AND {admin_document_not_team_deleted_clause("d")}
@@ -964,6 +973,24 @@ async def get_client_profile(
                     doc["permit_number"] = permit["permit_number"]
                 if permit["permit_sponsor"]:
                     doc["permit_sponsor"] = permit["permit_sponsor"]
+                raw = ocr_data.get("raw_response") if isinstance(ocr_data, dict) else None
+                if isinstance(raw, dict):
+                    kind = str(raw.get("permit_kind") or "").lower()
+                    expected = {
+                        "itk": "itk",
+                        "itas": "kitas",
+                        "itap": "kitap",
+                        "imk": "merp",
+                        "evisa": "evisa",
+                    }
+                    if expected.get(kind) == permit["permit_family"]:
+                        doc["permit_kind"] = kind
+                        if isinstance(raw.get("permit_address"), str):
+                            doc["permit_address"] = raw["permit_address"]
+                        if kind == "evisa" and isinstance(raw.get("entry_deadline"), str):
+                            doc["entry_deadline"] = raw["entry_deadline"]
+                        if kind == "itas" and isinstance(raw.get("reentry_expiry_date"), str):
+                            doc["reentry_expiry_date"] = raw["reentry_expiry_date"]
             documents_out.append(doc)
 
         # Get expiry alerts
