@@ -315,7 +315,7 @@ async def get_agent_margin(
         paid_rows = (
             await c.fetch(CHANNEL_PAID_BY_DAY_SQL, sorted(team), days_from, days_to) if team else []
         )
-        companies = await load_companies(c)
+        companies = await load_companies(c, complete_statements_only=True)
     aside = {r["day"]: (int(r["n"]), int(r["total"])) for r in aside_rows}
     paid = {r["day"]: (int(r["n"]), int(r["total"])) for r in paid_rows}
     reach = min(days_to, today or datetime.now(WITA).date())

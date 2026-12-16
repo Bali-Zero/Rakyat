@@ -916,6 +916,9 @@ def test_pdf_running_balance_rounds_half_up_like_csv(balance: str, expected: int
         ("Biaya adm rek", "debit", "bank_fee"),
         ("  BIAYA ADMIN BULANAN", "debit", "bank_fee"),
         ("Bunga tabungan", "credit", "interest"),
+        ("Jasa giro / bunga", "credit", "interest"),
+        ("Jasa giro / bunga", "debit", "other"),
+        ("Jasa giro / bunga sentosa", "credit", "other"),
         ("INTEREST CREDIT", "credit", "interest"),
         # the wording opens the remark or it is not a charge: a payee that only contains it is a transfer
         ("TRF KE PT ADMINISTRASI JAYA ABADI", "debit", "other"),

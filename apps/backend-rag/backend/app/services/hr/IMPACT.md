@@ -72,8 +72,9 @@ or the close of the period. Remove the setting when the comparison ends.
 
 ## Confirming the first portal observation
 
-An owner may explicitly confirm the opening portal observation on the second
-Bali day of a partial launch month. Keep the actual approval date. Before
+An owner may explicitly confirm the opening portal observation, and the opening sign-up
+observation (`completion`), on the second Bali day of a partial launch month. Every other
+measure keeps the rule that its approval cannot fall after the period starts. Keep the actual approval date. Before
 activation check the dated owner decision, the original service and comparison,
 both live identities, the agreed rate, the minimum and the absence of any
 existing proof in that month. A preview or a target alone cannot assign credit.
@@ -87,15 +88,20 @@ support. The setting is `impact.digest` of an array containing these values in o
 2. The ordered pair of owner and member IDs as one array, the integer unit and the launch ISO date
 3. The two usage rates in basis points as one array and the full validated usage cohort from `model_dump()`
 
+Sign-ups use their own `KITA_IMPACT_COMPLETION_CONFIRMATION`, computed the same way with
+`opening-completion-v1` as the first string, the agreed `completion` rates and the validated
+`completion` cohort. A confirmation that matches no late cohort blocks the pilot, per measure.
+
 This binds the configuration to the recorded agreement. It neither authenticates
 an owner nor approves a payment. Keep the setting with the cohort for future
 reads. An unmatched confirmation blocks the pilot. Older builds reject this
 late date. Before any proof, roll back both settings together before reverting
 the code. After a proof, preserve the original plan and use a compatible build.
 
-A complete, fresh sample below the minimum can display its percentage. It cannot
-produce an estimate or a verification. Check access during the assessment and
-the individual's contribution. The owner also sees how many eligible clients
+For `usage`, a complete, fresh sample below the minimum can display its percentage. It cannot
+produce an estimate or a verification. Sign-ups below the minimum read as incomplete
+instead and show no rate. Check access during the assessment and
+the individual's contribution. For `usage` the owner also sees how many eligible clients
 have an active portal account now, when available. That advisory count cannot
 change the denominator, a review token or the approved amount.
 
@@ -108,7 +114,7 @@ change the denominator, a review token or the approved amount.
 - From migration 482, the writer marks serving processes using the production app, environment, API or RAG group and machine presence. It stores a nullable boolean. Exclude a workflow ID only if every matching run across both periods is known to be nonproduction. Matching events with missing or conflicting origin, including older unmarked rows, block the comparison. Never backfill by date. A quiet closed period needs a consistent later production run of the same series with an ID distinct from both periods.
 - Before assignment, check the deployment marker, agreement, traffic composition and capture completeness independently in both periods. Requests sent to a serving machine can include tests. The marker alone proves neither organic demand nor attribution. Where the legacy analytics table is absent the migration skips it. Apply the additive column when provisioning that source before using it.
 - Verify indexes and cost for the selected series and post-close period. Use a fresh pool connection outside a transaction for the analytics insert during rollout. Older binaries can run with the column in place. If removal is necessary before the first marked write, allow for an exclusive table scan. The lock timeout limits acquisition only.
-- For a specific `service`, `usage` counts new visible case clients who uploaded a retained document. `completion` counts first invitation recipients who registered. Check the agreed target for each rate. Exclude inactive, deleted and flagged clients in both samples. Follow the portal visibility rules for cases and vault files. A valid stored client upload can be smaller than a kilobyte. Ignore invitation uses outside the validity interval.
+- For a specific `service`, `usage` counts new visible case clients who uploaded a retained document. `completion` counts first invitation recipients who registered. With a `service` it counts only clients with a visible case of that service at invitation. Without one it covers every active client and service, with no case filter: a client counts when their first ever invitation falls in the period, and succeeds when any invitation of that period is used before it expires and before the period closes. Resends are one start. Check the agreed target for each rate. Exclude inactive, deleted and flagged clients in both samples. Follow the portal visibility rules for cases and vault files. A valid stored client upload can be smaller than a kilobyte. Ignore invitation uses outside the validity interval.
 - `leads` requires a service, `article` and entry `journey`. Authenticated conversions must match the server handoff, CRM match and service. Compare a verified exposure census including a control group. Each window closes its own follow-up. The current exposure comparison stops at the instrument watermark.
 - For both enquiries and purchases the WhatsApp link must end with the generated intent code in its message. An inbound match independently stamps the linked client's `lead_metadata` with `match_method=lead_id`, the same `lead_intent_id`, `source_app` and `context`. A session claim proves identity only. A lone touch in a time window can produce the same database joins with `phone_window`. That method supplies no evidence of the code.
 - The client receipt is mutable. A missing, replaced or conflicting receipt on an otherwise eligible opportunity holds the measure in either period, including controls and open opportunities. Dropping it could improve the comparison. An unsigned decision needs rechecking after a loss of evidence. Signed results keep their snapshot. No message content or client identifiers enter the statement.
