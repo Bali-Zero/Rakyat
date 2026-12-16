@@ -35,6 +35,7 @@ _SHEET = _BACKEND / "data" / "bali_zero_official_prices_2026.json"
 _MOUTH = _BACKEND.parents[1] / "mouth"
 _MIRROR = _MOUTH / "data" / "bali-zero-prices.json"
 _LEDGER = _MOUTH / "src" / "data" / "visa-price-ledger.ts"
+_SEED = _BACKEND / "db" / "migrations_v2" / "157_practice_types_2026_pricing_delta.sql"
 _MIGRATION = _BACKEND / "db" / "migrations_v2" / "492_practice_types_rptka_only_label.sql"
 
 
@@ -67,6 +68,13 @@ def test_the_price_page_finds_its_cells_by_key_and_shows_no_imta():
     for key, _name, _price in ROWS.values():
         assert text.count(f'"{key}"') == 1
     assert "IMTA" not in re.sub(r'"Process IMTA & RPTKA Only \([^)]*\)"', "", text)
+    # each price under its own column: the columns and the cells are in the same order
+    matrix = text.split('id: "work-permit"')[1].split('kind: "')[0]
+    assert re.search(r'columns: \["6 months or less", "12 months"\]', matrix)
+    cells = re.findall(r'"(Process [^"]+)"', matrix)
+    assert cells == [
+        ROWS[c][0] for c in ("other_imta_rptka_only_6mo_or_less", "other_imta_rptka_only_12mo")
+    ]
 
 
 def test_the_key_lookup_answers_with_the_new_name(pricing_service):
@@ -108,14 +116,26 @@ def test_the_migration_writes_name_and_description_of_the_two_codes_only():
         r"AND description = '([^']+)';"
     )
     done, undone = ({m[2]: (m[0], m[1], m[3], m[4]) for m in update.findall(b)} for b in bodies)
-    assert set(done) == set(undone) == set(ROWS)
+    assert list(done) == list(undone) == list(ROWS)
     for code, (key, name, _price) in ROWS.items():
         new_name, new_text, old_name, old_text = done[code]
         assert (old_name, new_name) == (key, name)
         assert new_text == sheet[key]["description_en"]
         assert old_text.startswith("Stand-alone processing of IMTA and RPTKA work permit documents")
         assert undone[code] == (old_name, old_text, new_name, new_text)
-    for body in bodies:
-        assert body.count("UPDATE practice_types") == len(ROWS)
-        assert not re.search(r"\b(ALTER|CREATE|DROP|TRUNCATE|DELETE|INSERT|EXCEPTION)\b", body)
-        assert not re.search(r"\b(base_price|is_active|category)\b", body)
+    # the stored description is the one migration 157 wrote: a wrong one would skip the row for ever
+    seed = _SEED.read_text(encoding="utf-8")
+    for code, (_new_name, _new_text, old_name, old_text) in done.items():
+        assert re.search(
+            rf"\('{code}',\s+'{re.escape(old_name)}',\s+'{re.escape(old_text)}',", seed
+        )
+    # nothing else runs: around the updates there is only the count and its notice, under no condition
+    for body, mode in zip(bodies, ("forward", "rollback"), strict=True):
+        rest = " ".join(update.sub("UPDATE", body).split())
+        step = "UPDATE GET DIAGNOSTICS n = ROW_COUNT; IF n = 0 THEN RAISE NOTICE '492 {}: {} skipped: it is missing or does not hold the expected name and description'; END IF;"
+        block = " ".join(
+            ["DO $$ DECLARE n integer; BEGIN", *(step.format(mode, c) for c in ROWS), "END $$;"]
+        )
+        assert (
+            rest.removeprefix("SET lock_timeout = '5s'; SET statement_timeout = '60s'; ") == block
+        )

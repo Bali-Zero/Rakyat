@@ -55,7 +55,7 @@ def generate_semantic_text(
         price = "Contact for quote"
 
     parts = [
-        f"# {item_name}",
+        f"# {shown_name(item_name, item_data)}",
         f"**Category**: {category.replace('_', ' ').title()}",
         f"**Price**: {price}",
     ]
@@ -80,6 +80,11 @@ def generate_semantic_text(
     parts.append(f"**Location**: {contact_info.get('location', 'Kerobokan, Bali, Indonesia')}")
 
     return "\n".join(parts)
+
+
+def shown_name(item_name: str, item_data: dict[str, Any]) -> str:
+    """The name a client reads. The key (``item_name``) stays the identity of the point."""
+    return item_data.get("name") or item_name
 
 
 def generate_point_id(item_name: str, category: str) -> int:
@@ -233,7 +238,7 @@ def main():
             "vector": embedding,
             "payload": {
                 "text": text,
-                "name": item_name,
+                "name": shown_name(item_name, item_data),
                 "category": category,
                 "price": item_data.get("price", ""),
                 "duration": item_data.get("duration", ""),
