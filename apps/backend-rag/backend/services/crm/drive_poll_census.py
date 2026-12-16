@@ -12,6 +12,7 @@ hold the poll or the backlog measure.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import random
@@ -59,7 +60,7 @@ SCOPE_OUT = (
 ).split()
 _INTS = (
     "files_observed in_crm missing_observed missing_unknown_date missing_google_native "
-    "folders_read folders_not_read folders_not_live suspicious_empty incomplete_pages requests "
+    "folders_read folders_not_read folders_not_live folders_of_companies suspicious_empty incomplete_pages requests "
     "deeper_folders_seen"
 ).split()
 _NULL_INTS = ["missing_before", "missing_after"]
@@ -215,6 +216,8 @@ def census_walk(service, plan, stop, clock=time.monotonic, wait=None) -> dict[st
         w.run(ids)
     except _Stop as stopped:
         reason = stopped.reason
+    finally:
+        w.service = None  # the kept result must not hold the Drive client
     return {"walker": w, "reason": reason, "planned": len(plan["order"]) + w.extra}
 
 
@@ -250,7 +253,8 @@ def summarize(obs, plan, registered, cutoff, now) -> dict[str, Any]:  # type: ig
     out.update(oldest_created_at=oldest.date().isoformat() if oldest else None)
     out.update(missing_google_native=sum(1 for r in missing.values() if r[1]))
     out.update(folders_read=w.done, folders_not_read=not_read, folders_not_live=plan["not_live"])
-    out.update(suspicious_empty=empty, incomplete_pages=w.incomplete, requests=w.requests)
+    out.update(folders_of_companies=plan["company"], suspicious_empty=empty)
+    out.update(incomplete_pages=w.incomplete, requests=w.requests)
     out.update(deeper_folders_seen=len(w.deeper))
     return out
 
@@ -347,11 +351,20 @@ async def load_plan(conn: Any) -> dict[str, Any]:
     known = {s["subfolder_id"] for s in subs} | company
     known |= {c[k] for c in clients for k in ("google_drive_folder_id", "drive_folder_id") if c[k]}
     scope: dict[str, int] = {f: cid for f, (cid, _name) in folder_map.items()}
-    scope |= dict(roots)  # company folders are only "known": they are not read here
+    scope |= dict(roots)
+    for folder in company:  # a company folder is known, never read, even if a client has it too
+        scope.pop(folder, None)
     docs = {r["subfolder_id"] for r in with_docs} & scope.keys()
     order = sorted(scope, key=lambda f: (f not in docs, f))  # folders with documents lead
     not_live = len(known - company - scope.keys())
-    return {"scope": scope, "known": known, "order": order, "with_docs": docs, "not_live": not_live}
+    return {
+        "scope": scope,
+        "known": known,
+        "order": order,
+        "with_docs": docs,
+        "not_live": not_live,
+        "company": len(company),
+    }
 
 
 def _default_service() -> Any:
@@ -364,7 +377,11 @@ def _default_service() -> Any:
         ServiceAccountDriveService,
     )
 
-    creds = ServiceAccountDriveService(validate_folders=False).credentials
+    client = ServiceAccountDriveService(validate_folders=False)
+    try:
+        creds = client.credentials  # only the credentials are wanted; its own service is closed
+    finally:
+        client.service.close()
     http = google_auth_httplib2.AuthorizedHttp(creds, http=httplib2.Http(timeout=REQUEST_TIMEOUT))
     return build("drive", "v3", http=http, cache_discovery=False)
 
@@ -387,7 +404,11 @@ class Census:
         return self.future is not None and not self.future.done()
 
     def _thread(self, plan: dict[str, Any], stop: threading.Event) -> dict[str, Any]:
-        return census_walk(self.make_service(), plan, stop)
+        service = self.make_service()
+        try:
+            return census_walk(service, plan, stop)
+        finally:
+            service.close()  # on success, error and stop
 
     async def measure(self) -> str:
         conn = await self.connect(self.database_url, timeout=30, command_timeout=30)
@@ -407,38 +428,49 @@ class Census:
             prev = _attempt(att[0]) if att else None
             recent = bool(att and att[1] is not None and timedelta(0) <= now - att[1] < DAY)
             n = prev[1] + 1 if prev and recent else 1
-            plan = await load_plan(conn)
+            # First, before anything that can fail: "running" stays only for a real cut.
             await conn.execute(_UPSERT, ATTEMPT_KEY, json.dumps({"state": "running", "n": n}), now)
-            self.future = self.executor.submit(self._thread, plan, stop)
-            wrapped = asyncio.wrap_future(self.future)
-            wrapped.add_done_callback(lambda f: f.cancelled() or f.exception())  # never log text
-            t0 = self.clock()
-            while not (await asyncio.wait({wrapped}, timeout=self.ping_seconds))[0]:
-                await conn.fetchval("SELECT 1")  # a lost connection is a lost lock
-                if self.clock() - t0 >= ASYNC_SECONDS:
-                    return "abandoned"  # the finally stops it; its late result is never read
-            obs = wrapped.result()
-            ids, registered = list(obs["walker"].files), set()
-            for i in range(0, len(ids), 5000):
-                sql = "SELECT DISTINCT file_id FROM documents WHERE file_id = ANY($1::text[])"
-                registered |= {r["file_id"] for r in await conn.fetch(sql, ids[i : i + 5000])}
-            row = await conn.fetchrow(
-                "SELECT NOW() AS now, (SELECT value FROM system_settings WHERE key = $1) AS value",
-                BACKLOG_KEY,
-            )
-            rounds = read_record(row["value"], row["now"])
-            result = summarize(
-                obs, plan, registered, rounds[-1]["oldest_at"] if rounds else None, row["now"]
-            )
-            payload = json.dumps(result, sort_keys=True)
-            async with conn.transaction():
-                await conn.execute(_UPSERT, LAST_KEY, payload, row["now"])
-                if result["enumeration"] == "complete":
-                    await conn.execute(_UPSERT, CENSUS_KEY, payload, row["now"])
-                done = json.dumps({"state": "done", "n": n})
-                await conn.execute(_UPSERT, ATTEMPT_KEY, done, row["now"])
-            logger.info("Drive census: %s %s", result["enumeration"], result["reason"])
-            return "saved"
+            try:
+                return await self._run(conn, stop, n)
+            except Exception:  # an ordinary failure closes the attempt: due again after 24 h
+                with contextlib.suppress(Exception):  # a lost connection leaves it "running"
+                    done = json.dumps({"state": "done", "n": n})
+                    await conn.execute(
+                        _UPSERT, ATTEMPT_KEY, done, await conn.fetchval("SELECT NOW()")
+                    )
+                raise
         finally:
             stop.set()
             conn.terminate()  # drop the socket: the server lets the lock go with the session
+
+    async def _run(self, conn: Any, stop: threading.Event, n: int) -> str:
+        plan = await load_plan(conn)
+        self.future = self.executor.submit(self._thread, plan, stop)
+        wrapped = asyncio.wrap_future(self.future)
+        wrapped.add_done_callback(lambda f: f.cancelled() or f.exception())  # never log text
+        t0 = self.clock()
+        while not (await asyncio.wait({wrapped}, timeout=self.ping_seconds))[0]:
+            await conn.fetchval("SELECT 1")  # a lost connection is a lost lock
+            if self.clock() - t0 >= ASYNC_SECONDS:
+                return "abandoned"  # the finally stops it; its late result is never read
+        obs = wrapped.result()
+        ids, registered = list(obs["walker"].files), set()
+        for i in range(0, len(ids), 5000):
+            sql = "SELECT DISTINCT file_id FROM documents WHERE file_id = ANY($1::text[])"
+            registered |= {r["file_id"] for r in await conn.fetch(sql, ids[i : i + 5000])}
+        row = await conn.fetchrow(
+            "SELECT NOW() AS now, (SELECT value FROM system_settings WHERE key = $1) AS value",
+            BACKLOG_KEY,
+        )
+        rounds = read_record(row["value"], row["now"])
+        cutoff = rounds[-1]["oldest_at"] if rounds else None
+        result = summarize(obs, plan, registered, cutoff, row["now"])
+        payload = json.dumps(result, sort_keys=True)
+        async with conn.transaction():
+            await conn.execute(_UPSERT, LAST_KEY, payload, row["now"])
+            if result["enumeration"] == "complete":
+                await conn.execute(_UPSERT, CENSUS_KEY, payload, row["now"])
+            done = json.dumps({"state": "done", "n": n})
+            await conn.execute(_UPSERT, ATTEMPT_KEY, done, row["now"])
+        logger.info("Drive census: %s %s", result["enumeration"], result["reason"])
+        return "saved"

@@ -6,6 +6,7 @@ Waits and clocks are injected; no test depends on speed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -42,9 +43,13 @@ class Feed:
     def __init__(self, folders: dict[str, list[dict[str, Any]]], page: int = 1000) -> None:
         self.folders, self.page, self.calls, self.fail = folders, page, [], None
         self.flag_big = False
+        self.closed = 0
 
     def files(self) -> Feed:
         return self
+
+    def close(self) -> None:
+        self.closed += 1
 
     def list(self, **kw: Any) -> Any:
         self.calls.append(kw)
@@ -70,18 +75,25 @@ class Feed:
         return out
 
 
-def item(n: int, parent: str, mime: str = "application/pdf", created: str | None = "2029-01-01T00:00:00Z"):
+def item(
+    n: int, parent: str, mime: str = "application/pdf", created: str | None = "2029-01-01T00:00:00Z"
+):
     return {"id": fid("file", n), "mimeType": mime, "parents": [parent], "createdTime": created}
 
 
 def plan_for(scope: dict[str, int], docs: set[str] | None = None, known: set[str] | None = None):
     order = sorted(scope, key=lambda f: (f not in (docs or set()), f))
     return {"scope": scope, "known": known or set(scope), "order": order,
-            "with_docs": docs or set(), "not_live": 0}  # fmt: skip
+            "with_docs": docs or set(), "not_live": 0, "company": 0}  # fmt: skip
 
 
 def walk(feed: Feed, plan: dict[str, Any], stop: threading.Event | None = None, waits=None):
-    return dc.census_walk(feed, plan, stop or threading.Event(), wait=lambda s: waits.append(s) or False if waits is not None else False)
+    return dc.census_walk(
+        feed,
+        plan,
+        stop or threading.Event(),
+        wait=lambda s: waits.append(s) or False if waits is not None else False,
+    )
 
 
 def row(feed, plan, registered=frozenset(), cutoff=None):
@@ -211,7 +223,11 @@ def test_one_folder_not_read_makes_the_run_incomplete_and_a_stop_ends_it():
     bad = list(scope)[1]
     feed.fail = lambda ids, token: (_ for _ in ()).throw(http_error(404)) if bad in ids else None
     r = row(feed, plan_for(scope))
-    assert (r["enumeration"], r["reason"], r["folders_not_read"]) == ("incomplete", "folders_not_read", 1)
+    assert (r["enumeration"], r["reason"], r["folders_not_read"]) == (
+        "incomplete",
+        "folders_not_read",
+        1,
+    )
     stop, feed = threading.Event(), Feed({})
     feed.fail = lambda ids, token: stop.set()
     out = dc.census_walk(feed, plan_for(folders(60)), stop, wait=lambda s: False)
@@ -227,7 +243,9 @@ def test_a_down_api_stops_the_run_instead_of_halving_for_ever():
 
 def test_time_limit_uses_the_injected_clock():
     ticks = iter(range(0, 10**6, dc.THREAD_SECONDS // 2 + 1))
-    out = dc.census_walk(Feed({}), plan_for(folders(80)), threading.Event(), clock=lambda: next(ticks))
+    out = dc.census_walk(
+        Feed({}), plan_for(folders(80)), threading.Event(), clock=lambda: next(ticks)
+    )
     assert out["reason"] == "time_limit"
 
 
@@ -250,7 +268,9 @@ def test_stored_rows_are_validated_whole_a_bool_is_not_a_count():
     ]  # fmt: skip
     for b in bad:
         assert dc.read_census(json.dumps(b)) is None, b
-    assert dc.read_census(json.dumps({k: v for k, v in good_row().items() if k != "in_crm"})) is None
+    assert (
+        dc.read_census(json.dumps({k: v for k, v in good_row().items() if k != "in_crm"})) is None
+    )
     for junk in (None, "", "[]", "{", 5, b"x"):
         assert dc.read_census(junk) is None
     inc = json.dumps(good_row(enumeration="incomplete", reason="time_limit", folders_not_read=2))
@@ -261,9 +281,20 @@ def test_view_is_an_allow_list_and_an_incomplete_run_never_replaces_the_complete
     extra = json.dumps({**good_row(), "secret_name": SENTINEL})
     v = dc.census_view(extra, None, NOW)
     assert SENTINEL not in json.dumps(v) and v["complete"]["at_least"] is False
-    names = set(dc._INTS + dc._NULL_INTS) | {"enumeration", "reason", "at", "cutoff", "oldest_created_at", "at_least"}
+    names = set(dc._INTS + dc._NULL_INTS) | {
+        "enumeration",
+        "reason",
+        "at",
+        "cutoff",
+        "oldest_created_at",
+        "at_least",
+    }
     assert set(v["complete"]) == names and v["out_of_scope"] == dc.SCOPE_OUT
-    newer = json.dumps(good_row(enumeration="incomplete", reason="time_limit", at=(NOW + timedelta(days=1)).isoformat()))
+    newer = json.dumps(
+        good_row(
+            enumeration="incomplete", reason="time_limit", at=(NOW + timedelta(days=1)).isoformat()
+        )
+    )
     v = dc.census_view(extra, newer, NOW + timedelta(days=2))
     assert v["complete"]["at_least"] is False and v["last_attempt"]["at_least"] is True
     assert v["age_days"] == 2
@@ -281,7 +312,10 @@ H = timedelta(hours=1)
         ({"mode": ("off", NOW)}, False),
         ({"done": ("ok", NOW - 3 * 24 * H)}, False),
         ({"done": ("ok", NOW - 8 * 24 * H)}, True),
-        ({"done": ("ok", NOW - 8 * 24 * H), "att": ({"state": "done", "n": 1}, NOW - 23 * H)}, False),
+        (
+            {"done": ("ok", NOW - 8 * 24 * H), "att": ({"state": "done", "n": 1}, NOW - 23 * H)},
+            False,
+        ),
         ({"att": ({"state": "done", "n": 1}, NOW - 25 * H)}, True),
         ({"att": ({"state": "running", "n": 1}, NOW - 30 * H / 60)}, False),
         ({"att": ({"state": "running", "n": 1}, NOW - 2 * H)}, True),
@@ -318,11 +352,23 @@ class Conn:
         self.writes: list[tuple[str, str]] = []
         self.terminated = False
         self.lock = True
+        self.fail_on: str | None = None  # a statement text that raises
+        self.dead_after_fail = False  # and then the link is gone
+        self.failed = False
+        self.stamps: list[Any] = []
+
+    def _check(self) -> None:
+        if self.failed and self.dead_after_fail:
+            raise ConnectionResetError
 
     async def fetchval(self, sql: str, *args: Any) -> Any:
+        self._check()
         return self.lock if "pg_try_advisory_lock" in sql else (NOW if "NOW()" in sql else 1)
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+        if self.fail_on and self.fail_on in sql:
+            self.failed = True
+            raise RuntimeError("boom")
         if "FROM system_settings" in sql:
             return [{"key": k, "value": v, "updated_at": t} for k, (v, t) in self.settings.items()]
         if "EXISTS" in sql:
@@ -340,7 +386,9 @@ class Conn:
         return {"now": NOW, "value": None}
 
     async def execute(self, sql: str, key: str, value: str, *rest: Any) -> None:
+        self._check()
         self.writes.append((key, value))
+        self.stamps.append(rest[0] if rest else None)
 
     def transaction(self) -> Any:
         class T:
@@ -359,15 +407,40 @@ class Blocking:
     def __init__(self) -> None:
         self.release, self.entered = threading.Event(), threading.Event()
         self.feed = Feed({fid("folder", 1): [item(1, fid("folder", 1))]})
+        self.closed = 0
 
     def files(self) -> Any:
         self.entered.set()
         self.release.wait()
         return self.feed
 
+    def close(self) -> None:
+        self.closed += 1
+
+
+async def until(cond: Any, *tasks: Any, bound: int = 3000) -> None:
+    """Wait for a condition, but never for ever: also give up when a task has ended."""
+    for _ in range(bound):
+        if cond():
+            return
+        if any(t.done() for t in tasks):
+            break
+        await asyncio.sleep(0.01)
+    raise AssertionError("the awaited moment did not come")
+
+
+async def finish(*tasks: Any) -> None:
+    for t in tasks:
+        if not t.done():
+            t.cancel()
+        with contextlib.suppress(BaseException):
+            await t
+
 
 def census_with(conn: Conn, service: Any, **kw: Any) -> dc.Census:
-    return dc.Census("x", connect=_connector(conn), make_service=lambda: service, ping_seconds=0.01, **kw)
+    return dc.Census(
+        "x", connect=_connector(conn), make_service=lambda: service, ping_seconds=0.01, **kw
+    )
 
 
 def _connector(conn: Conn):
@@ -382,7 +455,12 @@ async def test_a_finished_census_saves_both_rows_and_an_incomplete_one_only_the_
     conn = Conn()
     svc = Feed({fid("folder", 1): [item(1, fid("folder", 1))]})
     assert await census_with(conn, svc).measure() == "saved"
-    assert [k for k, _ in conn.writes] == [dc.ATTEMPT_KEY, dc.LAST_KEY, dc.CENSUS_KEY, dc.ATTEMPT_KEY]
+    assert [k for k, _ in conn.writes] == [
+        dc.ATTEMPT_KEY,
+        dc.LAST_KEY,
+        dc.CENSUS_KEY,
+        dc.ATTEMPT_KEY,
+    ]
     assert conn.terminated  # always dropped at the end
     conn2, bad = Conn(), Feed({})
     bad.fail = lambda ids, token: (_ for _ in ()).throw(http_error(404))
@@ -396,13 +474,15 @@ async def test_cancel_during_the_walk_drops_the_connection_and_stops_the_thread(
     conn, svc = Conn(), Blocking()
     census = census_with(conn, svc)
     task = asyncio.create_task(census.measure())
-    while not svc.entered.is_set():
-        await asyncio.sleep(0)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert conn.terminated and census.stop.is_set()  # the lock goes with the socket
-    svc.release.set()
+    try:
+        await until(svc.entered.is_set, task)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert conn.terminated and census.stop.is_set()  # the lock goes with the socket
+    finally:
+        svc.release.set()
+        await finish(task)
     await asyncio.wrap_future(census.future)
 
 
@@ -411,22 +491,30 @@ async def test_a_hung_thread_is_abandoned_no_second_census_and_no_late_write():
     conn, svc = Conn(), Blocking()
     ticks = iter(range(0, 10**7, dc.ASYNC_SECONDS))
     census = census_with(conn, svc, clock=lambda: next(ticks))
-    assert await census.measure() == "abandoned"
-    assert census.walking and census.stop.is_set() and conn.terminated
-    submitted = census.future
+    task = asyncio.create_task(census.measure())
     stop_event = asyncio.Event()
-    loop = asyncio.create_task(
-        bl.run_backlog_loop("x", stop_event, measurer=census, first_delay_seconds=0, look_every_seconds=0.001)
-    )
-    for _ in range(20):
-        await asyncio.sleep(0)
-    assert census.future is submitted  # walking: the loop looked again and did not start another
-    stop_event.set()
-    await loop
-    before = list(conn.writes)
-    svc.release.set()
+    loop = None
+    try:
+        await until(task.done)  # a measure that waits for the thread would never end
+        assert task.result() == "abandoned"
+        assert census.walking and census.stop.is_set() and conn.terminated
+        submitted = census.future
+        loop = asyncio.create_task(
+            bl.run_backlog_loop(
+                "x", stop_event, measurer=census, first_delay_seconds=0, look_every_seconds=0.001
+            )
+        )
+        for _ in range(20):
+            await asyncio.sleep(0)
+        assert census.future is submitted  # walking: the loop looked and started no other
+        before = list(conn.writes)
+    finally:
+        svc.release.set()
+        stop_event.set()
+        await finish(task, *([loop] if loop else []))
     await asyncio.wrap_future(submitted)
-    assert conn.writes == before and [k for k, _ in before] == [dc.ATTEMPT_KEY]
+    assert conn.writes == before and [k for k, _ in before] == [dc.ATTEMPT_KEY]  # no late write
+    assert svc.closed == 1
 
 
 @pytest.mark.asyncio
@@ -434,8 +522,6 @@ async def test_the_census_hanging_does_not_stop_the_backlog_measure():
     svc = Blocking()
     census = census_with(Conn(), svc)
     task = asyncio.create_task(census.measure())
-    while not svc.entered.is_set():
-        await asyncio.sleep(0)
 
     class BConn(Conn):
         async def fetchval(self, sql: str, *a: Any) -> Any:
@@ -443,11 +529,14 @@ async def test_the_census_hanging_does_not_stop_the_backlog_measure():
                 return True
             return False if "make_interval" in sql else NOW
 
-    measure = bl.BacklogMeasure("x", connect=_connector(BConn()))
-    assert measure.executor is not census.executor
-    assert await measure.measure() == "not_due"  # it ran to its end while the census hangs
-    svc.release.set()
-    await task
+    try:
+        await until(svc.entered.is_set, task)
+        measure = bl.BacklogMeasure("x", connect=_connector(BConn()))
+        assert measure.executor is not census.executor
+        assert await measure.measure() == "not_due"  # it ran to its end while the census hangs
+    finally:
+        svc.release.set()
+        await finish(task)
 
 
 @pytest.mark.asyncio
@@ -467,6 +556,7 @@ def test_the_service_has_a_timeout_and_no_folder_probe(monkeypatch):
 
         def __init__(self, **kw: Any) -> None:
             seen["client"] = kw
+            self.service = type("S", (), {"close": lambda _s: seen.__setitem__("closed", 1)})()
 
     class Http:
         def __init__(self, **kw: Any) -> None:
@@ -479,11 +569,16 @@ def test_the_service_has_a_timeout_and_no_folder_probe(monkeypatch):
 
     monkeypatch.setattr(sads, "ServiceAccountDriveService", Client)
     monkeypatch.setattr(httplib2, "Http", Http)
-    monkeypatch.setattr(google_auth_httplib2, "AuthorizedHttp", lambda c, http: ("authorized", http))
+    monkeypatch.setattr(
+        google_auth_httplib2, "AuthorizedHttp", lambda c, http: ("authorized", http)
+    )
     monkeypatch.setattr(disc, "build", lambda *a, **k: seen.setdefault("build", k) or "svc")
     dc._default_service()
-    assert seen["client"] == {"validate_folders": False} and seen["http"] == {"timeout": dc.REQUEST_TIMEOUT}
+    assert seen["client"] == {"validate_folders": False} and seen["http"] == {
+        "timeout": dc.REQUEST_TIMEOUT
+    }
     assert seen["build"]["http"][0] == "authorized"
+    assert seen["closed"] == 1  # the client built only for its credentials is closed
 
 
 def test_the_google_client_logs_of_the_census_thread_leak_nothing(caplog):
@@ -528,10 +623,95 @@ async def test_company_folders_are_known_references_but_never_read():
     class WithCompany(Conn):
         async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
             if "FROM companies" in sql:
-                return [{"google_drive_folder_id": fid("comp", 1), "tax_dept_folder_id": fid("comp", 2)}]
+                return [
+                    {"google_drive_folder_id": fid("comp", 1), "tax_dept_folder_id": fid("comp", 2)}
+                ]
             return await super().fetch(sql, *args)
 
     plan = await dc.load_plan(WithCompany())
     assert {fid("comp", 1), fid("comp", 2)} <= plan["known"]
     assert not {fid("comp", 1), fid("comp", 2)} & set(plan["order"])
     assert "company_folders" in dc.SCOPE_OUT
+
+
+async def _failed_attempt(conn: Conn, census: dc.Census) -> list[tuple[str, str]]:
+    with pytest.raises(Exception):  # noqa: B017 - the ordinary failure is re-raised
+        await census.measure()
+    return conn.writes
+
+
+def _due_after(writes: list[tuple[str, str]], later: timedelta) -> bool:
+    rows = {dc.ATTEMPT_KEY: (writes[-1][1], NOW)}
+    return dc.census_due(rows, NOW + later)
+
+
+@pytest.mark.asyncio
+async def test_a_failing_plan_closes_the_attempt_and_waits_a_day():
+    conn = Conn()
+    conn.fail_on = "FROM clients"
+    writes = await _failed_attempt(conn, census_with(conn, Feed({})))
+    assert [json.loads(v)["state"] for k, v in writes] == ["running", "done"]
+    assert not _due_after(writes, timedelta(minutes=70)) and not _due_after(writes, 23 * H)
+    assert _due_after(writes, 25 * H)
+
+
+@pytest.mark.asyncio
+async def test_a_failing_client_factory_closes_the_attempt_and_waits_a_day():
+    conn = Conn()
+
+    def boom() -> Any:
+        raise RuntimeError("no client")
+
+    census = dc.Census("x", connect=_connector(conn), make_service=boom, ping_seconds=0.01)
+    writes = await _failed_attempt(conn, census)
+    assert [json.loads(v)["state"] for k, v in writes] == ["running", "done"]
+    assert dc.LAST_KEY not in [k for k, _ in writes]
+    assert not _due_after(writes, timedelta(minutes=70)) and _due_after(writes, 25 * H)
+
+
+@pytest.mark.asyncio
+async def test_a_lost_connection_leaves_the_attempt_running_for_the_restart_rule():
+    conn = Conn()
+    conn.fail_on, conn.dead_after_fail = "FROM clients", True
+    writes = await _failed_attempt(conn, census_with(conn, Feed({})))
+    assert [json.loads(v)["state"] for k, v in writes] == ["running"]  # a real cut
+    assert _due_after(writes, timedelta(minutes=70)) and conn.terminated
+
+
+@pytest.mark.asyncio
+async def test_the_drive_client_is_closed_on_success_error_and_stop_and_not_kept():
+    conn, svc = Conn(), Feed({fid("folder", 1): [item(1, fid("folder", 1))]})
+    census = census_with(conn, svc)
+    assert await census.measure() == "saved" and svc.closed == 1
+    assert census.future.result()["walker"].service is None  # the kept result holds no client
+    bad = Feed({})
+    with pytest.raises(KeyError):  # a broken plan: the walk itself raises
+        census_with(Conn(), bad)._thread({}, threading.Event())
+    assert bad.closed == 1
+    stopped, flag = Feed({}), threading.Event()
+    flag.set()
+    out = census_with(Conn(), stopped)._thread(plan_for(folders(3)), flag)
+    assert out["reason"] == "aborted" and stopped.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_a_folder_that_is_a_clients_and_a_companys_is_known_but_not_read():
+    class Overlap(Conn):
+        async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+            if "FROM companies" in sql:  # the client's root is also a company folder
+                return [
+                    {"google_drive_folder_id": fid("root", 1), "tax_dept_folder_id": fid("comp", 2)}
+                ]
+            return await super().fetch(sql, *args)
+
+    plan = await dc.load_plan(Overlap())
+    assert fid("root", 1) not in plan["scope"] and fid("root", 1) not in plan["order"]
+    assert fid("root", 1) in plan["known"] and plan["company"] == 2
+    assert plan["not_live"] == 0  # the two counts are never mixed
+    feed = Feed(
+        {fid("root", 1): [item(9, fid("root", 1))], fid("folder", 1): [item(1, fid("folder", 1))]}
+    )
+    r = dc.summarize(walk(feed, plan), plan, set(), None, NOW)
+    assert r["files_observed"] == 1 and r["folders_of_companies"] == 2
+    asked = {i for c in feed.calls for i in re.findall(r"'([^']+)' in parents", c["q"])}
+    assert fid("root", 1) not in asked

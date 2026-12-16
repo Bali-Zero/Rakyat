@@ -11,6 +11,7 @@ import json
 import os
 import threading
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -94,6 +95,9 @@ def drive(files: dict[str, list[dict[str, Any]]]) -> Any:
             self.release.set()
             self.entered = threading.Event()
 
+        def close(self) -> None:
+            pass
+
         def files(self) -> Any:
             self.entered.set()
             self.release.wait()
@@ -139,17 +143,28 @@ async def test_in_the_crm_means_any_row_of_any_status(env: Env):
     assert row["enumeration"] == "complete" and row["folders_read"] == 2
 
 
+async def until(cond: Any, *tasks: Any, bound: int = 3000) -> None:
+    for _ in range(bound):
+        if cond():
+            return
+        if any(t.done() for t in tasks):
+            break
+        await asyncio.sleep(0.01)
+    raise AssertionError("the awaited moment did not come")
+
+
 async def test_a_second_census_at_the_same_moment_does_not_walk(env: Env):
     svc = drive({SUB: [f(1)]})
     svc.release.clear()
     first = dc.Census("x", connect=env.connect, make_service=lambda: svc, ping_seconds=0.01)
     task = asyncio.create_task(first.measure())
-    while not svc.entered.is_set():
-        await asyncio.sleep(0)
-    second = dc.Census("x", connect=env.connect, make_service=lambda: drive({}))
-    assert await second.measure() == "locked"
-    svc.release.set()
-    assert await task == "saved"
+    try:
+        await until(svc.entered.is_set, task)
+        second = dc.Census("x", connect=env.connect, make_service=lambda: drive({}))
+        assert await second.measure() == "locked"
+    finally:
+        svc.release.set()
+    assert await asyncio.wait_for(task, 60) == "saved"
 
 
 async def test_a_connection_killed_during_the_walk_saves_nothing_and_frees_the_lock(env: Env):
@@ -157,11 +172,31 @@ async def test_a_connection_killed_during_the_walk_saves_nothing_and_frees_the_l
     svc.release.clear()
     census = dc.Census("x", connect=env.connect, make_service=lambda: svc, ping_seconds=0.01)
     task = asyncio.create_task(census.measure())
-    while not svc.entered.is_set():
-        await asyncio.sleep(0)
-    await env.admin.execute("SELECT pg_terminate_backend($1)", env.pids[-1])
-    with pytest.raises(Exception):  # noqa: B017 - the ping meets the dead link
-        await task
-    svc.release.set()
-    keys = {r["key"] for r in await env.admin.fetch("SELECT key FROM system_settings")}
-    assert keys == {dc.ATTEMPT_KEY} and await env.lock_free()
+    try:
+        await until(svc.entered.is_set, task)
+        await env.admin.execute("SELECT pg_terminate_backend($1)", env.pids[-1])
+        with pytest.raises(Exception):  # noqa: B017 - the ping meets the dead link
+            await asyncio.wait_for(task, 60)
+    finally:
+        svc.release.set()
+    rows = await env.admin.fetch("SELECT key, value FROM system_settings")
+    assert {r["key"] for r in rows} == {dc.ATTEMPT_KEY}
+    assert json.loads(rows[0]["value"])["state"] == "running"  # a real cut stays running
+    assert await env.lock_free()
+
+
+async def test_an_ordinary_failure_closes_the_attempt_in_the_database(env: Env):
+    def boom() -> Any:
+        raise RuntimeError("no client")
+
+    census = dc.Census("x", connect=env.connect, make_service=boom, ping_seconds=0.01)
+    with pytest.raises(RuntimeError):
+        await asyncio.wait_for(census.measure(), 60)
+    row = await env.admin.fetchrow(
+        "SELECT value, updated_at, NOW() AS now FROM system_settings WHERE key = $1", dc.ATTEMPT_KEY
+    )
+    assert json.loads(row["value"])["state"] == "done"
+    rows = {dc.ATTEMPT_KEY: (row["value"], row["updated_at"])}
+    assert not dc.census_due(rows, row["now"] + timedelta(minutes=70))  # not the restart rule
+    assert dc.census_due(rows, row["now"] + timedelta(hours=25))
+    assert await env.lock_free()
