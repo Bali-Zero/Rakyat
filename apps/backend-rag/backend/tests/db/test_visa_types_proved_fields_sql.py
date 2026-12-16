@@ -21,12 +21,12 @@ PATH = (
 )
 MARKER = "\n-- === ROLLBACK ===\n"
 DATA_COLS = {"name", "benefits", "allowed_activities", "restrictions", "requirements"}
-EXPECTED_ROWS = 22
+EXPECTED_ROWS = 24
 EXPECTED_FIELDS = {
     "benefits": 11,
     "name": 1,
-    "allowed_activities": 1,
-    "restrictions": 1,
+    "allowed_activities": 2,
+    "restrictions": 2,
     "requirements": 12,
 }
 
@@ -104,7 +104,7 @@ def test_number_is_489_and_there_is_one_rollback_section():
     assert TEXT.count("-- === ROLLBACK ===") == 1
 
 
-def test_exactly_22_rows_and_26_fields_by_column():
+def test_exactly_24_rows_and_28_fields_by_column():
     assert len(FORWARD) == EXPECTED_ROWS == len(ROLLBACK)
     assert FORWARD_TEXT.count("UPDATE visa_types") == EXPECTED_ROWS
     counts = dict.fromkeys(EXPECTED_FIELDS, 0)
@@ -112,13 +112,13 @@ def test_exactly_22_rows_and_26_fields_by_column():
         for col in _data(entry):
             counts[col] += 1
     assert counts == EXPECTED_FIELDS
-    assert sum(counts.values()) == 26
+    assert sum(counts.values()) == 28
     head = TEXT.split("SET lock_timeout")[0]
-    assert "22 rows" in head and "26 fields" in head
+    assert "24 rows" in head and "28 fields" in head
 
 
 def test_the_rows_touched_are_exactly_the_decided_ones():
-    assert set(FORWARD) == BENEFIT_ROWS | {"C11", "C7C"} | set(LIST_LENGTHS)
+    assert set(FORWARD) == BENEFIT_ROWS | {"C11", "C7C", "C7", "C22A"} | set(LIST_LENGTHS)
     # Left alone on purpose: saved page without a body, and rows with a placeholder and no page.
     for code in ("E32E", "E32F", "E31A", "E31F", "E31G", "E31J", "E33", "E33A"):
         assert code not in FORWARD, code
@@ -158,8 +158,8 @@ def test_a_changed_or_missing_row_is_skipped_with_a_notice_and_nothing_raises():
     for section in (FORWARD, ROLLBACK):
         for code, entry in section.items():
             assert f"row {code} " in entry["raise"] and "skipped" in entry["raise"], code
-    assert "489 forward: % of 22 rows changed" in FORWARD_TEXT
-    assert "489 rollback: % of 22 rows changed" in ROLLBACK_TEXT
+    assert "489 forward: % of 24 rows changed" in FORWARD_TEXT
+    assert "489 rollback: % of 24 rows changed" in ROLLBACK_TEXT
     assert "SET lock_timeout = '5s';" in TEXT
 
 
@@ -216,6 +216,25 @@ def test_c11_exhibitor_and_the_sentence_of_the_page():
         "wages" in new[1]
         and "; must not sell goods or services, except as needed for the exhibition joined"
         in new[1]
+    )
+
+
+def test_c7_may_be_paid_for_the_activity_but_not_employed():
+    f = FORWARD["C7"]
+    old, new = f["guard"]["restrictions"], f["set"]["restrictions"]
+    assert old == ["Event-based permit", "Cannot receive Indonesian salary"]
+    assert new[0] == old[0] and len(new) == 2
+    assert new[1].startswith("May receive payment or facilities for the activity")
+    assert "must not work in an employment relationship" in new[1]
+
+
+def test_c22a_states_the_stay_of_the_page_and_keeps_its_activities():
+    f = FORWARD["C22A"]
+    old, new = f["guard"]["allowed_activities"], f["set"]["allowed_activities"]
+    assert old[-1] == "Valid 60 days, extendable to 180 days"
+    assert new[:-1] == old[:-1] and len(new) == 5
+    assert new[-1] == (
+        "First stay of up to 180 days from arrival; extendable by 180 days each time, up to 12 months in total"
     )
 
 
@@ -278,6 +297,8 @@ def test_no_processing_time_or_stay_wording_is_written():
 # Fingerprints of the values as they were reviewed next to their sources on 2026-12-16. One changed word anywhere turns this
 # red: the new value must then be read again next to its source before the pin moves.
 REVIEWED = {
+    ("C22A", "allowed_activities"): 230043473170647,
+    ("C7", "restrictions"): 110578040753292,
     ("C11", "allowed_activities"): 194443756915762,
     ("C11", "restrictions"): 269775769510494,
     ("C7C", "requirements"): 194637578332058,

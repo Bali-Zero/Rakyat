@@ -1,10 +1,11 @@
 -- visa_types: correct the fields that are PROVED wrong against the official visa page or the law (lane fix-visa, owner question 19).
 --
--- WHAT: 26 fields on 22 rows of visa_types, in five columns only: benefits (11), name (1),
--- allowed_activities (1), restrictions (1), requirements (12). benefits, allowed_activities, restrictions and
+-- WHAT: 28 fields on 24 rows of visa_types, in five columns only: benefits (11), name (1),
+-- allowed_activities (2), restrictions (2), requirements (12). benefits, allowed_activities, restrictions and
 -- requirements are TEXT[] (name is VARCHAR); last_updated is touched on a changed row, as migration 488 does. Nothing in duration,
 -- extensions, stay, costs (cost_visa is the Bali Zero price, not the state fee), processing_*, process_steps, metadata, law_card,
--- card_sha256 or house_activities. Nothing about stay, extensions, prices, processing times or permission to work.
+-- card_sha256 or house_activities. Nothing about prices or processing times; stay and permission to
+-- work only where the General of the campaign decided it (the free-text line of C22A and the restriction of C7).
 --
 -- WHY:
 --  1. benefits: eleven rows promise "Path to KITAP" to a visa that is not on the closed list of the visas that pass to a permanent
@@ -14,7 +15,9 @@
 --     incentives, conventions and exhibitions. The stored "No business activities" becomes the sentence of the page.
 --  4. C7C: "Portfolio or proof of talent" is not asked by the page; the invitation of the organiser, or the visa request of the
 --     impresario with the contract, is.
---  5. requirements of eleven rows hold a generic placeholder ("Passport valid min 6 months", "Passport photo 4x6 red background",
+--  5. C7: "Cannot receive Indonesian salary" hides that the page allows a payment for the activity. C22A: "Valid 60 days, extendable to
+--     180 days" contradicts the page and the other columns of the same row.
+--  6. requirements of eleven rows hold a generic placeholder ("Passport valid min 6 months", "Passport photo 4x6 red background",
 --     "Return/onward ticket") although the official page has its own list: the list of the page replaces it, complete.
 --     Rows whose saved page has no body (E32E, E32F) and rows without a page are NOT touched.
 --
@@ -24,7 +27,7 @@
 -- rows still change: apply-all runs this file on a fresh database in CI and in every deploy, so it never raises. A second run
 -- changes 0 rows (the old values are gone); an empty visa_types table passes with 0 rows. The last NOTICE says how many rows changed.
 --
--- EXPECTED: 22 rows changed on the first run, 26 fields, 0 on the second. Every source sentence is in the comment above its UPDATE.
+-- EXPECTED: 24 rows changed on the first run, 28 fields, 0 on the second. Every source sentence is in the comment above its UPDATE.
 -- Undo: the section below the marker puts the exact stored values back, guarded on the new ones; a row that is missing or was edited
 -- since is skipped with a NOTICE in the same way.
 --
@@ -52,6 +55,34 @@ BEGIN
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '489 forward: row C11 (id 181 in production) skipped: it is missing or does not hold the expected old values';
+    END IF;
+    total := total + n;
+    -- C7 (id 202)
+    -- restrictions: official page of C7, "Orang Asing dengan izin tinggal dari visa ini diperkenankan menerima imbalan atau fasilitas atas atas
+    -- aktivitasnya. Namun dilarang bekerja dalam hubungan kerja dengan perorangan atau korporasi di Indonesia". It touches permission to work: decided
+    -- by the General of the campaign on 2026-12-16.
+    UPDATE visa_types SET
+        restrictions = ARRAY['Event-based permit', 'May receive payment or facilities for the activity, but must not work in an employment relationship with a person or company in Indonesia']::text[],
+        last_updated = now()
+    WHERE code = 'C7'
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Event-based permit', 'Cannot receive Indonesian salary']::text[];
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n = 0 THEN
+        RAISE NOTICE '489 forward: row C7 (id 202 in production) skipped: it is missing or does not hold the expected old values';
+    END IF;
+    total := total + n;
+    -- C22A (id 195)
+    -- allowed_activities, last element only: official page of C22A, "Anda dapat tinggal di Indonesia maksimal 180 hari, dihitung sejak tanggal
+    -- kedatangan" and "jangka waktu 180 Hari setiap kali perpanjangan [...] keseluruhan Izin Tinggal di Wilayah Indonesia tidak lebih dari 12 (dua belas)
+    -- bulan". The columns duration and total_stay of this row already say the same. It touches the stay: decided by the General on 2026-12-16.
+    UPDATE visa_types SET
+        allowed_activities = ARRAY['Academic internship at Indonesian universities', 'University exchange programs', 'Research internships under academic supervision', 'Educational activities per internship agreement', 'First stay of up to 180 days from arrival; extendable by 180 days each time, up to 12 months in total']::text[],
+        last_updated = now()
+    WHERE code = 'C22A'
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Academic internship at Indonesian universities', 'University exchange programs', 'Research internships under academic supervision', 'Educational activities per internship agreement', 'Valid 60 days, extendable to 180 days']::text[];
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n = 0 THEN
+        RAISE NOTICE '489 forward: row C22A (id 195 in production) skipped: it is missing or does not hold the expected old values';
     END IF;
     total := total + n;
     -- C7C (id 205)
@@ -328,7 +359,7 @@ BEGIN
         RAISE NOTICE '489 forward: row E35A (id 283 in production) skipped: it is missing or does not hold the expected old values';
     END IF;
     total := total + n;
-    RAISE NOTICE '489 forward: % of 22 rows changed', total;
+    RAISE NOTICE '489 forward: % of 24 rows changed', total;
 END
 $$;
 
@@ -350,6 +381,28 @@ BEGIN
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '489 rollback: row C11 (id 181 in production) skipped: it is missing or does not hold the expected new values';
+    END IF;
+    total := total + n;
+    -- C7 (id 202)
+    UPDATE visa_types SET
+        restrictions = ARRAY['Event-based permit', 'Cannot receive Indonesian salary']::text[],
+        last_updated = now()
+    WHERE code = 'C7'
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Event-based permit', 'May receive payment or facilities for the activity, but must not work in an employment relationship with a person or company in Indonesia']::text[];
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n = 0 THEN
+        RAISE NOTICE '489 rollback: row C7 (id 202 in production) skipped: it is missing or does not hold the expected new values';
+    END IF;
+    total := total + n;
+    -- C22A (id 195)
+    UPDATE visa_types SET
+        allowed_activities = ARRAY['Academic internship at Indonesian universities', 'University exchange programs', 'Research internships under academic supervision', 'Educational activities per internship agreement', 'Valid 60 days, extendable to 180 days']::text[],
+        last_updated = now()
+    WHERE code = 'C22A'
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Academic internship at Indonesian universities', 'University exchange programs', 'Research internships under academic supervision', 'Educational activities per internship agreement', 'First stay of up to 180 days from arrival; extendable by 180 days each time, up to 12 months in total']::text[];
+    GET DIAGNOSTICS n = ROW_COUNT;
+    IF n = 0 THEN
+        RAISE NOTICE '489 rollback: row C22A (id 195 in production) skipped: it is missing or does not hold the expected new values';
     END IF;
     total := total + n;
     -- C7C (id 205)
@@ -589,6 +642,6 @@ BEGIN
         RAISE NOTICE '489 rollback: row E35A (id 283 in production) skipped: it is missing or does not hold the expected new values';
     END IF;
     total := total + n;
-    RAISE NOTICE '489 rollback: % of 22 rows changed', total;
+    RAISE NOTICE '489 rollback: % of 24 rows changed', total;
 END
 $$;

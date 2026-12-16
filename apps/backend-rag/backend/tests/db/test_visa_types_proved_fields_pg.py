@@ -1,6 +1,6 @@
 """Migration 489 on a real Postgres: apply, second apply, a row changed by someone else, a missing row, rollback.
 
-Everything runs inside ``db_tx``, which rolls back. The 22 rows are put into their stored state (the guarded old
+Everything runs inside ``db_tx``, which rolls back. The 24 rows are put into their stored state (the guarded old
 values) first, so the test does not depend on what the database held. Columns the migration does not write carry
 marker values and must come out untouched. No client data is involved.
 """
@@ -83,7 +83,7 @@ async def test_apply_changes_22_rows_second_apply_changes_none_rollback_restores
     conn, notices = seeded
     before = await _state(conn)
     await conn.execute(FORWARD_TEXT)
-    assert any("489 forward: 22 of 22 rows changed" in n for n in notices)
+    assert any("489 forward: 24 of 24 rows changed" in n for n in notices)
     assert _skipped(notices) == []
     after = await _state(conn)
     for code, entry in FORWARD.items():
@@ -95,12 +95,12 @@ async def test_apply_changes_22_rows_second_apply_changes_none_rollback_restores
             assert after[code][col] == before[code][col], (code, col)
     notices.clear()
     await conn.execute(FORWARD_TEXT)
-    assert any("489 forward: 0 of 22 rows changed" in n for n in notices)
+    assert any("489 forward: 0 of 24 rows changed" in n for n in notices)
     assert _skipped(notices) == CODES
     assert await _state(conn) == after
     notices.clear()
     await conn.execute(ROLLBACK_TEXT)
-    assert any("489 rollback: 22 of 22 rows changed" in n for n in notices)
+    assert any("489 rollback: 24 of 24 rows changed" in n for n in notices)
     assert await _state(conn) == before
 
 
@@ -111,7 +111,7 @@ async def test_a_row_edited_by_somebody_else_is_left_alone_and_the_other_21_chan
         "UPDATE visa_types SET benefits = ARRAY['changed by hand']::text[] WHERE code = 'E26'"
     )
     await conn.execute(FORWARD_TEXT)
-    assert any("489 forward: 21 of 22 rows changed" in n for n in notices)
+    assert any("489 forward: 23 of 24 rows changed" in n for n in notices)
     assert _skipped(notices) == ["E26"]
     assert (await _row(conn, "E26"))["benefits"] == ["changed by hand"]
     assert (await _row(conn, "E31B"))["requirements"] == FORWARD["E31B"]["set"]["requirements"]
@@ -122,7 +122,7 @@ async def test_a_missing_row_is_skipped(seeded):
     conn, notices = seeded
     await conn.execute("DELETE FROM visa_types WHERE code = 'C7C'")
     await conn.execute(FORWARD_TEXT)
-    assert any("489 forward: 21 of 22 rows changed" in n for n in notices)
+    assert any("489 forward: 23 of 24 rows changed" in n for n in notices)
     assert _skipped(notices) == ["C7C"]
     assert (await _row(conn, "C11"))["restrictions"] == FORWARD["C11"]["set"]["restrictions"]
 
@@ -133,8 +133,8 @@ async def test_an_empty_visa_types_table_passes(seeded):
     await conn.execute("DELETE FROM visa_types")
     await conn.execute(FORWARD_TEXT)
     await conn.execute(ROLLBACK_TEXT)
-    assert any("489 forward: 0 of 22 rows changed" in n for n in notices)
-    assert any("489 rollback: 0 of 22 rows changed" in n for n in notices)
+    assert any("489 forward: 0 of 24 rows changed" in n for n in notices)
+    assert any("489 rollback: 0 of 24 rows changed" in n for n in notices)
     assert await conn.fetchval("SELECT count(*) FROM visa_types") == 0
 
 
@@ -148,7 +148,7 @@ async def test_rollback_restores_the_changed_rows_and_leaves_an_edited_one(seede
     )
     notices.clear()
     await conn.execute(ROLLBACK_TEXT)
-    assert any("489 rollback: 21 of 22 rows changed" in n for n in notices)
+    assert any("489 rollback: 23 of 24 rows changed" in n for n in notices)
     assert _skipped(notices) == ["C11"]
     assert (await _row(conn, "C11"))["restrictions"] == ["later edit"]
     after = await _state(conn)
