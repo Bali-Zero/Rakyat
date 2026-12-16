@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 import time
 from typing import Any
@@ -25,8 +26,6 @@ from typing import Any
 from dotenv import load_dotenv
 
 load_dotenv(override=True)
-
-import os
 
 import openai
 from qdrant_client import QdrantClient
@@ -47,28 +46,13 @@ COLLECTION_NAME = "visa_oracle"
 BATCH_SIZE = 100
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMS = 1536  # FROZEN — never change
-ALIAS_SUFFIX_PREFIX = "\n\nAlternative names: "
-
-VISA_ALIAS_MAP: dict[str, list[str]] = {
-    "B1": ["B211A", "B211", "visit visa", "visa kunjungan", "wisata"],
-    "C6": ["social visa", "visa sosial", "social budaya", "B211A social"],
-    "C7": ["cultural visa", "visa budaya", "seni budaya", "B211A budaya"],
-    "C2": ["business visa", "visa bisnis", "B211 business"],
-    "C1": ["tourism visa", "visa wisata", "tourist visa", "VOA", "visa on arrival"],
-    "C18": ["work trial visa", "visa uji coba kerja"],
-    "E23": ["employee KITAS", "work permit", "KITAS kerja", "working KITAS"],
-    "E25B": ["director KITAS", "KITAS direktur", "direksi KITAS"],
-    "E28A": ["investor KITAS", "KITAS investor", "investor visa"],
-    "E28B": ["investor company setup", "KITAS investor pendirian"],
-    "E33": ["second home visa", "visa rumah kedua", "E33 second home"],
-    "E33E": ["retirement visa", "visa pensiun", "retirement KITAS"],
-    "E33F": ["retirement visa 55+", "visa lansia"],
-    "E33G": ["digital nomad KITAS", "remote worker visa", "E33G digital nomad"],
-    "D12": ["multiple entry visa", "visa kunjungan beberapa kali", "VKMK"],
-}
-
+# The map and the proof of every name live in visa_alias_map.py (one source for this script and for
+# scripts/fix_visa_oracle_alias_footers.py, which cures the points the old map wrote).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from visa_alias_map import ALIAS_SUFFIX_PREFIX, FOOTER_LABEL, VISA_ALIAS_MAP
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
+
 
 def _get_env(key: str) -> str:
     """Get required environment variable, raise if missing."""
@@ -104,8 +88,14 @@ def _build_alias_text(original_text: str, aliases: list[str]) -> str:
 
 
 def _is_already_enriched(payload: dict[str, Any]) -> bool:
-    """Check if point already has aliases field (idempotency guard)."""
-    return "aliases" in payload
+    """A point is enriched when it has the aliases field OR a footer line in its text.
+
+    Live points carry a footer and no ``aliases`` field; appending a second footer to them would
+    leave two. A wrong footer is cured by scripts/fix_visa_oracle_alias_footers.py, never here.
+    """
+    if "aliases" in payload:
+        return True
+    return any(line.startswith(FOOTER_LABEL) for line in _extract_text(payload).split("\n"))
 
 
 def _extract_code(payload: dict[str, Any]) -> str | None:
@@ -123,6 +113,7 @@ def _extract_text(payload: dict[str, Any]) -> str:
 
 
 # ── Main logic ───────────────────────────────────────────────────────────────
+
 
 def scroll_all_points(
     qdrant: QdrantClient,
@@ -143,7 +134,9 @@ def scroll_all_points(
         )
         all_points.extend(points)
         page += 1
-        logger.info("  Scrolled page %d: %d points (total so far: %d)", page, len(points), len(all_points))
+        logger.info(
+            "  Scrolled page %d: %d points (total so far: %d)", page, len(points), len(all_points)
+        )
 
         if not points or next_offset is None:
             break
@@ -324,7 +317,11 @@ def main() -> None:
     # Verify collection exists
     collections = {c.name for c in qdrant.get_collections().collections}
     if COLLECTION_NAME not in collections:
-        logger.error("Collection '%s' not found on Qdrant. Available: %s", COLLECTION_NAME, sorted(collections))
+        logger.error(
+            "Collection '%s' not found on Qdrant. Available: %s",
+            COLLECTION_NAME,
+            sorted(collections),
+        )
         sys.exit(1)
 
     info = qdrant.get_collection(COLLECTION_NAME)
