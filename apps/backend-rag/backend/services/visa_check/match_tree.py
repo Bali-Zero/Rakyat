@@ -46,10 +46,12 @@ def _get_voa_eligible_iso3() -> frozenset[str]:
 # Sourced from RulePack seq-33 (`hf.citizen`, `hf.calling-visa-nationality`,
 # `hf.a1.not-bvk-nationality`, `hf.b1.not-voa-nationality`) and
 # `garuda_flow.nationality_eligibility.VOA_ELIGIBLE_NATIONALITIES` (97 ISO-3).
+# The calling visa list is the seven countries of the decree since seq-39 (Guinea added).
 
 CALLING_VISA_ISO3: frozenset[str] = frozenset(
     {
         "AFG",  # Afghanistan (AF)
+        "GIN",  # Guinea (GN): decree M.HH-05.GR.01.06 Tahun 2023 (calling visa list, seven countries)
         "ISR",  # Israel (IL)
         "PRK",  # North Korea / DPRK (KP)
         "LBR",  # Liberia (LR)
@@ -60,6 +62,7 @@ CALLING_VISA_ISO3: frozenset[str] = frozenset(
 
 CALLING_VISA_LABELS: dict[str, str] = {
     "AFG": "Afghanistan (AFG)",
+    "GIN": "Guinea (GIN)",
     "ISR": "Israel (ISR)",
     "PRK": "North Korea (PRK)",
     "LBR": "Liberia (LBR)",
