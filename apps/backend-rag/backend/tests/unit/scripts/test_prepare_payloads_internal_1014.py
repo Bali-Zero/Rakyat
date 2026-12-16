@@ -17,10 +17,15 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import sys
 import unittest.mock
 from pathlib import Path
 from typing import Any
+
+import pytest
+
+from backend.services.rag.agentic.reasoning_utils import calculate_evidence_score
 
 BACKEND_RAG_ROOT = Path(__file__).resolve().parents[4]
 SCRIPT_PATH = BACKEND_RAG_ROOT / "scripts" / "prepare_payloads.py"
@@ -161,19 +166,58 @@ def test_innocence_real_catalog_keeps_all_public_rows() -> None:
     assert set(flattened_names).isdisjoint(internal_names)
 
 
+def _index_texts() -> list[tuple[dict[str, Any], str]]:
+    catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    return [
+        (
+            i,
+            prepare_mod.generate_semantic_text(
+                i["name"], i["category"], i["data"], i["contact_info"]
+            ),
+        )
+        for i in prepare_mod.flatten_services(catalog)
+    ]
+
+
 def test_the_index_shows_the_official_name_and_keeps_the_identity_of_a_renamed_row() -> None:
-    real_catalog = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
-    rows = {i["name"]: i for i in prepare_mod.flatten_services(real_catalog)}
+    texts = {row["name"]: (row, text) for row, text in _index_texts()}
     for months in ("12 Months", "6 Months or Less"):
         key, shown = f"Process IMTA & RPTKA Only ({months})", f"Process RPTKA Only ({months})"
-        row = rows[key]
-        text = prepare_mod.generate_semantic_text(
-            key, row["category"], row["data"], row["contact_info"]
-        )
-        assert text.startswith(f"# {shown}\n") and "IMTA" not in text
+        row, text = texts[key]
+        assert text.startswith(f"# {shown} (earlier name: {key})\n")
         assert prepare_mod.shown_name(key, row["data"]) == shown
     assert prepare_mod.shown_name("A row with no name", {"price": "1 IDR"}) == "A row with no name"
     # the id is made from the key, so a rename updates the point and adds no second one
     source = SCRIPT_PATH.read_text(encoding="utf-8")
     assert "point_id = generate_point_id(item_name, category)" in source
     assert '"name": shown_name(item_name, item_data),' in source
+
+
+def test_no_row_of_the_index_loses_a_word_of_its_key() -> None:
+    """A client asks by any word of the list; a word that is dropped makes the assistant refuse the question."""
+    rows = _index_texts()
+    assert len(rows) > 120
+    for row, text in rows:
+        title = text.split("\n", 1)[0].lower().replace("(", " ").replace(")", " ").split()
+        key = row["name"].lower().replace("(", " ").replace(")", " ").split()
+        assert set(key) <= set(title), row["name"]
+        assert text.startswith(f"# {row['data'].get('name') or row['name']}"), row["name"]
+
+
+@pytest.mark.parametrize(
+    ("word", "question", "found"),
+    [
+        ("IMTA", "IMTA", 2),
+        ("Tier 0-50", "how much is tier 0-50", 2),
+        ("ERP", "price of the ERP permit", 1),
+    ],
+)
+def test_a_question_by_a_word_of_the_key_is_answered_from_the_index(
+    word: str, question: str, found: int
+) -> None:
+    hits = [t for _row, t in _index_texts() if re.search(rf"\b{re.escape(word)}\b", t)]
+    assert len(hits) == found
+    for text in hits:
+        source = {"collection": "pricing", "text": text, "score": 1.0}
+        score = calculate_evidence_score(sources=[source], context_gathered=[text], query=question)
+        assert score >= 0.6, (question, text[:80])
