@@ -252,9 +252,8 @@ Le succès exige des attentes réalistes et une planification appropriée.
     const utilities = 36000000; // Utilities avg
     const marketing = 24000000; // OTA fees, marketing
     const insurance = 12000000;
-    const tax = annualGross * 0.10; // Rental income tax
 
-    const totalCosts = management + maintenance + utilities + marketing + insurance + tax;
+    const totalCosts = management + maintenance + utilities + marketing + insurance;
     const netIncome = annualGross - totalCosts;
     const grossYield = (annualGross / purchase) * 100;
     const netYield = (netIncome / purchase) * 100;
@@ -268,11 +267,10 @@ Le succès exige des attentes réalistes et une planification appropriée.
         { label: "Charges", amount: -utilities },
         { label: "Marketing/OTA", amount: -marketing },
         { label: "Assurance", amount: -insurance },
-        { label: "Taxe locative (10%)", amount: -tax },
-        { label: "Revenu annuel net", amount: netIncome }
+        { label: "Revenu annuel net (avant impôt sur le revenu)", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Rendement brut : ${grossYield.toFixed(1)}% | Rendement net : ${netYield.toFixed(1)}%`
+      note: `Rendement brut : ${grossYield.toFixed(1)}% | Rendement net : ${netYield.toFixed(1)}%. L'impôt sur le revenu n'est pas inclus : les nuitées sont imposées comme revenu d'activité, et non avec le 10% sur les locations (Règlement gouvernemental 34/2017, art. 2(3)).`
     };
 
 }}
