@@ -72,7 +72,42 @@ _GENERIC_DOCUMENT_TYPES = {
     "other",
     "document",
     "immigration_document",
+    "visa_kunjungan",
 }
+
+
+def declared_permit_kind(document_type: str | None) -> str | None:
+    """Match the typed buckets (including duration suffixes) recognized by the CRM permit reader."""
+    text = normalize_permit_title(document_type or "").strip()
+    prefix = re.match(
+        r"^((?:e|electronic) ?visa|(?:e ?)?(?:k?itas|k?itap|itk|imk|merp)|stay ?permit)(?=$| |[0-9])",
+        text,
+    )
+    token = (prefix[1] if prefix else text).replace(" ", "")
+    return {
+        "imk": "imk",
+        "merp": "imk",
+        "reentrypermit": "imk",
+        "itk": "itk",
+        "visitstaypermit": "itk",
+        "itas": "itas",
+        "kitas": "itas",
+        "eitas": "itas",
+        "ekitas": "itas",
+        "eitap": "itap",
+        "ekitap": "itap",
+        "eitk": "itk",
+        "eimk": "imk",
+        "emerp": "imk",
+        "limitedstaypermit": "itas",
+        "itap": "itap",
+        "kitap": "itap",
+        "permanentstaypermit": "itap",
+        "evisa": "evisa",
+        "electronicvisa": "evisa",
+        "telexvisa": "evisa",
+        "staypermit": "stay",
+    }.get(token)
 
 
 def _family_label(family: str) -> str:
@@ -188,6 +223,8 @@ _STAY_RE = re.compile(r"2[A-Z]\d{0,2}")
 
 def _parse_index_token(token: str) -> list[tuple[str, str | None]]:
     """All valid (code, stay) full-length parses of one uppercased token."""
+    if regional := re.fullmatch(r"(F[14])(2[A-Z][0-9]{0,2})?", token):
+        return [(regional[1], regional[2])]
     if not token or token[0] not in "ABCDE":
         return []
 
@@ -235,6 +272,20 @@ def _best_candidate(
     in_catalogue = [c for c in candidates if c[0] in catalogue]
     pool = in_catalogue or candidates
     return max(pool, key=lambda c: len(c[0]))
+
+
+def _join_index(token: str) -> str:
+    token = token.strip().upper()
+    return re.sub(r"^([A-E]\d{1,2}[A-Z]?|F[14]) (2[A-Z]\d{0,2})$", r"\1\2", token)
+
+
+def catalogue_index(token: str, catalogue: Mapping[str, str]) -> tuple[str, str | None] | None:
+    """Accept one complete printed code, possibly fused to its stay suffix."""
+    token = _join_index(token)
+    if not re.fullmatch(r"[A-F][A-Z0-9]{1,15}", token):
+        return None
+    matches = [pair for pair in _parse_index_token(token) if pair[0] in catalogue]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _extract_index(text: str, catalogue: Mapping[str, str]) -> tuple[str, str | None] | None:
@@ -310,7 +361,18 @@ def resolve_permit_label(
     # or an index from unrelated OCR text sitting on the same row — measured
     # prod bug: those documents' OCR text sometimes quotes the client's own
     # KITAS/visa index (e.g. the sponsor's permit number on an RPTKA form).
-    is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES
+    kind = str(raw_response.get("permit_kind") or "").lower()
+    # Only a bound CRM reading can refine a code-only or legacy upload bucket.
+    typed_upload = bool(
+        kind
+        and (
+            not dt_norm
+            or declared_permit_kind(dt_norm) is not None
+            or dt_norm in {"voa", "evoa", "e-voa"}
+            or re.match(r"^(?:stay[ _-]permit|[a-e][0-9]{1,2}[a-z]?|f[14])(?:$|[ _-])", dt_norm)
+        )
+    )
+    is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES or typed_upload
     dt_family = _classify(dt_probe)
     trust_ocr = is_generic or dt_family is not None
 
@@ -323,6 +385,20 @@ def resolve_permit_label(
         index = _extract_index(ocr_visa_type, cat) or _extract_index(dt_probe, cat)
     else:
         index = _extract_index(dt_probe, cat)
+
+    # A generic upload can contain a stay permit, an entry visa or a separate IMK.
+    # Preserve its printed family even when the visa_type is just a catalogue code.
+    if trust_ocr:
+        proven = _classify(kind)
+        if proven:
+            family = proven
+        printed = str(raw_response.get("visa_index") or "").strip().upper()
+        if printed:
+            index = (
+                catalogue_index(printed, cat)
+                if cat
+                else _best_candidate(_parse_index_token(_join_index(printed)), cat)
+            )
 
     if family is None and index is None:
         return None
