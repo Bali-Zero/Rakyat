@@ -104,6 +104,13 @@ class FakeRepo:
     async def mark_fired(self, sid, *, next_fire_at):
         next(r for r in self.rows if r["id"] == sid)["fire"] = next_fire_at
 
+    async def claim_fire(self, sid, *, expected_next_fire_at):
+        r = next(r for r in self.rows if r["id"] == sid)
+        if r["unsub"]:
+            return False
+        r["fire"] = None
+        return True
+
 
 @pytest.fixture
 def env(monkeypatch):
