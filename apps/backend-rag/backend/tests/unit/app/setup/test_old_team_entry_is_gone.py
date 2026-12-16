@@ -1,0 +1,177 @@
+"""An old unused entry was removed; the main sign-in is unchanged."""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+import backend.app.routers.auth as auth_module
+from backend.app.auth.public_endpoints import find_entry, is_public_path
+from backend.app.dependencies import get_database_pool
+from backend.app.setup.route_walk import iter_leaf_routes
+from backend.app.setup.router_registration import include_heavy_routers, include_light_routers
+
+OLD_PATH = "/api/auth/team/login"
+MAIN_PATH = "/api/auth/login"
+SYNTHETIC_EMAIL = "synthetic.person@example.com"
+
+
+def _post_paths(app: FastAPI) -> list[str]:
+    return [
+        route.path
+        for route in iter_leaf_routes(app)
+        if "POST" in (getattr(route, "methods", None) or set())
+    ]
+
+
+@pytest.fixture(scope="module")
+def api_post_paths() -> list[str]:
+    app = FastAPI()
+    include_light_routers(app)
+    return _post_paths(app)
+
+
+@pytest.fixture(scope="module")
+def rag_post_paths() -> list[str]:
+    app = FastAPI()
+    include_heavy_routers(app)
+    return _post_paths(app)
+
+
+def test_old_team_entry_is_not_mounted_in_api_or_rag(
+    api_post_paths: list[str], rag_post_paths: list[str]
+) -> None:
+    assert OLD_PATH not in api_post_paths
+    assert OLD_PATH not in rag_post_paths
+
+
+def test_old_team_entry_is_not_public() -> None:
+    assert find_entry(OLD_PATH, method="POST") is None
+    assert not is_public_path(OLD_PATH, method="POST")
+
+
+def test_main_login_is_registered_once_in_api_and_public(
+    api_post_paths: list[str], rag_post_paths: list[str]
+) -> None:
+    assert api_post_paths.count(MAIN_PATH) == 1
+    assert MAIN_PATH not in rag_post_paths
+    entry = find_entry(MAIN_PATH, method="POST")
+    assert entry is not None
+    assert entry.prefix == MAIN_PATH
+    assert is_public_path(MAIN_PATH, method="POST")
+
+
+def _user_row(**overrides: object) -> dict[str, object]:
+    return {
+        "id": 1,
+        "email": SYNTHETIC_EMAIL,
+        "name": "Synthetic User",
+        "password_hash": "hashed-pin",
+        "role": "admin",
+        "status": "active",
+        "metadata": None,
+        "language_preference": "en",
+        "active": True,
+        "avatar": None,
+        "linked_client_id": None,
+        "portal_access": False,
+        **overrides,
+    }
+
+
+@pytest.fixture
+def app(mock_db_pool) -> FastAPI:
+    pool, _conn = mock_db_pool
+    application = FastAPI()
+    application.include_router(auth_module.router)
+    application.dependency_overrides[get_database_pool] = lambda: pool
+    return application
+
+
+@pytest.fixture
+def client(app: FastAPI) -> TestClient:
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _fakes():
+    audit_service = MagicMock()
+    audit_service.pool = object()
+    audit_service.connect = AsyncMock()
+    audit_service.log_auth_event = AsyncMock()
+
+    detector = MagicMock()
+    detector.is_blocked = AsyncMock(return_value=False)
+    detector.clear_on_success = AsyncMock()
+    detector.record_failure = AsyncMock()
+
+    redis_manager = MagicMock()
+    redis_manager.get_async_client.return_value = AsyncMock()
+    return audit_service, detector, redis_manager
+
+
+def test_main_login_right_sign_in_sets_cookies_and_clears_attempts(
+    client: TestClient, mock_db_pool
+) -> None:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_user_row())
+    conn.execute = AsyncMock(return_value="UPDATE 1")
+    audit_service, detector, redis_manager = _fakes()
+
+    with (
+        patch(
+            "backend.services.monitoring.audit_service.get_audit_service",
+            return_value=audit_service,
+        ),
+        patch(
+            "backend.services.security.brute_force.BruteForceDetector",
+            return_value=detector,
+        ),
+        patch(
+            "backend.core.redis_manager.RedisManager.get_instance",
+            return_value=redis_manager,
+        ),
+        patch("backend.app.routers.auth.verify_password", return_value=True),
+    ):
+        response = client.post(MAIN_PATH, json={"email": SYNTHETIC_EMAIL, "pin": "123456"})
+
+    assert response.status_code == 200
+    assert response.json()["success"] is True
+    assert response.cookies.get("nz_access_token")
+    assert response.cookies.get("nz_csrf_token")
+    detector.clear_on_success.assert_awaited_once_with("testclient", SYNTHETIC_EMAIL)
+    detector.record_failure.assert_not_awaited()
+
+
+def test_main_login_wrong_sign_in_sets_no_cookies_and_records_attempt(
+    client: TestClient, mock_db_pool
+) -> None:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_user_row())
+    conn.execute = AsyncMock(return_value="UPDATE 1")
+    audit_service, detector, redis_manager = _fakes()
+
+    with (
+        patch(
+            "backend.services.monitoring.audit_service.get_audit_service",
+            return_value=audit_service,
+        ),
+        patch(
+            "backend.services.security.brute_force.BruteForceDetector",
+            return_value=detector,
+        ),
+        patch(
+            "backend.core.redis_manager.RedisManager.get_instance",
+            return_value=redis_manager,
+        ),
+        patch("backend.app.routers.auth.verify_password", return_value=False),
+    ):
+        response = client.post(MAIN_PATH, json={"email": SYNTHETIC_EMAIL, "pin": "000000"})
+
+    assert response.status_code == 401
+    assert not response.cookies.get("nz_access_token")
+    assert not response.cookies.get("nz_csrf_token")
+    detector.record_failure.assert_awaited_once_with("testclient", SYNTHETIC_EMAIL)
+    detector.clear_on_success.assert_not_awaited()
