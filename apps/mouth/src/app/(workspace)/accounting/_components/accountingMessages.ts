@@ -119,6 +119,8 @@ export const INVOICE_CHANGED_NOTICE =
   "Another payment or a correction changed this invoice after you opened it, so nothing was recorded. Look at the invoices again and decide.";
 
 const BY_CODE: Record<string, string> = {
+  start_changed:
+    "The case or its payment changed. Reload the page and check the case before starting it.",
   // Where nothing reads the invoices again (no page around the panel), only a reload does.
   invoice_changed:
     "Another payment or a correction changed this invoice after you opened the list. Reload the page to see the current balance and decide again.",
@@ -167,6 +169,14 @@ const BY_TEXT: Array<[RegExp, string]> = [
     "Shorten your search to eighty characters or fewer.",
   ],
   [INVOICE_CHANGED_TEXT, BY_CODE.invoice_changed],
+  [
+    /^the case or its payment changed\. reload the case\.$/i,
+    BY_CODE.start_changed,
+  ],
+  [
+    /^an identified accountant is required\.$/i,
+    "Sign in with your Accounting account to start this case.",
+  ],
   // undo / reopen
   [/this payment started the case on/i, BY_CODE.started_case],
   [/has a newer confirmation/i, BY_CODE.newer_entry_first],

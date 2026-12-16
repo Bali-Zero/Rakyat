@@ -40,6 +40,7 @@ from backend.services.accounting.reconcile_service import (
 from backend.services.crm.automation import (
     ProcessAutomationService,
     _fetch_practice_with_client,
+    _log_activity,
     hidden_from_client,
     team_address,
 )
@@ -835,6 +836,13 @@ Zantara — Bali Zero Team
                     data.get("old_status") == "sending_invoice"
                     and data.get("old_payment") == data.get("new_payment") == "paid"
                 ):
+                    await _log_activity(
+                        self._db_pool,
+                        practice_id,
+                        assigned_to,
+                        "process_started",
+                        "Process started - no start emails (payment was already recorded)",
+                    )
                     return
                 # Existing method already handles client + team emails for this milestone
                 # Its reads run here under the budget; the service only sends and logs.
