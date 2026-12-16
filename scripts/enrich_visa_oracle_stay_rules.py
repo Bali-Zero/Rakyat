@@ -83,6 +83,8 @@ class StayRule:
     validated_by: str | None = None
     # Words that follow the total in the "Max total stay" line when the total holds only for a first stay under 5 years
     max_total_condition: str | None = None
+    # The immigration guarantee (Jaminan Keimigrasian): its amount is read only here, beside what confirms or disputes it
+    guarantee: str | None = None
 
 
 # --- General rule shortcut (Permen 11/2024 Pasal 95(3) — 60+60×2=180) ---
@@ -141,6 +143,14 @@ _KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 1
 # cannot convert before the commitment is fulfilled. The pages of E32A, E32B and E32D ask one within 90 days;
 # for E31B, E31E, E31H and E31J the relative's immigration guarantee can stand in for a sponsor
 # (Pasal 44, 47, 50 and 50A (1)(b)), and Pasal 196(5)(a) checks the commitments of family reunification.
+# E32A, E32B, E32D: the page asks less than Permenkumham 22/2023, whose Pasal 54, 53 and 55, 52 let the Director General
+# change the amount; that act was not found. Ruled 2026-12-16: both sources, and nobody moves money before a check.
+_GUARANTEE = (
+    "at least {page}, official page read 2026-12-16. Permenkumham 22/2023 {pasal} set {law}; the act that changed it was "
+    "not found. Confirm the amount with us before moving money"
+)
+# These three visas always carry a guarantee, so the condition of Pasal 178 needs no "if".
+_KITAP_GUARANTEE = "; the guarantee must be fulfilled first (Pasal 178)"
 _KITAP_COMMITMENT = "; if the KITAS was given on a commitment (investment or immigration guarantee), that commitment must be fulfilled first (Pasal 178)"
 
 # Family and one or two year repatriation stays. The official pages say the stay "dapat diperpanjang" and give no
@@ -585,8 +595,9 @@ RULES: dict[str, StayRule] = {
         initial_days=1825, extension_days=None, max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Commitment of at least USD 25,000 (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(page="USD 25,000", pasal="Pasal 54", law="USD 35,000"),
+        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Guarantee (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
     ),
     "E32B": StayRule(
         code="E32B", visa_family="kitas",
@@ -595,9 +606,12 @@ RULES: dict[str, StayRule] = {
         max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(
+            page="USD 30,000 (5 years) or USD 60,000 (10 years)", pasal="Pasal 53 and 55", law="USD 50,000 and 100,000"
+        ),
         initial_stay_text="5 years or 10 years from the date of entry, as you choose",
-        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Commitment of at least USD 30,000 (5 years) or USD 60,000 (10 years) in government bonds, listed shares, mutual funds or a state-bank deposit, met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (official page E32B).",
+        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Guarantee met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest.",
     ),
     "E32C": StayRule(
         code="E32C", visa_family="kitas",
@@ -614,8 +628,9 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=None, max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
         max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)" + _BASIS_113_1,
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Commitment of at least USD 10,000, fulfilled within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(page="USD 10,000", pasal="Pasal 52", law="USD 15,000"),
+        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Guarantee met within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
     "E33": StayRule(
@@ -760,6 +775,9 @@ def build_stay_section(rule: StayRule) -> str:
         if rule.max_total_condition:
             total += f", {rule.max_total_condition}"
         lines.append(total)
+
+    if rule.guarantee:
+        lines.append(f"- **Immigration guarantee**: {rule.guarantee}")
 
     # KITAP path
     if fam == "kitas":

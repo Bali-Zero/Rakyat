@@ -10,6 +10,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import shlex
 import stat
 import sys
 from pathlib import Path
@@ -394,7 +395,8 @@ def test_a_refusal_during_the_verify_prints_the_restore_command_and_exits_non_ze
     bk = tmp_path / "bk.json"
     code, out, err = _run(fx, fake, ["--backup", str(bk), "--apply"], capsys)
     assert code == 4 and "Traceback" not in err
-    assert f"Restore with: python3 scripts/fix_visa_oracle_stay_points.py --restore {bk} --apply" in err
+    undo = shlex.join([sys.executable, "scripts/fix_visa_oracle_stay_points.py", "--restore", str(bk), "--apply"])
+    assert f"Restore with: {undo}\n" in err
 
 
 def test_restore_puts_the_saved_payloads_back_exactly(fx, capsys, tmp_path):
@@ -907,12 +909,47 @@ def test_it_says_where_the_two_values_come_from_and_refuses_two_places(fx, capsy
     err = capsys.readouterr().err
     assert "QDRANT_URL from the environment, QDRANT_API_KEY from the file" in err
     assert SECRET not in err and "left-in-a-shell" not in err
+    # the other direction: the key of a shell never goes to the address of the file
+    monkeypatch.delenv("QDRANT_URL")
+    monkeypatch.setenv("QDRANT_API_KEY", "left-in-a-shell")
+    assert fx.main([], client_factory=lambda u, k: pytest.fail("the key would leave")) == 2
+    err = capsys.readouterr().err
+    assert "QDRANT_URL from the file, QDRANT_API_KEY from the environment" in err
+    assert URL not in err and "left-in-a-shell" not in err
+
+
+@pytest.mark.parametrize("held", (("QDRANT_URL",), ("QDRANT_API_KEY",), ("QDRANT_URL", "QDRANT_API_KEY")))
+def test_a_file_named_by_hand_is_refused_when_the_shell_holds_a_key_too(fx, capsys, monkeypatch, tmp_path, held):
+    # The environment would win in silence: a write to one service, and an undo from a clean shell to another.
+    given = tmp_path / "given.env"
+    given.write_text(f"QDRANT_URL={URL}\nQDRANT_API_KEY={SECRET}\n")
+    for name in ("QDRANT_URL", "QDRANT_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in held:
+        monkeypatch.setenv(name, "left-in-a-shell")
+    for more in ([], ["--restore", str(tmp_path / "bk.json"), "--apply"]):
+        argv = ["--env-file", str(given), *more]
+        assert fx.main(argv, client_factory=lambda u, k: pytest.fail("no client")) == 2
+        out, err = capsys.readouterr()
+        assert out == "" and err == (
+            f"REFUSED: {' and '.join(held)} set in the environment too: unset them, or leave --env-file out\n"
+        )
+
+
+def test_an_empty_path_never_means_the_default_file(fx, capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(fx._KEYS, "DEFAULT_ENV_PATH", tmp_path / "default.env")
+    (tmp_path / "default.env").write_text(f"QDRANT_URL={URL}\nQDRANT_API_KEY={SECRET}\n")
+    for name in ("QDRANT_URL", "QDRANT_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    assert fx.main(["--env-file", ""], client_factory=lambda u, k: pytest.fail("no client")) == 2
+    assert capsys.readouterr().err == "REFUSED: --env-file needs a path\n"
 
 
 def test_the_keys_come_from_the_file_it_is_given_and_the_undo_command_names_it(fx, capsys, monkeypatch, tmp_path):
     monkeypatch.setattr(fx._KEYS, "DEFAULT_ENV_PATH", tmp_path / "default.env")
     (tmp_path / "default.env").write_text("QDRANT_URL=http://another\nQDRANT_API_KEY=another\n")
-    given = tmp_path / "given.env"
+    (tmp_path / "a folder").mkdir()
+    given = tmp_path / "a folder" / "given.env"
     given.write_text(f"QDRANT_URL={URL}\nQDRANT_API_KEY={SECRET}\n")
     for name in ("QDRANT_URL", "QDRANT_API_KEY"):
         monkeypatch.delenv(name, raising=False)
@@ -930,9 +967,13 @@ def test_the_keys_come_from_the_file_it_is_given_and_the_undo_command_names_it(f
 
     argv = ["--env-file", str(given)]
     assert fx.main(argv, client_factory=factory) == 0
-    bk = tmp_path / "bk.json"
+    bk = tmp_path / "a folder" / "bk.json"
     assert fx.main([*argv, "--backup", str(bk), "--apply"], client_factory=factory) == 5
-    assert f"--restore {bk} --apply --env-file {given}" in capsys.readouterr().err
+    command = capsys.readouterr().err.split("Restore with: ")[1].strip()
+    # pasted in a shell it is the same list of words, blanks in a path included
+    assert shlex.split(command) == [
+        sys.executable, "scripts/fix_visa_oracle_stay_points.py", "--restore", str(bk), "--apply", *argv
+    ]
     gone = ["--env-file", str(tmp_path / "gone.env")]  # never back to the default file
     assert fx.main(gone, client_factory=lambda u, k: pytest.fail("no client")) == 2
     assert str(tmp_path / "gone.env") in capsys.readouterr().err
