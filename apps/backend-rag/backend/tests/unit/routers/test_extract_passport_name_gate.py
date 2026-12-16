@@ -102,9 +102,11 @@ async def _call(
     client_id: int | None = 7,
     read_birthplace: str | None = None,
     record_birthplace: str | None = None,
+    read_parts: dict[str, str] | None = None,
 ) -> tuple[Any, AsyncMock, _Ocr]:
     pool, conn = _pool(record_name, record_birthplace)
     ocr = _Ocr(read_name, read_birthplace)
+    ocr.extracted.update(read_parts or {})
     kwargs: dict[str, Any] = {}
     if confirm is not None:
         kwargs["confirm_name_mismatch"] = confirm
@@ -199,6 +201,20 @@ async def test_far_names_write_nothing_and_ask(record: str, read: str) -> None:
     assert out.date_of_birth == "1990-05-17"
     assert out.message == MESSAGE
     conn.execute.assert_not_awaited()  # not even passport_ocr_data
+
+
+@pytest.mark.asyncio
+async def test_a_reading_without_the_full_name_still_asks() -> None:
+    """The OCR can fill surname and given names only: another person must not pass in silence."""
+    parts = {"surname": "Petrova", "given_names": "Elena"}
+    out, conn, _ = await _call(RECORD, None, read_parts=parts)
+    assert (out.success, out.name_confirmation_required) == (False, True)
+    assert out.full_name == "Elena Petrova"
+    conn.execute.assert_not_awaited()
+    same = {"surname": "Ivanova", "given_names": "Maria"}
+    out, conn, _ = await _call(RECORD, None, read_parts=same)
+    assert (out.success, out.name_confirmation_required) == (True, False)
+    assert _updates(conn)
 
 
 @pytest.mark.asyncio

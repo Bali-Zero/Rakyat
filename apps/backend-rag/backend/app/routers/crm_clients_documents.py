@@ -411,7 +411,11 @@ async def extract_passport_enhanced(
             extracted_tokens = sorted(extracted_name.upper().replace(",", " ").split())
             ratio = SequenceMatcher(None, existing_tokens, extracted_tokens).ratio()
             name_match = ratio >= 0.8
-        far = names_far_apart(existing_name, extracted_name)
+        # A reading can fill surname and given names and leave the full name empty: ask all the same.
+        passport_name = extracted_name or " ".join(
+            part for part in (extracted.get("given_names"), extracted.get("surname")) if part
+        )
+        far = names_far_apart(existing_name, passport_name)
 
         if far and not request.confirm_name_mismatch:
             # Nothing is written, not even passport_ocr_data: the user must confirm first.
@@ -419,7 +423,7 @@ async def extract_passport_enhanced(
                 birthplace_pending=birthplace_pending,
                 success=False,
                 confidence=extracted.get("confidence", 0.0),
-                full_name=extracted.get("full_name"),
+                full_name=passport_name,
                 surname=extracted.get("surname"),
                 given_names=extracted.get("given_names"),
                 nationality=extracted.get("nationality"),

@@ -89,3 +89,17 @@ def test_words_are_matched_one_to_one() -> None:
 )
 def test_two_edits_are_allowed_only_from_eleven_letters(a: str, b: str, expected: bool) -> None:
     assert names_far_apart(a, b) is expected
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [
+        ("M Maria", "Maria Markova"),  # the initial must leave "Maria" to its equal
+        ("Marina Martina", "Martina Marina Rossi"),  # near spellings of each other
+    ],
+)
+def test_equal_words_are_paired_before_initials_and_near_spellings(a: str, b: str) -> None:
+    for left in (a, " ".join(reversed(a.split()))):
+        for right in (b, " ".join(reversed(b.split()))):
+            assert names_far_apart(left, right) is False
+            assert names_far_apart(right, left) is False

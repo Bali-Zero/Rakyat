@@ -61,7 +61,17 @@ def names_far_apart(a: str | None, b: str | None) -> bool | None:
         return None
     short, long_ = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
     free = list(long_)
-    for token in short:  # containment, one to one: every token of the shorter name is in the longer
+    # Containment, one to one: every token of the shorter name is in the longer. Equal words are
+    # paired first and initials last, so an initial or a near spelling never takes the place of an
+    # equal word and the order of the words does not matter.
+    rest = []
+    for token in short:
+        if token in free:
+            free.remove(token)
+        else:
+            rest.append(token)
+    free.sort(key=len, reverse=True)
+    for token in sorted(rest, key=len, reverse=True):
         for i, candidate in enumerate(free):
             if _same_token(token, candidate):
                 del free[i]
