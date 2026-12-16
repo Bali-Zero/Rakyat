@@ -689,6 +689,12 @@ async def test_a_newer_renewal_may_change_the_sponsor_but_a_tie_may_not(pool, pr
         "ITK E-28A",
         "ITK C 1",
         "ITK E_28A",
+        "ITK2C11",
+        "ITK2C１１",
+        "ITK2C11D12",
+        "ITK2B15E28A",
+        "ITK2yearsEITASD12",
+        "D12 ITK2C11",
     ],
 )
 @pytest.mark.parametrize("source", ["declared", "prior", "raw_response"])
@@ -768,6 +774,28 @@ async def test_sponsor_guard_on_tie_and_unknown_expiry(pool, stored, printed, ex
     ("title", "accepted"),
     [
         ("D122B15 ITK", True),
+        ("ITK2B15", True),
+        ("ITK 180 days (arrival)", True),
+        ("ITK - 60 days (arrival)", True),
+        ("visa_kunjungan", True),
+        ("immigration_document", True),
+        ("unknown", True),
+        ("ITKD122B15", True),
+        ("D12ITK2B15", True),
+        ("D12 — Pre-Investment", True),
+        ("ITK180daysD12", True),
+        ("ITK D 12", False),
+        ("D12 miscellaneous", False),
+        ("D12ITK2C11", False),
+        ("ITKE28A", False),
+        ("E28AITK", False),
+        ("EITASD12", False),
+        ("EITAPD12", False),
+        ("ElectronicVisaD12", False),
+        ("EITASE28A", False),
+        ("D12EITK2B15 / F4", False),
+        ("ITK2B15D12 / 2B15", False),
+        ("KITASD122B15", False),
         ("D12 2B15 ITK", True),
         ("D12 / 2B15 ITK", True),
         ("D12 (２Ｂ１５)", True),
@@ -778,6 +806,7 @@ async def test_sponsor_guard_on_tie_and_unknown_expiry(pool, stored, printed, ex
         ("D12 ITK 2B15", True),
         ("D12/2C11 ITK", False),
         ("Ｅ28A", False),
+        ("ＥＩＴＡＳＤ１２", False),
         ("D12", True),
         ("D122C11 ITK", False),
         ("D12 2C11 ITK", False),
@@ -824,4 +853,71 @@ async def test_invalid_earlier_index_or_title_stays_untouched(pool, payload):
     assert await pool.fetchval(
         "SELECT ocr_extracted_data=$1::jsonb AND expiry_date IS NULL FROM documents WHERE id=1",
         payload,
+    )
+
+
+@pytest.mark.parametrize(
+    "title,may_advance",
+    [
+        ("EITASD12", False),
+        ("EITAPD12", False),
+        ("EITASE28A", False),
+        ("ITK2B15", False),
+        ("Ｄ１２ＥＩＴＫ", False),
+        ("e-VisaITASD12", False),
+        ("E28A IzinTinggalTerbatas", False),
+        ("IMK / ElectronicPermanentStayPermitE28A", False),
+        ("ITAPD12 re-entry", False),
+        ("IMKE28A", True),
+        ("ElectronicVisaD12", True),
+        ("D12EVISA", True),
+        ("D12ReentryPermit", True),
+        ("passport", True),
+        ("D122B15", False),
+    ],
+)
+@pytest.mark.parametrize("nested", [True, False])
+async def test_competing_compact_ocr_title_is_checked_at_both_levels(
+    pool, title, may_advance, nested
+):
+    await pool.execute(
+        """UPDATE documents SET document_type='other',status='verified',
+        ocr_extracted_data=CASE WHEN $2 THEN jsonb_build_object('raw_response',
+             jsonb_build_object('visa_type',$1::text)) ELSE jsonb_build_object('visa_type',$1::text) END,
+        issue_date='2026-12-05',expiry_date='2027-04-11' WHERE id=2""",
+        title,
+        nested,
+    )
+    assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("completed", may_advance)
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") == (
+        "D12" if may_advance else None
+    )
+
+
+@pytest.mark.parametrize(
+    "newer, expected",
+    [
+        ("ElectronicVisaD12", True),
+        ("ElectronicVisaＥＩＴＡＳD12", False),
+        ("Ｄ１２ＥＩＴＡＰ", False),
+        ("ITK2B15", False),
+    ],
+)
+async def test_newer_compact_stay_outweighs_entry_and_reentry_records(pool, newer, expected):
+    await pool.execute("""UPDATE clients SET current_visa_type='ITK';
+        UPDATE documents SET document_type='Stay Permit',
+        ocr_extracted_data='{"visa_type":"Ｄ１２ITK2B15"}' WHERE id=1;
+        INSERT INTO documents(id,client_id,document_type,file_id,status,expiry_date) VALUES
+            (3,42,'IMKE28A','file-third-03','verified','2029-01-01'),
+            (4,42,'Kartu Identitas','file-fourth-04','verified','2028-01-01');""")
+    await pool.execute(
+        """UPDATE documents SET status='verified',
+        ocr_extracted_data=jsonb_build_object('visa_type','ElectronicVisaD12',
+            'raw_response',jsonb_build_object('visa_type',$1::text)),
+        issue_date='2026-12-05',expiry_date='2027-01-11' WHERE id=2""",
+        newer,
+    )
+    assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("completed", expected)
+    assert await pool.fetchval("SELECT current_visa_type FROM clients") == (
+        "D12" if expected else "ITK"
     )

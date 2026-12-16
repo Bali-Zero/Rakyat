@@ -6,7 +6,6 @@ import asyncio
 import hashlib
 import logging
 import re
-import unicodedata
 from datetime import date
 from typing import Any
 from uuid import uuid4
@@ -37,27 +36,6 @@ def _key(value: str | None) -> str:
 
 def _name(s: str) -> str:
     return "".join(c for c in s.upper() if c.isalpha())
-
-
-def _conflicting_code(label: str | None, code: str, suffix: str | None = None) -> bool:
-    # Evaluate every printed token, irrespective of which column contains the
-    # suffix. Joining only an adjacent pair loses e.g. "D12 / ITK (2C11)".
-    text = normalize_permit_title(str(label or "")).upper()
-    if any(
-        unicodedata.category(ch) in {"Cf", "Mn"} or (ch.isdigit() and not ch.isascii())
-        for ch in text
-    ):
-        return True
-    # A letter detached from its digits is an ambiguous second index.
-    if re.search(r"\b[A-F][\W_]+\d", text):
-        return True
-    for letter, digits in re.findall(r"\b2[\W_]*([A-Z])(?:[\W_]*(\d+))?\b", text):
-        if "2" + letter + digits != suffix:
-            return True
-    return any(
-        not any(base == code and ext in (None, suffix) for base, ext in choices)
-        for choices in code_shaped_tokens(text)
-    )
 
 
 # A lease survives a worker crash, expires, then admits at most two retries.
@@ -209,6 +187,23 @@ def _kinds(label: str | None) -> set[str]:
     for part in (value, *re.findall(r"[^\W_\d]+", normalize_permit_title(value))):
         if declared := declared_permit_kind(part):
             kinds.add(declared)
+    # A compact title has no word boundaries, e.g. EITASE28A, E28AITAP,
+    # or an IMK placed next to a stay. Any stay signal protects a newer row.
+    compact = re.sub(r"[\W_]+", "", normalize_permit_title(value))
+    for signal, family in (
+        (r"itk|visitstay|i[zj]intinggalkunjungan", "itk"),
+        # A bare substring also occurs in unrelated words such as identitas.
+        (
+            r"(?:(?<![a-z])|k|e|[0-9][a-z]|imk|merp|visa|permit)itas|itas(?=[a-f][0-9])|limitedstay|tinggalterbatas|residencepermit",
+            "itas",
+        ),
+        (r"itap|permanentstay|tinggaltetap", "itap"),
+        (r"imk|merp|reentrypermit|multipleexit|izinmasukkembali", "imk"),
+        (r"evisa|electronicvisa|telexvisa", "evisa"),
+        (r"staypermit", "stay"),
+    ):
+        if re.search(signal, compact):
+            kinds.add(family)
     return kinds
 
 
@@ -231,10 +226,72 @@ _CARD_TITLE = {
 _DURATION = r"(?: ?[0-9]{1,4} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?)?"
 
 
+_DOCUMENT_TITLES = {
+    **_CARD_TITLE,
+    "imk": (
+        r"(?:e ?)?(?:imk|merp)|(?:multiple (?:exit )?)?re entry(?: permit)?|"
+        r"izin masuk kembali"
+    ),
+    "evisa": r"(?:e|electronic|telex) visa",
+}
+
+
+def _title(value: str) -> str:
+    return re.sub(r"[\s/()·,:.|]+", " ", normalize_permit_title(value)).strip()
+
+
+def _document_title_agrees(
+    label: str | None, kind: str, printed: tuple[str, str | None], name: str | None
+) -> bool:
+    """Account for the whole upload label or earlier OCR title, including fused qualifiers."""
+    if not label or not label.strip():
+        return True
+    code, suffix = printed
+    title = _title(label)
+    if not title or len(title) > 256:
+        return False
+    if title in {
+        "other",
+        "document",
+        "misc document",
+        "immigration document",
+        "unknown",
+        "misc",
+        "uncategorized",
+        "profile document",
+        "family document",
+    }:
+        return True
+    if _conflicting_kind(label, kind):
+        return False
+    if name and title in {_title(name), _title(name.partition("(")[0])}:
+        return all(
+            any(base == code and ext in (None, suffix) for base, ext in choices)
+            for choices in code_shaped_tokens(title)
+        )
+    # Keep a code and its digits indivisible. Separators are optional only
+    # *between* components, never inside a base code or a stay suffix.
+    base = re.escape(code.lower())
+    family = _DOCUMENT_TITLES[kind]
+    if kind in _STAYS:
+        family += r"|stay permit"
+    if kind in {"itk", "evisa"}:
+        family += r"|visa kunjungan|(?:e ?)?voa|visa on arrival|tourist visa|visit visa"
+    family = re.sub(r" (?!\?)", " ?", family)
+    description = rf"(?:visa|{family}){_DURATION}"
+    index = base
+    if suffix:
+        tail = re.escape(suffix.lower())
+        index = rf"(?:{base}(?: ?{tail})?|{tail})"
+        if re.fullmatch(rf"{base} ?{description} ?{tail}", title):
+            return True
+    return bool(re.fullmatch(rf"{index}|{description}(?: ?{index})?|{index} ?{description}", title))
+
+
 def _card_agrees(holder: Any, raw: dict[str, Any], code: str, kind: str) -> bool:
     """A missing date or tie requires affirmative evidence for the entire old title."""
     label = (holder.get("current_visa_type") or "").strip()
-    if _conflicting_code(label, code) or _conflicting_kind(label, kind):
+    if _conflicting_kind(label, kind):
         return False
     title = normalize_permit_title(label)
     # Consume the matching code once, at either end. An unknown qualifier,
@@ -264,7 +321,9 @@ async def _has_newer_stay(conn: Any, doc: Any, issue: date, expiry: date) -> boo
         """SELECT d.document_type, d.ocr_extracted_data->'raw_response'->>'permit_kind' AS kind,
            d.ocr_extracted_data->'raw_response'->>'visa_type' AS title,
            d.ocr_extracted_data->>'visa_type' AS prior_title,
-           d.ocr_extracted_data->>'permit_kind' AS prior_kind
+           d.ocr_extracted_data->>'permit_kind' AS prior_kind,
+           d.ocr_extracted_data->>'visa_index' AS prior_index,
+           d.ocr_extracted_data->'raw_response'->>'visa_index' AS printed_index
            FROM documents d WHERE d.client_id=$1 AND d.id<>$2
              AND d.family_member_id IS NULL AND d.deleted_at IS NULL
              AND NOT coalesce(d.is_archived,false) AND d.rejection_reason IS NULL
@@ -281,9 +340,11 @@ async def _has_newer_stay(conn: Any, doc: Any, issue: date, expiry: date) -> boo
         kinds = set().union(*(_kinds(label) for label in row.values()))
         if kinds & (_STAYS | {"stay"}):
             return True
-        if not kinds and (
-            (row["document_type"] or "").lower() in {"visa", "immigration_document"}
-            or code_shaped_tokens(str(row["document_type"] or ""))
+        if not kinds and any(
+            title.strip() in {"visa", "immigration document"} or code_shaped_tokens(title)
+            for label in row.values()
+            if label
+            for title in (normalize_permit_title(label),)
         ):
             return True
     return False
@@ -339,8 +400,6 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         return "review", False
     issue, expiry = _dates(raw)
     kind = raw.get("permit_kind")
-    if _conflicting_kind(doc["document_type"], kind):
-        return "review", False
     # A file label alone never proves that a bare index grants a stay.
     if kind not in {"itk", "itas", "itap", "imk", "evisa"}:
         return "review", False
@@ -364,7 +423,11 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     }
     code = index_for(raw, catalogue)
     printed = catalogue_index(str(raw.get("visa_index") or ""), catalogue)
-    if not code or not printed or _conflicting_code(doc["document_type"], code, printed[1]):
+    if (
+        not code
+        or not printed
+        or not _document_title_agrees(doc["document_type"], kind, printed, catalogue[code])
+    ):
         return "review", False
     for prior in (old, previous):
         if any(
@@ -378,7 +441,7 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
             if not old_index or old_index[0] != code or (old_index[1] and old_index != printed):
                 return "review", False
         prior_type = str(prior.get("visa_type") or "")
-        if _conflicting_code(prior_type, code, printed[1]) or _conflicting_kind(prior_type, kind):
+        if not _document_title_agrees(prior_type, kind, printed, catalogue[code]):
             return "review", False
         if any(
             prior.get(key) not in (None, "", raw.get(key))
