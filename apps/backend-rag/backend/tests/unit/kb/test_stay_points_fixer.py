@@ -909,6 +909,35 @@ def test_it_says_where_the_two_values_come_from_and_refuses_two_places(fx, capsy
     assert SECRET not in err and "left-in-a-shell" not in err
 
 
+def test_the_keys_come_from_the_file_it_is_given_and_the_undo_command_names_it(fx, capsys, monkeypatch, tmp_path):
+    monkeypatch.setattr(fx._KEYS, "DEFAULT_ENV_PATH", tmp_path / "default.env")
+    (tmp_path / "default.env").write_text("QDRANT_URL=http://another\nQDRANT_API_KEY=another\n")
+    given = tmp_path / "given.env"
+    given.write_text(f"QDRANT_URL={URL}\nQDRANT_API_KEY={SECRET}\n")
+    for name in ("QDRANT_URL", "QDRANT_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    fake = FakeQdrant()
+    real = fake.handler
+
+    def handler(request):
+        if request.url.path.endswith("/payload"):
+            return httpx.Response(500)
+        return real(request)
+
+    def factory(u, k):
+        assert (u, k) == (URL, SECRET)
+        return httpx.Client(base_url=u, headers={"api-key": k}, transport=httpx.MockTransport(handler))
+
+    argv = ["--env-file", str(given)]
+    assert fx.main(argv, client_factory=factory) == 0
+    bk = tmp_path / "bk.json"
+    assert fx.main([*argv, "--backup", str(bk), "--apply"], client_factory=factory) == 5
+    assert f"--restore {bk} --apply --env-file {given}" in capsys.readouterr().err
+    gone = ["--env-file", str(tmp_path / "gone.env")]  # never back to the default file
+    assert fx.main(gone, client_factory=lambda u, k: pytest.fail("no client")) == 2
+    assert str(tmp_path / "gone.env") in capsys.readouterr().err
+
+
 def test_a_restore_that_cannot_be_read_stops_with_a_message(fx, capsys, tmp_path):
     code, _, err = _run(
         fx, FakeQdrant(), ["--restore", str(tmp_path / "missing.json"), "--apply"], capsys

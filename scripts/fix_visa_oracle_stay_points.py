@@ -42,7 +42,8 @@ restore command; a refusal during the post-apply verify prints it too.
 
 Keys: QDRANT_URL and QDRANT_API_KEY, from the environment or from apps/backend-rag/.env, through
 ``scripts/visa_oracle_keys.py``; no other name is read and no value is printed. Both from one place: an address left in
-a shell would receive the key of the file. It runs with the Python of apps/backend-rag/.venv (it needs httpx).
+a shell would receive the key of the file. A checkout with no .env takes ``--env-file PATH``, read the same way (never
+link the file into a checkout: its tests would load every key in it). It runs with the Python of apps/backend-rag/.venv (it needs httpx).
 
     python3 scripts/fix_visa_oracle_stay_points.py                      # dry-run
     python3 scripts/fix_visa_oracle_stay_points.py --backup ~/visa_oracle_stay_backup.json --apply
@@ -501,6 +502,11 @@ def main(
     )
     ap.add_argument("--backup", metavar="PATH", help="write the full current points here (0600) first")
     ap.add_argument("--restore", metavar="PATH", help="put the payloads back from a backup")
+    ap.add_argument(
+        "--env-file",
+        metavar="PATH",
+        help="the file of the keys when this checkout has none (default: its apps/backend-rag/.env)",
+    )
     args = ap.parse_args(argv)
 
     if args.apply and not args.backup and not args.restore:
@@ -510,10 +516,11 @@ def main(
         # A restore puts back every point of its file: the flag could not keep its promise.
         print("REFUSED: --concept-only does not limit --restore; restore its own backup", file=sys.stderr)
         return 2
-    keys = _KEYS.load_keys(("QDRANT_URL", "QDRANT_API_KEY"), environ=env)
+    keys = _KEYS.load_keys(("QDRANT_URL", "QDRANT_API_KEY"), environ=env, env_path=args.env_file)
     if lacking := _KEYS.missing(keys):
         print(
-            f"REFUSED: {' and '.join(lacking)} missing or not usable, in the environment and in apps/backend-rag/.env",
+            f"REFUSED: {' and '.join(lacking)} missing or not usable, in the environment and in "
+            f"{args.env_file or 'apps/backend-rag/.env'}",
             file=sys.stderr,
         )
         return 2
@@ -535,6 +542,8 @@ def main(
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # never log request URLs
     restore_cmd = f"python3 {SCRIPT} --restore {args.backup} --apply"
+    if args.env_file:
+        restore_cmd += f" --env-file {args.env_file}"
     if args.restore:
         try:
             with factory(url, key) as client:
