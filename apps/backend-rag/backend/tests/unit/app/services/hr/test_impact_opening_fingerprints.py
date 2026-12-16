@@ -18,12 +18,12 @@ LAUNCH = date(2026, 12, 15)
 IDS = ["owner-1", "member-1"]
 GOLDEN = {
     "usage": (
-        "74d060a8c4d42bbc47007277c6466004767b3ae1614a17d2ff523eea077883e0",
+        "74d060a8c4d42bbc47007277c6466004767b3ae1614a17d2ff523eea077883e0",  # pragma: allowlist secret
         [0, 2000],
         {"service": "portal_upload", "minimum": 2, "baseline": "2026-11-28"},
     ),
     "completion": (
-        "65db32c5a1270583eaa6cf60f440d75789a5a476cfd1e43d81ce533ff886c0f0",
+        "65db32c5a1270583eaa6cf60f440d75789a5a476cfd1e43d81ce533ff886c0f0",  # pragma: allowlist secret
         [8485, 9000],
         {"minimum": 10, "baseline": "2026-10-15"},
     ),
