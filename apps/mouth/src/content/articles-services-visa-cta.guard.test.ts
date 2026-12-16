@@ -117,7 +117,7 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
   // Five bridging, residency, C1 crackdown, investor-permit and holiday-closure
   // guides (8 Dec 2026). A topic word the card itself does not contain. No twin
   // is pinned by a test.
-  ["immigration/bridging-visa-indonesia.mdx", "VITAS"],
+  ["immigration/bridging-visa-indonesia.mdx", "KITAP"],
   [
     "immigration/bali-residency-in-2025-2026-which-visa-actually-works-for-you.mdx",
     "B211A",
@@ -173,7 +173,7 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
     "immigration/immigration-checks-documents-carry-indonesia.mdx",
     "Kantor Imigrasi",
   ],
-  ["immigration/border-runs-indonesia-reality-check-2026.mdx", "SIMKIM"],
+  ["immigration/border-runs-indonesia-reality-check-2026.mdx", "Changi"],
   ["immigration/indonesia-immigration-blacklist-guide.mdx", "Cekal"],
   ["immigration/passport-renewal-active-kitas-guide.mdx", "new passport"],
   ["immigration/rptka-foreign-worker-plan-guide.mdx", "DKP-TKA"],

@@ -38,7 +38,7 @@ const oldIncrease =
 // What may stand beside such a figure: a waiver of penalties, the additional assessment, the disclosure
 // during a criminal inquiry, and the amnesty of 2016.
 const allowed =
-  /waiv|relief|reduction|condono|riduzion|esonero|SKPKBT|8\(3a\)|18\(3\)|Pasal 18 ayat \(3\)|2016|ekspor|export|PBB/iu;
+  /waiv|relief|reduction|condono|riduzion|esonero|pengurangan|penghapusan|SKPKBT|8\(3a\)|18\(3\)|Pasal 18 ayat \(3\)|2016|ekspor|export|PBB/iu;
 const oldPenalty = (line: string) =>
   oldIncrease.test(line) &&
   sanction.test(line) &&
@@ -55,7 +55,7 @@ const noLimit =
 // Art. 13(3) adds 75% in the cases it lists, so «no flat increase» holds only
 // for an assessment under art. 13(2), and the 75% only under art. 13(3).
 const withoutItsArticle = (line: string) =>
-  (/no flat increase|(?:tanpa|tidak ada) kenaikan tetap|(?:nessuna|senza|non c.è) maggiorazione fissa|aucune majoration fixe|без фиксированной надбавки/iu.test(
+  (/no flat increase|(?:tanpa|tidak ada) kenaikan tetap|(?:nessuna|alcuna|senza|non c.è) maggiorazione fissa|aucune majoration fixe|без фиксированной надбавки/iu.test(
     line,
   ) &&
     !/13\(2\)/.test(line)) ||
@@ -68,6 +68,7 @@ describe("tax penalties follow the law of 2021", () => {
   it.each([
     "| Underpayment found during audit | Underpaid tax + interest set by KMK; no flat increase |",
     "Tidak ada kenaikan tetap yang ditambahkan pada penetapan hasil pemeriksaan.",
+    "Dopo una verifica non si aggiunge alcuna maggiorazione fissa.",
     "| Mancata ritenuta | Imposta + interessi; maggiorazione del 75% se trattenuta ma non riversata |",
   ])("catches a rule told without its cases: %s", (line) => {
     expect(withoutItsArticle(line)).toBe(true);
@@ -97,6 +98,7 @@ describe("tax penalties follow the law of 2021", () => {
     "The 200% increase applies to a participant in the 2016 amnesty whose undeclared assets are found.",
     "PPN unpaid in the same cases: increase of 75% (penalty).",
     "If the objection is rejected, a fine of 30% of the unpaid tax is charged.",
+    "Untuk SKP hasil pemeriksaan, pengurangan sanksi 100% paling lambat 31 Desember 2026, sesudahnya 50%.",
     "Norma perhitungan 50% dari omzet, tanpa pemeriksaan.",
     "Il 100% delle quote è intestato alla società.",
     "L’associé détient 100 % des parts de la société.",

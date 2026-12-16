@@ -2,7 +2,7 @@
 title: "Pelaporan Pajak Kuartalan & Bulanan Indonesia 2026: Jadwal SPT Masa, Batas Waktu & Denda"
 slug: "quarterly-tax-reporting-indonesia"
 description: "Panduan lengkap pelaporan pajak berkala di Indonesia. Jadwal SPT Masa untuk PPh 21, PPh 23, PPh 25, dan PPN. Batas waktu bulanan, denda keterlambatan lapor, e-Filing melalui Coretax, dan checklist kepatuhan."
-excerpt: "Bisnis di Indonesia wajib melaporkan SPT Masa bulanan untuk PPh 21, PPh 23, PPh 25, dan PPN paling lambat tanggal 20 bulan berikutnya. Denda keterlambatan lapor berkisar antara Rp 100.000 hingga Rp 500.000 per laporan."
+excerpt: "Bisnis di Indonesia wajib melaporkan SPT Masa bulanan untuk PPh 21, PPh 23, dan PPh 25 paling lambat tanggal 20 bulan berikutnya, dan untuk PPN paling lambat akhir bulan berikutnya. Denda keterlambatan lapor berkisar antara Rp 100.000 hingga Rp 500.000 per laporan."
 category: "tax-legal"
 locale: "id"
 tags:
@@ -34,7 +34,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "Laporan pajak bulanan apa saja yang perlu disampaikan perusahaan di Indonesia?"
-  answerSnippet: "Perusahaan di Indonesia wajib melaporkan SPT Masa bulanan: PPh 21 (pemotongan karyawan) paling lambat tanggal 20, PPh 23 (pemotongan jasa) tanggal 20, PPh 25 (angsuran pajak) tanggal 20, dan PPN/VAT paling lambat akhir bulan berikutnya. Semua pelaporan dilakukan secara elektronik melalui Coretax atau DJP Online."
+  answerSnippet: "Perusahaan di Indonesia wajib melaporkan SPT Masa bulanan: PPh 21 (pemotongan karyawan) paling lambat tanggal 20, PPh 23 (pemotongan jasa) tanggal 20, PPh 25 (pembayaran angsuran) tanggal 15, dan PPN/VAT paling lambat akhir bulan berikutnya. Semua pelaporan untuk masa pajak sejak Januari 2025 dilakukan secara elektronik melalui Coretax."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -48,7 +48,7 @@ faq:
   - question: "Berapa denda keterlambatan lapor SPT Masa?"
     answer: "Denda keterlambatan lapor: Rp 100.000 per SPT Masa PPh (21, 23, 25, 4(2)) dan Rp 500.000 per SPT Masa PPN. Keterlambatan pembayaran dikenakan bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) dari jumlah yang belum dibayar. Denda ini berlaku otomatis dan terakumulasi setiap bulan."
   - question: "Bagaimana cara lapor SPT Masa melalui Coretax?"
-    answer: "Login ke Coretax (coretax.pajak.go.id) dengan NPWP dan kata sandi Anda. Navigasi ke menu SPT Masa, pilih jenis pajak dan masa pajak yang relevan, masukkan detail transaksi, unggah dokumen pendukung, tinjau perhitungan, dan kirim. Anda akan menerima Bukti Penerimaan Elektronik (BPE) sebagai tanda bukti pelaporan."
+    answer: "Penanggung jawab login ke Coretax (coretaxdjp.pajak.go.id) dengan akunnya sendiri dan memilih NPWP badan. Buka Surat Pemberitahuan (SPT) > Buat Konsep SPT, pilih jenis pajak, masa pajak, dan model, lalu periksa datanya. Klik Bayar dan Lapor dan tandatangani dengan kode otorisasi DJP atau sertifikat elektronik. Bukti Penerimaan Elektronik (BPE) dikirim melalui email."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -61,7 +61,7 @@ canonicalUrl: "https://balizero.com/tax-legal/quarterly-tax-reporting-indonesia"
 ogImage: "/static/insights/tax/quarterly-tax-reporting-indonesia.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "f6a9090c4246b7709f4d2ff77aeeaa515e9b9b1167b5bac1389a2ce778720127"
+source_sha256: "d9e7d9c2ba727afdeb2bef2eb30c9585a84475f4081328f3aaf02ee0cb648b03"
 ---
 
 ## Gambaran Umum Pelaporan Pajak Berkala di Indonesia
@@ -257,7 +257,7 @@ Perusahaan wajib:
 
 Setiap transaksi PPN memerlukan faktur pajak elektronik (e-Faktur):
 
-- Dibuat melalui aplikasi e-Faktur atau Coretax
+- Dibuat di Coretax
 - Wajib mencantumkan NPWP, rincian transaksi, dan jumlah PPN
 - Diterbitkan dalam bulan yang sama dengan transaksi
 - Penerbitan e-Faktur terlambat dikenai sanksi 1% dari DPP (dasar pengenaan pajak)
@@ -331,56 +331,57 @@ Sebuah PT PMA terlambat menyampaikan SPT Masa PPh 21 dan PPN selama 3 bulan, den
 | Keterlambatan pembayaran PPN (3 bulan) | tarif bulanan KMK x IDR 30M | bunga sesuai tarif KMK |
 | **Total sanksi**                              |                        | **IDR 1,800,000 ditambah bunga keterlambatan pembayaran** |
 
-## Pelaporan Melalui Coretax dan DJP Online
+## Pelaporan Melalui Coretax
 
-### Coretax: Sistem Baru
+### Coretax dan DJP Online
 
-Coretax (diluncurkan pada 2025) adalah sistem administrasi perpajakan terintegrasi pemerintah yang menggantikan DJP Online versi lama untuk banyak fungsi. Sistem ini menggabungkan:
+Coretax, yang digunakan sejak 1 Januari 2025, adalah sistem administrasi perpajakan terintegrasi pemerintah. Sistem ini menggantikan DJP Online, e-Nofa, e-Faktur, e-Filing, dan e-Form. Dalam satu portal Anda mengurus:
 
-- e-Filing (penyampaian SPT)
-- e-Billing (pembuatan pembayaran pajak)
+- Pelaporan SPT
+- Pembayaran, dari saldo deposit atau dengan kode billing
 - e-Faktur (faktur PPN)
-- e-Bupot (bukti potong)
+- eBupot (bukti potong)
+
+DJP Online hanya tersisa untuk tahun pajak 2024 dan sebelumnya, yaitu untuk masa pajak sampai Desember 2024.
 
 ### Langkah demi Langkah: Menyampaikan SPT Masa PPh 21 di Coretax
 
 **Langkah 1: Masuk**
 
-- Buka coretax.pajak.go.id
-- Masukkan NPWP/NIK dan kata sandi
-- Selesaikan autentikasi dua faktor
+- Buka [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id)
+- Penanggung jawab login dengan akun dan kata sandinya sendiri. e-FIN tidak diperlukan
+- Pilih NPWP badan pada daftar pilihan
 
-**Langkah 2: Buka SPT Masa**
+**Langkah 2: Buat Konsep SPT**
 
-- Pilih "SPT Masa" dari menu utama
-- Pilih "PPh 21" sebagai jenis pajak
+- Buka **Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT) > Buat Konsep SPT**
+- Pilih "PPh Pasal 21/26" sebagai jenis pajak
 - Pilih masa pelaporan (bulan/tahun)
+- Pilih model: "Normal", atau "Pembetulan" untuk perbaikan
 
 **Langkah 3: Masukkan Data**
 
-- Masukkan penghasilan dan perhitungan PPh 21 setiap karyawan
-- Unggah data Bukti Potong (dapat diunggah secara massal melalui CSV)
-- Sistem menghitung total secara otomatis
+- Buat Bukti Potong di menu **eBupot**
+- Di konsep SPT, klik "Posting"
 
-**Langkah 4: Tinjau dan Validasi**
+**Langkah 4: Tinjau**
 
-- Cocokkan total PPh 21 dengan jumlah pembayaran
+- Periksa total PPh 21
 - Pastikan seluruh karyawan telah tercantum
 - Verifikasi NPWP/NIK setiap penerima
 
-**Langkah 5: Kirimkan**
+**Langkah 5: Bayar, Tandatangani, dan Laporkan**
 
-- Klik "Submit" untuk menyampaikan SPT Masa
-- Sistem menghasilkan BPE (Bukti Penerimaan Elektronik) -- tanda terima pelaporan elektronik Anda
-- Simpan BPE sebagai bukti pelaporan tepat waktu
+- Klik "Bayar dan Lapor"
+- Jika ada pajak terutang, bayar dari saldo deposit atau dengan kode billing 15 digit yang dibuat sistem. Kode berlaku 14 hari
+- Tandatangani dengan kode otorisasi DJP atau sertifikat elektronik, beserta passphrase Anda
+- BPE (Bukti Penerimaan Elektronik), tanda terima pelaporan Anda, dikirim melalui email
 
 ### Tips agar Pelaporan Lancar
 
 1. **Laporkan lebih awal** -- jangan menunggu hingga tanggal 20; kepadatan sistem umum terjadi pada hari tenggat
 2. **Rekonsiliasi sebelum melapor** -- pastikan pembayaran pajak sesuai dengan jumlah pada SPT Masa
-3. **Simpan catatan BPE** -- unduh dan simpan semua tanda terima pelaporan elektronik
-4. **Gunakan unggah massal** -- untuk perusahaan dengan banyak karyawan atau vendor, unggah CSV lebih cepat daripada entri manual
-5. **Pantau pengumuman Coretax** -- sistem terkadang memiliki jadwal pemeliharaan atau pembaruan
+3. **Simpan catatan BPE** -- tanda terima hanya dikirim melalui email. Untuk mengirim ulang, buka **SPT Dilaporkan** dan klik ikon email di samping SPT
 
 ## SPT Nihil: Pelaporan Saat Tidak Ada yang Dilaporkan
 
@@ -402,14 +403,14 @@ Gunakan checklist bulanan ini agar tetap sesuai jadwal:
 
 ### Paling Lambat Tanggal 15 Setiap Bulan
 
-- [ ] Bayar PPh 21 masa sebelumnya melalui e-Billing
-- [ ] Bayar PPh 23 masa sebelumnya melalui e-Billing
-- [ ] Bayar PPh 4(2) masa sebelumnya melalui e-Billing
+- [ ] Bayar PPh 21 masa sebelumnya dengan kode billing Coretax atau deposit
+- [ ] Bayar PPh 23 masa sebelumnya dengan kode billing Coretax atau deposit
+- [ ] Bayar PPh 4(2) masa sebelumnya dengan kode billing Coretax atau deposit
 - [ ] Verifikasi semua pembayaran telah menerima konfirmasi NTPN
 
 ### Paling Lambat Tanggal 15 Setiap Bulan
 
-- [ ] Bayar angsuran PPh 25 melalui e-Billing
+- [ ] Bayar angsuran PPh 25 dengan kode billing Coretax atau deposit
 - [ ] Verifikasi konfirmasi NTPN
 
 ### Paling Lambat Tanggal 20 Setiap Bulan
@@ -423,8 +424,8 @@ Gunakan checklist bulanan ini agar tetap sesuai jadwal:
 
 ### Paling Lambat Akhir Setiap Bulan
 
-- [ ] Bayar PPN masa sebelumnya melalui e-Billing
-- [ ] Sampaikan SPT Masa PPN melalui Coretax/e-Faktur
+- [ ] Bayar PPN masa sebelumnya dengan kode billing Coretax atau deposit
+- [ ] Sampaikan SPT Masa PPN melalui Coretax
 - [ ] Rekonsiliasi e-Faktur keluaran dan masukan
 - [ ] Simpan tanda terima pelaporan BPE
 
@@ -446,7 +447,7 @@ Sanksi keterlambatan pelaporan adalah IDR 100,000 untuk setiap SPT Masa PPh (21,
 
 ### Bagaimana cara menyampaikan SPT Masa melalui Coretax?
 
-Masuk ke Coretax (coretax.pajak.go.id) menggunakan NPWP dan kata sandi Anda. Buka SPT Masa, pilih jenis pajak dan masa yang relevan, masukkan rincian transaksi, unggah dokumen pendukung, tinjau perhitungan, lalu kirimkan. Anda akan menerima tanda terima elektronik (BPE) sebagai bukti pelaporan.
+Penanggung jawab login ke Coretax (coretaxdjp.pajak.go.id) dengan akunnya sendiri dan memilih NPWP badan. Buka **Surat Pemberitahuan (SPT) > Buat Konsep SPT**, pilih jenis pajak, masa pajak, dan model, lalu periksa datanya. Klik **Bayar dan Lapor** dan tandatangani dengan kode otorisasi DJP atau sertifikat elektronik. Bukti Penerimaan Elektronik (BPE) dikirim melalui email.
 
 ### Apakah perusahaan tidak aktif tetap wajib menyampaikan laporan pajak bulanan?
 

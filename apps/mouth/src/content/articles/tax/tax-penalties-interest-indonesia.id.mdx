@@ -56,7 +56,7 @@ faq:
   - question: "Berapa sanksi bunga maksimum untuk keterlambatan pembayaran pajak di Indonesia?"
     answer: "Sanksi bunga dibatasi hingga maksimal 24 bulan (2 tahun). Setelah 24 bulan, bunga berhenti bertambah tetapi pokok sanksi tetap ada. Suku bunga bulanan bervariasi: Kementerian Keuangan menetapkan suku bunga acuan (berdasarkan imbal hasil obligasi pemerintah) ditambah premi yang berlaku untuk pelanggaran tersebut, dibagi 12 bulan."
   - question: "Bisakah saya mendapatkan penghapusan sanksi pajak di Indonesia?"
-    answer: "Ya, dalam kondisi terbatas. Anda dapat mengajukan permohonan pengurangan atau penghapusan sanksi melalui permintaan formal ke DJP berdasarkan Pasal 36 UU KUP. Alasan yang diterima meliputi: kesalahan administrasi oleh kantor pajak, force majeure (bencana alam, pandemi), dan situasi di mana sanksi tidak sebanding dengan pelanggaran. Tingkat persetujuan rendah, dan permintaan membutuhkan waktu 6-12 bulan untuk diproses. Pengungkapan sukarela sebelum audit pajak dimulai mendapatkan perlakuan yang paling menguntungkan."
+    answer: "Ya, dalam kondisi terbatas. Anda dapat mengajukan permohonan pengurangan atau penghapusan sanksi melalui permintaan formal ke DJP berdasarkan Pasal 36 UU KUP. Alasan yang diterima meliputi: kesalahan administrasi oleh kantor pajak, force majeure (bencana alam, pandemi), dan situasi di mana sanksi tidak sebanding dengan pelanggaran. Pengungkapan sukarela sebelum audit pajak dimulai mendapatkan perlakuan yang paling menguntungkan."
   - question: "Berapa lama DJP dapat melakukan audit pajak saya ke belakang?"
     answer: "Daluwarsa penetapan pajak di Indonesia adalah 5 tahun sejak pajak terutang atau berakhirnya masa pajak, dan berlaku juga bila SPT tidak pernah disampaikan; pengecualiannya adalah tindak pidana di bidang perpajakan. Sebagai contoh, DJP dapat mengaudit pajak tahun 2021 Anda hingga 31 Desember 2026. Penuntutan pidana tidak lagi dapat dilakukan setelah 10 tahun sejak pajak terutang atau berakhirnya masa pajak."
 contentStructure:
@@ -71,7 +71,7 @@ canonicalUrl: "https://balizero.com/id/tax/tax-penalties-interest-indonesia"
 ogImage: "/static/insights/tax/tax-penalties-interest-indonesia.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "78005ace81d41574781604160ab69a92e18de3029e152e956b70750340588831"
+source_sha256: "84bfff926f65b8bed5dc130729d89652963f405e6eff6191c3d94ece1e352597"
 ---
 
 ## Gambaran Umum Sistem Sanksi Pajak Indonesia
@@ -194,15 +194,15 @@ Melakukan pembetulan sendiri atas kesalahan sebelum DJP memulai pemeriksaan dike
 | Setelah pemeriksaan dimulai, sebelum pemberitahuan hasil pemeriksaan (laporan pengungkapan, Pasal 8(4)) | Pemeriksaan tetap berjalan                                | (Tarif acuan + 10%) / 12 per bulan, maksimal 24 bulan |
 | Setelah hasil pemeriksaan, dengan SKPKB (Pasal 13(2))                                                   | Tidak ada kenaikan tetap menurut Pasal 13(2)              | (Tarif acuan + 15%) / 12 per bulan, maksimal 24 bulan |
 
-**Pelajarannya jelas:** Membetulkan kesalahan atas inisiatif sendiri sebelum pemeriksaan dimulai hanya dikenai bunga sebesar (tarif acuan + 5%) / 12 per bulan; setelah pemeriksaan berjalan menjadi (tarif acuan + 10%) / 12, dan dalam SKPKB menjadi (tarif acuan + 15%) / 12.
+**Pelajarannya jelas:** Membetulkan kesalahan atas inisiatif sendiri sebelum pemeriksaan dimulai hanya dikenai bunga sebesar (tarif acuan + 5%) / 12 per bulan; setelah pemeriksaan berjalan menjadi (tarif acuan + 10%) / 12, dan dalam SKPKB menurut Pasal 13(2) menjadi (tarif acuan + 15%) / 12.
 
 ### Cara Mengajukan Pembetulan (SPT Pembetulan)
 
 1. Hitung kewajiban pajak yang benar untuk masa tersebut
 2. Tentukan jumlah kurang bayar
-3. Buat kode e-Billing untuk kurang bayar + bunga
+3. Buat kode billing untuk kurang bayar + bunga (di Coretax, "Bayar dan Lapor" pada SPT Pembetulan membuat kode untuk pajak yang kurang dibayar)
 4. Bayar kurang bayar + bunga melalui transfer bank
-5. Sampaikan SPT Pembetulan melalui Coretax atau DJP Online
+5. Sampaikan SPT Pembetulan melalui Coretax (melalui DJP Online hanya untuk tahun pajak 2024 dan sebelumnya)
 6. Cantumkan masa SPT semula dan nyatakan bahwa ini merupakan pembetulan (Pembetulan ke-1, ke-2, dan seterusnya)
 7. Lampirkan bukti pembayaran (BPN) pada SPT Pembetulan
 8. DJP dapat meninjau pembetulan tersebut dan menerbitkan STP untuk sisa bunga yang masih terutang
@@ -286,15 +286,15 @@ Buku, catatan, dan dokumen pajak wajib disimpan selama 10 tahun di Indonesia (Pa
 
 ### Membuat Kode E-Billing untuk Sanksi
 
-5. Masuk ke pajak.go.id atau Coretax
-6. Buka e-Billing / Pembayaran
+5. Masuk ke Coretax (pembayaran STP dan SKP melalui Coretax untuk semua tahun pajak)
+6. Buka menu Pembayaran
 7. Pilih jenis pajak yang sesuai dengan sanksi:
    - Kode Akun Pajak: Sesuaikan dengan jenis pajak semula (misalnya, 411121 untuk PPh 21)
    - Kode Jenis Setoran: 300 (STP) atau 310 (SKPKB)
 8. Masukkan jumlah sanksi persis seperti tercantum pada STP/SKPKB
 9. Masukkan masa pajak yang sesuai dengan penetapan
 10. Buat kode billing (kode billing)
-11. Kode billing berlaku selama 48 jam
+11. Kode billing berlaku selama 336 jam (14 hari) sejak diterbitkan; setelah itu, buat kode baru
 
 ### Melakukan Pembayaran
 

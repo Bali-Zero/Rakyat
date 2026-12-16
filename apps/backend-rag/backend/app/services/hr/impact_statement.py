@@ -9,7 +9,14 @@ from backend.app.services.hr import impact_live
 from backend.app.services.hr.impact import Viewer, fail
 from backend.app.services.hr.impact_live import RETURNED
 from backend.app.services.hr.impact_records import REASONS, STATES, current, returnable
-from backend.app.services.hr.impact_rules import AREAS, MONTHLY_CAP, RULES, TARGETS, steps
+from backend.app.services.hr.impact_rules import (
+    AREAS,
+    MONTHLY_CAP,
+    RULES,
+    TARGETS,
+    month_total,
+    steps,
+)
 
 ACTIONS = {
     "submit": "Evidence submitted",
@@ -257,7 +264,18 @@ def statement(
         )
     confirmed = [g["amount"] for g in groups if g["amount"] is not None]
     cap = MONTHLY_CAP * who.unit
-    amount = min(cap, sum(confirmed)) if confirmed else None
+    amount = (
+        month_total(
+            {
+                k: i["amount"]
+                for k, i in items.items()
+                if k != "innovation" and i["amount"] is not None
+            },
+            who.unit,
+        )
+        if confirmed
+        else None
+    )
     if signed and rows[-1]["estimate"] != (amount or 0):
         raise fail(409, "Signature does not match the verified estimate.")
     running = [g["provisional"] for g in groups if g["provisional"] is not None]

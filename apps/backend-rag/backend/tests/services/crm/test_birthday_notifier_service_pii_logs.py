@@ -30,6 +30,7 @@ from backend.services.crm.birthday_notifier_service import BirthdayNotifierServi
 _LOGGER_NAME = "backend.services.crm.birthday_notifier_service"
 _LEAK = "leak.probe@example.com"
 _CLIENT = {
+    "id": 900001,
     "email": _LEAK,
     "full_name": "Leak Probe",
     "nationality": "Italian",
@@ -116,11 +117,11 @@ class TestBrevoFailureFallsThroughAndNeverLogsTheAddress:
             # Each message carries the address itself: a provider error can
             # name the recipient it rejected, so redacting only the argument
             # the log line passes is not enough.
+            # Only a failure that PROVES nothing was sent falls through to Zoho; OSError
+            # and RuntimeError are "uncertain" since be-crm-h19 (see the class below).
             httpx.ConnectError(f"connection refused for {_LEAK}"),
-            OSError(f"network unreachable sending to {_LEAK}"),
-            RuntimeError(f"brevo rejected {_LEAK}"),
         ],
-        ids=["httpx_connect_error", "os_error", "runtime_error"],
+        ids=["httpx_connect_error"],
     )
     async def test_guilt_brevo_failure_then_zoho_success_never_logs_the_address(
         self,
@@ -137,6 +138,37 @@ class TestBrevoFailureFallsThroughAndNeverLogsTheAddress:
 
         assert result is True
         assert service.email_service.sent, "Zoho fallback must actually run"
+        assert _LEAK not in caplog.text
+        assert redact_identifier_for_log(_LEAK) in caplog.text
+
+
+class TestUncertainBrevoFailureIsNotSentAgainAndNeverLogsTheAddress:
+    """Updated for be-crm-h19: these used to fall through to Zoho; now they stop."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "brevo_exc",
+        [
+            OSError(f"network unreachable sending to {_LEAK}"),
+            RuntimeError(f"brevo rejected {_LEAK}"),
+        ],
+        ids=["os_error", "runtime_error"],
+    )
+    async def test_guilt_uncertain_brevo_failure_stops_and_never_logs_the_address(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        brevo_exc: Exception,
+    ) -> None:
+        service = _make_service()
+        service.email_service = _FakeZohoService()
+        _patch_brevo(monkeypatch, brevo_exc)
+
+        with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
+            result = await service.send_birthday_email(_CLIENT)
+
+        assert result is False
+        assert not service.email_service.sent, "an uncertain Brevo failure must not reach Zoho"
         assert _LEAK not in caplog.text
         assert redact_identifier_for_log(_LEAK) in caplog.text
 

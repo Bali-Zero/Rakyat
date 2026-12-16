@@ -1,6 +1,8 @@
 """Tests for admin Drive health and poll endpoints."""
 
 import asyncio
+import json
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -29,6 +31,21 @@ class FakePool:
 
     def acquire(self) -> FakeAcquire:
         return FakeAcquire(self.conn)
+
+
+def _fresh_backlog_row() -> dict[str, Any]:
+    """A measured, shrinking queue: the poll is healthy only with one of these."""
+    now = datetime.now(UTC)
+    rounds = [
+        {
+            "at": (now - timedelta(hours=1 + 6 * (4 - i))).isoformat(),
+            "waiting": 10 - i,
+            "oldest_at": None,
+            "complete": True,
+        }
+        for i in range(5)
+    ]
+    return {"key": "drive_poll_backlog", "value": json.dumps({"rounds": rounds}), "updated_at": now}
 
 
 _UNSET = object()
@@ -66,6 +83,7 @@ async def test_drive_poll_status_reports_worker_heartbeat() -> None:
                 "value": '{"status": "ok", "processed": 4}',
                 "updated_at": None,
             },
+            _fresh_backlog_row(),
         ],
     )
 
@@ -115,7 +133,10 @@ async def test_drive_poll_status_redacts_worker_error_details() -> None:
 
     assert result["status"] == "stale"
     assert result["result"]["last_error_present"] is True
-    assert result["result"]["last_error_message"] == "Last Drive poll worker run failed; see server logs"
+    assert (
+        result["result"]["last_error_message"]
+        == "Last Drive poll worker run failed; see server logs"
+    )
     assert "secret internal path" not in str(result)
 
 
@@ -171,6 +192,7 @@ async def test_trigger_drive_poll_defaults_to_worker_status_without_polling() ->
                 "value": "ok",
                 "updated_at": None,
             },
+            _fresh_backlog_row(),
         ],
     )
 
@@ -250,7 +272,10 @@ async def test_trigger_drive_poll_timeout_raises_504() -> None:
 
     with (
         patch("backend.services.crm.drive_poll_service.poll_drive_changes", new=slow_poll),
-        patch("backend.app.routers.admin_drive_health._drive_poll_api_timeout_seconds", return_value=0.01),
+        patch(
+            "backend.app.routers.admin_drive_health._drive_poll_api_timeout_seconds",
+            return_value=0.01,
+        ),
         patch.dict(
             "os.environ",
             {"DRIVE_POLL_API_MODE": "direct", "DRIVE_POLL_INLINE_OCR": ""},
@@ -281,3 +306,105 @@ async def test_trigger_drive_poll_rejects_non_admin_403() -> None:
         )
 
     assert exc_info.value.status_code == 403
+
+
+# --- the Drive poll backlog on the status route -------------------------------------------
+
+_DB_NOW = datetime(2026, 12, 16, 12, 0, tzinfo=UTC)
+
+
+def _round(hours_ago: float, waiting: int, *, delay_hours: float | None = 5, complete: bool = True):
+    return {
+        "at": (_DB_NOW - timedelta(hours=hours_ago)).isoformat(),
+        "waiting": waiting,
+        "oldest_at": None
+        if delay_hours is None
+        else (_DB_NOW - timedelta(hours=hours_ago + delay_hours)).isoformat(),
+        "complete": complete,
+    }
+
+
+def _five(waiting: list[int], **kw: Any) -> list[dict[str, Any]]:
+    return [_round(1 + 6 * (4 - i), w, **kw) for i, w in enumerate(waiting)]
+
+
+def _status_rows(
+    rounds: Any = None,
+    *,
+    raw: str | None = None,
+    status: str = "ok",
+    heartbeat: str = "2099-01-01T00:00:00+00:00",
+) -> list[dict[str, Any]]:
+    def row(key: str, value: str) -> dict[str, Any]:
+        return {"key": key, "value": value, "updated_at": _DB_NOW, "db_now": _DB_NOW}
+
+    rows = [
+        row("drive_poll_worker_heartbeat_at", heartbeat),
+        row("drive_poll_worker_last_status", status),
+    ]
+    if raw is not None:
+        rows.append(row("drive_poll_backlog", raw))
+    elif rounds is not None:
+        rows.append(row("drive_poll_backlog", json.dumps({"rounds": rounds})))
+    return rows
+
+
+async def _status(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    with patch.dict("os.environ", {"DRIVE_POLL_API_MODE": ""}, clear=False):
+        return await drive_poll_status(_request_with_pool(FakePool(rows)))
+
+
+@pytest.mark.asyncio
+async def test_a_poll_that_is_always_behind_is_not_healthy() -> None:
+    result = await _status(_status_rows(_five([40, 40, 41, 40, 42])))
+    assert result["result"]["healthy"] is False
+    assert result["result"]["problem"] == "not_shrinking"
+    assert result["problem"] == "not_shrinking"
+    assert result["status"] == "stale"
+    assert result["result"]["backlog"]["changes_waiting"] == 42
+    assert result["result"]["backlog"]["four_rounds_ago"] == 40
+    assert result["result"]["backlog"]["at_least"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_shrinking_queue_is_healthy_and_shows_its_numbers() -> None:
+    result = await _status(_status_rows(_five([50, 40, 30, 20, 10])))
+    assert result["result"]["healthy"] is True
+    assert result["result"]["problem"] is None
+    assert result["status"] == "ok"
+    assert set(result["result"]["backlog"]) == {
+        "changes_waiting",
+        "at_least",
+        "oldest_change_at",
+        "measured_at",
+        "four_rounds_ago",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rows", "problem"),
+    [
+        (_status_rows(None), "not_measured"),
+        (_status_rows(raw="{garbled"), "not_measured"),
+        (_status_rows(raw=json.dumps({"rounds": [{"at": "x", "waiting": -1}]})), "not_measured"),
+        (_status_rows([_round(30, 5)]), "not_measured"),
+        (_status_rows([_round(1, 5, complete=False)]), "too_many_to_count"),
+        (_status_rows(None, status="circuit_open"), "circuit_open"),
+        (_status_rows(None, status="error"), "error"),
+        (_status_rows(None, status="timeout"), "timeout"),
+        (_status_rows(None, heartbeat="2020-01-01T00:00:00+00:00"), "stale"),
+    ],
+)
+async def test_every_problem_of_the_poll_status(rows: list[dict[str, Any]], problem: str) -> None:
+    result = await _status(rows)
+    assert result["result"]["problem"] == problem
+    assert result["result"]["healthy"] is False
+
+
+@pytest.mark.asyncio
+async def test_no_unknown_field_of_the_record_reaches_the_answer() -> None:
+    rounds = _five([50, 40, 30, 20, 10])
+    rounds[-1]["file_name"] = "CANARY-secret.pdf"
+    result = await _status(_status_rows(rounds))
+    assert "CANARY" not in json.dumps(result)

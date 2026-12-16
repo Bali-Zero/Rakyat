@@ -453,7 +453,9 @@ const thirdCountryTail = new RegExp(
   "iu",
 );
 const thirdCountrySection = (raw: string) => {
-  const start = raw.search(/^#### 4\./mu);
+  const start = raw.search(
+    /^#### \d+\. .*(?:Third Countries|Negara Ketiga|Paesi terzi|Pays Tiers|третьи страны)/imu,
+  );
   if (start < 0) return "";
   const section = raw.slice(start);
   const end = section.search(/^### /mu);
@@ -904,7 +906,7 @@ describe("a crime carries no ten-year maximum: art. 102(3) allows a life ban", (
         (l) =>
           /^\*\*(?:Penalty|Sanksi|Sanzione|Pénalité\s?|Наказание):\*\*/u.test(
             l,
-          ) && /500/u.test(l),
+          ) && /\b200\b/u.test(l),
       );
       expect(penalties.length).toBeGreaterThan(0);
       expect(penalties.filter((l) => tenYearCap.test(l))).toEqual([]);

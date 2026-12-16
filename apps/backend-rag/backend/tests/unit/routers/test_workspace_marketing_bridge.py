@@ -826,6 +826,7 @@ def test_workspace_marketing_router_exposes_exact_editorial_routes() -> None:
     assert methods_by_path == {
         "/api/workspace-marketing/capabilities": {"GET"},
         "/api/workspace-marketing/news/pending": {"GET"},
+        "/api/workspace-marketing/news/import": {"POST"},
         "/api/workspace-marketing/news/{item_id}": {"GET"},
         "/api/workspace-marketing/news/{item_id}/editorial": {"PUT"},
         "/api/workspace-marketing/news/{item_id}/cover": {"POST"},
@@ -836,6 +837,7 @@ def test_workspace_marketing_router_exposes_exact_editorial_routes() -> None:
 
 
 def test_workspace_marketing_routes_reach_the_rag_process_in_split_production() -> None:
+    assert rag_proxy.is_heavy_route("/api/workspace-marketing/news/import") is True
     assert rag_proxy.is_heavy_route("/api/workspace-marketing/news/pending") is True
     assert rag_proxy.is_heavy_route("/api/workspace-marketing/news/news_1") is True
     assert rag_proxy.is_heavy_route("/api/workspace-marketing/news/news_1/publish") is True

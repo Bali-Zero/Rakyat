@@ -67,7 +67,7 @@ from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
 from backend.services.misc.pricing_intent import catalogue_query
-from backend.services.pricing.pricing_service import get_pricing_service
+from backend.services.pricing.pricing_service import get_pricing_service, searchable_name
 from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
 from backend.services.rag.agentic._support_signal import SupportVerdict
@@ -461,19 +461,22 @@ def _append_pricing_evidence_chunk(
                 continue
             price = entry.get("price") or " - ".join(entry.get("tier_range") or [])
             if price:
-                lines.append(f"{name}: {price}")
+                lines.append(f"{searchable_name(name, entry)}: {price}")
     if not lines:
         return
 
-    # Names and figures only, no descriptions: ~2k chars, well under
-    # `_MAX_CHUNK_CHARS`, where the raw block (~6.6k) would be cut mid-JSON.
-    # Measured the same lift as the full block on all five probe phrasings.
+    # Names and figures only, no descriptions: ~2k chars for one subject, where
+    # the raw block (~6.6k) would be cut mid-JSON. Measured the same lift as the
+    # full block on all five probe phrasings. Every row is written, whole, and
+    # `_MAX_CHUNK_CHARS` does not apply: this is our own list, not a retrieved
+    # document, and the judge of the sources reads this text alone, so a row left
+    # out is a question refused. A test keeps the whole list under 8,000 chars.
     if label:
         lines.insert(0, label)
     text = "Bali Zero official price list 2026\n" + "\n".join(lines)
     chunk = {
         "collection": "pricing",
-        "text": text[:_MAX_CHUNK_CHARS],
+        "text": text,
         "score": 1.0,
     }
     score_provenance.stamp(chunk, score_provenance.CURATED_SYNTHETIC)
@@ -949,7 +952,7 @@ def seal_evidence(
         # for one of the eight slots. Added before the cap it would be the
         # first thing dropped exactly when retrieval is rich — a cure that
         # vanishes silently is worse than no cure. The cost is one extra
-        # chunk on pricing turns only, already length-capped by the helper.
+        # chunk on pricing turns only: our own list, never a retrieved text.
         # Translate only an exact match using a fixed product label. The
         # English catalogue name alone can miss a localized stage query.
         label = stage_label(history, confirmed_choice) if confirmed_choice and pricing_block else ""

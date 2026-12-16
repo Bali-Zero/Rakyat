@@ -6,11 +6,11 @@ The route goes whole into the model's context, so a wrong pick tells the client 
 from __future__ import annotations
 
 import re
-import time
 
 import pytest
 
 from backend.services.rag.kg_enhanced_retrieval import KGEnhancedRetrieval
+from backend.tests.cpu_time import assert_linear
 
 KG = KGEnhancedRetrieval(db_pool=object())
 WORK, INVESTOR = "kitas_work", "investor_kitas_retirement"
@@ -412,6 +412,4 @@ def test_the_words_of_a_visa_never_take_a_business_question(keyword):
 
 def test_a_very_long_message_does_not_block_the_server():
     for piece in ("E33 ", "unit E33 ", "E33 E ", "E33-", "visa C1 ", "importo ", "ho visto "):
-        started = time.perf_counter()
-        _route("visa " + piece * (20_000 // len(piece)))
-        assert time.perf_counter() - started < 2, piece
+        assert_linear(_route, lambda n, p=piece: "visa " + p * (n // len(p)), 2_500)

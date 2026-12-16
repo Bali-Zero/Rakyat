@@ -66,6 +66,66 @@ describe("BankStatementUpload", () => {
       history_segments: null,
     });
 
+  it("keeps the two actions together when the bank date wraps", () => {
+    render(
+      <BankStatementUpload
+        title="Accounting"
+        status={<span>Statement status</span>}
+        action={<button type="button">Record cash received</button>}
+        onImported={vi.fn()}
+      />,
+    );
+    const cash = screen.getByRole("button", { name: "Record cash received" });
+    const upload = screen.getByRole("button", { name: "Upload statement" });
+    expect(cash.nextElementSibling).toBe(upload);
+    expect(upload.parentElement).toHaveClass("flex-nowrap", "shrink-0");
+    expect(upload.parentElement).not.toContainElement(
+      screen.getByText("Statement status"),
+    );
+  });
+
+  it.each([0, 1])("labels one new movement with %i stored", async (stored) => {
+    const report = previewFixture({
+      company,
+      row_count: stored + 1,
+      stored: { rows: stored, uploaded_at: null, uploaded_by: null },
+    });
+    preview.mockResolvedValue(report);
+    doImport.mockResolvedValue({
+      ...importFixture({ company, rows_inserted: 1, rows_duplicate: stored }),
+      ...report,
+    });
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    const name = stored ? "Import 1 new transaction" : "Import 1 transaction";
+    const button = await screen.findByRole("button", { name });
+    if (stored) {
+      expect(screen.getByText("1 new transaction, 1 already in Kita.")).toBeVisible();
+    }
+    fireEvent.click(button);
+    const ending = stored ? " 1 was already in Kita." : "";
+    expect(
+      await screen.findByText(`1 transaction added to Sample Company.${ending}`),
+    ).toBeVisible();
+  });
+
+  it("names the only stored transaction without offering to import it again", async () => {
+    preview.mockResolvedValue(
+      previewFixture({
+        row_count: 1,
+        stored: { rows: 1, uploaded_at: null, uploaded_by: null },
+      }),
+    );
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    expect(
+      await screen.findByText(
+        "Already in Kita. The transaction in this file was stored. Nothing to do.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Import/ })).toBeNull();
+  });
+
   it("requires a fresh confirmation of the proposed BNI account for each partial CSV", async () => {
     preview.mockResolvedValue(partial());
     doImport.mockResolvedValue(importFixture({ company }));
@@ -234,7 +294,7 @@ describe("BankStatementUpload", () => {
       await screen.findByRole("button", { name: /import 3 transactions/i }),
     );
     await screen.findByText(
-      "2 transactions added to Sample Company. 1 were already in Kita.",
+      "2 transactions added to Sample Company. 1 was already in Kita.",
     );
 
     expect(doImport).toHaveBeenCalledTimes(1);
@@ -470,6 +530,51 @@ describe("BankStatementUpload", () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    { top: -16, covered: false, count: 1 },
+    { top: 20, covered: true, count: 1 },
+    { top: window.innerHeight - 12, covered: false, count: 1 },
+    { top: 120, covered: false, count: 0 },
+  ])("reveals an obscured upload error once (top=$top, covered=$covered)", async ({
+    top,
+    covered,
+    count,
+  }) => {
+    const paragraph = HTMLParagraphElement.prototype;
+    const rect = vi.spyOn(paragraph, "getBoundingClientRect")
+      .mockReturnValue(new DOMRect(20, top, 270, 80));
+    const scroll = vi.fn();
+    const oldScroll = Object.getOwnPropertyDescriptor(paragraph, "scrollIntoView");
+    const oldHit = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+    Object.defineProperty(paragraph, "scrollIntoView", { configurable: true, value: scroll });
+    Object.defineProperty(document, "elementFromPoint", {
+      configurable: true,
+      value: (_x: number, y: number) =>
+        covered && y < 48 ? document.body : document.querySelector('[role="alert"]'),
+    });
+    try {
+      preview.mockResolvedValueOnce(previewFixture());
+      doImport.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const { rerender } = render(<BankStatementUpload onImported={vi.fn()} />);
+      choose(csv());
+      fireEvent.click(await screen.findByRole("button", { name: /Import 3/ }));
+      const alert = await screen.findByRole("alert");
+      rerender(<BankStatementUpload onImported={vi.fn()} />);
+      expect(scroll).toHaveBeenCalledTimes(count);
+      if (count) {
+        expect(scroll.mock.contexts[0]).toBe(alert);
+        expect(scroll).toHaveBeenCalledWith(expect.objectContaining({ block: "center" }));
+      }
+      expect(doImport).toHaveBeenCalledTimes(1);
+    } finally {
+      rect.mockRestore();
+      if (oldScroll) Object.defineProperty(paragraph, "scrollIntoView", oldScroll);
+      else Reflect.deleteProperty(paragraph, "scrollIntoView");
+      if (oldHit) Object.defineProperty(document, "elementFromPoint", oldHit);
+      else Reflect.deleteProperty(document, "elementFromPoint");
+    }
+  });
+
   it("U4: an import error shows a plain sentence and allows choosing a file again", async () => {
     preview.mockResolvedValue(previewFixture());
     doImport.mockRejectedValue(new Error("bank statement could not be stored"));
@@ -488,6 +593,49 @@ describe("BankStatementUpload", () => {
     preview.mockResolvedValue(previewFixture({ row_count: 9 }));
     choose(csv());
     await screen.findByRole("button", { name: /import 9 transactions/i });
+  });
+
+  it.each([
+    { reason: new Error(""), saved: true },
+    { reason: new TypeError("Failed to fetch"), saved: false },
+    { reason: new Error("Internal Server Error"), saved: true },
+    { reason: new SyntaxError("private response"), saved: false },
+  ])("asks for a fresh preview after a lost receipt ($reason, saved=$saved)", async ({
+    reason,
+    saved,
+  }) => {
+    const report = partial();
+    const next = partial();
+    if (saved) next.stored.rows = next.row_count;
+    preview.mockResolvedValueOnce(report);
+    doImport.mockRejectedValueOnce(reason);
+    const onImported = vi.fn();
+    render(<BankStatementUpload onImported={onImported} />);
+    const original = csv();
+    choose(original);
+    fireEvent.click(await screen.findByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Import 3/ }));
+
+    const guidance =
+      "Kita could not confirm the save. Select the same file again to preview it. Check which transactions are already in Kita before importing.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(guidance);
+    expect(toastError).toHaveBeenCalledWith("Statement save unconfirmed", guidance);
+    expect(screen.queryByRole("button", { name: /Import/ })).toBeNull();
+    expect(preview).toHaveBeenCalledTimes(1);
+    expect(input()).toBeEnabled();
+
+    preview.mockResolvedValueOnce(next);
+    choose(original);
+    if (saved) {
+      expect(await screen.findByText(/Already in Kita/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Import/ })).toBeNull();
+    } else {
+      expect(await screen.findByRole("checkbox")).not.toBeChecked();
+      expect(screen.getByRole("button", { name: /Import 3/ })).toBeDisabled();
+    }
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(doImport).toHaveBeenCalledTimes(1);
+    expect(onImported).not.toHaveBeenCalled();
   });
 
   it("U5: a second click while the import is pending sends one request; controls are disabled", async () => {

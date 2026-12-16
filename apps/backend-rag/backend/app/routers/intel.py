@@ -12,7 +12,7 @@ import logging
 import os
 import re
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path as PathLib
 from typing import Any, Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -251,6 +251,17 @@ class WorkspaceNewsUpdateRequest(BaseModel):
     cover_image_alt: str = Field(..., min_length=8, max_length=160)
 
 
+class WorkspaceNewsImportRequest(WorkspaceNewsUpdateRequest):
+    """One explicitly selected public draft; never an automatic publish request."""
+
+    model_config = {"extra": "forbid"}
+    confirmation: Literal["DAMAR_CONFIRMED"]
+    request_key: str = Field(..., pattern=r"^[A-Za-z0-9_-]{8,64}$")
+    source_url: str = Field(..., min_length=12, max_length=2048)
+    source_name: str = Field(..., min_length=1, max_length=120)
+    published_at: date | None = None
+
+
 class WorkspaceNewsCoverRequest(BaseModel):
     cover_image_base64: str = Field(..., min_length=100, max_length=16_000_000)
     cover_image_filename: str = Field(..., min_length=5, max_length=160)
@@ -480,6 +491,7 @@ async def workspace_marketing_capabilities() -> dict[str, Any]:
             "list_pending": "ready" if staging_readable else "unavailable",
             "get_article": "ready" if staging_readable else "unavailable",
             "update_article": "ready" if write_ready else "unavailable",
+            "import_article": "ready" if staging_writable else "unavailable",
             "attach_cover": "ready" if cover_ready else "unavailable",
             "publish": "ready" if write_ready else "unavailable",
             "publication_status": "ready" if staging_readable else "unavailable",
@@ -493,6 +505,32 @@ async def workspace_marketing_capabilities() -> dict[str, Any]:
             "pillow_available": pillow_available,
         },
     }
+
+
+@router.post(
+    "/api/workspace-marketing/news/import",
+    dependencies=[Depends(require_workspace_marketing_key)],
+)
+def workspace_marketing_import_news(body: WorkspaceNewsImportRequest) -> dict[str, Any]:
+    """Create/reuse a pending draft through the staging writer, without publishing."""
+    from backend.services.editorial_intake import (
+        IntakeConflict,
+        IntakeUnavailable,
+        import_editorial_draft,
+    )
+
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", body.slug):
+        raise HTTPException(status_code=422, detail="Slug must be lowercase kebab-case")
+    payload = body.model_dump(mode="json", exclude={"confirmation", "request_key"})
+    payload["published_at"] = payload["published_at"] or "unknown"
+    try:
+        return import_editorial_draft(staging_service, payload, body.request_key)
+    except IntakeConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (IntakeUnavailable, OSError) as exc:
+        raise HTTPException(status_code=503, detail="Editorial intake storage unavailable") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid editorial import") from exc
 
 
 @router.get(

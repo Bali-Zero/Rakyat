@@ -13,8 +13,10 @@ from httpx import ASGITransport, AsyncClient
 
 from backend.app.routers import hr_impact as api
 from backend.app.services.hr import impact
+from backend.app.services.hr import impact_native as native
 from backend.app.services.hr import impact_observations as feeds
 from backend.app.services.hr.impact import BALI
+from backend.app.services.hr.impact_rules import RULES
 from backend.services.lead_capture.source import LeadSource
 from backend.services.lead_capture.whatsapp_deeplink import build_whatsapp_url
 
@@ -146,7 +148,7 @@ async def test_view_only_pair_reads_real_activity_without_enrolment(live_db, mon
             assert not report["can_sign"] and report["cap"] > 0
             assert item(report, "speed")["related"] == "Workflow timings"
             items = [i for group in report["groups"] for i in group["items"]]
-            assert len(items) == 14 and len(report["groups"]) == 6
+            assert len(items) == len(RULES) - 1 and len(report["groups"]) == 6
             assert all(i["steps"] and not i["actions"] for i in [*items, report["award"]])
             for action in ("submit", "sign", "verify", "release", "dispute", "reject"):
                 assert (await http.post(MONTH, json={"action": action})).status_code == 404
@@ -4342,3 +4344,486 @@ async def test_opening_signups_need_their_own_exact_confirmation(live_db, monkey
             monkeypatch.setenv(name, opening_signups_grant(invalid))
             monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({MONTH: {key: invalid}}))
             assert (await http.get(MONTH)).status_code == 404
+
+
+def opening_digest(tag, source, goal):
+    from backend.app.services.hr.impact_cohorts import Cohort
+
+    return impact.digest(
+        [
+            f"opening-{tag}-v1",
+            impact.VERSION,
+            ["owner", "member"],
+            7,
+            "2027-01-10",
+            goal,
+            Cohort.model_validate(source).model_dump(),
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_opening_workflows_and_contacts_reach_the_owner_page_and_verification(
+    live_db, monkeypatch
+):
+    db = live_db
+    flows = dict(study("WORKFLOWS01"), approved="2027-01-11", minimum=2)
+    asks = dict(study("CONTACTS001", baseline=BASE), approved="2027-01-11")
+    agreed = {"contacts": [10000, 5000]}
+    async with clients(db, monkeypatch, {"workflows": flows, "contacts": asks}, agreed) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        clock[0] = STAMP.replace(day=11)
+        assert (await http.get(MONTH)).status_code == 404
+        settings = {
+            "KITA_IMPACT_WORKFLOWS_CONFIRMATION": opening_digest(
+                "workflows", flows, ["every-check-passes", 2]
+            ),
+            "KITA_IMPACT_CONTACTS_CONFIRMATION": opening_digest("contacts", asks, [10000, 5000]),
+        }
+        # One confirmation alone never opens the pilot: the other late cohort stays unbound.
+        monkeypatch.setenv(
+            "KITA_IMPACT_WORKFLOWS_CONFIRMATION", settings["KITA_IMPACT_WORKFLOWS_CONFIRMATION"]
+        )
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(
+            "KITA_IMPACT_CONTACTS_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]
+        )
+        assert (await http.get(MONTH)).status_code == 200
+        for name, wrong in (
+            (
+                "KITA_IMPACT_WORKFLOWS_CONFIRMATION",
+                opening_digest("workflows", flows, ["every-check-passes", 3]),
+            ),
+            ("KITA_IMPACT_WORKFLOWS_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]),
+            ("KITA_IMPACT_CONTACTS_CONFIRMATION", opening_digest("contacts", asks, [10000, 4000])),
+            ("KITA_IMPACT_CONTACTS_CONFIRMATION", settings["KITA_IMPACT_WORKFLOWS_CONFIRMATION"]),
+            ("KITA_IMPACT_USAGE_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]),
+        ):
+            with monkeypatch.context() as change:
+                change.setenv(name, wrong)
+                assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP.replace(day=10)
+        assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP
+        who = await impact.viewer(user, db)
+        assert set(who.cohorts[MONTH]) == {"workflows", "contacts"}
+        early = STAMP - timedelta(days=5)
+        flow_events = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+        ask_events = [
+            observation(11, PRE, repeat=True, answered=True),
+            observation(12, early, repeat=False, answered=True),
+        ]
+        await feeds.publish(db, who, MONTH, "workflows", STAMP, 2, flow_events)
+        await feeds.publish(db, who, MONTH, "contacts", STAMP, 2, ask_events)
+        data = await read(http)
+        for key in ("workflows", "contacts"):
+            assert item(data, key)["reading"]["status"] == "ready", key
+        assert data["provisional"] == 7 * (5 + 5)
+        clock[0] = CLOSE
+        await feeds.publish(db, who, MONTH, "workflows", CLOSE, 2, flow_events)
+        await feeds.publish(db, who, MONTH, "contacts", CLOSE, 2, ask_events)
+        owner(user)
+        closed = await read(http)
+        for key in ("workflows", "contacts"):
+            await post(http, decision(closed, "verify", key))
+            closed = await read(http)
+        assert item(closed, "workflows")["state"] == "verified"
+        assert item(closed, "contacts")["state"] == "verified"
+        assert closed["can_sign"] is True
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 2
+
+
+@pytest.mark.asyncio
+async def test_two_present_and_two_absent_opening_confirmations_keep_the_pilot_open(
+    live_db, monkeypatch
+):
+    db = live_db
+    usage = dict(PORTAL, approved="2027-01-11", minimum=4)
+    signups = dict(SIGNUPS, approved="2027-01-11", minimum=4)
+    sources = {
+        "usage": usage,
+        "completion": signups,
+        "workflows": dict(study("WORKFLOWS01"), minimum=2),
+        "contacts": study("CONTACTS001", baseline=BASE),
+    }
+    goals = {"usage": [0, 2500], "completion": [0, 2500], "contacts": [10000, 5000]}
+    async with clients(db, monkeypatch, sources, goals) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        monkeypatch.setenv("KITA_IMPACT_USAGE_CONFIRMATION", opening_grant(usage))
+        monkeypatch.setenv("KITA_IMPACT_COMPLETION_CONFIRMATION", opening_signups_grant(signups))
+        clock[0] = STAMP.replace(day=11)
+        for name in ("WORKFLOWS", "CONTACTS"):
+            assert f"KITA_IMPACT_{name}_CONFIRMATION" not in os.environ
+        who = await impact.viewer(user, db)
+        assert set(who.cohorts[MONTH]) == set(sources)
+        assert (await http.get(MONTH)).status_code == 200
+        # Dropping either present confirmation still blocks, as before.
+        for name in ("USAGE", "COMPLETION"):
+            with monkeypatch.context() as change:
+                change.delenv(f"KITA_IMPACT_{name}_CONFIRMATION")
+                assert (await http.get(MONTH)).status_code == 404
+
+
+FEED = "feed/publish"
+FEED_KEY = "test-only-feed-key-0123456789"
+
+
+def feed_body(metric, events, watermark=None, expected=None, **extra):
+    return {
+        "month": MONTH,
+        "metric": metric,
+        "watermark": watermark if isinstance(watermark, str) else (watermark or STAMP).isoformat(),
+        "expected": len(events) if expected is None else expected,
+        "events": events,
+        **extra,
+    }
+
+
+@asynccontextmanager
+async def feed_pilot(db, monkeypatch, key=FEED_KEY):
+    from backend.app.core.config import settings
+
+    flows = dict(study("WORKFLOWS01"), minimum=2)
+    asks = dict(study("CONTACTS001", baseline=BASE))
+    monkeypatch.setattr(settings, "hr_impact_feed_key", key, raising=False)
+    async with clients(
+        db, monkeypatch, {"workflows": flows, "contacts": asks}, {"contacts": [10000, 5000]}
+    ) as env:
+        yield env
+
+
+async def send(http, body, key=FEED_KEY, status=200, **kw):
+    headers = {"X-Impact-Feed-Key": key} if key is not None else {}
+    response = await http.post(FEED, json=body, headers=headers, **kw)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+@pytest.mark.asyncio
+async def test_feed_is_off_without_a_key_and_refuses_a_wrong_one(live_db, monkeypatch):
+    db = live_db
+    events = [
+        observation(i, STAMP - timedelta(days=3), production=True, passed=True) for i in (1, 2)
+    ]
+    from backend.app.core.config import settings
+
+    async with feed_pilot(db, monkeypatch, key=None) as (http, user, clock):
+        await send(http, feed_body("workflows", events), key=FEED_KEY, status=503)
+        await send(http, feed_body("workflows", events), key=None, status=503)
+        monkeypatch.setattr(settings, "hr_impact_feed_key", FEED_KEY, raising=False)
+        await send(http, feed_body("workflows", events), key=None, status=401)
+        await send(http, feed_body("workflows", events), key="wrong", status=401)
+        await send(http, feed_body("workflows", events), key=FEED_KEY + "x", status=401)
+        # A signed-in owner session opens nothing here.
+        owner(user)
+        await send(http, feed_body("workflows", events), key=None, status=401)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_dry_run_validates_and_stores_nothing_then_publishes_once(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    events = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        # The default is a dry run.
+        first = await send(http, feed_body("workflows", events))
+        assert first == {
+            "status": "validated",
+            "month": MONTH,
+            "metric": "workflows",
+            "events": 2,
+            "actor": "measuring-system",
+        }
+        explicit = await send(http, feed_body("workflows", events, dry_run=True))
+        assert explicit["status"] == "validated"
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 0
+        stored = await send(http, feed_body("workflows", events, dry_run=False))
+        assert stored["status"] == "stored"
+        # The same request again is one result.
+        again = await send(http, feed_body("workflows", list(reversed(events)), dry_run=False))
+        assert again["status"] == "unchanged"
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+        # The same watermark with a different result, or an earlier one, is refused.
+        changed = [dict(events[0]), observation(2, early, production=True, passed=False)]
+        await send(http, feed_body("workflows", changed, dry_run=False), status=409)
+        await send(
+            http,
+            feed_body("workflows", events, STAMP - timedelta(hours=1), dry_run=False),
+            status=409,
+        )
+        # A later watermark is the revision.
+        later = STAMP + timedelta(minutes=5)
+        clock[0] = later + timedelta(minutes=1)
+        revised = await send(http, feed_body("workflows", changed, later, dry_run=False))
+        assert revised["status"] == "stored"
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 2
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_reaches_the_owner_page_on_the_same_series(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    flows = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+    asks = [
+        observation(11, PRE, repeat=True, answered=True),
+        observation(12, early, repeat=False, answered=True),
+    ]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        who = await impact.measuring_viewer(db)
+        assert who.actor == "measuring-system" and who.can_write is False
+        assert who.plan(MONTH) == (await impact.viewer(user, db)).plan(MONTH)
+        await send(http, feed_body("workflows", flows, dry_run=False))
+        await send(http, feed_body("contacts", asks, dry_run=False))
+        data = await read(http)
+        for key in ("workflows", "contacts"):
+            assert item(data, key)["reading"]["status"] == "ready", key
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_accepts_only_counts_codes_and_assigned_metrics(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    good = [observation(1, early, production=True, passed=True)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        for bad in (
+            feed_body("time", good),
+            feed_body("workflows", good, month="2027-02"),
+            feed_body("workflows", [observation(1, early, production=True, passed="yes")]),
+            feed_body(
+                "workflows", [observation(1, early, production=True, passed=True, note=True)]
+            ),
+            feed_body("workflows", [observation(1, early, production=True)]),
+            feed_body("workflows", [dict(good[0], code="short")]),
+            feed_body("workflows", [dict(good[0], code="Not-Opaque-1234")]),
+            feed_body("workflows", [dict(good[0], at="2027-01-17T12:00:00")]),
+            feed_body("workflows", [dict(good[0], name="Someone")]),
+            feed_body("workflows", good, comment="free text"),
+            feed_body("workflows", good, expected=-1),
+            feed_body("workflows", good, watermark=STAMP + timedelta(days=2)),
+        ):
+            await send(http, bad, status=422)
+        await send(http, feed_body("workflows", good, dry_run=False), status=200)
+        response = await http.post(
+            FEED,
+            content="{}",
+            headers={"X-Impact-Feed-Key": FEED_KEY, "content-type": "text/plain"},
+        )
+        assert response.status_code == 415
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_feed_needs_the_configured_pair_and_a_pilot_that_can_write(live_db, monkeypatch):
+    db = live_db
+    good = [observation(1, STAMP - timedelta(days=3), production=True, passed=True)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        await db.execute("UPDATE team_members SET active=false WHERE id='member'")
+        await send(http, feed_body("workflows", good, dry_run=False), status=409)
+        await db.execute("UPDATE team_members SET active=true WHERE id='member'")
+        monkeypatch.setenv("KITA_IMPACT_VIEW_PAIR", "owner,member")
+        await send(http, feed_body("workflows", good, dry_run=False), status=409)
+        monkeypatch.delenv("KITA_IMPACT_VIEW_PAIR")
+        await send(http, feed_body("workflows", good, dry_run=False), status=200)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+
+
+@pytest.mark.asyncio
+async def test_feed_refuses_everything_once_the_month_is_signed(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    events = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        await send(http, feed_body("workflows", events, dry_run=False))
+        await db.execute(
+            """INSERT INTO hr_impact_proofs(member_id,owner_id,period,revision,actor_id,pilot,plan,
+                 action,metric,reason,source_ref,evidence_hash,benefit_hashes,facts,estimate)
+               VALUES('member','owner',$1,1,'owner',repeat('a',64),repeat('b',64),'sign','','','',
+                 repeat('c',64),'{}','{}'::jsonb,0)""",
+            START,
+        )
+        for dry in (True, False):
+            await send(http, feed_body("workflows", events, dry_run=dry), status=409)
+            later = feed_body("workflows", events, STAMP + timedelta(minutes=5), dry_run=dry)
+            clock[0] = STAMP + timedelta(minutes=6)
+            await send(http, later, status=409)
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+
+
+@pytest.mark.asyncio
+async def test_feed_rejects_bare_numbers_and_out_of_range_times_with_a_422(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    good = observation(1, early, production=True, passed=True)
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        for stamp in ("1700000000", "0001-01-01T00:00:00+14:00", "2027-01-17 12:00:00+08:00"):
+            await send(http, feed_body("workflows", [dict(good, at=stamp)]), status=422)
+        await send(http, feed_body("workflows", [good], watermark="1700000000"), status=422)
+
+
+@pytest.mark.asyncio
+async def test_opening_replies_stay_at_or_below_their_goal_and_need_their_own_confirmation(
+    live_db, monkeypatch
+):
+    db = live_db
+    ask = dict(study("REPLIES0001", baseline=BASE), approved="2027-01-11", minimum=2)
+    async with clients(db, monkeypatch, {"replies": ask}, {"replies": [5000, 2000]}) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        clock[0] = STAMP.replace(day=11)
+        assert (await http.get(MONTH)).status_code == 404
+        good = opening_digest("replies", ask, [5000, 2000])
+        for wrong in (
+            opening_digest("replies", ask, [5000, 3000]),
+            opening_digest("contacts", ask, [5000, 2000]),
+        ):
+            monkeypatch.setenv("KITA_IMPACT_REPLIES_CONFIRMATION", wrong)
+            assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv("KITA_IMPACT_CONTACTS_CONFIRMATION", good)
+        monkeypatch.delenv("KITA_IMPACT_REPLIES_CONFIRMATION")
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.delenv("KITA_IMPACT_CONTACTS_CONFIRMATION")
+        monkeypatch.setenv("KITA_IMPACT_REPLIES_CONFIRMATION", good)
+        assert (await http.get(MONTH)).status_code == 200
+        clock[0] = STAMP
+        who = await impact.viewer(user, db)
+        early = STAMP - timedelta(days=5)
+        before = [observation(11, PRE, late=True), observation(12, PRE, late=False)]
+        met = [observation(21, early, late=False), observation(22, early, late=False)]
+        await feeds.publish(db, who, MONTH, "replies", STAMP, 4, before + met)
+        data = await read(http)
+        assert item(data, "replies")["reading"]["status"] == "ready"
+        assert data["provisional"] == 7 * 5
+        clock[0] = CLOSE
+        # One late question out of two is 50%, above the goal of 20%: ready, worth nothing.
+        missed = [observation(21, early, late=True), observation(22, early, late=False)]
+        await feeds.publish(db, who, MONTH, "replies", CLOSE, 4, before + missed)
+        data = await read(http)
+        assert item(data, "replies")["reading"]["status"] == "ready"
+        assert data["provisional"] in (None, 0)
+
+
+INVITES = study("INVITES0001", baseline=BASE)
+PLACEHOLDER = "$2b$12$000000000000000000000uNOLOGIN.placeholder.hash.nevermatches"
+
+
+async def account(db, key, client, created, pin="real-hash"):
+    await db.execute(
+        "INSERT INTO team_members(id,email,role,active,linked_client_id,created_at,pin_hash)"
+        " VALUES ($1,$2,'client',true,$3,$4,$5)",
+        key,
+        f"{key}@example.test",
+        client,
+        created.astimezone(UTC).replace(tzinfo=None),
+        pin,
+    )
+
+
+async def mail(db, client, at, kind="portal_invitation", status="sent"):
+    await db.execute(
+        "INSERT INTO email_send_log(client_id,email_type,status,created_at) VALUES($1,$2,$3,$4)",
+        client,
+        kind,
+        status,
+        at,
+    )
+
+
+@pytest.mark.asyncio
+async def test_invitations_count_an_invitation_with_a_sent_email_after_the_first_new_case(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(
+        db, monkeypatch, {"invitations": INVITES}, {"invitations": [3333, 5000]}
+    ) as (
+        http,
+        user,
+        clock,
+    ):
+        await schemas(db)
+        await db.execute(
+            "ALTER TABLE team_members ADD linked_client_id int, ADD created_at timestamp,"
+            " ADD pin_hash text;"
+            "CREATE TEMP TABLE email_send_log(id serial,client_id int,email_type text,status text,"
+            "created_at timestamptz)"
+        )
+        # Account times are UTC without a zone, whatever the session zone.
+        await db.execute("SET TIME ZONE 'Asia/Makassar'")
+        # The old email type is taken only before the deploy that introduced the new one.
+        monkeypatch.setattr(native, "INVITATION_TYPED_FROM", datetime(2026, 12, 31, tzinfo=UTC))
+        case = STAMP - timedelta(days=2)
+        sent = STAMP - timedelta(days=1)
+        old = PRE - timedelta(days=30)
+        # Baseline: 1 never invited, 2 invited only before its case, 19 invited with the old
+        # email type (before invitations had their own): one success.
+        for i in (1, 2, 19):
+            await practice(db, i, PRE)
+        await invite(db, 2, PRE - timedelta(days=1))
+        await mail(db, 2, PRE - timedelta(days=1), "welcome")
+        await invite(db, 19, PRE + timedelta(hours=1))
+        await mail(db, 19, PRE + timedelta(hours=1), "welcome")
+        for i in range(3, 19):
+            await practice(db, i, case)
+        # 3 invited, 4 invited twice (one mail covers both): one success each.
+        await invite(db, 3, sent)
+        await mail(db, 3, sent)
+        await invite(db, 4, sent)
+        await invite(db, 4, sent + timedelta(hours=1))
+        await mail(db, 4, sent + timedelta(hours=1))
+        # 5 was invited only before the case: it cannot succeed.
+        await invite(db, 5, old)
+        await mail(db, 5, old)
+        # 6 has a real account from before the case.
+        await account(db, "c6", 6, case - timedelta(days=9))
+        # 7 holds a real row registered after the case by an invitation: counts.
+        await account(db, "c7", 7, case - timedelta(days=9))
+        await invite(db, 7, sent, sent + timedelta(hours=3))
+        await mail(db, 7, sent)
+        # 8's only case is cancelled. 9 has two cases and is one client, invited after the first.
+        await db.execute("UPDATE practices SET status='cancelled' WHERE client_id=8")
+        await db.execute(
+            "INSERT INTO practices(id,client_id,created_at) VALUES(99,9,$1)",
+            case + timedelta(hours=5),
+        )
+        await invite(db, 9, case + timedelta(hours=3))
+        await mail(db, 9, case + timedelta(hours=3))
+        # The boundary is exact: a real account one minute before the case excludes 10, one made one
+        # minute after leaves 11 in.
+        await account(db, "c10", 10, case - timedelta(minutes=1))
+        await account(db, "c11", 11, case + timedelta(minutes=1))
+        await invite(db, 11, sent)
+        await mail(db, 11, sent)
+        # 12 holds a placeholder row only (any client with an email has one) and is invited.
+        await account(db, "c12", 12, case - timedelta(days=9), PLACEHOLDER)
+        await invite(db, 12, sent)
+        await mail(db, 12, sent)
+        # 13 registered through an invitation used before the case: already an account.
+        await account(db, "c13", 13, case - timedelta(days=9))
+        await invite(db, 13, case - timedelta(days=5), case - timedelta(days=4))
+        # 14 was invited before the case and invited again after it: that counts.
+        await invite(db, 14, case - timedelta(days=3))
+        await invite(db, 14, sent)
+        await mail(db, 14, sent)
+        # 15 mail failed, 16 no mail row, 17 mail two days later, 18 the old type after its
+        # replacement: none counts, and the four are reported with the two unmailed ones above.
+        for i in (15, 16, 17, 18):
+            await invite(db, i, sent)
+        await mail(db, 15, sent, status="failed")
+        await mail(db, 17, sent + timedelta(days=2))
+        await mail(db, 18, sent, "welcome")
+        got = item(await read(http), "invitations")
+        assert got["values"] == {"n": 12, "base_n": 3, "before": 1, "after": 7}
+        assert got["reading"]["status"] == "ready"
+        assert "6 invitation(s) of the period have no sent email" in got["reading"]["detail"]
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0

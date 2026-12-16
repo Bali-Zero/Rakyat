@@ -2,13 +2,15 @@
 
 Each test builds a throwaway schema in the TEST database with the minimal tables the invite
 routes read and write, seeds invented clients (addresses under ``example.com``) and calls the
-real route functions with the real ``InviteService``. Only the mail sender is mocked.
+real route functions with the real ``InviteService``. Only the mail sender is mocked (a double
+in every test, so no mail can leave).
 """
 
 from __future__ import annotations
 
 import os
 import re
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import asyncpg
@@ -89,14 +91,18 @@ async def invitation_rows(pool, client_id: int) -> list[str]:
     return [r["email"] for r in rows]
 
 
-async def send(pool, client_id: int, email: str | None):
-    return await send_portal_invite(
-        client_id,
-        SendInviteRequest(email=email),
-        current_user=STAFF,
-        invite_service=InviteService(pool),
-        db_pool=pool,
-    )
+SENDER = "backend.app.routers.team_invites_messaging.send_portal_invite_email"
+
+
+async def send(pool, client_id: int, email: str | None, sender: AsyncMock | None = None):
+    with patch(SENDER, sender or AsyncMock()):
+        return await send_portal_invite(
+            client_id,
+            SendInviteRequest(email=email),
+            current_user=STAFF,
+            invite_service=InviteService(pool),
+            db_pool=pool,
+        )
 
 
 async def test_crm_invite_to_an_address_not_on_the_record_is_refused(pool) -> None:
@@ -135,7 +141,7 @@ async def test_crm_invite_without_a_typed_address_uses_the_stored_one(pool) -> N
 @pytest.mark.parametrize("with_body", [True, False])
 async def test_crm_invite_without_an_address_anywhere_is_the_same_422(pool, with_body) -> None:
     client_id = await seed_client(pool, None)
-    with pytest.raises(HTTPException) as exc:
+    with pytest.raises(HTTPException) as exc, patch(SENDER, AsyncMock()):
         await send_portal_invite(
             client_id,
             SendInviteRequest(email=None) if with_body else None,
@@ -147,3 +153,24 @@ async def test_crm_invite_without_an_address_anywhere_is_the_same_422(pool, with
     assert "no e-mail on the client record" in exc.value.detail
     assert "provide" not in exc.value.detail.lower()
     assert await invitation_rows(pool, client_id) == []
+
+
+async def test_crm_invite_creates_one_row_and_sends_one_mail_to_the_stored_address(pool) -> None:
+    client_id = await seed_client(pool, STORED)
+    sender = AsyncMock()
+    response = await send(pool, client_id, STORED.upper(), sender)
+    assert response["success"] is True
+    assert response["email_sent"] is True
+    assert await invitation_rows(pool, client_id) == [STORED]
+    sender.assert_awaited_once()
+    assert sender.await_args.kwargs["to"] == STORED
+    assert sender.await_args.kwargs["client_id"] == client_id
+
+
+async def test_crm_invite_refused_for_a_foreign_address_sends_no_mail(pool) -> None:
+    client_id = await seed_client(pool, STORED)
+    sender = AsyncMock()
+    with pytest.raises(HTTPException) as exc:
+        await send(pool, client_id, OTHER, sender)
+    assert exc.value.status_code == 422
+    sender.assert_not_awaited()

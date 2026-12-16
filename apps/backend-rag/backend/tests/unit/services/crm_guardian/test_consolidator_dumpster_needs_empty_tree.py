@@ -37,6 +37,7 @@ class _FakeDriveEnv:
         self.fail_moves: dict[str, str] = {}
         self.conn = AsyncMock()
         self.conn.fetchval = AsyncMock(return_value=CANONICAL_ID)
+        self.conn.fetch = AsyncMock(return_value=[])  # no folder of another client
 
     def add_folder(self, folder_id: str, parent_id: str | None = None) -> None:
         self.nodes[folder_id] = {
