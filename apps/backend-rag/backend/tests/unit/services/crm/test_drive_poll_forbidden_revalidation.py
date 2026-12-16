@@ -2,6 +2,7 @@
 
 import json
 import logging
+import ssl
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -294,6 +295,8 @@ def _build_poll_mocks(
             inserted_files.append(args[4])
             return 900 + len(inserted_files)
         if "INSERT INTO client_drive_subfolders" in sql:
+            if len(args[1]) > 50:  # subfolder_name is VARCHAR(50) in production
+                raise asyncpg.StringDataRightTruncationError("value too long")
             if not any(sf["subfolder_id"] == args[2] for sf in subfolders):
                 subfolders.append(
                     {"client_id": args[0], "subfolder_name": args[1], "subfolder_id": args[2]}
@@ -399,10 +402,13 @@ def _site_errors(site: str, error: Exception) -> dict[str, list[Any]]:
         asyncpg.PostgresError("synthetic db unavailable"),
         TimeoutError("synthetic timeout"),
         ConnectionResetError("synthetic reset"),
+        ssl.SSLCertVerificationError("synthetic certificate"),  # an OSError and a ValueError
     ],
-    ids=["503", "429", "403-rateLimitExceeded", "401", "postgres", "timeout", "reset"],
+    ids=["503", "429", "403-rateLimitExceeded", "401", "postgres", "timeout", "reset", "ssl"],
 )
-async def test_unknown_parent_temporary_error_stops_cycle_without_cursor_or_entry(site, error):
+async def test_unknown_parent_temporary_error_stops_cycle_without_cursor_or_entry(
+    site, error, caplog
+):
     stored: dict[str, str] = {}
     conn, pool, drive, inserted_files = _build_poll_mocks(
         [_poll_change("zz-file-1", parent="zz-nested"), _poll_change("zz-file-2")],
@@ -419,6 +425,8 @@ async def test_unknown_parent_temporary_error_stops_cycle_without_cursor_or_entr
     assert inserted_files == []
     assert stored == {}
     assert _cursor_writes(conn) == []
+    # once the client is known, the log says whose folder stopped the poll
+    assert ("could not check a folder of client 42" in caplog.text) is (site != "folder_metadata")
 
 
 @pytest.mark.asyncio
@@ -952,3 +960,36 @@ def test_a_database_error_is_told_by_its_kind_only():
     error = asyncpg.UniqueViolationError("Failing row contains (zz-person-name scan.pdf)")
     assert drive_error_text(error) == "Database error UniqueViolationError"
     assert drive_error_text(TimeoutError("synthetic timeout")) == "synthetic timeout"
+
+
+@pytest.mark.asyncio
+async def test_a_folder_name_the_database_cannot_take_costs_one_file_not_the_poll(caplog):
+    conn, pool, drive, inserted_files = _build_poll_mocks(
+        [_poll_change("zz-file-1", parent="zz-nested"), _poll_change("zz-file-2")],
+        {"zz-nested": [metadata("zz-nested", "zz-long-name " * 5, "zz-profile")] * 3},
+        {},
+    )
+    result = await _run_poll(pool, drive)
+
+    assert result["skipped"] == 1
+    assert inserted_files == ["zz-file-2"]
+    assert len(_cursor_writes(conn)) == 1
+    assert "skipped a file of client 42" in caplog.text
+    assert "zz-long-name" not in caplog.text and "zz-nested" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_failed_summary_request_names_neither_the_folder_nor_the_row(caplog):
+    from backend.services.crm import drive_poll_service as service
+
+    pool = MagicMock()
+    pool.acquire.side_effect = asyncpg.UniqueViolationError("Failing row contains (zz-person)")
+    counters: dict[str, int] = {}
+    await service._enqueue_guardian_client(pool, 42, enqueued_by="test", counters=counters)
+    await service._enqueue_guardian_company_folder(
+        pool, "zz-secret-folder", enqueued_by="test", counters=counters
+    )
+
+    assert counters == {"error": 2}
+    assert caplog.text.count("Database error UniqueViolationError") == 2
+    assert "zz-person" not in caplog.text and "zz-secret-folder" not in caplog.text

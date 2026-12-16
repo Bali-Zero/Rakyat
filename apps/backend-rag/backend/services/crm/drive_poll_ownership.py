@@ -211,6 +211,8 @@ async def revalidate_poll_owner(
                 refusals.append(reason)
             return False
         raise
+    except OSError:
+        raise  # some network errors are also a ValueError: they say nothing about the owner
     except (ValueError, KeyError):
         return False
 

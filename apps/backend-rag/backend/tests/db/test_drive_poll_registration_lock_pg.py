@@ -226,3 +226,20 @@ async def test_pg_actual_visa_rotation_and_insert_are_one_transaction(pool: asyn
         await pool.fetchval("SELECT count(*) FROM documents WHERE file_id = 'zz-rejected-visa'")
         == 0
     )
+
+
+@pytest.mark.asyncio
+async def test_pg_a_failed_list_cleanup_leaves_no_registered_document(
+    pool: asyncpg.Pool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file leaves the refused list in the transaction that registers it."""
+
+    async def boom(_conn: object, *, file_id: str) -> None:
+        raise asyncpg.PostgresConnectionError(f"synthetic, {file_id}")
+
+    monkeypatch.setattr(
+        "backend.services.crm.drive_poll_service.forget_forbidden_file", boom, raising=True
+    )
+    with pytest.raises(asyncpg.PostgresConnectionError):
+        await _call_register(pool, 7, "zz-file-cleanup")
+    assert await pool.fetchval("SELECT COUNT(*) FROM documents") == 0

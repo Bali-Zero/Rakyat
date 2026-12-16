@@ -7,6 +7,7 @@ import logging
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import asyncpg
 import pytest
 from googleapiclient.errors import HttpError
 from httplib2 import Response
@@ -237,3 +238,16 @@ def test_main_http_error_logs_no_drive_id(
     assert formatted
     assert all("zz-secret-folder" not in line for line in formatted)
     assert any(expected in line for line in formatted)
+
+
+def test_main_database_error_is_logged_by_its_kind_only(caplog: pytest.LogCaptureFixture) -> None:
+    error = asyncpg.UniqueViolationError("Failing row contains (zz-person-name)")
+    with (
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/db"}),
+        patch("backend.workers.drive_poll_worker.run_forever", new=AsyncMock(side_effect=error)),
+    ):
+        assert main(["--once"]) == 1
+
+    lines = [logging.Formatter().format(record) for record in caplog.records]
+    assert any("Database error UniqueViolationError" in line for line in lines)
+    assert all("zz-person-name" not in line for line in lines)

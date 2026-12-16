@@ -228,11 +228,13 @@ async def _enqueue_guardian_client(
                 enqueued_by=enqueued_by,
             )
         _record_guardian_enqueue_result(counters, result)
-    except Exception:
+    except Exception as e:
         counters["error"] = counters.get("error", 0) + 1
-        logger.exception(
-            "Drive poll: CRM Guardian enqueue failed for client %s",
+        logger.error(
+            "Drive poll: CRM Guardian enqueue failed for client %s: %s: %s",
             client_id,
+            type(e).__name__,
+            drive_error_text(e),
         )
 
 
@@ -256,11 +258,12 @@ async def _enqueue_guardian_company_folder(
             return
         for result in results:
             _record_guardian_enqueue_result(counters, result)
-    except Exception:
+    except Exception as e:
         counters["error"] = counters.get("error", 0) + 1
-        logger.exception(
-            "Drive poll: CRM Guardian cascade enqueue failed for folder %s",
-            drive_folder_id,
+        logger.error(
+            "Drive poll: CRM Guardian cascade enqueue failed for a company folder: %s: %s",
+            type(e).__name__,
+            drive_error_text(e),
         )
 
 
@@ -326,15 +329,21 @@ async def _revalidate_or_record_forbidden(
     refusal was recorded in the forbidden-file register.
     """
     refusals: list[str] = []
-    if await revalidate_poll_owner(
-        conn,
-        drive_service,
-        client_id,
-        root_id,
-        folder_id,
-        folder_name,
-        refusals=refusals,
-    ):
+    try:
+        allowed = await revalidate_poll_owner(
+            conn,
+            drive_service,
+            client_id,
+            root_id,
+            folder_id,
+            folder_name,
+            refusals=refusals,
+        )
+    except Exception:
+        # The caller stops the cycle: say whose folder to look at if it keeps happening.
+        logger.warning("Drive poll: could not check a folder of client %s", client_id)
+        raise
+    if allowed:
         return True, False
     if refusals:
         await record_forbidden_file(
@@ -620,11 +629,23 @@ async def _do_poll_drive_changes(
                     # token stays and the next cycle meets the file again.
                     if e.resp.status != 404 and permanent_forbidden_reason(e) is None:
                         raise
-                    logger.debug(
+                    logger.info(
                         "Drive poll: could not read a file's folder: %s", drive_error_text(e)
                     )
                     skipped += 1
                     continue
+                except asyncpg.DataError as e:
+                    # The database will never take this value (a folder name over 50 characters,
+                    # for one): stopping here would hold back the files of every client for good.
+                    logger.warning(
+                        "Drive poll: skipped a file of client %s, its folder cannot be stored: %s",
+                        client_id,
+                        drive_error_text(e),
+                    )
+                    skipped += 1
+                    continue
+                except OSError:
+                    raise  # some network errors are also a ValueError: never an unreadable answer
                 except (KeyError, ValueError, TypeError, AttributeError):
                     logger.exception("Drive poll: unreadable answer about a file's folder")
                     skipped += 1

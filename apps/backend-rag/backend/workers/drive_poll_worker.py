@@ -181,7 +181,7 @@ async def run_once(config: DrivePollWorkerConfig) -> dict[str, Any]:
             "timeout_seconds": config.timeout_seconds,
         }
     except Exception as exc:
-        if isinstance(exc, HttpError):
+        if isinstance(exc, (HttpError, asyncpg.PostgresError)):
             logger.error(
                 "Drive poll worker cycle failed: %s: %s",
                 type(exc).__name__,
@@ -278,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
-        if isinstance(exc, HttpError):
+        if isinstance(exc, (HttpError, asyncpg.PostgresError)):
             logger.error(
                 "Drive poll worker fatal error: %s: %s",
                 type(exc).__name__,
