@@ -415,7 +415,7 @@ class DocumentOcrUnavailable(RuntimeError):
 # agreement proves nothing. A permit and a NIB are A4 pages, a tax card is a quarter as long;
 # WhatsApp sends 1280 or 1600.
 _DOC_PARSERS = {
-    "visa": (doc_fields.parse_visa, doc_fields.agree_visa, 1200),
+    "visa": (doc_fields.scan_visa, doc_fields.agree_visa, 1200),
     "npwp": (doc_fields.parse_npwp, doc_fields.agree_named, 600),
     "nib": (doc_fields.parse_nib, doc_fields.agree_named, 1200),
 }

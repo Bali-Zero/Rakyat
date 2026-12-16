@@ -5,13 +5,14 @@ its printed captions (English and Indonesian, the fields we never return include
 the text between a caption and the next one, accepted only when the WHOLE segment has the shape of
 its field. Captions that touch with only spaces, "/" or ":" between them are one field when they
 translate each other, otherwise the row is ambiguous and the value goes to none of them. Two
-different values for one field leave that field None. The names on a permit are never returned:
-the name and guarantor captions only end the value before them. What may be the name on a tax card or
+different values for one field leave that field None. The paired scan reader compares ephemeral fingerprints
+of the holder caption. It returns only whether the names match. What may be the name on a tax card or
 a NIB is returned to be compared with the CRM card, never stored or shown. Nothing read here is ever logged.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -124,9 +125,8 @@ def _compile(table: dict[str, list[str]]) -> list[tuple[str, re.Pattern[str]]]:
 Group = tuple[frozenset[str], str]
 
 
-def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
-    """(fields, value) per caption group of the row; touching captions of different fields
-    are one ambiguous group (several fields)."""
+def _caption_hits(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[tuple[int, int, str]]:
+    """Keep the longest non-overlapping captions, before grouping any translations."""
     hits = [(m.start(), m.end(), f, m[0]) for f, rx in table for m in rx.finditer(row)]
     hits.sort(key=lambda h: (h[0], h[0] - h[1]))
     kept: list[tuple[int, int, str]] = []
@@ -140,6 +140,12 @@ def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
         opens = (s == 0 or touching) and re.match(r"[ :/]|$", row[e:])
         if " " in m or opens or re.match(r" ?:", row[e:]):
             kept.append((s, e, f))
+    return kept
+
+
+def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
+    """Touching captions of different fields are one ambiguous group."""
+    kept = _caption_hits(row, table)
     merged: list[list[Any]] = []  # [fields, first_start, last_end]
     for s, e, f in kept:
         if merged and not row[merged[-1][2] : s].strip(" /:"):
@@ -194,6 +200,7 @@ _VISA_CAPTIONS = {
     ],
     "stay_expiry": [
         "stay permit expiry",
+        "permit expiry",
         "stay / multiple entries permit expiry",
         "stay / multiple re-entry permit expiry",
         "tanggal habis berlaku izin tinggal",
@@ -222,6 +229,7 @@ _VISA_CAPTIONS = {
         "passport no.",
         "nomor paspor",
         "no. paspor",
+        "no paspor",
     ],
     "passport_expiry": [
         "passport expiry",
@@ -234,17 +242,29 @@ _VISA_CAPTIONS = {
     "birth": [
         "place / date of birth",
         "date of birth",
-        "place of birth",
         "tempat / tanggal lahir",
         "tanggal lahir",
-        "tempat lahir",
+    ],
+    "birthplace": ["place of birth", "tempat lahir"],
+    "visa_class": ["visa type", "tipe visa"],
+    "entry_deadline": ["must be used before"],
+    "deadline_translation": [
+        "harus digunakan paling lambat sebelum",
+        "harus digunakan sebelum",
+        "harus digunakan",
     ],
     "nationality": ["nationality", "kewarganegaraan"],
     "gender": ["sex", "gender", "jenis kelamin"],
     "address": ["address", "alamat"],
     "occupation": ["occupation", "pekerjaan"],
     "activity": ["activity", "kegiatan"],
-    "reference": ["reference number", "reference no", "nomor referensi", "telex number"],
+    "reference": [
+        "reference number",
+        "reference no.",
+        "reference no",
+        "nomor referensi",
+        "telex number",
+    ],
     "index": ["stay permit index", "re-entry permit index", "permit index", "index", "indeks"],
     "guarantor": [
         "guarantor",
@@ -290,8 +310,129 @@ def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str |
     return (i.isoformat() if i else None), (e.isoformat() if e else None)
 
 
-def parse_visa(text: str) -> dict[str, Any] | None:
+# This is the same vocabulary and longest-match ordering used to take values.
+# Count captions *before* joining columns, rejecting bad values or choosing a
+# reader. In particular "Passport Expiry" is not "Expiry" and a second blank
+# "No. Paspor :" cannot disappear into an otherwise readable page.
+_ID_LABEL = re.compile(
+    r"^(?:no\.? paspor|nomor |nama\b|tanggal |masa |tempat |indeks\b|berlaku |harus |penjamin\b)",
+    re.I,
+)
+_GRANT_TITLES = {"E-VISA", "EVISA", "ELECTRONIC VISA"}
+_CRITICAL = {
+    "name",
+    "passport_number",
+    "birth",
+    "permit_number",
+    "reference",
+    "reentry_number",
+    "stay_expiry",
+    "reentry_expiry",
+    "other_expiry",
+    "issue_date",
+    "index",
+    "entry_deadline",
+    "deadline_translation",
+    "guarantor",
+}
+
+
+def _translated_name(rows: list[str], i: int) -> bool:
+    # A long grant name continues past a translated label in the next row.
+    # The salutation independently contains the whole name. No second colon.
+    if not i or ":" in rows[i]:
+        return False
+    start = re.fullmatch(r"Name\s*:\s*(.+?)(?: Reference No\.?\s*:.*)?", rows[i - 1], re.I)
+    end = re.fullmatch(r"Nama (.+?)(?: Nomor Referensi)?", rows[i], re.I)
+    if not start or not end:
+        return False
+    header = " ".join(rows[: i - 1]).casefold()
+    return "dear" in header and f"{start[1]} {end[1]}".casefold() in header
+
+
+def single_visa_record(text: str, *, appendix: bool = False, native: bool = False) -> bool:
+    """Reject conflicting evidence on a page, including before OCR fallback."""
     if len(text) > _MAX_TEXT:
+        return False
+    # _rows intentionally drops oversize noise. It may not drop a caption.
+    for line in text.splitlines():
+        raw = " ".join(unicodedata.normalize("NFC", line).translate(_LATIN).split())
+        if len(raw) > _MAX_ROW and any(rx.search(raw) for _, rx in _VISA):
+            return False
+    rows = _rows(text, stray=True)
+    seen: set[str] = set()
+    above: set[str] = set()
+    notes = False
+    for i, row in enumerate(rows):
+        notes |= bool(re.match(r"DISCLAIMER\b", row, re.I))
+        hits = _caption_hits(row, _VISA)
+        here: set[str] = set()
+        for j, (start, end, field) in enumerate(hits):
+            if field not in _CRITICAL:
+                continue
+            if notes and field == "guarantor" and not row[end:].lstrip().startswith(":"):
+                continue  # "Sponsor must report ..." is part of the conditions.
+            if appendix:
+                return False
+            if field == "deadline_translation":
+                field = "entry_deadline"
+            label = row[start:end]
+            translated = bool(_ID_LABEL.match(label))
+            if j:
+                prev, stop, key = hits[j - 1]
+                if (
+                    key == field
+                    and not row[stop:start].strip(" /")
+                    and translated != bool(_ID_LABEL.match(row[prev:stop]))
+                ):
+                    continue  # two labels for the same value on one row
+            until = hits[j + 1][0] if j + 1 < len(hits) else len(row)
+            tail = row[end:until].strip()
+            if (
+                translated
+                and field in above
+                and ":" not in row
+                and (not tail or (field == "name" and _translated_name(rows, i)))
+            ):
+                continue
+            here.add(field)
+            key = "stay_expiry" if field == "other_expiry" else field
+            if key in seen:
+                return False
+            seen.add(key)
+        above = here
+    # Only a grant may use a bare letterhead index. Don't let its
+    # independently parsed value hide a second labelled index or a stay.
+    if native:
+        titles = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
+        grants = [i for i, row in enumerate(rows) if row.upper() in _GRANT_TITLES]
+        if len(titles) > 1 or len(grants) > 1 or (appendix and (grants or titles)):
+            return False
+        if grants:
+            if titles or seen & {"stay_expiry", "reentry_expiry", "reentry_number"}:
+                return False
+            heading = rows[
+                : next((i for i, r in enumerate(rows) if _caption_hits(r, _VISA)), len(rows))
+            ]
+            codes = sum(
+                bool(re.search(r"(?:^| )([A-E]\d\d?[A-Z0-9]{0,3})$", r, re.I)) for r in heading
+            )
+            if codes + int("index" in seen) > 1:
+                return False
+        if titles == {"RE-ENTRY PERMIT"} and (
+            {"stay_expiry", "reentry_expiry"} <= seen or {"permit_number", "reentry_number"} <= seen
+        ):
+            return False
+    return True
+
+
+def _printed_index(value: str) -> str | None:
+    value = re.sub(r"^([A-E]\d{1,2}[A-Z]?) (2[A-Z]\d{0,2})$", r"\1\2", value.upper())
+    return value if re.fullmatch(r"[A-E][0-9][A-Z0-9]{0,14}", value) else None
+
+
+def parse_visa(text: str) -> dict[str, Any] | None:
+    if not single_visa_record(text):
         return None
     rows = _rows(text, stray=True)
     if re.search(
@@ -300,37 +441,140 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         return None
     # The legal notes at the foot of a permit repeat the captions inside sentences.
     notes = next((i for i, r in enumerate(rows) if re.match(r"DISCLAIMER\b", r, re.I)), len(rows))
-    scans = _scan(rows[:notes], _VISA)
-    number = _one([_ident(v) for v in _values(scans, "permit_number")])
-    expiry = _one([_iso(v) for v in _values(scans, "stay_expiry")])
-    issued = [_iso(v) for v in _values(scans, "issue_date")]
+    captions = rows[:notes]
+    for i in range(len(captions) - 1):
+        if re.fullmatch(
+            r"(?:STAY|RE-ENTRY) PERMIT INDEX\s*:?", captions[i], re.I
+        ) and _printed_index(captions[i + 1]):
+            captions[i] += " " + captions[i + 1]
+    scans = _scan(captions, _VISA)
+
+    def slots(key: str) -> list[str]:
+        # Count before validating. A second malformed or blank value must
+        # never leave a single apparently valid identifier or date. A bare
+        # translation below the English field has no delimiter or value.
+        return [
+            value
+            for row, groups in zip(captions, scans, strict=True)
+            for fields, value in groups
+            if fields == {key} and (value or ":" in row or not _ID_LABEL.match(row))
+        ]
+
+    kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
+    entry = any(r.upper() in _GRANT_TITLES for r in captions)
+    numbers = slots("permit_number")
+    expires = slots("stay_expiry")
+    if kinds == {"RE-ENTRY PERMIT"}:
+        numbers += slots("reentry_number")
+        expires += slots("reentry_expiry")
+    if entry and (kinds or expires or slots("reentry_expiry")):
+        return None
+    number = _ident(numbers[0]) if len(numbers) == 1 else None
+    expiry = _iso(expires[0]) if len(expires) == 1 else None
+    issued = [_iso(v) for v in slots("issue_date")]
     if expiry:
         # The issue row "City, 11 December 2026" has no caption: it is printed under the legal
         # notes, where no other date is (a birth place and date is printed above them).
         issued += [_iso(m[1]) for r in rows[notes:] if (m := _PLACE_DATE.fullmatch(r))]
-    issue = _one(issued)
+    issue = issued[0] if len(issued) == 1 else None
     issue, expiry = _plausible(issue, expiry)
     if not number or not (expiry or issue):
         return None  # the minimum, also asked of two readings by agree_visa
-    kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
-    index = _one(
-        [
-            v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{2,16}", v) else None
-            for v in _values(scans, "index")
-        ]
+    indexes = slots("index")
+    extra = {}
+    if entry:
+        # A printed entry deadline is never a grant of permission to stay.
+        extra["permit_kind"] = "evisa"
+        deadlines = [_iso(v) for v in slots("entry_deadline")]
+        deadline = _one(deadlines)
+        if deadlines:
+            if len(deadlines) != 1 or not deadline or not issue or deadline < issue:
+                return None
+            extra["entry_deadline"] = deadline
+        # A bare index belongs to the letterhead. Body rows (including
+        # wrapped street and unit numbers) cannot supply the visa type.
+        start = next(i for i, r in enumerate(captions) if r.upper() in _GRANT_TITLES)
+        # Some grants print the code in the salutation immediately above
+        # E-VISA. Vision may read the two columns in either order. Require
+        # the independently captioned holder on that same line.
+        names = slots("name")
+        if len(names) == 2 and any(_translated_name(captions, i) for i in range(len(captions))):
+            names = [" ".join(names)]
+        if start and len(names) == 1 and names[0]:
+            header = captions[start - 1]
+            printed = re.search(r"\s([A-E]\d\d?[A-Z]?)$", header, re.I)
+            if (
+                printed
+                and re.search(r"\bDear\b", header, re.I)
+                and names[0].casefold() in header[: printed.start()].casefold()
+                and any("DIREKTORAT JENDERAL IMIGRASI" in row.upper() for row in captions[:start])
+            ):
+                indexes.append(printed[1])
+        for i in range(start + 1, len(captions)):
+            if scans[i] or ":" in captions[i]:
+                break
+            if re.fullmatch(r"[A-E]\d\d?[A-Z]?", captions[i], re.I):
+                indexes.append(captions[i])
+    index = _printed_index(indexes[0]) if len(indexes) == 1 else None
+    births = slots("birth")
+    if births:
+        birth = _iso(re.split(r" / |, ", births[0])[-1])
+        if len(births) > 1 or (birth and issue and birth >= issue):
+            return None
+        if birth:
+            extra["birth_date"] = birth
+    passports = slots("passport_number")
+    passport = (
+        passports[0].upper()
+        if len(passports) == 1 and re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{5,12}", passports[0])
+        else None
     )
     return {
         "visa_type": next(iter(kinds)) if len(kinds) == 1 else "" if kinds else index,
+        **extra,
+        "visa_index": index,
         "visa_number": number,
         "expiry_date": expiry,
         "issue_date": issue,
-        "passport_number": _one(
-            [
-                v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{5,12}", v) else None
-                for v in _values(scans, "passport_number")
-            ]
-        ),
+        "passport_number": passport,
     }
+
+
+def scan_visa(text: str) -> dict[str, Any] | None:
+    """Keep holder evidence internal until the two independent readings agree."""
+    fields = parse_visa(text)
+    if fields is None:
+        return None
+    rows = _rows(text, stray=True)
+    rows = rows[
+        : next((i for i, r in enumerate(rows) if re.match(r"DISCLAIMER\b", r, re.I)), len(rows))
+    ]
+    scans = _scan(rows, _VISA)
+    names = _values(scans, "name")
+    if len(names) == 2 and any(_translated_name(rows, i) for i in range(len(rows))):
+        names = [" ".join(names)]
+    if not names and not any("name" in fs for groups in scans for fs, _ in groups):
+        # Some permits print the holder between the title and the serial without
+        # a caption. Never pick an arbitrary body row or a name from the address.
+        for i in range(1, len(rows) - 1):
+            if (
+                rows[i - 1].upper() in _TITLES
+                and not scans[i]
+                and any(fs in ({"permit_number"}, {"reentry_number"}) for fs, _ in scans[i + 1])
+            ):
+                names.append(rows[i])
+    if (
+        len(names) == 1
+        and 2 <= len(names[0]) <= 180
+        and any(c.isalpha() for c in names[0])
+        and all(c.isalpha() or c in " .,'-" for c in names[0])
+    ):
+        if any("birth" in keys for groups in scans for keys, _ in groups) and not fields.get(
+            "birth_date"
+        ):
+            return None
+        fields["_holder"] = hashlib.sha256(names[0].casefold().encode()).digest()
+    return fields
 
 
 def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -343,12 +587,18 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     """
     second = second or {}
     both = {k: v if second.get(k) == v else None for k, v in first.items()}
+    if both.pop("_holder", None):
+        both["holder_corroborated"] = True
     if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
+        return None
+    if any(first.get(k) != second.get(k) for k in ("permit_kind", "entry_deadline", "birth_date")):
         return None
     types = {first["visa_type"], second["visa_type"]}
     titles = types & set(_TITLES.values())
     if titles or "" in types:  # "": one reading saw two titles
         both["visa_type"] = titles.pop() if len(titles) == 1 and "" not in types else None
+        if both["visa_type"] is None:
+            both["visa_index"] = None
     return both
 
 

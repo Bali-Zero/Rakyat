@@ -266,6 +266,7 @@ async def test_the_worker_starts_the_backlog_task_beside_the_others() -> None:
         patch.object(worker, "run_once", new=run_once),
         patch.object(worker, "run_maintenance_loop", new=hang("kg")),
         patch.object(worker, "run_passport_loop", new=hang("passport")),
+        patch.object(worker, "run_visa_loop", new=hang("visa")),
         patch.object(worker, "run_backlog_loop", new=hang("backlog")),
         patch.object(loop, "add_signal_handler", new=lambda _s, cb: handlers.append(cb)),
     ):
@@ -273,7 +274,7 @@ async def test_the_worker_starts_the_backlog_task_beside_the_others() -> None:
         await asyncio.wait_for(stop_requested.wait(), 10)
         handlers[0]()
         assert await asyncio.wait_for(run, 5) == 0
-    assert sorted(started) == ["backlog", "kg", "passport"]
+    assert sorted(started) == ["backlog", "kg", "passport", "visa"]
 
 
 async def test_the_record_it_saves_is_numbers_and_times_only() -> None:

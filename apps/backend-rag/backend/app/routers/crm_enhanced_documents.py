@@ -888,8 +888,8 @@ async def extract_visa_data(
     current_user: dict = Depends(get_current_user),
 ) -> dict:
     """
-    Extract visa/KITAS data from a document using Gemini Vision OCR.
-    Updates the document's issue_date and expiry_date.
+    Retry a document-bound visa reading using the same guards as the Drive worker.
+    Only a verified stay on this holder can update the client's visa fields.
 
     Body: {"file_id": "...", "doc_id": 123}
     """

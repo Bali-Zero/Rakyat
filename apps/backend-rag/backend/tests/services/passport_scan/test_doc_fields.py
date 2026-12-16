@@ -25,6 +25,8 @@ Kab. Badung, 11 December 2026
 def test_itas_layout_is_read():
     assert parse_visa(ITAS) == {
         "visa_type": "ITAS",
+        "visa_index": "D12ZZ5",
+        "birth_date": "1998-11-12",
         "visa_number": "D12ZZ500ZZ260500001",
         "expiry_date": "2027-06-08",
         "issue_date": "2026-12-11",
@@ -205,10 +207,10 @@ def test_prefix_of_a_longer_value_is_not_salvaged():
     assert out["expiry_date"] is None
 
 
-def test_two_different_values_for_any_field_leave_it_empty():
+def test_conflicting_passport_captions_reject_the_whole_reading():
     others = "Passport Number : P0000001\nGuarantor : PT OTHER\n"
     out = parse_visa(ITAS.replace("DISCLAIMER:", others + "DISCLAIMER:"))
-    assert out["passport_number"] is None
+    assert out is None
 
 
 def _sample(field: str) -> str:
@@ -297,6 +299,7 @@ def test_the_passport_issue_date_is_never_the_permit_issue_date(word):
 
 
 _TRUE = {
+    "visa_index": {"D12ZZ5"},
     "visa_type": {"ITAS", "D12ZZ5"},
     "visa_number": {"D12ZZ500ZZ260500001"},
     "expiry_date": {"2027-06-08"},
@@ -471,7 +474,12 @@ def test_the_type_is_a_title_one_reading_saw_and_the_other_did_not_contradict():
     ):
         for a, b in ((one, other), (other, one)):
             both = doc_fields.agree_visa({**page, "visa_type": a}, {**page, "visa_type": b})
-            assert both == {**page, "visa_type": expected}
+            conflict = "" in (a, b) or {a, b} == {"ITAS", "ITAP"}
+            assert both == {
+                **page,
+                "visa_type": expected,
+                "visa_index": None if conflict else page["visa_index"],
+            }
 
 
 # ---- Tax card (NPWP) and NIB: the layouts in use, with invented values
