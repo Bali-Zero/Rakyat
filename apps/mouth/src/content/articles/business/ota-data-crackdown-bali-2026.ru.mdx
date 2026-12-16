@@ -51,7 +51,7 @@ seoTitle: "Bali Asks OTAs to Share Tax Data: What Villa Owners Should Do"
 seoDescription: "Bali Governor asks Airbnb, Booking.com to share tax data. Listings without a licence could be delisted. What villa owners should do now."
 aiOptimization:
   primaryQuestion: "What is the Bali OTA crackdown and how does it affect villa owners?"
-  answerSnippet: "Governor Koster announced plans to summon Airbnb and major OTAs over unpaid taxes and to ask them to share data with Bali tax authorities. Listings without a licence could be delisted. Villa owners should obtain proper PONDOK WISATA licenses and declare rental income."
+  answerSnippet: "Governor Koster announced plans to summon Airbnb and major OTAs over unpaid taxes and to ask them to share data with Bali tax authorities. Listings without a licence could be delisted. Villa owners should check which licences their property needs and declare their rental income."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Bali Provincial Government"
@@ -61,11 +61,11 @@ aiOptimization:
       name: "Airbnb / Booking.com / Agoda"
 faq:
   - question: "When is the deadline for OTA compliance in Bali?"
-    answer: "March 31, 2026 was the announced compliance date. After it, unlicensed properties could be delisted from Airbnb, Booking.com, and other OTAs. Villa owners must have proper business licenses (Pondok Wisata or hotel KBLI) and tax registration."
+    answer: "March 31, 2026 was the announced compliance date. After it, unlicensed properties could be delisted from Airbnb, Booking.com, and other OTAs. Villa owners need a business licence with the right KBLI code and a tax registration."
   - question: "What data will OTAs share with Bali authorities?"
     answer: "Nights booked, gross rental income per property, and property owner identification. This data could be cross-referenced with tax filings to identify undeclared rental income."
   - question: "What licenses do villa owners need to comply?"
-    answer: "Minimum: Pondok Wisata (homestay) license from village-level government, NPWP (tax ID), and OSS registration with appropriate KBLI code (55193 for villas). Larger operations need TDUP (Tourism Business Registration Certificate)."
+    answer: "A business registration (NIB) in the OSS system with the right KBLI code (55193 for villas), and an NPWP (tax ID). Some areas also ask for a Pondok Wisata certificate. Ask the local tourism office what applies to your property."
 contentStructure:
   hasHowTo: false
   hasFAQ: true
@@ -96,7 +96,7 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 
 <InfoCard variant="error" title="Краткие факты">
 
-- **Что:** Губернатор Костер вызывает OTA для обмена налоговыми данными и удаления объявлений без лицензий
+- **Что:** Губернатор Костер планирует вызвать OTA, запросить у них налоговые данные и добиться удаления объявлений без лицензий
 - **Кого это касается:** Объявления на Airbnb и других OTA без надлежащих лицензий
 - **Когда:** 31 марта 2026 года — крайний срок соблюдения
 
@@ -127,7 +127,7 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 
 **Чего вам не скажут заголовки:**
 
-Это не случайное объявление. Оно сопровождается конкретной датой и конкретным механизмом.
+Это не случайное объявление. В нём названа конкретная дата.
 
 ### Почему это отличается от прошлых угроз
 
@@ -135,7 +135,7 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 
 1. **Рычаги воздействия**: OTA работают в Индонезии с разрешения правительства.
 
-2. **Срок**: 31 марта 2026 года — это конкретный и ближайший срок. Есть механизм (удаление OTA).
+2. **Срок**: План называет дату, 31 марта 2026 года, и возможное последствие: удаление объявления.
 
 ### Наш анализ
 
@@ -214,14 +214,13 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 | **NIB**                      | OSS System                 | Базовая регистрация бизнеса                                |
 | **STR** (Surat Tanda Daftar) | OSS System                 | Регистрация туристического бизнеса                         |
 | **Izin Usaha Pariwisata**    | Местный туристический офис | Разрешение на туристическую деятельность                   |
-| **HO** (Izin Gangguan)       | Местный Satpol PP          | Разрешение на эксплуатацию (в части влияния на окружающих) |
 | **NPWP**                     | Налоговая инспекция        | Идентификационный номер налогоплательщика                  |
 
 **Дополнительно для некоторых областей:**
 
 - **Сертификат Pondok Wisata** (классификация гостевого дома)
 - **Экологическое разрешение** (AMDAL/UKL-UPL)
-- **Соответствие разрешению на строительство** (IMB)
+- **Соответствие разрешению на строительство** (PBG, ранее IMB)
 
 ### Проблема: Иностранцы не могут получить эти лицензии
 
@@ -229,7 +228,7 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 
 - Большинство лицензий на туристический бизнес требуют **индонезийского юридического лица** (PT, CV, Koperasi)
 - Иностранцы **не могут владеть PT Local** (100% индонезийская)
-- PT PMA (компания с иностранными инвестициями) требует **минимальной стоимости инвестиций (без учёта земли и зданий)** 10 миллиардов IDR (~$625 тыс. USD) для туризма
+- PT PMA (компания с иностранными инвестициями) требует **инвестиций свыше 10 миллиардов IDR, включая землю и здания** (~$625 тыс. USD), для размещения гостей
 - **Номинальные схемы** владения землёй ничтожны в силу закона (UUPA, ст. 26(2))
 
 ---
@@ -291,9 +290,9 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
    - Соблюдение налогового законодательства: Переменная (зависит от дохода)
    - Юридические сборы: 20-50 миллионов IDR (~$1250-3100 USD)
 
-3. **Учитывайте минимальную стоимость инвестиций PT PMA (без учёта земли и зданий)**, если вы иностранец:
-   - Туризм PT PMA: Минимум 10 миллиардов IDR стоимости инвестиций, без учёта земли и зданий (~$625 тыс. USD)
-   - Это убивает модель инвестиций в небольшие виллы
+3. **Учитывайте минимальные инвестиции PT PMA**, если вы иностранец:
+   - PT PMA для размещения гостей: свыше 10 миллиардов IDR (~$625 тыс. USD)
+   - Земля и здания входят в эту сумму
 
 4. **Рассматривайте только:**
    - Объекты с существующими, действительными лицензиями (тщательно проверяйте)
@@ -370,15 +369,17 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 
 **Национальное право:**
 
-- UU Cipta Kerja (Omnibus Law) дает провинциям **полномочия по принуждению**
 - Налоговый закон разрешает **обмен данными** между ведомствами
 
 ### Угол зрения Налогового закона
 
+**Статья 13 Закона о налогах (KUP):**
+
+- Неуплаченный налог, который нашла Налоговая инспекция: проценты на сумму долга
+
 **Статья 39 Закона о налогах (KUP):**
 
-- Занижение дохода: Проценты и штрафы на неуплаченный налог
-- Уклонение от уплаты налогов: Тюремное заключение до 6 лет
+- Умышленно не подать декларацию или подать ложную: от 6 месяцев до 6 лет тюрьмы и штраф в 2–4 раза больше неуплаченного налога
 
 **Статья 35A Закона о налогах:**
 
@@ -447,7 +448,6 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 **Ваш риск:**
 
 - Налоговые штрафы: Меньшая сумма, но все же значительная
-- Вряд ли столкнетесь с уголовными обвинениями (небольшой масштаб)
 
 **Рекомендуемые действия:**
 
@@ -504,7 +504,7 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 <InfoCard variant="info" title="Позиция Bali Zero">
 Если план обмена данными OTA будет реализован, у правительства появится способ выявлять не соответствующие требованиям объекты в больших масштабах.
 
-Если вы работаете без надлежащих лицензий, это ваше **последнее предупреждение** перед реальным принуждением.
+Если вы работаете без надлежащих лицензий, проверьте своё положение сейчас.
 
 Приведите в соответствие, переключитесь на долгосрочную аренду или покиньте рынок. Это ваши варианты.
 
@@ -513,7 +513,7 @@ import { InfoCard, AskZantara } from "@/components/insights/interactive";
 ---
 
 <AskZantara
-  question="Need help assessing your OTA compliance status? Ask Zantara about licensing requirements and voluntary disclosure options."
+  question="Нужна помощь с проверкой ваших объявлений на OTA? Спросите Zantara о лицензиях и о добровольном декларировании доходов."
   context="ota-tax-compliance"
 />
 

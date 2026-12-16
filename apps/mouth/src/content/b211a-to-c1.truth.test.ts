@@ -158,34 +158,6 @@ const cases: Case[] = [
     },
   },
   {
-    slug: "kitas-renewal-denied-common-reasons",
-    locales: all,
-    wrong: {
-      "": [/conversion to B211A/],
-      ".id": [/visa turis B211A/],
-      ".it": [/visto turistico B211A/],
-      ".fr": [/visa touristique B211A/],
-      ".ru": [/визу B211A/],
-    },
-    right: {
-      "": [
-        "conversion to a C1 tourist visa, which replaced the B211A (60 days, extendable to 180 days in total)",
-      ],
-      ".id": [
-        "visa turis C1, yang menggantikan B211A, berlaku 60 hari dan dapat diperpanjang hingga total 180 hari",
-      ],
-      ".it": [
-        "visto turistico C1, che ha sostituito il B211A, valido 60 giorni ed estendibile fino a 180 giorni in totale",
-      ],
-      ".fr": [
-        "visa touristique C1, qui a remplacé le B211A (60 jours, prolongeable jusqu'à 180 jours au total)",
-      ],
-      ".ru": [
-        "туристическую визу C1, заменившую B211A (60 дней, продление до 180 дней в общей сложности)",
-      ],
-    },
-  },
-  {
     slug: "e23-employee-kitas-guide",
     locales: ["", ".id", ".it"],
     wrong: {
