@@ -107,6 +107,7 @@ _PRICING_ENTRY_FIELDS: tuple[str, ...] = (
     "validity",
     "notes",
     "asked_as",  # our phrase that found the row, never the client's text
+    "about",  # the list's own description, only on a row that a phrase found
 )
 
 # Fixed, documented access level for this deterministic, unauthenticated WA

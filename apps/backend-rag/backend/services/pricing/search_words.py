@@ -3,10 +3,13 @@
 "berapa harga tutup perusahaan?" found no row, because the list says "Dissolving Company" and "Close PMA Company".
 
 Rules of this table, learned from a wider one that three reviews refused:
-- a phrase names the service AND its object, side by side ("tutup PT", never "tutup");
-- a word that says the question is about something else switches the phrases off, and the search answers as without them;
-- the two rows are brothers with different prices, so a word that names the kind of company keeps the right one only;
-- a question that holds no phrase of ours gets exactly the result it got before, order included.
+- a phrase names the service AND its object, side by side in the question as the client wrote it ("tutup PT", never
+  "tutup");
+- a word that says the question is about something else switches the phrases off, also with an ending ("perorangannya");
+- the two rows have different prices, so a word for the kind of company keeps one, and each row carries what the list
+  says about it;
+- a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
+  it got before.
 """
 
 from __future__ import annotations
@@ -24,8 +27,7 @@ _CLOSE_A_COMPANY = (
 )  # fmt: skip
 # The question is about a thing of the company, or about another kind of entity, for which the list has no row.
 _SOMETHING_ELSE = frozenset({
-    "bank", "account", "accounts", "rekening", "trademark", "merek", "brand", "website", "cabang", "branch", "kantor",
-    "office", "perorangan", "perseorangan", "cv", "yayasan", "koperasi", "firma",
+    "bank", "account", "accounts", "rekening", "trademark", "merek", "brand", "website", "cabang", "branch", "office", "perorangan", "perseorangan", "cv", "yayasan", "koperasi", "firma",
 })  # fmt: skip
 
 # key of the row: (the phrases, the words that switch them off)
@@ -41,6 +43,6 @@ def asked_for(question: Sequence[str]) -> dict[str, str]:
     found = {}
     for key, (phrases, others) in SEARCH_WORDS.items():
         phrase = next((phrase for phrase in phrases if f" {phrase} " in text), None)
-        if phrase and others.isdisjoint(question):
+        if phrase and not any(word.startswith(tuple(others)) for word in question):
             found[key] = phrase
     return found

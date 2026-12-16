@@ -145,10 +145,14 @@ def searchable_name(key: str, entry: dict[str, Any]) -> str:
     For a text that is matched against the question of a client: they may ask by any word of the list ("Tier 0-50",
     "ERP"), and a word that is dropped here makes the assistant refuse a question it could answer. The key is written as
     the search returns it ("monthly_tax_basic::Tier 0-50"), because the match is made on the characters. A row that a phrase
-    of ``search_words`` found carries that phrase, which its name does not hold.
+    of ``search_words`` found carries that phrase, which its name does not hold, and what the list says about the row.
     """
     name = str(entry.get("name") or key)
-    asked = f" (asked as: {entry['asked_as']})" if entry.get("asked_as") else ""
+    asked = (
+        f" (asked as: {entry['asked_as']}. {entry.get('about', '')})"
+        if entry.get("asked_as")
+        else ""
+    )
     if set(key.lower().split()) <= set(name.lower().split()):
         return name + asked
     renamed = key in _KEY_KEPT_AFTER_RENAME and "_" not in key  # an id was never a name
@@ -890,7 +894,9 @@ class PricingService:
         # then score every row with it.
         vocabulary = _Vocabulary(w for *_head, profile, _kw in candidates for w in profile.word_set)
         prepared = _PreparedQuery(clean_keywords, query_tokens, whole_query, vocabulary)
-        asked = asked_for(query_tokens)
+        # Every word of the question: query_tokens has lost the negated ones, and "close my
+        # non-trading company" would read "close my company".
+        asked = asked_for(_words(query_lower))
         matched: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         for category_name, is_list_row, service_name, payload, profile, keywords in candidates:
             match_count = _score_row(prepared, profile, keywords)
@@ -900,14 +906,12 @@ class PricingService:
                 results.setdefault(category_name, []).append((match_count, payload))
             else:
                 if service_name in asked:
-                    payload = {**payload, "asked_as": asked[service_name]}
+                    payload = {
+                        **payload,
+                        "asked_as": asked[service_name],
+                        "about": payload.get("description_en", ""),
+                    }
                 matched.setdefault(category_name, []).append((service_name, payload))
-        if asked:
-            # The rows that the client asked for in other words come first, and so do their
-            # categories. Nothing else moves, and without such words nothing moves at all.
-            for rows in matched.values():
-                rows.sort(key=lambda row: row[0] not in asked)
-            matched = dict(sorted(matched.items(), key=lambda item: item[1][0][0] not in asked))
 
         # Two sub-blocks can hold a row under one name: the monthly tax tiers exist as basic
         # and as bundled. Keyed by the bare name, the second replaced the first and only one
