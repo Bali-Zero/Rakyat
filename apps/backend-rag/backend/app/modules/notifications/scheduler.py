@@ -89,11 +89,13 @@ class NotificationScheduler:
             hour=DAILY_CHECK_HOUR, minute=0, second=0, microsecond=0
         )
         if self.db_pool and now >= due:
-            # Started after today's time: the check may have been lost with the old process.
+            # Started after today's time: the check may have been lost with the old process. It
+            # is planned always and without a trace test: a repeated check writes and sends
+            # nothing twice (one row per client, type and UTC day; one sent alert per day).
+            logger.info("Daily expiry check planned after a start past its time")
             self.scheduler.add_job(
-                self._catch_up_daily_check,
+                self._daily_check,
                 trigger=DateTrigger(run_date=now + timedelta(seconds=CATCHUP_DELAY_S)),
-                args=[due],
                 id="daily_check_catchup",
                 name="Daily Expiry Check Catch-up",
                 replace_existing=True,
@@ -118,23 +120,6 @@ class NotificationScheduler:
     @staticmethod
     def _on_job_missed(event: object) -> None:
         logger.warning("Scheduled job missed its window: %s", getattr(event, "job_id", "unknown"))
-
-    async def _catch_up_daily_check(self, due: datetime) -> None:
-        """Run today's check once if nothing was written since its time (reads only otherwise)."""
-        try:
-            async with self.db_pool.acquire() as conn:
-                done = await conn.fetchval(
-                    "SELECT EXISTS (SELECT 1 FROM notification_alerts WHERE created_at >= $1)",
-                    due,
-                )
-        except Exception as e:
-            # Fail open, as the deduplicator does: a repeated check is harmless, a lost one is not.
-            logger.error("Catch-up trace query failed: %s", describe_error(e))
-            done = False
-        if done:
-            return
-        logger.warning("Daily expiry check left no trace today, running it late")
-        await self._daily_check()
 
     async def _daily_check(self) -> None:
         """Run daily expiry check. Uses lock to prevent concurrent execution."""

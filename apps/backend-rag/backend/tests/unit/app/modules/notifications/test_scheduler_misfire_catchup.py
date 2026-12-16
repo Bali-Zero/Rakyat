@@ -29,21 +29,13 @@ def _at(y: int, mo: int, d: int, h: int = 0, mi: int = 0, s: int = 0) -> datetim
     return datetime(y, mo, d, h, mi, s, tzinfo=TZ)
 
 
-def _pool(trace: object = False) -> MagicMock:
-    conn = MagicMock()
-    conn.fetchval = (
-        AsyncMock(side_effect=trace)
-        if isinstance(trace, Exception)
-        else AsyncMock(return_value=trace)
-    )
-
+def _pool() -> MagicMock:
     @asynccontextmanager
     async def acquire():
-        yield conn
+        yield MagicMock()
 
     pool = MagicMock()
     pool.acquire = acquire
-    pool.conn = conn
     return pool
 
 
@@ -135,8 +127,7 @@ async def test_the_catch_up_is_planned_only_after_the_time(monkeypatch, now, cat
         job = s.scheduler.get_job(CATCHUP)
         assert (job is not None) is catch_up
         if catch_up:
-            due = now.replace(hour=sched.DAILY_CHECK_HOUR, minute=0, second=0, microsecond=0)
-            assert job.args == (due,)
+            assert job.func == s._daily_check
             assert job.trigger.run_date == now + timedelta(seconds=sched.CATCHUP_DELAY_S)
             s._daily_check.assert_not_awaited()  # the start itself runs nothing
     finally:
@@ -167,56 +158,94 @@ async def test_two_starts_close_together_plan_one_catch_up(monkeypatch):
         await s.stop()
 
 
+def _db(rows: set, sent_today: set = frozenset()):
+    """A fake pool: the unique key (client, type) of one day, as the real index enforces it."""
+    conn = MagicMock()
+
+    async def execute(sql, client_id, alert_type, *rest):
+        assert "ON CONFLICT (client_id, alert_type, created_date)" in sql
+        if (client_id, alert_type) not in rows:  # the unique index stops the second row
+            rows.add((client_id, alert_type))
+            pool.new.append((client_id, alert_type))
+
+    async def fetchval(sql, client_id, alert_type):  # AlertDeduplicator: last sent_at
+        return datetime.now(TZ) if (client_id, alert_type) in sent_today else None
+
+    conn.execute, conn.fetchval = execute, fetchval
+
+    @asynccontextmanager
+    async def acquire():
+        yield conn
+
+    pool = MagicMock()
+    pool.acquire = acquire
+    pool.new = []
+    return pool
+
+
+def _alert(client_id: int, kind: str) -> SimpleNamespace:
+    st = SimpleNamespace(value="pending")
+    return SimpleNamespace(
+        client_id=client_id,
+        alert_type=SimpleNamespace(value=kind),
+        status=st,
+        message="m",
+        email_subject="s",
+        email_body="b",
+        created_at=datetime.now(TZ),
+    )
+
+
+async def _check(monkeypatch, pool, alerts):
+    s = sched.NotificationScheduler(db_pool=pool)
+    checker = MagicMock()
+    checker.check_all_clients.return_value = alerts
+    service = MagicMock()
+    service.get_pending_alerts = AsyncMock(return_value=[])
+    service.process_alerts_batch = AsyncMock()
+    monkeypatch.setattr(sched, "get_clients_from_db", AsyncMock(return_value=[object()]))
+    monkeypatch.setattr(sched, "ExpiryChecker", lambda: checker)
+    monkeypatch.setattr(sched, "NotificationService", lambda _pool: service)
+    await s._daily_check()
+    return service
+
+
 @pytest.mark.asyncio
-async def test_the_catch_up_runs_the_check_when_today_left_no_row(monkeypatch):
-    due = _at(2026, 1, 31, 9)
-    s = await _started(monkeypatch, due + timedelta(hours=1))
-    s.db_pool = _pool(trace=False)
-    await s._catch_up_daily_check(due)
-    s._daily_check.assert_awaited_once()
-    assert s.db_pool.conn.fetchval.await_args.args[1] == due  # asks for rows since the time
+async def test_a_repeated_check_over_rows_already_there_writes_and_sends_nothing(monkeypatch):
+    rows = {(1, "visa_warning"), (2, "passport_warning")}
+    alerts = [_alert(1, "visa_warning"), _alert(2, "passport_warning")]
+    for _ in range(2):
+        pool = _db(rows)
+        service = await _check(monkeypatch, pool, alerts)
+        assert pool.new == []
+    assert rows == {(1, "visa_warning"), (2, "passport_warning")}
+    service.process_alerts_batch.assert_not_awaited()  # nothing pending, so no provider call
+
+
+@pytest.mark.asyncio
+async def test_an_alert_already_sent_today_is_not_even_offered_again(monkeypatch):
+    rows: set = set()
+    pool = _db(rows, sent_today={(1, "visa_warning")})
+    await _check(monkeypatch, pool, [_alert(1, "visa_warning"), _alert(2, "visa_warning")])
+    assert rows == {(2, "visa_warning")}
+
+
+@pytest.mark.asyncio
+async def test_a_second_run_after_a_partial_first_one_inserts_only_the_missing(monkeypatch):
+    rows = {(1, "visa_warning")}  # the first run died after one row
+    alerts = [_alert(1, "visa_warning"), _alert(2, "visa_warning"), _alert(3, "birthday")]
+    pool = _db(rows)
+    await _check(monkeypatch, pool, alerts)
+    assert pool.new == [(2, "visa_warning"), (3, "birthday")]
+    assert rows == {(1, "visa_warning"), (2, "visa_warning"), (3, "birthday")}
+
+
+@pytest.mark.asyncio
+async def test_a_planned_catch_up_is_said_at_info(monkeypatch, caplog):
+    with caplog.at_level(logging.INFO, logger=sched.logger.name):
+        s = await _started(monkeypatch, _at(2026, 1, 31, 12))
     await s.stop()
-
-
-@pytest.mark.asyncio
-async def test_the_catch_up_does_nothing_when_today_has_rows(monkeypatch):
-    due = _at(2026, 1, 31, 9)
-    s = await _started(monkeypatch, due + timedelta(hours=1))
-    s.db_pool = _pool(trace=True)
-    await s._catch_up_daily_check(due)
-    s._daily_check.assert_not_awaited()
-    await s.stop()
-
-
-@pytest.mark.asyncio
-async def test_a_failing_trace_query_neither_stops_the_start_nor_leaks(monkeypatch, caplog):
-    due = _at(2026, 1, 31, 9)
-    secret = "Zorblax Quenterfield Q9X7741K2"
-    pool = _pool(trace=ValueError(secret))
-    s = await _started(monkeypatch, due + timedelta(hours=1), pool=pool)  # the start goes on
-    try:
-        assert s.is_running and s.scheduler.get_job(CATCHUP) is not None
-        with caplog.at_level(logging.DEBUG, logger=sched.logger.name):
-            await s._catch_up_daily_check(due)  # does not raise
-        s._daily_check.assert_awaited_once()  # fails open: a repeated check beats a lost one
-        text = "\n".join(r.getMessage() + repr(vars(r)) for r in caplog.records)
-        assert "Catch-up trace query failed: ValueError" in text
-        assert "Quenterfield" not in text and "Q9X7741K2" not in text
-    finally:
-        await s.stop()
-
-
-@pytest.mark.asyncio
-async def test_a_catch_up_run_is_said_at_warning(monkeypatch, caplog):
-    due = _at(2026, 1, 31, 9)
-    s = await _started(monkeypatch, due + timedelta(hours=1))
-    try:
-        with caplog.at_level(logging.WARNING, logger=sched.logger.name):
-            await s._catch_up_daily_check(due)
-        assert any(
-            r.levelno == logging.WARNING
-            and "left no trace today, running it late" in r.getMessage()
-            for r in caplog.records
-        )
-    finally:
-        await s.stop()
+    assert any(
+        r.levelno == logging.INFO and "planned after a start past its time" in r.getMessage()
+        for r in caplog.records
+    )
