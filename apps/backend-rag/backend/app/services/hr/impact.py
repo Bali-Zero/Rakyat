@@ -9,6 +9,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
+from itertools import pairwise
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -17,7 +18,7 @@ from fastapi import HTTPException
 
 from backend.app.deps.owner import OWNER_EMAILS
 from backend.app.services.hr import impact_cohorts
-from backend.app.services.hr.impact_rules import LOWER, TARGETS, VERSION
+from backend.app.services.hr.impact_rules import LOWER, TARGETS, TIERED, VERSION
 from backend.app.utils.service_accounts import is_human_team_member
 
 BALI = ZoneInfo("Asia/Makassar")
@@ -64,7 +65,7 @@ class Viewer:
     is_owner: bool
     unit: int
     launch: date
-    targets: dict[str, dict[str, tuple[int, int]]] = field(default_factory=dict)
+    targets: dict[str, dict[str, tuple[int, ...]]] = field(default_factory=dict)
 
     cohorts: dict[str, dict[str, impact_cohorts.Cohort]] = field(default_factory=dict)
     view_only: bool = False
@@ -121,11 +122,11 @@ class Viewer:
         return {k: v.model_dump() for k, v in self.cohorts.get(month, {}).items()}
 
 
-def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
+def agreements(raw: str) -> dict[str, dict[str, tuple[int, ...]]]:
     settings = json.loads(raw)
     if not isinstance(settings, dict) or len(settings) > 4:
         raise ValueError
-    result: dict[str, dict[str, tuple[int, int]]] = {}
+    result: dict[str, dict[str, tuple[int, ...]]] = {}
     for month, fields in settings.items():
         bounds(month)
         if not isinstance(fields, dict) or set(fields) - TARGETS:
@@ -134,14 +135,17 @@ def agreements(raw: str) -> dict[str, dict[str, tuple[int, int]]]:
         for key, pair in fields.items():
             if (
                 not isinstance(pair, list)
-                or len(pair) != 2
+                or len(pair) != (3 if key in TIERED else 2)
                 or not all(type(n) is int and 0 <= n <= 10000 for n in pair)
             ):
                 raise ValueError
-            base, goal = pair
-            if goal >= base if key in LOWER else goal <= base:
+            # Goals only move away from the baseline, and a higher goal is worth the second step.
+            if any(
+                later >= earlier if key in LOWER else later <= earlier
+                for earlier, later in pairwise(pair)
+            ):
                 raise ValueError
-            result[month][key] = (base, goal)
+            result[month][key] = tuple(pair)
     return result
 
 
@@ -164,6 +168,7 @@ async def viewer(
             "CONTACTS_CONFIRMATION",
             "REPLIES_CONFIRMATION",
             "INVITATIONS_CONFIRMATION",
+            "PASSPORTS_CONFIRMATION",
         )
     ):
         return None
@@ -232,7 +237,7 @@ async def viewer(
 def _configuration(
     ids: list[str], rate: str, view_only: bool
 ) -> (
-    tuple[date, dict[str, dict[str, tuple[int, int]]], dict[str, dict[str, impact_cohorts.Cohort]]]
+    tuple[date, dict[str, dict[str, tuple[int, ...]]], dict[str, dict[str, impact_cohorts.Cohort]]]
     | None
 ):
     """The pilot's launch, agreed targets and validated cohorts, shared by every reader."""
@@ -282,6 +287,7 @@ def _configuration(
             confirm_contacts=opening("contacts", "CONTACTS"),
             confirm_replies=opening("replies", "REPLIES"),
             confirm_invitations=opening("invitations", "INVITATIONS"),
+            confirm_passports=opening("passports", "PASSPORTS"),
         )
     except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
         return None

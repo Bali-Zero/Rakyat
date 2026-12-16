@@ -38,6 +38,7 @@ SOURCES = {
     "replies": "WhatsApp client questions and team replies",
     "completion": "First portal invitations and registrations",
     "invitations": "New cases without a portal account and their first invitation",
+    "passports": "Uploaded passports, their readings and the client cards",
     "speed": "Production server time (75th percentile)",
     "workflows": "Production journey checks",
     "reporting": "Report checks and approvals",
@@ -86,7 +87,7 @@ EXPLAIN = {
 
 
 def assess(
-    key: str, study: Cohort, sample: Sample, window: Window, target: tuple[int, int] | None
+    key: str, study: Cohort, sample: Sample, window: Window, target: tuple[int, ...] | None
 ) -> str:
     if sample.issue:
         return sample.issue
@@ -169,6 +170,13 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
         visible["detail"] += (
             f" {reading['unsent']} invitation(s) of the period have no sent email and do not count."
         )
+    if key == "passports" and reading["status"] == "incomplete":
+        waiting = reading["expected"] - reading["counted"]
+        if waiting > 0:
+            visible["detail"] = (
+                f"{waiting} passport(s) are not decided yet. A passport still not read correctly "
+                "when the period closes counts as not read."
+            )
     if key == "speed" and reading["status"] == "incomplete":
         visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible

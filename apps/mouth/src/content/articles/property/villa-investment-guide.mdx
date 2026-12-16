@@ -248,9 +248,8 @@ Success requires realistic expectations and proper planning.
     const utilities = 36000000; // Utilities avg
     const marketing = 24000000; // OTA fees, marketing
     const insurance = 12000000;
-    const tax = annualGross * 0.10; // Rental income tax
 
-    const totalCosts = management + maintenance + utilities + marketing + insurance + tax;
+    const totalCosts = management + maintenance + utilities + marketing + insurance;
     const netIncome = annualGross - totalCosts;
     const grossYield = (annualGross / purchase) * 100;
     const netYield = (netIncome / purchase) * 100;
@@ -264,11 +263,10 @@ Success requires realistic expectations and proper planning.
         { label: "Utilities", amount: -utilities },
         { label: "Marketing/OTA", amount: -marketing },
         { label: "Insurance", amount: -insurance },
-        { label: "Rental Tax (10%)", amount: -tax },
-        { label: "Net Annual Income", amount: netIncome }
+        { label: "Net Annual Income (before income tax)", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Gross yield: ${grossYield.toFixed(1)}% | Net yield: ${netYield.toFixed(1)}%`
+      note: `Gross yield: ${grossYield.toFixed(1)}% | Net yield: ${netYield.toFixed(1)}%. Income tax is not included: nightly stays are taxed as business income, not with the 10% on leases (Government Regulation 34/2017, art. 2(3)).`
     };
 
 }}
