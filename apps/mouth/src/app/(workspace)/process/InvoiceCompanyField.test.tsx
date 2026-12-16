@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/api/error-handler";
 import {
   EMPTY_INVOICE_COMPANY,
   InvoiceCompanyField,
+  LINK_RIGHT_HINT,
   ambiguityFromError,
   invoiceCompanyIncomplete,
   invoiceCompanyParams,
@@ -745,6 +746,56 @@ describe("InvoiceCompanyField live company search", () => {
     expect(
       await screen.findByRole("button", { name: "Create «bayux»" }),
     ).toBeInTheDocument();
+  });
+
+  it("a typed name that matches an existing company offers it instead of Create", async () => {
+    mockSearch.mockResolvedValue({
+      companies: [match(31, "PT Stetsyuk Development Investment")],
+    });
+    render(<Harness onValue={vi.fn()} />);
+    await typeName("Stetsyuk Development Investment");
+    const list = await screen.findByTestId("invoice-company-search");
+    expect(screen.queryByRole("button", { name: /^Create/ })).toBeNull();
+    expect(list.querySelectorAll("button")).toHaveLength(1);
+    const note = screen.getByTestId("invoice-company-exists");
+    expect(note).toHaveTextContent(LINK_RIGHT_HINT);
+  });
+
+  it("a matching company already linked to the client needs no link-right note", async () => {
+    mockSearch.mockResolvedValue({
+      companies: [match(31, "PT Stetsyuk Development Investment", true)],
+    });
+    render(<Harness onValue={vi.fn()} />);
+    await typeName("stetsyuk development investment");
+    const note = await screen.findByTestId("invoice-company-exists");
+    expect(note).not.toHaveTextContent(LINK_RIGHT_HINT);
+    expect(screen.queryByRole("button", { name: /^Create/ })).toBeNull();
+  });
+
+  it("picking a company not linked to the client states who can link it", async () => {
+    mockSearch.mockResolvedValue({
+      companies: [match(21, "PT BAYU BALI NOL")],
+    });
+    render(<Harness onValue={vi.fn()} />);
+    const user = await typeName("bayu");
+    await user.click(
+      await screen.findByRole("button", { name: "PT BAYU BALI NOL" }),
+    );
+    expect(screen.getByTestId("invoice-company-link-right")).toHaveTextContent(
+      LINK_RIGHT_HINT,
+    );
+  });
+
+  it("picking a company linked to the client shows no link-right note", async () => {
+    mockSearch.mockResolvedValue({
+      companies: [match(21, "PT BAYU BALI NOL", true)],
+    });
+    render(<Harness onValue={vi.fn()} />);
+    const user = await typeName("bayu");
+    await user.click(
+      await screen.findByRole("button", { name: /PT BAYU BALI NOL/ }),
+    );
+    expect(screen.queryByTestId("invoice-company-link-right")).toBeNull();
   });
 
   it("no match offers only Create", async () => {
