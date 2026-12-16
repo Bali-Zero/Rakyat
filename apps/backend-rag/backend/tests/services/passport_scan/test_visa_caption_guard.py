@@ -253,3 +253,196 @@ def test_birthplace_and_receipt_each_have_a_translation_in_their_column(kind: st
 )
 def test_an_unreadable_wrap_or_end_of_address_does_not_hide_a_field(tail: str) -> None:
     assert not single_visa_record(GRANT + "\n" + tail)
+
+
+@pytest.mark.parametrize("key", ["Expiry", "Date of Issue"])
+def test_passport_dates_have_their_own_bilingual_slots(key: str) -> None:
+    expired = key == "Expiry"
+    translated = "Tanggal Habis Berlaku Paspor" if expired else "Tanggal Penerbitan Paspor"
+    heading = "Passport " + key
+    value = "01/01/2030" if expired else "01/01/2020"
+    sheet = STAY + f"\n{heading} {translated} : {value}"
+    assert single_visa_record(sheet)
+    for label in (
+        heading,
+        translated,
+        "Passport Valid Until" if expired else "Date Issued of Passport",
+    ):
+        for extra in ("", ":", ": 01/01/2029"):
+            assert not single_visa_record(sheet + "\n" + label + extra), label
+            assert not single_visa_record("DISCLAIMER\n" + label + extra, appendix=True)
+
+
+def test_split_passport_expiry_and_duration_translation() -> None:
+    layer = (
+        GRANT
+        + "\nPassport Expiry    :    12/09/2029\nDate     Duration of Stay    : 30 DAY\nTgl. Habis Berlaku Paspor   Lama Tinggal"
+    )
+    assert single_visa_record(layer)
+    assert not single_visa_record(layer + "\nKedaluwarsa Paspor :")
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "RE-ENTRY PERMIT",
+        "MULTIPLE RE ENTRY PERMIT",
+        "Reentry Permit",
+        "SINGLE RE-ENTRY PERMIT",
+        "Izin Masuk Kembali",
+        "IMK",
+        "MERP",
+        "RE‑ENTRY PERMIT",
+        "RE—ENTRY PERMIT",
+        "RE ENTRY PERMIT",
+    ],
+)
+def test_title_in_any_supported_spelling_always_counts(title: str) -> None:
+    for decorated in (
+        title,
+        title + " :",
+        title + " E28A",
+        "E28A    " + title,
+        title + " E28A 2C11",
+    ):
+        assert not single_visa_record(STAY + "\n" + decorated), decorated
+        assert not single_visa_record(GRANT + "\n" + decorated), decorated
+        assert not single_visa_record("DISCLAIMER\n" + decorated, appendix=True), decorated
+
+
+@pytest.mark.parametrize("label", ["Full Name", "Name", "Nama", "Nama Lengkap", None])
+def test_document_numbers_are_not_grant_heading_indexes(label: str | None) -> None:
+    identity = "\n".join(
+        [
+            "Visa No. : D12ZZ500ZZ260500001",
+            "Passport Number: E1234567",
+            "Reference No. : C120251122",
+            "Date of Issue : 07/03/2026",
+        ]
+    )
+    holder = label + " : SAMPLE HOLDER\n" if label else ""
+    for body in (holder + identity, identity + "\n" + holder):
+        sheet = "ELECTRONIC VISA\nC1\n" + body
+        assert single_visa_record(sheet), label
+        parse, _, _ = pro_ocr._DOC_PARSERS["visa"]
+        assert parse(sheet) == doc_fields.parse_visa(sheet)
+        assert not single_visa_record(sheet.replace("C1", "C1 D12"))
+        assert not single_visa_record(
+            sheet.replace("D12ZZ500ZZ260500001", "D12ZZ500ZZ260500001 D12")
+        )
+
+
+@pytest.mark.parametrize("key", ["Visa Type", "Tipe Visa", "Visa Classification"])
+def test_a_type_field_remains_a_type_when_it_prints_a_code(key: str) -> None:
+    for first, second in [("E28A2C11", "Tourist"), ("Tourist", "D12"), ("C1", "C1")]:
+        assert not single_visa_record(f"{key} : {first}\n{key} : {second}")
+    assert single_visa_record("Visa Type : D12\nTipe Visa")
+    assert not single_visa_record("Visa Category : C1\nIndex: D12")
+
+
+@pytest.mark.parametrize(
+    "label,paired,other",
+    [
+        ("Paspor", "Passport Number", "Nomor Paspor"),
+        ("Dokumen Perjalanan No.", "Passport No.", "No. Paspor"),
+        ("Kode", "STAY PERMIT INDEX", "Indeks"),
+        ("Kedaluwarsa", "Expiry Date", "Masa Berlaku"),
+        ("Kedaluwarsa Paspor", "Passport Expiry", "Tanggal Habis Berlaku Paspor"),
+    ],
+)
+def test_indonesian_translation_requires_an_english_counterpart(
+    label: str, paired: str, other: str
+) -> None:
+    assert single_visa_record(f"{paired} / {label} : D12")
+    assert not single_visa_record(f"{other} / {label} : D12")
+    assert not single_visa_record(f"{paired} / {label} : D12\n{other}")
+
+
+@pytest.mark.parametrize("code", ["F1", "F4", "F12B15"])
+def test_catalogue_tourism_and_assignment_codes_are_counted(code: str) -> None:
+    assert single_visa_record(GRANT.replace("D12", code))
+    assert not single_visa_record(GRANT.replace("D12", code + " D12"))
+    assert not single_visa_record(GRANT + "\n" + code)
+    assert not single_visa_record(STAY + "\nVisa Type : " + code)
+    assert not single_visa_record("DISCLAIMER\n" + code, appendix=True)
+
+
+@pytest.mark.parametrize("label", ["Valid Until", "Visa Valid Until", "Date of Expiration"])
+def test_grant_validity_is_not_a_stay_expiry(label: str) -> None:
+    grant = GRANT.replace("Must be used before", label).replace(
+        "Harus digunakan sebelum", "Berlaku Sampai"
+    )
+    parse, _, _ = pro_ocr._DOC_PARSERS["visa"]
+    assert single_visa_record(grant)
+    assert parse(grant) == doc_fields.parse_visa(grant)
+    assert parse(grant)["expiry_date"] is None
+    assert not single_visa_record(grant + "\nSTAY PERMIT EXPIRY : 31/12/2026")
+    assert not single_visa_record(grant + "\nValid Until: 31/12/2026")
+    assert not single_visa_record(grant + "\nMust be used before :")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "title",
+    [
+        "LIMITED STAY PERMIT",
+        "PERMANENT STAY PERMIT",
+        "VISIT STAY PERMIT",
+        "RE-ENTRY PERMIT",
+        "E-VISA",
+    ],
+)
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_only_residence_can_corroborate_untitled_embedded_reentry(
+    monkeypatch, title: str, reverse: bool
+) -> None:
+    body = STAY.split("\n", 1)[1]
+    untitled = body + "\nRE-ENTRY PERMIT NUMBER: IMK123456\nRE-ENTRY PERMIT EXPIRY: 10/05/2027"
+    titled = title + "\n" + body
+    if title in {"LIMITED STAY PERMIT", "PERMANENT STAY PERMIT"}:
+        titled = title + "\n" + untitled
+    first, second = (untitled, titled) if reverse else (titled, untitled)
+    monkeypatch.setattr(pro_ocr.apple_vision_ocr, "available", lambda: True)
+    monkeypatch.setattr(pro_ocr, "_prepare_image", AsyncMock(return_value=b"image"))
+    monkeypatch.setattr(pro_ocr, "_vision_rows", AsyncMock(return_value=first))
+    monkeypatch.setattr(pro_ocr, "_pdf_child", AsyncMock(return_value=b"[]"))
+    monkeypatch.setattr(pro_ocr.apple_vision_ocr, "group_rows", lambda _: second)
+    fallback = AsyncMock(return_value=b"other")
+    monkeypatch.setattr(pro_ocr, "_pdf_first_page_png", fallback)
+    fields = await pro_ocr.read_document(b"%PDF-test", "application/pdf", "visa")
+    if title in {"LIMITED STAY PERMIT", "PERMANENT STAY PERMIT"}:
+        assert fields and fields["expiry_date"] == "2027-05-14"
+        assert fields == doc_fields.agree_visa(
+            doc_fields.parse_visa(first), doc_fields.parse_visa(second)
+        )
+    else:
+        assert fields is None
+    fallback.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "The passport number must remain legible.",
+        "You must check your stay permit expiry before travel.",
+        "Passport expiry must be checked at the border.",
+        "Sponsor must report any change of address.",
+    ],
+)
+def test_instructions_do_not_supply_caption_values(note: str) -> None:
+    assert single_visa_record("DISCLAIMER\n" + note, appendix=True)
+    assert single_visa_record(STAY + "\nDISCLAIMER\n" + note)
+    for suffix in (
+        "Passport No.",
+        "Passport Number : WRONG",
+        "Passport Expiry : 01/01/2030",
+        "E28A2C11",
+    ):
+        assert not single_visa_record("DISCLAIMER\n" + note + "\n" + suffix, appendix=True)
+
+
+def test_bare_and_colon_passport_labels_share_the_same_slot() -> None:
+    assert single_visa_record("Paspor\nPassport Number : A1234567")
+    assert single_visa_record("Passport / Paspor : A1234567")
+    assert not single_visa_record(STAY + "\nPassport")
+    assert not single_visa_record("Nomor Paspor\nPaspor : WRONG123")

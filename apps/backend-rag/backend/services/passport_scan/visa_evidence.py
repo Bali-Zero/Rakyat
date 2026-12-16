@@ -65,19 +65,20 @@ def _subject(subject: str, caption: str) -> str:
 # date is distinct from the permission to stay even in the same column.
 _SIGNALS = [
     *_VISA,
-    ("index", re.compile(r"(?<![a-z])(?:index|indeks|code|kode) (?=[A-E]\d)", re.I)),
+    ("index", re.compile(r"(?<![a-z])(?:index|indeks|code|kode) (?=[A-F]\d)", re.I)),
 ] + [
     (field, re.compile(r"(?<![a-z])(?:" + pattern + r")(?![a-z])", re.I))
     for field, pattern in (
-        ("passport_number", _subject(_PASSPORT, _NUMBER) + "|" + _PASSPORT + r"(?= ?:)"),
+        ("passport_number", _subject(_PASSPORT, _NUMBER) + "|" + _PASSPORT + r"(?= ?(?::|/|$))"),
         ("passport_issue", _subject(_PASSPORT, _ISSUE)),
         ("passport_expiry", _subject(_PASSPORT, _EXPIRY)),
         ("reentry_number", _subject(_REENTRY, _NUMBER)),
         ("reentry_expiry", _subject(_REENTRY, _EXPIRY)),
         ("permit_number", _subject(_STAY, _NUMBER)),
+        ("grant_expiry", _subject(r"(?:e[- ]?visa|visa)", _EXPIRY)),
         ("stay_expiry", _subject(_STAY, _EXPIRY)),
         ("issue_date", _subject(rf"(?:{_STAY}|{_REENTRY})", _ISSUE) + "|" + _ISSUE),
-        ("index", r"(?:code|kode)(?= ?[:=] ?[A-E]\d)"),
+        ("index", r"(?:code|kode)(?= ?[:=] ?[A-F]\d)"),
         ("index", _subject(rf"(?:{_STAY}|{_REENTRY})", r"(?:index|indeks|kode|code)")),
         ("index", r"(?:index|indeks) (?:jenis visa|no\.?|number)"),
         (
@@ -98,20 +99,32 @@ _SIGNALS = [
             "name",
             r"(?:name of (?:the )?(?:permit |visa )?holder|(?:holder|applicant|surname|given|passport) name|nama (?:pemegang|orang asing|sesuai paspor))",
         ),
+        ("duration", r"(?:(?:length|duration) of stay|lama(?:nya)? tinggal)"),
+        ("postal", r"(?:postal code|post code|zip code|kode pos)"),
+        ("index", r"(?:kode|code)"),
         ("receipt", r"(?:payment )?receipt " + _NUMBER),
         ("receipt", _NUMBER + r" (?:nota |kode |resi |tanda |bukti |ntpn )?pembayaran"),
         ("reference", _subject(r"(?:reference|referensi)", _NUMBER)),
     )
 ]
-_INDEX_TOKEN = re.compile(r"(?<![A-Z0-9])[A-E]\d[A-Z0-9]*(?![A-Z0-9])", re.I)
+_INDEX_TOKEN = re.compile(r"(?<![A-Z0-9])[A-F]\d[A-Z0-9]*(?![A-Z0-9])", re.I)
 
 _ID_LABEL = re.compile(
-    r"^(?:no\.? (?:paspor|izin|visa|imk|dokumen|it[ka]|kita)|(?:nomor|nomer|paspor|izin|diterbitkan|dikeluarkan|penerbitan|terbit) |nama\b|tgl\.? |tanggal |masa |tempat |indeks\b|berlaku |harus |penjamin\b|batas (?:waktu|akhir) masuk\b|jenis visa\b|tipe visa\b)",
+    r"^(?:no\.? (?:paspor|izin|visa|imk|dokumen|ita[sp]|itk|kita[sp])|"
+    r"(?:nomor|nomer|paspor|pasport|dokumen perjalanan|izin|diterbitkan|dikeluarkan|penerbitan|pembuatan|terbit|"
+    r"nama|tgl|tanggal|masa|tempat|indeks|kode|berlaku|harus|penjamin|batas|jenis|tipe|"
+    r"habis|kedaluwarsa|kadaluarsa|referensi)\b)",
     re.I,
 )
 _GRANT_TITLES = {"E-VISA", "E VISA", "EVISA", "ELECTRONIC VISA"}
 _STAY_TITLES = {
     **_TITLES,
+    "SINGLE RE-ENTRY PERMIT": "RE-ENTRY PERMIT",
+    "MULTIPLE ENTRIES PERMIT": "RE-ENTRY PERMIT",
+    "SINGLE ENTRY PERMIT": "RE-ENTRY PERMIT",
+    "ELECTRONIC VISIT STAY PERMIT": "VISIT STAY PERMIT",
+    "ELECTRONIC PERMANENT STAY PERMIT": "ITAP",
+    "ELECTRONIC RE-ENTRY PERMIT": "RE-ENTRY PERMIT",
     "ITK": "VISIT STAY PERMIT",
     "KITAS": "ITAS",
     "ITAP": "ITAP",
@@ -125,6 +138,9 @@ _STAY_TITLES = {
 _CRITICAL = {
     "name",
     "passport_number",
+    "passport_issue",
+    "passport_expiry",
+    "grant_expiry",
     "birth",
     "birthplace",
     "permit_number",
@@ -206,7 +222,17 @@ class _Caption:
         if self.row == other.row:
             return not rows[self.row][self.end : other.start].strip(" /")
         if self.row + 1 != other.row:
-            return False
+            # A narrow passport-expiry cell can wrap its final word
+            # onto the duration row before its Indonesian translation.
+            return bool(
+                field == "passport_expiry"
+                and other.empty
+                and other.indonesian
+                and other.row == self.row + 2
+                and re.fullmatch(
+                    r"Date(?: (?:Duration|Length) of Stay *: *\d+ Days?)?", rows[self.row + 1], re.I
+                )
+            )
         if self.empty or other.empty:
             return True
         return field == "name" and other.indonesian and _translated_name(rows, other.row)
@@ -214,7 +240,14 @@ class _Caption:
 
 def _head_end(rows: list[str], grant: int) -> int:
     # The salutation and index can come before or after the title.
-    name = next((i for i, r in enumerate(rows) if re.match(r"Name\s*:", r, re.I)), len(rows))
+    name = next(
+        (
+            i
+            for i, r in enumerate(rows)
+            if any(f == "name" for _, _, f in _caption_hits(r, _SIGNALS))
+        ),
+        len(rows),
+    )
     body = next(
         (i for i in range(grant + 1, len(rows)) if ":" in rows[i] or _caption_hits(rows[i], _VISA)),
         len(rows),
@@ -239,7 +272,35 @@ def _isolated(row: str, hits: list[tuple[int, int, str]], columns: tuple[int, ..
     return False
 
 
-def single_visa_record(text: str, *, appendix: bool = False, legacy_partial: bool = False) -> bool:
+def _heading(row: str) -> str:
+    # Scan titles can share a row with the code and stray separators.
+    label = _INDEX_TOKEN.sub("", row.upper())
+    label = re.sub(r"\b2[A-Z]\d{0,2}\b", "", label)
+    label = re.sub(r"\bRE[ -]?ENTRY\b", "RE-ENTRY", label)
+    return " ".join(label.strip(" /|,-.:;()[]").split())
+
+
+_KINDS = set(_STAY_TITLES.values()) | {"E-VISA"}
+
+
+class VisaReadings:
+    """Intersect compatible page kinds for one request; never supply a title."""
+
+    def __init__(self) -> None:
+        self._possible = _KINDS.copy()
+
+    def compatible(self, kinds: set[str]) -> bool:
+        self._possible.intersection_update(kinds)
+        return bool(self._possible)
+
+
+def single_visa_record(
+    text: str,
+    *,
+    appendix: bool = False,
+    legacy_partial: bool = False,
+    readings: VisaReadings | None = None,
+) -> bool:
     """Veto competing evidence before dropping even a single unreadable value."""
     if len(text) > _MAX_TEXT:
         return False
@@ -247,7 +308,7 @@ def single_visa_record(text: str, *, appendix: bool = False, legacy_partial: boo
     if layout is None:
         return False
     rows = [line.replace("\t", " ") for line in layout]
-    headings = [_INDEX_TOKEN.sub("", row).strip(" /|,-.:").upper() for row in rows]
+    headings = [_heading(row) for row in rows]
     titles = {_STAY_TITLES[key] for key in headings if key in _STAY_TITLES}
     grants = [i for i, key in enumerate(headings) if key in _GRANT_TITLES]
     if (
@@ -260,7 +321,7 @@ def single_visa_record(text: str, *, appendix: bool = False, legacy_partial: boo
     stop = _head_end(rows, grants[0]) if grants else 0
     # None is a consumed translation pair. No third caption can borrow either label.
     seen: dict[str, _Caption | None] = {}
-    bare = 0
+    bare = class_codes = 0
     in_address = notes = False
     pending = ""
     for i, row in enumerate(rows):
@@ -290,22 +351,43 @@ def single_visa_record(text: str, *, appendix: bool = False, legacy_partial: boo
         for j, (start, end, field) in enumerate(hits):
             until = hits[j + 1][0] if j + 1 < len(hits) else len(row)
             tail = row[end:until].strip()
+            count = sum(end <= code.start() < until for code in codes)
             if field in {"index", "visa_class"}:
-                count = sum(end <= code.start() < until for code in codes)
                 if count > 1:
                     return False
-                if count:
-                    field = "index"
+                if field == "visa_class":
+                    class_codes += count
+                unclaimed -= count
+            elif count and field in {
+                "permit_number",
+                "passport_number",
+                "reference",
+                "receipt",
+                "reentry_number",
+            }:
+                # An identifier can itself begin with D12. It must be the
+                # complete value of its own field to leave the index count.
+                if count > 1:
+                    return False
+                if re.fullmatch(r"[A-Z0-9./_-]{5,40}", tail.strip(" :"), re.I):
                     unclaimed -= count
             if field not in _CRITICAL:
                 continue
-            if notes and field == "guarantor" and not tail.startswith(":"):
-                continue  # "Sponsor must report ..." in the conditions.
+            if notes and ":" not in row and not codes and len(hits) == 1:
+                # A sentence in the printed conditions can cite a field.
+                # Retain empty captions, columns and any apparent values.
+                if re.match(r"(?:must|shall|should|may|wajib|harus)\b", tail, re.I) or (
+                    start not in columns
+                    and re.match(r"(?:the |you |your |please )", row, re.I)
+                    and re.search(r"\b(?:must|shall|should|may)\b", row[:start], re.I)
+                ):
+                    continue
             if appendix:
                 return False
-            field = {"deadline_translation": "entry_deadline", "other_expiry": "stay_expiry"}.get(
-                field, field
-            )
+            if field == "deadline_translation":
+                field = "entry_deadline"
+            elif field in {"other_expiry", "grant_expiry"}:
+                field = "entry_deadline" if grants else "stay_expiry"
             current = _Caption(
                 i, start, end, bool(_ID_LABEL.match(row[start:end])), not tail.strip(" /")
             )
@@ -320,15 +402,16 @@ def single_visa_record(text: str, *, appendix: bool = False, legacy_partial: boo
             if hits and unclaimed:
                 return False  # A number inside another field cannot supply a grant index.
             bare += unclaimed
-    if grants:
-        if seen.keys() & {"stay_expiry", "reentry_expiry", "reentry_number"}:
-            return False
-        if bare + int("index" in seen) > 1:
-            return False
-    # The re-entry section can be embedded in a residence permit.
-    if not titles & {"ITAS", "ITAP"} and (
-        {"stay_expiry", "reentry_expiry"} <= seen.keys()
-        or {"permit_number", "reentry_number"} <= seen.keys()
-    ):
+    if class_codes + bare + int("index" in seen) > 1:
         return False
-    return True
+    if grants and seen.keys() & {"stay_expiry", "reentry_expiry", "reentry_number"}:
+        return False
+    # The image may carry the only visible title. If a layer shows a
+    # combined stay/re-entry block, neither pass can call it an ITK or IMK.
+    kinds = {"E-VISA"} if grants else titles or _KINDS.copy()
+    if {"stay_expiry", "reentry_expiry"} <= seen.keys() or {
+        "permit_number",
+        "reentry_number",
+    } <= seen.keys():
+        kinds &= {"ITAS", "ITAP"}
+    return bool(kinds) and (readings is None or readings.compatible(kinds))

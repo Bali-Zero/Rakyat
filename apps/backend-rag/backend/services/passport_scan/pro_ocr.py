@@ -19,6 +19,7 @@ import re
 import sys
 import time
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -33,7 +34,7 @@ from backend.services.intake import apple_vision_ocr
 from backend.services.intake.extract import _find_td3_mrz_pair
 from backend.services.passport_scan import doc_fields
 from backend.services.passport_scan.prompt import PASSPORT_BIRTHPLACE_PROMPT, PASSPORT_OCR_PROMPT
-from backend.services.passport_scan.visa_evidence import single_visa_record
+from backend.services.passport_scan.visa_evidence import VisaReadings, single_visa_record
 from backend.utils.passport_normalize import (
     mrz_check_digit,
     mrz_check_ok,
@@ -415,8 +416,8 @@ class _ConflictingVisa(ValueError):
     """A conflict in a PDF text layer must preclude retrying a different raster."""
 
 
-def _checked_visa(text: str) -> dict[str, Any] | None:
-    if not single_visa_record(text):
+def _checked_visa(text: str, *, readings: VisaReadings | None = None) -> dict[str, Any] | None:
+    if not single_visa_record(text, readings=readings):
         raise _ConflictingVisa
     return doc_fields.parse_visa(text)
 
@@ -493,6 +494,8 @@ async def read_document(image: bytes, mime_type: str, kind: str) -> dict[str, An
         return None
     try:
         parse, agree, floor = _DOC_PARSERS[kind]
+        if parse is _checked_visa:
+            parse = partial(parse, readings=VisaReadings())
         fields = parse(await _vision_rows(img))
         if fields is not None:
             fields = agree(fields, await _second_reading(image, mime_type, parse, floor))
