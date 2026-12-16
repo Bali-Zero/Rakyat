@@ -375,3 +375,14 @@ async def test_private_http_routes(monkeypatch):
         monkeypatch.delenv("KITA_IMPACT_PAIR")
         identity.update(user_id="a", email="owner@example.test")
         assert (await http.get(url + "current")).status_code == 404
+
+
+def test_month_total_clamps_each_area_then_the_ceiling():
+    from backend.app.services.hr.impact_rules import month_total
+
+    unit = 50_000
+    every = {k: r.limit * unit for k, r in RULES.items() if k != "innovation"}
+    assert sum(every.values()) == 125 * unit
+    assert month_total(every, unit) == MONTHLY_CAP * unit == 6_000_000
+    assert month_total({"usage": 5 * unit, "replies": 5 * unit}, unit) == 10 * unit
+    assert month_total({}, unit) == 0

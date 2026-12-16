@@ -296,6 +296,15 @@ def measured(key: str, v: dict[str, int], target: tuple[int, int] | None) -> Fra
     return min(Fraction(v["attributed"]), (after - before - max(Fraction(), change)) * n)
 
 
+def month_total(estimates: dict[str, int], unit: int) -> int:
+    """The month's total as the statement shows it: each area clamped, then the ceiling."""
+    total = 0
+    for name in AREAS:
+        cap = sum(r.limit for r in RULES.values() if r.area == name) * unit
+        total += min(cap, sum(v for k, v in estimates.items() if RULES[k].area == name))
+    return min(total, MONTHLY_CAP * unit)
+
+
 def steps(key: str, unit: int) -> list[tuple[int, int]]:
     scale = unit if key == "innovation" else 1
     return [(threshold * scale, units * unit) for threshold, units in RULES[key].steps]
