@@ -32,7 +32,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "Apa perbedaan antara NPWP 15-digit dan 16-digit untuk orang asing?"
-  answerSnippet: "NPWP 16-digit Indonesia menggantikan format 15-digit lama. Warga negara Indonesia menggunakan NIK (KTP) sebagai NPWP mereka. Orang asing mendapatkan NPWP 16-digit dengan menambahkan awalan 0 pada nomor 15-digit yang sudah ada. Migrasi wajib dilakukan untuk akses CoreTax dan semua pelaporan pajak."
+  answerSnippet: "NPWP 16-digit Indonesia menggantikan format 15-digit lama. Warga negara Indonesia menggunakan NIK (KTP) sebagai NPWP mereka. Orang asing yang NIK-nya belum dipadankan sebagai NPWP menambahkan angka 0 di depan nomor 15-digit yang lama. Migrasi wajib dilakukan untuk akses CoreTax dan semua pelaporan pajak."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -40,7 +40,7 @@ aiOptimization:
       name: "PMK 112/2022"
 faq:
   - question: "Bagaimana cara mengubah NPWP 15-digit lama saya menjadi 16 digit?"
-    answer: "Untuk orang asing, tambahkan angka 0 di depan NPWP 15-digit lama Anda. Sebagai contoh, jika NPWP lama Anda adalah 12.345.678.9-012.345, maka NPWP 16-digit baru Anda adalah 0123456789012345 (tanpa titik atau garis strip). Warga negara Indonesia menggunakan NIK 16-digit mereka sebagai gantinya."
+    answer: "Untuk orang asing, tambahkan angka 0 di depan NPWP 15-digit lama Anda. Sebagai contoh, jika NPWP lama Anda adalah 12.345.678.9-012.345, maka NPWP 16-digit baru Anda adalah 0123456789012345 (tanpa titik atau garis strip). Warga negara Indonesia menggunakan NIK 16-digit mereka sebagai gantinya, begitu juga orang asing yang menjadi penduduk dan NIK-nya sudah dipadankan sebagai NPWP."
   - question: "Apakah NPWP 15-digit lama masih berlaku?"
     answer: "NPWP 15-digit lama tidak lagi diterima untuk login CoreTax, e-Faktur, atau pelaporan pajak baru. Namun, pendaftaran pajak Anda tetap valid. Anda hanya perlu menggunakan format 16-digit untuk selanjutnya."
   - question: "Apakah saya perlu mengunjungi kantor pajak untuk memigrasi NPWP saya?"
@@ -67,7 +67,7 @@ Pada tahun 2022, Kementerian Keuangan Indonesia mengeluarkan PMK 112/2022, yang 
 
 Perubahan ini didorong oleh ide sederhana: menyatukan sistem identitas nasional Indonesia. Alih-alih memiliki nomor identifikasi pajak terpisah, pemerintah memutuskan untuk mengintegrasikan sistem pajak dengan database catatan sipil (Dukcapil) menggunakan NIK (Nomor Induk Kependudukan), yang merupakan nomor identitas nasional Indonesia sebanyak 16 digit.
 
-Bagi warga asing, yang tidak memiliki NIK, solusinya berbeda: tambahkan "0" di depan NPWP 15 digit yang ada untuk menciptakan identifikasi 16 digit.
+Undang-undang pajak menjadikan NIK sebagai nomor pajak setiap orang pribadi yang merupakan penduduk Indonesia (UU KUP pasal 2 ayat (1a), ditambahkan oleh UU 7/2021), dan orang asing yang tinggal di sini juga dapat memiliki NIK. Jika belum ada NIK yang dipadankan sebagai NPWP Anda, solusinya berbeda: tambahkan "0" di depan NPWP 15 digit yang ada untuk menciptakan identifikasi 16 digit.
 
 ## Perbandingan Dua Format NPWP
 
@@ -311,7 +311,7 @@ Memperbarui data NPWP dan mengaktifkan akun CoreTax Anda merupakan bagian dari l
 
 ### Bagaimana cara mengubah NPWP lama 15 digit saya menjadi 16 digit?
 
-Untuk warga asing, tambahkan 0 di awal NPWP lama 15 digit Anda. Misalnya, jika NPWP lama Anda adalah 12.345.678.9-012.345, NPWP 16 digit baru Anda adalah 0123456789012345 (tanpa titik atau strip). Warga Indonesia menggunakan NIK 16 digit mereka.
+Untuk warga asing, tambahkan 0 di awal NPWP lama 15 digit Anda. Misalnya, jika NPWP lama Anda adalah 12.345.678.9-012.345, NPWP 16 digit baru Anda adalah 0123456789012345 (tanpa titik atau strip). Warga Indonesia menggunakan NIK 16 digit mereka, begitu juga orang asing yang menjadi penduduk dan NIK-nya sudah dipadankan sebagai NPWP.
 
 ### Apakah NPWP lama 15 digit masih sah?
 

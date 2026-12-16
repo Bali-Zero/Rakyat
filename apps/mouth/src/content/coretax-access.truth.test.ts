@@ -37,7 +37,7 @@ const word = (list: string, flags = "iu") =>
 
 const efin = word("[eE]-?FIN", "u");
 const denied = word(
-  "no|not|nor|without|never|neither|instead of|stopped|wrong|tidak|tanpa|bukan|sebagai ganti|keliru|non|senza|né|nessun\\p{L}*|al posto|sbagliato|pas|sans|aucun\\p{L}*|à la place|faux|не|без|ни|нет|вместо|неверно",
+  "no|not|nor|nobody|no one|without|never|neither|instead of|stopped|dropped|wrong|tidak|tanpa|bukan|sebagai ganti|keliru|non|senza|né|nessun\\p{L}*|al posto|sbagliato|pas|n['’]\\p{L}+ plus|ne \\p{L}+ plus|sans|aucun\\p{L}*|à la place|faux|не|без|ни|нет|вместо|неверно",
 );
 const oldPortal = /DJP Online|2024/iu;
 const noClaim = /\?|^#|^(?:title|seoTitle|tags|coverImageAlt|entityMentions):/u;
@@ -52,9 +52,13 @@ const needsEfin = (text: string) =>
   );
 
 const viaOldPortal =
-  /(?<!\p{L})(?:file|filed|filing|submit|submitted|report|log ?in|register|generate|create|pay|lapor\p{L}*|masuk|login|buat|ajukan|daftar|accedi|accedere|presenta\p{L}*|registra\p{L}*|genera\p{L}*|crea|déclar\p{L}*|connect\p{L}*|пода\p{L}*|войд\p{L}*)(?!\p{L})[^.|?]{0,70}?(?<!\p{L})(?:via|through|at|to|on|in|melalui|lewat|di|ke|su|tramite|sur|par|через|на|в)\s+(?:the |il |le )?\**(?:DJP Online|djponline)/iu;
+  /(?<!\p{L})(?:file|filed|filing|submit|submitted|report|log ?in|register|generate|create|pay|lapor\p{L}*|masuk|login|buat|ajukan|daftar|accedi|accedere|presenta\p{L}*|registra\p{L}*|genera\p{L}*|crea|cré[eé]\p{L}*|déclar\p{L}*|connect\p{L}*|пода\p{L}*|войд\p{L}*|созда\p{L}*)(?!\p{L})[^.|?]{0,70}?(?<!\p{L})(?:via|through|at|to|on|in|melalui|lewat|di|ke|su|tramite|sur|par|через|на|в)\s+(?:the |il |le )?\**(?:DJP Online|djponline)/iu;
 const opensOldPortal =
   /DJP Online\**:\s*(?:open|go|log|click|buka|masuk|klik|apri|accedi|clicca|ouvr|connect|clique|откро|войд|нажм)/iu;
+const usesOldPortal =
+  /(?<!\p{L})(?:use|using|gunakan|menggunakan|usa|usare|utilis\p{L}*|использ\p{L}*)\s+\**(?:DJP Online|djponline)\**\s+(?:to|for|untuk|per|pour|чтобы|для)/iu;
+const warnsOff =
+  /(?<!\p{L})(?:do not|don['’]t|never|jangan|non|ne|не)\s+(?:use|file|submit|pay|register|log|gunakan|lapor\p{L}*|ajukan|usare|presentare|utilis\p{L}*|dépos\p{L}*|пода\p{L}*|использ\p{L}*)(?!\p{L})/iu;
 const before2025 =
   /(?<![\p{L}\p{N}])20(?:1\d|2[0-4])(?!\d)|(?<!\p{L})(?:old|lama|vecchi\p{L}*|ancien\p{L}*|стар\p{L}*|legacy|already|sudah|già|replac\p{L}*|menggantikan|digantikan|sostitui\p{L}*|rempla\p{L}*|замен\p{L}*|no longer|tidak lagi|non più|previous\p{L}*|sebelumnya|precedent\p{L}*|used to|had|pernah|avevi|aviez|было?)(?!\p{L})/iu;
 // The page that compares the two portals, and the news about the return of 2024.
@@ -62,14 +66,20 @@ const aboutTheOldPortal =
   /coretax-vs-djp-online-what-changed|indonesia-extends-2024-annual-tax-return/u;
 const filesInOldPortal = (text: string) =>
   /djp ?online/iu.test(text) &&
-  (viaOldPortal.test(text) || opensOldPortal.test(text)) &&
   !before2025.test(text) &&
-  !/\?/u.test(text);
+  !/\?/u.test(text) &&
+  clauses(text).some(
+    (c) =>
+      (viaOldPortal.test(c) ||
+        opensOldPortal.test(c) ||
+        usesOldPortal.test(c)) &&
+      !warnsOff.test(c),
+  );
 
 const codeLife =
   /billing[^|.;]{0,120}?(?:(?<![\d.,])(?:30|7|48|24)[\s-]?(?:days?|hours?|hari|jam|giorni|ore|jours?|heures|дн\p{L}*|час\p{L}*)|one month|satu bulan|un mese|un mois|один месяц)/iu;
 const lives =
-  /valid|berlaku|valab|действ|expir|kedaluwarsa|kadaluarsa|scad|time limit|batas waktu/iu;
+  /valid|lasts?|berlaku|valab|действ|expir|kedaluwarsa|kadaluarsa|scad|time limit|batas waktu/iu;
 const wrongCodeLife = (text: string) => codeLife.test(text) && lives.test(text);
 
 describe("Coretax is how the tax office is reached today", () => {
@@ -80,6 +90,7 @@ describe("Coretax is how the tax office is reached today", () => {
     "Ogni titolare di NPWP deve attivare l'EFIN per i servizi telematici.",
     "Tout titulaire d'un NPWP doit activer son EFIN.",
     "Для подачи отчётности нужен EFIN.",
+    "Coretax asks for an EFIN once more.",
   ])("catches an e-FIN still asked for: %s", (text) => {
     expect(needsEfin(text)).toBe(true);
   });
@@ -90,6 +101,9 @@ describe("Coretax is how the tax office is reached today", () => {
     "e-FIN tidak diperlukan.",
     "L'e-FIN non serve.",
     "EFIN не нужен.",
+    "In Coretax nobody asks for an EFIN.",
+    "L'EFIN n'est plus demandé dans Coretax.",
+    "Coretax dropped the e-FIN.",
     "Do I still need an EFIN in Indonesia?",
   ])("spares: %s", (text) => {
     expect(needsEfin(text)).toBe(false);
@@ -101,6 +115,9 @@ describe("Coretax is how the tax office is reached today", () => {
     "Accedi a Coretax o presenta la dichiarazione su DJP Online.",
     "Log in at **djponline.pajak.go.id**",
     "DJP Online: open e-Filing and upload the return.",
+    "Use DJP Online to file your monthly return.",
+    "Créez le code de facturation sur DJP Online.",
+    "Создайте платёжный код через DJP Online.",
   ])("catches the old portal given as today's: %s", (text) => {
     expect(filesInOldPortal(text)).toBe(true);
   });
@@ -109,6 +126,7 @@ describe("Coretax is how the tax office is reached today", () => {
     "If you had a DJP Online account, set a new password.",
     "File through Coretax, which replaces DJP Online.",
     "Pay the 2023 balance through DJP Online.",
+    "Do not file your 2025 return through DJP Online.",
   ])("spares: %s", (text) => {
     expect(filesInOldPortal(text)).toBe(false);
   });
@@ -117,6 +135,7 @@ describe("Coretax is how the tax office is reached today", () => {
     "The billing code is valid for 30 days.",
     "Kode billing berlaku 7 hari.",
     "The billing code is valid for one month.",
+    "The billing code lasts 30 days.",
     "Il codice billing scade dopo 48 ore.",
   ])("catches a wrong life of the billing code: %s", (text) => {
     expect(wrongCodeLife(text)).toBe(true);
