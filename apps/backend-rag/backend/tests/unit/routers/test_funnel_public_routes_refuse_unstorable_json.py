@@ -229,3 +229,81 @@ async def test_an_oversized_event_body_still_gets_413_even_with_nan() -> None:
     assert status == 413
     assert answer == {"detail": "funnel_event_too_large"}
     assert pool._cm._conn.calls == []
+
+
+EVENT, TOUCH = "/api/analytics/funnel-event", "/api/funnel/session/touch"
+
+
+def _raw(path: str, value: str, session_id: str = SESSION_ID, extra: str = "") -> bytes:
+    """A literal body whose free-form object holds ``value`` (JSON text, sent as it is)."""
+    if path == EVENT:
+        head, field = '"event": "kbli_search"', "payload"
+    else:
+        head, field = '"funnel": "visa"', "step_state"
+    return f'{{"session_id": "{session_id}", {head}, "{field}": {value}{extra}}}'.encode()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [EVENT, TOUCH])
+@pytest.mark.parametrize(
+    ("value", "session_id"),
+    [
+        pytest.param("{}", SESSION_ID[:35] + "\\u0000", id="NUL in session_id"),
+        pytest.param('{"a\\ud800b": 1}', SESSION_ID, id="lone surrogate in a name"),
+        pytest.param('{"k": Infinity}', SESSION_ID, id="Infinity"),
+        pytest.param('{"k": 1e400}', SESSION_ID, id="a number that overflows to infinity"),
+        pytest.param(
+            '{"k": ' + "[" * 600 + "]" * 600 + "}", SESSION_ID, id="lists nested 600 deep"
+        ),
+        pytest.param('{"k": ' * 400 + "1" + "}" * 400, SESSION_ID, id="objects nested 400 deep"),
+    ],
+)
+async def test_both_routes_refuse_what_the_database_or_the_walk_cannot_take(
+    path: str, value: str, session_id: str
+) -> None:
+    app, pool = _app()
+    status, answer = await _post(app, path, _raw(path, value, session_id))
+    assert status == 422
+    assert answer["detail"]
+    assert pool._cm._conn.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_lone_surrogate_in_the_host_name_is_refused() -> None:
+    app, pool = _app()
+    raw = _raw(EVENT, "{}", extra=', "hostname": "a\\ud800b"')
+    status, _ = await _post(app, EVENT, raw)
+    assert status == 422
+    assert pool._cm._conn.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [EVENT, TOUCH])
+async def test_no_nesting_depth_ends_in_a_server_error(path: str) -> None:
+    # An unhandled error leaves the test client as an exception, so reaching a status is the proof.
+    app, _ = _app()
+    seen = set()
+    for depth in range(50, 1500, 50):
+        status, _ = await _post(app, path, _raw(path, '{"k": ' + "[" * depth + "]" * depth + "}"))
+        seen.add(status)
+    assert seen <= {200, 400, 422}
+    assert {200, 422} <= seen
+
+
+@pytest.mark.asyncio
+async def test_a_touch_body_too_large_for_its_limit_is_refused_before_it_is_parsed() -> None:
+    app, pool = _app()
+    limit = funnel._TouchRoute.max_body_bytes
+    status, answer = await _post(app, TOUCH, b"x" * (limit + 1))  # not even JSON: a parse gives 422
+    assert status == 413
+    assert answer == {"detail": "Funnel payload exceeds 8 KB limit"}
+    assert pool._cm._conn.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_touch_with_both_objects_near_their_limit_is_still_stored() -> None:
+    app, pool = _app()
+    near = {"note": "x" * (funnel._MAX_FUNNEL_JSON_BYTES - 100)}
+    status, _ = await _post(app, TOUCH, _touch_body(near, near))
+    assert status == 200
+    assert len(pool._cm._conn.calls) == 1

@@ -219,15 +219,23 @@ def is_storable_json(value: Any) -> bool:
     Covers what ``json.dumps`` alone misses: NUL and lone UTF-16 surrogates in
     keys or values (recursive, via the lead_capture helpers) make text/jsonb
     parameters untranslatable, while NaN/Infinity serialize but fail the
-    server's jsonb parse. Shared with the funnel session route.
+    server's jsonb parse. A value nested too deep to walk is refused too.
+    Shared with the funnel session route.
     """
-    if _contains_nul(value):
-        return False
     try:
+        if _contains_nul(value):
+            return False
         json.dumps(value, allow_nan=False)
-    except ValueError:
+    except (ValueError, RecursionError):
         return False
     return True
+
+
+def storable_text(value: str | None) -> str | None:
+    """Return the text as it is; refuse a NUL or an unpaired surrogate, which PostgreSQL cannot store."""
+    if value is not None and _unstorable_text(value):
+        raise ValueError("must not contain NUL or unpaired surrogate characters")
+    return value
 
 
 class FunnelEvent(BaseModel):
@@ -245,12 +253,7 @@ class FunnelEvent(BaseModel):
             raise ValueError("payload must be JSON PostgreSQL can store")
         return v
 
-    @field_validator("hostname")
-    @classmethod
-    def _hostname_must_be_storable(cls, v: str | None) -> str | None:
-        if v is not None and _unstorable_text(v):
-            raise ValueError("hostname must not contain NUL or unpaired surrogate characters")
-        return v
+    _text_must_be_storable = field_validator("session_id", "hostname")(storable_text)
 
 
 # The funnel events are small: every producer (packages/core/analytics, apps/mouth/src/lib/analytics.ts)
@@ -260,8 +263,8 @@ class FunnelEvent(BaseModel):
 MAX_FUNNEL_EVENT_BODY_BYTES = 4096
 
 
-class _BoundedBodyRoute(_LeadRoute):
-    """A route that refuses a body above MAX_FUNNEL_EVENT_BODY_BYTES with 413.
+class BoundedBodyRoute(_LeadRoute):
+    """A route that refuses a body above its ``max_body_bytes`` with 413.
 
     The check runs before FastAPI parses and validates the body, so an oversized body gets 413
     whatever it holds, and a validation error never carries a large value back to the caller.
@@ -271,12 +274,15 @@ class _BoundedBodyRoute(_LeadRoute):
     the rejected payload can hold NaN or lone surrogates, which JSONResponse cannot render.
     """
 
+    max_body_bytes = MAX_FUNNEL_EVENT_BODY_BYTES
+    too_large_detail = "funnel_event_too_large"
+
     def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
         handler = super().get_route_handler()
 
         async def bounded(request: Request) -> Response:
-            if len(await request.body()) > MAX_FUNNEL_EVENT_BODY_BYTES:
-                raise HTTPException(status_code=413, detail="funnel_event_too_large")
+            if len(await request.body()) > self.max_body_bytes:
+                raise HTTPException(status_code=413, detail=self.too_large_detail)
             return await handler(request)
 
         return bounded
@@ -320,7 +326,7 @@ router.add_api_route(
     "/funnel-event",
     ingest_funnel_event,
     methods=["POST"],
-    route_class_override=_BoundedBodyRoute,
+    route_class_override=BoundedBodyRoute,
 )
 
 

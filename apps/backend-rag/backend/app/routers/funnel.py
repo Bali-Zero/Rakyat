@@ -23,8 +23,12 @@ from pydantic import BaseModel, Field, field_validator
 
 from backend.app.deps.auth import get_current_user
 from backend.app.deps.database import get_database_pool
-from backend.app.routers.analytics import is_storable_json, scrub_pii
-from backend.app.routers.lead_capture import _LeadRoute
+from backend.app.routers.analytics import (
+    BoundedBodyRoute,
+    is_storable_json,
+    scrub_pii,
+    storable_text,
+)
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.lead_capture.attribution import claim_session
 
@@ -32,6 +36,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/funnel", tags=["funnel"])
 
 _MAX_FUNNEL_JSON_BYTES = 8 * 1024
+_FUNNEL_TOO_LARGE = "Funnel payload exceeds 8 KB limit"
 
 
 async def require_convert_caller(request: Request) -> dict[str, Any]:
@@ -92,6 +97,8 @@ class TouchRequest(BaseModel):
     step_state: dict[str, Any] = Field(default_factory=dict)
     lead_profile: dict[str, Any] = Field(default_factory=dict)
 
+    _text_must_be_storable = field_validator("session_id")(storable_text)
+
     @field_validator("step_state", "lead_profile")
     @classmethod
     def _state_must_be_storable(cls, v: dict[str, Any]) -> dict[str, Any]:
@@ -145,7 +152,7 @@ async def touch_session(
     ):
         raise HTTPException(
             status_code=413,
-            detail="Funnel payload exceeds 8 KB limit",
+            detail=_FUNNEL_TOO_LARGE,
         )
 
     async with pool.acquire() as conn:
@@ -169,11 +176,18 @@ async def touch_session(
     return {"ok": True}
 
 
+class _TouchRoute(BoundedBodyRoute):
+    """Refuse, before it is parsed, a body that could not pass the 8 KB limit of its two objects."""
+
+    max_body_bytes = 2 * _MAX_FUNNEL_JSON_BYTES + 1024
+    too_large_detail = _FUNNEL_TOO_LARGE
+
+
 router.add_api_route(
     "/session/touch",
     touch_session,
     methods=["POST"],
-    route_class_override=_LeadRoute,
+    route_class_override=_TouchRoute,
 )
 
 
