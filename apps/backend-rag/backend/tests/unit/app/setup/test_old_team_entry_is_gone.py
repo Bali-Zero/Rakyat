@@ -208,3 +208,59 @@ def test_main_login_still_answers_when_the_attempt_counter_cannot_start(
 
     assert answers == [401] * 7
     assert any("NOT ARMED" in record.getMessage() for record in caplog.records)
+
+
+@pytest.fixture
+def real_counter():
+    """The real attempt counter, kept in memory because no central store answers."""
+    audit_service, _detector, redis_manager = _fakes()
+    redis_manager.get_async_client.return_value = None
+    _reset_armed_state_for_tests()
+    with (
+        patch(
+            "backend.services.monitoring.audit_service.get_audit_service",
+            return_value=audit_service,
+        ),
+        patch(
+            "backend.core.redis_manager.RedisManager.get_instance",
+            return_value=redis_manager,
+        ),
+    ):
+        yield
+    _reset_armed_state_for_tests()
+
+
+def _wrong_sign_in(client: TestClient):
+    return client.post(MAIN_PATH, json={"email": SYNTHETIC_EMAIL, "pin": "000000"})
+
+
+@pytest.mark.parametrize("row", [None, _user_row(), _user_row(active=False)])
+def test_main_login_stops_answering_after_the_attempt_budget(
+    client: TestClient, mock_db_pool, real_counter, row
+) -> None:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=row)
+    with patch("backend.app.routers.auth.verify_password", return_value=False):
+        answers = [_wrong_sign_in(client) for _ in range(7)]
+
+    assert [answer.status_code for answer in answers] == [401] * 6 + [429]
+    assert answers[-1].json()["detail"] == "Too many failed attempts. Please try again later."
+
+
+def test_main_login_right_sign_in_starts_the_budget_again(
+    client: TestClient, mock_db_pool, real_counter
+) -> None:
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_user_row())
+    conn.execute = AsyncMock(return_value="UPDATE 1")
+    with patch("backend.app.routers.auth.verify_password", return_value=False) as verify:
+        before = [_wrong_sign_in(client).status_code for _ in range(5)]
+        verify.return_value = True
+        right = client.post(MAIN_PATH, json={"email": SYNTHETIC_EMAIL, "pin": "123456"})
+        verify.return_value = False
+        client.cookies.clear()
+        after = [_wrong_sign_in(client).status_code for _ in range(7)]
+
+    assert before == [401] * 5
+    assert right.status_code == 200
+    assert after == [401] * 6 + [429]
