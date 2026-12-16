@@ -15,13 +15,14 @@ from backend.services.pricing.pricing_service import _PRICING_FILENAME, PricingS
 
 _DATA = Path(__file__).resolve().parents[3] / "data" / _PRICING_FILENAME
 
-# sha256 of format_for_llm_context(key) taken BEFORE the change.
+# sha256 of format_for_llm_context(key) taken BEFORE the change. "other" was taken again when the two IMTA rows became
+# "Process RPTKA Only" (2026-12-16): only those two lines differ.
 _PINNED = {
     "visa": "c5de27480424f95037ca3c706decac57f19d717f606d82783ed5a30fc52f8922",  # pragma: allowlist secret
     "kitas": "096293b42335293dc87d0502f43c14384e713612bd8629e52c9aed84ae9c95d5",  # pragma: allowlist secret
     "business": "fb631da701dfc5b3ccc61027057ef4eb86fc62956b9ced3d507dddcce4b6cf4e",  # pragma: allowlist secret
     "tax": "69472699ecca4c814bf86330b8edb59e6743e55ffdb8f9ab2532bf015cf7a9d3",  # pragma: allowlist secret
-    "other": "86da308ad0bbda6d923bc42367efb516daa9738206d91165ac8a67ac530bc7fb",  # pragma: allowlist secret
+    "other": "3cc67b0334dce75e31bbc6f3adfe8783f68f94bb90049617a3181073a3b80c3b",  # pragma: allowlist secret
 }
 
 

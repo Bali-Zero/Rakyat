@@ -221,9 +221,13 @@ def test_the_official_name_comes_first_and_the_key_stays_only_for_a_lost_word(se
         "pmse_vat_assessment",
     )
     reports = [f"monthly_tax_{kind}::{tier}" for kind in ("basic", "bundled") for tier in tiers]
-    erp = "ERP (Exit Re-entry Permit)"
+    renamed = (
+        "ERP (Exit Re-entry Permit)",
+        "Process IMTA & RPTKA Only (12 Months)",
+        "Process IMTA & RPTKA Only (6 Months or Less)",
+    )
     assert beside == {key: f" (also listed as: {key})" for key in (*tiers, *reports, *ids)} | {
-        erp: f" (earlier name: {erp})"
+        key: f" (earlier name: {key})" for key in renamed
     }
 
 

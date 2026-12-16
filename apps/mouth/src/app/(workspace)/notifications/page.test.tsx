@@ -197,4 +197,34 @@ describe("NotificationsDashboardPage — keyboard activation (K2c CONFIRM 4)", (
     await waitFor(() => expect(row).toHaveAttribute("aria-expanded", "true"));
     expect(screen.getByText("Email subject")).toBeVisible();
   });
+
+  it("opens and searches when an alert has no subject and its client has no e-mail", async () => {
+    const user = userEvent.setup();
+    requestMock.mockResolvedValue({
+      ...DASHBOARD_RESPONSE,
+      recent_alerts: [
+        ALERT,
+        {
+          ...ALERT,
+          id: 502,
+          client_name: "Fixture Client Beta",
+          client_email: null,
+          email_subject: null,
+        },
+      ],
+    });
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client Beta",
+    });
+
+    await user.type(screen.getByPlaceholderText("Search clients…"), "alpha");
+
+    expect(
+      screen.getByRole("button", {
+        name: "Notification for Fixture Client Alpha",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("null")).not.toBeInTheDocument();
+  });
 });

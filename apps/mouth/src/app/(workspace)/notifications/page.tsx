@@ -76,10 +76,10 @@ interface Alert {
   id: number;
   client_id: number;
   client_name: string;
-  client_email: string;
+  client_email: string | null;
   alert_type: string;
   status: string;
-  email_subject: string;
+  email_subject: string | null;
   created_at: string;
   sent_at: string | null;
   error_message: string | null;
@@ -418,8 +418,8 @@ export default function NotificationsDashboardPage() {
       const query = searchQuery.toLowerCase();
       return (
         alert.client_name.toLowerCase().includes(query) ||
-        alert.client_email.toLowerCase().includes(query) ||
-        alert.email_subject.toLowerCase().includes(query)
+        (alert.client_email ?? "").toLowerCase().includes(query) ||
+        (alert.email_subject ?? "").toLowerCase().includes(query)
       );
     }
     return true;
@@ -732,7 +732,7 @@ export default function NotificationsDashboardPage() {
                     <div className="min-w-0">
                       <CellStack
                         primary={alert.client_name}
-                        secondary={alert.client_email}
+                        secondary={alert.client_email ?? undefined}
                       />
                       {/* The dropped columns, relocated for a phone. Exactly
                           one copy of each value is in the accessibility tree
@@ -770,7 +770,7 @@ export default function NotificationsDashboardPage() {
                     </span>
                     <span
                       className="truncate text-[12px] text-[var(--tx-pure)] max-md:hidden"
-                      title={alert.email_subject}
+                      title={alert.email_subject ?? undefined}
                     >
                       {alert.email_subject}
                     </span>

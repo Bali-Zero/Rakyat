@@ -29,6 +29,7 @@ from backend.services.visa_check.e33_claim_guard import (
     guard_e33_answer,
     guard_e33_answer_detailed,
 )
+from backend.tests.cpu_time import assert_linear
 
 FIXTURE_REGISTRY = Path(__file__).parent / "fixtures" / "e33_fact_registry.json"
 
@@ -981,14 +982,9 @@ def test_a_denial_far_from_the_claim_does_not_silence_it() -> None:
     ids=["and-clauses", "comma-clauses", "spaces"],
 )
 def test_a_200_kb_line_is_scanned_in_linear_time(unit: str) -> None:
-    import time
+    def line(size: int) -> str:
+        middle = unit * (size // len(unit))
+        return f"{_EN}it is not a tourist visa {middle}and you may split the deposit."
 
-    text = (
-        _EN
-        + "it is not a tourist visa "
-        + unit * (200_000 // len(unit))
-        + "and you may split the deposit."
-    )
-    started = time.perf_counter()
-    assert _S in {v.pattern_id for v in check_e33_claims(text)}
-    assert time.perf_counter() - started < 2
+    assert_linear(check_e33_claims, line, 5_000, 25_000)
+    assert _S in {v.pattern_id for v in check_e33_claims(line(200_000))}

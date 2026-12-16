@@ -117,7 +117,7 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
   // Five bridging, residency, C1 crackdown, investor-permit and holiday-closure
   // guides (8 Dec 2026). A topic word the card itself does not contain. No twin
   // is pinned by a test.
-  ["immigration/bridging-visa-indonesia.mdx", "VITAS"],
+  ["immigration/bridging-visa-indonesia.mdx", "KITAP"],
   [
     "immigration/bali-residency-in-2025-2026-which-visa-actually-works-for-you.mdx",
     "B211A",
