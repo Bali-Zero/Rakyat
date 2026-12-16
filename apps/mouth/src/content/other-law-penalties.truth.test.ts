@@ -31,7 +31,12 @@ const money = "(?:IDR|Rp\\.?)";
 const amount = `[.,\\s]?(?:000[.,\\s]000|${million})`;
 const billion = "(?:billion|miliar|miliard|milliard|млрд|миллиард)";
 const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
-  ["repealed labour law", /./u, /13\/2003|13 (?:Tahun|of) 2003/iu],
+  // Naming the old law next to the new one («27/2026 replaced 13/2003») is fine.
+  [
+    "repealed labour law",
+    /./u,
+    /^(?!.*27\/2026).*(?:13\/2003|13 (?:Tahun|of) 2003)/iu,
+  ],
   [
     "labour law art. 185",
     /./u,
@@ -42,7 +47,7 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
   ],
   [
     "immigration law art. 122",
-    /(?<!\d)122(?!\d)/u,
+    /(?<!\d)122(?!\d)|immigra|imigrasi|KITAS|иммигра|deport|expuls|депорт/iu,
     new RegExp(`(?<!\\d)500${amount}`, "iu"),
   ],
   [
@@ -70,7 +75,7 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
 ];
 const oldPenalty = (line: string) =>
   line
-    .split(/(?<=[.!?;])(?<!\bNo\.)\s+/u)
+    .split(/(?<=[.!?;])(?<!\b(?:No|art|arts|ст)\.)\s+/iu)
     .flatMap((s) =>
       OLD.filter(
         ([, subject, figure]) =>
@@ -96,6 +101,8 @@ describe("penalties of other laws after Law 1/2026", () => {
     "Pagare meno del salario minimo è un reato penale: 1-4 anni di carcere",
     "Paying below minimum wage is a criminal offence under UU 13/2003 (art. 185)",
     "UU ITE No. 11 Tahun 2008: penjara dan denda hingga 12 miliar rupiah",
+    "Law 13/2003 art. 185 punishes the employer with prison",
+    "| Working without any permit | Deportation | Up to 5 years prison + IDR 500M fine | Case by case |",
   ])("catches an old penalty: %s", (line) => {
     expect(oldPenalty(line)).not.toEqual([]);
   });
@@ -106,6 +113,7 @@ describe("penalties of other laws after Law 1/2026", () => {
     "La cybercriminalité a causé 400 millions d'attaques : un crime pénal",
     "BPJS contributions on a payroll of IDR 1 billion a month; failure to remit them is a criminal offence.",
     "A fine of up to Rp 1,000,000 (since UU 1/2026 there is no prison term)",
+    "Law 27/2026 has replaced Law 13/2003: the prison term for unpaid wages is up to 4 years",
     "A halal production line with an investment of IDR 2 billion",
     "Criminal penalties (up to 5 years in prison or a fine of up to IDR 200 million, up to IDR 2 billion for a company) for a halal business",
   ])("spares: %s", (line) => {
