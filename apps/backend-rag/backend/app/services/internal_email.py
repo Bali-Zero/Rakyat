@@ -100,7 +100,14 @@ _EMAIL_API_KEY = os.getenv("NUZANTARA_API_KEY", "")
 #: key (a key would pin one provider and lose the fallback). A fixed set decided here, never
 #: "every type": the route derives the copy list from the type, so forwarding another type
 #: would change who is copied on that caller's mail.
-FORWARDED_EMAIL_TYPES = frozenset({"visa_clock_confirmation"})
+FORWARDED_EMAIL_TYPES = frozenset(
+    {
+        "visa_clock_confirmation",
+        "portal_login_link",
+        "portal_invitation",
+        "newsletter_confirmation",
+    }
+)
 
 
 async def send_internal_email(
