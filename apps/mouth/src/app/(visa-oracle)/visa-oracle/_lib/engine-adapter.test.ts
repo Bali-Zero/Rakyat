@@ -5302,18 +5302,27 @@ describe("V06: overstay de-stacking and the BVK list copy", () => {
     expect(reasons.map((r) => r.code)).toEqual(["OVERSTAY_EXCEEDS_60_DAYS"]);
   });
 
-  it("BVK copy is plural, links the official list, carries no count, EN and ID", () => {
-    const url =
-      "https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan";
+  it("BVK copy is plural, links the two acts that hold the list, carries no count, EN and ID", () => {
+    const acts = [
+      "https://peraturan.bpk.go.id/Details/297164/perpres-no-95-tahun-2024",
+      "https://peraturan.bpk.go.id/Details/352503/permen-imipas-no-10-tahun-2026",
+    ];
     const { en, id } = SUPPORT_REASON_COPY.BVK_NATIONALITY_ONLY;
-    expect(en).toContain(url);
-    expect(id).toContain(url);
+    for (const copy of [en, id]) {
+      expect(copy.match(/https:[^)\s]+/g)).toEqual(acts);
+      expect(copy).not.toContain("imigrasi.go.id");
+    }
+    expect(en).toContain("certain Singapore residence permits");
+    expect(id).toContain("izin tinggal tertentu dari Singapura");
     expect(en).toContain("passports");
     expect(en).toContain("Bebas Visa Kunjungan");
     expect(id).toContain("Bebas Visa Kunjungan");
     expect(id).toContain("paspor");
-    expect(en.replace(url, "")).not.toMatch(/\d/);
-    expect(id.replace(url, "")).not.toMatch(/\d/);
+    // the numbers of the two acts, and no other number
+    const digits = (copy: string) =>
+      copy.replace(/https:[^)\s]+/g, "").match(/\d+/g);
+    expect(digits(en)).toEqual(["95", "2024", "10", "2026"]);
+    expect(digits(id)).toEqual(["95", "2024", "10", "2026"]);
   });
 });
 

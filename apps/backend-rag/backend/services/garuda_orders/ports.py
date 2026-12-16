@@ -1,8 +1,8 @@
 """Cross-lane seam: L3 depends on this Protocol, never on L2's table shape.
 
 `products/garuda-voa/LANES.md` scopes `garuda_voa_checks` / the new public
-eligibility-check store to L2. L3 needs one fact from it — the frozen
-case_type of a reviewed, creator-owned check — to create an order. The
+eligibility-check store to L2. L3 needs the frozen price and
+case type of a reviewed, creator-owned check to create an order. The
 orchestrator wires the real adapter at router-composition time, the same
 seam pattern L2 already used for `CheckStore` over `UnconfiguredCheckStore`.
 """
@@ -20,6 +20,7 @@ class ReviewedCheckSnapshot:
     result_id: str
     case_type: CaseType
     review_confirmed: bool
+    price_idr: int | None
 
 
 class EligibilityCheckLookup(Protocol):
