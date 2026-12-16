@@ -158,7 +158,7 @@ describe("what this decision leaves alone", () => {
 
   it.each(locales)("the AMDAL cost IDR 50-200M stays%s", (l) => {
     expect(read(`kbli-2025-environmental-permits-amdal${l}.mdx`)).toMatch(
-      /IDR 50-200M\+? \(AMDAL\)/,
+      /IDR 50-200(?:M\+?| juta(?: atau lebih)?) \(AMDAL\)/,
     );
     expect(read(`environmental-permits${l}.mdx`)).toMatch(/IDR\s+50-200M/);
   });
