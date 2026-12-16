@@ -18,6 +18,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from PIL import Image
 
+
+@pytest.fixture(autouse=True)
+def isolated_intake_lock(tmp_path, monkeypatch):
+    """Whole-service mocks use a real lock in a disposable directory."""
+    from backend.app.routers import intel_scraper
+    from backend.services.editorial_intake import intake_lock
+
+    monkeypatch.setattr(intel_scraper, "intake_lock", lambda _base: intake_lock(tmp_path))
+
 # ---------------------------------------------------------------------------
 # Helper: convert_staging_to_enriched_article
 # ---------------------------------------------------------------------------

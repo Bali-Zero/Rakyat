@@ -16,6 +16,15 @@ from httpx import ASGITransport, AsyncClient
 
 from backend.app.dependencies import get_current_user, get_database_pool
 
+
+@pytest.fixture(autouse=True)
+def isolated_intake_lock(tmp_path, monkeypatch):
+    """Whole-service mocks use a real lock in a disposable directory."""
+    from backend.app.routers import intel_scraper
+    from backend.services.editorial_intake import intake_lock
+
+    monkeypatch.setattr(intel_scraper, "intake_lock", lambda _base: intake_lock(tmp_path))
+
 # ---------------------------------------------------------------------------
 # Build a minimal test app that includes the intel_scraper router directly
 # ---------------------------------------------------------------------------
