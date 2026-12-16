@@ -23,7 +23,7 @@ def test_build_journey_from_template_maps_steps_and_metadata() -> None:
     assert journey.steps[0].step_id == "name_approval"
     assert journey.steps[0].step_number == 1
     assert journey.steps[1].prerequisites == ["name_approval"]
-    assert journey.estimated_completion is not None
+    assert journey.estimated_completion is None  # the director's KITAS has no known duration
 
 
 def test_build_journey_from_template_rejects_unknown_template() -> None:
@@ -62,4 +62,5 @@ def test_build_custom_journey_applies_defaults_and_step_order() -> None:
     assert journey.steps[0].step_number == 1
     assert journey.steps[1].step_id == "review"
     assert journey.steps[1].description == ""
-    assert journey.steps[1].estimated_duration_days == 0
+    assert journey.steps[1].estimated_duration_days is None  # not given: not known, never 0
+    assert journey.estimated_completion is None  # and no date from a partial sum

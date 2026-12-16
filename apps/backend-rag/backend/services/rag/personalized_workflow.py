@@ -100,8 +100,9 @@ async def personalize_workflow(
             if is_urgent:
                 step["priority"] = "urgent"
                 # Compress duration by 20%
-                original_duration = step.get("estimated_duration_days", 0)
-                step["estimated_duration_days"] = max(1, int(original_duration * 0.8))
+                original_duration = step.get("estimated_duration_days")
+                if original_duration is not None:  # not known stays not known
+                    step["estimated_duration_days"] = max(1, int(original_duration * 0.8))
 
             personalized_steps.append(step)
 
