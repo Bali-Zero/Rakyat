@@ -26,6 +26,7 @@ from backend.app.dependencies import get_current_user
 from backend.app.routers.admin_drive_health import router
 from backend.services.crm.drive_poll_forbidden import (
     FORBIDDEN_KEY,
+    forget_forbidden_file,
     read_forbidden_files,
     record_forbidden_file,
 )
@@ -77,35 +78,51 @@ async def pool() -> AsyncIterator[asyncpg.Pool]:
 
 @pytest.mark.asyncio
 async def test_pg_concurrent_records_for_two_files_keep_both_entries(pool: asyncpg.Pool) -> None:
-    conn_a = await pool.acquire()
-    conn_b = await pool.acquire()
+    async with pool.acquire() as seed_conn:
+        await record_forbidden_file(
+            seed_conn,
+            file_id="zz-file-seed",
+            folder_id="zz-folder-seed",
+            client_id=41,
+            reason="appNotAuthorizedToFile",
+        )
+
+    conns = [await pool.acquire() for _ in range(4)]
     try:
         await asyncio.gather(
-            record_forbidden_file(
-                conn_a,
-                file_id="zz-file-a",
-                folder_id="zz-folder-a",
-                client_id=42,
-                reason="forbidden",
-            ),
-            record_forbidden_file(
-                conn_b,
-                file_id="zz-file-b",
-                folder_id="zz-folder-b",
-                client_id=43,
-                reason="insufficientFilePermissions",
-            ),
+            *(
+                record_forbidden_file(
+                    conn,
+                    file_id=file_id,
+                    folder_id=folder_id,
+                    client_id=client_id,
+                    reason=reason,
+                )
+                for conn, (file_id, folder_id, client_id, reason) in zip(
+                    conns,
+                    [
+                        ("zz-file-a", "zz-folder-a", 42, "forbidden"),
+                        ("zz-file-b", "zz-folder-b", 43, "insufficientFilePermissions"),
+                        ("zz-file-a", "zz-folder-a", 42, "forbidden"),
+                        ("zz-file-b", "zz-folder-b", 43, "insufficientFilePermissions"),
+                    ],
+                    strict=True,
+                )
+            )
         )
     finally:
-        await pool.release(conn_a)
-        await pool.release(conn_b)
+        for conn in conns:
+            await pool.release(conn)
 
     state = await read_forbidden_files(pool)
     assert state["dropped"] == 0
     by_id = {entry["file_id"]: entry for entry in state["files"]}
-    assert set(by_id) == {"zz-file-a", "zz-file-b"}
+    assert set(by_id) == {"zz-file-seed", "zz-file-a", "zz-file-b"}
+    assert by_id["zz-file-seed"]["folder_id"] == "zz-folder-seed"
     assert by_id["zz-file-a"]["folder_id"] == "zz-folder-a"
+    assert by_id["zz-file-a"]["times"] == 2
     assert by_id["zz-file-b"]["reason"] == "insufficientFilePermissions"
+    assert by_id["zz-file-b"]["times"] == 2
 
 
 @pytest.mark.asyncio
@@ -159,3 +176,32 @@ async def test_pg_admin_route_returns_recorded_entries(pool: asyncpg.Pool) -> No
     assert body["dropped"] == 0
     assert body["files"][0]["file_id"] == "zz-file-route"
     assert body["files"][0]["folder_id"] == "zz-folder-route"
+
+
+@pytest.mark.asyncio
+async def test_pg_forget_forbidden_file_removes_registered_file_and_keeps_dropped(
+    pool: asyncpg.Pool,
+) -> None:
+    for file_id in ("zz-file-registered", "zz-file-still-refused"):
+        async with pool.acquire() as conn:
+            await record_forbidden_file(
+                conn,
+                file_id=file_id,
+                folder_id="zz-folder",
+                client_id=42,
+                reason="forbidden",
+            )
+    await pool.execute(
+        """UPDATE system_settings
+           SET value = jsonb_set(value::jsonb, '{dropped}', '2'::jsonb)::text
+           WHERE key = $1""",
+        FORBIDDEN_KEY,
+    )
+
+    async with pool.acquire() as conn:
+        await forget_forbidden_file(conn, file_id="zz-file-registered")
+        await forget_forbidden_file(conn, file_id="zz-file-absent")
+
+    state = await read_forbidden_files(pool)
+    assert state["dropped"] == 2
+    assert [entry["file_id"] for entry in state["files"]] == ["zz-file-still-refused"]
