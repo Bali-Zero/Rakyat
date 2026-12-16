@@ -163,6 +163,7 @@ async def viewer(
             "WORKFLOWS_CONFIRMATION",
             "CONTACTS_CONFIRMATION",
             "REPLIES_CONFIRMATION",
+            "INVITATIONS_CONFIRMATION",
         )
     ):
         return None
@@ -280,6 +281,7 @@ def _configuration(
             confirm_workflows=opening("workflows", "WORKFLOWS"),
             confirm_contacts=opening("contacts", "CONTACTS"),
             confirm_replies=opening("replies", "REPLIES"),
+            confirm_invitations=opening("invitations", "INVITATIONS"),
         )
     except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
         return None
