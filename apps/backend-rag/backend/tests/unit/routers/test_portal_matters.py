@@ -483,7 +483,7 @@ def test_shape_matter_detail_partial_only_changes_a_completed_matter() -> None:
     assert detail["description"] == "We are working on this now."
 
 
-def _detail_client(monkeypatch, *, status, helper, conn=None, **row):
+def _detail_client(monkeypatch, *, status, helper, conn=None, hidden=False, **row):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -494,6 +494,7 @@ def _detail_client(monkeypatch, *, status, helper, conn=None, **row):
     app = FastAPI()
     app.include_router(portal_matters.router)
     conn = conn or AsyncMock()
+    conn.fetchval.return_value = hidden  # is the extension's practice hidden from the client
     conn.fetchrow.return_value = _row(id=11, title="Visa", category="visa", status=status, **row)
 
     class _Pool:
@@ -706,7 +707,7 @@ def test_client_stay_without_an_extension() -> None:
     assert _client_stay({**STAFF_STAY, "extension": None})["extension"] is None
 
 
-def _list_client(monkeypatch, rows, stay_of):
+def _list_client(monkeypatch, rows, stay_of, hidden=False):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -718,6 +719,7 @@ def _list_client(monkeypatch, rows, stay_of):
     app.include_router(portal_matters.router)
     conn = AsyncMock()
     conn.fetch.return_value = rows
+    conn.fetchval.return_value = hidden  # is the extension's practice hidden from the client
 
     class _Pool:
         def acquire(self):
@@ -906,7 +908,7 @@ def test_the_failed_clock_warning_carries_the_matter_id_and_the_class_name_only(
     warning.assert_called_once_with("matter %s stay read failed: %s", 5, "UndefinedTableError")
 
 
-def _propose(monkeypatch, *, propose=None, client=None, body=None):
+def _propose(monkeypatch, *, propose=None, client=None, body=None, lookup=False):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -917,7 +919,19 @@ def _propose(monkeypatch, *, propose=None, client=None, body=None):
     app = FastAPI()
     app.include_router(portal_matters.router)
     conn = AsyncMock()
-    pool = object()
+    if isinstance(lookup, Exception):
+        conn.fetchval.side_effect = lookup
+    else:
+        conn.fetchval.return_value = lookup  # is the extension's practice hidden from the client
+
+    class _Pool:
+        def acquire(self):
+            ctx = AsyncMock()
+            ctx.__aenter__.return_value = conn
+            ctx.__aexit__.return_value = False
+            return ctx
+
+    pool = _Pool()
     propose = propose if propose is not None else AsyncMock(return_value={"stay": STAFF_STAY})
     monkeypatch.setattr(portal_matters, "propose_entry", propose)
     app.dependency_overrides[get_current_client] = client or (lambda: dict(RESOLVED_CLIENT))
@@ -1036,3 +1050,88 @@ def test_entry_day_route_is_refused_under_view_as_before_the_proposal(monkeypatc
     assert r.status_code == 403
     assert r.json()["detail"] == portal_mod.VIEW_AS_READ_ONLY_DETAIL
     propose.assert_not_awaited()
+
+
+# ---- the extension line of a practice hidden from the client ------------------------------------
+
+
+def _without_the_extension():
+    return {**_client_stay(STAFF_STAY), "extension": None}
+
+
+@pytest.mark.parametrize("hidden", [False, None])
+def test_list_keeps_the_extension_line_of_a_visible_or_unset_practice(monkeypatch, hidden) -> None:
+    # the lookup says `client_visible IS FALSE`: false for true and NULL, NULL for no such row
+    r, conn = _list_client(
+        monkeypatch, [_row(id=5, status="completed")], AsyncMock(return_value=STAFF_STAY), hidden
+    )
+
+    assert r.json()["matters"][0]["stay"] == _client_stay(STAFF_STAY)
+    conn.fetchval.assert_awaited_once()
+    assert conn.fetchval.await_args.args[1] == 77
+
+
+def test_list_drops_the_extension_line_of_a_hidden_practice_and_keeps_the_rest(monkeypatch) -> None:
+    r, _ = _list_client(
+        monkeypatch, [_row(id=5, status="completed")], AsyncMock(return_value=STAFF_STAY), True
+    )
+
+    stay = r.json()["matters"][0]["stay"]
+    assert stay == _without_the_extension()
+    assert stay["entry_date"] == "2026-12-12" and stay["end_of_stay"] == "2027-02-09"
+
+
+def test_detail_drops_the_extension_line_of_a_hidden_practice(monkeypatch) -> None:
+    from backend.app.routers import portal_matters
+
+    monkeypatch.setattr(portal_matters, "stay_of", AsyncMock(return_value=STAFF_STAY))
+
+    r = _detail_client(monkeypatch, status="completed", helper=AsyncMock(), hidden=True)
+
+    assert r.json()["matter"]["stay"] == _without_the_extension()
+
+
+@pytest.mark.parametrize("extension", [None, {**STAFF_STAY["extension"], "practice_id": None}])
+def test_no_extension_practice_means_no_lookup(monkeypatch, extension) -> None:
+    stay = {**STAFF_STAY, "extension": extension}
+    r, conn = _list_client(
+        monkeypatch, [_row(id=5, status="completed")], AsyncMock(return_value=stay), True
+    )
+
+    assert r.json()["matters"][0]["stay"] == _client_stay(stay)
+    conn.fetchval.assert_not_awaited()
+
+
+def test_a_failed_lookup_leaves_that_matter_without_a_clock_and_warns(monkeypatch) -> None:
+    from unittest.mock import MagicMock
+
+    from backend.app.routers import portal_matters
+
+    warning = MagicMock()
+    monkeypatch.setattr(portal_matters.logger, "warning", warning)
+
+    async def stay_of_then_a_failing_lookup(conn, _id):
+        conn.fetchval.side_effect = asyncpg.exceptions.UndefinedTableError("zz secret detail")
+        return STAFF_STAY
+
+    r, _ = _list_client(
+        monkeypatch, [_row(id=5, status="completed")], stay_of_then_a_failing_lookup
+    )
+
+    assert r.status_code == 200
+    assert r.json()["matters"][0]["stay"] is None
+    warning.assert_called_once_with("matter %s stay read failed: %s", 5, "UndefinedTableError")
+
+
+def test_entry_day_route_drops_the_extension_line_of_a_hidden_practice(monkeypatch) -> None:
+    r, _conn, _propose_mock, _pool = _propose(monkeypatch, lookup=True)
+
+    assert r.json() == {"stay": _without_the_extension()}
+    assert "Zz C1 Extension" not in r.text
+
+
+def test_entry_day_route_with_a_failed_lookup_answers_no_stay(monkeypatch) -> None:
+    r, *_ = _propose(monkeypatch, lookup=asyncpg.exceptions.UndefinedTableError("zz"))
+
+    assert r.status_code == 200
+    assert r.json() == {"stay": None}

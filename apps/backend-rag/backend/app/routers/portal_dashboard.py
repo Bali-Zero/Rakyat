@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
+from backend.services.portal._document_visibility import message_visible_clause
 from backend.services.portal.recap_service import build_recap
 
 logger = get_logger(__name__)
@@ -150,11 +151,12 @@ async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dic
 async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int) -> int:
     try:
         n = await conn.fetchval(
-            """
+            f"""
             SELECT COUNT(*) FROM portal_messages
             WHERE client_id = $1
               AND direction = 'team_to_client'
               AND read_at IS NULL
+              AND {message_visible_clause()}
             """,
             client_id,
         )
