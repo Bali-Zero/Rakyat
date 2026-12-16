@@ -54,8 +54,8 @@ faq:
     answer: >-
       Se il tuo PT PMA è registrato come PKP (soggetto riscossione IVA), l'integrazione e-Faktur è essenziale. Jurnal.id
       e Accurate hanno entrambi integrazione diretta e-Faktur che permette di generare, gestire e riportare fatture IVA
-      all'interno del software. Senza integrazione, devi esportare manualmente i dati all'applicazione DJP e-Faktur, il
-      che richiede tempo ed è soggetto a errori.
+      all'interno del software. Senza integrazione, devi inserire i dati a mano in Coretax, nel menu e-Faktur:
+      richiede tempo ed espone a errori.
   - question: Posso usare software internazionali come Xero o QuickBooks per un PT PMA?
     answer: >-
       Sì, ma con limitazioni. Xero e QuickBooks possono gestire la contabilità generale in IDR ma non si integrano
@@ -82,7 +82,7 @@ ogType: article
 twitterCard: summary_large_image
 locale: "it"
 status: published
-source_sha256: "8ef0d121bf4d316d97f44a85c071639198e4dea5f4b77e1371e7b8a5029f6dec"
+source_sha256: "ea7410221eaa5753240344abe37a4ee6a30510b11acbb95a14cb318bd0cef164"
 ---
 
 ## Perché il Software Contabile è Importante per le PT PMA
@@ -335,7 +335,7 @@ L'e-Faktur (fattura elettronica IVA) è il sistema obbligatorio del DJP per crea
 **Senza integrazione (processo manuale):**
 
 1. Creare fattura di vendita nel software contabile
-2. Accedere all'applicazione e-Faktur del DJP
+2. Accedere a Coretax, menu **e-Faktur > Pajak Keluaran**
 3. Inserire manualmente i dati della stessa fattura
 4. Caricare per l'approvazione del DJP
 5. Scaricare l'e-Faktur approvata
@@ -348,8 +348,6 @@ L'e-Faktur (fattura elettronica IVA) è il sistema obbligatorio del DJP per crea
 3. Il sistema invia automaticamente al DJP
 4. L'e-Faktur approvata viene registrata nel software contabile
 5. Il report IVA mensile viene generato automaticamente
-
-Il risparmio di tempo è significativo -- da 15-30 minuti per fattura (manuale) a 30 secondi (integrato).
 
 ## CoreTax: Il Nuovo Sistema del DJP
 
@@ -373,7 +371,7 @@ CoreTax introduce un approccio basato su API, il che significa che il software c
 - Validazione dell'e-Faktur in tempo reale
 - Ricezione di notifiche sugli obblighi fiscali
 
-**Stato attuale (2026):** CoreTax viene implementato a fasi. Jurnal.id e Accurate hanno annunciato l'integrazione API, ma le funzionalità complete sono ancora in fase di definizione. La maggior parte delle aziende PT PMA utilizza ancora i sistemi legacy e-Faktur ed e-Filing insieme a CoreTax.
+**Stato attuale (2026):** CoreTax è in uso dal 1° gennaio 2025 e sostituisce DJP Online, e-Nofa, e-Faktur, e-Filing ed e-Form. La dichiarazione annuale per l'anno d'imposta 2025 e successivi si presenta lì. DJP Online resta solo per l'anno d'imposta 2024 e precedenti. Jurnal.id e Accurate hanno annunciato l'integrazione API, ma le funzionalità complete sono ancora in fase di definizione.
 
 ## Scegliere il Software Giusto: Framework Decisionale
 
@@ -449,7 +447,7 @@ CoreTax introduce un approccio basato su API, il che significa che il software c
 
 ### Il software contabile deve integrarsi con l'e-Faktur?
 
-Se la vostra PT PMA è registrata come PKP (collettore IVA), l'integrazione e-Faktur è essenziale. Sia Jurnal.id che Accurate hanno un'integrazione diretta e-Faktur che vi permette di generare, gestire e reportare le fatture IVA all'interno del software. Senza integrazione, dovete esportare manualmente i dati all'applicazione e-Faktur del DJP, il che è dispendioso in termini di tempo e soggetto a errori.
+Se la vostra PT PMA è registrata come PKP (collettore IVA), l'integrazione e-Faktur è essenziale. Sia Jurnal.id che Accurate hanno un'integrazione diretta e-Faktur che vi permette di generare, gestire e reportare le fatture IVA all'interno del software. Senza integrazione, dovete inserire i dati a mano in Coretax, nel menu e-Faktur: richiede tempo ed espone a errori.
 
 ### Posso usare software internazionali come Xero o QuickBooks per una PT PMA?
 

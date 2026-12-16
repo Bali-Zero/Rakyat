@@ -44,7 +44,7 @@ seoTitle: "Ritenuta d'Acconto PPh 23 Indonesia 2026: Aliquote e Dichiarazioni | 
 seoDescription: "La ritenuta d'acconto PPh 23 in Indonesia spiegata. Aliquote del 2% sui servizi, del 15% sugli interessi, dichiarazione e-Bupot e scadenze mensili SPT Masa."
 aiOptimization:
   primaryQuestion: "Cos'è la ritenuta d'acconto PPh 23 e quando si applica in Indonesia?"
-  answerSnippet: "La PPh 23 è un'imposta sul reddito trattenuta sui pagamenti tra soggetti nazionali indonesiani per servizi, interessi, royalty e altri redditi specifici. Il sostituto d'imposta trattiene il 2% per i servizi o il 15% per gli interessi dai pagamenti, li versa al DJP e presenta una dichiarazione mensile tramite e-Bupot. La scadenza è il 20 del mese successivo."
+  answerSnippet: "La PPh 23 è un'imposta sul reddito trattenuta sui pagamenti tra soggetti nazionali indonesiani per servizi, interessi, royalty e altri redditi specifici. Il sostituto d'imposta trattiene il 2% per i servizi o il 15% per gli interessi dai pagamenti, li versa al DJP e presenta una dichiarazione mensile in Coretax. La scadenza è il 20 del mese successivo."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -58,7 +58,7 @@ faq:
   - question: "Chi è responsabile della ritenuta e del versamento della PPh 23?"
     answer: "Il soggetto che effettua il pagamento (pagatore) è responsabile di trattenere la PPh 23, versarla al DJP ed emettere un certificato di ritenuta (bukti potong) al beneficiario. Sia i privati che le società designati come sostituti d'imposta devono conformarsi, ma solitamente ciò si applica alle società PT."
   - question: "Qual è la scadenza per la dichiarazione e il pagamento della PPh 23?"
-    answer: "La PPh 23 deve essere trattenuta al momento del pagamento o della registrazione della fattura. L'importo trattenuto deve essere versato al DJP entro il 15 del mese successivo tramite e-Billing. Il rapporto mensile SPT Masa PPh 23 deve essere presentato tramite e-Bupot entro il 20 del mese successivo. Il ritardo nel pagamento comporta interessi mensili a tasso variabile fissato con KMK (max 24 mesi), il ritardo nella dichiarazione una sanzione di 100.000 IDR."
+    answer: "La PPh 23 deve essere trattenuta al momento del pagamento o della registrazione della fattura. L'importo trattenuto deve essere versato al DJP entro il 15 del mese successivo con un codice di fatturazione (kode billing). Il rapporto mensile SPT Masa PPh 23 deve essere presentato in Coretax entro il 20 del mese successivo. Il ritardo nel pagamento comporta interessi mensili a tasso variabile fissato con KMK (max 24 mesi), il ritardo nella dichiarazione una sanzione di 100.000 IDR."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -71,7 +71,7 @@ canonicalUrl: "https://balizero.com/tax/pph-23-withholding-tax-guide"
 ogImage: "/static/insights/tax/pph-23-withholding-tax-guide.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "dff3977eb0623abc12b46f476cc8dcd8ef0d50f664fdcf5c0759a1aa1429b062"
+source_sha256: "3e0272c3258a75bafd59317908c97fce453ddc3e0115621adbe7f8f960811ddd"
 ---
 
 ## Comprendere PPh 23: il sistema di ritenuta dell'imposta sul reddito
@@ -309,7 +309,7 @@ Per una rapida consultazione durante l'elaborazione dei pagamenti:
 
 ## E-Bupot: sistema elettronico di ritenuta fiscale
 
-Dal 2020, l'Indonesia richiede la segnalazione elettronica delle ritenute fiscali tramite il sistema e-Bupot (Bukti Pemotongan elektronik). Questo sostituisce i certificati di ritenuta cartacei e la dichiarazione manuale.
+Dal 2020, l'Indonesia richiede la segnalazione elettronica delle ritenute fiscali tramite il sistema e-Bupot (Bukti Pemotongan elektronik). Questo sostituisce i certificati di ritenuta cartacei e la dichiarazione manuale. Dal 1° gennaio 2025 si lavora in Coretax, dove i certificati si creano nel menu **eBupot**. DJP Online resta solo per l'anno d'imposta 2024 e precedenti.
 
 ### Funzionalità e vantaggi di E-Bupot
 
@@ -318,7 +318,6 @@ Dal 2020, l'Indonesia richiede la segnalazione elettronica delle ritenute fiscal
 - Calcolo e dichiarazione automatizzati
 - Integrazione diretta con il database DJP
 - Convalida in tempo reale dell'NPWP del percettore
-- Elaborazione massiva di più transazioni
 - Generazione elettronica del certificato di ritenuta
 - Riduzione degli oneri amministrativi
 
@@ -331,22 +330,13 @@ Dal 2020, l'Indonesia richiede la segnalazione elettronica delle ritenute fiscal
 
 ### Accesso a E-Bupot
 
-**Passaggio 1: accesso a DJP Online**
-Andate su https://djponline.pajak.go.id oppure su https://coretaxdjp.pajak.go.id (sistema più recente) e accedete con le credenziali NPWP della vostra società.
+**Passaggio 1: accesso a Coretax**
+Andate su https://coretaxdjp.pajak.go.id. Il responsabile accede con il proprio account, poi seleziona l'NPWP della società nell'elenco a discesa.
 
-**Passaggio 2: accesso al menu e-Bupot**
+**Passaggio 2: apertura del menu eBupot**
 
-- Selezionate "e-Bupot 21/26" oppure "e-Bupot 23/26" dal menu principale
-- Scegliete il modulo PPh 23/26
-- Il sistema visualizza il periodo corrente (mese)
-
-**Passaggio 3: inserimento dei dati del contribuente**
-Al primo utilizzo, registrate i percettori:
-
-- Inserite l'NPWP del percettore
-- Il sistema compila automaticamente nome e indirizzo dal database DJP
-- Verificate l'esattezza delle informazioni
-- Salvate nei dati anagrafici del percettore
+- Aprite "eBupot" in Coretax
+- Scegliete il tipo di certificato di ritenuta
 
 ### Creazione dei certificati di ritenuta PPh 23
 
@@ -384,46 +374,12 @@ Withholding Amount: IDR 500,000
 - Il sistema genera il numero del certificato di ritenuta
 - Il certificato viene registrato nel sistema
 
-**Passaggio 4: generazione del Bukti Potong**
+**Passaggio 4: emissione del Bukti Potong**
 
-- Selezionate i certificati salvati
-- Fate clic su "Posting" per finalizzare
-- Il sistema genera il PDF del bukti potong
-- Scaricatelo e inviatelo al percettore
+- Emettete in eBupot il certificato salvato
+- Inviatelo al percettore
 
-I certificati pubblicati non possono essere modificati. Se si verificano errori, dovete creare un certificato correttivo o una "pembetulan."
-
-### Caricamento massivo per più transazioni
-
-Per le società con molte transazioni, e-Bupot supporta il caricamento CSV:
-
-**Passaggio 1: scaricamento del modello**
-
-- In e-Bupot, selezionate "Impor Data"
-- Scaricate il modello CSV per PPh 23
-- Il modello include le colonne e il formato richiesti
-
-**Passaggio 2: preparazione dei dati**
-Completate il CSV con i dati delle transazioni:
-
-- Una riga per transazione
-- Formato NPWP: XX.XXX.XXX.X-XXX.XXX
-- Importi senza simboli di valuta né separatori delle migliaia
-- Date nel formato AAAA-MM-GG
-
-**Passaggio 3: caricamento e convalida**
-
-- Caricate il CSV completato
-- Il sistema convalida ogni riga
-- Il rapporto di errore mostra i problemi (NPWP non valido, formato errato, ecc.)
-- Correggete gli errori e caricate nuovamente
-
-**Passaggio 4: revisione e pubblicazione**
-
-- Esaminate le transazioni importate
-- Verificate che i totali corrispondano alle aspettative
-- Pubblicate tutti i certificati
-- Scaricate i PDF bukti potong (disponibile il download massivo)
+I certificati emessi non possono essere modificati. Se si verificano errori, dovete creare un certificato correttivo o una "pembetulan."
 
 ## Dichiarazione mensile SPT Masa PPh 23
 
@@ -439,14 +395,12 @@ Dopo aver effettuato la ritenuta PPh 23 durante il mese, dovete presentare una d
 
 ### Procedura di pagamento
 
-**Passaggio 1: generazione del codice e-Billing**
+**Passaggio 1: ottenere il codice di fatturazione**
 
-- Accedete a DJP Online
-- Selezionate il menu "e-Billing"
-- Scegliete il tipo di pagamento PPh 23
-- Inserite l'importo del pagamento (totale delle ritenute del mese)
-- Il sistema genera il codice di fatturazione (15 cifre)
-- Il codice è valido per 7 giorni
+- Coretax crea il codice di fatturazione quando fate clic su "Bayar dan Lapor" (paga e dichiara) nella dichiarazione mensile, come descritto sotto
+- Non serve creare un codice a parte
+- Il codice ha 15 cifre
+- È valido per 336 ore (14 giorni) dall'emissione; poi bisogna crearne uno nuovo
 
 **Passaggio 2: effettuazione del pagamento**
 Pagate tramite uno dei seguenti canali:
@@ -463,40 +417,38 @@ Interessi mensili a tasso variabile fissato con KMK (max 24 mesi) sull'importo d
 
 ### Dichiarazione SPT Masa
 
-**Passaggio 1: accesso alla dichiarazione e-Bupot**
+**Passaggio 1: creazione della bozza**
 
-- Accedete a DJP Online
-- Andate a e-Bupot PPh 23/26
-- Selezionate il periodo di dichiarazione (mese e anno)
+- Accedete a Coretax
+- Aprite "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)" e fate clic su "Buat Konsep SPT"
+- Scegliete il tipo di dichiarazione, il periodo e l'anno d'imposta
+- Scegliete il modello "Normal", oppure "Pembetulan" per una correzione
 
-**Passaggio 2: verifica dei certificati pubblicati**
+**Passaggio 2: posting e verifica dei certificati**
 
-- Il sistema visualizza tutti i bukti potong pubblicati durante il periodo
+- Fate clic su "Posting": il sistema compila la bozza
 - Verificate la completezza: devono essere incluse tutte le transazioni soggette a ritenuta
-- Controllate che i totali corrispondano al pagamento effettuato
+- Controllate i totali
 
-**Passaggio 3: completamento del modulo SPT Masa**
-Il modulo riepiloga:
+**Passaggio 3: controllo della dichiarazione**
+La dichiarazione riepiloga:
 
 - Numero totale di bukti potong emessi
 - Pagamenti lordi totali
 - Totale PPh 23 trattenuto
-- NTPN del pagamento
 
-**Passaggio 4: allegazione della prova di pagamento**
-Caricate la ricevuta NTPN scansionata/scaricata che mostri:
+**Passaggio 4: pagamento e firma**
 
-- Importo del pagamento
-- Data del pagamento
-- Codice di fatturazione
-- Banca/canale utilizzato
+- Fate clic su "Bayar dan Lapor"
+- Pagate dal deposito fiscale oppure con il codice di fatturazione creato dal sistema
+- Firmate con un certificato elettronico di un fornitore registrato (PSrE) o con un codice di autorizzazione DJP (kode otorisasi DJP)
+- Inserite la passphrase, fate clic su "Simpan", poi su "Konfirmasi Tanda Tangan"
 
-**Passaggio 5: firma e invio**
+**Passaggio 5: conservazione della prova di presentazione**
 
-- Applicate la firma elettronica (certificato digitale o OTP temporaneo)
-- Inviate SPT Masa
-- Ricevete la conferma NTPS (numero di ricevuta SPT)
-- Scaricate la conferma SPT Masa
+- Se pagate con un codice di fatturazione, la dichiarazione resta in "Menunggu Pembayaran" (in attesa di pagamento) finché non è pagata
+- Una volta presentata, lo stato è "Dilaporkan"
+- La ricevuta elettronica (Bukti Penerimaan Elektronik, BPE) arriva per e-mail
 
 **Sanzione per presentazione tardiva:**
 IDR 100,000 per ogni SPT Masa presentata in ritardo, applicata automaticamente quando la dichiarazione è presentata dopo la scadenza del giorno 20.
@@ -505,11 +457,11 @@ IDR 100,000 per ogni SPT Masa presentata in ritardo, applicata automaticamente q
 
 Se la vostra società non ha avuto transazioni soggette a ritenuta PPh 23 durante il mese, dovete comunque presentare una SPT Masa "Nil":
 
-- Accedete a e-Bupot
+- Accedete a Coretax e create la bozza
 - Selezionate il periodo di dichiarazione
-- Inviate il modulo che indica zero transazioni
+- Inviate la dichiarazione che indica zero transazioni
 - Non è necessario alcun pagamento
-- Ricevete la conferma
+- Ricevete la ricevuta elettronica (BPE) per e-mail
 
 La mancata presentazione delle dichiarazioni Nil crea lacune di conformità e può attivare richieste di chiarimenti da DJP.
 
@@ -646,7 +598,7 @@ Mantenete registrazioni complete per difendervi in caso di verifica:
 **Registrazioni mensili:**
 
 - Serie completa di tutti i bukti potong del mese
-- Conferma del pagamento e-Billing
+- Conferma del pagamento in Coretax
 - Conferma di presentazione SPT Masa PPh 23
 - Prospetti di supporto e calcoli
 
@@ -750,7 +702,7 @@ Se un agente incaricato della ritenuta non effettua la ritenuta, sia il pagatore
 - [ ] È soggetto a PPh 23 o a un'altra ritenuta fiscale?
 - [ ] Qual è l'aliquota applicabile?
 - [ ] La ritenuta è stata calcolata correttamente?
-- [ ] Il bukti potong è stato generato in e-Bupot?
+- [ ] Il bukti potong è stato generato in eBupot?
 - [ ] Il percettore è stato informato del pagamento netto?
 
 ### 2. Procedure di chiusura mensile
@@ -758,20 +710,16 @@ Se un agente incaricato della ritenuta non effettua la ritenuta, sia il pagatore
 **Entro il 15 del mese successivo:**
 
 - [ ] Raccogliete tutte le transazioni PPh 23 del mese precedente
-- [ ] Verificate che tutti i bukti potong siano pubblicati in e-Bupot
+- [ ] Verificate che tutti i bukti potong siano emessi in eBupot
 - [ ] Calcolate l'importo totale della ritenuta
-- [ ] Generate il codice e-Billing
-- [ ] Effettuate il pagamento tramite internet banking
+- [ ] Create la dichiarazione mensile in Coretax, controllatela, fate clic su "Bayar dan Lapor" e firmate
+- [ ] Pagate con il codice di fatturazione creato da Coretax
 - [ ] Conservate la ricevuta NTPN
 
 **Entro il 20 del mese successivo:**
 
-- [ ] Accedete a e-Bupot
-- [ ] Verificate i certificati pubblicati
-- [ ] Completate il modulo SPT Masa
-- [ ] Allegate la prova di pagamento NTPN
-- [ ] Firmate e inviate elettronicamente
-- [ ] Scaricate la conferma e archiviatela
+- [ ] Controllate in Coretax che la dichiarazione abbia lo stato "Dilaporkan"
+- [ ] Conservate e archiviate la ricevuta elettronica (BPE)
 
 ### 3. Comunicazione con i percettori
 
@@ -841,7 +789,7 @@ La gestione degli obblighi mensili PPh 23 richiede processi sistematici, conosce
 
 - Calcolo e revisione mensile delle ritenute
 - Generazione e gestione dei certificati e-Bupot
-- Elaborazione dei pagamenti e-Billing
+- Elaborazione dei pagamenti in Coretax
 - Presentazione mensile SPT Masa PPh 23
 - Distribuzione dei bukti potong ai percettori
 - Riconciliazione annuale delle ritenute

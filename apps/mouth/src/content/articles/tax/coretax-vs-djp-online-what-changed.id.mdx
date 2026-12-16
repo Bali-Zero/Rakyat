@@ -32,7 +32,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "Apa perbedaan antara CoreTax dan DJP Online?"
-  answerSnippet: "CoreTax adalah sistem administrasi perpajakan terpadu baru Indonesia yang diluncurkan pada tahun 2025, menggantikan DJP Online. Sistem ini mengintegrasikan e-Filing, e-Billing, e-Faktur, dan e-Bupot ke dalam satu platform dengan validasi real-time dan pemeriksaan silang yang lebih ketat. Semua wajib pajak sekarang harus menggunakan CoreTax untuk pelaporan dan kepatuhan."
+  answerSnippet: "CoreTax adalah sistem administrasi perpajakan terpadu Indonesia yang digunakan sejak 1 Januari 2025. Sistem ini menggantikan DJP Online, e-Nofa, e-Faktur, e-Filing, dan e-Form dengan satu portal, coretaxdjp.pajak.go.id. SPT untuk tahun pajak 2025 dan seterusnya dilaporkan di sana, tanpa e-FIN. DJP Online hanya tersisa untuk pelaporan, pembayaran, dan kode billing tahun pajak 2024 dan sebelumnya."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -40,9 +40,9 @@ aiOptimization:
       name: "CoreTax Administration System"
 faq:
   - question: "Apakah DJP Online masih tersedia di tahun 2026?"
-    answer: "DJP Online tetap dapat diakses untuk melihat catatan pajak historis, tetapi semua pengajuan, pembayaran, dan penerbitan dokumen baru harus dilakukan melalui CoreTax. Pemerintah belum mengumumkan tanggal penutupan DJP Online, tetapi fungsinya secara bertahap dihapus."
+    answer: "Hanya untuk penggunaan terbatas. Pelaporan, pembayaran, dan kode billing untuk tahun pajak 2024 dan sebelumnya masih melalui DJP Online. Semua untuk tahun pajak 2025 dan seterusnya melalui CoreTax. Beberapa pembayaran tetap melalui CoreTax meskipun untuk tahun lama: PPh final pengalihan tanah dan bangunan, bea meterai, serta tagihan dan ketetapan pajak (STP, SKP)."
   - question: "Apakah saya perlu mendaftar ulang untuk CoreTax jika saya memiliki akun DJP Online?"
-    answer: "Pendaftaran ulang tidak diperlukan. Data wajib pajak Anda telah dimigrasikan secara otomatis. Namun, Anda harus mengatur ulang kata sandi Anda (kata sandi DJP Online lama tidak berfungsi) dan mengaktifkan akun CoreTax Anda menggunakan EFIN Anda."
+    answer: "Tidak. Akun Anda sudah aktif. Anda hanya memerlukan kata sandi baru untuk CoreTax: di halaman login klik Lupa Kata Sandi?, buka tautan yang dikirim dari alamat @pajak.go.id, lalu buat kata sandi dan passphrase. e-FIN tidak diperlukan. Cara ini berlaku jika NIK Anda sudah dipadankan sebagai NPWP."
   - question: "Apakah CoreTax lebih baik dari DJP Online?"
     answer: "CoreTax lebih kuat dengan validasi real-time, layanan terintegrasi, dan pelaporan yang lebih baik. Namun, ia memiliki kurva pembelajaran yang lebih curam, stabilitas server sesekali, dan persyaratan data yang lebih ketat. Periode penyesuaian sepadan dengan peningkatan efisiensi jangka panjang."
 contentStructure:
@@ -58,7 +58,7 @@ ogImage: "/static/insights/tax/coretax-vs-djp-online-what-changed.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "4c9755edfef0fea043af287f548e6648e2cb2cc35386efb77fbe94789e67d64a"
+source_sha256: "886e0d7f5c586c44b1f479c7b5c421725ac20d3ddc5891c515664f5d04cdfe92"
 ---
 
 ## Perpindahan dari DJP Online ke CoreTax
@@ -73,17 +73,17 @@ Bagi pemilik bisnis asing yang mengoperasikan perusahaan PT PMA, transisi ini be
 
 | Fitur                     | DJP Online (Lama)                          | CoreTax (Baru)                                      |
 | ------------------------- | ------------------------------------------ | --------------------------------------------------- |
-| **Login**                 | NPWP 15 digit + kata sandi                 | NPWP/NIK 16 digit + kata sandi + 2FA                |
+| **Login**                 | NPWP 15 digit + kata sandi, perlu e-FIN    | NPWP/NIK 16 digit + kata sandi, tanpa e-FIN         |
 | **e-Filing**              | Berbasis web, modul terpisah               | Terintegrasi dalam platform utama                   |
 | **e-Faktur**              | Aplikasi desktop (instalasi terpisah)      | Berbasis web dalam CoreTax                          |
 | **e-Bupot**               | Modul web terpisah                         | Terintegrasi dalam platform utama                   |
 | **e-Billing**             | Modul terpisah untuk kode pembayaran       | Terintegrasi, otomatis tergenerasi                  |
-| **Pembayaran Pajak**      | Transfer bank manual dengan kode billing   | Integrasi langsung dengan bank                      |
+| **Pembayaran Pajak**      | Transfer bank manual dengan kode billing   | Saldo deposit atau kode billing 15 digit            |
 | **Validasi**              | Validasi setelah pengajuan                 | Validasi real-time selama input                     |
 | **Pemeriksaan Data**      | Terbatas                                   | Otomatis silang antar jenis pengajuan               |
 | **Antarmuka Pengguna**    | Dasar, fungsional                          | Modern, berbasis dashboard                          |
 | **Akses Mobile**          | Situs mobile terbatas                      | Desain web responsif                                |
-| **Sertifikat Digital**    | Diperlukan hanya untuk e-Faktur            | Diperlukan untuk semua fungsi utama                 |
+| **Sertifikat Digital**    | Diperlukan hanya untuk e-Faktur            | Sertifikat atau kode otorisasi DJP untuk tanda tangan |
 | **Multi-Cabang**          | Login terpisah per cabang                  | Tampilan terpadu untuk semua cabang                 |
 | **Laporan**               | Laporan unduhan dasar                      | Dashboard analitik lanjutan                         |
 | **Akses API**             | Tidak ada                                  | Tersedia untuk integrasi perusahaan                 |
@@ -135,14 +135,14 @@ CoreTax menyediakan dashboard dengan:
 
 Ini adalah peningkatan signifikan dari DJP Online, yang hanya menawarkan unduhan PDF dasar dari dokumen yang diajukan.
 
-### 5. Pengelolaan Sertifikat Digital
+### 5. Tanda Tangan Dokumen
 
-Sistem sertifikat digital telah disederhanakan:
+Dokumen di CoreTax ditandatangani secara elektronik, dengan salah satu dari dua cara:
 
-- Permintaan, perpanjangan, dan unduhan sertifikat langsung di CoreTax
-- Status sertifikat terlihat di dashboard Anda
-- Pemberitahuan kedaluwarsa dikirim secara proaktif
-- Satu sertifikat bekerja di semua fungsi (sebelumnya e-Faktur memiliki sertifikat sendiri)
+- Dengan sertifikat elektronik dari penyelenggara terdaftar (PSrE)
+- Dengan kode otorisasi DJP. Ajukan di **Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik** dan lindungi dengan passphrase
+
+Statusnya dapat diperiksa di **Portal Saya > Profil Saya > Nomor Identifikasi Eksternal**, tab **Digital Certificate**: harus **Valid**. Akun badan tidak mendapat kode otorisasi sendiri: penanggung jawab menandatangani dengan kode miliknya.
 
 ### 6. Konsolidasi Multi-Cabang
 
@@ -150,7 +150,6 @@ Untuk perusahaan dengan beberapa cabang (masing-masing memiliki NPWP terpisah), 
 
 - Melihat data semua cabang dari login perusahaan induk
 - Pelaporan terkonsolidasi antar cabang
-- Pengelolaan sertifikat terpusat
 - Dashboard pengajuan terpadu
 
 ## Apa yang Memburuk (atau Rusak) di CoreTax
@@ -159,12 +158,12 @@ Untuk perusahaan dengan beberapa cabang (masing-masing memiliki NPWP terpisah), 
 
 Peluncuran CoreTax pada tahun 2025 dihantam oleh crash server, waktu muat lambat, dan logout acak. Meskipun stabilitas telah meningkat secara signifikan pada tahun 2026, periode puncak (terutama sekitar tenggat waktu pengajuan) masih mengalami:
 
-- Waktu muat halaman lambat (30+ detik)
+- Waktu muat halaman lambat
 - Kesalahan timeout
 - Jatuhnya sesi
 - Pengajuan yang gagal memerlukan ulang
 
-**Tips:** Ajukan sejak awal bulan dan selama jam non-puncak (sebelum pukul 8 pagi atau setelah pukul 8 malam WIB).
+**Tips:** Ajukan sejak awal bulan dan selama jam non-puncak.
 
 ### 2. Kurva Pembelajaran yang Lebih Curam
 
@@ -183,8 +182,7 @@ CoreTax kurang memaafkan kualitas data:
 
 - Nama harus cocok persis antar sistem (paspor, KITAS, NPWP)
 - Alamat harus mengikuti format Dukcapil
-- Nomor telepon harus Indonesia (+62)
-- Alamat email harus diverifikasi
+- Alamat email dan nomor ponsel yang terdaftar harus milik Anda dan masih digunakan: tautan reset dan OTP dikirim ke sana
 - Ketidaksesuaian data historis memicu bendera
 
 ### 4. Transisi Aplikasi e-Faktur Desktop
@@ -193,7 +191,6 @@ Perpindahan dari aplikasi desktop e-Faktur ke e-Faktur berbasis web di CoreTax t
 
 - Beberapa fitur lanjutan belum tersedia dalam versi web
 - Batas unggah untuk faktur massal lebih rendah
-- Aplikasi desktop masih diperlukan untuk beberapa fungsi legacy
 - Migrasi data dari desktop ke web tidak selalu bersih
 
 ### 5. Ketergantungan Internet
@@ -212,11 +209,11 @@ Bagi bisnis di area dengan internet tidak dapat diandalkan (termasuk bagian dari
 
 | Aspek                         | DJP Online                       | CoreTax                               |
 | ----------------------------- | -------------------------------- | ------------------------------------- |
-| Pengajuan tahunan (SPT 1771)  | Unggah PDF/XML                   | Isi online dengan perhitungan otomatis |
-| Lampiran laporan keuangan     | Unggah PDF manual                | Entri data terstruktur + PDF          |
+| Pengajuan tahunan (PPh Badan) | Unggah PDF/XML                   | Isi online, dimulai dari induk        |
+| Lampiran laporan keuangan     | Unggah PDF manual                | Rekonsiliasi di Lampiran 1            |
 | Perhitungan kredit pajak      | Manual                           | Dihitung otomatis dari data e-Bupot   |
 | Kode pembayaran               | e-Billing terpisah               | Dibuat otomatis dalam CoreTax         |
-| Pengajuan perbaikan           | Ajukan SPT baru dengan "Pembetulan" | Lacak perbaikan dengan riwayat versi  |
+| Pengajuan perbaikan           | Ajukan SPT baru dengan "Pembetulan" | Konsep baru dengan model "Pembetulan" |
 
 ### Pajak Pertambahan Nilai / PPN (SPT Masa PPN)
 
@@ -252,34 +249,34 @@ Bagi bisnis di area dengan internet tidak dapat diandalkan (termasuk bagian dari
 
 Jika Anda beralih dari DJP Online ke CoreTax, ikuti langkah-langkah berikut:
 
-### Fase 1: Pengaturan Akun (Hari 1)
+### Fase 1: Pengaturan Akun
 
 1. **Tentukan NPWP 16 digit Anda:**
-   - Untuk orang asing dan entitas: "0" + NPWP 15 digit lama
-   - Untuk individu Indonesia: NIK Anda
+   - Untuk orang pribadi: NIK Anda jika sudah dipadankan sebagai NPWP, jika belum "0" + NPWP 15 digit lama
+   - Untuk entitas: "0" + NPWP 15 digit lama
 2. **Navigasi ke** [coretaxdjp.pajak.go.id](https://coretaxdjp.pajak.go.id)
-3. **Atur ulang kata sandi Anda** menggunakan EFIN Anda
-4. **Masuk** dengan NPWP 16 digit dan kata sandi baru
-5. **Lengkapi pengaturan 2FA** (verifikasi SMS atau email)
+3. **Buat kata sandi baru:** klik **Lupa Kata Sandi?** dan buka tautan yang dikirim dari alamat @pajak.go.id. e-FIN tidak diperlukan
+4. **Buat passphrase** saat diminta sistem
+5. **Masuk** dengan NPWP 16 digit dan kata sandi baru
 
-### Fase 2: Verifikasi Profil (Hari 1-3)
+Jika Anda memiliki NPWP tetapi belum pernah memiliki akun DJP Online, gunakan menu **Aktivasi Akun Wajib Pajak**.
+
+### Fase 2: Profil dan Tanda Tangan
 
 1. **Periksa profil wajib pajak Anda** - Periksa nama, alamat, detail kontak
-2. **Verifikasi sertifikat digital Anda** - Periksa tanggal kedaluwarsa, perpanjang jika diperlukan
-3. **Atur pengguna yang diotorisasi** - Jika beberapa orang mengakses akun pajak Anda
-4. **Jelajahi dashboard** - Kenali struktur menu
+2. **Dapatkan kode untuk tanda tangan** - Ajukan kode otorisasi DJP, atau daftarkan sertifikat elektronik, dan pastikan statusnya **Valid**
+3. **Untuk badan** - Penanggung jawab login dengan akunnya sendiri dan memilih NPWP badan pada daftar pilihan
+4. **Jelajahi menu** - Kenali strukturnya
 
-### Fase 3: Transaksi Uji (Hari 3-7)
+### Fase 3: Data Historis
 
-1. **Buat e-Faktur uji** (jika PKP) - Verifikasi alur kerja faktur Anda berfungsi
-2. **Buat e-Billing uji** - Pastikan pembuatan kode pembayaran berfungsi
-3. **Periksa data historis** - Pastikan pengajuan masa lalu terlihat
-4. **Unduh dokumen penting** - Simpan salinan SPT terbaru
+1. **Periksa SPT masa lalu** - Buka SPT yang sudah Anda laporkan. Untuk badan, CoreTax menampilkan riwayat lima tahun ke belakang kepada penanggung jawab dan para penandatangan
+2. **Simpan salinan** dokumen yang Anda perlukan
 
-### Fase 4: Transisi Penuh (Hari 7+)
+### Fase 4: Transisi Penuh
 
-1. **Alihkan semua operasi pajak ke CoreTax**
-2. **Berhenti menggunakan DJP Online** untuk pengajuan baru
+1. **Alihkan semua operasi pajak ke CoreTax** mulai tahun pajak 2025
+2. **Gunakan DJP Online hanya** untuk tahun pajak 2024 dan sebelumnya
 3. **Perbarui dokumentasi alur kerja Anda**
 4. **Latih staf** pada sistem baru
 5. **Atur pengingat kalender** untuk tenggat waktu pengajuan
@@ -322,13 +319,13 @@ Sebelum setiap sesi CoreTax, siapkan ini:
 
 ## Kalender Kepatuhan CoreTax
 
-CoreTax tidak mengubah tenggat waktu pengajuan, tetapi sistem ini menyediakan pelacakan tenggat waktu yang lebih baik:
+Tenggat waktu pengajuan dan pembayaran yang perlu diingat:
 
 | Jenis Pajak                     | Tenggat Waktu Pengajuan         | Tenggat Waktu Pembayaran        |
 | ------------------------------- | ------------------------------- | ------------------------------- |
 | PPh 21 (pajak karyawan)         | Tanggal 20 bulan berikutnya     | Tanggal 15 bulan berikutnya (PMK 81/2024) |
 | PPh 23/26 (pajak pemotongan)    | Tanggal 20 bulan berikutnya     | Tanggal 15 bulan berikutnya (PMK 81/2024) |
-| PPh 25 (pembayaran bulanan)     | Tanggal 15 bulan berikutnya     | Tanggal 15 bulan berikutnya               |
+| PPh 25 (pembayaran bulanan)     | Tanggal 20 bulan berikutnya     | Tanggal 15 bulan berikutnya               |
 | PPN (pajak pertambahan nilai)   | Akhir bulan berikutnya          | Akhir bulan berikutnya          |
 | PPh Badan (pajak perusahaan)    | 30 April                        | Sebelum pengajuan SPT           |
 | PPh OP (pajak individu)         | 31 Maret                        | Sebelum pengajuan SPT           |
@@ -343,11 +340,11 @@ Pelaporan bulanan dan tahunan di CoreTax, untuk perorangan maupun perusahaan, me
 
 ### Apakah DJP Online masih tersedia di tahun 2026?
 
-DJP Online tetap dapat diakses untuk melihat catatan pajak historis, tetapi semua pengajuan baru, pembayaran, dan penerbitan dokumen harus dilakukan melalui CoreTax. Pemerintah belum mengumumkan tanggal penutupan akhir untuk DJP Online, tetapi fungsionalitasnya secara bertahap dihilangkan.
+Hanya untuk penggunaan terbatas. Pelaporan, pembayaran, dan kode billing untuk tahun pajak 2024 dan sebelumnya masih melalui DJP Online. Semua untuk tahun pajak 2025 dan seterusnya melalui CoreTax. Beberapa pembayaran tetap melalui CoreTax meskipun untuk tahun lama: PPh final pengalihan tanah dan bangunan, bea meterai, serta tagihan dan ketetapan pajak (STP, SKP).
 
 ### Apakah saya perlu mendaftar ulang untuk CoreTax jika saya memiliki akun DJP Online?
 
-Tidak perlu pendaftaran ulang. Data wajib pajak Anda telah dipindahkan secara otomatis. Namun, Anda harus mengatur ulang kata sandi (kata sandi DJP Online lama tidak berfungsi) dan mengaktifkan akun CoreTax Anda menggunakan EFIN Anda.
+Tidak. Akun Anda sudah aktif. Anda hanya memerlukan kata sandi baru untuk CoreTax: di halaman login klik **Lupa Kata Sandi?**, buka tautan yang dikirim dari alamat @pajak.go.id, lalu buat kata sandi dan passphrase. e-FIN tidak diperlukan. Cara ini berlaku jika NIK Anda sudah dipadankan sebagai NPWP.
 
 ### Apakah CoreTax lebih baik dari DJP Online?
 
@@ -355,7 +352,7 @@ CoreTax lebih kuat dengan validasi real-time, layanan terintegrasi, dan pelapora
 
 ### Apakah akuntan saya dapat mengakses CoreTax atas nama saya?
 
-Ya. CoreTax mendukung akses perwakilan yang diotorisasi. Akuntan atau konsultan pajak Anda dapat diberikan akses melalui fitur "Kuasa Wajib Pajak" (perwakilan wajib pajak). Ini memerlukan surat kuasa dan pendaftaran di KPP.
+Ya, jika Anda menunjuknya. Orang yang ditunjuk untuk menyiapkan SPT (penanggung jawab, wakil, atau kuasa wajib pajak) login dengan akun CoreTax miliknya dan memilih NPWP badan pada daftar pilihan. Ia menandatangani dengan kode otorisasi atau sertifikat miliknya sendiri.
 
 ### Apa yang harus saya lakukan jika mengalami masalah dengan CoreTax yang tidak dapat diatasi akuntan saya?
 

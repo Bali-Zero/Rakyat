@@ -4,7 +4,7 @@ slug: "e-faktur-vat-invoice-guide"
 title: "E-Faktur VAT Invoice Guide 2026: Registration, Issuance, and Reconciliation"
 subtitle: "Complete guide to Indonesia's electronic VAT invoice system for PKP-registered companies"
 description: "Complete e-Faktur guide 2026. When you need e-Faktur (IDR 4.8B revenue), registration, issuing invoices, input vs output tax, reconciliation, and common errors."
-excerpt: "Master Indonesia's e-Faktur system: PKP registration, issuing VAT invoices, input vs output tax reconciliation, desktop vs web version, and how to fix common errors."
+excerpt: "Master Indonesia's e-Faktur system: PKP registration, issuing VAT invoices, input vs output tax reconciliation, how Coretax replaced the old Desktop and Web versions, and how to fix common errors."
 coverImage: "/static/news/e-faktur-vat-invoice-guide-v2.jpg"
 coverImageAlt: "A clean accounting reconciliation desk with an open blank columnar ledger, fountain pen, and steaming coffee."
 category: "tax"
@@ -40,7 +40,7 @@ featured: false
 trending: false
 status: "published"
 seoTitle: "E-Faktur VAT Invoice Indonesia 2026: Complete Guide"
-seoDescription: "Master e-Faktur: PKP registration, VAT invoice issuance, input vs output tax, monthly reconciliation, common errors. Desktop vs web version compared."
+seoDescription: "Master e-Faktur: PKP registration, VAT invoice issuance, input vs output tax, monthly reconciliation, common errors. How Coretax replaced the old Desktop and Web versions."
 aiOptimization:
   primaryQuestion: "What is e-Faktur and when does my company need to use it in Indonesia?"
   answerSnippet: "E-Faktur is Indonesia's mandatory electronic VAT invoice system. Any company registered as PKP (Pengusaha Kena Pajak) must use e-Faktur to issue tax invoices for taxable sales. PKP registration is mandatory when annual gross revenue exceeds IDR 4,800,000,000, or voluntary at any revenue level...."
@@ -49,11 +49,11 @@ aiOptimization:
       name: "Direktorat Jenderal Pajak"
       sameAs: "https://www.pajak.go.id"
     - type: "SoftwareApplication"
-      name: "e-Faktur Desktop"
-      sameAs: "https://efaktur.pajak.go.id"
+      name: "Coretax DJP"
+      sameAs: "https://coretaxdjp.pajak.go.id"
 faq:
-  - question: "What is the difference between e-Faktur Desktop and e-Faktur Web?"
-    answer: "e-Faktur Desktop is a downloadable application installed on your computer that manages invoice creation, approval, and SPT filing offline with periodic sync. e-Faktur Web is a browser-based version accessed at web-efaktur.pajak.go.id that works online. Desktop offers better performance for high-volume invoicing, while Web is more convenient for companies with few monthly invoices. Both produce identical legally valid tax invoices."
+  - question: "Do I still need e-Faktur Desktop or e-Faktur Web?"
+    answer: "The DJP says that Coretax DJP (coretaxdjp.pajak.go.id), in use since 1 January 2025, replaces e-Faktur and e-Nofa, and its current instructions make the VAT invoice there. Its help pages still list the e-Faktur Desktop application, version 3.2, as in force. If your company still uses it, check with Kring Pajak (1500200)."
   - question: "Can I claim input VAT from purchases before PKP registration?"
     answer: "No. Input VAT can only be credited against output VAT for invoices dated after your PKP registration effective date. Purchases made before PKP registration cannot be claimed as input tax credits, even if you still have the invoices. This is why timing your PKP registration strategically can save significant tax."
   - question: "What happens if I issue an e-Faktur with incorrect information?"
@@ -77,6 +77,8 @@ twitterCard: "summary_large_image"
 E-Faktur (Electronic Faktur Pajak) is Indonesia's mandatory electronic system for issuing, managing, and reporting Value Added Tax (PPN) invoices. Introduced by the Direktorat Jenderal Pajak (DJP), e-Faktur replaced paper-based tax invoices to improve VAT compliance, reduce fraud, and streamline the PPN filing process.
 
 Every company registered as PKP (Pengusaha Kena Pajak, or Taxable Entrepreneur) must use e-Faktur for all taxable transactions. The system generates unique invoice numbers approved by DJP, making each tax invoice verifiable and traceable.
+
+Since 1 January 2025 this work is done in Coretax DJP (coretaxdjp.pajak.go.id), which replaces the old e-Faktur and e-Nofa applications. On this page, e-Faktur means the electronic VAT invoice itself.
 
 ## When You Need E-Faktur
 
@@ -120,26 +122,22 @@ You can register as PKP voluntarily at any revenue level. This is beneficial whe
 
 2. **Submit PKP application** at your registered tax office (KPP) or via Coretax
 
-3. **Tax office verification visit** (1-5 working days)
+3. **Tax office verification visit**
    - A tax officer visits your business premises to verify the address and operations
    - They may interview the director or responsible person
    - They verify that the business has physical presence (not just a virtual office)
 
-4. **PKP certificate issued** (3-10 working days after verification)
+4. **PKP certificate issued**, after the verification
    - You receive the Surat Pengukuhan PKP (PKP Confirmation Letter)
    - Your PKP status is activated in the DJP system
-   - You can now request NSFP (Nomor Seri Faktur Pajak) invoice numbers
 
-5. **Request NSFP** (Nomor Seri Faktur Pajak)
-   - Apply through e-Nofa (efaktur.pajak.go.id) or Coretax
-   - You receive blocks of sequential invoice numbers (e.g., 010.001-26.00000001 to 010.001-26.00000100)
-   - Numbers are allocated in blocks; request enough for your monthly volume plus buffer
+5. **Get access to Coretax**
+   - The person in charge logs in with their own Coretax account and selects the company's NPWP
+   - Coretax replaces e-Nofa and the e-Faktur applications; no e-FIN is needed
 
-6. **Install and configure e-Faktur**
-   - Download e-Faktur Desktop from efaktur.pajak.go.id, OR
-   - Access e-Faktur Web at web-efaktur.pajak.go.id
-   - Register your digital certificate (sertifikat elektronik)
-   - Configure company profile and tax office details
+6. **Set up the signature**
+   - Use an electronic certificate from a registered provider (PSrE) or a DJP authorization code (kode otorisasi DJP)
+   - A company account gets no code of its own: the person in charge signs with their own
 
 ## Issuing E-Faktur Invoices
 
@@ -161,25 +159,22 @@ You can register as PKP voluntarily at any revenue level. This is beneficial whe
 | PPN              | 12% of DPP Nilai Lain (11% effective of selling price) | IDR 11,000,000                      |
 | Total            | Total amount                     | IDR 111,000,000                     |
 
-### Step-by-Step: Issuing an Invoice in E-Faktur Desktop
+### Step-by-Step: Issuing an Invoice
 
-1. Open e-Faktur Desktop application
-2. Navigate to Faktur > Pajak Keluaran > Administrasi Faktur
-3. Click "Rekam Faktur" (Record Invoice)
-4. Select invoice type:
+1. Log in to Coretax and select the company's NPWP
+2. Create the output invoice (pajak keluaran)
+3. Select invoice type:
    - **01** = Normal faktur (most common)
    - **02** = To government/treasury (bendahara pemerintah)
    - **03** = To other PKP
    - **04** = DPP with special value
    - **06** = Export delivery
    - **07** = Non-PKP buyer or other special cases
-5. Enter buyer details (NPWP and name auto-populate from DJP database)
-6. Enter transaction details (goods/services, quantity, price)
-7. System calculates PPN automatically
-8. Click "Simpan" (Save)
-9. Select the invoice and click "Upload" to send to DJP for approval
-10. Wait for "Approval Sukses" status (usually 1-30 minutes)
-11. Print or export PDF to send to buyer
+4. Enter buyer details
+5. Enter transaction details (goods/services, quantity, price)
+6. Check the PPN
+7. Sign with your electronic certificate or DJP authorization code
+8. Send the invoice to the buyer
 
 ### Invoice Types and When to Use Each
 
@@ -246,8 +241,8 @@ Not all PPN paid qualifies as creditable input tax:
    - Invoices in e-Faktur but not in accounting (recording errors)
    - Cancelled or replaced invoices that need adjustment
 6. **Calculate PPN payable or overpayment**
-7. **Pay PPN payable** via e-Billing by end of the following month
-8. **File SPT Masa PPN** via e-Faktur or Coretax by end of the following month
+7. **Pay PPN payable** with a billing code from Coretax by end of the following month
+8. **File SPT Masa PPN** in Coretax by end of the following month
 
 ### Common Reconciliation Issues
 
@@ -259,26 +254,13 @@ Not all PPN paid qualifies as creditable input tax:
 | Returned goods (retur)             | Reduces output or input PPN | Issue nota retur in e-Faktur                |
 | Price adjustment after invoice     | DPP/PPN incorrect           | Issue replacement faktur pajak              |
 
-## E-Faktur Desktop vs Web Version
+## E-Faktur Desktop and Web: The Earlier Applications
 
-| Feature             | Desktop                           | Web                                   |
-| ------------------- | --------------------------------- | ------------------------------------- |
-| Installation        | Download and install locally      | Browser-based (Chrome recommended)    |
-| Performance         | Faster for bulk operations        | Slower for large volumes              |
-| Offline capability  | Yes (sync when online)            | No (requires internet)                |
-| Database            | Local SQLite database             | Cloud-hosted                          |
-| Backup              | Manual backup required            | Automatic                             |
-| Multi-user          | Single user per installation      | Multi-user with role access           |
-| Updates             | Manual download and install       | Automatic                             |
-| Digital certificate | Installed locally                 | Uploaded to web platform              |
-| SPT filing          | Integrated                        | Integrated                            |
-| Best for            | High-volume invoicing (50+/month) | Low-volume invoicing (under 50/month) |
-
-### Recommendation
-
-For PT PMA companies issuing fewer than 50 invoices per month, the web version is more convenient and requires no software maintenance. For higher volumes, the desktop version provides better performance and offline reliability.
+E-Faktur Desktop (installed on a computer) and e-Faktur Web (used in the browser) came before Coretax DJP. The DJP says that Coretax, in use since 1 January 2025, replaces e-Faktur and e-Nofa, and its current instructions make the VAT invoice in Coretax. Its help pages still list e-Faktur Desktop version 3.2 as in force: if your company still uses it, check with Kring Pajak (1500200).
 
 ## Common E-Faktur Errors and Solutions
+
+The ETAX codes below belong to the e-Faktur Desktop application, not to Coretax.
 
 ### Error: ETAX-API-10001 (Upload Gagal)
 
@@ -288,7 +270,7 @@ For PT PMA companies issuing fewer than 50 invoices per month, the web version i
 ### Error: ETAX-20003 (Nomor Faktur Tidak Ditemukan)
 
 **Cause:** The NSFP number you are using has not been allocated to your NPWP
-**Solution:** Verify your NSFP allocation in e-Nofa. Request new numbers if your block is exhausted. Ensure you are using the correct year prefix.
+**Solution:** In Coretax there is no number to request: the system gives the serial number (NSFP) by itself once the invoice is signed and uploaded.
 
 ### Error: ETAX-20017 (Tanggal Faktur Tidak Boleh Kurang dari Tanggal NSFP)
 
@@ -298,12 +280,11 @@ For PT PMA companies issuing fewer than 50 invoices per month, the web version i
 ### Error: ETAX-20025 (NPWP Pembeli Tidak Valid)
 
 **Cause:** Buyer's NPWP is incorrect, inactive, or not registered
-**Solution:** Verify the buyer's NPWP with them directly. Check for 15-digit vs 16-digit NPWP format differences (legacy vs new Coretax format). If the buyer does not have NPWP, use code 00.000.000.0-000.000 for non-NPWP buyers.
-
+**Solution:** Verify the buyer's NPWP with them directly. Check for 15-digit vs 16-digit NPWP format differences (legacy vs new Coretax format).
 ### Error: ETAX-30005 (Sertifikat Elektronik Kadaluarsa)
 
-**Cause:** Your digital certificate has expired (valid for 2 years)
-**Solution:** Request a new digital certificate from your KPP. You must visit the tax office in person with company documents and director ID. The new certificate must be installed in e-Faktur before you can resume operations.
+**Cause:** The digital certificate used in the old application has expired
+**Solution:** In Coretax you sign with an electronic certificate (PSrE) or a DJP authorization code. Request the code in Portal Saya > Permintaan Kode Otorisasi/Sertifikat Elektronik.
 
 ### Error: ETAXSERVICE-20020 (Nomor Faktur Sudah Digunakan)
 
@@ -312,19 +293,15 @@ For PT PMA companies issuing fewer than 50 invoices per month, the web version i
 
 ## Best Practices for E-Faktur Management
 
-1. **Request NSFP in advance** - Always maintain a buffer of at least 20% more numbers than your monthly average. Running out of numbers means you cannot issue invoices until new ones are allocated.
+1. **Issue invoices promptly** - E-Faktur should be issued at the time of delivery or payment, whichever comes first. Delayed issuance can trigger penalties.
 
-2. **Issue invoices promptly** - E-Faktur should be issued at the time of delivery or payment, whichever comes first. Delayed issuance can trigger penalties.
+2. **Keep your signature valid** - In Coretax you sign with an electronic certificate or a DJP authorization code. Check it in Portal Saya > Profil Saya > Nomor Identifikasi Eksternal, tab Digital Certificate: the status must be "Valid".
 
-3. **Back up your database regularly** - For desktop users, export your database weekly. A corrupted database without backup means losing all invoice history.
+3. **Reconcile monthly before filing** - Never file SPT Masa PPN without reconciling e-Faktur totals against your accounting records. Discrepancies found during a tax audit are much harder to resolve.
 
-4. **Renew your digital certificate before expiry** - Mark the expiry date in your calendar and start renewal 30 days before. Without a valid certificate, you cannot upload or approve any invoices.
+4. **Keep PDF copies of all invoices** - Both issued (output) and received (input). Store them organized by month and year. DJP may request these during audits.
 
-5. **Reconcile monthly before filing** - Never file SPT Masa PPN without reconciling e-Faktur totals against your accounting records. Discrepancies found during a tax audit are much harder to resolve.
-
-6. **Keep PDF copies of all invoices** - Both issued (output) and received (input). Store them organized by month and year. DJP may request these during audits.
-
-7. **Monitor supplier invoice validity** - Use the e-Faktur verification feature to confirm that input invoices from suppliers are genuinely approved by DJP. Fake invoices are a common fraud that can result in penalties for the claiming party.
+5. **Monitor supplier invoice validity** - Use the e-Faktur verification feature to confirm that input invoices from suppliers are genuinely approved by DJP. Fake invoices are a common fraud that can result in penalties for the claiming party.
 
 ---
 
