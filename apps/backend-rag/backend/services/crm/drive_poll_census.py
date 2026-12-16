@@ -19,6 +19,7 @@ import random
 import re
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -206,7 +207,13 @@ class _Walker:
             self.read(kids[i : i + BATCH])
 
 
-def census_walk(service, plan, stop, clock=time.monotonic, wait=None) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+def census_walk(
+    service: Any,
+    plan: dict[str, Any],
+    stop: threading.Event,
+    clock: Callable[[], float] = time.monotonic,
+    wait: Callable[[float], Any] | None = None,
+) -> dict[str, Any]:
     """The thread body: Drive only, no database. Returns what was seen, in memory."""
     ids = [f for f in plan["order"] if _ID.fullmatch(f)]
     w = _Walker(service, plan["scope"], plan["known"], stop, clock, wait or stop.wait)
@@ -221,7 +228,13 @@ def census_walk(service, plan, stop, clock=time.monotonic, wait=None) -> dict[st
     return {"walker": w, "reason": reason, "planned": len(plan["order"]) + w.extra}
 
 
-def summarize(obs, plan, registered, cutoff, now) -> dict[str, Any]:  # type: ignore[no-untyped-def]
+def summarize(
+    obs: dict[str, Any],
+    plan: dict[str, Any],
+    registered: set[str],
+    cutoff: datetime | None,
+    now: datetime,
+) -> dict[str, Any]:
     """The row to store: counts, dates and words. The enumeration never hides in the numbers."""
     w = obs["walker"]
     missing = {i: r for i, r in w.files.items() if i not in registered}
