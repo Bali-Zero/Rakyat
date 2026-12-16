@@ -4835,10 +4835,17 @@ async def test_invitations_count_an_invitation_with_a_sent_email_after_the_first
         await invite(db, 32, case - timedelta(days=5), case - timedelta(days=4))
         await invite(db, 32, sent)
         await mail(db, 32, sent)
+        # 33 is the same path after it registered: the account is active again and the second
+        # invitation is used after the case. It stays a success, never leaving the count.
+        await practice(db, 33, case)
+        await account(db, "c33", 33, case - timedelta(days=9), active=True)
+        await invite(db, 33, case - timedelta(days=5), case - timedelta(days=4))
+        await invite(db, 33, sent, sent + timedelta(hours=2))
+        await mail(db, 33, sent)
         got = item(await read(http), "invitations")
-        assert got["values"] == {"n": 14, "base_n": 3, "before": 1, "after": 9}
+        assert got["values"] == {"n": 15, "base_n": 3, "before": 1, "after": 10}
         assert got["reading"]["status"] == "ready"
-        assert "7 invitation(s) of the period have no sent email" in got["reading"]["detail"]
+        assert "8 invitation(s) of the period have no sent email" in got["reading"]["detail"]
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
 
 

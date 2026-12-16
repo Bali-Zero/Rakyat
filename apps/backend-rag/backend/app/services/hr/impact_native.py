@@ -231,8 +231,9 @@ _COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 # invitation was created from that case until the period ends AND its email was sent. A client
 # team member row is not an account: creating a client with an email provisions one with a
 # placeholder PIN no one can use ($5). A registration updates that row in place and marks the
-# invitation used, so the account at the time of the case is an ACTIVE real row with an invitation used
-# by then, or one older than the case with no invitation used after it. A deactivated real account
+# invitation used, so the account at the time of the case is an ACTIVE real row, older than the case or
+# with an invitation used by then, and with no invitation used after the case (registering again on
+# a deactivated account must not erase the success it earned). A deactivated real account
 # does not work, so that client still needs an invitation and a later registration is a true success.
 # Known limit: a row deactivated after the case reads as no account only from then on, and nothing
 # records when it was deactivated. A client invited before the case still counts when
@@ -266,11 +267,11 @@ _INVITATIONS = (
      SELECT 1 FROM team_members t
       WHERE t.linked_client_id=c.id AND t.role='client' AND t.active
         AND t.pin_hash IS DISTINCT FROM $5::text
+        AND NOT EXISTS (SELECT 1 FROM client_invitations u
+                        WHERE u.client_id=c.id AND u.used_at>f.first_case)
         AND (EXISTS (SELECT 1 FROM client_invitations u
                      WHERE u.client_id=c.id AND u.used_at IS NOT NULL AND u.used_at<=f.first_case)
-             OR (t.created_at AT TIME ZONE 'UTC'<=f.first_case
-                 AND NOT EXISTS (SELECT 1 FROM client_invitations u
-                                 WHERE u.client_id=c.id AND u.used_at>f.first_case))))
+             OR t.created_at AT TIME ZONE 'UTC'<=f.first_case))
  GROUP BY is_new,c.id,f.first_case,marker.eligible
 """
     + _RATES
