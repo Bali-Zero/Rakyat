@@ -59,6 +59,7 @@ export function isImmigrationDocument(
 ): boolean {
   if (doc.document_type?.toLowerCase().includes("passport")) return false;
   return (
+    Boolean(doc.permit_family) ||
     doc.document_category === "immigration" ||
     isImmigrationDocType(doc.document_type) ||
     isStayPermitType(doc.document_type) ||

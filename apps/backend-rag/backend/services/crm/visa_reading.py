@@ -57,17 +57,20 @@ def _single_record(page: str) -> bool:
     # competing identities, dates or indices in the text layer.
     fields = (
         r"(?:full )?name",
-        r"passport (?:number|no\.?)",
+        r"passport (?:number|no\.?)|nomor paspor",
         r"(?:place\s*/\s*)?date of birth",
-        r"(?:(?:stay|re-entry) )?permit number|visa no\.",
+        r"(?:stay )?permit number|visa (?:no\.?|number)|nomor visa|nomor izin tinggal",
+        r"re[- ]?entry permit number",
         r"reference no\.",
-        r"(?:stay|re-entry) permit index",
+        r"(?:(?:stay|re[- ]?entry) )?permit index|indeks",
         r"date of issue|issue date",
-        r"(?:stay |re-entry )?permit expiry|date of expiry",
+        r"(?:stay (?:/ multiple (?:entries|re-entry) )?)?permit expiry|date of expiry",
+        r"(?:multiple )?re[- ]?entry permit expiry",
         r"must be used before",
     )
     return all(
-        len(re.findall(rf"(?im)(?:^|[ \t]{{2,}})(?:{label})[ \t]*:", page)) <= 1 for label in fields
+        len(re.findall(rf"(?im)(?:^[ \t]*|[ \t]{{2,}})(?:{label})[ \t]*:", page)) <= 1
+        for label in fields
     )
 
 
@@ -96,6 +99,8 @@ def read_pdf(data: bytes) -> dict[str, Any] | bytes:
         if len(pages) != 1:
             raise ValueError("ambiguous_scan")
         return data
+    if not _single_record(identity):
+        raise ValueError("conflicting_permit_captions")
     single_page = len(pages) == 1
     # A legacy grant has a detachable receipt containing only this heading and
     # timestamp. Accept it only here, never loosen the delivery parser.
@@ -105,14 +110,20 @@ def read_pdf(data: bytes) -> dict[str, Any] | bytes:
         re.I,
     ):
         pages.pop()
+    if len(pages) == 2 and re.search(
+        r"(?im)^\s*(?:(?:stay |re[- ]?entry )?permit (?:number|index|expiry)|"
+        r"passport (?:number|no\.?)|date of birth|(?:full )?name|visa (?:no\.?|number))\s*:",
+        pages[1],
+    ):
+        raise ValueError("ambiguous_permit")
     try:
         grant = parse_layout("\f".join(pages))
     except UnverifiedIssuedPDF as exc:
-        if (
-            single_page
-            and str(exc.__cause__) in {"missing_bilingual_caption", "field_count", "holder_count"}
-            and _single_record(identity)
-        ):
+        if single_page and str(exc.__cause__) in {
+            "missing_bilingual_caption",
+            "field_count",
+            "holder_count",
+        }:
             return data
         raise
     if grant:
@@ -144,7 +155,7 @@ def read_pdf(data: bytes) -> dict[str, Any] | bytes:
             "unreadable_permit",
             "missing_or_repeated_field",
             "permit_title_unverified",
-        } and _single_record(identity):
+        }:
             return data
         raise
     if not stay:

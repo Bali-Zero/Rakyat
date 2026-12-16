@@ -34,15 +34,15 @@ export const isStayPermitType = (type?: string | null): boolean =>
   /\b(?:k?itas|k?itap|itk)\b/i.test((type ?? "").replaceAll("_", " "));
 
 const isVisaDocument = (doc: ClientDocument): boolean =>
-  // An absent category is accepted: the Immigration tab's own filter already
-  // keyed on the document type, and old rows carry no category.
-  (!doc.document_category || doc.document_category === "immigration") &&
+  // A resolved family is authoritative for uncategorized and generic intakes.
+  !doc.document_type?.toLowerCase().includes("passport") &&
   !isReentryDocument(doc) &&
   (Boolean(doc.permit_family) ||
-    isStayPermitType(doc.document_type) ||
-    VISA_TYPE_MARKERS.some((marker) =>
-      doc.document_type?.toLowerCase().includes(marker),
-    ));
+    ((!doc.document_category || doc.document_category === "immigration") &&
+      (isStayPermitType(doc.document_type) ||
+        VISA_TYPE_MARKERS.some((marker) =>
+          doc.document_type?.toLowerCase().includes(marker),
+        ))));
 
 export const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
   Boolean(doc.entry_deadline) ||

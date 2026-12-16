@@ -212,6 +212,8 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
     # A file label alone never proves that a bare index grants a stay.
     if kind not in {"itk", "itas", "itap", "imk", "evisa"}:
         return "review", False
+    if not issue or (kind != "evisa" and not expiry):
+        return "review", False
     if kind == "evisa" and (expiry or doc["expiry_date"]):  # a grant is not permission to stay
         return "review", False
     if (issue and doc["issue_date"] not in (None, issue)) or (
@@ -224,13 +226,14 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         for r in await conn.fetch("SELECT upper(code) AS code,name FROM visa_types")
     }
     code = index_for(raw, catalogue)
-    status = "completed" if code and kind and issue and (expiry or kind == "evisa") else "review"
+    if not code:
+        return "review", False
+    status = "completed"
     combined = {
         **previous,
         **{k: v for k, v in raw.items() if v and k not in ("passport_number", "birth_date")},
     }
-    if kind:
-        combined["permit_kind"] = kind
+    combined["permit_kind"] = kind
     payload = {**old, "raw_response": combined, "auto_triggered": not manual}
     await conn.execute(
         """UPDATE documents SET ocr_status=CASE WHEN intake_proposal_id IS NOT NULL AND
@@ -245,8 +248,7 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         doc["client_id"],
     )
     if (
-        status != "completed"
-        or member is not None
+        member is not None
         or kind not in {"itk", "itas", "itap"}
         or expiry is None
         or expiry < business_today()

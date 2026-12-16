@@ -149,6 +149,8 @@ def test_native_grant_receipt_is_only_a_timestamp():
     assert "expiry_date" not in fields
     with pytest.raises(ValueError):
         read_pdf(attach(receipt, "Passport No. : TEST99999"))
+    with pytest.raises(ValueError):
+        read_pdf(attach("PERMIT NUMBER: TEST00003", "Passport Number: TEST99999", "DISCLAIMER"))
 
 
 def test_photographed_grant_and_imk_use_their_own_captions():
@@ -315,3 +317,67 @@ def test_ignore_only_empty_sheets_and_never_select_between_two_permits(blank_fir
     assert isinstance(raster, bytes) and len(PdfReader(BytesIO(raster)).pages) == 1
     with pytest.raises(ValueError):
         read_pdf(join(permit, pdf(layout("imk"))))
+
+
+@pytest.mark.parametrize("title", ["PERMANENT STAY PERMIT", "LIMITED STAY PERMIT"])
+@pytest.mark.parametrize(
+    ("extra", "key"),
+    [
+        ("PASSPORT NUMBER : TEST-99999", "passport_number"),
+        ("Passport No. :", "passport_number"),
+        ("STAY PERMIT EXPIRY : 31/02/2027", "expiry_date"),
+        ("DATE OF ISSUE : unreadable", "issue_date"),
+        ("PERMIT NUMBER : ?", "visa_number"),
+        ("STAY PERMIT INDEX : ???", "visa_index"),
+    ],
+)
+def test_ambiguous_text_never_selects_the_only_parseable_value(title, extra, key):
+    lines = [x.replace("VISIT STAY PERMIT", title) for x in layout()]
+    positive = parse_visa("\n".join(lines))
+    assert positive and positive[key] and isinstance(read_pdf(pdf(lines)), bytes)
+    rows = lines + [extra]
+    partial = parse_visa("\n".join(rows))
+    assert partial is None or not partial.get(key)
+    with pytest.raises(ValueError):
+        read_pdf(pdf(rows))
+
+
+def test_ambiguous_grant_never_falls_through_to_the_scan_reader():
+    lines = [
+        "E-VISA",
+        "D12",
+        "Visa No. : TEST87654",
+        "Date of issue : 01/11/2026",
+        "Passport No. : TEST12345",
+    ]
+    assert isinstance(read_pdf(pdf(lines)), bytes)
+    with pytest.raises(ValueError):
+        read_pdf(pdf(lines + ["Passport No. : ?"]))
+
+
+def test_two_column_grant_corroborates_the_code_by_the_named_salutation():
+    sheet = """DIREKTORAT JENDERAL IMIGRASI
+Dear SAMPLE TEST HOLDER D12
+E-VISA
+Name : SAMPLE TEST Reference No. : XYZ67890
+Nama HOLDER Nomor Referensi
+Sex : X Visa No. : TEST1234567
+Jenis Kelamin Nomor Visa
+Place of Birth : TEST CITY
+Date of Birth : 06/02/1980 Visa Type : Multiple Entry
+Tanggal Lahir Tipe Visa
+Nationality : SAMPLE Date of issue : 01/11/2026
+Passport No. : TEST12345 Must be used before : 01/12/2027
+No. Paspor Harus digunakan sebelum
+Passport Expiry : 28/07/2032
+"""
+    first = parse_visa(sheet)
+    second = parse_visa(sheet.replace("Dear SAMPLE TEST HOLDER", "SAMPLE TEST HOLDER Dear"))
+    fields = agree_visa(first, second)
+    assert fields["visa_index"] == "D12"
+    assert fields["passport_number"] == "TEST12345"
+    assert fields["birth_date"] == "1980-02-06"
+    assert (fields["entry_deadline"], fields["expiry_date"]) == ("2027-12-01", None)
+    assert not parse_visa(sheet.replace("Dear SAMPLE", "Dear DIFFERENT"))["visa_index"]
+    assert not parse_visa(sheet.replace("D12", "") + "Address : SAMPLE\nB1\n")["visa_index"]
+    assert "name" not in fields

@@ -234,11 +234,13 @@ _VISA_CAPTIONS = {
     "birth": [
         "place / date of birth",
         "date of birth",
-        "place of birth",
         "tempat / tanggal lahir",
         "tanggal lahir",
-        "tempat lahir",
     ],
+    "birthplace": ["place of birth", "tempat lahir"],
+    "visa_class": ["visa type", "tipe visa"],
+    "entry_deadline": ["must be used before"],
+    "deadline_translation": ["harus digunakan"],
     "nationality": ["nationality", "kewarganegaraan"],
     "gender": ["sex", "gender", "jenis kelamin"],
     "address": ["address", "alamat"],
@@ -312,36 +314,51 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         ) and _printed_index(captions[i + 1]):
             captions[i] += " " + captions[i + 1]
     scans = _scan(captions, _VISA)
+
+    def slots(key: str) -> list[str]:
+        # Count before validating. A second malformed or blank value must
+        # never leave a single apparently valid identifier or date. A bare
+        # translation below the English field has no delimiter or value.
+        return [
+            value
+            for row, groups in zip(captions, scans, strict=True)
+            for fields, value in groups
+            if fields == {key}
+            and (
+                value
+                or ":" in row
+                or not re.match(
+                    r"^(?:Nomor |No\. Paspor|Tanggal |Masa Berlaku |Indeks\b|Tempat )", row, re.I
+                )
+            )
+        ]
+
     kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
     entry = any(r.upper() in {"E-VISA", "EVISA", "ELECTRONIC VISA"} for r in captions)
-    numbers = _values(scans, "permit_number")
-    expires = _values(scans, "stay_expiry")
+    numbers = slots("permit_number")
+    expires = slots("stay_expiry")
     if kinds == {"RE-ENTRY PERMIT"}:
-        numbers += _values(scans, "reentry_number")
-        expires += _values(scans, "reentry_expiry")
-    if entry and (kinds or expires or _values(scans, "reentry_expiry")):
+        numbers += slots("reentry_number")
+        expires += slots("reentry_expiry")
+    if entry and (kinds or expires or slots("reentry_expiry")):
         return None
-    number = _one([_ident(v) for v in numbers])
-    expiry = _one([_iso(v) for v in expires])
-    issued = [_iso(v) for v in _values(scans, "issue_date")]
+    number = _ident(numbers[0]) if len(numbers) == 1 else None
+    expiry = _iso(expires[0]) if len(expires) == 1 else None
+    issued = [_iso(v) for v in slots("issue_date")]
     if expiry:
         # The issue row "City, 11 December 2026" has no caption: it is printed under the legal
         # notes, where no other date is (a birth place and date is printed above them).
         issued += [_iso(m[1]) for r in rows[notes:] if (m := _PLACE_DATE.fullmatch(r))]
-    issue = _one(issued)
+    issue = issued[0] if len(issued) == 1 else None
     issue, expiry = _plausible(issue, expiry)
     if not number or not (expiry or issue):
         return None  # the minimum, also asked of two readings by agree_visa
-    indexes = _values(scans, "index")
+    indexes = slots("index")
     extra = {}
     if entry:
         # A printed entry deadline is never a grant of permission to stay.
         extra["permit_kind"] = "evisa"
-        deadlines = [
-            _iso(m[1])
-            for r in captions
-            if (m := re.fullmatch(r"Must be used before\s*:\s*(.+)", r, re.I))
-        ]
+        deadlines = [_iso(v) for v in slots("entry_deadline")]
         deadline = _one(deadlines)
         if deadlines:
             if len(deadlines) != 1 or not deadline or not issue or deadline < issue:
@@ -352,19 +369,54 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         start = next(
             i for i, r in enumerate(captions) if r.upper() in {"E-VISA", "EVISA", "ELECTRONIC VISA"}
         )
+        # Some grants print the code in the salutation immediately above
+        # E-VISA. Vision may read the two columns in either order. Require
+        # the independently captioned holder on that same line.
+        names = slots("name")
+        if (
+            len(names) == 2
+            and all(names)
+            and any(
+                re.match(r"^Name\s*:", captions[i - 1], re.I)
+                and re.fullmatch(
+                    r"Nama\s+" + re.escape(names[1]) + r"(?: Nomor Referensi)?", row, re.I
+                )
+                for i, row in enumerate(captions)
+                if i
+            )
+        ):
+            # The second line can continue a long name below the
+            # Indonesian translation. Match the whole name again below.
+            names = [" ".join(names)]
+        if start and len(names) == 1 and names[0]:
+            header = captions[start - 1]
+            printed = re.search(r"\s([A-E]\d\d?[A-Z]?)$", header, re.I)
+            if (
+                printed
+                and re.search(r"\bDear\b", header, re.I)
+                and names[0].casefold() in header[: printed.start()].casefold()
+                and any("DIREKTORAT JENDERAL IMIGRASI" in row.upper() for row in captions[:start])
+            ):
+                indexes.append(printed[1])
         for i in range(start + 1, len(captions)):
             if scans[i] or ":" in captions[i]:
                 break
             if re.fullmatch(r"[A-E]\d\d?[A-Z]?", captions[i], re.I):
                 indexes.append(captions[i])
     index = _printed_index(indexes[0]) if len(indexes) == 1 else None
-    births = _values(scans, "birth")
+    births = slots("birth")
     if births:
         birth = _iso(re.split(r" / |, ", births[0])[-1])
         if len(births) > 1 or (birth and issue and birth >= issue):
             return None
         if birth:
             extra["birth_date"] = birth
+    passports = slots("passport_number")
+    passport = (
+        passports[0].upper()
+        if len(passports) == 1 and re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{5,12}", passports[0])
+        else None
+    )
     return {
         "visa_type": next(iter(kinds)) if len(kinds) == 1 else "" if kinds else index,
         **extra,
@@ -372,12 +424,7 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         "visa_number": number,
         "expiry_date": expiry,
         "issue_date": issue,
-        "passport_number": _one(
-            [
-                v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{5,12}", v) else None
-                for v in _values(scans, "passport_number")
-            ]
-        ),
+        "passport_number": passport,
     }
 
 

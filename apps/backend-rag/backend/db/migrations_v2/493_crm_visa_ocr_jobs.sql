@@ -56,8 +56,8 @@ CREATE FUNCTION crm_visa_ocr_bound(d documents) RETURNS boolean LANGUAGE sql STA
         SELECT 1 FROM documents x WHERE x.id<>d.id AND x.deleted_at IS NULL
             AND NOT coalesce(x.is_archived,false) AND x.status IS DISTINCT FROM 'deleted'
             AND (x.client_id,x.family_member_id) IS DISTINCT FROM (d.client_id,d.family_member_id)
-            AND (x.file_id=crm_visa_ocr_file(d) OR x.content_hash=nullif(d.content_hash,'')
-                 OR (x.file_id IS NULL AND crm_visa_ocr_file(x)=crm_visa_ocr_file(d)))
+            AND (crm_visa_ocr_file(x)=crm_visa_ocr_file(d)
+                 OR x.content_hash=nullif(d.content_hash,''))
       )
 $$;
 

@@ -6,6 +6,8 @@ import { ImmigrationTab } from "./ImmigrationTab";
 import { VisaCard } from "./VisaCard";
 import { permitLine } from "./header-facts";
 import { buildLedger } from "./attention";
+import { isImmigrationDocument } from "./immigration-doc-type";
+import { pickCurrentVisa } from "./pickCurrentVisa";
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -136,4 +138,47 @@ it("keeps delayed reads queued without exposing manual extraction", () => {
   ).toBeGreaterThanOrEqual(2);
   expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
   expect(api.post).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["other", "kitas", undefined],
+  ["document", "kitap", undefined],
+  ["misc_document", "evisa", undefined],
+  ["", "itk", undefined],
+  ["other", "kitas", "other"],
+] as const)(
+  "shows the resolved %s / %s after intake on both views",
+  (type, family, category) => {
+    const doc = {
+      ...permit,
+      document_type: type,
+      document_category: category,
+      permit_family: family,
+    } as ClientDocument;
+    expect(isImmigrationDocument(doc)).toBe(true);
+    expect(pickCurrentVisa([doc], day)).toBe(doc);
+    show(doc);
+    expect(
+      screen.getAllByText("D12 · Pre-Investment").length,
+    ).toBeGreaterThanOrEqual(2);
+  },
+);
+
+it("never promotes a passport, family, void or standalone re-entry record", () => {
+  const doc = {
+    ...permit,
+    document_type: "other",
+    document_category: undefined,
+  };
+  const passport = { ...doc, document_type: "passport" };
+  expect(isImmigrationDocument(passport)).toBe(false);
+  expect(isImmigrationDocument({ ...doc, permit_family: "merp" })).toBe(true);
+  for (const candidate of [
+    passport,
+    { ...doc, family_member_id: 8 },
+    { ...doc, status: "rejected" },
+    { ...doc, permit_family: "merp" },
+  ]) {
+    expect(pickCurrentVisa([candidate as ClientDocument], day)).toBeUndefined();
+  }
 });

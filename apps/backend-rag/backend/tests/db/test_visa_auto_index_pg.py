@@ -333,3 +333,20 @@ async def test_typed_upload_is_not_a_substitute_for_a_printed_stay(pool):
     fields = dict(STAY, permit_kind=None, visa_type="E28A", visa_index="E28A")
     assert await jobs.finish(pool, job, fields) == ("review", False)
     assert await pool.fetchval("SELECT visa_expiry_date FROM clients") is None
+
+
+@pytest.mark.parametrize("other", ["", "    ", " file-first-01 "])
+@pytest.mark.parametrize("when", ["claim", "commit"])
+async def test_url_duplicates_block_both_ownership_checks(pool, other, when):
+    job = await jobs.claim(pool) if when == "commit" else None
+    await pool.execute(
+        """INSERT INTO documents(id,client_id,document_type,file_id,google_drive_file_url)
+      VALUES(61,84,'other',$1,'https://drive.google.com/file/d/file-first-01/view')""",
+        other,
+    )
+    if when == "claim":
+        assert await jobs.claim(pool) is None
+    else:
+        assert await jobs.finish(pool, job, STAY) == ("review", False)
+    assert await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1") is None
+    assert await pool.fetchval("SELECT visa_expiry_date FROM clients WHERE id=42") is None
