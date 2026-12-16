@@ -1320,6 +1320,34 @@ describe("CrmApi", () => {
     });
   });
 
+  describe("extractPassportForClient", () => {
+    const body = (i: number) =>
+      JSON.parse(mockClient.request.mock.calls[i][1].body);
+    it("sends confirm_name_mismatch only when asked", async () => {
+      mockClient.request.mockResolvedValue({ success: true });
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7);
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7, {});
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7, {
+        confirmNameMismatch: false,
+      });
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7, {
+        confirmNameMismatch: true,
+      });
+      const plain = {
+        image_base64: "aGk=",
+        mime_type: "image/jpeg",
+        client_id: 7,
+      };
+      expect(body(0)).toEqual(plain);
+      expect(body(1)).toEqual(plain);
+      expect(body(2)).toEqual(plain);
+      expect(body(3)).toEqual({ ...plain, confirm_name_mismatch: true });
+      expect(mockClient.request.mock.calls[0][0]).toBe(
+        "/api/crm/clients/extract-passport-enhanced",
+      );
+    });
+  });
+
   describe("createInteraction channel", () => {
     const base = {
       client_id: 1,

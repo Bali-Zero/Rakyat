@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
-import { trackFunnelEvent } from "@balizero/core/analytics";
-import { getOrCreateSessionId } from "@balizero/core/auth";
 
 /**
- * Nav "Get Started via WhatsApp" CTA — #1216 tracking island
- * (home_whatsapp_cta, trigger: nav).
+ * Nav "Get Started via WhatsApp" CTA. A tracked lead handoff
+ * (source "nav_whatsapp", DAI-270): it writes a lead_intents row before
+ * opening WhatsApp, so a chat started from the masthead carries a
+ * lead_source. It replaced the deprecated home_whatsapp_cta bare link.
+ * If the capture fails it falls back to the same home wa.me link.
  *
  * MYTHOS B2 (P2): `variant="whatsapp"` is the navy-masthead style, where
  * the filled treatment is reserved for the page's single primary.
@@ -25,16 +27,12 @@ export function NavWhatsAppCTA({
   const isWhatsApp = variant === "whatsapp";
   const [hovered, setHovered] = useState(false);
   return (
-    <a
-      href={buildWhatsAppLink("home")}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={() =>
-        void trackFunnelEvent("home_whatsapp_cta", {
-          sessionId: getOrCreateSessionId(),
-          payload: { trigger: "nav" },
-        })
-      }
+    <WhatsAppLeadButton
+      source="nav_whatsapp"
+      context={{ trigger: "nav", page: "home" }}
+      whatsappContext={[{ label: "Source", value: "Website menu" }]}
+      utm={{ page: "/" }}
+      fallbackHref={buildWhatsAppLink("home")}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setHovered(true)}
@@ -86,6 +84,6 @@ export function NavWhatsAppCTA({
           via WhatsApp
         </span>
       </span>
-    </a>
+    </WhatsAppLeadButton>
   );
 }

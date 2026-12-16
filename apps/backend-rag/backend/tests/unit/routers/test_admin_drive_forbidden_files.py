@@ -1,6 +1,7 @@
 """Tests for GET /api/admin/drive/poll/forbidden-files (be-crm-h38)."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -133,6 +134,19 @@ def test_poll_status_response_unchanged_and_carries_no_file_id():
         "drive_poll_worker_heartbeat_at": "2099-01-01T00:00:00+00:00",
         "drive_poll_worker_last_status": "ok",
         "drive_poll_worker_last_result": '{"status": "ok", "processed": 4}',
+        "drive_poll_backlog": json.dumps(
+            {
+                "rounds": [
+                    {
+                        "at": (datetime.now(UTC) - timedelta(hours=1 + 6 * (4 - i))).isoformat(),
+                        "waiting": 10 - i,
+                        "oldest_at": None,
+                        "complete": True,
+                    }
+                    for i in range(5)
+                ]
+            }
+        ),
         FORBIDDEN_KEY: json.dumps(
             {
                 "files": [
@@ -157,6 +171,7 @@ def test_poll_status_response_unchanged_and_carries_no_file_id():
         "status": "ok",
         "mode": "worker",
         "worker_owned": True,
+        "problem": None,
         "result": {
             "mode": "worker",
             "available": True,
@@ -171,7 +186,10 @@ def test_poll_status_response_unchanged_and_carries_no_file_id():
             "last_error_present": False,
             "last_error_message": None,
             "last_result": {"status": "ok", "processed": 4},
+            "backlog": resp.json()["result"]["backlog"],
+            "problem": None,
         },
     }
+    assert resp.json()["result"]["backlog"]["changes_waiting"] == 6
     assert "zz-secret-drive-id" not in resp.text
     assert "zz-secret-folder-id" not in resp.text

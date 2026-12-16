@@ -257,7 +257,7 @@ def _wrap_html(
     <p>{body}</p>
     <p><a class="cta" href="{cta_url}">{cta_label}</a></p>
     <div class="footer">
-      Bali Zero · Jl. Hanoman, Ubud{unsubscribe_html}
+      Bali Zero · Jalan Raya Anyar n.2, Kerobokan, Bali{unsubscribe_html}
     </div>
   </div>
 </body>

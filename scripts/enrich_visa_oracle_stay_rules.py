@@ -19,6 +19,7 @@ Run from repo root:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import logging
 import os
 import sys
@@ -30,23 +31,18 @@ import httpx
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("enrich_visa_oracle")
 
-def _load_env(key: str) -> str | None:
-    """Load a key from apps/backend-rag/.env as a fallback."""
-    env_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "apps",
-        "backend-rag",
-        ".env",
-    )
-    try:
-        with open(env_path) as fh:
-            for line in fh:
-                line = line.strip()
-                if line.startswith(f"{key}="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        return None
-    return None
+
+def _keys_module() -> Any:
+    """The shared loader of the keys (scripts/visa_oracle_keys.py), taken by path: scripts/ is no package."""
+    name = "_visa_oracle_keys"
+    if name not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "visa_oracle_keys.py")
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
 
 
 # --- Config ---
@@ -54,8 +50,8 @@ QDRANT_URL = os.environ.get(
     "QDRANT_URL",
     "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333",
 )
-QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY") or _load_env("QDRANT_API_KEY")
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY") or _load_env("OPENAI_API_KEY")
+# name -> Secret, filled by main(): importing this module (fix_visa_oracle_stay_points.py does, for RULES) reads no key
+KEYS: dict[str, Any] = {}
 COLLECTION = "visa_oracle"
 EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 dims, FROZEN per CLAUDE.md
 
@@ -87,6 +83,8 @@ class StayRule:
     validated_by: str | None = None
     # Words that follow the total in the "Max total stay" line when the total holds only for a first stay under 5 years
     max_total_condition: str | None = None
+    # The immigration guarantee (Jaminan Keimigrasian): its amount is read only here, beside its sources
+    guarantee: str | None = None
 
 
 # --- General rule shortcut (Permen 11/2024 Pasal 95(3) — 60+60×2=180) ---
@@ -146,6 +144,14 @@ _KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 1
 # for E31B, E31E, E31H and E31J the relative's immigration guarantee can stand in for a sponsor
 # (Pasal 44, 47, 50 and 50A (1)(b)), and Pasal 196(5)(a) checks the commitments of family reunification.
 _KITAP_COMMITMENT = "; if the KITAS was given on a commitment (investment or immigration guarantee), that commitment must be fulfilled first (Pasal 178)"
+# E32A, E32B and E32D always carry a guarantee, so the condition of Pasal 178 needs no "if".
+_KITAP_GUARANTEE = "; the guarantee must be fulfilled first (Pasal 178)"
+# Its amount: the official page and Permen Imipas 3/2025 (diaspora), which revoked Pasal 52 to 55 of Permenkumham 22/2023,
+# agree. Ruled 2026-12-16: both sources, and nobody moves money before a check.
+_GUARANTEE = (
+    "at least {amount}, official page read 2026-12-16 and Permen Imipas 3/2025 {pasal}. Confirm the amount with us before "
+    "moving money"
+)
 
 # Family and one or two year repatriation stays. The official pages say the stay "dapat diperpanjang" and give no
 # number; Permenkumham 22/2023 Pasal 113(1), not changed by 11/2024: a first stay under 5 years is extended each
@@ -589,8 +595,9 @@ RULES: dict[str, StayRule] = {
         initial_days=1825, extension_days=None, max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Commitment of at least USD 25,000 (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 25,000", pasal="Pasal 7"),
+        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Guarantee (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
     ),
     "E32B": StayRule(
         code="E32B", visa_family="kitas",
@@ -599,9 +606,10 @@ RULES: dict[str, StayRule] = {
         max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 30,000 (5 years) or USD 60,000 (10 years)", pasal="Pasal 10 and 11"),
         initial_stay_text="5 years or 10 years from the date of entry, as you choose",
-        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Commitment of at least USD 30,000 (5 years) or USD 60,000 (10 years) in government bonds, listed shares, mutual funds or a state-bank deposit, met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (official page E32B).",
+        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Guarantee met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (official page E32B).",
     ),
     "E32C": StayRule(
         code="E32C", visa_family="kitas",
@@ -618,8 +626,9 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=None, max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
         max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)" + _BASIS_113_1,
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Commitment of at least USD 10,000, fulfilled within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 10,000", pasal="Pasal 6"),
+        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Guarantee met within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
     "E33": StayRule(
@@ -764,6 +773,9 @@ def build_stay_section(rule: StayRule) -> str:
         if rule.max_total_condition:
             total += f", {rule.max_total_condition}"
         lines.append(total)
+
+    if rule.guarantee:
+        lines.append(f"- **Immigration guarantee**: {rule.guarantee}")
 
     # KITAP path
     if fam == "kitas":
@@ -960,7 +972,7 @@ async def fetch_point(client: httpx.AsyncClient, point_id: str) -> dict[str, Any
     r = await client.post(
         f"{QDRANT_URL}/collections/{COLLECTION}/points",
         json={"ids": [point_id], "with_payload": True, "with_vector": True},
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -979,7 +991,7 @@ async def find_point_id_by_code(client: httpx.AsyncClient, code: str) -> str | N
             "with_vector": False,
             "filter": {"must": [{"key": "metadata.code", "match": {"value": code}}]},
         },
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -991,7 +1003,7 @@ async def embed_dense(client: httpx.AsyncClient, text: str) -> list[float]:
     r = await client.post(
         "https://api.openai.com/v1/embeddings",
         json={"model": EMBEDDING_MODEL, "input": text},
-        headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+        headers={"Authorization": f"Bearer {KEYS['OPENAI_API_KEY'].reveal()}"},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -1016,7 +1028,7 @@ async def upsert_point(
     r = await client.put(
         f"{QDRANT_URL}/collections/{COLLECTION}/points?wait=true",
         json=body,
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=60.0,
     )
     if r.status_code >= 400:
@@ -1346,7 +1358,7 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
     r = await client.put(
         f"{QDRANT_URL}/collections/{COLLECTION}/points?wait=true",
         json=body,
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=60.0,
     )
     if r.status_code >= 400:
@@ -1356,11 +1368,11 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
 
 
 async def main() -> int:
-    if not QDRANT_API_KEY:
-        logger.error("QDRANT_API_KEY missing")
-        return 1
-    if not OPENAI_API_KEY:
-        logger.error("OPENAI_API_KEY missing")
+    keys = _keys_module()
+    KEYS.update(keys.load_keys(("QDRANT_API_KEY", "OPENAI_API_KEY")))
+    lacking = keys.missing(KEYS)
+    if lacking:
+        logger.error("%s missing or not usable", ", ".join(lacking))
         return 1
 
     success = 0

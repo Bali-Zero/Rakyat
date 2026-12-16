@@ -8,6 +8,7 @@ import {
   MessageCircle,
   type LucideIcon,
 } from "lucide-react";
+import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { trackFunnelEvent } from "@balizero/core/analytics";
 import { getOrCreateSessionId } from "@balizero/core/auth";
@@ -65,8 +66,10 @@ export function Footer({
             ? "property"
             : "home");
 
+  // The home footer is a tracked lead handoff (source "footer_whatsapp",
+  // DAI-270) instead of the deprecated home_whatsapp_cta bare link. The
+  // funnel footers keep their own funnel event for now.
   const FOOTER_EVENT = {
-    home: "home_whatsapp_cta",
     visa: "visa_whatsapp_cta",
     kbli: "kbli_whatsapp_cta",
     tax: "tax_whatsapp_cta",
@@ -120,19 +123,38 @@ export function Footer({
               Get in touch
             </h4>
             <div className="flex flex-col gap-3">
-              <ContactLink
-                href={buildWhatsAppLink(footerFunnel)}
-                Icon={MessageCircle}
-                label="WhatsApp"
-                value="+62 821 3454 721"
-                external
-                onClick={() =>
-                  void trackFunnelEvent(FOOTER_EVENT[footerFunnel], {
-                    sessionId: getOrCreateSessionId(),
-                    payload: { trigger: "footer" },
-                  })
-                }
-              />
+              {footerFunnel === "home" ? (
+                <WhatsAppLeadButton
+                  source="footer_whatsapp"
+                  context={{ trigger: "footer", page: pathname }}
+                  whatsappContext={[
+                    { label: "Source", value: "Website footer" },
+                  ]}
+                  utm={{ page: pathname }}
+                  fallbackHref={buildWhatsAppLink("home")}
+                  className={CONTACT_LINK_CLASS}
+                >
+                  <ContactLinkBody
+                    Icon={MessageCircle}
+                    label="WhatsApp"
+                    value="+62 821 3454 721"
+                  />
+                </WhatsAppLeadButton>
+              ) : (
+                <ContactLink
+                  href={buildWhatsAppLink(footerFunnel)}
+                  Icon={MessageCircle}
+                  label="WhatsApp"
+                  value="+62 821 3454 721"
+                  external
+                  onClick={() =>
+                    void trackFunnelEvent(FOOTER_EVENT[footerFunnel], {
+                      sessionId: getOrCreateSessionId(),
+                      payload: { trigger: "footer" },
+                    })
+                  }
+                />
+              )}
               <ContactLink
                 href="mailto:zantara@balizero.com"
                 Icon={Mail}
@@ -231,6 +253,8 @@ function FooterCol({
   );
 }
 
+const CONTACT_LINK_CLASS = "flex items-center gap-3 group";
+
 function ContactLink({
   href,
   Icon,
@@ -252,8 +276,24 @@ function ContactLink({
       target={external ? "_blank" : undefined}
       rel={external ? "noopener noreferrer" : undefined}
       onClick={onClick}
-      className="flex items-center gap-3 group"
+      className={CONTACT_LINK_CLASS}
     >
+      <ContactLinkBody Icon={Icon} label={label} value={value} />
+    </a>
+  );
+}
+
+function ContactLinkBody({
+  Icon,
+  label,
+  value,
+}: {
+  Icon: LucideIcon;
+  label: string;
+  value: string;
+}) {
+  return (
+    <>
       {/* Editorial monochrome badge: no per-platform fill. One brand accent
           (--accent-zantara, the funnel-agnostic chrome accent — the footer must
           NOT read --accent-funnel, semantic.css §3) appears only on hover/focus.
@@ -288,6 +328,6 @@ function ContactLink({
           {value}
         </span>
       </div>
-    </a>
+    </>
   );
 }

@@ -3,6 +3,14 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { FileText, Loader2, Upload, Download, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { logger } from "@/lib/logger";
 import { api } from "@/lib/api";
@@ -12,7 +20,11 @@ import {
   BASE64_UPLOAD_MAX_LABEL,
 } from "@/lib/upload/base64UploadLimit";
 import { useOcrPolling } from "@/hooks/useOcrPolling";
-import type { ClientProfile, ClientDocument } from "@/lib/api/crm/crm.types";
+import type {
+  ClientProfile,
+  ClientDocument,
+  PassportOcrResult,
+} from "@/lib/api/crm/crm.types";
 import {
   getDriveProxyUrl,
   getPassportValidityColor,
@@ -195,6 +207,94 @@ export function PassportCard({
       reader.readAsDataURL(blob);
     });
 
+  // A passport name far from the record's: nothing was saved, the user decides.
+  // Held in memory only for the life of the dialog; never persisted, never logged.
+  const [nameConflict, setNameConflict] = useState<{
+    imageBase64: string;
+    mimeType: string;
+    recordName: string;
+    passportName: string;
+    birthplaceRun: number;
+  } | null>(null);
+  const [isConfirmingName, setIsConfirmingName] = useState(false);
+  const clearNameConflict = () => {
+    setNameConflict(null);
+    setIsConfirmingName(false);
+  };
+
+  // What follows a saved reading: birthplace proposal, details toast, refresh.
+  const finishSavedExtraction = useCallback(
+    async (
+      response: PassportOcrResult,
+      birthplaceRun: number,
+      imageBase64: string,
+      mimeType: string,
+    ) => {
+      if (response.birthplace_pending && !client.birthplace) {
+        if (mountedRef.current) {
+          void readBirthplace(birthplaceRun, imageBase64, mimeType);
+        }
+      }
+      const details = [];
+      if (response.passport_number)
+        details.push(`Passport: ${response.passport_number}`);
+      if (response.passport_expiry)
+        details.push(`Expiry: ${response.passport_expiry}`);
+      if (response.gender) details.push(`Gender: ${response.gender}`);
+      if (response.birthplace)
+        details.push(`Birthplace: ${response.birthplace}`);
+      if (response.name_match === false) {
+        toast.warning("Name mismatch", {
+          description: "Passport name differs from client record",
+        });
+      }
+      toast.success("Passport data extracted!", {
+        description: details.join(" | "),
+      });
+      await onRefresh();
+    },
+    [client.birthplace, onRefresh, readBirthplace],
+  );
+
+  const handleConfirmName = async () => {
+    if (!nameConflict || isExtractingRef.current) return;
+    const { imageBase64, mimeType, birthplaceRun } = nameConflict;
+    isExtractingRef.current = true;
+    setIsConfirmingName(true);
+    try {
+      const response = await api.crm.extractPassportForClient(
+        imageBase64,
+        mimeType,
+        client.id,
+        { confirmNameMismatch: true },
+      );
+      if (response.success) {
+        if (mountedRef.current) clearNameConflict();
+        await finishSavedExtraction(
+          response,
+          birthplaceRun,
+          imageBase64,
+          mimeType,
+        );
+      } else {
+        if (mountedRef.current) clearNameConflict();
+        toast.warning("OCR failed", {
+          description: response.message || "Could not extract passport data",
+        });
+      }
+    } catch (err) {
+      logger.error("Passport OCR failed", { metadata: { error: String(err) } });
+      if (mountedRef.current) {
+        clearNameConflict();
+        setOcrError("OCR failed. Click to retry.");
+      }
+      toast.error("Extraction failed", { description: (err as Error).message });
+    } finally {
+      isExtractingRef.current = false;
+      if (mountedRef.current) setIsConfirmingName(false);
+    }
+  };
+
   // Enhanced OCR extraction with Gemini Vision
   const handleExtractData = useCallback(async () => {
     if (!passportScanUrl || isExtractingRef.current) return;
@@ -220,29 +320,24 @@ export function PassportCard({
         client.id,
       );
 
-      if (response.success) {
-        if (response.birthplace_pending && !client.birthplace) {
-          if (mountedRef.current) {
-            void readBirthplace(birthplaceRun, imageBase64, mimeType);
-          }
-        }
-        const details = [];
-        if (response.passport_number)
-          details.push(`Passport: ${response.passport_number}`);
-        if (response.passport_expiry)
-          details.push(`Expiry: ${response.passport_expiry}`);
-        if (response.gender) details.push(`Gender: ${response.gender}`);
-        if (response.birthplace)
-          details.push(`Birthplace: ${response.birthplace}`);
-        if (response.name_match === false) {
-          toast.warning("Name mismatch", {
-            description: "Passport name differs from client record",
+      if (response.name_confirmation_required) {
+        // Nothing was saved: ask before the record is overwritten.
+        if (mountedRef.current) {
+          setNameConflict({
+            imageBase64,
+            mimeType,
+            recordName: response.existing_full_name ?? client.full_name ?? "",
+            passportName: response.full_name ?? "",
+            birthplaceRun,
           });
         }
-        toast.success("Passport data extracted!", {
-          description: details.join(" | "),
-        });
-        await onRefresh();
+      } else if (response.success) {
+        await finishSavedExtraction(
+          response,
+          birthplaceRun,
+          imageBase64,
+          mimeType,
+        );
       } else {
         toast.warning("OCR failed", {
           description: response.message || "Could not extract passport data",
@@ -260,9 +355,8 @@ export function PassportCard({
     passportScanUrl,
     passportIsPdf,
     client.id,
-    client.birthplace,
-    onRefresh,
-    readBirthplace,
+    client.full_name,
+    finishSavedExtraction,
   ]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -538,6 +632,58 @@ export function PassportCard({
         onOpen={onOpenRemoved}
         className="mt-3"
       />
+      <Dialog
+        open={nameConflict !== null}
+        onOpenChange={(open) => {
+          if (!open && !isConfirmingName) clearNameConflict();
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>The passport name does not match</DialogTitle>
+            <DialogDescription>
+              The name on the passport is very different from the client&apos;s
+              name. Nothing was saved. Save the passport data anyway only if
+              this is the right passport for this client.
+            </DialogDescription>
+          </DialogHeader>
+          <dl
+            className="space-y-2 text-sm"
+            data-testid="passport-name-conflict"
+          >
+            <div>
+              <dt className="text-[var(--tx-secondary)]">
+                Name on the client record
+              </dt>
+              <dd className="font-medium">{nameConflict?.recordName}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--tx-secondary)]">
+                Name read from the passport
+              </dt>
+              <dd className="font-medium">{nameConflict?.passportName}</dd>
+            </div>
+          </dl>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={clearNameConflict}
+              disabled={isConfirmingName}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleConfirmName}
+              disabled={isConfirmingName}
+            >
+              {isConfirmingName ? "Saving…" : "Save passport data anyway"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {ocrError ? (
         <p className="mt-2 text-[12px] text-[var(--state-warning)]">
           {ocrError}

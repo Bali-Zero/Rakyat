@@ -41,6 +41,13 @@ class LeadSource(str, Enum):
     # CI parity is confirmed (WIRE/RETIRE audit pending).
     PROPERTY_CHAT_QUESTION = "property_chat_question"
     PROPERTY_ARTICLE_CTA = "property_article_cta"
+    # Site-chrome WhatsApp CTAs (2026-12-16, DAI-270): the masthead
+    # "Get Started" button (NavWhatsAppCTA) and the footer WhatsApp links
+    # (FooterWhatsAppLink, site Footer). They were bare wa.me links firing only
+    # the deprecated home_whatsapp_cta event, so a chat started from them
+    # carried no lead_source. No result page: the visitor ran no tool.
+    NAV_WHATSAPP = "nav_whatsapp"
+    FOOTER_WHATSAPP = "footer_whatsapp"
 
     @property
     def human_name(self) -> str:
@@ -61,6 +68,8 @@ class LeadSource(str, Enum):
             LeadSource.HOMEPAGE_HERO: "the homepage",
             LeadSource.PROPERTY_CHAT_QUESTION: "the Property Eligibility chat",
             LeadSource.PROPERTY_ARTICLE_CTA: "the Property article",
+            LeadSource.NAV_WHATSAPP: "the website menu",
+            LeadSource.FOOTER_WHATSAPP: "the website footer",
         }[self]
 
     @property
@@ -92,6 +101,9 @@ class LeadSource(str, Enum):
             LeadSource.HOMEPAGE_HERO: "/",
             LeadSource.PROPERTY_CHAT_QUESTION: "/property/eligibility",
             LeadSource.PROPERTY_ARTICLE_CTA: "/property/eligibility",
+            # Site chrome: on every page, no tool result to link back to.
+            LeadSource.NAV_WHATSAPP: "/",
+            LeadSource.FOOTER_WHATSAPP: "/",
         }[self]
 
 
@@ -137,6 +149,8 @@ class PublicLeadSource(str, Enum):
     HOMEPAGE_HERO = LeadSource.HOMEPAGE_HERO.value
     PROPERTY_CHAT_QUESTION = LeadSource.PROPERTY_CHAT_QUESTION.value
     PROPERTY_ARTICLE_CTA = LeadSource.PROPERTY_ARTICLE_CTA.value
+    NAV_WHATSAPP = LeadSource.NAV_WHATSAPP.value
+    FOOTER_WHATSAPP = LeadSource.FOOTER_WHATSAPP.value
 
     def to_persisted(self) -> LeadSource:
         """Return the storage enum after public-input validation."""

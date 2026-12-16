@@ -145,6 +145,7 @@ async def _send_confirmation_once(
         to=anchor.email,
         subject=rendered.subject,
         body=rendered.html,
+        email_type="visa_clock_confirmation",  # one recipient: the route strips every copy
         log_context=f"funnel=visa_clock trigger=confirmation sub_id={anchor.id}",
     )
     if not sent:
@@ -232,8 +233,10 @@ async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
             skipped_render += 1
             continue
 
-        if not await repo.claim_fire(sub.id, expected_next_fire_at=sub.next_fire_at):
-            continue  # another run took it, or the owner opted out since the read
+        if not await repo.claim_fire(
+            sub.id, expected_next_fire_at=sub.next_fire_at, max_late=MAX_LATE
+        ):
+            continue  # taken by another run, opted out, or past MAX_LATE since the read
 
         # No idempotency key on purpose: a keyed mail has one provider and no fallback, and
         # for a visa deadline a second copy does less harm than no mail.

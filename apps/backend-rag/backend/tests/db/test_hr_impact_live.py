@@ -4227,3 +4227,240 @@ async def test_timing_origin_other_sources_survive_older_schema(live_db, monkeyp
         after = await read(http)
         assert item(after, "speed")["reading"]["status"] == "error"
         assert item(after, "initiative")["reading"]["status"] == "ready"
+
+
+SIGNUPS = study("SIGNUPS0001", baseline=BASE)
+
+
+def opening_signups_grant(source, goal=(0, 2500)):
+    from backend.app.services.hr.impact_cohorts import Cohort
+
+    return impact.digest(
+        [
+            "opening-completion-v1",
+            impact.VERSION,
+            ["owner", "member"],
+            7,
+            "2027-01-10",
+            goal,
+            Cohort.model_validate(source).model_dump(),
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_signups_count_every_active_client_and_service_and_wait_when_empty(
+    live_db, monkeypatch
+):
+    db = live_db
+    async with clients(db, monkeypatch, {"completion": SIGNUPS}, GOALS) as (http, user, clock):
+        await schemas(db)
+        early = STAMP - timedelta(days=2)
+        waiting = item(await read(http), "completion")
+        assert waiting["reading"]["status"] == "empty" and waiting["values"] is None
+        old = PRE - timedelta(days=30)
+        await db.execute(
+            "INSERT INTO clients(id,created_at) SELECT g,$1 FROM generate_series(1,7) g", old
+        )
+        await db.execute(
+            "INSERT INTO practices(id,client_id,practice_type_id,created_at) VALUES(2,2,2,$1)", old
+        )
+        # 1 has no case, 2 has another service, 3 is a resend, 4 registers after expiry.
+        await invite(db, 1, early, early + timedelta(hours=1))
+        await invite(db, 2, early)
+        await invite(db, 3, early)
+        await invite(db, 3, early + timedelta(hours=2), early + timedelta(hours=3))
+        await invite(db, 4, early, early + timedelta(days=4))
+        # 5 was invited before the comparison period: not a first invitation.
+        await invite(db, 5, old)
+        await invite(db, 5, early, early + timedelta(hours=1))
+        await invite(db, 6, PRE, PRE + timedelta(hours=1))
+        await invite(db, 7, PRE)
+        got = item(await read(http), "completion")
+        assert got["values"] == {"n": 4, "base_n": 2, "before": 1, "after": 2}
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+@pytest.mark.asyncio
+async def test_a_service_scoped_completion_keeps_its_case_filter(live_db, monkeypatch):
+    db = live_db
+    async with clients(db, monkeypatch, {"completion": REGISTRATION}, GOALS) as (http, user, clock):
+        await schemas(db)
+        await practice(db, 1, PRE)
+        await invite(db, 1, PRE)
+        await db.execute("INSERT INTO clients(id,created_at) VALUES(2,$1)", PRE)
+        await invite(db, 2, STAMP)
+        await practice(db, 3, STAMP)
+        await invite(db, 3, STAMP, STAMP)
+        got = item(await read(http), "completion")
+        assert got["values"] == {"n": 1, "base_n": 1, "before": 0, "after": 1}
+
+
+@pytest.mark.asyncio
+async def test_opening_signups_need_their_own_exact_confirmation(live_db, monkeypatch):
+    source = dict(SIGNUPS, approved="2027-01-11", minimum=4)
+    name = "KITA_IMPACT_COMPLETION_CONFIRMATION"
+    async with clients(live_db, monkeypatch, {"completion": source}, {"completion": [0, 2500]}) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(name, opening_signups_grant(source, (0, 5000)))
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(name, opening_signups_grant(source))
+        clock[0] = STAMP.replace(day=10)
+        assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP.replace(day=11)
+        assert (await impact.viewer(user, live_db)).cohorts[MONTH]["completion"].minimum == 4
+        # The usage confirmation cannot stand in for it, and it cannot stand in for usage.
+        monkeypatch.delenv(name)
+        monkeypatch.setenv("KITA_IMPACT_USAGE_CONFIRMATION", opening_grant(source, (0, 2500)))
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(name, opening_signups_grant(source))
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.delenv("KITA_IMPACT_USAGE_CONFIRMATION")
+        for field, value in (
+            ("UNIT_IDR", "8"),
+            ("COHORTS", "{}"),
+            ("COHORTS", json.dumps({MONTH: {"completion": dict(source, minimum=1)}})),
+            ("COHORTS", json.dumps({MONTH: {"completion": dict(source, service="unrelated")}})),
+            ("TARGETS", "{}"),
+        ):
+            with monkeypatch.context() as change:
+                change.setenv(f"KITA_IMPACT_{field}", value)
+                assert (await http.get(MONTH)).status_code == 404
+        clock[0] = CLOSE
+        for key, day in (
+            ("completion", "20270111"),
+            ("completion", "2027-01-12"),
+            ("completion", "2027-01-10"),
+            ("speed", "2027-01-11"),
+        ):
+            invalid = dict(source, approved=day)
+            monkeypatch.setenv(name, opening_signups_grant(invalid))
+            monkeypatch.setenv("KITA_IMPACT_COHORTS", json.dumps({MONTH: {key: invalid}}))
+            assert (await http.get(MONTH)).status_code == 404
+
+
+def opening_digest(tag, source, goal):
+    from backend.app.services.hr.impact_cohorts import Cohort
+
+    return impact.digest(
+        [
+            f"opening-{tag}-v1",
+            impact.VERSION,
+            ["owner", "member"],
+            7,
+            "2027-01-10",
+            goal,
+            Cohort.model_validate(source).model_dump(),
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_opening_workflows_and_contacts_reach_the_owner_page_and_verification(
+    live_db, monkeypatch
+):
+    db = live_db
+    flows = dict(study("WORKFLOWS01"), approved="2027-01-11", minimum=2)
+    asks = dict(study("CONTACTS001", baseline=BASE), approved="2027-01-11")
+    agreed = {"contacts": [10000, 5000]}
+    async with clients(db, monkeypatch, {"workflows": flows, "contacts": asks}, agreed) as (
+        http,
+        user,
+        clock,
+    ):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        clock[0] = STAMP.replace(day=11)
+        assert (await http.get(MONTH)).status_code == 404
+        settings = {
+            "KITA_IMPACT_WORKFLOWS_CONFIRMATION": opening_digest(
+                "workflows", flows, ["every-check-passes", 2]
+            ),
+            "KITA_IMPACT_CONTACTS_CONFIRMATION": opening_digest("contacts", asks, [10000, 5000]),
+        }
+        # One confirmation alone never opens the pilot: the other late cohort stays unbound.
+        monkeypatch.setenv(
+            "KITA_IMPACT_WORKFLOWS_CONFIRMATION", settings["KITA_IMPACT_WORKFLOWS_CONFIRMATION"]
+        )
+        assert (await http.get(MONTH)).status_code == 404
+        monkeypatch.setenv(
+            "KITA_IMPACT_CONTACTS_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]
+        )
+        assert (await http.get(MONTH)).status_code == 200
+        for name, wrong in (
+            (
+                "KITA_IMPACT_WORKFLOWS_CONFIRMATION",
+                opening_digest("workflows", flows, ["every-check-passes", 3]),
+            ),
+            ("KITA_IMPACT_WORKFLOWS_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]),
+            ("KITA_IMPACT_CONTACTS_CONFIRMATION", opening_digest("contacts", asks, [10000, 4000])),
+            ("KITA_IMPACT_CONTACTS_CONFIRMATION", settings["KITA_IMPACT_WORKFLOWS_CONFIRMATION"]),
+            ("KITA_IMPACT_USAGE_CONFIRMATION", settings["KITA_IMPACT_CONTACTS_CONFIRMATION"]),
+        ):
+            with monkeypatch.context() as change:
+                change.setenv(name, wrong)
+                assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP.replace(day=10)
+        assert (await http.get(MONTH)).status_code == 404
+        clock[0] = STAMP
+        who = await impact.viewer(user, db)
+        assert set(who.cohorts[MONTH]) == {"workflows", "contacts"}
+        early = STAMP - timedelta(days=5)
+        flow_events = [observation(i, early, production=True, passed=True) for i in (1, 2)]
+        ask_events = [
+            observation(11, PRE, repeat=True, answered=True),
+            observation(12, early, repeat=False, answered=True),
+        ]
+        await feeds.publish(db, who, MONTH, "workflows", STAMP, 2, flow_events)
+        await feeds.publish(db, who, MONTH, "contacts", STAMP, 2, ask_events)
+        data = await read(http)
+        for key in ("workflows", "contacts"):
+            assert item(data, key)["reading"]["status"] == "ready", key
+        assert data["provisional"] == 7 * (5 + 5)
+        clock[0] = CLOSE
+        await feeds.publish(db, who, MONTH, "workflows", CLOSE, 2, flow_events)
+        await feeds.publish(db, who, MONTH, "contacts", CLOSE, 2, ask_events)
+        owner(user)
+        closed = await read(http)
+        for key in ("workflows", "contacts"):
+            await post(http, decision(closed, "verify", key))
+            closed = await read(http)
+        assert item(closed, "workflows")["state"] == "verified"
+        assert item(closed, "contacts")["state"] == "verified"
+        assert closed["can_sign"] is True
+        assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 2
+
+
+@pytest.mark.asyncio
+async def test_two_present_and_two_absent_opening_confirmations_keep_the_pilot_open(
+    live_db, monkeypatch
+):
+    db = live_db
+    usage = dict(PORTAL, approved="2027-01-11", minimum=4)
+    signups = dict(SIGNUPS, approved="2027-01-11", minimum=4)
+    sources = {
+        "usage": usage,
+        "completion": signups,
+        "workflows": dict(study("WORKFLOWS01"), minimum=2),
+        "contacts": study("CONTACTS001", baseline=BASE),
+    }
+    goals = {"usage": [0, 2500], "completion": [0, 2500], "contacts": [10000, 5000]}
+    async with clients(db, monkeypatch, sources, goals) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        monkeypatch.setenv("KITA_IMPACT_USAGE_CONFIRMATION", opening_grant(usage))
+        monkeypatch.setenv("KITA_IMPACT_COMPLETION_CONFIRMATION", opening_signups_grant(signups))
+        clock[0] = STAMP.replace(day=11)
+        for name in ("WORKFLOWS", "CONTACTS"):
+            assert f"KITA_IMPACT_{name}_CONFIRMATION" not in os.environ
+        who = await impact.viewer(user, db)
+        assert set(who.cohorts[MONTH]) == set(sources)
+        assert (await http.get(MONTH)).status_code == 200
+        # Dropping either present confirmation still blocks, as before.
+        for name in ("USAGE", "COMPLETION"):
+            with monkeypatch.context() as change:
+                change.delenv(f"KITA_IMPACT_{name}_CONFIRMATION")
+                assert (await http.get(MONTH)).status_code == 404

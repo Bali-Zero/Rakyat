@@ -1605,7 +1605,9 @@ export interface components {
       | "pricing_modal"
       | "homepage_hero"
       | "property_chat_question"
-      | "property_article_cta";
+      | "property_article_cta"
+      | "nav_whatsapp"
+      | "footer_whatsapp";
     /**
      * Reason
      * @description ``$defs/Reason`` (spec §2).
