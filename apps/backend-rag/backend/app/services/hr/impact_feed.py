@@ -10,11 +10,21 @@ from __future__ import annotations
 
 import hmac
 import logging
+import re
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 import asyncpg
 from fastapi import HTTPException, Request
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, ValidationError
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    ValidationError,
+)
 
 from backend.app.services.hr import impact, impact_observations
 from backend.app.services.hr.impact_cohorts import REFERENCE
@@ -39,20 +49,33 @@ def verify_feed_key(request: Request) -> None:
         raise HTTPException(status_code=401, detail="invalid or missing key")
 
 
+_ISO = re.compile(r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:.]{5,15}(Z|[+-][0-9]{2}:[0-9]{2})$")
+
+
+def _iso(value: Any) -> Any:
+    """Only a written date, time and offset: never a bare number or a naive time."""
+    if not isinstance(value, str) or _ISO.fullmatch(value) is None:
+        raise ValueError("timestamp")
+    return datetime.fromisoformat(value)
+
+
+Stamp = Annotated[AwareDatetime, BeforeValidator(_iso)]
+
+
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class _Event(_Strict):
     code: Annotated[str, Field(pattern=REFERENCE)]
-    at: AwareDatetime
+    at: Stamp
     data: dict[Annotated[str, Field(max_length=16)], StrictBool] = Field(max_length=4)
 
 
 class Feed(_Strict):
     month: Annotated[str, Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
     metric: Literal["workflows", "contacts"]
-    watermark: AwareDatetime
+    watermark: Stamp
     expected: Annotated[int, Field(ge=0, le=LIMIT)]
     events: Annotated[list[_Event], Field(max_length=LIMIT)]
     dry_run: StrictBool = True
@@ -95,7 +118,7 @@ async def publish(pool: asyncpg.Pool, feed: Feed) -> dict[str, Any]:
                 )
             except impact_observations.Superseded:
                 raise HTTPException(status_code=409, detail="a later window exists") from None
-            except ValueError:
+            except (ValueError, OverflowError):
                 raise HTTPException(status_code=422, detail="check the window fields") from None
     logger.info(
         "impact feed %s: month=%s metric=%s events=%d expected=%d dry_run=%s actor=%s",

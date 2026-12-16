@@ -2,7 +2,8 @@
 
 Each publication replaces the *observation* window as a unit, retaining prior versions.
 The upstream instrument supplies individual observations, never an award, total or score.
-Only trusted server code has this entry point. No request handler calls publish().
+Only trusted server code has this entry point. The one request handler that calls publish() is
+the measuring system's scoped-key feed (impact_feed); no employee or owner session reaches it.
 """
 
 from __future__ import annotations

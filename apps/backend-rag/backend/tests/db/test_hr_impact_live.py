@@ -4474,7 +4474,7 @@ def feed_body(metric, events, watermark=None, expected=None, **extra):
     return {
         "month": MONTH,
         "metric": metric,
-        "watermark": (watermark or STAMP).isoformat(),
+        "watermark": watermark if isinstance(watermark, str) else (watermark or STAMP).isoformat(),
         "expected": len(events) if expected is None else expected,
         "events": events,
         **extra,
@@ -4653,3 +4653,14 @@ async def test_feed_refuses_everything_once_the_month_is_signed(live_db, monkeyp
             clock[0] = STAMP + timedelta(minutes=6)
             await send(http, later, status=409)
         assert await db.fetchval("SELECT count(*) FROM hr_impact_observations") == 1
+
+
+@pytest.mark.asyncio
+async def test_feed_rejects_bare_numbers_and_out_of_range_times_with_a_422(live_db, monkeypatch):
+    db = live_db
+    early = STAMP - timedelta(days=3)
+    good = observation(1, early, production=True, passed=True)
+    async with feed_pilot(db, monkeypatch) as (http, user, clock):
+        for stamp in ("1700000000", "0001-01-01T00:00:00+14:00", "2027-01-17 12:00:00+08:00"):
+            await send(http, feed_body("workflows", [dict(good, at=stamp)]), status=422)
+        await send(http, feed_body("workflows", [good], watermark="1700000000"), status=422)
