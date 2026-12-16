@@ -1,21 +1,25 @@
--- visa_types: rows that carry the text of another visa, and rows that say on work what no source says (lane fix-visa).
+-- visa_types: rows that carry the text of another visa, and rows that are wrong or silent on permission to work (lane fix-visa).
 --
--- WHAT: 44 fields on 26 rows: allowed_activities (22), benefits (3), name (2), requirements (1), restrictions (16).
+-- WHAT: 46 fields on 26 rows: allowed_activities (22), benefits (3), name (2), requirements (1), restrictions (18).
 -- The purpose inside metadata of C21, which repeats its old name, changes with it. last_updated is touched on a changed row.
 -- Nothing in duration, extensions, stay, costs, processing times, process steps, the rest of metadata, law_card or house_activities.
 --
 -- WHY: many rows were filled with the activities, restrictions or benefits of a neighbour (a medical visit on the film visa, a ship
--- crew on the court summons, transit on the sports visa). Others speak of permission to work in words that their sources do not hold.
+-- crew on the court summons, transit on the sports visa). Others speak of permission to work in words that their sources do not hold,
+-- name people the decree does not (on E32E and E32F the descendants of former citizens, whose codes are E32G and E32H), or leave out a
+-- right the decree gives (E31A, E31D).
 --
 -- SOURCES: the official classification of visas, Keputusan Menteri Imigrasi dan Pemasyarakatan M.IP-08.GR.01.01 of 2 May 2025, annex,
 -- row of each code ("decree" below); the official page of the visa on www.imigrasi.go.id where one was saved on 2026-12-16;
--- Permenkumham 22/2023 and 11/2024 for a paper to bring. The sources of each changed field are above its UPDATE, quoted; a sentence of ours is named as ours. A field changes only when every source
--- that speaks of the point contradicts it, or when it is the text of another visa. The words on permission to work were decided by
+-- Permenkumham 22/2023 and 11/2024 for a paper to bring. The sources of each changed field are above its UPDATE, quoted;
+-- a sentence of ours is named as ours. A field changes only when every source that speaks of the point contradicts it, when it is the
+-- text of another visa, or when it leaves out a right or a ban of the decree. The words on permission to work were decided by
 -- the General of the campaign on 2026-12-16 (question 21): the words of the decree, "outside an employment relationship" always
 -- said, and where the decree is silent the row says that it does not list the right and that the case is checked with us.
 --
 -- Not here: the rows on which the page and the decree disagree (E35 among them), lengths of stay and prices written inside the
--- activities, and "No work permitted" on C11A, C13, C14 and D4, which the decree neither states nor contradicts.
+-- activities, "No work permitted" on C11A, C13, C14 and D4, which the decree neither states nor contradicts, and the other rows of former
+-- citizens and their descendants (E32, E32A to E32D, E32G, E32H), which still say "Dapat bekerja dengan izin tambahan".
 --
 -- GUARD: one UPDATE per row, WHERE code = ... (the primary key of production is in the comment) and EVERY changed column IS NOT
 -- DISTINCT FROM its stored value (the public listing of 2026-12-16, with the fields of migration 489). A row that is missing or that
@@ -60,8 +64,10 @@ BEGIN
     total := total + n;
     -- C10 (id 179)
     -- allowed_activities: decree: "Mengikuti pertemuan, insentif, konvensi, dan pameran (meeting, incentive, convention, and
-    -- exhibition) sebagai narasumber, penceramah, atau penyaji"; decree: "Melakukan kegiatan yang berhubungan dengan wisata, melakukan
-    -- pembelian barang, serta mengunjungi keluarga dan teman".
+    -- exhibition) sebagai narasumber, penceramah, atau penyaji"; official page: "melakukan kegiatan pertemuan, insentif, konvensi, dan
+    -- pameran, atau kegiatan sejenis lain sebagai narasumber, penceramah, atau penyaji maupun orang yang berpengaruh"; decree:
+    -- "Melakukan kegiatan yang berhubungan dengan wisata, melakukan pembelian barang, serta mengunjungi keluarga dan teman"; official
+    -- page: "Termasuk dengan visa ini anda dapat berwisata serta mengunjungi teman dan keluarga".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Mengikuti pertemuan, insentif, konvensi, dan pameran (meeting, incentive, convention, and exhibition) sebagai narasumber, penceramah, atau penyaji', 'Melakukan kegiatan yang berhubungan dengan wisata, melakukan pembelian barang, serta mengunjungi keluarga dan teman', 'Maksimal 60 hari']::text[],
         last_updated = now()
@@ -114,10 +120,11 @@ BEGIN
     -- Indonesia (join vessel)"; decree: "Melakukan kegiatan yang berhubungan dengan wisata, melakukan pembelian barang, serta
     -- mengunjungi keluarga dan teman".
     -- restrictions: decree: "Melakukan penjualan barang atau jasa"; decree: "Menerima imbalan, upah, atau sejenisnya dari perorangan
-    -- atau korporasi di Indonesia".
+    -- atau korporasi di Indonesia"; decree: "Melakukan kegiatan yang berhubungan dengan bergabung dengan alat angkut yang sedang
+    -- berada di Indonesia (join vessel)".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Joining a means of transport that is in Indonesia (join vessel)', 'Tourism, purchasing goods and visiting friends and family']::text[],
-        restrictions = ARRAY['No work permitted', 'Must not sell goods or services', 'Must not receive payment, wages or the like from a person or company in Indonesia', 'Training duration limited']::text[],
+        restrictions = ARRAY['No work permitted', 'Must not sell goods or services', 'Must not receive payment, wages or the like from a person or company in Indonesia']::text[],
         last_updated = now()
     WHERE code = 'C13'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Short-term educational training', 'Workshops and seminars', 'Non-formal training programs']::text[]
@@ -154,7 +161,7 @@ BEGIN
     -- benefits: decree: "Melakukan pekerjaan tidak terencana yang tidak dapat diwakilkan/dikuasakan kepada orang lain dalam rangka
     -- penanggulangan kejadian yang disebabkan antara lain bencana alam, kerusakan mesin utama,".
     UPDATE visa_types SET
-        allowed_activities = ARRAY['Doing urgent, unplanned work that cannot be delegated to another person, to deal with an event such as a natural disaster, main-engine failure or riot or unrest that needs quick handling to avoid fatal loss to a company and/or the public', 'May receive payment, wages or the like from a person or company in Indonesia', 'Tourism, purchasing goods and visiting friends and family']::text[],
+        allowed_activities = ARRAY['Doing urgent, unplanned work that cannot be delegated to another person, to deal with an event such as a natural disaster, main-engine failure, riot, demonstration or unrest that needs quick handling to avoid fatal loss to a company and/or the public', 'May receive payment, wages or the like from a person or company in Indonesia', 'Tourism, purchasing goods and visiting friends and family']::text[],
         restrictions = ARRAY['Must not sell goods or services']::text[],
         benefits = ARRAY['Emergency and urgent work', 'Natural disaster recovery', 'Urgent, unplanned handling of a main-engine failure that cannot be delegated to another person and is needed to avoid fatal loss to a company and/or the public', 'Crisis management']::text[],
         last_updated = now()
@@ -204,10 +211,11 @@ BEGIN
     -- allowed_activities: decree: "Melakukan kegiatan yang berhubungan dengan layanan kepada konsumen terhadap barang dan/atau jasa
     -- yang dijual"; decree: "Melakukan kegiatan yang berhubungan dengan wisata, melakukan pembelian barang, serta mengunjungi keluarga
     -- dan teman".
-    -- restrictions: decree: "Melakukan penjualan barang atau jasa".
+    -- restrictions: decree: "Melakukan penjualan barang atau jasa"; decree: "Menerima imbalan, upah, atau sejenisnya dari perorangan
+    -- atau korporasi di Indonesia".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Providing service to customers for goods and/or services that were sold', 'Tourism, purchasing goods and visiting friends and family']::text[],
-        restrictions = ARRAY['Must not sell goods or services']::text[],
+        restrictions = ARRAY['Must not sell goods or services', 'Must not receive payment, wages or the like from a person or company in Indonesia']::text[],
         last_updated = now()
     WHERE code = 'C19'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Film/documentary production', 'Commercial photography', 'Media activities']::text[]
@@ -319,7 +327,9 @@ BEGIN
     END IF;
     total := total + n;
     -- C22A (id 195)
-    -- allowed_activities: decree: "Melakukan magang yang dipersyaratkan dalam kurikulum akademik di luar negeri".
+    -- allowed_activities: decree: "Melakukan magang yang dipersyaratkan dalam kurikulum akademik di luar negeri"; official page:
+    -- "melakukan pemagangan di institusi pendidikan, perusahaan atau tempat lain untuk memenuhi persyaratan akademik pendidikan luar
+    -- negeri".
     -- benefits: decree: "Melakukan magang yang dipersyaratkan dalam kurikulum akademik di luar negeri".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Internship at an educational institution, a company or another place, to meet the academic requirements of a foreign education', 'Research internships under academic supervision', 'Educational activities per internship agreement', 'First stay of up to 180 days from arrival; extendable by 180 days each time, up to 12 months in total']::text[],
@@ -347,26 +357,34 @@ BEGIN
     END IF;
     total := total + n;
     -- E32E (id 269)
-    -- allowed_activities: decree: "Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya di luar
-    -- hubungan kerja dengan Perusahaan atau perseorangan di Indonesia".
+    -- allowed_activities: decree: "Orang asing yang pernah menjadi warga negara Indonesia"; decree: "Melakukan pekerjaan dan/atau
+    -- usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya di luar hubungan kerja dengan Perusahaan atau perseorangan di
+    -- Indonesia".
+    -- restrictions: decree: "Orang asing yang pernah menjadi warga negara Indonesia".
     UPDATE visa_types SET
-        allowed_activities = ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya di luar hubungan kerja dengan perusahaan atau perseorangan di Indonesia']::text[],
+        allowed_activities = ARRAY['Hanya untuk eks WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya di luar hubungan kerja dengan perusahaan atau perseorangan di Indonesia']::text[],
+        restrictions = ARRAY['Harus membuktikan status eks WNI', 'Mengikuti aturan izin tinggal yang berlaku']::text[],
         last_updated = now()
     WHERE code = 'E32E'
-      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Dapat bekerja dengan izin tambahan']::text[];
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Dapat bekerja dengan izin tambahan']::text[]
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Harus membuktikan status eks WNI atau keturunan', 'Mengikuti aturan izin tinggal yang berlaku']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '491 forward: row E32E (id 269 in production) skipped: it is missing or does not hold the expected old values';
     END IF;
     total := total + n;
     -- E32F (id 270)
-    -- allowed_activities: decree: "Melakukan kegiatan yang berhubungan dengan pekerjaan dalam hubungan kerja dengan pemerintah Pusat";
-    -- decree: "Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya".
+    -- allowed_activities: decree: "Orang asing yang pernah menjadi warga negara Indonesia"; decree: "Melakukan kegiatan yang
+    -- berhubungan dengan pekerjaan dalam hubungan kerja dengan pemerintah Pusat"; decree: "Melakukan pekerjaan dan/atau usaha untuk
+    -- memenuhi kebutuhan hidup dan/atau keluarganya".
+    -- restrictions: decree: "Orang asing yang pernah menjadi warga negara Indonesia".
     UPDATE visa_types SET
-        allowed_activities = ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan kegiatan yang berhubungan dengan pekerjaan dalam hubungan kerja dengan pemerintah Pusat', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya']::text[],
+        allowed_activities = ARRAY['Hanya untuk eks WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan kegiatan yang berhubungan dengan pekerjaan dalam hubungan kerja dengan pemerintah Pusat', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya']::text[],
+        restrictions = ARRAY['Harus membuktikan status eks WNI', 'Mengikuti aturan izin tinggal yang berlaku']::text[],
         last_updated = now()
     WHERE code = 'E32F'
-      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Dapat bekerja dengan izin tambahan']::text[];
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Dapat bekerja dengan izin tambahan']::text[]
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Harus membuktikan status eks WNI atau keturunan', 'Mengikuti aturan izin tinggal yang berlaku']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '491 forward: row E32F (id 270 in production) skipped: it is missing or does not hold the expected old values';
@@ -442,8 +460,9 @@ BEGIN
     -- E33E (id 278)
     -- restrictions: official page: "Selain itu, anda juga dapat melakukan kegiatan bekerja, menempuh pendidikan atau kegiatan lainnya
     -- dengan melakukan pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal"; decree: "Melakukan kegiatan yang
-    -- berhubungan dengan investasi, bisnis, atau pembelian barang"; our own sentence, not a quote: "Before any paid activity the case
-    -- is checked with us"; official page: "Anda dilarang tinggal di wilayah Indonesia melebihi jangka waktu izin tinggal".
+    -- berhubungan dengan investasi, bisnis, atau pembelian barang"; decree: "Melakukan penjualan barang atau jasa secara langsung";
+    -- our own sentence, not a quote: "Before any paid activity the case is checked with us"; official page: "Anda dilarang tinggal di
+    -- wilayah Indonesia melebihi jangka waktu izin tinggal".
     UPDATE visa_types SET
         restrictions = ARRAY['Official page: additional activities such as work or study are possible only after reporting them to the immigration office that issued the permit', 'Decree: investment, business and the purchase of goods are allowed; selling goods or services directly is not', 'Before any paid activity the case is checked with us', 'No overstay allowed', 'Must have health insurance valid in Indonesia']::text[],
         last_updated = now()
@@ -531,7 +550,7 @@ BEGIN
         last_updated = now()
     WHERE code = 'C13'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Joining a means of transport that is in Indonesia (join vessel)', 'Tourism, purchasing goods and visiting friends and family']::text[]
-      AND restrictions IS NOT DISTINCT FROM ARRAY['No work permitted', 'Must not sell goods or services', 'Must not receive payment, wages or the like from a person or company in Indonesia', 'Training duration limited']::text[];
+      AND restrictions IS NOT DISTINCT FROM ARRAY['No work permitted', 'Must not sell goods or services', 'Must not receive payment, wages or the like from a person or company in Indonesia']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '491 rollback: row C13 (id 184 in production) skipped: it is missing or does not hold the expected new values';
@@ -557,7 +576,7 @@ BEGIN
         benefits = ARRAY['Emergency and urgent work', 'Natural disaster recovery', 'Machine repair', 'Crisis management']::text[],
         last_updated = now()
     WHERE code = 'C15'
-      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Doing urgent, unplanned work that cannot be delegated to another person, to deal with an event such as a natural disaster, main-engine failure or riot or unrest that needs quick handling to avoid fatal loss to a company and/or the public', 'May receive payment, wages or the like from a person or company in Indonesia', 'Tourism, purchasing goods and visiting friends and family']::text[]
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Doing urgent, unplanned work that cannot be delegated to another person, to deal with an event such as a natural disaster, main-engine failure, riot, demonstration or unrest that needs quick handling to avoid fatal loss to a company and/or the public', 'May receive payment, wages or the like from a person or company in Indonesia', 'Tourism, purchasing goods and visiting friends and family']::text[]
       AND restrictions IS NOT DISTINCT FROM ARRAY['Must not sell goods or services']::text[]
       AND benefits IS NOT DISTINCT FROM ARRAY['Emergency and urgent work', 'Natural disaster recovery', 'Urgent, unplanned handling of a main-engine failure that cannot be delegated to another person and is needed to avoid fatal loss to a company and/or the public', 'Crisis management']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
@@ -596,7 +615,7 @@ BEGIN
         last_updated = now()
     WHERE code = 'C19'
       AND allowed_activities IS NOT DISTINCT FROM ARRAY['Providing service to customers for goods and/or services that were sold', 'Tourism, purchasing goods and visiting friends and family']::text[]
-      AND restrictions IS NOT DISTINCT FROM ARRAY['Must not sell goods or services']::text[];
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Must not sell goods or services', 'Must not receive payment, wages or the like from a person or company in Indonesia']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '491 rollback: row C19 (id 190 in production) skipped: it is missing or does not hold the expected new values';
@@ -704,9 +723,11 @@ BEGIN
     -- E32E (id 269)
     UPDATE visa_types SET
         allowed_activities = ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Dapat bekerja dengan izin tambahan']::text[],
+        restrictions = ARRAY['Harus membuktikan status eks WNI atau keturunan', 'Mengikuti aturan izin tinggal yang berlaku']::text[],
         last_updated = now()
     WHERE code = 'E32E'
-      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya di luar hubungan kerja dengan perusahaan atau perseorangan di Indonesia']::text[];
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Hanya untuk eks WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya di luar hubungan kerja dengan perusahaan atau perseorangan di Indonesia']::text[]
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Harus membuktikan status eks WNI', 'Mengikuti aturan izin tinggal yang berlaku']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '491 rollback: row E32E (id 269 in production) skipped: it is missing or does not hold the expected new values';
@@ -715,9 +736,11 @@ BEGIN
     -- E32F (id 270)
     UPDATE visa_types SET
         allowed_activities = ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Dapat bekerja dengan izin tambahan']::text[],
+        restrictions = ARRAY['Harus membuktikan status eks WNI atau keturunan', 'Mengikuti aturan izin tinggal yang berlaku']::text[],
         last_updated = now()
     WHERE code = 'E32F'
-      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Untuk eks WNI atau keturunan WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan kegiatan yang berhubungan dengan pekerjaan dalam hubungan kerja dengan pemerintah Pusat', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya']::text[];
+      AND allowed_activities IS NOT DISTINCT FROM ARRAY['Hanya untuk eks WNI', 'Dapat tinggal jangka panjang di Indonesia', 'Melakukan kegiatan yang berhubungan dengan pekerjaan dalam hubungan kerja dengan pemerintah Pusat', 'Melakukan pekerjaan dan/atau usaha untuk memenuhi kebutuhan hidup dan/atau keluarganya']::text[]
+      AND restrictions IS NOT DISTINCT FROM ARRAY['Harus membuktikan status eks WNI', 'Mengikuti aturan izin tinggal yang berlaku']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '491 rollback: row E32F (id 270 in production) skipped: it is missing or does not hold the expected new values';

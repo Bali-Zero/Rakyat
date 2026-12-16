@@ -65,14 +65,14 @@ REVIEWED = {
     },
     "C13": {
         "allowed_activities": (136171258175079, 29751774963994),
-        "restrictions": (49316423042182, 43806671508737),
+        "restrictions": (49316423042182, 257196996028771),
     },
     "C14": {
         "allowed_activities": (227291935532141, 238389093914316),
         "restrictions": (27572914164462, 257196996028771),
     },
     "C15": {
-        "allowed_activities": (82447129384725, 197292091565532),
+        "allowed_activities": (82447129384725, 24568202803070),
         "restrictions": (172502962701441, 106457602096905),
         "benefits": (131132723424546, 203565864058875),
     },
@@ -85,7 +85,7 @@ REVIEWED = {
     },
     "C19": {
         "allowed_activities": (155794062638324, 76000885045992),
-        "restrictions": (180773140164236, 106457602096905),
+        "restrictions": (180773140164236, 127615538847810),
     },
     "C20": {
         "allowed_activities": (67156254056217, 82808223266709),
@@ -119,10 +119,12 @@ REVIEWED = {
         "allowed_activities": (249450478259607, 217206241475113),
     },
     "E32E": {
-        "allowed_activities": (221982898893827, 123310355755151),
+        "allowed_activities": (221982898893827, 75603341718453),
+        "restrictions": (150290402058256, 30761494344449),
     },
     "E32F": {
-        "allowed_activities": (221982898893827, 9223188098822),
+        "allowed_activities": (221982898893827, 80451404324596),
+        "restrictions": (150290402058256, 30761494344449),
     },
     "E30": {
         "restrictions": (117611128192459, 52063602214360),
@@ -166,14 +168,14 @@ def test_every_stored_and_new_value_is_the_reviewed_one():
     assert found == REVIEWED
 
 
-def test_26_rows_44_fields_and_no_other_column():
+def test_26_rows_46_fields_and_no_other_column():
     counted = Counter(c for e in FORWARD.values() for c in e["set"] if c != "last_updated")
     assert len(FORWARD) == 26 and counted == {
         "allowed_activities": 22,
         "benefits": 3,
         "name": 2,
         "requirements": 1,
-        "restrictions": 16,
+        "restrictions": 18,
     }
     body = "\n".join(x for x in TEXT.splitlines() if not x.lstrip().startswith("--"))
     assert body.count("UPDATE visa_types") == 52
