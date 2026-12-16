@@ -8,7 +8,7 @@ import logging
 import secrets
 import string
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -19,6 +19,8 @@ PENDING_KEY = "pending_fire_at"
 # The last confirmation e-mail sent to (address, app). Only a FAILED send removes
 # it, and only the claim that set it; confirm, unsubscribe and dedup never touch it.
 CONFIRMATION_SENT_KEY = "confirmation_sent_at"
+# The time a reminder should have gone out when it was retired as too late (ISO, UTC).
+MISSED_KEY = "missed_fire_at"
 
 
 def new_unsubscribe_token(length: int = 28) -> str:
@@ -262,7 +264,8 @@ class EmailSubscriptionRepository:
         except (ValueError, IndexError):
             return 0
 
-    async def fetch_due(self, limit: int = 100) -> list[EmailSubscription]:
+    async def fetch_due(self, limit: int = 100, *, max_late: timedelta) -> list[EmailSubscription]:
+        """Rows whose time has come and is not more than ``max_late`` past."""
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
@@ -274,26 +277,41 @@ class EmailSubscriptionRepository:
                  WHERE unsubscribed = FALSE
                    AND next_fire_at IS NOT NULL
                    AND next_fire_at <= NOW()
-                 ORDER BY next_fire_at ASC
+                   AND next_fire_at > NOW() - $2::interval
+                 ORDER BY next_fire_at ASC, id ASC
                  LIMIT $1
                 """,
                 limit,
+                max_late,
             )
         return [self._row_to_sub(r) for r in rows]
 
-    async def mark_fired(self, subscription_id: int, *, next_fire_at: datetime | None) -> None:
-        """Increment fired_count; set next_fire_at (or NULL if last)."""
+    async def expire_late(self, *, max_late: timedelta) -> int:
+        """Retire every reminder that is more than ``max_late`` past its time.
+
+        One UPDATE: ``next_fire_at`` becomes NULL (never due again by itself, like
+        a sent row) and the old time is kept in the payload under MISSED_KEY, as
+        ISO text in UTC. ``fired_count`` does not change: nothing was sent. An
+        opted-out row is not touched. Returns the number of rows retired.
+        """
         async with self._pool.acquire() as conn:
-            await conn.execute(
+            rows = await conn.fetch(
                 """
                 UPDATE email_subscriptions
-                   SET fired_count  = fired_count + 1,
-                       next_fire_at = $1
-                 WHERE id = $2
+                   SET payload = COALESCE(payload, '{}'::jsonb) || jsonb_build_object(
+                           $1::text,
+                           to_char(next_fire_at AT TIME ZONE 'UTC',
+                                   'YYYY-MM-DD"T"HH24:MI:SS.US"+00:00"')),
+                       next_fire_at = NULL
+                 WHERE unsubscribed = FALSE
+                   AND next_fire_at IS NOT NULL
+                   AND next_fire_at <= NOW() - $2::interval
+                RETURNING id
                 """,
-                next_fire_at,
-                subscription_id,
+                MISSED_KEY,
+                max_late,
             )
+        return len(rows)
 
     async def claim_fire(self, subscription_id: int, *, expected_next_fire_at: datetime) -> bool:
         """Take the right to send this row once: True only when it is still due

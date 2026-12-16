@@ -1,8 +1,10 @@
-"""Scheduling helpers + cron runner for funnel drip emails.
+"""Scheduling helpers + due-row runner for funnel drip emails.
 
 Two pieces:
     subscribe_*       called from routers when a user opts in.
-    fire_due          called from cron (*/10 min Air) to send due rows.
+    fire_due          sends the due rows. It is called by the internal route
+                      POST /api/funnel_email/fire-due; no scheduled job calls that
+                      route today, so a reminder goes out only when someone runs it.
 """
 
 from __future__ import annotations
@@ -32,6 +34,11 @@ from backend.services.notifications.funnel_email.templates import (
 logger = logging.getLogger(__name__)
 
 _PUBLIC_HOST = os.getenv("PUBLIC_HOST", "https://balizero.com").rstrip("/")
+
+# A reminder is mailed only while its text is still true: every reminder is due at
+# 01:00 UTC = 09:00 WITA of one day, so the window runs from 09:00 WITA to the end
+# of that WITA day (15 hours), after which "expires tomorrow" is no longer right.
+MAX_LATE = timedelta(hours=15)
 
 
 # ----------------------------------------------------------------------
@@ -195,19 +202,23 @@ async def subscribe_visa_match_prearrival(
 
 
 async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
-    """Send all due rows, returning counts for observability.
+    """Send the rows that are due and not too late, returning counts.
 
-    Claims each row before sending it (at most once): a row that another run
-    has claimed, or whose owner opted out since the read, is not sent. The
-    claim marks the row fired, so a send that fails is not retried
-    (internal_email swallows its own failures). If a template fails to
-    render, we log and skip that row — no DB write happens so the cron will
-    pick it up again next tick.
+    First every row more than MAX_LATE past its time is retired (``missed``: it
+    is never mailed, its text would be false). Then the due ones are read; each
+    is rendered, claimed and sent. The claim marks the row fired before the send
+    (at most once): a row that another run has claimed, or whose owner opted out
+    since the read, is not sent, and a send that fails is counted in ``failed``
+    and not retried. If a template fails to render, we log and skip that row, no
+    DB write happens, so a run on the same day picks it up again; after that day
+    it is missed.
     """
     repo = EmailSubscriptionRepository(pool)
-    due = await repo.fetch_due(limit=limit)
+    missed = await repo.expire_late(max_late=MAX_LATE)
+    due = await repo.fetch_due(limit=limit, max_late=MAX_LATE)
 
     sent = 0
+    failed = 0
     skipped_render = 0
     for sub in due:
         try:
@@ -224,15 +235,29 @@ async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
         if not await repo.claim_fire(sub.id, expected_next_fire_at=sub.next_fire_at):
             continue  # another run took it, or the owner opted out since the read
 
-        await send_internal_email(
+        # No idempotency key on purpose: a keyed mail has one provider and no fallback, and
+        # for a visa deadline a second copy does less harm than no mail.
+        delivered = await send_internal_email(
             to=sub.email,
             subject=rendered.subject,
             body=rendered.html,
             log_context=f"funnel={sub.app} trigger={sub.trigger_type} sub_id={sub.id}",
         )
-        sent += 1
+        if delivered:
+            sent += 1
+        else:
+            failed += 1
+            logger.warning(
+                "funnel_email: send failed sub_id=%s trigger=%s", sub.id, sub.trigger_type
+            )
 
-    return {"due": len(due), "sent": sent, "skipped_render": skipped_render}
+    return {
+        "due": len(due),
+        "sent": sent,
+        "skipped_render": skipped_render,
+        "failed": failed,
+        "missed": missed,
+    }
 
 
 def _render(sub: EmailSubscription) -> Any:
