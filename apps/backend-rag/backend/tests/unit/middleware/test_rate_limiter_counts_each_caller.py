@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from starlette.requests import Request
+from starlette.responses import Response
 
 from backend.app.setup.cors_config import get_allowed_origins
 from backend.middleware import rate_limiter as rl
@@ -215,6 +216,28 @@ def test_that_threshold_never_applies_to_a_longer_path(
 ) -> None:
     longer = "/api/crm/clients/upsert-by-phone" + suffix
     assert middleware._get_rate_limit(longer) == (100, 60)  # the CRM clients threshold
+
+
+def test_the_clock_email_form_has_a_threshold_of_its_own(middleware: RateLimitMiddleware) -> None:
+    assert middleware._get_rate_limit("/api/visa/clock/email") == (10, 60)
+    # the calculator itself, on the same prefix, keeps the general one
+    assert middleware._get_rate_limit("/api/visa/clock") == (120, 60)
+    assert middleware._get_rate_limit("/api/visa/clock/some-result") == (120, 60)
+
+
+@pytest.mark.asyncio
+async def test_the_eleventh_clock_email_of_a_minute_is_refused_before_the_route(
+    middleware: RateLimitMiddleware, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rl, "rate_limiter", _memory_limiter())
+    reached = AsyncMock(side_effect=lambda _request: Response(status_code=200))
+    form = "/api/visa/clock/email"
+    statuses = [
+        (await middleware.dispatch(_request(form, method="POST"), reached)).status_code
+        for _ in range(11)
+    ]
+    assert statuses == [200] * 10 + [429]
+    assert reached.await_count == 10
 
 
 #: What every family of the table selected before this change, generated from that code:
