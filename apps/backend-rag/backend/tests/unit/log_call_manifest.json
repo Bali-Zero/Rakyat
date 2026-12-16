@@ -335,17 +335,6 @@
   },
   {
    "file": "app/routers/crm_practices.py",
-   "function": "_parse_month_param",
-   "target": "logger.debug",
-   "message": "'crm_practices.month_param_invalid'",
-   "args": [],
-   "fields": {
-    "extra.'error_type'": "type(exc).__name__"
-   },
-   "exc_info": null
-  },
-  {
-   "file": "app/routers/crm_practices.py",
    "function": "add_document_from_card",
    "target": "logger.info",
    "message": "'Card document %s added on practice %s'",
