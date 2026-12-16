@@ -121,6 +121,11 @@ class PortalNotificationService:
         practice_id: int | None = None,
     ) -> int | None:
         """Notify client that a new document was added by the team."""
+        if practice_id is not None and await self._practice_is_hidden(practice_id):
+            logger.info(
+                "Document notice skipped for practice %s: hidden from the client", practice_id
+            )
+            return None
         doc_display = document_type.replace("_", " ").title()
         return await self._insert_message(
             client_id=client_id,
@@ -129,6 +134,26 @@ class PortalNotificationService:
             content=f"A new {doc_display} document has been added to your profile.",
             sent_by=sent_by,
         )
+
+    async def _practice_is_hidden(self, practice_id: int) -> bool:
+        """True when the practice is hidden from the client (client_visible = false).
+
+        Only false hides; NULL, true and an unknown practice id count as visible. A failed
+        lookup answers True: no message goes out, and the caller's upload is not broken.
+        """
+        try:
+            async with self.pool.acquire() as conn:
+                visible = await conn.fetchval(
+                    "SELECT client_visible FROM practices WHERE id = $1", practice_id
+                )
+        except Exception as e:
+            logger.error(
+                "Could not read the visibility of practice %s; no portal message sent: %s",
+                practice_id,
+                e,
+            )
+            return True
+        return visible is False
 
     async def notify_practice_status_changed(
         self,

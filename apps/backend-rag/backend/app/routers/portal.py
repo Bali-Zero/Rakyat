@@ -1210,6 +1210,7 @@ REQUIRED_DOCUMENTS_SQL = """
         LIMIT 1
     ) cm ON TRUE
     WHERE p.client_id = $1 AND p.status != 'cancelled'
+      AND p.client_visible IS NOT FALSE
     ORDER BY (cr.requested_at IS NOT NULL AND prd.status IN ('pending', 'rejected')) DESC,
              prd.is_required DESC, prd.created_at DESC
 """
@@ -1256,7 +1257,7 @@ async def _slots_on_file(conn: asyncpg.Connection, in_a_case: list[int]) -> dict
     for practice_id in in_a_case:
         try:
             found = await reuse_proposals_for_practice(
-                conn, practice_id, None, include_intake=False
+                conn, practice_id, None, include_intake=False, client_view=True
             )
         except Exception as e:
             logger.warning("Portal documents: reuse proposals not read: %s", type(e).__name__)
@@ -1276,7 +1277,7 @@ async def _slots_waiting(
     waiting: dict[int, dict[str, Any]] = {}
     for practice_id in in_a_case:
         try:
-            found = await waits_for_practice(conn, practice_id, None)
+            found = await waits_for_practice(conn, practice_id, None, client_view=True)
         except Exception as e:
             logger.warning("Portal documents: waiting practices not read: %s", type(e).__name__)
             continue

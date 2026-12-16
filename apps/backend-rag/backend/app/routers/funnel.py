@@ -19,10 +19,16 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.app.deps.auth import get_current_user
 from backend.app.deps.database import get_database_pool
+from backend.app.routers.analytics import (
+    BoundedBodyRoute,
+    is_storable_json,
+    scrub_pii,
+    storable_text,
+)
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.lead_capture.attribution import claim_session
 
@@ -30,6 +36,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/funnel", tags=["funnel"])
 
 _MAX_FUNNEL_JSON_BYTES = 8 * 1024
+_FUNNEL_TOO_LARGE = "Funnel payload exceeds 8 KB limit"
 
 
 async def require_convert_caller(request: Request) -> dict[str, Any]:
@@ -90,6 +97,15 @@ class TouchRequest(BaseModel):
     step_state: dict[str, Any] = Field(default_factory=dict)
     lead_profile: dict[str, Any] = Field(default_factory=dict)
 
+    _text_must_be_storable = field_validator("session_id")(storable_text)
+
+    @field_validator("step_state", "lead_profile")
+    @classmethod
+    def _state_must_be_storable(cls, v: dict[str, Any]) -> dict[str, Any]:
+        if not is_storable_json(v):
+            raise ValueError("step_state/lead_profile must be JSON PostgreSQL can store")
+        return v
+
 
 def _ip_hash(request: Request) -> str:
     xff = request.headers.get("x-forwarded-for") or ""
@@ -98,7 +114,6 @@ def _ip_hash(request: Request) -> str:
     return hashlib.sha256(ip.encode()).hexdigest()[:64] if ip else ""
 
 
-@router.post("/session/touch")
 async def touch_session(
     req: TouchRequest,
     request: Request,
@@ -109,8 +124,15 @@ async def touch_session(
     # pre-serialized string dumped AGAIN and land as a jsonb string
     # scalar (funnel_sessions had 6674/3508 polluted rows, live-probe
     # 2026-07-16). Typing the param as text makes the server parse it.
-    state = {**req.step_state, "first_funnel": req.funnel.value}
-    first = state.pop("first_touch", None)
+    # Scrub PII from every client-supplied value (MYTHOS §6, parity with the twin
+    # event route) — except the first_touch tags, which the allow-list below
+    # validates; a campaign label like "2026-12-16-launch" matches the phone
+    # pattern and must survive verbatim. A client-supplied first_funnel is
+    # overwritten by the server's value a few lines below.
+    raw_first = req.step_state.get("first_touch")
+    rest = {k: v for k, v in req.step_state.items() if k != "first_touch"}
+    state = {**scrub_pii(rest), "first_funnel": req.funnel.value}
+    first = raw_first
     if isinstance(first, dict):
         tags = {
             key: value
@@ -123,14 +145,14 @@ async def touch_session(
         if tags:
             state["first_touch"] = tags
     step_state_json = json.dumps(state)
-    lead_profile_json = json.dumps(req.lead_profile)
+    lead_profile_json = json.dumps(scrub_pii(req.lead_profile))
     if (
         len(step_state_json.encode("utf-8")) > _MAX_FUNNEL_JSON_BYTES
         or len(lead_profile_json.encode("utf-8")) > _MAX_FUNNEL_JSON_BYTES
     ):
         raise HTTPException(
             status_code=413,
-            detail="Funnel payload exceeds 8 KB limit",
+            detail=_FUNNEL_TOO_LARGE,
         )
 
     async with pool.acquire() as conn:
@@ -152,6 +174,21 @@ async def touch_session(
             _ip_hash(request),
         )
     return {"ok": True}
+
+
+class _TouchRoute(BoundedBodyRoute):
+    """Refuse, before it is parsed, a body that could not pass the 8 KB limit of its two objects."""
+
+    max_body_bytes = 2 * _MAX_FUNNEL_JSON_BYTES + 1024
+    too_large_detail = _FUNNEL_TOO_LARGE
+
+
+router.add_api_route(
+    "/session/touch",
+    touch_session,
+    methods=["POST"],
+    route_class_override=_TouchRoute,
+)
 
 
 class ConvertRequest(BaseModel):
