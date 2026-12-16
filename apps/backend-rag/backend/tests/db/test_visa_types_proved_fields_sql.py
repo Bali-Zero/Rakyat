@@ -88,10 +88,10 @@ LIST_LENGTHS = {
     "E31E": 9,
     "E31H": 8,
     "E32A": 22,
-    "E32B": 31,
+    "E32B": 30,
     "E32C": 13,
     "E32D": 17,
-    "E35": 8,
+    "E35": 7,
 }
 
 
@@ -304,16 +304,16 @@ REVIEWED = {
     ("C7C", "requirements"): 194637578332058,
     ("E29", "requirements"): 190242086344064,
     ("E31B", "requirements"): 10658998386993,
-    ("E31C", "requirements"): 162234577849148,
+    ("E31C", "requirements"): 51800435366724,
     ("E31D", "requirements"): 156671911588405,
-    ("E31E", "requirements"): 164758020801594,
-    ("E31H", "requirements"): 242173464491404,
-    ("E32A", "requirements"): 142526387518488,
-    ("E32B", "requirements"): 83303613472231,
+    ("E31E", "requirements"): 180963104142555,
+    ("E31H", "requirements"): 254164369487513,
+    ("E32A", "requirements"): 115553098364592,
+    ("E32B", "requirements"): 13449388461313,
     ("E32C", "requirements"): 263979882294666,
-    ("E32D", "requirements"): 281413926721334,
+    ("E32D", "requirements"): 221731381376474,
     ("E35", "name"): 157198544409053,
-    ("E35", "requirements"): 137038095234977,
+    ("E35", "requirements"): 141579950302172,
 }
 
 
@@ -332,6 +332,81 @@ def test_every_new_value_is_the_reviewed_one():
         != "benefits"  # pinned word for word by test_benefits_lose_path_to_kitap_and_nothing_else
     }
     assert found == REVIEWED
+
+
+# Fingerprints of the OLD values, taken from the rows production served on 2026-12-16 (GET /api/knowledge/visa) and not from
+# this migration: a guard that does not hold the served value would skip its row in silence.
+SERVED_BEFORE = {
+    ("C11", "allowed_activities"): 99838900181919,
+    ("C11", "restrictions"): 190587540527160,
+    ("C22A", "allowed_activities"): 171451836579970,
+    ("C7", "restrictions"): 228010184191828,
+    ("C7C", "requirements"): 122950191078615,
+    ("E26", "benefits"): 54061199663039,
+    ("E29", "benefits"): 54061199663039,
+    ("E29", "requirements"): 207146743225410,
+    ("E30", "benefits"): 54061199663039,
+    ("E30A", "benefits"): 54061199663039,
+    ("E30B", "benefits"): 54061199663039,
+    ("E30E", "benefits"): 54061199663039,
+    ("E30F", "benefits"): 54061199663039,
+    ("E31B", "requirements"): 207146743225410,
+    ("E31C", "requirements"): 207146743225410,
+    ("E31D", "requirements"): 207146743225410,
+    ("E31E", "requirements"): 207146743225410,
+    ("E31H", "requirements"): 207146743225410,
+    ("E32A", "requirements"): 207146743225410,
+    ("E32B", "requirements"): 207146743225410,
+    ("E32C", "requirements"): 207146743225410,
+    ("E32D", "requirements"): 207146743225410,
+    ("E33G", "benefits"): 54061199663039,
+    ("E34", "benefits"): 54061199663039,
+    ("E35", "benefits"): 54061199663039,
+    ("E35", "name"): 6859798919024,
+    ("E35", "requirements"): 207146743225410,
+    ("E35A", "benefits"): 54061199663039,
+}
+
+
+def test_every_old_value_is_the_one_production_served():
+    for section, part in ((FORWARD, "guard"), (ROLLBACK, "set")):
+        found = {
+            (code, col): _digest(section[code][part][col])
+            for code, entry in FORWARD.items()
+            for col in _data(entry)
+        }
+        assert found == SERVED_BEFORE, part
+
+
+# (row, words of the regulation that must be there, words of the page that must not)
+LAW_OVER_PAGE = [
+    # Permenkumham 11/2024 art. 50(1)(b): the parent joins the child, so the guarantee is the child's
+    ("E31H", "bukti Jaminan Keimigrasian anaknya", "komitmen orang tua"),
+    ("E31H", "Akta kelahiran anak yang", "Akta kelahiran yang"),  # art. 50(2)(a)
+    # Permenkumham 11/2024 art. 65(1)(b), (2) and art. 1 no. 19: the guarantee is in place of a sponsor
+    ("E35", "Surat rekomendasi dari Badan Imigrasi", "Penjamin"),
+    # Permenkumham 22/2023 art. 45(2)(b)(1)
+    ("E31C", "penerjemah tersumpah kecuali bahasa Inggris", "tersumpah*"),
+    ("E31E", "buku nikah orang tua yang", "buku nikah yang"),  # art. 47(2)(b)
+    # art. 54(2), 53(2) and 55(2), 52(2): the 90 days run from the permit
+    ("E32A", "sejak tanggal diberikannya Izin Tinggal Terbatas", "tanggal masuk"),
+    ("E32B", "sejak tanggal diberikannya Izin Tinggal Terbatas", "tanggal masuk"),
+    ("E32D", "sejak tanggal diberikannya Izin Tinggal Terbatas", "tanggal masuk"),
+    ("E32B", "akta kelahiran;", "akta kelahiran; dan"),  # art. 53(3), 55(3): alternatives
+]
+
+
+@pytest.mark.parametrize(("code", "law", "page"), LAW_OVER_PAGE)
+def test_where_page_and_regulation_disagree_the_words_are_those_of_the_regulation(code, law, page):
+    text = "\n".join(FORWARD[code]["set"]["requirements"])
+    assert law in text and page not in text
+
+
+def test_an_asterisk_has_its_note_in_the_same_list():
+    for code in LIST_LENGTHS:
+        text = "\n".join(FORWARD[code]["set"]["requirements"])
+        if "*" in text:
+            assert "tidak diperlukan jika dokumen" in text, code
 
 
 def test_the_former_citizen_rows_follow_the_law_where_the_page_contradicts_itself():
