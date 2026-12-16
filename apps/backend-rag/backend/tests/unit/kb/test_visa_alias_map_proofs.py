@@ -13,6 +13,7 @@ are checked here, none of them a global substring search:
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -115,6 +116,7 @@ COLLOQUIAL = {
         "E25B",
         "direksi KITAS",
     ): "Melakukan pekerjaan sebagai direktur",  # direksi: the directors, in the same job
+    ("E33F", "visa pensiun"): "Standard 55+ retirement",
 }
 
 
@@ -160,15 +162,15 @@ OLD_MAP_AS_RAN = {
 
 # Every old name that is not on its code any more, with the reason (A true and kept, B on both, C removed):
 REMOVED = {
-    ("B1", "B211A"): "B211A is the old single entry visit visa, not B1",
+    ("B1", "B211A"): "B211A is a retired code (Permenkumham 22/2023), not another name of B1",
     ("B1", "B211"): "as B211A",
     ("B1", "visit visa"): "too general for one card",
     ("B1", "visa kunjungan"): "too general for one card",
     ("B1", "wisata"): "too general for one card",
     ("C6", "social budaya"): "mixes in C7",
-    ("C6", "B211A social"): "B211A is not C6",
-    ("C7", "B211A budaya"): "B211A is not C7",
-    ("C2", "B211 business"): "B211 is not C2",
+    ("C6", "B211A social"): "B211A is retired: the former code of C6, not another name of it",
+    ("C7", "B211A budaya"): "B211A is retired, not another name of C7",
+    ("C2", "B211 business"): "the B211 codes are retired, not another name of C2",
     ("C1", "VOA"): "that is B1",
     ("C1", "visa on arrival"): "that is B1",
     ("E23", "work permit"): "the work permit is the employer's RPTKA, not the KITAS",
@@ -202,6 +204,25 @@ def test_a_removed_name_is_gone_from_its_code_and_from_its_footer(code, name):
 def test_e25b_has_the_director_names_of_the_old_map_and_e33f_no_age():
     assert set(OLD_MAP_AS_RAN["E25B"]) <= set(VM.VISA_ALIAS_MAP["E25B"])
     assert "retirement visa 55+" not in VM.VISA_ALIAS_MAP["E33F"]
+
+
+PACK = "apps/backend-rag/backend/services/visa_engine/contracts/packs/rulepack-prod-038.source.json"
+
+
+def test_the_reason_why_b211a_goes_is_the_one_our_sources_give():
+    # Guilty sentence: "no source gives it to this code". The signed pack does, as a FORMER code.
+    pack = json.loads((ROOT / PACK).read_text(encoding="utf-8"))
+    former = {
+        p["product_code"]: set(p["legacy_codes"])
+        for p in pack["products"]
+        if any(c.startswith("B211") for c in p["legacy_codes"])
+    }
+    assert former == {"C1": {"B211A"}, "C2": {"B211A", "B211B"}, "C6": {"B211A"}, "E28A": {"B211"}}
+    rule = (ROOT / "apps/backend-rag/backend/app/routers/visa_oracle.py").read_text(
+        encoding="utf-8"
+    )
+    assert "B211A is an OBSOLETE visa code" in rule and "DO NOT treat it as a valid alias" in rule
+    assert all("retired" in why for (_, name), why in REMOVED.items() if name.startswith("B211A"))
 
 
 # every name of the codes whose footer changed, pinned literally: a name added, dropped or reordered is a decision
@@ -243,7 +264,7 @@ PINNED = {
         "retirement KITAS",
         "visa lansia",
     ],
-    "E33F": ["visa lansia"],
+    "E33F": ["retirement visa", "visa pensiun", "retirement KITAS", "visa lansia"],
 }
 
 

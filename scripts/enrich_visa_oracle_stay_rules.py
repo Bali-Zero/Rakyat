@@ -854,6 +854,24 @@ def _block_end(text: str, start: int, markers: tuple[str, ...] = BLOCK_ENDS) -> 
     return min(ends) if ends else None
 
 
+def _text_follows_the_footer(inner: str) -> bool:
+    """``inner`` runs from the alias footer to the natural end of the block: is there more than footers in it?"""
+    return any(ln.strip() and not ln.startswith(ALIAS_FOOTER_LABEL) for ln in inner.split("\n"))
+
+
+def _footers_if_the_rest_is_ours(inner: str, ours: str, block: str) -> list[str]:
+    """The footer lines of ``inner``, or a refusal when another line of it is not one that ``ours`` holds."""
+    lines = inner.split("\n")
+    footers = [ln for ln in lines if ln.startswith(ALIAS_FOOTER_LABEL)]
+    mine = set(ours.splitlines())
+    if any(ln.strip() and ln not in footers and ln not in mine for ln in lines):
+        raise ValueError(
+            f"the {block} holds an alias footer followed by a line this script did not write; "
+            "refused, nothing guessed"
+        )
+    return footers
+
+
 def _procedural_notes_with_a_footer_inside(text: str, idx: int, cut: int, natural: int) -> str:
     """Rebuild the notes block when an alias footer stands in the MIDDLE of it (notes text follows the footer).
 
@@ -862,15 +880,7 @@ def _procedural_notes_with_a_footer_inside(text: str, idx: int, cut: int, natura
     that follows the footer must be notes lines this script writes: anything else cannot be told from an old copy
     of ours and is refused, not guessed.
     """
-    inner = text[cut:natural].strip("\n").split("\n")
-    footers = [ln for ln in inner if ln.startswith(ALIAS_FOOTER_LABEL)]
-    ours = set(PROCEDURAL_NOTES_BLOCK.splitlines())
-    stranger = next((ln for ln in inner if ln.strip() and ln not in footers and ln not in ours), None)
-    if stranger is not None:
-        raise ValueError(
-            "the procedural notes block holds an alias footer followed by a line this script did not write; "
-            "refused, nothing guessed"
-        )
+    footers = _footers_if_the_rest_is_ours(text[cut:natural], PROCEDURAL_NOTES_BLOCK, "procedural notes block")
     rest = text[natural:]
     return text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + "\n" + "\n".join(footers) + ("\n" if rest else "") + rest
 
@@ -895,8 +905,15 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
         before = text.split(found_heading, 1)[0].rstrip()
         rest = text.split(found_heading, 1)[1]
         # the block ends at the earliest "\n## " heading or "\n---" footer (as the procedural block does)
+        # or at the alias footer, which stays where it is
         end = _block_end(rest, 1)
         after = rest[end:] if end is not None else ""
+        natural = _block_end(rest, 1, BLOCK_ENDS[:2])
+        natural = len(rest) if natural is None else natural
+        inner = rest[end:natural] if end is not None else ""
+        if _text_follows_the_footer(inner):  # the footer stands INSIDE the block: one block, then the footer
+            footers = _footers_if_the_rest_is_ours(inner, stay_block, "stay block")
+            after = "\n" + "\n".join(footers) + ("\n" if rest[natural:] else "") + rest[natural:]
         text = f"{before}\n\n{stay_block}{after}"
     else:
         # insert before Base Legale or ---
@@ -929,8 +946,7 @@ def build_full_enriched_text(original_text: str, rule: StayRule) -> str:
         cut = len(text) if cut is None else cut
         natural = _block_end(text, idx + 1, BLOCK_ENDS[:2])  # where the notes end, an alias footer or not
         natural = len(text) if natural is None else natural
-        tail = [ln for ln in text[cut:natural].split("\n") if ln.strip() and not ln.startswith(ALIAS_FOOTER_LABEL)]
-        if tail:  # notes text follows a footer that stands inside the notes
+        if _text_follows_the_footer(text[cut:natural]):  # the footer stands inside the notes
             text = _procedural_notes_with_a_footer_inside(text, idx, cut, natural)
         else:
             text = text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + text[cut:]

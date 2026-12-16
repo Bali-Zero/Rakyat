@@ -156,6 +156,23 @@ def test_the_validator_refuses_an_invented_line_before_inside_or_after_the_foote
 
 
 @pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("after", ["", "\n\n## Later heading\n\nkept line\n", "\n\n---\n\nfoot\n"])
+def test_the_validator_refuses_a_line_after_the_footer_even_when_it_starts_with_a_label_of_ours(
+    tools, stay_fixer, code, after
+):
+    """Nothing rewrites a line that stands after the footer: accepted, it would stay on the card as it is."""
+    enrich, vm = tools
+    rule = enrich.RULES[code]
+    block = enrich.build_stay_section(rule)
+    ours = next(ln for ln in block.splitlines() if ln.startswith("- **"))
+    for line in ("- **KITAP conversion**: guaranteed after 1 year", ours):
+        text = f"# {code}\n\nBody.\n{block}\n\n{OLD_FOOTERS[code]}\n\n{line}{after}"
+        assert stay_fixer.foreign_block_lines(enrich, text, rule) == [line]
+    clean = f"# {code}\n\nBody.\n{block}\n\n{OLD_FOOTERS[code]}{after}"
+    assert stay_fixer.foreign_block_lines(enrich, clean, rule) == []
+
+
+@pytest.mark.parametrize("code", CODES)
 def test_only_a_line_that_starts_with_the_footer_label_is_accepted_as_the_footer(
     tools, stay_fixer, code
 ):
@@ -172,6 +189,71 @@ def test_only_a_line_that_starts_with_the_footer_label_is_accepted_as_the_footer
     ):
         got = stay_fixer.foreign_block_lines(enrich, text + "\n\n" + line, rule)
         assert (got == []) is accepted, line
+
+
+# ---- a footer in the MIDDLE of the stay block ----------------------------------------------------------------------
+
+
+def _stay_split(enrich, code):
+    lines = enrich.build_stay_section(enrich.RULES[code]).strip("\n").split("\n")
+    return "\n".join(lines[:3]), "\n".join(lines[3:])
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("footers", [1, 2])
+@pytest.mark.parametrize("after", ["", "\n\n## Later heading\n\nkept line\n", "\n\n---\n\nfoot\n"])
+def test_a_footer_in_the_middle_of_the_stay_block_leaves_one_block_and_every_footer_once(
+    tools, code, footers, after
+):
+    enrich, vm = tools
+    rule = enrich.RULES[code]
+    first, second = _stay_split(enrich, code)
+    lines = [OLD_FOOTERS[code], LABEL + "second line"][:footers]
+    old = (
+        f"# {code}\n\nBody of the card.\n\n{first}\n\n" + "\n".join(lines) + f"\n\n{second}{after}"
+    )
+    once = enrich.replace_stay_block(old, rule)
+    assert _footers(once) == lines
+    for line in enrich.build_stay_section(rule).splitlines():
+        if line.strip():
+            assert once.splitlines().count(line) == enrich.build_stay_section(
+                rule
+            ).splitlines().count(line)
+    assert once.startswith(f"# {code}\n\nBody of the card.\n") and once.endswith(after)
+    assert enrich.replace_stay_block(once, rule) == once, "a second pass changed the text"
+
+
+@pytest.mark.parametrize("code", CODES)
+@pytest.mark.parametrize("line", ["a line somebody wrote", "- **Max total stay**: an old value"])
+def test_a_footer_in_the_stay_block_followed_by_a_line_that_is_not_ours_is_refused(
+    tools, stay_fixer, code, line
+):
+    """An old value after the footer is not ours either: kept, the card would say two values for one thing."""
+    enrich, vm = tools
+    rule = enrich.RULES[code]
+    first, _ = _stay_split(enrich, code)
+    old = f"# {code}\n\nBody.\n\n{first}\n\n{OLD_FOOTERS[code]}\n\n{line}\n"
+    with pytest.raises(ValueError, match="the stay block holds an alias footer .* refused"):
+        enrich.replace_stay_block(old, rule)
+    assert stay_fixer.foreign_block_lines(enrich, old, rule) == [line]
+
+
+def test_the_stay_points_tool_refuses_such_a_card_by_name_and_writes_nothing(tools, stay_fixer):
+    """Through plan_changes: the refusal of the tool itself, not an exception of the rebuild."""
+    enrich, vm = tools
+    code = "D12"
+    assert code in stay_fixer.CODES
+    first, _ = _stay_split(enrich, code)
+    card = f"# D12\n\nBody.\n\n{first}\n\n{OLD_FOOTERS[code]}\n\n- **Max total stay**: 60 days\n"
+    point = {"id": "p1", "payload": {"text": card, "metadata": {"code": code}}}
+    found = dict.fromkeys(stay_fixer.CODES, point)
+    mp = pytest.MonkeyPatch()
+    mp.setattr(stay_fixer, "CODES", (code,))
+    try:
+        with pytest.raises(stay_fixer.RefusedError, match="D12.*did not write.*60 days"):
+            stay_fixer.plan_changes(enrich, found)
+    finally:
+        mp.undo()
 
 
 # ---- a footer in the MIDDLE of the procedural notes ----------------------------------------------------------------
@@ -200,6 +282,14 @@ def test_a_footer_in_the_middle_of_the_notes_leaves_no_orphan_and_keeps_every_ot
     assert (
         enrich.build_full_enriched_text(once, enrich.RULES[code]) == once
     )  # a second pass changes nothing
+
+
+def test_two_footers_in_the_middle_of_the_notes_are_both_kept(tools):
+    enrich, vm = tools
+    first, second = _notes_split(enrich)
+    lines = [OLD_FOOTERS["E33"], LABEL + "second line"]
+    old = f"# E33\n\nBody.\n\n{first}\n\n" + "\n".join(lines) + f"\n\n{second}"
+    assert _footers(enrich.build_full_enriched_text(old, enrich.RULES["E33"])) == lines
 
 
 def test_a_footer_in_the_middle_of_the_notes_followed_by_a_line_that_is_not_ours_is_refused(tools):

@@ -107,16 +107,21 @@ def test_the_names_on_more_than_one_code_are_exactly_the_deliberate_doubles(vm):
     for code, names in vm.VISA_ALIAS_MAP.items():
         for n in names:
             seen.setdefault(n.lower(), []).append(code)
-    assert {n: tuple(c) for n, c in seen.items() if len(c) > 1} == vm.DOUBLES
-    for name in (
-        "second home visa",
-        "visa rumah kedua",
-    ):  # the family's name stays on the base card alone (D)
-        assert seen[name] == ["E33"]
+    assert {n: tuple(c) for n, c in seen.items() if len(c) > 1} == {
+        n.lower(): c for n, c in vm.DOUBLES.items()
+    }
+    for base, generic in {
+        "E33": ("second home visa", "visa rumah kedua"),
+        "E28A": ("investor visa", "investor kitas", "kitas investor"),
+    }.items():  # the generic name of a family stays on its base card alone (the exception of rule B)
+        assert [seen[name] for name in generic] == [[base]] * len(generic)
     assert vm.DOUBLES == {
         "tourist visa": ("B1", "C1"),
         "tourism visa": ("B1", "C1"),
         "visa wisata": ("B1", "C1"),
+        "retirement visa": ("E33E", "E33F"),
+        "visa pensiun": ("E33E", "E33F"),
+        "retirement KITAS": ("E33E", "E33F"),
         "visa lansia": ("E33E", "E33F"),
     }
 
@@ -133,16 +138,38 @@ def test_no_name_carries_the_minimum_age_our_own_law_card_calls_a_conflict(vm):
 def test_the_alias_script_takes_the_map_from_the_module_and_writes_no_map_of_its_own():
     source = ADD_PATH.read_text(encoding="utf-8")
     assert "from visa_alias_map import" in source
-    assert "VISA_ALIAS_MAP: dict" not in source and "B211" not in source
+    assert "B211" not in source
+    tree = ast.parse(source)
+    written = {
+        t.id
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.Assign, ast.AnnAssign))
+        for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+        if isinstance(t, ast.Name)
+    }
+    assert not written & {"VISA_ALIAS_MAP", "ALIAS_SUFFIX_PREFIX", "FOOTER_LABEL"}
+    keys = {
+        k.value
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Dict)
+        for k in n.keys
+        if isinstance(k, ast.Constant)
+    }
+    assert not keys & {"B1", "C1", "E23", "E33"}  # no second map under another name
     assert '"E32A"' not in source  # the spouse names must not come back (test_stay_points_fixer)
 
 
 def _alias_script_functions() -> dict:
-    """The two helpers of add_visa_aliases.py, taken out of its source (the module opens .env at import)."""
+    """The helpers of add_visa_aliases.py, taken out of its source (the module opens .env at import)."""
     tree = ast.parse(ADD_PATH.read_text(encoding="utf-8"))
-    wanted = {"_extract_text", "_is_already_enriched"}
+    wanted = {"_extract_text", "_is_already_enriched", "_build_alias_text"}
     funcs = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in wanted]
-    ns: dict = {"Any": object, "FOOTER_LABEL": "Alternative names: "}
+    vm = _load(MAP_PATH, "_alias_map_for_the_script")
+    ns: dict = {
+        "Any": object,
+        "FOOTER_LABEL": vm.FOOTER_LABEL,
+        "ALIAS_SUFFIX_PREFIX": vm.ALIAS_SUFFIX_PREFIX,
+    }
     exec(compile(ast.Module(body=funcs, type_ignores=[]), "add_visa_aliases", "exec"), ns)  # noqa: S102
     return ns
 
@@ -151,4 +178,15 @@ def test_the_alias_script_skips_a_point_that_has_a_footer_but_no_aliases_field()
     ns = _alias_script_functions()
     assert ns["_is_already_enriched"]({"text": "x\n\nAlternative names: a, b\n\n## More\n"})
     assert ns["_is_already_enriched"]({"text": "x", "aliases": "a"})
+    assert ns["_is_already_enriched"]({"content": "x\n\nAlternative names: a, b"})
     assert not ns["_is_already_enriched"]({"text": "x\n\nplain"})
+
+
+def test_what_the_alias_script_appends_is_the_one_line_of_the_map(vm):
+    assert vm.FOOTER_LABEL == "Alternative names: "
+    assert vm.footer_line(["a", "b"]) == "Alternative names: a, b"
+    ns = _alias_script_functions()
+    for code, names in vm.VISA_ALIAS_MAP.items():
+        text = ns["_build_alias_text"](f"# {code}", names)
+        assert text == f"# {code}\n\n" + vm.footer_line(names), code
+        assert ns["_is_already_enriched"]({"text": text}), "a second run would add a second line"

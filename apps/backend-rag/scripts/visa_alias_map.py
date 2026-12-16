@@ -8,12 +8,17 @@ The footer exists so that a client's own words find the right card. The defect i
   A. a name stays when it is TRUE for the code: its official name, its purpose or conditions in a source, or the
      words our own routes already send to that code (triggers in kg_enhanced_retrieval.py);
   B. a name true for more than one code of the map is on each of them. The deliberate doubles are DOUBLES below:
-     the tourist names (B1, C1) and "visa lansia" (the official pages of E33E and E33F are both Visa Rumah Kedua
-     Lansia). "second home visa" and "visa rumah kedua" are the NAME of the whole family (E33, E33E, E33F, E33G) but
-     stay on E33 alone: decision D, the siblings have other conditions, so the generic name pulls to the base card;
-  C. a name goes when it is FALSE for the code (VOA on C1, B211A anywhere, "work permit" on E23), when it names a
-     condition our sources leave in conflict ("retirement visa 55+": the minimum age 55 or 60), or when it would
-     pull a generic question to one narrow product ("multiple entry visa" on D12);
+     the tourist names (B1, C1), and on E33E and E33F "visa lansia" (both official pages are titled Visa Rumah Kedua
+     Lansia) and the retirement names (both are retirement stays in the catalogue). EXCEPTION, the generic name of a
+     family stays on its base card alone, because the siblings have other conditions and it would pull a general
+     question to them: "second home visa" and "visa rumah kedua" on E33 (not E33E, E33F, E33G), "investor visa",
+     "investor KITAS" and "KITAS investor" on E28A, where our own route sends them (not E28B, setting up a company);
+  C. a name goes when it is FALSE for the code (VOA on C1), when the code it names is RETIRED (the signed rule pack
+     records B211A as a former code of C1, C2 and C6, B211B of C2 and B211 of E28A; visa_oracle.py forbids B211A as
+     another name of a living code), when it names a condition our sources leave in conflict ("retirement visa 55+": the minimum
+     age 55 or 60), or when it would pull a general question to one narrow product ("multiple entry visa" on D12).
+     C wins over A: our route sends "work permit" to E23, but the permit to employ is the RPTKA of the employer, and
+     the card of the KITAS would answer a question about another document;
   D. a code whose footer holds no such name keeps it word for word (C18, E28A, E28B, E33, E33G);
   E. at most 8 names per code.
 
@@ -25,8 +30,8 @@ entries and looks for the words in the entry of the code.
 
 from __future__ import annotations
 
-ALIAS_SUFFIX_PREFIX = "\n\nAlternative names: "
 FOOTER_LABEL = "Alternative names: "
+ALIAS_SUFFIX_PREFIX = "\n\n" + FOOTER_LABEL  # what add_visa_aliases.py appends to a card
 
 _B = "apps/backend-rag/backend/"
 _CAT = _B + "services/visa_check/catalogue.py"
@@ -53,6 +58,9 @@ DOUBLES: dict[str, tuple[str, ...]] = {
     "tourist visa": ("B1", "C1"),
     "tourism visa": ("B1", "C1"),
     "visa wisata": ("B1", "C1"),
+    "retirement visa": ("E33E", "E33F"),
+    "visa pensiun": ("E33E", "E33F"),
+    "retirement KITAS": ("E33E", "E33F"),
     "visa lansia": ("E33E", "E33F"),
 }
 
@@ -183,6 +191,10 @@ ALIAS_SOURCES: dict[str, dict[str, tuple[str, str]]] = {
     "E33F": {
         # "retirement visa 55+" is out: our own law card of E33F records a "55-vs-60 conflict inside the law" for the
         # minimum age (336_visa_types_law_family_e33.sql, the E33F row), so no age belongs in a name.
+        # B: a retirement stay in the catalogue, as E33E is (pensiun = retirement). The quote holds an age, the name none.
+        "retirement visa": (_CAT, "Standard 55+ retirement"),
+        "visa pensiun": (_CAT, "Standard 55+ retirement"),
+        "retirement KITAS": (_CAT, "Standard 55+ retirement"),
         "visa lansia": (_M_E33, "Lansia Untuk 1 Tahun"),
     },
     "E33G": {
