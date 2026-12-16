@@ -165,9 +165,9 @@ it("keeps the grant deadline separate from permission to stay", () => {
   expect(buildLedger([], [grant], Date.parse(day)).rows[0].title).toContain(
     "use for entry before",
   );
-  expect(
-    screen.getAllByText(/Use for entry before/).length,
-  ).toBeGreaterThanOrEqual(2);
+  expect(screen.getAllByText(/Entry deadline/).length).toBeGreaterThanOrEqual(
+    2,
+  );
   expect(screen.queryByText(/Days to expiry/)).toBeNull();
   expect(screen.queryByText(/Days on this permit/)).toBeNull();
   expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
@@ -348,7 +348,7 @@ it("keeps a verified active stay current across practices and a later grant", ()
   expect(screen.getByTestId("visa-permit-name").textContent).toBe(
     "D12 · Pre-Investment",
   );
-  expect(screen.getAllByText(/Use for entry before/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Entry deadline/).length).toBeGreaterThan(0);
 });
 
 it("never counts an entry deadline as stay expiry even when the upload had a date", () => {
@@ -359,9 +359,9 @@ it("never counts an entry deadline as stay expiry even when the upload had a dat
     entry_deadline: permit.expiry_date,
   };
   show(doc);
-  expect(
-    screen.getAllByText(/Use for entry before/).length,
-  ).toBeGreaterThanOrEqual(2);
+  expect(screen.getAllByText(/Entry deadline/).length).toBeGreaterThanOrEqual(
+    2,
+  );
   expect(screen.queryByText(/Days to expiry/)).toBeNull();
   expect(screen.queryByText(/Days on this permit/)).toBeNull();
   expect(screen.queryByText("Expires")).toBeNull();
@@ -553,7 +553,7 @@ it("shows a separate current entry deadline alongside a confirmed stay", () => {
     .getAllByText("GRANT006")
     .find((node) => !card.contains(node));
   expect(row?.closest("[data-hgrid]")).toHaveTextContent("e-Visa");
-  expect(card).toHaveTextContent("Use for entry before 2027-08-15");
+  expect(card).toHaveTextContent("Entry deadline 2027-08-15");
   expect(card).not.toHaveTextContent(/FAMILY001|OLD002|OLD003/);
 });
 
@@ -881,3 +881,136 @@ it.each(["KITAP-INV", "KITAP-RET", "KITAP-DEP", "BRIDGING"])(
     expect(screen.queryByText("Days to expiry")).toBeNull();
   },
 );
+
+it.each(["pending", "review"])(
+  "keeps a recorded visit ahead of provisional dates in %s",
+  (stage) => {
+    const visit = {
+      ...permit,
+      document_type: "D12",
+      permit_date_role: "visit",
+      permit_family: "evisa",
+      expiry_date: "2027-01-10",
+    } as ClientDocument;
+    for (const created_at of ["2026-11-01", "2026-12-12"]) {
+      const upload = {
+        ...incoming("other", stage),
+        created_at,
+        expiry_date: "2028-05-05",
+      };
+      for (const docs of [
+        [visit, upload],
+        [upload, visit],
+      ]) {
+        expect(pickCurrentVisa(docs, day)).toBe(visit);
+        expect(permitFact(docs, [], Date.parse(day)).expiry).toBe(
+          visit.expiry_date,
+        );
+        const family = familyPermit(
+          { id: 5 } as FamilyMember,
+          docs.map((d) => ({ ...d, family_member_id: 5 })),
+          day,
+        );
+        expect(family.document?.id).toBe(visit.id);
+        expect(family.expiry).toBe(visit.expiry_date);
+      }
+    }
+  },
+);
+
+it.each(["D12", "C1"])(
+  "shows the %s entry deadline after a newer stay has ended",
+  (code) => {
+    const stay = {
+      ...permit,
+      permit_code: code,
+      permit_kind: "itk",
+      expiry_date: "2026-12-15",
+    } as ClientDocument;
+    const grant = {
+      ...permit,
+      id: 331,
+      document_type: "evisa",
+      permit_tracked: true,
+      permit_number: "GRANT001",
+      permit_code: code,
+      permit_kind: "evisa",
+      permit_family: "evisa",
+      permit_date_role: "entry",
+      issue_date: "2026-08-01",
+      created_at: "2026-08-02",
+      expiry_date: undefined,
+      entry_deadline: "2027-07-01",
+    } as ClientDocument;
+    for (const docs of [
+      [grant, stay],
+      [stay, grant],
+    ]) {
+      expect(pickCurrentVisa(docs, day)).toBe(grant);
+      expect(pickCurrentVisa(docs, "2026-12-15")).toBe(stay);
+      expect(pickCurrentVisa(docs, "2027-07-02")).toBe(stay);
+      expect(permitFact(docs, [], Date.parse(day)).expiry).toBeNull();
+      const family = familyPermit(
+        { id: 5 } as FamilyMember,
+        docs.map((d) => ({ ...d, family_member_id: 5 })),
+        day,
+      );
+      expect(family.entryDeadline).toBe(grant.entry_deadline);
+      expect(family.expiry).toBeNull();
+    }
+    show(stay, grant);
+    expect(screen.getByTestId("visa-card-title")).toHaveTextContent("e-Visa");
+    expect(screen.queryByText(/Days to expiry|Days on this permit/)).toBeNull();
+    expect(screen.getAllByText(/2027-07-01/).length).toBeGreaterThanOrEqual(2);
+  },
+);
+
+it("keeps the settled index visible while a manual retry runs", () => {
+  const retry: ClientDocument = {
+    ...permit,
+    permit_kind: "itk",
+    permit_tracked: true,
+    permit_reading: true,
+    permit_date_role: "itk",
+  };
+  expect(permitLine([retry], day)).toMatch(
+    /D12 · Pre-Investment · Reading visa index/,
+  );
+  show(retry);
+  expect(
+    screen.getAllByText(/D12 · Pre-Investment · Reading visa index/).length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(permitFact([retry], [], Date.parse(day)).expiry).toBe(
+    retry.expiry_date,
+  );
+});
+
+it("does not recover a different holder's, past, pending or superseded entry", () => {
+  const expired: ClientDocument = {
+    ...permit,
+    permit_kind: "itk",
+    expiry_date: "2026-12-15",
+  };
+  const grant: ClientDocument = {
+    ...permit,
+    id: 42,
+    document_type: "evisa",
+    permit_kind: "evisa",
+    permit_family: "evisa",
+    issue_date: "2026-01-01",
+    created_at: "2026-01-02",
+    expiry_date: undefined,
+    entry_deadline: "2027-07-21",
+  };
+  const controls: ClientDocument[] = [
+    { ...grant, family_member_id: 5 },
+    { ...grant, subfolder: "Previous Visa" },
+    { ...grant, entry_deadline: "2026-12-15" },
+    { ...grant, permit_reading: true, ocr_status: "pending" },
+    { ...grant, ocr_status: "review" },
+    { ...grant, status: "rejected" },
+  ];
+  for (const control of controls) {
+    expect(pickCurrentVisa([control, expired], day)).toBe(expired);
+  }
+});

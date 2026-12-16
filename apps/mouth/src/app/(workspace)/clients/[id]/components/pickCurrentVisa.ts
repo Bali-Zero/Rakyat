@@ -226,11 +226,12 @@ export const pickCurrentPermitFor = (
   let undated: ClientDocument | undefined;
   // Staff registrations can have a reliable stay expiry without an issue
   // date. A later attachment cannot displace that stay while still unread.
-  const activeStays = candidates.filter((d) => {
+  const activePermits = candidates.filter((d) => {
     const issue = parseCalendarDate(d.issue_date);
     const expiry = parseCalendarDate(d.expiry_date);
     return (
-      isStayPermitDocument(d) &&
+      (isStayPermitDocument(d) ||
+        (d.permit_date_role === "visit" && !isEntryGrant(d))) &&
       !isUnconfirmedUpload(d) &&
       (!d.issue_date || (issue && issue <= today)) &&
       expiry &&
@@ -240,19 +241,19 @@ export const pickCurrentPermitFor = (
   for (const doc of candidates) {
     if (
       isUnconfirmedUpload(doc) &&
-      activeStays.some((stay) => stay.client_id === doc.client_id)
+      activePermits.some((stay) => stay.client_id === doc.client_id)
     )
       continue;
     if (
       isElectronicEntryVisa(doc) &&
-      activeStays.some(
+      activePermits.some(
         (stay) =>
           stay.client_id === doc.client_id &&
           (hasStayEvidence(stay) || isEntryGrant(doc)),
       )
     )
       continue;
-    if (doc.expiry_date && !isEntryGrant(doc)) {
+    if (doc.expiry_date && !isEntryGrant(doc) && !isUnconfirmedUpload(doc)) {
       const diff = dated
         ? toTime(doc.expiry_date) - toTime(dated.expiry_date)
         : 1;
@@ -270,6 +271,31 @@ export const pickCurrentPermitFor = (
     !dated || (undated && receivedOrIssued(undated) > receivedOrIssued(dated))
       ? undated
       : dated;
+  // An entry deadline is never a stay expiry. After the last stay ends,
+  // show the grant on file even if it was issued before the visit.
+  if (
+    winner &&
+    isStayPermitDocument(winner) &&
+    !isUnconfirmedUpload(winner) &&
+    (parseCalendarDate(winner.expiry_date) ?? today) < today
+  ) {
+    const grant = candidates
+      .filter((d) => {
+        const issue = parseCalendarDate(d.issue_date);
+        return (
+          d.client_id === winner.client_id &&
+          hasEntryDeadlineOnFile(d, today) &&
+          (!d.issue_date || (issue && issue <= today))
+        );
+      })
+      .sort(
+        (a, b) =>
+          receivedOrIssued(b) - receivedOrIssued(a) ||
+          toTime(b.entry_deadline) - toTime(a.entry_deadline) ||
+          b.id - a.id,
+      )[0];
+    if (grant) return grant;
+  }
   if (!winner || isUnconfirmedUpload(winner) || isStayPermitDocument(winner))
     return winner;
 

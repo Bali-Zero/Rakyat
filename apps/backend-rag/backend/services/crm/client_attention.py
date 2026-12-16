@@ -313,7 +313,9 @@ def _document_permit(
         if bucket == STAY or (
             bucket == VISIT
             and (
-                (code and code.startswith("E")) or re.search(r"e\d", normalize_permit_title(title))
+                code.startswith("E")
+                if code
+                else re.search(r"(?:^|[^a-z0-9]|visa)e\d", normalize_permit_title(title))
             )
         ):
             return ENTRY, "e-Visa", code

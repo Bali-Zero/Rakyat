@@ -459,7 +459,7 @@ export function VisaCard({
                   : NOT_RECORDED}
               </Fact>
             ) : entry ? (
-              <Fact label="Use for entry before">
+              <Fact label="Entry deadline">
                 {latestVisa.entry_deadline
                   ? formatDate(latestVisa.entry_deadline)
                   : NOT_RECORDED}
@@ -571,7 +571,7 @@ export function VisaCard({
           ? doc.entry_deadline
           : documentValidity(doc, day).expiry;
         const dateLabel = grant
-          ? "Use for entry before"
+          ? "Entry deadline"
           : isUnconfirmedUpload(doc)
             ? "Date on file"
             : "Re-entry valid until";

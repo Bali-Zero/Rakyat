@@ -90,7 +90,8 @@ export function unresolvedIndex(doc: {
     const state = doc.permit_delayed
       ? "Queued for visa reading"
       : "Reading visa index…";
-    return doc.permit_preexisting_expiry && isProduct(doc.permit_code)
+    return (doc.permit_kind || doc.permit_preexisting_expiry) &&
+      isProduct(doc.permit_code)
       ? `${documentPermitLabel(doc) || doc.permit_code} · ${state}`
       : state;
   }

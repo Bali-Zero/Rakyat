@@ -528,7 +528,7 @@ export function FamilyTab({
                     />
                     {permit.entryDeadline && (
                       <p className="mt-1 text-xs text-[var(--tx-secondary)]">
-                        Use for entry before {formatDate(permit.entryDeadline)}
+                        Entry deadline {formatDate(permit.entryDeadline)}
                       </p>
                     )}
                     {visaDocument && !visaType ? (

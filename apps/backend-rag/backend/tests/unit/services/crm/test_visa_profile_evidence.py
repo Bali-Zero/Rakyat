@@ -247,3 +247,52 @@ def test_ambiguous_printed_index_is_not_resolved_by_preference():
     assert resolve_permit_label("C22A", None, catalogue=cat)["permit_code"] == "C22A"
     assert catalogue_index("C22A", cat) is None
     assert catalogue_index("C22A2B15", cat) == ("C22A", "2B15")
+
+
+@pytest.mark.parametrize(
+    "caption,code",
+    [
+        ("e-Visa D12 Page1", "D12"),
+        ("e-Visa C1 File2", "C1"),
+        ("e-Visa D12 Issue1", "D12"),
+        ("eVisa D12 Reference22", "D12"),
+        ("eVisa Page2", None),
+        ("electronic visa C1 June1", "C1"),
+    ],
+)
+def test_label_suffix_cannot_turn_a_recorded_visit_into_an_entry(caption, code):
+    from backend.services.crm.client_attention import build_client_attention, permit_date_role
+
+    today = date(2026, 12, 17)
+    visit = {
+        "id": 3,
+        "document_type": caption,
+        "status": "active",
+        "issue_date": date(2026, 11, 1),
+        "expiry_date": today,
+    }
+    stamp = {
+        "id": 4,
+        "document_type": "ITK",
+        "status": "active",
+        "issue_date": date(2026, 12, 1),
+        "expiry_date": today,
+    }
+
+    def alerts(*docs):
+        return build_client_attention(
+            client={"id": 42},
+            family_members=[],
+            documents=docs,
+            company_links=[],
+            lkpm_reports=[],
+            today=today,
+            catalogue=CATALOGUE,
+        )["attention"]
+
+    assert permit_date_role(visit, CATALOGUE) == "visit"
+    (original,) = alerts(visit)
+    assert original["code"] == code and original["document_id"] == 3
+    for pair in ((visit, stamp), (stamp, visit)):
+        (paired,) = alerts(*pair)
+        assert paired["document_id"] == 4 and paired["days"] == 0

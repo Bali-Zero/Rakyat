@@ -176,3 +176,45 @@ async def test_tracked_upload_does_not_promote_an_unconfirmed_intake_result(
         & row.keys()
     )
     assert not result["attention"]
+
+
+@pytest.mark.parametrize("automatic", [True, False])
+@pytest.mark.parametrize("holder", [None, 5])
+async def test_completed_intake_receipt_survives_manual_review(
+    pool, read_profile, automatic, holder
+):
+    payload = {
+        "auto_triggered": automatic,
+        "raw_response": {
+            "permit_kind": "itas",
+            "visa_type": "E28A",
+            "visa_index": "E28A",
+            "visa_number": "SAMPLE012",
+            "issue_date": "2026-11-01",
+            "expiry_date": "2026-12-19",
+        },
+    }
+    await pool.execute(
+        """UPDATE documents SET status='received',intake_proposal_id=9,ocr_status='completed',
+        ocr_extracted_data=$1,expiry_date='2026-12-19',issue_date='2026-11-01',family_member_id=$2
+        WHERE id=1""",
+        json.dumps(payload),
+        holder,
+    )
+    await pool.execute("UPDATE crm_visa_ocr_jobs SET status='completed' WHERE document_id=1")
+    retry = await jobs.claim(pool, 42, "file-first-01", 1, manual=True)
+    assert retry and retry["manual"]
+    for pending in (True, False):
+        if not pending:
+            assert await jobs.finish(pool, retry, {}) == ("review", False)
+        result = await read_profile()
+        row = next(d for d in result["documents"] if d["id"] == 1)
+        assert row["permit_reading"] is pending and row["ocr_status"] == "completed"
+        assert row["permit_kind"] == "itas" and row["permit_code"] == "E28A"
+        assert row["permit_date_role"] == "stay" and row["permit_number"] == "SAMPLE012"
+        (alert,) = result["attention"]
+        assert alert["document_id"] == 1 and alert["days"] == 2 and alert["subject_id"] == holder
+    assert (
+        json.loads(await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=1"))
+        == payload
+    )

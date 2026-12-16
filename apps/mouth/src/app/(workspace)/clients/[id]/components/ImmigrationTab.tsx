@@ -358,7 +358,7 @@ export function ImmigrationTab({
         ? `Date on file ${formatDate(doc.expiry_date)}`
         : "—";
     if (doc.entry_deadline)
-      return `Use for entry before ${formatDate(doc.entry_deadline)}`;
+      return `Entry deadline ${formatDate(doc.entry_deadline)}`;
     if (isEntryGrant(doc))
       return doc.issue_date
         ? "Issued " + formatDate(doc.issue_date)
@@ -732,8 +732,7 @@ export function ImmigrationTab({
             )}
             {actualVisa.entry_deadline && (
               <span>
-                Use for entry before{" "}
-                <b>{formatDate(actualVisa.entry_deadline)}</b>
+                Entry deadline <b>{formatDate(actualVisa.entry_deadline)}</b>
               </span>
             )}
             {embeddedReentry && (

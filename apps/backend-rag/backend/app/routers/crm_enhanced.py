@@ -912,7 +912,9 @@ async def get_client_profile(
                 d.file_name, d.file_id, d.file_url, d.google_drive_file_url,
                 d.status, d.subfolder, vj.document_id IS NOT NULL AS permit_tracked,
                 CASE WHEN vj.status='review'
-                    AND (d.ocr_status IS DISTINCT FROM 'completed' OR d.intake_proposal_id IS NOT NULL)
+                    AND (d.ocr_status IS DISTINCT FROM 'completed'
+                        OR (d.intake_proposal_id IS NOT NULL AND
+                            jsonb_typeof(d.ocr_extracted_data->'auto_triggered') IS DISTINCT FROM 'boolean'))
                     THEN 'review' ELSE d.ocr_status END AS ocr_status,
                 d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
                 coalesce(vj.status IN ('pending','leased'), false) AS permit_reading,
