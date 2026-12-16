@@ -233,7 +233,17 @@ def test_unrecognized_marks_outside_word_boxes_require_review(gray):
         raster.page_text(tsv(A, B, C), sheet)
 
 
-@pytest.mark.parametrize("text,gray", [("CANCELLED", 80), ("BATAL", 215), ("BATAL", 250)])
+def test_scattered_rounding_noise_does_not_count_as_an_unread_mark():
+    sheet = Image.new("L", (1500, 2000), 255)
+    ImageDraw.Draw(sheet).point(
+        [(x, y) for x in range(0, 1500, 8) for y in range(0, 2000, 8)], fill=253
+    )
+    assert raster.page_text(tsv(A, B, C), sheet) == "INDEX D12\nNEXT"
+
+
+@pytest.mark.parametrize(
+    "text,gray", [("CANCELLED", 80), ("BATAL", 215), ("BATAL", 250), ("BATAL", 253)]
+)
 def test_diagonal_stamp_ignored_by_ocr_is_visible_in_the_image(text, gray):
     sheet = Image.new("L", (1500, 2000), 255)
     stamp = Image.new("L", (1200, 250), 255)

@@ -160,11 +160,10 @@ def page_text(data: bytes, image: Image.Image) -> str:
         # Blank the recognized words with a four-pixel margin for resampling.
         residual.paste(paper, (x - 4, y - 4, x + w + 4, y + h + 4))
     # Both passes can omit an entire cancellation stamp or a pale watermark.
-    # Bound stray edges at either normalized page size. Count both visible
-    # pixels and the accumulated contrast of large, very faint marks.
-    remainder = residual.histogram()
-    _require(sum(count for tone, count in enumerate(remainder) if abs(tone - paper) >= 10) <= 96)
-    _require(sum(abs(tone - paper) * count for tone, count in enumerate(remainder)) <= 96 * 255)
+    # Check strong marks pixel by pixel. Also check blocks for large, faint
+    # marks without adding up isolated JPEG rounding errors across the page.
+    for histogram, contrast in ((residual.histogram(), 10), (residual.reduce(8).histogram(), 2)):
+        _require(sum(n for tone, n in enumerate(histogram) if abs(tone - paper) >= contrast) <= 96)
     result = "\n".join(" ".join(words) for words in rows)
     _require(0 < len(result) <= 12000)
     return result
