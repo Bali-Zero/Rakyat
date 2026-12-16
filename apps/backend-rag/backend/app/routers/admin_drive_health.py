@@ -24,7 +24,11 @@ from backend.services.crm.drive_poll_backlog import (
 )
 from backend.services.crm.drive_poll_forbidden import read_forbidden_files
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
-from backend.services.crm.permit_label import non_permit_attachment, permit_upload_bucket
+from backend.services.crm.permit_label import (
+    is_passport_filename,
+    non_permit_attachment,
+    permit_upload_bucket,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,11 +112,7 @@ def _is_schema_compliant(filename: str) -> tuple[str | None, str | None]:
     """Return (category, keyword) if file belongs in frontend, else (None, None)."""
     fn = filename.lower().replace("_", " ").replace("-", " ")
     is_family = any(kw in fn for kw in SCHEMA_KEYWORDS["family"])
-    if (
-        "passport" not in fn
-        and "paspor" not in fn
-        and (permit := permit_upload_bucket(fn, filename=True))
-    ):
+    if permit := permit_upload_bucket(fn, filename=True):
         return ("family" if is_family else "immigration"), permit
     other_file = non_permit_attachment(fn)
     for cat, keywords in SCHEMA_KEYWORDS.items():
@@ -129,7 +129,7 @@ def _is_schema_compliant(filename: str) -> tuple[str | None, str | None]:
 def _infer_type(filename: str) -> str:
     """Quick document type from filename."""
     fn = filename.lower()
-    if "passport" in fn or "paspor" in fn:
+    if is_passport_filename(filename):
         return "passport"
     if bucket := permit_upload_bucket(filename, filename=True):
         return bucket

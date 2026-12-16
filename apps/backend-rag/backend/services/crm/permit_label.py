@@ -125,25 +125,32 @@ def normalize_permit_title(text: str) -> str:
 
 
 _UPLOAD_INDEX = r"(?:(?:[a-e][0-9]{1,2}[a-z]?|f[14])(?:2[a-z][0-9]{0,2})?|b211[a-z]?)"
+_CARD_PREFIX = r"(?:(?:working|investor) ?)?(?:e ?)?"
+_STAY_UPLOAD = r"(?:electronic ?)?stay ?permit"
 _UPLOAD_MARKERS = (
     (
         "kitap",
-        r"(?:e ?)?k?itap|(?:electronic ?)?permanent ?stay ?permit|(?:kartu ?)?i[zj]in ?tinggal ?tetap",
+        _CARD_PREFIX
+        + r"k?itap|(?:electronic ?)?permanent ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?tetap",
     ),
     (
         "kitas",
-        r"(?:(?:working|investor) ?)?(?:e ?)?k?itas|(?:electronic ?)?limited ?stay ?permit|(?:kartu ?)?i[zj]in ?tinggal ?terbatas",
+        _CARD_PREFIX
+        + r"k?itas|(?:electronic ?)?limited ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?terbatas|residence ?permit",
     ),
-    ("itk", r"(?:e ?)?itk|(?:electronic ?)?visit ?stay ?permit|i[zj]in ?tinggal ?kunjungan"),
+    ("itk", _CARD_PREFIX + r"itk|(?:electronic ?)?visit ?stay ?permit|i[zj]in ?tinggal ?kunjungan"),
     (
         "imk",
-        r"(?:e ?)?(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|i[zj]in ?masuk ?kembali",
+        _CARD_PREFIX
+        + r"(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|i[zj]in ?masuk ?kembali",
     ),
     (
         "visa",
-        r"(?:(?:e|electronic|tourist|telex|family|investor|working|repatriation) ?)?visa|(?:e ?)?voa|telex",
+        r"(?:(?:e|electronic|tourist|telex|family|investor|working|repatriation|visit) ?)?visa|visa ?(?:kunjungan|on ?arrival)|(?:e ?)?voa|telex",
     ),
 )
+# Use the same phrases on either side of an index, including joined titles.
+_UPLOAD_FAMILY = "|".join(pattern for _, pattern in _UPLOAD_MARKERS) + "|" + _STAY_UPLOAD
 NEUTRAL_UPLOAD_TYPES = {
     "",
     "other",
@@ -183,12 +190,22 @@ def non_permit_attachment(value: str | None) -> bool:
     )
 
 
+def is_passport_filename(value: str | None) -> bool:
+    """Include the existing PPORT marker, without matching words such as support."""
+    return bool(
+        re.search(
+            r"passport|paspor|(?<![a-z])pport(?=[^a-z]|$|[a-f][0-9])",
+            normalize_permit_title(value or ""),
+        )
+    )
+
+
 def permit_upload_bucket(value: str | None, *, filename: bool = False) -> str | None:
     """Route known uploads only. Neither a path nor its guessed bucket can supply an index."""
     text = normalize_permit_title(value or "").strip()
-    if non_permit_attachment(text) or (filename and re.search("passport|paspor", text)):
+    if non_permit_attachment(text) or (filename and is_passport_filename(text)):
         return None
-    if text == "immigration document" or re.match(r"^stay ?permit(?=$|[^a-z]|[a-f][0-9])", text):
+    if text == "immigration document" and not filename:
         return "visa"
     start = r"(?<![a-z])" if filename else "^"
     signals = {
@@ -198,10 +215,10 @@ def permit_upload_bucket(value: str | None, *, filename: bool = False) -> str | 
     }
     if signals:
         return next(iter(signals)) if len(signals) == 1 else "visa"
+    if re.search(rf"{start}{_STAY_UPLOAD}(?=[^a-z]|$|{_UPLOAD_INDEX})", text):
+        return "visa"
     left = r"(?<![a-z0-9])" if filename else "^"
-    if re.search(
-        rf"{left}{_UPLOAD_INDEX}(?=[^a-z0-9]|$|(?:e ?)?(?:k?itas|k?itap|itk|imk|merp|visa))", text
-    ):
+    if re.search(rf"{left}{_UPLOAD_INDEX}(?=[^a-z0-9]|$|{_UPLOAD_FAMILY})", text):
         return "visa"
     return None
 
@@ -448,7 +465,8 @@ def resolve_permit_label(
     typed_upload = bool(
         kind
         and (
-            normalize_permit_title(dt_norm) in NEUTRAL_UPLOAD_TYPES or permit_upload_bucket(dt_norm)
+            normalize_permit_title(dt_norm).strip() in NEUTRAL_UPLOAD_TYPES
+            or permit_upload_bucket(dt_norm)
         )
     )
     is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES or typed_upload

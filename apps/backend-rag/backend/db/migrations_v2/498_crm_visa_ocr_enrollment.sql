@@ -32,7 +32,7 @@ $$;
 CREATE FUNCTION crm_visa_ocr_generic(d documents) RETURNS boolean LANGUAGE sql STABLE AS $$
     SELECT crm_visa_ocr_neutral(d.document_type)
     AND coalesce(d.ocr_status,'pending') NOT IN ('skipped','not_applicable')
-    AND coalesce(d.file_name,'') !~* '(passport|paspor)'
+    AND lower(normalize(coalesce(d.file_name,''),NFKC)) !~ 'passport|paspor|(^|[^a-z])pport([^a-z]|$|[a-f][0-9])'
     AND NOT crm_visa_ocr_other_file(d.file_name)
     AND crm_visa_ocr_typed(jsonb_populate_record(d, '{"document_type":"visa"}'::jsonb))
 $$;
@@ -43,9 +43,9 @@ RETURNS boolean LANGUAGE sql IMMUTABLE AS $$
     WITH patterns AS (
         SELECT btrim(lower(regexp_replace(normalize(coalesce(label,''),NFKC),'[[:space:]_‐‑‒–—−-]+',' ','g'))) AS t,
             '(([a-e][0-9]{1,2}[a-z]?|f[14])(2[a-z][0-9]{0,2})?|b211[a-z]?)' AS idx,
-            '((working ?|investor ?)?(e ?)?(k?itas|k?itap|imk|merp|itk)|(electronic ?)?((permanent|visit|limited) ?)?stay ?permit|(multiple ?(exit ?)?)?re ?entry( ?permit)?|(kartu ?)?i[zj]in ?tinggal ?(terbatas|tetap)|i[zj]in ?(tinggal ?kunjungan|masuk ?kembali)|((e|electronic|tourist|telex|family|investor|working|repatriation) ?)?visa|(e ?)?voa|telex)' AS family
+            '((working ?|investor ?)?(e ?)?(k?itas|k?itap|imk|merp|itk)|(electronic ?)?((permanent|visit|limited) ?)?stay ?permit|(multiple ?(exit ?)?)?re ?entry( ?permit)?|(kartu ?)?(i[zj]in|visa) ?tinggal ?(terbatas|tetap)|residence ?permit|i[zj]in ?(tinggal ?kunjungan|masuk ?kembali)|((e|electronic|tourist|telex|family|investor|working|repatriation|visit) ?)?visa|visa ?(kunjungan|on ?arrival)|(e ?)?voa|telex)' AS family
     )
-    SELECT t ~ ((CASE WHEN filename THEN '(^|[^a-z])' ELSE '^' END) || family || '($|[^a-z]|' || idx || ')')
+    SELECT (NOT filename AND t='immigration document') OR t ~ ((CASE WHEN filename THEN '(^|[^a-z])' ELSE '^' END) || family || '($|[^a-z]|' || idx || ')')
         OR t ~ ((CASE WHEN filename THEN '(^|[^a-z0-9])' ELSE '^' END) || idx || '($|[^a-z0-9]|' || family || ')')
     FROM patterns
 $$;
@@ -142,7 +142,11 @@ SELECT id,crm_visa_ocr_expiry_binding(d) FROM documents d
 WHERE created_at >= now() - interval '72 hours' AND ocr_status='pending'
     AND crm_visa_ocr_candidate(d)
 ORDER BY created_at DESC, id DESC LIMIT 100
-ON CONFLICT DO NOTHING;
+-- Earlier explicit reads may already own a lease or a staff snapshot.
+-- Bind a previous date without changing that work, its state or its priority.
+ON CONFLICT(document_id) DO UPDATE SET existing_expiry=EXCLUDED.existing_expiry
+WHERE crm_visa_ocr_jobs.existing_expiry IS NULL AND EXCLUDED.existing_expiry IS NOT NULL
+    AND crm_visa_ocr_jobs.status IN ('pending','leased','review');
 
 -- === ROLLBACK ===
 DROP TRIGGER IF EXISTS crm_visa_ocr_enqueue_trg ON documents;

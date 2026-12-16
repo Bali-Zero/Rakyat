@@ -11,6 +11,7 @@ from backend.services.crm.permit_label import (
     NEUTRAL_UPLOAD_TYPES,
     catalogue_index,
     code_shaped_tokens,
+    is_passport_filename,
     non_permit_attachment,
     normalize_permit_title,
     permit_upload_bucket,
@@ -172,7 +173,7 @@ def _unread_attachment(row: Mapping[str, str | None]) -> bool:
     if _title(row.get("document_type") or "") not in NEUTRAL_UPLOAD_TYPES:
         return False
     filename = (row.get("file_name") or "").casefold()
-    if re.search("passport|paspor", filename) or non_permit_attachment(filename):
+    if is_passport_filename(filename) or non_permit_attachment(filename):
         return False
     return bool(
         row.get("document_category") == "immigration"

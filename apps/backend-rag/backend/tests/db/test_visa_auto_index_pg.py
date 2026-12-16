@@ -475,8 +475,12 @@ async def test_profile_projects_the_enrolled_row_without_starting_work(
         ("Multiple Exit Re-Entry Permit", "scan.pdf", True),
         ("REENTRY_PERMIT E28A", "scan.pdf", True),
         ("ITK", "passport cover.pdf", True),
+        ("immigration—document", "upload.pdf", True),
         ("passport", "D122B15.pdf", False),
         ("other", "passport-D122B15.pdf", False),
+        ("other", "PPort-D12.pdf", False),
+        ("family_document", "copy_C1_PPORT.pdf", False),
+        ("other", "support_D12.pdf", True),
         ("other", "D12 payment receipt.pdf", False),
         ("other", "visa letter.pdf", False),
         ("visa payment receipt", "D12.pdf", False),
@@ -542,6 +546,7 @@ async def test_arrival_vocabulary_is_recognized_before_any_optional_dispatch(
         ("document", "other", "ITK_new.pdf", "verified", False),
         ("family_document", "other", "E28A.pdf", "verified", False),
         ("other", "immigration", "passport.pdf", "verified", True),
+        ("other", "immigration", "pport_E28A.pdf", "verified", True),
         ("passport", "immigration", "E28A.pdf", "active", True),
         ("other", "other", "invoice.pdf", "active", True),
         ("Kartu Identitas", "other", "scan.pdf", "verified", True),
@@ -716,3 +721,85 @@ async def test_editor_does_not_cancel_a_staff_retry(pool):
            WHERE document_id=2""")
     ) == (retry["token"], retry["snapshot"])
     assert await jobs.finish(pool, retry, STAY) == ("completed", True)
+
+
+async def test_joined_upload_titles_agree_across_routing_and_profile(pool):
+    from backend.services.crm.permit_label import permit_upload_bucket, resolve_permit_label
+
+    families = (
+        "VisitStayPermit",
+        "StayPermit",
+        "ElectronicStayPermit",
+        "LimitedStayPermit",
+        "PermanentStayPermit",
+        "MultipleExitReEntryPermit",
+        "ElectronicVisa",
+        "ReEntryPermit",
+        "IzinMasukKembali",
+        "IzinTinggalTetap",
+        "IzinTinggalKunjungan",
+        "KartuIjinTinggalTerbatas",
+        "ITK",
+        "KITAS",
+        "MERP",
+        "ITAP",
+        "IMK",
+        "Visa",
+        "EVoa",
+        "InvestorITK",
+        "WorkingKITAP",
+        "VisitVisa",
+        "VisaKunjungan",
+        "VisaOnArrival",
+        "ResidencePermit",
+        "KartuVisaTinggalTerbatas",
+        "VisaTinggalTetap",
+    )
+    titles = [
+        title
+        for marker in families
+        for token in ("D12", "E28A", "D122B15")
+        for title in (token + marker, marker + token, marker)
+    ]
+    for filename in (True, False):
+        names = ["copy_" + s + ".pdf" if filename else s for s in titles]
+        matches = await pool.fetch(
+            """SELECT name,crm_visa_ocr_signal(name,$1) AS recognized
+               FROM unnest($2::text[]) AS src(name)""",
+            filename,
+            names,
+        )
+        assert all(r["recognized"] for r in matches)
+        assert not [name for name in names if not permit_upload_bucket(name, filename=filename)]
+
+    await pool.execute("""INSERT INTO documents(id, client_id, document_type, file_id)
+                           VALUES (3,42,'D12StayPermit','file-third-03')""")
+    job = await jobs.claim(pool, 42, "file-third-03", 3)
+    assert await jobs.finish(pool, job, STAY) == ("completed", True)
+    raw = await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id=3")
+    label = resolve_permit_label(
+        "D12StayPermit", json.loads(raw), catalogue={"D12": "Pre-Investment"}
+    )
+    assert label and (label["permit_code"], label["permit_family"]) == ("D12", "itk")
+
+
+@pytest.mark.parametrize("state", ["pending", "leased", "review"])
+async def test_recovery_binds_existing_expiry_without_restarting_work(pool, state):
+    async with pool.acquire() as c, c.transaction():
+        await c.execute(ROLLBACK)
+        await c.execute("""UPDATE documents SET expiry_date='2027-01-06',document_type='KITAS' WHERE id=1;
+                            DELETE FROM crm_visa_ocr_jobs""")
+    retry = await jobs.claim(pool, 42, "file-first-01", 1, manual=True)
+    assert retry
+    if state != "leased":
+        await pool.execute(
+            "UPDATE crm_visa_ocr_jobs SET status=$1, lease_token=NULL WHERE document_id=1", state
+        )
+    check = "SELECT status, lease_token, requested_snapshot, available_at, attempts FROM crm_visa_ocr_jobs WHERE document_id=1"
+    before = await pool.fetchrow(check)
+    async with pool.acquire() as c, c.transaction():
+        await c.execute(MIGRATION)
+    assert await pool.fetchrow(check) == before
+    assert await pool.fetchval("""SELECT j.existing_expiry=crm_visa_ocr_expiry_binding(d)
+               FROM crm_visa_ocr_jobs j JOIN documents d ON j.document_id=d.id WHERE d.id=1""")
+    assert await pool.fetchval("SELECT count(*) FROM crm_visa_ocr_jobs") == 1

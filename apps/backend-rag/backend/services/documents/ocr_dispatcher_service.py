@@ -232,6 +232,7 @@ async def dispatch_ocr_by_folder(
     )
     from backend.services.crm.permit_label import (
         NEUTRAL_UPLOAD_TYPES,
+        is_passport_filename,
         non_permit_attachment,
         normalize_permit_title,
         permit_upload_bucket,
@@ -243,7 +244,7 @@ async def dispatch_ocr_by_folder(
     typed_visa = permit_upload_bucket(dtype) is not None
     # A declared identity or immigration record wins over a misleading filename.
     if is_passport_document_type(document_type) or (
-        not typed_visa and ("passport" in fn_lower or "paspor" in fn_lower)
+        not typed_visa and is_passport_filename(filename)
     ):
         ocr_result = await _auto_ocr_passport(db_pool, client_id, file_id, doc_id)
         return {

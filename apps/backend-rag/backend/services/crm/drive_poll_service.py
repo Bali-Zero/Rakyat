@@ -38,7 +38,11 @@ from backend.services.crm.drive_poll_ownership import (
 )
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
 from backend.services.crm.drive_taxonomy import canonical_folders
-from backend.services.crm.permit_label import non_permit_attachment, permit_upload_bucket
+from backend.services.crm.permit_label import (
+    is_passport_filename,
+    non_permit_attachment,
+    permit_upload_bucket,
+)
 from backend.services.crm_guardian.summary_queue import (
     enqueue_client,
     enqueue_clients_for_company_folder,
@@ -933,7 +937,7 @@ def _infer_document_type(filename: str, folder_name: str) -> str:
     fl = folder_name.lower().rsplit("/", 1)[-1]
 
     # Keyword-based detection (priority order)
-    if "passport" in fn or "paspor" in fn:
+    if is_passport_filename(filename):
         return "passport"
     if bucket := permit_upload_bucket(filename, filename=True):
         return bucket

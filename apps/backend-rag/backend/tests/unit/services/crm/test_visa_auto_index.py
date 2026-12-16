@@ -44,6 +44,14 @@ from backend.tests.unit.services.crm.test_permit_evidence import CATALOGUE
         ("evoa", "scan.pdf"),
         ("E28A - Investor KITAS", "scan.pdf"),
         ("C1", "paper.pdf"),
+        ("D12StayPermit", "paper.pdf"),
+        ("E28ALimitedStayPermit", "paper.pdf"),
+        ("D12ElectronicVisa", "paper.pdf"),
+        ("other", "copy-2026_stay_permit.pdf"),
+        ("Visit Visa", "paper.pdf"),
+        ("VisaKunjungan", "paper.pdf"),
+        ("Kartu Visa Tinggal Terbatas", "paper.pdf"),
+        ("Residence Permit", "paper.pdf"),
         ("other", "C1 tourist.pdf"),
         ("other", "scan-E28A.pdf"),
         ("document", "D122B15 copy.pdf"),
@@ -141,6 +149,9 @@ def test_profile_attention_understands_stay_permits_and_reentry():
         ("C1.pdf", "visa"),
         ("F4.pdf", "visa"),
         ("Visit Stay Permit.jpg", "itk"),
+        ("2026_stay_permit.pdf", "visa"),
+        ("ElectronicStayPermit.pdf", "visa"),
+        ("support_D12.pdf", "visa"),
     ],
 )
 def test_drive_registration_uses_the_same_permit_family(filename, expected):
@@ -155,6 +166,8 @@ def test_drive_registration_uses_the_same_permit_family(filename, expected):
     "filename,dtype,category",
     [
         ("NPWP_2026_A4.pdf", "npwp", "pma"),
+        ("PPort-D12.pdf", "passport", "personal"),
+        ("front_C1_PPORT_2.pdf", "passport", "personal"),
         ("NIB_C1_company.pdf", "nib", "pma"),
         ("Akta_A1_2026.pdf", "akta", "pma"),
         ("SPT_1770_A4.pdf", "spt", "tax"),
@@ -180,6 +193,7 @@ def test_competing_filename_evidence(filename, dtype, category):
     "dtype,filename,expected",
     [
         ("other", "NPWP_A4.pdf", "npwp"),
+        ("other", "PPORT_D12.pdf", "passport"),
         ("profile document", "NIB_C1_company.pdf", "nib"),
         ("unknown", "visa_sponsor_nib.pdf", "nib"),
         ("other", "D12 payment receipt.pdf", None),
@@ -191,7 +205,7 @@ async def test_competing_evidence_never_dispatches_visa(monkeypatch, dtype, file
     from backend.app.routers import crm_enhanced as route
     from backend.services.documents import ocr_dispatcher_service as dispatcher
 
-    for name in ("nib", "npwp", "visa"):
+    for name in ("nib", "npwp", "visa", "passport"):
         monkeypatch.setattr(route, "_auto_ocr_" + name, AsyncMock(return_value={"success": True}))
     monkeypatch.setattr(
         route,
