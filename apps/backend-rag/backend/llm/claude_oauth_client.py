@@ -503,6 +503,59 @@ def _classify_cli_diagnostic(text: str) -> str | None:
     return None
 
 
+# The `subtype` values of a CLI envelope that may be named in a log. Anything
+# else is "other": a value of the CLI is not ours to copy.
+_ENVELOPE_SUBTYPES: Final[frozenset[str]] = frozenset(
+    {
+        "success",
+        "error_during_execution",
+        "error_max_turns",
+        "error_max_budget_usd",
+        "error_max_structured_output_retries",
+    }
+)
+_API_STATUS_RE: Final[re.Pattern[str]] = re.compile(r"\bapi error:?\s*([45]\d\d)\b", re.IGNORECASE)
+# Every way an attempt can end, as `last_error` writes it after the seat.
+_RECORDED_CLASSES: Final[frozenset[str]] = frozenset(
+    {
+        "global_deadline",
+        "launch_timeout",
+        "attempt_timeout",
+        "rate_limited",
+        "rate_limit",
+        "quota",
+        "authentication",
+        "model_access",
+        "empty_output",
+    }
+)
+
+
+def _failure_shape(stdout: str, stderr: str, envelope: dict[str, Any] | None) -> str:
+    """What may be logged of an exit that no class explains: sizes, kind and status, never a text."""
+    parts = [f"stdout={len(stdout)}", f"stderr={len(stderr)}"]
+    if envelope is None:
+        parts.append("json=no")
+    else:
+        subtype = envelope.get("subtype")
+        known = isinstance(subtype, str) and subtype in _ENVELOPE_SUBTYPES
+        parts.append(f"json=yes subtype={subtype if known else 'other'}")
+        parts.append(f"is_error={envelope.get('is_error') is True}")
+    result = envelope.get("result") if envelope is not None else stdout
+    status = _API_STATUS_RE.search(f"{result if isinstance(result, str) else ''}\n{stderr}")
+    if status:
+        parts.append(f"api_status={status.group(1)}")
+    return " ".join(parts)
+
+
+def _recorded_class(last_error: str) -> str:
+    """The class of the last attempt for the cost ledger ("console_2: cli_exit_1" -> "cli_exit_1")."""
+    tail = last_error.rsplit(": ", 1)[-1].replace(" ", "_")
+    if tail in _RECORDED_CLASSES or re.fullmatch(r"cli_exit_-?\d{1,3}", tail):
+        return tail
+    return "unknown"
+
+
 # ---------------------------------------------------------------------------
 # Seat cooldown — measured 2026-07-25, not theorised
 # ---------------------------------------------------------------------------
@@ -1372,7 +1425,12 @@ async def _complete_on_seats(
                 )
                 continue
             last_error = f"{label}: cli_exit_{exit_code}"
-            logger.warning("%s: CLI failed (exit=%d), trying next", label, exit_code)
+            logger.warning(
+                "%s: CLI failed (exit=%d, %s), trying next",
+                label,
+                exit_code,
+                _failure_shape(output, stderr, envelope),
+            )
             continue
 
         elapsed = time.monotonic() - start
@@ -1441,7 +1499,7 @@ async def _complete_on_seats(
         f"Claude Console seats failed after {attempts_made} attempt(s). "
         f"Last error class: {last_error or 'unknown'}",
     )
-    _recorder_error_class = type(err).__name__
+    _recorder_error_class = _recorded_class(last_error)
     if _span_set is not None:
         try:
             from opentelemetry.trace import Status, StatusCode

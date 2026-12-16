@@ -19,6 +19,7 @@ import os
 import sys
 
 from backend.core.telegram_retirement import telegram_is_retired
+from backend.services.hardening.console_probe import probe as _probe
 from backend.services.hardening.llm_credit_sentinel import (
     ALERT_TEXT,
     CreditState,
@@ -43,20 +44,6 @@ if not _result.handlers:
 # Surya is the operational owner of this alert (Zero, 2026-07-28).
 ALERT_WHATSAPP_ENV = "LLM_CREDIT_ALERT_WHATSAPP"
 ALERT_WHATSAPP_FALLBACK_NAME = "Surya"
-
-
-async def _probe() -> str:
-    from backend.llm.claude_oauth_client import complete_async
-
-    resp = await complete_async(
-        "Reply with exactly: PONG",
-        endpoint="hardening.credit_sentinel",
-        max_output_tokens=16,
-        timeout_s=15.0,
-        total_timeout_s=30.0,
-    )
-    reply = resp.text or ""
-    return reply[:120]
 
 
 async def _resolve_alert_number() -> str | None:

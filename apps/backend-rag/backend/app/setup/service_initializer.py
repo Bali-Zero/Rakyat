@@ -2052,6 +2052,17 @@ async def initialize_services_light(app: FastAPI) -> None:
             logger.warning("⚠️ Olympus Guardian failed (non-critical): %s", e)
             app.state.olympus = None
 
+        # 4a. One small Console call an hour, so that an outage is in the cost ledger before a
+        # client meets it. Here and not in initialize_services: `rag` is not always on, and a
+        # probe that sleeps with it would say nothing. Kill switch: CONSOLE_PROBE_ENABLED=false.
+        try:
+            from backend.services.hardening.console_probe import start_console_probe_task
+
+            app.state.console_probe_task = start_console_probe_task(db_pool)
+        except Exception as e:
+            logger.warning("⚠️ Console probe failed to start (non-critical): %s", type(e).__name__)
+            app.state.console_probe_task = None
+
         # 4b. Channel DLQ retry loop (send-only) — hosted HERE on the always-on
         # `api` group, NOT in initialize_services (group `rag`, not always-on).
         # The retry loop sat on `rag`, so when `rag` autostopped nothing drained

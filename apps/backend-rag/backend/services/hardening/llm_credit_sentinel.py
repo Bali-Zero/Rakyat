@@ -76,6 +76,23 @@ class CreditVerdict:
         return self.state is CreditState.DEPLETED
 
 
+_LAST_CLASS_RE = re.compile(
+    r"last error class: (?:console_\d+: )?([a-z]+(?:[ _][a-z]+){0,3}(?:_-?\d{1,3})?)\Z",
+    re.IGNORECASE,
+)
+
+
+def safe_detail(exc: BaseException) -> str:
+    """What a log, a table or the scheduled job may read of a failure: its type and its class, never its text.
+
+    The text of an unknown exception can quote a connection string or a command line. Only the client's own sentence
+    has a class at its end, and the client builds it from a closed list.
+    """
+    name = type(exc).__name__
+    found = _LAST_CLASS_RE.search(str(exc)) if name == "ClaudeOAuthError" else None
+    return f"{name}: {found.group(1)}" if found else name
+
+
 def classify_probe_error(exc: BaseException) -> CreditVerdict:
     """Map a failed probe onto a verdict.
 
@@ -84,12 +101,12 @@ def classify_probe_error(exc: BaseException) -> CreditVerdict:
     """
     text = f"{type(exc).__name__}: {exc}"
     if _CONSOLE_RATE_LIMIT_RE.search(text):
-        return CreditVerdict(CreditState.RATE_LIMITED, text[:400])
+        return CreditVerdict(CreditState.RATE_LIMITED, safe_detail(exc))
     if _DEPLETION_RE.search(text):
-        return CreditVerdict(CreditState.DEPLETED, text[:400])
+        return CreditVerdict(CreditState.DEPLETED, safe_detail(exc))
     if _RESOURCE_EXHAUSTED_RE.search(text):
-        return CreditVerdict(CreditState.RATE_LIMITED, text[:400])
-    return CreditVerdict(CreditState.UNKNOWN, text[:400])
+        return CreditVerdict(CreditState.RATE_LIMITED, safe_detail(exc))
+    return CreditVerdict(CreditState.UNKNOWN, safe_detail(exc))
 
 
 ProbeFn = Callable[[], Awaitable[str]]
@@ -116,7 +133,7 @@ class LLMCreditSentinel:
         except BaseException as exc:  # broad on purpose: classifying, not handling
             verdict = classify_probe_error(exc)
         else:
-            verdict = CreditVerdict(CreditState.OK, str(reply)[:120])
+            verdict = CreditVerdict(CreditState.OK, "answered" if reply else "empty answer")
 
         if not verdict.should_alert:
             logger.info(
@@ -136,7 +153,9 @@ class LLMCreditSentinel:
                     "consegnato" if ok else "NON consegnato",
                 )
             except Exception as exc:  # one dead channel must not mute the others
-                logger.warning("🚨 [LLMCreditSentinel] alert su %s fallito: %s", channel, exc)
+                logger.warning(
+                    "🚨 [LLMCreditSentinel] alert su %s fallito: %s", channel, type(exc).__name__
+                )
         return verdict
 
 
