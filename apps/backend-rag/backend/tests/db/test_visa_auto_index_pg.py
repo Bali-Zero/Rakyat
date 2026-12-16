@@ -20,7 +20,7 @@ from backend.tests.unit.routers.test_issued_stay_permits import pdf
 from backend.tests.unit.services.crm.test_permit_evidence import stay
 
 SCRIPT = (
-    Path(__file__).parents[2] / "db/migrations_v2/497_crm_visa_ocr_enrollment.sql"
+    Path(__file__).parents[2] / "db/migrations_v2/498_crm_visa_ocr_enrollment.sql"
 ).read_text()
 MIGRATION, ROLLBACK = SCRIPT.split("-- === ROLLBACK ===")
 
