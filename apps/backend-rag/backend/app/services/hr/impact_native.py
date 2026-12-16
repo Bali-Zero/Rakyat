@@ -279,12 +279,15 @@ SELECT count(*) FROM client_invitations i WHERE i.created_at>=$1 AND i.created_a
 """
 
 
-# A passport is one uploaded passport document that entered the reading queue, counted once for its
-# upload date whatever happens to it later (deleted and archived ones stay). It succeeds when the reading
-# was complete before the window ended (a repair made later changes neither window) and the number, the
-# name (as a set of words), the birth date and the expiry of the extraction equal the client card. Anything else waits while the period is open ($5 false) and
-# counts as not read once it has closed. A reading without dates cannot be checked and never
-# succeeds. A document with no queue row (team intake) and a document removed for good are not seen.
+# A passport is one CLIENT with at least one passport document that entered the reading queue,
+# uploaded in the window; the client counts once however many documents they sent, deleted and archived
+# ones included. It succeeds when ANY of those documents was read completely before the window ended
+# (a repair made later changes neither window) and the number, the name (as a set of words), the birth
+# date and the expiry of the extraction equal the client card: a blurred photo replaced by a clear one is
+# a success, a blurred one deleted stays a miss. Anything else waits while the period is open ($5
+# false) and counts as not read once it has closed. A reading without dates cannot be checked and never
+# succeeds. A document with no queue row (team intake), a family document, an inactive client and a
+# document removed for good are not seen.
 _TOKENS = """(SELECT array_agg(DISTINCT t ORDER BY t) FROM regexp_split_to_table(
         lower(normalize({text}, NFKC)), '[^[:alnum:]]+') AS t WHERE t <> '')"""
 _NUMBER = "upper(regexp_replace(coalesce({text},''), '[^A-Za-z0-9]', '', 'g'))"
@@ -302,15 +305,22 @@ _CORRECT = f"""j.updated_at<hi AND j.status='completed' AND d.ocr_status='comple
 _PASSPORTS = (
     _WINDOWS
     + f"""
- SELECT is_new,d.id::text AS unit,greatest(d.created_at,CASE WHEN j.updated_at<hi THEN j.updated_at ELSE d.created_at END) AS seen,
+ SELECT is_new,c.id::text AS unit,p.seen,
         CASE WHEN marker.eligible THEN
-          CASE WHEN {_CORRECT} THEN 1 WHEN is_new AND NOT $5::boolean THEN NULL ELSE 0 END
+          CASE WHEN p.good THEN 1 WHEN is_new AND NOT $5::boolean THEN NULL ELSE 0 END
         END AS value
  FROM win
- JOIN documents d ON d.created_at>=lo AND d.created_at<hi
-  AND crm_passport_ocr_is_passport(d.document_type) AND d.family_member_id IS NULL
- JOIN crm_passport_ocr_jobs j ON j.document_id=d.id
- JOIN clients c ON c.id=d.client_id AND c.deleted_at IS NULL AND c.status='active'
+ CROSS JOIN LATERAL (
+   SELECT d.client_id,
+          bool_or({_CORRECT}) AS good,
+          max(greatest(d.created_at,CASE WHEN j.updated_at<hi THEN j.updated_at ELSE d.created_at END)) AS seen
+     FROM documents d
+     JOIN crm_passport_ocr_jobs j ON j.document_id=d.id
+     JOIN clients c ON c.id=d.client_id
+    WHERE d.created_at>=lo AND d.created_at<hi
+      AND crm_passport_ocr_is_passport(d.document_type) AND d.family_member_id IS NULL
+    GROUP BY d.client_id) p
+ JOIN clients c ON c.id=p.client_id AND c.deleted_at IS NULL AND c.status='active'
  {CLIENT_MARKERS}
  WHERE marker.eligible IS NOT FALSE
 """
