@@ -3,16 +3,21 @@ Notification Scheduler
 ======================
 Scheduled task runner for automated notifications.
 
-Runs daily at 9:00 AM Bali time (UTC+8).
+Runs daily at 09:00 in the zone the trigger takes when none is given: the host's local zone, which
+is UTC on Fly (BALI_TZ is the scheduler's zone and is not passed to a trigger built here). That is
+17:00 Bali, not 09:00 Bali; the hour is deliberately unchanged.
 Can be triggered manually via API.
 """
 
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 
 import asyncpg
+from apscheduler.events import EVENT_JOB_MISSED
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
 
 from backend.app.modules.notifications.checker import AlertDeduplicator, ExpiryChecker
 from backend.app.modules.notifications.router import get_clients_from_db
@@ -23,6 +28,16 @@ logger = logging.getLogger(__name__)
 
 # Bali timezone (WITA = UTC+8)
 BALI_TZ = "Asia/Makassar"
+
+DAILY_CHECK_HOUR = 9
+# A job that starts late (busy loop, a restart across its minute) still runs inside this window.
+DAILY_GRACE_S = 3600
+HOURLY_GRACE_S = 3000  # a bit under the hour, so a late run never meets the next one
+CATCHUP_DELAY_S = 30  # the catch-up runs this long after the start, never inside it
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 class NotificationScheduler:
@@ -42,11 +57,16 @@ class NotificationScheduler:
             return
 
         self.scheduler = AsyncIOScheduler(timezone=BALI_TZ)
+        self.scheduler.add_listener(self._on_job_missed, EVENT_JOB_MISSED)
 
-        # Schedule daily check at 9:00 AM Bali time
+        # Schedule daily check at 09:00 (the host's zone: UTC on Fly, see the module docstring)
+        trigger = CronTrigger(hour=DAILY_CHECK_HOUR, minute=0)
         self.scheduler.add_job(
             self._daily_check,
-            trigger=CronTrigger(hour=9, minute=0),
+            trigger=trigger,
+            misfire_grace_time=DAILY_GRACE_S,
+            coalesce=True,
+            max_instances=1,
             id="daily_notification_check",
             name="Daily Expiry Check",
             replace_existing=True,
@@ -56,10 +76,31 @@ class NotificationScheduler:
         self.scheduler.add_job(
             self._send_pending_alerts,
             trigger=CronTrigger(minute=0),  # Every hour
+            misfire_grace_time=HOURLY_GRACE_S,
+            coalesce=True,
+            max_instances=1,
             id="hourly_pending_send",
             name="Send Pending Alerts",
             replace_existing=True,
         )
+
+        now = _utcnow()
+        due = now.astimezone(trigger.timezone).replace(
+            hour=DAILY_CHECK_HOUR, minute=0, second=0, microsecond=0
+        )
+        if self.db_pool and now >= due:
+            # Started after today's time: the check may have been lost with the old process. It
+            # is planned always and without a trace test: a repeated check writes and sends
+            # nothing twice (one row per client, type and UTC day; one sent alert per day).
+            logger.info("Daily expiry check planned after a start past its time")
+            self.scheduler.add_job(
+                self._daily_check,
+                trigger=DateTrigger(run_date=now + timedelta(seconds=CATCHUP_DELAY_S)),
+                id="daily_check_catchup",
+                name="Daily Expiry Check Catch-up",
+                replace_existing=True,
+                misfire_grace_time=DAILY_GRACE_S,
+            )
 
         self.scheduler.start()
         self.is_running = True
@@ -75,6 +116,10 @@ class NotificationScheduler:
             self.scheduler.shutdown()
             self.is_running = False
             logger.info("Notification scheduler stopped")
+
+    @staticmethod
+    def _on_job_missed(event: object) -> None:
+        logger.warning("Scheduled job missed its window: %s", getattr(event, "job_id", "unknown"))
 
     async def _daily_check(self) -> None:
         """Run daily expiry check. Uses lock to prevent concurrent execution."""
