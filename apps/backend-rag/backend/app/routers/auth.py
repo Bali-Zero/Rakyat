@@ -694,6 +694,7 @@ async def _send_magic_link_email(to_email: str, name: str | None, link_url: str)
                     "to": to_email,
                     "subject": "Your Bali Zero portal sign-in link",
                     "body": html_body,
+                    "email_type": "portal_login_link",
                 },
             )
             resp.raise_for_status()

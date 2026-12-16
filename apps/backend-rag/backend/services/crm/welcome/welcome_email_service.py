@@ -66,6 +66,9 @@ WELCOME_DELAY_MINUTES = 30
 # times in all (counted in email_send_log), and ONLY when it surely did not go out.
 WELCOME_RETRY_DELAY = timedelta(hours=1)
 WELCOME_MAX_FAILED_ATTEMPTS = 3
+# Before ``portal_invitation`` existed an invitation was logged as a welcome: the two types must
+# go on excluding each other, so every read of the audit trail for a welcome counts both.
+WELCOME_OR_INVITATION_TYPES = ["welcome", "portal_invitation"]
 WELCOME_IDEMPOTENCY_NAMESPACE = UUID("f6b0ee72-2b52-5c2c-b0df-6c4dfb69f8ef")
 
 # Statuses by which the endpoint validated the request and refused it: nothing was sent.
@@ -223,10 +226,11 @@ async def _requeue_welcome(client_id: int, db_pool: asyncpg.Pool) -> None:
             attempts = await conn.fetchval(
                 """
                 SELECT COUNT(*) FROM email_send_log
-                WHERE email_type = 'welcome' AND client_id = $1
+                WHERE email_type = ANY($2::text[]) AND client_id = $1
                   AND status IN ('failed', 'escalated', 'sending')
                 """,
                 client_id,
+                WELCOME_OR_INVITATION_TYPES,
             )
             if (attempts or 0) >= WELCOME_MAX_FAILED_ATTEMPTS:
                 return
@@ -278,11 +282,12 @@ async def _send_client_welcome_impl(
             UNION ALL
             SELECT 1
             FROM email_send_log
-            WHERE client_id = $1 AND email_type = 'welcome' AND status = 'sent'
+            WHERE client_id = $1 AND email_type = ANY($3::text[]) AND status = 'sent'
             LIMIT 1
             """,
             client_id,
             ACTIVITY_ACTION,
+            WELCOME_OR_INVITATION_TYPES,
         )
         if already_sent:
             logger.info("WelcomeEmail: already sent for client %s, skipping", id_fact(client_id))
@@ -363,10 +368,11 @@ async def _send_client_welcome_impl(
         attempts = await conn.fetchval(
             """
             SELECT COUNT(*) FROM email_send_log
-            WHERE email_type = 'welcome' AND client_id = $1
+            WHERE email_type = ANY($2::text[]) AND client_id = $1
               AND status IN ('failed', 'escalated', 'sending')
             """,
             client_id,
+            WELCOME_OR_INVITATION_TYPES,
         )
     if (attempts or 0) >= WELCOME_MAX_FAILED_ATTEMPTS:
         logger.info("WelcomeEmail: welcome cap reached before send")
