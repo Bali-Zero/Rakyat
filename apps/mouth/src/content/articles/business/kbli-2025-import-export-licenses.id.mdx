@@ -61,14 +61,14 @@ ogImage: "/static/insights/business/kbli-2025-import-export-licenses.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "900350f070f80f19c7bbe234d4ea26e804c55c16d65bfef62a1b26cebdb554e0"
+source_sha256: "3273431219ea61fc0daf4e81f418a790544083e611b511c15b2919659922dce3"
 ---
 
 ## Lisensi Impor & Ekspor KBLI 2025: API-U, API-P, dan Izin Perdagangan Berdasarkan Kode Usaha
 
 **Skenario terburuk:** Anda telah mendaftarkan PT PMA, menginvestasikan IDR 10 miliar, dan memesan kontainer pertama bahan baku. Kiriman tiba di Tanjung Priok. Bea Cukai menolaknya. **Alasannya:** Kode KBLI Anda tidak sesuai dengan kegiatan impor Anda, dan Anda tidak memiliki lisensi API yang tepat.
 
-Ini bukan hipotesis. Hal ini terjadi pada puluhan bisnis asing setiap bulan. Masalahnya? **Sistem lisensi impor/ekspor Indonesia terkait langsung dengan klasifikasi KBLI Anda**. Pilih kode yang salah saat pendaftaran perusahaan, dan Anda akan terhambat di Bea Cukai—terkadang secara permanen.
+**Sistem lisensi impor/ekspor Indonesia terkait langsung dengan klasifikasi KBLI Anda**. Pilih kode yang salah saat pendaftaran perusahaan, dan Anda akan terhambat di Bea Cukai—terkadang secara permanen.
 
 Dengan KBLI 2025 yang menambahkan 2.661 kode baru dan menata ulang seluruh sektor, risikonya belum pernah sebesar ini. Panduan ini menjelaskan kode usaha mana yang memerlukan lisensi impor (API-U vs. API-P), izin ekspor, serta cara menavigasi sistem Lartas Indonesia (barang larangan/pembatasan) tanpa kehilangan jutaan akibat kiriman yang ditahan.
 
@@ -149,8 +149,6 @@ Indonesia memiliki dua lisensi impor utama, dan keduanya **tidak dapat saling me
 | **Pengawasan Bea Cukai** | Sedang (pemeriksaan nilai/klasifikasi) | **Tinggi** (catatan produksi diaudit) |
 | **Kesesuaian KBLI** | Harus kode perdagangan/ritel (46xxx/47xxx) | Harus kode manufaktur (10xxx-33xxx) |
 | **Integrasi OSS** | Persetujuan langsung jika KBLI sesuai | Memerlukan dokumen verifikasi fasilitas |
-
-**Kasus nyata:** Sebuah toko selancar berbasis di Bali (KBLI 47640 – Perdagangan eceran barang olahraga) terdaftar dengan API-U untuk mengimpor papan selancar. **Tidak ada masalah.** Setahun kemudian, mereka ingin mengimpor fiberglass dan resin mentah untuk memproduksi papan kustom. Bea Cukai menolaknya—API-U tidak mencakup bahan baku. **Solusi:** Mereka harus mendaftarkan perusahaan kedua dengan KBLI 30992 (Industri barang olahraga) dan memperoleh API-P.
 
 ## Izin Ekspor dan KBLI 2025
 
@@ -282,16 +280,6 @@ Indonesia dahulu menawarkan **tax holiday** dan masih menawarkan **super deducti
 
 **Kesalahan paling mahal:** Mendaftarkan perusahaan dengan kode KBLI yang tidak sesuai dengan kegiatan impor/ekspor Anda yang sebenarnya.
 
-### Studi Kasus Nyata
-
-**Kasus 1: Produsen yang Salah Klasifikasi**
-
-Sebuah perusahaan furnitur terdaftar sebagai KBLI 47591 (Perdagangan eceran furnitur). Mereka mengira kode ini mencakup impor kayu mentah untuk membuat furnitur. **Hasil:** Bea Cukai menolak impor kayu mereka karena kode ritel memerlukan API-U, yang hanya mencakup barang jadi. **Perbaikan:** Harus mendaftarkan perusahaan baru dengan KBLI 31001 (Industri furnitur) dan API-P. Biaya: IDR 150 juta dalam barang yang ditahan + penundaan 6 bulan.
-
-**Kasus 2: Jebakan E-commerce**
-
-Sebuah toko fesyen online (KBLI 47911 – perdagangan eceran e-commerce) mengimpor pakaian dari Tiongkok. Kiriman pertama lolos tanpa masalah. Kiriman kedua ditandai karena profil OSS mereka tidak menunjukkan pendaftaran fasilitas impor. **Hasil:** Permendag meminta mereka untuk memperoleh API-U secara formal, menyerahkan bukti gudang, dan membayar denda retroaktif. Biaya: IDR 45 juta + penundaan kiriman 2 bulan.
-
 ### Cara Menghindari Ketidaksesuaian KBLI-Impor
 
 **Langkah 1: Rekayasa balik kebutuhan lisensi Anda**
@@ -420,37 +408,33 @@ Dengan asumsi PT PMA Anda telah terdaftar dengan kode KBLI yang benar:
 
 ### Kesalahan 1: Menggunakan Barang API-P untuk Dijual Kembali
 
-**Skenario:** Sebuah produsen furnitur (KBLI 31001, API-P) mengimpor kayu jati. Mereka membuat 100 meja, tetapi menjual 50 papan kayu mentah kepada tukang kayu lain.
+**Contoh hipotetis:** Sebuah produsen furnitur (KBLI 31001, API-P) mengimpor kayu jati. Mereka membuat 100 meja, tetapi menjual 50 papan kayu mentah kepada tukang kayu lain.
 
-**Masalah:** API-P melarang penjualan kembali bahan baku impor. Audit Bea Cukai menangkap hal ini melalui pencocokan silang catatan impor dengan faktur penjualan.
-
-**Sanksi:** Denda IDR 200 juta + penangguhan API-P selama 6 bulan.
+**Masalah:** API-P melarang penjualan kembali bahan baku impor.
 
 ### Kesalahan 2: Mengimpor Barang Lartas Tanpa Persetujuan Awal
 
-**Skenario:** Sebuah usaha e-commerce (KBLI 47911, API-U) mengimpor produk perawatan kulit Korea. Tidak ada pendaftaran BPOM.
+**Contoh hipotetis:** Sebuah usaha e-commerce (KBLI 47911, API-U) mengimpor produk perawatan kulit Korea. Tidak ada pendaftaran BPOM.
 
 **Masalah:** Semua kosmetik memerlukan izin BPOM ML **sebelum** impor. Bea Cukai tidak akan mengeluarkan barang tanpa izin tersebut.
 
-**Sanksi:** Barang ditahan tanpa batas waktu atau dimusnahkan. Tidak ada pengembalian biaya pengiriman/Bea Cukai.
+**Sanksi:** Barang ditahan di Bea Cukai.
 
 ### Kesalahan 3: Kode KBLI Terlalu Umum
 
-**Skenario:** Sebuah perusahaan terdaftar sebagai KBLI 46900 (Perdagangan besar barang non-spesialisasi) dan mengimpor elektronik, tekstil, serta makanan.
+**Contoh hipotetis:** Sebuah perusahaan terdaftar sebagai KBLI 46900 (Perdagangan besar barang non-spesialisasi) dan mengimpor elektronik, tekstil, serta makanan.
 
-**Masalah:** Bea Cukai menandai impor tersebut sebagai mencurigakan—bagaimana satu perusahaan dapat menangani kategori Lartas yang sangat beragam? Hal ini memicu audit mendalam.
-
-**Hasil:** Penundaan clearance selama 4 bulan sambil menyediakan izin Lartas individual untuk setiap kategori produk.
+**Masalah:** Bea Cukai dapat mempertanyakan bagaimana satu perusahaan menangani kategori Lartas yang sangat beragam.
 
 **Perbaikan:** Gunakan kode KBLI yang spesifik untuk setiap lini produk (46510 untuk elektronik, 46410 untuk tekstil, 46311 untuk makanan).
 
 ### Kesalahan 4: Tidak Ada Pra-pendaftaran PPJK
 
-**Skenario:** Sebuah startup mengimpor kontainer pertamanya. Mereka mencoba melakukan clearance Bea Cukai tanpa PPJK terdaftar.
+**Contoh hipotetis:** Sebuah startup mengimpor kontainer pertamanya. Mereka mencoba melakukan clearance Bea Cukai tanpa PPJK terdaftar.
 
 **Masalah:** Indonesia mengharuskan PPJK (Pengusaha Pengurusan Jasa Kepabeanan) – jasa kepabeanan berlisensi – untuk impor komersial. Clearance mandiri hanya diizinkan untuk impor bernilai kecil (&lt;USD 1,500).
 
-**Sanksi:** Kiriman ditahan di pelabuhan. Biaya penyimpanan harian (IDR 500 ribu-2 juta/hari) terus bertambah.
+**Sanksi:** Kiriman ditahan di pelabuhan. Biaya penyimpanan harian terus bertambah.
 
 ## Perubahan KBLI 2025 yang Memengaruhi Impor/Ekspor
 

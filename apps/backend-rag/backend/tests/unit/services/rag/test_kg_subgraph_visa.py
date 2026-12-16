@@ -396,18 +396,26 @@ async def test_no_step_says_the_old_process(visa_type, requires_rptka):
 @pytest.mark.asyncio
 async def test_the_steps_of_a_kitas_say_who_each_one_is_for():
     permit, visa, entry, issued, inside = [s["action"] for s in (await _workflow("kitas"))["steps"]]
-    # E23.txt:92 asks "Izin bekerja dari Kementerian Tenaga Kerja"; no other page read asks it.
-    assert permit.startswith("Only for a KITAS to work for an employer (E23)")
-    assert "Ministry of Manpower" in permit
+    # PP 34/2021 art. 6(1): every employer of a foreign worker needs the approved plan (RPTKA),
+    # director and commissioner included; art. 19(1) names the exemptions.
+    assert permit.startswith("Only for a KITAS to work, for example for an employer (E23)")
+    assert "Ministry of Manpower" in permit and "(RPTKA)" in permit
+    assert "commissioner or director (E25A, E25B)" in permit and "art. 19(1)" in permit
+    assert "exempts a director or commissioner whose shareholding" in permit
+    assert "crew (E26)" in permit and "religious worker (E27)" in permit
+    assert "study, second home, retirement and remote work visas do not ask for it" in permit
     for other in ("family", "investor", "study", "second home", "retirement", "remote work"):
         assert other in permit.split("visas do not ask for it")[0].split("The pages of")[1]
-    # E28A is asked by the investor, E23 by the sponsor: the page decides.
+    # E28A is asked by the investor, E23 by the sponsor: the page decides, where a page exists.
     assert "evisa.imigrasi.go.id" in visa and "whether the sponsor applies or you do" in visa
+    assert "where the code has an official page" in visa
     assert "within 90 days from the issue of the visa" in entry
     assert "issued automatically" in issued and "re-entry permit" in issued
-    # KITAP page, "Alih Status ITK ke ITAS": some activities only, never from a visa on arrival.
+    # KITAP page, "Alih Status ITK ke ITAS": some activities only, never directly from a visa on
+    # arrival; the way from a visa on arrival is the transition permit (Peralihan).
     assert "visit permit can be changed to a KITAS" in inside and "for some activities" in inside
     assert "Not directly from a visa on arrival or a visa-free entry" in inside
+    assert "Peralihan" in inside
 
 
 @pytest.mark.asyncio

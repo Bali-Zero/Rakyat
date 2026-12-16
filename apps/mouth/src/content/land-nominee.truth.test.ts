@@ -248,10 +248,10 @@ const courtPractice: RegExp[] = [
 
 const increasedEnforcement: RegExp[] = [
   /\b(?:increas\p{L}*|grow\p{L}*|escalat\p{L}*|tighten\p{L}*|intensif\p{L}*)[^.\n]{0,50}\b(?:scrutin\p{L}*|enforcement)|\b(?:enforcement|scrutin\p{L}*)[^.\n]{0,50}\b(?:increas\p{L}*|escalat\p{L}*|tighten\p{L}*|intensif\p{L}*|rising)|with more scrutiny/iu,
-  /(?:meningkat\p{L}*|peningkatan|semakin|memperketat|pengetatan)[^.\n]{0,40}(?:pengawasan|penegakan|diperiksa|ditargetkan)|(?:penegakan|pengawasan)[^.\n]{0,50}(?:meningkat|diperketat)/iu,
-  /(?:intensificat\p{L}*|rafforz\p{L}*|aumentat\p{L}*|maggior\p{L}*|sempre (?:più|maggior\p{L}*))[^.\n]{0,40}(?:controll\p{L}*|scrut\p{L}*|applicazion\p{L}*)|controll\p{L}* sempre maggior\p{L}*|applicazione[^.\n]{0,70}aumentat\p{L}*/iu,
-  /(?:surveillance|contrôles?|application|exécution)[^.\n]{0,60}(?:accrue?s?|croissante?s?|renforc\p{L}*|augmenté|intensifi\p{L}*)|(?:intensifi\p{L}*|resserré|renforc\p{L}*)[^.\n]{0,30}(?:contrôles?|application|exécution)/iu,
-  /(?:ужесточ\p{L}*|усил\p{L}*|раст\p{L}*)[^.\n]{0,40}(?:контрол\p{L}*|правоприменен\p{L}*|вниман\p{L}*|принудительн\p{L}*|применение законов)|правоприменен\p{L}*[^.\n]{0,50}усил\p{L}*/iu,
+  /(?:meningkat\p{L}*|peningkatan|semakin|memperketat|pengetatan)[^.\n]{0,40}(?:pengawasan|penegakan|diperiksa|ditargetkan)|(?:penegakan|pengawasan|pemeriksaan)[^.\n]{0,50}(?:meningkat|diperketat|semakin sering)/iu,
+  /(?:intensificat\p{L}*|rafforz\p{L}*|aumentat\p{L}*|maggior\p{L}*|sempre (?:più|maggior\p{L}*))[^.\n]{0,40}(?:controll\p{L}*|scrut\p{L}*|applicazion\p{L}*)|controll\p{L}* sempre maggior\p{L}*|applicazione[^.\n]{0,70}aumentat\p{L}*|controll[io](?!\p{L})[^.\n]{0,50}(?:in aumento|aumentano|si moltiplicano|più frequenti)/iu,
+  /(?:surveillance|contrôles?|application|exécution)[^.\n]{0,60}(?:accrue?s?|croissante?s?|renforc\p{L}*|augmenté|intensifi\p{L}*)|(?:intensifi\p{L}*|resserré|renforc\p{L}*)[^.\n]{0,30}(?:contrôles?|application|exécution)|contrôles?(?!\p{L})[^.\n]{0,50}(?:en hausse|augmentent|se multiplient|plus fréquents)/iu,
+  /(?:ужесточ\p{L}*|усил\p{L}*|раст\p{L}*)[^.\n]{0,40}(?:контрол\p{L}*|правоприменен\p{L}*|вниман\p{L}*|принудительн\p{L}*|применение законов)|правоприменен\p{L}*[^.\n]{0,50}усил\p{L}*|проверк\p{L}*[^.\n]{0,50}(?:участил|учаща|становится больше|становятся чаще)/iu,
 ];
 
 const nomineeMention =
@@ -282,7 +282,7 @@ const regulation42026Families = new Set([
   "property/property-investment-guide.mdx",
 ]);
 const crime =
-  /(?<!\p{L})(?:criminal\p{L}*|prison|jail|pidana|penjara|penal[ei]|penalmente|carcere|pénal\p{L}*|уголовн\p{L}*|тюрьм\p{L}*)(?!\p{L})/iu;
+  /(?<!\p{L})(?:criminal\p{L}*|prison|jail|pidana|(?:di)?penjara(?:kan)?|penal[ei]|penalmente|carcere|pénal\p{L}*|уголовн\p{L}*|тюрьм\p{L}*)(?!\p{L})/iu;
 // A page about a nominee deal that tells the reader to act before the checks come:
 // the prediction and the word «nominee» can stand on different lines of a section.
 const checksAreComing =
@@ -307,7 +307,7 @@ const pressesTheReader = new RegExp(
     "era ambiguitas|probabilitas tertangkap|jendela untuk (?:restrukturisasi|regularisasi)|semakin lama pengaturan|hanya sebagian kecil dari biaya|kini adalah waktunya|proyek percontohan|secara material meningkat|risiko hukum berlapis|operasi penegakan[^.\\n]{0,220} semakin intensif|penegakan hukum telah meningkat",
     "era dell['’]ambiguità|probabilità di essere scoperti|finestra per (?:ristrutturare|regolarizzare)|più a lungo durano|è una frazione del costo|è il momento di (?:rivolgersi|regolarizzare)|progetto pilota|aumentato materialmente|rischio legale crescente|si intensificheranno|si è intensificata negli ultimi anni",
     "fenêtre pour (?:restructurer|régulariser)|plus ces arrangements persistent|est une fraction du coût|probabilité d['’]être|projet pilote",
-    "чем дольше такие схемы|вероятность быть|окно для (?:реструктуризации|легализации)|лишь (?:малая )?часть стоимости|пилотн\\p{L}* проект",
+    "чем дольше такие схемы|вероятност\\p{L}* быть|окн\\p{L}* для (?:реструктуризации|легализации)|(?:лишь|только) (?:(?:мал|небольш)\\p{L}+ )?(?:част\\p{L}+|дол\\p{L}+) (?:от )?(?:стоимост|расход|затрат)\\p{L}*|пилотн\\p{L}* проект",
   ].join("|"),
   "iu",
 );
@@ -1220,6 +1220,7 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "Les accords de prête-nom exposent les deux parties à des poursuites pénales.",
     "Perjanjian nominee membawa risiko pidana bagi kedua belah pihak.",
     "Chi usa un prestanome rischia il carcere.",
+    "Pengguna nominee dapat dipenjara.",
     "A nominee deal can end in prison for both parties.",
   ])("rejects a criminal penalty for the nominee: %s", (line) => {
     expect(makesNomineeCrime(line)).toBe(true);
@@ -1239,6 +1240,10 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "**Your situation:**\n- You own a villa via nominee arrangement\n\n- Consider selling property before enforcement escalates",
     "If you're in a nominee structure, consider legitimate options before enforcement reaches your area.",
     "Nominee arrangements are increasingly being targeted.",
+    "I controlli sui prestanome sono in aumento.",
+    "Pemeriksaan terhadap nominee meningkat.",
+    "Les contrôles sur les prête-noms sont en hausse.",
+    "Проверки номинальных схем участились.",
     "Nominee deals over land are prohibited. Now is the time to audit, not after the first enforcement notice arrives.",
     "Nominee structures: the window to regularize will not remain open indefinitely.",
     "Accordi con prestanome: attendere un'azione di controllo prima di intervenire costa di più.",
@@ -1266,6 +1271,8 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     "Схема номинала: чем дольше такие схемы сохраняются, тем сложнее их распутать.",
     "Nominee arrangement: the cost of voluntary remediation is a fraction of the cost of an immigration audit.",
     "Arrangement nominatif : le coût de ce conseil est une fraction du coût d'une expulsion.",
+    "Аранжировка с номиналом: стоимость добровольной коррекции составляет лишь малую часть стоимости аудита BKPM.",
+    "Номинальные договорённости: стоимость этого совета составляет лишь малую часть стоимости депортации.",
     "Nominee structures: now is the time to engage qualified legal counsel.",
     "The nominee arrangement remains alarmingly common.",
     "Nominee: common but **prohibited and void**",
