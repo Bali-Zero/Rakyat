@@ -6,9 +6,11 @@ payload keys the script does not own, and only the dense vector may change.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import importlib.util
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -44,9 +46,36 @@ def src(monkeypatch):
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod
     spec.loader.exec_module(mod)
-    monkeypatch.setattr(mod, "QDRANT_API_KEY", "test-qdrant")
-    monkeypatch.setattr(mod, "OPENAI_API_KEY", "test-openai")
+    monkeypatch.setenv("QDRANT_API_KEY", "test-qdrant")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-openai")
+    mod.KEYS.update(mod._keys_module().load_keys(("QDRANT_API_KEY", "OPENAI_API_KEY")))
     return mod
+
+
+def test_importing_the_script_reads_no_key_and_main_names_the_ones_that_are_missing(
+    monkeypatch, tmp_path, caplog
+):
+    canary = "qdrant-" + "c" * 20
+    for name in ("QDRANT_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    opened, real = [], open
+    monkeypatch.setattr(
+        "builtins.open", lambda f, *a, **k: (opened.append(str(f)), real(f, *a, **k))[1]
+    )
+    name = "_enrich_under_test_import"
+    spec = importlib.util.spec_from_file_location(name, ENRICH_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    assert mod.KEYS == {} and not [p for p in opened if p.endswith(".env")]
+
+    path = tmp_path / ".env"
+    path.write_text(f"QDRANT_API_KEY={canary}\n")
+    monkeypatch.setattr(mod._keys_module(), "DEFAULT_ENV_PATH", path)
+    with caplog.at_level(logging.DEBUG):
+        assert asyncio.run(mod.main()) == 1
+    assert "OPENAI_API_KEY missing or not usable" in caplog.text
+    assert canary not in caplog.text + repr(mod.KEYS)
 
 
 class FakeStack:

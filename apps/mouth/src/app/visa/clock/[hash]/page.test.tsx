@@ -130,6 +130,7 @@ function clockResult(delta: number) {
     ],
     result_url: `/visa/clock/testhash123456ab`,
     session_jwt: null,
+    reminders_active: true,
   };
 }
 
@@ -155,10 +156,13 @@ function settledParams<T>(value: T): Promise<T> {
   return p;
 }
 
-async function renderWithExpiry(delta: number) {
+async function renderWithExpiry(
+  delta: number,
+  overrides: Record<string, unknown> = {},
+) {
   fetchMock.mockResolvedValue({
     ok: true,
-    json: async () => clockResult(delta),
+    json: async () => ({ ...clockResult(delta), ...overrides }),
   });
   render(
     <Suspense fallback={<div>suspended</div>}>
@@ -268,6 +272,31 @@ describe("visa clock — a stay that is still valid (control)", () => {
     expect(screen.getByTestId("timeline")).toBeInTheDocument();
     expect(screen.getByTestId("email-optin")).toBeInTheDocument();
     expect(document.body.textContent).toMatch(/45 days from today/i);
+  });
+
+  it.each([
+    ["says they are off", false],
+    ["does not say", undefined],
+    ["says something else", "yes"],
+  ])(
+    "offers no email reminders when the backend %s",
+    async (_case, reminders_active) => {
+      await renderWithExpiry(45, { reminders_active });
+
+      expect(screen.getByTestId("timeline")).toBeInTheDocument();
+      expect(screen.queryByTestId("email-optin")).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Email reminders are not active at the moment."),
+      ).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/get (a )?reminder email/i);
+    },
+  );
+
+  it("says nothing about inactive reminders while the form is offered", async () => {
+    await renderWithExpiry(45);
+
+    expect(screen.getByTestId("email-optin")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/not active/i);
   });
 
   it("does not accuse a valid visitor of overstaying", async () => {
@@ -429,6 +458,7 @@ describe("visa clock — WITA civil-day boundary & UTC date formatting", () => {
         ],
         result_url: "/visa/clock/b1_three_checkpoints",
         session_jwt: null,
+        reminders_active: true,
       }),
     });
     render(

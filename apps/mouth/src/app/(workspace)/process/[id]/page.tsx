@@ -1461,6 +1461,39 @@ function StaffProcessDetail({
       <ProcessingLockNote
         status={practice.status}
         paymentStatus={practice.payment_status}
+        start={{
+          practiceId: practice.id,
+          clientId: practice.client_id,
+          identity,
+          onStarted: () => {
+            setPractice((previous) =>
+              previous?.id === practice.id
+                ? { ...previous, status: "on_process" }
+                : previous,
+            );
+            toast.success(
+              "Processing dimulai",
+              "Pembayaran tetap tercatat. Tidak ada email yang dikirim.",
+            );
+            void readPractice(practice.id, identity)
+              .then((updated) =>
+                setPractice((previous) =>
+                  previous?.id === updated.id &&
+                  previous.status === "on_process" &&
+                  updated.status !== "sending_invoice"
+                    ? mergePracticeUpdate(previous, updated)
+                    : previous,
+                ),
+              )
+              .catch(() =>
+                toast.error(
+                  "Refresh needed",
+                  "Reload the practice to see its latest details.",
+                ),
+              );
+            void invalidateClient();
+          },
+        }}
       />
 
       {cockpitShown && (

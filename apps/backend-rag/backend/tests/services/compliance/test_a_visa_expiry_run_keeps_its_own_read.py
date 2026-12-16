@@ -27,7 +27,7 @@ from backend.services.compliance.visa_expiry_team_notifier import VisaExpiryTeam
 
 pytestmark = pytest.mark.asyncio
 
-LEADER = "leader.a@example.test"
+LEADER = "leader.a@balizero.com"
 KITAS_ROW: dict[str, Any] = {
     "client_id": 1,
     "client_name": "Zz One",

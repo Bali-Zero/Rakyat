@@ -18,6 +18,7 @@ import httpx
 
 from backend.app.utils.logging_utils import get_logger
 from backend.services.notifications.email_audit import raise_if_not_delivered
+from backend.services.notifications.practice_contact import company_mailboxes
 
 logger = get_logger(__name__)
 
@@ -101,7 +102,7 @@ class VisaExpiryTeamNotifier:
     async def check_and_notify(self) -> dict[str, Any]:
         """
         Find clients with visa/kitas/passport expiring in 7, 30, or 60 days.
-        Group by team leader (assigned_to).
+        Group by team leader (the company mailboxes named by assigned_to).
         Send one email per team leader + a summary to zero@.
         Returns a dict with ``total_alerts``, ``emails_sent``, and ``emails_failed`` counts.
         """
@@ -128,10 +129,26 @@ class VisaExpiryTeamNotifier:
             len({r["client_id"] for r in expiring}),
         )
 
-        # Group by team leader
+        # Group by team leader. The mail names clients and their expiry dates, so it goes to
+        # company mailboxes only, whatever address the client's card holds.
         by_leader: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        left_out: set[int] = set()
         for row in expiring:
-            by_leader[row["assigned_to"]].append(row)
+            assigned_to = row["assigned_to"]
+            mailboxes = company_mailboxes(assigned_to)
+            for mailbox in dict.fromkeys(mailboxes):
+                by_leader[mailbox].append(row)
+            if not mailboxes or len(mailboxes) < len(
+                [part for part in assigned_to.split(",") if part.strip()]
+            ):
+                left_out.add(row["client_id"])
+        if left_out:
+            logger.warning(
+                "VisaExpiryTeamNotifier: %d client(s) name an assignee that is not a company"
+                " mailbox, no alert is sent to it: client ids %s",
+                len(left_out),
+                sorted(left_out),
+            )
 
         # Send per-leader alerts
         emails_sent = 0
@@ -301,6 +318,16 @@ Please contact them as soon as possible to start the renewal process with Bali Z
         if unread:
             subject += " (incomplete)"
 
+        not_alerted = {
+            c.get("client_id") for c in all_clients if not company_mailboxes(c["assigned_to"])
+        }
+        no_alert = (
+            f"<br>\nNo individual notification for {len(not_alerted)}"
+            f" client{'s' if len(not_alerted) != 1 else ''}: the assignee is not a company mailbox."
+            if not_alerted
+            else ""
+        )
+
         # Group by leader for the summary table
         by_leader: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for row in all_clients:
@@ -338,7 +365,7 @@ Please contact them as soon as possible to start the renewal process with Bali Z
 <h2 style="color: #c62828;">⚠️ Expiring documents summary — {n} total</h2>{_incomplete_notice(unread)}
 
 <p>This summary is sent automatically by Zantara.<br>
-Each team leader has already received their individual notification.</p>
+Each team leader has already received their individual notification.{no_alert}</p>
 
 {"".join(sections)}
 

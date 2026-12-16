@@ -104,7 +104,7 @@ class FakeRepo:
     async def expire_late(self, *, max_late):
         return 0
 
-    async def claim_fire(self, sid, *, expected_next_fire_at):
+    async def claim_fire(self, sid, *, expected_next_fire_at, max_late):
         r = next(r for r in self.rows if r["id"] == sid)
         if r["unsub"]:
             return False

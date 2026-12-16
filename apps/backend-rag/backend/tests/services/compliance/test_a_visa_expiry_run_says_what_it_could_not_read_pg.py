@@ -65,8 +65,8 @@ NO_KITAS_COLUMN = {name: kind for name, kind in _COLUMNS.items() if name != "kit
 # Every one of the three queries selects this column.
 NO_VISA_TYPE_COLUMN = {name: kind for name, kind in _COLUMNS.items() if name != "current_visa_type"}
 
-LEADER_A = "leader.a@example.test"
-LEADER_B = "leader.b@example.test"
+LEADER_A = "leader.a@balizero.com"
+LEADER_B = "leader.b@balizero.com"
 NOTICE = "This list is incomplete."
 
 

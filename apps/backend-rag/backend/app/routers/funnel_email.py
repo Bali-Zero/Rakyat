@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from backend.app.dependencies import get_database_pool
 from backend.app.utils.logging_utils import get_logger
 from backend.services.notifications.funnel_email.confirmation import confirm_reminders
+from backend.services.notifications.funnel_email.liveness import record_run, reminders_active
 from backend.services.notifications.funnel_email.repository import (
     EmailSubscriptionRepository,
 )
@@ -100,7 +101,13 @@ async def confirm_submit(
             "passed or the reminders were already confirmed.",
         )
     if released:
-        return _page("Reminders confirmed", "You will now receive your Visa Clock reminders.")
+        if await reminders_active(db_pool):
+            return _page("Reminders confirmed", "You will now receive your Visa Clock reminders.")
+        return _page(
+            "Reminders confirmed",
+            "Your confirmation is saved, but email reminders are not active at the moment. "
+            "Please note your dates yourself.",
+        )
     return _page("Link not valid", "This link is invalid or has expired. Please subscribe again.")
 
 
@@ -122,6 +129,7 @@ async def cron_fire_due(
     Auth: X-Internal-Key header must match INTERNAL_CRON_KEY env var.
     No scheduled job calls this route today: reminders go out only when it is run.
     A reminder more than 15 hours past its time is not mailed (counted in ``missed``).
+    Each run leaves its time: the site offers the reminders only while runs are recent.
     """
     import os
 
@@ -130,4 +138,5 @@ async def cron_fire_due(
         raise HTTPException(status_code=403, detail="Forbidden")
 
     stats = await fire_due(pool=db_pool)
+    await record_run(db_pool, stats)
     return FireDueResponse(**stats)
