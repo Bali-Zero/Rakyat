@@ -219,3 +219,90 @@ async def test_competing_evidence_never_dispatches_visa(monkeypatch, dtype, file
     assert result.get("handler") == expected
     route._auto_ocr_visa.assert_not_awaited()
     route._auto_classify_content.assert_not_awaited()
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+@pytest.mark.parametrize("days", [0, 10])
+@pytest.mark.parametrize("dated", [True, False])
+def test_entry_and_stamp_have_one_reminder_on_the_stamp(holder, days, dated):
+    from datetime import datetime, timedelta
+
+    from backend.services.crm.client_attention import build_client_attention
+
+    today = date(2026, 12, 17)
+
+    def items(*docs):
+        return build_client_attention(
+            client={"id": 42},
+            family_members=[{"id": 5}, {"id": 6}],
+            documents=docs,
+            company_links=[],
+            lkpm_reports=[],
+            today=today,
+            catalogue=CATALOGUE,
+        )["attention"]
+
+    def printed(kind, index="D12"):
+        return {"raw_response": {"visa_type": index, "visa_index": index, "permit_kind": kind}}
+
+    grant = {
+        "id": 1,
+        "document_type": "D12",
+        "family_member_id": holder,
+        "status": "active",
+        "expiry_date": date(2027, 6, 1),
+        "issue_date": date(2026, 11, 1),
+        "created_at": datetime(2026, 12, 1),
+    }
+    stamp = dict(
+        grant,
+        id=2,
+        document_type="ITK",
+        issue_date=date(2026, 12, 1) if dated else None,
+        expiry_date=today + timedelta(days=days),
+        created_at=datetime(2026, 12, 4),
+        ocr_extracted_data=printed("itk"),
+    )
+    recovery = dict(grant, permit_tracked=True, permit_preexisting_expiry=True)
+    verified = dict(
+        grant, permit_tracked=True, ocr_status="completed", ocr_extracted_data=printed("evisa")
+    )
+    for anchor in (
+        grant,
+        dict(recovery, permit_reading=True),
+        dict(recovery, ocr_status="review"),
+        verified,
+        dict(verified, expiry_date=None),
+    ):
+        for docs in ((stamp, anchor), (anchor, stamp)):
+            (alert,) = items(*docs)
+            assert alert["days"] == days and alert["subject_id"] == holder
+            assert alert["document_id"] == 2 and alert["note"] is None
+            assert alert["state"] == ("expired" if not days else "urgent")
+            assert alert["code"] == "D12"
+
+    for excluded in (
+        dict(verified, is_archived=True),
+        dict(verified, status="rejected"),
+        dict(verified, subfolder="Previous Visa"),
+        dict(verified, family_member_id=6),
+        dict(verified, document_type="C1", ocr_extracted_data=printed("evisa", "C1")),
+        dict(verified, issue_date=date(2026, 12, 6), created_at=datetime(2026, 12, 6)),
+        dict(grant, permit_tracked=True, permit_reading=True),
+        dict(verified, ocr_extracted_data=printed("imk")),
+    ):
+        assert items(stamp, excluded) == []
+        assert items(verified, stamp, excluded) == items(verified, stamp)
+    assert items(verified) == []
+    assert items(verified, dict(stamp, issue_date=today + timedelta(days=1))) == []
+    assert items(dict(verified, issue_date=today + timedelta(days=1)), stamp) == []
+    for caption in ("e-Visa E28A", "E28A e-Visa"):
+        entry = dict(recovery, document_type=caption, expiry_date=today, ocr_status="review")
+        assert items(entry) == []
+        assert items(stamp, entry) == []
+    assert (
+        items(
+            verified, dict(stamp, permit_reading=True, permit_tracked=True, ocr_extracted_data=None)
+        )
+        == []
+    )

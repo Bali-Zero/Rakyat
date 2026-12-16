@@ -93,7 +93,20 @@ BEGIN
         RETURN NEW;
     END IF;
 
-    IF TG_OP='UPDATE' AND crm_visa_ocr_candidate(OLD) AND
+    -- Older reminder labels (e.g. Dependent KITAS) predate this routing
+    -- vocabulary. Correcting a caption or filename on that same live, dated
+    -- attachment must not put its countdown behind a new reading. A neutral
+    -- upload without prior permit evidence can still become a new candidate.
+    IF TG_OP='UPDATE' AND (
+        crm_visa_ocr_candidate(OLD) OR (
+            OLD.expiry_date IS NOT NULL
+            AND coalesce(OLD.ocr_status,'pending') NOT IN ('skipped','not_applicable')
+            AND crm_visa_ocr_typed(jsonb_populate_record(OLD, '{"document_type":"visa"}'::jsonb))
+            AND (NOT crm_visa_ocr_neutral(OLD.document_type)
+                OR nullif(OLD.ocr_extracted_data #>> '{raw_response,visa_type}', '') IS NOT NULL
+                OR nullif(OLD.ocr_extracted_data #>> '{raw_response,permit_kind}', '') IS NOT NULL)
+        )
+    ) AND
        (OLD.client_id,OLD.family_member_id,crm_visa_ocr_file(OLD),OLD.intake_proposal_id)
        IS NOT DISTINCT FROM
        (NEW.client_id,NEW.family_member_id,crm_visa_ocr_file(NEW),NEW.intake_proposal_id)

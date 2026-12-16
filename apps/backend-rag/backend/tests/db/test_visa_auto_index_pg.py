@@ -803,3 +803,43 @@ async def test_recovery_binds_existing_expiry_without_restarting_work(pool, stat
     assert await pool.fetchval("""SELECT j.existing_expiry=crm_visa_ocr_expiry_binding(d)
                FROM crm_visa_ocr_jobs j JOIN documents d ON j.document_id=d.id WHERE d.id=1""")
     assert await pool.fetchval("SELECT count(*) FROM crm_visa_ocr_jobs") == 1
+
+
+@pytest.mark.parametrize("state", [None, "pending", "completed"])
+@pytest.mark.parametrize(
+    "title,filename,corrected",
+    [
+        ("Dependent KITAS", "scan.pdf", "KITAS"),
+        ("Retirement KITAS", "scan.pdf", "KITAS"),
+        ("KITAS", "Surat KITAS.pdf", "KITAS"),
+        ("KITAP", "KITAP letter.pdf", "KITAP"),
+        ("ITK", "ITK request.pdf", "ITK"),
+    ],
+)
+async def test_correcting_an_old_caption_is_not_a_new_association(
+    pool, state, title, filename, corrected
+):
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(ROLLBACK)
+        await conn.execute(
+            """UPDATE documents SET expiry_date='2027-01-05',document_type=$1,file_name=$2,
+            ocr_status=$3, intake_proposal_id=CASE WHEN $3::text='completed' THEN 11 END,
+            status=CASE WHEN $3='completed' THEN 'received' ELSE 'active' END WHERE id=2""",
+            title,
+            filename,
+            state,
+        )
+        await conn.execute(MIGRATION)
+        assert not await conn.fetchval(
+            "SELECT crm_visa_ocr_candidate(d) FROM documents d WHERE id=2"
+        )
+        await conn.execute(
+            """UPDATE documents SET document_type=$1, file_name='permit.pdf',
+             document_category='immigration' WHERE id=2""",
+            corrected,
+        )
+        assert await conn.fetchval("SELECT crm_visa_ocr_candidate(d) FROM documents d WHERE id=2")
+        assert not await conn.fetchval("SELECT true FROM crm_visa_ocr_jobs WHERE document_id=2")
+        assert await conn.fetchval("SELECT expiry_date FROM documents WHERE id=2") == date(
+            2027, 1, 5
+        )

@@ -13,7 +13,9 @@ member):
 * Documents that are deleted, archived or rejected never count.
 * Immigration documents (stay permits, visit visas, EPO) supersede each other:
   only the LATEST (max expiry; ties -> later issue date, then later upload) is
-  live; older ones produce no item. ITK stamps are not part of that race.
+  live; older ones produce no item. An ITK alone cannot create a visit.
+  A recognized entry grant can establish the visit but only its ITK can
+  supply the stay date, urgency and document id.
 * Stay permit (KITAS/KITAP): ``urgent`` at <= 90 days, ``expired`` at <= 0.
 * Visit visa: always an item; its date is the expiry of the ITK stamp that
   extends it (else its own expiry with ``note: "itk_missing"``).
@@ -72,6 +74,7 @@ SPT_COMPANY_DEADLINE = (4, 30)
 # Classification buckets
 STAY = "stay"
 VISIT = "visit"
+ENTRY = "entry"
 ITK = "itk"
 EPO = "epo"
 
@@ -190,6 +193,24 @@ class _Imm:
     document_id: int | None
 
 
+@dataclass
+class _EntryGrant:
+    """Context only. An entry deadline is never a stay expiry."""
+
+    code: str | None
+    issue: date | None
+    uploaded: float
+
+    def matches(self, stamp: _Imm) -> bool:
+        if self.code and stamp.code and self.code != stamp.code:
+            return False
+        if self.issue and self.issue > stamp.expiry:
+            return False
+        if self.issue and stamp.issue:
+            return stamp.issue >= self.issue
+        return stamp.uploaded >= self.uploaded
+
+
 def _days(target: date, today: date) -> int:
     return (target - today).days
 
@@ -251,18 +272,31 @@ def _document_permit(
     dtype = doc.get("document_type")
     if isinstance(raw, dict) and raw.get("permit_kind"):
         permit = resolve_permit_label(dtype, ocr, catalogue=catalogue)
-        if not permit or permit["permit_family"] in (FAMILY_MERP, FAMILY_EVISA):
+        if not permit or permit["permit_family"] == FAMILY_MERP:
             return None
         family = permit["permit_family"]
         code = permit["permit_code"]
         code = code if code and _INDEX_RE.match(code) else None
+        if family == FAMILY_EVISA:
+            return (ENTRY, "e-Visa", code) if raw["permit_kind"] == "evisa" else None
         return ITK if family == FAMILY_ITK else STAY, permit["permit_label"] or family.upper(), code
     # An upload category and a prefilled date do not prove a new grant or stay.
     if doc.get("permit_reading") or (
         doc.get("permit_tracked") and doc.get("ocr_status") == "review"
     ):
         if doc.get("permit_preexisting_expiry"):
-            existing = classify_immigration(dtype, _visa_text(doc), catalogue)
+            text = _visa_text(doc)
+            existing = classify_immigration(dtype, text, catalogue)
+            # The legacy E-index fallback calls an E28A a KITAS even when
+            # the title explicitly identifies its entry grant.
+            title = str(dtype or "").strip().lower()
+            if text and (not title or title in _GENERIC_TYPES):
+                title = f"{title} {text}"
+            if existing and (
+                existing[0] == VISIT
+                or (existing[0] == STAY and FAMILY_EVISA in permit_families(title))
+            ):
+                return ENTRY, "e-Visa", existing[2]
             if existing and existing[0] in (STAY, ITK):
                 return existing
         return None
@@ -274,9 +308,18 @@ def _person_permit_items(
     subject_id: int | None,
     name: str | None,
     immigration: list[_Imm],
+    grants: list[_EntryGrant],
     today: date,
 ) -> list[dict[str, Any]]:
     live_pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO)]
+    live_pool.extend(
+        i
+        for i in immigration
+        if i.bucket == ITK
+        and i.document_id is not None
+        and (not i.issue or i.issue <= today)
+        and any(g.matches(i) for g in grants)
+    )
     if not live_pool:
         return []
     live = max(live_pool, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))
@@ -310,8 +353,9 @@ def _person_permit_items(
     # with its ITK, not with the e-Visa's validity (Permenkumham 29/2021 art. 2),
     # so an ITK issued (or, without issue dates, uploaded) after the permit sets
     # the date even when it ends earlier: that stay is over.
-    candidates = []
-    for itk in (i for i in immigration if i.bucket == ITK):
+    # A paired stamp is already the date source. Only legacy visits need a search.
+    candidates = [live] if live.bucket == ITK else []
+    for itk in (i for i in immigration if live.bucket == VISIT and i.bucket == ITK):
         if live.issue is not None and itk.issue is not None:
             ok = itk.issue >= live.issue
         elif live.uploaded != float("-inf"):
@@ -559,33 +603,29 @@ def build_client_attention(
     for subject, subject_id, name, fm_id, row in persons:
         mine = [d for d in docs if (d.get("family_member_id") or None) == fm_id]
         immigration: list[_Imm] = []
+        grants: list[_EntryGrant] = []
         for d in mine:
-            exp = _as_date(d.get("expiry_date"))
-            if exp is None:
-                continue
             if str(d.get("subfolder") or "").strip().lower() == "previous visa":
                 continue
             cls = _document_permit(d, catalogue)
             if cls is None:
                 continue
             bucket, label, code = cls
-            immigration.append(
-                _Imm(
-                    bucket,
-                    label,
-                    code,
-                    exp,
-                    _as_date(d.get("issue_date")),
-                    _ts(d.get("created_at")),
-                    d.get("id"),
-                )
-            )
+            issue = _as_date(d.get("issue_date"))
+            uploaded = _ts(d.get("created_at"))
+            if bucket == ENTRY:
+                if not issue or issue <= today:
+                    grants.append(_EntryGrant(code, issue, uploaded))
+                continue
+            exp = _as_date(d.get("expiry_date"))
+            if exp is not None:
+                immigration.append(_Imm(bucket, label, code, exp, issue, uploaded, d.get("id")))
         if subject == "family_member":
             exp = _as_date(row.get("visa_expiry"))
             cls = classify_immigration("visa", row.get("current_visa_type"), catalogue)
             if exp and cls:
                 immigration.append(_Imm(cls[0], cls[1], cls[2], exp, None, float("-inf"), None))
-        items += _person_permit_items(subject, subject_id, name, immigration, today)
+        items += _person_permit_items(subject, subject_id, name, immigration, grants, today)
 
         passports = [d for d in mine if str(d.get("document_type") or "").lower() == "passport"]
         p = _passport_item(
