@@ -27,7 +27,7 @@ member):
   Every linked company of a tax client owes its window, with or without a
   report on kita; a client-level report counts for the only linked company.
 
-The permit taxonomy is NOT redefined here: ``permit_label.resolve_permit_label``
+The permit taxonomy is NOT redefined here: ``permit_label.resolve_permit_evidence``
 supplies the family / index, this module only maps that onto the owner's five
 buckets (stay / visit / itk / epo / other) and adds the few keywords the
 taxonomy has no family for (VOA, B211, EPO).
@@ -45,14 +45,16 @@ from zoneinfo import ZoneInfo
 from backend.services.compliance.lkpm_service import QUARTER_DEADLINES
 from backend.services.crm.documents import is_client_document_date
 from backend.services.crm.permit_label import (
+    FAMILY_BRIDGING,
     FAMILY_EVISA,
     FAMILY_ITK,
     FAMILY_KITAP,
     FAMILY_KITAS,
     FAMILY_MERP,
+    neutral_permit_title,
     normalize_permit_title,
     permit_families,
-    resolve_permit_label,
+    resolve_permit_evidence,
 )
 
 WITA = ZoneInfo("Asia/Makassar")
@@ -84,10 +86,7 @@ _STATE_ORDER = {
     "done": 5,
 }
 
-_GENERIC_TYPES = {"visa", "misc_document", "other", "document", "immigration_document"}
-
 _ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
-_EPO_RE = re.compile(r"\bepo\b|exit permit only")
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^[A-E]\d")
@@ -133,21 +132,23 @@ def classify_immigration(
     (family members). It is only consulted when ``document_type`` is generic or
     itself classifies, so an RPTKA that quotes a KITAS number stays "other".
     """
-    dt = str(document_type or "").strip().lower()
-    dt_probe = dt.replace("_", " ")
-    text = str(visa_text or "").strip().lower()
-    trust_text = dt in _GENERIC_TYPES or not dt
-    probe = normalize_permit_title(f"{dt_probe} {text}" if trust_text else dt_probe)
-
-    # Only the OCR-text path needs a synthetic raw_response for the taxonomy.
     ocr = {"raw_response": {"visa_type": visa_text}} if visa_text else None
-    permit = resolve_permit_label(dt or "visa", ocr, catalogue=catalogue)
+    evidence = resolve_permit_evidence(document_type, ocr, catalogue)
+    if evidence.attachment:
+        return None
+    title = document_type or ""
+    if neutral_permit_title(title) and evidence.visa_type:
+        title = evidence.visa_type
+    probe = normalize_permit_title(title).strip()
+    permit = evidence.label
     family = permit["permit_family"] if permit else None
     code = permit["permit_code"] if permit else None
     code = code if code and _INDEX_RE.match(code) else None
 
-    if _EPO_RE.search(probe):
+    if evidence.exit_permit:
         return EPO, "EPO", None
+    if family == FAMILY_BRIDGING:
+        return None
     if family == FAMILY_MERP:
         # A re-entry index alone supplies no stay date. A combined title
         # still carries the explicit stay or visit, even when MERP displays first.

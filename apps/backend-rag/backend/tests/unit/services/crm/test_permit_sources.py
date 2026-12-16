@@ -15,6 +15,8 @@ CAT = {
         "D12",
         "E28A",
         "E28B",
+        "E31A",
+        "E33G",
         "E28D",
         "E28F",
         "E33D",
@@ -156,3 +158,186 @@ def test_nontext_fields_do_not_supply_product_or_free_text():
     label = decision("KITAS", **raw).label
     assert label["permit_code"] == "KITAS / ITAS"
     assert label["permit_number"] is None and label["permit_sponsor"] is None
+
+
+def _alert_docs(*rows):
+    from datetime import date
+
+    from backend.services.crm.client_attention import build_client_attention
+
+    return build_client_attention(
+        client={"id": 42},
+        family_members=[{"id": 5}],
+        documents=rows,
+        company_links=[],
+        lkpm_reports=[],
+        company_documents=[],
+        today=date(2026, 12, 17),
+        catalogue=CAT,
+    )["attention"]
+
+
+@pytest.mark.parametrize(
+    "title,code",
+    [
+        ("D12", "D12"),
+        ("D12 Pre-Investment", "D12"),
+        ("D12_visa", "D12"),
+        ("C1 Tourist", "C1"),
+        ("E28A", "E28A"),
+        ("E31A Spouse", "E31A"),
+        ("E33G Remote Worker", "E33G"),
+        ("D122B15", "D12"),
+    ],
+)
+def test_selected_product_keeps_its_legacy_fields_without_inventing_a_kind(title, code):
+    for caption in (None, code, "Visit Stay Permit"):
+        item = decision(title, visa_type=caption, visa_number=" N ", sponsor=" S ")
+        assert item.label["permit_code"] == code
+        assert item.label["permit_number"] == "N" and item.label["permit_sponsor"] == "S"
+        assert not item.settled_kind
+        row = {
+            "id": 1,
+            "document_type": title,
+            "expiry_date": "2027-01-05",
+            "ocr_extracted_data": {"raw_response": {"visa_type": caption}},
+        }
+        (alert,) = _alert_docs(row)
+        assert alert["days"] == 19 and alert["code"] == code
+    # A name quoted by an unrelated record grants no reader fields.
+    assert not decision("Invoice " + title, visa_number="N", sponsor="S").label
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Visa rejection notice",
+        "Visa fee quotation",
+        "visa refusal",
+        "A4_marriage_certificate",
+        "A4_marriage_certificate - D12 Pre-Investment",
+        "B1 English certificate",
+        "Invitation Visa C1",
+        "KITAS insurance",
+        "Insurance KITAS",
+        "Photo E28A",
+        "E28A foto",
+        "E28A photo",
+        "EPO payment",
+        "Rejection Visit Visa (C1)",
+        "C1 invitation",
+        "Birth Certificate B1",
+        "A4 certificate of marriage",
+        "KITAS passport photo",
+        "Visa Kunjungan ditolak",
+    ],
+)
+def test_supporting_source_vetoes_the_reader_and_the_caption(title):
+    raw = {
+        "visa_type": "Visit Visa (C1)",
+        "permit_kind": "itas",
+        "visa_number": "N",
+        "sponsor": "S",
+        "visa_index": "E28A",
+    }
+    for bucket, data in [(title, raw), ("family_document", dict(raw, visa_type=title))]:
+        evidence = decision(bucket, **data)
+        assert evidence.attachment and not evidence.label and not evidence.settled_kind
+        assert classify_immigration(bucket, data["visa_type"], CAT) is None
+        assert not _alert_docs(
+            {
+                "id": 4,
+                "document_type": bucket,
+                "expiry_date": "2027-01-05",
+                "ocr_extracted_data": {"raw_response": data},
+            }
+        )
+
+
+def test_invalid_document_type_is_not_a_caption_or_neutral_title():
+    for title in ({"private": "KITAS"}, ["ITK"], 1):
+        item = decision(title, visa_type="D12", visa_number="N", sponsor="S", permit_kind="itas")
+        assert item.attachment and not item.label and not item.settled_kind
+        assert classify_immigration(title, "D12", CAT) is None
+
+
+@pytest.mark.parametrize("title", ["KITAS photo", "Foto KITAS", "KITAS E28A photo"])
+def test_photograph_of_an_actual_card_keeps_its_reminder(title):
+    item = decision(title, visa_type="E28A", visa_number="N", sponsor="S")
+    assert item.label["permit_code"] == "E28A"
+    assert item.label["permit_number"] == "N" and item.label["permit_sponsor"] == "S"
+    row = {
+        "id": 5,
+        "document_type": title,
+        "expiry_date": "2027-01-05",
+        "ocr_extracted_data": {"raw_response": {"visa_type": "E28A"}},
+    }
+    (alert,) = _alert_docs(row)
+    assert (alert["document_id"], alert["days"], alert["code"]) == (5, 19, "E28A")
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+@pytest.mark.parametrize("title", NEUTRAL)
+def test_visit_caption_is_not_a_stamp_in_any_neutral_bucket(title, holder):
+    def record(number, bucket, caption, issue, expiry):
+        return {
+            "id": number,
+            "document_type": bucket,
+            "family_member_id": holder,
+            "issue_date": issue,
+            "expiry_date": expiry,
+            "ocr_extracted_data": {"raw_response": {"visa_type": caption}},
+        }
+
+    older = record(1, "visa", "Visit Visa (C1)", "2026-10-01", "2026-12-09")
+    assert _alert_docs(older)[0]["state"] == "expired"
+    for sep in (" ", "-", "_", "—"):
+        bucket = title.upper().replace(" ", sep)
+        assert classify_immigration(bucket, "Visit Visa (C1)", CAT)[0] == "visit"
+        assert classify_immigration(bucket, "BRIDGING", CAT) is None
+        assert classify_immigration(bucket, "EPO", CAT)[0] == "epo"
+        later = record(2, bucket, "Visit Visa (C1)", "2026-12-10", "2027-02-20")
+        stamp = record(3, bucket, "ITK C1", "2026-12-11", "2026-12-25")
+        for rows in [(older, later), (later, older)]:
+            (item,) = _alert_docs(*rows)
+            assert (item["subject_id"], item["document_id"], item["days"], item["note"]) == (
+                holder,
+                2,
+                65,
+                "itk_missing",
+            )
+            (item,) = _alert_docs(stamp, *rows)
+            assert (item["document_id"], item["days"], item["note"]) == (3, 8, None)
+
+
+@pytest.mark.parametrize("code,category", [("E33A", "Tenaga Ahli"), ("E33C", "World Figure")])
+def test_published_invitation_product_is_distinct_from_an_invitation_letter(code, category):
+    label = f"Second Home Visa {category} Government Invitation"
+    catalogue = {code: label}
+    data = {"raw_response": {"permit_kind": "itas", "visa_index": code}}
+    title = f"{code} {label}"
+    result = resolve_permit_evidence(title, data, catalogue)
+    assert result.settled_kind == "itas" and result.label["permit_code"] == code
+    assert not resolve_permit_evidence(label, None, catalogue).attachment
+    assert resolve_permit_evidence("Invitation letter " + title, data, catalogue).attachment
+
+
+def test_a_generic_visa_prefix_on_a_note_is_not_an_intake_receipt():
+    fields = {"permit_kind": "itk", "visa_index": "D122B15", "visa_number": "SAMPLE"}
+    for title in [
+        "Visa price breakdown",
+        "Visa rejection",
+        "Visa checklist",
+        "Visa cancellation",
+        "Visa worksheet",
+    ]:
+        result = decision(title, **fields)
+        assert not result.label and not result.settled_kind
+    for title in [
+        "Visa (60 days) 2B15",
+        "Visa Kunjungan 30 HariD12 2B15",
+        "Visa D12",
+        "Visa on Arrival",
+    ]:
+        result = decision(title, **fields)
+        assert result.settled_kind == "itk" and result.label["permit_number"] == "SAMPLE"

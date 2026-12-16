@@ -432,7 +432,11 @@ _READER_FAMILY = {
 }
 _SERVICES = {"KITAP-INV", "KITAP-DEP", "KITAP-RET", "BRIDGING"}
 _SUPPORTING_TITLE = re.compile(
-    r"\b(?:alamat|address|itinerary|flight|boarding pass|ticket|photo|foto|insurance|"
+    r"\b(?:alamat|address|itinerary|flight|boarding pass|ticket|insurance|asuransi|"
+    r"certificates?|sertifikat|kartu keluarga|quotes?|quotations?|fees?|biaya|"
+    r"refus(?:al|ed)|reject(?:ion|ed)|deni(?:al|ed)|penolakan|ditolak|"
+    r"cancell?ation|cancell?ed|revocation|revoked|contracts?|checklist|appointment|"
+    r"notice|requirements?|worksheet|paper|pembatalan|"
     r"bank statement|booking|tax|proof of|company documents?)\b|^company(?:$| [a-f]\d)"
 )
 
@@ -454,11 +458,65 @@ def _service_code(title: str, catalogue: Mapping[str, str]) -> str | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def _selected_product(
+    title: str, index: tuple[str, str | None], catalogue: Mapping[str, str]
+) -> bool:
+    """A leading, unambiguous index with no extra text except a product name."""
+    head, _, tail = normalize_permit_title(title).strip().partition(" ")
+    code, stay = index
+    if head.upper() != code + (stay or ""):
+        return False
+    if catalogue and catalogue_index(head, catalogue) != index:
+        return False
+    if not tail or tail in {"visa", "card"}:
+        return True
+    name = normalize_permit_title(_strip_catalogue_prefix(catalogue.get(code) or "", code))
+    short = name.partition("(")[0].strip()
+    description = tail.removeprefix("visa ").removesuffix(" visa").strip("()")
+    return tail == name or description in {
+        short,
+        short.removesuffix(" kitas"),
+        "tourist",
+        "tourism",
+        "pre investment",
+        "investor",
+        "spouse",
+        "remote worker",
+    }
+
+
+def _reader_bucket(title: str) -> bool:
+    """A free-form phrase beginning with Visa can route a file, not prove a reading."""
+    if not permit_upload_bucket(title):
+        return False
+    text = re.sub(r"[\s/()·,:.|]+", " ", normalize_permit_title(title)).strip()
+    if not text.startswith("visa ") or _classify(title) or code_shaped_tokens(text):
+        return True
+    # Keep the compact duration and stay suffix recognized by the reader.
+    return bool(
+        re.fullmatch(
+            rf"(?:{_UPLOAD_FAMILY})(?: ?[0-9]{{1,4}} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?)?"
+            rf"(?: ?{_UPLOAD_INDEX})?(?: ?2[a-z][0-9]{{0,2}})?",
+            text,
+        )
+    )
+
+
 def _supporting(title: str) -> bool:
+    # "Foto KITAS" can be the card itself. "Photo E28A" alone is
+    # supporting material and has no family to authenticate its role.
+    text = normalize_permit_title(title).strip()
+    # Two older published Second Home names end in Government Invitation.
+    if re.search(r"\binvitation\b", text) and not re.fullmatch(
+        r"(?:e33[ac] )?second home visa (?:tenaga ahli|world figure) government invitation",
+        text,
+    ):
+        return True
     return (
-        non_permit_attachment(title)
+        (bool(re.search(r"\b(?:photo|foto)\b", text)) and not _classify(title))
+        or non_permit_attachment(title)
         or is_passport_filename(title)
-        or bool(_SUPPORTING_TITLE.search(normalize_permit_title(title)))
+        or bool(_SUPPORTING_TITLE.search(text))
     )
 
 
@@ -515,7 +573,9 @@ def resolve_permit_evidence(
     raw = ocr_extracted_data.get("raw_response") if isinstance(ocr_extracted_data, dict) else None
     fields = raw if isinstance(raw, dict) else {}
     caption = _reader_text(fields.get("visa_type"))
-    dt = str(document_type or "").strip()
+    if document_type is not None and not isinstance(document_type, str):
+        return PermitEvidence(attachment=True)
+    dt = _reader_text(document_type)
     cat = catalogue or {}
     neutral = neutral_permit_title(dt)
     source = caption if neutral else dt
@@ -541,7 +601,7 @@ def resolve_permit_evidence(
     if (
         printed_family
         and not service
-        and (neutral or permit_upload_bucket(dt) or dt_family == printed_family)
+        and (neutral or _reader_bucket(dt) or dt_family == printed_family)
     ):
         kind = candidate
 
@@ -597,6 +657,11 @@ def resolve_permit_evidence(
         primary_label = permit_family_label
         permit_stay_index = None
 
+    # A previously selected product can carry recorded details without
+    # a modern reader kind. Restore those details only, never a caption,
+    # printed index or a different date authority from an untrusted read.
+    if not trusted and not service and index and _selected_product(dt, index, cat):
+        fields = raw if isinstance(raw, dict) else {}
     label = PermitLabel(
         permit_family=effective_family,
         permit_code=permit_code,
