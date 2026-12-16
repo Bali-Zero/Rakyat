@@ -404,11 +404,10 @@ _CODE_PREFIX_RE_CACHE: dict[str, re.Pattern[str]] = {}
 
 
 def _strip_catalogue_prefix(name: str, code: str) -> str:
-    """Strip a leading "{code} - "/"{code} – "/"{code} — " from a catalogue
-    name — most rows repeat the code that way, a minority (e.g. E28D) don't."""
+    """Remove a repeated code separated by whitespace, underscores or a dash."""
     pattern = _CODE_PREFIX_RE_CACHE.get(code)
     if pattern is None:
-        pattern = re.compile(r"^" + re.escape(code) + r"\s*[-–—]\s*")
+        pattern = re.compile(r"^" + re.escape(code) + r"[\s_‐‑‒–—−-]+", re.IGNORECASE)
         _CODE_PREFIX_RE_CACHE[code] = pattern
     return pattern.sub("", name, count=1)
 
@@ -436,7 +435,9 @@ _SUPPORTING_TITLE = re.compile(
     r"certificates?|sertifikat|kartu keluarga|quotes?|quotations?|fees?|biaya|"
     r"refus(?:al|ed)|reject(?:ion|ed)|deni(?:al|ed)|penolakan|ditolak|"
     r"cancell?ation|cancell?ed|revocation|revoked|contracts?|checklist|appointment|"
-    r"notice|requirements?|worksheet|paper|pembatalan|"
+    r"notice|requirements?|worksheet|paper|pembatalan|prices?|pricing|"
+    r"refunds?|memo|memorandum|drafts?|costs?|breakdown|notes?|estimates?|estimation|"
+    r"reimbursement|check list|daftar harga|pengembalian dana|catatan|"
     r"bank statement|booking|tax|proof of|company documents?)\b|^company(?:$| [a-f]\d)"
 )
 
@@ -458,23 +459,77 @@ def _service_code(title: str, catalogue: Mapping[str, str]) -> str | None:
     return matches[0] if len(matches) == 1 else None
 
 
+# The upload router accepts prefixes so that a file reaches the reader.
+# A stored read may refine only a complete form title or a named product.
+_REFERENCE = rf"(?:{_UPLOAD_INDEX}|2[a-z][0-9]{{0,2}}|c31[0-9])"
+_FORM = rf"(?:{_UPLOAD_FAMILY}|visitor ?visa|spouse ?visa|visit ?stay|visit ?permit|limited ?stay ?visa|electronic ?visa)"
+_FORM_TITLE = re.compile(
+    rf"(?:{_REFERENCE} ?)?{_FORM}(?: {_FORM})?"
+    rf"(?: ?[0-9]{{1,4}} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?)?"
+    rf"(?: ?{_REFERENCE})?(?: ?2[a-z][0-9]{{0,2}})?"
+)
+# Older bilingual selections carry a leading code followed by the
+# publication's category. The current catalogue may use a shorter name.
+_LEGACY_CATEGORY = re.compile(
+    r"(?:bebas visa|bukan visa yang berlaku|visa free|visit visa|visa (?:kunjungan|kerja|keluarga|rumah kedua|"
+    r"investor|repatriasi|pendidikan|former indonesian|keturunan|kemudahan|student exchange|"
+    r"pertukaran pelajar|medical treatment|perawatan kesehatan)|working visa|investor visa|"
+    r"family visa|second home visa|repatriation visa|education visa|working holiday visa)(?: |$)"
+)
+
+
+def _title_words(text: str) -> str:
+    return re.sub(r"[^\w]+", " ", normalize_permit_title(text)).strip()
+
+
+def _reader_form(title: str) -> bool:
+    text = _title_words(title)
+    if _classify(text):
+        text = (
+            text.removeprefix("photo ")
+            .removeprefix("foto ")
+            .removesuffix(" photo")
+            .removesuffix(" foto")
+        )
+    # Page and file sequence numbers on scanned originals are not indexes.
+    text = re.sub(r" (?:page|file|halaman) ?[0-9]{1,4}$", "", text)
+    return bool(_FORM_TITLE.fullmatch(text))
+
+
 def _selected_product(
-    title: str, index: tuple[str, str | None], catalogue: Mapping[str, str]
+    title: str,
+    index: tuple[str, str | None] | None,
+    catalogue: Mapping[str, str],
+    printed: tuple[str, str | None] | None,
 ) -> bool:
-    """A leading, unambiguous index with no extra text except a product name."""
-    head, _, tail = normalize_permit_title(title).strip().partition(" ")
+    """Match a selected code with its full, short or historical name."""
+    if not index:
+        return False
     code, stay = index
+    words = _title_words(title)
+    if code == "E23" and re.fullmatch(
+        r"(?:e23 )?(?:impresariat kitas e23 180 days impresario sponsored|"
+        r"kitas impresariat e23 180 hari disponsori perusahaan impresariat)",
+        words,
+    ):
+        return True
+    head, _, tail = words.partition(" ")
     if head.upper() != code + (stay or ""):
         return False
-    if catalogue and catalogue_index(head, catalogue) != index:
+    # A selected catalogue key is explicit. Printed tokens still use
+    # catalogue_index and retain the ambiguity check (C22A versus C2).
+    if catalogue and head.upper() not in catalogue and catalogue_index(head, catalogue) != index:
         return False
     if not tail or tail in {"visa", "card"}:
         return True
-    name = normalize_permit_title(_strip_catalogue_prefix(catalogue.get(code) or "", code))
-    short = name.partition("(")[0].strip()
-    description = tail.removeprefix("visa ").removesuffix(" visa").strip("()")
-    return tail == name or description in {
-        short,
+    name = _strip_catalogue_prefix(catalogue.get(code) or "", code)
+    short = _title_words(name.partition("(")[0])
+    tail = tail.removeprefix(code.lower() + " ")
+    if tail == _title_words(name) or tail == short:
+        return True
+    description = tail.removesuffix(" visa")
+    if description in {
+        short.removesuffix(" visa"),
         short.removesuffix(" kitas"),
         "tourist",
         "tourism",
@@ -482,24 +537,12 @@ def _selected_product(
         "investor",
         "spouse",
         "remote worker",
-    }
-
-
-def _reader_bucket(title: str) -> bool:
-    """A free-form phrase beginning with Visa can route a file, not prove a reading."""
-    if not permit_upload_bucket(title):
-        return False
-    text = re.sub(r"[\s/()·,:.|]+", " ", normalize_permit_title(title)).strip()
-    if not text.startswith("visa ") or _classify(title) or code_shaped_tokens(text):
+    }:
         return True
-    # Keep the compact duration and stay suffix recognized by the reader.
-    return bool(
-        re.fullmatch(
-            rf"(?:{_UPLOAD_FAMILY})(?: ?[0-9]{{1,4}} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?)?"
-            rf"(?: ?{_UPLOAD_INDEX})?(?: ?2[a-z][0-9]{{0,2}})?",
-            text,
-        )
-    )
+    # A historical bilingual name can differ from the current catalogue.
+    # Its heading alone supplies no authority. Require the independent
+    # printed product to agree with the selected leading code.
+    return bool(printed and printed[0] == code and _LEGACY_CATEGORY.match(tail))
 
 
 def _supporting(title: str) -> bool:
@@ -597,17 +640,43 @@ def resolve_permit_evidence(
     dt_family = _classify(dt)
     candidate = _reader_text(fields.get("permit_kind")).lower()
     printed_family = _READER_FAMILY.get(candidate)
-    kind = None
-    if (
-        printed_family
-        and not service
-        and (neutral or _reader_bucket(dt) or dt_family == printed_family)
-    ):
-        kind = candidate
+    # Some catalogue captions omit their leading code. Accept a printed
+    # reference there only if the full name or registered short name agrees.
+    token_text = _reader_text(fields.get("visa_index"))
+    listed = catalogue_index(token_text, cat) if token_text and cat else None
+    selected = (
+        not neutral and not service and _selected_product(dt, _extract_index(dt, cat), cat, listed)
+    )
+    if listed and not selected and not service and not neutral:
+        name = cat[listed[0]]
+        selected = _title_words(dt) in {_title_words(name), _title_words(name.partition("(")[0])}
+    form = not service and (neutral or selected or _reader_form(dt))
+    kind = candidate if printed_family and form else None
 
     # A text-only code in a specific title keeps its legacy meaning. An
     # accepted reader can refine that bucket, a mismatched caption cannot.
-    trusted = not service and (neutral or kind is not None or dt_family is not None)
+    # Older cards have a file description in the type column and no
+    # reader kind. Keep their established fields when the caption itself
+    # is a complete permit or a standalone catalogue index. A stray kind
+    # can never enter through this legacy path.
+    recorded = bool(
+        not printed_family
+        and not service
+        and dt_family
+        and not token_text
+        and (
+            _reader_form(caption)
+            or (
+                cat
+                and catalogue_index(caption, cat)
+                and re.search(
+                    r"\b(?:itk|k?itas|k?itap) \d+ (?:days?|months?|years?|hari|bulan|tahun)$",
+                    _title_words(dt),
+                )
+            )
+        )
+    )
+    trusted = recorded or (form and (neutral or kind is not None or dt_family is not None))
     token = fields.get("visa_index") if trusted or (neutral and service) else None
     printed = _reader_text(token).upper()
     if not trusted:
@@ -660,7 +729,7 @@ def resolve_permit_evidence(
     # A previously selected product can carry recorded details without
     # a modern reader kind. Restore those details only, never a caption,
     # printed index or a different date authority from an untrusted read.
-    if not trusted and not service and index and _selected_product(dt, index, cat):
+    if not trusted and selected:
         fields = raw if isinstance(raw, dict) else {}
     label = PermitLabel(
         permit_family=effective_family,

@@ -238,8 +238,8 @@ def _visa_text(doc: Mapping[str, Any]) -> str | None:
     ocr = doc.get("ocr_extracted_data")
     if isinstance(ocr, dict):
         raw = ocr.get("raw_response")
-        if isinstance(raw, dict) and raw.get("visa_type"):
-            return str(raw["visa_type"])
+        if isinstance(raw, dict) and isinstance(raw.get("visa_type"), str):
+            return raw["visa_type"]
     return None
 
 

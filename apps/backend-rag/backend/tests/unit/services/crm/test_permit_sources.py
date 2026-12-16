@@ -341,3 +341,98 @@ def test_a_generic_visa_prefix_on_a_note_is_not_an_intake_receipt():
     ]:
         result = decision(title, **fields)
         assert result.settled_kind == "itk" and result.label["permit_number"] == "SAMPLE"
+
+
+@pytest.mark.parametrize("title", NEUTRAL)
+def test_no_ledger_role_from_a_structured_caption(title):
+    for holder in (None, 5):
+        for caption in ({"value": "KITAS E28A"}, ["E28A"], {"role": "Visit Visa (C1)"}, 25):
+            raw = {"visa_type": caption}
+            row = {
+                "document_type": title,
+                "id": 10,
+                "family_member_id": holder,
+                "expiry_date": "2027-01-05",
+                "ocr_extracted_data": {"raw_response": raw},
+            }
+            assert not decision(title, **raw).label
+            original = classify_immigration(title, None, CAT)
+            assert classify_immigration(title, caption, CAT) == original
+            assert _alert_docs(row) == _alert_docs({**row, "ocr_extracted_data": None})
+        row["ocr_extracted_data"] = {"raw_response": {"visa_type": "KITAS E28A"}}
+        assert _alert_docs(row)[0]["code"] == "E28A"
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "Visa",
+        "Tourist visa",
+        "Investor Visa",
+        "Working Visa",
+        "VOA",
+        "e-VOA",
+        "Visit Visa",
+        "E-Visa",
+        "KITAS",
+        "ITK",
+        "MERP",
+    ],
+)
+def test_route_hint_does_not_authorize_a_reader(form):
+    raw = {
+        "permit_kind": "itas",
+        "visa_type": "E28A",
+        "visa_index": "E28A",
+        "sponsor": "S",
+        "visa_number": "N",
+    }
+    for paper in ["price breakdown", "memo", "draft", "refund"]:
+        for title in (f"{form} {paper}", f"{form} {paper} C1", f"C1 {paper} {form}"):
+            item = decision(title, **raw)
+            assert item.attachment and not item.label and not item.settled_kind
+            assert classify_immigration(title, "E28A", CAT) is None
+    for title in (f"{form} miscellaneous text", f"{form} miscellaneous text C1"):
+        item = decision(title, **raw)
+        assert not item.settled_kind
+        if item.label:
+            assert item.label["permit_code"] != "E28A"
+            assert not item.label["permit_number"] and not item.label["permit_sponsor"]
+    control = decision(form, **raw)
+    assert control.settled_kind == "itas" and control.label["permit_number"] == "N"
+
+
+@pytest.mark.parametrize(
+    "code,name",
+    [
+        ("D12", "Pre-Investment"),
+        ("C2", "Business Visa"),
+        ("E23", "Working Visa"),
+        ("E28B", "Investor Golden Visa"),
+        ("E28C", "Investor Golden Visa"),
+        ("E28D", "Visa Investor Pendirian Cabang atau Anak Perusahaan"),
+        ("E28F", "Visa Investor Pendirian Cabang atau Anak Perusahaan di Ibu Kota Nusantara"),
+        ("E33D", "Visa Rumah Kedua Tokoh Dunia Pendirian Perusahaan"),
+    ],
+)
+def test_name_and_registered_title_share_a_prefix_and_short_name_rule(code, name):
+    data = {"raw_response": {"visa_type": "Visit Stay Permit", "visa_number": "N", "sponsor": "S"}}
+    for prefix in ("", code + " ", code + " - ", code + " — ", code + "_"):
+        catalogue = {code: f"{prefix}{name} (Sample)"}
+        for desc in (name, name.removesuffix(" Visa"), name + " (Sample)", name + " Visa"):
+            title = f"{code} - {desc}"
+            result = resolve_permit_evidence(title, data, catalogue)
+            assert result.label["permit_code"] == code
+            assert result.label["permit_number"] == "N" and result.label["permit_sponsor"] == "S"
+            assert result.settled_kind is None
+            assert not result.label["permit_label"].startswith(code + " — " + code + " ")
+            assert resolve_permit_evidence(title + " memo", data, catalogue).attachment
+
+
+def test_legitimate_form_sequences_and_selected_keys_keep_their_fields():
+    for title in ("eVisa C1 Page1", "Telex Visa C1 File 2", "e-Visa C1 Halaman 1"):
+        value = decision(title, visa_type="D12", visa_index="D122B15")
+        assert value.label["permit_code"] == "D12"
+    for title in ("C22A", "C22A Example"):
+        value = decision(title, visa_number="N", sponsor="S")
+        assert value.label["permit_number"] == "N" and value.label["permit_sponsor"] == "S"
