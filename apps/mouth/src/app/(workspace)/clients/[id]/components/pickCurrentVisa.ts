@@ -1,6 +1,6 @@
 import type { ClientDocument } from "@/lib/api/crm/crm.types";
 import { workDayOf } from "@/lib/format/work-day";
-import { isLive } from "./documentValidity";
+import { isLive, parseCalendarDate } from "./documentValidity";
 
 // The ONE rule for "which document is a person's current permit". The
 // Overview card (`pickCurrentVisa`) and the Immigration tab (which badges the
@@ -77,14 +77,25 @@ export const isEntryGrant = (doc: ClientDocument): boolean =>
   (Boolean(doc.permit_tracked || doc.permit_reading) &&
     isElectronicEntryVisa(doc));
 
+/** The deadline printed on a second grant says nothing about remaining entries. */
+export const hasEntryDeadlineOnFile = (
+  doc: ClientDocument,
+  day: string,
+): boolean =>
+  doc.permit_kind === "evisa" &&
+  doc.ocr_status === "completed" &&
+  !doc.permit_reading &&
+  !isPreviousVisa(doc) &&
+  (parseCalendarDate(doc.entry_deadline) ?? "") >= day;
+
 /** A date on an unread attachment may concern entry, re-entry or the stay. */
 export const isUnconfirmedUpload = (doc: ClientDocument): boolean =>
   Boolean(
     doc.permit_reading || (doc.permit_tracked && doc.ocr_status === "review"),
   ) &&
   !doc.permit_kind &&
-  !isEntryGrant(doc) &&
-  isVisaDocument(doc);
+  !doc.entry_deadline &&
+  (isVisaDocument(doc) || isReentryDocument(doc));
 
 const typeOf = (doc: ClientDocument): string =>
   `${doc.document_type ?? ""} ${doc.permit_family ?? ""}`.toLowerCase();

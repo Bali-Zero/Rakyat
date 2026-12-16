@@ -497,3 +497,62 @@ it("does not start a stay countdown for a dated e-Visa being read", () => {
   expect(screen.queryByText("Expires")).toBeNull();
   expect(screen.queryByTestId("visa-extract-dates")).toBeNull();
 });
+
+it.each(["pending", "review"])(
+  "keeps a date on an unconfirmed IMK neutral in both views (%s)",
+  (status) => {
+    const upload: ClientDocument = {
+      ...permit,
+      id: 65,
+      document_type: "imk",
+      permit_code: undefined,
+      permit_label: undefined,
+      permit_number: undefined,
+      permit_family: "merp",
+      permit_tracked: true,
+      permit_reading: status === "pending",
+      ocr_status: status,
+      expiry_date: "2027-09-21",
+    };
+    show(permit, upload);
+    expect(screen.getByTestId("visa-permit-name")).toHaveTextContent(
+      "D12 · Pre-Investment",
+    );
+    expect(
+      screen.queryByText(/Re-entry valid until|Exp 2027-09-21/),
+    ).toBeNull();
+    expect(screen.getAllByText(/Date on file 2027-09-21/)).toHaveLength(2);
+    expect(screen.getByText(/IMK · (Reading|Visa index)/)).toBeInTheDocument();
+  },
+);
+
+it("shows a separate current entry deadline alongside a confirmed stay", () => {
+  const grant: ClientDocument = {
+    ...permit,
+    id: 66,
+    permit_kind: "evisa",
+    permit_family: "evisa",
+    permit_code: "C1",
+    permit_label: "C1 — Tourism",
+    permit_number: "GRANT006",
+    entry_deadline: "2027-08-15",
+    expiry_date: undefined,
+  };
+  show(
+    permit,
+    grant,
+    { ...grant, id: 67, family_member_id: 8, permit_number: "FAMILY001" },
+    { ...grant, id: 68, subfolder: "Previous Visa", permit_number: "OLD002" },
+    { ...grant, id: 69, entry_deadline: "2026-01-03", permit_number: "OLD003" },
+  );
+  const card = screen.getByTestId("visa-card");
+  expect(card).toHaveTextContent("D12 · Pre-Investment");
+  expect(card).toHaveTextContent("C1 · Tourism");
+  expect(card).toHaveTextContent("GRANT006");
+  const row = screen
+    .getAllByText("GRANT006")
+    .find((node) => !card.contains(node));
+  expect(row?.closest("[data-hgrid]")).toHaveTextContent("e-Visa");
+  expect(card).toHaveTextContent("Use for entry before 2027-08-15");
+  expect(card).not.toHaveTextContent(/FAMILY001|OLD002|OLD003/);
+});

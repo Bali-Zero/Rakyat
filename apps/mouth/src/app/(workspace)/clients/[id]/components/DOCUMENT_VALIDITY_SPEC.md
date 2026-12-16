@@ -325,7 +325,7 @@ precedence.
 | 12 | Immigration `isUrgent` / `expiryTone` (`ImmigrationTab.tsx:81-90`) | `alert_color`, or ceil ≤ 90 | The urgency formula with window 90 and `enumUrgent` from `alert_color`. |
 | 13 | Start Renewal | Renewable type; dated; ≤ 90 or past | Renewable type, `live`, `daysLeft !== null && daysLeft <= 90`. |
 | 14 | Immigration list, buckets, sort | All statuses | Live only, today's buckets and sort, plus the signpost. |
-| 15 | History status pill | "Verified" / "Current" / "Completed" | As today on live rows. "Current" marks the pick. |
+| 15 | History status pill | "Verified" / "Current" / "Completed" | "Current" marks the pick. Reading and Review describe unfinished reads. A separate e-Visa with a printed entry deadline today or later displays its kind and number. Older files keep the Completed pill. |
 | 16 | History date text (`ImmigrationTab.tsx:350`) | Sign of ceil days; raw `formatDate` | Both dates: the period via the formatter. Expiry only: "Valid until <date>" in `valid`/`expiring`, "Ended <date>" in `expired`. Undated: today's issue/upload text. |
 | 17 | MERP chips | `expiry_date` | Live only; the formatter. |
 | 18 | Immigration empty state | Any document | No live immigration document gives "No immigration documents yet", plus the signpost when void ones exist. |

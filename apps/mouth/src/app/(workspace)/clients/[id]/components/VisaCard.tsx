@@ -28,6 +28,7 @@ import {
   isReentryDocument,
   isPreviousVisa,
   isEntryGrant,
+  hasEntryDeadlineOnFile,
   isUnconfirmedUpload,
   pickCurrentVisa,
 } from "./pickCurrentVisa";
@@ -111,7 +112,7 @@ export function VisaCard({
   // The current visa/KITAS — see pickCurrentVisa.
   const latestVisa = pickCurrentVisa(documents, day);
   const unconfirmed = latestVisa && isUnconfirmedUpload(latestVisa);
-  const otherReadings = documents.filter(
+  const additional = documents.filter(
     (doc) =>
       doc !== latestVisa &&
       doc.client_id === clientId &&
@@ -119,20 +120,17 @@ export function VisaCard({
       !doc.family_member_name &&
       isLive(doc) &&
       !isPreviousVisa(doc) &&
-      isUnconfirmedUpload(doc),
+      !/passport|paspor/i.test(doc.document_type ?? ""),
+  );
+  const otherReadings = additional.filter(
+    (doc) => !isReentryDocument(doc) && isUnconfirmedUpload(doc),
   );
   const stayIndex = confirmedStayIndex(latestVisa);
   const entry = latestVisa && isEntryGrant(latestVisa);
   const embeddedReentry =
     latestVisa?.multiple_reentry_expiry || latestVisa?.reentry_expiry_date;
-  const reentries = documents.filter(
-    (d) =>
-      isLive(d) &&
-      !isPreviousVisa(d) &&
-      !d.family_member_id &&
-      !d.family_member_name &&
-      isReentryDocument(d) &&
-      !/passport|paspor/i.test(d.document_type ?? ""),
+  const travelDocuments = additional.filter(
+    (doc) => isReentryDocument(doc) || hasEntryDeadlineOnFile(doc, day),
   );
   const latestVisaFileUrl =
     latestVisa?.google_drive_file_url ||
@@ -165,7 +163,10 @@ export function VisaCard({
   const address = latestVisa?.permit_address?.trim() || client.address?.trim();
   const ocrBusy = ocrPolling || isExtracting;
   const retry = latestVisa?.ocr_status === "review";
-  const heading = permitHeading(latestVisa, reentries.length > 0);
+  const heading = permitHeading(
+    latestVisa,
+    travelDocuments.some(isReentryDocument),
+  );
 
   // Same download flow as the passport: through the backend proxy, never
   // rendered on the page.
@@ -533,46 +534,6 @@ export function VisaCard({
           and its dates are read from it.
         </p>
       )}
-      {otherReadings.map((doc) => (
-        <p key={doc.id} className="mt-3 text-[13px] text-[var(--tx-secondary)]">
-          Additional document ·{" "}
-          <span>{unresolvedIndex(doc) || "Index needs review"}</span>
-        </p>
-      ))}
-      {reentries.map((doc) => {
-        const href = getDocumentOpenUrl(doc);
-        const expiry = documentValidity(doc, day).expiry;
-        return (
-          <div
-            key={doc.id}
-            className="mt-3 break-words border-t border-[var(--bz-border)] pt-3 text-[13px] text-[var(--tx-secondary)]"
-          >
-            <p className="font-medium text-[var(--tx-pure)]">
-              Re-entry ·{" "}
-              {unresolvedIndex(doc) ||
-                documentPermitLabel(doc) ||
-                "Index needs review"}
-            </p>
-            {doc.permit_number && <p>{doc.permit_number}</p>}
-            {expiry && <p>Re-entry valid until {formatDate(expiry)}</p>}
-            {href && (
-              <a
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="underline"
-              >
-                Open re-entry permit
-              </a>
-            )}
-          </div>
-        );
-      })}
-      <RemovedSignpost
-        count={voidPermits}
-        onOpen={onOpenRemoved}
-        className="mt-3"
-      />
       <div
         className={
           address
@@ -596,6 +557,58 @@ export function VisaCard({
           </p>
         )}
       </div>
+      {otherReadings.map((doc) => (
+        <p key={doc.id} className="mt-3 text-[13px] text-[var(--tx-secondary)]">
+          Additional document ·{" "}
+          <span>{unresolvedIndex(doc) || "Index needs review"}</span>
+        </p>
+      ))}
+      {travelDocuments.map((doc) => {
+        const href = getDocumentOpenUrl(doc);
+        const grant = isEntryGrant(doc);
+        const expiry = grant
+          ? doc.entry_deadline
+          : documentValidity(doc, day).expiry;
+        const dateLabel = grant
+          ? "Use for entry before"
+          : isUnconfirmedUpload(doc)
+            ? "Date on file"
+            : "Re-entry valid until";
+        return (
+          <div
+            key={doc.id}
+            className="mt-3 break-words border-t border-[var(--bz-border)] pt-3 text-[13px] text-[var(--tx-secondary)]"
+          >
+            <p className="font-medium text-[var(--tx-pure)]">
+              {grant ? "e-Visa" : "Re-entry"} ·{" "}
+              {unresolvedIndex(doc) ||
+                documentPermitLabel(doc) ||
+                "Index needs review"}
+            </p>
+            {doc.permit_number && <p>{doc.permit_number}</p>}
+            {expiry && (
+              <p>
+                {dateLabel} {formatDate(expiry)}
+              </p>
+            )}
+            {href && (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+              >
+                {grant ? "Open e-Visa" : "Open re-entry permit"}
+              </a>
+            )}
+          </div>
+        );
+      })}
+      <RemovedSignpost
+        count={voidPermits}
+        onOpen={onOpenRemoved}
+        className="mt-3"
+      />
     </CardFrame>
   );
 }

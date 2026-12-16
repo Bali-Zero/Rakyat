@@ -47,6 +47,7 @@ import {
   isStayPermitDocument,
   isElectronicEntryVisa,
   isEntryGrant,
+  hasEntryDeadlineOnFile,
   isUnconfirmedUpload,
   isPreviousVisa,
   pickCurrentVisa,
@@ -121,7 +122,8 @@ function formatDocType(type: string): string {
  * shown. */
 function permitDisplayLabel(doc: ClientDocument): string {
   const unresolved = unresolvedIndex(doc);
-  if (unresolved && !isEpoDocument(doc)) return unresolved;
+  if (unresolved && !isEpoDocument(doc))
+    return isMerpDocument(doc) ? `IMK · ${unresolved}` : unresolved;
   if (!doc.permit_label && !doc.permit_code) {
     return isEpoDocument(doc)
       ? "EPO · Exit permit"
@@ -452,7 +454,7 @@ export function ImmigrationTab({
                   {validity}
                 </span>
               </div>
-              <span className="max-sm:hidden whitespace-nowrap">
+              <span className="min-w-0 py-1 pr-1 leading-snug text-balance whitespace-normal max-sm:hidden">
                 {validity}
               </span>
               {rowActions(doc, false)}
@@ -801,8 +803,10 @@ export function ImmigrationTab({
                   {doc.permit_number && <>Re-entry · </>}
                   {permitDisplayLabel(doc)}
                   {doc.permit_number && ` · ${doc.permit_number}`}
-                  {documentValidity(doc, day).expiry &&
-                    ` · Exp ${formatDate(documentValidity(doc, day).expiry!)}`}
+                  {isUnconfirmedUpload(doc)
+                    ? doc.expiry_date && ` · ${historyDateText(doc)}`
+                    : documentValidity(doc, day).expiry &&
+                      ` · Exp ${formatDate(documentValidity(doc, day).expiry!)}`}
                 </span>
               ))}
             </div>
@@ -840,11 +844,13 @@ export function ImmigrationTab({
           <HairlineGrid
             cols={
               showIssued
-                ? "1.5fr 0.7fr 0.9fr 1.5fr 140px"
-                : "1.6fr 0.8fr 1.5fr 140px"
+                ? "minmax(0,1.5fr) minmax(96px,0.7fr) minmax(106px,0.9fr) minmax(230px,1.5fr) 140px"
+                : "minmax(0,1.6fr) minmax(96px,0.8fr) minmax(230px,1.5fr) 140px"
             }
-            colsCollapsed="1.6fr 1fr 1fr 140px"
+            colsCollapsed="minmax(0,1.6fr) 96px minmax(230px,1fr) 140px"
             id="immigration-visa-history"
+            // HairlineGrid emits an inclusive max-width. Match Tailwind's width < 1360px.
+            collapseAt={1359.98}
             // `colsCollapsed`'s own scoped style sets `--cols` under a media
             // query, but an inline `--cols` on the very same element already
             // wins over it (PR 6520, not this window's to fix — see
@@ -857,18 +863,22 @@ export function ImmigrationTab({
             // the `.grid` descendant, scoped and `!important`, at the same
             // 1360px breakpoint `colsCollapsed` was already targeting.
             //
-            // Below 640px (`max-sm`) Status and Expires leave the grid the
+            // On phones and narrow panels the validity and status cells leave the grid the
             // same way, on top of the 1360px step above — their content
             // relocates onto the first cell's own secondary block instead,
             // the same technique DocumentsTab.tsx uses (PR 6889), narrowing
             // the row to Visa type + Actions on a phone width.
-            className="max-[1360px]:[&_.grid]:!grid-cols-[1.6fr_1fr_1fr_140px] max-sm:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto]"
+            className="@container/history max-[1360px]:[&_.grid]:!grid-cols-[minmax(0,1.6fr)_96px_minmax(230px,1fr)_140px] max-sm:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto] @max-[650px]/history:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto] @max-[650px]/history:[&_[data-collapse]]:!hidden @max-[650px]/history:[&_[data-collapsed-meta]]:!inline"
           >
             <HairlineHead>
               <span>Visa type</span>
-              <span className="max-sm:hidden">Status</span>
+              <span className="max-sm:hidden @max-[650px]/history:hidden">
+                Status
+              </span>
               {showIssued && <span data-collapse>Issued</span>}
-              <span className="max-sm:hidden">Validity</span>
+              <span className="max-sm:hidden @max-[650px]/history:hidden">
+                Validity
+              </span>
               <span className="sr-only">Actions</span>
             </HairlineHead>
             <HairlineBody>
@@ -876,11 +886,17 @@ export function ImmigrationTab({
                 // Every history row is neutral: no countdown, no warning tone.
                 // The current permit is marked and larger; the rest are smaller.
                 const current = doc === actualVisa;
+                const linkedGrant =
+                  !current && hasEntryDeadlineOnFile(doc, day);
                 const statusNode = (
                   <span
                     className={cn(
                       "inline-flex items-center rounded-[2px] px-2 py-0.5 text-[11px] font-medium",
-                      current ? CURRENT_PILL : COMPLETED_PILL,
+                      current
+                        ? CURRENT_PILL
+                        : linkedGrant
+                          ? "bg-[var(--bz-card)] text-[var(--tx-secondary)]"
+                          : COMPLETED_PILL,
                     )}
                   >
                     {doc.permit_reading
@@ -891,7 +907,9 @@ export function ImmigrationTab({
                           ? doc.status === "verified"
                             ? "Verified"
                             : "Current"
-                          : "Completed"}
+                          : linkedGrant
+                            ? "e-Visa"
+                            : "Completed"}
                   </span>
                 );
                 const expiresText = historyDateText(doc);
@@ -903,6 +921,12 @@ export function ImmigrationTab({
                   >
                     <div className="min-w-0 px-2.5">
                       <CellStack
+                        className="[&>span]:!whitespace-normal [overflow-wrap:anywhere]"
+                        secondary={
+                          linkedGrant && doc.permit_number ? (
+                            <span className="block">{doc.permit_number}</span>
+                          ) : undefined
+                        }
                         primary={
                           <span
                             className={cn(
@@ -918,12 +942,14 @@ export function ImmigrationTab({
                           issued ? `Issued ${formatDate(issued)}` : undefined
                         }
                       />
-                      <span className="mt-1 flex flex-col gap-0.5 text-[11px] text-[var(--tx-secondary)] sm:hidden">
+                      <span className="mt-1 flex flex-col items-start gap-0.5 text-[11px] text-[var(--tx-secondary)] sm:hidden @max-[650px]/history:!flex">
                         {statusNode}
                         <span>{expiresText}</span>
                       </span>
                     </div>
-                    <span className="max-sm:hidden">{statusNode}</span>
+                    <span className="max-sm:hidden @max-[650px]/history:hidden">
+                      {statusNode}
+                    </span>
                     {showIssued && (
                       <span
                         data-collapse
@@ -934,7 +960,7 @@ export function ImmigrationTab({
                     )}
                     <span
                       className={cn(
-                        "max-sm:hidden whitespace-nowrap",
+                        "max-sm:hidden @max-[650px]/history:hidden whitespace-nowrap",
                         !current && "text-[12.5px] text-[var(--tx-secondary)]",
                       )}
                     >
