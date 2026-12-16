@@ -10,21 +10,30 @@ from a verified empty matter list so the client can present a truthful retry.
 
 Matter shape matches @balizero/core MatterCardProps:
   { id, title, type, progress, pending_docs, next_deadline, next_step }
+plus `filing`: while an On Process practice waits for the authority's answer, the day it was filed
+and the day the answer usually comes by (V4c); `null` otherwise.
+And `stay`: once a practice is completed and delivered, its clock (the entry day in Indonesia, the end of
+stay and the extension, V5c); `null` otherwise.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from datetime import date
 from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.delivery_progress import PARTIAL, documents_pending, wording_of
+from backend.services.crm.practice_state_machine import normalize_state
+from backend.services.crm.practice_stay import propose_entry, stay_of
+from backend.services.garuda_portal.case_progress import is_garuda_voa, stages_for_cases
 
 logger = get_logger(__name__)
 
@@ -79,6 +88,47 @@ _NEXT_STEP_COPY = {
     "completed": "Completed",
 }
 
+# The statements of the two routes, module-level constants so the PostgreSQL test runs the very
+# text the routes send. The LEFT JOIN reads the practice's filing that waits for the authority's
+# answer: at most one per practice (a partial unique index of migration 459), so it cannot double
+# a matter. Only its two days are read; its reference, follow-ups and recorders stay with staff.
+_MATTER_FROM = """
+    SELECT p.id,
+           pt.name AS title,
+           pt.code AS service_code,
+           p.created_by AS practice_creator,
+           pt.category,
+           p.status,
+           p.missing_documents,
+           p.expiry_date,
+           p.updated_at,
+           f.filed_on AS filing_filed_on,
+           f.expected_by AS filing_expected_by
+    FROM practices p
+    JOIN practice_types pt ON pt.id = p.practice_type_id
+    LEFT JOIN practice_filings f ON f.practice_id = p.id AND f.answer IS NULL
+"""
+MATTERS_SQL = (
+    _MATTER_FROM
+    + """
+    WHERE p.client_id = $1
+      AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
+      AND p.status NOT IN ('cancelled', 'rejected')
+    ORDER BY p.updated_at DESC NULLS LAST
+"""
+)
+MATTER_SQL = (
+    _MATTER_FROM
+    + """
+    WHERE p.id = $1
+      AND p.client_id = $2
+      AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
+      AND p.status NOT IN ('cancelled', 'rejected')
+"""
+)
+
+_FILED_NEXT_STEP = "Wait for the authority's answer"
+
 _URL_RE = re.compile(r"(?:https?://|www\.|(?:drive|docs)\.google\.com/)\S+", re.IGNORECASE)
 _RAW_EVIDENCE_RE = re.compile(
     r"\b(?:[A-Za-z0-9_-]{24,}|drive\.google|docs\.google|"
@@ -101,6 +151,74 @@ def _empty_client_safe_intelligence() -> dict[str, Any]:
     }
 
 
+def _day(day: date) -> str:
+    return f"{day.day} {day:%b %Y}"
+
+
+def _filing(row: asyncpg.Record) -> dict[str, Any] | None:
+    """The filing the client sees: only while the practice is On Process and a filing waits for
+    the authority's answer, and only its two days."""
+    filed_on = row.get("filing_filed_on")
+    if filed_on is None or normalize_state(row["status"] or "") != "on_process":
+        return None
+    expected = row.get("filing_expected_by")
+    return {
+        "filed_on": filed_on.isoformat(),
+        "expected_by": expected.isoformat() if expected else None,
+    }
+
+
+def _client_stay(stay: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The clock as the client sees it: the staff shape without the service code or the id of the
+    practice opened for the extension. Pure."""
+    if stay is None:
+        return None
+    extension = stay["extension"]
+    return {
+        "entry_date": stay["entry_date"],
+        "entry_confirmed": (stay["entry_source"] == "confirmed") if stay["entry_date"] else None,
+        "stay_days": stay["stay_days"],
+        "end_of_stay": stay["end_of_stay"],
+        "extension": (
+            None
+            if extension is None
+            else {
+                "from": extension["from"],
+                "service": extension["service"]["name"],
+                "answer": extension["answer"],
+            }
+        ),
+    }
+
+
+async def _without_hidden_extension(
+    conn: Any, stay: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """The staff clock with no extension line when the practice opened for the extension is hidden
+    from the client (``client_visible`` false; NULL and true show): the client would otherwise read
+    the service of a practice it must not see. ``extension`` becomes None, not an unanswered offer,
+    which would say the extension can still be filed. Entry day and end of stay stay. A failed
+    lookup raises; the caller treats it like a failed clock read."""
+    extension = stay["extension"] if stay else None
+    if extension is None or extension.get("practice_id") is None:
+        return stay
+    hidden = await conn.fetchval(
+        "SELECT client_visible IS FALSE FROM practices WHERE id = $1", extension["practice_id"]
+    )
+    return {**stay, "extension": None} if hidden else stay
+
+
+async def _stay_of_matter(conn: Any, row: asyncpg.Record) -> dict[str, Any] | None:
+    """Best-effort clock read on the matter connection."""
+    if normalize_state(row["status"] or "") != "completed":
+        return None
+    try:
+        return _client_stay(await _without_hidden_extension(conn, await stay_of(conn, row["id"])))
+    except asyncpg.PostgresError as exc:
+        logger.warning("matter %s stay read failed: %s", row["id"], type(exc).__name__)
+        return None
+
+
 def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
     category = (row["category"] or "").lower()
     matter_type = _CATEGORY_TO_MATTER_TYPE.get(category, "other")
@@ -116,6 +234,7 @@ def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
         elif isinstance(missing, list):
             pending = [str(s) for s in missing]
 
+    filing = _filing(row)
     return {
         "id": row["id"],
         "title": row["title"],
@@ -124,8 +243,42 @@ def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
         "progress": _STATUS_TO_PROGRESS.get(status, 50),
         "pending_docs": pending,
         "next_deadline": row["expiry_date"].isoformat() if row["expiry_date"] else None,
-        "next_step": _NEXT_STEP_COPY.get(status, "Wait for the next update"),
+        "next_step": (
+            _FILED_NEXT_STEP if filing else _NEXT_STEP_COPY.get(status, "Wait for the next update")
+        ),
+        "filing": filing,
     }
+
+
+# Operational CRM fields stay intact. Use the order outcome for the traveller's
+# description, especially when a refund arrives after a decision.
+_VOA_COPY = {
+    "received": ("Application received", "Our team has received your application."),
+    "in_review": ("Documents in review", "Our team is checking your documents."),
+    "blocked": ("Action needed", "Check your latest request or contact the visa team."),
+    "submitted": ("Submitted to Immigration", "Immigration is reviewing your application."),
+    "approved": ("Approved", "Our team is preparing your document for delivery."),
+    "delivered": ("Document delivered", "Check the details against your passport."),
+    "rejected": ("Application declined", "Contact the visa team to discuss your options."),
+    "refunded": ("Payment refunded", "Contact the visa team if you need help tracing the refund."),
+}
+
+
+def _apply_voa_stage(matter: dict[str, Any], stage: str) -> None:
+    if stage not in _VOA_COPY:
+        return
+    label, description = _VOA_COPY[stage]
+    matter.update(voa_stage=stage, type="visa", next_step=description)
+    if "status_label" in matter:
+        matter.update(status_label=label, description=description)
+    if stage in {"rejected", "refunded"} and not (matter.get("stay") or {}).get("entry_confirmed"):
+        # A payment outcome cannot revoke an independently confirmed stay.
+        matter["stay"] = None
+    if stage in {"delivered", "rejected", "refunded"}:
+        matter.update(
+            progress=100 if stage == "delivered" else 0,
+            pending_docs=[], filing=None, next_deadline=None,
+        )
 
 
 _PARTIAL_COMPLETE = "The first documents are delivered; the remaining documents will follow."
@@ -140,11 +293,16 @@ def _shape_matter_detail(row: asyncpg.Record, wording: str | None = None) -> dic
     )
     if status == "completed" and wording == PARTIAL:
         description = _PARTIAL_COMPLETE
+    filing = matter["filing"]
+    if filing:
+        description = f"Submitted to the authority on {_day(row['filing_filed_on'])}."
+        if row["filing_expected_by"]:
+            description += f" An answer usually comes by {_day(row['filing_expected_by'])}."
     return {
         **matter,
         "status_label": status_label,
         "description": description,
-        "next_step": _NEXT_STEP_COPY.get(status, "Wait for the next update"),
+        "next_step": matter["next_step"],
         "approved_intelligence": _empty_client_safe_intelligence(),
     }
 
@@ -310,24 +468,21 @@ async def list_matters(
     client_id = client["client_id"]
     try:
         async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT p.id,
-                       pt.name AS title,
-                       pt.category,
-                       p.status,
-                       p.missing_documents,
-                       p.expiry_date,
-                       p.updated_at
-                FROM practices p
-                JOIN practice_types pt ON pt.id = p.practice_type_id
-                WHERE p.client_id = $1
-                  AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-                  AND p.status NOT IN ('cancelled', 'rejected')
-                ORDER BY p.updated_at DESC NULLS LAST
-                """,
+            rows = await conn.fetch(MATTERS_SQL, client_id)
+            stages = await stages_for_cases(
+                conn,
                 client_id,
+                [
+                    r["id"] for r in rows
+                    if is_garuda_voa(r.get("practice_creator"), r.get("service_code"))
+                ],
             )
+            matters = []
+            for row in rows:
+                matter = {**_shape_matter(row), "stay": await _stay_of_matter(conn, row)}
+                if row["id"] in stages:
+                    _apply_voa_stage(matter, stages[row["id"]])
+                matters.append(matter)
     except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
         logger.error("matters list fetch failed", exc_info=True)
         raise HTTPException(
@@ -335,7 +490,46 @@ async def list_matters(
             detail="Matters are temporarily unavailable",
         ) from exc
 
-    return {"matters": [_shape_matter(row) for row in rows]}
+    return {"matters": matters}
+
+
+class EntryDayBody(BaseModel):
+    entry_date: date
+
+
+@router.post("/{matter_id}/entry-day")
+async def propose_entry_day(
+    matter_id: int,
+    body: EntryDayBody,
+    client: dict = Depends(get_current_client),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict[str, Any]:
+    """The client tells us the entry day in Indonesia; staff confirm it. Only a practice the
+    detail route would return for this client takes it (a family member's included); view-as is
+    refused by the client dependency."""
+    client_id = client["client_id"]
+
+    async def in_scope(conn: Any) -> Any:
+        return await conn.fetchrow(MATTER_SQL, matter_id, client_id)
+
+    try:
+        written = await propose_entry(
+            pool, matter_id, f"client:{client_id}", body.entry_date, in_scope
+        )
+    except HTTPException:
+        raise
+    except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
+        logger.error("entry day proposal failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503, detail="The entry day could not be saved, please try again"
+        ) from exc
+    try:
+        async with pool.acquire() as conn:
+            stay = await _without_hidden_extension(conn, written["stay"])
+    except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
+        logger.warning("matter %s stay read failed: %s", matter_id, type(exc).__name__)
+        return {"stay": None}
+    return {"stay": _client_stay(stay)}
 
 
 @router.get("/{matter_id}")
@@ -347,25 +541,7 @@ async def get_matter_detail(
     client_id = client["client_id"]
     try:
         async with pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                SELECT p.id,
-                       pt.name AS title,
-                       pt.category,
-                       p.status,
-                       p.missing_documents,
-                       p.expiry_date,
-                       p.updated_at
-                FROM practices p
-                JOIN practice_types pt ON pt.id = p.practice_type_id
-                WHERE p.id = $1
-                  AND p.client_id = $2
-                  AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-                  AND p.status NOT IN ('cancelled', 'rejected')
-                """,
-                matter_id,
-                client_id,
-            )
+            row = await conn.fetchrow(MATTER_SQL, matter_id, client_id)
 
             if row is None:
                 raise HTTPException(status_code=404, detail="Matter not found")
@@ -377,6 +553,11 @@ async def get_matter_detail(
                 except Exception:
                     logger.warning("matter %s completion wording failed", matter_id, exc_info=True)
             matter = _shape_matter_detail(row, wording)
+            matter["stay"] = await _stay_of_matter(conn, row)
+            if is_garuda_voa(row.get("practice_creator"), row.get("service_code")):
+                stages = await stages_for_cases(conn, client_id, [matter_id])
+                if matter_id in stages:
+                    _apply_voa_stage(matter, stages[matter_id])
 
             rows = []
             category = str(row["category"] or "").lower()

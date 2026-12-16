@@ -1154,6 +1154,38 @@ def test_plain_text_snippet_no_ellipsis_when_untruncated():
     assert not snippet.endswith("…")
 
 
+def test_generate_mdx_content_seo_title_truncated_without_ellipsis(
+    sample_enriched_article,
+):
+    """A long headline yields a seoTitle cut at a word boundary, with no
+    trailing ellipsis and no dangling function word ("… in the")."""
+    headline = (
+        "Indonesia Tightens Visa Rules for Remote Workers and Investors in the "
+        "Digital Nomad Community Across Bali and Jakarta 27"
+    )
+    assert len(headline) == 120
+    sample_enriched_article.headline = headline
+    sample_enriched_article.seo_title = None
+
+    mdx = generate_mdx_content(sample_enriched_article, "seo-title-no-ellipsis", None)
+
+    import yaml
+
+    frontmatter = yaml.safe_load(mdx.split("---", 2)[1])
+    seo_title = frontmatter["seoTitle"]
+
+    assert isinstance(seo_title, str)
+    assert len(seo_title) <= 70
+    assert not seo_title.endswith("…")
+    assert not seo_title.endswith("...")
+    function_words = set("and or for of to in on with the a an & vs".split())
+    last_word = seo_title.rsplit(" ", 1)[-1].lower()
+    assert last_word not in function_words, f"seoTitle ends with a function word: {seo_title!r}"
+    assert headline.startswith(seo_title)
+    assert headline[len(seo_title)] == " "
+    assert seo_title == "Indonesia Tightens Visa Rules for Remote Workers and Investors"
+
+
 def test_generate_mdx_content_excerpt_and_seo_description_strip_markdown_fallback(
     sample_enriched_article,
 ):

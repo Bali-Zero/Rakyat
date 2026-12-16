@@ -641,3 +641,21 @@ h1:is(.kbli-r19, .kbli-r19 *) {
   font-family: var(--font-serif);
   letter-spacing: -0.01em;
 }
+
+/* The KBLI header keeps contact visible beside the mobile menu. */
+@media (width < 48rem) {
+  .kbli-r19 > nav > [data-nav-actions] {
+    display: flex;
+    margin-left: auto;
+  }
+
+  .kbli-r19 > nav > [data-nav-slot] {
+    order: 1;
+    margin-left: 0.75rem;
+  }
+
+  .kbli-r19 > nav > [data-nav-slot] > button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

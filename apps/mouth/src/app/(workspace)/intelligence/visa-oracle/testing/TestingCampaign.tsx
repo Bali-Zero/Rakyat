@@ -229,7 +229,11 @@ export default function OracleTestingPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  async function load() {
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  // `keep`: a reload after a write that already succeeded. If it fails the
+  // previous data and the form stay on screen (the caller says the refresh
+  // failed) instead of the load-failure screen.
+  async function load(keep = false): Promise<boolean> {
     setFailed(false);
     try {
       const response = await testingApi.load();
@@ -237,9 +241,13 @@ export default function OracleTestingPage() {
       setDay(
         (current) => current || initialDay(response, baliDate(new Date())),
       );
+      return true;
     } catch {
-      setData(null);
-      setFailed(true);
+      if (!keep) {
+        setData(null);
+        setFailed(true);
+      }
+      return false;
     }
   }
   useEffect(() => {
@@ -249,9 +257,11 @@ export default function OracleTestingPage() {
     setBusy(true);
     setError("");
     setMessage("");
+    setRefreshFailed(false);
     try {
       await action();
-      await load();
+      const reloaded = await load(true);
+      setRefreshFailed(!reloaded);
       setMessage("Perubahan tersimpan di server.");
     } catch {
       setError(
@@ -355,6 +365,12 @@ export default function OracleTestingPage() {
       {message && (
         <Notice tone="ok" role="status">
           {message}
+        </Notice>
+      )}
+      {refreshFailed && (
+        <Notice tone="wait" role="status">
+          Data di layar belum dapat disegarkan. Perubahan Anda sudah tersimpan;
+          muat ulang halaman untuk melihat data terbaru.
         </Notice>
       )}
       {data.progress.length > 0 && (

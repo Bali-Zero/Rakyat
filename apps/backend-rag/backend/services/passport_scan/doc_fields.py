@@ -1,0 +1,441 @@
+"""Deterministic label reading of a permit, a tax card (NPWP) or a NIB from Apple Vision rows.
+
+Input is `apple_vision_ocr.group_rows` text (one visual row per line). No model. A row is cut at
+its printed captions (English and Indonesian, the fields we never return included) and a value is
+the text between a caption and the next one, accepted only when the WHOLE segment has the shape of
+its field. Captions that touch with only spaces, "/" or ":" between them are one field when they
+translate each other, otherwise the row is ambiguous and the value goes to none of them. Two
+different values for one field leave that field None. The names on a permit are never returned:
+the name and guarantor captions only end the value before them. What may be the name on a tax card or
+a NIB is returned to be compared with the CRM card, never stored or shown. Nothing read here is ever logged.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import date, timedelta
+from itertools import pairwise
+from typing import Any
+
+from backend.company_names import fold_dotted_pt
+
+_MAX_TEXT = 20_000
+_MAX_ROW = 400
+
+_MONTHS = {
+    m: i
+    for i, names in enumerate(
+        (
+            "january januari jan",
+            "february februari pebruari feb",
+            "march maret mar",
+            "april apr",
+            "may mei",
+            "june juni jun",
+            "july juli jul",
+            "august agustus agu aug",
+            "september sep sept",
+            "october oktober okt oct",
+            "november nopember nov",
+            "december desember des dec",
+        ),
+        1,
+    )
+    for m in names.split()
+}
+# Vision sometimes answers a Latin capital with its Cyrillic twin (seen on "PRATAMA"); these pages
+# are printed in Latin script. Letters only: a digit is never produced or changed here.
+_LATIN = {
+    ord(twin): latin
+    for latin, twin in zip(
+        "A B E K M H O P C T Y X I J S a e o p c y x i j s".split(),
+        "\u0410 \u0412 \u0415 \u041a \u041c \u041d \u041e \u0420 \u0421 \u0422 \u0423 \u0425 \u0406 \u0408 \u0405 "
+        "\u0430 \u0435 \u043e \u0440 \u0441 \u0443 \u0445 \u0456 \u0458 \u0455".split(),
+        strict=True,
+    )
+}
+
+# ... and sometimes glues accented letters nobody printed to the end of a number ("04/03/2028\u015a").
+# Only letters go: a digit of another script or a superscript stays, and the value fails as a whole.
+_STRAY = re.compile(r"(?<=[0-9])[^\x00-\x7f\W\d_]+(?=\s|$)")
+
+
+def _iso(raw: str) -> str | None:
+    """An ISO date when the WHOLE value is a date, else None."""
+    raw = raw.strip()
+    try:
+        if m := re.fullmatch(r"([0-9]{1,2})[/.-]([0-9]{1,2})[/.-]([0-9]{4})", raw):
+            return date(int(m[3]), int(m[2]), int(m[1])).isoformat()
+        if m := re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", raw):
+            return date(int(m[1]), int(m[2]), int(m[3])).isoformat()
+        m = re.fullmatch(r"([0-9]{1,2}) ([A-Za-z]{3,9})\.? ([0-9]{4})", raw)
+        if m and m[2].lower() in _MONTHS:
+            return date(int(m[3]), _MONTHS[m[2].lower()], int(m[1])).isoformat()
+    except ValueError:
+        return None
+    return None
+
+
+def _ident(value: str) -> str | None:
+    ok = re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9][A-Za-z0-9./-]{4,39}", value)
+    return value.upper() if ok else None
+
+
+def _rows(text: str, *, stray: bool = False) -> list[str]:
+    """Normalised non-empty rows; a row that starts with ':' continues the row above it. A row
+    over _MAX_ROW characters is ignored. With stray, an accented letter glued to a number goes:
+    noise on a permit, but a letter of the name on a company paper."""
+    rows: list[str] = []
+    for line in text.splitlines():
+        line = " ".join(unicodedata.normalize("NFC", line).translate(_LATIN).split())
+        if stray:
+            line = _STRAY.sub(lambda m: "" if m[0].isalpha() else m[0], line)
+        if not line or len(line) > _MAX_ROW:
+            continue
+        if line.startswith(":") and rows:
+            rows[-1] = (rows[-1] + " " + line)[: _MAX_ROW + 1]
+        else:
+            rows.append(line)
+    return [r for r in rows if len(r) <= _MAX_ROW]
+
+
+def _one(values: list[str | None]) -> str | None:
+    """The single distinct value, else None (nothing read, or two different readings)."""
+    found = {v.upper(): v for v in values if v}
+    return next(iter(found.values())) if len(found) == 1 else None
+
+
+def _compile(table: dict[str, list[str]]) -> list[tuple[str, re.Pattern[str]]]:
+    out = []
+    for field, captions in table.items():
+        alts = [
+            " ?/ ?".join(re.escape(part.strip()) for part in c.split("/")).replace(
+                r"re\-entry", "re[- ]?entry"
+            )
+            for c in sorted(captions, key=len, reverse=True)
+        ]
+        out.append(
+            (field, re.compile(r"(?<![A-Za-z])(?:" + "|".join(alts) + r")(?![A-Za-z])", re.I))
+        )
+    return out
+
+
+Group = tuple[frozenset[str], str]
+
+
+def _groups(row: str, table: list[tuple[str, re.Pattern[str]]]) -> list[Group]:
+    """(fields, value) per caption group of the row; touching captions of different fields
+    are one ambiguous group (several fields)."""
+    hits = [(m.start(), m.end(), f, m[0]) for f, rx in table for m in rx.finditer(row)]
+    hits.sort(key=lambda h: (h[0], h[0] - h[1]))
+    kept: list[tuple[int, int, str]] = []
+    for s, e, f, m in hits:
+        if kept and s < kept[-1][1]:
+            continue  # inside the caption before it
+        # A caption of two words or more is one wherever it is printed. A single word is one only
+        # at the start of the row, touching the caption before it, or followed by its colon: inside
+        # a value ("PT NAME", "SYNTHETIC SPONSOR") or a sentence ("Guarantor, or ...") it is not.
+        touching = bool(kept) and not row[kept[-1][1] : s].strip(" /:")
+        opens = (s == 0 or touching) and re.match(r"[ :/]|$", row[e:])
+        if " " in m or opens or re.match(r" ?:", row[e:]):
+            kept.append((s, e, f))
+    merged: list[list[Any]] = []  # [fields, first_start, last_end]
+    for s, e, f in kept:
+        if merged and not row[merged[-1][2] : s].strip(" /:"):
+            merged[-1][0].add(f)
+            merged[-1][2] = e
+        else:
+            merged.append([{f}, s, e])
+    if merged and re.search(r"[^\W\d_]", row[: merged[0][1]]):
+        merged[0][0].add("unknown")  # words before the first caption: part of one we do not know
+    return [
+        (
+            frozenset(g[0]),
+            row[g[2] : merged[i + 1][1] if i + 1 < len(merged) else len(row)].strip(" :/"),
+        )
+        for i, g in enumerate(merged)
+    ]
+
+
+def _scan(rows: list[str], table: list[tuple[str, re.Pattern[str]]]) -> list[list[Group]]:
+    """The caption groups of every row. When the end of the row above and the start of this one
+    read together as the caption of another field (a wrapped caption), the first group is
+    ambiguous."""
+    scans = [_groups(r, table) for r in rows]
+    for i in range(1, len(rows)):
+        if not scans[i]:
+            continue
+        edge = len(rows[i - 1])
+        joined = f"{rows[i - 1]} {rows[i]}"
+        wrapped = {
+            f for f, rx in table for m in rx.finditer(joined) if m.start() < edge < m.end() - 1
+        }
+        fields, value = scans[i][0]
+        scans[i][0] = (fields | wrapped, value)
+    return scans
+
+
+def _values(scans: list[list[Group]], field: str) -> list[str]:
+    """Values of clean (single-field) groups."""
+    return [v for groups in scans for fields, v in groups if fields == {field} and v]
+
+
+_VISA_CAPTIONS = {
+    "permit_number": [
+        "permit number",
+        "stay permit number",
+        "nomor izin tinggal",
+        "nomor izin",
+        "visa no",
+        "visa no.",
+        "visa number",
+        "nomor visa",
+    ],
+    "stay_expiry": [
+        "stay permit expiry",
+        "stay / multiple entries permit expiry",
+        "stay / multiple re-entry permit expiry",
+        "tanggal habis berlaku izin tinggal",
+        "masa berlaku izin tinggal",
+    ],
+    "reentry_expiry": [
+        "re-entry permit expiry",
+        "multiple re-entry permit expiry",
+        "multiple entries permit expiry",
+        "single entry permit expiry",
+        "single re-entry permit expiry",
+        "tanggal habis berlaku izin masuk kembali",
+    ],
+    "reentry_number": ["re-entry permit number", "nomor izin masuk kembali"],
+    "passport_issue": [
+        "passport date of issue",
+        "passport issue date",
+        "date of issue of passport",
+        "tanggal penerbitan paspor",
+        "tanggal dikeluarkan paspor",
+    ],
+    "issue_date": ["date of issue", "issue date", "tanggal penerbitan", "tanggal dikeluarkan"],
+    "passport_number": [
+        "passport number",
+        "passport no",
+        "passport no.",
+        "nomor paspor",
+        "no. paspor",
+    ],
+    "passport_expiry": [
+        "passport expiry",
+        "passport expiry date",
+        "passport date of expiry",
+        "tanggal habis berlaku paspor",
+        "masa berlaku paspor",
+    ],
+    "other_expiry": ["date of expiry", "expiry date", "valid until", "berlaku sampai"],
+    "birth": [
+        "place / date of birth",
+        "date of birth",
+        "place of birth",
+        "tempat / tanggal lahir",
+        "tanggal lahir",
+        "tempat lahir",
+    ],
+    "nationality": ["nationality", "kewarganegaraan"],
+    "gender": ["sex", "gender", "jenis kelamin"],
+    "address": ["address", "alamat"],
+    "occupation": ["occupation", "pekerjaan"],
+    "activity": ["activity", "kegiatan"],
+    "reference": ["reference number", "reference no", "nomor referensi", "telex number"],
+    "index": ["stay permit index", "re-entry permit index", "permit index", "index", "indeks"],
+    "guarantor": [
+        "guarantor",
+        "guarantor name",
+        "guarantor / sponsor",
+        "sponsor",
+        "sponsor name",
+        "penjamin",
+        "nama penjamin",
+    ],
+    "name": ["name", "full name", "nama", "nama lengkap"],
+    "notes": ["disclaimer"],
+}
+_VISA = _compile(_VISA_CAPTIONS)
+_TITLES = {
+    "ITAS": "ITAS",
+    "LIMITED STAY PERMIT": "ITAS",
+    "ELECTRONIC LIMITED STAY PERMIT": "ITAS",
+    "RESIDENCE PERMIT": "ITAS",
+    "IZIN TINGGAL TERBATAS": "ITAS",
+    "IZIN TINGGAL TERBATAS ELEKTRONIK": "ITAS",
+    "VISIT STAY PERMIT": "VISIT STAY PERMIT",
+    "IZIN TINGGAL KUNJUNGAN": "VISIT STAY PERMIT",
+    "RE-ENTRY PERMIT": "RE-ENTRY PERMIT",
+    "MULTIPLE RE-ENTRY PERMIT": "RE-ENTRY PERMIT",
+    "IZIN MASUK KEMBALI": "RE-ENTRY PERMIT",
+    "PERMANENT STAY PERMIT": "ITAP",
+    "IZIN TINGGAL TETAP": "ITAP",
+}
+_PLACE_DATE = re.compile(
+    r"[^:,0-9]{2,40}, ?([0-9]{1,2} [A-Za-z]{3,9} [0-9]{4})(?: KANTOR IMIGRASI\b.*)?"
+)
+
+
+def _plausible(issue: str | None, expiry: str | None) -> tuple[str | None, str | None]:
+    """Issue not in the future; a pair must read issue < expiry <= issue + 11 years, else neither."""
+    i = date.fromisoformat(issue) if issue else None
+    e = date.fromisoformat(expiry) if expiry else None
+    if i and i > date.today():
+        i = None
+    if i and e and not (i < e <= i + timedelta(days=366 * 11)):
+        return None, None
+    return (i.isoformat() if i else None), (e.isoformat() if e else None)
+
+
+def parse_visa(text: str) -> dict[str, Any] | None:
+    if len(text) > _MAX_TEXT:
+        return None
+    rows = _rows(text, stray=True)
+    if re.search(
+        r"RPTKA|RENCANA PENGGUNAAN TENAGA KERJA|TAHUN PAJAK|\bSPT\b", " ".join(rows), re.I
+    ):
+        return None
+    # The legal notes at the foot of a permit repeat the captions inside sentences.
+    notes = next((i for i, r in enumerate(rows) if re.match(r"DISCLAIMER\b", r, re.I)), len(rows))
+    scans = _scan(rows[:notes], _VISA)
+    number = _one([_ident(v) for v in _values(scans, "permit_number")])
+    expiry = _one([_iso(v) for v in _values(scans, "stay_expiry")])
+    issued = [_iso(v) for v in _values(scans, "issue_date")]
+    if expiry:
+        # The issue row "City, 11 December 2026" has no caption: it is printed under the legal
+        # notes, where no other date is (a birth place and date is printed above them).
+        issued += [_iso(m[1]) for r in rows[notes:] if (m := _PLACE_DATE.fullmatch(r))]
+    issue = _one(issued)
+    issue, expiry = _plausible(issue, expiry)
+    if not number or not (expiry or issue):
+        return None  # the minimum, also asked of two readings by agree_visa
+    kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
+    index = _one(
+        [
+            v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{2,16}", v) else None
+            for v in _values(scans, "index")
+        ]
+    )
+    return {
+        "visa_type": next(iter(kinds)) if len(kinds) == 1 else "" if kinds else index,
+        "visa_number": number,
+        "expiry_date": expiry,
+        "issue_date": issue,
+        "passport_number": _one(
+            [
+                v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{5,12}", v) else None
+                for v in _values(scans, "passport_number")
+            ]
+        ),
+    }
+
+
+def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The fields that two readings of the same page agree on, the others None; None when the
+    number or both dates are not among them. One misread digit is a valid date, so a single
+    reading is never trusted.
+
+    The type alone may come from one reading: it is a title out of a closed list, not characters
+    read one by one, and the text layer of a permit has no title. Two different titles give none.
+    """
+    second = second or {}
+    both = {k: v if second.get(k) == v else None for k, v in first.items()}
+    if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
+        return None
+    types = {first["visa_type"], second["visa_type"]}
+    titles = types & set(_TITLES.values())
+    if titles or "" in types:  # "": one reading saw two titles
+        both["visa_type"] = titles.pop() if len(titles) == 1 and "" not in types else None
+    return both
+
+
+# ---- Tax card (NPWP) and NIB ------------------------------------------------------------
+# Only the two documents themselves. A receipt, a tax return or a letter that quotes the same
+# number is not read: one of them can be the request to cancel it.
+_DOTTED = r"[0-9]{2}\.[0-9]{3}\.[0-9]{3}\.[0-9]-[0-9]{3}\.[0-9]{3}"
+_TAX_OFFICE = re.compile(r"\b(?:KANTOR PELAYANAN PAJAK|KPP)\b", re.I)
+_CARD_NUMBER = re.compile(rf"((?:[0-9]{{4}} ){{3}}[0-9]{{4}}|{_DOTTED})(?: npwp\.?)?", re.I)
+_TAX_HEAD = re.compile(r"DIREKTORAT JENDERAL PAJAK", re.I)  # the older card, number captioned
+_OLD_NUMBER = re.compile(rf"NPWP ?: ?({_DOTTED})", re.I)
+_NIB_NUMBER = re.compile(r"NOMOR INDUK BERUSAHA(?: \(NIB\))? ?: ?([0-9]{13})", re.I)
+_NIB_NAME = re.compile(r"1 ?\. ?Nama Pelaku Usaha ?: ?(.+)", re.I)
+# The caption whole up to its colon: on a tilted photo the second row of a long name lands inside.
+_NIB_NEXT = re.compile(
+    r"2 ?\. ?(?:Nomor Pokok Wajib Pajak(?: ?\(NPWP\))?|Alamat Kantor(?: Pusat)?) ?:", re.I
+)
+
+
+# What ends the holder's name on a tax card: a row that is only the next caption with its number,
+# or one that starts as a street and has a number. On a tilted photo the last row of a long name
+# joins the row under it, so any other row may hold a piece of the name and ends nothing.
+_NAME_END = re.compile(r"NPWP16 ?: ?[0-9 ]{15,}|NIK ?: ?[A-Z0-9]+|(?:JALAN|JLN?)\b.*[0-9].*", re.I)
+_LEGAL_FORMS = {"PT", "CV", "UD", "FIRMA", "YAYASAN", "KOPERASI", "PERKUMPULAN"}
+
+
+def _name_parts(value: Any) -> tuple[str, list[str]]:
+    """The legal form ("" when there is none) and the words of a name; accents, case and
+    punctuation do not count. No words when it has letters of another script: dropping them would
+    leave a different, shorter name."""
+    folded = unicodedata.normalize("NFKD", fold_dotted_pt(str(value or "")))
+    plain = "".join(c for c in folded if not unicodedata.combining(c)).upper()
+    words = re.findall(r"[A-Z0-9]+", plain)
+    if any(c.isalpha() and not c.isascii() for c in plain):
+        return "", []
+    for n in (0, -1):  # "PT. NAME" or "NAME, PT"
+        if words and words[n] in _LEGAL_FORMS:
+            return words.pop(n), words
+    return "", words
+
+
+def names_company(printed: Any, company: Any) -> bool:
+    """The printed name is this company's: the same legal form and the same words in the same
+    order. A name printed without its form may be a person's, so it is no company's."""
+    form, words = _name_parts(printed)
+    return bool(form and words) and (form, words) == _name_parts(company)
+
+
+def parse_npwp(text: str) -> dict[str, Any] | None:
+    """The number as printed under the tax office, and the whole name under it: up to three rows
+    (a long name wraps), None when what ends it is not recognised, since its beginning alone can
+    be the name of another company."""
+    rows = _rows(text) if len(text) <= _MAX_TEXT else []
+    hits = [
+        (i, m[1])
+        for i, (above, row) in enumerate(pairwise(rows), 1)
+        for head, number in ((_TAX_OFFICE, _CARD_NUMBER), (_TAX_HEAD, _OLD_NUMBER))
+        if head.search(above) and (m := number.fullmatch(row))
+    ]
+    if len(hits) != 1:
+        return None
+    i, number = hits[0]
+    under = rows[i + 1 : i + 5]
+    ends = [n for n, row in enumerate(under) if n and _NAME_END.fullmatch(row)]
+    return {"npwp_number": number, "printed_name": " ".join(under[: ends[0]]) if ends else None}
+
+
+def parse_nib(text: str) -> dict[str, Any] | None:
+    """The 13 digits of the title row and the name of field 1, when field 2 is right under it."""
+    rows = _rows(text) if len(text) <= _MAX_TEXT else []
+    numbers = [m[1] for r in rows if (m := _NIB_NUMBER.fullmatch(r))]
+    if len(numbers) != 1:
+        return None
+    names = [
+        m[1]
+        for r, under in pairwise(rows)
+        if (m := _NIB_NAME.fullmatch(r)) and _NIB_NEXT.match(under)
+    ]
+    return {"nib_number": numbers[0], "printed_name": names[0] if len(names) == 1 else None}
+
+
+def agree_named(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The number when two readings give the same one, with the name when they agree on it too (a
+    photo or a scan has none: see _second_reading in pro_ocr)."""
+    number = next(k for k in first if k != "printed_name")
+    if not second or first[number] != second[number]:
+        return None
+    name = _name_parts(first["printed_name"])
+    same = name[1] and name == _name_parts(second["printed_name"])
+    return {**first, "printed_name": first["printed_name"] if same else None}

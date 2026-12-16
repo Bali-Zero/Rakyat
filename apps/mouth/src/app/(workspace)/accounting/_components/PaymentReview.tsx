@@ -14,8 +14,16 @@ import {
   CONFIRM_EMAIL_NOTE,
   PART_PAYMENT_EMAIL_NOTE,
   NO_EMAIL_NOTE,
+  CASE_STARTS_NOTE,
+  CASE_STAYS_NOTE,
+  oldPaymentEmailQuestion,
+  PAYMENT_EMAIL_QUESTION,
+  SEND_OLD_PAYMENT_EMAILS,
+  SKIP_OLD_PAYMENT_EMAILS,
+  SKIP_PAYMENT_EMAILS,
 } from "./accountingMessages";
 import { candidateIdentityParts } from "./CandidateIdentity";
+import { ccDayDate } from "./ccFormat";
 import { fxTolerance } from "./fxDifference";
 import { useUndoToast } from "./useUndoToast";
 
@@ -106,6 +114,29 @@ export function paymentReview(
 }
 
 type Review = ReturnType<typeof paymentReview>;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WITA_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Makassar",
+});
+
+/** More than seven calendar days before today in Bali. */
+export function isOldPayment(
+  movementDate: string | null | undefined,
+  now = new Date(),
+) {
+  const transferDay = /^(\d{4}-\d{2}-\d{2})/.exec(movementDate ?? "")?.[1];
+  if (!transferDay) return false;
+  const transfer = Date.parse(`${transferDay}T00:00:00Z`);
+  if (
+    !Number.isFinite(transfer) ||
+    new Date(transfer).toISOString().slice(0, 10) !== transferDay
+  )
+    return false;
+  const today = Date.parse(`${WITA_DAY.format(now)}T00:00:00Z`);
+  return today - transfer > 7 * DAY_MS;
+}
+
 export function useConfirmPayment(approvedQuestion: string | null) {
   const approval = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -151,7 +182,9 @@ export function useConfirmPayment(approvedQuestion: string | null) {
             payment_reference: txn.description ?? undefined,
             movement_date: txn.txn_date,
             pph_withheld_idr:
-              candidate.likely_withheld && kind !== "over" ? -delta : 0,
+              candidate.likely_withheld && kind !== "over"
+                ? Math.max(0, -delta)
+                : 0,
             ...(candidate.other_company ? { other_company: true } : {}),
             ...(historical ? { historical: true } : {}),
           });
@@ -187,13 +220,18 @@ export function useConfirmPayment(approvedQuestion: string | null) {
 export function PaymentNote({
   review,
   historical,
+  showEmailNote = true,
+  caseWaits = true,
 }: {
   review: Review | null;
   historical: boolean;
+  showEmailNote?: boolean;
+  /** The picked invoice's case waits for payment to start; only then does an old payment need the "stays" sentence. */
+  caseWaits?: boolean;
 }) {
   const part = review?.newStatus === "partial";
-  // Before an invoice is picked, or before the difference is answered, only a payment recorded
-  // without emails can already say who is emailed.
+  // Before an invoice is picked, or before the difference is answered, nobody can yet be told
+  // what confirming will send.
   const undecided = review === null || review.pending;
   return (
     <>
@@ -204,19 +242,80 @@ export function PaymentNote({
           : part
             ? "A part payment leaves the invoice open for the rest."
             : historical
-              ? "Marks the invoice paid."
-              : "Marks the invoice paid. A case waiting for this payment moves to On Process."}{" "}
-      {(historical || !undecided) && (
-        <span data-testid="confirm-email-note">
-          {historical
-            ? NO_EMAIL_NOTE
-            : part
-              ? PART_PAYMENT_EMAIL_NOTE
-              : CONFIRM_EMAIL_NOTE}
-        </span>
+              ? `Marks the invoice paid.${caseWaits ? ` ${CASE_STAYS_NOTE}` : ""}`
+              : `Marks the invoice paid. ${CASE_STARTS_NOTE}`}
+      {showEmailNote && (historical || !undecided) && (
+        <>
+          {" "}
+          <span data-testid="confirm-email-note">
+            {historical
+              ? NO_EMAIL_NOTE
+              : part
+                ? PART_PAYMENT_EMAIL_NOTE
+                : CONFIRM_EMAIL_NOTE}
+          </span>
+        </>
       )}
-      {!undecided && " You can undo it today from Done today."}
+      {!undecided && " You can undo it from Done today."}
     </>
+  );
+}
+
+/** The 'payment received' emails, asked before every confirmation paid in full and before a link
+    that would start a case waiting for its payment when nobody was told of the payment yet. */
+export function PaymentEmailQuestion({
+  movementDate,
+  txnId,
+  sendEmails,
+  locked,
+  onChange,
+}: {
+  /** The day an old payment arrived, named in the question; null for a recent payment. */
+  movementDate: string | null;
+  txnId: number;
+  sendEmails: boolean;
+  locked: boolean;
+  onChange: (send: boolean) => void;
+}) {
+  const question =
+    movementDate === null
+      ? PAYMENT_EMAIL_QUESTION
+      : oldPaymentEmailQuestion(ccDayDate(movementDate));
+  const name = `payment-emails-${txnId}`;
+  return (
+    <fieldset
+      aria-label={question}
+      className="space-y-2 rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-card)] p-3 text-sm"
+    >
+      <legend className="px-1 font-medium">{question}</legend>
+      <div className="flex flex-col gap-2 sm:flex-row sm:gap-5">
+        <label className="flex items-center gap-2">
+          <input
+            type="radio"
+            name={name}
+            checked={sendEmails}
+            disabled={locked}
+            onChange={() => onChange(true)}
+          />
+          {SEND_OLD_PAYMENT_EMAILS}
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="radio"
+            name={name}
+            checked={!sendEmails}
+            disabled={locked}
+            onChange={() => onChange(false)}
+          />
+          {movementDate === null
+            ? SKIP_PAYMENT_EMAILS
+            : SKIP_OLD_PAYMENT_EMAILS}
+        </label>
+      </div>
+      <p data-testid="confirm-email-note" className="text-[var(--cc-tx-2)]">
+        {sendEmails ? CONFIRM_EMAIL_NOTE : NO_EMAIL_NOTE}
+      </p>
+    </fieldset>
   );
 }
 
@@ -267,6 +366,13 @@ export function OtherCompanyQuestion({
   );
 }
 
+/** Whether PaymentDifference has a line to show for this review. */
+export const hasDifferenceLines = (review: Review): boolean =>
+  review.paid > 0 ||
+  !!review.candidate.likely_withheld ||
+  review.kind !== null ||
+  review.excess > 0;
+
 export function PaymentDifference({
   review,
   locked,
@@ -297,7 +403,7 @@ export function PaymentDifference({
       )}
       {candidate.likely_withheld && (
         <p className="text-sm text-[var(--cc-tx-2)]">
-          Looks net of PPh23 withholding — the delta is recorded as withheld
+          The client kept the tax (PPh): the difference is recorded as withheld
           tax.
           {review.delta < 0 && (
             <>
@@ -338,14 +444,14 @@ export function PaymentDifference({
                   "another",
                   <>
                     The extra is for another invoice: <Money value={gap} />{" "}
-                    stays in the inbox to be matched.
+                    stays in your to-do list to be matched.
                   </>,
                 ],
                 [
                   "keep",
                   <>
-                    Keep the extra with this payment: nothing stays in the
-                    inbox.
+                    Keep the extra with this payment: nothing stays in your
+                    to-do list.
                   </>,
                 ],
               ] as const)
@@ -371,7 +477,7 @@ export function PaymentDifference({
           data-testid="inbox-excess"
         >
           Applied here: <Money value={applied} />. <Money value={excess} />{" "}
-          stays in the inbox to be matched.
+          stays in your to-do list to be matched.
         </p>
       )}
     </>

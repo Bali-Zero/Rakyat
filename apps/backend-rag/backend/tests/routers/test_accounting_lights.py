@@ -7,7 +7,6 @@ services/test_accounting_lights_actions_integration.py. All values invented.
 from __future__ import annotations
 
 import logging
-import time
 from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -22,6 +21,7 @@ from backend.services.accounting.outgoing_justify import OutgoingError
 from backend.services.accounting.payer_memory import build_payer_memory
 from backend.services.accounting.reconcile_service import ActionResult, ReconcileError
 from backend.services.invoicing.entities import DEFAULT_ENTITY_KEY, ENTITIES
+from backend.tests.cpu_time import least_cpu_seconds
 from backend.tests.routers.test_accounting import _build_app  # noqa: F401  (shared app builder)
 
 BASE = "/api/crm/accounting"
@@ -134,6 +134,41 @@ def test_link_passes_the_ids_and_the_lowercased_jwt_identity(mock_db_pool) -> No
         3,
         "admin@example.test",
     )
+
+
+@pytest.mark.parametrize("answer", [None, True, False])
+def test_link_passes_the_answer_to_the_payment_email_question(mock_db_pool, answer) -> None:
+    link = AsyncMock(return_value=ActionResult(1, "manual", 77))
+    body = {**ACTIONS[0][1], **({} if answer is None else {"send_emails": answer})}
+    with patch.object(accounting_module.reconcile_service, "link_recorded", link):
+        resp = _client(mock_db_pool).post(f"{BASE}/link-recorded", json=body)
+    assert resp.status_code == 200
+    assert link.await_args.kwargs["send_emails"] is answer
+
+
+@pytest.mark.parametrize("answer", ["yes", 1, "true"])
+def test_an_answer_that_is_not_a_json_boolean_is_422_and_reaches_no_link(
+    mock_db_pool, answer
+) -> None:
+    link = AsyncMock()
+    with patch.object(accounting_module.reconcile_service, "link_recorded", link):
+        resp = _client(mock_db_pool).post(
+            f"{BASE}/link-recorded", json={**ACTIONS[0][1], "send_emails": answer}
+        )
+    assert resp.status_code == 422
+    link.assert_not_awaited()
+
+
+def test_an_unanswered_link_that_asks_is_422_with_its_code(mock_db_pool) -> None:
+    refusal = ReconcileError(
+        accounting_module.reconcile_service.LINK_ASKS_EMAILS, "link_asks_emails"
+    )
+    with patch.object(
+        accounting_module.reconcile_service, "link_recorded", AsyncMock(side_effect=refusal)
+    ):
+        resp = _client(mock_db_pool).post(f"{BASE}/link-recorded", json=ACTIONS[0][1])
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "link_asks_emails"
 
 
 def test_a_link_drops_the_payment_caches_and_a_refused_one_does_not(mock_db_pool) -> None:
@@ -293,20 +328,44 @@ def test_inbox_names_the_payer_the_bank_line_carries(mock_db_pool) -> None:
     assert [i["payer_name"] for i in items] == ["CONTOH KLIEN", ""]
 
 
-def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
-    _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, "INCOMING SKN x/y/A" + " " * 16000 + "!")], [], [])
-    started = time.perf_counter()
+def test_inbox_shows_a_permata_name_in_every_spelling_of_its_channel(mock_db_pool) -> None:
+    glued = "PB DARI PT CONTOH USAHA BALINew PeB 14:11:36 laporan 0805000000000002"
+    spaced = "PB DARI PT CONTOH USAHA BALI PeB 09:00:43 laporan 0897000000000001"
+    _inbox_conn(mock_db_pool, [_tx(2, 4_000_000, glued), _tx(1, 4_000_000, spaced)], [], [])
     items = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
-    assert time.perf_counter() - started < 1.0
-    assert items[0]["payer_name"] == ""
+    assert [i["payer_name"] for i in items] == ["PT CONTOH USAHA BALI", "PT CONTOH USAHA BALI"]
+
+
+def test_a_long_run_of_spaces_does_not_stall_the_inbox(mock_db_pool) -> None:
+    client = _client(mock_db_pool)
+    line = "INCOMING SKN x/y/A" + " " * 40_000 + "!"
+
+    def read() -> None:
+        _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [], [])
+        items = client.get(f"{BASE}/reconciliation-inbox").json()
+        assert items[0]["payer_name"] == ""
+
+    # 2 ms on 2026-12-16 (1.3 s with four other threads always busy); 21 s with the reader that
+    # stalled the inbox in November, whose time grew with the square of the spaces.
+    assert least_cpu_seconds(read) < 3.0
 
 
 def test_the_payer_bound_leaves_matching_on_a_long_line_as_it_was(mock_db_pool) -> None:
-    line = "BFS FR CENAIDJA UN CONTOH KLIEN" + " " * 256 + "UNRELATED " * 20
+    envelope = "20261204CENAIDJA010O0000000001 "
+    line = envelope + "BFS FR CENAIDJA UN CONTOH KLIEN" + " " * 256 + "UNRELATED " * 20
     _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [_inv(11, "Contoh Klien")], [])
     item = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()[0]
     assert (item["light"], item["open_strong"], item["suggestion"]) == ("yellow", 0, None)
     assert item["description"] == line
+
+
+def test_a_longer_envelope_line_shows_no_payer_typed_in_its_note(mock_db_pool) -> None:
+    # Cut where the inbox cuts, the line would keep the note and lose the CIMB field that closes it.
+    note = "CENAIDJA/LUMO NIVARI 7700" + "9" * 256
+    line = f"20261204CENAIDJA010O0000000001 {note} BFS FR CENAIDJA UN ANA SARI"
+    _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, line)], [_inv(11, "Contoh Klien")], [])
+    item = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()[0]
+    assert item["payer_name"] == ""
 
 
 def test_a_payment_code_in_the_name_slot_is_not_shown_as_the_payer(mock_db_pool) -> None:
@@ -362,6 +421,7 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
             "open_strong",
             "recorded_candidates",
             "recorded_strong",
+            "other_company_candidates",
             "suggestion",
         }
     green, recorded, yellow, red = items
@@ -388,6 +448,7 @@ def test_inbox_shape_and_each_light(mock_db_pool) -> None:
         "paid_idr",
         "balance_idr",
         "fx_tolerance_idr",
+        "case_waits",
     }
     assert (
         recorded["recorded_candidates"],
@@ -533,6 +594,12 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
         )
 
     monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
+
+    async def fake_link_asks_emails(_conn, *, practice_id, invoice_id, transfer_idr, pos):
+        assert (practice_id, invoice_id, transfer_idr, pos.fx_idr) == (210, 21, 4_000_000, 1_459)
+        return True
+
+    monkeypatch.setattr("backend.app.routers.accounting.link_asks_emails", fake_link_asks_emails)
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(
         return_value={
@@ -549,7 +616,17 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
     resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
     assert resp.status_code == 200
     body = resp.json()
-    assert set(body) == {"txn_id", "transfer_amount_idr", "candidates", "recorded_candidates"}
+    assert set(body) == {
+        "txn_id",
+        "transfer_amount_idr",
+        "candidates",
+        "recorded_candidates",
+        "recorded_cut",
+        "recorded_same_amount",
+    }
+    assert body["recorded_cut"] is False
+    # The one paid invoice is of the amount (exact), so the whole-ranking count is 1.
+    assert body["recorded_same_amount"] == 1
     assert (body["txn_id"], body["transfer_amount_idr"]) == (3, 4_000_000)
     assert body["candidates"] == [
         {
@@ -567,6 +644,7 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
             "paid_idr": 0,
             "balance_idr": 4_000_000,
             "fx_tolerance_idr": 80_000,
+            "case_waits": False,
         }
     ]
     assert body["recorded_candidates"] == [
@@ -579,10 +657,50 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
             "link_fx_idr": 1_459,
             "link_excess_idr": None,
             "link_attached_idr": 1_750_000,
+            # the panel asks the 'payment received' question before this link
+            "link_asks_emails": True,
         }
     ]
     sqls = [c.args[0] for c in conn.fetch.await_args_list]
     assert "<> 'paid'" in sqls[0] and "= 'paid'" in sqls[1] and "<> 'paid'" not in sqls[1]
+
+
+def test_a_transfer_with_confirmations_is_never_asked_about(mock_db_pool, monkeypatch) -> None:
+    """link_recorded refuses a transfer with confirmations before anything else, so the panel
+    asks no 'payment received' question for it, whatever its remainder would do."""
+
+    async def fake_link_outcome(_conn, *, invoice_id, practice_id, transfer_idr):
+        assert transfer_idr == 4_000_000  # the remainder
+        return SimpleNamespace(
+            allowed=True,
+            fx_idr=None,
+            excess_idr=None,
+            attached_idr=Decimal(0),
+            cash_idr=Decimal(0),
+        )
+
+    asks = AsyncMock(return_value=True)
+    monkeypatch.setattr("backend.app.routers.accounting.link_outcome", fake_link_outcome)
+    monkeypatch.setattr("backend.app.routers.accounting.link_asks_emails", asks)
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(
+        return_value={
+            "id": 3,
+            "txn_date": date(2026, 6, 25),
+            "amount_idr": 4_500_000,
+            "applied_idr": 500_000,
+            "direction": "credit",
+            "reconciled_status": "unmatched",
+            "account_number": DEFAULT_ACCOUNT,
+            "description": "TRF Contoh Klien",
+        }
+    )
+    conn.fetch = AsyncMock(side_effect=[[], [_inv(21, "Contoh Klien")], []])
+    resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/3")
+    assert resp.status_code == 200
+    [paid] = resp.json()["recorded_candidates"]
+    assert (paid["link_allowed"], paid["link_asks_emails"]) == (True, False)
+    asks.assert_not_awaited()
 
 
 def test_match_candidates_recorded_list_is_empty_when_nothing_is_recorded(mock_db_pool) -> None:
@@ -982,7 +1100,7 @@ def test_candidates_of_equal_confidence_keep_the_order_of_the_pool_rows_given(
 
 
 _POOL_SQL_HEAD = (
-    "SELECT i.id AS invoice_id, i.practice_id, p.client_id, i.amount_idr, i.generated_at, "
+    "SELECT i.id AS invoice_id, i.practice_id, p.client_id, p.status AS practice_status, i.amount_idr, i.generated_at, "
     "COALESCE(i.pph_expected_idr, 0) AS pph_expected_idr, c.full_name AS client_name, "
     "billed.company_name AS bill_to_company, i.invoice_number, pt.name AS service_name, i.issuer_entity_key, "
     "GREATEST(COALESCE(i.paid_amount_idr, 0), COALESCE(p.paid_amount, 0)) AS paid_idr "
@@ -1328,7 +1446,7 @@ def test_since_reaches_the_service_without_a_month(mock_db_pool) -> None:
 SEARCH = f"{BASE}/invoice-search"
 
 
-@pytest.mark.parametrize("q", [" laNT ", "cloud", "inv-202611", "01545", "20261101545"])
+@pytest.mark.parametrize("q", [" laNT ", "cloud", "inv-202611", "90002", "20261190002"])
 def test_invoice_search_matches_identity_and_scopes_open_balances(mock_db_pool, q):
     _, conn = mock_db_pool
     tx = dict(
@@ -1338,7 +1456,7 @@ def test_invoice_search_matches_identity_and_scopes_open_balances(mock_db_pool, 
     first = dict(
         _inv(1, "Lantern Example"),
         bill_to_company="Cloud Example",
-        invoice_number="INV-202611-01545",
+        invoice_number="INV-202611-90002",
         paid_idr=100_000,
     )
     foreign = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
@@ -1476,6 +1594,34 @@ def test_inbox_candidates_and_search_read_the_same_payer_history_once(mock_db_po
         }
         assert conn.fetch.await_count == len(reads)
         assert conn.fetch.await_args_list[-1].args == (history_query,)
+
+
+def test_invoice_search_leaves_out_an_invoice_settled_net_of_its_recorded_pph(mock_db_pool):
+    _, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(
+        return_value=dict(_tx(7, 3_000_000, ""), direction="credit", reconciled_status="unmatched")
+    )
+    # invoice: (amount, recorded PPh, paid) -> what is still owed
+    cases = {
+        11: (10_000_000, 200_000, 9_700_000),  # 100,000
+        12: (10_000_000, 200_000, 9_800_000),  # nothing: settled net
+        13: (10_000_000, 200_000, 9_900_000),  # paid past the net
+        14: (10_000_000, 0, 9_800_000),  # 200,000: no PPh recorded
+        15: (10_000_000, 200_000, 0),  # 10,000,000: nothing paid, the whole amount
+        16: (10_000_000, 0, 10_000_000),  # nothing
+    }
+    rows = [
+        dict(_inv(i, "Example", amount), pph_expected_idr=pph, paid_idr=paid)
+        for i, (amount, pph, paid) in cases.items()
+    ]
+    conn.fetch = AsyncMock(side_effect=[rows, []])
+    body = _client(mock_db_pool).get(SEARCH, params={"txn_id": 7, "q": "Example"}).json()
+    assert {r["invoice_id"]: r["balance_idr"] for r in body["results"]} == {
+        11: 100_000,
+        14: 200_000,
+        15: 10_000_000,
+    }
+    assert body["more"] == 0
 
 
 def test_invoice_search_on_an_unowned_account_offers_nothing(mock_db_pool):

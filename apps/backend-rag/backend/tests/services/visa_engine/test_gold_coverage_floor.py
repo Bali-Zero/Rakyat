@@ -95,9 +95,19 @@ def _persona_spec(code: str) -> dict:
     return json.loads((CORPUS_DIR / f"{code}.json").read_text(encoding="utf-8"))
 
 
-def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_33() -> None:
-    """The carve-out set is derived from the pack and pinned: it may not grow silently."""
-    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] == 33
+def test_signed_sponsored_survey_names_c12_before_d12() -> None:
+    spec = _persona_spec("C12")
+    actual = _evaluate(spec["overrides"], spec["label"], as_of=_parse_utc(_AS_OF))["actual"]
+    assert actual["state"] == "SUPPORTED_CANDIDATES"
+    assert actual["candidates"] == ["C12", "D12"]
+
+
+def test_the_parked_products_are_exactly_e30e_and_e30f_on_seq_37_38_and_39() -> None:
+    """The carve-out set is derived from the pack and pinned: it may not grow silently.
+
+    38 only moves sources and 39 adds Guinea and three extension policies (no parked product
+    changes), so the set is the same on the day each is signed."""
+    assert _HIGHEST_SIGNED_PACK["payload"]["sequence"] in {37, 38, 39}
     assert set(_route_not_assessed_codes()) == {"E30E", "E30F"}
 
 

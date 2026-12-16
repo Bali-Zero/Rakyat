@@ -123,6 +123,7 @@ export function ChampionArena({
   const contenderMissedSepRank =
     contender?.september_rank != null &&
     contender.rank > contender.september_rank;
+  const contenderPlayoff = contender?.playoff_pending === true;
 
   return (
     <div
@@ -325,6 +326,19 @@ export function ChampionArena({
                         )}
                       </div>
                     )}
+                    {isClosed && entry.playoff_pending && (
+                      <div
+                        aria-hidden="true"
+                        className="mt-2.5 flex w-full flex-col items-center rounded-lg border border-[var(--bz-kita-ink-panel-copper)] bg-[color-mix(in_srgb,var(--bz-copper)_20%,transparent)] px-2 py-1.5"
+                      >
+                        <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--bz-kita-ink-panel-copper)]">
+                          Slot #{entry.prize_slot}
+                        </span>
+                        <span className="mt-0.5 text-center text-[11px] leading-snug opacity-80">
+                          Play-off belum selesai
+                        </span>
+                      </div>
+                    )}
                   </motion.button>
                 );
               })}
@@ -386,23 +400,29 @@ export function ChampionArena({
                       <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--bz-kita-ink-panel-copper)]">
                         Bonus Oktober
                       </span>
-                      <span
-                        className="text-lg font-black tabular-nums text-[var(--bz-surface)]"
-                        style={SERIF}
-                      >
-                        {formatIDR(contenderR2Bonus)}
-                      </span>
+                      {!contenderPlayoff && (
+                        <span
+                          className="text-lg font-black tabular-nums text-[var(--bz-surface)]"
+                          style={SERIF}
+                        >
+                          {formatIDR(contenderR2Bonus)}
+                        </span>
+                      )}
                     </div>
                     <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] opacity-80">
-                      {contenderMissedSepRank ? (
+                      {contenderPlayoff ? (
+                        <span>
+                          {`Play-off belum selesai — bonus slot #${contender.prize_slot} ditentukan setelah play-off.`}
+                        </span>
+                      ) : contenderMissedSepRank && contenderR2Bonus === 0 ? (
                         <span>
                           Tidak ada bonus (#{contender.september_rank} Sep → #
                           {contender.rank} Okt)
                         </span>
+                      ) : contender.prize_slot == null ? (
+                        <span>Tidak ada slot hadiah</span>
                       ) : (
-                        <span>
-                          Slot #{contender.prize_slot ?? contender.rank}
-                        </span>
+                        <span>Slot #{contender.prize_slot}</span>
                       )}
                       {contender.sprint_points != null && (
                         <span>

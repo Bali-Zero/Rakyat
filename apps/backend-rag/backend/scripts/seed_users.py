@@ -153,10 +153,14 @@ async def seed_users() -> bool:
                 logger.error(f"NOT creating {name} ({email}): no PIN in {PINS_FILE}")
             else:
                 logger.info(f"Creating user {name} ({email})")
+                # Production still requires the legacy name column alongside full_name.
                 await conn.execute(
                     """
-                    INSERT INTO team_members (full_name, email, pin_hash, role, department, notes, active, created_at, updated_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, true, NOW(), NOW())
+                    INSERT INTO team_members (
+                        name, full_name, email, pin_hash, role, department, notes,
+                        active, created_at, updated_at
+                    )
+                    VALUES ($1, $1, $2, $3, $4, $5, $6, true, NOW(), NOW())
                 """,
                     name,
                     email,

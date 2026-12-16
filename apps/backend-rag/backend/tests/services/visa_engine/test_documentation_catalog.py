@@ -26,9 +26,20 @@ from backend.tests.services.visa_engine.test_evaluate_path_display import (  # n
 
 _REPO_ROOT = Path(__file__).resolve().parents[6]
 _CATALOGUE = _REPO_ROOT / "apps/backend-rag/backend/data/bali_zero_documentation_catalog_2026.json"
+_HISTORICAL_RECEIPTS = _REPO_ROOT / "research/visa/2026-10-14-e33-documents/e33-documents.receipts.jsonl"
+_NEW_RECEIPTS = (
+    _REPO_ROOT
+    / "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/C2-C12-D12.receipts.jsonl"
+)
+_TOURIST_RECEIPTS = (
+    _REPO_ROOT
+    / "apps/backend-rag/backend/tests/services/visa_engine/fixtures/documentation_catalog/B1-C1.receipts.jsonl"
+)
+_EXCERPT_CODES = {"B1", "C1", "C2", "C12", "D12"}
+_CONDITIONAL_REENTRY_CODES = {"C2", "C12", "D12"}
 # The pack freshness max age (one year): a page read older than this must be read again.
 _MAX_AGE_SECONDS = 31536000
-_EXPECTED_CODES = {"E33", "E33A", "E33B", "E33C", "E33E", "E33F", "E33G"}
+_EXPECTED_CODES = {"B1", "C1", "C2", "C12", "D12", "E33", "E33A", "E33B", "E33C", "E33E", "E33F", "E33G"}
 _OBSERVED = "2026-10-14T01:00:00+00:00"
 
 
@@ -40,7 +51,7 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).lower()
 
 
-def test_catalogue_covers_exactly_the_verified_second_home_products() -> None:
+def test_catalogue_covers_exactly_the_verified_products() -> None:
     assert catalogue_codes() == _EXPECTED_CODES
     assert set(_raw()["products"]) == _EXPECTED_CODES
 
@@ -66,11 +77,8 @@ def test_every_product_is_stamped_with_an_official_page_a_time_and_a_fingerprint
 def test_stamps_agree_with_the_saved_pages_and_the_read_receipts() -> None:
     receipts = {
         json.loads(line)["canonical_url"]: json.loads(line)
-        for line in (
-            _REPO_ROOT / "research/visa/2026-10-14-e33-documents/e33-documents.receipts.jsonl"
-        )
-        .read_text(encoding="utf-8")
-        .splitlines()
+        for receipts_path in (_HISTORICAL_RECEIPTS, _NEW_RECEIPTS, _TOURIST_RECEIPTS)
+        for line in receipts_path.read_text(encoding="utf-8").splitlines()
     }
     for code, row in _raw()["products"].items():
         receipt = receipts[row["canonical_url"]]
@@ -78,9 +86,14 @@ def test_stamps_agree_with_the_saved_pages_and_the_read_receipts() -> None:
         assert receipt["fetched_at"] == row["fetched_at"], code
         assert receipt["visible_text_sha256"] == row["content_sha256"], code
         page = (_REPO_ROOT / row["text_file"]).read_text(encoding="utf-8")
-        # The saved text re-derives the fingerprint: the stamp is not a free-floating string.
-        assert fingerprint(page.rstrip("\n")) == row["content_sha256"], code
-        assert visible_text(page) == page.rstrip("\n")
+        if code in _EXCERPT_CODES:
+            # Public extracts keep the relevant visible wording compact; their receipt retains
+            # the fingerprint of the complete official page observed at the same time.
+            assert page.strip(), code
+        else:
+            # The historical saved text re-derives the fingerprint: the stamp is not free-floating.
+            assert fingerprint(page.rstrip("\n")) == row["content_sha256"], code
+            assert visible_text(page) == page.rstrip("\n")
 
 
 def test_every_item_quotes_the_saved_official_page_verbatim() -> None:
@@ -108,7 +121,7 @@ def test_stale_guard_fails_when_a_page_was_read_more_than_one_year_ago() -> None
         )
 
 
-@pytest.mark.parametrize("code", ["E31B", "E31A", "C1", "D12", "E28A", "E30", "BRIDGING", "XX9"])
+@pytest.mark.parametrize("code", ["E31B", "E31A", "D2", "E28A", "E30", "BRIDGING", "XX9"])
 def test_codes_outside_the_catalogue_stay_unknown(code: str) -> None:
     block = documentation_for(code, _OBSERVED)
     assert block == {
@@ -185,13 +198,14 @@ def test_available_exactly_where_the_catalogue_verifies_and_unknown_everywhere_e
                 assert documentation["reason_code"] == UNKNOWN_REASON_CODE
                 assert documentation["requirements"] == [] and documentation["checklist"] == []
     # The census reaches both sides: an E31B persona shows none, every E33-family code shows its list.
-    assert "E31B" in seen and _EXPECTED_CODES <= seen
+    assert "E31B" in seen and (_EXPECTED_CODES - _EXCERPT_CODES) <= seen
 
 
 # The approved EN/ID pairs for the items whose two languages must say the same thing.
 _TRAVEL_PAIRS = {
     "Riwayat perjalanan dan rencana perjalanan (itinerary)": "Travel history and travel plan (itinerary)",
     "Riwayat perjalanan (itinerary)": "Travel history (itinerary)",
+    "rencana perjalanan (travel itinerary).": "Travel itinerary",
 }
 
 
@@ -218,3 +232,72 @@ def test_the_two_numeric_thresholds_are_anchored_on_the_page() -> None:
     assert any("us$130.000" in q and "pernyataan komitmen" in q for q in e33_quotes)
     e33b_quotes = [_norm(i["page_quote"]) for i in products["E33B"]["requirements"]]
     assert any("paling sedikit 3,5" in q for q in e33b_quotes)
+
+
+def test_c2_c12_d12_document_branches_match_their_official_pages() -> None:
+    products = _raw()["products"]
+    c2 = json.dumps(products["C2"]["requirements"], ensure_ascii=False).lower()
+    c12 = json.dumps(products["C12"]["requirements"], ensure_ascii=False).lower()
+    d12 = json.dumps(products["D12"]["requirements"], ensure_ascii=False).lower()
+
+    assert "usd" not in c2
+    assert "recent colour photograph" in c2
+    assert "surat permohonan dan surat pernyataan penjamin" in c12
+    assert "usd 2,000" in c12 and "slip gaji" in c12 and "deposito berjangka" in c12
+    assert "tiket kembali" in c12
+    assert "sponsor application letter" not in d12 and "sponsor statement letter" not in d12
+    assert "usd 5,000" in d12 and "curriculum vitae" in d12 and "travel itinerary" in d12
+
+    for code in _CONDITIONAL_REENTRY_CODES:
+        branch = json.dumps(products[code]["requirements"], ensure_ascii=False).lower()
+        assert "izin masuk kembali ke negara tempat anda mengajukan visa" in branch
+        assert "tiket kembali/tiket terusan" in branch
+        assert "awak alat angkut" in branch
+
+
+def test_b1_and_c1_tourist_document_branches_match_their_official_pages() -> None:
+    products = _raw()["products"]
+    b1 = products["B1"]
+    c1 = products["C1"]
+
+    assert len(b1["requirements"]) == 4 and not b1["checklist"]
+    passport, photo, ticket, voucher = b1["requirements"]
+    assert "12 months" in passport["en"] and "12 bulan" in passport["id"]
+    assert "emergency or temporary passport" in passport["en"]
+    assert "paspor darurat atau sementara" in passport["id"]
+    assert "upload" in passport["en"].lower() and "unggah" in passport["id"].lower()
+    assert "arrival bank counter" in passport["en"] and "konter bank saat kedatangan" in passport["id"]
+    for online_item in [photo, ticket]:
+        assert "online" in online_item["en"] and "daring" in online_item["id"]
+    assert "on arrival" in voucher["en"] and "saat kedatangan" in voucher["id"]
+
+    b1_excerpt = _norm((_REPO_ROOT / b1["text_file"]).read_text(encoding="utf-8"))
+    passport_clause = _norm(
+        "paspor yang sah dan masih berlaku paling singkat 6 bulan sebelum masa berlakunya habis"
+    )
+    twelve_month_clause = _norm(
+        "untuk pemegang dokumen perjalanan selain paspor kebangsaan seperti paspor darurat "
+        "(emergency passport) atau paspor sementara (temporary passport) dll harus berlaku selama 12 bulan"
+    )
+    assert b1_excerpt.count(passport_clause) == 3
+    assert b1_excerpt.count(twelve_month_clause) == 3
+    assert _norm(
+        "paspor sementara (temporary passport) dan paspor darurat (emergency passport) "
+        "diizinkan mengajukan visa kunjungan saat kedatangan"
+    ) in b1_excerpt
+    assert _norm(
+        "titre du voyage, certificate of identity, laissez passer , atau dokumen sejenis lainnya "
+        "tidak diizinkan mengajukan visa kunjungan saat kedatangan"
+    ) in b1_excerpt
+
+    assert len(c1["requirements"]) == 4
+    assert not c1["checklist"]
+    c1_branch = json.dumps(c1["requirements"], ensure_ascii=False).lower()
+    assert "usd 2,000" in c1_branch
+    assert "tidak ada persyaratan khusus" not in c1_branch
+    assert "izin masuk kembali" in c1_branch and "awak alat angkut" in c1_branch
+
+    # Existing control counts must not move while adding these two verified products.
+    assert len(products["C2"]["requirements"]) == 5
+    assert len(products["C12"]["requirements"]) == 7
+    assert len(products["D12"]["requirements"]) == 7

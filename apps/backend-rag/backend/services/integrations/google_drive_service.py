@@ -12,6 +12,7 @@ Features:
 """
 
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
@@ -23,6 +24,31 @@ from backend.app.core.config import settings
 from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = logging.getLogger(__name__)
+
+# One segment of a Drive API path: an opaque file or folder id, or an alias such
+# as "root". Nothing else names a file, and some of it (`/`, `?`, `#`, `%`, a
+# `..` segment) put into `{API_BASE}/files/{id}` rewrites the path and reaches
+# another Drive endpoint with this service's token (CodeQL py/partial-ssrf).
+_DRIVE_ID_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}\Z")
+
+
+def _drive_id_segment(value: Any) -> str:
+    """Return `value` when it can be one segment of a Drive API path.
+
+    Raises ValueError otherwise; a caller builds its URL from the value this
+    returned. What that ValueError stands in for depends on the caller.
+    `get_file` and `upload_file_to_folder` already raise ValueError for a file
+    they cannot get or create, so their callers handle this one the same way.
+    `get_folder_path` used to stop at an id Drive would not answer for and
+    return the path so far; for a malformed id it raises. The Team Drive
+    managers (`drive/drive_operations.py`, `drive/drive_permissions.py`) used
+    to ask Drive and raise httpx's HTTPStatusError on its answer.
+    """
+    if not isinstance(value, str):
+        raise ValueError("Malformed Drive id")
+    if not _DRIVE_ID_SEGMENT_RE.match(value):
+        raise ValueError("Malformed Drive id")
+    return value
 
 
 class GoogleDriveService:
@@ -355,6 +381,10 @@ class GoogleDriveService:
         Returns:
             Dict with files list and pagination info
         """
+        # The caller's folder id is written between quotes into the Drive
+        # search string below: it is checked before a token is asked for.
+        if folder_id:
+            folder_id = _drive_id_segment(folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -406,6 +436,7 @@ class GoogleDriveService:
         Returns:
             File metadata
         """
+        file_id = _drive_id_segment(file_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -439,6 +470,10 @@ class GoogleDriveService:
         Returns:
             List of {id, name} dicts from root to folder
         """
+        # The caller's id is checked before a token is asked for. The loop
+        # checks every id again, the parents Drive answers with included.
+        if folder_id:
+            folder_id = _drive_id_segment(folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -448,6 +483,9 @@ class GoogleDriveService:
 
         client = self._get_client()
         while current_id and current_id != "root":
+            # Every hop is checked: the first id is the caller's, the next ones
+            # are the parents Drive answered with.
+            current_id = _drive_id_segment(current_id)
             response = await client.get(
                 f"{self.API_BASE}/files/{current_id}",
                 params={"fields": "id, name, parents"},
@@ -745,6 +783,10 @@ class GoogleDriveService:
                 "has_more": True | False,
             }
         """
+        # The folder id is written between quotes into the Drive search string
+        # below: checked here, it holds no quote that could end that string
+        # and add a clause of the caller's own.
+        folder_id = _drive_id_segment(folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -854,6 +896,10 @@ class GoogleDriveService:
                 "total_size_bytes": 131072000
             }
         """
+        # The root folder id is written between quotes into the Drive search
+        # string below: checked here, it holds no quote that could end that
+        # string and add a clause of the caller's own.
+        root_folder_id = _drive_id_segment(root_folder_id)
         access_token = await self.get_valid_token(user_id)
         if not access_token:
             raise ValueError("User not connected to Google Drive")
@@ -888,7 +934,9 @@ class GoogleDriveService:
         total_size_bytes = 0
 
         for subfolder in subfolders:
-            folder_id = subfolder["id"]
+            # Drive's own answer goes into the next search string: checked
+            # as get_folder_path checks the parent Drive answered with.
+            folder_id = _drive_id_segment(subfolder["id"])
             folder_name = subfolder["name"]
 
             # List files in this subfolder (non-recursive, direct children only)
@@ -1013,6 +1061,9 @@ class GoogleDriveService:
         file_id = metadata_response.json().get("id")
         if not file_id:
             raise ValueError("Failed to get file ID from upload")
+        # The id Drive answered with is checked like a caller's before it
+        # enters the URL of the content upload.
+        file_id = _drive_id_segment(file_id)
 
         # Then upload file content
         upload_response = await client.patch(

@@ -177,7 +177,8 @@ export default function PortalLayout({
         }
 
         const portalProfile = await api.portal.getProfile();
-        if (portalProfile?.email) {
+        // An id is the signed-in answer: many client records have no e-mail.
+        if (typeof portalProfile?.id === "number") {
           const userName =
             portalProfile.fullName ||
             (portalProfile.email ? portalProfile.email.split("@")[0] : "User");

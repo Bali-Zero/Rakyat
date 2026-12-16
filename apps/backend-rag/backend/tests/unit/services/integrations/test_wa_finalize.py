@@ -86,6 +86,54 @@ async def _run(data: dict[str, Any], *, provider: str, tell: _Tell, **kw: Any):
 # ── Pricing veto (pure function): guilt and innocence ────────────────────
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("Come si richiede il KITAS per lavoro?", "azienda"),
+        ("Come si richiede il KITAS per investimento?", "società"),
+        ("How do I apply for a work KITAS?", "employer"),
+        ("Bagaimana cara mengurus KITAS kerja?", "perusahaan"),
+    ],
+)
+async def test_unverified_answer_gets_a_specific_local_question(query, expected):
+    tell = _Tell()
+    result = await finalize_wa_answer(
+        data=_payload("", abstain=True),
+        query=query,
+        thread_id=42,
+        provider="codex",
+        tell_a_human=tell,
+        price_sources=[],
+        secret_scan=True,
+    )
+    assert result.outcome == FinalizeOutcome.SEND and tell.reasons == ["rag_abstain"]
+    assert "KITAS" in result.text and expected in result.text and "?" in result.text
+    assert "source" not in result.text.lower() or query.startswith("How")
+
+
+@pytest.mark.asyncio
+async def test_one_actionable_next_step_only_on_eligible_answers():
+    async def finish(text):
+        return await finalize_wa_answer(
+            data=_payload(text),
+            query="Come si richiede il KITAS per investimento?",
+            thread_id=42,
+            provider="codex",
+            tell_a_human=_Tell(),
+            price_sources=[],
+            secret_scan=True,
+        )
+
+    result = await finish("Per questa pratica iniziamo dalla società.")
+    assert "documenti" in result.text and "tempi" in result.text
+    existing = "Hai già costituito la società?"
+    assert (await finish(existing)).text == existing
+    limit = "a" * _WHATSAPP_HARD_SEND_LIMIT
+    assert (await finish(limit)).text == limit
+    assert (await finish("Il prezzo è Rp 42.000.000")).outcome is FinalizeOutcome.DEFECT
+
+
 def test_pricing_veto_catches_an_amount_absent_from_every_source() -> None:
     offenders = price_tokens_outside_sources(
         "The service costs Rp 5.000.000 all-inclusive.",
@@ -843,3 +891,35 @@ def test_pricing_veto_allows_a_small_but_real_line_item_as_a_component() -> None
     assert price_tokens_outside_sources(
         "Total Rp2.510.000.", _SRC_SMALL_LINE_ITEMS
     ) == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "source", "expected"),
+    [
+        ("USD 9950", "USD 99.50", ["USD:9950"]),
+        ("USD 99.50", "USD 9950", ["USD:99.50"]),
+        ("EUR 1450", "EUR 14,50", ["EUR:1450"]),
+        ("Payment GBP 99.5", "GBP 995", ["GBP:99.50"]),
+        ("USD 125050", "USD 1,250.50", ["USD:125050"]),
+        ("USD 9950", "Amount: 99,50", ["USD:9950"]),
+        ("IDR 150000000", "Rp 1.500.000,00", ["IDR:150000000"]),
+        ("USD 1000", "USD 10.00", ["USD:1000"]),
+        ("USD 10.00", "USD 1000", ["USD:10"]),
+        ("USD 99.50", "$99,5", []),
+        ("USD 1,250.50", "1.250,50 USD", []),
+        ("USD 1,250.00", "$1,250", []),
+        ("Rp 1.500.000", "IDR 1.500.000,00", []),
+        ("Rp 2,5 juta", "IDR 2.500.000,00", []),
+        ("USD 19.9", "Amount: 19.90", []),
+        ("USD 99.50", "USD 60.25 plus USD 39.25", []),
+        ("USD 9950", "USD 60.25 plus USD 39.25", ["USD:9950"]),
+        ("USD 99.50", "USD 49.75 plus USD 49.75", ["USD:99.50"]),
+        ("EUR 99.50", "USD 60.25 plus EUR 39.25", ["EUR:99.50"]),
+        ("USD 99.50", "USD 9.95", ["USD:99.50"]),
+        ("USD 9.99", "No price", []),
+    ],
+)
+def test_fractional_amounts_keep_their_place_value(
+    answer: str, source: str, expected: list[str]
+) -> None:
+    assert price_tokens_outside_sources(answer, [source]) == expected

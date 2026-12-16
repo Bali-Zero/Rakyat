@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -17,6 +16,7 @@ from backend.app.dependencies import get_current_user
 def app() -> FastAPI:
     application = FastAPI()
     application.include_router(dynamic_pricing_module.router)
+    application.include_router(dynamic_pricing_module.scenario_router)
     application.dependency_overrides[get_current_user] = lambda: {"id": "1", "role": "admin"}
     return application
 
@@ -59,62 +59,6 @@ class TestCatalogEndpoints:
     def test_search_pricing_validates_query_param(self, client: TestClient) -> None:
         response = client.get("/api/pricing/search")
         assert response.status_code == 422
-
-
-class TestScenarioPricing:
-    @pytest.mark.integration
-    def test_scenario_pricing_success(self, app: FastAPI, client: TestClient) -> None:
-        app.state.cross_oracle_synthesis_service = object()
-        app.state.search_service = object()
-
-        result = SimpleNamespace(
-            scenario="PT PMA restaurant",
-            total_setup_cost=1000.0,
-            total_recurring_cost=100.0,
-            currency="IDR",
-            breakdown_by_category={"legal": 500.0},
-            timeline_estimate="30 days",
-            key_assumptions=["1 director"],
-            confidence=0.9,
-            cost_items=[
-                SimpleNamespace(
-                    category="legal",
-                    description="Incorporation",
-                    amount=500.0,
-                    currency="IDR",
-                    is_recurring=False,
-                    frequency=None,
-                    source_oracle="pricing",
-                ),
-            ],
-        )
-
-        service = MagicMock()
-        service.calculate_pricing = AsyncMock(return_value=result)
-
-        with patch(
-            "backend.services.pricing.dynamic_pricing_service.DynamicPricingService",
-            return_value=service,
-        ):
-            response = client.post(
-                "/api/pricing/scenario",
-                json={"scenario": "PT PMA restaurant", "user_level": 3},
-            )
-
-        assert response.status_code == 200
-        assert response.json()["total_setup_cost"] == 1000.0
-
-    @pytest.mark.integration
-    def test_scenario_pricing_requires_initialized_dependencies(
-        self,
-        client: TestClient,
-    ) -> None:
-        response = client.post(
-            "/api/pricing/scenario",
-            json={"scenario": "PT PMA restaurant", "user_level": 3},
-        )
-
-        assert response.status_code == 503
 
 
 class TestInternalRowFiltering:

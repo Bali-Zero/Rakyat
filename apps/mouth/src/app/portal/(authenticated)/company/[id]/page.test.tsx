@@ -27,6 +27,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), back: vi.fn() }),
 }));
 
+import type { ApiClientBase } from "@/lib/api/client";
+import { PortalApi } from "@/lib/api/portal/portal.api";
 import CompanyDetailPage from "./page";
 
 const COMPANY = {
@@ -131,6 +133,69 @@ describe("CompanyDetailPage (WS3 day pass)", () => {
     expect(container.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
   });
 
+  it("lists tied items under Licenses and untied ones under their own heading", async () => {
+    mockGetCompanyDetail.mockResolvedValue({
+      ...COMPANY,
+      licenses: [
+        {
+          ...COMPANY.licenses[0],
+          id: "t1",
+          name: "Tied Permit",
+          tied_to_company: true,
+        },
+        {
+          ...COMPANY.licenses[1],
+          id: "u1",
+          name: "Untied Permit",
+          tied_to_company: false,
+        },
+      ],
+    });
+    render(<CompanyDetailPage />);
+    const licenses = await screen.findByText("Licenses");
+    const untied = await screen.findByText("Not yet tied to a company");
+    const tiedCard = screen.getByText("Tied Permit");
+    const untiedCard = screen.getByText("Untied Permit");
+    const after = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(licenses, tiedCard)).toBe(true);
+    expect(after(tiedCard, untied)).toBe(true);
+    expect(after(untied, untiedCard)).toBe(true);
+  });
+
+  it("draws no Licenses block when every item is untied", async () => {
+    mockGetCompanyDetail.mockResolvedValue({
+      ...COMPANY,
+      licenses: [{ ...COMPANY.licenses[0], tied_to_company: false }],
+    });
+    render(<CompanyDetailPage />);
+    expect(
+      await screen.findByText("Not yet tied to a company"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Licenses")).not.toBeInTheDocument();
+  });
+
+  it("draws no second heading when every item is tied", async () => {
+    mockGetCompanyDetail.mockResolvedValue({
+      ...COMPANY,
+      licenses: [{ ...COMPANY.licenses[0], tied_to_company: true }],
+    });
+    render(<CompanyDetailPage />);
+    expect(await screen.findByText("Licenses")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Not yet tied to a company"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps an item without the key under Licenses (older backend)", async () => {
+    await renderLoaded();
+    expect(await screen.findByText("Licenses")).toBeInTheDocument();
+    expect(screen.getByText("NIB License")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Not yet tied to a company"),
+    ).not.toBeInTheDocument();
+  });
+
   it("renders the not-found empty state for a missing company", async () => {
     mockGetCompanyDetail.mockResolvedValue(null);
     render(<CompanyDetailPage />);
@@ -147,5 +212,144 @@ describe("CompanyDetailPage (WS3 day pass)", () => {
       "Failed to load company details",
       "Please try again later",
     );
+  });
+});
+
+// The body as the portal router sends it: license keys stay in snake_case.
+const API_BODY = {
+  id: 42,
+  name: "PT Example Nusantara",
+  type: "PT PMA",
+  nib: "0000000000000",
+  npwp: "00.000.000.0-000.000",
+  kbli: "62019",
+  status: "active",
+  address: "JALAN TEST 1, KABUPATEN BADUNG, BALI",
+  email: "staff@example.test",
+  phone: null,
+  aktaNo: "12",
+  aktaDate: "2020-03-15",
+  skNumber: "SK-TEST-01",
+  taxOffice: null,
+  companyStatus: null,
+  investmentType: null,
+  authorizedCapital: "10000000000",
+  isPrimary: true,
+  ownership: { role: "Director", is_primary: true, pct: null },
+  licenses: [
+    {
+      id: 1,
+      code: "a",
+      name: "Dated Permit",
+      status: "completed",
+      expiry_date: "2027-06-15",
+      tied_to_company: true,
+    },
+    {
+      id: 2,
+      code: "b",
+      name: "Open Permit",
+      status: "on_process",
+      expiry_date: null,
+      tied_to_company: true,
+    },
+    {
+      id: 3,
+      code: "c",
+      name: "Unset Permit",
+      status: null,
+      expiry_date: null,
+      tied_to_company: true,
+    },
+  ],
+  documents: [],
+  directors: [],
+  shareholders: [],
+};
+
+describe("CompanyDetailPage fed by the real portal API client", () => {
+  async function renderBody(overrides: Record<string, unknown> = {}) {
+    const request = vi.fn().mockResolvedValue({
+      success: true,
+      data: { ...API_BODY, ...overrides },
+    });
+    const portal = new PortalApi({ request } as unknown as ApiClientBase);
+    mockGetCompanyDetail.mockImplementation((id: number) =>
+      portal.getCompanyDetail(id),
+    );
+    const utils = render(<CompanyDetailPage />);
+    await screen.findByText("Dated Permit");
+    return utils;
+  }
+
+  const card = (name: string) =>
+    screen.getByText(name).parentElement!.parentElement as HTMLElement;
+
+  // The year column of a timeline entry, found by its title.
+  const yearOf = (title: string) =>
+    screen.getByText(title).parentElement!.previousElementSibling!.textContent;
+
+  it("prints the expiry date, and no Expires line without one", async () => {
+    await renderBody();
+    expect(card("Dated Permit")).toHaveTextContent("Expires 15 Jun 2027");
+    expect(card("Open Permit")).not.toHaveTextContent("Expires");
+  });
+
+  it("words the practice status and draws no badge for a null one", async () => {
+    await renderBody();
+    expect(card("Open Permit")).toHaveTextContent("In progress");
+    expect(card("Unset Permit").textContent).toBe("Unset Permit");
+  });
+
+  it("shows the deed, decree, founding date and capital", async () => {
+    const { container } = await renderBody();
+    await screen.findByText("PT Example Nusantara Established");
+    expect(await screen.findByText("Incorporation Date")).toBeInTheDocument();
+    expect(screen.getByText("Akta #12 · 15 Mar 2020")).toBeInTheDocument();
+    expect(screen.getByText("Decree no. SK-TEST-01")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Human Rights \(decree no\. SK-TEST-01\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Rp 10.000.000.000")).toBeInTheDocument();
+    expect(container).toHaveTextContent("authorized capital Rp 10.000.000.000");
+    expect(container).not.toHaveTextContent("10000000000");
+  });
+
+  it("gives the NIB entry no invented year", async () => {
+    await renderBody();
+    await screen.findByText("NIB Issued & OSS Platform Verified");
+    expect(yearOf("NIB Issued & OSS Platform Verified")).toBe("—");
+  });
+
+  it("claims no founding date when the deed has none", async () => {
+    const { container } = await renderBody({ aktaDate: null });
+    await screen.findByText("Founding documents on record");
+    expect(yearOf("Founding documents on record")).toBe("—");
+    expect(
+      screen.getByText("Akta #12 · Decree no. SK-TEST-01"),
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("Established");
+    expect(container).not.toHaveTextContent("Invalid Date");
+  });
+
+  it("keeps the dated entry when only the decree has a number", async () => {
+    await renderBody({ aktaNo: null });
+    await screen.findByText("PT Example Nusantara Established");
+    expect(yearOf("PT Example Nusantara Established")).toBe("2020March");
+    expect(
+      screen.queryByText(/SK-TEST-01 · 15 Mar 2020/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not call a CV a Perseroan Terbatas", async () => {
+    const { container } = await renderBody({ type: "CV" });
+    await screen.findByText("PT Example Nusantara Established");
+    expect(container).not.toHaveTextContent("Perseroan Terbatas");
+    expect(container).not.toHaveTextContent("Human Rights");
+  });
+
+  it("passes a free-text capital as it is", async () => {
+    await renderBody({ authorizedCapital: "IDR 10 billion" });
+    expect(await screen.findByText("IDR 10 billion")).toBeInTheDocument();
   });
 });

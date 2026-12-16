@@ -34,6 +34,23 @@
       "response_payload"
     ]
   },
+  "referral_analytics": {
+    "notice_version": "2026-12-06",
+    "effective_on": "2026-12-06",
+    "approved_by": "Zero",
+    "provider": "Nuzantara PostgreSQL",
+    "retention_days": 365,
+    "bucket_start": "UTC_DAY",
+    "dedup_expires_with": "EVALUATION_IDEMPOTENCY",
+    "events": [
+      "displayed",
+      "channel_corrected",
+      "supported",
+      "whatsapp_opened"
+    ],
+    "raw_answers_allowed": false,
+    "selected_sharing_fields_allowed": false
+  },
   "data_subject_requests": {
     "service_level_hours": 72,
     "identity_verification_required": true,

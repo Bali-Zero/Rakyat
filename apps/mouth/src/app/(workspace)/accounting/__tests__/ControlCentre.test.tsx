@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
+import { BANK_STATEMENT_FORMATS } from "../_components/BankStatementUpload";
 import { CcAmount } from "../_components/CcAmount";
 import { IGNORE_NOTE, LINK_NOTE } from "../_components/accountingMessages";
 import {
@@ -221,14 +222,127 @@ describe("Accounting control centre", () => {
     await ready();
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^5$/);
     expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(
-      /^Ready to confirm 2 · Needs your choice 3$/,
+      /^Ready \(2\) · Pick the invoice \(2\) · Look for the invoice \(1\)$/,
     );
+    // One source of words: the line says the list's own headings, in their order.
+    expect(screen.getByTestId("cc-todo-summary").textContent).toBe(
+      ["ready", "choose", "nomatch"]
+        .map((key) => screen.getByTestId(`cc-group-${key}`).textContent)
+        .join(" · "),
+    );
+    // Each group stays whole: the line breaks only between groups.
+    expect(
+      [
+        ...screen
+          .getByTestId("cc-todo-summary")
+          .querySelectorAll("span.whitespace-nowrap"),
+      ].map((part) => part.textContent),
+    ).toEqual([
+      "Ready (2)",
+      "Pick the invoice (2)",
+      "Look for the invoice (1)",
+    ]);
     for (const [id, situation] of ["confirm", "link", "choose", "nomatch", "choose"].entries()) {
       expect(transferRow(id + 1)).toHaveClass(`cc-s-${situation}`);
     }
     for (const [index, item] of rows().entries()) {
       expect(transferRow(index + 1)).toHaveTextContent(item.description || "(no memo)");
     }
+  });
+
+  it("Record cash received sits in the header beside Upload statement and opens the cash form", async () => {
+    const onRecordCash = vi.fn();
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={onRecordCash}
+      />,
+    );
+    await ready();
+    const button = within(screen.getByTestId("cc-header")).getByRole("button", {
+      name: "Record cash received",
+    });
+    expect(button.nextElementSibling).toHaveTextContent("Upload statement");
+    // The header grows and wraps rather than spill over the line under it.
+    expect(screen.getByTestId("cc-header")).toHaveClass(
+      "min-h-11",
+      "flex-wrap",
+    );
+    expect(screen.getByTestId("cc-header")).not.toHaveClass("h-11");
+    fireEvent.click(button);
+    expect(onRecordCash).toHaveBeenCalledTimes(1);
+  });
+
+  it("on a phone the header is two lines, the buttons short, and the bank formats left for the computer", async () => {
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={vi.fn()}
+      />,
+    );
+    await ready();
+    const header = within(screen.getByTestId("cc-header"));
+    // line one: the title, then the buttons pushed to the right
+    expect(header.getByRole("heading", { name: "Accounting" })).toHaveClass(
+      "max-md:mr-auto",
+    );
+    // line two: the bank date, under them
+    expect(screen.getByTestId("cc-bank-date").parentElement).toHaveClass(
+      "max-md:order-last",
+      "max-md:basis-full",
+    );
+    // the cash button reads "+ Cash" on a phone and keeps its whole name for a screen reader
+    const cash = header.getByRole("button", { name: "Record cash received" });
+    const short = within(cash).getByText("+ Cash");
+    expect(short).toHaveAttribute("aria-hidden", "true");
+    expect(short).toHaveClass("md:hidden");
+    expect(within(cash).getByText("Record cash received")).toHaveClass(
+      "max-md:sr-only",
+    );
+    // the upload button is its icon on a phone, with the same name
+    const upload = header.getByRole("button", { name: "Upload statement" });
+    expect(upload.querySelector('[data-glyph="upload"]')).not.toBeNull();
+    expect(within(upload).getByText("Upload statement")).toHaveClass(
+      "max-md:sr-only",
+    );
+    // the list of bank formats is not on a phone's first screen
+    expect(screen.getByTestId("cc-bank-formats")).toHaveClass("max-md:hidden");
+  });
+
+  it("keeps Record cash received on day one, where there is no Upload in the header", async () => {
+    api.getReconciliationInbox.mockResolvedValue([]);
+    api.getBankTransactions.mockResolvedValue([]);
+    const onRecordCash = vi.fn();
+    render(
+      <ReconciliationInbox
+        onConfirmed={vi.fn()}
+        doneVersion={0}
+        onOpenCashout={vi.fn()}
+        onOpenOutgoings={vi.fn()}
+        onRecordCash={onRecordCash}
+      />,
+    );
+    await screen.findByTestId("cc-dayone");
+    const header = within(screen.getByTestId("cc-header"));
+    expect(
+      header.queryByRole("button", { name: /Upload statement/ }),
+    ).toBeNull();
+    fireEvent.click(
+      header.getByRole("button", { name: "Record cash received" }),
+    );
+    expect(onRecordCash).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no cash button without a handler", async () => {
+    renderCentre();
+    await ready();
+    expect(screen.queryByTestId("cc-record-cash")).toBeNull();
   });
 
   it("selects To do and styles its active and inactive states", async () => {
@@ -324,7 +438,7 @@ describe("Accounting control centre", () => {
   it("shows only the ready count for a list of suggested payments", async () => {
     api.getReconciliationInbox.mockResolvedValue(rows().slice(0, 2));
     renderCentre();
-    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 2$/);
+    expect(await screen.findByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(2\)$/);
   });
 
   it("switches from the suggested invoice to the no-match panel in the same list", async () => {
@@ -620,7 +734,7 @@ describe("Accounting control centre", () => {
     fireEvent.click(transferRow(3));
     await screen.findByTestId("cc-cand-11");
     const primary = await screen.findByRole("button", {
-      name: "Confirm payment",
+      name: /^Confirm payment/,
     });
     expect(primary).toBeDisabled();
     fireEvent.click(
@@ -628,7 +742,7 @@ describe("Accounting control centre", () => {
     );
     fireEvent.click(screen.getByRole("radio", {name:/Part payment/}));
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeEnabled();
   });
 
@@ -646,6 +760,7 @@ describe("Accounting control centre", () => {
     await ready();
     fireEvent.click(transferRow(3));
     await screen.findByTestId("cc-cand-11");
+    fireEvent.click(screen.getByTestId("cc-show-paid"));
     fireEvent.click(
       within(screen.getByTestId("cc-cand-12")).getByRole("radio"),
     );
@@ -662,11 +777,11 @@ describe("Accounting control centre", () => {
     );
     fireEvent.click(screen.getByRole("radio", {name:/Part payment/}));
     expect(
-      screen.getByRole("button", { name: "Confirm payment" }),
+      screen.getByRole("button", { name: /^Confirm payment/ }),
     ).toBeInTheDocument();
     expect(
       within(screen.getByTestId("cc-foot")).getByText(
-        "A part payment leaves the invoice open for the rest. You can undo it today from Done today.",
+        "A part payment leaves the invoice open for the rest. You can undo it from Done today.",
       ),
     ).toBeInTheDocument();
   });
@@ -907,10 +1022,10 @@ describe("Accounting control centre", () => {
     const load = deferred<ReturnType<typeof rows>>();
     api.getReconciliationInbox.mockReturnValueOnce(load.promise);
     const view = renderCentre();
-    expect(screen.getByText("Loading inbox…")).toBeInTheDocument();
+    expect(screen.getByText("Loading your to-do list…")).toBeInTheDocument();
     view.onOpenCashout.mockClear();
     await act(async () => load.reject(new Error("failed")));
-    expect(screen.getByText("Could not load the inbox.")).toBeInTheDocument();
+    expect(screen.getByText("Could not load your to-do list.")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Try again" }),
     ).toBeInTheDocument();
@@ -1035,6 +1150,8 @@ describe("Accounting control centre", () => {
     expect(dayone).toHaveTextContent("Once it is in, open To do to review your incoming transfers.");
     expect(dayone).toHaveTextContent("You are done when your to-do list is empty.");
     expect(dayone).not.toHaveTextContent(/\btabs?\b/i);
+    // the card names every statement the importer reads, the same line the header shows
+    expect(dayone).toHaveTextContent(BANK_STATEMENT_FORMATS);
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Upload statement" }),
@@ -1042,7 +1159,7 @@ describe("Accounting control centre", () => {
     const input = screen.getByTestId("bank-statement-input");
     const click = vi.spyOn(input, "click");
     fireEvent.click(
-      screen.getByRole("button", { name: "Upload CIMB statement" }),
+      screen.getByRole("button", { name: "Upload bank statement" }),
     );
     expect(click).toHaveBeenCalledTimes(1);
   });
@@ -1066,7 +1183,8 @@ describe("Accounting control centre", () => {
     renderCentre(onOpenCashout);
     await ready();
     const card = screen.getByTestId("cc-cashout-card");
-    expect(card).toHaveTextContent("Cash-out register");
+    expect(card).toHaveTextContent("Cash book");
+    expect(card).not.toHaveTextContent(/register/i);
     expect(card).not.toHaveTextContent("Rp");
     fireEvent.click(within(card).getByRole("button", { name: "Open" }));
     expect(onOpenCashout).toHaveBeenCalledTimes(1);
@@ -1125,7 +1243,7 @@ describe("Accounting control centre", () => {
     renderCentre(); await ready(); await screen.findByRole("button",{name:"Choose a different invoice"});
     expect(opened().querySelector('[data-glyph="tick"]')).not.toBeNull();
     expect(screen.getByTestId("cc-header").querySelector('[data-glyph="upload"]')).not.toBeNull();
-    expect(screen.getByTestId("cc-cashout-card").querySelector('[data-glyph="out"]')).not.toBeNull();
+    expect(screen.getByTestId("cc-cashout-card").querySelector('[data-glyph="book"]')).not.toBeNull();
   });
 
   it("renders cc-more with only the cash-out card", async () => {

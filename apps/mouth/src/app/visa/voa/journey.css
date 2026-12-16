@@ -1,0 +1,463 @@
+/* A single paper surface from inbox to delivery. All colour, type and state
+   tokens come from the same operative-light theme as the eligibility check. */
+[data-garuda-voa="r19"]:has(.voa-access, .voa-passport, .voa-tracker) {
+  min-height: calc(100svh - 3.5rem);
+  box-shadow: 0 0 0 100vmax var(--bz-base);
+  clip-path: inset(0 -100vmax -2rem);
+}
+[data-garuda-voa="r19"]
+  :is(.voa-access, .voa-passport, .voa-tracker, .voa-inbox) {
+  color: var(--tx-pure);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+[data-garuda-voa="r19"] :is(a, button, input, select, summary):focus-visible {
+  outline: 3px solid var(--bz-focus-ring);
+  outline-offset: 4px;
+}
+.voa-step-heading h1,
+.voa-letter h1,
+.voa-photo-tips h2,
+.voa-inbox h2 {
+  font: 400 clamp(2rem, 4vw, 3.2rem)/1.08 var(--font-serif);
+  letter-spacing: -0.035em;
+  margin: 0;
+  text-wrap: balance;
+  color: var(--tx-pure);
+}
+.voa-step-heading p,
+.voa-letter p,
+.voa-inbox p {
+  margin: 0;
+  color: var(--tx-secondary);
+  max-width: 57ch;
+  text-wrap: pretty;
+}
+.voa-step-heading {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: clamp(1.3rem, 3vw, 2rem);
+}
+.voa-access {
+  min-height: calc(100svh - 3.5rem);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 2rem 0;
+}
+.voa-letter {
+  width: min(100%, 34rem);
+  display: grid;
+  gap: 1.2rem;
+  padding: clamp(1.35rem, 4vw, 2.6rem);
+  background: var(--bz-elevated);
+  border-radius: 1.2rem;
+  box-shadow: var(--bz-shadow-card);
+  border-top: 4px solid var(--bz-green);
+}
+.voa-letter h1 {
+  font-size: clamp(1.85rem, 3.5vw, 2.6rem);
+}
+.voa-insignia,
+.voa-inbox svg {
+  color: var(--bz-green);
+  stroke-width: 1.6;
+}
+.voa-recipient {
+  padding: 1rem 1.1rem;
+  background: var(--bz-base);
+  border-radius: 0.65rem;
+}
+.voa-recipient strong {
+  display: block;
+  margin-block: 0.3rem;
+  color: var(--tx-pure);
+  font-size: 1.075rem;
+}
+.voa-forward,
+.voa-manual-primary,
+.voa-document-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 3.25rem;
+  border-radius: 0.65rem;
+  padding: 0.8rem 1rem;
+  text-align: center;
+  text-decoration: none;
+  font: 650 1rem/1.4 var(--font-sans);
+  cursor: pointer;
+}
+.voa-forward,
+.voa-manual-primary {
+  background: var(--bz-green);
+  color: var(--bz-elevated);
+}
+.voa-inbox {
+  background: var(--bz-elevated);
+  border: 1px solid var(--bz-border);
+  border-radius: 1rem;
+  padding: 1.25rem;
+}
+.voa-inbox h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 1.55rem;
+}
+.voa-inbox button,
+.voa-refresh,
+.voa-manual {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  min-height: 44px;
+  color: var(--bz-green);
+  font-size: 0.95rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+.voa-passport,
+.voa-tracker {
+  padding: clamp(1.8rem, 5vh, 3.75rem) 0 3rem;
+  max-width: 62rem;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.voa-document,
+.voa-track-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  border-radius: 1.1rem;
+  background: var(--bz-elevated);
+  box-shadow: var(--bz-shadow-card);
+}
+.voa-document-photo {
+  display: grid;
+  place-items: center;
+  padding: clamp(1.5rem, 4vw, 3.5rem);
+  border-radius: 1.1rem 0 0 1.1rem;
+  color: var(--bz-green);
+  background: color-mix(in srgb, var(--bz-green) 9%, var(--bz-elevated));
+}
+.voa-photo-guide {
+  width: min(100%, 22rem);
+  height: auto;
+}
+.voa-document-photo img {
+  max-width: 100%;
+  max-height: min(46svh, 25rem);
+  object-fit: contain;
+}
+.voa-document-actions,
+.voa-update {
+  min-width: 0;
+  padding: clamp(1.2rem, 3.2vw, 2.4rem);
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+}
+.voa-photo-tips h2 {
+  font-size: 1.6rem;
+}
+.voa-photo-tips ul {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.8rem;
+  margin: 1.2rem 0 0;
+}
+.voa-photo-tips li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+}
+.voa-photo-tips svg {
+  flex: none;
+  margin-top: 0.2rem;
+  color: var(--bz-green);
+}
+.voa-document-actions .voa-manual {
+  margin: -0.7rem auto 0;
+  justify-content: center;
+  text-align: center;
+}
+.voa-document-actions label,
+.voa-document-actions form {
+  min-width: 0;
+}
+.voa-document-actions input:not([type="file"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  font-size: 1rem;
+  border-radius: 0.55rem;
+}
+.voa-document-actions button:disabled,
+.voa-refresh:disabled {
+  cursor: wait;
+  opacity: 0.62;
+}
+.voa-document-photo:has(.voa-drop-label) {
+  align-content: center;
+  gap: 1.6rem;
+}
+.voa-drop-label {
+  font-size: 0.925rem;
+  font-weight: 600;
+  text-align: center;
+}
+.voa-document-photo[data-dragging="true"] {
+  outline: 2px dashed var(--bz-green);
+  outline-offset: -10px;
+}
+@media (pointer: coarse), (max-width: 50rem) {
+  .voa-drop-label {
+    display: none;
+  }
+}
+.voa-review-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+.voa-review-hint,
+.voa-confirming {
+  color: var(--tx-pure);
+  padding: 1rem;
+  border-left: 3px solid var(--bz-data);
+  background: var(--bz-base);
+}
+.voa-track-grid {
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  align-items: start;
+}
+.voa-track-grid:not(:has(.voa-rail)) {
+  display: block;
+  max-width: 39rem;
+}
+.voa-order-total {
+  display: grid;
+  gap: 0.4rem;
+}
+.voa-order-total span {
+  font-size: 0.95rem;
+  color: var(--tx-secondary);
+}
+.voa-order-total strong {
+  font: 400 clamp(2.1rem, 4vw, 3rem)/1.1 var(--font-serif);
+  letter-spacing: -0.035em;
+}
+.voa-order-total p {
+  margin: 0;
+  color: var(--tx-secondary);
+  font-size: 0.925rem;
+}
+.voa-rail {
+  margin: clamp(1.2rem, 3.2vw, 2.4rem) !important;
+  align-self: start;
+}
+.voa-rail li {
+  min-height: 42px;
+}
+.voa-rail li[aria-current] {
+  background: var(--bz-base) !important;
+}
+.voa-rail li > span:first-child {
+  width: 1.25rem;
+  flex: none;
+  text-align: center;
+}
+.voa-update section[data-exception-tone] {
+  background: var(--bz-base);
+  gap: 0.75rem !important;
+}
+.voa-update :is(button:not(.voa-refresh), a) {
+  min-height: 44px;
+}
+.voa-update a {
+  text-underline-offset: 0.2em;
+}
+.voa-update :is(button:not(.voa-refresh), a[style]) {
+  border-radius: 0.6rem !important;
+}
+.voa-refresh-row {
+  display: flex;
+  gap: 0.9rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.voa-refresh-row [role="status"] {
+  font-size: 0.9rem;
+  color: var(--tx-secondary);
+}
+.voa-payment-help {
+  display: inline-flex;
+  align-items: center;
+  color: var(--bz-green);
+  font-weight: 600;
+  text-decoration: underline;
+}
+.voa-rail li {
+  position: relative;
+}
+.voa-rail li:not(:last-child)::after {
+  position: absolute;
+  content: "";
+  width: 1px;
+  top: calc(50% + 0.8rem);
+  height: calc(100% - 1.6rem + var(--space-2, 0.5rem));
+  left: 1.125rem;
+  background: var(--bz-border);
+}
+.voa-update .voa-refresh {
+  font-size: 0.95rem;
+  text-decoration: none;
+}
+@container (max-width: 46rem) {
+  .voa-document,
+  .voa-track-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .voa-document-photo {
+    padding: 1rem;
+    border-radius: 1.1rem 1.1rem 0 0;
+  }
+  .voa-photo-guide {
+    width: auto;
+    height: clamp(6.25rem, 26vw, 9rem);
+  }
+  .voa-document-photo img {
+    max-height: 24svh;
+  }
+  .voa-document-actions,
+  .voa-update {
+    gap: 1rem;
+  }
+  .voa-photo-tips ul {
+    gap: 0.55rem;
+    margin-top: 0.85rem;
+  }
+  .voa-rail {
+    margin-top: 0 !important;
+    border-top: 1px solid var(--bz-border);
+    padding-top: 1rem !important;
+  }
+  .voa-rail li {
+    min-height: 36px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voa-refresh[aria-busy="true"] svg,
+  .voa-rotate {
+    animation: voa-busy 1.8s linear infinite;
+  }
+  .voa-forward,
+  .voa-document-actions button {
+    transition: transform 130ms ease;
+  }
+  .voa-forward:active,
+  .voa-document-actions button:active {
+    transform: translateY(1px);
+  }
+}
+@keyframes voa-busy {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.voa-online {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: clamp(1.5rem, 4vw, 3rem);
+  padding-block: clamp(1.75rem, 5vh, 3.5rem);
+}
+.voa-online > section {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-height: auto !important;
+  padding: 0 !important;
+}
+.voa-online form {
+  width: 100%;
+  max-width: none !important;
+}
+.voa-online input {
+  width: 100%;
+  min-height: 48px;
+  min-width: 0;
+  font-size: 1rem;
+}
+.voa-quote-reminder {
+  grid-area: 1 / 2;
+  display: grid;
+  gap: 1.1rem;
+  color: var(--tx-secondary);
+  line-height: 1.55;
+  position: sticky;
+  top: 5rem;
+  padding: clamp(1.1rem, 3vw, 2rem);
+  border-top: 4px solid var(--bz-green);
+  border-radius: 1rem;
+  background: var(--bz-elevated);
+}
+.voa-quote-reminder strong {
+  font: 400 clamp(2rem, 3.5vw, 2.8rem)/1.1 var(--font-serif);
+  display: block;
+  margin: 0.5rem 0;
+  color: var(--tx-pure);
+}
+.voa-quote-reminder > p {
+  padding-top: 1rem;
+  border-top: 1px solid var(--bz-border);
+}
+@media (max-width: 48rem) {
+  .voa-online {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.2rem;
+  }
+  .voa-online > section,
+  .voa-quote-reminder {
+    grid-area: auto;
+  }
+  .voa-quote-reminder {
+    position: static;
+    gap: 0.6rem;
+    font-size: 0.92rem;
+  }
+  .voa-quote-reminder > p {
+    padding-top: 0.6rem;
+  }
+}
+
+.voa-request {
+  display: grid;
+  gap: 0.5rem;
+}
+.voa-request p {
+  margin: 0 0 0.35rem;
+  line-height: 1.55;
+}
+.voa-request a {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  font-weight: 650;
+}
+.voa-request a:first-of-type {
+  border-radius: 0.6rem;
+  padding: 0.7rem 1rem;
+  background: var(--bz-green);
+  color: var(--bz-base);
+  text-decoration: none;
+}
+.voa-request a:last-of-type {
+  color: var(--bz-green);
+  text-decoration: underline;
+}

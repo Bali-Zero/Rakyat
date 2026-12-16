@@ -34,7 +34,7 @@ export function buildBusinessStorySearchTerms(
       ?.map((link) => link.company_name.trim())
       .filter((companyName) => companyName.length > 0) ?? [];
   /* A client with no linked company searches for THEMSELVES and nothing
-     else. This used to append ["ocean", "bimala"] — the two curated pilot
+     else. This used to append the two curated pilot
      keys of the standalone /clients/tax-pilot demo, which are real client
      companies, not placeholders. So opening any unlinked client's page
      fired

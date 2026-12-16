@@ -75,7 +75,7 @@ canonicalUrl: "https://balizero.com/property/buying-apartment-indonesia"
 ogImage: "/static/insights/property/apartment.jpg"
 twitterCard: "summary_large_image"
 locale: "id"
-source_sha256: "2333c8c7c006f7d2af50618c7957a0d9c113f34d51cdb24f4717bb6a9b5922bc"
+source_sha256: "7f8e9dfd8d36fb10cccd5ec56fe36745eb1cd58ac0d3b7db866419b8192970d6"
 ---
 
 import {
@@ -377,7 +377,7 @@ Peraturan Pemerintah menetapkan nilai minimum untuk pembelian oleh warga negara 
         { label: "Total Cost", amount: totalBuyerCosts }
       ],
       currency: "IDR",
-      note: `Seller also pays PPh ${(pph / 1000000).toFixed(0)}M (2.5%)`
+      note: `Seller also pays PPh ${formatIDRCompact(pph)} (2.5%)`
     };
 
 }}

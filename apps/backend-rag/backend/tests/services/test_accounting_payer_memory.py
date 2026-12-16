@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from datetime import date, timedelta
-from time import process_time
 
 import pytest
 
@@ -14,6 +13,7 @@ from backend.services.accounting.matcher import (
     rank_candidates,
 )
 from backend.services.accounting.payer_memory import build_payer_memory
+from backend.tests.cpu_time import least_cpu_seconds
 
 DAY = date(2026, 6, 25)
 MEMO = "TRF DARI PT Example Base BANK DEMO ATM"
@@ -30,7 +30,7 @@ def _transfer(memo=MEMO):
 @pytest.mark.parametrize(
     ("slot", "key"),
     [
-        ("INV-202611-013", ""),
+        ("INV-202611-900", ""),
         ("inv-2 Example Base", ""),
         ("INV 2 Example Base", ""),
         ("Inv2 Example Base", ""),
@@ -45,14 +45,16 @@ def _transfer(memo=MEMO):
     ],
 )
 def test_memory_key_requires_a_name(slot, key):
-    assert payer_memory_key(f"BFS FR DEMOIDJA UN {slot}") == key
+    assert payer_memory_key(f"20261204CENAIDJA010O0000000001 BFS FR DEMOIDJA UN {slot}") == key
 
 
 def test_memory_key_bounds_bank_pattern_work():
     line = "ATM Prima TRF FR Lumo" + " " * 60_000 + "Nivari 99999999"
-    started = process_time()
-    assert payer_memory_key(line) == ""
-    assert process_time() - started < 1.0
+
+    def read() -> None:
+        assert payer_memory_key(line) == ""
+
+    assert least_cpu_seconds(read) < 1.0
     assert payer_memory_key(" " * PAYER_LINE_CHARS + MEMO) == ""
 
 
@@ -63,6 +65,22 @@ def test_history_requires_distinct_transfers_and_a_single_client():
     assert build_payer_memory([first, first]) == {}
     assert build_payer_memory([first, second]) == MEMORY
     assert build_payer_memory([first, second, (43, MEMO, 18)]) == {}
+
+
+def test_a_guessed_permata_name_neither_builds_nor_borrows_payer_history():
+    ours = [(51, "PB DARI ANA RE New PeB 10:00:00", 17), (52, "PB DARI ANA RE PeB 11:00:00", 17)]
+    memory = build_payer_memory(ours)
+    assert memory == {"ana re": 17}
+    # "ANA RENEW" before "PeB" reads the same as "ANA RE" glued to "New PeB": neither has a key.
+    guessed = ["PB DARI ANA RENEW PeB 10:00:00", "PB DARI ANA RENew PeB 10:00:00"]
+    for line in guessed:
+        assert payer_memory_key(line) == ""
+        args = {**_transfer(line), "open_invoices": [replace(INVOICE, client_id=17)]}
+        assert rank_candidates(**args, payer_memory=memory) == rank_candidates(**args)
+        light = classify_transfer(**args, recorded_invoices=[], payer_memory=memory)
+        assert (light.open_strong, light.suggestion) == (0, None)
+    others = [(53 + i, line, 18) for i, line in enumerate(guessed)]
+    assert build_payer_memory([*ours, *others]) == memory
 
 
 def test_unique_memory_strengthens_only_that_clients_invoice():
@@ -115,7 +133,7 @@ def test_number_and_company_evidence_take_precedence(number, company, reason):
 
 
 def test_another_clients_full_name_ranks_first_and_both_candidates_are_strong():
-    transfer = _transfer("BFS FR DEMOIDJA UN LUMO NIVARI")
+    transfer = _transfer("20261204CENAIDJA010O0000000001 BFS FR DEMOIDJA UN LUMO NIVARI")
     memory = {"lumo nivari": 17}
     invoices = [
         replace(INVOICE, client_id=17),
@@ -142,12 +160,12 @@ def test_remembered_clients_own_name_keeps_its_name_reason():
 
 
 def test_shared_gateway_invoice_prefix_keeps_equal_amounts_to_choose():
+    envelope = "20261204CENAIDJA010O0000000001 "
     prefix = "BFS FR DEMOIDJA UN INV-202606-012"
-    memory = build_payer_memory(
-        [(51, "INV-202606-01231 " + prefix, 17), (52, "INV-202606-01232 " + prefix, 17)]
-    )
+    rows = [(51, "INV-202606-01231 "), (52, "INV-202606-01232 ")]
+    memory = build_payer_memory([(tx, envelope + ref + prefix, 17) for tx, ref in rows])
     light = classify_transfer(
-        **_transfer(prefix),
+        **_transfer(envelope + prefix),
         open_invoices=[replace(INVOICE, client_id=17), replace(OTHER, client_id=18)],
         recorded_invoices=[],
         payer_memory=memory,

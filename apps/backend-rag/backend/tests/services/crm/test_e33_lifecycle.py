@@ -91,6 +91,10 @@ def _filed_guarantee_evidence() -> list[EvidenceRef]:
     ]
 
 
+def _filing_only_evidence() -> list[EvidenceRef]:
+    return [ev for ev in _filed_guarantee_evidence() if ev.kind == EvidenceKind.IMMIGRATION_FILING]
+
+
 # ── State machine ──────────────────────────────────────────────────────────────
 
 
@@ -281,6 +285,112 @@ class TestGuaranteeGate:
         )
         fc = case.build_case_forecasts(today=date(2026, 9, 14))[0]
         assert "property_title_proof" in fc.required_docs
+
+    def test_filing_only_deposit_forecast_at_day_30(self):
+        case = self._active_case()
+        for ev in _filing_only_evidence():
+            case.add_evidence(ev)
+        assert case.guarantee_gate_open is True
+        forecasts = case.build_case_forecasts(today=date(2026, 9, 14))
+        assert len(forecasts) == 1
+        fc = forecasts[0]
+        assert fc.matched_rule_id == RULE_ID_GUARANTEE_PROOF
+        assert fc.required_docs == ["bank_confirmation_letter_bumn"]
+
+    def test_filing_only_deposit_overdue_forecast_is_critical(self):
+        case = self._active_case()
+        for ev in _filing_only_evidence():
+            case.add_evidence(ev)
+        forecasts = case.build_case_forecasts(today=date(2026, 11, 20))
+        assert len(forecasts) == 1
+        fc = forecasts[0]
+        assert fc.urgency_level == "critical"
+        assert fc.days_until_expiry < 0
+
+    def test_filing_only_at_guarantee_proof_due_stage(self):
+        case = _case(
+            stage=E33Stage.GUARANTEE_PROOF_DUE,
+            itas_date=date(2026, 8, 15),
+        )
+        for ev in _filing_only_evidence():
+            case.add_evidence(ev)
+        forecasts = case.build_case_forecasts(today=date(2026, 9, 14))
+        assert len(forecasts) == 1
+        fc = forecasts[0]
+        assert fc.matched_rule_id == RULE_ID_GUARANTEE_PROOF
+        assert fc.required_docs == ["bank_confirmation_letter_bumn"]
+
+    def test_filing_only_property_basis_required_docs(self):
+        case = _case(
+            basis=GuaranteeBasis.PROPERTY,
+            stage=E33Stage.ITAS_ACTIVE,
+            itas_date=date(2026, 8, 15),
+        )
+        for ev in _filing_only_evidence():
+            case.add_evidence(ev)
+        forecasts = case.build_case_forecasts(today=date(2026, 9, 14))
+        assert len(forecasts) == 1
+        assert forecasts[0].required_docs == ["property_title_proof"]
+
+    def test_basis_proof_only_required_docs(self):
+        case = self._active_case()
+        case.add_evidence(_filed_guarantee_evidence()[0])  # bank confirmation only
+        forecasts = case.build_case_forecasts(today=date(2026, 9, 14))
+        assert len(forecasts) == 1
+        assert forecasts[0].required_docs == ["immigration_filing_receipt"]
+
+    @pytest.mark.parametrize(
+        ("basis", "expected_docs"),
+        [
+            (
+                GuaranteeBasis.DEPOSIT,
+                ["bank_confirmation_letter_bumn", "immigration_filing_receipt"],
+            ),
+            (GuaranteeBasis.PROPERTY, ["property_title_proof", "immigration_filing_receipt"]),
+        ],
+    )
+    def test_no_evidence_keeps_full_required_docs(self, basis, expected_docs):
+        case = _case(
+            basis=basis,
+            stage=E33Stage.ITAS_ACTIVE,
+            itas_date=date(2026, 8, 15),
+        )
+        forecasts = case.build_case_forecasts(today=date(2026, 9, 14))
+        assert len(forecasts) == 1
+        assert forecasts[0].required_docs == expected_docs
+
+    def test_filing_only_before_day_30_has_no_forecast(self):
+        case = self._active_case()
+        for ev in _filing_only_evidence():
+            case.add_evidence(ev)
+        assert case.build_case_forecasts(today=date(2026, 9, 13)) == []
+
+    def test_filing_only_terminal_stage_has_no_forecast(self):
+        case = _case(
+            stage=E33Stage.EPO,
+            itas_date=date(2026, 8, 15),
+        )
+        for ev in _filing_only_evidence():
+            case.add_evidence(ev)
+        assert case.build_case_forecasts(today=date(2026, 10, 14)) == []
+
+    @pytest.mark.parametrize("stage", [E33Stage.ITAS_ACTIVE, E33Stage.GUARANTEE_PROOF_DUE])
+    @pytest.mark.parametrize(
+        "evidence",
+        [
+            [],
+            _filing_only_evidence(),
+            [_filed_guarantee_evidence()[0]],
+            _filed_guarantee_evidence(),
+        ],
+        ids=["no_evidence", "filing_only", "basis_only", "complete"],
+    )
+    def test_forecast_presence_matches_guarantee_gate_open(self, stage, evidence):
+        case = _case(stage=stage, itas_date=date(2026, 8, 15))
+        for ev in evidence:
+            case.add_evidence(ev)
+        forecasts = case.build_case_forecasts(today=date(2026, 9, 14))
+        assert bool(forecasts) == case.guarantee_gate_open
 
 
 # ── Annual maintenance ─────────────────────────────────────────────────────────

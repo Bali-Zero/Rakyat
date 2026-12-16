@@ -145,38 +145,6 @@ async def test_query_validation_error_returns_code_not_validation_detail(caplog)
 
 
 # ---------------------------------------------------------------------------
-# Guilt: feedback branch
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_feedback_error_returns_code_not_exception_text(caplog) -> None:
-    caplog.set_level(logging.DEBUG, logger=_ROUTER_LOGGER)
-    app = _build_app()
-    submit = AsyncMock(side_effect=RuntimeError(MARKER))
-    with patch(f"{_ROUTER_SERVICE}.submit_feedback", submit):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            r = await client.post(
-                "/api/oracle/feedback",
-                json={
-                    "user_email": "user@example.com",
-                    "query_text": "q",
-                    "original_answer": "a",
-                    "feedback_type": "correction",
-                    "rating": 4,
-                },
-            )
-
-    assert r.status_code == 200
-    body = r.json()
-    # Guilt: static code, raw exception text nowhere in the body.
-    assert body == {"success": False, "error": "feedback_error"}
-    assert MARKER not in r.text
-    # Innocence: the detail stays in the internal log.
-    assert MARKER in caplog.text
-
-
-# ---------------------------------------------------------------------------
 # Guilt: service error branch (direct call, faked dependencies)
 # ---------------------------------------------------------------------------
 

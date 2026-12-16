@@ -102,6 +102,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from backend.services.visa_engine import ast as ast_module
+from backend.services.visa_engine.bundle import _parse_semver
 from backend.services.visa_engine.enums import (
     Environment,
     FactValueKind,
@@ -110,7 +111,7 @@ from backend.services.visa_engine.enums import (
     RuleScope,
     RuleStage,
 )
-from backend.services.visa_engine.errors import RulePackCompilationError
+from backend.services.visa_engine.errors import RulePackCompilationError, RulePackVerificationError
 from backend.services.visa_engine.fact_registry import DEFAULT_FACT_REGISTRY, FactRegistry, FactSpec
 from backend.services.visa_engine.models import (
     STAGE_EFFECT_TYPE,
@@ -235,6 +236,7 @@ def compile_rule_pack(
     _check_extension_policy_status(payload, errors)
     _check_unique_ids(payload, errors)
     _check_valid_periods(payload, errors)
+    _check_engine_version_range(payload, errors)
     _check_utc_and_nfc(payload, errors)
     _check_pack_size_limits(payload, errors)
 
@@ -1262,10 +1264,18 @@ def _periods_overlap(a: TimeRange, b: TimeRange) -> bool:
 
 def _check_valid_periods(payload: RulePackPayload, errors: list[CompilationError]) -> None:
     """A ``valid_period`` is the half-open ``[from_, to)``: ``to <= from_``
-    describes an interval that contains no moment, so the rule or product it
-    belongs to would never be in force. Also, a PRODUCTS-scoped rule whose
-    period shares no moment with a product it names can never apply to it.
+    describes an interval that contains no moment, so the pack, rule, or
+    product it belongs to would never be in force. Also, a PRODUCTS-scoped
+    rule whose period shares no moment with a product it names can never
+    apply to it.
     """
+    if not _period_is_ordered(payload.valid_period):
+        errors.append(
+            CompilationError(
+                code="INVALID_TIME_RANGE",
+                message="valid_period must satisfy from < to (empty or inverted interval)",
+            )
+        )
     products_by_id = {product.product_version_id: product for product in payload.products}
     for product in payload.products:
         if not _period_is_ordered(product.valid_period):
@@ -1302,6 +1312,32 @@ def _check_valid_periods(payload: RulePackPayload, errors: list[CompilationError
                         product_code=product.product_code,
                     )
                 )
+
+
+def _check_engine_version_range(payload: RulePackPayload, errors: list[CompilationError]) -> None:
+    """``engine_min_version`` must not exceed ``engine_max_version`` — an
+    inverted range can never accept any engine version at activation. Both
+    bounds are parsed as ``(major, minor, patch)`` integer tuples by
+    ``bundle._parse_semver`` (never compared as strings, where ``"10.0.0"``
+    sorts before ``"2.0.0"``). Bounds that pass ``models.py``'s looser
+    pattern but fail strict semver (e.g. leading zeros) are skipped here
+    rather than raising out of ``compile_rule_pack``.
+    """
+    try:
+        min_version = _parse_semver(payload.engine_min_version)
+        max_version = _parse_semver(payload.engine_max_version)
+    except RulePackVerificationError:
+        return
+    if min_version > max_version:
+        errors.append(
+            CompilationError(
+                code="ENGINE_VERSION_RANGE_INVERTED",
+                message=(
+                    f"engine_min_version {payload.engine_min_version!r} exceeds "
+                    f"engine_max_version {payload.engine_max_version!r}"
+                ),
+            )
+        )
 
 
 def _check_pack_size_limits(payload: RulePackPayload, errors: list[CompilationError]) -> None:

@@ -2,9 +2,11 @@
 
 For each target visa code (C1, C2, C6, C7, C7A, C7B, C7C), fetch the existing
 point, append a "Stay Permit & Extensions" section with verified durations,
-re-embed dense (text-embedding-3-small) and sparse (BM25 via fastembed if
-available, otherwise omit and rely on dense), and upsert with the SAME id
-to overwrite.
+re-embed the DENSE vector only (text-embedding-3-small) and upsert with the SAME
+id. Every other vector of the point (e.g. the sparse one) is carried over
+unchanged and is NOT re-embedded: this script has no BM25 code. Payload keys it
+does not own are preserved; a code with no point in the collection is an error
+(counted as failed, non-zero exit), never a silent skip.
 
 Source of truth: NB-2 query 2026-04-16 (Permenkumham 22/2023 Pasal 81(5) +
 Permenkumham 11/2024 Pasal 95(3)).
@@ -17,6 +19,7 @@ Run from repo root:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import logging
 import os
 import sys
@@ -28,23 +31,18 @@ import httpx
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("enrich_visa_oracle")
 
-def _load_env(key: str) -> str | None:
-    """Load a key from apps/backend-rag/.env as a fallback."""
-    env_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "apps",
-        "backend-rag",
-        ".env",
-    )
-    try:
-        with open(env_path) as fh:
-            for line in fh:
-                line = line.strip()
-                if line.startswith(f"{key}="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        return None
-    return None
+
+def _keys_module() -> Any:
+    """The shared loader of the keys (scripts/visa_oracle_keys.py), taken by path: scripts/ is no package."""
+    name = "_visa_oracle_keys"
+    if name not in sys.modules:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "visa_oracle_keys.py")
+        spec = importlib.util.spec_from_file_location(name, path)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[name]
 
 
 # --- Config ---
@@ -52,8 +50,8 @@ QDRANT_URL = os.environ.get(
     "QDRANT_URL",
     "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333",
 )
-QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY") or _load_env("QDRANT_API_KEY")
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY") or _load_env("OPENAI_API_KEY")
+# name -> Secret, filled by main(): importing this module (fix_visa_oracle_stay_points.py does, for RULES) reads no key
+KEYS: dict[str, Any] = {}
 COLLECTION = "visa_oracle"
 EMBEDDING_MODEL = "text-embedding-3-small"  # 1536 dims, FROZEN per CLAUDE.md
 
@@ -64,14 +62,16 @@ class StayRule:
     visa_family: str  # "visit_single" | "visit_multi" | "kitas" | "visa_free" | "voa"
     initial_days: int | None
     extension_days: int | None  # None = the source does not state it (UNKNOWN, never 0)
-    max_extensions: int | str  # int or "0 (non-extendable)"
-    max_total_days: int | None
+    max_extensions: int | str  # int, "0 (non-extendable...)" or descriptive string (count unknown)
+    max_total_days: int | None  # None = no fixed total or not stated (UNKNOWN, never 0)
     legal_basis: str
     # Multi-entry visas: visa validity window (e.g. "1, 2, or 5 years")
     visa_validity: str | None = None
     # KITAS/KITAP path. None = the source does not state it (no claim is made).
     kitap_eligible: bool | None = False
     kitap_years_required: int | None = None
+    # Exact KITAP conversion line; when set it replaces the generated one.
+    kitap_note: str | None = None
     # Optional extras
     bali_warning: str | None = None
     notes: str | None = None
@@ -81,6 +81,10 @@ class StayRule:
     tier_days: list[int] | None = None
     # Overrides the NB-2 provenance stamp (E28 rows are validated against the official page)
     validated_by: str | None = None
+    # Words that follow the total in the "Max total stay" line when the total holds only for a first stay under 5 years
+    max_total_condition: str | None = None
+    # The immigration guarantee (Jaminan Keimigrasian): its amount is read only here, beside its sources
+    guarantee: str | None = None
 
 
 # --- General rule shortcut (Permen 11/2024 Pasal 95(3) — 60+60×2=180) ---
@@ -123,6 +127,53 @@ _E28_ENTRY_WINDOW = "90 days from issuance"
 _E28_A_EXTENSIONS = "extendable (filed online by the sponsor); length not stated"
 _E28_GOLDEN_EXTENSIONS = "extendable ('Dapat diperpanjang'); length not stated"
 _E28_TIERED_STAY = "5 years or 10 years from Tanda Masuk (date of entry), depending on the tier"
+
+# Family reunification and repatriation KITAS: Permenkumham 22/2023 Pasal 179(2) lets the
+# KITAP be asked as soon as the KITAS is given, so these rows wait no 3 years.
+_KITAP_NO_WAIT = "no 3-year wait: the request can be made as soon as the KITAS is given (Permenkumham 22/2023 Pasal 179(2))"
+# Permenkumham 11/2024 Pasal 120(6): numbers 2, 5, 8 and 9 of Pasal 120(1)(d) cannot convert
+# when the permit they join is itself a family reunification one. The law names a relative
+# with KITAS or KITAP; the official page (line 148 and the family cases) names only KITAP, and it
+# never names brothers or sisters: for E31J the right comes from the law alone (number 9).
+# Pasal 33(7) puts the same bar on the visa itself, for the same four cases.
+_KITAP_BAR = "; not possible if the relative joined holds a family reunification permit, and in that case the visa itself cannot be asked either (Permenkumham 11/2024 Pasal 120(6) and 33(7))"
+_KITAP_FAMILY_BAR = _KITAP_BAR + "; the law names a relative with KITAS or KITAP, the official KITAP page a relative with KITAP: confirm with the immigration office"
+_KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 120(1)(d) number 9), the official KITAP page does not: confirm with the immigration office"
+# Permenkumham 22/2023 Pasal 178 (official KITAP page, "Pemenuhan Komitmen"): a KITAS given on a commitment
+# cannot convert before the commitment is fulfilled. The pages of E32A, E32B and E32D ask one within 90 days;
+# for E31B, E31E, E31H and E31J the relative's immigration guarantee can stand in for a sponsor
+# (Pasal 44, 47, 50 and 50A (1)(b)), and Pasal 196(5)(a) checks the commitments of family reunification.
+_KITAP_COMMITMENT = "; if the KITAS was given on a commitment (investment or immigration guarantee), that commitment must be fulfilled first (Pasal 178)"
+# E32A, E32B and E32D always carry a guarantee, so the condition of Pasal 178 needs no "if".
+_KITAP_GUARANTEE = "; the guarantee must be fulfilled first (Pasal 178)"
+# Its amount: the official page and Permen Imipas 3/2025 (diaspora), which revoked Pasal 52 to 55 of Permenkumham 22/2023,
+# agree. Ruled 2026-12-16: both sources, and nobody moves money before a check.
+_GUARANTEE = (
+    "at least {amount}, official page read 2026-12-16 and Permen Imipas 3/2025 {pasal}. Confirm the amount with us before "
+    "moving money"
+)
+
+# Family and one or two year repatriation stays. The official pages say the stay "dapat diperpanjang" and give no
+# number; Permenkumham 22/2023 Pasal 113(1), not changed by 11/2024: a first stay under 5 years is extended each
+# time for no longer than the first stay, and the KITAS lasts 6 years in all.
+_EXT_FIRST_STAY_UNDER_5Y = "can be extended, each time for no longer than the first stay; a first stay under 5 years gives 6 years in all; the official page gives no number of extensions"
+_TOTAL_FIRST_STAY_UNDER_5Y = 2190
+_BASIS_113_1 = "; Permenkumham 22/2023 Pasal 113(1)"
+# Cards whose own notes name stays of 5 or 10 years (Pasal 105(8)): the 6 years are for a first stay under 5 years,
+# the official KITAP page gives 10 years in all for a first stay of 5 years or more (KITAP page, ITAS lines).
+_TOTAL_IF_UNDER_5Y = (
+    "for a first stay under 5 years; 10 years in all for a first stay of 5 years or more "
+    "(Permenkumham 22/2023 Pasal 113(1) and (2))"
+)
+
+
+def _e31_stay(code: str, letter: str = "", limit: str = "") -> str:
+    """The stay of an E31 page: the client chooses 1 or 2 years. Pasal 105(8) lists longer stays for four codes."""
+    text = f"1 or 2 years from arrival, as you choose (official page {code})"
+    if limit:
+        text += f"; the law also lists 5 and 10 years (Permenkumham 11/2024 Pasal 105(8)({letter})); never longer than {limit}"
+    return text
+
 
 # NB-2 validated 2026-04-16. All 86 visa codes.
 RULES: dict[str, StayRule] = {
@@ -263,7 +314,7 @@ RULES: dict[str, StayRule] = {
     "C22": StayRule(
         code="C22", visa_family="visit_single",
         initial_days=180, extension_days=180, max_extensions=1,
-        max_total_days=365,
+        max_total_days=360,
         legal_basis="Permenkumham 11/2024 Pasal 81(4) + Pasal 95(6)",
         notes="Internship (pemagangan) generic — EXCEPTION: 180 days initial, extendable once for 180 days = 12 months total. Sub-categories C22A/C22B follow standard 60+60+60=180 rule.",
     ),
@@ -295,7 +346,7 @@ RULES: dict[str, StayRule] = {
     "D12": StayRule(
         code="D12", visa_family="visit_multi",
         visa_validity="1 or 2 years",
-        initial_days=180, extension_days=180, max_extensions=1, max_total_days=365,
+        initial_days=180, extension_days=180, max_extensions=1, max_total_days=360,
         legal_basis="Permenkumham 11/2024 Pasal 81(4) + Pasal 95(4)",
         notes="Multi-entry pre-investment — SPECIAL: 180 days per entry, extendable once onshore to 360d total (12 months continuous). Longer per-entry stay than D1/D2.",
     ),
@@ -397,224 +448,273 @@ RULES: dict[str, StayRule] = {
     # E29 — Research
     "E29": StayRule(
         code="E29", visa_family="kitas",
-        visa_validity="max 1 year per cycle",
-        initial_days=365, extension_days=365, max_extensions="renewable annually for project duration",
-        max_total_days=0,  # no fixed total, project-based
+        visa_validity="90 days from issuance",
+        initial_days=365,
+        extension_days=None,
+        max_extensions="can be extended; the official page gives no number of extensions",
+        max_total_days=None,  # the official page gives no total
         legal_basis="Permenkumham 11/2024 Pasal 105",
-        kitap_eligible=False,
-        notes="Research visa — NOT eligible for KITAP conversion (Pasal 173 does not include research).",
+        kitap_eligible=None,
+        validated_by="official E29 page, read 2026-12-15",
+        notes="Research visa (official page E29). Sponsor (penjamin) required: an institution linked to scientific research; permit of the Badan Riset dan Inovasi Nasional. The official page says this stay permit can be changed to another stay permit.",
     ),
     # E30 — Education
     "E30A": StayRule(
         code="E30A", visa_family="kitas",
-        visa_validity="1, 2, or 4 years based on program",
-        initial_days=365, extension_days=365, max_extensions="until graduation",
-        max_total_days=0,
+        visa_validity="90 days from issuance",
+        initial_days=None,
+        extension_days=None,
+        tier_days=[365, 730],
+        max_extensions="can be extended; the official page gives no number of extensions",
+        initial_stay_text="1 or 2 years from arrival (official page E30A)",
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
-        kitap_eligible=False,
-        notes="Student visa (school). NOT eligible for KITAP.",
+        kitap_eligible=None,
+        validated_by="official E30A page (law sheet E30A.json, read 2026-10-17)",
+        notes="Student visa (school). The official page says this stay permit can be changed to another stay permit.",
     ),
     "E30B": StayRule(
         code="E30B", visa_family="kitas",
-        visa_validity="1, 2, or 4 years",
-        initial_days=365, extension_days=365, max_extensions="until graduation",
-        max_total_days=0,
+        visa_validity="90 days from issuance",
+        initial_days=None,
+        extension_days=None,
+        tier_days=[365, 730, 1460],
+        max_extensions="can be extended; the official page gives no number of extensions",
+        initial_stay_text="1, 2 or 4 years from arrival (official page E30B)",
+        max_total_days=None,
         legal_basis="Permenkumham 11/2024 Pasal 105",
-        kitap_eligible=False,
-        notes="Education visa (general/university). NOT eligible for KITAP.",
+        kitap_eligible=None,
+        validated_by="official E30B page (law sheet E30B.json, read 2026-10-17)",
+        notes="Education visa (general/university). The official page says this stay permit can be changed to another stay permit.",
     ),
     # E31 — Family
     "E31A": StayRule(
         code="E31A", visa_family="kitas",
-        visa_validity="1 or 2 years",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(a)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Spouse of WNI (Indonesian citizen). NO penjamin required. KITAP requires 3y KITAS + marriage min 2 years registered (Pasal 179(3)).",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31A"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(a)" + _BASIS_113_1,
+        kitap_eligible=True,
+        kitap_note=_KITAP_NO_WAIT + "; the marriage to the Indonesian must be at least 2 years old (Pasal 179(3))",
+        notes="Husband or wife of an Indonesian citizen. The official page asks for a sponsor; the law exempts a foreigner legally married to an Indonesian (Permenkumham 11/2024 Pasal 191(4)(a)): confirm with the immigration office. The application needs a request letter from the husband or wife. KITAP without the 3-year wait (Pasal 179(2)); the marriage must be at least 2 years old (Pasal 179(3)).",
     ),
     "E31B": StayRule(
         code="E31B", visa_family="kitas",
-        visa_validity="1, 2, 5, or 10 years",
-        initial_days=365, extension_days=365, max_extensions="tied to sponsor permit residual",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(b)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Spouse of KITAS/KITAP holder. Duration cannot exceed sponsor's permit residual.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31B", "b", "the KITAS or KITAP of the husband or wife"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(b)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
+        notes="Husband or wife of a KITAS or KITAP holder. The official page says you need a sponsor.",
     ),
     "E31C": StayRule(
         code="E31C", visa_family="kitas",
-        visa_validity="1 or 2 years",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(c)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Child of Indonesian parent (WNI) — from legal marriage between foreigner and WNI.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31C"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(c)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        notes="Child of Indonesian parent (WNI) — from legal marriage between foreigner and WNI. The official page says you need a sponsor.",
     ),
     "E31D": StayRule(
         code="E31D", visa_family="kitas",
-        visa_validity="1 or 2 years",
-        initial_days=365, extension_days=365, max_extensions="limited by age 18",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(d)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Child of foreigner married to WNI. Expires at age 18.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31D"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(d)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        notes="Child of a foreigner legally married to an Indonesian citizen. The official page says you need a sponsor.",
     ),
     "E31E": StayRule(
         code="E31E", visa_family="kitas",
-        visa_validity="1, 2, 5, or 10 years",
-        initial_days=365, extension_days=365, max_extensions="tied to parent permit + age 18 max",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(e)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Biological child <18 unmarried joining KITAS/KITAP parent. Duration ≤ parent permit AND ≤ age 18.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31E", "e", "the parent's KITAS or KITAP, nor past the child's 18th birthday"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(e)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
+        notes="Biological child under 18 and not married, joining a parent who holds a KITAS or KITAP. The official page says you need a sponsor: a guarantee from an Indonesian sponsor, or a commitment statement from the child's foreign parent.",
     ),
     "E31F": StayRule(
         code="E31F", visa_family="kitas",
-        visa_validity="1 or 2 years",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(f)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Child joining WNI parent (alternative variant). Subcategory of family reunion.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31F"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(f)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        notes="Child joining WNI parent (alternative variant). Subcategory of family reunion. The official page says you need a sponsor.",
     ),
     "E31G": StayRule(
         code="E31G", visa_family="kitas",
-        visa_validity="1 or 2 years",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(g)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Parent joining Indonesian child (WNI) — WNI child must be age 21+.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31G"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(g)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT,
+        notes="Parent joining Indonesian child (WNI) — WNI child must be age 21+. The official page says you need a sponsor.",
     ),
     "E31H": StayRule(
         code="E31H", visa_family="kitas",
-        visa_validity="1, 2, 5, or 10 years",
-        initial_days=365, extension_days=365, max_extensions="tied to sponsor permit",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(h)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Parent joining KITAS/KITAP holder child.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31H", "h", "the child's KITAS or KITAP"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(h)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_FAMILY_BAR,
+        notes="Parent joining KITAS/KITAP holder child. The official page says you need a sponsor: a guarantee from a sponsor, or a commitment statement from the parent.",
     ),
     "E31J": StayRule(
         code="E31J", visa_family="kitas",
-        visa_validity="1, 2, 5, or 10 years",
-        initial_days=365, extension_days=365, max_extensions="tied to sponsor permit",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(8)(i) — NEW in Permen 11/2024",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Sibling reunification. Sibling must be <18 unmarried. NEW category added in Permen 11/2024.",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[365, 730],
+        max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        initial_stay_text=_e31_stay("E31J", "i", "the KITAS or KITAP of the brother or sister"),
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y, max_total_condition=_TOTAL_IF_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(8)(i)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT + _KITAP_SIBLING_BAR,
+        notes="Brother or sister of a KITAS or KITAP holder: the applicant must be under 18 and not married. Category added by Permenkumham 11/2024. The official page says you need a sponsor: a guarantee from a sponsor, or a commitment statement from the brother or sister.",
     ),
     # E32 — Ex-WNI and descendants
     "E32A": StayRule(
         code="E32A", visa_family="kitas",
-        visa_validity="1 or 2 years (with penjamin)",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Ex-Indonesian citizen (self) with penjamin. Proof required: old Indonesian passport/KTP/birth cert.",
+        visa_validity="90 days from issuance",
+        initial_days=1825, extension_days=None, max_extensions="renewable",
+        max_total_days=3650,
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 25,000", pasal="Pasal 7"),
+        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Guarantee (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
     ),
     "E32B": StayRule(
         code="E32B", visa_family="kitas",
-        visa_validity="1 or 2 years",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="2nd-degree descendants of ex-WNI (children, grandchildren).",
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650],
+        max_extensions="renewable",
+        max_total_days=3650,
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 30,000 (5 years) or USD 60,000 (10 years)", pasal="Pasal 10 and 11"),
+        initial_stay_text="5 years or 10 years from the date of entry, as you choose",
+        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Guarantee met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (official page E32B).",
     ),
     "E32C": StayRule(
         code="E32C", visa_family="kitas",
-        visa_validity="1 or 5 years (no penjamin)",
-        initial_days=365, extension_days=365, max_extensions="renewable",
-        max_total_days=0,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="Ex-WNI without penjamin — longer duration option (5 years).",
+        visa_validity="90 days from issuance",
+        initial_days=730, extension_days=None, max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(a)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
+        notes="Former Indonesian citizen, stay up to 2 years, sponsor needed. Bank statements of the last 3 months with at least USD 2,000, in the applicant's or the sponsor's name. Proof of former citizenship (official page E32C).",
     ),
     "E32D": StayRule(
         code="E32D", visa_family="kitas",
-        visa_validity="5 or 10 years (no penjamin)",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
-        legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
-        kitap_eligible=True, kitap_years_required=3,
-        notes="2nd-degree descendants of ex-WNI without penjamin.",
+        visa_validity="90 days from issuance",
+        initial_days=365, extension_days=None, max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
+        max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
+        legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)" + _BASIS_113_1,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 10,000", pasal="Pasal 6"),
+        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Guarantee met within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
     "E33": StayRule(
         code="E33", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=1825, extension_days=None, max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33; PP 40/2023",
         kitap_eligible=True, kitap_years_required=3,
-        notes="Second Home Visa. Requires USD 130,000 bank deposit at BUMN bank OR property. Property min: Rp 2 billion national, Rp 5 billion Bali (Perda Bali 2/2025).",
+        notes="Second Home Visa. Immigration guarantee (Jaminan Keimigrasian), met and reported within 90 days: USD 130,000 in an own-name account at a state-owned bank, OR an apartment (rumah susun) in Indonesia worth at least USD 1,000,000 (official page E33).",
     ),
     "E33A": StayRule(
         code="E33A", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
+        initial_stay_text="5 or 10 years from Tanda Masuk (date of entry), as chosen at application",
         notes="Special Skills with sponsor (penjamin required).",
     ),
     "E33B": StayRule(
         code="E33B", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
+        initial_stay_text="5 or 10 years from Tanda Masuk (date of entry), as chosen at application",
         notes="Special Skills WITHOUT sponsor. Requires top-100 university degree or equivalent + government cooperation agreement, documented within 90 days.",
     ),
     "E33C": StayRule(
         code="E33C", visa_family="kitas",
-        visa_validity="5 or 10 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=None, extension_days=None, tier_days=[1825, 3650], max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
+        initial_stay_text="5 or 10 years from Tanda Masuk (date of entry), as chosen at application",
         notes="World Figure (Tokoh Dunia) — exclusively on formal Indonesian government invitation.",
     ),
     "E33E": StayRule(
         code="E33E", visa_family="kitas",
-        visa_validity="5 years",
-        initial_days=1825, extension_days=0, max_extensions="renewable",
-        max_total_days=1825,
+        visa_validity="90 days from issuance",
+        initial_days=1825, extension_days=None, max_extensions="renewable",
+        max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 33",
         kitap_eligible=True, kitap_years_required=3,
-        notes="Silver Hair Retiree. Age 60+. Requires ~USD 50,000 deposit at BUMN bank. NO agency sponsor required (bank acts as guarantor). NO work or business allowed.",
+        notes="Second Home for seniors (Lansia). Age 55+. No sponsor (penjamin) required. Immigration guarantee: USD 50,000 in an own-name account at a state-owned bank, plus proof of income or pension of at least USD 3,000 a month (official page E33E).",
     ),
     "E33F": StayRule(
         code="E33F", visa_family="kitas",
-        visa_validity="1 year renewable up to 5 years cumulative",
-        initial_days=365, extension_days=365, max_extensions="up to 5 years total",
-        max_total_days=1825,
-        legal_basis="Permenkumham 11/2024 Pasal 33",
+        visa_validity="90 days from issuance",
+        initial_days=365,
+        extension_days=None,
+        max_extensions="each extension up to 1 year (not longer than the first grant), renewable up to the 6-year total; the regulation sets no number of extensions",
+        max_total_days=2190,
+        legal_basis="Permenkumham 22/2023 Pasal 113(1); Pasal 173 letter f item 4 (as amended by Permenkumham 11/2024), Pasal 178 and Pasal 179(1) for the ITAP",
         kitap_eligible=True, kitap_years_required=3,
-        notes="Standard Retiree. Age 55+. Licensed Indonesian sponsor agency REQUIRED. Monthly income/pension proof ~USD 1,500/month. NO work allowed.",
+        validated_by="official E33F page and ITAS extension table + Permenkumham 22/2023, 2026-12-15",
+        notes="Second Home for seniors (Lansia), 1 year. Age 55+. Sponsor (penjamin) required. Proof of income or allowance of at least USD 3,000 a month (official page E33F). Not allowed: work that does not match the stay permit; selling goods or services unless the work requires it.",
     ),
     "E33G": StayRule(
         code="E33G", visa_family="kitas",
-        visa_validity="1 year renewable once",
-        initial_days=365, extension_days=365, max_extensions=1,
-        max_total_days=730,
-        legal_basis="Permenkumham 11/2024 Pasal 33; PP 40/2023",
+        visa_validity="90 days from issuance",
+        initial_days=365, extension_days=None,
+        max_extensions="each extension up to 1 year (not longer than the first grant), renewable up to the 6-year total; the regulation sets no number of extensions",
+        max_total_days=2190,
+        legal_basis="Permenkumham 22/2023 Pasal 105(10)(e) and Pasal 113(1); Pasal 173 as amended by Permenkumham 11/2024 (activities that can convert to ITAP)",
         kitap_eligible=False,
-        notes="Remote Worker (Digital Nomad). Max 2 years total on this visa. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income. After 2 years must switch category (e.g., E28A) to reach KITAP.",
+        kitap_note="remote worker is not in the list of activities that can convert to KITAP (Permenkumham 22/2023 Pasal 173, as amended by 11/2024); confirm with the immigration office",
+        validated_by="Permenkumham 22/2023 + official E33G page and ITAS extension table, 2026-12-14",
+        notes="Remote Worker (Digital Nomad). Stay 1 year; each extension up to 1 year, total ITAS up to 6 years (Permenkumham 22/2023 Pasal 113(1)). The official page says this stay permit can be converted into another one. KITAP: remote worker is not listed in Pasal 173 (as amended by Permenkumham 11/2024); confirm with the immigration office. Requires foreign employment contract + minimum USD 60,000/year foreign income. STRICTLY FORBIDDEN to earn local Indonesian income.",
     ),
     # E35 — Working Holiday
     "E35": StayRule(
         code="E35", visa_family="kitas",
-        visa_validity="max 1 year",
-        initial_days=365, extension_days=0, max_extensions="0 (not renewable beyond 1 year)",
-        max_total_days=365,
+        visa_validity="90 days from issuance",
+        initial_days=365,
+        extension_days=None,
+        max_extensions="can be extended; the official page gives no number of extensions",
+        max_total_days=None,  # the official page gives no total
         legal_basis="Permenkumham 11/2024 (Working Holiday Visa)",
-        kitap_eligible=False,
-        notes="Working Holiday Visa. Age 18-30. Only for citizens of countries with bilateral Working Holiday agreement with Indonesia (e.g., Australia E35A). NOT renewable. NOT eligible for KITAP.",
+        kitap_eligible=None,
+        validated_by="official E35 page, read 2026-12-15",
+        notes="Working Holiday Visa (official page E35). Holiday with certain work for at most 6 months, under the agreement between Indonesia and Australia. Sponsor (penjamin) required. Age and other countries: confirm before advising. The official page says this stay permit can be changed to another stay permit.",
     ),
 }
 
@@ -669,11 +769,19 @@ def build_stay_section(rule: StayRule) -> str:
         lines.append("- **Extensions**: none (non-extendable)")
 
     if rule.max_total_days:
-        lines.append(f"- **Max total stay (cumulative)**: {_format_days(rule.max_total_days)}")
+        total = f"- **Max total stay (cumulative)**: {_format_days(rule.max_total_days)}"
+        if rule.max_total_condition:
+            total += f", {rule.max_total_condition}"
+        lines.append(total)
+
+    if rule.guarantee:
+        lines.append(f"- **Immigration guarantee**: {rule.guarantee}")
 
     # KITAP path
     if fam == "kitas":
-        if rule.kitap_eligible is None:
+        if rule.kitap_note is not None:
+            lines.append(f"- **KITAP conversion**: {rule.kitap_note}")
+        elif rule.kitap_eligible is None:
             lines.append(
                 "- **KITAP conversion**: not stated on the official Imigrasi page (confirm before advising)"
             )
@@ -684,7 +792,9 @@ def build_stay_section(rule: StayRule) -> str:
         elif rule.kitap_eligible:
             lines.append("- **KITAP conversion**: eligible (standard 3 consecutive years)")
         else:
-            lines.append("- **KITAP conversion**: NOT ELIGIBLE (this category cannot lead to permanent residence)")
+            lines.append(
+                "- **KITAP conversion**: no direct conversion: this activity is not in the list of Permenkumham 22/2023 Pasal 173 (as amended by 11/2024). The stay permit can be changed to another stay permit; a KITAP then follows the rules of that category"
+            )
 
     lines.append("")
 
@@ -743,6 +853,50 @@ Hotel/villa/accommodation operators are LEGALLY OBLIGED (PP 31/2013 Pasal 187) t
 """
 
 
+# The "Alternative names" footer (apps/backend-rag/scripts/visa_alias_map.py, FOOTER_LABEL; a test ties the two) is
+# a block of its own: a block this file rewrites ends where a heading, a "---" footer or that line begins, so the
+# footer is kept in place, once, whichever of the two tools wrote its block last.
+ALIAS_FOOTER_LABEL = "Alternative names: "
+BLOCK_ENDS = ("\n## ", "\n---", "\n" + ALIAS_FOOTER_LABEL)
+
+
+def _block_end(text: str, start: int, markers: tuple[str, ...] = BLOCK_ENDS) -> int | None:
+    """Index where the block that runs from ``start`` ends: the earliest of ``markers``, None if none follows."""
+    ends = [i for i in (text.find(marker, start) for marker in markers) if i != -1]
+    return min(ends) if ends else None
+
+
+def _text_follows_the_footer(inner: str) -> bool:
+    """``inner`` runs from the alias footer to the natural end of the block: is there more than footers in it?"""
+    return any(ln.strip() and not ln.startswith(ALIAS_FOOTER_LABEL) for ln in inner.split("\n"))
+
+
+def _footers_if_the_rest_is_ours(inner: str, ours: str, block: str) -> list[str]:
+    """The footer lines of ``inner``, or a refusal when another line of it is not one that ``ours`` holds."""
+    lines = inner.split("\n")
+    footers = [ln for ln in lines if ln.startswith(ALIAS_FOOTER_LABEL)]
+    mine = set(ours.splitlines())
+    if any(ln.strip() and ln not in footers and ln not in mine for ln in lines):
+        raise ValueError(
+            f"the {block} holds an alias footer followed by a line this script did not write; "
+            "refused, nothing guessed"
+        )
+    return footers
+
+
+def _procedural_notes_with_a_footer_inside(text: str, idx: int, cut: int, natural: int) -> str:
+    """Rebuild the notes block when an alias footer stands in the MIDDLE of it (notes text follows the footer).
+
+    The block runs to its natural end (heading, "---" or the end of the text), whatever stands in it. What is ours is
+    the notes, rebuilt once; the footer lines are not ours and are kept, right after the rebuilt block. The text
+    that follows the footer must be notes lines this script writes: anything else cannot be told from an old copy
+    of ours and is refused, not guessed.
+    """
+    footers = _footers_if_the_rest_is_ours(text[cut:natural], PROCEDURAL_NOTES_BLOCK, "procedural notes block")
+    rest = text[natural:]
+    return text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + "\n" + "\n".join(footers) + ("\n" if rest else "") + rest
+
+
 def replace_stay_block(original_text: str, rule: StayRule) -> str:
     """Replace (or insert) ONLY the stay block of a visa document; every byte outside it is kept."""
     text = original_text
@@ -762,8 +916,16 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
     if found_heading:
         before = text.split(found_heading, 1)[0].rstrip()
         rest = text.split(found_heading, 1)[1]
-        next_h = rest.find("\n## ", 1)
-        after = rest[next_h:] if next_h != -1 else ""
+        # the block ends at the earliest "\n## " heading or "\n---" footer (as the procedural block does)
+        # or at the alias footer, which stays where it is
+        end = _block_end(rest, 1)
+        after = rest[end:] if end is not None else ""
+        natural = _block_end(rest, 1, BLOCK_ENDS[:2])
+        natural = len(rest) if natural is None else natural
+        inner = rest[end:natural] if end is not None else ""
+        if _text_follows_the_footer(inner):  # the footer stands INSIDE the block: one block, then the footer
+            footers = _footers_if_the_rest_is_ours(inner, stay_block, "stay block")
+            after = "\n" + "\n".join(footers) + ("\n" if rest[natural:] else "") + rest[natural:]
         text = f"{before}\n\n{stay_block}{after}"
     else:
         # insert before Base Legale or ---
@@ -771,7 +933,9 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
         for anchor in ("## Base Legale", "\n---\n"):
             idx = text.find(anchor)
             if idx != -1:
-                text = text[:idx] + stay_block + "\n" + text[idx:]
+                # same shape the replace branch yields, so a second pass changes nothing
+                tail = text[idx:]
+                text = text[:idx].rstrip() + "\n\n" + stay_block + ("" if tail.startswith("\n") else "\n") + tail
                 inserted = True
                 break
         if not inserted:
@@ -790,12 +954,14 @@ def build_full_enriched_text(original_text: str, rule: StayRule) -> str:
     pnotes_header = "## Procedural Notes (Indonesia Immigration 2024-2026)"
     if pnotes_header in text:
         idx = text.find(pnotes_header)
-        nxt = text.find("\n## ", idx + 1)
-        end = text.find("\n---", idx + 1)
-        # find the earliest terminator
-        candidates = [c for c in (nxt, end) if c != -1]
-        cut = min(candidates) if candidates else len(text)
-        text = text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + text[cut:]
+        cut = _block_end(text, idx + 1)  # the earliest terminator
+        cut = len(text) if cut is None else cut
+        natural = _block_end(text, idx + 1, BLOCK_ENDS[:2])  # where the notes end, an alias footer or not
+        natural = len(text) if natural is None else natural
+        if _text_follows_the_footer(text[cut:natural]):  # the footer stands inside the notes
+            text = _procedural_notes_with_a_footer_inside(text, idx, cut, natural)
+        else:
+            text = text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + text[cut:]
     else:
         text = text.rstrip() + "\n\n" + PROCEDURAL_NOTES_BLOCK.lstrip("\n")
 
@@ -806,7 +972,7 @@ async def fetch_point(client: httpx.AsyncClient, point_id: str) -> dict[str, Any
     r = await client.post(
         f"{QDRANT_URL}/collections/{COLLECTION}/points",
         json={"ids": [point_id], "with_payload": True, "with_vector": True},
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -825,7 +991,7 @@ async def find_point_id_by_code(client: httpx.AsyncClient, code: str) -> str | N
             "with_vector": False,
             "filter": {"must": [{"key": "metadata.code", "match": {"value": code}}]},
         },
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -837,7 +1003,7 @@ async def embed_dense(client: httpx.AsyncClient, text: str) -> list[float]:
     r = await client.post(
         "https://api.openai.com/v1/embeddings",
         json={"model": EMBEDDING_MODEL, "input": text},
-        headers={"Authorization": f"Bearer {OPENAI_API_KEY}"},
+        headers={"Authorization": f"Bearer {KEYS['OPENAI_API_KEY'].reveal()}"},
         timeout=30.0,
     )
     r.raise_for_status()
@@ -862,7 +1028,7 @@ async def upsert_point(
     r = await client.put(
         f"{QDRANT_URL}/collections/{COLLECTION}/points?wait=true",
         json=body,
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=60.0,
     )
     if r.status_code >= 400:
@@ -888,10 +1054,10 @@ def build_metadata(existing: dict[str, Any], rule: StayRule) -> dict[str, Any]:
     _set_or_pop(metadata, "stay_tier_days", rule.tier_days)
     if isinstance(rule.max_extensions, int):
         metadata["stay_max_extensions"] = rule.max_extensions
-    elif rule.extension_days is None:
-        metadata.pop("stay_max_extensions", None)  # unknown, not 0
-    else:
+    elif rule.max_extensions.startswith("0"):
         metadata["stay_max_extensions"] = 0
+    else:
+        metadata.pop("stay_max_extensions", None)  # unknown count, not 0
     metadata["stay_max_extensions_desc"] = str(rule.max_extensions)
     metadata["stay_rules_validated"] = rule.validated_by or "NB-2 2026-04-17"
     metadata["stay_legal_basis"] = rule.legal_basis
@@ -903,8 +1069,7 @@ def build_metadata(existing: dict[str, Any], rule: StayRule) -> dict[str, Any]:
         metadata.pop("kitap_years_required", None)
     else:
         metadata["kitap_eligible"] = bool(rule.kitap_eligible)
-        if rule.kitap_years_required:
-            metadata["kitap_years_required"] = rule.kitap_years_required
+        _set_or_pop(metadata, "kitap_years_required", rule.kitap_years_required)
     if rule.bali_warning:
         metadata["bali_extension_restriction"] = "PMA shareholders/directors: extension rejected in Bali"
     if rule.notes:
@@ -915,8 +1080,7 @@ def build_metadata(existing: dict[str, Any], rule: StayRule) -> dict[str, Any]:
 async def enrich_one(client: httpx.AsyncClient, code: str, rule: StayRule) -> None:
     point_id = await find_point_id_by_code(client, code)
     if not point_id:
-        logger.warning("[%s] no existing point — SKIP", code)
-        return
+        raise LookupError(f"[{code}] no existing point in {COLLECTION}: nothing enriched")
     point = await fetch_point(client, point_id)
     payload = point["payload"]
     text = payload.get("text", "")
@@ -926,7 +1090,8 @@ async def enrich_one(client: httpx.AsyncClient, code: str, rule: StayRule) -> No
 
     metadata = build_metadata(metadata, rule)
 
-    new_payload = {"text": new_text, "metadata": metadata}
+    # Merge into the fetched payload: keys this script does not own survive the upsert.
+    new_payload = {**payload, "text": new_text, "metadata": metadata}
 
     logger.info("[%s] re-embedding %d chars (was %d)", code, len(new_text), len(text))
     dense = await embed_dense(client, new_text)
@@ -1049,71 +1214,48 @@ Multiple Exit Re-entry Permit is now automatically integrated in KITAS and KITAP
 
 # KITAS → KITAP Conversion (Permanent Residence)
 
-## Who is eligible (Permenkumham 11/2024 Pasal 173)
-- Workers (E23)
-- Religious figures (rohaniwan)
-- Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising
-- Family reunification (E31 series, all variants)
-- Repatriation / ex-WNI (E32 series)
-- Second Home / Special Skills / World Figure / Retirees age 60+ (E33, E33A, E33B, E33C, E33E)
-- Standard Retirees (E33F)
+## Activities that can convert
+A KITAS converts to a KITAP only for these activities: worker, religious figure, foreign investment, family reunification, repatriation, second home (also special skills, world figure, age 55 or older).
+Any other KITAS activity is not in this list; confirm with the office.
+A KITAP can be given directly, without a KITAS, to a former dual-citizenship child who chose foreign citizenship or made no choice by 21 in Indonesia, a child born in Indonesia to a KITAP holder, and an Indonesian who lost citizenship in Indonesia (Permenkumham 11/2024 Pasal 120(2) and (4)). The filing deadlines are short: see the page.
 
-## Who is NOT eligible
-- E29 Research — research does not qualify for permanent residence
-- E30A/E30B Students — education does not qualify
-- E33G Remote Worker — max 2-year cumulative cap prevents reaching 3-year requirement
-- E35 Working Holiday — not a permanent residence category
+## Time and filing
+Worker, religious figure, investor and second home need 3 years in a row in Indonesia since the first KITAS, not broken by an EPO or deportation.
+Family reunification and repatriation do not need the 3 years: they can ask once the KITAS is given (Permenkumham 22/2023 Pasal 179(2)).
+A worker married to an Indonesian for more than 2 years is exempt too (Pasal 179(4)).
+The page allows filing until the KITAS ends; Pasal 174(2) says at most 30 days before it ends. Confirm the date with the office.
 
-## Standard requirement
-3 consecutive years on the same KITAS. Application submitted max 30 days before KITAS expiry (Pasal 174(2)).
+## Conditions by activity
+Worker: only the highest position in a company, or chief of a foreign representative office.
+Religious figure: letter from the government religious-affairs body.
+Investor: the page asks every investor shares of at least Rp 15 billion; Pasal 176(2)(c) as amended asks them of investors with a stay of up to 2 years: confirm with the office.
+Second home: commit to deposit at least US$130,000 in an own-name state-bank account, or buy an apartment worth at least US$1,000,000.
+Special skills or world figure: invitation or statement from the central government.
+Age 55 or older: income or allowance of at least US$3,000 a month.
+Spouse of a WNI: legal marriage of at least 2 years, shown by marriage documents (married abroad: translated, with proof it was reported).
+A foreigner who joins a KITAS or KITAP holder (spouse, parent, child or sibling) cannot ask for a KITAP if that holder's own permit is a family reunification one (11/2024 Pasal 120(6)). The family of an Indonesian and the child of a foreigner married to an Indonesian are not barred.
+Repatriation and other family cases: own proofs, see the page.
+A KITAS with a commitment (investment or Jaminan Keimigrasian) cannot convert before it is met.
 
-## Special exceptions
-- **E31A spouse of WNI**: 3 years KITAS PLUS marriage must be ≥2 years officially registered (Pasal 179(3))
-- **Ex-WNI direct KITAP without KITAS**: only if citizenship was lost WHILE physically in Indonesia (Pasal 120(2)+(4))
+## Documents
+Valid passport; no minimum validity, no proof of living funds.
+Signed Pernyataan Integrasi, except an unmarried child under 18. No language test is named.
+The current KITAS, guarantor papers with KTP or KK if any, and updated proof for the purpose of stay. Who joins a KITAP holder attaches the relative's KITAP (Pasal 175(f)); for the minor child of a foreigner the page names a parent with KITAP.
 
-## Document checklist (Pasal 176)
-- Valid KITAS (current, not expired)
-- Passport — NO 6-month minimum residual required (exception for alih status)
-- Pernyataan Integrasi (integration declaration, mandatory)
-- Sponsor declaration (Jaminan Keimigrasian) if applicable
-- Marriage certificate for E31A spouse cases
-- NO biaya hidup (living funds) proof required (exception)
+## Fees (PP 45/2024) and time
+KITAP 5 years: Rp 7,000,000.
+KITAP 10 years: Rp 12,000,000.
+KITAP unlimited: Rp 15,000,000.
+The page gives no processing time. Permenkumham 22/2023 Pasal 182: 3 working days at the office, then 5 at the Director General; confirm.
 
-## SKK / SKLD / SKTT at Bali
-These police/anagraphic documents (Surat Keterangan Kepolisian, Surat Lapor Diri, Surat Keterangan Tempat Tinggal) are NOT listed in Permen 11/2024 or Permen 29/2021 as central-law requirements. Where requested at Bali Kanim, they are LOCAL PRACTICE ("surat pengantar") and not derived from national immigration regulation.
+## KITAP validity and cancellation
+A KITAP is given for 5 years and can be extended for an unlimited period. For family it follows the relative's KITAP when the relative holds one, at most 5 years.
+An unlimited KITAP must be reported every 5 years, free.
+The Director General can cancel a KITAP, e.g. for a crime against the state, danger to state security, employing foreign workers without a work permit, breach of the Pernyataan Integrasi, or false data.
+Divorce from a WNI spouse also allows it, unless the marriage is 10 years old or more.
+A KITAP ends if the holder leaves Indonesia for over 1 year or does not intend to return.
 
-## Processing timeline (~14 working days)
-1. Kanim receives: 3 working days
-2. Kanwil regional review: 3 working days
-3. Dirjen Imigrasi approval: 5 working days
-4. Kanim issues e-KITAP: 3 working days
-
-## PNBP fees (PP 45/2024)
-- KITAP 5 years: Rp 7,000,000
-- KITAP 10 years: Rp 12,000,000
-- KITAP unlimited (tidak terbatas): Rp 15,000,000
-
-## Language and integration test
-- Bahasa Indonesia at B1 level + Pancasila/UUD 1945 knowledge REQUIRED
-- NB-2 has no documented age-based exemption (e.g., no special rule for age 60+/65+)
-
-## KITAP duration and maintenance
-- First KITAP: 5 years validity
-- Subsequent renewals: unlimited (tidak terbatas)
-- Lapor Diri obligation: every 5 years (FREE, Permen 29/2021 Pasal 144(1))
-
-## KITAP revocation (Pasal 141)
-- Crime against state or security
-- Violation of Pernyataan Integrasi
-- Hiring illegal foreign workers
-- False data in application
-- Divorce from WNI spouse — UNLESS marriage is already ≥10 years old (then KITAP protected)
-- Absence from Indonesia >12 months continuously (automatic expiry)
-
-## Path to citizenship
-After 5 consecutive years on KITAP (or 10 years total legal residence including KITAS). Requirements:
-- Bahasa Indonesia + Pancasila + UUD 1945 knowledge test
-- Must renounce original citizenship (Indonesia does NOT allow dual citizenship for adults)
+Source: https://www.imigrasi.go.id/id/saat-berada-di-indonesia, read on 2026-12-16; Permenkumham 22/2023 and 11/2024.
 """,
     },
     {
@@ -1216,7 +1358,7 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
     r = await client.put(
         f"{QDRANT_URL}/collections/{COLLECTION}/points?wait=true",
         json=body,
-        headers={"api-key": QDRANT_API_KEY},
+        headers={"api-key": KEYS["QDRANT_API_KEY"].reveal()},
         timeout=60.0,
     )
     if r.status_code >= 400:
@@ -1226,11 +1368,11 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
 
 
 async def main() -> int:
-    if not QDRANT_API_KEY:
-        logger.error("QDRANT_API_KEY missing")
-        return 1
-    if not OPENAI_API_KEY:
-        logger.error("OPENAI_API_KEY missing")
+    keys = _keys_module()
+    KEYS.update(keys.load_keys(("QDRANT_API_KEY", "OPENAI_API_KEY")))
+    lacking = keys.missing(KEYS)
+    if lacking:
+        logger.error("%s missing or not usable", ", ".join(lacking))
         return 1
 
     success = 0

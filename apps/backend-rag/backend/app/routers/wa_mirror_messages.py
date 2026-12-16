@@ -17,9 +17,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.dependencies import get_database_pool
-from backend.app.deps.crm_access import can_view_all_clients
 from backend.app.deps.process_access import process_session, require_visible_process
+from backend.app.utils.client_pools import (
+    caller_pool_peers,
+    can_write_client,
+    ensure_client_pools_validated,
+)
 from backend.app.utils.crm_utils import is_crm_admin
+from backend.app.utils.service_accounts import is_human_team_member
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,10 @@ router = APIRouter(prefix="/api/wa", tags=["wa-mirror"])
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 100
 MAX_BODY_CHARS = 4000
+
+#: The one refusal text for every Q47 refusal (rows 5, 8, 9, 13, 14, 16): it
+#: names no client, no caller and no phone, so it cannot fingerprint a row.
+ACCESS_REFUSED = "You do not have access to these WhatsApp messages."
 
 
 class WaMirrorMessageResponse(BaseModel):
@@ -78,8 +87,21 @@ def _build_messages_query(
     prospect_only: bool,
     limit: int,
     offset: int,
+    practice_client_id: int | None = None,
+    author_peers: list[str] | None = None,
+    paged: bool = True,
 ) -> tuple[str, list[Any]]:
-    """Build a parameterized wa-mirror message query."""
+    """Build a parameterized wa-mirror message query.
+
+    ``practice_client_id`` (non-admin practice timelines) narrows the list to rows
+    whose client is NULL or the practice's own client, so a row of the same practice
+    that carries another client never appears. ``author_peers`` (the Q47 author door)
+    narrows it to rows whose ``team_member_email`` is the caller or one of the
+    caller's pool peers; the column is compared in the WHERE clause only and never
+    joins the response model. With ``paged=False`` the LIMIT/OFFSET placeholders are
+    omitted so the same filters can decide the author door through ``SELECT EXISTS``
+    without a page: an author past the last row gets an empty 200, an outsider 403.
+    """
     params: list[Any] = []
     where = [
         "source = 'wa_mirror'",
@@ -97,8 +119,17 @@ def _build_messages_query(
     if practice_id is not None:
         where.append(f"practice_id = {_add_param(params, practice_id)}")
 
-    limit_placeholder = _add_param(params, limit)
-    offset_placeholder = _add_param(params, offset)
+    if practice_client_id is not None and client_id is None:
+        where.append(f"(client_id IS NULL OR client_id = {_add_param(params, practice_client_id)})")
+
+    if author_peers is not None:
+        where.append(f"lower(team_member_email) = ANY({_add_param(params, author_peers)}::text[])")
+
+    page_clause = ""
+    if paged:
+        limit_placeholder = _add_param(params, limit)
+        offset_placeholder = _add_param(params, offset)
+        page_clause = f"LIMIT {limit_placeholder} OFFSET {offset_placeholder}"
 
     return (
         f"""
@@ -116,7 +147,7 @@ def _build_messages_query(
           FROM whatsapp_message_context
          WHERE {" AND ".join(where)}
          ORDER BY message_date DESC, id DESC
-         LIMIT {limit_placeholder} OFFSET {offset_placeholder}
+         {page_clause}
         """,
         params,
     )
@@ -190,9 +221,18 @@ async def list_wa_mirror_messages(
     current_user: dict[str, Any] = Depends(process_session),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> WaMirrorMessagesResponse:
-    """List CRM-safe wa-mirror messages for client/practice timelines."""
-    if not can_view_all_clients(current_user):
-        raise HTTPException(status_code=403, detail="CRM access required")
+    """List CRM-safe wa-mirror messages for client/practice timelines.
+
+    Q47: the list follows the client's rule (Q15). Admitted are CRM admins,
+    the client's owners and their pool peers, and the row's author (or a pool
+    peer of the author, matched on ``team_member_email``); everyone else is
+    refused with one fixed text, at any offset. A practice without a client
+    admits only an admin or the row's author, as #2570 does for the practice
+    history.
+    """
+    admin = is_crm_admin(current_user)
+    if not admin and not is_human_team_member(current_user.get("role")):
+        raise HTTPException(status_code=403, detail=ACCESS_REFUSED)
 
     if prospect_only and (client_id is not None or practice_id is not None):
         raise HTTPException(
@@ -206,7 +246,7 @@ async def list_wa_mirror_messages(
             detail="Provide client_id, practice_id, or prospect_only=true",
         )
 
-    if prospect_only and not is_crm_admin(current_user):
+    if prospect_only and not admin:
         raise HTTPException(status_code=403, detail="CRM admin access required")
 
     try:
@@ -214,12 +254,73 @@ async def list_wa_mirror_messages(
             if practice_id is not None:
                 await require_visible_process(conn, practice_id, current_user)
 
+            author_peers: list[str] | None = None
+            practice_client_id: int | None = None
+            if not prospect_only and not admin:
+                await ensure_client_pools_validated(conn)
+                follows = True
+                if client_id is not None:
+                    client_row = await conn.fetchrow(
+                        "SELECT assigned_to, created_by FROM clients "
+                        "WHERE id = $1 AND deleted_at IS NULL",
+                        client_id,
+                    )
+                    follows = bool(client_row) and can_write_client(
+                        current_user,
+                        client_row["assigned_to"],
+                        client_row["created_by"],
+                    )
+                if practice_id is not None:
+                    practice_row = await conn.fetchrow(
+                        "SELECT c.assigned_to, c.created_by, p.client_id "
+                        "FROM practices p "
+                        "LEFT JOIN clients c ON c.id = p.client_id "
+                        "AND c.deleted_at IS NULL "
+                        "WHERE p.id = $1",
+                        practice_id,
+                    )
+                    practice_client_id = practice_row["client_id"] if practice_row else None
+                    follows = (
+                        follows
+                        and bool(practice_row)
+                        and can_write_client(
+                            current_user,
+                            practice_row["assigned_to"] if practice_row else None,
+                            practice_row["created_by"] if practice_row else None,
+                        )
+                    )
+                if not follows:
+                    # The author door: the caller keeps only the rows whose
+                    # team_member_email is the caller or a pool peer. It is
+                    # decided by SELECT EXISTS over the same filters, never by
+                    # "the page is empty"; a row with no recognisable author
+                    # (NULL or a phone number in the column) admits nobody.
+                    peers = sorted(caller_pool_peers(current_user) - {""})
+                    if not peers:
+                        raise HTTPException(status_code=403, detail=ACCESS_REFUSED)
+                    author_peers = peers
+                    probe_sql, probe_params = _build_messages_query(
+                        client_id=client_id,
+                        practice_id=practice_id,
+                        prospect_only=False,
+                        limit=limit,
+                        offset=offset,
+                        practice_client_id=practice_client_id,
+                        author_peers=author_peers,
+                        paged=False,
+                    )
+                    admitted = await conn.fetchval(f"SELECT EXISTS({probe_sql})", *probe_params)
+                    if not admitted:
+                        raise HTTPException(status_code=403, detail=ACCESS_REFUSED)
+
             query, params = _build_messages_query(
                 client_id=client_id,
                 practice_id=practice_id,
                 prospect_only=prospect_only,
                 limit=limit,
                 offset=offset,
+                practice_client_id=practice_client_id,
+                author_peers=author_peers,
             )
             rows = await conn.fetch(query, *params)
     except HTTPException:

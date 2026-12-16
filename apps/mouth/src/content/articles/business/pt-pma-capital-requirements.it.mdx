@@ -75,7 +75,7 @@ ogImage: "/static/insights/business/pt-pma-capital-requirements.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "2fc8ab494a6a3674b9608fd2f03f61cafd29d70b92f71926b1473d337e35a30d"
+source_sha256: "47db5957f0e56a084330a33e5431808f22264ce11bfd1dd3c99eca4a3e035ebe"
 ---
 
 # Requisiti di Capitale per PT PMA: Ciò che Devi Investire nel 2026
@@ -160,11 +160,11 @@ Il tuo piano di investimento di IDR 10 miliardi può includere:
 
 <Calculator
   title="Pianificatore della Struttura di Investimento"
-  description="Pianifica capitale versato (2,5B IDR) e investimento qualificante BKPM > 10B IDR (escl. terreni/edifici)"
+  description="Pianifica capitale versato (Rp 2,5 miliar) e investimento qualificante BKPM > Rp 10 miliar (escl. terreni/edifici)"
   fields={[
     {
       id: "cash",
-      label: "Capitale Versato / Contanti (Min 2,5B IDR per società)",
+      label: "Capitale Versato / Contanti (Min Rp 2,5 miliar per società)",
       type: "number",
       defaultValue: 2500000000,
       min: 0,
@@ -191,7 +191,7 @@ Il tuo piano di investimento di IDR 10 miliardi può includere:
     },
     {
       id: "property",
-      label: "Immobili/Terreni (Esclusi dal calcolo >10B BKPM)",
+      label: "Immobili/Terreni (Esclusi dal calcolo > Rp 10 miliar BKPM)",
       type: "number",
       defaultValue: 0,
       min: 0,
@@ -216,18 +216,18 @@ Il tuo piano di investimento di IDR 10 miliardi può includere:
       { label: "Attrezzature e Macchinari", amount: equipment },
       { label: "Capitale Circolante", amount: working },
       { label: "Investimento Qualificante BKPM (escl. terreni/edifici)", amount: qualifyingInvestment },
-      { label: "Immobili/Terreni (Esclusi dalla soglia >10B)", amount: property }
+      { label: "Immobili/Terreni (Esclusi dalla soglia > Rp 10 miliar)", amount: property }
     ];
 
     let note = "";
     if (cash < minPaidUp) {
-      note = `Capitale versato carente di IDR ${(paidUpShortage/1000000000).toFixed(2)}B. Richiesti almeno 2,5B IDR per società (Reg. BKPM 5/2025 Art. 26).`;
+      note = `Capitale versato carente di ${formatIDRCompact(paidUpShortage)}. Richiesti almeno Rp 2,5 miliar per società (Reg. BKPM 5/2025 Art. 26).`;
     } else if (qualifyingInvestment <= minInvestment) {
       note = qualifyingInvestment === minInvestment
-        ? "Aggiungere > 0 IDR oltre 10B (BKPM richiede STRETTAMENTE oltre 10B IDR escl. terreni ed edifici)."
-        : `Investimento qualificante BKPM (escl. terreni/edifici) carente di > IDR ${(shortage/1000000000).toFixed(2)}B.`;
+        ? "Aggiungere > Rp 0 oltre Rp 10 miliar (BKPM richiede STRETTAMENTE oltre Rp 10 miliar escl. terreni ed edifici)."
+        : `Investimento qualificante BKPM (escl. terreni/edifici) carente di > ${formatIDRCompact(shortage)}.`;
     } else {
-      note = "Requisiti soddisfatti: capitale versato (>= 2,5B IDR) e investimento > 10B IDR (escl. terreni/edifici)!";
+      note = "Requisiti soddisfatti: capitale versato (>= Rp 2,5 miliar) e investimento > Rp 10 miliar (escl. terreni/edifici)!";
     }
 
     return {

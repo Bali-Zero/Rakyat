@@ -19,8 +19,7 @@ _OCR = {
     "visa_number": "SYN-0001",
     "expiry_date": "2027-12-31",
     "issue_date": "2026-11-01",
-    "sponsor": "PT Synthetic Sponsor",
-    "confidence": 0.9,
+    "passport_number": "X1234567",
 }
 
 
@@ -35,10 +34,9 @@ async def _client_sync_call(
             "backend.app.routers.crm_enhanced._download_drive_file",
             new=AsyncMock(return_value=(b"x", "image/jpeg")),
         ),
-        patch("backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="{}")),
         patch(
-            "backend.app.routers.crm_enhanced.extract_json_from_llm_response",
-            return_value=dict(_OCR),
+            "backend.app.routers.crm_enhanced.read_document",
+            new=AsyncMock(return_value=dict(_OCR)),
         ),
         patch("backend.app.routers.crm_enhanced.to_jsonb", return_value="{}"),
     ):
@@ -69,6 +67,5 @@ async def test_client_sync_still_writes_the_client_visa_fields(
     call = await _client_sync_call(mock_db_pool, mock_db_conn, doc_id=None)
     sql = call.args[0]
 
-    for column in ("visa_expiry_date", "current_visa_type", "current_visa_sponsor"):
-        assert f"{column} = $" in sql
-    assert "ITK" in call.args and "PT Synthetic Sponsor" in call.args and 42 in call.args
+    assert "SET visa_expiry_date = $1, current_visa_type = COALESCE($2, " in sql
+    assert "ITK" in call.args and "X1234567" in call.args and 42 in call.args

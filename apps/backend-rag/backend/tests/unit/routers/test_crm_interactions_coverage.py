@@ -277,7 +277,10 @@ def test_get_client_timeline_happy_path(client, mock_db_conn):
     count_row = MagicMock()
     count_row.__getitem__ = lambda self, key: {"total": 3}[key]
 
-    mock_db_conn.fetchrow.return_value = count_row
+    mock_db_conn.fetchrow.side_effect = [
+        {"assigned_to": "zero@balizero.com", "created_by": None},
+        count_row,
+    ]
     mock_db_conn.fetch.return_value = []
 
     with patch("backend.app.routers.crm_interactions.verify_client_access", new=AsyncMock()):
@@ -307,6 +310,7 @@ def test_get_client_timeline_not_found(client, mock_db_conn):
 def test_get_practice_history_happy_path(client, mock_db_conn):
     """Should return history for a practice."""
     mock_db_conn.fetchval.return_value = 1
+    mock_db_conn.fetchrow.return_value = {"assigned_to": None, "created_by": None}
     mock_db_conn.fetch.return_value = []
 
     response = client.get("/api/crm/interactions/practice/10/history")
@@ -328,6 +332,25 @@ def test_get_practice_history_not_found(client, mock_db_conn):
 # ============================================================
 # GET /api/crm/interactions/stats/overview
 # ============================================================
+
+
+def _stats_fetch_calls(mock_db_conn):
+    calls = {}
+    for call in mock_db_conn.fetch.call_args_list:
+        sql = call.args[0]
+        if "SELECT interaction_type, COUNT(*)" in sql:
+            calls["by_type"] = call
+        elif "SELECT sentiment, COUNT(*)" in sql:
+            calls["by_sentiment"] = call
+        elif "SELECT team_member, COUNT(*)" in sql:
+            calls["by_team_member"] = call
+    return calls
+
+
+def _where_before_group_by(sql: str) -> str:
+    assert "WHERE" in sql, f"Query has no WHERE clause: {sql}"
+    where_part = sql.split("WHERE", 1)[1].split("GROUP BY", 1)[0]
+    return " ".join(where_part.split())
 
 
 def test_get_interactions_stats_happy_path(client, mock_db_conn):
@@ -360,6 +383,91 @@ def test_get_interactions_stats_db_error(client, mock_db_conn):
     # The @cached decorator may swallow errors and return 200 from cache,
     # or propagate as 500. Both are acceptable outcomes.
     assert response.status_code in (200, 500, 503)
+
+
+def test_get_interactions_stats_non_admin_by_team_member_uses_caller_scope(
+    app, client, mock_db_conn
+):
+    """Non-admin by_team_member must apply the same RBAC WHERE clause and params as by_type."""
+    from backend.app.dependencies import get_current_user
+
+    non_admin_user = {
+        "id": "user-456",
+        "email": "member@example.test",
+        "role": "member",
+        "full_name": "Team Member",
+    }
+    app.dependency_overrides[get_current_user] = lambda: non_admin_user
+
+    mock_db_conn.fetch.side_effect = [
+        [{"interaction_type": "chat", "count": 2}],
+        [{"sentiment": "positive", "count": 1}],
+        [{"team_member": "member@example.test", "count": 2}],
+    ]
+    mock_db_conn.fetchrow.return_value = {"count": 1}
+
+    with patch(
+        "backend.app.routers.crm_interactions.caller_pool_peers",
+        return_value=frozenset({"peer@example.test", "member@example.test"}),
+    ):
+        response = client.get("/api/crm/interactions/stats/overview")
+
+    assert response.status_code == 200
+    assert response.json()["by_team_member"] == [{"team_member": "member@example.test", "count": 2}]
+
+    calls = _stats_fetch_calls(mock_db_conn)
+    type_call = calls["by_type"]
+    team_member_call = calls["by_team_member"]
+
+    type_where = _where_before_group_by(type_call.args[0])
+    team_member_where = _where_before_group_by(team_member_call.args[0])
+
+    assert "LOWER(team_member) = ANY($1::text[])" in type_where
+    assert team_member_where == type_where
+    assert team_member_call.args[1:] == type_call.args[1:]
+    assert team_member_call.args[1:] == (["member@example.test", "peer@example.test"],)
+
+
+def test_get_interactions_stats_admin_by_team_member_unscoped(app, client, mock_db_conn):
+    """Admin by_team_member stays unscoped across all team members and passes no params."""
+    from backend.app.dependencies import get_current_user
+
+    admin_user = {
+        "id": "user-admin-456",
+        "email": "admin@example.test",
+        "role": "admin",
+        "full_name": "Synthetic Admin",
+    }
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+
+    mock_db_conn.fetch.side_effect = [
+        [{"interaction_type": "chat", "count": 5}],
+        [{"sentiment": "positive", "count": 3}],
+        [
+            {"team_member": "member@example.test", "count": 3},
+            {"team_member": "other@example.test", "count": 2},
+        ],
+    ]
+    mock_db_conn.fetchrow.return_value = {"count": 2}
+
+    response = client.get("/api/crm/interactions/stats/overview")
+
+    assert response.status_code == 200
+    assert response.json()["by_team_member"] == [
+        {"team_member": "member@example.test", "count": 3},
+        {"team_member": "other@example.test", "count": 2},
+    ]
+
+    calls = _stats_fetch_calls(mock_db_conn)
+    type_call = calls["by_type"]
+    team_member_call = calls["by_team_member"]
+
+    assert _where_before_group_by(type_call.args[0]) == "1=1"
+    assert type_call.args[1:] == ()
+    assert team_member_call.args[1:] == ()
+    team_member_sql = " ".join(team_member_call.args[0].split())
+    assert "LOWER(team_member)" not in team_member_sql
+    assert "client_id IN" not in team_member_sql
 
 
 # ============================================================
@@ -396,6 +504,89 @@ def test_create_interaction_from_conversation_happy_path(client, mock_db_conn):
     data = response.json()
     assert data["success"] is True
     assert "interaction_id" in data
+
+
+def test_create_interaction_from_conversation_matches_normalized_live_client(client, mock_db_conn):
+    """A padded, mixed-case address must attach to the live client."""
+    mock_db_conn.fetchrow.side_effect = [
+        {"messages": []},
+        {"id": 42},
+        {"id": 99},
+    ]
+
+    with patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()):
+        response = client.post(
+            "/api/crm/interactions/from-conversation",
+            params={
+                "conversation_id": 1,
+                "client_email": "  Existing.Client@Example.Test  ",
+                "team_member": "admin@example.test",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["was_new_client"] is False
+    client_lookup = mock_db_conn.fetchrow.call_args_list[1]
+    assert "lower(btrim(email)) = $1" in client_lookup.args[0].lower()
+    assert "deleted_at is null" in client_lookup.args[0].lower()
+    assert client_lookup.args[1] == "existing.client@example.test"
+    assert not any(
+        "INSERT INTO clients" in call.args[0] for call in mock_db_conn.fetchrow.call_args_list
+    )
+
+
+def test_create_interaction_from_conversation_creates_normalized_client(client, mock_db_conn):
+    """A new prospect must be stored with the normalized email address."""
+    mock_db_conn.fetchrow.side_effect = [
+        {"messages": []},
+        None,
+        None,
+        {"id": 43},
+        {"id": 99},
+    ]
+
+    with patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()):
+        response = client.post(
+            "/api/crm/interactions/from-conversation",
+            params={
+                "conversation_id": 1,
+                "client_email": "  New.Client@Example.Test  ",
+                "team_member": "admin@example.test",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["was_new_client"] is True
+    insert_call = next(
+        call
+        for call in mock_db_conn.fetchrow.call_args_list
+        if "INSERT INTO clients" in call.args[0]
+    )
+    assert insert_call.args[2] == "new.client@example.test"
+
+
+def test_create_interaction_from_conversation_refuses_deleted_client_email(client, mock_db_conn):
+    """A deleted client email must not be reattached or inserted again."""
+    mock_db_conn.fetchrow.side_effect = [
+        {"messages": []},
+        None,
+        {"id": 81},
+    ]
+
+    response = client.post(
+        "/api/crm/interactions/from-conversation",
+        params={
+            "conversation_id": 1,
+            "client_email": "archived.client@example.test",
+            "team_member": "admin@example.test",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "client_identity_unresolved"
+    assert not any(
+        "INSERT INTO clients" in call.args[0] for call in mock_db_conn.fetchrow.call_args_list
+    )
 
 
 def test_create_interaction_from_conversation_unauthorized(client, mock_db_conn, mock_current_user):

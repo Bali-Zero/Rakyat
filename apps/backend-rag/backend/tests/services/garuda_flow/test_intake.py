@@ -15,8 +15,8 @@ import pytest
 from backend.services.garuda_flow import freshness
 from backend.services.garuda_flow.constants import (
     EVOA_USABILITY_WINDOW_DAYS,
-    MIN_PASSPORT_VALIDITY_DAYS,
     PUBLISHED_FILING_DEADLINE_DAYS,
+    earliest_accepted_passport_expiry,
 )
 from backend.services.garuda_flow.eligibility import Decision
 from backend.services.garuda_flow.intake import (
@@ -50,7 +50,7 @@ def _extension(**overrides: object) -> VoaIntakeRequest:
     base: dict[str, object] = {
         "case_type": CaseType.EXTENSION,
         "nationality": "USA",
-        "entry_date": today - timedelta(days=20),
+        "entry_date": today - timedelta(days=12),
         "passport_expiry_date": today + timedelta(days=400),
         "voa_expiry_date": today + timedelta(days=18),
         "extension_already_used": False,
@@ -73,16 +73,105 @@ class TestPassportValidityDerivation:
 
     def test_passport_exactly_at_threshold_accepts(self) -> None:
         entry = _TODAY + timedelta(days=5)
-        req = _issuance(passport_expiry_date=entry + timedelta(days=MIN_PASSPORT_VALIDITY_DAYS))
+        req = _issuance(passport_expiry_date=earliest_accepted_passport_expiry(entry))
         verdict = build_verdict(req, today=_TODAY)
         assert verdict.accepted is True
 
     def test_passport_one_day_short_declines(self) -> None:
         entry = _TODAY + timedelta(days=5)
-        req = _issuance(passport_expiry_date=entry + timedelta(days=MIN_PASSPORT_VALIDITY_DAYS - 1))
+        req = _issuance(
+            passport_expiry_date=earliest_accepted_passport_expiry(entry) - timedelta(days=1)
+        )
         verdict = build_verdict(req, today=_TODAY)
         assert verdict.decision is Decision.DECLINE
         assert any("6 mont" in r for r in verdict.decline_reasons)
+
+    def test_180_days_is_declined_when_six_calendar_months_are_longer(self) -> None:
+        # 2026-08-05 + 6 months = 2027-02-05 = 184 days: a 180-day passport is short.
+        entry = date(2026, 8, 5)
+        assert (earliest_accepted_passport_expiry(entry) - entry).days == 184
+        req = _issuance(entry_date=entry, passport_expiry_date=entry + timedelta(days=180))
+        verdict = build_verdict(req, today=_TODAY)
+        assert verdict.decision is Decision.DECLINE
+        assert "PASSPORT_VALIDITY" in verdict.decline_codes
+
+    @pytest.mark.parametrize(
+        ("entry", "accepted_expiry", "declined_expiry"),
+        [
+            (date(2026, 8, 29), date(2027, 2, 28), date(2027, 2, 27)),
+            (date(2026, 8, 30), date(2027, 2, 28), date(2027, 2, 27)),
+            (date(2026, 8, 31), date(2027, 2, 28), date(2027, 2, 27)),
+            (date(2027, 8, 31), date(2028, 2, 29), date(2028, 2, 28)),
+            (date(2026, 8, 5), date(2027, 2, 5), date(2027, 2, 4)),
+        ],
+    )
+    def test_boundary_day_accepted_and_the_day_before_declined(
+        self, entry: date, accepted_expiry: date, declined_expiry: date
+    ) -> None:
+        today = entry - timedelta(days=5)
+        ok = build_verdict(
+            _issuance(entry_date=entry, passport_expiry_date=accepted_expiry), today=today
+        )
+        short = build_verdict(
+            _issuance(entry_date=entry, passport_expiry_date=declined_expiry), today=today
+        )
+        assert "PASSPORT_VALIDITY" not in ok.decline_codes
+        assert "PASSPORT_VALIDITY" in short.decline_codes
+
+    @pytest.mark.parametrize(
+        ("passport_expiry", "declined"),
+        [
+            (date(2027, 6, 1), True),  # six months from the entry, not from the request
+            (date(2027, 6, 21), True),
+            (date(2027, 6, 22), False),
+        ],
+    )
+    def test_an_extension_counts_the_six_months_from_the_day_of_the_request(
+        self, passport_expiry: date, declined: bool
+    ) -> None:
+        verdict = build_verdict(
+            _extension(
+                entry_date=date(2026, 12, 1),
+                voa_expiry_date=date(2026, 12, 30),
+                passport_expiry_date=passport_expiry,
+            ),
+            today=date(2026, 12, 22),
+        )
+        assert verdict.decline_codes == (["PASSPORT_VALIDITY"] if declined else [])
+
+    @pytest.mark.parametrize(
+        ("overrides", "first"),
+        [
+            ({"extension_already_used": True}, "EXTENSION_ALREADY_USED"),
+            ({"voa_expiry_date": _TODAY + timedelta(days=3)}, "EXPIRES_TOO_SOON"),
+            ({"self_pay": False}, "NOT_SELF_PAY"),
+        ],
+    )
+    def test_a_short_passport_is_the_last_reason(
+        self, overrides: dict[str, object], first: str
+    ) -> None:
+        # The page shows the first reason only, and the passport text says to
+        # renew and check again.
+        verdict = build_verdict(
+            _extension(passport_expiry_date=_TODAY + timedelta(days=90), **overrides),
+            today=_TODAY,
+        )
+        assert verdict.decline_codes == [first, "PASSPORT_VALIDITY"]
+        assert len(verdict.decline_reasons) == 2
+        assert "passport" in verdict.decline_reasons[-1]
+
+    def test_an_issuance_still_counts_the_six_months_from_the_entry(self) -> None:
+        # Counted from the request (22 December) this passport would pass.
+        request = _issuance(entry_date=date(2027, 1, 5), passport_expiry_date=date(2027, 7, 4))
+        verdict = build_verdict(request, today=date(2026, 12, 22))
+        assert "PASSPORT_VALIDITY" in verdict.decline_codes
+
+    def test_an_entry_so_late_that_no_passport_can_reach_six_months_is_declined(self) -> None:
+        entry = date(9999, 8, 1)  # six months later is year 10000: not representable
+        req = _issuance(entry_date=entry, passport_expiry_date=date.max)
+        verdict = build_verdict(req, today=date(9999, 7, 1))
+        assert verdict.decision is Decision.DECLINE
+        assert "PASSPORT_VALIDITY" in verdict.decline_codes
 
     def test_passport_already_expired_by_entry_declines(self) -> None:
         entry = _TODAY + timedelta(days=5)
@@ -196,13 +285,17 @@ class TestB1MaxTotalStayBoundary:
         assert verdict.decision is Decision.DECLINE
         assert "EXTENSION_EXCEEDS_MAX_STAY" in verdict.decline_codes
 
-    def test_printed_expiry_one_day_inside_max_total_stay_accepts(self) -> None:
-        # INNOCENCE: entry 2026-07-01 + 59 days = 2026-08-29 is day 60 of
-        # stay — the legal maximum itself, still valid. Must remain ACCEPT.
+    def test_printed_expiry_one_day_inside_max_total_stay_declines_as_extension_used(
+        self,
+    ) -> None:
+        # entry 2026-07-01 + 59 days = 2026-08-29 is day 60 of stay: not past
+        # the legal max (no max-stay code), but more than the 30-day base stay
+        # after entry, so an extension is already on it (owner decision Q3).
         req = _extension(entry_date=date(2026, 7, 1), voa_expiry_date=date(2026, 8, 29))
         verdict = build_verdict(req, today=_TODAY)
-        assert verdict.accepted is True
+        assert verdict.decision is Decision.DECLINE
         assert "EXTENSION_EXCEEDS_MAX_STAY" not in verdict.decline_codes
+        assert verdict.decline_codes == ["EXTENSION_ALREADY_USED"]
 
     def test_issuance_ignores_this_gate_even_with_a_stray_voa_expiry_date(self) -> None:
         # The gate is structurally extension-only; an issuance case must
@@ -376,22 +469,23 @@ class TestIssuanceSubmissionWindowGate:
         # sits outside the calendar's coverage window must not trip the
         # issuance-only fail-closed path.
         #
-        # entry_date is 2026-06-20 (before COVERAGE_START 2026-07-28, so
+        # entry_date is 2026-07-15 (before COVERAGE_START 2026-07-28, so
         # still "outside coverage" for this test's purpose) rather than the
         # original 2020-01-01: the max-total-stay guard (added 2026-08-23,
         # TestB1MaxTotalStayBoundary) correctly declines a printed expiry
         # implying a multi-thousand-day stay from a 2020 entry, which would
-        # mask what THIS test checks. 55 days of runway keeps the
-        # day-difference at 55 (< the 60-day max) and stays clear of it.
+        # mask what THIS test checks. Entry 2026-07-15 -> expiry 2026-08-14 is
+        # exactly the 30-day base stay, so the extension-already-used rule
+        # (printed expiry > 30 days after entry) stays clear too.
         today = date(2026, 7, 27)
-        req = _extension(entry_date=date(2026, 6, 20), voa_expiry_date=today + timedelta(days=18))
+        req = _extension(entry_date=date(2026, 7, 15), voa_expiry_date=today + timedelta(days=18))
         verdict = build_verdict(req, today=today)
         assert verdict.accepted is True
         assert verdict.submit_by_date is None
 
 
 class TestIssuanceUsabilityWindowGate:
-    """GARUDA B1 truth-sheet (line 41, verified 14 Jul 2026): an eVOA is
+    """GARUDA B1 truth-sheet (line 41, re-read 2026-12-15): an eVOA is
     usable for 90 days from issuance. The engine has no issuance_date input,
     so `today` is the anchor; this gate declines issuance requests whose
     arrival is strictly later than `today + EVOA_USABILITY_WINDOW_DAYS`.
@@ -679,3 +773,40 @@ class TestTruthFreshnessGate:
         verdict = build_verdict(_extension(), today=_TODAY)
         assert verdict.decision is Decision.DECLINE
         assert "ELIGIBILITY_UNCONFIRMED" in verdict.decline_codes
+
+
+class TestPrintedExpiryBeyondBaseStayMeansExtensionAlreadyUsed:
+    """Owner decision Q3: a printed expiry more than the base B1 stay (30 days,
+    `VISA_META[VisaType.B1].duration_days`) after entry declines as
+    EXTENSION_ALREADY_USED even with the checkbox unticked. Strict: == 30 accepts."""
+
+    _ENTRY = date(2026, 7, 10)  # today (2026-07-27) is day 18: runway stays open
+
+    def _verdict(self, days: int):
+        req = _extension(entry_date=self._ENTRY, voa_expiry_date=self._ENTRY + timedelta(days=days))
+        return build_verdict(req, today=_TODAY)
+
+    def test_30_days_accepts(self) -> None:
+        assert self._verdict(30).decision is Decision.ACCEPT
+
+    @pytest.mark.parametrize("days", [31, 45, 59])
+    def test_31_to_59_days_declines_as_extension_already_used(self, days: int) -> None:
+        verdict = self._verdict(days)
+        assert verdict.decision is Decision.DECLINE
+        assert verdict.decline_codes == ["EXTENSION_ALREADY_USED"]
+
+    def test_60_days_keeps_the_max_stay_code_only(self) -> None:
+        verdict = self._verdict(60)
+        assert verdict.decision is Decision.DECLINE
+        assert verdict.decline_codes == ["EXTENSION_EXCEEDS_MAX_STAY"]
+
+    def test_checkbox_and_long_expiry_do_not_double_the_code(self) -> None:
+        req = _extension(
+            entry_date=self._ENTRY,
+            voa_expiry_date=self._ENTRY + timedelta(days=45),
+            extension_already_used=True,
+        )
+        assert build_verdict(req, today=_TODAY).decline_codes == ["EXTENSION_ALREADY_USED"]
+
+    def test_issuance_has_no_printed_expiry_and_is_unchanged(self) -> None:
+        assert build_verdict(_issuance(), today=_TODAY).decision is Decision.ACCEPT

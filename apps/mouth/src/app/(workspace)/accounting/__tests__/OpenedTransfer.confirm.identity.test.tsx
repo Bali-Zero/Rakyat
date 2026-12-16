@@ -3,7 +3,7 @@
  */
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { vi, describe, it, expect, beforeEach } from "vitest";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 import { PaymentPanelFixture } from "./PaymentPanelFixture";
 import { accountingApi } from "@/lib/api/workspace/accounting.api";
 import { PART_PAYMENT_EMAIL_NOTE } from "../_components/accountingMessages";
@@ -23,8 +23,8 @@ vi.mock("@/lib/api/workspace/accounting.api", () => ({
 }));
 
 const STATEMENT =
-  "Marks the invoice paid. A case waiting for this payment moves to On Process.";
-const WAY_BACK = "You can undo it today from Done today.";
+  "Marks the invoice paid. A case waiting for this payment starts.";
+const WAY_BACK = "You can undo it from Done today.";
 
 const full = {
   invoice_number: "INV-000000-00001",
@@ -32,7 +32,13 @@ const full = {
   service_name: "Example service",
 };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-20T04:00:00Z")); // 12:00 WITA
+  vi.clearAllMocks();
+});
+
+afterEach(() => vi.useRealTimers());
 
 function renderPanel(
   over: Parameters<typeof candidate>[0] = {},
@@ -274,13 +280,13 @@ describe("an instalment against what is still owed", () => {
 describe("an overpayment applies at most the balance", () => {
   const invoice = { invoice_amount_idr: 10000000 };
 
-  it("a 25M transfer against a 10M invoice applies 10M and says what stays in the inbox", async () => {
+  it("a 25M transfer against a 10M invoice applies 10M and says what stays in your to-do list", async () => {
     renderPanel(invoice, 25000000);
     choose(/another invoice/);
     expect(confirmButton()).toHaveTextContent("Confirm payment");
     expect(opened()).toHaveTextContent("Applied here: Rp 10.000.000");
     expect(screen.getByTestId("inbox-excess")).toHaveTextContent(
-      "Rp 15.000.000 stays in the inbox to be matched.",
+      "Rp 15.000.000 stays in your to-do list to be matched.",
     );
     expect(screen.getByTestId("inbox-excess").className).toContain(
       "text-[var(--state-warning)]",
@@ -314,7 +320,7 @@ describe("an overpayment applies at most the balance", () => {
 
   it("a transfer within the 1000 tolerance above the balance is applied whole, no excess", async () => {
     renderPanel(invoice, 10000500);
-    expect(screen.queryByText(/stays in the inbox/)).toBeNull();
+    expect(screen.queryByText(/stays in your to-do list/)).toBeNull();
     expect(opened()).not.toHaveTextContent("Applied here");
     fireEvent.click(confirmButton());
     await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalled());
@@ -325,7 +331,7 @@ describe("an overpayment applies at most the balance", () => {
 
   it("an exact transfer enables payment and shows no difference or excess line", () => {
     renderPanel(invoice, 10000000);
-    expect(screen.queryByText(/stays in the inbox/)).toBeNull();
+    expect(screen.queryByText(/stays in your to-do list/)).toBeNull();
     expect(screen.queryByTestId("cc-fx-line")).toBeNull();
     expect(confirmButton()).toBeEnabled();
   });
@@ -334,7 +340,7 @@ describe("an overpayment applies at most the balance", () => {
     renderPanel(invoice, 3000000);
     choose(/Part payment/);
     expectPartialNote();
-    expect(screen.queryByText(/stays in the inbox/)).toBeNull();
+    expect(screen.queryByText(/stays in your to-do list/)).toBeNull();
     fireEvent.click(confirmButton());
     await waitFor(() => expect(accountingApi.confirm).toHaveBeenCalled());
     expect(accountingApi.confirm).toHaveBeenCalledWith(

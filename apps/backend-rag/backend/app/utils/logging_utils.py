@@ -29,6 +29,16 @@ _MAGIC_LINK_VERIFY_PATTERN = re.compile(
     r"^/+api/+auth/+verify-magic(?:/+|%2f)",
     flags=re.IGNORECASE,
 )
+_UNSUBSCRIBE_PREFIX = "/api/funnel_email/unsubscribe/"
+_UNSUBSCRIBE_PATTERN = re.compile(
+    r"^/+api/+funnel_email/+unsubscribe(?:/+|%2f)",
+    flags=re.IGNORECASE,
+)
+_CONFIRM_PREFIX = "/api/funnel_email/confirm/"
+_CONFIRM_PATTERN = re.compile(
+    r"^/+api/+funnel_email/+confirm(?:/+|%2f)",
+    flags=re.IGNORECASE,
+)
 
 
 def sanitize_log_path(path: str) -> str:
@@ -36,6 +46,10 @@ def sanitize_log_path(path: str) -> str:
     path_text = str(path)
     if _MAGIC_LINK_VERIFY_PATTERN.match(path_text):
         return f"{_MAGIC_LINK_VERIFY_PREFIX}[REDACTED]"
+    if _UNSUBSCRIBE_PATTERN.match(path_text):
+        return f"{_UNSUBSCRIBE_PREFIX}[REDACTED]"
+    if _CONFIRM_PATTERN.match(path_text):
+        return f"{_CONFIRM_PREFIX}[REDACTED]"
     return path_text
 
 

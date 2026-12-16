@@ -11,7 +11,9 @@ successful receipt dated exactly at one of the pack's portal ``verified_at`` sta
 baseline ambiguous and attest nothing. The attested read of a record is the receipt bound by that
 record's latest judgement, whose own saved text carries the fingerprint the receipt recorded. The run's own ledger is excluded by path. The fold resolves the
 same reads, re-proves every fingerprint judgement against them, and downgrades a ``changed`` verdict
-on an unchanged fingerprint to ``none``, listing it as a baseline disagreement.
+on an unchanged fingerprint to ``none``, listing it as a baseline disagreement. A read taken on a
+canonical_url other than the record's (and than the fresh receipt's) never attests, whatever the
+fingerprint: a record that moved to a new address is judged afresh.
 
 Stdlib plus ``portal_read_receipt.fingerprint`` and ``ledger_paths`` only; must import under the
 system python3 that cron runs the organ with (3.9), so no runtime ``X | Y`` unions.
@@ -219,7 +221,13 @@ def attested_reads(
                 [r for r in successes if r.get("source_record_id") == rid], judgement
             )
             text = _own_text(ledger, receipt) if receipt else None
-            if receipt is not None and text is not None:
+            # A read taken on another canonical_url is the read of another page: whatever its
+            # fingerprint, it attests nothing for this record (the page goes to the judge).
+            if (
+                receipt is not None
+                and text is not None
+                and receipt.get("canonical_url") == record.get("canonical_url")
+            ):
                 chosen[rid] = Attested(ledger, receipt, text)
     return chosen
 
@@ -236,6 +244,8 @@ def unchanged_judgement(
     """The ``none`` judgement for a record whose fresh text is the attested text, else None."""
     if attested.fingerprint != receipt.get("visible_text_sha256"):
         return None
+    if attested.receipt.get("canonical_url") != receipt.get("canonical_url"):
+        return None  # the attested read is of another address: equal text proves nothing
     sentence = checked_sentence(attested.ledger, record_id, fresh_text)
     if sentence is None or sentence not in fresh_text:
         return None

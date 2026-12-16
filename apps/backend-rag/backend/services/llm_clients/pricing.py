@@ -522,8 +522,8 @@ _PRICING_TABLE: dict[tuple[str, str], dict[str, float]] = {
         "input_per_token": 15.0 / 1_000_000,
         "output_per_token": 0.0,
     },
-    ("openai_audio", "whisper-1"): {
-        "input_per_token": 0.006 / 60,
+    ("openai_audio", "gpt-transcribe"): {
+        "input_per_token": 0.0045 / 60,
         "output_per_token": 0.0,
     },
     # ── OpenRouter free-tier models (volume-only tracking, cost=0) ──

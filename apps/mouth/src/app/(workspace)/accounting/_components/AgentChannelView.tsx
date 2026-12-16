@@ -18,9 +18,15 @@ import {
   type AgentChannelResponse,
   type BankTransaction,
 } from "@/lib/api/workspace/accounting.api";
-import { accountingMessage } from "./accountingMessages";
+import {
+  accountingMessage,
+  TRANSFER_REOPENED,
+  UNDO_FAILED,
+} from "./accountingMessages";
 import { useAccountingPeriod } from "./accountingPeriod";
 import { ccShort } from "./ccFormat";
+import { TRANSFER_LIST_LIMIT } from "./listLimits";
+import { appendUnique, countOrNull, hasMore, LOAD_MORE, pageIsCurrent, useLoadMoreFocus } from "./pagedList";
 import type { AgentChannelStatus } from "./useAgentChannel";
 
 const WRAP = "min-w-0 [overflow-wrap:anywhere]";
@@ -114,6 +120,12 @@ export function AgentChannelView({
   const { error, success } = useToast();
   const period = useAccountingPeriod();
   const [rows, setRows] = useState<BankTransaction[]>([]);
+  // The answer came back full: older set-aside transfers were not sent.
+  const [rowsCut, setRowsCut] = useState(false);
+  // How many set-aside transfers the period holds; null when the count could not be read.
+  const [rowsTotal, setRowsTotal] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [rowsStatus, setRowsStatus] = useState<"loading" | "ok" | "failed">(
     "loading",
   );
@@ -123,17 +135,35 @@ export function AgentChannelView({
   } | null>(null);
   const [rowsSeen, setRowsSeen] = useState(false);
   const loadReq = useRef(0);
+  // How many rows the list holds now; and where focus goes once a Load more has added its page.
+  const heldRef = useRef(0);
+  const focus = useLoadMoreFocus();
+  useEffect(() => {
+    heldRef.current = rows.length;
+  }, [rows]);
 
   const loadRows = useCallback(async () => {
     const token = ++loadReq.current;
     setRowsStatus("loading");
     try {
-      const res = await accountingApi.getBankTransactions({
-        reconciledStatus: "set_aside",
-        period,
-      });
+      const [res, total] = await Promise.all([
+        accountingApi.getBankTransactions({
+          reconciledStatus: "set_aside",
+          period,
+          limit: TRANSFER_LIST_LIMIT,
+        }),
+        countOrNull(() =>
+          accountingApi.countBankTransactions({
+            reconciledStatus: "set_aside",
+            period,
+          }),
+        ),
+      ]);
       if (loadReq.current !== token) return;
       setRows([...res].sort((a, b) => b.id - a.id));
+      setRowsCut(res.length >= TRANSFER_LIST_LIMIT);
+      setRowsTotal(total);
+      setMoreFailed(false);
       setRowsStatus("ok");
       setRowsSeen(true);
     } catch (err) {
@@ -147,12 +177,41 @@ export function AgentChannelView({
     void loadRows();
   }, [loadRows, version]);
 
+  const loadMore = async () => {
+    const sent = { token: loadReq.current, offset: rows.length };
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const next = await accountingApi.getBankTransactions({
+        reconciledStatus: "set_aside",
+        period,
+        limit: TRANSFER_LIST_LIMIT,
+        offset: sent.offset,
+      });
+      // a refresh, another period or a removed row meanwhile: this page is for a list no longer shown
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
+      const held = new Set(rows.map((r) => r.id));
+      const merged = appendUnique(rows, next).sort((a, b) => b.id - a.id);
+      focus.request(merged.filter((r) => !held.has(r.id)).map((r) => r.id));
+      setRows(merged);
+      setRowsCut(next.length >= TRANSFER_LIST_LIMIT);
+      // an empty page ends the list, whatever the count said
+      if (next.length === 0) setRowsTotal(null);
+    } catch (err) {
+      if (!pageIsCurrent(sent, { token: loadReq.current, offset: heldRef.current })) return;
+      setMoreFailed(true);
+      logger.error("accounting set-aside load more failed", {}, err as Error);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
   const putBack = (id: number) =>
     exclusive(async () => {
       setRowError(null);
       try {
         await accountingApi.reopenTransaction(id);
-        success("Transfer reopened");
+        success(TRANSFER_REOPENED);
         // the row leaves at once; onChanged bumps the page's version, which reloads the list once
         setRows((cur) => cur.filter((r) => r.id !== id));
         loadReq.current += 1;
@@ -160,7 +219,7 @@ export function AgentChannelView({
       } catch (err) {
         const detail = accountingMessage(err);
         setRowError({ id, message: detail });
-        error("Undo failed", detail);
+        error(UNDO_FAILED, detail);
         logger.error(`accounting put back failed txn=${id}`, {}, err as Error);
       }
     });
@@ -222,14 +281,30 @@ export function AgentChannelView({
             No invoice in this period.
           </p>
         ) : (
-          <ul className="mt-2 space-y-2">
-            {data.invoices.map((invoice) => (
-              <InvoiceRow key={invoice.invoice_id} invoice={invoice} />
-            ))}
-          </ul>
+          <>
+            <ul className="mt-2 space-y-2">
+              {data.invoices.map((invoice) => (
+                <InvoiceRow key={invoice.invoice_id} invoice={invoice} />
+              ))}
+            </ul>
+            {data.truncated === true && data.invoices_count !== undefined && (
+              <p
+                data-testid="agent-invoices-cut"
+                className="mt-2 text-sm text-[var(--cc-tx-2)]"
+              >
+                {`Showing the newest ${data.invoices.length} of ${data.invoices_count} invoices. The figures above cover all of them.`}
+              </p>
+            )}
+          </>
         )}
 
-        <h3 className="mt-6 text-base font-semibold">Transfers set aside</h3>
+        <h3
+          ref={focus.fallbackRef}
+          tabIndex={-1}
+          className="mt-6 text-base font-semibold"
+        >
+          Transfers set aside
+        </h3>
         {rows.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--cc-tx-2)]">
             No transfer set aside in this period.
@@ -240,6 +315,8 @@ export function AgentChannelView({
               <div
                 key={r.id}
                 data-testid={`linked-row-${r.id}`}
+                tabIndex={-1}
+                ref={focus.rowRef(r.id)}
                 className="rounded-md border p-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -275,6 +352,33 @@ export function AgentChannelView({
                 )}
               </div>
             ))}
+          </div>
+        )}
+        {hasMore(rows.length, rowsTotal, rowsCut) && (
+          <div className="mt-2">
+            <p
+              data-testid="set-aside-cut"
+              className="text-sm text-[var(--cc-tx-2)]"
+            >
+              {rowsTotal !== null
+                ? `Showing ${rows.length} of ${rowsTotal} transfers set aside.`
+                : `Showing the newest ${rows.length}. Older transfers set aside may not be listed here.`}
+            </p>
+            {moreFailed && (
+              <p role="alert" className="text-sm text-[var(--state-danger)]">
+                Could not load more. Try again.
+              </p>
+            )}
+            <Button
+              className="mt-1"
+              ref={focus.buttonRef}
+              size="sm"
+              variant="outline"
+              disabled={loadingMore || rowsStatus === "loading"}
+              onClick={() => void loadMore()}
+            >
+              {loadingMore ? "Loading…" : LOAD_MORE}
+            </Button>
           </div>
         )}
       </>

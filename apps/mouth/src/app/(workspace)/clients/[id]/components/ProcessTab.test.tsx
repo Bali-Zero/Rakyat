@@ -160,3 +160,59 @@ describe("ProcessTab practice deletion", () => {
     expect(toastDismiss).toHaveBeenCalledOnce();
   });
 });
+
+describe("ProcessTab money totals", () => {
+  const totalsOf = (...overrides: Record<string, unknown>[]) => {
+    render(
+      <ProcessTab
+        clientId={4}
+        practices={overrides.map((over, index) => ({
+          ...practice,
+          id: index + 1,
+          status: "completed",
+          ...over,
+        }))}
+        formatDate={(value) => value}
+        onRefresh={vi.fn()}
+      />,
+    );
+    return ["Total Value", "Paid", "Outstanding"].map((label) =>
+      screen
+        .getByText(label)
+        .nextElementSibling?.textContent?.replace(/\D/g, ""),
+    );
+  };
+
+  it("shows a paid case recorded without an amount as paid, not outstanding", () => {
+    expect(
+      totalsOf({
+        quoted_price: "1000.00",
+        payment_status: "paid",
+        paid_amount: "0.00",
+      }),
+    ).toEqual(["1000", "1000", "0"]);
+  });
+
+  it("still shows what an unpaid and a part paid case owe", () => {
+    expect(
+      totalsOf(
+        { quoted_price: "1000.00", payment_status: "unpaid" },
+        {
+          quoted_price: "500.00",
+          payment_status: "partial",
+          paid_amount: "200.00",
+        },
+      ),
+    ).toEqual(["1500", "200", "1300"]);
+  });
+
+  it("asks nothing for a cancelled case", () => {
+    expect(
+      totalsOf({
+        status: "cancelled",
+        quoted_price: "1000.00",
+        payment_status: "unpaid",
+      }),
+    ).toEqual(["1000", "0", "0"]);
+  });
+});

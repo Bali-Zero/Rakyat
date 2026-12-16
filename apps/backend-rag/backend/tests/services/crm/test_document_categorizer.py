@@ -2,6 +2,8 @@
 Tests for document_categorizer.py - Document auto-categorization from filenames.
 """
 
+import pytest
+
 from backend.services.crm.document_categorizer import (
     auto_categorize_document,
     auto_categorize_documents_batch,
@@ -85,6 +87,57 @@ class TestAutoCategorizeDocument:
         assert npwp_res["document_category"] in ("pma", "tax")
         neg_res = auto_categorize_document("hospital_invoice.pdf")
         assert neg_res["document_category"] == "other"
+
+
+class TestPersonalNpwpCategorization:
+    """An explicit personal NPWP name is personal tax, not a company NPWP (h79)."""
+
+    @pytest.mark.parametrize(
+        "filename,matched",
+        [
+            ("npwp pribadi.pdf", "npwp pribadi"),
+            ("NPWP_personal_Test.pdf", "npwp personal"),
+            ("npwp-perorangan.pdf", "npwp perorangan"),
+            ("Personal Tax ID scan.pdf", "personal tax id"),
+        ],
+    )
+    def test_an_explicit_personal_npwp_name_is_tax(self, filename, matched):
+        result = auto_categorize_document(filename)
+        assert result["document_category"] == "tax"
+        assert result["document_type"] == "Npwp Personal"
+        assert result["matched_keyword"] == matched
+
+    def test_a_personal_npwp_named_exactly_has_full_confidence(self):
+        result = auto_categorize_document("npwp pribadi.pdf")
+        assert (result["document_category"], result["document_type"]) == ("tax", "Npwp Personal")
+        assert result["matched_keyword"] == "npwp pribadi"
+        assert result["confidence"] == 1.0
+
+    def test_a_bare_npwp_name_stays_a_company_npwp(self):
+        result = auto_categorize_document("npwp.pdf")
+        assert result["document_category"] == "pma"
+        assert result["document_type"] == "Npwp Company"
+        assert result["matched_keyword"] == "npwp"
+
+    def test_a_company_npwp_name_is_unchanged(self):
+        result = auto_categorize_document("NPWP_Company_2024.pdf")
+        assert result["document_category"] == "pma"
+        assert result["document_type"] == "Npwp Company"
+        assert result["matched_keyword"] == "npwp"
+
+    def test_an_indonesian_company_npwp_name_is_unchanged(self):
+        result = auto_categorize_document("npwp perusahaan.pdf")
+        assert result["document_category"] == "pma"
+        assert result["document_type"] == "Npwp Company"
+
+    def test_a_bpjs_name_is_unchanged(self):
+        result = auto_categorize_document("BPJS_card.pdf")
+        assert result["document_category"] == "pma"
+        assert result["document_type"] == "Bpjs"
+
+    def test_npwp_with_a_digit_suffix_is_unchanged(self):
+        result = auto_categorize_document("npwp123.pdf")
+        assert result["document_category"] in ("pma", "tax")
 
 
 class TestExtractExpiryDate:

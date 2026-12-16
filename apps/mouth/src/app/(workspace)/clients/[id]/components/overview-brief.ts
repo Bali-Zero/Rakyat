@@ -224,6 +224,23 @@ export function outstandingAmount(practices: Practice[]): number {
 }
 
 /**
+ * What was received: the recorded amount on every paid/partial practice. A paid
+ * practice recorded without an amount (`paid_amount` 0, as a linked or an old
+ * payment leaves it) counts its full price, so it never reads as unpaid.
+ */
+export function paidAmount(practices: Practice[]): number {
+  return practices.reduce((sum, p) => {
+    if (p.payment_status !== "paid" && p.payment_status !== "partial")
+      return sum;
+    const recorded = Number(p.paid_amount ?? 0);
+    if (recorded > 0 && Number.isFinite(recorded)) return sum + recorded;
+    if (p.payment_status !== "paid") return sum;
+    const price = Number(p.actual_price ?? p.quoted_price ?? 0);
+    return sum + (Number.isFinite(price) && price > 0 ? price : 0);
+  }, 0);
+}
+
+/**
  * A partially paid practice whose record carries no `paid_amount`: the balance
  * cannot be computed, and showing the full price as owed would be a lie. Such a
  * practice adds nothing to `outstandingAmount`; the UI says "balance unknown".

@@ -186,6 +186,42 @@ describe("PortalProcessPage", () => {
     expect(screen.getByText("No documents required")).toBeInTheDocument();
   });
 
+  it("sends one document when a second click arrives before the browser reads the file", async () => {
+    const user = userEvent.setup();
+    const readers: MockFileReader[] = [];
+    class SlowReader extends MockFileReader {
+      readAsDataURL() {
+        readers.push(this);
+      }
+    }
+    globalThis.FileReader = SlowReader as unknown as typeof FileReader;
+    mockGetMyRequiredDocuments.mockResolvedValue([pendingDocument]);
+    const { default: PortalProcessPage } = await import("./page");
+    render(<PortalProcessPage />);
+    await user.click(await screen.findByRole("button", { name: /^upload$/i }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(
+      await dialog.findByRole("button", { name: /select test file/i }),
+    );
+    const submit = dialog.getByRole("button", { name: /^upload$/i });
+    await user.dblClick(submit);
+    expect(readers).toHaveLength(1);
+    expect(submit).toBeDisabled();
+    expect(mockUploadClientDocument).not.toHaveBeenCalled();
+    await act(async () => {
+      readers[0].result = "";
+      readers[0].onloadend?.();
+    });
+    expect(mockUploadClientDocument).not.toHaveBeenCalled();
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    expect(readers).toHaveLength(2);
+    await act(async () => {
+      readers[1].onloadend?.();
+    });
+    expect(mockUploadClientDocument).toHaveBeenCalledTimes(1);
+  });
+
   it("shows uploaded status immediately after upload before the background refresh finishes", async () => {
     const user = userEvent.setup();
     let resolveRefresh: ((value: ClientRequiredDocument[]) => void) | undefined;

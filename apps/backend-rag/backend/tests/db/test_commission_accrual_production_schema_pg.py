@@ -202,6 +202,17 @@ CREATE TABLE partner_email_outbox (
     created_by VARCHAR,
     idempotency_key TEXT UNIQUE
 );
+
+CREATE TABLE partner_audit_log (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    partner_id    UUID NOT NULL REFERENCES partners(id) ON DELETE RESTRICT,
+    actor_user_id VARCHAR REFERENCES team_members(id) ON DELETE SET NULL,
+    action        TEXT NOT NULL,
+    before_json   JSONB,
+    after_json    JSONB,
+    reason        TEXT,
+    at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 """
 
 
@@ -608,3 +619,163 @@ async def test_me_referrals_query_runs_on_the_production_shape(env: Env) -> None
     assert rows[0]["client_display"] == "Mario R."
     assert rows[0]["service_type"] == "Visa / KITAS service"
     assert rows[0]["process_status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_tbd_commission_is_recomputed_from_current_profile_at_approval(env: Env) -> None:
+    practice_id = await practice(env.pool, actual="10000000")
+    partner_id = await env.pool.fetchval(
+        "INSERT INTO partners (full_name, email, entity_type, tax_withholding_category, "
+        "default_commission_type, default_commission_value, onboarding_status) "
+        "VALUES ('Synthetic Partner', $1, 'individual', 'tbd', 'percentage', 10, 'active') "
+        "RETURNING id",
+        f"partner-{uuid4().hex[:8]}@example.test",
+    )
+    await env.pool.execute(
+        "INSERT INTO team_members (id, name, email, role) "
+        "VALUES ('tm-q8-synthetic', 'Synthetic', 'tm-q8@example.test', 'admin')"
+    )
+    await refer(env.pool, partner_id, practice_id)
+    async with env.pool.acquire() as conn:
+        engine = CommissionEngine(conn)
+        commission_id = await engine.accrue_from_practice(practice_id)
+        await env.pool.execute(
+            "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+            "WHERE id = $1",
+            commission_id,
+        )
+        await env.pool.execute(
+            "UPDATE partners SET tax_withholding_category = 'pph23' WHERE id = $1",
+            partner_id,
+        )
+        await engine.approve(commission_id, actor="tm-q8-synthetic")
+
+    row = await env.pool.fetchrow("SELECT * FROM partner_commissions WHERE id = $1", commission_id)
+    assert row["status"] == "approved"
+    assert row["gross_amount_idr"] == Decimal("1000000")
+    assert row["withholding_category"] == "pph23"
+    assert row["withholding_amount_idr"] == Decimal("24000")
+    assert row["net_amount_idr"] == Decimal("976000")
+    audit = await env.pool.fetchrow(
+        "SELECT * FROM partner_audit_log WHERE partner_id = $1", partner_id
+    )
+    assert audit["actor_user_id"] == "tm-q8-synthetic"
+    assert audit["action"] == "commission_withholding_recomputed"
+    assert audit["reason"] == "recomputed at approval (tbd)"
+    assert json.loads(audit["before_json"])["withholding_category"] == "tbd"
+    after_json = json.loads(audit["after_json"])
+    assert after_json["withholding_category"] == "pph23"
+    assert Decimal(after_json["withholding_amount_idr"]) == Decimal("24000")
+    assert Decimal(after_json["net_amount_idr"]) == Decimal("976000")
+
+
+@pytest.mark.asyncio
+async def test_tbd_recompute_on_fractional_gross_matches_accrual_precision(env: Env) -> None:
+    practice_id = await practice(env.pool, actual="10000200.04")
+    partner_id = await env.pool.fetchval(
+        "INSERT INTO partners (full_name, email, entity_type, tax_withholding_category, "
+        "default_commission_type, default_commission_value, onboarding_status, npwp) "
+        "VALUES ('Synthetic Partner', $1, 'individual', 'tbd', 'percentage', 10, 'active', $2) "
+        "RETURNING id",
+        f"partner-{uuid4().hex[:8]}@example.test",
+        "01.234.567.8-901.000",
+    )
+    await env.pool.execute(
+        "INSERT INTO team_members (id, name, email, role) "
+        "VALUES ('tm-q8-frac', 'Synthetic', 'tm-q8-frac@example.test', 'admin')"
+    )
+    await refer(env.pool, partner_id, practice_id)
+    async with env.pool.acquire() as conn:
+        engine = CommissionEngine(conn)
+        commission_id = await engine.accrue_from_practice(practice_id)
+        await env.pool.execute(
+            "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+            "WHERE id = $1",
+            commission_id,
+        )
+        await env.pool.execute(
+            "UPDATE partners SET tax_withholding_category = 'pph21' WHERE id = $1",
+            partner_id,
+        )
+        await engine.approve(commission_id, actor="tm-q8-frac")
+
+    row = await env.pool.fetchrow("SELECT * FROM partner_commissions WHERE id = $1", commission_id)
+    assert row["status"] == "approved"
+    assert row["base_amount_idr"] == Decimal("10000200.04")
+    assert row["gross_amount_idr"] == Decimal("1000020.00")
+    assert row["withholding_category"] == "pph21"
+    assert row["withholding_amount_idr"] == Decimal("25001.00")
+    assert row["net_amount_idr"] == Decimal("975019.00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("clawback", "expected_net", "expected_cb_status"),
+    [
+        ("975019.00", "975019.00", "clawback_pending"),
+        ("975018.99", "0.01", "offset_applied"),
+    ],
+)
+async def test_tbd_recompute_equal_net_clawback_matches_ordinary_accrual(
+    env: Env, clawback: str, expected_net: str, expected_cb_status: str
+) -> None:
+    await env.pool.execute(
+        "INSERT INTO team_members (id, name, email, role) "
+        "VALUES ('tm-q8-boundary', 'Synthetic', 'tm-q8-boundary@example.test', 'admin')"
+    )
+    outcomes = {}
+    for path, initial_category in (("ordinary", "pph21"), ("tbd", "tbd")):
+        practice_id = await practice(env.pool, actual="10000200.04")
+        partner_id = await env.pool.fetchval(
+            "INSERT INTO partners (full_name, email, entity_type, tax_withholding_category, "
+            "default_commission_type, default_commission_value, onboarding_status, npwp) "
+            "VALUES ('Synthetic Partner', $1, 'individual', $2, 'percentage', 10, 'active', $3) "
+            "RETURNING id",
+            f"partner-{uuid4().hex[:8]}@example.test",
+            initial_category,
+            "01.234.567.8-901.000",
+        )
+        await refer(env.pool, partner_id, practice_id)
+        async with env.pool.acquire() as conn:
+            engine = CommissionEngine(conn)
+            commission_id = await engine.accrue_from_practice(practice_id)
+            await env.pool.execute(
+                "UPDATE partner_commissions SET eligible_for_approval_at = now() - interval '1 day' "
+                "WHERE id = $1",
+                commission_id,
+            )
+            if initial_category == "tbd":
+                await env.pool.execute(
+                    "UPDATE partners SET tax_withholding_category = 'pph21' WHERE id = $1",
+                    partner_id,
+                )
+            clawback_id = await conn.fetchval(
+                "INSERT INTO partner_commissions (partner_id, practice_id, entry_type, "
+                "base_amount_idr, commission_type_snapshot, commission_value_snapshot, "
+                "gross_amount_idr, withholding_category, net_amount_idr, status, "
+                "eligible_for_approval_at, idempotency_key) "
+                "VALUES ($1, $2, 'clawback', 10000000, 'percentage', 10, $3, 'pph21', $3, "
+                "'clawback_pending', now(), $4) RETURNING id",
+                partner_id,
+                practice_id,
+                -Decimal(clawback),
+                f"cb-q8-{uuid4().hex}",
+            )
+            await engine.approve(commission_id, actor="tm-q8-boundary")
+
+        row = await env.pool.fetchrow(
+            "SELECT * FROM partner_commissions WHERE id = $1", commission_id
+        )
+        assert row["status"] == "approved"
+        assert row["gross_amount_idr"] == Decimal("1000020.00")
+        assert row["withholding_category"] == "pph21"
+        assert row["withholding_rate"] == Decimal("2.5000")
+        assert row["withholding_amount_idr"] == Decimal("25001.00")
+        assert row["net_amount_idr"] == Decimal(expected_net)
+        cb = await env.pool.fetchrow(
+            "SELECT status FROM partner_commissions WHERE id = $1", clawback_id
+        )
+        assert cb["status"] == expected_cb_status
+        outcomes[path] = (row["net_amount_idr"], cb["status"])
+
+    assert outcomes["tbd"] == outcomes["ordinary"]

@@ -459,3 +459,56 @@ class TestGetThreadSummary:
 
         summary = await manager.get_thread_summary(THREAD_UUID)
         assert "Marco" in summary
+
+
+class TestGetThreadsAssignedTo:
+    @staticmethod
+    async def _run(manager, mock_db, filters):
+        mock_db.fetchval = AsyncMock(return_value=0)
+        mock_db.fetch = AsyncMock(return_value=[])
+        await manager.get_threads(filters, is_admin=True)
+        return mock_db.fetchval.call_args[0], mock_db.fetch.call_args[0]
+
+    @pytest.mark.asyncio
+    async def test_unassigned_sentinel_means_is_null_and_binds_nothing(self, manager, mock_db):
+        count, fetch = await self._run(manager, mock_db, ThreadFilter(assigned_to="__unassigned__"))
+        assert "t.assigned_to IS NULL" in count[0]
+        assert "t.assigned_to = $" not in count[0]
+        assert "t.assigned_to IS NULL" in fetch[0]
+        assert "t.assigned_to = $" not in fetch[0]
+        assert "__unassigned__" not in count[1:]
+        assert "__unassigned__" not in fetch[1:]
+
+    @pytest.mark.asyncio
+    async def test_unassigned_keeps_numbering_with_other_filters(self, manager, mock_db):
+        count, _ = await self._run(
+            manager,
+            mock_db,
+            ThreadFilter(
+                status=ThreadStatus.OPEN,
+                assigned_to="__unassigned__",
+                channel="whatsapp",
+                search="probe",
+            ),
+        )
+        sql = count[0]
+        assert "t.status = $1" in sql
+        assert "t.assigned_to IS NULL" in sql
+        assert "$2 = ANY(t.channels)" in sql
+        assert "t.subject ILIKE $3" in sql
+        assert count[1:] == ("open", "whatsapp", "%probe%")
+
+    @pytest.mark.asyncio
+    async def test_real_email_still_filters_by_equality(self, manager, mock_db):
+        count, _ = await self._run(
+            manager,
+            mock_db,
+            ThreadFilter(
+                status=ThreadStatus.OPEN, assigned_to="staff.probe@example.com", channel="email"
+            ),
+        )
+        sql = count[0]
+        assert "t.assigned_to = $2" in sql
+        assert "IS NULL" not in sql
+        assert "$3 = ANY(t.channels)" in sql
+        assert count[1:] == ("open", "staff.probe@example.com", "email")

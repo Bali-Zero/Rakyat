@@ -41,7 +41,6 @@ from backend.services.oracle.analytics import OracleAnalyticsService
 from backend.services.oracle.document_retrieval import DocumentRetrievalService
 from backend.services.oracle.language_detector import LanguageDetectionService
 from backend.services.oracle.oracle_config import oracle_config as config
-from backend.services.oracle.oracle_database import db_manager
 from backend.services.oracle.reasoning_engine import ReasoningEngineService
 from backend.services.oracle.user_context import UserContextService
 from backend.services.response.validator import ZantaraResponseValidator
@@ -389,7 +388,11 @@ class OracleService:
             target_language = self.language_detector.get_target_language(
                 request_query,
                 language_override=request_language_override,
-                user_language=user_profile.get("language") if user_profile else None,
+                user_language=(
+                    user_profile.get("language_preference") or user_profile.get("language")
+                )
+                if user_profile
+                else None,
             )
 
             # --- CORE ADAPTER LOGIC: Delegate to AgenticRAGOrchestrator ---
@@ -501,11 +504,6 @@ class OracleService:
                 "error": "oracle_error",
                 "execution_time_ms": execution_time,
             }
-
-    async def submit_feedback(self, feedback_data: dict[str, Any]) -> Any:
-        """Submit feedback logic"""
-        logger.info(f"📝 Processing feedback from {feedback_data.get('user_email')}")
-        return await db_manager.store_feedback(feedback_data)
 
 
 # Global instance

@@ -28,6 +28,9 @@ export function NotificationSettings() {
     isUpdating,
   } = useNotificationPrefs();
   const [waPhone, setWaPhone] = useState("");
+  // True only after the client types in the field; a profile pre-fill or a
+  // reload of the saved number never counts as an edit.
+  const [waPhoneEdited, setWaPhoneEdited] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const profileWaPhone = usePortalProfileWaPhone();
   const prefsLoaded = data != null;
@@ -123,12 +126,17 @@ export function NotificationSettings() {
         </label>
         <input
           id="wa-phone-input"
+          name="whatsapp"
           type="tel"
           inputMode="tel"
+          autoComplete="tel"
           value={waPhone}
           disabled={isUpdating}
           aria-describedby="wa-phone-help"
-          onChange={(event) => setWaPhone(event.target.value)}
+          onChange={(event) => {
+            setWaPhone(event.target.value);
+            setWaPhoneEdited(true);
+          }}
           onBlur={() => {
             const phone = normalizeWaPhone(waPhone);
             if (waPhone.trim() && !phone) {
@@ -136,6 +144,9 @@ export function NotificationSettings() {
               return;
             }
             if (phone) setWaPhone(phone);
+            // Leaving the field saves only a number the client changed and
+            // that differs from the saved one.
+            if (!waPhoneEdited || phone === (data.wa_phone ?? null)) return;
             void persist({ ...data, wa_phone: phone });
           }}
           placeholder="+62 890 0000 0000"

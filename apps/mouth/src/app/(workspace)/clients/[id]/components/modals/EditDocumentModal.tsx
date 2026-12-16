@@ -36,11 +36,12 @@ export function EditDocumentModal({
   const visibilityKnown = document.client_visible !== undefined;
   const initialVisible = document.client_visible === true;
   const [clientVisible, setClientVisible] = useState(initialVisible);
+  const initialExpiry = document.expiry_date?.split("T")[0] || "";
   const [formData, setFormData] = useState({
     file_name: document.file_name || "",
     document_type: document.document_type || "",
     document_category: document.document_category || "other",
-    expiry_date: document.expiry_date?.split("T")[0] || "",
+    expiry_date: initialExpiry,
     google_drive_file_url: document.google_drive_file_url || "",
     family_member_id: document.family_member_id?.toString() || "",
   });
@@ -57,7 +58,11 @@ export function EditDocumentModal({
         file_name: formData.file_name,
         document_type: formData.document_type,
         document_category: formData.document_category,
-        expiry_date: formData.expiry_date || undefined,
+        // Backend PATCH clears expiry_date on explicit null/"" (05d98798).
+        // Send null ONLY when the stored document had an expiry the form
+        // could display and the user cleared the input; a stored date the
+        // form cannot render must never be wiped by an unrelated save.
+        expiry_date: formData.expiry_date || (initialExpiry ? null : undefined),
         google_drive_file_url: formData.google_drive_file_url || undefined,
         family_member_id: formData.family_member_id
           ? Number(formData.family_member_id)

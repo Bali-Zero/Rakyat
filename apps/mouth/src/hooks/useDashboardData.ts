@@ -162,6 +162,10 @@ export function useDashboardData(identity: string) {
     systemStatus,
     isZero,
 
+    // True once a summary has loaded: a later failed refresh keeps `data`
+    // (TanStack Query), so isError && hasData means "stale", not "empty".
+    hasData: data !== undefined,
+
     // Loading states
     isLoading: loading,
     isError: !!error,

@@ -182,6 +182,8 @@ class VectorSearchTool(BaseTool):
 
             use_hybrid = getattr(_settings, "enable_hybrid_search", False)
 
+            failed_cols: list[str] = []
+
             async def _search_collection(target_col) -> Any:
                 try:
                     per_col_limit = 5 if len(target_collections) > 1 else top_k
@@ -212,9 +214,11 @@ class VectorSearchTool(BaseTool):
                         return target_col, res.get("results", [])
                 except asyncio.TimeoutError:
                     logger.warning("⏱️ Search timeout for collection %s", target_col)
+                    failed_cols.append(target_col)
                     return target_col, []
                 except Exception as e:
                     logger.warning("Search failed for %s: %s", target_col, e)
+                    failed_cols.append(target_col)
                     return target_col, []
 
             if use_hybrid:
@@ -241,6 +245,11 @@ class VectorSearchTool(BaseTool):
                     else None
                 )
             search_results = [t.result() for t in col_tasks]
+            if failed_cols and len(failed_cols) == len(target_collections):
+                logger.error(
+                    "vector search degraded: all %d legacy collections failed",
+                    len(target_collections),
+                )
             lex_hits, lex_fallback, lex_old = [], "none", frozenset()
             share = False
             if lex_task is not None:
@@ -294,9 +303,13 @@ class VectorSearchTool(BaseTool):
                     not in front_seen
                 ]
             share_slots = None
-            if share:
+            if share and failed_cols and not all_chunks:
+                # An empty list after a failed collection is an outage, not "nothing matched".
+                chunks, share_slots = [], 0
+                lex_fallback = "upstream_error"
+            elif share:
                 chunks, share_slots, lex_dropped = lex_scope.share_positions(
-                    all_chunks, top_k, lex_hits, lex_old
+                    all_chunks, top_k, lex_hits, lex_old, lex_scope.share_extra()
                 )
             else:
                 chunks = all_chunks[:top_k]

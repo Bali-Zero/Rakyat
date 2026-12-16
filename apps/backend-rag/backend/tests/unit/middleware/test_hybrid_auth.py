@@ -175,8 +175,9 @@ async def test_dispatch_public(middleware, mock_request):
 
 
 @pytest.mark.asyncio
-async def test_dispatch_visa_oracle_public_telemetry_is_pii_free(middleware, mock_request):
-    mock_request.url.path = "/api/visa-oracle/evaluate"
+@pytest.mark.parametrize("path", ["/api/visa-oracle/evaluate", "/api/visa-oracle/referral-events"])
+async def test_dispatch_visa_oracle_public_telemetry_is_pii_free(middleware, mock_request, path):
+    mock_request.url.path = path
     mock_request.method = "POST"
     mock_request.headers = {"user-agent": "identifying-browser-profile"}
     mock_request.client.host = "203.0.113.42"
@@ -192,7 +193,7 @@ async def test_dispatch_visa_oracle_public_telemetry_is_pii_free(middleware, moc
 
     assert response.headers["X-Auth-Type"] == "public"
     log_extra = mock_logger.info.call_args.kwargs["extra"]
-    assert log_extra["endpoint"] == "/api/visa-oracle/evaluate"
+    assert log_extra["endpoint"] == path
     assert log_extra["privacy_restricted"] is True
     assert "client_ip" not in log_extra
     assert "user_agent" not in log_extra
@@ -202,7 +203,7 @@ async def test_dispatch_visa_oracle_public_telemetry_is_pii_free(middleware, moc
     assert "identifying-browser-profile" not in serialized
     assert "user-supplied-identifier" not in serialized
     total_metric.labels.assert_called_once_with(
-        endpoint="/api/visa-oracle/evaluate",
+        endpoint=path,
         method="POST",
     )
     ip_metric.labels.assert_not_called()

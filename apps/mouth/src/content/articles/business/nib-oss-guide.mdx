@@ -39,7 +39,7 @@ seoTitle: "NIB & OSS Registration Guide Indonesia 2026"
 seoDescription: "Get your NIB via Indonesia's OSS: step-by-step registration, KBLI code selection, risk classification, and permit application process for 2026."
 aiOptimization:
   primaryQuestion: "How do I register on OSS and get my NIB?"
-  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues NIB instantly after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval. Total process: 1-7 days for NIB."
+  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues the NIB after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "OSS (Online Single Submission)"
@@ -52,7 +52,7 @@ faq:
   - question: "What documents do I need for OSS registration?"
     answer: "For PT PMA: AHU-approved company deed, shareholder details, director KITAS/passport, NPWP, company address, selected KBLI codes, and investment plan (LKPM projection). All documents must be uploaded digitally."
   - question: "How long does OSS registration take?"
-    answer: "NIB is issued within minutes once data is submitted and verified. However, preparation (AHU deed, NPWP) takes 2-4 weeks. Post-NIB permits (Sertifikat Standar, Izin) take additional 1-8 weeks depending on risk level."
+    answer: "OSS issues the NIB after your data is submitted and verified. The company deed (AHU) and the NPWP come first. The permits that follow the NIB (Sertifikat Standar, Izin) depend on the risk level of the activity, so their time is confirmed in the quote."
   - question: "Can I add KBLI codes to my NIB after registration?"
     answer: "Yes. You can add or remove KBLI codes through OSS by updating your NIB. Each new code may trigger additional licensing requirements based on its risk classification. No need to re-register the company."
 contentStructure:
@@ -97,7 +97,7 @@ NIB (Nomor Induk Berusaha) through OSS (Online Single Submission) is the gateway
 - 13-digit unique identifier
 - Replaces multiple old licenses
 - Foundation for all other permits
-- Issued instantly through OSS
+- Issued through OSS
 
 NIB functions as TDP (Company Registration), API (Importer ID), and customs access in one.
 
@@ -158,7 +158,6 @@ NIB functions as TDP (Company Registration), API (Importer ID), and customs acce
 <JourneyMap
   title="Getting Your NIB"
   description="Step-by-step OSS registration"
-  estimatedTotal="1-3 days"
   steps={[
     {
       id: "prerequisites",
@@ -208,7 +207,7 @@ NIB functions as TDP (Company Registration), API (Importer ID), and customs acce
       status: "required",
       tips: [
         "Match to actual activities",
-        "Check DNI restrictions",
+        "Check the foreign ownership limits (Presidential Regulation 10/2021)",
         "Multiple codes possible",
         "Primary vs secondary",
       ],
@@ -222,19 +221,18 @@ NIB functions as TDP (Company Registration), API (Importer ID), and customs acce
       tips: [
         "Full address required",
         "GPS coordinates",
-        "Match domicile letter",
+        "Use the company's registered full address",
       ],
     },
     {
       id: "submit",
       title: "Submit & Get NIB",
       description: "System generates NIB",
-      duration: "Instant",
       status: "final",
       tips: [
         "Review all information",
         "Submit application",
-        "NIB issued instantly",
+        "OSS issues the NIB",
         "Download NIB certificate",
       ],
     },
@@ -254,7 +252,7 @@ NIB functions as TDP (Company Registration), API (Importer ID), and customs acce
 - Must match actual business
 - Changes require amendments
 
-Wrong KBLI can mean wrong permits or DNI violations.
+Wrong KBLI can mean wrong permits or a breach of the foreign ownership limits.
 
 </InfoCard>
 
@@ -286,7 +284,7 @@ After entering KBLI, OSS determines risk level:
 
 | Level       | Requirements               | Processing      |
 | ----------- | -------------------------- | --------------- |
-| Low         | NIB only                   | Instant         |
+| Low         | NIB only                   | NIB is enough   |
 | Medium-Low  | NIB + Standard Certificate | Self-declare    |
 | Medium-High | NIB + Standard Certificate | Verification    |
 | High        | NIB + Permit               | Full assessment |
@@ -346,8 +344,8 @@ After entering KBLI, OSS determines risk level:
     {
       id: "domicile",
       label: "Domicile Letter",
-      description: "From landlord/building",
-      required: true,
+      description: "Only if a bank or office asks for it (not required by law)",
+      required: false,
       category: "location",
     },
     {

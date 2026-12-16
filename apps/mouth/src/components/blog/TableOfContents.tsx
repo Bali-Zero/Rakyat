@@ -6,6 +6,8 @@ import { List } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { TableOfContentsProps } from "@/lib/blog/types";
 
+import { articleHeadings } from "@/lib/blog/article-language-urls";
+
 interface TocItem {
   id: string;
   text: string;
@@ -14,23 +16,11 @@ interface TocItem {
 
 // Extract headings from MDX content
 function extractHeadings(content: string): TocItem[] {
-  const headingRegex = /^(#{2,4})\s+(.+)$/gm;
-  const headings: TocItem[] = [];
-  let match;
-
-  while ((match = headingRegex.exec(content)) !== null) {
-    const level = match[1].length;
-    const text = match[2].trim();
-    // Generate ID from heading text
-    const id = text
-      .toLowerCase()
-      .replace(/[^a-z0-9\s-]/g, "")
-      .replace(/\s+/g, "-");
-
-    headings.push({ id, text, level });
-  }
-
-  return headings;
+  return articleHeadings(content).map(({ id, text, level }) => ({
+    id,
+    text,
+    level,
+  }));
 }
 
 export function TableOfContents({ content, className }: TableOfContentsProps) {
@@ -183,7 +173,7 @@ export function FloatingToc({ content }: { content: string }) {
           isOpen ? "Close table of contents" : "Open table of contents"
         }
         className={cn(
-          "fixed bottom-4 right-4 z-40 p-3 rounded-full shadow-lg",
+          "fixed bottom-4 left-4 z-40 p-3 rounded-full shadow-lg",
           "bg-[var(--r19-copper)] text-[var(--r19-cta-ink)]",
           "hover:opacity-90 transition-opacity",
           "md:hidden",

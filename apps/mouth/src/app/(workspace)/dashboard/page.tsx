@@ -20,15 +20,19 @@ import { PortalChampionsLastMonthPodium } from "./PortalChampionsLastMonthPodium
 import { DashboardNewsCarousel } from "./DashboardNewsCarousel";
 import { VisaOracleTestingBanner } from "./VisaOracleTestingBanner";
 import { ProofReminderBanner } from "./ProofReminderBanner";
+import { DueThisPeriod } from "./DueThisPeriod";
+import { ListsToTidy } from "./ListsToTidy";
 import { useIntelFeed } from "./_lib/useIntelFeed";
 import { dashboardIdentity } from "./prefetch";
+import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
 
 // ── Main page ──────────────────────────────────────────────
 export default function DashboardPage() {
   const authIdentity = dashboardIdentity(api.getUserProfile());
   const { data: intelArticles, isLoading: intelLoading } =
     useIntelFeed(authIdentity);
-  const { user, isLoading, isError, refetch } = useDashboardData(authIdentity);
+  const { user, isLoading, isError, hasData, refetch } =
+    useDashboardData(authIdentity);
 
   // Whose desk the page shows: null = the viewer's own. Bound to the session.
   const {
@@ -73,8 +77,10 @@ export default function DashboardPage() {
     );
   }
 
-  // Error state
-  if (isError) {
+  // Error state: only when there is nothing to show yet. A failed 60s refresh
+  // with data already loaded keeps the desk mounted (open editors and their
+  // unsaved input survive) and shows a one-line stale notice below.
+  if (isError && !hasData) {
     return (
       <div className="p-4 md:p-6">
         <Masthead
@@ -123,6 +129,24 @@ export default function DashboardPage() {
           }
         />
 
+        <DailyEditorialBox surface="kita" />
+        {isError && (
+          <p
+            role="status"
+            data-testid="dashboard-refresh-failed"
+            className="mb-4 flex flex-wrap items-center gap-3 text-[12px] text-[var(--tx-muted)]"
+          >
+            Could not refresh the desk. Showing the last loaded data.
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="font-[650] text-[var(--tx-pure)] underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]"
+            >
+              Retry
+            </button>
+          </p>
+        )}
+
         {canViewDesks && (
           <MemberDeskPicker selected={viewedMember} onSelect={setDeskMember} />
         )}
@@ -140,6 +164,10 @@ export default function DashboardPage() {
             is an assigned tester with cases still open today. The viewer's own
             campaign, so it steps aside while another member's desk is shown. */}
         {!viewedMember && <VisaOracleTestingBanner identity={authIdentity} />}
+
+        {!viewedMember && <DueThisPeriod identity={authIdentity} />}
+
+        {!viewedMember && <ListsToTidy identity={authIdentity} />}
 
         {/* 1. Continuous 9:16 Team Reel + Monthly Highlights Feature Boxes */}
         <TeamReelMonthlyHub />

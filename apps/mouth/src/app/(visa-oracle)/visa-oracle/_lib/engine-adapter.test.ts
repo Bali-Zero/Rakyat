@@ -433,6 +433,18 @@ describe("Visa Oracle authoritative outcome adapter", () => {
       en: "The Remote Worker visa (E33G) needs a salary or income of at least USD 60,000 a year; the yearly figure you gave is below it.",
       id: "Visa Rumah Kedua Pekerja Jarak Jauh (E33G) memerlukan gaji atau penghasilan minimal USD 60.000 per tahun; angka tahunan yang Anda berikan berada di bawah batas tersebut.",
     });
+    expect(
+      SUPPORT_REASON_COPY.E33G_FOREIGN_EMPLOYMENT_AGREEMENT_REQUIRED,
+    ).toEqual({
+      en: "The Remote Worker visa (E33G) requires an employment agreement with a company established outside Indonesia.",
+      id: "Visa Pekerja Jarak Jauh (E33G) memerlukan perjanjian kerja dengan perusahaan yang didirikan di luar Indonesia.",
+    });
+    expect(SUPPORT_REASON_COPY.ORDINARY_FAMILY_GOLDEN_SPONSOR_EXCLUDED).toEqual(
+      {
+        en: "This ordinary family route is not available when the sponsor holds a Golden Visa.",
+        id: "Jalur keluarga biasa ini tidak tersedia apabila sponsor memegang Golden Visa.",
+      },
+    );
   });
 
   it("states the E28A own-shareholding threshold in both languages and reframes the paid-up capital reason as a company rule", () => {
@@ -832,6 +844,16 @@ describe("Visa Oracle authoritative outcome adapter", () => {
 
   it.each([
     ["work.indonesia_source_compensation", "remote_compensation"],
+    ["work.employer_country_code", "remote_employer_country"],
+    ["work.employer_is_indonesian_entity", "work_payer"],
+    [
+      "work.foreign_employment_agreement_confirmed",
+      "remote_foreign_employment_agreement_confirmed",
+    ],
+    [
+      "family.sponsor_golden_visa_confirmed",
+      "family_sponsor_golden_visa_confirmed",
+    ],
     ["work.indonesia_source_compensation", "work_indonesia_compensation"],
     ["investment.pt_pma_committed", "investment_pt_pma"],
     ["investment.pt_pma_committed", "remote_pt_pma"],
@@ -2045,7 +2067,6 @@ describe("support reasons are sentences, not machine codes", () => {
     const bounds = {
       B1_VOA_ELIGIBLE: B1_MAX_STAY_DAYS,
       C1_VISIT_ELIGIBLE: C1_MAX_STAY_DAYS,
-      C2_BUSINESS_ELIGIBLE: C2_MAX_STAY_DAYS,
       C6_SOCIAL_ELIGIBLE: C6_MAX_STAY_DAYS,
     } as const;
     for (const [code, days] of Object.entries(bounds)) {
@@ -2059,11 +2080,7 @@ describe("support reasons are sentences, not machine codes", () => {
     expect(SUPPORT_REASON_COPY.B1_VOA_ELIGIBLE.id).not.toContain(
       "30 hari atau kurang",
     );
-    for (const code of [
-      "C1_VISIT_ELIGIBLE",
-      "C2_BUSINESS_ELIGIBLE",
-      "C6_SOCIAL_ELIGIBLE",
-    ]) {
+    for (const code of ["C1_VISIT_ELIGIBLE", "C6_SOCIAL_ELIGIBLE"]) {
       // The old (wrong) bound, stated as the whole stay; a future sentence may
       // still name the 60-day initial stay when a snapshot supports it.
       expect(SUPPORT_REASON_COPY[code].en).not.toContain("60 days or less");
@@ -2073,9 +2090,17 @@ describe("support reasons are sentences, not machine codes", () => {
         "rencana total masa tinggal",
       );
     }
-    expect(SUPPORT_REASON_COPY.C2_BUSINESS_ELIGIBLE.en).toContain(
-      "confirmed sponsor",
+    const business = SUPPORT_REASON_COPY.C2_BUSINESS_ELIGIBLE;
+    expect(business.en).toContain("initial stay is 60 days");
+    expect(business.en).toContain(
+      `approved extension, up to ${C2_MAX_STAY_DAYS} days`,
     );
+    expect(business.id).toContain("Masa tinggal awal 60 hari");
+    expect(business.id).toContain(
+      `perpanjangan harus disetujui, hingga total ${C2_MAX_STAY_DAYS} hari`,
+    );
+    expect(business.en).not.toContain("confirmed sponsor");
+    expect(business.id).not.toContain("penjamin terkonfirmasi");
     expect(SUPPORT_REASON_COPY.C6_SOCIAL_ELIGIBLE.en).toContain(
       "confirmed sponsor",
     );
@@ -2247,7 +2272,7 @@ describe("support reasons are sentences, not machine codes", () => {
       {
         key: "PROOF_OF_FUNDS_D1",
         rule: "el.d1-funds-usd-2000",
-        page: "/D1",
+        page: "d1-visa-kunjungan-wisata",
         usd: D1_PROOF_OF_FUNDS_USD,
         en: "USD 2,000",
         id: "USD 2.000",
@@ -2255,7 +2280,7 @@ describe("support reasons are sentences, not machine codes", () => {
       {
         key: "PROOF_OF_FUNDS_D2",
         rule: "el.d2-funds-usd-2000",
-        page: "/D2",
+        page: "d2-visa-kunjungan-bisnis",
         usd: D2_PROOF_OF_FUNDS_USD,
         en: "USD 2,000",
         id: "USD 2.000",
@@ -2263,7 +2288,7 @@ describe("support reasons are sentences, not machine codes", () => {
       {
         key: "PROOF_OF_FUNDS_D12",
         rule: "el.d12-funds-usd-5000",
-        page: "/D12",
+        page: "d12-visa-kunjungan-pra-investasi",
         usd: D12_PROOF_OF_FUNDS_USD,
         en: "USD 5,000",
         id: "USD 5.000",
@@ -2279,7 +2304,7 @@ describe("support reasons are sentences, not machine codes", () => {
             ?.canonical_url ?? "",
       );
       expect(
-        urls.some((u) => u.endsWith(`/wna/daftar-visa-indonesia${spec.page}`)),
+        urls.some((u) => u.endsWith(`/id/detail-visa/${spec.page}`)),
         `${spec.rule} cites the official ${spec.page} page`,
       ).toBe(true);
       const copy = SUPPORT_REASON_COPY[spec.key];
@@ -2359,7 +2384,7 @@ describe("support reasons are sentences, not machine codes", () => {
     const snapshotsDir = path.resolve(
       PACKS_DIR,
       "../../../../../../..",
-      "research/visa/2026-10-13-organ-reattest-seq29/text",
+      "research/visa/2026-12-16-portal-addresses-seq38/text",
     );
     const pack = highestSequencePack() as unknown as {
       source_records: Array<{
@@ -2369,16 +2394,28 @@ describe("support reasons are sentences, not machine codes", () => {
       }>;
     };
     const specs = [
-      { id8: "ca5a2ce8", page: "D1", usd: D1_PROOF_OF_FUNDS_USD },
-      { id8: "d3ad622e", page: "D2", usd: D2_PROOF_OF_FUNDS_USD },
-      { id8: "5e64ec6b", page: "D12", usd: D12_PROOF_OF_FUNDS_USD },
+      {
+        id8: "ca5a2ce8",
+        page: "d1-visa-kunjungan-wisata",
+        usd: D1_PROOF_OF_FUNDS_USD,
+      },
+      {
+        id8: "d3ad622e",
+        page: "d2-visa-kunjungan-bisnis",
+        usd: D2_PROOF_OF_FUNDS_USD,
+      },
+      {
+        id8: "5e64ec6b",
+        page: "d12-visa-kunjungan-pra-investasi",
+        usd: D12_PROOF_OF_FUNDS_USD,
+      },
     ];
     for (const spec of specs) {
       const record = pack.source_records.find((r) =>
         r.source_record_id.startsWith(spec.id8),
       );
       expect(record?.canonical_url).toBe(
-        `https://www.imigrasi.go.id/wna/daftar-visa-indonesia/${spec.page}`,
+        `https://www.imigrasi.go.id/id/detail-visa/${spec.page}`,
       );
       expect(record?.status).toBe("VERIFIED");
       const file = fs
@@ -3228,7 +3265,9 @@ describe("review reasons cover every code the current pack can emit", () => {
     return codes;
   }
 
-  const EXPECTED_21 = [
+  const EXPECTED_REVIEW_CODES = [
+    "ELIGIBILITY_CHECKS_UNAVAILABLE",
+    "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT",
     "CONFLICTING_IMMIGRATION_STATUS_REVIEW",
     "DECISIVE_PRIMARY_SOURCE_NOT_APPLICABLE",
     "DECISIVE_SOURCE_FRESHNESS_UNKNOWN",
@@ -3255,7 +3294,26 @@ describe("review reasons cover every code the current pack can emit", () => {
     "DISCLOSED_BLACKLIST_ENTRY_REVIEW",
     "DISCLOSED_IMMIGRATION_INVESTIGATION_REVIEW",
   ];
+  const evaluatorSource = fs.readFileSync(
+    path.join(path.dirname(EVALUATE_PATH), "evaluator.py"),
+    "utf-8",
+  );
+  const familyConflictCode = evaluatorSource.match(
+    /code="(FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT)"/,
+  )?.[1];
+  if (!familyConflictCode)
+    throw new Error("Missing family sponsor conflict reason in evaluator");
+  const unavailableEligibilityCode = evaluatePathText.match(
+    /_ELIGIBILITY_CAPABILITY_GUARD_CODE = "(ELIGIBILITY_CHECKS_UNAVAILABLE)"/,
+  )?.[1];
+  if (!unavailableEligibilityCode)
+    throw new Error(
+      "Missing eligibility check reason in public policy adapter",
+    );
+
   const PACK_INDEPENDENT_REVIEW_REASON_CODES = [
+    unavailableEligibilityCode,
+    familyConflictCode,
     ...disclosedReviewReasonCodes(),
     ...minorPrivacyReviewCodes(),
     ...sourceGateReviewCodes(),
@@ -3298,7 +3356,7 @@ describe("review reasons cover every code the current pack can emit", () => {
 
   it("derives and pins every backend-independent review reason by name", () => {
     expect(PACK_INDEPENDENT_REVIEW_REASON_CODES.slice().sort()).toEqual(
-      EXPECTED_21.slice().sort(),
+      EXPECTED_REVIEW_CODES.slice().sort(),
     );
   });
 
@@ -3891,9 +3949,12 @@ describe("notices render as named conditions (slice A2)", () => {
     },
   );
 
-  it("has all eleven codes N1 names, and no other code, EN and ID both non-empty (NC-03: thirteen -> eleven, BLACKLIST_ENTRY and IMMIGRATION_INVESTIGATION moved to REVIEW_REASON_COPY)", () => {
+  it("has localized copy for every configured applicant notice", () => {
     const EXPECTED_CODES = [
+      "ELIGIBILITY_CHECKS_UNAVAILABLE",
       "OBSOLETE_PRODUCT_CODE",
+      "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT",
+      "FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED",
       "DISCLOSED_HEALTH_CONCERN_CONDITION",
       "DISCLOSED_PRIOR_VISA_REFUSAL_CONDITION",
       "DISCLOSED_UNCERTAINTY_CONDITION",
@@ -3924,6 +3985,9 @@ describe("notices render as named conditions (slice A2)", () => {
   // named and justified — never silently absent. Ground truth verified
   // against the backend source on this base:
   const BACKEND_EMITTED_NOTICE_CODES = [
+    "ELIGIBILITY_CHECKS_UNAVAILABLE", // the active pack cannot assess a requested route
+    "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT", // evaluator, conflicting sponsor documents
+    "FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED", // evaluator, partially resolved family interview
     "OBSOLETE_PRODUCT_CODE", // evaluator.py:1000
     "DISCLOSED_HEALTH_CONCERN_CONDITION", // evaluate_path.py:1163
     "DISCLOSED_PRIOR_VISA_REFUSAL_CONDITION", // evaluate_path.py:1164
@@ -4441,9 +4505,9 @@ describe("notices render as named conditions (slice A2)", () => {
     "assumption.generic",
   ].sort();
 
-  it("pins the scan's own iteration: exactly the title, intro, generic fallback, eleven codes, guardian consent, one sourceless dead-end code and sixteen assumption keys, and the sponsor variant in both languages", () => {
+  it("scans each pinned condition, notice and interview explanation in both languages", () => {
     const entries = conditionsBlockEntries();
-    expect(entries).toHaveLength(72);
+    expect(entries).toHaveLength(78);
     expect(Array.from(new Set(entries.map((e) => e.key))).sort()).toEqual(
       EXPECTED_CONDITIONS_BLOCK_KEYS,
     );
@@ -5238,18 +5302,27 @@ describe("V06: overstay de-stacking and the BVK list copy", () => {
     expect(reasons.map((r) => r.code)).toEqual(["OVERSTAY_EXCEEDS_60_DAYS"]);
   });
 
-  it("BVK copy is plural, links the official list, carries no count, EN and ID", () => {
-    const url =
-      "https://www.imigrasi.go.id/wna/daftar-negara-voa-bvk-calling-visa/daftar-negara-bebas-visa-kunjungan";
+  it("BVK copy is plural, links the two acts that hold the list, carries no count, EN and ID", () => {
+    const acts = [
+      "https://peraturan.bpk.go.id/Details/297164/perpres-no-95-tahun-2024",
+      "https://peraturan.bpk.go.id/Details/352503/permen-imipas-no-10-tahun-2026",
+    ];
     const { en, id } = SUPPORT_REASON_COPY.BVK_NATIONALITY_ONLY;
-    expect(en).toContain(url);
-    expect(id).toContain(url);
+    for (const copy of [en, id]) {
+      expect(copy.match(/https:[^)\s]+/g)).toEqual(acts);
+      expect(copy).not.toContain("imigrasi.go.id");
+    }
+    expect(en).toContain("certain Singapore residence permits");
+    expect(id).toContain("izin tinggal tertentu dari Singapura");
     expect(en).toContain("passports");
     expect(en).toContain("Bebas Visa Kunjungan");
     expect(id).toContain("Bebas Visa Kunjungan");
     expect(id).toContain("paspor");
-    expect(en.replace(url, "")).not.toMatch(/\d/);
-    expect(id.replace(url, "")).not.toMatch(/\d/);
+    // the numbers of the two acts, and no other number
+    const digits = (copy: string) =>
+      copy.replace(/https:[^)\s]+/g, "").match(/\d+/g);
+    expect(digits(en)).toEqual(["95", "2024", "10", "2026"]);
+    expect(digits(id)).toEqual(["95", "2024", "10", "2026"]);
   });
 });
 

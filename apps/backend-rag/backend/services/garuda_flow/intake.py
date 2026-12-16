@@ -2,9 +2,9 @@
 
 The engine (`eligibility.py` / `safe_clock.py`) does not close its own
 inputs: ``screen()`` takes ``days_until_expiry`` as a caller-supplied int
-and ``passport_valid_6mo_from_entry`` as a caller-supplied bool, and
-``MIN_PASSPORT_VALIDITY_DAYS`` (constants.py) was consumed by nothing
-(BUILD-SPEC-SLICE-A-2026-07-27.md §2 trap 3). This module closes that gap
+and ``passport_valid_6mo`` as a caller-supplied bool, and before this
+module nothing consumed ``MIN_PASSPORT_VALIDITY_MONTHS`` (constants.py;
+BUILD-SPEC-SLICE-A-2026-07-27.md §2 trap 3). This module closes that gap
 and orchestrates the verdict for the stateless owner preview: derive the two
 missing facts from raw dates → ``screen()`` → ``compute_stay()`` → one
 combined, auditable result. No I/O, no HTTP.
@@ -73,8 +73,8 @@ from enum import Enum
 from backend.services.garuda_flow import freshness, operating_calendar
 from backend.services.garuda_flow.constants import (
     EVOA_USABILITY_WINDOW_DAYS,
-    MIN_PASSPORT_VALIDITY_DAYS,
     b1_max_total_stay_exceeded,
+    earliest_accepted_passport_expiry,
 )
 from backend.services.garuda_flow.eligibility import (
     Decision,
@@ -89,7 +89,7 @@ from backend.services.garuda_flow.safe_clock import (
     compute_stay,
     days_until_expiry,
 )
-from backend.services.visa_check.catalogue import VisaType
+from backend.services.visa_check.catalogue import VISA_META, VisaType
 
 
 class CaseType(str, Enum):
@@ -258,7 +258,7 @@ def _issuance_usability_window_verdict(
     *, entry_date: date, today: date
 ) -> tuple[DeclineCode | None, str | None]:
     """Issuance-only eVOA usability-window gate (GARUDA B1 truth-sheet,
-    line 41, verified 14 Jul 2026): an eVOA is usable for
+    line 41, re-read 2026-12-15): an eVOA is usable for
     ``EVOA_USABILITY_WINDOW_DAYS`` from issuance.
 
     There is no ``issuance_date`` input, and an eVOA for this request cannot
@@ -282,8 +282,13 @@ def _build_eligibility_input(request: VoaIntakeRequest, *, today: date) -> Eligi
 
     Two derivations close the gap the engine leaves open (spec §2 trap 3):
 
-    - ``passport_valid_6mo_from_entry`` from ``passport_expiry_date`` vs
-      ``entry_date`` + ``MIN_PASSPORT_VALIDITY_DAYS``.
+    - ``passport_valid_6mo`` from ``passport_expiry_date`` vs
+      ``MIN_PASSPORT_VALIDITY_MONTHS`` calendar months, counted from
+      ``entry_date`` on an issuance and from ``today``, the day the traveller
+      asks, on an extension. The extension source asks for "di atas 6 bulan"
+      without naming a start day; this is the prudent reading (decided
+      2026-12-15), because the office reads the passport when the extension
+      is filed, not when the traveller arrived.
     - ``days_until_expiry`` from ``voa_expiry_date`` vs ``today``,
       extension-only (``screen()`` itself already declines a missing value
       on an extension case — see eligibility.py).
@@ -300,16 +305,21 @@ def _build_eligibility_input(request: VoaIntakeRequest, *, today: date) -> Eligi
     if request.case_type is CaseType.EXTENSION and request.voa_expiry_date is not None:
         days_left = days_until_expiry(expiry_date=request.voa_expiry_date, today=today)
 
-    passport_valid = (
-        request.passport_expiry_date - request.entry_date
-    ).days >= MIN_PASSPORT_VALIDITY_DAYS
+    counted_from = today if request.case_type is CaseType.EXTENSION else request.entry_date
+    try:
+        passport_valid = request.passport_expiry_date >= earliest_accepted_passport_expiry(
+            counted_from
+        )
+    except OverflowError:
+        # Six months past the last supported year: no passport date can reach it.
+        passport_valid = False
 
     return EligibilityInput(
         nationality_entry_eligible=is_voa_eligible_nationality(request.nationality),
         simple_tourism=request.purpose is Purpose.TOURISM,
         single_adult_traveler=request.travellers == 1,
         clean_ordinary_passport=True,
-        passport_valid_6mo_from_entry=passport_valid,
+        passport_valid_6mo=passport_valid,
         self_pay=request.self_pay,
         willing_anonymous_feedback=True,
         is_extension=request.case_type is CaseType.EXTENSION,
@@ -419,6 +429,29 @@ def build_verdict(request: VoaIntakeRequest, *, today: date) -> VoaVerdict:
         )
         codes.append(DeclineCode.EXTENSION_EXCEEDS_MAX_STAY.value)
 
+    # Owner decision Q3 (finding be-garuda-finance-47): a printed expiry MORE
+    # than the base stay after entry means an extension is already on this
+    # stay, whatever the client ticked. Base stay = the catalogue's B1
+    # `duration_days` (30; same VISA_META the clock uses, constants.py cites
+    # imigrasi.go.id). Strict `>`: a difference of exactly 30 still ACCEPTS.
+    # Differences >= max_total_days keep the max-stay code above (not doubled),
+    # and the checkbox branch above already carries EXTENSION_ALREADY_USED.
+    if (
+        not extension_dates_inconsistent
+        and request.case_type is CaseType.EXTENSION
+        and request.voa_expiry_date is not None
+        and not request.extension_already_used
+        and VISA_META[VisaType.B1].duration_days
+        < (request.voa_expiry_date - request.entry_date).days
+        and not b1_max_total_stay_exceeded(
+            (request.voa_expiry_date - request.entry_date).days,
+            stay_window.max_total_days,
+        )
+    ):
+        decision = Decision.DECLINE
+        reasons.append(_EXTENSION_LIMIT_REASON)
+        codes.append(DeclineCode.EXTENSION_ALREADY_USED.value)
+
     # Issuance-only gates. `screen()` doesn't know about these — they are
     # B1 operational / catalogue rules, not generic pilot-intake criteria —
     # so they are layered on here exactly like the extension-limit rule above.
@@ -440,6 +473,15 @@ def build_verdict(request: VoaIntakeRequest, *, today: date) -> VoaVerdict:
             decision = Decision.DECLINE
             reasons.append(usability_reason)  # type: ignore[arg-type]
             codes.append(usability_code.value)
+
+    # The public page shows the first code only, and the passport text says to
+    # renew and check again. That is useless while another reason stands, so the
+    # passport goes last.
+    passport_code = DeclineCode.PASSPORT_VALIDITY.value
+    if passport_code in codes:
+        at = codes.index(passport_code)
+        codes.append(codes.pop(at))
+        reasons.append(reasons.pop(at))
 
     return VoaVerdict(
         decision=decision,

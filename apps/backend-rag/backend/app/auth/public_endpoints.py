@@ -350,6 +350,14 @@ _INFRA = (
         "wa-mirror CRM lead upsert — X-CRM-Write-Key + WA_MIRROR_CRM_WRITE_ENABLED auth in-router",
         match="exact",
     ),
+    PublicEndpoint(
+        "/api/crm/clients/resolve-kitas-holder",
+        Category.INFRA,
+        "read-only exact holder lookup, scoped X-CRM-Write-Key enforced in-router",
+        match="exact",
+        methods=("POST",),
+        requires_route_auth=True,
+    ),
     # Related-subject registry (slice 1): the registry's own flag
     # RELATED_SUBJECT_REGISTRY_ENABLED (default off, 503) plus the same scoped
     # X-CRM-Write-Key, checked in-router (verify_related_subject_write). Public to
@@ -432,6 +440,20 @@ _INFRA = (
         methods=("POST",),
     ),
     PublicEndpoint(
+        "/api/crm/internal/payment-proofs/ingest",
+        Category.INFRA,
+        "Scoped CRM write key and route-bound time-bound HMAC on the complete request in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    PublicEndpoint(
+        "/api/crm/internal/payment-proofs/suggest-amount",
+        Category.INFRA,
+        "Scoped CRM write key and route-bound time-bound HMAC on the complete request in-router",
+        match="exact",
+        methods=("POST",),
+    ),
+    PublicEndpoint(
         "/api/crm/internal/stay-permits/reconcile",
         Category.INFRA,
         "Scoped CRM write key and time-bound HMAC on the complete request in-router",
@@ -461,11 +483,6 @@ _INFRA = (
 )
 
 _AUTH = (
-    PublicEndpoint(
-        "/api/auth/team/login",
-        Category.AUTH,
-        "Team member login — must be public for initial authentication",
-    ),
     PublicEndpoint(
         "/api/auth/login",
         Category.AUTH,
@@ -878,6 +895,12 @@ _VISA_ORACLE = (
         match="exact",
     ),
     PublicEndpoint(
+        "/api/visa-oracle/referral-events",
+        Category.VISA_ORACLE,
+        "Anonymous Visa Oracle interview counters, restricted to verified evaluations and aggregate reporting",
+        match="exact",
+    ),
+    PublicEndpoint(
         "/api/public/tax-calendar/obligations",
         Category.FUNNEL,
         "Public tax calendar — anonymous, stateless catalog projection, rate-limited 30/min",
@@ -907,6 +930,27 @@ _VISA_ORACLE = (
         Category.VISA_ORACLE,
         "Visa Check Clock email reminder opt-in — schedules up to 5 checkpoint drip reminders",
         match="exact",
+    ),
+    PublicEndpoint(
+        "/api/funnel_email/unsubscribe/{token}",
+        Category.FUNNEL,
+        "One-click unsubscribe link carried by every funnel reminder e-mail; anonymous by "
+        "design, the handler answers the same page for every token and the token is redacted "
+        "from logs, metrics and Sentry. GET on this template only — "
+        "/api/funnel_email/fire-due stays admin",
+        match="template",
+        methods=("GET",),
+    ),
+    PublicEndpoint(
+        "/api/funnel_email/confirm/{token}",
+        Category.FUNNEL,
+        "Double opt-in link carried by the Visa Clock confirmation e-mail; anonymous by "
+        "design, the signed token is verified in the handler (address digest and app, 7-day "
+        "expiry; it releases every held future row of that address and app), every bad "
+        "token gets the same page, and the token is "
+        "redacted from logs, metrics and Sentry. GET shows a button only, POST confirms",
+        match="template",
+        methods=("GET", "POST"),
     ),
     PublicEndpoint(
         "/api/visa/match",

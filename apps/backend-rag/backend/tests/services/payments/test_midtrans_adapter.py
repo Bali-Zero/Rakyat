@@ -18,6 +18,7 @@ from backend.services.payments.midtrans import (
     ENABLED_PAYMENTS,
     MidtransFeeConfig,
     MidtransPaymentProvider,
+    WebhookTransientError,
 )
 from backend.services.payments.port import (
     NormalizedFailureEvent,
@@ -100,26 +101,46 @@ def test_unknown_key_prefix_refuses():
 
 
 @pytest.mark.asyncio
-async def test_checkout_is_snap_with_explicit_methods_and_integer_amount():
+@pytest.mark.parametrize("path", ["v2/vtweb", "v3/redirection", "v4/redirection"])
+async def test_checkout_is_snap_with_explicit_methods_and_integer_amount(path):
     seen = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
         seen["json"] = json.loads(request.content)
-        return httpx.Response(200, json={"token": "t", "redirect_url": "https://app.sandbox.midtrans.com/snap/x"})
+        return httpx.Response(
+            201, json={"token": "t", "redirect_url": f"https://app.sandbox.midtrans.com/snap/{path}/t"}
+        )
 
     provider = _provider(handler)
     session = await provider.create_checkout_session(
         order_id="ord_test_1", price_idr=790000, idempotency_key="idem-1"
     )
     assert session.provider_session_id == "ord_test_1"
-    assert session.checkout_url.startswith("https://app.sandbox.midtrans.com/")
+    assert session.checkout_url == f"https://app.sandbox.midtrans.com/snap/{path}/t"
     assert seen["url"].startswith("https://app.sandbox.midtrans.com/snap/")
     assert seen["url"].endswith("/snap/v1/transactions")
     assert seen["json"]["transaction_details"] == {"order_id": "ord_test_1", "gross_amount": 790000}
     assert seen["json"]["enabled_payments"] == ENABLED_PAYMENTS
     assert "bank_transfer" not in seen["json"]["enabled_payments"]  # alias would include BCA
     assert "return_nonce=" in seen["json"]["callbacks"]["finish"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("redirect", [
+    "https://app.midtrans.com/snap/v2/vtweb/t",
+    "https://app.sandbox.midtrans.com/dashboard",
+    "https://app.sandbox.midtrans.com/snap/v2/vtweb/other",
+    "https://example.invalid/snap/v2/vtweb/t",
+    "https://app.sandbox.midtrans.com/snap/v4/redirection/other",
+    "https://app.sandbox.midtrans.com/snap/v3/redirection/t/extra",
+])
+async def test_snap_handoff_matches_the_selected_environment_and_transaction(redirect):
+    provider = _provider(lambda _: httpx.Response(200, json={"token": "t", "redirect_url": redirect}))
+    with pytest.raises(WebhookUnparseable, match="redirect"):
+        await provider.create_checkout_session(
+            order_id="ord_test", price_idr=790000, idempotency_key="idem-test"
+        )
 
 
 # -- signature + parse --------------------------------------------------------
@@ -129,6 +150,10 @@ def test_signature_uses_raw_decimal_string():
     provider = _provider()
     body = _sign(_body())
     provider.verify_signature(raw_body=json.dumps(body).encode(), headers={})
+    # The amount is numerically unchanged, but its signed representation differs.
+    body["gross_amount"] = body["gross_amount"].removesuffix(".00")
+    with pytest.raises(WebhookSignatureInvalid):
+        provider.verify_signature(raw_body=json.dumps(body).encode(), headers={})
 
 
 def test_signature_rejects_tampered_amount():
@@ -233,6 +258,32 @@ async def test_snap_404_inside_window_is_not_confirmed_unpaid():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("http_status", [404, 200])
+async def test_snap_404_asks_the_caller_to_judge_the_window_on_the_order_row(http_status: int):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(http_status, json={"status_code": "404"})
+
+    provider = _provider(handler)
+    result = await provider.confirm_no_successful_charge(provider_session_id="ord_unknown")
+    assert result.confirmed_unpaid is False
+    assert result.provider_charge_id is None
+    assert result.provider_status == "not_found"
+    assert result.unpaid_once_checkout_expired is True
+
+
+@pytest.mark.asyncio
+async def test_non_404_answers_never_carry_the_window_flag():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"transaction_status": "expire", "transaction_id": "txn_test_2"}
+        )
+
+    provider = _provider(handler)
+    result = await provider.confirm_no_successful_charge(provider_session_id="ord_test_2")
+    assert result.unpaid_once_checkout_expired is False
+
+
+@pytest.mark.asyncio
 async def test_confirm_allow_list_only():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -243,6 +294,36 @@ async def test_confirm_allow_list_only():
     result = await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
     assert result.confirmed_unpaid is False
     assert result.provider_status == "settlement"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("http_status", "body"),
+    [
+        (500, {}),
+        (503, {"status_code": "503"}),
+        (429, {"status_code": "429"}),
+        (401, {"status_code": "401"}),
+        (502, {"transaction_status": "expire", "transaction_id": "txn_test_1"}),
+        (503, {"status_code": "404"}),
+        (200, {}),
+        (200, {"status_code": "500", "transaction_id": "txn_test_1"}),
+    ],
+)
+async def test_an_answer_that_says_nothing_about_a_charge_is_never_a_confirmation(
+    http_status: int, body: dict[str, str]
+):
+    provider = _provider(lambda request: httpx.Response(http_status, json=body))
+    with pytest.raises(WebhookTransientError):
+        await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
+
+
+@pytest.mark.asyncio
+async def test_an_expired_transaction_answered_with_body_code_407_is_confirmed_unpaid():
+    body = {"status_code": "407", "transaction_status": "expire", "transaction_id": "txn_test_1"}
+    provider = _provider(lambda request: httpx.Response(200, json=body))
+    result = await provider.confirm_no_successful_charge(provider_session_id="ord_test_1")
+    assert result.confirmed_unpaid is True
 
 
 # -- refund -------------------------------------------------------------------
@@ -305,6 +386,17 @@ def test_capture_and_settlement_share_one_charge_event_id():
     )
     assert isinstance(capture, NormalizedPaidEvent)
     assert capture.provider_event_id == settlement.provider_event_id
+
+
+def test_deny_is_a_retryable_attempt_but_expire_cancel_failure_are_not():
+    provider = _provider()
+    flags = {}
+    for status, code in (("deny", "202"), ("cancel", "202"), ("expire", "407"), ("failure", "202")):
+        body = _sign(_body(status_code=code, transaction_status=status))
+        event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
+        assert isinstance(event, NormalizedFailureEvent)
+        flags[status] = event.attempt_only_while_checkout_open
+    assert flags == {"deny": True, "cancel": False, "expire": False, "failure": False}
 
 
 def test_cancel_parses_to_failure():
@@ -408,3 +500,89 @@ async def test_verify_failure_event_accepts_authoritative_failure():
     body = _sign(_body(status_code="407", transaction_status="expire"))
     event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
     assert await provider.verify_failure_event(event) is event
+
+
+def _authoritative(status: str, transaction_id: str = "txn_test_1"):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"transaction_status": status, "transaction_id": transaction_id, "gross_amount": "790000.00"},
+        )
+
+    return _provider(handler)
+
+
+def _failure_from_body(provider, status: str, code: str = "202"):
+    body = _sign(_body(status_code=code, transaction_status=status))
+    event = provider.parse_event(raw_body=json.dumps(body).encode(), headers={})
+    assert isinstance(event, NormalizedFailureEvent)
+    return event
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_authoritative_deny_overrides_body_cancel():
+    # Unsigned body says cancel (terminal), Status API says deny: the
+    # attempt is retryable, so the flag must follow the authoritative class.
+    provider = _authoritative("deny")
+    event = _failure_from_body(provider, "cancel")
+    assert event.attempt_only_while_checkout_open is False
+    verified = await provider.verify_failure_event(event)
+    assert verified.attempt_only_while_checkout_open is True
+    assert verified.failure.outcome.name == "DECLINED_BY_ISSUER"
+    assert verified.provider_event_id == "txn_test_1:deny:202"
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_authoritative_cancel_overrides_body_deny():
+    # Unsigned body says deny (retryable), Status API says cancel: the
+    # checkout is over, so the flag must NOT keep the order awaiting.
+    provider = _authoritative("cancel")
+    event = _failure_from_body(provider, "deny")
+    assert event.attempt_only_while_checkout_open is True
+    verified = await provider.verify_failure_event(event)
+    assert verified.attempt_only_while_checkout_open is False
+    assert verified.failure.outcome.name == "EXPIRED"
+    assert verified.provider_event_id == "txn_test_1:cancel:202"
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_reclassified_identity_dedupes_with_genuine_delivery():
+    # A forged-class body and the genuine delivery of the authoritative
+    # status must land on ONE inbox identity.
+    provider = _authoritative("deny")
+    forged = await provider.verify_failure_event(_failure_from_body(provider, "cancel"))
+    genuine = await provider.verify_failure_event(_failure_from_body(provider, "deny"))
+    assert forged.provider_event_id == genuine.provider_event_id
+    # a duplicate delivery of the same forged body is stable too
+    again = await provider.verify_failure_event(_failure_from_body(provider, "cancel"))
+    assert again.provider_event_id == forged.provider_event_id
+
+
+@pytest.mark.asyncio
+async def test_verify_failure_refuses_authoritative_status_signed_code_cannot_carry():
+    # signed code 407 only pairs with expire; a Status API cancel there
+    # is incoherent: quarantine, never act.
+    provider = _authoritative("cancel")
+    event = _failure_from_body(provider, "expire", code="407")
+    with pytest.raises(WebhookUnparseable, match="incoherent"):
+        await provider.verify_failure_event(event)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"invalid JSON", None, [], "not an object", {}, {"token": "t"},
+        {"token": 1, "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/1"},
+        {"token": "", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/"},
+        {"token": "a/b", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/a/b"},
+        {"token": "t", "redirect_url": "https://app.sandbox.midtrans.com/snap/v2/vtweb/t?q=1"},
+    ],
+)
+async def test_malformed_snap_reply_is_rejected_consistently(body):
+    content = body if isinstance(body, bytes) else json.dumps(body)
+    provider = _provider(lambda _: httpx.Response(201, content=content))
+    with pytest.raises(WebhookUnparseable, match="redirect"):
+        await provider.create_checkout_session(
+            order_id="ord_fixture", price_idr=790000, idempotency_key="fixture"
+        )

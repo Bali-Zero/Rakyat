@@ -23,6 +23,12 @@ import { compileMDX } from "next-mdx-remote/rsc";
 import remarkGfm from "remark-gfm";
 import { mdxComponents } from "./MDXContent";
 import { CalculatorRSC } from "./interactive/CalculatorRSC";
+import { mdxScope } from "./mdx-scope";
+import {
+  articleBodyHref,
+  remarkArticleAnchors,
+  type ArticleBodyLinks,
+} from "@/lib/blog/article-language-urls";
 
 const rscMdxComponents = {
   ...mdxComponents,
@@ -41,18 +47,27 @@ const rscMdxComponents = {
  * unlike `<Component/>` JSX, whose render is deferred past any surrounding
  * try/catch.
  */
-export async function renderMDXBody(source: string): Promise<ReactNode> {
+export async function renderMDXBody(
+  source: string,
+  links?: ArticleBodyLinks,
+): Promise<ReactNode> {
   const { content } = await compileMDX({
     source,
-    components: rscMdxComponents,
+    components: {
+      ...rscMdxComponents,
+      a: (props: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+        <mdxComponents.a {...props} href={articleBodyHref(props.href, links)} />
+      ),
+    },
     options: {
       // These MDX files are local, versioned article sources. The interactive
       // article components rely on array/object props such as nodes={[...]} and
       // steps={[...]}; next-mdx-remote removes those by default as "remote" JS.
       blockJS: false,
       blockDangerousJS: true,
+      scope: mdxScope,
       mdxOptions: {
-        remarkPlugins: [remarkGfm],
+        remarkPlugins: [remarkGfm, remarkArticleAnchors],
         development: false,
       },
     },

@@ -11,6 +11,7 @@ and skips it when the client has no email. A second client mail from this servic
 duplicate, so it was removed (owner decision 2026-11-12).
 """
 
+import html
 import os
 from typing import Any
 
@@ -19,6 +20,7 @@ import asyncpg
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.cache import cache_invalidating
+from backend.services.crm.automation import hidden_from_client, team_address
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
     format_send_error,
@@ -29,6 +31,7 @@ from backend.services.notifications.email_audit import (
 )
 from backend.services.notifications.email_branding import logo_header_html, team_email_html
 from backend.services.notifications.email_http import get_email_client
+from backend.services.notifications.practice_contact import creator_address
 
 # Internal email API — uses Brevo, from=zantara@balizero.com
 _EMAIL_API_URL = os.getenv(
@@ -41,6 +44,7 @@ logger = get_logger(__name__)
 
 _REASON_NO_CLIENT_EMAIL = "no_client_email"
 _REASON_NO_ASSIGNEE = "no_assignee"
+_REASON_HIDDEN = "hidden_from_client"
 
 
 def team_recipient(practice_data: dict, client_email: str | None) -> tuple[str | None, str | None]:
@@ -49,14 +53,19 @@ def team_recipient(practice_data: dict, client_email: str | None) -> tuple[str |
     The listener's client mail already cc's ``assigned_to`` when the client has an email and
     ``assigned_to`` is somebody else. Only when that cc did not happen does the team member get
     this mail: the client has no email (listener skipped entirely) or nobody is assigned (the
-    listener mail had no cc). Recipient: ``assigned_to``, else ``created_by``; never the client's
-    own address. Returns ``(email, reason)``, or ``(None, None)`` when the team already knows.
+    listener mail had no cc), or the practice is hidden from the client (the listener sends the
+    client nothing and, for completed, leaves the team notice to this service). Recipient:
+    ``assigned_to``, else ``created_by`` when it is an e-mail address; never the client's own
+    address. For a hidden practice, ``team_address``: company mailboxes only. Returns
+    ``(email, reason)``, or ``(None, None)`` when the team already knows.
     """
+    if hidden_from_client(practice_data):  # no client mail at all, so no cc either
+        return team_address(practice_data), _REASON_HIDDEN
     assigned_to = practice_data.get("assigned_to") or None
     if client_email and assigned_to and assigned_to != client_email:
         return None, None
     reason = _REASON_NO_CLIENT_EMAIL if not client_email else _REASON_NO_ASSIGNEE
-    for candidate in (assigned_to, practice_data.get("created_by")):
+    for candidate in (assigned_to, creator_address(practice_data)):
         if candidate and candidate != client_email:
             return candidate, reason
     return None, reason
@@ -112,6 +121,11 @@ class CompletedProcessService:
 
             recipient, reason = team_recipient(practice_data, client_email)
             team_notified = False
+            if recipient is None and reason:
+                logger.warning(
+                    "Process completion: no team address for practice %s: team mail skipped",
+                    practice_id,
+                )
             if recipient and reason:
                 try:
                     await self._send_team_leader_completion_notification(
@@ -152,7 +166,13 @@ class CompletedProcessService:
         service_name = practice_data.get("practice_type_name") or "Service"
         practice_id = practice_data["id"]
 
-        if reason == _REASON_NO_CLIENT_EMAIL:
+        if reason == _REASON_HIDDEN:
+            intro = (
+                "The client was NOT notified of the completion because this practice is hidden "
+                "from the client portal. Tell the client yourself if needed, or make the "
+                "practice visible."
+            )
+        elif reason == _REASON_NO_CLIENT_EMAIL:
             intro = (
                 "The client has no email on file, so the automatic completion email did not "
                 "go out. Please let the client know and share the documents directly."
@@ -165,11 +185,11 @@ class CompletedProcessService:
 
         subject = f"[TEAM] ✅ Process Completed - {client_name} ({service_name})"
         body = team_email_html(
-            title=f"✅ Process Completed — {client_name}",
+            title=f"✅ Process Completed — {html.escape(client_name)}",
             intro=intro,
             meta_rows=[
-                ("Client", client_name),
-                ("Service", service_name),
+                ("Client", html.escape(client_name)),
+                ("Service", html.escape(service_name)),
                 ("Practice ID", f"#{practice_id}"),
                 ("Status", "✅ COMPLETED"),
             ],
@@ -230,7 +250,7 @@ class CompletedProcessService:
             if prebuilt_html:
                 html_body = body
             else:
-                html_body = body.replace("\n", "<br>")
+                html_body = html.escape(body, quote=False).replace("\n", "<br>")
                 if include_logo:
                     html_body = f"{logo_header_html()}{html_body}"
             payload: dict = {"to": to_email, "subject": subject, "body": html_body}

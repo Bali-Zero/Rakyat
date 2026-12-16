@@ -40,6 +40,7 @@ _FLAT_CATEGORIES = (
     "company_services",
     "consultant_services",
     "other_process",
+    "compliance_retainers",
     "urgent_processing",
 )
 
@@ -120,8 +121,17 @@ _TOKEN_ALIASES: dict[str, tuple[str, ...]] = {
 
 # Rows renamed for display whose key stays, because /api/pricing/service looks a row up by
 # its exact key. The LLM price list prints keys, so these rows print their name instead.
+# The ``compliance_retainers`` rows are keyed by snake_case ids, never by a display name.
 _KEY_KEPT_AFTER_RENAME = frozenset(
-    {"ERP (Exit Re-entry Permit)", "NPWP Personal + Coretax Activation"}
+    {
+        "ERP (Exit Re-entry Permit)",
+        "NPWP Personal + Coretax Activation",
+        "compliance_takeover",
+        "compliance_core_retainer_monthly",
+        "compliance_employer_retainer_monthly",
+        "pse_registration_fixed",
+        "pmse_vat_assessment",
+    }
 )
 
 # A negator drops the single word after it ("non alcoholic", "minuman tanpa alkohol").
@@ -562,6 +572,17 @@ def _iter_service_entries(
     ]
 
 
+# ``format_for_llm_context`` callers speak the ``get_pricing`` vocabulary, not the section
+# keys: map it onto the sections (``all`` / ``None`` print every section).
+_LLM_CONTEXT_SECTION_ALIASES: dict[str | None, frozenset[str]] = {
+    # get_pricing("business_setup") serves get_business_prices(): company, consultant, other_process.
+    "business_setup": frozenset({"business", "other"}),
+    "tax_consulting": frozenset({"tax", "compliance"}),
+    # get_pricing("legal") serves get_business_prices(): company, consultant, other_process.
+    "legal": frozenset({"business", "other"}),
+}
+
+
 class PricingService:
     """Official Service Pricing - NO AI GENERATION ALLOWED"""
 
@@ -989,6 +1010,7 @@ class PricingService:
         return {
             "official_notice": "🔒 PREZZI UFFICIALI BALI ZERO 2026 - TAX & URGENT",
             "tax_accounting": services.get("tax_accounting", {}),
+            "compliance_retainers": services.get("compliance_retainers", {}),
             "urgent_processing": services.get("urgent_processing", {}),
             "contact_info": self._contact_info(),
             "disclaimer": self.prices.get("disclaimer", {}),
@@ -1075,7 +1097,14 @@ class PricingService:
 
         Returns a concise string suitable for injection into LLM context.
         Sections track the 2026 schema: visa, KITAS/KITAP, company &
-        consultant, tax & accounting, urgent processing.
+        consultant, tax & accounting, compliance retainers, other, urgent
+        processing (the 2026 list carries no ``urgent_processing`` rows, so
+        that section is left out instead of printed empty).
+
+        ``service_type`` accepts the section keys (``visa``, ``kitas``,
+        ``business``, ``tax``, ``compliance``, ``other``, ``urgent``) and the
+        vocabulary of ``get_pricing`` / the callers (``all``, ``business_setup``,
+        ``tax_consulting``, ``legal``), see ``_LLM_CONTEXT_SECTION_ALIASES``.
         """
         if not self.loaded:
             support_email, _client_whatsapp = _client_facing_contacts()
@@ -1088,7 +1117,13 @@ class PricingService:
 
         services = self.prices.get("services", {})
 
-        if service_type == "visa" or service_type is None:
+        wanted = _LLM_CONTEXT_SECTION_ALIASES.get(service_type, frozenset({service_type}))
+        everything = service_type is None or service_type == "all"
+
+        def wants(section: str) -> bool:
+            return everything or section in wanted
+
+        if wants("visa"):
             context_parts.append("## VISA PRICES")
             context_parts.extend(self._format_service_list(services.get("single_entry_visas", {})))
             context_parts.extend(
@@ -1096,32 +1131,41 @@ class PricingService:
             )
             context_parts.append("")
 
-        if service_type == "kitas" or service_type is None:
+        if wants("kitas"):
             context_parts.append("## KITAS/KITAP PERMITS")
             context_parts.extend(self._format_service_list(services.get("kitas_permits", {})))
             context_parts.extend(self._format_service_list(services.get("kitap_permits", {})))
             context_parts.append("")
 
-        if service_type == "business" or service_type is None:
+        if wants("business"):
             context_parts.append("## COMPANY & CONSULTANT SERVICES")
             context_parts.extend(self._format_service_list(services.get("company_services", {})))
             context_parts.extend(self._format_service_list(services.get("consultant_services", {})))
             context_parts.append("")
 
-        if service_type == "tax" or service_type is None:
+        if wants("tax"):
             context_parts.append("## TAX & ACCOUNTING")
             context_parts.extend(self._format_service_list(services.get("tax_accounting", {})))
             context_parts.append("")
 
-        if service_type == "other" or service_type is None:
+        if wants("compliance"):
+            context_parts.append("## COMPLIANCE RETAINERS")
+            context_parts.extend(
+                self._format_service_list(services.get("compliance_retainers", {}))
+            )
+            context_parts.append("")
+
+        if wants("other"):
             context_parts.append("## OTHER SERVICES")
             context_parts.extend(self._format_service_list(services.get("other_process", {})))
             context_parts.append("")
 
-        if service_type == "urgent" or service_type is None:
-            context_parts.append("## URGENT PROCESSING")
-            context_parts.extend(self._format_service_list(services.get("urgent_processing", {})))
-            context_parts.append("")
+        if wants("urgent"):
+            urgent_lines = self._format_service_list(services.get("urgent_processing", {}))
+            if urgent_lines:
+                context_parts.append("## URGENT PROCESSING")
+                context_parts.extend(urgent_lines)
+                context_parts.append("")
 
         # Always include warnings
         warnings = self.prices.get("important_warnings", {})

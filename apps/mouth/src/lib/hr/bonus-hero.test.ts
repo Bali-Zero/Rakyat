@@ -6,7 +6,8 @@ import {
   stepPath,
   summarizeBonuses,
 } from "./bonus-hero";
-import type { BonusRow } from "./bonus-months";
+import { groupBonusMonths, type BonusRow } from "./bonus-months";
+import { bonusMonthLabel } from "./bonus-run-format";
 
 // Thursday 4 Dec 2026, 11:00 WITA. Synthetic rows only.
 const NOW = Date.UTC(2026, 11, 4, 3, 0);
@@ -19,6 +20,23 @@ const row = (
 ): BonusRow => ({ id, awarded_at, amount_idr, status, practice_type_code });
 
 describe("summarizeBonuses", () => {
+  it("counts an impact entry once in the same monthly total and tracks its payout", () => {
+    const at = "2026-12-02T04:00:00Z";
+    const impact = row(2, at, 70, "approved", "my_impact");
+    const rows = [row(1, at, 15), impact];
+    const approved = summarizeBonuses(rows, NOW);
+    expect(approved.total).toBe(85);
+    expect(approved.sources).toContainEqual({ source: "impact", total: 70 });
+    expect(approved.approved).toBe(85);
+    const paid = summarizeBonuses(
+      [rows[0], { ...impact, status: "paid" }],
+      NOW,
+    );
+    expect([paid.total, paid.approved, paid.paid]).toEqual([85, 15, 70]);
+    expect(
+      summarizeBonuses([rows[0], { ...impact, status: "reversed" }], NOW).total,
+    ).toBe(15);
+  });
   it("cuts the month on the WITA day, not the UTC one", () => {
     const s = summarizeBonuses(
       [
@@ -166,6 +184,29 @@ describe("diffBonus", () => {
     });
     expect(diffBonus(small, base)).toMatchObject({ delta: -5_000, tag: null });
     expect(diffBonus(base, base)).toBeNull();
+  });
+});
+
+describe("a January view", () => {
+  it("shows last December with its waiting amount, not a year-less month", () => {
+    const jan = Date.UTC(2027, 0, 3, 3, 0); // 3 Jan 2027, 11:00 WITA
+    const s = summarizeBonuses(
+      [
+        row(1, "2026-12-10T04:00:00Z", 200_000, "approved"),
+        row(2, "2026-12-11T04:00:00Z", 50_000, "pending"),
+        row(3, "2027-01-02T04:00:00Z", 30_000),
+      ],
+      jan,
+    );
+    expect([s.month, s.year, s.total]).toEqual(["January", 2027, 30_000]);
+    expect(s.previous).toEqual({
+      paid: false,
+      line: "December · Rp 250.000 · awaiting the run, Rp 50.000 in review",
+    });
+    expect(
+      groupBonusMonths([row(4, "2026-12-10T04:00:00Z", 1)])[0].monthIso,
+    ).toBe("2026-12-01");
+    expect(bonusMonthLabel("2026-12-01")).toBe("December 2026");
   });
 });
 

@@ -31,6 +31,13 @@ from backend.services.crm.partners.events import handle_practice_status_changed
 from backend.services.crm.partners.service import PartnersService
 
 
+@pytest.fixture(autouse=True)
+def _mail_configured(monkeypatch):
+    """flush_outbox checks the mail config first; the send itself is mocked."""
+    monkeypatch.setenv("NOTIFICATIONS_ENDPOINT", "http://mail.test/send-email")
+    monkeypatch.setenv("NOTIFICATIONS_X_API_KEY", "zz-test")
+
+
 @pytest.mark.asyncio
 async def test_full_flow_process_to_paid_email(
     db_conn,
@@ -290,9 +297,14 @@ async def test_the_edit_pages_request_reaches_the_row_and_its_audit_row(
     )
     assert len(audit) == 1
     before, after = json.loads(audit[0]["before_json"]), json.loads(audit[0]["after_json"])
-    assert before["bank_account_number"] == "1234567890"
+    assert before["bank_account_number"] == "\u2022\u2022\u2022\u20227890"
     assert Decimal(before["default_commission_value"]) == Decimal("10")
-    assert after == {**_EDIT_PAGE_BODY, "default_commission_value": "12.5"}
+    # the stored holder was empty, so it really changed; the npwp was sent empty again
+    assert after == {
+        **{k: v for k, v in _EDIT_PAGE_BODY.items() if k != "npwp"},
+        "bank_account_holder": "[changed]",
+        "default_commission_value": "12.5",
+    }
 
 
 @pytest.mark.asyncio
@@ -323,3 +335,128 @@ async def test_a_change_whose_audit_row_cannot_be_written_is_not_kept(
 
     assert refused.value.status_code == 500
     assert await _stored(db_conn, partner_id) == kept
+
+
+# ── activate 409 / reactivate (owner decision Q31, 2026-12-15) ────────────────
+
+
+@pytest.mark.asyncio
+async def test_the_activate_route_refuses_a_non_pending_partner_without_a_welcome(
+    db_conn, user_factory, partner_factory
+):
+    # be-crm-q14b: activate on a partner that is not 'pending_approval' must
+    # answer 409 and must not enqueue a welcome email.
+    from fastapi import HTTPException
+
+    from backend.app.routers.partners import activate_partner
+
+    admin_id = await user_factory(role="admin")
+    partner_id = uuid.UUID(int=(await partner_factory()).int)
+    svc = PartnersService(db_conn)
+    await svc.activate_partner(partner_id, actor_user=str(admin_id))
+
+    with pytest.raises(HTTPException) as refused:
+        await activate_partner(
+            partner_id,
+            user={"user_id": str(admin_id), "role": "admin"},
+            pool=_OneConnectionPool(db_conn),
+        )
+    assert refused.value.status_code == 409
+    assert refused.value.detail == {"code": "partner_not_pending"}
+
+    row = await db_conn.fetchrow("SELECT onboarding_status FROM partners WHERE id = $1", partner_id)
+    assert row["onboarding_status"] == "active"
+    assert (
+        await db_conn.fetchval(
+            "SELECT count(*) FROM partner_email_outbox WHERE partner_id = $1", partner_id
+        )
+        == 0
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_reactivate_route_flips_inactive_back_and_audits(
+    db_conn, user_factory, partner_factory
+):
+    from backend.app.routers.partners import reactivate_partner
+
+    admin_id = await user_factory(role="admin")
+    partner_id = uuid.UUID(int=(await partner_factory()).int)
+    svc = PartnersService(db_conn)
+    await svc.activate_partner(partner_id, actor_user=str(admin_id))
+    await svc.deactivate_partner(partner_id, actor_user=str(admin_id))
+    await db_conn.execute(
+        "UPDATE partners SET welcome_email_sent_at = now() - interval '1 day' WHERE id = $1",
+        partner_id,
+    )
+    welcome_before = await db_conn.fetchval(
+        "SELECT welcome_email_sent_at FROM partners WHERE id = $1", partner_id
+    )
+
+    answer = await reactivate_partner(
+        partner_id,
+        user={"user_id": str(admin_id), "role": "admin"},
+        pool=_OneConnectionPool(db_conn),
+    )
+    assert answer.status_code == 204
+
+    row = await db_conn.fetchrow(
+        "SELECT onboarding_status, deactivated_at, welcome_email_sent_at "
+        "FROM partners WHERE id = $1",
+        partner_id,
+    )
+    assert row["onboarding_status"] == "active"
+    assert row["deactivated_at"] is None
+    assert row["welcome_email_sent_at"] == welcome_before
+
+    audit = await db_conn.fetch(
+        "SELECT action, actor_user_id, reason FROM partner_audit_log "
+        "WHERE partner_id = $1 AND action = 'reactivated'",
+        partner_id,
+    )
+    assert len(audit) == 1
+    assert audit[0]["actor_user_id"] == str(admin_id)
+    assert audit[0]["reason"] == "reactivated"
+
+    # Q31: no welcome is queued, no commission is touched.
+    assert (
+        await db_conn.fetchval(
+            "SELECT count(*) FROM partner_email_outbox WHERE partner_id = $1", partner_id
+        )
+        == 0
+    )
+    assert (
+        await db_conn.fetchval(
+            "SELECT count(*) FROM partner_commissions WHERE partner_id = $1", partner_id
+        )
+        == 0
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_reactivate_route_409_when_not_inactive_and_404_when_absent(
+    db_conn, user_factory, partner_factory
+):
+    from fastapi import HTTPException
+
+    from backend.app.routers.partners import reactivate_partner
+
+    admin_id = await user_factory(role="admin")
+    partner_id = uuid.UUID(int=(await partner_factory()).int)
+
+    with pytest.raises(HTTPException) as refused:
+        await reactivate_partner(
+            partner_id,
+            user={"user_id": str(admin_id), "role": "admin"},
+            pool=_OneConnectionPool(db_conn),
+        )
+    assert refused.value.status_code == 409
+    assert refused.value.detail == {"code": "partner_not_inactive"}
+
+    with pytest.raises(HTTPException) as absent:
+        await reactivate_partner(
+            uuid.uuid4(),
+            user={"user_id": str(admin_id), "role": "admin"},
+            pool=_OneConnectionPool(db_conn),
+        )
+    assert absent.value.status_code == 404

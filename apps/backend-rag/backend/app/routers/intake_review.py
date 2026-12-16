@@ -29,7 +29,8 @@ INVARIANTS (06-fase5-hitl-writer-design + CLAUDE.md):
   * Atomic claim: UPDATE ... WHERE status='review_pending' RETURNING. Concurrent
     second claim → 409.
 
-PII: this data lives ONLY on the local Pro Postgres (Law 2 / UU-PDP).
+The review records live in Pro Postgres. During KITAS routing, Kita receives
+per-request keyed proofs for the holder comparison.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from pathlib import Path as FileSystemPath
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Request, Response
 from fastapi.responses import FileResponse
 
 from backend.app.dependencies import get_current_user, get_database_pool
@@ -1111,6 +1112,7 @@ def _parse_explicit_optional_int(body: dict[str, Any], key: str) -> tuple[bool, 
 @router.post("/{proposal_id}/approve")
 async def approve_review(
     request: Request,
+    http_response: Response,
     proposal_id: int = Path(..., ge=1),
     body: dict[str, Any] = Body(default_factory=dict),
     user: dict[str, Any] = Depends(get_current_user),
@@ -1189,6 +1191,17 @@ async def approve_review(
             # failure anywhere rolls the WHOLE approve back.
             dry_run = not intake_writer.writer_enabled()
             result = await intake_writer.execute_commit(plan, conn, dry_run=dry_run)
+
+    # Return the reason after the forensic blocked-attempt audit is committed.
+    # The claim stays open and no document is filed on either side.
+    if result.outcome == "blocked":
+        for reason in result.block_reasons:
+            if reason == intake_writer.KITAS_LOOKUP_UNAVAILABLE:
+                http_response.status_code = 503
+                return {"code": "kitas_holder_lookup_unavailable", "detail": reason}
+            if reason in {intake_writer.KITAS_TARGET_CONFLICT, intake_writer.KITAS_EVIDENCE_CONFLICT}:
+                http_response.status_code = 409
+                return {"code": "kitas_holder_conflict", "detail": reason}
 
     # Response status reflects what actually happened: a committed real write
     # advanced the proposal to 'routed'; a dry-run (or a blocked plan) left it

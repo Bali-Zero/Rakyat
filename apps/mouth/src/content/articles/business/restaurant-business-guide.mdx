@@ -40,7 +40,7 @@ seoTitle: "Open a Restaurant in Indonesia 2026 | F&B Guide"
 seoDescription: "Open a restaurant in Indonesia as a foreigner: PT PMA setup, KBLI 56101, F&B licenses, food safety permits, costs, and Bali-specific rules 2026."
 aiOptimization:
   primaryQuestion: "How do I open a restaurant in Indonesia as a foreigner?"
-  answerSnippet: "Foreign restaurant owners need a PT PMA with KBLI 56101 (restaurant) or 56102 (cafe). Additional permits: food safety certificate, BPOM for packaged food, liquor license if serving alcohol. Investment minimum IDR 10B. Popular in Bali with growing F&B tourism market."
+  answerSnippet: "Foreign restaurant owners need a PT PMA with KBLI 56101 (restaurant). Additional permits: food safety certificate, BPOM for packaged food, liquor license if serving alcohol. Investment minimum IDR 10B. Popular in Bali with growing F&B tourism market."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "BPOM (Food and Drug Authority)"
@@ -51,9 +51,9 @@ aiOptimization:
       name: "PP 86/2019 on Food Safety"
 faq:
   - question: "What KBLI codes do I need for a restaurant in Bali?"
-    answer: "Primary: KBLI 56101 (restaurant) or 56102 (cafe/coffee shop). Add 56301 (bar) if serving alcohol, 56210 (catering) if offering event catering. All are PMA-eligible. Risk levels vary from low to medium."
+    answer: "Primary: KBLI 56101 (restaurant). KBLI 56102 covers food stalls and street food at non-permanent premises; OSS lists it only at Mikro and Kecil scale, so confirm in OSS whether it will license it for a PT PMA. Add 56301 (bar) if serving alcohol, 56210 (catering) if offering event catering. The other codes listed are PMA-eligible. KBLI 56101 is Medium-Low risk at micro scale and Medium-High from small scale up."
   - question: "What permits does a restaurant need besides NIB?"
-    answer: "Food safety certificate (Sertifikat Laik Higiene Sanitasi) from Dinas Kesehatan, SIUP for trading, environmental assessment (SPPL or UKL-UPL), and liquor license (SIUP-MB) if serving alcohol. Halal certification optional but increasingly expected."
+    answer: "Food safety certificate (Sertifikat Laik Higiene Sanitasi) from Dinas Kesehatan, SIUP for trading, environmental assessment (SPPL or UKL-UPL), and liquor license (SIUP-MB) if serving alcohol. Halal certification or a 'TIDAK HALAL' label is mandatory in phases: medium and large businesses since October 17, 2024, micro and small businesses by October 17, 2028."
   - question: "How much does it cost to open a restaurant in Bali?"
     answer: "PT PMA setup: IDR 15-25M. Build-out: IDR 200-500M for mid-range restaurant. Monthly rent: IDR 20-50M for prime Bali locations. Total startup: IDR 500M-2B depending on concept. Plus IDR 10B total investment commitment for PT PMA."
 contentStructure:
@@ -145,8 +145,7 @@ restaurant establishment - Need multiple permits and licenses
 
 <InfoCard variant="warning" title="Avoid Nominee Arrangements">
 
-Using an Indonesian nominee to hold shares is illegal and risky. If
-discovered, you can lose everything. Use proper PT PMA structure.
+Using an Indonesian nominee to hold shares is illegal and risky. The agreement is void by law. Use proper PT PMA structure.
 
 </InfoCard>
 
@@ -227,7 +226,7 @@ discovered, you can lose everything. Use proper PT PMA structure.
     const setupCost = (base * multiplier) + addition;
     const total = setupCost + companySetup + workingCapital;
 
-    // Ensure minimum IDR 10B for PMA
+    // Ensure minimum Rp 10 miliar for PMA
     const finalTotal = Math.max(total, 10000000000);
 
     return {
@@ -239,7 +238,7 @@ discovered, you can lose everything. Use proper PT PMA structure.
         { label: "Total Investment", amount: finalTotal }
       ],
       currency: "IDR",
-      note: `Meets IDR 10B PMA minimum: ${finalTotal >= 10000000000 ? "Yes ✅" : "Need additional investment"}`
+      note: `Meets Rp 10 miliar PMA minimum: ${finalTotal >= 10000000000 ? "Yes ✅" : "Need additional investment"}`
     };
 
 }}
@@ -361,7 +360,7 @@ discovered, you can lose everything. Use proper PT PMA structure.
       id: "company",
       title: "Establish PT PMA",
       description: "Company formation",
-      duration: "4-6 weeks",
+      duration: "4-8 weeks (Bali Zero estimate, excluding bank account and KITAS)",
       status: "required",
       tips: [
         "Choose KBLI codes for F&B",

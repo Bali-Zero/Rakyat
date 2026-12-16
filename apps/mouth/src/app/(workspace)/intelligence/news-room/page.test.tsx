@@ -235,7 +235,7 @@ describe("NewsRoomPage", () => {
     expect(intelligenceApi.getPendingItems).toHaveBeenCalledTimes(2);
   });
 
-  it("should log success with critical count metadata", async () => {
+  it("should log success with the loaded count metadata", async () => {
     render(<NewsRoomPage />);
 
     await waitFor(() => {
@@ -243,7 +243,7 @@ describe("NewsRoomPage", () => {
         "Loaded 3 news items",
         expect.objectContaining({
           metadata: expect.objectContaining({
-            criticalCount: 1,
+            count: 3,
           }),
         }),
       );
@@ -286,20 +286,6 @@ describe("NewsRoomPage", () => {
           screen.queryByText("Visa Requirements Updated"),
         ).not.toBeInTheDocument();
       });
-    });
-
-    it("should filter items by critical status", async () => {
-      render(<NewsRoomPage />);
-
-      await waitFor(() => {
-        expect(
-          screen.getByText("Breaking: New Immigration Policy Announced"),
-        ).toBeInTheDocument();
-      });
-
-      // Note: Select component interaction requires more complex setup
-      // This test verifies the filtering logic works when filter state changes
-      // Full Select component testing would require mocking Radix UI components
     });
   });
 

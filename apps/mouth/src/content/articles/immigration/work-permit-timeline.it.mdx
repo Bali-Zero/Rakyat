@@ -49,10 +49,10 @@ relatedArticles:
   - "work-permit-mistakes"
 tableOfContents: true
 seoTitle: "Tempistiche Permesso di Lavoro Indonesia 2026: Quanto tempo?"
-seoDescription: "Tempi di elaborazione del permesso di lavoro in Indonesia 2026. RPTKA 5-14 giorni, VITAS 3-5 giorni, KITAS 5-7 giorni. Totale 4-8 settimane con spiegazione dei ritardi comuni."
+seoDescription: "Tempi di elaborazione del permesso di lavoro in Indonesia 2026. RPTKA: termine massimo ufficiale Kemnaker 2 giorni lavorativi per fase, VITAS 3-5 giorni, KITAS 5-7 giorni. Totale 4-6 settimane (stima Bali Zero) con spiegazione dei ritardi comuni."
 aiOptimization:
   primaryQuestion: "Quanto tempo ci vuole per ottenere un permesso di lavoro in Indonesia?"
-  answerSnippet: "L'intero processo per il permesso di lavoro in Indonesia richiede da 4 a 8 settimane. Approvazione RPTKA: 5-14 giorni, Notifica: 1-3 giorni, rilascio VITAS: 3-5 giorni, ingresso e conversione KITAS con biometria: 5-7 giorni. I ritardi comuni includono documenti incompleti, periodi festivi e arretrati del sistema."
+  answerSnippet: "L'intero processo per il permesso di lavoro in Indonesia richiede 4-6 settimane (stima Bali Zero). Approvazione RPTKA: termine massimo ufficiale Kemnaker 2 giorni lavorativi per fase, Notifica: 1-3 giorni, rilascio VITAS: 3-5 giorni, ingresso e conversione KITAS con biometria: 5-7 giorni. I ritardi comuni includono documenti incompleti, periodi festivi e arretrati del sistema."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direzione Generale dell'Immigrazione"
@@ -64,7 +64,7 @@ aiOptimization:
       name: "RPTKA (Piano di impiego dei lavoratori stranieri)"
 faq:
   - question: "Qual è il tempo minimo possibile per ottenere il permesso?"
-    answer: "In condizioni ideali, con documentazione completa e senza intoppi, il tempo minimo è di circa 3-4 settimane. Ciò richiede documenti pronti, un agente esperto e l'assenza di festività o interruzioni di sistema."
+    answer: "In condizioni ideali, con documentazione completa e senza intoppi, il processo può restare nella parte bassa dell'intervallo di 4-6 settimane (stima Bali Zero). Ciò richiede documenti pronti, un agente esperto e l'assenza di festività o interruzioni di sistema."
   - question: "Cosa ritarda comunemente l'elaborazione?"
     answer: "I principali ritardi sono: documenti incompleti o errati (+1-2 settimane), arretrati nel sistema Kemnaker (+1-2 settimane), periodi festivi come il Ramadan o fine anno (+2-4 settimane), problemi di conformità aziendale e code per la biometria all'ufficio immigrazione."
   - question: "Posso lavorare mentre aspetto il permesso di lavoro?"
@@ -76,123 +76,130 @@ contentStructure:
 canonicalUrl: "https://balizero.com/it/immigration/work-permit-timeline"
 ogImage: "/static/insights/immigration/timeline.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "ae3f76ba2a4364b155bc0175b301cc96923a0b02abdb6a026e189f4f48e7b04b"
+source_sha256: "c133617d9b89cf080b3b829ac935099130478e7c863df9aa2a0043b0ce56b03d"
 ---
 
-# Tempi di Elaborazione del Permesso di Lavoro in Indonesia 2026
+import {
+  JourneyMap,
+  ComparisonTable,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
-La pianificazione è essenziale. Ecco una cronologia realistica per ottenere il vostro permesso di lavoro in Indonesia.
+# Tempi di elaborazione del permesso di lavoro in Indonesia 2026
 
-## Panoramica Rapida
+La pianificazione è essenziale. Ecco una tempistica realistica per ottenere il vostro permesso di lavoro in Indonesia.
 
-| Fase          | Durata      | Cumulativa |
-| -------------- | ------------- | ---------- |
-| Approvazione RPTKA | 5-14 giorni     | 2 settimane    |
-| Notifikasi     | 1-3 giorni      | 2,5 settimane  |
-| VITAS          | 3-5 giorni      | 3 settimane    |
-| Ingresso + KITAS  | 5-7 giorni      | 4 settimane    |
-| SKTT/Reporting | 7-14 giorni     | 5-6 settimane  |
-| **Totale**      | **4-6 settimane** | —          |
+## Panoramica rapida
 
-<InfoCard variant="warning" title="Pianificate per un Tempo Più Lungo">
+| Fase          | Durata        | Cumulativa |
+| ------------- | ------------- | ---------- |
+| Approvazione RPTKA | Termine massimo ufficiale Kemnaker: 2 giorni lavorativi per fase | —           |
+| Notifikasi    | 1-3 giorni    | —          |
+| VITAS         | 3-5 giorni    | —          |
+| Ingresso + KITAS | 5-7 giorni | —          |
+| SKTT/Segnalazione | 7-14 giorni | —        |
+| **Totale**    | **4-6 settimane (stima Bali Zero)** | —      |
 
-  Anche se il processo PUÒ durare 4 settimane, **pianificate 6-8 settimane** per tenere conto di: -
-  Documenti incompleti - Rallentamenti del sistema - Festività pubbliche - Problemi di verifica dell'azienda
+<InfoCard variant="warning" title="Plan for Longer">
+
+  Il processo richiede **4-6 settimane** (stima Bali Zero); prevedete un margine per tenere conto di: -
+  Documenti incompleti - Ritardi del sistema - Festività pubbliche - Problemi di verifica della società
 </InfoCard>
 
 ---
 
-## Cronologia Dettagliata
+## Tempistica dettagliata
 
 <JourneyMap
-  title="Cronologia Permesso di Lavoro"
-  description="Suddivisione settimana per settimana"
-  estimatedTotal="4-8 settimane"
+  title="Work Permit Timeline"
+  description="Week-by-week breakdown"
+  estimatedTotal="4-6 weeks (Bali Zero estimate)"
   steps={[
     {
       id: "prep",
-      title: "Preparazione dei Documenti",
-      description: "Raccogliete e preparate tutti i documenti",
-      duration: "1-2 settimane prima",
-      status: "richiesto",
+      title: "Document Preparation",
+      description: "Gather and prepare all documents",
+      duration: "1-2 weeks before",
+      status: "required",
       tips: [
-        "Iniziate a raccogliere i documenti in anticipo",
-        "Legalizzate i documenti esteri",
-        "Ottenete le traduzioni se necessario",
-        "Preparate le foto del passaporto",
+        "Start collecting documents early",
+        "Legalize foreign documents",
+        "Get translations if needed",
+        "Prepare passport photos",
       ],
     },
     {
       id: "rptka",
-      title: "Richiesta RPTKA",
-      description: "Il datore di lavoro presenta il piano per i lavoratori stranieri",
-      duration: "Settimana 1-2",
-      status: "richiesto",
+      title: "RPTKA Application",
+      description: "Employer submits foreign worker plan",
+      duration: "Week 1-2",
+      status: "required",
       tips: [
-        "Il datore di lavoro deve fare la richiesta",
-        "5-14 giorni per l'approvazione",
-        "Pagate la tassa DKP-TKA",
-        "Potrebbe essere necessaria una chiarificazione",
+        "Employer must apply",
+        "Official Kemnaker ceiling: 2 working days per step",
+        "Pay DKP-TKA fee",
+        "May need clarification",
       ],
     },
     {
       id: "notif",
-      title: "Notifica Rilasciata",
-      description: "Generata la notifica del permesso di lavoro",
-      duration: "Settimana 2-3",
-      status: "richiesto",
+      title: "Notifikasi Issued",
+      description: "Work permit notification generated",
+      duration: "Week 2-3",
+      status: "required",
       tips: [
-        "Generata automaticamente dopo il RPTKA",
-        "1-3 giorni per l'elaborazione",
-        "Presentate i dettagli del passaporto del lavoratore",
+        "Auto-generated after RPTKA",
+        "1-3 days processing",
+        "Submit worker's passport details",
       ],
     },
     {
       id: "vitas",
-      title: "Richiesta VITAS",
-      description: "Richiedete il visto di lavoro",
-      duration: "Settimana 3",
-      status: "richiesto",
+      title: "VITAS Application",
+      description: "Apply for work visa",
+      duration: "Week 3",
+      status: "required",
       tips: [
-        "Revisione da parte dell'immigrazione",
-        "3-5 giorni tipici",
-        "Potrebbero essere richiesti documenti aggiuntivi",
+        "Immigration reviews",
+        "3-5 days typical",
+        "May require additional documents",
       ],
     },
     {
       id: "travel",
-      title: "Viaggio in Indonesia",
-      description: "Entrate nel paese con il VITAS",
-      duration: "Settimana 3-4",
-      status: "richiesto",
+      title: "Travel to Indonesia",
+      description: "Enter country with VITAS",
+      duration: "Week 3-4",
+      status: "required",
       tips: [
-        "Prenotate i voli dopo l'approvazione del VITAS",
-        "Portate tutti i documenti originali",
-        "Entrate attraverso un porto designato",
+        "Book flights after VITAS approved",
+        "Bring all original documents",
+        "Enter through designated port",
       ],
     },
     {
       id: "kitas",
-      title: "Rilascio KITAS",
-      description: "Convertite il VITAS in KITAS",
-      duration: "Settimana 4-5",
-      status: "richiesto",
+      title: "KITAS Issuance",
+      description: "Convert VITAS to KITAS",
+      duration: "Week 4-5",
+      status: "required",
       tips: [
-        "Appuntamento per i biometrici",
-        "5-7 giorni per l'elaborazione",
-        "Carta fisica rilasciata",
+        "Biometrics appointment",
+        "5-7 days processing",
+        "Physical card issued",
       ],
     },
     {
       id: "sktt",
-      title: "Registrazione Post-KITAS",
-      description: "Requisiti di segnalazione locale",
-      duration: "Settimana 5-6",
-      status: "richiesto",
+      title: "Post-KITAS Registration",
+      description: "Local reporting requirements",
+      duration: "Week 5-6",
+      status: "required",
       tips: [
-        "SKTT presso la stazione di polizia",
-        "Segnalate all'RT/RW",
-        "Completate entro 14 giorni",
+        "SKTT at police station",
+        "Report to RT/RW",
+        "Complete within 14 days",
       ],
     },
   ]}
@@ -200,107 +207,107 @@ La pianificazione è essenziale. Ecco una cronologia realistica per ottenere il 
 
 ---
 
-## Cosa Può Rallentare la Vostra Richiesta?
+## Cosa può ritardare la vostra domanda?
 
-### Problemi Documentali (Più Comuni)
+### Problemi con i documenti (i più comuni)
 
 <ComparisonTable
-  title="Rallentamenti Documentali Comuni"
-  description="Problemi che rallentano l'elaborazione"
+  title="Common Document Delays"
+  description="Issues that slow down processing"
   items={[
     {
-      name: "Validità del passaporto",
+      name: "Passport validity",
       values: {
-        Problem: "Meno di 24 mesi rimanenti",
-        Solution: "Rinnovate il passaporto prima",
-        Delay: "2-4 settimane",
+        Problem: "Less than 6 months remaining",
+        Solution: "Renew passport first",
+        Delay: "2-4 weeks",
       },
       highlight: true,
     },
     {
-      name: "Legalizzazione mancante",
+      name: "Missing legalization",
       values: {
-        Problem: "Documenti esteri non apostillati",
-        Solution: "Ottenete la corretta legalizzazione",
-        Delay: "1-3 settimane",
+        Problem: "Foreign documents not apostilled",
+        Solution: "Get proper legalization",
+        Delay: "1-3 weeks",
       },
     },
     {
-      name: "Specificazioni delle foto",
+      name: "Photo specifications",
       values: {
-        Problem: "Dimensioni o sfondo errati",
-        Solution: "Rifate le foto",
-        Delay: "1-2 giorni",
+        Problem: "Wrong size or background",
+        Solution: "Retake photos",
+        Delay: "1-2 days",
       },
     },
     {
-      name: "CV incompleto",
+      name: "Incomplete CV",
       values: {
-        Problem: "Mancanza di 5 anni di esperienza",
-        Solution: "Ottenete lettere di riferimento",
-        Delay: "1-2 settimane",
+        Problem: "Missing 5 years experience",
+        Solution: "Get reference letters",
+        Delay: "1-2 weeks",
       },
     },
   ]}
 />
 
-### Rallentamenti del Sistema e dei Tempi
+### Ritardi del sistema e di tempistica
 
 - **Festività pubbliche** - Nessuna elaborazione durante Lebaran, Natale, ecc.
-- **Manutenzione del sistema** - TKA Online a volte è down
-- **Periodi ad alto volume** - Più lenti nei momenti di picco
-- **Verifica dell'azienda** - Se l'azienda non ha mai usato il sistema prima
+- **Manutenzione del sistema** - TKA Online talvolta non è disponibile
+- **Periodi di alto volume** - Più lento nei periodi di punta
+- **Verifica della società** - Se la società non ha mai utilizzato il sistema prima
 
-### Rallentamenti dal Lato del Datore di Lavoro
+### Ritardi lato datore di lavoro
 
-- **Richieste di chiarificazione RPTKA** - Il Ministero potrebbe porre domande
-- **Ritardi nei pagamenti** - DKP-TKA deve essere pagato per procedere
-- **Classificazione della posizione errata** - Potrebbe essere necessario rifare la richiesta
-- **Documenti aziendali mancanti** - NIB, NPWP, ecc.
+- **Richieste di chiarimento sul RPTKA** - Il Ministero può porre domande
+- **Ritardi di pagamento** - Il DKP-TKA deve essere pagato per procedere
+- **Classificazione errata della posizione** - Potrebbe essere necessario presentare nuovamente la domanda
+- **Documenti societari mancanti** - NIB, NPWP, ecc.
 
 ---
 
-## Cronologia in Base alla Situazione
+## Tempistiche per situazione
 
 <ComparisonTable
-  title="Scenari di Tempo di Elaborazione"
-  description="Cronologie realistiche per diverse situazioni"
+  title="Processing Time Scenarios"
+  description="Realistic timelines for different situations"
   items={[
     {
-      name: "Miglior Caso",
-      subtitle: "Tutto perfetto",
+      name: "Best Case",
+      subtitle: "Everything perfect",
       values: {
-        Preparation: "Documenti pronti",
-        Processing: "3-4 settimane",
-        Total: "4 settimane",
+        Preparation: "Docs ready",
+        Processing: "Confermato in preventivo",
+        Total: "Confermato in preventivo",
       },
     },
     {
-      name: "Caso Tipico",
-      subtitle: "Piccoli problemi",
+      name: "Typical Case",
+      subtitle: "Minor issues",
       values: {
-        Preparation: "1-2 settimane",
-        Processing: "4-5 settimane",
-        Total: "5-7 settimane",
+        Preparation: "1-2 weeks",
+        Processing: "Confermato in preventivo",
+        Total: "4-6 settimane (stima Bali Zero)",
       },
       highlight: true,
     },
     {
-      name: "Caso Complesso",
-      subtitle: "Nuova azienda, primo lavoratore",
+      name: "Complex Case",
+      subtitle: "New company, first worker",
       values: {
-        Preparation: "2-3 settimane",
-        Processing: "5-6 settimane",
-        Total: "7-9 settimane",
+        Preparation: "2-3 weeks",
+        Processing: "Confermato in preventivo",
+        Total: "Confermato in preventivo",
       },
     },
     {
-      name: "Prolungamento",
-      subtitle: "Rinnovo KITAS esistente",
+      name: "Extension",
+      subtitle: "Existing KITAS renewal",
       values: {
-        Preparation: "Minimo",
-        Processing: "2-3 settimane",
-        Total: "2-3 settimane",
+        Preparation: "Minimal",
+        Processing: "2-3 weeks",
+        Total: "2-3 weeks",
       },
     },
   ]}
@@ -308,62 +315,72 @@ La pianificazione è essenziale. Ecco una cronologia realistica per ottenere il 
 
 ---
 
-## Consigli per la Pianificazione
+## Consigli per la pianificazione
 
-<InfoCard variant="tip" title="Iniziate in Anticipo">
-  1. **Cominciate 3 mesi prima** della data di inizio pianificata 2. **Preparate i documenti** mentre il datore di lavoro gestisce il RPTKA 3. **Non prenotate i voli** fino all'approvazione del VITAS 4. **Richiedete il prolungamento** 30 giorni prima della scadenza
+<InfoCard variant="tip" title="Start Early">
+  1. **Iniziate 3 mesi prima** della data di inizio prevista 2. **Preparate i documenti** mentre
+  il datore di lavoro gestisce il RPTKA 3. **Non prenotate i voli** finché il VITAS non è approvato 4.
+  **Presentate la domanda di estensione** 30 giorni prima della scadenza
 </InfoCard>
 
-### Scadenze Critiche
+### Scadenze critiche
 
-| Azione                      | Scadenza              |
-| --------------------------- | --------------------- |
-| Richiesta di prolungamento KITAS | 30 giorni prima della scadenza |
-| Uscita se il permesso è negato       | Prima della scadenza del visto   |
-| Registrazione SKTT           | 14 giorni dopo il KITAS   |
-| Segnalazione cambio indirizzo       | 7 giorni                |
+| Azione                       | Scadenza             |
+| ---------------------------- | -------------------- |
+| Domanda di estensione del KITAS | 30 giorni prima della scadenza |
+| Uscita in caso di permesso negato | Prima della scadenza del visto |
+| Registrazione SKTT           | 14 giorni dopo il KITAS |
+| Segnalazione del cambio di indirizzo | Obbligatoria    |
 
 ---
 
-## Potete Accelerarlo?
+## Potete accelerarlo?
 
-### Cosa NON Possiamo Affrettare
+### Cosa NON POTETE accelerare
 
-- Revisione RPTKA (il governo stabilisce il ritmo)
+- Revisione del RPTKA (il governo stabilisce il ritmo)
 - Tempi di elaborazione del sistema
-- Programmazione dei biometrici
+- Programmazione della biometria
 
-### Cosa Possiamo Ottimizzare
+### Cosa POTETE ottimizzare
 
-- Preparazione dei documenti (iniziare in anticipo)
-- Selezione dell'agente (esperienziato = più veloce)
-- Prontezza dell'azienda (aggiornare il NIB in anticipo)
-- Richiesta completa (nessun elemento mancante)
+- Preparazione dei documenti (iniziate presto)
+- Scelta dell'agente (esperienza = maggiore rapidità)
+- Preparazione della società (aggiornate il NIB in anticipo)
+- Domanda completa (nessun elemento mancante)
 
-<InfoCard variant="warning" title="Nessun Servizio Express Ufficiale">
+<InfoCard variant="warning" title="No Official Rush Service">
 
-  Non esiste un processo ufficiale "express" per i permessi di lavoro. Chiunque prometta un'accelerazione garantita dovrebbe essere visto con scetticismo. Gli agenti esperienziati sono più veloci perché evitano errori, non perché hanno accesso speciale.
+  Non esiste un processo ufficiale “espresso” per il permesso di lavoro. Chiunque prometta
+  un iter accelerato garantito dovrebbe essere considerato con scetticismo. Gli agenti esperti sono più rapidi
+  perché evitano errori, non perché dispongono di accessi speciali.
 </InfoCard>
 
 ---
 
-## Domande Frequenti
+<InfoCard variant="tip" title="Planning a foreign hire's start date?">
+
+Coordinare l'autorizzazione al lavoro, il visto e il permesso di soggiorno affinché il nuovo assunto possa iniziare in tempo fa parte del nostro lavoro sui visti. [Scoprite il nostro servizio per visti e KITAS](/services/visa).
+
+</InfoCard>
+
+## Domande comuni
 
 <AskZantara
-  context="Tempi di elaborazione permesso di lavoro, cronologia KITAS, durata RPTKA, ritardi immigrazione"
-  placeholder="Chiedete sulla cronologia del permesso di lavoro..."
+  context="Work permit processing time, KITAS timeline, RPTKA duration, immigration delays"
+  placeholder="Ask about work permit timeline..."
   suggestedQuestions={[
-    "Posso iniziare a lavorare mentre il KITAS è in elaborazione?",
-    "Cosa succede se devo iniziare urgentemente?",
-    "Di quanto tempo prima dovrei richiedere il prolungamento?",
-    "Cosa succede se l'elaborazione richiede troppo tempo?",
+    "Can I start working while KITAS is processing?",
+    "What if I need to start urgently?",
+    "How far in advance should I apply for extension?",
+    "What happens if processing takes too long?",
   ]}
 />
 
 ---
 
-## Articoli Correlati
+## Articoli correlati
 
-- [Guida al Permesso di Lavoro KITAS](/visas/working-kitas-e23-indonesias-revised-legal-framework-explained)
-- [Costi del Permesso di Lavoro](/insights/immigration/work-permit-costs)
-- [Errori da Evitare nel Permesso di Lavoro](/visas/indonesias-work-permit-maze-what-expats-must-know-before-taking-the-job)
+- [Guida al permesso di lavoro KITAS](/visas/working-kitas-e23-indonesias-revised-legal-framework-explained)
+- [Costi del permesso di lavoro](/insights/immigration/work-permit-costs)
+- [Errori da evitare per il permesso di lavoro](/visas/indonesias-work-permit-maze-what-expats-must-know-before-taking-the-job)

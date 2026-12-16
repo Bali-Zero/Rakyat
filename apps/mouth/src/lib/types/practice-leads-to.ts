@@ -52,6 +52,40 @@ export interface LeadsToOpened {
   opened_at: string;
 }
 
+/** Who holds a period: a practice the viewer may see, or one it may not. */
+export type LeadsToHolder = { practice_id: number } | { hidden: true };
+
+export interface LeadsToOffered {
+  period_key: string;
+  period_label: string;
+  /** "YYYY-MM-DD", shown as sent; null when unknown or in need of review. */
+  due_date: string | null;
+  overdue: boolean;
+  /** null: free. */
+  held_by: LeadsToHolder | null;
+}
+
+export interface LeadsToCovered {
+  period_key: string;
+  held_by: LeadsToHolder;
+}
+
+export interface LeadsToCompany {
+  id: number;
+  name: string;
+}
+
+/** What a link kept by period offers: null on every other link. */
+export interface LeadsToPeriods {
+  duty_key: string;
+  unit: LeadsToPeriod;
+  company: LeadsToCompany | null;
+  /** Empty whenever `company` is set. */
+  company_candidates: LeadsToCompany[];
+  offered: LeadsToOffered[];
+  covered_periods: LeadsToCovered[];
+}
+
 export interface LeadsToLink {
   id: number;
   to: { key: string; label: string; types: LeadsToType[] };
@@ -66,6 +100,8 @@ export interface LeadsToLink {
   decision: LeadsToDecision | null;
   /** The practices opened from this link, oldest first. */
   opened: LeadsToOpened[];
+  /** The periods of a link kept by period; null on any other link or from an older API. */
+  periods: LeadsToPeriods | null;
 }
 
 export interface PracticeLeadsTo {
@@ -174,6 +210,74 @@ function isOpenedListOrAbsent(value: unknown): boolean {
   return value === undefined || (Array.isArray(value) && value.every(isOpened));
 }
 
+export function holderOf(value: unknown): LeadsToHolder | null {
+  if (!isPlainObject(value)) return null;
+  if (isPositiveId(value.practice_id))
+    return { practice_id: value.practice_id };
+  return value.hidden === true ? { hidden: true } : null;
+}
+
+/** Every entry must read, else the whole list is refused (null). */
+function listOf<T>(value: unknown, one: (entry: unknown) => T | null) {
+  if (!Array.isArray(value)) return null;
+  const out: T[] = [];
+  for (const entry of value) {
+    const read = one(entry);
+    if (read === null) return null;
+    out.push(read);
+  }
+  return out;
+}
+
+export function coveredOf(entry: unknown): LeadsToCovered | null {
+  if (!isPlainObject(entry) || !isText(entry.period_key)) return null;
+  const held = holderOf(entry.held_by);
+  return held === null ? null : { period_key: entry.period_key, held_by: held };
+}
+
+export const coveredListOf = (value: unknown) => listOf(value, coveredOf);
+
+function companyOf(entry: unknown): LeadsToCompany | null {
+  if (!isPlainObject(entry) || !isPositiveId(entry.id)) return null;
+  return isText(entry.name) ? { id: entry.id, name: entry.name } : null;
+}
+
+function offeredOf(entry: unknown): LeadsToOffered | null {
+  if (!isPlainObject(entry)) return null;
+  const { period_key, period_label, due_date, overdue } = entry;
+  if (!isText(period_key) || !isText(period_label)) return null;
+  if (!isTextOrNull(due_date) || typeof overdue !== "boolean") return null;
+  const held = entry.held_by === null ? null : holderOf(entry.held_by);
+  if (entry.held_by !== null && held === null) return null;
+  return { period_key, period_label, due_date, overdue, held_by: held };
+}
+
+/** The periods of a link, or null when absent or not the shape. */
+function periodsOf(value: unknown): LeadsToPeriods | null {
+  if (!isPlainObject(value)) return null;
+  const { duty_key, unit } = value;
+  const company = value.company === null ? null : companyOf(value.company);
+  const candidates = listOf(value.company_candidates, companyOf);
+  const offered = listOf(value.offered, offeredOf);
+  const covered = listOf(value.covered_periods, coveredOf);
+  if (!isText(duty_key) || !isOneOf(unit, PERIODS)) return null;
+  if (value.company !== null && company === null) return null;
+  if (candidates === null || offered === null || covered === null) return null;
+  return {
+    duty_key,
+    unit: unit as LeadsToPeriod,
+    company,
+    company_candidates: candidates,
+    offered,
+    covered_periods: covered,
+  };
+}
+
+/** The key may be absent (an older API) or null: no picker. Present, it must be right. */
+function isPeriodsOrAbsent(value: unknown): boolean {
+  return value === undefined || value === null || periodsOf(value) !== null;
+}
+
 function isLinkBase(entry: Record<string, unknown>): boolean {
   return (
     isId(entry.id) &&
@@ -188,7 +292,8 @@ function isLinkBase(entry: Record<string, unknown>): boolean {
     Array.isArray(entry.waits_for) &&
     entry.waits_for.every(isText) &&
     isDecisionOrAbsent(entry.decision) &&
-    isOpenedListOrAbsent(entry.opened)
+    isOpenedListOrAbsent(entry.opened) &&
+    isPeriodsOrAbsent(entry.periods)
   );
 }
 
@@ -217,6 +322,7 @@ export function parsePracticeLeadsTo(raw: unknown): PracticeLeadsTo | null {
       ...link,
       decision: link.decision ?? null,
       opened: link.opened ?? [],
+      periods: periodsOf(link.periods),
     })),
     closed,
     can_act: canAct,

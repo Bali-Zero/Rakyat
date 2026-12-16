@@ -4,6 +4,7 @@ Uses asyncpg like other CRM routers
 """
 
 import asyncio
+import json
 import logging
 import os
 from typing import Any
@@ -16,6 +17,7 @@ from backend.app.modules.crm.company_drive_sources import router as drive_source
 from backend.app.modules.crm.company_schemas import (
     ClientCompanyLinkCreate,
     CompanyCreate,
+    CompanyDetailResponse,
     CompanyDocumentCreate,
     CompanyUpdate,
 )
@@ -25,14 +27,22 @@ from backend.app.utils.crm_utils import can_create_company, is_crm_admin, verify
 from backend.services.common.background import spawn
 from backend.services.crm.company_duplicates import (
     find_nib_owner,
+    find_npwp_owner,
     find_same_name,
     same_name_message,
+)
+from backend.services.crm.company_link_access import (
+    COMPANY_OWNERS_SQL,
+    CompanyLinkRefused,
+    require_company_link_right,
 )
 from backend.services.crm.entity_search import (
     build_company_search,
     escape_like,
     smart_search_available,
 )
+from backend.services.crm.evidence_dossier import can_read_company_dossier
+from backend.services.crm.practice_company_withdrawal import withdraw_for_deleted_company
 from backend.services.documents.drive_address import address_drive_ids
 from backend.services.invoicing.invoice_company import link_lock_key
 
@@ -43,6 +53,12 @@ router.include_router(drive_sources_router)
 
 
 # ========== HELPER FUNCTIONS ==========
+
+
+# The owners that admit an editor live in ``company_link_access`` (shared with the
+# link gate); this module keeps its long-standing private name pointing at them, so
+# ``_require_company_editor`` and its tests are byte-for-byte the same in behaviour.
+_COMPANY_OWNERS_SQL = COMPANY_OWNERS_SQL
 
 
 def _require_crm_admin(current_user: dict) -> None:
@@ -113,12 +129,7 @@ async def _require_company_editor(conn, company_id: int, current_user: dict, act
     company = await conn.fetchrow("SELECT created_by FROM companies WHERE id = $1", company_id)
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
-    owners = await conn.fetch(
-        "SELECT c.assigned_to, c.created_by, c.tax_consultant "
-        "FROM client_company_links l JOIN clients c ON c.id = l.client_id "
-        "WHERE l.company_id = $1 AND c.deleted_at IS NULL",
-        company_id,
-    )
+    owners = await conn.fetch(_COMPANY_OWNERS_SQL, company_id)
     if not can_edit_company(current_user, company["created_by"], owners):
         raise HTTPException(status_code=403, detail=f"Not allowed to {action} this company")
 
@@ -251,6 +262,10 @@ async def create_company(
         nib_owner = await find_nib_owner(conn, data.nib)
         if nib_owner is not None:
             raise _identifier_in_use("create_company", "nib", "NIB", nib_owner)
+        # The unique key on npwp_company only catches an identical spelling; same cure.
+        npwp_owner = await find_npwp_owner(conn, data.npwp_company)
+        if npwp_owner is not None:
+            raise _identifier_in_use("create_company", "npwp_company", "NPWP", npwp_owner)
         # Same name: a warning the caller can answer, before a row exists. Staff cannot
         # delete a company from the UI, so a warning after the insert would come too late.
         if not data.confirm_duplicate_name:
@@ -397,19 +412,24 @@ async def get_client_companies_early(
         return results
 
 
-@router.get("/{company_id}", response_model=dict[str, Any])
+@router.get("/{company_id}", response_model=CompanyDetailResponse)
 async def get_company(
     request: Request,
     company_id: int,
     db: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Get company details with associates"""
+    """Get company details with associates and documents.
+
+    Only the tax record follows Q1; Drive file ids are visible to all staff
+    (owner question Q33 decides per-person file access).
+    """
     async with db.acquire() as conn:
         row = await conn.fetchrow("SELECT * FROM companies WHERE id = $1", company_id)
         if not row:
             raise HTTPException(status_code=404, detail="Company not found")
 
+        allowed_sensitive = await can_read_company_dossier(current_user, conn, company_id)
         company = company_record_to_dict(row)
 
         # Get associates
@@ -429,7 +449,7 @@ async def get_company(
             """
             SELECT id, uuid, document_type, document_subtype, document_number,
                    document_title, issue_date, expiry_date, status,
-                   google_drive_file_id, file_name, created_at
+                   google_drive_file_id, google_drive_file_url, file_name, created_at
             FROM company_documents
             WHERE company_id = $1
             ORDER BY created_at DESC
@@ -437,10 +457,14 @@ async def get_company(
             company_id,
         )
 
-        # Get tax record
-        tax_row = await conn.fetchrow(
-            "SELECT * FROM tax_records WHERE entity_type = 'company' AND entity_id = $1",
-            company_id,
+        # Get tax record (Q1 callers only)
+        tax_row = (
+            await conn.fetchrow(
+                "SELECT * FROM tax_records WHERE entity_type = 'company' AND entity_id = $1",
+                company_id,
+            )
+            if allowed_sensitive
+            else None
         )
 
         company["associates"] = [
@@ -470,13 +494,21 @@ async def get_company(
                 "expiry_date": d["expiry_date"].isoformat() if d["expiry_date"] else None,
                 "status": d["status"],
                 "google_drive_file_id": d["google_drive_file_id"],
+                # Only the tax record follows Q1: Drive file ids stay visible to
+                # all staff (owner question Q33 decides per-person file access).
+                # The Drive URL is only read to compute has_file and is not
+                # part of the detail response.
+                "has_file": bool(
+                    (d["google_drive_file_id"] or "").strip()
+                    or (d["google_drive_file_url"] or "").strip()
+                ),
                 "file_name": d["file_name"],
             }
             for d in documents
         ]
 
-        if tax_row:
-            company["tax_record"] = {
+        company["tax_record"] = (
+            {
                 "id": tax_row["id"],
                 "npwp": tax_row["npwp"],
                 "npwp_status": tax_row["npwp_status"],
@@ -486,6 +518,9 @@ async def get_company(
                 if tax_row["next_filing_date"]
                 else None,
             }
+            if tax_row
+            else None
+        )
 
         return company
 
@@ -529,6 +564,9 @@ async def update_company(
         nib_owner = await find_nib_owner(conn, payload.get("nib"), exclude_id=company_id)
         if nib_owner is not None:
             raise _identifier_in_use("update_company", "nib", "NIB", nib_owner)
+        npwp_owner = await find_npwp_owner(conn, payload.get("npwp_company"), exclude_id=company_id)
+        if npwp_owner is not None:
+            raise _identifier_in_use("update_company", "npwp_company", "NPWP", npwp_owner)
 
         try:
             row = await conn.fetchrow(query, *params)
@@ -567,7 +605,9 @@ async def delete_company(
 ) -> dict[str, Any]:
     """Delete a company"""
     _require_crm_admin(current_user)
-    async with db.acquire() as conn:
+    # One transaction: a deletion that does not happen ends no confirmation.
+    async with db.acquire() as conn, conn.transaction():
+        await withdraw_for_deleted_company(conn, company_id)
         result = await conn.execute("DELETE FROM companies WHERE id = $1", company_id)
         if result == "DELETE 0":
             raise HTTPException(status_code=404, detail="Company not found")
@@ -658,6 +698,13 @@ async def link_client_to_company(
                 raise HTTPException(
                     status_code=400, detail="Client is already linked to this company"
                 )
+
+            try:
+                await require_company_link_right(
+                    conn, company_id, client_id, current_user, door="company_link_route"
+                )
+            except CompanyLinkRefused as exc:
+                raise HTTPException(status_code=403, detail=exc.detail) from exc
 
             row = await conn.fetchrow(
                 """
@@ -861,8 +908,14 @@ async def get_company_tax_record(
     db: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Get tax record for a company"""
+    """Get tax record for a company (Q1 callers only)"""
     async with db.acquire() as conn:
+        if not await can_read_company_dossier(current_user, conn, company_id):
+            raise HTTPException(
+                status_code=403,
+                detail="Not allowed to view this company's tax record",
+            )
+
         row = await conn.fetchrow(
             "SELECT * FROM tax_records WHERE entity_type = 'company' AND entity_id = $1",
             company_id,
@@ -999,21 +1052,22 @@ async def sync_company_drive_folder(
         sa_path = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
 
         if sa_json:
-            import tempfile
-
-            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
-                f.write(sa_json)
-                sa_path = f.name
-        elif not sa_path:
-            raise HTTPException(
-                status_code=503,
-                detail="Drive credentials not configured (set GOOGLE_CREDENTIALS_JSON)",
+            # The key never touches the disk: it is parsed in memory, so no copy of
+            # it is left behind when the call ends.
+            creds = service_account.Credentials.from_service_account_info(
+                json.loads(sa_json),
+                scopes=["https://www.googleapis.com/auth/drive.readonly"],
             )
-
-        creds = service_account.Credentials.from_service_account_file(
-            sa_path,
-            scopes=["https://www.googleapis.com/auth/drive.readonly"],
-        )
+        else:
+            if not sa_path:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Drive credentials not configured (set GOOGLE_CREDENTIALS_JSON)",
+                )
+            creds = service_account.Credentials.from_service_account_file(
+                sa_path,
+                scopes=["https://www.googleapis.com/auth/drive.readonly"],
+            )
         return build("drive", "v3", credentials=creds)
 
     # The Drive client is synchronous: reading the credentials, building the client
@@ -1075,44 +1129,51 @@ async def sync_company_drive_folder(
             company_id,
         )
 
-        for f in files:
-            file_id = f["id"]
-            filename = f["name"]
-            web_url = f.get("webViewLink") or f"https://drive.google.com/file/d/{file_id}/view"
-
-            # Check if already tracked
-            existing = await conn.fetchval(
-                "SELECT id FROM company_documents WHERE company_id = $1 AND google_drive_file_id = $2",
-                company_id,
-                file_id,
+        # Serialises syncs of one company: a second concurrent sync waits for this
+        # transaction, then finds every file tracked and skips it.
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext($1))",
+                f"company-drive-sync:{company_id}",
             )
-            if existing:
-                skipped.append(filename)
-                continue
+            for f in files:
+                file_id = f["id"]
+                filename = f["name"]
+                web_url = f.get("webViewLink") or f"https://drive.google.com/file/d/{file_id}/view"
 
-            doc_type = _infer_doc_type(filename)
+                # Check if already tracked
+                existing = await conn.fetchval(
+                    "SELECT id FROM company_documents WHERE company_id = $1 AND google_drive_file_id = $2",
+                    company_id,
+                    file_id,
+                )
+                if existing:
+                    skipped.append(filename)
+                    continue
 
-            doc_id = await conn.fetchval(
-                """
-                INSERT INTO company_documents
-                  (company_id, document_type, file_name, google_drive_file_id, google_drive_file_url, status, is_verified)
-                VALUES ($1, $2, $3, $4, $5, 'active', false)
-                RETURNING id
-                """,
-                company_id,
-                doc_type,
-                filename,
-                file_id,
-                web_url,
-            )
-            added.append({"id": doc_id, "file_name": filename, "document_type": doc_type})
-            logger.info(
-                "[sync-drive] Added doc %s (%s) → company %s", filename, doc_type, company_id
-            )
+                doc_type = _infer_doc_type(filename)
 
-            # Queue for OCR if applicable
-            if doc_type in ("npwp", "nib", "company_profile") and primary_client_id:
-                ocr_tasks.append((file_id, filename, doc_type, doc_id))
+                doc_id = await conn.fetchval(
+                    """
+                    INSERT INTO company_documents
+                      (company_id, document_type, file_name, google_drive_file_id, google_drive_file_url, status, is_verified)
+                    VALUES ($1, $2, $3, $4, $5, 'active', false)
+                    RETURNING id
+                    """,
+                    company_id,
+                    doc_type,
+                    filename,
+                    file_id,
+                    web_url,
+                )
+                added.append({"id": doc_id, "file_name": filename, "document_type": doc_type})
+                logger.info(
+                    "[sync-drive] Added doc %s (%s) → company %s", filename, doc_type, company_id
+                )
+
+                # Queue for OCR if applicable
+                if doc_type in ("npwp", "nib", "company_profile") and primary_client_id:
+                    ocr_tasks.append((file_id, filename, doc_type, doc_id))
 
     # Trigger OCR in background for newly added docs
     if ocr_tasks and primary_client_id:

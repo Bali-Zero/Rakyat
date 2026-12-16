@@ -60,13 +60,11 @@ class VisaState(TypedDict, total=False):
 _FALLBACK_REQUIREMENTS: dict[str, dict] = {
     "kitas": {
         "documents": [
-            "Passport (valid >18 months)",
-            "E-Visa approval",
-            "Sponsorship letter from PT PMA",
-            "IMTA (work permit approval)",
-            "Employment contract",
-            "Health insurance",
-            "CV and certificates",
+            "Passport (valid for at least 6 months)",
+            "Bank statement for the last 3 months",
+            "Recent colour photo",
+            "CV and travel itinerary",
+            "The papers of your own case: see the official page of the visa code",
         ],
         "fees": {
             "PNBP": 3_500_000,
@@ -79,10 +77,9 @@ _FALLBACK_REQUIREMENTS: dict[str, dict] = {
     "kitap": {
         "documents": [
             "Passport",
-            "KITAS history (min 3 consecutive years)",
-            "Proof of pension/income",
-            "Sponsorship letter",
-            "Health insurance",
+            "Valid KITAS (3 consecutive years for work, religious work, investment and second home; none for family "
+            "and repatriation)",
+            "The papers of your own case: see the official KITAP page",
         ],
         "fees": {
             "PNBP": 8_000_000,
@@ -102,7 +99,7 @@ _FALLBACK_REQUIREMENTS: dict[str, dict] = {
             "currency": "IDR",
         },
         "processing_time": "7-14 days",
-        "validity": "60 days (must convert to KITAS within 60 days)",
+        "validity": "90 days to enter Indonesia",
     },
     "visa_on_arrival": {
         "documents": [
@@ -119,11 +116,12 @@ _FALLBACK_REQUIREMENTS: dict[str, dict] = {
 }
 
 _FALLBACK_RPTKA_STEPS: list[str] = [
-    "Submit RPTKA (Rencana Penggunaan TKA) application via TKA Online / OSS portal",
-    "Provide job description, justification, and TKA companion (pendamping) plan",
-    "Obtain RPTKA approval (replaces former IMTA per PP 34/2021)",
-    "Pay DKP-TKA (Dana Kompensasi) USD 100/month/position for contract duration",
-    "Proceed to VITAS E23 application at evisa.imigrasi.go.id",
+    "Submit the RPTKA application online on TKA Online",
+    "Provide the reason, the position, the term and the Indonesian counterpart (pendamping), then the worker's "
+    "documents with the number of the BPJS Ketenagakerjaan enrolment or of the insurance policy",
+    "Pay DKPTKA (compensation fund) USD 100 per position per person per month, in advance for the whole term",
+    "Obtain the RPTKA approval (Pengesahan RPTKA)",
+    "Proceed to the E23 visa application at evisa.imigrasi.go.id",
 ]
 
 _FALLBACK_DURATION_MONTHS: dict[str, int] = {
@@ -257,7 +255,8 @@ async def check_rptka_requirements_node(state: VisaState, db_pool: asyncpg.Pool)
     """
     Check RPTKA (Rencana Penggunaan Tenaga Kerja Asing) requirements.
 
-    For work visas, RPTKA is required before KITAS application.
+    For work visas, RPTKA is required before KITAS application (exempt: a director or
+    commissioner whose shareholding meets the investment rules — PP 34/2021 art. 19(1)(a)).
     Queries KG for RPTKA requirements via kg_nodes/kg_edges.
 
     Args:
@@ -274,8 +273,16 @@ async def check_rptka_requirements_node(state: VisaState, db_pool: asyncpg.Pool)
         return state
 
     rptka_steps: list[str] = []
-    rptka_duration: str = "Typically 2-4 weeks"
-    rptka_validity: str = "Matches employment contract (max 5 years)"
+    # PP 34/2021 art. 13(2) and 14(4).
+    rptka_duration: str = (
+        "The law gives the Ministry 2 working days to issue the result on the plan and 2 to check "
+        "the worker's data; it states no total time"
+    )
+    # PP 34/2021 art. 17(1)-(3).
+    rptka_validity: str = (
+        "Up to 6 months, not extendable, for temporary work; up to 2 years, extendable, "
+        "for work over 6 months; up to 5 years, extendable, only in a special economic zone"
+    )
     kg_sources = 0
 
     try:
@@ -342,6 +349,10 @@ async def check_rptka_requirements_node(state: VisaState, db_pool: asyncpg.Pool)
         "duration": rptka_duration,
         "validity": rptka_validity,
         "renewal": "Can be extended before expiry",
+        # PP 34/2021 art. 19(1)(a); the shareholding criteria are those of the
+        # investment rules (Permenaker 8/2021 art. 31(1)).
+        "exemption": "A director or commissioner whose shareholding meets the investment rules, "
+        "or a shareholder as the law provides, needs no RPTKA (PP 34/2021 art. 19(1)(a))",
     }
 
     state.setdefault("visa_requirements", []).append(rptka_req)
@@ -521,17 +532,76 @@ async def get_visa_requirements_node(state: VisaState, db_pool: asyncpg.Pool) ->
 # Node 4: Synthesize Visa Workflow
 # ============================================================================
 
+_VISA_LABELS: dict[str, str] = {
+    "kitas": "KITAS",
+    "kitap": "KITAP",
+    "vitas": "Visa",
+    "visa_on_arrival": "Visa on arrival",
+}
+
+
+def _official_steps(visa_type: str) -> list[tuple[str, str]]:
+    """(entity_id, text) of each step, as imigrasi.go.id states them (pages read 2026-12-16).
+
+    KITAS: the pages E23, E28A, E30A, E30B, E31A to E31J, E33, E33E, E33F, E33G. KITAP and change of status:
+    /id/saat-berada-di-indonesia. The steps of a KITAS are the same for every question and say who each one is
+    for: the words of a question do not tell for sure whether the KITAS is for work ("KITAS for me and my wife").
+    The first step rests on the law, not on the pages: PP 34/2021 art. 6(1) asks the approved plan of every
+    employer of a foreign worker and art. 19(1) names the exemptions. No processing time: it differs from page
+    to page.
+    """
+    if visa_type == "kitap":
+        return [
+            (
+                "kitap_conditions",
+                "Check on the official KITAP page the conditions of your case: work, religious work, "
+                "investment, family, repatriation or second home",
+            ),
+            (
+                "kitap_status_change",
+                "Apply in Indonesia for the change of status from KITAS to KITAP, before the KITAS ends",
+            ),
+        ]
+    if visa_type == "kitas":
+        return [
+            (
+                "work_permit",
+                "Only for a KITAS to work, for example for an employer (E23), as a commissioner or director (E25A, E25B), as "
+                "crew (E26) or as a religious worker (E27). The employer first gets the approval of its foreign "
+                "worker plan (RPTKA) from the Ministry of Manpower. The law exempts a director or commissioner "
+                "whose shareholding meets the investment rules and a few other cases (PP 34/2021 art. 19(1)). The "
+                "pages of the family, investor, study, second home, retirement and remote work visas do not ask "
+                "for it",
+            ),
+            (
+                "evisa_kitas",
+                "Apply for the visa online at evisa.imigrasi.go.id; where the code has an official page, it "
+                "says whether the sponsor applies or you do",
+            ),
+            ("kitas_entry", "Enter Indonesia within 90 days from the issue of the visa"),
+            (
+                "kitas_issued",
+                "The KITAS and the re-entry permit are issued automatically when the immigration officer lets you in",
+            ),
+            (
+                "kitas_from_visit",
+                "Already in Indonesia on a visit visa: for some activities (among them work, investment, family, "
+                "study and second home) the visit permit can be changed to a KITAS there, instead of a new visa. "
+                "Not directly from a visa on arrival or a visa-free entry; from a visa on arrival the way is the "
+                "transition permit (Izin Tinggal Kunjungan dalam rangka Peralihan), which can then be changed "
+                "to a KITAS",
+            ),
+        ]
+    if visa_type == "visa_on_arrival":
+        return [("visa_on_arrival_entry", "Enter Indonesia with the visa on arrival")]
+    return [(f"{visa_type}_entry", "Enter Indonesia with the visa you were given")]
+
 
 async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
     """
     Synthesize visa application workflow from collected information.
 
-    Builds step-by-step workflow:
-    1. RPTKA application (if work visa)
-    2. VITAS application (if applicable)
-    3. Enter Indonesia with VITAS
-    4. Convert to KITAS within 60 days
-    5. MERP (Multiple Exit/Re-entry Permit)
+    The steps are those of the official pages (see ``_official_steps``).
 
     Args:
         state: Current VisaState
@@ -542,77 +612,11 @@ async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
     logger.info("📋 [Visa Subgraph] Synthesizing visa workflow...")
 
     visa_type = state.get("visa_type", "unknown")
-    requires_rptka = state.get("requires_rptka", False)
 
-    steps = []
-
-    # Step 1: IMTA/TKA Allocation (if work visa)
-    if requires_rptka:
-        steps.append(
-            {
-                "step": 1,
-                "action": "Apply for TKA allocation quota and IMTA via SPKP system (Kementerian Ketenagakerjaan)",
-                "entity_id": "imta_tka",
-                "details": {
-                    "requirement": "Work permit for foreign employee (IMTA)",
-                    "processing_time": "2-4 weeks",
-                },
-            },
-        )
-
-    # Step 2: VITAS application (for KITAS/KITAP)
-    if visa_type in ["kitas", "kitap"]:
-        steps.append(
-            {
-                "step": len(steps) + 1,
-                "action": "Apply for E-Visa online via imigrasi.go.id",
-                "entity_id": f"evisa_{visa_type}",
-                "details": {
-                    "system": "Online application via immigration portal",
-                    "processing_time": "7-14 days",
-                },
-            },
-        )
-
-    # Step 3: Entry to Indonesia
-    steps.append(
-        {
-            "step": len(steps) + 1,
-            "action": f"Enter Indonesia with {visa_type.upper()}",
-            "entity_id": f"{visa_type}_entry",
-            "details": {
-                "validity": f"{state.get('duration_months', 1)} months",
-            },
-        },
-    )
-
-    # Step 4: KITAS conversion (if VITAS)
-    if visa_type == "kitas":
-        steps.append(
-            {
-                "step": len(steps) + 1,
-                "action": "Convert VITAS to KITAS within 60 days",
-                "entity_id": "kitas_conversion",
-                "details": {
-                    "location": "Immigration office in Indonesia",
-                    "documents": "Passport, VITAS, sponsorship docs",
-                },
-            },
-        )
-
-    # Step 5: MERP (for KITAS/KITAP)
-    if visa_type in ["kitas", "kitap"]:
-        steps.append(
-            {
-                "step": len(steps) + 1,
-                "action": "Apply for MERP (Multiple Exit/Re-entry Permit)",
-                "entity_id": "merp",
-                "details": {
-                    "purpose": "Allow multiple exits from Indonesia",
-                    "validity": "Matches KITAS/KITAP validity",
-                },
-            },
-        )
+    steps = [
+        {"step": number, "action": action, "entity_id": entity_id, "details": {}}
+        for number, (entity_id, action) in enumerate(_official_steps(visa_type), 1)
+    ]
 
     from dataclasses import asdict
 
@@ -632,7 +636,7 @@ async def synthesize_visa_workflow_node(state: VisaState) -> VisaState:
     workflow = {
         "id": f"visa_processing:{visa_type}",
         "type": "visa_processing",
-        "name": f"{visa_type.upper()} Visa Processing",
+        "name": f"{_VISA_LABELS.get(visa_type, 'Visa')}: how to get it",
         "steps": steps,
         "source": "visa_subgraph",
         "confidence": breakdown.overall,

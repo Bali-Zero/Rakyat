@@ -89,7 +89,7 @@ export function trackPiiFreeEvent(
 /**
  * Track view mode changes
  */
-export function trackViewModeChange(newMode: "kanban" | "list"): void {
+export function trackViewModeChange(newMode: "desk" | "kanban" | "list"): void {
   trackEvent("view_mode_changed", {
     view_mode: newMode,
     timestamp: Date.now(),
@@ -227,6 +227,25 @@ function sendGA4Event(
   const win = window as GtagWindow;
   if (typeof win.gtag !== "function") return;
   win.gtag("event", eventName, params);
+}
+
+/**
+ * Track the public "Ask Zantara" FAB: panel open, topic routing, and the
+ * consultant handoff to WhatsApp. GA4 events: `zantara_open`,
+ * `zantara_topic_click` (with `topic`), `zantara_whatsapp_click`.
+ */
+export function trackZantaraFAB(
+  action: "open" | "topic_click" | "whatsapp_click",
+  topic?: string,
+): void {
+  const eventName = `zantara_${action}`;
+  const params: Record<string, string | boolean> = {
+    event_category: "ZantaraFAB",
+    transport_type: "beacon",
+    ...(topic ? { topic } : {}),
+  };
+  sendGA4Event(eventName, params);
+  trackEvent(eventName, topic ? { topic } : {});
 }
 
 /**

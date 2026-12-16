@@ -1049,6 +1049,10 @@ def _apply_law_overlay(entry: dict[str, JsonValue], product: VisaProductVersion)
             "fallback": not shown,
         }
         stay_range = (shown[0], shown[-1]) if shown else None
+    elif entry["product_code"] == "C12" and law_options is None:
+        # The card's structured field stores only the upper bound. The pack
+        # preserves both initial options from the card's official text.
+        stay_range = None
     stay_policy = dict(entry["stay_policy"])  # type: ignore[arg-type]
     if stay_range is not None:
         stay_policy["stay"] = StayPolicy(
@@ -1072,6 +1076,84 @@ def _apply_law_overlay(entry: dict[str, JsonValue], product: VisaProductVersion)
         **({} if stay_clamp is None else {"stay_clamp": stay_clamp}),
     }
     return True
+
+
+#: What a product's page says when its pack policy is «extendable, count and length not stated»
+#: (VERIFIED, allowed, 0 times, no days). Keyed by product code AND the sentence is sourced:
+#: a product of another code in that shape gets no sentence until a source is read for it.
+_EXTENSION_SENTENCE_BY_CODE: dict[str, dict[str, str]] = {
+    # C12 page: «Anda dapat memperpanjang izin tinggal ini beberapa kali hingga maksimal 12 bulan».
+    "C12": {
+        "en": "It can be extended several times, up to 12 months in all.",
+        "id": "Izin tinggal ini dapat diperpanjang beberapa kali, hingga paling lama 12 bulan.",
+    },
+    # E30A, E30B pages: «Izin Tinggal ini dapat diperpanjang dan dapat dialihkan ...».
+    "E30A": {
+        "en": "This permit can be extended.",
+        "id": "Izin tinggal ini dapat diperpanjang.",
+    },
+    "E30B": {
+        "en": "This permit can be extended.",
+        "id": "Izin tinggal ini dapat diperpanjang.",
+    },
+}
+
+
+def _extension_not_stated_sentence(product: VisaProductVersion) -> dict[str, str] | None:
+    policy = product.extension_policy
+    if not (
+        policy.status == "VERIFIED"
+        and policy.allowed
+        and policy.maximum_extensions == 0
+        and policy.days_per_extension is None
+    ):
+        return None
+    return _EXTENSION_SENTENCE_BY_CODE.get(product.product_code)
+
+
+def _candidate_tagline(
+    product: VisaProductVersion, stay_days: int | None
+) -> dict[str, JsonValue] | None:
+    """The tagline of a candidate: C12 initial stays, and the extension sentence a source backs."""
+    extension = _extension_not_stated_sentence(product)
+    if product.product_code != "C12":
+        if extension is None:
+            return None
+        return {"en": extension["en"], "id": extension["id"]}
+    short = product.stay_policy.minimum_days
+    long = product.stay_policy.maximum_days
+    if short is None or long is None or short >= long:
+        return None
+    en = f"The single-entry C12 offers initial stays of {short} or {long} days."
+    id_text = (
+        f"C12 berlaku untuk satu kali masuk, dengan masa tinggal awal {short} atau {long} hari."
+    )
+    if extension is not None and stay_days is not None and stay_days > long:
+        # Over the first stay (the C12 rule bound is 360 days since the C12 page allows
+        # extensions up to 12 months in all): say how the visit is made, never as one stay of
+        # more than ``long`` days. This sentence replaces the one on the initial stays (it says
+        # the same, and each text is capped at 256 characters).
+        en = (
+            f"For your {stay_days}-day visit, the first stay is at most {long} days."
+            " A longer visit needs extensions, up to 12 months in all."
+        )
+        id_text = (
+            f"Untuk kunjungan {stay_days} hari, masa tinggal awal paling lama {long} hari."
+            " Kunjungan yang lebih lama memerlukan perpanjangan,"
+            " hingga paling lama 12 bulan secara keseluruhan."
+        )
+    elif stay_days is not None and short < stay_days <= long:
+        en += f" For your {stay_days}-day visit, your sponsor can request the {long}-day option without an extension."
+        id_text += f" Untuk kunjungan {stay_days} hari, penjamin dapat mengajukan opsi {long} hari tanpa perpanjangan."
+    elif extension is not None:
+        # Not added next to the visit sentence above: that one already answers the client, and
+        # the two together overrun the 256 characters a text may hold.
+        en += f" {extension['en']}"
+        id_text += f" {extension['id']}"
+    return {
+        "en": en + " Immigration decides the application.",
+        "id": id_text + " Imigrasi memutuskan permohonan Anda.",
+    }
 
 
 def _build_display(
@@ -1121,7 +1203,7 @@ def _build_display(
                 "product_version_id": str(candidate.product_version_id),
                 "rank": candidate.rank,
                 "name": {"id": product.names.id, "en": product.names.en},
-                "tagline": None,
+                "tagline": _candidate_tagline(product, stay_days),
                 "stay_policy": {
                     "stay": product.stay_policy.model_dump(mode="json"),
                     "extension": product.extension_policy.model_dump(mode="json"),
@@ -1748,6 +1830,128 @@ def _apply_safety_critical_source_hold(
     return Decision.model_validate(payload)
 
 
+_ELIGIBILITY_CAPABILITY_GUARD_CODE = "ELIGIBILITY_CHECKS_UNAVAILABLE"
+_REVIEWED_ELIGIBILITY_RULES: MappingProxyType[str, frozenset[str]] = MappingProxyType(
+    {
+        "E33G": frozenset({"hf.e33g.no-foreign-employment-agreement"}),
+        "E31E": frozenset(
+            {
+                "hf.e31e.golden-sponsor",
+                "hf.e31e.family-reunification-sponsor",
+                "hf.e31e.unconfirmed-family-support",
+            }
+        ),
+        "E31H": frozenset(
+            {
+                "hf.e31h.golden-sponsor",
+                "hf.e31h.family-reunification-sponsor",
+                "hf.e31h.unconfirmed-family-support",
+            }
+        ),
+    }
+)
+
+
+def _apply_eligibility_capability_guard(
+    decision: Decision,
+    compiled: CompiledRulePack,
+) -> Decision:
+    """Abstain if a production successor no longer carries reviewed checks.
+
+    This is a capability check over the *active compiled pack*, not a second
+    Python implementation of visa law.  It deliberately covers a successor
+    that drops rollback metadata as well as an explicit rollback.  Historical
+    replays remain reproducible because the boundary is production sequence
+    35, where these reviewed controls became required.
+    """
+
+    if (
+        decision.state is not DecisionState.SUPPORTED_CANDIDATES
+        or compiled.environment is not Environment.PRODUCTION
+        or compiled.sequence < 35
+        # A later pack is not the active production policy in a historical
+        # replay before it was created; its own bitemporal rules answer there.
+        or decision.effective_at < compiled.source_pack.payload.created_at
+    ):
+        return decision
+
+    products = {product.product_version_id: product for product in compiled.products}
+    unavailable: set[str] = set()
+    for candidate in decision.candidates:
+        required = _REVIEWED_ELIGIBILITY_RULES.get(candidate.product_code)
+        if required is None:
+            continue
+        product = products.get(candidate.product_version_id)
+        active_rule_ids = (
+            set()
+            if product is None
+            else {
+                rule.rule_id
+                for rule in compiled.rules_for(product, effective_at=decision.effective_at)
+            }
+        )
+        if not required <= active_rule_ids:
+            unavailable.add(candidate.product_code)
+
+    retained = tuple(
+        candidate.model_copy(update={"rank": index})
+        for index, candidate in enumerate(
+            (
+                candidate
+                for candidate in decision.candidates
+                if candidate.product_code not in unavailable
+            ),
+            start=1,
+        )
+    )
+    if len(retained) == len(decision.candidates):
+        return decision
+
+    payload = decision.model_dump(mode="python")
+    notices = tuple(
+        reason
+        for reason in decision.notices
+        if reason.code
+        not in {
+            "FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED",
+            "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT",
+        }
+    )
+    reason = Reason(
+        code=_ELIGIBILITY_CAPABILITY_GUARD_CODE,
+        rule_ids=("system.eligibility-capability-guard",),
+        source_refs=(),
+    )
+    if retained:
+        retained_ids = {candidate.product_version_id for candidate in retained}
+        payload.update(
+            {
+                "candidates": retained,
+                "quotes": tuple(
+                    quote for quote in decision.quotes if quote.product_version_id in retained_ids
+                ),
+                "notices": (*notices, reason),
+                "decision_integrity": None,
+            }
+        )
+        return Decision.model_validate(payload)
+
+    payload.update(
+        {
+            "state": "HUMAN_REVIEW_REQUIRED",
+            "candidates": (),
+            "missing_facts": (),
+            "review_reasons": (reason,),
+            "no_path_reasons": (),
+            "notices": notices,
+            "outage": None,
+            "quotes": (),
+            "decision_integrity": None,
+        }
+    )
+    return Decision.model_validate(payload)
+
+
 def _apply_disclosed_review_flags(
     decision: Decision,
     flags: tuple[DisclosedReviewFlag, ...],
@@ -1997,6 +2201,15 @@ def _minor_privacy_policy_adapter(
     return _apply_minor_privacy_hold(decision, facts)
 
 
+def _eligibility_capability_policy_adapter(
+    decision: Decision,
+    _facts: ApplicantFacts,
+    compiled: CompiledRulePack,
+    _disclosed_review_flags: tuple[DisclosedReviewFlag, ...],
+) -> Decision:
+    return _apply_eligibility_capability_guard(decision, compiled)
+
+
 def _decisive_source_policy_adapter(
     decision: Decision,
     _facts: ApplicantFacts,
@@ -2031,6 +2244,7 @@ _PUBLIC_POLICY_ADAPTERS: tuple[tuple[str, _PublicPolicyAdapter], ...] = (
     ("_apply_minor_privacy_hold", _minor_privacy_policy_adapter),
     ("_apply_decisive_source_authority_hold", _decisive_source_policy_adapter),
     ("_apply_safety_critical_source_hold", _safety_critical_source_policy_adapter),
+    ("_apply_eligibility_capability_guard", _eligibility_capability_policy_adapter),
     ("_apply_disclosed_review_flags", _disclosed_review_policy_adapter),
 )
 PUBLIC_POLICY_ADAPTER_NAMES: tuple[str, ...] = tuple(
@@ -2122,6 +2336,21 @@ def apply_public_policy_adapters(
 
     for _name, adapter in _PUBLIC_POLICY_ADAPTERS:
         decision = adapter(decision, facts, compiled, disclosed_review_flags)
+    if decision.state is not DecisionState.SUPPORTED_CANDIDATES:
+        # These notices explain a withdrawn stay alongside a retained candidate.
+        # After a hold or a dead end there is no retained candidate to explain.
+        notices = tuple(
+            reason
+            for reason in decision.notices
+            if reason.code
+            not in {
+                "FAMILY_STAY_SPONSOR_STATUS_UNCONFIRMED",
+                "FAMILY_SPONSOR_PERMIT_BASIS_CONFLICT",
+                _ELIGIBILITY_CAPABILITY_GUARD_CODE,
+            }
+        )
+        if notices != decision.notices:
+            decision = Decision.model_validate({**decision.model_dump(), "notices": notices})
     return _collapse_reader_reasons(decision)
 
 

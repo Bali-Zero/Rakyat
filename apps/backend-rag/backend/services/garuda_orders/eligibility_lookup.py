@@ -40,6 +40,7 @@ import asyncpg
 
 from backend.app.utils.logging_utils import sanitize_for_log
 from backend.services.garuda_flow.intake import CaseType
+from backend.services.garuda_orders.errors import ServiceUnavailable
 from backend.services.garuda_orders.ports import ReviewedCheckSnapshot
 
 logger = logging.getLogger(__name__)
@@ -83,19 +84,24 @@ class PostgresEligibilityCheckLookup:
             return None
         try:
             row = await self._pool.fetchrow(
-                "SELECT case_type, decision FROM garuda_voa_check_results WHERE result_id = $1",
+                "SELECT case_type, decision, price_idr FROM garuda_voa_check_results WHERE result_id = $1",
                 result_id,
             )
-        except asyncpg.PostgresError:
+        except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError) as exc:
+            # A database fault is not "no such result": answering None here made
+            # a statement timeout or a skewed deploy read as a 404 to a paying
+            # customer. None stays for malformed, absent and non-owned ids only.
             logger.warning(
-                "garuda_orders: eligibility check lookup failed for result_id=%s",
+                "garuda_orders: eligibility check lookup failed (%s) for result_id=%s",
+                type(exc).__name__,
                 sanitize_for_log(result_id),
             )
-            return None
+            raise ServiceUnavailable("eligibility check lookup failed") from exc
         if row is None:
             return None
         return ReviewedCheckSnapshot(
             result_id=result_id,
             case_type=CaseType(row["case_type"]),
             review_confirmed=row["decision"] == "ACCEPT",
+            price_idr=row["price_idr"],
         )

@@ -15,6 +15,7 @@
  * below the 4.5:1 floor). No hardcoded hexes.
  */
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import {
@@ -151,6 +152,22 @@ export default function PortalFamilyPage() {
           <AlertDescription>
             Ask your case officer to add them; they'll show up here with their
             visa and passport status.
+            <span className="mt-3 flex flex-wrap items-center gap-3">
+              <Link
+                href="/portal/vault"
+                prefetch={false}
+                className="inline-flex h-9 items-center rounded-full border border-[var(--bz-copper)] px-4 text-xs font-semibold text-[var(--bz-copper-text)]"
+              >
+                Upload their passports
+              </Link>
+              <Link
+                href="/portal/messages"
+                prefetch={false}
+                className="text-xs font-semibold text-[var(--bz-copper-text)]"
+              >
+                Ask the team
+              </Link>
+            </span>
           </AlertDescription>
         </Alert>
       ) : (

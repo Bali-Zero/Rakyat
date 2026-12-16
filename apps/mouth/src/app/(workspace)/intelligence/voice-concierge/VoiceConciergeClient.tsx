@@ -54,6 +54,8 @@ interface ConciergeErrorResponse {
   safety_note?: string;
 }
 
+const TRANSCRIBE_FALLBACK_ERROR = "Local transcription failed";
+
 interface LocalAudioTranscribeResponse {
   text?: string;
   language?: string | null;
@@ -746,11 +748,26 @@ export function VoiceConciergeClient(): React.JSX.Element {
           method: "POST",
           body: form,
         });
-        const payload = (await response.json()) as LocalAudioTranscribeResponse;
-        const transcript = payload.text?.trim();
+        // A gateway 502/504 answers HTML and a bridge can answer `null`: neither
+        // may reach the banner as a parser or TypeError message.
+        let payload: LocalAudioTranscribeResponse = {};
+        try {
+          const parsed: unknown = await response.json();
+          if (parsed && typeof parsed === "object") {
+            payload = parsed as LocalAudioTranscribeResponse;
+          }
+        } catch {
+          payload = {};
+        }
+        const transcript =
+          typeof payload.text === "string" ? payload.text.trim() : "";
 
         if (!response.ok || !transcript) {
-          setError(payload.error ?? "Local transcription failed");
+          setError(
+            typeof payload.error === "string" && payload.error
+              ? payload.error
+              : TRANSCRIBE_FALLBACK_ERROR,
+          );
           return;
         }
 
@@ -760,7 +777,7 @@ export function VoiceConciergeClient(): React.JSX.Element {
         setError(
           requestError instanceof Error
             ? requestError.message
-            : "Local transcription failed",
+            : TRANSCRIBE_FALLBACK_ERROR,
         );
       } finally {
         setIsTranscribing(false);

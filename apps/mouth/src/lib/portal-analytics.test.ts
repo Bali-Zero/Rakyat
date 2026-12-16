@@ -1,5 +1,9 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { measurePortalAction, trackPortalPage } from "./portal-analytics";
+import {
+  measurePortalAction,
+  trackPortalHelp,
+  trackPortalPage,
+} from "./portal-analytics";
 
 const client = () => ({ role: "client", impersonating: false });
 const gtag = vi.fn();
@@ -100,5 +104,45 @@ describe("portal usage privacy and availability", () => {
       "ok",
     );
     expect(operation).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("portal help events", () => {
+  it("sends the three help events with closed labels and the section as page", () => {
+    window.history.replaceState({}, "", "/portal/companies/12345?q=private");
+    trackPortalHelp({ event: "help_tooltip_open", term: "KITAS" }, client);
+    trackPortalHelp({ event: "help_ask_team_click" }, client);
+    trackPortalHelp(
+      { event: "empty_state_cta_click", action: "upload_passport" },
+      client,
+    );
+    expect(gtag.mock.calls.map((c) => c[1])).toEqual([
+      "help_tooltip_open",
+      "help_ask_team_click",
+      "empty_state_cta_click",
+    ]);
+    expect(gtag.mock.calls[0][2]).toMatchObject({
+      term: "KITAS",
+      page: "companies",
+      portal_section: "companies",
+    });
+    expect(gtag.mock.calls[2][2]).toMatchObject({
+      action: "upload_passport",
+      page: "companies",
+    });
+    expect(JSON.stringify(gtag.mock.calls)).not.toMatch(
+      /12345|private|Private/,
+    );
+  });
+
+  it("sends nothing for staff previews or outside the client portal", () => {
+    window.history.replaceState({}, "", "/portal");
+    trackPortalHelp({ event: "help_ask_team_click" }, () => ({
+      role: "client",
+      impersonating: true,
+    }));
+    window.history.replaceState({}, "", "/clients/12345");
+    trackPortalHelp({ event: "help_ask_team_click" }, client);
+    expect(gtag).not.toHaveBeenCalled();
   });
 });

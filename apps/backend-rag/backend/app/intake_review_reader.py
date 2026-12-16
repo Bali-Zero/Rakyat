@@ -10,8 +10,8 @@ WHY THIS EXISTS (root cause proved 2026-06-09):
   physical DBs, so the queue always showed empty.
 
   This module is the consumer that runs WHERE THE DATA IS: a minimal app on the Pro that
-  mounts ONLY the `intake_review` router against the local `nuzantara_dev` pool, with the
-  SAME `HybridAuthMiddleware` + `JWT_SECRET_KEY` so RBAC is byte-identical to Fly. The Fly
+  mounts ONLY the `intake_review` router against the local `nuzantara_dev` pool. It validates the signed access token and checks the session
+  with Fly before applying review RBAC. The Fly
   `api` process proxies `/api/intake/review*` here over a Cloudflare Tunnel
   (see `rag_proxy.py` + `docs/runbooks/intake-review-pro-reader.md`).
 
@@ -30,7 +30,7 @@ Env (supplied by the 0600 env-file, NEVER in the plist — W65/P0-3 scar):
                             LOCAL nuzantara_dev DSN (default postgresql://nuzantara@127.0.0.1:5432/nuzantara_dev)
     INTAKE_REVIEW_BRIDGE_SECRET
                             shared secret; if set, an inbound `X-Bridge-Auth` header MUST match
-    INTAKE_WRITER_ENABLED   forced to "0" by the wrapper — approvals stay dry-run (P2)
+    INTAKE_WRITER_ENABLED   defaults to dry run; the operator can enable filing
 """
 
 from __future__ import annotations
@@ -41,7 +41,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import asyncpg
-from fastapi import FastAPI, Request
+import httpx
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
@@ -101,8 +102,8 @@ class BridgeAuthMiddleware(BaseHTTPMiddleware):
     If `INTAKE_REVIEW_BRIDGE_SECRET` is set, every non-`/healthz` request must present a
     matching `X-Bridge-Auth` header (added by the Fly proxy). This is defence-in-depth
     BEHIND Cloudflare Access (CF-Access-Client-*), not a replacement for the user JWT —
-    `get_current_user` still runs on the forwarded `Authorization`/cookie so RBAC is
-    unchanged. If the secret is unset, this layer is inert (tunnel-not-yet-configured).
+    The forwarded staff session and route-level RBAC are checked independently.
+    If the secret is unset, this layer is inert (tunnel-not-yet-configured).
     """
 
     def __init__(self, app, *, secret: str | None) -> None:
@@ -113,7 +114,9 @@ class BridgeAuthMiddleware(BaseHTTPMiddleware):
         if self._secret and request.url.path != "/healthz":
             presented = request.headers.get("x-bridge-auth")
             if not presented or presented != self._secret:
-                logger.warning("intake_review_reader: bridge-auth rejected for %s", request.url.path)
+                logger.warning(
+                    "intake_review_reader: bridge-auth rejected for %s", request.url.path
+                )
                 return JSONResponse(status_code=401, content={"detail": "bridge auth required"})
         return await call_next(request)
 
@@ -136,7 +139,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.db_pool = pool
     logger.info("intake_review_reader: db pool ready (min1/max3, statement_timeout=8s)")
     try:
-        yield
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(4.0, connect=2.0), trust_env=False, follow_redirects=False
+        ) as authority:
+            app.state.review_authority = authority
+            yield
     finally:
         # The reader is the process that actually runs the CRM pusher in
         # production (the Fly-mounted router is bypassed by the proxy) — close
@@ -150,7 +157,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    """Minimal reader app: HybridAuthMiddleware + intake_review router ONLY.
+    """Minimal reader app with staff session verification on every review route.
 
     Imports are deferred into the function so that importing this module (e.g. for the
     import smoke-test) does not require the full backend settings to validate at import
@@ -160,8 +167,8 @@ def create_app() -> FastAPI:
     # router/writer so the writer reads it off — explicit, not relying on a default.
     os.environ.setdefault("INTAKE_WRITER_ENABLED", "0")
 
+    from backend.app.intake_review_session import require_review_session
     from backend.app.routers import intake_review
-    from backend.middleware.hybrid_auth import HybridAuthMiddleware
 
     app = FastAPI(
         title="Nuzantara Intake-Review Reader (Pro)",
@@ -173,18 +180,14 @@ def create_app() -> FastAPI:
         openapi_url=None,
     )
 
-    # Order (Starlette wraps in reverse → first-added is outermost):
-    #   1. NoStorePIIMiddleware  — strip spoofable inbound headers + no-store on the way out
-    #   2. BridgeAuthMiddleware  — optional shared-secret gate (defence-in-depth)
-    #   3. HybridAuthMiddleware  — the SAME cookie/Bearer JWT auth as Fly → sets request.state.user
-    app.add_middleware(NoStorePIIMiddleware)
+    # Starlette wraps the last-added middleware outermost. Scrub inbound headers
+    # before the bridge gate and prevent caching even for authentication errors.
     app.add_middleware(
         BridgeAuthMiddleware,
         secret=os.getenv("INTAKE_REVIEW_BRIDGE_SECRET") or None,
     )
-    app.add_middleware(HybridAuthMiddleware)
-
-    app.include_router(intake_review.router)
+    app.add_middleware(NoStorePIIMiddleware)
+    app.include_router(intake_review.router, dependencies=[Depends(require_review_session)])
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz(request: Request) -> JSONResponse:

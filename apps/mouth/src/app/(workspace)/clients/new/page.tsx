@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -28,6 +28,11 @@ import {
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
+import {
+  duplicatePhoneDetail,
+  type ExistingClient,
+} from "@/lib/api/crm/duplicate-phone";
+import { DuplicatePhoneNotice } from "@/components/crm/DuplicatePhoneNotice";
 import type { CreateClientParams } from "@/lib/api/crm/crm.types";
 import { logger } from "@/lib/logger";
 import { useToast } from "@/components/ui/toast";
@@ -45,45 +50,6 @@ import {
 import { cropToSquareBlob } from "@/lib/utils/imageResize";
 import { useTeamMemberOptions } from "@/hooks/useTeamMembers";
 import PassportScanSection from "./components/PassportScanSection";
-
-interface ExistingClient {
-  id: number;
-  name?: string;
-  assignedTo?: string;
-}
-
-/**
- * POST /api/crm/clients refuses a phone that another client already holds
- * with 409 and a DICT detail: {error: "duplicate_phone", message,
- * existing_client_id, existing_full_name, existing_assigned_to}
- * (crm_clients.py). The ApiError keeps that body on `.data`. Read it so the
- * form can name and link the existing record instead of leaving staff to
- * search for it.
- */
-function duplicatePhoneDetail(
-  error: unknown,
-): { message?: string; existing: ExistingClient } | null {
-  const detail = (error as { data?: { detail?: unknown } } | null)?.data
-    ?.detail as Record<string, unknown> | undefined;
-  if (!detail || typeof detail !== "object") return null;
-  if (detail.error !== "duplicate_phone") return null;
-  const id = detail.existing_client_id;
-  if (typeof id !== "number") return null;
-  return {
-    message: typeof detail.message === "string" ? detail.message : undefined,
-    existing: {
-      id,
-      name:
-        typeof detail.existing_full_name === "string"
-          ? detail.existing_full_name
-          : undefined,
-      assignedTo:
-        typeof detail.existing_assigned_to === "string"
-          ? detail.existing_assigned_to
-          : undefined,
-    },
-  };
-}
 
 export default function NewClientPage() {
   const router = useRouter();
@@ -122,6 +88,7 @@ export default function NewClientPage() {
     passport_number: "",
     passport_expiry: "",
     date_of_birth: "",
+    birthplace: "",
     gender: undefined,
     notes: "",
     status: "lead",
@@ -274,12 +241,17 @@ export default function NewClientPage() {
     }
   };
 
+  const birthplaceEditedRef = useRef(false);
+  const scanFlowRef = useRef(0);
+  const appliedFlowRef = useRef(-1);
+
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
     >,
   ) => {
     const { name, value } = e.target;
+    if (name === "birthplace") birthplaceEditedRef.current = true;
     // Prevent double "+" prefix on phone/whatsapp fields
     const cleanValue =
       (name === "phone" || name === "whatsapp") && value.startsWith("++")
@@ -369,6 +341,7 @@ export default function NewClientPage() {
     setPassportFile(file);
     setPassportMimeType(mimeType);
     setOcrApplied(true);
+    appliedFlowRef.current = scanFlowRef.current;
     // Clear field errors for OCR-filled fields
     setFieldErrors((prev) => {
       const next = { ...prev };
@@ -382,7 +355,17 @@ export default function NewClientPage() {
     setActiveSection("basic");
   };
 
+  // The birthplace can land after the user applied the scan: fill it only
+  // if the field is still empty, never over something typed in the meantime.
+  const handleBirthplaceRead = (birthplace: string) => {
+    if (birthplaceEditedRef.current) return;
+    if (appliedFlowRef.current !== scanFlowRef.current) return;
+    setFormData((prev) => (prev.birthplace ? prev : { ...prev, birthplace }));
+  };
+
   const handleOcrDiscarded = () => {
+    birthplaceEditedRef.current = false;
+    scanFlowRef.current += 1;
     setPassportFile(null);
     setOcrApplied(false);
     setEntryMode("form");
@@ -463,7 +446,11 @@ export default function NewClientPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-4">
           <button
             type="button"
-            onClick={() => setEntryMode("scan")}
+            onClick={() => {
+              scanFlowRef.current += 1;
+              birthplaceEditedRef.current = false;
+              setEntryMode("scan");
+            }}
             className="group rounded-2xl border-2 border-dashed border-[var(--border)] bg-[var(--background-secondary)] p-8 text-center hover:border-[var(--accent)] hover:bg-[var(--accent)]/5 transition-all"
           >
             <Camera className="w-12 h-12 mx-auto mb-4 text-[var(--accent)] group-hover:scale-110 transition-transform" />
@@ -507,6 +494,7 @@ export default function NewClientPage() {
           <PassportScanSection
             onFieldsConfirmed={handleOcrFieldsConfirmed}
             onDiscarded={handleOcrDiscarded}
+            onBirthplaceRead={handleBirthplaceRead}
           />
         </div>
       )}
@@ -545,25 +533,17 @@ export default function NewClientPage() {
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Form-level error */}
-            {fieldErrors._form && (
-              <div className="rounded-lg border border-[color-mix(in_srgb,var(--state-danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_10%,transparent)] p-4 text-sm text-[var(--state-danger)]">
-                {fieldErrors._form}
-                {existingClient && (
-                  <p className="mt-2">
-                    <Link
-                      href={`/clients/${existingClient.id}`}
-                      className="font-semibold underline underline-offset-2"
-                    >
-                      Open existing client #{existingClient.id}
-                      {existingClient.name ? ` · ${existingClient.name}` : ""}
-                    </Link>
-                    {existingClient.assignedTo
-                      ? ` — assigned to ${existingClient.assignedTo}`
-                      : ""}
-                  </p>
-                )}
-              </div>
-            )}
+            {fieldErrors._form &&
+              (existingClient ? (
+                <DuplicatePhoneNotice
+                  message={fieldErrors._form}
+                  existing={existingClient}
+                />
+              ) : (
+                <div className="rounded-lg border border-[color-mix(in_srgb,var(--state-danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_10%,transparent)] p-4 text-sm text-[var(--state-danger)]">
+                  {fieldErrors._form}
+                </div>
+              ))}
 
             {/* Basic Info Section */}
             {activeSection === "basic" && (
@@ -813,6 +793,22 @@ export default function NewClientPage() {
                       />
                     </div>
                     <FieldError field="date_of_birth" />
+                  </div>
+
+                  {/* Birthplace */}
+                  <div>
+                    <label className={labelClass}>Birthplace</label>
+                    <div className="relative">
+                      <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--foreground-muted)]" />
+                      <input
+                        name="birthplace"
+                        value={formData.birthplace ?? ""}
+                        onChange={handleChange}
+                        type="text"
+                        className={inputClass}
+                        placeholder="City, country"
+                      />
+                    </div>
                   </div>
 
                   {/* Passport Number */}

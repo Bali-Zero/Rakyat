@@ -96,27 +96,35 @@ def response(
     return {"outcome": outcome, "reason": reason, "document_id": doc, "practice_id": practice}
 
 
-async def signed_pdf(request: Request, model: type[BaseModel], group_env: str) -> tuple[Any, bytes]:
-    group = os.getenv(group_env, "")
+async def signed_body(request: Request, audience: str = "", max_body: int = MAX_BODY) -> bytes:
+    """Stamp, body bound and HMAC of the issued-document door; the key is ISSUED_EVISA_GRANT_KEY."""
     secret = os.getenv("ISSUED_EVISA_GRANT_KEY", "")
-    if not re.fullmatch(r"[a-f0-9]{64}", group) or len(secret) < 32:
+    if len(secret) < 32:
         raise HTTPException(503, "Issued visa workflow disabled")
-    if group_env != "ISSUED_EVISA_GROUP_SHA256" and group == os.getenv("ISSUED_EVISA_GROUP_SHA256"):
-        raise HTTPException(503, "Overlapping issued-document sources")
     stamp = request.headers.get("X-Issued-Evisa-Time", "")
     if not re.fullmatch(r"[0-9]{10}", stamp) or abs(time.time() - int(stamp)) > 120:
         raise HTTPException(403, "Invalid grant")
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > MAX_BODY:
+        if len(body) + len(chunk) > max_body:
             raise HTTPException(413, "Grant too large")
         body.extend(chunk)
-    audience = "POST /api/crm/internal/stay-permits/reconcile\n" if group_env == "ISSUED_STAY_PERMIT_GROUP_SHA256" else ""
     expected = hmac.new(
         secret.encode(), (audience + stamp + "." + digest(body)).encode(), hashlib.sha256
     ).hexdigest()
     if not hmac.compare_digest(expected, request.headers.get("X-Issued-Evisa-Signature", "")):
         raise HTTPException(403, "Invalid grant")
+    return bytes(body)
+
+
+async def signed_pdf(request: Request, model: type[BaseModel], group_env: str) -> tuple[Any, bytes]:
+    group = os.getenv(group_env, "")
+    if not re.fullmatch(r"[a-f0-9]{64}", group) or len(os.getenv("ISSUED_EVISA_GRANT_KEY", "")) < 32:
+        raise HTTPException(503, "Issued visa workflow disabled")
+    if group_env != "ISSUED_EVISA_GROUP_SHA256" and group == os.getenv("ISSUED_EVISA_GROUP_SHA256"):
+        raise HTTPException(503, "Overlapping issued-document sources")
+    audience = "POST /api/crm/internal/stay-permits/reconcile\n" if group_env == "ISSUED_STAY_PERMIT_GROUP_SHA256" else ""
+    body = await signed_body(request, audience)
     try:
         instruction = model.model_validate_json(body)
         data = base64.b64decode(instruction.file_content, validate=True)

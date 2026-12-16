@@ -39,7 +39,7 @@ seoTitle: "Company Domicile Indonesia 2026 | Virtual Office Guide"
 seoDescription: "PT PMA company domicile in Indonesia 2026: virtual office vs physical office, costs from IDR 5M/year, zoning requirements, and compliance guide."
 aiOptimization:
   primaryQuestion: "How do I set up a company domicile address in Indonesia?"
-  answerSnippet: "PT PMA needs a registered address (domicile) for NIB registration. Options: virtual office (IDR 5-15M/year), serviced office (IDR 30-80M/year), or physical lease. Virtual offices are cheapest and accepted by most authorities for service businesses."
+  answerSnippet: "PT PMA needs a registered address (domicile) for NIB registration. Options: virtual office (IDR 5-15M/year), serviced office (IDR 30-80M/year), or physical lease. Virtual offices are the cheapest option, but for a PT PMA in Bali their acceptance is not settled: check the activity and the address with OSS and the DPMPTSP."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "OSS (Online Single Submission)"
@@ -50,7 +50,7 @@ aiOptimization:
       name: "SKDP (Surat Keterangan Domisili Perusahaan)"
 faq:
   - question: "Can a PT PMA use a virtual office as its registered address?"
-    answer: "Yes. Virtual offices are accepted for most service-based PT PMA companies. They provide a legal address, mail handling, and meeting rooms. Cost: IDR 5-15 million per year depending on location. Not suitable for manufacturing or retail businesses."
+    answer: "Many PT PMAs use one, but for a PT PMA in Bali acceptance is not settled: no regulation in force bans or allows a virtual-office address as the registered domicile, so check the exact activity and address with OSS and the DPMPTSP. A virtual office provides an address, mail handling, and meeting rooms. Cost: IDR 5-15 million per year depending on location. Not suitable for manufacturing or retail businesses."
   - question: "What is SKDP and do I still need it?"
     answer: "SKDP (Surat Keterangan Domisili Perusahaan) is a domicile certificate. Under OSS RBA, the domicile is now registered directly in the system. However, some banks and third parties still request it. Your office provider can usually issue one."
   - question: "Does my domicile location affect my tax obligations?"
@@ -147,14 +147,8 @@ Le bureau virtuel est le choix le plus courant pour les PT PMA :
 - Bureau physique ou espace permanent
 - Lieu de travail quotidien
 
-<InfoCard variant="tip" title="Le Bureau Virtuel est Légitime">
-Les bureaux virtuels sont 100% légaux et acceptés par :
-- Ministère de la Justice (Kemenkumham)
-- Bureau des impôts (DJP)
-- Système OSS
-- Banques (pour l'ouverture de compte)
-
-De nombreuses PT PMA fonctionnent de cette manière, en particulier les entreprises de services.
+<InfoCard variant="tip" title="Bureau virtuel : à vérifier avant de s'y fier">
+De nombreuses PT PMA utilisent un bureau virtuel comme adresse enregistrée. Pour une PT PMA à Bali, son acceptation n'est pas tranchée : vérifiez l'activité et l'adresse exactes auprès de l'OSS et du DPMPTSP avant de vous y fier.
 
 </InfoCard>
 
@@ -223,7 +217,7 @@ De nombreuses PT PMA fonctionnent de cette manière, en particulier les entrepri
       total,
       breakdown,
       currency: "IDR",
-      note: `Par an : IDR ${(yearlyBase/1000000).toFixed(0)}M (~$${Math.round(yearlyBase/16000)} USD)`
+      note: `Par an : ${formatIDRCompact(yearlyBase)} (~$${Math.round(yearlyBase/16000)} USD)`
     };
 
 }}
@@ -241,9 +235,9 @@ De nombreuses PT PMA fonctionnent de cette manière, en particulier les entrepri
     {
       id: "domicile",
       label: "Fournit une Lettre de Domiciliation",
-      description: "SKD ou Surat Keterangan Domisili",
-      required: true,
-      category: "essential"
+      description: "Non exigée par la loi, mais certaines banques et administrations la demandent",
+      required: false,
+      category: "services"
     },
     {
       id: "building",
@@ -276,7 +270,7 @@ De nombreuses PT PMA fonctionnent de cette manière, en particulier les entrepri
     {
       id: "renewal",
       label: "Processus de renouvellement clair",
-      description: "Connaître la procédure de renouvellement annuel",
+      description: "Connaître les conditions et le coût du renouvellement",
       required: true,
       category: "practical"
     }

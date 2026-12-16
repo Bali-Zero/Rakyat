@@ -672,7 +672,13 @@ _MD_LIST_BULLET_RE = re.compile(r"(?m)^\s{0,3}(?:[-*+]|\d+[.)])\s+")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
-def _plain_text_snippet(text: str, limit: int) -> str:
+# Words that must not dangle at the end of a cut title ("… Rules for").
+_TRAILING_FUNCTION_WORDS = frozenset(
+    {"and", "or", "for", "of", "to", "in", "on", "with", "the", "a", "an", "&", "vs"}
+)
+
+
+def _plain_text_snippet(text: str, limit: int, ellipsis: bool = True) -> str:
     """Render markdown as plain prose and truncate to a word boundary.
 
     Drops whole heading lines (``## Facts``), bold/italic markers,
@@ -681,6 +687,10 @@ def _plain_text_snippet(text: str, limit: int) -> str:
     most ``limit`` characters, cutting only at a space so no word is
     split, and an ellipsis (``…``) is appended only when truncation
     actually occurred.
+
+    With ``ellipsis=False`` (used for seoTitle) no ellipsis is appended;
+    instead trailing function words (``and``, ``of``, ``the``, ``&``, …)
+    are dropped repeatedly so the cut title still reads as a phrase.
     """
     plain = str(text)
     plain = _MD_HEADING_RE.sub("", plain)
@@ -696,7 +706,14 @@ def _plain_text_snippet(text: str, limit: int) -> str:
     truncated = plain[:limit]
     if " " in truncated:
         truncated = truncated.rsplit(" ", 1)[0]
-    return truncated.rstrip(" .,;:!?-") + "…"
+    truncated = truncated.rstrip(" .,;:!?-")
+    if ellipsis:
+        return truncated + "…"
+
+    words = truncated.split(" ")
+    while len(words) > 1 and words[-1].lower().rstrip(".,;:!?-") in _TRAILING_FUNCTION_WORDS:
+        words.pop()
+    return " ".join(words).rstrip(" .,;:!?-")
 
 
 def generate_mdx_content(article: EnrichedArticle, slug: str, cover_image_path: str | None) -> str:
@@ -860,7 +877,8 @@ def generate_mdx_content(article: EnrichedArticle, slug: str, cover_image_path: 
         _plain_text_snippet(article.seo_description or article.ai_summary, 155), 190
     )
     safe_seo_title = yaml_safe(
-        _plain_text_snippet(article.seo_title or article.headline, 70), 100
+        _plain_text_snippet(article.seo_title or article.headline, 70, ellipsis=False),
+        100,
     )
     safe_cover_alt = yaml_safe(article.cover_image_alt or article.headline, 160)
     safe_answer = yaml_safe(answer_snippet, 300)

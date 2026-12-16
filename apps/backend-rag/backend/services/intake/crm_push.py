@@ -10,11 +10,10 @@ Mirror service writes), which resolves/creates the client's Google Drive folder,
 uploads the file, INSERTs the canonical ``documents`` row on the Fly Postgres
 (the CRM kita reads) and dispatches OCR.
 
-PII note: the blob transits Pro→Fly→Google Drive. That is the CRM's sanctioned
-storage path — identical to a manual upload from the kita frontend — so this
-does not widen the PII surface beyond what every manual document upload
-already does (Law 2: the intake REVIEW data itself stays on the Pro; only the
-approved document travels, authenticated with the reviewer's own JWT).
+Before approval, KITAS routing compares a pair of per-request keyed proofs
+with Kita. The cleartext holder fields and the file stay on Pro at that stage.
+After approval, the existing authenticated upload sends the file to Fly and
+stores it in the client's Drive folder.
 
 Failure policy: :func:`push_committed_document` NEVER raises for delivery
 failures — it always returns a :class:`CrmPushResult`. The caller treats the
@@ -36,6 +35,7 @@ from uuid import UUID
 
 import httpx
 
+from backend.app.deps.crm_service_write import intake_attestation
 from backend.phone_lock import phone_core
 from backend.security.pii_log_identifier import redact_identifier_for_log
 
@@ -178,6 +178,63 @@ def crm_write_key_from_env() -> str | None:
     return None
 
 
+def _is_ik(key: str | None) -> bool:
+    return bool(key) and str(key).startswith("ik:")
+
+
+def _is_attestation_refusal(resp: httpx.Response) -> bool:
+    """True when a 403 body says the intake key lacked a valid attestation."""
+    if resp.status_code != 403:
+        return False
+    try:
+        body = resp.json()
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(body, dict) and body.get("detail") == "intake_key_requires_attestation"
+
+
+def _attestation_unavailable() -> CrmPushResult:
+    return CrmPushResult(
+        ok=False,
+        status="attestation_unavailable",
+        detail="an ik: intake key on the Bearer path needs the CRM write key to attest it",
+    )
+
+
+async def lookup_kitas_holder(name: str, passport: str, *, service_key: str | None = None) -> dict:
+    """Resolve in canonical Kita without a phone upsert. Fail closed on an old/unreachable server."""
+    # The review reader can enable identity checks without enabling service writes.
+    key = (
+        service_key
+        or os.environ.get("INTAKE_KITAS_LOOKUP_KEY", "").strip()
+        or crm_write_key_from_env()
+    )
+    if key:
+        from backend.services.intake.kitas_holder import holder_proofs
+
+        proof = holder_proofs(key, name, passport)
+        if not proof:
+            return {"state": "invalid"}
+        try:
+            resp = await _get_client().post(
+                f"{_push_base_url()}/api/crm/clients/resolve-kitas-holder",
+                headers={"X-CRM-Write-Key": key},
+                json=proof,
+                timeout=5,
+            )
+            resp.raise_for_status()
+            row = resp.json()
+            if isinstance(row, dict):
+                state = row.get("state")
+                if state == "exact" and type(row.get("id")) is int and row["id"] > 0:
+                    return {"state": "exact", "id": row["id"], "uuid": str(UUID(row["uuid"]))}
+                if state in ("not_found", "ambiguous", "name_conflict", "unverified", "invalid"):
+                    return {"state": state}
+        except (httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
+            pass
+    return {"state": "unavailable"}
+
+
 def _parse_drive_file_id(file_url: str | None) -> str | None:
     if not file_url:
         return None
@@ -309,6 +366,7 @@ async def push_committed_document(
     bearer_token: str | None,
     crm_write_key: str | None = None,
     client_id: int,
+    confirmed_kita_client_id: int | None = None,
     file_name: str,
     document_type: str,
     blob_path: str,
@@ -348,12 +406,17 @@ async def push_committed_document(
     401/403 → ``denied_rbac`` (no retry). Other 4xx → ``rejected``.
     NEVER raises for delivery failures — always returns a CrmPushResult.
     """
+    crm_write_key = (crm_write_key or "").strip() or None
     if not bearer_token and not crm_write_key:
         return CrmPushResult(
             ok=False,
             status="no_token",
             detail="no bearer token or CRM service-write key available",
         )
+
+    attestation_key = (crm_write_key or crm_write_key_from_env()) if bearer_token else None
+    if bearer_token and _is_ik(intake_idempotency_key) and not attestation_key:
+        return _attestation_unavailable()
 
     if practice_id is not None and practice_uuid is None:
         return CrmPushResult(
@@ -427,10 +490,12 @@ async def push_committed_document(
 
     def _build_request(cid: int) -> tuple[str, dict[str, str]]:
         if bearer_token:
-            return (
-                f"{base}/api/crm/clients/{cid}/documents/upload",
-                {"Authorization": f"Bearer {bearer_token}"},
-            )
+            bearer_headers = {"Authorization": f"Bearer {bearer_token}"}
+            if attestation_key and _is_ik(intake_idempotency_key):
+                bearer_headers["X-Intake-Attestation"] = intake_attestation(
+                    attestation_key, "client", cid, str(intake_idempotency_key)
+                )
+            return (f"{base}/api/crm/clients/{cid}/documents/upload", bearer_headers)
         return (
             f"{base}/api/crm/internal/clients/{cid}/documents/upload",
             {"X-CRM-Write-Key": crm_write_key or ""},
@@ -445,32 +510,37 @@ async def push_committed_document(
                 "address Fly by the LOCAL pk"
             ),
         )
-    resolution_key = crm_write_key or crm_write_key_from_env()
-    if not resolution_key:
-        return CrmPushResult(
-            ok=False,
-            status="identity_unresolved",
-            detail=(
-                "no CRM service key available to resolve the Fly identity — "
-                "refusing to address Fly by the LOCAL pk"
-            ),
+    if confirmed_kita_client_id is not None:
+        # Independently re-resolved by passport/name in crm_delivery. The upload
+        # endpoint still verifies expected_phone_core for this exact target.
+        fly_cid = confirmed_kita_client_id
+    else:
+        resolution_key = crm_write_key or crm_write_key_from_env()
+        if not resolution_key:
+            return CrmPushResult(
+                ok=False,
+                status="identity_unresolved",
+                detail=(
+                    "no CRM service key available to resolve the Fly identity — "
+                    "refusing to address Fly by the LOCAL pk"
+                ),
+            )
+        resolution_failure: list[CrmPushResult] = []
+        fly_cid = await _ensure_client_on_fly(
+            crm_write_key=resolution_key,
+            sender_phone=sender_phone,
+            full_name=client_full_name,
+            base_url=base,
+            failure=resolution_failure,
         )
-    resolution_failure: list[CrmPushResult] = []
-    fly_cid = await _ensure_client_on_fly(
-        crm_write_key=resolution_key,
-        sender_phone=sender_phone,
-        full_name=client_full_name,
-        base_url=base,
-        failure=resolution_failure,
-    )
-    if fly_cid is None:
-        if resolution_failure:
-            return resolution_failure[0]
-        return CrmPushResult(
-            ok=False,
-            status="identity_unresolved",
-            detail="phone-upsert could not resolve an UNAMBIGUOUS Fly client id",
-        )
+        if fly_cid is None:
+            if resolution_failure:
+                return resolution_failure[0]
+            return CrmPushResult(
+                ok=False,
+                status="identity_unresolved",
+                detail="phone-upsert could not resolve an UNAMBIGUOUS Fly client id",
+            )
     target_client_id = fly_cid
 
     _expected_core = phone_core(sender_phone)
@@ -604,12 +674,16 @@ async def push_committed_company_document(
     intake_idempotency_key: str | None = None,
 ) -> CrmPushResult:
     """Deliver a standalone company document via canonical company UUID on Fly."""
+    crm_write_key = (crm_write_key or "").strip() or None
     if not bearer_token and not crm_write_key:
         return CrmPushResult(
             ok=False,
             status="no_token",
             detail="no bearer token or CRM service-write key available",
         )
+    attestation_key = (crm_write_key or crm_write_key_from_env()) if bearer_token else None
+    if bearer_token and _is_ik(intake_idempotency_key) and not attestation_key:
+        return _attestation_unavailable()
     if not company_uuid:
         return CrmPushResult(
             ok=False,
@@ -662,6 +736,10 @@ async def push_committed_company_document(
     if using_bearer:
         url = f"{base}/api/crm/companies/{canonical_uuid}/documents/upload"
         headers = {"Authorization": f"Bearer {bearer_token}"}
+        if attestation_key and _is_ik(intake_idempotency_key):
+            headers["X-Intake-Attestation"] = intake_attestation(
+                attestation_key, "company", canonical_uuid, str(intake_idempotency_key)
+            )
     else:
         url = f"{base}/api/crm/internal/companies/{canonical_uuid}/documents/upload"
         headers = {"X-CRM-Write-Key": crm_write_key or ""}
@@ -689,6 +767,11 @@ async def push_committed_company_document(
 
             if resp.status_code in (401, 403):
                 if using_bearer and crm_write_key and not fallback_service_key_used:
+                    if _is_attestation_refusal(resp):
+                        logger.warning(
+                            "intake.crm_push.company_attestation_refused company=%s",
+                            company_id,
+                        )
                     fallback_service_key_used = True
                     using_bearer = False
                     url = f"{base}/api/crm/internal/companies/{canonical_uuid}/documents/upload"

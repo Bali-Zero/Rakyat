@@ -19,11 +19,13 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import contextlib
 import inspect
+import logging
 import os
 import textwrap
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -31,6 +33,7 @@ asyncpg = pytest.importorskip("asyncpg")
 
 from backend.services.garuda_ops.adapters_pg import (
     CREATED_BY_GARUDA,
+    UNPROVEN_MATCH_NOTE,
     MissingCustomerEmail,
     MissingCustomerIdentity,
     MissingCustomerName,
@@ -84,6 +87,23 @@ async def _reset_suite_rows(p: asyncpg.Pool) -> None:
             "garuda_order_journal, garuda_orders, garuda_voa_check_results "
             "CASCADE"
         )
+        # Magic-link sessions this suite seeds to prove mailbox control.
+        # Scoped to the suite's own address convention — other suites share
+        # this table and their rows are not ours to delete.
+        await conn.execute(
+            "DELETE FROM garuda_account_sessions WHERE email LIKE '%@example.invalid'"
+        )
+        # Client-visible milestone rows the writer may have left on any
+        # practice this suite wrote. 42P01-tolerant: the garuda CI schema
+        # does not carry the prod timeline_events table unless a test
+        # created it, and a missing table must not fail the reset.
+        try:
+            await conn.execute(
+                "DELETE FROM timeline_events WHERE practice_id IN "
+                "(SELECT id FROM practices WHERE source_idempotency_key IS NOT NULL)"
+            )
+        except asyncpg.UndefinedTableError:
+            pass
         # Two deletes, in this order, and the SECOND is not redundant.
         # The first clears rows this suite's adapter wrote (they all carry a
         # key). The second clears rows a test wrote with a NULL key — which
@@ -781,26 +801,102 @@ async def test_the_practice_is_reachable_by_a_non_admin_team_member(pool):
         ), "the assigned team member must be able to see their own practice"
 
 
-async def test_an_unassigned_order_inherits_the_clients_owner(pool):
-    """Same fallback the canonical writer uses, so GARUDA rows are not special."""
+@contextlib.asynccontextmanager
+async def _team(pool, members: list[tuple[str, str, bool]]):
+    """Put `members` (email, role, active) in team_members, and take them out again."""
+    async with pool.acquire() as conn:
+        for address, role, active in members:
+            await conn.execute("DELETE FROM team_members WHERE email = $1", address)
+            await conn.execute(
+                "INSERT INTO team_members "
+                "(id, full_name, email, pin_hash, role, department, active) "
+                "VALUES ($1, 'SPECIMEN MEMBER', $2, 'x', $3, 'setup', $4)",
+                f"tm-{uuid.uuid4().hex[:24]}",
+                address,
+                role,
+                active,
+            )
+    try:
+        yield
+    finally:
+        async with pool.acquire() as conn:
+            for address, _, _ in members:
+                await conn.execute("DELETE FROM team_members WHERE email = $1", address)
 
+
+async def _handoff_for_a_client_owned_by(
+    pool, *, stored_owner: str, members: list[tuple[str, str, bool]]
+) -> tuple[str | None, str | None]:
+    """Pay an order of a returning client; give back (practice owner, client owner).
+
+    `members` is the whole team the routing may pick from.
+    """
+    email = f"returning-{uuid.uuid4().hex[:8]}@example.invalid"
     async with pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO clients (full_name, email, assigned_to) "
-            "VALUES ('SPECIMEN TRAVELLER', 'owned@example.invalid', 'sahira@balizero.com')"
+            "VALUES ('SPECIMEN TRAVELLER', $1, $2)",
+            email,
+            stored_owner,
         )
-
-    practice_id = await PostgresCrmWriter(pool).create_client_and_practice(
-        _snapshot(customer_email="owned@example.invalid", assigned_to=None),
-        source_idempotency_key=f"evt_{uuid.uuid4().hex}",
-        practice_type_code=PRACTICE_TYPE,
-    )
-
+    async with _team(pool, members):
+        practice_id = await PostgresCrmWriter(pool).create_client_and_practice(
+            _snapshot(customer_email=email, assigned_to=None),
+            source_idempotency_key=f"evt_{uuid.uuid4().hex}",
+            practice_type_code=PRACTICE_TYPE,
+        )
     async with pool.acquire() as conn:
-        assert (
-            await conn.fetchval("SELECT assigned_to FROM practices WHERE id = $1", practice_id)
-            == "sahira@balizero.com"
+        row = await conn.fetchrow(
+            "SELECT p.assigned_to AS practice_owner, c.assigned_to AS client_owner "
+            "FROM practices p JOIN clients c ON c.id = p.client_id WHERE p.id = $1",
+            practice_id,
         )
+    return row["practice_owner"], row["client_owner"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "role"),
+    [
+        ("owner@example.invalid", "Executive Consultant"),
+        (" Owner@Example.invalid ", "Executive Consultant"),
+        ("owner@example.invalid", "Accounting"),
+    ],
+    ids=["plain", "stored-with-case-and-spaces", "active-but-not-in-the-routing-roles"],
+)
+async def test_an_unassigned_order_inherits_the_clients_active_owner(pool, stored, role):
+    """Same fallback the canonical writer uses, so GARUDA rows are not special.
+
+    Being active is the only condition: an active owner can open the case
+    whatever their role is, so the routing has no reason to take it from them.
+    """
+    practice_owner, client_owner = await _handoff_for_a_client_owned_by(
+        pool,
+        stored_owner=stored,
+        members=[
+            ("owner@example.invalid", role, True),
+            ("aaa-idle@example.invalid", "Executive Consultant", True),
+        ],
+    )
+    assert practice_owner == stored
+    assert client_owner == stored
+
+
+@pytest.mark.parametrize("has_row", [True, False], ids=["deactivated", "no-team-row"])
+async def test_an_owner_who_left_does_not_get_the_new_practice(pool, has_row):
+    """A paid case must land on someone who can still log in.
+
+    The practice goes through the routing a brand-new customer gets. The
+    client row keeps its stored owner: moving a whole client is not this
+    adapter's decision.
+    """
+    members = [("idle@example.invalid", "Executive Consultant", True)]
+    if has_row:
+        members.append(("left@example.invalid", "Executive Consultant", False))
+    practice_owner, client_owner = await _handoff_for_a_client_owned_by(
+        pool, stored_owner="left@example.invalid", members=members
+    )
+    assert practice_owner == "idle@example.invalid"
+    assert client_owner == "left@example.invalid"
 
 
 async def test_a_brand_new_customer_is_routed_to_a_team_member(pool):
@@ -864,8 +960,7 @@ async def test_a_brand_new_customer_is_routed_to_a_team_member(pool):
             assert assignee, "brand-new customer's practice must be routed, not orphaned"
             assert (
                 await conn.fetchval(
-                    "SELECT count(*) FROM team_members "
-                    "WHERE email = $1 AND active = true",
+                    "SELECT count(*) FROM team_members WHERE email = $1 AND active = true",
                     assignee,
                 )
                 == 1
@@ -921,6 +1016,402 @@ async def test_a_brand_new_customer_is_routed_to_a_team_member(pool):
     finally:
         async with pool.acquire() as conn:
             await conn.execute("DELETE FROM team_members WHERE email = $1", member)
+
+
+# --------------------------------------------------------------------------
+# the client-visible milestone: written only for a client THIS payment
+# can vouch for (created by it, or a mailbox proven by that check's
+# magic link). Everything else keeps the practice and skips the step.
+# --------------------------------------------------------------------------
+
+
+async def _ensure_timeline_events_table(conn) -> None:
+    """Same prod-shape CREATE the brand-new-customer test documents:
+    timeline_events is a prod table the garuda CI schema may not carry."""
+    await conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS timeline_events (
+            id SERIAL PRIMARY KEY,
+            client_id INTEGER NOT NULL,
+            practice_id INTEGER,
+            event_type VARCHAR(100) NOT NULL,
+            title VARCHAR(255) NOT NULL,
+            description TEXT,
+            event_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            client_visible BOOLEAN NOT NULL DEFAULT TRUE,
+            color VARCHAR(50) DEFAULT 'info',
+            created_by VARCHAR(255)
+        )
+        """
+    )
+
+
+async def _seed_account_session(conn, *, result_id: str, email: str, expired: bool = False) -> None:
+    """A garuda_account_sessions row exactly as magic_link_store.exchange
+    writes it: sha256-hex secret hash, address stored AS SUBMITTED (no case
+    normalization, per that module), 30-day TTL. `expired=True` ages the
+    whole row (minted 31 days ago, lapsed 1 day ago — the table's own
+    CHECK (expires_at > created_at) forbids expiry before creation): an
+    expired row must still prove mailbox control."""
+    created = datetime.now(UTC) - timedelta(days=31 if expired else 0)
+    await conn.execute(
+        """
+        INSERT INTO garuda_account_sessions
+            (session_secret_hash, result_id, email, created_at, expires_at)
+        VALUES ($1, $2, $3, $4, $5)
+        """,
+        uuid.uuid4().hex * 2,  # 64 hex chars, unique per row
+        result_id,
+        email,
+        created,
+        created + timedelta(days=30),
+    )
+
+
+async def _visible_milestone_count(conn, practice_id: int) -> int:
+    return await conn.fetchval(
+        "SELECT count(*) FROM timeline_events WHERE practice_id = $1 AND client_visible = true",
+        practice_id,
+    )
+
+
+async def _visibility(conn, practice_id: int):
+    row = await conn.fetchrow(
+        "SELECT client_visible, internal_notes FROM practices WHERE id = $1", practice_id
+    )
+    return row["client_visible"], row["internal_notes"]
+
+
+async def test_a_payment_that_creates_the_client_writes_the_milestone(pool):
+    """Case (a): the client did not exist before this payment, so no proof
+    is needed — the snapshot does not even carry a result_id_ref here."""
+
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+
+    practice_id = await writer.create_client_and_practice(
+        _snapshot(customer_email="first.time@example.invalid"),
+        source_idempotency_key=key,
+        practice_type_code=PRACTICE_TYPE,
+    )
+
+    async with pool.acquire() as conn:
+        assert await _visible_milestone_count(conn, practice_id) == 1
+        assert await _visibility(conn, practice_id) == (True, None)
+
+
+async def test_an_existing_client_without_a_session_gets_no_milestone(pool, caplog):
+    """The practice is attached exactly as today — same client, same owner
+    inheritance — but nothing client-visible is written for it, and the one
+    log line carries the practice id and no personal data."""
+
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        client_id = await conn.fetchval(
+            "INSERT INTO clients (full_name, email, assigned_to) "
+            "VALUES ('SPECIMEN TRAVELLER', 'owned.nostep@example.invalid', "
+            "'sahira@balizero.com') RETURNING id"
+        )
+    caplog.set_level(logging.INFO, logger="garuda.ops.adapters_pg")
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+
+    async with _team(pool, [("sahira@balizero.com", "Executive Consultant", True)]):
+        practice_id = await writer.create_client_and_practice(
+            _snapshot(
+                customer_email="owned.nostep@example.invalid",
+                assigned_to=None,
+                result_id_ref=f"chk_{uuid.uuid4().hex}",
+            ),
+            source_idempotency_key=key,
+            practice_type_code=PRACTICE_TYPE,
+        )
+
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT client_id, assigned_to FROM practices WHERE id = $1", practice_id
+        )
+        assert row["client_id"] == client_id, "the practice attaches to the SAME client"
+        assert row["assigned_to"] == "sahira@balizero.com", "owner inheritance is unchanged"
+        assert await _visible_milestone_count(conn, practice_id) == 0
+        visible, note = await _visibility(conn, practice_id)
+        assert visible is False, "matched by the typed e-mail only: born hidden"
+        assert note == UNPROVEN_MATCH_NOTE
+        assert "owned.nostep" not in note and "SPECIMEN" not in note
+
+    skips = [r.getMessage() for r in caplog.records if "milestone skipped" in r.getMessage()]
+    assert len(skips) == 1
+    assert str(practice_id) in skips[0]
+    assert "owned.nostep@example.invalid" not in skips[0]
+    assert "SPECIMEN" not in skips[0]
+
+
+@pytest.mark.parametrize(
+    ("session_email", "expired"),
+    [
+        ("returning.customer@example.invalid", False),
+        ("  Returning.Customer@Example.INVALID ", False),  # case + spaces variant
+        ("returning.customer@example.invalid", True),  # expired still proves
+    ],
+)
+async def test_an_existing_client_with_a_proven_session_gets_the_milestone(
+    pool, session_email, expired
+):
+    """Case (b): a garuda_account_sessions row of THIS order's check whose
+    address normalizes to the order's address proves the payer controlled
+    the mailbox — even typed in another case or with spaces, and even after
+    the session itself has expired."""
+
+    email = "returning.customer@example.invalid"
+    result_id = f"chk_{uuid.uuid4().hex}"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        client_id = await conn.fetchval(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1) RETURNING id",
+            email,
+        )
+        await _seed_account_session(conn, result_id=result_id, email=session_email, expired=expired)
+
+    writer = PostgresCrmWriter(pool)
+    practice_id = await writer.create_client_and_practice(
+        _snapshot(customer_email=email, result_id_ref=result_id),
+        source_idempotency_key=f"evt_{uuid.uuid4().hex}",
+        practice_type_code=PRACTICE_TYPE,
+    )
+
+    async with pool.acquire() as conn:
+        assert (
+            await conn.fetchval("SELECT client_id FROM practices WHERE id = $1", practice_id)
+            == client_id
+        )
+        assert await _visible_milestone_count(conn, practice_id) == 1
+        assert await _visibility(conn, practice_id) == (True, None)
+
+
+async def test_a_session_of_another_check_or_another_email_proves_nothing(pool):
+    """The proof must bind BOTH the check and the address: a session minted
+    for a different result_id, and one for the right check but a different
+    mailbox, each leave the timeline untouched."""
+
+    email = "other.sessions@example.invalid"
+    result_id = f"chk_{uuid.uuid4().hex}"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        await conn.execute(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
+            email,
+        )
+        # Same mailbox, but the session belongs to ANOTHER check.
+        await _seed_account_session(conn, result_id=f"chk_{uuid.uuid4().hex}", email=email)
+        # The RIGHT check, but a different mailbox.
+        await _seed_account_session(
+            conn, result_id=result_id, email="somebody.else@example.invalid"
+        )
+
+    writer = PostgresCrmWriter(pool)
+    practice_id = await writer.create_client_and_practice(
+        _snapshot(customer_email=email, result_id_ref=result_id),
+        source_idempotency_key=f"evt_{uuid.uuid4().hex}",
+        practice_type_code=PRACTICE_TYPE,
+    )
+
+    async with pool.acquire() as conn:
+        assert await _visible_milestone_count(conn, practice_id) == 0
+        assert await _visibility(conn, practice_id) == (False, UNPROVEN_MATCH_NOTE)
+
+
+async def test_a_failing_proof_lookup_keeps_the_practice_and_skips_the_step(
+    pool, monkeypatch, caplog
+):
+    """Fail CLOSED: the proof lookup raising (a missing or drifted
+    garuda_account_sessions table in production) must read as 'not proven' —
+    the practice is kept, the step is skipped, one warning is logged."""
+
+    email = "lookup.fails@example.invalid"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        await conn.execute(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
+            email,
+        )
+    caplog.set_level(logging.WARNING, logger="garuda.ops.adapters_pg")
+    fetchval = asyncpg.connection.Connection.fetchval
+
+    async def broken_proof_lookup(self, query, *args, **kwargs):
+        if "garuda_account_sessions" in query:
+            raise asyncpg.UndefinedColumnError('column "result_id" does not exist')
+        return await fetchval(self, query, *args, **kwargs)
+
+    monkeypatch.setattr(asyncpg.connection.Connection, "fetchval", broken_proof_lookup)
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+    practice_id = await writer.create_client_and_practice(
+        _snapshot(customer_email=email, result_id_ref=f"chk_{uuid.uuid4().hex}"),
+        source_idempotency_key=key,
+        practice_type_code=PRACTICE_TYPE,
+    )
+    monkeypatch.undo()
+
+    assert await writer.find_practice_by_source_idempotency_key(key) == practice_id
+    async with pool.acquire() as conn:
+        assert await _visible_milestone_count(conn, practice_id) == 0
+        assert await _visibility(conn, practice_id) == (False, UNPROVEN_MATCH_NOTE)
+    warnings = [r.getMessage() for r in caplog.records if "proof lookup" in r.getMessage()]
+    assert warnings == ["mailbox proof lookup failed (UndefinedColumnError); treated as not proven"]
+    assert all(email not in w and "SPECIMEN" not in w for w in warnings)
+
+
+async def test_a_missing_proof_table_keeps_the_paid_practice_hidden(pool, monkeypatch):
+    """A REAL 42P01 inside the order's own transaction (a statement on a table
+    that does not exist, so Postgres aborts the transaction): the savepoint
+    isolates it, the practice survives the COMMIT, hidden with its note. No
+    shared table is touched."""
+
+    email = "no.proof.table@example.invalid"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        await conn.execute(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
+            email,
+        )
+
+    async def lookup_on_a_missing_table(conn, snapshot):
+        return await conn.fetchval("SELECT 1 FROM garuda_account_sessions_does_not_exist")
+
+    monkeypatch.setattr(
+        PostgresCrmWriter,
+        "_magic_link_proves_mailbox",
+        staticmethod(lookup_on_a_missing_table),
+    )
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+    practice_id = await writer.create_client_and_practice(
+        _snapshot(customer_email=email, result_id_ref=f"chk_{uuid.uuid4().hex}"),
+        source_idempotency_key=key,
+        practice_type_code=PRACTICE_TYPE,
+    )
+    monkeypatch.undo()
+
+    assert await writer.find_practice_by_source_idempotency_key(key) == practice_id
+    async with pool.acquire() as conn:
+        assert await _visibility(conn, practice_id) == (False, UNPROVEN_MATCH_NOTE)
+        assert await _visible_milestone_count(conn, practice_id) == 0
+
+
+async def test_a_duplicate_delivery_leaves_visibility_and_note_as_they_were(pool):
+    """The delivery that loses the conflict changes nothing on the practice
+    already there, even when its own proof would now differ."""
+
+    email = "dup.delivery@example.invalid"
+    result_id = f"chk_{uuid.uuid4().hex}"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        await conn.execute(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
+            email,
+        )
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+    snapshot = _snapshot(customer_email=email, result_id_ref=result_id)
+    first = await writer.create_client_and_practice(
+        snapshot, source_idempotency_key=key, practice_type_code=PRACTICE_TYPE
+    )
+    async with pool.acquire() as conn:
+        await _seed_account_session(conn, result_id=result_id, email=email)
+    second = await writer.create_client_and_practice(
+        snapshot, source_idempotency_key=key, practice_type_code=PRACTICE_TYPE
+    )
+
+    assert second == first
+    async with pool.acquire() as conn:
+        assert await _visibility(conn, first) == (False, UNPROVEN_MATCH_NOTE)
+        assert await _visible_milestone_count(conn, first) == 0
+
+
+async def test_two_payments_for_one_new_email_write_exactly_one_milestone(pool):
+    """The race from the rule: two payments for a brand-new address arrive
+    together. The loser matches the winner's client (it did not CREATE it)
+    and holds no magic-link proof, so only the winner's practice gets a
+    client-visible step."""
+
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+    email = "simultaneous@example.invalid"
+    writer_a = PostgresCrmWriter(pool)
+    writer_b = PostgresCrmWriter(pool)
+
+    a, b = await asyncio.gather(
+        writer_a.create_client_and_practice(
+            _snapshot(customer_email=email),
+            source_idempotency_key=f"evt_{uuid.uuid4().hex}",
+            practice_type_code=PRACTICE_TYPE,
+        ),
+        writer_b.create_client_and_practice(
+            _snapshot(customer_email=email),
+            source_idempotency_key=f"evt_{uuid.uuid4().hex}",
+            practice_type_code=PRACTICE_TYPE,
+        ),
+    )
+
+    assert a != b, "two payments are two practices"
+    async with pool.acquire() as conn:
+        total = await conn.fetchval(
+            "SELECT count(*) FROM timeline_events "
+            "WHERE practice_id = ANY($1::int[]) AND client_visible = true",
+            [a, b],
+        )
+        assert total == 1, "only the payment that CREATED the client may write the step"
+        assert (
+            await conn.fetchval(
+                "SELECT count(*) FROM clients WHERE LOWER(BTRIM(email)) = $1", email
+            )
+            == 1
+        )
+
+
+async def test_a_replayed_payment_adds_no_second_milestone(pool):
+    """Replay of the same payment (same idempotency key) on a proven
+    existing client: same practice, and the timeline still holds exactly
+    one row."""
+
+    email = "replayed.proven@example.invalid"
+    result_id = f"chk_{uuid.uuid4().hex}"
+    async with pool.acquire() as conn:
+        await _ensure_timeline_events_table(conn)
+        await conn.execute(
+            "INSERT INTO clients (full_name, email) VALUES ('SPECIMEN TRAVELLER', $1)",
+            email,
+        )
+        await _seed_account_session(conn, result_id=result_id, email=email)
+
+    writer = PostgresCrmWriter(pool)
+    key = f"evt_{uuid.uuid4().hex}"
+    snap = _snapshot(customer_email=email, result_id_ref=result_id)
+    first = await writer.create_client_and_practice(
+        snap, source_idempotency_key=key, practice_type_code=PRACTICE_TYPE
+    )
+    again = await writer.create_client_and_practice(
+        snap, source_idempotency_key=key, practice_type_code=PRACTICE_TYPE
+    )
+
+    assert again == first
+    async with pool.acquire() as conn:
+        assert await _visible_milestone_count(conn, first) == 1
+
+
+async def test_the_snapshot_carries_the_orders_result_id_ref(pool):
+    """The proof lookup keys on the ORDER's own result_id_ref, so the
+    snapshot must carry it — the check row itself can be gone (soft
+    reference) while the order's column remains."""
+
+    practice_id, _ = await _seed_full_case(pool)
+    snap = await PostgresOrderSnapshotProvider(pool).get(practice_id)
+    assert snap is not None
+    async with pool.acquire() as conn:
+        expected = await conn.fetchval("SELECT result_id_ref FROM garuda_orders LIMIT 1")
+    assert snap.result_id_ref == expected
 
 
 async def test_the_provider_recomputes_submit_by_from_the_engine_calendar(pool):
@@ -1053,3 +1544,305 @@ def test_a_paid_practice_carries_an_amount_the_revenue_report_can_see() -> None:
     sql = _practices_insert_sql()
     assert "actual_price" in sql
     assert "paid_amount" in sql
+
+
+async def _my_upload_client(conn, monkeypatch, practice_id, slot):
+    """Drive My Process through the real route and document writer. Stub external effects only."""
+    import base64
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock, Mock
+
+    import httpx
+    from fastapi import FastAPI
+
+    from backend.app.routers import crm_enhanced_documents as storage
+    from backend.app.routers import crm_practices as route
+
+    class TransactionPool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield conn
+
+    files = {}
+    notices = AsyncMock()
+
+    async def upload(*, folder_id, file_content, file_name, mime_type):
+        if file_name == "interrupt.pdf":
+            raise OSError("Synthetic interruption")
+        file_id = f"test-file-{len(files)}"
+        files[file_id] = file_content
+        return {"id": file_id, "webViewLink": "https://storage.example.invalid/" + file_id}
+
+    drive = AsyncMock()
+    drive.ensure_client_folder.return_value = {"root_folder_id": "test-root"}
+    drive.resolve_canonical_folder.return_value = "test-folder"
+    drive.upload_file_to_folder.side_effect = upload
+    monkeypatch.setattr(storage, "ServiceAccountDriveService", lambda: drive)
+    monkeypatch.setattr(storage, "physical_root_layout", lambda *args, **kwargs: "individual")
+    monkeypatch.setattr(storage, "_schedule_upload_ocr", Mock())
+    monkeypatch.setattr(storage, "invalidate_cache", AsyncMock())
+    monkeypatch.setattr(route, "invalidate_cache", AsyncMock())
+    monkeypatch.setattr(route, "notify_consultant_of_client_upload", notices)
+    app = FastAPI()
+    app.include_router(route.router)
+    app.dependency_overrides[route.get_database_pool] = TransactionPool
+    identity = {"role": "client", "email": "other@example.invalid"}
+    app.dependency_overrides[route.get_current_user] = lambda: identity
+
+    async def submit(name, expected):
+        payload = b"%PDF-1.4\n% synthetic fixture " + name.encode() + b"\n%%EOF"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as api:
+            response = await api.post(
+                f"/api/crm/practices/{practice_id}/upload-client-document",
+                json={
+                    "required_doc_id": slot["id"],
+                    "file": base64.b64encode(payload).decode(),
+                    "file_name": name,
+                },
+            )
+        assert response.status_code == expected, response.text
+        if expected == 200:
+            doc_id = response.json()["document_id"]
+            row = await conn.fetchrow(
+                "SELECT file_id, uploaded_source FROM documents WHERE id=$1", doc_id
+            )
+            assert files[row["file_id"]] == payload
+            assert row["uploaded_source"] == "client"
+            return doc_id
+        return None
+
+    await submit("other.pdf", 403)
+    identity["email"] = "traveller@example.invalid"
+    await conn.execute("UPDATE practices SET client_visible=false WHERE id=$1", practice_id)
+    await submit("hidden.pdf", 404)
+    await conn.execute("UPDATE practices SET client_visible=true WHERE id=$1", practice_id)
+    await submit("interrupt.pdf", 500)
+    assert not files and not notices.await_count
+    assert await conn.fetchval(
+        "SELECT status FROM practice_required_documents WHERE id=$1", slot["id"]
+    ) == "pending"
+    return submit, notices
+
+
+@pytest.mark.parametrize(
+    "block,resume,target,action,label",
+    [
+        ("PR-03", "PR-09", "In_review", "upload_passport_page", "Passport identity page"),
+        ("PR-05", "PR-09", "In_review", "upload_colour_portrait", "Colour portrait"),
+        ("PR-05", "PR-09", "In_review", "upload_return_or_onward_ticket", "Return or onward ticket"),
+        ("PR-08", "PR-10", "Submitted", "upload_current_stay_permit", "Current stay permit"),
+    ],
+)
+async def test_kita_request_requires_proven_mailbox_and_current_verified_my_file(
+    pool, block, resume, target, action, label, monkeypatch
+):
+    import hashlib
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from backend.app.core.database import init_asyncpg_connection
+    from backend.app.routers.portal import REQUIRED_DOCUMENTS_SQL
+    from backend.services.garuda_orders import journal
+    from backend.services.garuda_portal.document_bridge import document_progress
+    from backend.services.garuda_portal.staff_transitions import apply_transition
+
+    practice, event = await _seed_full_case(pool)
+    crm = await PostgresCrmWriter(pool).create_client_and_practice(
+        _snapshot(),
+        source_idempotency_key=hashlib.sha256(event.encode()).hexdigest(),
+        practice_type_code=PRACTICE_TYPE,
+    )
+    async with pool.acquire() as conn:
+        await init_asyncpg_connection(conn)
+        rollback = conn.transaction()
+        await rollback.start()
+        try:
+            # These legacy production columns and slots are not created by the CI bootstrap.
+            await conn.execute("""
+                ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_notification_sent boolean DEFAULT true;
+                CREATE TEMP TABLE practice_required_documents (
+                    id serial PRIMARY KEY, practice_id integer, document_type varchar(50),
+                    document_label text, description text, is_required boolean, created_by text,
+                    uploaded_by_client boolean DEFAULT false, uploaded_at timestamptz,
+                    client_notes text, updated_at timestamptz, created_at timestamptz default now(), uploaded_file_id int,
+                    status text DEFAULT 'pending', UNIQUE(practice_id,document_type)
+                ) ON COMMIT DROP;
+            """)
+            await conn.execute(
+                "UPDATE practices SET assigned_to='review@example.invalid' WHERE id=$1", crm
+            )
+
+            await conn.execute(
+                "UPDATE garuda_practices SET assigned_to='review@example.invalid' WHERE practice_id=$1",
+                practice,
+            )
+
+            async def progress(email="review@example.invalid"):
+                row = await conn.fetchrow(
+                    "SELECT * FROM garuda_practices WHERE practice_id=$1", practice
+                )
+                return await document_progress(conn, row, {"email": email})
+
+            async def transition(tid, **fields):
+                async with conn.transaction():
+                    return await apply_transition(
+                        conn,
+                        practice_id=practice,
+                        transition_id=tid,
+                        fields=fields,
+                        actor={"email": "review@example.invalid", "is_admin": False},
+                        key_digest=uuid.uuid4().bytes * 2,
+                        payload_digest=uuid.uuid4().bytes * 2,
+                    )
+
+            if block in ("PR-05", "PR-08"):
+                await transition("PR-02")
+            if block == "PR-08":
+                await transition("PR-04", evidence_id="evidence_filing_0000000001")
+            data = {
+                "customer_reason_key": "garuda_voa.practice.missing_document",
+                "required_action_key": f"garuda_voa.action.{action}",
+                "private_staff_note": "Internal only",
+            }
+            with pytest.raises(HTTPException) as err:
+                await transition(block, **data)
+            assert err.value.status_code == 409
+            assert not await conn.fetchval("SELECT count(*) FROM practice_required_documents")
+            result = await conn.fetchval("SELECT result_id_ref FROM garuda_orders")
+            await _seed_account_session(conn, result_id=result, email="traveller@example.invalid")
+            await conn.execute("UPDATE practices SET client_visible=false WHERE id=$1", crm)
+            with pytest.raises(HTTPException):
+                await transition(block, **data)
+            await conn.execute(
+                "UPDATE practices SET client_visible=true, assigned_to='other@example.invalid' WHERE id=$1",
+                crm,
+            )
+            with pytest.raises(HTTPException) as denied:
+                await transition(block, **data)
+            assert denied.value.status_code == 403
+            await conn.execute(
+                "UPDATE practices SET assigned_to='review@example.invalid' WHERE id=$1", crm
+            )
+            with monkeypatch.context() as patch:
+                patch.setattr(journal, "enqueue_outbox", AsyncMock(side_effect=RuntimeError("queue")))
+                with pytest.raises(RuntimeError, match="queue"):
+                    await transition(block, **data)
+            assert not await conn.fetchval("SELECT count(*) FROM practice_required_documents")
+            assert not await conn.fetchval(
+                "SELECT count(*) FROM practice_document_requests WHERE practice_id=$1", crm
+            )
+            assert await conn.fetchval(
+                "SELECT status FROM practices WHERE id=$1", crm
+            ) == "on_process"
+            await transition(block, **data)
+            assert await conn.fetchval(
+                "SELECT count(*) FROM garuda_order_outbox WHERE job_type='practice_blocked_email'"
+            ) == 1
+            with pytest.raises(HTTPException):
+                await transition(block, **data)
+            client = await conn.fetchval("SELECT client_id FROM practices WHERE id=$1", crm)
+            portal_rows = await conn.fetch(REQUIRED_DOCUMENTS_SQL, client)
+            assert len(portal_rows) == 1 and portal_rows[0]["case_requested_at"]
+            assert portal_rows[0]["process_status"] == "waiting_documents"
+            assert "Internal only" not in str(dict(portal_rows[0]))
+            assert not await conn.fetch(REQUIRED_DOCUMENTS_SQL, -1)
+            await conn.execute("UPDATE practices SET client_visible=false WHERE id=$1", crm)
+            assert not await conn.fetch(REQUIRED_DOCUMENTS_SQL, client)
+            await conn.execute("UPDATE practices SET client_visible=true WHERE id=$1", crm)
+            slot = await conn.fetchrow(
+                "SELECT * FROM practice_required_documents WHERE practice_id=$1", crm
+            )
+            assert await progress() == {"status": "pending", "practice_id": crm}
+            assert await progress("another@example.invalid") == {"status": "pending"}
+            assert slot["status"] == "pending" and slot["document_label"] == label
+            assert "Internal only" not in slot["description"]
+            assert (
+                await conn.fetchval(
+                    "SELECT count(*) FROM practice_document_requests WHERE practice_id=$1", crm
+                )
+                == 1
+            )
+            active = await conn.fetchval(
+                "SELECT active_block_id FROM garuda_practices WHERE practice_id=$1", practice
+            )
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            upload, notices = await _my_upload_client(conn, monkeypatch, crm, slot)
+            first_doc = await upload("ticket.pdf", 200)
+            assert notices.await_count == 1
+            assert (await progress())["status"] == "uploaded"
+            assert (await conn.fetchrow(REQUIRED_DOCUMENTS_SQL, client))["status"] == "uploaded"
+            await conn.execute("UPDATE practice_required_documents SET status='rejected'")
+            assert (await progress())["status"] == "rejected"
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            doc = await upload("corrected.pdf", 200)
+            assert doc != first_doc and notices.await_count == 2
+            assert (await progress())["status"] == "uploaded"
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            await conn.execute("UPDATE practice_required_documents SET status='verified'")
+            await conn.execute("UPDATE documents SET deleted_at=now() WHERE id=$1", doc)
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=active)
+            await conn.execute("UPDATE documents SET deleted_at=NULL WHERE id=$1", doc)
+            assert (await progress())["status"] == "verified"
+            if action == "upload_passport_page":
+                await upload("late-retry.pdf", 409)
+                assert notices.await_count == 2
+                assert (await progress())["status"] == "verified"
+            if action == "upload_current_stay_permit":
+                await conn.execute("UPDATE practices SET practice_type_code='other' WHERE id=$1", crm)
+                assert await progress() == {"status": "unavailable"}
+                await conn.execute(
+                    "UPDATE practices SET practice_type_code=$2 WHERE id=$1", crm, PRACTICE_TYPE
+                )
+            await conn.execute(
+                "UPDATE practices SET assigned_to='another@example.invalid' WHERE id=$1", crm
+            )
+            assert await progress() == {"status": "verified"}
+            with pytest.raises(HTTPException) as reassigned:
+                await transition(resume, resolved_block_id=active)
+            assert reassigned.value.status_code == 403
+            await conn.execute(
+                "UPDATE practices SET assigned_to='  REVIEW@example.invalid  ' WHERE id=$1", crm
+            )
+            assert (await progress())["practice_id"] == crm
+            assert (await transition(resume, resolved_block_id=active))["state"] == target
+            assert await progress() is None
+            assert (await conn.fetchrow(REQUIRED_DOCUMENTS_SQL, client))[
+                "process_status"
+            ] == "on_process"
+            assert (
+                await conn.fetchval("SELECT status FROM practices WHERE id=$1", crm) == "on_process"
+            )
+            await transition("PR-08" if target == "Submitted" else "PR-05", **data)
+            assert (await progress())["status"] == "pending"
+            new_block = await conn.fetchval(
+                "SELECT active_block_id FROM garuda_practices WHERE practice_id=$1", practice
+            )
+            assert active != new_block
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=new_block)
+            # The correct client and practice still do not make an old file current.
+            await conn.execute(
+                "UPDATE practice_required_documents SET uploaded_file_id=$1, status='verified' "
+                "WHERE practice_id=$2 AND id<>$3",
+                doc, crm, slot["id"],
+            )
+            assert (await progress())["status"] == "unavailable"
+            with pytest.raises(HTTPException):
+                await transition(resume, resolved_block_id=new_block)
+        finally:
+            await rollback.rollback()
+
+async def test_document_authority_retains_the_verified_crm_role_without_promoting_garuda_access():
+    from backend.app.utils.crm_utils import is_crm_admin
+    from backend.services.garuda_portal.staff_auth import _staff_principal_from_role
+
+    actor = _staff_principal_from_role("crm-review@example.invalid", "admin")
+    assert actor and not actor["is_admin"]
+    assert is_crm_admin(actor)

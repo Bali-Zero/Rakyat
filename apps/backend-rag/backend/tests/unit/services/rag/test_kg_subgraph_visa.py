@@ -336,7 +336,7 @@ class TestSynthesizeVisaWorkflowNode:
         ):
             result = await synthesize_visa_workflow_node(state)
 
-        assert len(result["workflow"]["steps"]) == 3
+        assert len(result["workflow"]["steps"]) == 2
 
     async def test_voa_workflow(self):
         from backend.services.rag.confidence import ConfidenceBreakdown
@@ -353,6 +353,117 @@ class TestSynthesizeVisaWorkflowNode:
             result = await synthesize_visa_workflow_node(state)
 
         assert len(result["workflow"]["steps"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# The steps against the official pages (imigrasi.go.id, read 2026-12-16)
+# ---------------------------------------------------------------------------
+
+
+async def _workflow(visa_type, requires_rptka=False):
+    from backend.services.rag.kg_subgraph_visa import synthesize_visa_workflow_node
+
+    state = _make_state(
+        visa_type=visa_type, requires_rptka=requires_rptka, duration_months=12, kg_sources_used=1
+    )
+    return (await synthesize_visa_workflow_node(state))["workflow"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("visa_type", ["kitas", "kitap", "vitas", "visa_on_arrival"])
+@pytest.mark.parametrize("requires_rptka", [True, False])
+async def test_no_step_says_the_old_process(visa_type, requires_rptka):
+    workflow = await _workflow(visa_type, requires_rptka)
+    text = " | ".join([workflow["name"], *(s["action"] for s in workflow["steps"])]).lower()
+    # E23, E31A-J, E33E, E33F pages: the ITAS and the re-entry permit are issued automatically at entry.
+    for wrong in (
+        "imta",
+        "spkp",
+        "60 days",
+        "merp",
+        "convert vitas",
+        "with kitap",
+        "with kitas",
+        "_",
+    ):
+        assert wrong not in text, (wrong, text)
+    assert all(
+        s["details"] == {} for s in workflow["steps"]
+    )  # the prompt prints a detail next to the step
+    assert [s["step"] for s in workflow["steps"]] == list(range(1, len(workflow["steps"]) + 1))
+
+
+@pytest.mark.asyncio
+async def test_the_steps_of_a_kitas_say_who_each_one_is_for():
+    permit, visa, entry, issued, inside = [s["action"] for s in (await _workflow("kitas"))["steps"]]
+    # PP 34/2021 art. 6(1): every employer of a foreign worker needs the approved plan (RPTKA),
+    # director and commissioner included; art. 19(1) names the exemptions.
+    assert permit.startswith("Only for a KITAS to work, for example for an employer (E23)")
+    assert "Ministry of Manpower" in permit and "(RPTKA)" in permit
+    assert "commissioner or director (E25A, E25B)" in permit and "art. 19(1)" in permit
+    assert "exempts a director or commissioner whose shareholding" in permit
+    assert "crew (E26)" in permit and "religious worker (E27)" in permit
+    assert "study, second home, retirement and remote work visas do not ask for it" in permit
+    for other in ("family", "investor", "study", "second home", "retirement", "remote work"):
+        assert other in permit.split("visas do not ask for it")[0].split("The pages of")[1]
+    # E28A is asked by the investor, E23 by the sponsor: the page decides, where a page exists.
+    assert "evisa.imigrasi.go.id" in visa and "whether the sponsor applies or you do" in visa
+    assert "where the code has an official page" in visa
+    assert "within 90 days from the issue of the visa" in entry
+    assert "issued automatically" in issued and "re-entry permit" in issued
+    # KITAP page, "Alih Status ITK ke ITAS": some activities only, never directly from a visa on
+    # arrival; the way from a visa on arrival is the transition permit (Peralihan).
+    assert "visit permit can be changed to a KITAS" in inside and "for some activities" in inside
+    assert "Not directly from a visa on arrival or a visa-free entry" in inside
+    assert "Peralihan" in inside
+
+
+@pytest.mark.asyncio
+async def test_a_kitap_is_a_change_of_status_inside_indonesia():
+    steps = [s["action"] for s in (await _workflow("kitap"))["steps"]]
+    assert "change of status from KITAS to KITAP" in steps[-1] and "in Indonesia" in steps[-1]
+    assert not any("evisa" in s.lower() or "Enter Indonesia" in s for s in steps)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "How do I get a KITAS?",
+        "KITAS kerja untuk saya dan istri",
+        "KITAS to work for a PT PMA, my husband and children come with me",
+        "KITAS for a chef at the Marriott in Nusa Dua",
+        "KITAS for a yoga teacher hired by a studio in Ubud",
+        "KITAS kerja untuk direktur anak perusahaan",
+        "Our investment company wants to hire a foreign CFO, which KITAS?",
+        "KITAS for a general manager of a resort on a remote island",
+        "Vorrei lavorare a Bali come cuoco: KITAS per me e i miei figli?",
+        "KITAS for my wife",
+        "investor KITAS",
+        "KITAS for remote work",
+    ],
+)
+async def test_the_words_of_the_question_do_not_choose_the_steps(query):
+    from backend.services.rag.kg_subgraph_visa import (
+        identify_visa_type_node,
+        synthesize_visa_workflow_node,
+    )
+
+    state = await identify_visa_type_node(_make_state(query=query), MagicMock())
+    state["kg_sources_used"] = 1
+    steps = (await synthesize_visa_workflow_node(state))["workflow"]["steps"]
+    assert steps == (await _workflow("kitas"))["steps"]
+
+
+def test_the_fallback_documents_do_not_ask_what_no_page_asks():
+    from backend.services.rag.kg_subgraph_visa import _FALLBACK_REQUIREMENTS
+
+    text = str(
+        [v["documents"] for v in _FALLBACK_REQUIREMENTS.values()]
+        + [_FALLBACK_REQUIREMENTS["vitas"]["validity"]]
+    )
+    for wrong in ("18 months", "Health insurance", "IMTA", "60 days", "Proof of pension"):
+        assert wrong not in text, wrong
 
 
 # ---------------------------------------------------------------------------

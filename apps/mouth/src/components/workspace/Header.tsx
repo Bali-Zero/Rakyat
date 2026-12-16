@@ -6,6 +6,7 @@ import { Bell, Menu, X, MessageCircle, CheckCheck, Search } from "lucide-react";
 import { routeTitles } from "@/types/navigation";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
+import { ClientUploadAlerts } from "./ClientUploadAlerts";
 import { TeamPortalMessageAlerts } from "./TeamPortalMessageAlerts";
 import { useCrmNotifications } from "@/hooks/useCrmNotifications";
 
@@ -47,12 +48,24 @@ export function Header({
     notifications,
     unreadCount,
     isLoading: notifLoading,
+    isError: notifFailed,
+    clientAlertsFailed,
+    refetch,
     markAsRead,
     markAllAsRead,
   } = useCrmNotifications({
     autoRefresh: true,
     refreshInterval: 3 * 60 * 1000,
   });
+
+  // Unread rows first; inside each group, rows waiting on a person (portal
+  // uploads, WhatsApp handoffs) go above expiry alerts. The sort is stable.
+  // No cap: no other page lists everything the badge counts.
+  const listed = [...notifications].sort(
+    (a, b) =>
+      Number(a.read) - Number(b.read) ||
+      Number(a.type === "expiry") - Number(b.type === "expiry"),
+  );
 
   // Get page title from pathname
   const getPageTitle = () => {
@@ -154,9 +167,11 @@ export function Header({
 
         <div className="flex-1 md:hidden" />
 
-        {/* Date chip */}
+        {/* Date chip, from lg: below it the row needs its room for the pills
+            (on a 768 px window with the portal-messages pill showing, the date
+            used to wrap onto two lines). */}
         <span
-          className="hidden sm:block text-[11px]"
+          className="hidden lg:block text-[11px]"
           style={{ color: "var(--bz-text-2)" }}
         >
           {formatDate()}
@@ -179,6 +194,7 @@ export function Header({
           </button>
         )}
 
+        <ClientUploadAlerts />
         <TeamPortalMessageAlerts />
 
         {/* Notifications */}
@@ -236,6 +252,25 @@ export function Header({
 
                 {/* Notification list */}
                 <div className="flex-1 overflow-y-auto">
+                  {(notifFailed || clientAlertsFailed) && (
+                    <div
+                      role="alert"
+                      className="p-3 text-[11px] text-center text-[var(--state-warning)]"
+                    >
+                      {!notifFailed
+                        ? "Could not load client alerts."
+                        : listed.length === 0
+                          ? "Could not load notifications."
+                          : "Could not refresh. This list may be out of date."}{" "}
+                      <button
+                        type="button"
+                        onClick={() => refetch()}
+                        className="underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]"
+                      >
+                        Retry
+                      </button>
+                    </div>
+                  )}
                   {notifLoading ? (
                     <div className="p-4 space-y-3">
                       {[1, 2, 3].map((i) => (
@@ -246,16 +281,18 @@ export function Header({
                         />
                       ))}
                     </div>
-                  ) : notifications.length === 0 ? (
-                    <div
-                      className="p-6 text-[11px] text-center"
-                      style={{ color: "var(--bz-text-3)" }}
-                    >
-                      No notifications
-                    </div>
+                  ) : listed.length === 0 ? (
+                    notifFailed || clientAlertsFailed ? null : (
+                      <div
+                        className="p-6 text-[11px] text-center"
+                        style={{ color: "var(--bz-text-3)" }}
+                      >
+                        No notifications
+                      </div>
+                    )
                   ) : (
-                    <div className="p-1.5">
-                      {notifications.slice(0, 12).map((n) => (
+                    <div className="p-1.5" data-testid="notification-list">
+                      {listed.map((n) => (
                         <button
                           key={n.id}
                           onClick={() =>

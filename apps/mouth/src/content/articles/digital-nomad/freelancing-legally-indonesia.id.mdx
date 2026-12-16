@@ -41,7 +41,7 @@ seoTitle: "Cara Bekerja Freelance Secara Legal di Indonesia 2026: Visa, Izin & P
 seoDescription: "Bisakah warga asing freelance secara legal di Indonesia? Opsi visa, realitas izin kerja, kewajiban pajak NPWP, dan struktur hukum untuk pekerja remote dan freelancer di Bali 2026."
 aiOptimization:
   primaryQuestion: "Bisakah warga asing freelance secara legal di Indonesia?"
-  answerSnippet: "Ya, tetapi memerlukan struktur yang tepat. Opsi: mendirikan PT PMA (perusahaan milik asing), bekerja melalui perusahaan lokal sebagai kontraktor, atau menggunakan visa digital nomad (E33G). Daftarkan NPWP untuk kepatuhan pajak. Freelancer dengan pendapatan di bawah IDR 4,8M/tahun dapat menggunakan PP 55 (pajak 0,5%). Bekerja tanpa izin berisiko deportasi."
+  answerSnippet: "Ya, tetapi memerlukan struktur yang tepat. Opsi: mendirikan PT PMA (perusahaan milik asing), bekerja melalui perusahaan lokal sebagai kontraktor, atau menggunakan visa digital nomad (E33G). Daftarkan NPWP untuk kepatuhan pajak. Orang pribadi, PT perorangan, dan koperasi dengan omzet hingga IDR 4,8M/tahun dapat menggunakan PP 55 (pajak 0,5%); penghasilan dari jasa profesional bebas dikecualikan. Bekerja tanpa izin berisiko deportasi."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -53,7 +53,7 @@ faq:
   - question: "Apakah saya perlu perusahaan untuk freelance di Indonesia?"
     answer: "Untuk kepatuhan hukum penuh, ya. Warga asing tidak dapat bekerja sebagai individu tanpa izin kerja. Opsi termasuk membentuk PT PMA ($2.000-5.000 setup), menggunakan layanan employer of record, atau memperoleh visa digital nomad E33G untuk kerja remote dari klien asing."
   - question: "Pajak apa yang dibayar freelancer di Indonesia?"
-    answer: "Jika menggunakan PP 55/2022, bayar 0,5% dari pendapatan kotor (untuk pendapatan di bawah IDR 4,8M/tahun). Jika tidak, tarif progresif 5-35% berlaku. Angsuran pajak bulanan (PPh 25) diwajibkan. Pengajuan SPT 1770 tahunan jatuh tempo 31 Maret. Pendapatan dari luar negeri mungkin memenuhi syarat 0% berdasarkan PMK 18/2021."
+    answer: "Jika menggunakan PP 55/2022, bayar 0,5% dari pendapatan kotor (orang pribadi, PT perorangan, dan koperasi dengan omzet hingga IDR 4,8M/tahun; jasa profesional bebas dikecualikan; PP 55/2022 sebagaimana diubah PP 20/2026). Jika tidak, tarif progresif 5-35% berlaku. Angsuran pajak bulanan (PPh 25) diwajibkan. Pengajuan SPT tahunan jatuh tempo 31 Maret. Pekerjaan yang Anda lakukan di Indonesia dikenai pajak di sini meskipun klien asing membayar Anda di luar negeri."
   - question: "Bisakah saya freelance di Bali dengan visa turis?"
     answer: "Secara teknis tidak. Bekerja dengan visa turis (B1/B2) atau visa-on-arrival adalah ilegal dan dapat mengakibatkan deportasi. Banyak nomad yang melakukannya tetapi berisiko penalti. Opsi legal: Visa Digital Nomad E33G, Visa Sosial B211A (area abu-abu), atau KITAS melalui employer/perusahaan."
 contentStructure:
@@ -75,7 +75,7 @@ tags:
 canonicalUrl: "https://balizero.com/digital-nomad/freelancing-legally-indonesia"
 ogImage: "/static/insights/lifestyle/freelancing.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "6b288dad7b16d18c5d5205bae83d1906caefd0935e7ad2732d55b976e21dc630"
+source_sha256: "958735231b0f6d7023f9381b679d49a63d13b89ce28c83a438e1903db173e8e4"
 ---
 
 import {
@@ -221,7 +221,7 @@ Banyak digital nomad bekerja sebagai freelancer saat berada di Indonesia. Beriku
 **Risikonya:**
 
 - Masalah imigrasi (jarang terjadi)
-- Implikasi pajak jika tinggal 183+ hari
+- Implikasi pajak jika tinggal lebih dari 183 hari
 - Tidak ada perlindungan hukum untuk sengketa pekerjaan
 
 </InfoCard>
@@ -239,12 +239,12 @@ Pengajuan dan dokumen-dokumen yang menyertainya merupakan bagian dari layanan vi
 ### Domisili Pajak
 
 <Calculator
-  title="Tax Residency Calculator"
-  description="Check if you're an Indonesian tax resident"
+  title="Kalkulator Residensi Pajak"
+  description="Periksa apakah Anda subjek pajak dalam negeri Indonesia"
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia This Year",
+      label: "Hari di Indonesia dalam 12 Bulan Sejak Kedatangan",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -253,12 +253,12 @@ Pengajuan dan dokumen-dokumen yang menyertainya merupakan bagian dari layanan vi
     },
     {
       id: "intention",
-      label: "Plan to Stay Long-term?",
+      label: "Bertempat Tinggal atau Berniat Bertempat Tinggal di Sini?",
       type: "select",
       options: [
-        { value: "no", label: "No, temporary only" },
-        { value: "maybe", label: "Maybe, unsure" },
-        { value: "yes", label: "Yes, planning to stay" }
+        { value: "no", label: "Tidak, hanya sementara" },
+        { value: "maybe", label: "Belum yakin" },
+        { value: "yes", label: "Ya" }
       ],
       defaultValue: "maybe"
     }
@@ -267,32 +267,31 @@ Pengajuan dan dokumen-dokumen yang menyertainya merupakan bagian dari layanan vi
     const days = Number(values.days);
     const intention = values.intention;
 
-    let status = "Non-resident";
-    let risk = "Low";
+    let status = "Bukan subjek pajak dalam negeri";
+    let risk = "Rendah";
 
-    if (days >= 183) {
-      status = "Likely Tax Resident";
-      risk = "High";
-    } else if (days >= 120 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Medium";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Low-Medium";
+    if (days > 183 || intention === "yes") {
+      status = "Kemungkinan besar subjek pajak dalam negeri";
+      risk = "Tinggi";
+    } else if (intention === "maybe") {
+      status = "Mungkin subjek pajak dalam negeri";
+      risk = "Sedang";
     }
 
     return {
       total: days,
       breakdown: [
-        { label: "Days in Indonesia", amount: days },
-        { label: "Threshold for Tax Residency", amount: 183 }
+        { label: "Hari di Indonesia", amount: days },
+        { label: "Ambang uji kehadiran", amount: 183 }
       ],
       currency: "days",
-      note: `Status: ${status} | Risk Level: ${risk}`
+      note: `Status: ${status} | Tingkat risiko: ${risk}`
     };
 
 }}
 />
+
+Jumlah hari hanyalah satu dari tiga uji. Dengan hari yang lebih sedikit pun Anda adalah subjek pajak dalam negeri jika bertempat tinggal di Indonesia, atau jika dalam tahun pajak itu berada di sini dan berniat bertempat tinggal. KITAS yang berlaku lebih dari 183 hari dapat membuktikan niat tersebut (PER-23/PJ/2025, Pasal 4).
 
 ### Tarif Pajak untuk Penduduk
 
@@ -396,7 +395,7 @@ Bagi sebagian besar freelancer yang hanya bekerja dengan klien asing, PT PMA mer
 
 Bagi yang menginginkan kepatuhan hukum penuh:
 
-1. **Mendirikan PT PMA** (~3-6 bulan)
+1. **Mendirikan PT PMA** (4-8 minggu, estimasi Bali Zero, di luar rekening bank dan KITAS)
 2. **Memperoleh KITAS Direktur** (melalui perusahaan Anda)
 3. **Mendaftar pajak** (NPWP, PKP bila diperlukan)
 4. **Menerbitkan invoice dengan benar** (faktur pajak Indonesia)
@@ -483,7 +482,7 @@ Namun, biaya tahunannya adalah $2-5K+.
 Pertimbangkan berkonsultasi dengan profesional jika:
 
 - Klien Indonesia ingin mempekerjakan Anda
-- Anda tinggal 183+ hari
+- Anda tinggal lebih dari 183 hari
 - Anda menginginkan kepatuhan hukum penuh
 - Anda memperoleh penghasilan yang signifikan
 - Anda sedang membangun bisnis

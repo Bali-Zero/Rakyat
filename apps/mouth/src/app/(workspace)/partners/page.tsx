@@ -140,6 +140,8 @@ export default function PartnersPage() {
     status: searchParams?.get("status") || "",
     assigned_to: searchParams?.get("assigned_to") || "",
     search: searchParams?.get("search") || "",
+    // An orphaned partner has no assignee: the server matches both to nothing.
+    ...(searchParams?.get("orphaned") === "true" && { assigned_to: "" }),
     orphaned: searchParams?.get("orphaned") === "true",
     page: 1,
     page_size: 50,
@@ -147,7 +149,11 @@ export default function PartnersPage() {
 
   const [searchInput, setSearchInput] = useState(filters.search || "");
 
+  // Only the answer to the latest request may reach the screen.
+  const latestRequest = useRef(0);
+
   const loadPartners = useCallback(async (currentFilters: PartnerFilters) => {
+    const request = ++latestRequest.current;
     setIsLoading(true);
     setError(null);
     try {
@@ -159,9 +165,11 @@ export default function PartnersPage() {
         orphaned: currentFilters.orphaned || undefined,
       };
       const data = await partnersApi.listPartners(cleanFilters);
+      if (request !== latestRequest.current) return;
       setPartners(data.partners);
       setTotal(data.total);
     } catch (err) {
+      if (request !== latestRequest.current) return;
       logger.error(
         "Failed to load partners",
         { component: "PartnersPage" },
@@ -170,7 +178,7 @@ export default function PartnersPage() {
       setError("Failed to load partners. Please try again.");
       toastErrorRef.current("Failed to load partners");
     } finally {
-      setIsLoading(false);
+      if (request === latestRequest.current) setIsLoading(false);
     }
   }, []);
 
@@ -194,6 +202,13 @@ export default function PartnersPage() {
         ...prev,
         assigned_to: (value as string) || undefined,
         orphaned: false,
+        page: 1,
+      }));
+    } else if (key === "orphaned" && value) {
+      setFilters((prev) => ({
+        ...prev,
+        assigned_to: undefined,
+        orphaned: true,
         page: 1,
       }));
     } else {
@@ -232,9 +247,11 @@ export default function PartnersPage() {
             <h1 className="text-2xl font-bold text-[var(--bz-text-1)]">
               Partners
             </h1>
-            <p className="text-sm text-[var(--bz-text-2)]">
-              {total} partner{total !== 1 ? "s" : ""} total
-            </p>
+            {!error && (
+              <p className="text-sm text-[var(--bz-text-2)]">
+                {total} partner{total !== 1 ? "s" : ""} total
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -284,7 +301,9 @@ export default function PartnersPage() {
 
           {/* Assigned to filter */}
           <select
-            value={filters.assigned_to || ""}
+            value={
+              filters.orphaned ? "__orphaned__" : filters.assigned_to || ""
+            }
             onChange={(e) => handleFilterChange("assigned_to", e.target.value)}
             className="px-3 py-2 border rounded-lg text-sm focus:outline-none focus:border-[var(--bz-accent)]"
             style={INPUT_STYLE}

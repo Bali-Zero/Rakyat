@@ -67,6 +67,13 @@ logger = logging.getLogger("garuda.ops.adapters_pg")
 #: the CRM keep working.
 CREATED_BY_GARUDA = "garuda@balizero.com"
 
+# Staff-only note (`practices.internal_notes`) on a practice attached to an
+# existing client by the typed e-mail alone. No personal data in it.
+UNPROVEN_MATCH_NOTE = (
+    "Linked by the typed e-mail only, to be confirmed. Hidden from the client "
+    "portal until the team confirms it."
+)
+
 
 class MissingCustomerIdentity(ValueError):
     """The snapshot lacks a field the CRM needs to identify the customer.
@@ -167,6 +174,7 @@ class PostgresOrderSnapshotProvider:
                        o.applicant_full_name,
                        o.case_type,
                        o.price_idr,
+                       o.result_id_ref,
                        r.result_id,
                        r.purpose,
                        r.nationality,
@@ -206,6 +214,7 @@ class PostgresOrderSnapshotProvider:
             nationality=row["nationality"],
             entry_date=row["entry_date"],
             price_idr=row["price_idr"],
+            result_id_ref=row["result_id_ref"],
             # `garuda_voa_check_results` (migration 286) does NOT carry
             # submit_by_date — only the legacy `garuda_voa_checks` table does.
             # It is recomputed here from the ENGINE's own function
@@ -298,7 +307,7 @@ class PostgresCrmWriter:
             # The type lookup runs BEFORE the client is created, deliberately:
             # an unknown code then leaves nothing behind at all, not even an
             # orphan client whose only practice was refused.
-            client_id = await self._ensure_client(conn, snapshot)
+            client_id, client_created = await self._ensure_client(conn, snapshot)
 
             # THE COLUMN SET IS NOT A CHOICE — it is read from the canonical
             # writer, `app/routers/crm_practices.py::create_practice`, which is
@@ -349,13 +358,27 @@ class PostgresCrmWriter:
             # would overwrite the winner's clients.assigned_to even
             # though its practice INSERT loses the conflict. Locking
             # the client row serializes the read-pick-write per client.
+            # A stored owner counts only while they are an active team
+            # member: nothing reassigns a client when a member leaves, and
+            # a practice owned by someone who no longer logs in is visible
+            # to admins only. The client's own owner is left as it is.
             assigned_to = snapshot.assigned_to or await conn.fetchval(
-                "SELECT assigned_to FROM clients WHERE id = $1 FOR UPDATE",
+                """
+                SELECT CASE WHEN EXISTS (
+                           SELECT 1
+                             FROM team_members tm
+                            WHERE tm.active = true
+                              AND LOWER(BTRIM(tm.email)) = LOWER(BTRIM(c.assigned_to))
+                       ) THEN c.assigned_to END
+                  FROM clients c
+                 WHERE c.id = $1
+                   FOR UPDATE OF c
+                """,
                 client_id,
             )
             if not assigned_to:
-                # Brand-new customer: the two fallbacks above both yield
-                # NULL, and a practice with assigned_to NULL +
+                # Brand-new customer, or an owner who left: the fallbacks
+                # above yield NULL, and a practice with assigned_to NULL +
                 # created_by='garuda@balizero.com' is visible to CRM admins
                 # only — the team member who must work the order cannot
                 # see it (PENDING-ARMS 2026-08-26, PR #5020 conditions).
@@ -365,9 +388,20 @@ class PostgresCrmWriter:
                 # wins (see the win branch): a duplicate delivery that
                 # loses the conflict must not move the client to a
                 # different member than the one its practice carries.
-                assigned_to = await self._pick_assignee(
-                    conn, practice_type_code=practice_type_code
-                )
+                assigned_to = await self._pick_assignee(conn, practice_type_code=practice_type_code)
+
+            # WHO MAY SEE THE PRACTICE, decided 2026-12-16: the portal lists every
+            # practice of a client whose `client_visible` is true or NULL, and a
+            # status change writes client-visible steps and messages on a visible
+            # practice. So a practice attached to an EXISTING client by the typed
+            # e-mail alone (no proof of the mailbox for this order's own check)
+            # is born hidden and carries a staff-only note, until the team makes
+            # it visible. A client created by this payment, or proven by the
+            # magic link, is unchanged. The proof is computed once, here, and
+            # feeds both this flag and the milestone below.
+            mailbox_proven = client_created or await self._proof_or_false(conn, snapshot)
+            client_visible = mailbox_proven
+            internal_notes = None if mailbox_proven else UNPROVEN_MATCH_NOTE
 
             practice_id = await conn.fetchval(
                 """
@@ -375,9 +409,10 @@ class PostgresCrmWriter:
                     (client_id, practice_type_id, practice_type_code, title,
                      quoted_price, actual_price, paid_amount, currency,
                      status, payment_status, assigned_to, created_by,
-                     inquiry_date, source_idempotency_key)
+                     inquiry_date, source_idempotency_key,
+                     client_visible, internal_notes)
                 VALUES ($1, $2, $3, $4, $5, $5, $5, 'IDR',
-                        'on_process', 'paid', $6, $7, now(), $8)
+                        'on_process', 'paid', $6, $7, now(), $8, $9, $10)
                 ON CONFLICT (source_idempotency_key)
                     WHERE source_idempotency_key IS NOT NULL
                     DO NOTHING
@@ -391,6 +426,8 @@ class PostgresCrmWriter:
                 assigned_to,
                 CREATED_BY_GARUDA,
                 source_idempotency_key,
+                client_visible,
+                internal_notes,
             )
             if practice_id is not None:
                 if assigned_to:
@@ -399,8 +436,7 @@ class PostgresCrmWriter:
                     # order inherits it, conditional on still being
                     # unassigned under the FOR UPDATE lock held above.
                     await conn.execute(
-                        "UPDATE clients SET assigned_to = $1 "
-                        "WHERE id = $2 AND assigned_to IS NULL",
+                        "UPDATE clients SET assigned_to = $1 WHERE id = $2 AND assigned_to IS NULL",
                         assigned_to,
                         client_id,
                     )
@@ -411,40 +447,65 @@ class PostgresCrmWriter:
                 # the canonical writer: a missing table (42P01) during
                 # rollout is ignored, anything else is logged.
                 #
+                # WHO THE STEP IS FOR, decided 2026-12-15: the milestone
+                # lands on the CLIENT's portal timeline, so writing it
+                # asserts the payer IS that client. That assertion holds
+                # only when (a) THIS payment created the client row — the
+                # mailbox was typed for the first time and nothing pre-
+                # existing was touched — or (b) the typed address was
+                # proven against a magic link minted for THIS order's own
+                # eligibility check (`_magic_link_proves_mailbox`). A
+                # payment that merely MATCHED an existing client's address
+                # proves nothing: anyone can type an address into an order
+                # form, and the step would land in a stranger's timeline.
+                # In that case the practice is still attached exactly as
+                # today (client, owner, idempotency) and only the cosmetic
+                # step is withheld — one log line naming the practice id
+                # and no personal data.
+                #
                 # Nested transaction = SAVEPOINT, like the canonical
                 # writer: without it a missing timeline_events table
                 # aborts the OUTER transaction in Postgres, the
                 # practice insert rolls back at COMMIT, and this
                 # method would return an id that does not exist.
-                # Only the INSERT's own failure is tolerated, and only
-                # once the savepoint is rolled back: a failure to open,
-                # release or roll back the savepoint propagates, or the
-                # outer COMMIT would end as a ROLLBACK after this method
-                # returned the id. CancelledError is not an Exception and
-                # propagates too, undoing the whole handoff.
+                # The proof for (b) was computed once before the INSERT
+                # (`_proof_or_false`, its own savepoint, fail closed), the
+                # same value that decides the practice's visibility. Only
+                # failures inside the try are tolerated, and only once
+                # the savepoint is rolled back:
+                # a failure to open, release or roll back the savepoint
+                # propagates, or the outer COMMIT would end as a
+                # ROLLBACK after this method returned the id.
+                # CancelledError is not an Exception and propagates too,
+                # undoing the whole handoff.
                 milestone = conn.transaction()
                 await milestone.start()
+                milestone_skipped = False
                 try:
-                    await conn.execute(
-                        """
-                        INSERT INTO timeline_events (
-                            client_id, practice_id, event_type, title, description,
-                            event_date, client_visible, color, created_by
+                    if mailbox_proven:
+                        await conn.execute(
+                            """
+                            INSERT INTO timeline_events (
+                                client_id, practice_id, event_type, title, description,
+                                event_date, client_visible, color, created_by
+                            )
+                            VALUES ($1, $2, 'milestone', $3, $4, NOW(), true, 'info', $5)
+                            """,
+                            client_id,
+                            int(practice_id),
+                            "New case started",
+                            f"{practice_type_code} started",
+                            CREATED_BY_GARUDA,
                         )
-                        VALUES ($1, $2, 'milestone', $3, $4, NOW(), true, 'info', $5)
-                        """,
-                        client_id,
-                        int(practice_id),
-                        "New case started",
-                        f"{practice_type_code} started",
-                        CREATED_BY_GARUDA,
-                    )
+                    else:
+                        milestone_skipped = True
                 except Exception as exc:
                     await milestone.rollback()
                     # The milestone is cosmetic and the paid practice is not.
                     if getattr(exc, "sqlstate", None) == "42P01":
                         logger.warning(
-                            "timeline_events table missing; milestone skipped for practice %s",
+                            "milestone or session-proof table missing; "
+                            "milestone skipped for practice %s",
                             int(practice_id),
                         )
                     else:
@@ -454,6 +515,14 @@ class PostgresCrmWriter:
                         )
                 else:
                     await milestone.commit()
+                    if milestone_skipped:
+                        # Practice id only — never the address or the name.
+                        logger.info(
+                            "client-visible milestone skipped for practice %s: "
+                            "client not created by this payment and no magic-link "
+                            "session proves the mailbox for this check",
+                            int(practice_id),
+                        )
                 return int(practice_id)
 
             # Lost the race — the database, not this code, decided who won.
@@ -546,7 +615,9 @@ class PostgresCrmWriter:
 
         return f"GARUDA VOA {snapshot.case_type} ({snapshot.nationality})"
 
-    async def _ensure_client(self, conn: asyncpg.Connection, snapshot: OrderSnapshot) -> int:
+    async def _ensure_client(
+        self, conn: asyncpg.Connection, snapshot: OrderSnapshot
+    ) -> tuple[int, bool]:
         """Find-or-create the client, with the DATABASE deciding the winner.
 
         Same shape as the practice insert and for the same reason: two payments
@@ -554,6 +625,12 @@ class PostgresCrmWriter:
         conflict target is migration 166's partial unique index over
         `LOWER(BTRIM(email))`, which is why the inserted value is normalized
         here rather than compared case-insensitively at read time.
+
+        Returns `(client_id, created)` where `created` is True ONLY when this
+        payment's own INSERT won — the information the caller needs to decide
+        whether writing a client-visible timeline step is justified (a payment
+        that merely MATCHED an existing client has proven nothing about who
+        typed the address).
         """
 
         email = _normalized_email(snapshot.customer_email)
@@ -575,7 +652,7 @@ class PostgresCrmWriter:
             email,
         )
         if client_id is not None:
-            return int(client_id)
+            return int(client_id), True
 
         client_id = await conn.fetchval(
             "SELECT id FROM clients WHERE LOWER(BTRIM(email)) = $1", email
@@ -585,11 +662,76 @@ class PostgresCrmWriter:
                 "client insert was skipped by ON CONFLICT but no client with "
                 "that email is visible; this adapter requires READ COMMITTED"
             )
-        return int(client_id)
+        return int(client_id), False
+
+    @classmethod
+    async def _proof_or_false(cls, conn: asyncpg.Connection, snapshot: OrderSnapshot) -> bool:
+        """The mailbox proof, run in its own savepoint and failing CLOSED.
+
+        Any error of the lookup (the proof table missing, 42P01, included)
+        rolls back to the savepoint, so the outer transaction that keeps the
+        paid practice is never aborted, and counts as not proven. A failure to
+        open, release or roll back the savepoint propagates, as does
+        CancelledError (not an Exception).
+        """
+
+        proof = conn.transaction()
+        await proof.start()
+        try:
+            proven = await cls._magic_link_proves_mailbox(conn, snapshot)
+        except Exception as exc:
+            await proof.rollback()
+            logger.warning(
+                "mailbox proof lookup failed (%s); treated as not proven",
+                type(exc).__name__,
+            )
+            return False
+        await proof.commit()
+        return proven
+
+    @staticmethod
+    async def _magic_link_proves_mailbox(conn: asyncpg.Connection, snapshot: OrderSnapshot) -> bool:
+        """Did the payer prove they control the typed mailbox, for THIS check?
+
+        A `garuda_account_sessions` row exists ONLY because someone consumed
+        the single-use magic link that was emailed to that address for that
+        eligibility check (`magic_link_store.py::exchange` mints it in the
+        same statement that atomically burns the token) — so the row proves
+        mailbox control at mint time. An EXPIRED session still proves it, so
+        `expires_at` is deliberately not filtered. The e-mail comparison
+        normalizes both sides: the session stores the address exactly as
+        submitted (`magic_link_store.py` documents no case normalization),
+        while the CRM keys clients on `LOWER(BTRIM(email))`.
+
+        Fail CLOSED on missing inputs (a snapshot without `result_id_ref`
+        proves nothing), and let the LOOKUP's own failure propagate to the
+        caller's savepoint (`_proof_or_false`), which counts it as not proven:
+        "cannot check" must never read as "proven".
+        """
+
+        email = _normalized_email(snapshot.customer_email)
+        result_id = snapshot.result_id_ref
+        if not email or not result_id:
+            return False
+        return bool(
+            await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                      FROM garuda_account_sessions
+                     WHERE result_id = $1
+                       AND LOWER(BTRIM(email)) = $2
+                )
+                """,
+                result_id,
+                email,
+            )
+        )
 
 
 __all__ = [
     "CREATED_BY_GARUDA",
+    "UNPROVEN_MATCH_NOTE",
     "IdempotencyRaceLost",
     "MissingCustomerEmail",
     "MissingCustomerIdentity",

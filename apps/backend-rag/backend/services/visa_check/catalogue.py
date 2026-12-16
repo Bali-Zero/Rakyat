@@ -35,10 +35,10 @@ class VisaType(str, Enum):
     C7A = "C7A"  # Music performance
     C7B = "C7B"  # Music crew
     C18 = "C18"  # Work trial
-    C22A = "C22A"  # Internship 60d
+    C22A = "C22A"  # Academic internship: 180d first stay, one 180d extension, 12 months total
     # ── Multiple Entry (D-series) ────────────────────────────
     D2 = "D2"  # Multiple-entry business
-    D12 = "D12"  # Pre-investment multiple-entry (180d per stay, non-extendable)
+    D12 = "D12"  # Pre-investment multiple-entry (180d per stay; one 180d extension if approved)
     # ── KITAS (E-series) ─────────────────────────────────────
     E23 = "E23"  # Working KITAS
     E23_FREELANCE = "E23-FREELANCE"  # Impresariat KITAS (E23, 180 days, temporary RPTKA)
@@ -67,6 +67,10 @@ class VisaMeta:
     # True when min_budget_idr is an internal budget-band boundary used for ranking only, not a
     # requirement; the user-facing reason then prints nothing about budget for this visa.
     budget_gate_is_ranking_only: bool = False
+    # True when a budget band below min_budget_idr must NEVER remove the visa from the results:
+    # it only loses the budget-fit bonus, so it ranks below budget-fitting options (owner decision
+    # on E33G: the real condition is the applicant's income, not a budget).
+    budget_never_excludes: bool = False
     # True when sources state the stay and the per-extension length but no maximum total, so the
     # reason text must not print a computed "Covers N days total".
     coverage_total_unstated: bool = False
@@ -99,6 +103,15 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
     SEED_NB2 = "seed+NB2"
     C_RULES = "MEMORY.md reference_visa_c_duration_rules.md"
     NB2 = "NB-2 NotebookLM immigration notebook"
+    E33F_SOURCE = (
+        "imigrasi.go.id E33F page (1 year; online extension) + Permenkumham 22/2023 Pasal 113(1) "
+        "(extensions not above the first grant, ITAS total not above 6 years)"
+    )
+    C22A_OFFICIAL = (
+        "imigrasi.go.id/wna/daftar-visa-indonesia/C22A, retrieved 2026-10-17 "
+        "(law/C/C22A.json, VERIFIED_FROM_SOURCE); activity basis Permenkumham 22/2023 Pasal 13 ayat (1) "
+        "huruf z (law/C/C22.json, which marks the code-to-activity link TO_VERIFY); the sheet names no article for the stay and extension lengths"
+    )
 
     return {
         # ── B-series (Visa on Arrival) ───────────────────────
@@ -209,13 +222,22 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             name_en="Visit Visa Internship Akademik",
             name_id="Visa Kunjungan Pemagangan Akademik",
             category="Visit Visa",
-            purposes=frozenset({Purpose.WORK_EMPLOYEE, Purpose.STUDENT}),
-            duration_days=60,
-            extensions=(0, 0),
+            # Not WORK_EMPLOYEE: the official sheet bars selling goods/services and taking pay or
+            # any consideration for work in Indonesia, so it is an internship route, not a work route.
+            purposes=frozenset({Purpose.STUDENT}),
+            duration_days=180,
+            # Official sheet: first stay up to 180 days; extendable by 180 days each time, the whole
+            # stay in Indonesia not more than 12 months. 180 + 180 = 360 days fits in 12 months, a
+            # second 180-day extension would not, so the sheet allows exactly one extension.
+            extensions=(1, 180),
             min_budget_idr=None,
-            notes="Short internship hosted by an Indonesian entity.",
+            notes=(
+                "Internship at an Indonesian host to meet a foreign academic requirement; sponsor required. "
+                "Up to 180 days on first arrival, one 180-day extension, never more than 12 months in all. "
+                "Can be converted to a KITAS (ITAS) with the same sponsor. No paid work."
+            ),
             seed_source=SEED_NB2,
-            duration_source=NB2,
+            duration_source=C22A_OFFICIAL,
         ),
         # ── D-series (Multiple Entry) ─────────────────────────
         # NOTE: see C2 above — D2 shares the same name/name_id (Multiple Entry variant).
@@ -225,7 +247,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="Multiple Entry",
             purposes=frozenset({Purpose.INVESTOR}),
             duration_days=60,  # per entry
-            extensions=(0, 0),  # re-enter instead of extending
+            extensions=(2, 60),  # 60 days per stay; extendable several times up to 180 days in total, official page D2; signed pack: 2 x 60 VERIFIED
             min_budget_idr=None,
             notes="1- or 2-year multiple-entry business. Users who travel in/out.",
             seed_source=SEED_NB2,
@@ -240,7 +262,7 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             duration_days=180,
             extensions=(1, 180),  # one 180-day extension (ruling 2026-11-23)
             min_budget_idr=None,
-            notes="Scouting visa: evaluate market before committing to PT PMA. Up to 180 days per entry, extendable once for 180 days.",
+            notes="Scouting visa: evaluate market before committing to PT PMA. Up to 180 days per entry. One approved extension adds up to 180 days, for up to 360 consecutive days.",
             seed_source=SEED_NB2,
             duration_source=NB2,
             fit_tags=frozenset({FitTag.PRE_PMA, FitTag.MULTI_ENTRY}),
@@ -377,11 +399,11 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="KITAS/Limited Stay",
             purposes=frozenset({Purpose.RETIREMENT}),
             duration_days=365,
-            extensions=(1, 365),
+            extensions=(5, 365),  # 1-year extensions up to the 6-year ITAS total (Permenkumham 22/2023 Pasal 113(1)); the regulation caps the total, not the count; signed pack: 5 x 365
             min_budget_idr=None,
             notes="Standard 55+ retirement (sponsor required). >= USD 3,000/mo income or allowance.",
             seed_source=SEED,
-            duration_source=NB2,
+            duration_source=E33F_SOURCE,
         ),
         VisaType.E33G: VisaMeta(
             name_en="Second Home Visa Remote Worker / Digital Nomad Golden Visa",
@@ -389,8 +411,12 @@ def _build_meta() -> dict[VisaType, VisaMeta]:
             category="KITAS/Limited Stay",
             purposes=frozenset({Purpose.WORK_REMOTE}),
             duration_days=365,
-            extensions=(1, 365),
+            extensions=(5, 365),  # 1-year extensions up to the 6-year ITAS total (Permenkumham 22/2023 Pasal 113(1)); the regulation caps the total, not the count; signed pack: 5 x 365
+            # Band boundary for RANKING only: below it E33G stays listed, ranked lower. The legal
+            # condition is the applicant's foreign income (see `notes`), never a budget.
             min_budget_idr=50_000_000,
+            budget_gate_is_ranking_only=True,
+            budget_never_excludes=True,
             notes="Remote worker employed by a company outside Indonesia. "
             "Bank proof of salary or income of at least USD 60,000 a year.",
             seed_source=SEED,

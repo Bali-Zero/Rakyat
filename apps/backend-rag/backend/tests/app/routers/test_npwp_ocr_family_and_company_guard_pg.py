@@ -1,9 +1,11 @@
 """NPWP OCR writes only where the NPWP belongs (DAI-208).
 
-`_auto_ocr_npwp` stores the OCR on the document, then writes the NPWP to the
-client's linked company (`companies.npwp_company`) or, with no company, to the
-client's `custom_fields`. Three rules hold on real tables:
+`_auto_ocr_npwp` stores the OCR on the document, then fills the NPWP of the client's linked
+company (`companies.npwp_company`) when the card prints that company's name with its legal form.
+These rules hold on real tables:
 
+- a card that prints another name, or a name without a legal form, stays on the document and
+  nothing is ever written on the client;
 - a family member's document (`family_member_id` set) keeps its OCR on the
   document only: neither the company nor the client changes;
 - a company NPWP is filled when empty and never replaced;
@@ -68,7 +70,7 @@ _DOCS = {
 # The columns the real tables have, as far as `_auto_ocr_npwp` reads or writes them.
 _TABLES = f"""
 CREATE TABLE clients (
-    id integer PRIMARY KEY, custom_fields jsonb,
+    id integer PRIMARY KEY, full_name text, npwp text, custom_fields jsonb,
     updated_at timestamptz DEFAULT now()
 );
 CREATE TABLE companies (
@@ -81,10 +83,10 @@ CREATE TABLE documents (
     document_type text, ocr_status text, ocr_completed_at timestamptz,
     ocr_extracted_data jsonb, updated_at timestamptz DEFAULT now()
 );
-INSERT INTO clients (id, custom_fields) VALUES
-    ({_WITH_COMPANY}, NULL),
-    ({_WITH_FILLED_COMPANY}, NULL),
-    ({_NO_COMPANY}, '{{"note": "synthetic"}}');
+INSERT INTO clients (id, full_name, custom_fields) VALUES
+    ({_WITH_COMPANY}, 'Synthetic Holder', NULL),
+    ({_WITH_FILLED_COMPANY}, 'Synthetic Holder', NULL),
+    ({_NO_COMPANY}, 'Synthetic Holder', '{{"note": "synthetic", "kpp": "KPP Synthetic"}}');
 INSERT INTO companies (id, company_name, npwp_company) VALUES
     (1, 'PT Synthetic Empty', NULL),
     (2, 'PT Synthetic Filled', '{OTHER_NPWP}');
@@ -114,17 +116,26 @@ async def pool() -> AsyncGenerator[asyncpg.Pool, None]:
 
 
 async def _run_ocr(
-    pool: asyncpg.Pool, client_id: int, doc_id: int | None, npwp: str = OCR_NPWP
+    pool: asyncpg.Pool,
+    client_id: int,
+    doc_id: int | None,
+    npwp: str = OCR_NPWP,
+    name: str | None = "",
 ) -> dict[str, Any]:
+    if name == "":  # the card of the company the client has, else the client's own
+        name = {
+            _WITH_COMPANY: "PT. SYNTHETIC EMPTY",
+            _WITH_FILLED_COMPANY: "PT SYNTHETIC FILLED",
+            _NO_COMPANY: "SYNTHETIC HOLDER",
+        }[client_id]
     with (
         patch(
             "backend.app.routers.crm_enhanced._download_drive_file",
             new=AsyncMock(return_value=(b"x", "image/jpeg")),
         ),
-        patch("backend.app.routers.crm_enhanced._gemini_ocr", new=AsyncMock(return_value="{}")),
         patch(
-            "backend.app.routers.crm_enhanced.extract_json_from_llm_response",
-            return_value={"npwp_number": npwp, "kpp_name": "KPP Synthetic", "confidence": 0.9},
+            "backend.app.routers.crm_enhanced.read_document",
+            new=AsyncMock(return_value={"npwp_number": npwp, "printed_name": name}),
         ),
     ):
         return await _auto_ocr_npwp(pool, client_id, "synthetic-file", doc_id)
@@ -153,11 +164,24 @@ async def test_family_document_leaves_the_client_company_npwp_empty(pool: asyncp
 
 
 @pytest.mark.asyncio
+async def test_a_family_document_over_a_blank_number_is_not_called_a_conflict(
+    pool: asyncpg.Pool, caplog: pytest.LogCaptureFixture
+) -> None:
+    await pool.execute("UPDATE companies SET npwp_company = '' WHERE id = 1")
+    with caplog.at_level(logging.WARNING):
+        result = await _run_ocr(pool, _WITH_COMPANY, 12)
+
+    assert result["card_updated"] is False
+    assert await _company_npwp(pool, 1) == ""
+    assert not [r for r in caplog.records if "OCR conflict" in r.getMessage()]
+
+
+@pytest.mark.asyncio
 async def test_family_document_leaves_the_client_custom_fields_alone(pool: asyncpg.Pool) -> None:
     result = await _run_ocr(pool, _NO_COMPANY, 32)
 
     assert result["success"] is True
-    assert await _custom_fields(pool, _NO_COMPANY) == {"note": "synthetic"}
+    assert await _custom_fields(pool, _NO_COMPANY) == {"note": "synthetic", "kpp": "KPP Synthetic"}
     assert await _doc_ocr_status(pool, 32) == "completed"
 
 
@@ -177,20 +201,6 @@ async def test_an_empty_company_npwp_is_filled_from_the_client_own_document(
 
     assert result["success"] is True
     assert await _company_npwp(pool, 1) == OCR_NPWP
-
-
-@pytest.mark.asyncio
-async def test_a_client_without_company_gets_the_npwp_in_custom_fields(
-    pool: asyncpg.Pool,
-) -> None:
-    result = await _run_ocr(pool, _NO_COMPANY, 31)
-
-    assert result["success"] is True
-    assert await _custom_fields(pool, _NO_COMPANY) == {
-        "note": "synthetic",
-        "npwp": OCR_NPWP,
-        "kpp": "KPP Synthetic",
-    }
 
 
 @pytest.mark.asyncio
@@ -235,5 +245,35 @@ async def test_a_client_with_two_companies_gets_neither_a_company_nor_a_personal
     assert await _doc_ocr_status(pool, 11) == "completed"
     skipped = [r for r in caplog.records if "NPWP OCR not written to any company" in r.getMessage()]
     assert len(skipped) == 1
-    assert skipped[0].args == (_WITH_COMPANY, 2, 11)
+    assert skipped[0].args == ("NPWP", _WITH_COMPANY, 2, 11)
     assert all(OCR_NPWP not in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_id, doc_id", [(_WITH_COMPANY, 11), (_NO_COMPANY, 31)])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "SYNTHETIC EMPTY",  # the linked company without its form: it may be a person's name
+        "SYNTHETIC HOLDER",  # the client's own name: it may be a company's
+        "CV SYNTHETIC EMPTY",
+        "PT SYNTHETIC HOLDER",
+        "PT SYNTHETIC",
+        None,
+    ],
+)
+async def test_a_card_that_does_not_print_the_company_and_its_form_stays_on_the_document(
+    pool: asyncpg.Pool, client_id: int, doc_id: int, name: str | None
+) -> None:
+    before = await pool.fetch("SELECT * FROM clients ORDER BY id")
+    result = await _run_ocr(pool, client_id, doc_id, name=name)
+
+    assert result == {
+        "success": True,
+        "extracted": {"npwp_number": OCR_NPWP},
+        "card_updated": False,
+    }
+    assert await _company_npwp(pool, 1) is None
+    assert await pool.fetch("SELECT * FROM clients ORDER BY id") == before
+    raw = await pool.fetchval("SELECT ocr_extracted_data FROM documents WHERE id = $1", doc_id)
+    assert json.loads(raw)["raw_response"] == {"npwp_number": OCR_NPWP}  # what the search reads

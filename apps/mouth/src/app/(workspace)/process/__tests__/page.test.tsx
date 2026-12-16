@@ -52,6 +52,7 @@ vi.mock("@/lib/api", () => ({
     crm: {
       getPractices: vi.fn(),
       getPracticeTypesCatalog: vi.fn(),
+      getRenewalReview: vi.fn(),
     },
   },
 }));
@@ -157,6 +158,11 @@ describe("Cases Page", () => {
         ? serverSearch(mockPractices, params.search)
         : mockPractices,
     );
+    vi.mocked(api.crm.getRenewalReview).mockResolvedValue({
+      today: "2026-12-14",
+      through: "2027-01-12",
+      rows: [],
+    });
     // Process Type filter now reads the live catalog (kita-prune lot 6)
     // instead of a hardcoded legacy list; one category/service is enough
     // to exercise the dropdown, and its code matches mockPractices above.
@@ -944,6 +950,19 @@ describe("Cases Page", () => {
         screen.queryByRole("button", { name: /^On Process$/i }),
       ).toBeNull();
       expect(screen.queryByRole("button", { name: /^Completed$/i })).toBeNull();
+    });
+
+    it("offers only canonical stages as destinations, no legacy status", async () => {
+      const user = userEvent.setup();
+      render(<PratichePage />);
+      await openCaseActions(user);
+
+      expect(screen.queryByRole("button", { name: /\(Legacy\)/ })).toBeNull();
+      for (const name of ["Inquiry", "Waiting Documents", "Sending Invoice"]) {
+        expect(
+          screen.getByRole("button", { name: new RegExp(`^${name}`) }),
+        ).toBeInTheDocument();
+      }
     });
 
     it("updates the selected case to an operator-managed status", async () => {

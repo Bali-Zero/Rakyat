@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { get, put, toast } = vi.hoisted(() => ({
@@ -76,8 +82,12 @@ describe("HR settings: editorial access and rates", () => {
     access = { can_contribute: true, can_review: false, can_configure: false };
     render(<HRSettingsPage />);
     await screen.findByText("Bonus Rate Configuration");
+    // The access read is issued from an effect of the child, after the heading is on screen.
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await get.mock.results[0].value;
+    });
     expect(screen.queryByText("Editorial Access & Default Rates")).toBeNull();
-    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it("saves only the changed toggle, and the rates as numbers", async () => {

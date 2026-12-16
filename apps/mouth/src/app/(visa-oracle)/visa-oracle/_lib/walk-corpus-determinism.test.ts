@@ -165,9 +165,13 @@ import { DEFAULT_OUT_DIR } from "../../../../../scripts/visa-oracle/generate-wal
  * Seq-32 (E30 level bands, D12 180 days per entry): +1, 182 -> 183 — the
  * `offshore/study/undergraduate/education_sponsor` walk that keeps E30B
  * reachable; and the D12 explorer boundary pair moves 360/361 -> 180/181
- * (`D12_MAX_STAY_DAYS` is 180), so two fixtures are renamed, not added.
+ * (the seq-32 bound was 180), so two fixtures were renamed, not added.
+ * Seq-36 retains the 180-day initial-allowance witness and moves the first
+ * beyond-maximum witness to 361 after the approved 180-day extension.
  */
-const EXPECTED_WALK_COUNT = 183;
+// The mixed survey and meetings answer adds one explicit single-entry walk.
+// An adult visiting family without a sponsor takes a separate, shorter walk.
+const EXPECTED_WALK_COUNT = 185;
 
 function jsonFilesIn(dir: string): string[] {
   return readdirSync(dir)
@@ -246,6 +250,15 @@ describe("every business_activity and other_purpose option is some walk's answer
       "other_purpose",
       (o) => o.category === "other" && o.other_paid_activity === "no",
     );
+    const bridge = runWalk({
+      category: "other",
+      other_purpose: "permit_transition",
+      bridge_destination: "E23",
+      bridge_filing_receipt: "yes",
+    });
+    expect(bridge.asked).toContain("bridge_filing_receipt");
+    expect(bridge.asked).not.toContain("other_paid_activity");
+    seen.add(bridge.facts.other_purpose);
     expect(keys.filter((key) => !seen.has(key))).toEqual([]);
   });
 });

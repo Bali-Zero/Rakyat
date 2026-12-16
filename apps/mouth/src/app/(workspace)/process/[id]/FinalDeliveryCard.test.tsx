@@ -1213,6 +1213,42 @@ describe("Final delivery", () => {
     expect(screen.queryByText("Bonus recorded")).toBeNull();
     expect(screen.queryByText("This service carries no bonus.")).toBeNull();
   });
+
+  it("tells the employee a manual bonus already paid a settled practice", async () => {
+    requests.get.mockResolvedValue({
+      ...initial,
+      bonus_rate: 100000,
+      bonus_event: null,
+      bonus_status: "settled",
+      bonus_instruction: null,
+    });
+    setup();
+    expect(
+      await screen.findByText(
+        "No bonus here: a manual bonus already paid this work.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("This service carries no bonus.")).toBeNull();
+    cleanup();
+
+    // Its delivery receipt is recorded at 0: never "Bonus recorded".
+    requests.get.mockResolvedValue({
+      ...initial,
+      status: "completed",
+      bonus_rate: 100000,
+      bonus_event: "electronic_visa_issued",
+      bonus_status: "settled",
+      bonus_instruction: null,
+      slots: [slot("electronic_visa", "Electronic Visa", { document_id: 21 })],
+    });
+    setup();
+    expect(
+      await screen.findByText(
+        "No bonus here: a manual bonus already paid this work.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("Bonus recorded")).toBeNull();
+  });
   describe("the first proof completes the practice (step B)", () => {
     const delivered = (extras: Record<string, unknown> = {}) => ({
       ...initial,

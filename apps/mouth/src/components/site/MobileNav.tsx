@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { KBLIHeaderCTA } from "@/app/kbli/_components/KBLIHeaderCTA";
 import { useR19 } from "@/components/r19/R19Presentation";
 import { R19_VARS } from "@/components/r19/presentation";
 import r19Styles from "@/components/r19/R19Presentation.module.css";
@@ -33,6 +34,14 @@ export function MobileNav({ items, funnel, paper }: MobileNavProps) {
     desktop.addEventListener("change", closeOnDesktop);
     return () => desktop.removeEventListener("change", closeOnDesktop);
   }, [open, isR19]);
+
+  function onDrawerContact() {
+    setOpen(false);
+    void trackFunnelEvent(`${funnel}_whatsapp_cta`, {
+      sessionId: getOrCreateSessionId(),
+      payload: { trigger: "drawer" },
+    });
+  }
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -134,24 +143,30 @@ export function MobileNav({ items, funnel, paper }: MobileNavProps) {
 
           {/* Footer CTAs */}
           <div className="p-5 flex flex-col gap-3 flex-shrink-0">
-            <a
-              href={buildWhatsAppLink(funnel)}
-              onClick={() => {
-                setOpen(false);
-                void trackFunnelEvent(`${funnel}_whatsapp_cta`, {
-                  sessionId: getOrCreateSessionId(),
-                  payload: { trigger: "drawer" },
-                });
-              }}
-              className="block text-center px-5 py-3 rounded-xl text-[14px] font-semibold"
-              style={{
-                background: "var(--accent-funnel)",
-                color: "var(--text-on-accent)",
-                textDecoration: "none",
-              }}
-            >
-              Get Started
-            </a>
+            {funnel === "kbli" ? (
+              // Let the link own capture and navigation. The bubbling click
+              // still records the existing drawer action for this session.
+              <div
+                className="contents"
+                role="presentation"
+                onClick={onDrawerContact}
+              >
+                <KBLIHeaderCTA />
+              </div>
+            ) : (
+              <a
+                href={buildWhatsAppLink(funnel)}
+                onClick={onDrawerContact}
+                className="block text-center px-5 py-3 rounded-xl text-[14px] font-semibold"
+                style={{
+                  background: "var(--accent-funnel)",
+                  color: "var(--text-on-accent)",
+                  textDecoration: "none",
+                }}
+              >
+                Get Started
+              </a>
+            )}
             <a
               href="/login"
               onClick={() => setOpen(false)}

@@ -94,10 +94,36 @@ def _parse_positive_int(raw_value: Any) -> int | None:
         return None
 
 
-def _assert_file_id_shape(file_id: str) -> None:
-    """Reject anything that is not a bare Drive file ID, before any network call."""
-    if not _DRIVE_FILE_ID_RE.match(file_id or ""):
+def _checked_drive_file_id(file_id: Any) -> str | None:
+    """Return `file_id` when it is a bare Drive file ID, and None otherwise.
+
+    The strict rule for a Drive file id: bare, ten characters or more.
+    `_assert_file_id_shape` below and `crm_enhanced._download_drive_file` call
+    it. It is not the only rule in the codebase: the Drive services use
+    `google_drive_service._drive_id_segment`, where a short id and an alias
+    such as "root" pass too. Each test is made on the variable
+    itself and the checked value is the one returned, so a caller that builds
+    its Drive URL from the return value builds it from a string this function
+    saw match. The code scanner follows that (CodeQL py/partial-ssrf); it does
+    not follow a check made in passing on `file_id or ""` whose result the
+    caller never uses.
+    """
+    if not isinstance(file_id, str):
+        return None
+    if not _DRIVE_FILE_ID_RE.match(file_id):
+        return None
+    return file_id
+
+
+def _assert_file_id_shape(file_id: str) -> str:
+    """Reject anything that is not a bare Drive file ID, before any network call.
+
+    Returns the ID it checked: a handler rebinds `file_id` to it.
+    """
+    checked = _checked_drive_file_id(file_id)
+    if checked is None:
         raise HTTPException(status_code=400, detail="Malformed Drive file id")
+    return checked
 
 
 # Half one of the authorisation predicate: is this ID one the CRM registered?
@@ -429,7 +455,7 @@ async def _assert_file_descends_from_owner(
     allow. Write traffic is comparatively rare, so the extra Drive round-trip
     here costs nothing that matters.
     """
-    _assert_file_id_shape(file_id)
+    file_id = _assert_file_id_shape(file_id)
     access_token = await _get_drive_access_token()
 
     async def _owned(folder_ids: list[str]) -> bool:
@@ -510,7 +536,7 @@ async def assert_drive_file_belongs_to_client(
     to this active client is sufficient; otherwise require its own unique Drive
     folder ancestry. Takes the caller's ALREADY-OPEN connection — see
     `_assert_file_descends_from_owner`'s docstring for why."""
-    _assert_file_id_shape(file_id)
+    file_id = _assert_file_id_shape(file_id)
     if await conn.fetchrow(_CLIENT_ACTIVE_SQL, client_id) is None:
         raise HTTPException(status_code=403, detail="Client cannot receive documents")
     ownership = await conn.fetchrow(_CLIENT_FILE_OWNERSHIP_SQL, file_id, client_id)
@@ -655,7 +681,7 @@ async def proxy_drive_file(
     Returns:
         Binary file content with appropriate mime type
     """
-    _assert_file_id_shape(file_id)
+    file_id = _assert_file_id_shape(file_id)
     await _assert_portal_caller_owns_file(file_id, current_user, db_pool)
     # Ask the database BEFORE minting a token. This is the path that carries the
     # traffic, and answering it here means an unregistered ID cannot use us as an
@@ -799,7 +825,7 @@ async def get_drive_thumbnail(
     Returns:
         JPEG thumbnail image
     """
-    _assert_file_id_shape(file_id)
+    file_id = _assert_file_id_shape(file_id)
     await _assert_portal_caller_owns_file(file_id, current_user, db_pool)
     registered = await _file_is_registered(file_id, db_pool)
     access_token = await _get_drive_access_token()

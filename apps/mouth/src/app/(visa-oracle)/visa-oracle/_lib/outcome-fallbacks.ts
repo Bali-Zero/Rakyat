@@ -1,4 +1,10 @@
 import { nextStepsFor } from "./engine-adapter";
+import {
+  excludesOrdinaryFamilyPermit,
+  isFamilyReunificationBasis,
+} from "./flow";
+import type { OracleFacts } from "./tree";
+import type { VisaOracleEvaluateResponse } from "./visa-oracle-contract";
 import type {
   HumanReviewOutcome,
   InterviewAssumption,
@@ -61,6 +67,55 @@ export function buildClientGuardOutcome(
   options: FallbackOptions,
 ): TemporarilyUnavailableOutcome {
   return buildFallback("CLIENT_GUARD", { ...options, retryable: false });
+}
+
+const UPDATED_ELIGIBILITY_PRODUCTS = new Set(["E33G", "E31E", "E31H"]);
+
+/** Suppress a response from the old reader, including a forward rollback that
+ * names a route contradicted by the applicant's answers. */
+export function pendingEligibilityPolicy(
+  response: VisaOracleEvaluateResponse,
+  assumptions: readonly InterviewAssumption[],
+  facts: OracleFacts,
+): TemporarilyUnavailableOutcome | null {
+  const sequence = response.decision.rule_pack?.sequence ?? 0;
+  if (
+    response.mode !== "ENGINE" ||
+    response.decision.state !== "SUPPORTED_CANDIDATES" ||
+    !response.decision.candidates.some(({ product_code: code }) => {
+      if (!UPDATED_ELIGIBILITY_PRODUCTS.has(code)) return false;
+      if (sequence < 35) return true;
+      if (code === "E33G") {
+        return (
+          facts.remote_foreign_employment_agreement_confirmed !== "yes" ||
+          facts.remote_employer_country === "ID" ||
+          facts.work_payer !== "no"
+        );
+      }
+      return (
+        facts.family_sponsor_golden_visa_confirmed !== "no" ||
+        excludesOrdinaryFamilyPermit(facts.family_sponsor_status_code) ||
+        isFamilyReunificationBasis(facts.family_sponsor_permit_basis)
+      );
+    })
+  ) {
+    return null;
+  }
+  const hold = buildFallback("CLIENT_GUARD", {
+    code: "ELIGIBILITY_POLICY_UPDATE",
+    assumptions,
+    retryable: true,
+  });
+  return {
+    ...hold,
+    outage: {
+      ...hold.outage,
+      message: {
+        en: "Immigration eligibility checks for this route are being updated. Please try again later or ask an advisor to review your case.",
+        id: "Pemeriksaan kelayakan imigrasi untuk jalur ini sedang diperbarui. Silakan coba lagi nanti atau minta konsultan meninjau kasus Anda.",
+      },
+    },
+  };
 }
 
 /** A transport/parser failure, visibly not an engine decision. */

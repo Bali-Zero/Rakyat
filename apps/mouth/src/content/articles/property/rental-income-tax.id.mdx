@@ -75,7 +75,7 @@ tableOfContents: true
 canonicalUrl: "https://balizero.com/id/property/rental-income-tax"
 ogImage: "/static/insights/property/rental-tax.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "c62a887a1c2ce0fd0e8dd56bc22daa120991db92d566b7bf16d5643c8f609fdc"
+source_sha256: "be60d09bd91ec180a13c6a0132ce34b7b8a2f34544a354ab6b7b3e9d19bac81d"
 ---
 
 import {
@@ -160,13 +160,13 @@ Penghasilan sewa dari tanah dan bangunan di Indonesia dikenai **pajak penghasila
       total: annualTax,
       breakdown: [
         { label: "Monthly Rent", amount: monthly },
-        { label: "Months Occupied", amount: monthsOccupied },
+        { label: "Months Occupied", amount: monthsOccupied, format: "number" },
         { label: "Annual Gross Rent", amount: annualRent },
         { label: "Annual Tax (10%)", amount: annualTax },
         { label: "Net Annual Income", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Effective monthly tax: IDR ${Math.round(monthlyTax).toLocaleString()}`
+      note: `Effective monthly tax: ${formatIDR(Math.round(monthlyTax))}`
     };
 
 }}
@@ -361,7 +361,7 @@ Selain pajak penghasilan sewa, pemilik properti juga membayar:
 
 ### Jika Anda Residen Pajak
 
-Laporkan penghasilan sewa dalam SPT tahunan Anda (Formulir 1770):
+Laporkan penghasilan sewa dalam SPT tahunan Anda:
 
 - Sertakan dalam bagian penghasilan
 - Laporkan pajak yang sudah dibayar
@@ -375,8 +375,8 @@ Laporkan penghasilan sewa dalam SPT tahunan Anda (Formulir 1770):
 
 <InfoCard variant="warning" title="Don't Ignore Rental Tax">
 
-  Kegagalan membayar pajak penghasilan sewa dapat mengakibatkan: - Pajak terutang beserta bunga -
-  Denda hingga 200% - Kendala dalam transaksi properti mendatang - Masalah
+  Kegagalan membayar pajak penghasilan sewa dapat mengakibatkan: - Pajak terutang beserta bunga atau,
+  dalam hal tertentu, kenaikan - Kendala dalam transaksi properti mendatang - Masalah
   saat perpanjangan visa (jika berlaku)
 </InfoCard>
 

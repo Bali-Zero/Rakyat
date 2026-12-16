@@ -1,4 +1,5 @@
 import type { StagingItem } from "@/lib/api/intelligence.api";
+import { detectionKind } from "@/lib/api/detection-kind";
 
 /**
  * State-driven card accent palette (P1.5).
@@ -8,9 +9,9 @@ import type { StagingItem } from "@/lib/api/intelligence.api";
  * now driven by article state:
  *
  *   critical  -> red    (urgent, mirrors the CRITICAL ribbon)
- *   NEW       -> blue   (fresh detection)
+ *   NEW       -> blue   (fresh detection — everything not exactly "UPDATED",
+ *                        e.g. the scraper's "scraper_auto", reads as new)
  *   UPDATED   -> cyan   (revision of known content)
- *   otherwise -> neutral terracotta (brand accent)
  *
  * WS2 kita slice 3 (2026-07-25): raw hex/rgba tuples drained to operative
  * tokens — critical reads --state-danger, NEW reads --state-info, neutral
@@ -76,7 +77,7 @@ export function getArticlePalette(
   item: Pick<StagingItem, "is_critical" | "detection_type">,
 ): ArticlePalette {
   if (item.is_critical) return CRITICAL_PALETTE;
-  if (item.detection_type === "NEW") return NEW_PALETTE;
-  if (item.detection_type === "UPDATED") return UPDATED_PALETTE;
-  return NEUTRAL_PALETTE;
+  return detectionKind(item.detection_type) === "UPDATED"
+    ? UPDATED_PALETTE
+    : NEW_PALETTE;
 }

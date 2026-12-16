@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import quote, unquote
 
 import pytest
 from starlette.requests import Request
@@ -640,21 +641,46 @@ class TestUpdateRowCount:
         assert mod._update_row_count("not-a-status") == 0
 
 
-async def test_handoff_without_owner_chat_id_sends_no_telegram(monkeypatch):
-    """No owner chat configured: skip the Telegram lead, still answer with the WhatsApp URL."""
+@pytest.mark.asyncio
+async def test_handoff_without_server_snapshot_uses_body_quiz_and_spawns_persist(monkeypatch):
+    """No server snapshot: WhatsApp URL falls back to the request body's
+    quiz_answers (visa name/price stay at the safe server defaults, never the
+    client-posted ones), and _persist_session_handoff is spawned exactly once."""
     from backend.app.routers import visa_oracle as mod
 
-    pool, _conn = _fake_pool(None)
-    fake_telegram = _stub_telegram(monkeypatch)
-    monkeypatch.delenv("TELEGRAM_OWNER_CHAT_ID", raising=False)
+    pool, _conn = _fake_pool(None)  # no persisted row — genuinely no snapshot
+    persist_mock = AsyncMock()
+    monkeypatch.setattr(mod, "_persist_session_handoff", persist_mock)
+    spawned_coros = []
+
+    def _fake_spawn(coro):
+        spawned_coros.append(coro)
+        coro.close()
+        return MagicMock()
+
+    monkeypatch.setattr(mod, "spawn", _fake_spawn)
 
     body = mod.HandoffRequest(
-        session_id="unknown-session",
-        quiz_answers={"nationality": "France", "purpose": "visit", "duration": "short"},
-        recommended_visas=[],
+        session_id="no-snapshot-session",
+        quiz_answers={
+            "nationality": "Exampleland",
+            "purpose": "test-purpose",
+            "duration": "medium",
+        },
+        recommended_visas=[{"visa_name": "Client Invented Visa", "price": "1 IDR"}],
         messages=[],
     )
     resp = await mod.handoff(_build_request(), body, db_pool=pool)
 
-    assert resp.telegram_sent is False
-    fake_telegram.send_message.assert_not_awaited()
+    expected_text = (
+        "Halo Bali Zero! I'm interested in the Indonesian Visa "
+        "(approx. contact for pricing). "
+        "My nationality: Exampleland, purpose: test-purpose, duration: medium. "
+        "Can you help me get started?"
+    )
+    assert resp.success is True
+    assert resp.whatsapp_url == f"https://wa.me/628213454721?text={quote(expected_text, safe='')}"
+    assert unquote(resp.whatsapp_url.split("?text=", 1)[1]) == expected_text
+
+    assert len(spawned_coros) == 1
+    persist_mock.assert_called_once_with(pool, "no-snapshot-session")

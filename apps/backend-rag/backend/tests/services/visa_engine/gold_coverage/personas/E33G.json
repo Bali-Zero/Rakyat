@@ -1,12 +1,16 @@
 {
   "expected_candidates": ["E33G"],
   "expected_state": "SUPPORTED_CANDIDATES",
-  "label": "French remote employee, clean foreign income, no Indonesian employer, clients, or compensation",
+  "label": "French remote employee with a confirmed foreign employment agreement, clean foreign income, no Indonesian employer, clients, or compensation",
   "legal_citations": [
     "Permenkumham 22/2023 jo. Permenkumham 11/2024",
     "Kepmen M.IP-08.GR.01.01/2025"
   ],
   "overrides": {
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "KNOWN",
+      "value": true
+    },
     "intent.purposes": {
       "status": "KNOWN",
       "value": ["REMOTE_WORK"]

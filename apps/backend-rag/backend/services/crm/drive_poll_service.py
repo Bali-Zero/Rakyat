@@ -25,9 +25,15 @@ from backend.core.cache import invalidate_crm_stats
 from backend.core.secret_log_redaction import install_telegram_token_redaction
 from backend.core.telegram_retirement import telegram_is_retired
 from backend.services.crm.document_categorizer import auto_categorize_document
+from backend.services.crm.drive_poll_forbidden import (
+    forget_forbidden_file,
+    record_forbidden_file,
+)
 from backend.services.crm.drive_poll_ownership import (
+    drive_error_text,
     is_billing_file,
     ownership_maps,
+    permanent_forbidden_reason,
     revalidate_poll_owner,
 )
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
@@ -103,7 +109,7 @@ class DriveCircuitBreaker:
         except Exception as e:
             self.record_failure()
             if self._state == "open" and on_open:
-                on_open(str(e))
+                on_open(drive_error_text(e))
             raise
 
 
@@ -222,11 +228,13 @@ async def _enqueue_guardian_client(
                 enqueued_by=enqueued_by,
             )
         _record_guardian_enqueue_result(counters, result)
-    except Exception:
+    except Exception as e:
         counters["error"] = counters.get("error", 0) + 1
-        logger.exception(
-            "Drive poll: CRM Guardian enqueue failed for client %s",
+        logger.error(
+            "Drive poll: CRM Guardian enqueue failed for client %s: %s: %s",
             client_id,
+            type(e).__name__,
+            drive_error_text(e),
         )
 
 
@@ -250,11 +258,12 @@ async def _enqueue_guardian_company_folder(
             return
         for result in results:
             _record_guardian_enqueue_result(counters, result)
-    except Exception:
+    except Exception as e:
         counters["error"] = counters.get("error", 0) + 1
-        logger.exception(
-            "Drive poll: CRM Guardian cascade enqueue failed for folder %s",
-            drive_folder_id,
+        logger.error(
+            "Drive poll: CRM Guardian cascade enqueue failed for a company folder: %s: %s",
+            type(e).__name__,
+            drive_error_text(e),
         )
 
 
@@ -297,11 +306,54 @@ async def poll_drive_changes(
             return {"status": "circuit_open", "processed": 0}
         return result
     except (HttpError, asyncpg.PostgresError, OSError) as e:
-        logger.warning("Drive poll failed with known error: %s", e)
-        return {"status": "error", "error": str(e)}
+        logger.warning("Drive poll failed with known error: %s", drive_error_text(e))
+        return {"status": "error", "error": drive_error_text(e)}
     except Exception as e:
         logger.exception("Drive poll failed with unexpected error")
         return {"status": "error", "error": str(e)}
+
+
+async def _revalidate_or_record_forbidden(
+    conn: Any,
+    drive_service: Any,
+    *,
+    client_id: int,
+    root_id: str,
+    file_id: str,
+    folder_id: str,
+    folder_name: str,
+) -> tuple[bool, bool]:
+    """Revalidate ownership at the write boundary; record a permanent 403 refusal.
+
+    Returns ``(allowed, forbidden)``: ``forbidden`` is True only when a permanent
+    refusal was recorded in the forbidden-file register.
+    """
+    refusals: list[str] = []
+    try:
+        allowed = await revalidate_poll_owner(
+            conn,
+            drive_service,
+            client_id,
+            root_id,
+            folder_id,
+            folder_name,
+            refusals=refusals,
+        )
+    except Exception:
+        # The caller stops the cycle: say whose folder to look at if it keeps happening.
+        logger.warning("Drive poll: could not check a folder of client %s", client_id)
+        raise
+    if allowed:
+        return True, False
+    if refusals:
+        await record_forbidden_file(
+            conn,
+            file_id=file_id,
+            folder_id=folder_id,
+            client_id=client_id,
+            reason=refusals[0],
+        )
+    return False, bool(refusals)
 
 
 async def _do_poll_drive_changes(
@@ -457,6 +509,7 @@ async def _do_poll_drive_changes(
         processed = 0
         ocr_dispatched = 0
         skipped = 0
+        forbidden_skipped = 0
         for change in changes:
             if change.get("removed"):
                 continue
@@ -528,14 +581,18 @@ async def _do_poll_drive_changes(
                         folder_name = parent_name
                         # Recheck the current owner before registering a discovered child.
                         async with db_pool.acquire() as conn:
-                            if not await revalidate_poll_owner(
+                            allowed, forbidden = await _revalidate_or_record_forbidden(
                                 conn,
                                 drive_service,
-                                client_id,
-                                client_roots[client_id],
-                                parent_id,
-                                folder_name,
-                            ):
+                                client_id=client_id,
+                                root_id=client_roots[client_id],
+                                file_id=file_id,
+                                folder_id=parent_id,
+                                folder_name=folder_name,
+                            )
+                            if not allowed:
+                                if forbidden:
+                                    forbidden_skipped += 1
                                 skipped += 1
                                 continue
                             registered = await conn.fetchval(
@@ -566,12 +623,31 @@ async def _do_poll_drive_changes(
                     else:
                         skipped += 1
                         continue
-                except (HttpError, asyncpg.PostgresError, KeyError) as e:
-                    logger.debug("Drive poll: could not resolve parent %s: %s", parent_id, e)
+                except HttpError as e:
+                    # Only a refusal that a retry would not change skips the file. Any other
+                    # failure, of Drive, the network or the database, stops the cycle: the page
+                    # token stays and the next cycle meets the file again.
+                    if e.resp.status != 404 and permanent_forbidden_reason(e) is None:
+                        raise
+                    logger.info(
+                        "Drive poll: could not read a file's folder: %s", drive_error_text(e)
+                    )
                     skipped += 1
                     continue
-                except Exception:
-                    logger.exception("Drive poll: unexpected error resolving parent %s", parent_id)
+                except asyncpg.DataError as e:
+                    # The database will never take this value (a folder name over 50 characters,
+                    # for one): stopping here would hold back the files of every client for good.
+                    logger.warning(
+                        "Drive poll: skipped a file of client %s, its folder cannot be stored: %s",
+                        client_id,
+                        drive_error_text(e),
+                    )
+                    skipped += 1
+                    continue
+                except OSError:
+                    raise  # some network errors are also a ValueError: never an unreadable answer
+                except (KeyError, ValueError, TypeError, AttributeError):
+                    logger.exception("Drive poll: unreadable answer about a file's folder")
                     skipped += 1
                     continue
 
@@ -608,23 +684,21 @@ async def _do_poll_drive_changes(
                         )
                         if hash_dup:
                             logger.info(
-                                "Drive poll: skipped duplicate content hash for %s (matches doc %s)",
-                                file_name,
+                                "Drive poll: skipped a duplicate content hash for client %s (matches doc %s)",
+                                client_id,
                                 hash_dup,
                             )
                             skipped += 1
                             continue
             except (HttpError, asyncpg.PostgresError, OSError) as e:
-                logger.debug("Could not compute content hash for %s: %s", file_name, e)
+                logger.debug(
+                    "Drive poll: could not compute a content hash: %s", drive_error_text(e)
+                )
             except Exception:
-                logger.exception("Unexpected error computing content hash for %s", file_name)
+                logger.exception("Drive poll: unexpected error computing a content hash")
 
-            logger.info(
-                "Drive poll: new file '%s' in %s for client %s",
-                file_name,
-                folder_name,
-                client_id,
-            )
+            # A file is often named after the client: the log says whose file it is by id only.
+            logger.info("Drive poll: new file for client %s", client_id)
 
             # Create document record with auto-categorization
             cat_result = auto_categorize_document(file_name)
@@ -640,8 +714,7 @@ async def _do_poll_drive_changes(
                 ):
                     doc_category = "immigration"
                     logger.info(
-                        "Drive poll: folder hint upgraded '%s' from 'other' to 'immigration'",
-                        file_name,
+                        "Drive poll: folder hint upgraded a file from 'other' to 'immigration'"
                     )
 
             # Detect if file is in Actual Visa / Previous Visa subfolder
@@ -654,43 +727,38 @@ async def _do_poll_drive_changes(
                 doc_category = "immigration"
 
             async with db_pool.acquire() as conn:
-                if not await revalidate_poll_owner(
-                    conn, drive_service, client_id, client_roots[client_id], parent_id, folder_name
-                ) or await is_billing_file(conn, file_id):
+                allowed, forbidden = await _revalidate_or_record_forbidden(
+                    conn,
+                    drive_service,
+                    client_id=client_id,
+                    root_id=client_roots[client_id],
+                    file_id=file_id,
+                    folder_id=parent_id,
+                    folder_name=folder_name,
+                )
+                if not allowed:
+                    if forbidden:
+                        forbidden_skipped += 1
+                    skipped += 1
+                    continue
+                if await is_billing_file(conn, file_id):
                     skipped += 1
                     continue
                 # Preserve visa rotation, but only after ownership and billing revalidation.
-                if subfolder_value == "Actual Visa":
-                    old_actual = await conn.fetchrow(
-                        """SELECT id FROM documents
-                           WHERE client_id = $1 AND subfolder = 'Actual Visa'
-                             AND (is_archived IS NOT TRUE)
-                           ORDER BY created_at DESC LIMIT 1""",
-                        client_id,
-                    )
-                    if old_actual:
-                        await conn.execute(
-                            "UPDATE documents SET subfolder = 'Previous Visa', updated_at = NOW() WHERE id = $1",
-                            old_actual["id"],
-                        )
-                        logger.info(f"Drive poll: rotated doc {old_actual['id']} to Previous Visa")
-
-                doc_id = await conn.fetchval(
-                    """INSERT INTO documents (
-                        client_id, document_type, document_category, file_name, file_id,
-                        status, storage_type, ocr_status, subfolder, content_hash,
-                        client_visible
-                    ) VALUES ($1, $2, $3, $4, $5, 'active', 'google_drive', 'pending', $6, $7, $8)
-                    RETURNING id""",
-                    client_id,
-                    _infer_document_type(file_name, folder_name),
-                    doc_category,
-                    file_name,
-                    file_id,
-                    subfolder_value,
-                    content_hash,
-                    drive_default_client_visible(file_name),
+                doc_id = await _register_polled_document(
+                    conn,
+                    client_id=client_id,
+                    file_id=file_id,
+                    file_name=file_name,
+                    document_type=_infer_document_type(file_name, folder_name),
+                    doc_category=doc_category,
+                    subfolder_value=subfolder_value,
+                    content_hash=content_hash,
+                    client_visible=drive_default_client_visible(file_name),
                 )
+                if doc_id is None:
+                    skipped += 1
+                    continue
             await invalidate_crm_stats()  # F32
 
             # Touch client updated_at so CRM reflects new document
@@ -711,8 +779,7 @@ async def _do_poll_drive_changes(
             # Dispatch OCR
             if not inline_ocr:
                 logger.info(
-                    "Drive poll: inline OCR disabled for '%s'; document %s remains pending",
-                    file_name,
+                    "Drive poll: inline OCR disabled; document %s remains pending",
                     doc_id,
                 )
                 continue
@@ -729,9 +796,11 @@ async def _do_poll_drive_changes(
                 )
                 ocr_dispatched += 1
             except (HttpError, asyncpg.PostgresError, OSError) as e:
-                logger.warning("Drive poll: OCR dispatch failed for %s: %s", file_name, e)
+                logger.warning(
+                    "Drive poll: OCR dispatch failed for doc %s: %s", doc_id, drive_error_text(e)
+                )
             except Exception:
-                logger.exception("Drive poll: OCR dispatch failed unexpectedly for %s", file_name)
+                logger.exception("Drive poll: OCR dispatch failed unexpectedly for doc %s", doc_id)
 
         # 5. Save new page token
         async with db_pool.acquire() as conn:
@@ -759,6 +828,7 @@ async def _do_poll_drive_changes(
             "changes": len(changes),
             "processed": processed,
             "skipped": skipped,
+            "forbidden_skipped": forbidden_skipped,
             "inline_ocr": inline_ocr,
             "ocr_dispatched": ocr_dispatched,
             "guardian_queue": guardian_queue,
@@ -768,7 +838,7 @@ async def _do_poll_drive_changes(
         }
 
     except (HttpError, asyncpg.PostgresError, OSError, KeyError) as e:
-        logger.warning("Drive poll failed: %s", e)
+        logger.warning("Drive poll failed: %s", drive_error_text(e))
         raise  # ri-lancia per permettere al circuit breaker di contare i failures
     except Exception:
         logger.exception("Drive poll failed with unexpected error")
@@ -789,6 +859,62 @@ async def _do_poll_drive_changes(
                 logger.warning("Drive poll: failed to release lock connection", exc_info=True)
         if db_pool:
             await db_pool.close()
+
+
+async def _register_polled_document(
+    conn: Any,
+    *,
+    client_id: int,
+    file_id: str,
+    file_name: str,
+    document_type: str,
+    doc_category: str,
+    subfolder_value: str | None,
+    content_hash: str | None,
+    client_visible: bool,
+) -> int | None:
+    async with conn.transaction():
+        # same lock class and key text as register_archive_document, so the poll and the archive route cannot both insert one file
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(742021, hashtext($1))",
+            f"{client_id}:{file_id}",
+        )
+        if await conn.fetchval("SELECT id FROM documents WHERE file_id = $1", file_id):
+            return None
+        if subfolder_value == "Actual Visa":
+            old_actual = await conn.fetchrow(
+                """SELECT id FROM documents
+                           WHERE client_id = $1 AND subfolder = 'Actual Visa'
+                             AND (is_archived IS NOT TRUE) AND deleted_at IS NULL
+                             AND family_member_id IS NULL
+                           ORDER BY created_at DESC LIMIT 1""",
+                client_id,
+            )
+            if old_actual:
+                await conn.execute(
+                    "UPDATE documents SET subfolder = 'Previous Visa', updated_at = NOW() WHERE id = $1",
+                    old_actual["id"],
+                )
+                logger.info(f"Drive poll: rotated doc {old_actual['id']} to Previous Visa")
+
+        doc_id = await conn.fetchval(
+            """INSERT INTO documents (
+                        client_id, document_type, document_category, file_name, file_id,
+                        status, storage_type, ocr_status, subfolder, content_hash,
+                        client_visible
+                    ) VALUES ($1, $2, $3, $4, $5, 'active', 'google_drive', 'pending', $6, $7, $8)
+                    RETURNING id""",
+            client_id,
+            document_type,
+            doc_category,
+            file_name,
+            file_id,
+            subfolder_value,
+            content_hash,
+            client_visible,
+        )
+        await forget_forbidden_file(conn, file_id=file_id)
+        return doc_id
 
 
 def _infer_document_type(filename: str, folder_name: str) -> str:

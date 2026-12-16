@@ -114,6 +114,7 @@ class _GateAAccumulator:
     missing_or_invalid_categories: int = 0
     malformed_candidate_summaries: int = 0
     invalid_candidate_bindings: int = 0
+    invalid_evaluated_at: int = 0
 
 
 def _json_array(value: object) -> list[object] | None:
@@ -192,6 +193,7 @@ def _gate_a_report(
         and accumulator.missing_or_invalid_categories == 0
         and accumulator.malformed_candidate_summaries == 0
         and accumulator.invalid_candidate_bindings == 0
+        and accumulator.invalid_evaluated_at == 0
     )
     return _gate(
         green,
@@ -218,6 +220,7 @@ def _gate_a_report(
         missing_or_invalid_categories=accumulator.missing_or_invalid_categories,
         malformed_candidate_summaries=accumulator.malformed_candidate_summaries,
         invalid_candidate_bindings=accumulator.invalid_candidate_bindings,
+        invalid_evaluated_at=accumulator.invalid_evaluated_at,
     )
 
 
@@ -244,7 +247,9 @@ def evaluate_shadow_evidence(
     if window_start >= window_end:
         raise ValueError("window_start must be before window_end")
 
-    window_duration = window_end.astimezone(timezone.utc) - window_start.astimezone(timezone.utc)
+    window_start_utc = window_start.astimezone(timezone.utc)
+    window_end_utc = window_end.astimezone(timezone.utc)
+    window_duration = window_end_utc - window_start_utc
     vol_accumulator = _GateAAccumulator()
     breadth_accumulator = _GateAAccumulator()
     real_rows = 0
@@ -335,7 +340,9 @@ def evaluate_shadow_evidence(
                 accumulator.missing_or_invalid_categories += 1
 
             evaluated_at = _utc(row.get("evaluated_at"))
-            if evaluated_at is not None:
+            if evaluated_at is None or not (window_start_utc <= evaluated_at < window_end_utc):
+                accumulator.invalid_evaluated_at += 1
+            else:
                 accumulator.active_days.add(evaluated_at.date())
 
             candidate_summary = _json_array(row.get("candidate_summary"))

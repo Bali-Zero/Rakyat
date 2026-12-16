@@ -66,6 +66,7 @@ const KNOWN_SERVER_TEXTS = [
   "at most 500 debits in one go",
   "only PNBP debits are justified in one go",
   "a PNBP debit without an e-billing code is justified by hand",
+  "a tax or customs billing code is not a PNBP: it is justified by hand",
   "an e-billing code on more than one debit is justified by hand",
   "a debit is already justified: reload the list",
   "this batch has nothing to undo",
@@ -102,6 +103,16 @@ const withCode = (code: string, message = "raw backend text 42") =>
   Object.assign(new Error(message), { code });
 
 describe("accountingMessage", () => {
+  it("says in plain words that a tax or customs payment is not swept with the PNBP", () => {
+    expect(
+      accountingMessage(
+        new Error("a tax or customs billing code is not a PNBP: it is justified by hand"),
+      ),
+    ).toBe(
+      "A tax or customs payment is not a PNBP, so it can't be justified together. Justify it by hand instead.",
+    );
+  });
+
   it.each([
     withCode("invoice_changed"),
     new Error("The invoice balance changed since you opened the list."),
@@ -182,6 +193,7 @@ describe("accountingMessage", () => {
     ["case_moved_on", "has moved on"],
     ["undo_not_recordable", "before undo was available"],
     ["not_unmatched", "already handled"],
+    ["link_asks_emails", "Reload the page to say whether to send"],
   ])("maps the code %s to a sentence with the next step", (code, part) => {
     const text = accountingMessage(withCode(code));
     expect(text).toContain(part);
@@ -273,7 +285,9 @@ describe("accountingMessage", () => {
 describe("email lines promise only what the listener sends", () => {
   it("never promises the client an email without an address on file", () => {
     for (const note of [CONFIRM_EMAIL_NOTE, CASH_EMAIL_NOTE]) {
-      expect(note).toMatch(/client if they have an email address on file/);
+      expect(note).toMatch(
+        /client if they have an email address on file and the case is not hidden from them/,
+      );
       expect(note).not.toMatch(/The client and the team get/);
     }
     expect(PART_PAYMENT_EMAIL_NOTE).not.toMatch(/the client gets/i);
@@ -284,7 +298,7 @@ describe("email lines promise only what the listener sends", () => {
     expect(CASH_EMAIL_NOTE).toMatch(/A part payment sends no email\.$/);
   });
 
-  it("keeps the no-email line of the historical mode (innocence)", () => {
+  it("keeps the old-payment No note to the email fact", () => {
     expect(NO_EMAIL_NOTE).toBe("No email will be sent.");
     expect(PART_PAYMENT_EMAIL_NOTE).toMatch(/^No email yet/);
   });
@@ -294,8 +308,8 @@ describe("the way back is named as the page names it", () => {
   const HAS_CONFIRMATIONS = "bank transaction 7 has confirmations: undo its confirmations first";
 
   it("an ignore and a link are undone from Linked and ignored", () => {
-    expect(IGNORE_NOTE).toMatch(/You can undo it from Done today › Linked and ignored\.$/);
-    expect(LINK_NOTE).toContain("You can undo the link from Done today › Linked and ignored");
+    expect(IGNORE_NOTE).toMatch(/You can undo it from Done today\.$/);
+    expect(LINK_NOTE).toContain("You can undo the link from Done today;");
   });
 
   it("the link note does not promise that its Undo takes back a case that started", () => {
@@ -310,14 +324,37 @@ describe("the way back is named as the page names it", () => {
 
   it("a transfer with confirmations says to undo those first, then try again", () => {
     expect(accountingMessage(new Error(HAS_CONFIRMATIONS))).toBe(
-      "Payments were confirmed on this transfer. Undo those first, then try again: today's are in Done today; an earlier day's can't be undone here. Ask Zero.",
+      "Payments were confirmed on this transfer. Undo those first, then try again. They are in Done today: today's under Today, an earlier day's under its day.",
     );
   });
 
-  it("an earlier day's confirmation is not sent to Done today, which lists today only", () => {
+  it("an earlier day's confirmation is sent to Done today, under its day", () => {
     const sentence = accountingMessage(new Error(HAS_CONFIRMATIONS));
-    expect(sentence).not.toMatch(/Undo those first \(Done today\)/);
-    expect(sentence).toContain("an earlier day's can't be undone here");
+    expect(sentence).toContain("an earlier day's under its day");
+    expect(sentence).not.toContain("can't be undone here");
+    expect(sentence).not.toContain("Ask Zero");
+  });
+
+  // Every refusal the service's undo_confirmation can give, by code (reconcile_service.py):
+  // each reads as its own plain sentence, never the generic one, and shows no id or code.
+  it.each([
+    "not_found",
+    "not_confirmed",
+    "nothing_to_undo",
+    "newer_entry_first",
+    "link_reopened_since",
+    "started_case",
+    "started_case_moved_on",
+    "undo_not_recordable",
+    "not_undoable_here",
+    "practice_not_found",
+    "bad_request",
+    "nested_transaction",
+  ])("the undo refusal %s has its own plain sentence", (code) => {
+    const sentence = accountingMessage(Object.assign(new Error("x"), { code }));
+    expect(sentence).not.toBe(GENERIC_ERROR);
+    expect(sentence).not.toContain(code);
+    expect(sentence).not.toMatch(/\d{3,}/);
   });
 
   it("no sentence asks for a control the page no longer has", () => {

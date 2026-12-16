@@ -18,18 +18,32 @@ describe("formatIDR (full)", () => {
 });
 
 describe("formatIDRCompact", () => {
-  it("uses K/M/B suffixes — the single compact notation", () => {
-    expect(formatIDRCompact(1_150_000_000)).toBe("Rp 1.15B");
-    expect(formatIDRCompact(45_200_000)).toBe("Rp 45.2M");
-    expect(formatIDRCompact(800_000)).toBe("Rp 800K");
-    expect(formatIDRCompact(2_000_000)).toBe("Rp 2M");
-    expect(formatIDRCompact(0)).toBe("Rp 0");
+  it("writes juta as jt and miliar in full, with id-ID digits (owner 2026-12-07)", () => {
+    expect(nbsp(formatIDRCompact(45_200_000))).toBe("Rp 45,2 jt");
+    expect(nbsp(formatIDRCompact(2_000_000))).toBe("Rp 2 jt");
+    expect(nbsp(formatIDRCompact(1_000_000))).toBe("Rp 1 jt");
+    expect(nbsp(formatIDRCompact(24_350_000))).toBe("Rp 24,35 jt");
+    expect(nbsp(formatIDRCompact(1_150_000_000))).toBe("Rp 1,15 miliar");
+    expect(nbsp(formatIDRCompact(-1_500_000))).toBe("-Rp 1,5 jt");
   });
 
-  it("never emits the jt/rb id-ID compact units (P0.3)", () => {
-    for (const n of [800_000, 45_200_000, 1_150_000_000]) {
+  it("shows an amount under a million in full, as formatIDR does", () => {
+    expect(nbsp(formatIDRCompact(800_000))).toBe("Rp 800.000");
+    expect(nbsp(formatIDRCompact(999_999))).toBe("Rp 999.999");
+    expect(nbsp(formatIDRCompact(0))).toBe("Rp 0");
+    expect(formatIDRCompact(800_000)).toBe(formatIDR(800_000));
+  });
+
+  it("names the unit of the rounded figure: 999.999.999 is 1 miliar, not 1.000 jt", () => {
+    expect(nbsp(formatIDRCompact(999_999_999))).toBe("Rp 1 miliar");
+    expect(nbsp(formatIDRCompact(999_994_999))).toBe("Rp 999,99 jt");
+  });
+
+  it("never writes K, M or B after a figure, and never splits figure and unit", () => {
+    for (const n of [1, 999, 1_000, 800_000, 1_000_000, 45_200_000, 999_999_999, 1_150_000_000, 7e12, -24_000_000]) {
       const out = formatIDRCompact(n);
-      expect(out).not.toMatch(/\b(jt|rb|M\s|mily)/u);
+      expect(out).not.toMatch(/\d\s?[KMBT]\b/u);
+      expect(out).not.toMatch(/\d (jt|miliar)/u);
     }
   });
 });

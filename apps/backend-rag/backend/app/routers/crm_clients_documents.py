@@ -6,6 +6,7 @@ Provides: CRM metrics (summary, refresh), Passport OCR (basic + enhanced),
 Document soft-delete, NPWP OCR, NIB OCR, Required documents for portal.
 """
 
+import base64
 import os
 import re
 from datetime import datetime, timezone
@@ -28,6 +29,13 @@ from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_cache
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender_lenient
+from backend.services.passport_scan.pro_client import (
+    ProOcrUnavailable,
+    ProOcrUnreadable,
+    read_document,
+)
+from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
+from backend.utils.person_name_compare import names_far_apart
 
 logger = get_logger(__name__)
 
@@ -136,6 +144,9 @@ class PassportPreviewRequest(BaseModel):
     image_base64: str = Field(..., max_length=14_000_000)  # ~10MB after base64 overhead
     mime_type: str = "image/jpeg"
     client_id: int | None = None
+    # Persist mode only: the user has seen that the passport name is far from the record's and
+    # accepts the save. The server still runs the OCR again and judges the names itself.
+    confirm_name_mismatch: bool = False
 
 
 class PassportPreviewResponse(BaseModel):
@@ -158,6 +169,11 @@ class PassportPreviewResponse(BaseModel):
     name_match: bool | None = None
     warnings: list[str] = []
     message: str | None = None
+    # The MRZ answer has no birthplace: the front end then asks /extract-passport-birthplace.
+    birthplace_pending: bool = False
+    # Persist mode: the passport name is far from the record's and nothing was saved yet.
+    name_confirmation_required: bool = False
+    existing_full_name: str | None = None
 
 
 @router.post("/extract-passport-enhanced", response_model=PassportPreviewResponse)
@@ -189,6 +205,7 @@ async def extract_passport_enhanced(
     # Ollama URL: local Pro (H24) or configurable via env
     OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
     OLLAMA_VISION_MODEL = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
+    pro_mrz_answer = False
 
     try:
         # Persist mode: RBAC check + client lookup
@@ -220,60 +237,81 @@ async def extract_passport_enhanced(
         except Exception:
             return PassportPreviewResponse(success=False, message="Invalid base64 image data")
 
-        # Build OCR prompt
-        ocr_prompt = """Extract passport data. Return ONLY this JSON:
-
-{
-  "passport_number": "XX123456",
-  "expiry_date": "YYYY-MM-DD",
-  "full_name": "GIVEN_NAMES SURNAME",
-  "surname": "SURNAME",
-  "given_names": "GIVEN NAMES",
-  "gender": "M or F",
-  "date_of_birth": "YYYY-MM-DD",
-  "birthplace": "city, country",
-  "nationality": "country code",
-  "confidence": 0.95
-}
-
-The "surname" field MUST contain ONLY the family name (Surname/Apellidos/Nom),
-and "given_names" MUST contain ONLY the first/middle names (Given names/Prenoms/Nombres).
-"full_name" MUST be given names FIRST, then surname (Western reading order).
-
-Use null for unclear fields. Return ONLY JSON."""
+        ocr_prompt = PASSPORT_OCR_PROMPT
 
         # Try Ollama Vision first (local, zero API cost), fallback to Gemini API
         response_text = ""
         ollama_ok = False
 
-        try:
-            ollama_payload = {
-                "model": OLLAMA_VISION_MODEL,
-                "prompt": ocr_prompt,
-                "images": [base64.b64encode(image_data).decode()],
-                "stream": False,
-                "options": {"temperature": 0.1, "num_predict": 2000},
-            }
-
-            async with httpx.AsyncClient(timeout=30.0) as http:
-                ollama_response = await http.post(
-                    f"{OLLAMA_URL}/api/generate",
-                    json=ollama_payload,
-                )
-
-            if ollama_response.status_code == 200:
-                response_text = ollama_response.json().get("response", "")
-                if response_text:
+        # Pro Mac OCR service (Apple Vision + MRZ, Qwen fallback): Fly has no Ollama.
+        pro_url = os.environ.get("PASSPORT_OCR_URL", "")
+        pro_token = os.environ.get("PASSPORT_OCR_TOKEN", "")
+        if pro_url and pro_token:
+            try:
+                # 100 s: Pro worst case is 20 s Apple Vision + 70 s Qwen; kita aborts at 120 s.
+                async with httpx.AsyncClient(timeout=100.0) as http:
+                    pro_response = await http.post(
+                        f"{pro_url.rstrip('/')}/v1/passport-ocr",
+                        json={
+                            "image_base64": base64.b64encode(image_data).decode(),
+                            "mime_type": request.mime_type,
+                        },
+                        headers={"Authorization": f"Bearer {pro_token}"},
+                    )
+                pro_body = pro_response.json() if pro_response.status_code == 200 else {}
+                if pro_body.get("ok"):
+                    response_text = json.dumps(pro_body["fields"])
                     ollama_ok = True
-                    logger.info(f"Passport OCR via Ollama: len={len(response_text)}")
+                    pro_mrz_answer = pro_body.get("engine") == "apple_vision_mrz"
+                    logger.info("Passport OCR via Pro: engine=%s", pro_body.get("engine"))
+                elif pro_response.status_code == 422:
+                    # Pro read the image and found no passport data: say so, do not
+                    # report it as an OCR outage.
+                    return PassportPreviewResponse(
+                        success=False,
+                        message=(
+                            "Passport not readable: retake the photo with the photo page "
+                            "and the two MRZ lines at the bottom sharp and fully visible"
+                        ),
+                    )
                 else:
-                    logger.warning("Ollama returned empty response; cloud Gemini Vision OCR is permanently disabled")
-            else:
+                    logger.warning("Passport OCR via Pro failed: HTTP %s", pro_response.status_code)
+            except Exception as e:
+                logger.warning("Passport OCR via Pro unreachable (%s)", type(e).__name__)
+
+        if not ollama_ok:
+            try:
+                ollama_payload = {
+                    "model": OLLAMA_VISION_MODEL,
+                    "prompt": ocr_prompt,
+                    "images": [base64.b64encode(image_data).decode()],
+                    "stream": False,
+                    "options": {"temperature": 0.1, "num_predict": 2000},
+                }
+
+                async with httpx.AsyncClient(timeout=30.0) as http:
+                    ollama_response = await http.post(
+                        f"{OLLAMA_URL}/api/generate",
+                        json=ollama_payload,
+                    )
+
+                if ollama_response.status_code == 200:
+                    response_text = ollama_response.json().get("response", "")
+                    if response_text:
+                        ollama_ok = True
+                        logger.info(f"Passport OCR via Ollama: len={len(response_text)}")
+                    else:
+                        logger.warning(
+                            "Ollama returned empty response; cloud Gemini Vision OCR is permanently disabled"
+                        )
+                else:
+                    logger.warning(
+                        f"Ollama OCR failed: HTTP {ollama_response.status_code}; cloud Gemini Vision OCR is permanently disabled"
+                    )
+            except Exception as e:
                 logger.warning(
-                    f"Ollama OCR failed: HTTP {ollama_response.status_code}; cloud Gemini Vision OCR is permanently disabled"
+                    "Ollama unreachable (%s); cloud Gemini Vision OCR is permanently disabled", e
                 )
-        except Exception as e:
-            logger.warning("Ollama unreachable (%s); cloud Gemini Vision OCR is permanently disabled", e)
 
         # Cloud Gemini Vision is permanently disabled (SYMBIOSIS Law 2 / UU PDP Art. 56).
         if not ollama_ok:
@@ -331,9 +369,12 @@ Use null for unclear fields. Return ONLY JSON."""
                     extra={"raw_expiry": str(expiry)[:32]},
                 )
 
+        birthplace_pending = pro_mrz_answer and not extracted.get("birthplace")
+
         # Preview mode — return without persisting
         if request.client_id is None:
             return PassportPreviewResponse(
+                birthplace_pending=birthplace_pending,
                 success=bool(extracted),
                 confidence=extracted.get("confidence", 0.0) if extracted else 0.0,
                 full_name=extracted.get("full_name") if extracted else None,
@@ -358,7 +399,10 @@ Use null for unclear fields. Return ONLY JSON."""
 
         # --- Persist mode (client_id is not None) ---
 
-        # Verify name match (order-insensitive: "Sample Client" must match "Client Sample")
+        # Verify name match (order-insensitive: "Sample Client" must match "Client Sample").
+        # name_match is the warning the page shows ("Name mismatch" when False) and is exactly
+        # what it was before the confirmation gate: the token ratio, true from 0.8 up, None when
+        # a name is missing. names_far_apart decides ONLY whether the question is asked.
         name_match = None
         ratio = None
         extracted_name = extracted.get("full_name")
@@ -367,6 +411,39 @@ Use null for unclear fields. Return ONLY JSON."""
             extracted_tokens = sorted(extracted_name.upper().replace(",", " ").split())
             ratio = SequenceMatcher(None, existing_tokens, extracted_tokens).ratio()
             name_match = ratio >= 0.8
+        # A reading can fill surname and given names and leave the full name empty: ask all the same.
+        passport_name = extracted_name or " ".join(
+            part for part in (extracted.get("given_names"), extracted.get("surname")) if part
+        )
+        far = names_far_apart(existing_name, passport_name)
+
+        if far and not request.confirm_name_mismatch:
+            # Nothing is written, not even passport_ocr_data: the user must confirm first.
+            return PassportPreviewResponse(
+                birthplace_pending=birthplace_pending,
+                success=False,
+                confidence=extracted.get("confidence", 0.0),
+                full_name=passport_name,
+                surname=extracted.get("surname"),
+                given_names=extracted.get("given_names"),
+                nationality=extracted.get("nationality"),
+                date_of_birth=extracted.get("date_of_birth"),
+                gender=extracted.get("gender"),
+                passport_number=extracted.get("passport_number"),
+                passport_expiry=extracted.get("expiry_date"),
+                issuing_country=extracted.get("nationality"),
+                birthplace=extracted.get("birthplace"),
+                mrz_line1=extracted.get("mrz_line1"),
+                mrz_line2=extracted.get("mrz_line2"),
+                name_match=False,
+                name_confirmation_required=True,
+                existing_full_name=existing_name,
+                warnings=warnings,
+                message=(
+                    "The name on the passport is very different from the client's name: "
+                    "nothing was saved. Confirm to save it anyway."
+                ),
+            )
 
         # Prepare OCR data for storage
         ocr_data = {
@@ -375,6 +452,15 @@ Use null for unclear fields. Return ONLY JSON."""
             "confidence": extracted.get("confidence", 0.0),
             "name_match_ratio": ratio if name_match is not None else None,
         }
+        confirmed_far = bool(far and request.confirm_name_mismatch)
+        confirmer = (current_user.get("email") or "").lower().strip()
+        if confirmed_far:
+            # Audit of who accepted a far name. The two names are never stored here.
+            ocr_data["name_check"] = {
+                "far": True,
+                "confirmed_by": confirmer,
+                "confirmed_at": datetime.now(tz=timezone.utc).replace(tzinfo=None).isoformat(),
+            }
 
         # Update client record with extracted data
         async with db_pool.acquire() as conn:
@@ -419,7 +505,10 @@ Use null for unclear fields. Return ONLY JSON."""
                     logger.warning("Passport OCR: invalid date_of_birth format in persist mode")
 
             if extracted.get("birthplace"):
-                update_parts.append(f"birthplace = ${param_idx}")
+                # Owner rule (2026-12-10): OCR fills an empty birthplace only, never one on the record.
+                update_parts.append(
+                    f"birthplace = COALESCE(NULLIF(btrim(birthplace), ''), ${param_idx})"
+                )
                 params.append(extracted["birthplace"])
                 param_idx += 1
 
@@ -433,11 +522,46 @@ Use null for unclear fields. Return ONLY JSON."""
                 UPDATE clients SET {", ".join(update_parts)}, updated_at = NOW()
                 WHERE id = ${param_idx}
             """
-            await conn.execute(update_sql, *params)
+            if confirmed_far:
+                # One transaction: the confirmation row and the overwrite stand or fall together.
+                async with conn.transaction():
+                    fields_written = [p.split(" = ", 1)[0] for p in update_parts[1:]]
+                    if extracted.get("birthplace"):
+                        # COALESCE keeps a birthplace already on the record: list it only when
+                        # this save really fills it (row locked, so the read cannot go stale).
+                        current_birthplace = await conn.fetchval(
+                            "SELECT birthplace FROM clients WHERE id = $1 FOR UPDATE",
+                            request.client_id,
+                        )
+                        if (current_birthplace or "").strip():
+                            fields_written.remove("birthplace")
+                    await conn.execute(update_sql, *params)
+                    await conn.execute(
+                        """
+                        INSERT INTO activity_log
+                            (entity_type, entity_id, action, performed_by, description, changes)
+                        VALUES ($1, $2, $3, $4, $5, $6::text::jsonb)
+                        """,
+                        "client",
+                        request.client_id,
+                        "passport_name_mismatch_confirmed",
+                        confirmer,
+                        "Passport data saved after the user confirmed that the passport name "
+                        "is far from the client record name",
+                        to_jsonb(
+                            {
+                                "fields_written": fields_written,
+                                "name_check": "far",
+                            }
+                        ),
+                    )
+            else:
+                await conn.execute(update_sql, *params)
             logger.info(f"Updated client {request.client_id} with enhanced OCR data")
 
         await invalidate_cache("zantara:crm_clients_documents:*")
         return PassportPreviewResponse(
+            birthplace_pending=birthplace_pending,
             success=True,
             confidence=extracted.get("confidence", 0.0),
             full_name=extracted.get("full_name"),
@@ -465,6 +589,60 @@ Use null for unclear fields. Return ONLY JSON."""
     except Exception as e:
         logger.error("Enhanced passport OCR failed: %s", e)
         return PassportPreviewResponse(success=False, message=str(e))
+
+
+class PassportBirthplaceRequest(BaseModel):
+    image_base64: str = Field(..., max_length=14_000_000)
+    mime_type: str = "image/jpeg"
+
+
+class PassportBirthplaceResponse(BaseModel):
+    success: bool
+    birthplace: str | None = None
+    message: str | None = None
+
+
+@router.post("/extract-passport-birthplace", response_model=PassportBirthplaceResponse)
+async def extract_passport_birthplace(
+    request: PassportBirthplaceRequest,
+    _current_user: dict = Depends(get_current_user),
+) -> PassportBirthplaceResponse:
+    """Read only the birthplace of a passport page (Qwen on the Pro), after the MRZ answer.
+
+    Read-only: it never writes to a client. The value is a proposal that staff confirms
+    (the new-client form, or Save on the client page through PATCH /api/crm/clients/{id}).
+    """
+    import httpx
+
+    pro_url = os.environ.get("PASSPORT_OCR_URL", "")
+    pro_token = os.environ.get("PASSPORT_OCR_TOKEN", "")
+    if not (pro_url and pro_token):
+        return PassportBirthplaceResponse(success=False, message="Birthplace OCR not configured")
+    try:
+        async with httpx.AsyncClient(timeout=100.0) as http:
+            pro_response = await http.post(
+                f"{pro_url.rstrip('/')}/v1/passport-birthplace",
+                json={"image_base64": request.image_base64, "mime_type": request.mime_type},
+                headers={"Authorization": f"Bearer {pro_token}"},
+            )
+    except Exception as e:
+        logger.warning("Passport birthplace via Pro unreachable (%s)", type(e).__name__)
+        return PassportBirthplaceResponse(success=False, message="Birthplace OCR unreachable")
+
+    if pro_response.status_code == 422:
+        return PassportBirthplaceResponse(
+            success=False, message="The birthplace could not be read from this image"
+        )
+    try:
+        pro_body = pro_response.json() if pro_response.status_code == 200 else {}
+    except Exception:
+        pro_body = {}
+    ok = isinstance(pro_body, dict) and pro_body.get("ok") is True
+    birthplace = pro_body.get("birthplace") if ok else None
+    if not isinstance(birthplace, str) or not birthplace.strip():
+        logger.warning("Passport birthplace via Pro failed: HTTP %s", pro_response.status_code)
+        return PassportBirthplaceResponse(success=False, message="Birthplace OCR unavailable")
+    return PassportBirthplaceResponse(success=True, birthplace=birthplace.strip())
 
 
 # ================================================
@@ -563,9 +741,31 @@ class NpwpExtractRequest(BaseModel):
 class NpwpExtractResponse(BaseModel):
     success: bool
     npwp: str | None = None
-    address: str | None = None
-    city: str | None = None
     message: str | None = None
+
+
+async def _read_company_paper(
+    kind: str, client_id: int, file: str, current_user: dict, db_pool: asyncpg.Pool
+) -> dict[str, Any] | str:
+    """Read the tax card or the NIB attached in "Add company" on the Pro; a text says why not.
+
+    Nothing is written here: the form shows the values and the company is saved by the person who
+    checks them. The number is the company's, so it does not go on the client's own card either.
+    """
+    async with db_pool.acquire() as conn:
+        await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
+    try:
+        data = base64.b64decode(file.rpartition(",")[2], validate=True)
+    except ValueError:
+        return "Invalid base64 data"
+    try:
+        return await read_document(kind, data, "image/jpeg")  # the Pro recognises a PDF itself
+    except ProOcrUnreadable:
+        return "This document could not be read: type the fields by hand"
+    except ProOcrUnavailable:
+        return (
+            "Document reading is unavailable right now: type the fields by hand or try again later"
+        )
 
 
 @router.post("/extract-npwp", response_model=NpwpExtractResponse)
@@ -574,124 +774,11 @@ async def extract_npwp(
     current_user: dict = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> NpwpExtractResponse:
-    """
-    Extract NPWP data from uploaded NPWP card image using Gemini Vision.
-
-    Extracts:
-    - NPWP number (15 digits)
-    - Registered address
-    - City
-    """
-    import base64
-    import os
-    import re
-
-    import httpx
-
-    try:
-        # RBAC check: verify caller has access to this client
-        async with db_pool.acquire() as conn:
-            await verify_client_access(
-                request.client_id, current_user, conn, allow_assigned=True, write=True
-            )
-
-        # Validate base64 before decoding
-        raw = request.file.split(",")[-1] if "," in request.file else request.file
-        try:
-            file_data = base64.b64decode(raw, validate=True)
-        except Exception:
-            return NpwpExtractResponse(success=False, message="Invalid base64 data")
-
-        # OCR Prompt for NPWP
-        ocr_prompt = """Extract NPWP (Indonesian Tax ID) information from this image.
-
-Return ONLY this JSON format:
-{
-  "npwp": "12.345.678.9-012.345" or "123456789012345",
-  "address": "Full street address",
-  "city": "City name",
-  "confidence": 0.95
-}
-
-Rules:
-- NPWP is a 15-digit number, usually formatted as XX.XXX.XXX.X-XXX.XXX
-- Address should be the complete registered address
-- City should be just the city name (e.g., "Denpasar", "Jakarta", "Surabaya")
-- Use null for fields that are not visible or unclear
-- Return ONLY valid JSON, no markdown, no explanations"""
-
-        # Call Ollama Vision (local, zero API cost)
-        ollama_url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-        vision_model = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
-
-        async with httpx.AsyncClient(timeout=120.0) as http:
-            resp = await http.post(
-                f"{ollama_url}/api/generate",
-                json={
-                    "model": vision_model,
-                    "prompt": ocr_prompt,
-                    "images": [base64.b64encode(file_data).decode()],
-                    "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 2000},
-                },
-            )
-
-        if resp.status_code != 200:
-            logger.error("NPWP OCR: Ollama HTTP %d", resp.status_code)
-            return NpwpExtractResponse(success=False, message="Vision OCR service unavailable")
-
-        response_text = resp.json().get("response", "")
-        logger.info("NPWP OCR: response_len=%d", len(response_text))
-
-        # Parse JSON response
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("NPWP OCR: JSON parsing failed")
-            return NpwpExtractResponse(success=False, message="Could not parse OCR response")
-
-        # Clean NPWP — ASCII-only projection, same class as the intake strong-id
-        # matcher (m248: Unicode-aware \D would let non-ASCII digits survive).
-        # A valid NPWP is EXACTLY 15 (legacy) or 16 (NIK-format) digits; anything
-        # else is an incomplete/garbled OCR read: still RETURNED for the human to
-        # see, but NEVER written to the card — clients.npwp is a strong-id key the
-        # intake matcher corroborates against, and a stored fragment poisons it.
-        npwp = extracted.get("npwp", "")
-        npwp_to_save: str | None = None
-        if npwp:
-            npwp_clean = re.sub(r"[^0-9]", "", npwp)
-            npwp = npwp_clean
-            if len(npwp_clean) in (15, 16):
-                npwp_to_save = npwp_clean
-            else:
-                logger.warning(
-                    "NPWP OCR: incomplete read (%d digits) — returned but NOT saved",
-                    len(npwp_clean),
-                )
-
-        # Save to DB only when the read is a complete, valid NPWP
-        if npwp_to_save:
-            async with db_pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE clients SET npwp = $1, updated_at = NOW() WHERE id = $2",
-                    npwp_to_save,
-                    request.client_id,
-                )
-                logger.info(f"Saved NPWP for client {request.client_id}")
-
-        await invalidate_cache("zantara:crm_clients_documents:*")
-        return NpwpExtractResponse(
-            success=True,
-            npwp=npwp if npwp else None,
-            address=extracted.get("address"),
-            city=extracted.get("city"),
-            message=f"OCR completed with confidence {extracted.get('confidence', 'unknown')}",
-        )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("NPWP extraction failed: %s", e, exc_info=True)
-        return NpwpExtractResponse(success=False, message=f"Extraction failed: {e!s}")
+    """Read the number of a company's NPWP card for the "Add company" form."""
+    read = await _read_company_paper("npwp", request.client_id, request.file, current_user, db_pool)
+    if isinstance(read, str):
+        return NpwpExtractResponse(success=False, message=read)
+    return NpwpExtractResponse(success=True, npwp=re.sub(r"[^0-9]", "", read["npwp_number"]))
 
 
 # ================================================
@@ -709,48 +796,7 @@ class NibExtractResponse(BaseModel):
     success: bool
     nib: str | None = None
     company_name: str | None = None
-    kbli_code: str | None = None
     message: str | None = None
-
-
-_ASCII_LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-_NIB_BLOCK = re.compile(r"[0-9](?:[ \-]?[0-9])*\s*")
-
-
-def _faithful_nib_digits(read: Any) -> str | None:
-    """Digits of an OCR read that IS the document's number, else None.
-
-    Faithful: a positive int, or a text made of an optional label (ASCII
-    letters, spaces, ":" and an abbreviation dot after a letter) followed by a
-    block of ASCII digits with single spaces or hyphens between them. Anything
-    that would need the digits to be derived (float, sign, exponent, decimal
-    point, other-script digits, trailing text) is not faithful.
-    """
-    if isinstance(read, bool):
-        return None
-    if isinstance(read, int):
-        return str(read) if read > 0 else None
-    if not isinstance(read, str):
-        return None
-    first = next((n for n, c in enumerate(read) if "0" <= c <= "9"), None)
-    if first is None:
-        return None
-    if first > 0 and read[first - 1] == ".":
-        return None
-    label = read[:first].strip()
-    if label:
-        if not any(c in _ASCII_LETTERS for c in label):
-            return None
-        for n, c in enumerate(label):
-            if c in _ASCII_LETTERS or c in " :":
-                continue
-            if c == "." and n > 0 and label[n - 1] in _ASCII_LETTERS:
-                continue
-            return None
-    block = _NIB_BLOCK.fullmatch(read, first)
-    if block is None:
-        return None
-    return re.sub(r"[ \-\s]", "", block.group(0))
 
 
 @router.post("/extract-nib", response_model=NibExtractResponse)
@@ -759,123 +805,13 @@ async def extract_nib(
     current_user: dict = Depends(get_current_user),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
 ) -> NibExtractResponse:
-    """
-    Extract NIB (Nomor Induk Berusaha) data from uploaded NIB document using Gemini Vision.
-
-    Extracts:
-    - NIB number (13 digits)
-    - Company name
-    - KBLI code
-    """
-    import base64
-    import os
-
-    import httpx
-
-    try:
-        # RBAC check: verify caller has access to this client
-        async with db_pool.acquire() as conn:
-            await verify_client_access(
-                request.client_id, current_user, conn, allow_assigned=True, write=True
-            )
-
-        # Validate base64 before decoding
-        raw = request.file.split(",")[-1] if "," in request.file else request.file
-        try:
-            file_data = base64.b64decode(raw, validate=True)
-        except Exception:
-            return NibExtractResponse(success=False, message="Invalid base64 data")
-
-        # OCR Prompt for NIB
-        ocr_prompt = """Extract NIB (Nomor Induk Berusaha) information from this Indonesian business document.
-
-Return ONLY this JSON format:
-{
-  "nib": "13 digit NIB number",
-  "company_name": "Full company name as written",
-  "kbli_code": "5 digit KBLI code",
-  "confidence": 0.95
-}
-
-Rules:
-- NIB is a 13-digit number
-- Company name should be the full legal name
-- KBLI code is usually a 5-digit number representing business classification
-- Use null for fields that are not visible or unclear
-- Return ONLY valid JSON, no markdown, no explanations"""
-
-        # Call Ollama Vision (local, zero API cost)
-        ollama_url = os.environ.get("OLLAMA_URL", "http://localhost:11434")
-        vision_model = os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
-
-        async with httpx.AsyncClient(timeout=120.0) as http:
-            resp = await http.post(
-                f"{ollama_url}/api/generate",
-                json={
-                    "model": vision_model,
-                    "prompt": ocr_prompt,
-                    "images": [base64.b64encode(file_data).decode()],
-                    "stream": False,
-                    "options": {"temperature": 0.1, "num_predict": 2000},
-                },
-            )
-
-        if resp.status_code != 200:
-            logger.error("NIB OCR: Ollama HTTP %d", resp.status_code)
-            return NibExtractResponse(success=False, message="Vision OCR service unavailable")
-
-        response_text = resp.json().get("response", "")
-        logger.info("NIB OCR: response_len=%d", len(response_text))
-
-        # Parse JSON response
-        extracted = extract_json_from_llm_response(response_text)
-        if not extracted:
-            logger.error("NIB OCR: JSON parsing failed")
-            return NibExtractResponse(success=False, message="Could not parse OCR response")
-
-        # Clean NIB — ASCII-only projection, as for the NPWP above. A valid NIB is
-        # EXACTLY 13 digits; anything else is an incomplete/garbled OCR read: still
-        # RETURNED for the human to see, but NEVER written to the card — clients.nib
-        # is matched against companies and read by the smart search key.
-        nib = extracted.get("nib", "")
-        nib_to_save: str | None = None
-        if nib:
-            # Only a read whose digits are the document's own is shown or saved:
-            # digits derived from a float, a sign, an exponent or a decimal point
-            # would be manufactured, so such a read answers None.
-            digits = _faithful_nib_digits(nib)
-            nib = digits
-            if digits is None:
-                logger.warning("NIB OCR: read not saved (not a plain digit block)")
-            elif len(digits) == 13:
-                nib_to_save = digits
-            else:
-                logger.warning("NIB OCR: read not saved (not thirteen digits)")
-
-        # Save to DB only when the read is a complete, valid NIB
-        if nib_to_save:
-            async with db_pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE clients SET nib = $1, updated_at = NOW() WHERE id = $2",
-                    nib_to_save,
-                    request.client_id,
-                )
-                logger.info(f"Saved NIB for client {request.client_id}")
-
-        await invalidate_cache("zantara:crm_clients_documents:*")
-        return NibExtractResponse(
-            success=True,
-            nib=nib if nib else None,
-            company_name=extracted.get("company_name"),
-            kbli_code=extracted.get("kbli_code"),
-            message=f"OCR completed with confidence {extracted.get('confidence', 'unknown')}",
-        )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("NIB extraction failed: %s", e, exc_info=True)
-        return NibExtractResponse(success=False, message=f"Extraction failed: {e!s}")
+    """Read the number and the company name of a NIB for the "Add company" form."""
+    read = await _read_company_paper("nib", request.client_id, request.file, current_user, db_pool)
+    if isinstance(read, str):
+        return NibExtractResponse(success=False, message=read)
+    return NibExtractResponse(
+        success=True, nib=read["nib_number"], company_name=read["printed_name"]
+    )
 
 
 # ================================================

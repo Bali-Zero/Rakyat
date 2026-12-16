@@ -166,6 +166,19 @@ export const getDocumentOpenUrl = (doc: {
   return fileId ? `/api/documents/proxy/${encodeURIComponent(fileId)}` : null;
 };
 
+// The Drive thumbnail of the same file `getDocumentOpenUrl` opens, through the
+// backend thumbnail route; null when the row carries no Drive file.
+export const getDocumentThumbnailUrl = (doc: {
+  file_id?: string | null;
+  google_drive_file_url?: string | null;
+  file_url?: string | null;
+}): string | null => {
+  const open = getDocumentOpenUrl(doc);
+  return open
+    ? open.replace("/api/documents/proxy/", "/api/documents/thumbnail/")
+    : null;
+};
+
 // Format phone number with country code detection
 export const formatPhoneNumber = (phone: string): string => {
   if (!phone) return "";

@@ -95,12 +95,95 @@ async def test_email_collision_with_internal_user_is_rejected(repo, db_conn):
         internal_email,
         "test-pin-hash",
     )
-    with pytest.raises(ValueError, match="email is already a team/admin user"):
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
         await repo.insert_partner(
             full_name="Zero Partner",
             email=internal_email,
             entity_type="individual",
         )
+
+
+async def _add_staff(db_conn, email: str, role: str, *, active: bool = True) -> None:
+    # @test.invalid rows are removed by the db_conn teardown.
+    await db_conn.execute(
+        "INSERT INTO team_members (id, name, email, pin_hash, role, active)"
+        " VALUES ($1, $2, $3, $4, $5, $6)",
+        f"st-{uuid4().hex[:20]}",
+        "Staff Test",
+        email,
+        "test-pin-hash",
+        role,
+        active,
+    )
+
+
+@pytest.mark.asyncio
+async def test_job_title_staff_email_blocks_insert(repo, db_conn):
+    await _add_staff(db_conn, "tax.lead@test.invalid", "Tax Lead")
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
+        await repo.insert_partner(
+            full_name="P", email="tax.lead@test.invalid", entity_type="individual"
+        )
+
+
+@pytest.mark.asyncio
+async def test_mixed_case_and_padded_email_blocks_insert(repo, db_conn):
+    await _add_staff(db_conn, "  Mixed.Case@Test.Invalid ", "Founder")
+    for attempt in (
+        "mixed.case@test.invalid",
+        "MIXED.CASE@TEST.INVALID",
+        " mixed.case@test.invalid ",
+    ):
+        with pytest.raises(ValueError, match="email belongs to an active staff member"):
+            await repo.insert_partner(full_name="P", email=attempt, entity_type="individual")
+
+
+@pytest.mark.asyncio
+async def test_inactive_staff_email_does_not_block(repo, db_conn):
+    await _add_staff(db_conn, "gone@test.invalid", "Consultant", active=False)
+    pid = await repo.insert_partner(
+        full_name="P", email="gone@test.invalid", entity_type="individual"
+    )
+    assert pid is not None
+
+
+@pytest.mark.asyncio
+async def test_partner_portal_account_does_not_block(repo, db_conn):
+    await _add_staff(db_conn, "portal@test.invalid", " Partner ")
+    pid = await repo.insert_partner(
+        full_name="P", email="portal@test.invalid", entity_type="individual"
+    )
+    assert pid is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["client", " Client ", "monitoring"])
+async def test_client_and_service_accounts_do_not_block(repo, db_conn, partner_factory, role):
+    await _add_staff(db_conn, "  Shared.Addr@Test.Invalid ", role)
+    pid = await repo.insert_partner(
+        full_name="P", email="shared.addr@test.invalid", entity_type="individual"
+    )
+    assert pid is not None
+    other = await partner_factory()
+    await repo.update_partner(other, email="SHARED.ADDR@test.invalid ")
+
+
+@pytest.mark.asyncio
+async def test_active_group_staff_email_blocks(repo, db_conn):
+    await _add_staff(db_conn, "grp@test.invalid", "group_staff")
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
+        await repo.insert_partner(full_name="P", email="grp@test.invalid", entity_type="individual")
+
+
+@pytest.mark.asyncio
+async def test_job_title_staff_email_blocks_update(repo, db_conn, partner_factory):
+    await _add_staff(db_conn, "ceo@test.invalid", "CEO")
+    pid = await partner_factory()
+    with pytest.raises(ValueError, match="email belongs to an active staff member"):
+        await repo.update_partner(pid, email="CEO@test.invalid")
+    # a portal account's address is still fine on update
+    await _add_staff(db_conn, "pp@test.invalid", "partner")
+    await repo.update_partner(pid, email="pp@test.invalid")
 
 
 # --------------------------------------------------------------------------
@@ -202,12 +285,13 @@ async def test_activate_partner_transitions_status(repo):
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "pending_approval"
 
-    await repo.activate_partner(pid)
+    assert await repo.activate_partner(pid) is True
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "active"
 
-    # idempotent — calling again on already-active partner is a no-op (no row updated, no error)
-    await repo.activate_partner(pid)
+    # A partner that is not 'pending_approval' is not changed: the UPDATE
+    # matches no row and the repository reports that (be-crm-q14b).
+    assert await repo.activate_partner(pid) is False
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "active"
 
@@ -227,6 +311,37 @@ async def test_deactivate_partner_sets_status_and_timestamp(repo):
     p = await repo.get_partner(pid)
     assert p.onboarding_status == "inactive"
     assert p.deactivated_at is not None
+
+
+# --------------------------------------------------------------------------
+# 9b. reactivate_partner flips 'inactive' back to 'active' (Q31, 2026-12-15)
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_reactivate_partner_flips_only_inactive_rows(repo):
+    pid = await repo.insert_partner(
+        full_name="Reactivated Hotel", email="uxx11@f.io", entity_type="individual"
+    )
+    # pending_approval: not eligible — the guarded UPDATE matches no row.
+    assert await repo.reactivate_partner(pid) is False
+    assert (await repo.get_partner(pid)).onboarding_status == "pending_approval"
+
+    await repo.activate_partner(pid)
+    await repo.deactivate_partner(pid)
+    assert (await repo.get_partner(pid)).deactivated_at is not None
+
+    assert await repo.reactivate_partner(pid) is True
+    p = await repo.get_partner(pid)
+    assert p.onboarding_status == "active"
+    # mirrors deactivate: the deactivation stamp is cleared on reactivation.
+    assert p.deactivated_at is None
+
+    # active again: not eligible anymore.
+    assert await repo.reactivate_partner(pid) is False
+
+    # absent partner: no row, reported as no change.
+    assert await repo.reactivate_partner(uuid4()) is False
 
 
 # --------------------------------------------------------------------------

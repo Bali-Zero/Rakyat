@@ -16,6 +16,8 @@
     "study_level",
     "study_admission_confirmed",
     "study_sponsor_confirmed",
+    "study_kek_campus",
+    "study_formal_exchange",
     "stay_days",
     "review_gate"
   ],
@@ -46,6 +48,14 @@
       "reason": "NOT_ASKED"
     },
     "work.employer_country_code": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "work.foreign_employment_agreement_confirmed": {
+      "status": "UNKNOWN",
+      "reason": "NOT_ASKED"
+    },
+    "family.sponsor_golden_visa_confirmed": {
       "status": "UNKNOWN",
       "reason": "NOT_ASKED"
     },

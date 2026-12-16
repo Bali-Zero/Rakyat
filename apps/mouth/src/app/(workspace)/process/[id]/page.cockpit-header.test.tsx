@@ -735,7 +735,6 @@ describe("why Processing is locked, written on the page (K140)", () => {
     it.each([
       ["unpaid", "belum dibayar"],
       ["partial", "dibayar sebagian"],
-      ["paid", "tercatat lunas, menunggu konfirmasi Accounting"],
       [undefined, "belum dibayar"],
     ])("says it and the payment status %s", async (payment, words) => {
       await drawPage(cockpit, {
@@ -745,6 +744,18 @@ describe("why Processing is locked, written on the page (K140)", () => {
       expect(note).toBeVisible();
       expect(note).toHaveTextContent(`${TEXT}${words}.`);
       expect(note.closest("button")).toBeNull();
+    });
+
+    it("a paid case still in the Invoice step does not promise an automatic start and says who starts it", async () => {
+      await drawPage(cockpit, { payment_status: "paid" });
+      const note = screen.getByTestId("processing-lock-note");
+      expect(note).toHaveTextContent(
+        "Pembayaran sudah tercatat lunas, tetapi kasus ini belum berada di tahap Processing. Pemilik kasus tidak bisa memindahkannya ke Processing sendiri: hubungi Accounting.",
+      );
+      expect(note).not.toHaveTextContent("dimulai otomatis");
+      expect(note).not.toHaveTextContent("belum dimulai");
+      expect(note).not.toHaveTextContent("Status pembayaran saat ini");
+      expect(note).not.toHaveTextContent("menunggu konfirmasi Accounting");
     });
 
     it("says it for a legacy status folded into the Invoice stage", async () => {
@@ -762,5 +773,38 @@ describe("why Processing is locked, written on the page (K140)", () => {
       await drawPage(cockpit, { status });
       expect(screen.queryByTestId("processing-lock-note")).toBeNull();
     });
+  });
+});
+
+describe("why Done is locked until Accounting records it paid", () => {
+  const drawPage = async (over: Partial<Practice>) => {
+    serve({ practice: practice(over) });
+    render(<CaseDetailPage />);
+    await screen.findByTestId("documents-change");
+  };
+
+  it.each([
+    ["on_process", "unpaid", "belum dibayar"],
+    ["in_progress", "partial", "sebagian"],
+    ["submitted_to_gov", "", "belum dibayar"],
+    ["approved", "unpaid", "belum dibayar"],
+  ])(
+    "a %s practice with payment %s says so on the page",
+    async (status, payment, words) => {
+      await drawPage({ status, payment_status: payment });
+      const note = screen.getByTestId("done-lock-note");
+      expect(note).toBeVisible();
+      expect(note).toHaveAttribute("role", "note");
+      expect(note.querySelector("strong")).toHaveTextContent(words);
+    },
+  );
+
+  it.each([
+    ["on_process", "paid"],
+    ["completed", "unpaid"],
+    ["sending_invoice", "unpaid"],
+  ])("a %s practice with payment %s says nothing", async (status, payment) => {
+    await drawPage({ status, payment_status: payment });
+    expect(screen.queryByTestId("done-lock-note")).toBeNull();
   });
 });

@@ -17,7 +17,7 @@ from qdrant_client import QdrantClient, models
 from backend.app.core.config import settings
 from backend.services.rag import lex_served, lex_v1
 from backend.services.rag.agentic import lex_scope
-from backend.services.rag.agentic.tools import VectorSearchTool
+from backend.services.rag.agentic.tools import AVAILABLE_COLLECTIONS, VectorSearchTool
 from backend.services.rag.voyage_public import BASE_URL, DIMENSIONS
 from backend.services.rag.voyage_shadow import LegalSparseV1
 
@@ -35,6 +35,8 @@ def fresh(monkeypatch):
     monkeypatch.setattr(lex_scope, "_supersedes", None)
     monkeypatch.setattr(lex_scope, "_bad_mode_logged", False)
     monkeypatch.setattr(lex_scope, "_bad_rule_logged", False)
+    monkeypatch.setattr(lex_scope, "_bad_extra_logged", False)
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", "0")
     monkeypatch.setattr(settings, "legal_lex_v1_federated", "merge")
     monkeypatch.setattr(lex_served, "_ready_ok", False)
     monkeypatch.setattr(lex_served, "_db", None)
@@ -201,7 +203,8 @@ class Spy:
     def __init__(self, result=None, error=None, wait=None):
         self.result, self.error, self.wait, self.calls = result, error, wait, []
 
-    async def __call__(self, question, limit, *, on, cfg):
+    async def __call__(self, question, limit, *, on, cfg, deadline):
+        assert isinstance(deadline, float)
         self.calls.append((question, limit))
         if self.wait:
             await asyncio.sleep(self.wait)
@@ -1094,6 +1097,35 @@ async def test_annex_rows_alone_leave_the_next_slot_to_a_legal_chunk(monkeypatch
     assert sources(got) == want
 
 
+def band(code, risk):
+    return f"[PP 28/2099 Lampiran I.L · KBLI {code} · Kecil · {risk} · Hotel]\nJudul KBLI: Hotel"
+
+
+async def test_a_second_band_of_the_same_annex_row_takes_the_second_slot(monkeypatch, lex_on):
+    hits = [
+        annex_hit("IJ", band("55110", "Menengah Tinggi"), 0.51),
+        annex_hit("IJ", band("55110", "Menengah Rendah"), 0.509),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+    ]
+    off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = (hits[0]["text"], "legal_lex_v1"), (hits[1]["text"], "legal_lex_v1")
+    assert sources(got) == want
+
+
+async def test_a_row_of_another_code_or_another_annex_is_still_capped(monkeypatch, lex_on):
+    hits = [
+        annex_hit("IJ", band("55110", "Menengah Tinggi"), 0.51),
+        annex_hit("IJ", band("55120", "Menengah Tinggi"), 0.509),
+        annex_hit("IG", band("55110", "Menengah Rendah"), 0.508),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+    ]
+    off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = (hits[0]["text"], "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    assert sources(got) == want
+
+
 async def test_a_slot_nothing_can_fill_is_removed_and_the_rest_keeps_its_order(
     monkeypatch, lex_on, caplog
 ):
@@ -1178,6 +1210,32 @@ def test_share_positions_rules_on_plain_lists():
     assert (heads(got), slots, dropped) == (["a", "x", "b"], 2, 3)
 
 
+def annex_chunk(text, doc):
+    item = chunk(text, "legal_lex_v1", doc)
+    item["metadata"]["domain"] = lex_scope.ANNEX_DOMAIN
+    return item
+
+
+def test_share_positions_counts_annex_rows_not_chunks():
+    base = [
+        chunk("a", "visa_oracle"),
+        chunk("L1", "legal_unified", "PP_9_2099"),
+        chunk("L2", "legal_unified", "PP_8_2099"),
+    ]
+    lex = [chunk("x", "legal_lex_v1", "UU-1-2099")]
+    # Two chunks whose heads name no code are two rows, even in one annex document.
+    no_code = [
+        annex_chunk("Lampiran II part one", "QD-II"),
+        annex_chunk("Lampiran II part two", "QD-II"),
+    ]
+    got, _, _ = lex_scope.share_positions(base, 3, no_code + lex, frozenset())
+    assert heads(got) == ["a", "Lampiran II part one", "x"]
+    # A head already served elsewhere is skipped before the cap counts it.
+    seen_twice = [annex_chunk("a", "QD-II"), annex_chunk(band("55110", "Tinggi"), "IJ")]
+    got, _, _ = lex_scope.share_positions(base, 3, seen_twice + lex, frozenset())
+    assert heads(got) == ["a", band("55110", "Tinggi"), "x"]
+
+
 def test_share_positions_keeps_a_non_dict_chunk_where_it_was():
     class Row:
         text = "row"
@@ -1251,3 +1309,344 @@ def test_share_positions_fills_the_second_slot_from_the_longer_lex_list():
     assert heads(got) == ["a", same[0]["text"], "L1"]
     got, _, _ = lex_scope.share_positions(base, 8, [*same, new], frozenset())
     assert heads(got) == ["a", same[0]["text"], new["text"]]
+
+
+# --- LEGAL_LEX_V1_SHARE_EXTRA ---------------------------------------------------------------
+
+
+def extra_base():
+    return [
+        chunk("a", "visa_oracle"),
+        chunk("L1", "legal_unified", "PP_9_2099"),
+        chunk("b", "tax_genius"),
+        chunk("L2", "legal_unified", "PP_8_2099"),
+        chunk("c", "visa_oracle"),
+    ]
+
+
+def lex_list(*names):
+    return [chunk(name, "legal_lex_v1", "UU-1-2099") for name in names]
+
+
+@pytest.mark.parametrize("hits", [[], ["x"], ["x", "y"], ["x", "y", "z", "w"]])
+def test_extra_zero_equals_the_call_without_it(hits):
+    lex = lex_list(*hits)
+    assert lex_scope.share_positions(extra_base(), 8, lex, frozenset(), 0) == (
+        lex_scope.share_positions(extra_base(), 8, lex, frozenset())
+    )
+
+
+def test_a_negative_extra_adds_nothing():
+    lex = lex_list("x", "y", "z", "w", "v")
+    want = lex_scope.share_positions(extra_base(), 8, lex, frozenset(), 0)
+    assert lex_scope.share_positions(extra_base(), 8, lex, frozenset(), -5) == want
+
+
+def test_extra_zero_keeps_todays_positions():
+    got, slots, _ = lex_scope.share_positions(
+        extra_base(), 8, lex_list("x", "y", "z"), frozenset(), 0
+    )
+    assert (heads(got), slots) == (["a", "x", "b", "y", "c"], 2)
+
+
+@pytest.mark.parametrize(
+    "extra,want",
+    [
+        (1, ["a", "x", "b", "y", "z", "c"]),
+        (2, ["a", "x", "b", "y", "z", "w", "c"]),
+    ],
+)
+def test_extra_lands_right_after_the_last_legal_position_in_lex_order(extra, want):
+    got, slots, dropped = lex_scope.share_positions(
+        extra_base(), 8, lex_list("x", "y", "z", "w", "v"), frozenset(), extra
+    )
+    assert (heads(got), slots, dropped) == (want, 2, 0)
+
+
+def test_extra_follows_the_last_legal_position_not_the_end_of_the_top():
+    base = [chunk("L1", "legal_unified", "PP_9_2099"), *[chunk(n, "visa_oracle") for n in "abc"]]
+    got, slots, _ = lex_scope.share_positions(base, 8, lex_list("x", "y"), frozenset(), 1)
+    assert (heads(got), slots) == (["x", "y", "a", "b", "c"], 1)
+
+
+def test_no_legal_position_adds_nothing():
+    base = [chunk("a", "visa_oracle"), chunk("b", "tax_genius")]
+    got, slots, _ = lex_scope.share_positions(base, 8, lex_list("x", "y"), frozenset(), 0)
+    assert (heads(got), slots) == (["a", "b"], 0)
+
+
+def test_fewer_lex_hits_than_slots_plus_extra_adds_only_what_exists():
+    got, slots, _ = lex_scope.share_positions(
+        extra_base(), 8, lex_list("x", "y", "z"), frozenset(), 3
+    )
+    assert (heads(got), slots) == (["a", "x", "b", "y", "z", "c"], 2)
+
+
+def test_extra_never_takes_a_legal_unified_leftover():
+    base = [*extra_base(), chunk("L3", "legal_unified", "PP_7_2099")]
+    got, slots, _ = lex_scope.share_positions(base, 5, lex_list("x"), frozenset(), 2)
+    # One lex hit, two slots: the second slot takes a leftover as today, the extras stay empty.
+    assert (heads(got), slots) == (["a", "x", "b", "L1", "c"], 2)
+
+
+def test_a_lex_hit_with_a_head_already_in_the_list_is_not_added_as_extra():
+    base = [*extra_base()]
+    lex = [
+        *lex_list("x", "y"),
+        chunk("a", "legal_lex_v1", "UU-1-2099"),
+        chunk("x", "legal_lex_v1", "UU-1-2099"),
+        *lex_list("z"),
+    ]
+    got, _, _ = lex_scope.share_positions(base, 8, lex, frozenset(), 1)
+    assert heads(got) == ["a", "x", "b", "y", "z", "c"]
+
+
+def test_the_annex_cap_holds_across_slots_and_extras():
+    annex = [
+        annex_chunk("[PP 28/2099 · Lampiran I · KBLI 11111 band 1]", "PP-28-2099-LAMPIRAN-IA"),
+        annex_chunk("[PP 28/2099 · Lampiran I · KBLI 22222 band 1]", "PP-28-2099-LAMPIRAN-IA"),
+        annex_chunk("[PP 28/2099 · Lampiran I · KBLI 33333 band 1]", "PP-28-2099-LAMPIRAN-IA"),
+    ]
+    lex = [annex[0], annex[1], *lex_list("x", "y", "z"), annex[2]]
+    got, _, _ = lex_scope.share_positions(extra_base(), 8, lex, frozenset(), 2)
+    assert heads(got) == ["a", annex[0]["text"], "b", "x", "y", "z", "c"]
+    assert sum(1 for c in got if lex_scope._is_annex_row(c)) == 1
+
+
+def test_a_second_band_of_the_capped_annex_row_still_passes_as_extra():
+    band1 = annex_chunk("[PP 28/2099 · Lampiran I · KBLI 11111 band 1]", "PP-28-2099-LAMPIRAN-IA")
+    band2 = annex_chunk("[PP 28/2099 · Lampiran I · KBLI 11111 band 2]", "PP-28-2099-LAMPIRAN-IA")
+    got, _, _ = lex_scope.share_positions(
+        extra_base(), 8, [band1, *lex_list("x"), band2], frozenset(), 1
+    )
+    assert heads(got) == ["a", band1["text"], "b", "x", band2["text"], "c"]
+
+
+@pytest.mark.parametrize("raw,want", [(0, 0), (1, 1), (3, 3), ("2", 2), (" 2 ", 2)])
+def test_share_extra_reads_an_integer_in_range(monkeypatch, caplog, raw, want):
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", raw)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert lex_scope.share_extra() == want
+    assert not lines(caplog, "legal_lex_v1: bad share_extra")
+
+
+def test_share_extra_is_zero_when_unset():
+    field = type(settings).model_fields["legal_lex_v1_share_extra"]
+    assert field.default == "0"
+    # A str, so a non-numeric env value must not fail Settings validation and stop the boot.
+    assert field.annotation is str
+    assert lex_scope.share_extra() == 0
+
+
+@pytest.mark.parametrize("raw", [-1, 4, 99, "abc-ZZQX7", "1.5", 1.5, None, True, ""])
+def test_a_bad_or_out_of_range_share_extra_serves_zero_and_logs_once(monkeypatch, caplog, raw):
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", raw)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert lex_scope.share_extra() == 0
+        assert lex_scope.share_extra() == 0
+    warned = [r.getMessage() for r in lines(caplog, "legal_lex_v1: bad share_extra")]
+    assert warned == ["legal_lex_v1: bad share_extra, serving 0"]
+    assert "ZZQX7" not in caplog.text
+
+
+async def test_the_tool_passes_the_setting_to_the_share_rule(monkeypatch, lex_on, caplog):
+    hits = [
+        lex_hit("UU-1-2099", "lex one", 0.51),
+        lex_hit("UU-3-2099", "lex two", 0.505),
+        lex_hit("UU-7-2099", "lex three", 0.5),
+    ]
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", 1)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, share_world(), hits)
+    want = sources(off)
+    want[2], want[6] = ("lex one", "legal_lex_v1"), ("lex two", "legal_lex_v1")
+    want.insert(7, ("lex three", "legal_lex_v1"))
+    assert sources(got) == want
+    assert len(sources(got)) == len(sources(off)) + 1
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=3 dropped=0 lead=0 kept=3 fallback=none slots=2"
+    ]
+
+
+# --- share with no legal position: LEGAL_LEX_V1_SHARE_EXTRA still serves lex rows ------------
+
+
+def no_slot_base():
+    return [
+        chunk("a", "visa_oracle"),
+        chunk("b", "tax_genius"),
+        chunk("c", "kbli_2025_final"),
+    ]
+
+
+def lex_rows(n):
+    return [chunk(f"x{i}", "legal_lex_v1", f"UU-{i}-2099") for i in range(1, n + 1)]
+
+
+def test_share_positions_without_a_legal_position_appends_one_lex_hit_for_extra_one():
+    got, slots, dropped = lex_scope.share_positions(
+        no_slot_base(), 8, lex_rows(3), frozenset(), extra=1
+    )
+    assert (heads(got), slots, dropped) == (["a", "b", "c", "x1"], 0, 0)
+
+
+def test_share_positions_without_a_legal_position_appends_extra_hits_in_lex_order():
+    got, slots, _ = lex_scope.share_positions(no_slot_base(), 8, lex_rows(5), frozenset(), extra=3)
+    assert (heads(got), slots) == (["a", "b", "c", "x1", "x2", "x3"], 0)
+
+
+def test_share_positions_without_a_legal_position_skips_a_head_already_in_top():
+    lex = [chunk("b", "legal_lex_v1", "UU-9-2099"), *lex_rows(2), chunk("x1", "legal_lex_v1")]
+    got, _, _ = lex_scope.share_positions(no_slot_base(), 8, lex, frozenset(), extra=2)
+    assert heads(got) == ["a", "b", "c", "x1", "x2"]
+
+
+def test_share_positions_without_a_legal_position_applies_the_annex_cap():
+    lex = [
+        annex_chunk(band("55110", "Tinggi"), "IJ"),
+        annex_chunk(band("55120", "Tinggi"), "IJ"),
+        annex_chunk(band("55110", "Rendah"), "IJ"),
+        annex_chunk("Lampiran without a code", "IJ"),
+        *lex_rows(1),
+    ]
+    got, slots, _ = lex_scope.share_positions(no_slot_base(), 8, lex, frozenset(), extra=3)
+    assert slots == 0
+    assert heads(got) == [
+        "a",
+        "b",
+        "c",
+        band("55110", "Tinggi"),
+        band("55110", "Rendah"),
+        "x1",
+    ]
+
+
+def test_share_positions_without_a_legal_position_or_lex_hits_is_the_top():
+    got, slots, dropped = lex_scope.share_positions(no_slot_base(), 2, [], frozenset(), extra=1)
+    assert (heads(got), slots, dropped) == (["a", "b"], 0, 0)
+
+
+@pytest.mark.parametrize("extra", [0, -1])
+def test_share_positions_without_a_legal_position_and_no_extra_is_the_mode_off_list(extra):
+    got, slots, dropped = lex_scope.share_positions(
+        no_slot_base(), 8, lex_rows(3), frozenset(), extra=extra
+    )
+    assert (heads(got), slots, dropped) == (["a", "b", "c"], 0, 0)
+
+
+def test_share_positions_without_a_legal_position_never_appends_a_non_lex_hit():
+    mixed = [chunk("L9", "legal_unified", "PP_1_2099"), *lex_rows(1)]
+    got, _, _ = lex_scope.share_positions(no_slot_base(), 8, mixed, frozenset(), extra=2)
+    assert heads(got) == ["a", "b", "c", "x1"]
+
+
+async def test_share_serves_one_lex_row_after_the_list_when_no_legal_position_exists(
+    monkeypatch, lex_on, caplog
+):
+    world = {
+        "bali_zero_pricing_hybrid": [
+            legal("price p1", 0.99, document_id="P1"),
+            legal("price p2", 0.90, document_id="P2"),
+        ],
+        "visa_oracle": [legal("visa v1", 0.95, document_id="V1")],
+        "tax_genius": [legal("tax t1", 0.80, document_id="T1")],
+    }
+    hits = [lex_hit("UU-1-2099", "lex one", 0.51), lex_hit("UU-3-2099", "lex two", 0.505)]
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", 1)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        off, got = await share_run(monkeypatch, world, hits)
+    assert "legal_unified" not in [c for _, c in sources(off)]
+    assert sources(got) == [*sources(off), ("lex one", "legal_lex_v1")]
+    assert sources(got)[0][1] == sources(off)[0][1] == "bali_zero_pricing_hybrid"
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=2 dropped=0 lead=0 kept=1 fallback=none slots=0"
+    ]
+
+
+# --- upstream failure under `share`: an empty list after a failed collection is an outage ---
+
+
+def failing_retriever(by_collection, failing, error):
+    stub = MagicMock()
+
+    async def search(query, user_level, limit, collection_override):
+        if collection_override in failing:
+            raise error
+        return {"results": deepcopy(by_collection.get(collection_override, []))}
+
+    stub.hybrid_search_with_reranking = AsyncMock(side_effect=search)
+    return stub
+
+
+async def share_failing_run(monkeypatch, retr):
+    monkeypatch.setattr(settings, "legal_lex_v1_mode", "on")
+    monkeypatch.setattr(settings, "legal_lex_v1_federated", "share")
+    monkeypatch.setattr(settings, "legal_lex_v1_share_extra", 1)
+    install(monkeypatch, Spy([lex_hit("UU-1-2099", "lex one", 0.51)]))
+    return await run(VectorSearchTool(retr))
+
+
+async def test_share_all_collections_failing_returns_no_source_and_names_the_outage(
+    monkeypatch, lex_on, caplog
+):
+    retr = failing_retriever({}, set(AVAILABLE_COLLECTIONS), AttributeError("no search"))
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert got["sources"] == []
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=1 dropped=0 lead=0 kept=0 "
+        "fallback=upstream_error slots=0"
+    ]
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert errors == [
+        f"vector search degraded: all {len(AVAILABLE_COLLECTIONS)} legacy collections failed"
+    ]
+
+
+async def test_share_one_failing_and_the_rest_empty_returns_no_source(monkeypatch, lex_on, caplog):
+    retr = failing_retriever({}, {"tax_genius"}, RuntimeError("down"))
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert got["sources"] == []
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert len(served) == 1 and "fallback=upstream_error" in served[0]
+    assert [r for r in caplog.records if r.levelno == logging.ERROR] == []
+
+
+async def test_share_no_failure_and_an_empty_list_still_serves_the_lex_row(
+    monkeypatch, lex_on, caplog
+):
+    retr = failing_retriever({}, set(), RuntimeError("unused"))
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert sources(got) == [("lex one", "legal_lex_v1")]
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert served == [
+        "legal_lex_v1 served mode=on scope=share hits=1 dropped=0 lead=1 kept=1 "
+        "fallback=none slots=0"
+    ]
+
+
+async def test_share_one_failing_with_rows_from_the_others_keeps_the_lex_row(
+    monkeypatch, lex_on, caplog
+):
+    world = {"visa_oracle": [legal("visa v1", 0.99, document_id="V1")]}
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(
+            monkeypatch, failing_retriever(world, {"tax_genius"}, RuntimeError("down"))
+        )
+    assert sources(got) == [("visa v1", "visa_oracle"), ("lex one", "legal_lex_v1")]
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert len(served) == 1 and "fallback=none" in served[0]
+
+
+async def test_share_a_timeout_counts_as_a_failure_like_an_exception(monkeypatch, lex_on, caplog):
+    retr = failing_retriever({}, {"tax_genius"}, asyncio.TimeoutError())
+    with caplog.at_level(logging.INFO):
+        got = await share_failing_run(monkeypatch, retr)
+    assert got["sources"] == []
+    served = [r.getMessage() for r in lines(caplog, "legal_lex_v1 served mode=")]
+    assert len(served) == 1 and "fallback=upstream_error" in served[0]

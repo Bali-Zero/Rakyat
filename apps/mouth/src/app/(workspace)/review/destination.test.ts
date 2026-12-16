@@ -134,7 +134,7 @@ describe("intake review destination helpers", () => {
   });
 
   it("formats operator and practice labels for the review queue", () => {
-    expect(formatOperator("adit@balizero.com")).toBe("adit@balizero.com");
+    expect(formatOperator("staff@example.test")).toBe("staff@example.test");
     expect(formatOperator(null)).toBe("unassigned");
     expect(
       formatPracticeOption({

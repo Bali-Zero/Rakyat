@@ -298,3 +298,31 @@ def test_the_comparison_is_falsifiable(attr):
         f"mutating {attr} in the contract did not change it relative to the code — "
         "the comparison cannot be failing for the right reason"
     )
+
+
+def test_no_event_transition_ids_are_assigned_to_any_event():
+    """`x-no-event-transition-ids` names transitions that append NO journal
+    event (OP-07 browser observation, OP-09 no-op). The exclusion must hold in
+    BOTH directions: no `$defs` event pins one of them, and no append_event call
+    site in the code uses one. A writer that reuses OP-07 for a new event name
+    (as the Midtrans deny once did) turns this red."""
+
+    doc = yaml.safe_load(_CONTRACT.read_text())
+    excluded = set(doc.get("x-no-event-transition-ids") or [])
+    assert excluded, "x-no-event-transition-ids is missing or empty"
+
+    contract = _contract_events()
+    pinned = sorted(
+        f"{name} -> {entry['transition_id']}"
+        for name, entry in contract.items()
+        if entry.get("transition_id") in excluded
+    )
+    assert pinned == [], f"events.yaml assigns a no-event transition id to an event: {pinned}"
+
+    emissions, _unresolved = _emissions()
+    used = sorted(
+        f"{e['site']}: {e['event_name']} -> {e['transition_id']}"
+        for e in emissions
+        if e["transition_id"] in excluded
+    )
+    assert used == [], f"code appends a journal event under a no-event transition id: {used}"

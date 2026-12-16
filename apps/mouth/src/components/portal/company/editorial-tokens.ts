@@ -1,4 +1,5 @@
 import type React from "react";
+import { formatIDR, formatIDRCompact } from "@balizero/core/utils";
 
 // ── GLASS CARD STYLES ──────────────────────────────────────────────────
 // WS3 slice 9 (GARUDA Day Edition, 2026-07-24): surfaces now read the themed
@@ -64,20 +65,13 @@ export function getRoleColor(role: string) {
 export function formatCapital(shares?: number, nominal?: number) {
   if (!shares) return null;
   const nom = nominal || 1000000;
-  const total = shares * nom;
-  if (total >= 1e12)
-    return `Rp ${(total / 1e12).toFixed(total % 1e12 === 0 ? 0 : 1)}T`;
-  if (total >= 1e9)
-    return `Rp ${(total / 1e9).toFixed(total % 1e9 === 0 ? 0 : 1)}B`;
-  if (total >= 1e6) return `Rp ${(total / 1e6).toFixed(0)}M`;
-  return `Rp ${total.toLocaleString()}`;
+  return formatIDRCompact(shares * nom);
 }
 
 export function formatCapitalFull(shares?: number, nominal?: number) {
   if (!shares) return null;
   const nom = nominal || 1000000;
-  const total = shares * nom;
-  return `Rp ${total.toLocaleString("id-ID")}`;
+  return formatIDR(shares * nom);
 }
 
 export function getInitials(name: string) {

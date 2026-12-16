@@ -31,7 +31,9 @@ def _d12_reason(months: int) -> str:
 def test_d12_extends_once_for_180_days() -> None:
     meta = VISA_META[VisaType.D12]
     assert meta.extensions == (1, 180)
-    assert "extendable once for 180 days" in meta.notes
+    assert meta.duration_days == 180
+    assert "One approved extension adds up to 180 days" in meta.notes
+    assert "360 consecutive days" in meta.notes
     assert "non-extendable" not in meta.notes
 
 
@@ -41,7 +43,9 @@ def test_the_clock_offers_one_extension() -> None:
 
 
 def test_a_twelve_month_plan_is_covered() -> None:
-    assert "Covers 360 days total." in _d12_reason(12)
+    reason = _d12_reason(12)
+    assert "Covers 360 days total." in reason
+    assert "One approved extension" in reason
 
 
 def test_a_plan_beyond_the_total_is_still_too_long() -> None:

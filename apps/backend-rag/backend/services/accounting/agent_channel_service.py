@@ -13,9 +13,13 @@ from typing import Any
 
 import asyncpg
 
+from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
 from backend.services.accounting.period import month_bounds, month_condition
 
-# Invoices returned at most; the totals cover the returned invoices.
+# Invoices listed at most: the answer holds the newest CAP rows, `truncated` says when more
+# matched, and the totals and `invoices_count` always cover EVERY invoice of the window (the
+# query has no LIMIT; the list is cut in Python so the totals are exactly the sums of the
+# uncapped list, each amount read through finite_int as below).
 CAP = 500
 
 _WITA_DATE = "(%s AT TIME ZONE 'Asia/Makassar')::date"
@@ -29,7 +33,7 @@ CHANNEL_INVOICES_SQL = f"""
 SELECT i.id AS invoice_id, i.invoice_number, i.practice_id, p.client_id, c.full_name AS client_name,
        {_WITA_DATE % "i.generated_at"} AS issued_on,
        COALESCE(i.amount_idr, 0) AS amount_idr,
-       COALESCE(i.paid_amount_idr, 0) AS paid_amount_idr,
+       {PAID_IDR_SQL} AS paid_amount_idr,
        {_WITA_DATE % "i.paid_date"} AS paid_date,
        p.payment_status AS recorded_status
 FROM invoices i
@@ -37,7 +41,6 @@ JOIN practices p ON p.id = i.practice_id
 JOIN clients c ON c.id = p.client_id
 WHERE (lower(c.created_by) = ANY($1::text[]) OR lower(c.assigned_to) = ANY($1::text[])){{window}}
 ORDER BY issued_on DESC, i.id DESC
-LIMIT {CAP}
 """
 
 SET_ASIDE_SQL = """
@@ -96,10 +99,19 @@ async def load_agent_channel(
     period = month_condition("bt.txn_date", month, params, since)
     aside = await conn.fetchrow(SET_ASIDE_SQL.format(period=period), *params)
 
+    truncated = len(invoice_rows) > CAP
     invoices = []
+    invoiced_idr = 0
+    paid_idr = 0
     for row in invoice_rows:
-        amount = int(row["amount_idr"])
-        paid_amount = int(row["paid_amount_idr"])
+        # A NULL, NaN or Infinity stored amount reads 0, as in the rest of accounting.
+        amount = finite_int(row["amount_idr"])
+        paid_amount = finite_int(row["paid_amount_idr"])
+        # The totals cover every invoice of the window, also those the CAP cut from the list.
+        invoiced_idr += amount
+        paid_idr += paid_amount
+        if len(invoices) >= CAP:
+            continue
         invoices.append(
             {
                 "invoice_id": int(row["invoice_id"]),
@@ -116,10 +128,12 @@ async def load_agent_channel(
         )
     return {
         "clients_count": int(clients_count or 0),
+        "invoices_count": len(invoice_rows),
         "invoices": invoices,
+        "truncated": truncated,
         "totals": {
-            "invoiced_idr": sum(i["amount_idr"] for i in invoices),
-            "paid_idr": sum(i["paid_amount_idr"] for i in invoices),
+            "invoiced_idr": invoiced_idr,
+            "paid_idr": paid_idr,
             "set_aside_count": int(aside["n"]),
             "set_aside_idr": int(aside["total"]),
         },

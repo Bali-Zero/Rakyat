@@ -314,3 +314,71 @@ async def test_team_user_not_assigned_gets_403(pool: asyncpg.Pool) -> None:
         )
 
     assert resp.status_code == 403, resp.text
+
+
+# --------------------------------------------------------------------------
+# Truthful success / detail (generate is mocked; pool is not touched for admin)
+# --------------------------------------------------------------------------
+
+_BASE = {
+    "drive_url": None,
+    "pdf_sha256": "a" * 64,
+    "xlsx_sha256": "b" * 64,
+    "email_sent_to": None,
+    "validation_warnings": [],
+}
+
+
+async def _post_ready_pack(result: dict, *, send_email: bool, dry_run: bool) -> dict:
+    app = make_app({"email": "admin@example.com", "role": "admin", "is_admin": True}, MagicMock())
+    with patch(
+        "backend.services.compliance.lkpm_ready_pack.LkpmReadyPack",
+        autospec=False,
+    ) as MockClass:
+        instance = MagicMock()
+        instance.generate = AsyncMock(return_value=result)
+        MockClass.return_value = instance
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            resp = await http.post(
+                "/api/v1/lkpm/ready-pack/1",
+                json={"period": "Q1 2026", "send_email": send_email, "dry_run": dry_run},
+            )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+@pytest.mark.parametrize(
+    ("drive_status", "email_status", "send_email", "expect_success", "fragment"),
+    [
+        ("uploaded", "sent", True, True, None),
+        ("uploaded", "not_requested", False, True, None),
+        ("no_client_folder", "no_drive_link", True, False, "no Drive folder"),
+        ("drive_unavailable", "no_drive_link", True, False, "Drive service is unavailable"),
+        ("failed", "no_drive_link", True, False, "Drive upload failed"),
+        ("uploaded", "failed", True, False, "e-mail send failed"),
+        ("uploaded", "no_client_email", True, False, "no e-mail address"),
+        ("no_client_folder", "not_requested", False, False, "no Drive folder"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_route_success_reflects_steps(
+    drive_status, email_status, send_email, expect_success, fragment
+) -> None:
+    result = {**_BASE, "drive_status": drive_status, "email_status": email_status}
+    body = await _post_ready_pack(result, send_email=send_email, dry_run=False)
+    assert body["success"] is expect_success
+    assert body["pdf_sha256"] == "a" * 64  # existing keys unchanged
+    assert body["drive_status"] == drive_status
+    assert body["email_status"] == email_status
+    if fragment is None:
+        assert body["detail"] is None
+    else:
+        assert fragment in body["detail"]
+
+
+@pytest.mark.asyncio
+async def test_route_dry_run_is_success() -> None:
+    result = {**_BASE, "drive_status": "dry_run", "email_status": "not_requested"}
+    body = await _post_ready_pack(result, send_email=True, dry_run=True)
+    assert body["success"] is True
+    assert body["detail"] is None

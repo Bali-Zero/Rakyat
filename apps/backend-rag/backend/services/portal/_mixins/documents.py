@@ -41,7 +41,10 @@ from backend.services.crm.drive_taxonomy import (
     physical_root_layout,
 )
 from backend.services.pii.violation_store import hash_subject
-from backend.services.portal._document_visibility import document_visibility_clause
+from backend.services.portal._document_visibility import (
+    document_visibility_clause,
+    practice_visible_clause,
+)
 from backend.services.portal._drive_fetch import fetch_drive_file
 from backend.services.portal._rbac import ClientContext, require_client_access
 from backend.services.portal.document_processing import (
@@ -208,7 +211,7 @@ class PortalDocumentsMixin:
         *,
         current_user: ClientContext,
     ) -> list[dict[str, Any]]:
-        """Get all client-visible documents."""
+        """Get all client-visible documents. Each names its practice when it is the client's own."""
         async with self.pool.acquire() as conn:
             query = f"""
                 SELECT d.id, d.document_type, d.file_name, d.status,
@@ -218,10 +221,11 @@ class PortalDocumentsMixin:
                                    WHERE s.practice_id=d.practice_id AND s.document_id=d.id) AS can_remove,
                        p.id as practice_id, pt.name as practice_name
                 FROM documents d
-                LEFT JOIN practices p ON p.id = d.practice_id
+                LEFT JOIN practices p ON p.id = d.practice_id AND p.client_id = d.client_id
                 LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
                 WHERE d.client_id = $1
                 AND {document_visibility_clause("d")}
+                AND {practice_visible_clause("d")}
             """
             params = [client_id]
 
@@ -268,6 +272,7 @@ class PortalDocumentsMixin:
                 WHERE id = $1
                   AND client_id = $2
                   AND {document_visibility_clause()}
+                  AND {practice_visible_clause()}
                 LIMIT 1
                 """,
                 document_id,
@@ -394,7 +399,8 @@ class PortalDocumentsMixin:
                 # acquiring the lock, including a concurrent publication.
                 owned = await conn.fetchrow(
                     f"""SELECT id FROM documents WHERE id=$1 AND client_id=$2
-                        AND {document_visibility_clause()} FOR UPDATE""",
+                        AND {document_visibility_clause()}
+                        AND {practice_visible_clause()} FOR UPDATE""",
                     document_id,
                     client_id,
                 )
@@ -407,6 +413,7 @@ class PortalDocumentsMixin:
                     WHERE id = $1
                       AND client_id = $2
                       AND {document_visibility_clause()}
+                      AND {practice_visible_clause()}
                       AND NOT EXISTS (SELECT 1 FROM practice_delivery_slots s
                                       WHERE s.practice_id=documents.practice_id AND s.document_id=documents.id)
                     RETURNING id, file_name, document_type
@@ -467,6 +474,7 @@ class PortalDocumentsMixin:
                     WHERE id = $1
                       AND client_id = $2
                       AND client_visible = true
+                      AND {practice_visible_clause()}
                       AND deleted_at IS NOT NULL
                       AND COALESCE(is_archived, FALSE) = FALSE
                       AND {admin_document_not_team_deleted_clause()}
@@ -613,11 +621,15 @@ class PortalDocumentsMixin:
             # Verify practice belongs to client if provided
             if practice_id:
                 practice = await conn.fetchrow(
-                    "SELECT id FROM practices WHERE id = $1 AND client_id = $2",
+                    "SELECT id, created_by FROM practices WHERE id = $1 AND client_id = $2",
                     practice_id,
                     client_id,
                 )
-                if not practice:
+                from backend.services.garuda_portal.case_progress import accepts_client_file
+
+                if not practice or not await accepts_client_file(
+                    conn, client_id, practice_id, practice.get("created_by")
+                ):
                     raise ValueError("Practice not found or not accessible")
 
             # Get client info

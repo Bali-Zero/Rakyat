@@ -260,6 +260,86 @@ describe("VoaEligibilityPage — customer-facing surface", () => {
     fetchMock.mockReset();
   });
 
+  it("explains the quote before asking for personal details and exposes selection without colour", () => {
+    render(<VoaEligibilityPage />);
+    expect(screen.getByText(/all-inclusive price/i)).toBeVisible();
+    expect(
+      screen.getByText(/online payment is currently unavailable/i),
+    ).toBeVisible();
+    expect(screen.getByRole("progressbar")).toHaveAccessibleName(
+      /step 1 of 4/i,
+    );
+    expect(document.body.textContent).not.toMatch(/buy in 5 minutes/i);
+    const arrival = screen.getByRole("button", {
+      name: /Get a new Visa on Arrival/,
+    });
+    const extend = screen.getByRole("button", {
+      name: /Extend a Visa on Arrival/,
+    });
+    expect(arrival).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(arrival);
+    expect(arrival).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(extend);
+    expect(arrival).toHaveAttribute("aria-pressed", "false");
+    expect(extend).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    const purpose = screen.getByRole("button", { name: "Tourism" });
+    fireEvent.click(purpose);
+    expect(purpose).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(
+      screen.getByRole("button", { name: /Extend a Visa on Arrival/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("can still make progress when private browsing refuses storage", () => {
+    const unavailable = vi
+      .spyOn(window.localStorage, "setItem")
+      .mockImplementation(() => {
+        throw new DOMException("Unavailable", "QuotaExceededError");
+      });
+    try {
+      render(<VoaEligibilityPage />);
+      fireEvent.click(
+        screen.getByRole("button", { name: /Get a new Visa on Arrival/ }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      expect(screen.getByRole("button", { name: "Tourism" })).toBeVisible();
+    } finally {
+      unavailable.mockRestore();
+    }
+  });
+
+  it("spells out dates without shifting the day and shows the singular traveller count", () => {
+    render(<VoaEligibilityPage />);
+    fillIssuanceUpToLastStep();
+    expect(screen.getByText(/Italy · 1 traveller$/)).toBeVisible();
+    expect(screen.getByText("1 September 2026")).toHaveAttribute(
+      "datetime",
+      "2026-09-01",
+    );
+    expect(screen.getByText("1 September 2027")).toBeVisible();
+  });
+
+  it("keeps a fractional party size out of the next step", () => {
+    render(<VoaEligibilityPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: /Get a new Visa on Arrival/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tourism" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.change(screen.getByLabelText("Nationality"), {
+      target: { value: "ITA" },
+    });
+    fireEvent.change(screen.getByLabelText("Number of travellers"), {
+      target: { value: "1.5" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(/whole number/i);
+    expect(screen.queryByLabelText("Entry date")).toBeNull();
+  });
+
   it("never leaks an internal service/class name (PricingTool etc.) into rendered copy", () => {
     render(<VoaEligibilityPage />);
     const rendered = document.body.textContent ?? "";
@@ -440,7 +520,9 @@ describe("VoaEligibilityPage — 97-country decree parity, resume sync & check c
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "See result" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(/expiry date is needed/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /expiry date is needed/i,
+    );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

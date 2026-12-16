@@ -124,6 +124,10 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 0.25rem;
 }
+.cells:has(> :nth-child(4)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 0.5rem;
+}
 .amount {
   font-size: clamp(0.5625rem, 3.9cqi, 0.8125rem);
   line-height: 1.2;

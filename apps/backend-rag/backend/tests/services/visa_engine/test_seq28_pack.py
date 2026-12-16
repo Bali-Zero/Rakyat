@@ -216,6 +216,16 @@ def pack(candidate_path: Path) -> census.PackUnderTest:
     return census._pack_from_source(candidate_path)
 
 
+def _assert_gold_persona_candidates(
+    sequence: int, name: str, persona: dict[str, Any], candidates: list[str]
+) -> None:
+    if name == "C12.json" and sequence in {29, 30, 31}:
+        # These historical packs offered a sponsored survey the two visit routes available then.
+        assert set(candidates) == {"C2", "D12"}, (sequence, name)
+        return
+    assert set(persona["expected_candidates"]) <= set(candidates), (sequence, name)
+
+
 def _decide(pack: census.PackUnderTest, overrides: dict[str, Any]) -> dict[str, Any]:
     request = build_persona_request(
         Persona(

@@ -40,7 +40,7 @@ seoTitle: "Freelance in Indonesia 2026: Visti, Permessi e Tasse"
 seoDescription: "Stranieri freelance in Indonesia: visti, permessi di lavoro, tasse NPWP e strutture legali per lavoratori remoti e freelance a Bali nel 2026."
 aiOptimization:
   primaryQuestion: "Gli stranieri possono lavorare legalmente come freelance in Indonesia?"
-  answerSnippet: "Sì, ma richiede una struttura adeguata. Opzioni: creare una PT PMA (società a capitale straniero), lavorare tramite una società locale come contractor, o utilizzare il visto per nomadi digitali (E33G). Registrare il NPWP per la conformità fiscale. I freelance che guadagnano meno di 4,8 miliardi di IDR all'anno possono utilizzare il PP 55 (tassa dello 0,5%). Lavorare senza permessi comporta il rischio di deportazione."
+  answerSnippet: "Sì, ma richiede una struttura adeguata. Opzioni: creare una PT PMA (società a capitale straniero), lavorare tramite una società locale come contractor, o utilizzare il visto per nomadi digitali (E33G). Registrare il NPWP per la conformità fiscale. Persone fisiche, PT perorangan e cooperative con fatturato fino a 4,8 miliardi di IDR all'anno possono utilizzare il PP 55 (tassa dello 0,5%); il reddito da servizi professionali indipendenti è escluso. Lavorare senza permessi comporta il rischio di deportazione."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -52,7 +52,7 @@ faq:
   - question: "Ho bisogno di una società per lavorare come freelance in Indonesia?"
     answer: "Per la piena conformità legale, sì. Gli stranieri non possono lavorare come individui senza un permesso di lavoro. Le opzioni includono la creazione di una PT PMA (costo 2.000-5.000 $), l'utilizzo di un servizio di employer of record o l'ottenimento di un visto per nomadi digitali E33G per il lavoro remoto con clienti stranieri."
   - question: "Quali tasse pagano i freelance in Indonesia?"
-    answer: "Se si utilizza il PP 55/2022, si paga lo 0,5% del fatturato lordo (per redditi inferiori a 4,8 miliardi di IDR/anno). In caso contrario, si applicano aliquote progressive dal 5 al 35%. Sono richiesti acconti fiscali mensili (PPh 25). La dichiarazione annuale SPT 1770 scade il 31 marzo. I redditi di fonte estera possono beneficiare dello 0% ai sensi del PMK 18/2021."
+    answer: "Se si utilizza il PP 55/2022, si paga lo 0,5% del fatturato lordo (persone fisiche, PT perorangan e cooperative con fatturato fino a 4,8 miliardi di IDR/anno; servizi professionali indipendenti esclusi; PP 55/2022 come modificato dal PP 20/2026). In caso contrario, si applicano aliquote progressive dal 5 al 35%. Sono richiesti acconti fiscali mensili (PPh 25). La dichiarazione annuale SPT scade il 31 marzo. Il lavoro che svolgi in Indonesia è tassato qui anche quando un cliente estero ti paga all'estero."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -72,7 +72,7 @@ tags:
 canonicalUrl: "https://balizero.com/digital-nomad/freelancing-legally-indonesia"
 ogImage: "/static/insights/lifestyle/freelancing.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "6b288dad7b16d18c5d5205bae83d1906caefd0935e7ad2732d55b976e21dc630"
+source_sha256: "958735231b0f6d7023f9381b679d49a63d13b89ce28c83a438e1903db173e8e4"
 ---
 
 import {
@@ -236,12 +236,12 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
 ### Residenza fiscale
 
 <Calculator
-  title="Tax Residency Calculator"
-  description="Check if you're an Indonesian tax resident"
+  title="Calcolatore della residenza fiscale"
+  description="Verifica se sei residente fiscale in Indonesia"
   fields={[
     {
       id: "days",
-      label: "Days in Indonesia This Year",
+      label: "Giorni in Indonesia in 12 mesi dall'arrivo",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -250,12 +250,12 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
     },
     {
       id: "intention",
-      label: "Plan to Stay Long-term?",
+      label: "Vivi qui, o sei qui per risiedere?",
       type: "select",
       options: [
-        { value: "no", label: "No, temporary only" },
-        { value: "maybe", label: "Maybe, unsure" },
-        { value: "yes", label: "Yes, planning to stay" }
+        { value: "no", label: "No, soggiorno temporaneo" },
+        { value: "maybe", label: "Non lo so" },
+        { value: "yes", label: "Sì" }
       ],
       defaultValue: "maybe"
     }
@@ -264,32 +264,31 @@ La richiesta e i documenti correlati fanno parte dei nostri servizi per visti. [
     const days = Number(values.days);
     const intention = values.intention;
 
-    let status = "Non-resident";
-    let risk = "Low";
+    let status = "Non residente";
+    let risk = "Basso";
 
-    if (days >= 183) {
-      status = "Likely Tax Resident";
-      risk = "High";
-    } else if (days >= 120 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Medium";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Possible Tax Resident";
-      risk = "Low-Medium";
+    if (days > 183 || intention === "yes") {
+      status = "Probabile residente fiscale";
+      risk = "Alto";
+    } else if (intention === "maybe") {
+      status = "Possibile residente fiscale";
+      risk = "Medio";
     }
 
     return {
       total: days,
       breakdown: [
-        { label: "Days in Indonesia", amount: days },
-        { label: "Threshold for Tax Residency", amount: 183 }
+        { label: "Giorni in Indonesia", amount: days },
+        { label: "Soglia del test di presenza", amount: 183 }
       ],
       currency: "days",
-      note: `Status: ${status} | Risk Level: ${risk}`
+      note: `Stato: ${status} | Livello di rischio: ${risk}`
     };
 
 }}
 />
+
+Il conteggio dei giorni è uno di tre test. Anche con meno giorni sei residente fiscale se vivi in Indonesia, o se durante l'anno fiscale sei qui con l'intenzione di risiedere. Un KITAS valido per più di 183 giorni può provare questa intenzione (PER-23/PJ/2025, art. 4).
 
 ### Aliquote fiscali per residenti
 
@@ -393,7 +392,7 @@ Per la maggior parte dei freelance che lavorano solo con clienti stranieri, una 
 
 Per chi desidera la piena conformità legale:
 
-1. **Costituire una PT PMA** (~3-6 mesi)
+1. **Costituire una PT PMA** (4-8 settimane, stima Bali Zero, esclusi conto bancario e KITAS)
 2. **Ottenere un KITAS da direttore** (attraverso la propria società)
 3. **Registrarsi ai fini fiscali** (NPWP, PKP se necessario)
 4. **Fatturare correttamente** (fatture fiscali indonesiane)

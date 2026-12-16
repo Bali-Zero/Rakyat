@@ -13,12 +13,13 @@ Files are filtered based on user's department:
 """
 
 import logging
+from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 
+from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.auth import require_team_member
 from backend.app.utils.crm_utils import is_super_admin
@@ -29,7 +30,6 @@ from backend.services.integrations.team_drive_service import (
 )
 
 logger = logging.getLogger(__name__)
-_MAX_DRIVE_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB OOM bound
 
 # Every route here acts through the Service Account (full `drive` scope), so
 # authentication alone is not enough: a client-portal or partner JWT used to
@@ -76,34 +76,6 @@ class FileListResponse(BaseModel):
     next_page_token: str | None = None
 
 
-class BreadcrumbItem(BaseModel):
-    """Breadcrumb path item."""
-
-    id: str
-    name: str
-
-
-class CreateFolderRequest(BaseModel):
-    """Request to create a folder."""
-
-    name: str
-    parent_id: str
-
-
-class CreateDocRequest(BaseModel):
-    """Request to create a Google Doc/Sheet/Slides."""
-
-    name: str
-    parent_id: str
-    doc_type: str = "document"  # document, spreadsheet, presentation
-
-
-class RenameRequest(BaseModel):
-    """Request to rename a file/folder."""
-
-    new_name: str
-
-
 class MoveRequest(BaseModel):
     """Request to move a file/folder."""
 
@@ -129,23 +101,34 @@ class OperationResponse(BaseModel):
 # Dependency to get drive service (with OAuth support)
 async def get_drive(
     pool: Annotated[any, Depends(get_database_pool)],
-) -> TeamDriveService:
+) -> AsyncIterator[TeamDriveService]:
     """
     Get TeamDriveService with OAuth support.
 
     Uses db_pool to lookup OAuth SYSTEM token for 30TB quota.
     Falls back to Service Account if OAuth not configured.
+
+    Each request builds its own service, and with it its own httpx client and
+    connection pool: the client is closed once the request is done, whatever
+    its outcome.
     """
     service = get_team_drive_service(db_pool=pool)
-    if not service.is_configured():
-        raise HTTPException(status_code=503, detail="Google Drive integration not configured")
-    return service
+    try:
+        if not service.is_configured():
+            raise HTTPException(status_code=503, detail="Google Drive integration not configured")
+        yield service
+    finally:
+        await service.close()
+
+
+_FOLDER_MIME_TYPE = "application/vnd.google-apps.folder"
 
 
 async def get_user_allowed_folders(
     user_email: str,
     pool,
     context_folder: str | None = None,
+    strict: bool = False,
 ) -> tuple[list[str], bool]:
     """
     Get list of folder names the user is allowed to access.
@@ -155,6 +138,9 @@ async def get_user_allowed_folders(
         user_email: User's email address
         pool: Database connection pool
         context_folder: Parent folder name (None = root level)
+        strict: raise instead of answering the shared-folders fallback: 403 for a
+            user who is not active staff, 503 when the rules cannot be read. The
+            listing keeps the fallback; an authorization decision must not.
 
     Returns (folder_names, can_see_all)
     - folder_names: List of allowed folder patterns
@@ -181,6 +167,8 @@ async def get_user_allowed_folders(
 
             if not user_row:
                 # User not found, return only default shared folders
+                if strict:
+                    raise HTTPException(status_code=403, detail="Team member not found")
                 return SHARED_FOLDERS.copy(), False
 
             department = user_row["department"]
@@ -249,8 +237,14 @@ async def get_user_allowed_folders(
 
             return list(allowed), False
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("[TEAM_DRIVE] Error getting user folders: %s", e)
+        if strict:
+            raise HTTPException(
+                status_code=503, detail="Folder permissions are temporarily unavailable"
+            ) from e
         # On error, return only shared folders
         return SHARED_FOLDERS.copy(), False
 
@@ -294,9 +288,6 @@ def folder_matches_allowed(folder_name: str, allowed_folders: list[str]) -> bool
     return False
 
 
-BZ_ROOT_FOLDER_ID = "1hkOeV03YM5-sHbQhswYz809jsrnwC0At"
-
-
 @router.get("/status")
 async def drive_status(
     current_user: Annotated[dict, Depends(get_current_user)],
@@ -320,24 +311,29 @@ async def drive_status(
         "is_oauth": is_oauth,
     }
 
+    root_folder_id = (settings.team_drive_root_folder_id or "").strip() or None
+
     try:
         # Quick test - list 1 file (may fail if SA has no access to implicit root)
         result = await drive.list_files(user_email="system", page_size=1)
         files_accessible = len(result.get("files", [])) > 0
     except Exception as e:
         logger.warning("[TEAM_DRIVE] Generic list_files failed, trying BZ root folder: %s", e)
-        try:
-            result = await drive.list_files(
-                user_email="system", folder_id=BZ_ROOT_FOLDER_ID, page_size=1
-            )
-            files_accessible = len(result.get("files", [])) > 0
-            logger.info("[TEAM_DRIVE] BZ root folder accessible: %s", files_accessible)
-        except Exception as e2:
-            logger.error(
-                "[TEAM_DRIVE] BZ root folder also failed: %s. Returning connected=true anyway (SA is configured).",
-                e2,
-            )
-            files_accessible = False
+        files_accessible = False
+        if root_folder_id is None:
+            logger.warning("[TEAM_DRIVE] TEAM_DRIVE_ROOT_FOLDER_ID unset, root folder probe skipped")
+        else:
+            try:
+                result = await drive.list_files(
+                    user_email="system", folder_id=root_folder_id, page_size=1
+                )
+                files_accessible = len(result.get("files", [])) > 0
+                logger.info("[TEAM_DRIVE] BZ root folder accessible: %s", files_accessible)
+            except Exception as e2:
+                logger.error(
+                    "[TEAM_DRIVE] BZ root folder also failed: %s. Returning connected=true anyway (SA is configured).",
+                    e2,
+                )
 
     return {
         "status": "connected",
@@ -345,10 +341,10 @@ async def drive_status(
         "connected_as": conn_info.get("connected_as", "service_account"),
         "is_oauth": conn_info.get("is_oauth", False),
         "files_accessible": files_accessible,
-        "root_folder_id": BZ_ROOT_FOLDER_ID,
+        "root_folder_id": root_folder_id,
         "quota_info": "30TB"
         if conn_info.get("is_oauth", False)
-        else "Workspace quota (zero@balizero.com)",
+        else settings.team_drive_quota_label,
     }
 
 
@@ -380,13 +376,28 @@ async def list_files(
     q: str | None = Query(None, description="Search query"),
 ) -> FileListResponse:
     """
-    List files in a folder or search across all shared files.
-    Files are filtered based on user's folder_access_rules permissions.
+    List the files of a folder, or the files a search query matches.
+    For a caller who is not an admin, the folders in the answer are filtered
+    by the caller's folder_access_rules, those that name no context_folder;
+    files are returned as Drive lists them.
 
     - If `folder_id` is provided, lists contents of that folder
-    - If `q` is provided, searches for files matching the query
-    - Otherwise, lists root-level folders filtered by permissions
+    - If `q` is provided, it is passed to Drive as a search expression; a
+      listing that carries `q` is not widened to Shared Drives
+    - `folder_id` and `q` together are refused (400)
+    - Otherwise, lists what Drive answers with no folder and no query: a page
+      of the items that are not trashed, not only the root; this listing is
+      not widened to Shared Drives either
     """
+    if folder_id and q:
+        # A listing that carries `q` is never widened to Shared Drives
+        # (DriveOperationsManager.list_files), so for a folder that lives in
+        # one it would answer "no files". Said here, outside the catch-all
+        # below, which would turn it into a 500.
+        raise HTTPException(
+            status_code=400,
+            detail="q cannot be combined with folder_id: search by name at /api/drive/search",
+        )
     try:
         user_email = current_user.get("email", "")
 
@@ -405,17 +416,14 @@ async def list_files(
         files = result["files"]
 
         if not is_admin:
-            # Determine context folder name for permission lookup
-            context_folder = None
-            if folder_id:
-                try:
-                    folder_path = await drive.get_folder_path(user_email, folder_id)
-                    if folder_path:
-                        context_folder = folder_path[-1]["name"] if folder_path else None
-                except Exception as e:
-                    logger.warning("[TEAM_DRIVE] Could not get folder path: %s", e)
-
-            allowed_folders, _ = await get_user_allowed_folders(user_email, pool, context_folder)
+            # The rules that name a context_folder are not applied. The name of
+            # the listed folder used to be read through
+            # TeamDriveService.get_folder_path, which DriveOperationsManager
+            # never had: the lookup failed on every call and the filter fell
+            # back to the rules that name no context. That fallback is what
+            # this states. Applying the context rules would widen what a team
+            # member sees inside a folder, which is not done here.
+            allowed_folders, _ = await get_user_allowed_folders(user_email, pool)
 
             # Apply folder filtering (at ALL levels, not just root)
             filtered_files = []
@@ -425,8 +433,9 @@ async def list_files(
 
             if len(filtered_files) != len(files):
                 logger.info(
-                    f"[TEAM_DRIVE] Filtered {len(files)} -> {len(filtered_files)} for {user_email} "
-                    f"(context={context_folder})",
+                    "[TEAM_DRIVE] Filtered %d -> %d items for a caller who is not an admin",
+                    len(files),
+                    len(filtered_files),
                 )
 
             files = filtered_files
@@ -450,71 +459,26 @@ async def get_file(
     file_id: str,
     current_user: Annotated[dict, Depends(get_current_user)],
     drive: Annotated[TeamDriveService, Depends(get_drive)],
+    pool: Annotated[Any, Depends(get_database_pool)],
 ) -> FileItem:
     """
     Get metadata for a specific file.
+
+    An item of a Shared Drive is answered only to a caller for whom
+    require_shared_drive_folder_access passes: every folder on the chain below
+    the Shared Drive root must pass the listing's folder_matches_allowed,
+    top-down (exempt: admin role, wildcard rule, Board). That docstring is the
+    single source of the contract; 403 otherwise.
     """
     user_email = current_user.get("email", "")
+    shared_drive = await require_shared_drive_folder_access(drive, current_user, pool, file_id)
     try:
-        file = await drive.get_file_metadata(user_email, file_id)
+        file = await drive.get_file_metadata(user_email, file_id, shared_drive=shared_drive)
         return FileItem(**file)
 
     except Exception as e:
         logger.error("[TEAM_DRIVE] Error getting file %s: %s", file_id, e)
         raise HTTPException(status_code=404, detail="File not found") from e
-
-
-@router.get("/files/{file_id}/download")
-async def download_file(
-    file_id: str,
-    current_user: Annotated[dict, Depends(get_current_user)],
-    drive: Annotated[TeamDriveService, Depends(get_drive)],
-) -> Response:
-    """
-    Download a file's content.
-
-    For Google Docs/Sheets/Slides, exports to PDF/XLSX.
-    For regular files, downloads the content directly.
-    """
-    # Get user email for service and audit
-    user_email = current_user.get("email", "unknown")
-    try:
-        content, filename, mime_type = await drive.download_file(user_email, file_id)
-
-        # Log download for audit
-        logger.info("[TEAM_DRIVE] %s downloaded: %s", user_email, filename)
-
-        return Response(
-            content=content,
-            media_type=mime_type,
-            headers={
-                "Content-Disposition": f'attachment; filename="{filename}"',
-                "Content-Length": str(len(content)),
-            },
-        )
-
-    except Exception as e:
-        logger.error("[TEAM_DRIVE] Error downloading file %s: %s", file_id, e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@router.get("/folders/{folder_id}/path", response_model=list[BreadcrumbItem])
-async def get_folder_path(
-    folder_id: str,
-    current_user: Annotated[dict, Depends(get_current_user)],
-    drive: Annotated[TeamDriveService, Depends(get_drive)],
-) -> list[Any]:
-    """
-    Get the breadcrumb path to a folder.
-    """
-    user_email = current_user.get("email", "")
-    try:
-        path = await drive.get_folder_path(user_email, folder_id)
-        return [BreadcrumbItem(**item) for item in path]
-
-    except Exception as e:
-        logger.error("[TEAM_DRIVE] Error getting folder path: %s", e)
-        return []
 
 
 @router.get("/search")
@@ -556,201 +520,22 @@ async def search_files(
 # =========================================================================
 
 
-async def check_write_permission(
-    user_email: str,
-    folder_id: str,
-    pool,
-    drive: TeamDriveService,
-) -> bool:
+async def check_write_permission(user_email: str, pool) -> bool:
     """
-    Check if user has write permission to a folder.
-    Write permission = can see the folder (or any of its parents).
+    Whether the caller may put a file into a folder (the destination of a
+    move, the parent_id of a copy): only a caller whose folder_access_rules
+    grant the wildcard "*".
+
+    The rule this used to state, "can see the folder or one of its parents",
+    read the folder's path through TeamDriveService.get_folder_path, which
+    DriveOperationsManager never had: the lookup raised on every call and the
+    check answered no to everyone without the wildcard. That answer is now the
+    rule as written. Widening it needs more than the path: move and copy check
+    only the destination, so a caller allowed to write a folder could bring
+    into it a file from a folder they cannot see.
     """
-    allowed_folders, can_see_all = await get_user_allowed_folders(user_email, pool)
-
-    # Board members can write everywhere
-    if can_see_all:
-        return True
-
-    # Get folder's path and check if any matches allowed folders
-    try:
-        folder_path = await drive.get_folder_path(user_email, folder_id)
-        for item in folder_path:
-            if folder_matches_allowed(item["name"], allowed_folders):
-                return True
-    except Exception as e:
-        logger.error("[TEAM_DRIVE] Error checking write permission: %s", e)
-
-    return False
-
-
-@router.post("/files/upload", response_model=OperationResponse)
-async def upload_file(
-    current_user: Annotated[dict, Depends(get_current_user)],
-    drive: Annotated[TeamDriveService, Depends(get_drive)],
-    pool: Annotated[Any, Depends(get_database_pool)],
-    file: UploadFile = File(...),
-    parent_id: str = Form(...),
-) -> OperationResponse:
-    """
-    Upload a file to Google Drive.
-    """
-    user_email = current_user.get("email", "")
-
-    # Check write permission
-    if not await check_write_permission(user_email, parent_id, pool, drive):
-        raise HTTPException(
-            status_code=403,
-            detail="Non hai i permessi per caricare file in questa cartella",
-        )
-
-    try:
-        raw_size = getattr(file, "size", None)
-        if isinstance(raw_size, int) and raw_size > _MAX_DRIVE_UPLOAD_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail="File exceeds maximum upload size (50 MB)",
-            )
-        content = await file.read(_MAX_DRIVE_UPLOAD_BYTES + 1)
-        if len(content) > _MAX_DRIVE_UPLOAD_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail="File exceeds maximum upload size (50 MB)",
-            )
-        result = await drive.upload_file(
-            file_content=content,
-            filename=file.filename or "untitled",
-            mime_type=file.content_type or "application/octet-stream",
-            parent_folder_id=parent_id,
-        )
-
-        logger.info(f"[TEAM_DRIVE] {user_email} uploaded: {file.filename}")
-        await invalidate_cache("zantara:team_drive:*")
-
-        return OperationResponse(
-            success=True,
-            file=FileItem(**result),
-            message=f"File '{file.filename}' caricato con successo",
-        )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.error("[TEAM_DRIVE] Error uploading file: %s", e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@router.post("/folders", response_model=OperationResponse)
-async def create_folder(
-    request: CreateFolderRequest,
-    current_user: Annotated[dict, Depends(get_current_user)],
-    drive: Annotated[TeamDriveService, Depends(get_drive)],
-    pool: Annotated[Any, Depends(get_database_pool)],
-) -> OperationResponse:
-    """
-    Create a new folder.
-    """
-    user_email = current_user.get("email", "")
-
-    # Check write permission
-    if not await check_write_permission(user_email, request.parent_id, pool, drive):
-        raise HTTPException(status_code=403, detail="Non hai i permessi per creare cartelle qui")
-
-    try:
-        result = await drive.create_folder(
-            name=request.name,
-            parent_folder_id=request.parent_id,
-        )
-
-        logger.info(f"[TEAM_DRIVE] {user_email} created folder: {request.name}")
-        await invalidate_cache("zantara:team_drive:*")
-
-        return OperationResponse(
-            success=True,
-            file=FileItem(**result),
-            message=f"Cartella '{request.name}' creata",
-        )
-
-    except Exception as e:
-        logger.error("[TEAM_DRIVE] Error creating folder: %s", e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@router.post("/files/create", response_model=OperationResponse)
-async def create_doc(
-    request: CreateDocRequest,
-    current_user: Annotated[dict, Depends(get_current_user)],
-    drive: Annotated[TeamDriveService, Depends(get_drive)],
-    pool: Annotated[Any, Depends(get_database_pool)],
-) -> OperationResponse:
-    """
-    Create a new Google Doc, Sheet, or Slides.
-    """
-    user_email = current_user.get("email", "")
-
-    # Check write permission
-    if not await check_write_permission(user_email, request.parent_id, pool, drive):
-        raise HTTPException(status_code=403, detail="Non hai i permessi per creare documenti qui")
-
-    try:
-        result = await drive.create_google_doc(
-            name=request.name,
-            parent_folder_id=request.parent_id,
-            doc_type=request.doc_type,
-        )
-
-        doc_type_names = {
-            "document": "Documento",
-            "spreadsheet": "Foglio di calcolo",
-            "presentation": "Presentazione",
-        }
-
-        logger.info(f"[TEAM_DRIVE] {user_email} created {request.doc_type}: {request.name}")
-        await invalidate_cache("zantara:team_drive:*")
-
-        return OperationResponse(
-            success=True,
-            file=FileItem(**result),
-            message=f"{doc_type_names.get(request.doc_type, 'Documento')} '{request.name}' creato",
-        )
-
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        logger.error("[TEAM_DRIVE] Error creating doc: %s", e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
-
-
-@router.patch("/files/{file_id}/rename", response_model=OperationResponse)
-async def rename_file(
-    file_id: str,
-    request: RenameRequest,
-    current_user: Annotated[dict, Depends(get_current_user)],
-    drive: Annotated[TeamDriveService, Depends(get_drive)],
-) -> OperationResponse:
-    """
-    Rename a file or folder.
-    """
-    user_email = current_user.get("email", "")
-
-    try:
-        result = await drive.rename_file(
-            file_id=file_id,
-            new_name=request.new_name,
-        )
-
-        logger.info(f"[TEAM_DRIVE] {user_email} renamed {file_id} to: {request.new_name}")
-        await invalidate_cache("zantara:team_drive:*")
-
-        return OperationResponse(
-            success=True,
-            file=FileItem(**result),
-            message=f"Rinominato in '{request.new_name}'",
-        )
-
-    except Exception as e:
-        logger.error("[TEAM_DRIVE] Error renaming file: %s", e)
-        raise HTTPException(status_code=500, detail=str(e)) from e
+    _, can_see_all = await get_user_allowed_folders(user_email, pool)
+    return can_see_all
 
 
 @router.delete("/files/{file_id}")
@@ -764,17 +549,25 @@ async def delete_file(
     """
     Delete a file or folder (move to trash by default).
 
-    Permanent deletion cannot be undone, so it is Board only.
+    Permanent deletion cannot be undone, so it is Board only. Trashing an item
+    of a Shared Drive, where client folders live, is Board only too (403 for
+    anyone else); a member may still trash a My Drive item (#8767).
     """
     user_email = current_user.get("email", "")
     if permanent:
         await require_board(current_user, pool)
+        board = True
+    else:
+        board = await is_board_caller(current_user, pool)
+        if not board:
+            await refuse_shared_drive_trash(drive, user_email, file_id)
 
     try:
         await drive.delete_file(
             user_email=user_email,
             file_id=file_id,
             permanent=permanent,
+            shared_drive=board,
         )
 
         action = "eliminato definitivamente" if permanent else "spostato nel cestino"
@@ -802,7 +595,7 @@ async def move_file(
     user_email = current_user.get("email", "")
 
     # Check write permission on destination
-    if not await check_write_permission(user_email, request.new_parent_id, pool, drive):
+    if not await check_write_permission(user_email, pool):
         raise HTTPException(
             status_code=403,
             detail="Non hai i permessi per spostare file in questa cartella",
@@ -835,13 +628,17 @@ async def copy_file(
     pool: Annotated[Any, Depends(get_database_pool)],
 ) -> OperationResponse:
     """
-    Copy a file.
+    Copy a file. A source on a Shared Drive is gated as GET /files/{id} is: every
+    folder on its chain below the Shared Drive root must pass the listing's
+    folder_matches_allowed, top-down (exempt: admin role, wildcard rule, Board);
+    see require_shared_drive_folder_access, the single source of that contract.
     """
     user_email = current_user.get("email", "")
+    shared_drive = await require_shared_drive_folder_access(drive, current_user, pool, file_id)
 
     # Check write permission on destination if specified
     if request.parent_id:
-        if not await check_write_permission(user_email, request.parent_id, pool, drive):
+        if not await check_write_permission(user_email, pool):
             raise HTTPException(
                 status_code=403,
                 detail="Non hai i permessi per copiare file in questa cartella",
@@ -853,6 +650,7 @@ async def copy_file(
             file_id=file_id,
             new_name=request.new_name,
             parent_folder_id=request.parent_id,
+            shared_drive=shared_drive,
         )
 
         logger.info("[TEAM_DRIVE] %s copied %s", user_email, file_id)
@@ -912,13 +710,118 @@ async def check_is_board(user_email: str, pool) -> bool:
         return False
 
 
+async def is_board_caller(current_user: dict, pool) -> bool:
+    """A super admin or a Board member: the predicate of the permanent DELETE."""
+    if is_super_admin(current_user):
+        return True
+    return bool(await check_is_board(current_user.get("email", ""), pool))
+
+
 async def require_board(current_user: dict, pool) -> None:
     """403 unless the caller is a super admin or a Board member."""
-    if is_super_admin(current_user):
-        return
-    if await check_is_board(current_user.get("email", ""), pool):
+    if await is_board_caller(current_user, pool):
         return
     raise HTTPException(status_code=403, detail="Board access required")
+
+
+# Ancestors read from Drive (the Shared Drive root included) to place an item: bounds the
+# Drive calls per request at 1 + MAX_PARENT_WALK.
+MAX_PARENT_WALK = 12
+
+
+async def _scope_or_403(drive: TeamDriveService, user_email: str, item_id: str) -> dict:
+    """Where Drive says an item lives; 403 (fail closed) when it cannot be read."""
+    try:
+        return await drive.get_item_scope(user_email=user_email, file_id=item_id)
+    except Exception as e:
+        logger.warning("[TEAM_DRIVE] Cannot resolve the location of %s: %s", item_id, e)
+        raise HTTPException(
+            status_code=403, detail="Cannot verify the folder of this item: access refused"
+        ) from e
+
+
+def _is_drive_root(node: dict) -> bool:
+    """The Shared Drive's own root folder: its id is the driveId and it has no parent."""
+    return bool(node.get("driveId")) and node.get("id") == node.get("driveId")
+
+
+async def refuse_shared_drive_trash(drive: TeamDriveService, user_email: str, file_id: str) -> None:
+    """403 when the item is on a Shared Drive or its place cannot be read (not Board)."""
+    item = await _scope_or_403(drive, user_email, file_id)
+    if item.get("driveId"):
+        raise HTTPException(
+            status_code=403, detail="Board access required to trash an item of a Shared Drive"
+        )
+
+
+async def require_shared_drive_folder_access(
+    drive: TeamDriveService, current_user: dict, pool, file_id: str
+) -> bool:
+    """Gate a read or a copy by id; True when the item is to be reached as a Shared Drive item.
+
+    A caller who is not exempt may reach an item only if the listing (list_files)
+    would show them the path to it. The listing hides a folder whose name does
+    not match get_user_allowed_folders (rules that name no context_folder, so no
+    context rule is applied) and returns files as Drive lists them, at every
+    level: so every folder on the chain below the Shared Drive root, the item
+    itself included when it is a folder, must pass folder_matches_allowed. An item
+    whose metadata lacks a mimeType cannot be told from a folder: 403. The
+    decision is top-down, an inner name never overrides an enclosing folder.
+    The chain is read from Drive, never from the client, in at most
+    MAX_PARENT_WALK hops; deeper, unreadable or incomplete is 403. Whether the
+    rules are too wide is not decided here (ledger row 2026-12-05).
+
+    Exempt, as one predicate for the router: the admin role, a wildcard rule
+    (exactly the listing's bypass) and the Board (is_board_caller: the callers
+    who may trash or permanently delete the item). Exempt callers are not
+    looked up in Drive and reach Shared Drive items, as before.
+
+    The rules are read strictly: an unknown user is 403 and a database error is
+    503, never the shared-folders fallback the listing uses. A My Drive item is
+    left as it was and returns False, so the Drive call carries no
+    supportsAllDrives and Drive itself refuses a Shared Drive item that came
+    back without driveId.
+    """
+    if current_user.get("role", "") == "admin":
+        return True
+    if await is_board_caller(current_user, pool):
+        return True
+    user_email = current_user.get("email", "")
+    allowed, can_see_all = await get_user_allowed_folders(user_email, pool, strict=True)
+    if can_see_all or "*" in allowed:
+        return True
+    item = await _scope_or_403(drive, user_email, file_id)
+    if not item.get("driveId"):
+        return False
+    chain: list[str] = []
+    node = item
+    if not _is_drive_root(node):
+        # A missing or empty mimeType is unknown, not a file: fail closed rather than skip
+        # the item's own folder name. Ancestors are folders by construction (they are
+        # parents) and always join the chain, whatever their mimeType.
+        if not node.get("mimeType"):
+            raise HTTPException(
+                status_code=403, detail="Cannot verify the folder of this item: access refused"
+            )
+        if node.get("mimeType") == _FOLDER_MIME_TYPE:
+            chain.append(node.get("name") or "")
+    hops = 0
+    while not _is_drive_root(node):
+        parents = node.get("parents") or []
+        if not parents or hops >= MAX_PARENT_WALK:
+            raise HTTPException(
+                status_code=403, detail="Cannot verify the folder of this item: access refused"
+            )
+        node = await _scope_or_403(drive, user_email, parents[0])
+        hops += 1
+        if not _is_drive_root(node):
+            chain.append(node.get("name") or "")
+    if all(folder_matches_allowed(name, allowed) for name in chain):
+        return True
+    raise HTTPException(
+        status_code=403,
+        detail="This item is in a Shared Drive folder you are not allowed to access",
+    )
 
 
 @router.get("/files/{file_id}/permissions", response_model=list[PermissionItem])

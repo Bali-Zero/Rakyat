@@ -34,8 +34,8 @@ const NEW_HEADLINE = {
   id: "Alat ini tidak dapat memastikan jalur tersebut",
 };
 const NEW_SUB = {
-  en: "We won’t force a fit that isn’t there. A Bali Zero advisor can review details this tool does not cover.",
-  id: "Kami tidak akan memaksakan jalur yang tidak cocok. Konsultan Bali Zero dapat meninjau informasi tambahan yang tidak dicakup oleh alat ini.",
+  en: "The details below explain what prevented a match. Use them to check your answers or prepare for a review.",
+  id: "Rincian di bawah menjelaskan mengapa belum ada visa yang cocok. Gunakan rincian itu untuk memeriksa jawaban Anda atau mempersiapkan konsultasi.",
 };
 const OPEN_DOOR_STEP = {
   en: "Look at the open door above, if one is shown.",

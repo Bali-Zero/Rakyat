@@ -25,6 +25,29 @@ from backend.tests.services.pricing.test_tax_catalogue_2026_11_28 import (
 pytestmark = pytest.mark.integration
 
 FORWARD, ROLLBACK = split_migration_sql(MIGRATION.read_text(encoding="utf-8"))
+_, ROLLBACK_468 = split_migration_sql(
+    (MIGRATION.parent / "468_practice_periods.sql").read_text(encoding="utf-8")
+)
+_, ROLLBACK_469 = split_migration_sql(
+    (MIGRATION.parent / "469_company_duty_decisions.sql").read_text(encoding="utf-8")
+)
+_, ROLLBACK_470 = split_migration_sql(
+    (MIGRATION.parent / "470_duty_open_requests.sql").read_text(encoding="utf-8")
+)
+
+
+async def _rollback(conn: asyncpg.Connection) -> None:
+    """398's rollback deletes band types; 468's duty_claimers references practice_types with no ON DELETE
+    action, 469's company_duty_decisions references 468's duty_kinds, and 470 adds a column to 468's
+    practice_periods, so the later migrations roll back first (as their own rollback comments say): 470, 469,
+    468, then 398."""
+    if await conn.fetchval("SELECT to_regclass('public.duty_open_requests') IS NOT NULL"):
+        await conn.execute(ROLLBACK_470)
+    if await conn.fetchval("SELECT to_regclass('public.company_duty_decisions') IS NOT NULL"):
+        await conn.execute(ROLLBACK_469)
+    if await conn.fetchval("SELECT to_regclass('public.duty_claimers') IS NOT NULL"):
+        await conn.execute(ROLLBACK_468)
+    await conn.execute(ROLLBACK)
 
 
 async def _rates(conn: asyncpg.Connection) -> dict[str, int]:
@@ -187,7 +210,7 @@ async def _snapshot(conn: asyncpg.Connection) -> tuple[list, list]:
 async def test_the_rollback_restores_the_pre_398_catalogue_when_nothing_references_it(
     db_tx,
 ) -> None:
-    await db_tx.execute(ROLLBACK)
+    await _rollback(db_tx)
     types, rates = await _snapshot(db_tx)
     by_code = {t[0]: t for t in types}
     new_codes = {f"tax_monthly_{f}_{b}" for f in ("basic", "bundled") for b in NEW_BANDS}
@@ -201,7 +224,7 @@ async def test_the_rollback_restores_the_pre_398_catalogue_when_nothing_referenc
     await db_tx.execute(FORWARD)
     assert await _rates(db_tx) == expected_rates()
     assert await _snapshot(db_tx) != (types, rates)
-    await db_tx.execute(ROLLBACK)
+    await _rollback(db_tx)
     assert await _snapshot(db_tx) == (types, rates)
 
 
@@ -217,7 +240,7 @@ async def test_the_rollback_keeps_a_new_type_a_practice_uses_inactive_and_says_s
     )
     notices: list[str] = []
     db_tx.add_log_listener(lambda _c, message: notices.append(message.message))
-    await db_tx.execute(ROLLBACK)
+    await _rollback(db_tx)
     kept = await db_tx.fetch("SELECT code, is_active FROM practice_types WHERE code = 'tax_sertel'")
     assert [(r["code"], r["is_active"]) for r in kept] == [("tax_sertel", False)]
     assert not await db_tx.fetchval("SELECT count(*) FROM practice_types WHERE code='tax_meeting'")
@@ -242,4 +265,4 @@ async def test_the_rollback_refuses_once_a_receipt_exists_for_a_priced_code(db_t
     )
     with pytest.raises(asyncpg.RaiseError, match="Preserve the receipts"):
         async with db_tx.transaction():
-            await db_tx.execute(ROLLBACK)
+            await _rollback(db_tx)

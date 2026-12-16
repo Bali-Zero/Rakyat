@@ -43,7 +43,12 @@ CREATE TABLE documents (
     file_name text,
     status varchar(20),
     expiry_date date,
-    deleted_at timestamptz
+    deleted_at timestamptz,
+    family_member_id integer,
+    is_archived boolean DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    notes text,
+    intake_idempotency_key text
 );
 CREATE TABLE practice_required_documents (
     id serial PRIMARY KEY,
@@ -158,7 +163,7 @@ async def test_only_verified_source_is_proposed(db_tx, monkeypatch, status):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("field", ["deleted_at", "status", "expiry_date"])
+@pytest.mark.parametrize("field", ["deleted_at", "status", "expiry_date", "is_archived"])
 async def test_only_live_unexpired_file_is_proposed(db_tx, monkeypatch, field):
     target, _, doc, *_ = await world(db_tx, monkeypatch)
     assert len(await proposals(db_tx, target)) == 1
@@ -166,6 +171,8 @@ async def test_only_live_unexpired_file_is_proposed(db_tx, monkeypatch, field):
         await db_tx.execute("UPDATE documents SET deleted_at = now() WHERE id = $1", doc)
     elif field == "status":
         await db_tx.execute("UPDATE documents SET status = 'deleted' WHERE id = $1", doc)
+    elif field == "is_archived":
+        await db_tx.execute("UPDATE documents SET is_archived = true WHERE id = $1", doc)
     else:
         await db_tx.execute("UPDATE documents SET expiry_date = current_date WHERE id = $1", doc)
         assert len(await proposals(db_tx, target)) == 1
@@ -257,6 +264,22 @@ async def test_confirm_and_stale_confirm(db_tx, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_confirm_refuses_a_proposal_whose_file_was_archived(db_tx, monkeypatch):
+    target, source, doc, *_ = await world(db_tx, monkeypatch)
+    assert [p["document_id"] for p in await proposals(db_tx, target)] == [doc]
+    await db_tx.execute("UPDATE documents SET is_archived = true WHERE id = $1", doc)
+    with pytest.raises(DocumentReuseRefused) as exc:
+        await confirm_reuse(db_tx, target, KEY, source, doc, None, WHO)
+    assert exc.value.code == "proposal_changed"
+    assert await db_tx.fetchval("SELECT count(*) FROM practice_document_reuse_decisions") == 0
+    slot = await db_tx.fetchrow(
+        "SELECT status, uploaded_file_id FROM practice_required_documents WHERE practice_id = $1",
+        target,
+    )
+    assert (slot["status"], slot["uploaded_file_id"]) == ("pending", None)
+
+
+@pytest.mark.asyncio
 async def test_decline_hides_source_and_is_not_repeatable(db_tx, monkeypatch):
     target, source, doc, *_ = await world(db_tx, monkeypatch)
     before_slot = dict(
@@ -311,8 +334,12 @@ async def test_no_card_or_no_case_is_unavailable(db_tx, monkeypatch):
     }
     await db_tx.execute("UPDATE service_cards SET active = true WHERE practice_type_id = $1", typ)
     await db_tx.execute("DELETE FROM practice_case_members WHERE practice_id = $1", target)
-    assert await reuse_proposals_for_practice(db_tx, target, None) == {
+    assert await reuse_proposals_for_practice(db_tx, target, None, include_intake=False) == {
         "available": False,
+        "proposals": [],
+    }
+    assert await reuse_proposals_for_practice(db_tx, target, None) == {
+        "available": True,
         "proposals": [],
     }
 
@@ -404,6 +431,7 @@ async def test_a_proposal_names_the_slot_the_source_service_and_the_file(db_tx, 
                 "document_label": "Zz Passport",
                 "from_practice_id": source,
                 "from_service": "Zz Service",
+                "source": "case",
                 "document_id": doc,
                 "file_name": "zz_file.pdf",
             }

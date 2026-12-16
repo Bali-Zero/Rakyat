@@ -3,8 +3,10 @@
 A case marked `paid` by hand while in sending_invoice stayed there for good once Accounting
 LINKED its transfer (paid -> paid): only confirm_payment started cases. The link now starts it
 exactly as a confirmation does, and nothing else moves a case: one part of the invoice, any
-other status. Built on the fixtures of test_accounting_confirm_starts_case_integration. All
-names and amounts are invented.
+other status. No payment email went out for these cases, so every link here carries the
+accountant's Yes to the 'payment received' question (test_accounting_link_asks_emails_integration
+covers the question). Built on the fixtures of test_accounting_confirm_starts_case_integration.
+All names and amounts are invented.
 """
 
 from __future__ import annotations
@@ -48,7 +50,9 @@ async def _second(conn, amount: int) -> int:
 
 
 def _link(conn, pid, iid, txid):
-    return link_recorded(conn, bank_txn_id=txid, practice_id=pid, invoice_id=iid, linked_by=WHO)
+    return link_recorded(
+        conn, bank_txn_id=txid, practice_id=pid, invoice_id=iid, linked_by=WHO, send_emails=True
+    )
 
 
 async def test_a_link_of_the_whole_invoice_starts_a_case_marked_paid_by_hand(db) -> None:  # noqa: F811

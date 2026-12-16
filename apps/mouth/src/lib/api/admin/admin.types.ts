@@ -8,7 +8,7 @@ export interface HealthCheckResult {
   name: string;
   status: ServiceStatus;
   message: string;
-  latency_ms?: number;
+  latency_ms?: number | null;
   metadata?: Record<string, unknown>;
   timestamp?: number;
 }

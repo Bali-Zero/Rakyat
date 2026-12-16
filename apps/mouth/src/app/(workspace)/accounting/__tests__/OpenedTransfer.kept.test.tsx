@@ -359,6 +359,7 @@ describe("the panel's source: every handler it declares goes through the state c
         "onChange",
         "onChange",
         "onChange",
+        "onChange",
         "onClick",
         "onClick",
         "onClick",
@@ -366,6 +367,8 @@ describe("the panel's source: every handler it declares goes through the state c
         "onClick",
         "onClick",
         "onClick",
+        "onClick",
+        "onSearch",
       ].sort(),
     );
     for (const { name, expression } of handlers)
@@ -474,7 +477,7 @@ describe("a handler kept from an earlier visit of the open transfer", () => {
     const { restart } = mount(approval);
     await approval.prepare?.();
     expect(screen.getByRole("checkbox")).toBeChecked();
-    expect(screen.getByRole("button", { name: "Confirm payment" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled();
     // the same invoice stays picked: only the state changes
     restart();
     expect(screen.getByRole("checkbox")).not.toBeChecked();

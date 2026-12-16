@@ -286,4 +286,27 @@ describe("News Room: Publish all", () => {
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument(),
     );
   });
+
+  it("a second click on Publish all while a run is in flight sends nothing again", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    publishMock.mockImplementation(async (_type, id) => {
+      await gate;
+      return queued(id);
+    });
+    const user = await openPage();
+    await select(user, ALPHA, BRAVO);
+    await givePositionToEveryCard(user);
+
+    await publishAll(user);
+    await publishAll(user);
+    expect(screen.getByRole("button", { name: "Publish all" })).toBeDisabled();
+    release();
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+    expect(sentIds()).toEqual(["news-a", "news-b"]);
+    // The run is over: the next selection can be published again.
+    await select(user, CHARLIE);
+    expect(screen.getByRole("button", { name: "Publish all" })).not.toBeDisabled();
+  });
 });

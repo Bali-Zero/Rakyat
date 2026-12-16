@@ -33,6 +33,7 @@ from typing import Any
 
 import httpx
 
+from backend.services.intake import kitas_holder
 from backend.services.intake.inference_runtime import (
     ollama_inference_slot,
     ollama_keep_alive,
@@ -73,7 +74,9 @@ def _resolve_extraction_model() -> str:
 EXTRACTION_MODEL: str = _resolve_extraction_model()
 # Derived, not hardcoded: a constant reading "sea-lion" while the resolved model
 # is something else makes every metric carrying it a lie.
-EXTRACTION_MODEL_LABEL: str = "sea-lion" if "sea-lion" in EXTRACTION_MODEL.casefold() else EXTRACTION_MODEL
+EXTRACTION_MODEL_LABEL: str = (
+    "sea-lion" if "sea-lion" in EXTRACTION_MODEL.casefold() else EXTRACTION_MODEL
+)
 OLLAMA_BASE_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
 # A 27B q4 local model: 13-26s per single-page document warm (measured on pro,
@@ -2055,7 +2058,64 @@ def _parse_response(text: str) -> dict[str, Any]:
 
 async def extract_fields(
     doc_type: str | None,
-    ocr_text_per_page: list[str],
+    ocr_text_per_page: list[str | dict[str, Any]],
+    *,
+    source_page: int | None = None,
+    generate_fn: GenerateFn | None = None,
+) -> dict[str, Any]:
+    """Augment the existing extraction with independently labeled KITAS evidence."""
+    result = await _extract_base_fields(
+        doc_type, ocr_text_per_page, source_page=source_page, generate_fn=generate_fn
+    )
+    if result["doc_type"] != "kitas":
+        return result
+    fields = result["fields"]
+    # Persisted classifier envelopes and older plain-text pages both occur here.
+    pages = [
+        p.get("text") or "" if isinstance(p, dict) else str(p or "")
+        for p in (ocr_text_per_page or [])
+    ]
+    name, number = kitas_holder.labeled_holder(pages)
+    empty = {"value": None, "confidence": 0.0, "source_page": None}
+    fields["passport_no"] = empty.copy()
+    fields["passport_expiry"] = empty.copy()
+    if name:
+        current_name = fields["name"].get("value")
+        # A unique pair explicitly labels the holder on the same page.
+        # A conflicting model name must not discard that pair and bypass Kita.
+        if (
+            number
+            or not current_name
+            or kitas_holder.name_key(str(current_name)) == kitas_holder.name_key(name[0])
+        ):
+            _set_if_present(fields, "name", name, person_name=True)
+            _set_if_present(fields, "passport_no", number)
+            expiry = kitas_holder.passport_expiry(pages[name[1] - 1])
+            if expiry:
+                _set_if_present(fields, "passport_expiry", (expiry, name[1]), date=True)
+    portal_pages = [
+        (page_no, page) for page_no, page in enumerate(pages, 1) if kitas_holder.portal_page(page)
+    ]
+    if portal_pages:
+        # Only explicit validity in the permit block can supply a portal's
+        # permit expiry. In particular a blank validity defeats a model guess.
+        explicit = [
+            (date, i) for i, page in portal_pages if (date := kitas_holder.permit_expiry(page))
+        ]
+        fields["expiry"] = empty.copy()
+        if len({date for date, _ in explicit}) == 1:
+            _set_if_present(fields, "expiry", explicit[0], date=True)
+    # The two optional passport fields do not change the existing stage metric.
+    result["any_low_confidence"] = any(
+        fields[key]["confidence"] < _LOW_CONFIDENCE_THRESHOLD
+        for key, _, _ in DOC_TYPE_FIELDS["kitas"]
+    )
+    return result
+
+
+async def _extract_base_fields(
+    doc_type: str | None,
+    ocr_text_per_page: list[str | dict[str, Any]],
     *,
     source_page: int | None = None,
     generate_fn: GenerateFn | None = None,

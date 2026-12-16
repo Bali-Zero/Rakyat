@@ -40,7 +40,7 @@ seoTitle: "How to Freelance Legally in Indonesia 2026: Visa, Permits & Tax for E
 seoDescription: "Can foreigners freelance in Indonesia legally? Visa options, work permit reality, NPWP tax obligations, and legal structures for remote workers and freelancers in Bali 2026."
 aiOptimization:
   primaryQuestion: "Can foreigners freelance legally in Indonesia?"
-  answerSnippet: "Yes, but requires proper structure. Options: set up a PT PMA (foreign-owned company), work through a local company as contractor, or use the digital nomad visa (E33G). Register NPWP for tax compliance. Freelancers earning under IDR 4.8B/year can use PP 55 (0.5% tax). Working without permits risks deportation."
+  answerSnippet: "Yes, but requires proper structure. Options: set up a PT PMA (foreign-owned company), work through a local company as contractor, or use the digital nomad visa (E33G). Register NPWP for tax compliance. Individuals, PT perorangan and cooperatives with turnover up to IDR 4.8B/year can use PP 55 (0.5% tax); independent professional income is excluded. Working without permits risks deportation."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -52,7 +52,7 @@ faq:
   - question: "Do I need a company to freelance in Indonesia?"
     answer: "For full legal compliance, yes. Foreigners cannot work as individuals without a work permit. Options include forming a PT PMA ($2,000-5,000 setup), using an employer of record service, or obtaining an E33G digital nomad visa for remote work from foreign clients."
   - question: "What taxes do freelancers pay in Indonesia?"
-    answer: "If using PP 55/2022, pay 0.5% of gross revenue (for income under IDR 4.8B/year). Otherwise, progressive rates of 5-35% apply. Monthly tax installments (PPh 25) are required. Annual SPT 1770 filing due March 31. Foreign-sourced income may qualify for 0% under PMK 18/2021."
+    answer: "По PP 55/2022 вы платите 0,5% от валовой выручки (физические лица, PT perorangan и кооперативы с оборотом до 4,8 млрд IDR в год; независимые профессиональные услуги исключены; PP 55/2022 с изменениями PP 20/2026). В остальных случаях действуют прогрессивные ставки 5-35%. Обязательны ежемесячные авансовые платежи (PPh 25). Годовая декларация SPT подаётся до 31 марта. Работа, которую вы выполняете в Индонезии, облагается налогом здесь, даже если иностранный клиент платит вам за рубежом."
   - question: "Can I freelance in Bali on a tourist visa?"
     answer: "Technically no. Working on a tourist visa (B1/B2) or visa-on-arrival is illegal and can result in deportation. Many nomads do it but risk penalties. Legal options: E33G Digital Nomad Visa, B211A Social Visa (gray area), or KITAS through an employer/company."
 contentStructure:
@@ -86,14 +86,14 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Легальный фриланс в Indonesia 2026: Полное руководство
+# Легальный фриланс в Индонезии 2026: Полное руководство
 
-Многие цифровые кочевники работают фрилансерами, находясь в Indonesia. Вот как понять правовую среду и соблюдать требования.
+Многие цифровые кочевники работают фрилансерами, находясь в Индонезии. Вот как понять правовую среду и соблюдать требования.
 
 ## Вопрос о фрилансе
 
 <DecisionTree
-  title="Можете ли вы быть фрилансером в Indonesia?"
+  title="Можете ли вы быть фрилансером в Индонезии?"
   description="Поймите свою ситуацию"
   nodes={[
     {
@@ -157,7 +157,7 @@ import {
 
 <ComparisonTable
   title="Варианты легального фриланса"
-  description="Способы легальной работы в Indonesia"
+  description="Способы легальной работы в Индонезии"
   items={[
     {
       name: "Только удаленно",
@@ -218,12 +218,12 @@ import {
 - Удаленная работа для иностранных клиентов
 - Оплата на иностранные банковские счета
 - Отсутствие конкуренции с индонезийскими работниками
-- Проживание/расходы в Indonesia как "турист"
+- Проживание/расходы в Индонезии как "турист"
 
 **Риск:**
 
 - Иммиграционные проблемы (редко)
-- Налоговые последствия, если пребывание составляет 183+ дней
+- Налоговые последствия, если пребывание составляет более 183 дней
 - Отсутствие правовой защиты при трудовых спорах
 
 </InfoCard>
@@ -236,11 +236,11 @@ import {
 
 <Calculator
   title="Калькулятор налогового резидентства"
-  description="Проверьте, являетесь ли вы налоговым резидентом Indonesia"
+  description="Проверьте, являетесь ли вы налоговым резидентом Индонезии"
   fields={[
     {
       id: "days",
-      label: "Дни в Indonesia в этом году",
+      label: "Дни в Индонезии за 12 месяцев с даты прибытия",
       type: "number",
       defaultValue: 120,
       min: 0,
@@ -249,12 +249,12 @@ import {
     },
     {
       id: "intention",
-      label: "Планируете ли остаться надолго?",
+      label: "Вы живёте здесь или приехали, чтобы проживать?",
       type: "select",
       options: [
-        { value: "no", label: "Нет, только временно" },
-        { value: "maybe", label: "Возможно, не уверен" },
-        { value: "yes", label: "Да, планирую остаться" }
+        { value: "no", label: "Нет, временное пребывание" },
+        { value: "maybe", label: "Не знаю" },
+        { value: "yes", label: "Да" }
       ],
       defaultValue: "maybe"
     }
@@ -266,21 +266,18 @@ import {
     let status = "Нерезидент";
     let risk = "Низкий";
 
-    if (days >= 183) {
+    if (days > 183 || intention === "yes") {
       status = "Вероятно налоговый резидент";
       risk = "Высокий";
-    } else if (days >= 120 && intention === "yes") {
+    } else if (intention === "maybe") {
       status = "Возможный налоговый резидент";
       risk = "Средний";
-    } else if (days >= 90 && intention === "yes") {
-      status = "Возможный налоговый резидент";
-      risk = "Низко-средний";
     }
 
     return {
       total: days,
       breakdown: [
-        { label: "Дни в Indonesia", amount: days },
+        { label: "Дни в Индонезии", amount: days },
         { label: "Порог для налогового резидентства", amount: 183 }
       ],
       currency: "дней",
@@ -289,6 +286,8 @@ import {
 
 }}
 />
+
+Подсчёт дней — один из трёх критериев. И при меньшем числе дней вы налоговый резидент, если живёте в Индонезии или находитесь здесь в налоговом году с намерением проживать. KITAS сроком более 183 дней может подтвердить такое намерение (PER-23/PJ/2025, ст. 4).
 
 ### Ставки налога для резидентов
 
@@ -353,7 +352,7 @@ import {
     {
       id: "foreign-bank",
       label: "Иностранный банковский счет",
-      description: "Получайте платежи за пределами Indonesia",
+      description: "Получайте платежи за пределами Индонезии",
       required: true,
       category: "financial",
     },
@@ -373,7 +372,7 @@ import {
     },
     {
       id: "days-track",
-      label: "Отслеживайте дни в Indonesia",
+      label: "Отслеживайте дни в Индонезии",
       description: "Следите за порогом в 183 дня",
       required: true,
       category: "tax",
@@ -392,7 +391,7 @@ import {
 
 Для тех, кто хочет полной легальности:
 
-1. **Учредите PT PMA** (~3-6 месяцев)
+1. **Учредите PT PMA** (4-8 недель, оценка Bali Zero, без банковского счёта и KITAS)
 2. **Получите KITAS директора** (через вашу компанию)
 3. **Зарегистрируйтесь для уплаты налогов** (NPWP, PKP при необходимости)
 4. **Правильно выставляйте счета** (индонезийские налоговые счета)
@@ -419,7 +418,7 @@ import {
 - Эстония e-Residency (доступ к ЕС)
 
 <InfoCard variant="tip" title="Сингапур против других">
-Сингапур популярен среди фрилансеров, базирующихся в Indonesia:
+Сингапур популярен среди фрилансеров, базирующихся в Индонезии:
 - Близкий часовой пояс
 - Благоприятная для бизнеса среда
 - Хорошее банковское обслуживание
@@ -456,7 +455,7 @@ import {
 | Решение                | Плюсы                              | Минусы                 |
 | ---------------------- | ---------------------------------- | ---------------------- |
 | Wise                   | Мультивалютность, дешевые переводы | Не полноценный банк    |
-| Revolut                | Хорошо для расходов                | Ограничено в Indonesia |
+| Revolut                | Хорошо для расходов                | Ограничено в Индонезии |
 | Банк страны проживания | Стабильно, привычно                | Комиссии за переводы   |
 | Индонезийский банк     | Местные платежи                    | Нужен KITAS            |
 
@@ -479,7 +478,7 @@ import {
 Рассмотрите возможность консультации с профессионалом, если:
 
 - Индонезийские клиенты хотят вас нанять
-- Вы остаетесь на 183+ дня
+- Вы остаетесь более чем на 183 дня
 - Вы хотите полного соблюдения законодательства
 - Вы получаете значительный доход
 - Вы строите бизнес

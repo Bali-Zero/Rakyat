@@ -721,17 +721,3 @@ class TestPortalServiceTimeline:
         assert result["scope"] == "portal"
         assert "entries" in result
         assert "lastUpdated" in result
-
-    @pytest.mark.asyncio
-    async def test_get_standard_tax_deadlines(self, portal_service):
-        """Tax deadlines include PPh, PPN, and SPT."""
-        today = datetime(2026, 3, 15, tzinfo=timezone.utc)
-        deadlines = portal_service._get_standard_tax_deadlines(today)
-        assert len(deadlines) == 3
-        types = {d["type"] for d in deadlines}
-        assert "PPh 21/23/4(2)" in types
-        assert "PPN (VAT)" in types
-        assert "Annual SPT" in types
-        for d in deadlines:
-            assert "days_until" in d
-            assert "urgency" in d

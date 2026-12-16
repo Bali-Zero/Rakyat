@@ -3,7 +3,7 @@ Stale Practice Notifier Service
 
 Detects practices with no activity for 7+ days and alerts:
 - zero@balizero.com (summary of ALL stale practices, grouped by team leader)
-- Each unique team leader (individual list of their stale practices)
+- Each unique team leader (individual list of their stale practices), at a company mailbox only
 
 Active statuses checked: inquiry, waiting_documents, sending_invoice, on_process
 Runs as a scheduled task (daily recommended).
@@ -17,6 +17,8 @@ import asyncpg
 
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
+from backend.services.notifications.email_audit import raise_if_not_delivered
+from backend.services.notifications.practice_contact import company_mailboxes
 
 logger = get_logger(__name__)
 
@@ -57,7 +59,9 @@ class StalePracticeNotifier:
 
         Sends:
         - One summary email to zero@ with ALL stale practices (HTML table).
-        - One email per unique team leader listing only their stale practices.
+        - One email per unique team leader listing only their stale practices. The assignee is
+          free text: only the company mailboxes in it are written to, so a practice whose assignee
+          is an outside address, the client's own included, is only in the summary.
 
         Returns:
             dict with keys: stale_count, leaders_notified, admin_notified, errors
@@ -98,10 +102,8 @@ class StalePracticeNotifier:
         # Group by team leader and send individual alerts
         by_leader: dict[str, list[dict[str, Any]]] = {}
         for practice in stale:
-            leader_email: str | None = practice.get("assigned_to")
-            if not leader_email:
-                continue
-            by_leader.setdefault(leader_email, []).append(practice)
+            for leader_email in dict.fromkeys(company_mailboxes(practice.get("assigned_to"))):
+                by_leader.setdefault(leader_email, []).append(practice)
 
         for leader_email, practices in by_leader.items():
             try:
@@ -250,6 +252,7 @@ class StalePracticeNotifier:
                 json={"to": settings.admin_notification_email, "subject": subject, "body": body},
             )
             response.raise_for_status()
+            raise_if_not_delivered(response)
 
         logger.info(
             "Admin summary sent",
@@ -329,6 +332,7 @@ class StalePracticeNotifier:
                 json={"to": email, "subject": subject, "body": body},
             )
             response.raise_for_status()
+            raise_if_not_delivered(response)
 
         logger.info(
             "Team-leader alert sent",

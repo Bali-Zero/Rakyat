@@ -27,8 +27,18 @@ vi.mock("@/components/portal/PracticeBaton", async () => {
   >("@/components/portal/PracticeBaton");
   return {
     ...actual,
-    PracticeBaton: ({ nextActionLabel }: { nextActionLabel?: string }) => (
-      <div data-testid="baton">{nextActionLabel ?? ""}</div>
+    PracticeBaton: ({
+      nextActionLabel,
+      baton,
+      statusLabel,
+    }: {
+      nextActionLabel?: string;
+      baton?: string;
+      statusLabel?: string;
+    }) => (
+      <div data-testid="baton" data-turn={baton}>
+        {nextActionLabel ?? statusLabel ?? ""}
+      </div>
     ),
   };
 });
@@ -205,6 +215,27 @@ describe("PortalProcessPage: who added this document for your case", () => {
     expect(labels).not.toContain("Upload: Zz Seeded Document");
   });
 
+  it.each(["uploaded", "verified"] as const)(
+    "hands the case back to the team after a VOA file is %s",
+    async (status) => {
+      await renderPage([
+        { ...asked, document_type: "voa_" + "a".repeat(32), status },
+      ]);
+      expect(screen.getByText(/No further upload/)).toBeVisible();
+      for (const banner of screen.getAllByTestId("baton"))
+        expect(banner).toHaveAttribute("data-turn", "our_turn");
+    },
+  );
+
+  it("keeps another outstanding request visible after a VOA upload", async () => {
+    await renderPage([
+      { ...asked, document_type: "voa_" + "a".repeat(32), status: "uploaded" },
+      seeded,
+    ]);
+    expect(screen.getByText("Upload: Zz Seeded Document")).toBeVisible();
+    expect(screen.queryByText(/No further upload/)).toBeNull();
+  });
+
   it("keeps the line small and muted, under the description", async () => {
     await renderPage([asked]);
     const line = screen.getByText(/Zz Maya added this for your case/);
@@ -231,4 +262,72 @@ describe("dayMonth", () => {
     expect(dayMonth("not a date")).toBe("");
     expect(dayMonth(null)).toBe("");
   });
+});
+
+describe("Visa on Arrival case progress", () => {
+  it.each([
+    ["delivered", "Document delivered"],
+    ["rejected", "Application declined"],
+    ["refunded", "Payment refunded"],
+  ])(
+    "shows %s without a stale request for another upload",
+    async (voa_stage, label) => {
+      mockGetProfile.mockResolvedValue({ id: 7, fullName: "Example" });
+      mockListMatters.mockResolvedValue({
+        matters: [
+          {
+            id: 603,
+            title: "Visa on Arrival",
+            status: "on_process",
+            voa_stage,
+          },
+        ],
+      });
+      mockGetMyRequiredDocuments.mockResolvedValue([asked]);
+      const { default: PortalProcessPage } = await import("./page");
+      render(<PortalProcessPage />);
+      expect((await screen.findAllByText(label)).length).toBeGreaterThan(0);
+      expect(screen.queryByRole("button", { name: /^Upload/i })).toBeNull();
+      expect(screen.queryByText("On Process")).toBeNull();
+    },
+  );
+});
+
+it("does not offer replacement or alternative uploads for a closed decision", async () => {
+  mockGetProfile.mockResolvedValue({ id: 7, fullName: "Example" });
+  mockListMatters.mockResolvedValue({
+    matters: [
+      {
+        id: 603,
+        title: "Visa on Arrival",
+        status: "waiting_documents",
+        voa_stage: "refunded",
+      },
+    ],
+  });
+  mockGetMyRequiredDocuments.mockResolvedValue([
+    { ...asked, on_file: { from_service: "Other service" } },
+    { ...seeded, comes_from: { service: "Another matter", is_client: true } },
+  ]);
+  const { default: Page } = await import("./page");
+  render(<Page />);
+  await screen.findAllByText("Payment refunded");
+  expect(
+    screen.queryByRole("button", {
+      name: /send a newer one|send it yourself|^upload/i,
+    }),
+  ).toBeNull();
+});
+
+it("hides stale upload actions after the CRM practice is completed", async () => {
+  mockGetProfile.mockResolvedValue({ id: 7, fullName: "Example" });
+  mockListMatters.mockResolvedValue({
+    matters: [{ id: 603, title: "Visa on Arrival", status: "completed" }],
+  });
+  mockGetMyRequiredDocuments.mockResolvedValue([asked]);
+  const { default: Page } = await import("./page");
+  render(<Page />);
+  await screen.findAllByText("Visa on Arrival");
+  expect(screen.queryByRole("button", { name: /^Upload/i })).toBeNull();
+  expect(screen.queryByText("Zz Asked Document")).toBeNull();
 });

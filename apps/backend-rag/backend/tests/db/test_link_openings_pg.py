@@ -26,6 +26,7 @@ from backend.app.routers.crm_practices import LinkOpening
 from backend.services.crm.practice_cases import CaseRefused, Viewer
 from backend.services.crm.practice_subject_company import SubjectRefused
 from backend.services.crm.service_links import leads_to_for_practice
+from backend.tests.db.required_slots_ddl import PAPERS_DDL
 from backend.tests.db.test_create_practice_on_pg import PoolDouble
 from backend.tests.db.test_service_links_pg import M442, M443, group, link, question, type_id
 from backend.tests.db.test_situation_write_pg import _build, _build_committed, _forward
@@ -67,6 +68,7 @@ TOUCHED = (
     "service_links",
     "service_link_conditions",
     "practice_required_documents",
+    "duty_kinds",
 )
 EXTRA_DDL = """
 ALTER TABLE practice_types ADD COLUMN name text, ADD COLUMN category text,
@@ -96,6 +98,12 @@ CREATE TABLE activity_log (
     performed_by text, description text, changes jsonb, performed_at timestamptz DEFAULT now()
 );
 CREATE TABLE team_members (email text, role text, department text, active boolean);
+-- set_subject asks whether the practice holds a live period (B3-2): only the columns it reads.
+CREATE TABLE practice_periods (
+    id bigserial PRIMARY KEY, practice_id integer NOT NULL, company_id integer NOT NULL, released_at timestamptz
+);
+-- The reads ask which period links have a duty (B3-5): empty here, so none has, and the public table is not read.
+CREATE TABLE duty_kinds (key varchar(40) PRIMARY KEY, unit text NOT NULL, rule_ids text[] NOT NULL);
 """
 
 
@@ -104,8 +112,14 @@ async def world(conn, monkeypatch, *, committed: bool = False, schema: str = SCH
     and one listed link (one per case). The caller ``ME`` has the widest view and is creator and
     assignee of the source practice."""
     await (_build_committed if committed else _build)(conn, schema)
-    await conn.execute(EXTRA_DDL)
-    for name in ("424_practice_cases.sql", "428_practice_subject_company.sql", M442, M443):
+    await conn.execute(EXTRA_DDL + PAPERS_DDL)
+    for name in (
+        "424_practice_cases.sql",
+        "428_practice_subject_company.sql",
+        M442,
+        M443,
+        "473_company_document_reuse.sql",
+    ):
         await conn.execute(_forward(name))
     found = await conn.fetchval(
         "SELECT count(*) FROM pg_tables WHERE schemaname = $1 AND tablename = ANY($2::text[])",

@@ -28,10 +28,11 @@ import csv
 import dataclasses
 import io
 import logging
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -39,6 +40,7 @@ from pydantic import BaseModel, EmailStr, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.services.crm.partners.commission_engine import CommissionEngine
+from backend.services.crm.partners.repository import PartnersRepository
 from backend.services.crm.partners.service import (
     INTERNAL_ROLES_ALWAYS_ALLOWED as _SERVICE_INTERNAL_ROLES,
 )
@@ -53,6 +55,27 @@ from backend.services.crm.partners.sterilize import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/partners", tags=["partners"])
+
+
+_MAX_PERCENTAGE = Decimal("100")
+# partners.default_commission_value is NUMERIC(14,4).
+_MAX_COMMISSION_VALUE = Decimal("9999999999.9999")
+
+
+def _commission_violation(kind: str | None, value: Decimal | None) -> str | None:
+    """Why this commission kind/value pair is out of range, or None when it is fine.
+
+    A percentage tops out at 100. When the kind is not known, the bound is the
+    largest value the column holds.
+    """
+    if value is None:
+        return None
+    if value < 0:
+        return "default_commission_value must not be negative"
+    ceiling = _MAX_PERCENTAGE if kind == "percentage" else _MAX_COMMISSION_VALUE
+    if value > ceiling:
+        return f"default_commission_value must be at most {ceiling}"
+    return None
 
 
 # ── Pydantic request models ──────────────────────────────────────────────────
@@ -87,6 +110,13 @@ class PartnerCreate(BaseModel):
     pdp_consent_version: str | None = None
     terms_version: str | None = None
 
+    @model_validator(mode="after")
+    def _bound_commission_value(self) -> PartnerCreate:
+        problem = _commission_violation(self.default_commission_type, self.default_commission_value)
+        if problem:
+            raise ValueError(problem)
+        return self
+
 
 # Every partner has a value in these: the columns that hold one for every row, the
 # language its mails are written in, and the versions of what it consented to.
@@ -102,10 +132,6 @@ _PARTNER_FIELDS_NEVER_EMPTIED = (
     "pdp_consent_version",
     "terms_version",
 )
-
-_MAX_PERCENTAGE = Decimal("100")
-# partners.default_commission_value is NUMERIC(14,4).
-_MAX_COMMISSION_VALUE = Decimal("9999999999.9999")
 
 
 class PartnerUpdate(BaseModel):
@@ -148,20 +174,11 @@ class PartnerUpdate(BaseModel):
 
     @model_validator(mode="after")
     def _bound_commission_value(self) -> PartnerUpdate:
-        value = self.default_commission_value
-        if value is None:
-            return self
-        if value < 0:
-            raise ValueError("default_commission_value must not be negative")
-        # A percentage tops out at 100. When the kind is not part of this
-        # request, the bound is the largest value the column holds.
-        ceiling = (
-            _MAX_PERCENTAGE
-            if self.default_commission_type == "percentage"
-            else _MAX_COMMISSION_VALUE
-        )
-        if value > ceiling:
-            raise ValueError(f"default_commission_value must be at most {ceiling}")
+        # When the kind is not part of this request, the update route checks the
+        # value against the stored kind (see update_partner).
+        problem = _commission_violation(self.default_commission_type, self.default_commission_value)
+        if problem:
+            raise ValueError(problem)
         return self
 
 
@@ -233,6 +250,49 @@ def _is_partner_role(user: dict[str, Any]) -> bool:
     """True if the user is logged in as a partner (not internal team)."""
     role = (user.get("role") or "").strip().lower()
     return role == "partner"
+
+
+# Partner-facing projections (FIX-1212 be-crm-h50/h73): a partner reads its own
+# rows, never the staff-side columns. These are ALLOW-LISTS: a column added to
+# the dataclass later stays hidden until it is listed here on purpose.
+_PARTNER_COMMISSION_FIELDS: tuple[str, ...] = (
+    "id",
+    "partner_id",
+    "entry_type",
+    "status",
+    "base_amount_idr",
+    "gross_amount_idr",
+    "withholding_amount_idr",
+    "net_amount_idr",
+    "accrued_at",
+    "approved_at",
+    "paid_at",
+    "paid_via",
+    "receipt_type",
+    "created_at",
+)
+_PARTNER_REFERRAL_FIELDS: tuple[str, ...] = (
+    "id",
+    "partner_id",
+    "share_percent",
+    "referred_at",
+)
+
+
+def _row_dict(row: Any) -> dict[str, Any]:
+    return dataclasses.asdict(row) if dataclasses.is_dataclass(row) else dict(row)
+
+
+def _partner_safe_commission(row: Any) -> dict[str, Any]:
+    """The commission columns a partner may see (no staff ids, reasons or keys)."""
+    data = _row_dict(row)
+    return {k: data.get(k) for k in _PARTNER_COMMISSION_FIELDS}
+
+
+def _partner_safe_referral(row: Any) -> dict[str, Any]:
+    """The referral columns a partner may see (no notes, staff id or practice id)."""
+    data = _row_dict(row)
+    return {k: data.get(k) for k in _PARTNER_REFERRAL_FIELDS}
 
 
 def _require_admin(user: dict[str, Any]) -> None:
@@ -519,9 +579,7 @@ async def me_commissions(
             raise HTTPException(status_code=403, detail="no partner profile linked to this user")
         svc = PartnersService(conn)
         commissions = await svc.repo.list_commissions_for_partner(row["partner_id"])
-        payloads = [
-            dataclasses.asdict(c) if dataclasses.is_dataclass(c) else dict(c) for c in commissions
-        ]
+        payloads = [_partner_safe_commission(c) for c in commissions]
         for payload in payloads:
             # asyncpg returns NUMERIC columns as Decimal. Without an explicit
             # response model FastAPI serializes those values as strings, which
@@ -537,6 +595,26 @@ async def me_commissions(
         return payloads
 
 
+_EXPORT_TZ = ZoneInfo("Asia/Makassar")  # WITA, as the other CRM business-date code
+
+
+def _parse_export_bound(value: str, *, end_of_day: bool) -> datetime:
+    """Parse a finance-export bound into an aware datetime.
+
+    Naive datetimes and date-only values are read in WITA. The SQL upper bound is
+    exclusive (`<`), so a date-only upper bound becomes the NEXT day's start and
+    covers its whole day; a date-only lower bound is that day's start.
+    """
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        parsed = datetime.fromisoformat(value)
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=_EXPORT_TZ)
+    if end_of_day:
+        day += timedelta(days=1)
+    return datetime.combine(day, time.min, tzinfo=_EXPORT_TZ)
+
+
 @router.get("/finance/export")
 async def finance_export(
     from_: str = Query(..., alias="from"),
@@ -547,12 +625,15 @@ async def finance_export(
     """Finance CSV export. Admin + finance permission required."""
     _require_admin(user)
     _require_finance(user)
-    # Validate ISO format before hitting SQL — bad input → 400 not 500
+    # Parse into aware datetimes (asyncpg rejects str for timestamptz).
+    # Bad input → 400 not 500; from later than to → 422.
     try:
-        datetime.fromisoformat(from_)
-        datetime.fromisoformat(to)
+        start = _parse_export_bound(from_, end_of_day=False)
+        end = _parse_export_bound(to, end_of_day=True)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"invalid date format (expected ISO): {e}")
+    if start > end:
+        raise HTTPException(status_code=422, detail="'from' must not be later than 'to'")
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch(
@@ -567,8 +648,8 @@ async def finance_export(
                   AND pc.created_at <  $2::timestamptz
                 ORDER BY pc.created_at ASC
                 """,
-                from_,
-                to,
+                start,
+                end,
             )
         buf = io.StringIO()
         writer = csv.writer(buf)
@@ -635,8 +716,36 @@ async def update_partner(
             svc = PartnersService(conn)
             # A field that was not sent is left as it is; one sent as null is emptied.
             fields = body.model_dump(exclude_unset=True)
+            # A request that changes only one of kind/value is bounded against the
+            # stored other half, so the pair that lands is never out of range. A
+            # request that sends both needs no lock: its UPDATE takes the row lock
+            # and the pair it writes was validated by the model.
+            half_commission = ("default_commission_type" in fields) != (
+                "default_commission_value" in fields
+            )
+            if half_commission:
+                # Access first: a caller who may not touch this partner gets
+                # 403/404 before any 422.
+                await verify_partner_access_with_role(
+                    svc,
+                    str(user["user_id"]),
+                    user.get("role"),
+                    partner_id,
+                )
             # The change and its audit row are written together or not at all.
             async with conn.transaction():
+                if half_commission:
+                    # Read the stored pair under a row lock, in the transaction
+                    # that writes, so a concurrent PATCH cannot change the other
+                    # half between this check and the write.
+                    stored = await svc.repo.get_commission_pair_for_update(partner_id)
+                    if stored is not None:
+                        problem = _commission_violation(
+                            fields.get("default_commission_type", stored[0]),
+                            fields.get("default_commission_value", stored[1]),
+                        )
+                        if problem:
+                            raise HTTPException(status_code=422, detail=problem)
                 # CATA-5: actor_user is team_members.id string — no UUID wrapping
                 await svc.update_partner(
                     partner_id,
@@ -663,6 +772,10 @@ async def activate_partner(
 
     CRIT-2: welcome email is enqueued atomically inside the same transaction
     that activates the partner. The send happens via /outbox/flush or cron.
+
+    Q31/be-crm-q14b: a partner that is not 'pending_approval' is refused with
+    409 and no welcome is queued; the answer is decided from the rowcount of
+    the guarded UPDATE inside this transaction, not from a separate read.
     """
     _require_admin(user)
     try:
@@ -670,7 +783,9 @@ async def activate_partner(
             svc = PartnersService(conn)
             async with conn.transaction():
                 # CATA-5: actor_user is team_members.id string — no UUID wrapping
-                await svc.activate_partner(partner_id, actor_user=str(user["user_id"]))
+                changed = await svc.activate_partner(partner_id, actor_user=str(user["user_id"]))
+                if not changed:
+                    raise HTTPException(status_code=409, detail={"code": "partner_not_pending"})
                 from backend.services.crm.partners.emails import enqueue_welcome
 
                 await enqueue_welcome(conn, partner_id, actor_user=str(user["user_id"]))
@@ -679,6 +794,38 @@ async def activate_partner(
         raise
     except Exception:
         logger.exception("activate_partner failed")
+        raise HTTPException(status_code=500, detail="internal error")
+
+
+@router.post("/{partner_id}/reactivate", status_code=status.HTTP_204_NO_CONTENT)
+async def reactivate_partner(
+    partner_id: UUID,
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> Response:
+    """Reactivate an inactive partner. Admin only (owner decision Q31, 2026-12-15).
+
+    An inactive partner's commissions stay frozen (Q7) because the commission
+    engine requires onboarding_status='active' to approve or pay. This route
+    flips 'inactive' back to 'active' with one guarded UPDATE and one audit
+    row. It does NOT approve or pay any commission by itself and does NOT
+    queue a welcome email; it never touches partner_commissions,
+    partner_email_outbox or welcome_email_sent_at. 409 partner_not_inactive
+    when the partner is not inactive; 404 when absent.
+    """
+    _require_admin(user)
+    try:
+        async with pool.acquire() as conn:
+            svc = PartnersService(conn)
+            # The status flip and its audit row commit together or not at all.
+            async with conn.transaction():
+                # CATA-5: actor_user is team_members.id string — no UUID wrapping
+                await svc.reactivate_partner(partner_id, actor_user=str(user["user_id"]))
+            return Response(status_code=204)
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("reactivate_partner failed")
         raise HTTPException(status_code=500, detail="internal error")
 
 
@@ -778,7 +925,9 @@ async def list_referrals(
             svc, str(user["user_id"]), user.get("role"), partner_id
         )
         refs = await svc.repo.list_referrals_for_partner(partner_id)
-        return [dataclasses.asdict(r) if dataclasses.is_dataclass(r) else dict(r) for r in refs]
+        if _is_partner_role(user):
+            return [_partner_safe_referral(r) for r in refs]
+        return [_row_dict(r) for r in refs]
 
 
 @router.post("/{partner_id}/referrals", status_code=status.HTTP_201_CREATED)
@@ -797,9 +946,10 @@ async def create_referral(
 
     Access rules:
     - partner role: always blocked (403).
-    - non-admin staff (any role title): must own this partner (assigned_to == user_id) AND must
-      own the referenced practice's client (client.assigned_to == user_id
-      or fallback: practice exists — soft guard, team-or-admin is primary).
+    - non-admin staff (any role title): must own this partner (assigned_to == user_id) AND the
+      referenced practice must belong to a client assigned to the caller's e-mail
+      (lower(btrim(client.assigned_to)) == caller e-mail). Practices with no client or an
+      unassigned client are admin-only (Q12).
     - admin role: unrestricted.
     """
     _require_team_or_admin(user)  # CATA-3: partner role cannot self-assign to referrals
@@ -818,28 +968,39 @@ async def create_referral(
                     detail="team members may only create referrals for partners they own",
                 )
 
-            # Practice ownership check: team member must own the referenced practice's client.
+            # Practice ownership check: non-admins need positive e-mail ownership (Q12).
             if not _is_admin_user(user):
+                caller_email = (user.get("email") or "").strip().lower()
                 practice_row = await conn.fetchrow(
                     "SELECT id, client_id FROM practices WHERE id = $1",
                     body.practice_id,
                 )
                 if practice_row is None:
                     raise HTTPException(status_code=404, detail="practice not found")
-                if practice_row["client_id"] is not None:
-                    client_row = await conn.fetchrow(
-                        "SELECT assigned_to FROM clients WHERE id = $1",
-                        practice_row["client_id"],
+                if practice_row["client_id"] is None:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="practices of unassigned clients are admin-only",
                     )
-                    if (
-                        client_row is not None
-                        and client_row["assigned_to"] is not None
-                        and str(client_row["assigned_to"]) != str(user["user_id"])
-                    ):
-                        raise HTTPException(
-                            status_code=403,
-                            detail="team members may only attach referrals to practices they own",
-                        )
+                client_row = await conn.fetchrow(
+                    "SELECT assigned_to FROM clients WHERE id = $1",
+                    practice_row["client_id"],
+                )
+                assigned_to = (
+                    str(client_row["assigned_to"]).strip().lower()
+                    if client_row is not None and client_row["assigned_to"] is not None
+                    else ""
+                )
+                if not assigned_to:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="practices of unassigned clients are admin-only",
+                    )
+                if not caller_email or assigned_to != caller_email:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="team members may only attach referrals to practices they own",
+                    )
 
             # CATA-5: referred_by_user_id is team_members.id string — no UUID wrapping
             rid = await svc.repo.insert_referral(
@@ -924,9 +1085,9 @@ async def list_commissions(
             svc, str(user["user_id"]), user.get("role"), partner_id
         )
         commissions = await svc.repo.list_commissions_for_partner(partner_id)
-        return [
-            dataclasses.asdict(c) if dataclasses.is_dataclass(c) else dict(c) for c in commissions
-        ]
+        if _is_partner_role(user):
+            return [_partner_safe_commission(c) for c in commissions]
+        return [_row_dict(c) for c in commissions]
 
 
 @router.get("/{partner_id}/audit-log")
@@ -1040,13 +1201,45 @@ async def flush_email_outbox(
     _require_finance(user)
     try:
         async with pool.acquire() as conn:
-            from backend.services.crm.partners.emails import flush_outbox
+            from backend.services.crm.partners.emails import (
+                MailNotConfiguredError,
+                flush_outbox,
+            )
 
-            return await flush_outbox(conn, limit=limit)
+            try:
+                return await flush_outbox(conn, limit=limit)
+            except MailNotConfiguredError:
+                logger.error("flush_email_outbox: mail endpoint is not configured")
+                raise HTTPException(status_code=503, detail="mail sending is not configured")
     except HTTPException:
         raise
     except Exception:
         logger.exception("flush_email_outbox failed")
+        raise HTTPException(status_code=500, detail="internal error")
+
+
+@router.post("/outbox/{outbox_id}/requeue")
+async def requeue_email_outbox(
+    outbox_id: UUID,
+    user: dict[str, Any] = Depends(get_current_user),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    """Put one dead-lettered (failed_dlq) outbox row back in the queue. Admin + finance only.
+
+    Returns {'requeued': True}; 404 when no such failed_dlq row exists.
+    """
+    _require_admin(user)
+    _require_finance(user)
+    try:
+        async with pool.acquire() as conn:
+            if not await PartnersRepository(conn).requeue_failed_outbox(outbox_id):
+                raise HTTPException(status_code=404, detail="no dead-lettered outbox row")
+        logger.info("requeue_email_outbox: requeued outbox %s", outbox_id)
+        return {"requeued": True}
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("requeue_email_outbox failed")
         raise HTTPException(status_code=500, detail="internal error")
 
 

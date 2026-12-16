@@ -103,6 +103,7 @@ only — never query, history or result text.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -117,8 +118,10 @@ import httpx
 
 from backend.app.core.config import settings
 from backend.services.communication import detect_language
-from backend.services.integrations import wa_broker
+from backend.services.integrations import wa_broker, wa_focus
+from backend.services.integrations.wa_agent import recognition, sender_style
 from backend.services.integrations.wa_completion_envelope import decode_completion
+from backend.services.integrations.wa_dialogue import prices_for_stage
 from backend.services.integrations.wa_finalize import (
     FinalizeOutcome,
     finalize_wa_answer,
@@ -129,7 +132,11 @@ from backend.services.integrations.wa_human_handoff import (
     match_human_request,
     notify_human_handoff,
 )
-from backend.services.integrations.wa_identity import match_identity_question
+from backend.services.integrations.wa_identity import (
+    discovery_language,
+    discovery_reply,
+    match_identity_question,
+)
 
 # Same-package deliberate reuse of the bot leg's lazy-singleton RAG client,
 # notifier and kill switch: ONE persistent HTTP client per process (Golden
@@ -510,6 +517,8 @@ class CodexLegResult:
     evidence_abstain_label: bool | None = None
     evidence_score: float | None = None
     package_ref: str | None = None
+    focus_kind: str | None = None
+    receipt: wa_focus.Receipt | None = None
 
 
 # Deterministic scripted reply for a caption-less non-text attachment
@@ -667,6 +676,7 @@ async def _stub_unsupported(
     package_hash: str,
     reason: str,
     carry_evidence: bool = True,
+    receipt: wa_focus.Receipt | None = None,
 ) -> CodexLegResult:
     """The shared terminal-abstention stub (B2.4 PR-2): generates NOTHING
     and hands an empty answer straight to the UNCHANGED finalizer's safe-
@@ -712,6 +722,7 @@ async def _stub_unsupported(
     )
     return CodexLegResult(
         text=stub_result.text,
+        receipt=receipt,
         reason=reason,
         served_by="support_abstain",
         evidence_abstain_label=(
@@ -803,7 +814,10 @@ async def _attempt(
     if not _window_margin_ok(thread, margin_s=margin_s):
         return CodexLegResult(reason="window_margin")
 
-    bound = await _load_bound_thread_context(pool, thread_id=thread_id, outbox_id=outbox_id)
+    bound, style = await asyncio.gather(
+        _load_bound_thread_context(pool, thread_id=thread_id, outbox_id=outbox_id),
+        sender_style(thread["counterpart_phone"], pool),
+    )
     query, history = bound.query, bound.history
     # B2.5 (ruling a/b): log WHICH inbound this attempt is bound to — an
     # integer id only, never the body — so a retry's context can be told
@@ -905,7 +919,7 @@ async def _attempt(
             outbox_id,
             greeting.language,
         )
-        return CodexLegResult(text=greeting.text, served_by="scripted_greeting")
+        return CodexLegResult(text=greeting.welcome(style), served_by="scripted_greeting")
 
     # Deterministic human-handoff turn (B2.5-2), THIRD authority, checked
     # BEFORE identity and AFTER greeting: this order is deliberate and
@@ -973,6 +987,9 @@ async def _attempt(
     # An identity question is not an unbuildable package, same as a
     # greeting: it is a turn with a scripted answer, so it never reaches
     # retrieval at all.
+    discovery = discovery_language(query)
+    if discovery:
+        return CodexLegResult(text=discovery_reply(discovery, style), served_by="scripted_identity")
     identity = match_identity_question(query)
     if identity is not None:
         logger.info(
@@ -982,7 +999,25 @@ async def _attempt(
         )
         return CodexLegResult(text=identity.text, served_by="scripted_identity")
 
+    recognized = recognition(query, style)
+    if recognized:
+        return CodexLegResult(text=recognized, served_by="scripted_identity")
+
     epoch = int(thread["handling_version"])
+    turn = await wa_focus.resolve(
+        pool, bound, thread_id=thread_id, outbox_id=outbox_id, claim_token=claim_token, epoch=epoch
+    )
+    if turn.clarification:
+        return CodexLegResult(
+            text=turn.clarification,
+            served_by="scripted_clarification",
+            focus_kind=turn.focus,
+            receipt=turn.receipt,
+        )
+    question = turn.question
+    if turn.receipt:
+        # Only the delivered menu and explicit choice belong in this quote.
+        history = history[-2:]
 
     try:
         client = await _get_rag_client()
@@ -992,7 +1027,14 @@ async def _attempt(
             # endpoint (grep-verified) and is the ONE route that hands
             # customer text to an external generator — the DLP gate applies
             # here and only here, never on the Gemini leg.
-            json={"query": query, "history": history, "thread_epoch": epoch, "dlp": True},
+            json={
+                "query": question,
+                "history": history,
+                "thread_epoch": epoch,
+                "dlp": True,
+                "conversation_style": style,
+                **({"confirmed_choice": turn.choice} if turn.choice else {}),
+            },
             timeout=_BUILD_TIMEOUT,
         )
         resp.raise_for_status()
@@ -1033,6 +1075,19 @@ async def _attempt(
     # pre-offer, and falls off via the outer catch.
     parsed_wire = json.loads(wire)
     evidence_inputs = parsed_wire.get("evidence_inputs") or {}
+    if turn.choice:
+        # Also protects a rolling release with an older builder. A broad
+        # catalogue or missing match cannot be handed to the generator.
+        prices = parsed_wire.get("pricing_block")
+        if (
+            not prices
+            or prices_for_stage(question, history, prices, confirmed_choice=turn.choice) != prices
+        ):
+            return CodexLegResult(
+                text=wa_focus.unavailable(history),
+                served_by="scripted_clarification",
+                receipt=turn.receipt,
+            )
 
     phone = str(thread["counterpart_phone"])
 
@@ -1064,11 +1119,12 @@ async def _attempt(
         return await _stub_unsupported(
             parsed_wire=parsed_wire,
             evidence_inputs=evidence_inputs,
-            query=query,
+            query=question,
             thread_id=thread_id,
             tell_a_human=_tell,
             package_hash=package_hash,
             reason="support_no_visible_query",
+            receipt=turn.receipt,
         )
 
     # The offer boundary is FAIL-CLOSED only where the outcome is
@@ -1416,11 +1472,12 @@ async def _attempt(
         return await _stub_unsupported(
             parsed_wire=parsed_wire,
             evidence_inputs=evidence_inputs,
-            query=query,
+            query=question,
             thread_id=thread_id,
             tell_a_human=_tell,
             package_hash=package_hash,
             reason="support_unsupported",
+            receipt=turn.receipt,
             carry_evidence=offer.outcome is wa_broker.OfferOutcome.OFFERED,
         )
 
@@ -1482,7 +1539,7 @@ async def _attempt(
             "context_length": evidence_inputs.get("context_length"),
             "evidence_score": evidence_inputs.get("evidence_score"),
         },
-        query=query,
+        query=question,
         thread_id=thread_id,
         tell_a_human=_tell,
         provider="codex",
@@ -1521,6 +1578,12 @@ async def _attempt(
         return CodexLegResult(
             text=result.text,
             reason="completed",
+            receipt=turn.receipt,
+            focus_kind=(
+                turn.focus
+                if evidence_inputs.get("abstain") is False and result.human_reason is None
+                else None
+            ),
             evidence_abstain_label=bool(evidence_inputs.get("abstain")),
             evidence_score=_normalize_evidence_score(evidence_inputs.get("evidence_score")),
             package_ref=package_hash,
@@ -1528,4 +1591,5 @@ async def _attempt(
     return CodexLegResult(
         text=result.text,
         reason="completed",
+        receipt=turn.receipt,
     )

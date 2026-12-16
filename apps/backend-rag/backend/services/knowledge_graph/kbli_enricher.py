@@ -2,10 +2,10 @@ import asyncio
 import logging
 import time
 
-from qdrant_client import QdrantClient
 from qdrant_client.http import models
 
 from backend.app.core.config import settings
+from backend.core.qdrant_library import QdrantClient
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)

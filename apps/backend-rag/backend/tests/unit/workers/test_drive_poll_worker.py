@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import json
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import asyncpg
 import pytest
+from googleapiclient.errors import HttpError
+from httplib2 import Response
 
-from backend.workers.drive_poll_worker import DrivePollWorkerConfig, load_config, run_once
+from backend.workers.drive_poll_worker import (
+    DrivePollWorkerConfig,
+    load_config,
+    main,
+    run_once,
+)
 
 
 class FakeAcquire:
@@ -85,9 +95,7 @@ async def test_run_once_records_heartbeat_and_result() -> None:
     assert "drive_poll_worker_heartbeat_at" in written_keys
     assert "drive_poll_worker_last_status" in written_keys
     assert "drive_poll_worker_last_result" in written_keys
-    written = {
-        call.args[1]: call.args[2] for call in fake_pool.conn.execute.await_args_list
-    }
+    written = {call.args[1]: call.args[2] for call in fake_pool.conn.execute.await_args_list}
     assert written["drive_poll_worker_last_error"] == ""
 
 
@@ -126,9 +134,120 @@ async def test_run_once_records_timeout_state() -> None:
     }
     assert fake_pool.closed is True
 
-    written = {
-        call.args[1]: call.args[2] for call in fake_pool.conn.execute.await_args_list
-    }
+    written = {call.args[1]: call.args[2] for call in fake_pool.conn.execute.await_args_list}
     assert written["drive_poll_worker_last_status"] == "timeout"
     assert written["drive_poll_worker_last_error"] == "Drive poll worker exceeded 60s"
     assert "drive_poll_worker_last_finished_at" in written
+
+
+def _uri_http_error(status: int, reason: str) -> HttpError:
+    body = json.dumps(
+        {
+            "error": {
+                "errors": [{"reason": reason, "domain": "global"}],
+                "code": status,
+                "message": "Request failed for zz-secret-folder",
+            }
+        }
+    ).encode()
+    return HttpError(
+        Response({"status": str(status)}),
+        body,
+        uri="https://www.googleapis.com/drive/v3/files/zz-secret-folder",
+    )
+
+
+def _worker_config() -> DrivePollWorkerConfig:
+    return DrivePollWorkerConfig(
+        database_url="postgresql://test/db",
+        interval_seconds=300,
+        jitter_seconds=0,
+        timeout_seconds=840,
+        inline_ocr=False,
+        once=True,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,reason", [(503, "backendError"), (403, "rateLimitExceeded")])
+async def test_run_once_raised_http_error_logs_and_stores_no_drive_id(
+    status: int, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake_pool = FakePool()
+    poll = AsyncMock(side_effect=_uri_http_error(status, reason))
+
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch(
+            "backend.workers.drive_poll_worker.asyncpg.create_pool",
+            new=AsyncMock(return_value=fake_pool),
+        ),
+        patch("backend.workers.drive_poll_worker.poll_drive_changes", new=poll),
+    ):
+        result = await run_once(_worker_config())
+
+    expected = f"Drive error {status} ({reason})"
+    assert result == {"status": "error", "error": expected}
+    written = {call.args[1]: call.args[2] for call in fake_pool.conn.execute.await_args_list}
+    assert written["drive_poll_worker_last_status"] == "error"
+    assert written["drive_poll_worker_last_error"] == expected
+    formatted = [logging.Formatter().format(record) for record in caplog.records]
+    assert formatted
+    assert all("zz-secret-folder" not in line for line in formatted)
+    assert any(expected in line for line in formatted)
+
+
+@pytest.mark.asyncio
+async def test_run_once_error_result_stores_safe_error(caplog: pytest.LogCaptureFixture) -> None:
+    fake_pool = FakePool()
+    poll = AsyncMock(return_value={"status": "error", "error": "Drive error 503 (backendError)"})
+
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch(
+            "backend.workers.drive_poll_worker.asyncpg.create_pool",
+            new=AsyncMock(return_value=fake_pool),
+        ),
+        patch("backend.workers.drive_poll_worker.poll_drive_changes", new=poll),
+    ):
+        result = await run_once(_worker_config())
+
+    assert result == {"status": "error", "error": "Drive error 503 (backendError)"}
+    written = {call.args[1]: call.args[2] for call in fake_pool.conn.execute.await_args_list}
+    assert written["drive_poll_worker_last_error"] == ""
+    stored_result = json.loads(written["drive_poll_worker_last_result"])
+    assert stored_result == {"status": "error", "error": "Drive error 503 (backendError)"}
+
+
+@pytest.mark.parametrize("status,reason", [(503, "backendError"), (403, "rateLimitExceeded")])
+def test_main_http_error_logs_no_drive_id(
+    status: int, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    with (
+        caplog.at_level(logging.DEBUG),
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/db"}),
+        patch(
+            "backend.workers.drive_poll_worker.run_forever",
+            new=AsyncMock(side_effect=_uri_http_error(status, reason)),
+        ),
+    ):
+        assert main(["--once"]) == 1
+
+    expected = f"Drive error {status} ({reason})"
+    formatted = [logging.Formatter().format(record) for record in caplog.records]
+    assert formatted
+    assert all("zz-secret-folder" not in line for line in formatted)
+    assert any(expected in line for line in formatted)
+
+
+def test_main_database_error_is_logged_by_its_kind_only(caplog: pytest.LogCaptureFixture) -> None:
+    error = asyncpg.UniqueViolationError("Failing row contains (zz-person-name)")
+    with (
+        patch.dict("os.environ", {"DATABASE_URL": "postgresql://test/db"}),
+        patch("backend.workers.drive_poll_worker.run_forever", new=AsyncMock(side_effect=error)),
+    ):
+        assert main(["--once"]) == 1
+
+    lines = [logging.Formatter().format(record) for record in caplog.records]
+    assert any("Database error UniqueViolationError" in line for line in lines)
+    assert all("zz-person-name" not in line for line in lines)

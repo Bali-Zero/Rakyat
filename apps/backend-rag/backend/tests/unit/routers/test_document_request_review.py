@@ -283,7 +283,11 @@ def test_a_role_outside_the_team_is_403_even_with_a_listed_address(
     world.user = _user(REVIEWER, role)
     response = _call(world, route)
     assert response.status_code == 403
-    assert response.json() == {"detail": "Card reviewers only"}
+    # decision and reopen refuse a non-team caller at the route dependency, before the
+    # reviewer check: same 403, the team-members message.
+    team_only = "Access denied. This endpoint is only accessible to team members."
+    expected = "Card reviewers only" if route == "list" else team_only
+    assert response.json() == {"detail": expected}
     assert world.acquires == 0 and world.conn.queries == []
 
 
@@ -791,3 +795,29 @@ def test_the_review_link_constant_is_the_page_of_the_review(monkeypatch) -> None
         getattr(document_requests, "KITA_REVIEW_URL", None)
         == "https://kita.balizero.com/review/document-requests"
     )
+
+
+# ------------------------------------------------- the decision routes need a human session
+
+
+@pytest.mark.parametrize("auth_method", ["api_key", "admin_key"])
+@pytest.mark.parametrize("route", ["decision", "reopen"])
+def test_an_admin_role_machine_principal_is_403_and_touches_nothing(
+    world: World, reviewers, route: str, auth_method: str
+) -> None:
+    reviewers("")
+    world.user = {**_user(ADMIN, "admin"), "auth_method": auth_method}
+    assert _call(world, route).status_code == 403
+    assert world.acquires == 0
+    assert world.conn.queries == []
+
+
+@pytest.mark.parametrize("route", ["decision", "reopen"])
+def test_a_human_admin_session_still_decides_and_reopens(
+    world: World, reviewers, route: str
+) -> None:
+    reviewers("")
+    world.user = {**_user(ADMIN, "admin"), "auth_method": "jwt_header"}
+    if route == "reopen":
+        world.conn.request = {**world.conn.request, "decision": "case_only"}
+    assert _call(world, route).status_code == 200

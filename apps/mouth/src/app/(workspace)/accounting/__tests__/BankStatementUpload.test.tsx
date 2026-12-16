@@ -55,6 +55,74 @@ beforeEach(() => {
 
 describe("BankStatementUpload", () => {
   const company = { key: "sample", name: "Sample Company" };
+  const partial = () =>
+    previewFixture({
+      partial: true,
+      company,
+      account: { number: "0000000017", name: "Sample Company" },
+      balance_check: { ok: null, mismatch_positions: [] },
+      opening_balance: null,
+      closing_balance: null,
+      history_segments: null,
+    });
+
+  it("requires a fresh confirmation of the proposed BNI account for each partial CSV", async () => {
+    preview.mockResolvedValue(partial());
+    doImport.mockResolvedValue(importFixture({ company }));
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    const first = await screen.findByRole("checkbox", { name: /BNI.*0000000017/ });
+    expect(screen.getByText(/partial export/i)).toBeVisible();
+    expect(screen.queryByText(/does not add up|^OK$|Statement of/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Import 3/ })).toBeDisabled();
+    fireEvent.click(first);
+    expect(screen.getByRole("button", { name: /Import 3/ })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: /Cancel/ }));
+    const second = csv();
+    choose(second);
+    const fresh = await screen.findByRole("checkbox", { name: /BNI.*0000000017/ });
+    expect(fresh).not.toBeChecked();
+    expect(doImport).not.toHaveBeenCalled();
+    fireEvent.click(fresh);
+    fireEvent.click(screen.getByRole("button", { name: /Import 3/ }));
+    await screen.findByText(/transactions added/);
+    expect(doImport).toHaveBeenCalledExactlyOnceWith(second, "0000000017");
+  });
+
+  it("can save a full statement when all movements exist but their balances are missing", async () => {
+    const report = previewFixture({ company, balances_to_verify: 3 });
+    report.stored.rows = report.row_count;
+    preview.mockResolvedValue(report);
+    doImport.mockResolvedValue(
+      importFixture({ company, rows_inserted: 0, rows_duplicate: 3, balances_verified: 3 }),
+    );
+    const onImported = vi.fn();
+    const onRecognised = vi.fn();
+    render(<BankStatementUpload onImported={onImported} onRecognised={onRecognised} />);
+    const pdf = new File(["test"], "full.pdf", { type: "application/pdf" });
+    choose(pdf);
+    const save = await screen.findByRole("button", { name: "Save full statement" });
+    expect(screen.getByText(/no new transactions will be added/i)).toBeVisible();
+    expect(screen.queryByText(/Already in Kita|Import 0/)).toBeNull();
+    expect(onRecognised).not.toHaveBeenCalled();
+    expect(doImport).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect(await screen.findByText(/Full statement saved.*3 balances verified/)).toBeVisible();
+    expect(doImport).toHaveBeenCalledExactlyOnceWith(pdf);
+    expect(onImported).toHaveBeenCalledExactlyOnceWith(company.key);
+  });
+
+  it("reports a repeated BNI inquiry without offering another import", async () => {
+    const report = partial();
+    report.stored.rows = report.row_count;
+    preview.mockResolvedValue(report);
+    render(<BankStatementUpload onImported={vi.fn()} />);
+    choose(csv());
+    expect(await screen.findByText(/Already in Kita/)).toBeVisible();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Import/ })).toBeNull();
+    expect(doImport).not.toHaveBeenCalled();
+  });
   const gap = { after: "2026-11-25T16:05:00", before: "2026-11-26T11:58:00" };
   const missing = "Missing from this account's history: nothing between Wed 25 Nov 16:05 and Thu 26 Nov 11:58. Download that period from the bank and upload it.";
   const undated = "Part of this account's history is missing. Download the full period from the bank and upload it.";
@@ -66,7 +134,7 @@ describe("BankStatementUpload", () => {
     expect(input().getAttribute("accept")).toMatch(/\.pdf/);
     expect(
       screen.getByText(
-        /CIMB Niaga and Bank Mandiri CSV statements, and Bank Mandiri, BNI and Bank Permata PDF statements \(IDR\)\./,
+        /CIMB Niaga.*Mandiri.*BNI.*CSV.*Mandiri.*BNI.*Permata.*PDF.*IDR/,
       ),
     ).toBeInTheDocument();
     const pdf = new File(["contoh"], "statement-0000000000.pdf", {

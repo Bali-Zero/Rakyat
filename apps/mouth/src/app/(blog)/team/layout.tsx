@@ -5,14 +5,14 @@ const baseUrl = process.env.NEXT_PUBLIC_PUBLIC_URL || "https://balizero.com";
 export const metadata: Metadata = {
   title: "Our Expert Team",
   description:
-    "Meet the Bali Zero team: visa consultants, tax experts, company setup specialists, and AI-powered support. Trusted by 5000+ clients in Bali since 2020.",
+    "Meet the Bali Zero team: visa consultants, tax experts, company setup specialists, and AI-powered support. Serving clients in Bali since 2020.",
   openGraph: {
     type: "website",
     locale: "en_US",
     url: `${baseUrl}/team`,
     title: "Our Expert Team | Bali Zero",
     description:
-      "Meet the Bali Zero team: visa consultants, tax experts, company setup specialists, and AI-powered support. Trusted by 5000+ clients since 2020.",
+      "Meet the Bali Zero team: visa consultants, tax experts, company setup specialists, and AI-powered support. Serving clients since 2020.",
     siteName: "Bali Zero",
     images: [
       {

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
 import * as partnersApi from "@/lib/api/partners/partners";
+import { commissionValueError } from "@/lib/api/partners/commission-value";
 import type {
   Partner,
   UpdatePartnerBody,
@@ -75,21 +76,32 @@ function Input({
   onChange,
   placeholder,
   type = "text",
+  error,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   type?: string;
+  error?: string;
 }) {
   return (
-    <input
-      type={type}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      className="w-full px-3 py-2 border rounded-lg text-sm placeholder:text-[var(--bz-text-3)] focus:outline-none focus:border-[var(--bz-accent)]"
-      style={INPUT_STYLE}
-    />
+    <div>
+      <input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        className="w-full px-3 py-2 border rounded-lg text-sm placeholder:text-[var(--bz-text-3)] focus:outline-none focus:border-[var(--bz-accent)]"
+        style={{
+          ...INPUT_STYLE,
+          // inline wins over the focus class; error rim must live here
+          ...(error ? { borderColor: "var(--state-danger)" } : {}),
+        }}
+      />
+      {error && (
+        <p className="text-xs text-[var(--state-danger)] mt-1">{error}</p>
+      )}
+    </div>
   );
 }
 
@@ -108,10 +120,12 @@ function partnerToFormState(partner: Partner): EditFormState {
     tax_withholding_category: partner.tax_withholding_category,
     // CRIT-8: commission fields from backend
     default_commission_type: partner.default_commission_type || "percentage",
+    // No silent default: a partner without a value loads as empty, and an
+    // empty value is refused at save time, never defaulted to 10.
     default_commission_value:
       partner.default_commission_value != null
         ? String(partner.default_commission_value)
-        : "10",
+        : "",
   };
 }
 
@@ -127,6 +141,7 @@ export default function EditPartnerPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [commissionError, setCommissionError] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<FormSection>("profile");
 
   useEffect(() => {
@@ -156,9 +171,59 @@ export default function EditPartnerPage() {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
   };
 
+  // The commission pair as loaded: the save compares against these, so a
+  // commission the operator did not touch is not rewritten.
+  const initialCommissionType: "percentage" | "flat" =
+    partner?.default_commission_type || "percentage";
+  const initialCommissionValue =
+    partner?.default_commission_value != null
+      ? String(partner.default_commission_value)
+      : "";
+
+  const handleCommissionTypeChange = (next: "percentage" | "flat") => {
+    setForm((prev) =>
+      prev
+        ? {
+            ...prev,
+            default_commission_type: next,
+            // A new type makes the old number meaningless (10% is not IDR 10):
+            // clear it so the operator re-enters the value for the new type.
+            // Switching back restores the loaded value.
+            default_commission_value:
+              next === initialCommissionType ? initialCommissionValue : "",
+          }
+        : prev,
+    );
+    setCommissionError(null);
+  };
+
+  const handleCommissionValueChange = (v: string) => {
+    setField("default_commission_value", v);
+    setCommissionError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form) return;
+
+    // Commission fields are sent only when the operator changed them: the
+    // backend treats a missing field as unchanged. When one changed, the value
+    // must be present and in range — an emptied box is refused, never omitted.
+    const typeChanged = form.default_commission_type !== initialCommissionType;
+    const valueChanged =
+      form.default_commission_value.trim() !== initialCommissionValue;
+    if (typeChanged || valueChanged) {
+      const problem = commissionValueError(
+        form.default_commission_type,
+        form.default_commission_value,
+      );
+      if (problem) {
+        setCommissionError(problem);
+        setActiveSection("commission");
+        toastError("Please fix the commission value before saving");
+        return;
+      }
+    }
 
     setIsSubmitting(true);
     try {
@@ -175,11 +240,16 @@ export default function EditPartnerPage() {
         bank_account_number: form.bank_account_number.trim() || null,
         bank_account_holder: form.bank_account_holder.trim() || null,
         tax_withholding_category: form.tax_withholding_category,
-        default_commission_type: form.default_commission_type,
-        default_commission_value: form.default_commission_value
-          ? parseFloat(form.default_commission_value)
-          : undefined,
       };
+      // Type and value travel together: a value sent alone would be read
+      // under whatever type the record holds now, which may have changed
+      // since this form was opened.
+      if (typeChanged || valueChanged) {
+        body.default_commission_type = form.default_commission_type;
+        body.default_commission_value = parseFloat(
+          form.default_commission_value,
+        );
+      }
 
       await partnersApi.updatePartner(partnerId, body);
       toastSuccess("Partner updated");
@@ -365,8 +435,7 @@ export default function EditPartnerPage() {
                 <select
                   value={form.default_commission_type}
                   onChange={(e) =>
-                    setField(
-                      "default_commission_type",
+                    handleCommissionTypeChange(
                       e.target.value as "percentage" | "flat",
                     )
                   }
@@ -386,13 +455,14 @@ export default function EditPartnerPage() {
               >
                 <Input
                   value={form.default_commission_value}
-                  onChange={(v) => setField("default_commission_value", v)}
+                  onChange={handleCommissionValueChange}
                   type="number"
                   placeholder={
                     form.default_commission_type === "percentage"
                       ? "e.g. 10"
                       : "e.g. 500000"
                   }
+                  error={commissionError ?? undefined}
                 />
               </FieldGroup>
             </div>

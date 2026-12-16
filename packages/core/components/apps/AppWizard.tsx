@@ -15,10 +15,7 @@ export interface WizardStep {
     back: () => void;
   }) => ReactNode;
   /** Optional custom validation. Return string to block Next, null to allow. */
-  validate?: (
-    value: unknown,
-    values: Record<string, unknown>,
-  ) => string | null;
+  validate?: (value: unknown, values: Record<string, unknown>) => string | null;
   /**
    * Compact single-line summary of the answered value. Used by the
    * Stacked Context pattern ("— Italian" above the next step). Keep short.
@@ -124,10 +121,14 @@ export const AppWizard: FC<AppWizardProps> = ({
   // Persist.
   useEffect(() => {
     if (!persistKey || typeof window === "undefined") return;
-    window.localStorage.setItem(
-      persistKey,
-      JSON.stringify({ ts: Date.now(), idx, values }),
-    );
+    try {
+      window.localStorage.setItem(
+        persistKey,
+        JSON.stringify({ ts: Date.now(), idx, values }),
+      );
+    } catch {
+      // Storage is optional. A private tab can still finish in memory.
+    }
   }, [idx, values, persistKey]);
 
   // Telemetry on step change.
@@ -191,7 +192,11 @@ export const AppWizard: FC<AppWizardProps> = ({
       haptic([20, 30, 20]);
       const clearPersisted = () => {
         if (persistKey && typeof window !== "undefined") {
-          window.localStorage.removeItem(persistKey);
+          try {
+            window.localStorage.removeItem(persistKey);
+          } catch {
+            // A browser policy change must not interrupt completion.
+          }
         }
       };
       let outcome: unknown;
@@ -240,6 +245,8 @@ export const AppWizard: FC<AppWizardProps> = ({
       {/* Hairline 2px progress bar, top */}
       <div
         role="progressbar"
+        aria-label={label.stepOf(idx + 1, steps.length)}
+        aria-valuemin={1}
         aria-valuenow={idx + 1}
         aria-valuemax={steps.length}
         style={{
@@ -264,6 +271,8 @@ export const AppWizard: FC<AppWizardProps> = ({
 
       {/* Step label */}
       <div
+        aria-live="polite"
+        aria-atomic="true"
         style={{
           display: "flex",
           justifyContent: "space-between",
@@ -281,6 +290,7 @@ export const AppWizard: FC<AppWizardProps> = ({
       {/* Previous step stacked summary */}
       {prevSummary ? (
         <div
+          data-wizard-summary=""
           style={{
             opacity: 0.25,
             fontSize: "var(--text-sm, 0.88rem)",
@@ -296,6 +306,7 @@ export const AppWizard: FC<AppWizardProps> = ({
       {/* Current step body, with jiggle state */}
       <div
         ref={bodyRef}
+        data-wizard-body=""
         style={{
           display: "grid",
           gap: "var(--space-3, 1rem)",
@@ -328,6 +339,7 @@ export const AppWizard: FC<AppWizardProps> = ({
       {/* Next step peek */}
       {nextStep ? (
         <div
+          data-wizard-peek=""
           style={{
             opacity: 0.2,
             fontSize: "var(--text-sm, 0.88rem)",
@@ -355,7 +367,10 @@ export const AppWizard: FC<AppWizardProps> = ({
       ) : null}
 
       {/* Nav buttons */}
-      <div style={{ display: "flex", gap: "var(--space-3, 1rem)" }}>
+      <div
+        data-wizard-actions=""
+        style={{ display: "flex", gap: "var(--space-3, 1rem)" }}
+      >
         {idx > 0 ? (
           <button
             type="button"

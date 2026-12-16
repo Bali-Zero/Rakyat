@@ -39,7 +39,7 @@ seoTitle: "NIB & OSS Registration Guide Indonesia 2026"
 seoDescription: "Get your NIB via Indonesia's OSS: step-by-step registration, KBLI code selection, risk classification, and permit application process for 2026."
 aiOptimization:
   primaryQuestion: "How do I register on OSS and get my NIB?"
-  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues NIB instantly after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval. Total process: 1-7 days for NIB."
+  answerSnippet: "Register at oss.go.id with company data (AHU-approved deed, NPWP, KBLI codes). OSS issues the NIB after verification. Then complete risk-based requirements: low risk operates immediately, medium needs Sertifikat Standar, high needs Izin approval."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "OSS (Online Single Submission)"
@@ -49,12 +49,12 @@ aiOptimization:
     - type: "Product"
       name: "NIB (Nomor Induk Berusaha)"
 faq:
-  - question: "What documents do I need for OSS registration?"
-    answer: "For PT PMA: AHU-approved company deed, shareholder details, director KITAS/passport, NPWP, company address, selected KBLI codes, and investment plan (LKPM projection). All documents must be uploaded digitally."
-  - question: "How long does OSS registration take?"
-    answer: "NIB is issued within minutes once data is submitted and verified. However, preparation (AHU deed, NPWP) takes 2-4 weeks. Post-NIB permits (Sertifikat Standar, Izin) take additional 1-8 weeks depending on risk level."
-  - question: "Can I add KBLI codes to my NIB after registration?"
-    answer: "Yes. You can add or remove KBLI codes through OSS by updating your NIB. Each new code may trigger additional licensing requirements based on its risk classification. No need to re-register the company."
+  - question: "Какие документы нужны для регистрации в OSS?"
+    answer: "Для PT PMA: учредительный акт компании, утверждённый AHU, сведения об акционерах, KITAS/паспорт директора, NPWP, адрес компании, выбранные коды KBLI и инвестиционный план (прогноз LKPM). Все документы загружаются в электронном виде."
+  - question: "Сколько времени занимает регистрация в OSS?"
+    answer: "OSS выдаёт NIB после отправки и проверки данных. Сначала нужны учредительный акт (AHU) и NPWP. Разрешения, которые следуют за NIB (Sertifikat Standar, Izin), зависят от уровня риска деятельности, поэтому их срок подтверждается в расчёте стоимости."
+  - question: "Можно ли добавить коды KBLI в NIB после регистрации?"
+    answer: "Да. Коды KBLI можно добавлять и удалять через OSS, обновляя NIB. Каждый новый код может потребовать дополнительных разрешений в зависимости от класса риска. Регистрировать компанию заново не нужно."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -86,9 +86,9 @@ import {
   AskZantara,
 } from "@/components/insights/interactive";
 
-# Система NIB и OSS в Indonesia 2026: Полное руководство по регистрации
+# Система NIB и OSS в Индонезии 2026: Полное руководство по регистрации
 
-NIB (Nomor Induk Berusaha) через OSS (Online Single Submission) — это шлюз для легального ведения бизнеса в Indonesia.
+NIB (Nomor Induk Berusaha) через OSS (Online Single Submission) — это шлюз для легального ведения бизнеса в Индонезии.
 
 ## Что такое NIB?
 
@@ -99,7 +99,7 @@ NIB (Nomor Induk Berusaha) через OSS (Online Single Submission) — это 
 - Уникальный 13-значный идентификатор
 - Заменяет несколько старых лицензий
 - Основа для всех других разрешений
-- Выдается мгновенно через OSS
+- Выдается через OSS
 
 NIB функционирует как TDP (Регистрация компании), API (Идентификатор импортера) и таможенный доступ в одном.
 
@@ -159,7 +159,6 @@ NIB функционирует как TDP (Регистрация компани
 <JourneyMap
   title="Получение вашего NIB"
   description="Пошаговая регистрация OSS"
-  estimatedTotal="1-3 дня"
   steps={[
     {
       id: "prerequisites",
@@ -209,7 +208,7 @@ NIB функционирует как TDP (Регистрация компани
       status: "required",
       tips: [
         "Соответствие фактической деятельности",
-        "Проверить ограничения DNI",
+        "Проверить пределы иностранного участия (Perpres 10/2021)",
         "Возможно несколько кодов",
         "Первичный против вторичного",
       ],
@@ -223,19 +222,18 @@ NIB функционирует как TDP (Регистрация компани
       tips: [
         "Требуется полный адрес",
         "GPS-координаты",
-        "Соответствие письму о домициле",
+        "Укажите полный зарегистрированный адрес компании",
       ],
     },
     {
       id: "submit",
       title: "Отправить и получить NIB",
       description: "Система генерирует NIB",
-      duration: "Мгновенно",
       status: "final",
       tips: [
         "Просмотреть всю информацию",
         "Подать заявку",
-        "NIB выдается мгновенно",
+        "OSS выдает NIB",
         "Скачать сертификат NIB",
       ],
     },
@@ -255,7 +253,7 @@ NIB функционирует как TDP (Регистрация компани
 - Должен соответствовать фактическому бизнесу
 - Изменения требуют поправок
 
-Неправильный KBLI может означать неправильные разрешения или нарушения DNI.
+Неправильный KBLI может означать неправильные разрешения или нарушение пределов иностранного участия.
 
 </InfoCard>
 
@@ -287,7 +285,7 @@ NIB функционирует как TDP (Регистрация компани
 
 | Уровень        | Требования                   | Обработка                      |
 | -------------- | ---------------------------- | ------------------------------ |
-| Низкий         | Только NIB                   | Мгновенно                      |
+| Низкий         | Только NIB                   | Достаточно NIB                 |
 | Средне-низкий  | NIB + Стандартный сертификат | Самостоятельное декларирование |
 | Средне-высокий | NIB + Стандартный сертификат | Проверка                       |
 | Высокий        | NIB + Разрешение             | Полная оценка                  |
@@ -347,8 +345,8 @@ NIB функционирует как TDP (Регистрация компани
     {
       id: "domicile",
       label: "Письмо о домициле",
-      description: "От арендодателя/здания",
-      required: true,
+      description: "Только если её запрашивает банк или ведомство (по закону не требуется)",
+      required: false,
       category: "location",
     },
     {

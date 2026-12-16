@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import { intelligenceApi } from "@/lib/api/intelligence.api";
+import { detectionKind } from "@/lib/api/detection-kind";
 import type { PublishPosition, StagingItem } from "@/lib/api/intelligence.api";
 import {
   Select,
@@ -44,7 +45,7 @@ import { ArticleEditor } from "./components/ArticleEditor";
 import { CoverImageUploader } from "./components/CoverImageUploader";
 import { getArticlePalette } from "./article-palette";
 
-type FilterType = "all" | "NEW" | "UPDATED" | "critical";
+type FilterType = "all" | "NEW" | "UPDATED";
 
 const isQueuedOrPublished = (item: StagingItem) =>
   item.status === "published" ||
@@ -63,10 +64,44 @@ const UNIQUE_HOMEPAGE_POSITIONS = new Set<PublishPosition>([
   "insight_3",
 ]);
 
+// The proxied cover of an uploaded staging item. A cover the backend cannot
+// serve (missing file, session gone) falls back to a line of text, not a
+// broken-image icon.
+function CoverPreview({ src, alt }: { src: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <p className="text-[12px] mb-4" style={{ color: "var(--bz-text-2)" }}>
+        Cover uploaded (preview could not be loaded)
+      </p>
+    );
+  }
+  return (
+    <div className="w-full h-64 rounded-lg overflow-hidden mb-4">
+      <img
+        src={src}
+        alt={alt}
+        className="w-full h-full object-cover"
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
+
 export default function NewsRoomPage() {
   const [items, setItems] = useState<StagingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [publishingIds, setPublishingIds] = useState<Set<string>>(new Set());
+  // Articles being sent right now, by a card, the preview or a "Publish all"
+  // run. The ref is what the handlers read (state is stale inside a running
+  // handler); publishingIds mirrors it so the buttons are disabled.
+  const inFlightRef = useRef<Set<string>>(new Set());
+  // Ids this page has sent successfully. Outside React state so it holds before
+  // the next render, and after a Sync that still reads the old status.
+  const queuedRef = useRef<Set<string>>(new Set());
+  // One "Publish all" run at a time: a second click while one runs would send
+  // every target again (the targets are captured before any of them is queued).
+  const [bulkPublishing, setBulkPublishing] = useState(false);
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set());
   const [filterType, setFilterType] = useState<FilterType>("all");
   const [sortType, setSortType] = useState<SortType>("date-desc");
@@ -98,11 +133,12 @@ export default function NewsRoomPage() {
       );
     }
 
-    // Apply type filter
-    if (filterType === "critical") {
-      filtered = filtered.filter((item) => item.is_critical === true);
-    } else if (filterType !== "all") {
-      filtered = filtered.filter((item) => item.detection_type === filterType);
+    // Apply type filter — the backend sends "scraper_auto", not "NEW":
+    // only an exact "UPDATED" is an update, everything else is new.
+    if (filterType !== "all") {
+      filtered = filtered.filter(
+        (item) => detectionKind(item.detection_type) === filterType,
+      );
     }
 
     // Apply sorting
@@ -151,10 +187,7 @@ export default function NewsRoomPage() {
       logger.info(`Loaded ${res.count} news items`, {
         component: "NewsRoomPage",
         action: "load_news_success",
-        metadata: {
-          count: res.count,
-          criticalCount: res.items.filter((i) => i.is_critical).length,
-        },
+        metadata: { count: res.count },
       });
     } catch (error) {
       logger.error(
@@ -202,13 +235,31 @@ export default function NewsRoomPage() {
     }
   };
 
+  const markInFlight = (ids: string[]) => {
+    for (const id of ids) inFlightRef.current.add(id);
+    setPublishingIds((prev) => new Set([...prev, ...ids]));
+  };
+
+  const releaseInFlight = (id: string) => {
+    inFlightRef.current.delete(id);
+    setPublishingIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  };
+
   const handleBulkPublish = async () => {
     if (selectedItems.size === 0) {
       toast.error("No items selected", "Please select items to publish.");
       return;
     }
 
-    const targets = bulkTargets;
+    // An article already being sent (by its card or the preview) is not sent again.
+    const targets = bulkTargets.filter(
+      (item) =>
+        !inFlightRef.current.has(item.id) && !queuedRef.current.has(item.id),
+    );
     if (targets.length === 0) {
       toast.error(
         "Nothing to publish",
@@ -251,47 +302,69 @@ export default function NewsRoomPage() {
     const queuedIds: string[] = [];
     let firstReason = "";
 
-    for (const item of targets) {
-      const id = item.id;
-      setPublishingIds((prev) => new Set(prev).add(id));
-
-      try {
-        const bulkResponse = await intelligenceApi.publishItem(
-          item.type,
-          id,
-          getPosition(id),
-        );
-        if (bulkResponse?.success === false) {
-          throw new Error(bulkResponse.message || "Publication was not queued");
+    setBulkPublishing(true);
+    // Every target is in flight before the first request, so no card or dialog
+    // can send one of them while the run is still working through the list.
+    markInFlight(ids);
+    // The targets this run still owns. A target's own request releases it and
+    // leaves this set; whatever is left when the run ends was never sent.
+    const held = new Set(ids);
+    try {
+      for (const item of targets) {
+        const id = item.id;
+        try {
+          const bulkResponse = await intelligenceApi.publishItem(
+            item.type,
+            id,
+            getPosition(id),
+          );
+          if (bulkResponse?.success === false) {
+            throw new Error(
+              bulkResponse.message || "Publication was not queued",
+            );
+          }
+          queuedRef.current.add(id);
+          results.success++;
+          queuedIds.push(id);
+          setItems((prev) =>
+            prev.map((i) =>
+              i.id === id ? { ...i, status: "publication_pending" } : i,
+            ),
+          );
+        } catch (error) {
+          results.failed++;
+          if (!firstReason) {
+            firstReason =
+              error instanceof Error ? error.message : String(error);
+          }
+          logger.error(
+            "Bulk publish failed for item",
+            {
+              component: "NewsRoomPage",
+              action: "bulk_publish_error",
+              itemId: id,
+            },
+            error as Error,
+          );
+        } finally {
+          held.delete(id);
+          releaseInFlight(id);
         }
-        results.success++;
-        queuedIds.push(id);
-        setItems((prev) =>
-          prev.map((i) =>
-            i.id === id ? { ...i, status: "publication_pending" } : i,
-          ),
-        );
-      } catch (error) {
-        results.failed++;
-        if (!firstReason) {
-          firstReason = error instanceof Error ? error.message : String(error);
-        }
-        logger.error(
-          "Bulk publish failed for item",
-          {
-            component: "NewsRoomPage",
-            action: "bulk_publish_error",
-            itemId: id,
-          },
-          error as Error,
-        );
-      } finally {
-        setPublishingIds((prev) => {
-          const next = new Set(prev);
-          next.delete(id);
-          return next;
-        });
       }
+    } catch (error) {
+      // Nothing unexpected may leave the button disabled or an id stuck.
+      toast.error(
+        "Bulk publication stopped",
+        "An unexpected error ended the run. Check the cards and try again.",
+      );
+      logger.error(
+        "Bulk publish aborted",
+        { component: "NewsRoomPage", action: "bulk_publish_abort" },
+        error as Error,
+      );
+    } finally {
+      for (const id of held) releaseInFlight(id);
+      setBulkPublishing(false);
     }
 
     // What failed stays selected, so it can be sent again.
@@ -323,10 +396,20 @@ export default function NewsRoomPage() {
     setPreviewLoading(true);
     try {
       const fullItem = await intelligenceApi.getPreview(item.type, item.id);
+      // The preview route returns the raw staging JSON: source_url and
+      // item_id, no source or id. The id and type stay the ones the preview
+      // was fetched with (the file-name id the list and the backend routes
+      // use); only the source is mapped from the raw payload.
+      const raw = fullItem as Partial<StagingItem> & {
+        source_url?: string;
+        url?: string;
+        item_id?: string;
+      };
       setPreviewItem({
-        ...fullItem,
-        id: fullItem.id ?? item.id,
-        type: fullItem.type ?? item.type,
+        ...(raw as StagingItem),
+        id: item.id,
+        type: item.type,
+        source: raw.source ?? raw.source_url ?? raw.url ?? "",
       });
     } catch (error) {
       logger.error(
@@ -345,6 +428,26 @@ export default function NewsRoomPage() {
   };
 
   const handlePublish = async (item: StagingItem) => {
+    // Already being sent from this tab (card, preview or Publish all): the
+    // disabled attribute is not the only guard.
+    if (inFlightRef.current.has(item.id)) return;
+
+    // An article is published once. The item handed in can be the preview's
+    // stale snapshot, so check both it and the live list entry: a card queued
+    // since the list was fetched must not be sent again from this page.
+    const liveItem = items.find((i) => i.id === item.id);
+    if (
+      queuedRef.current.has(item.id) ||
+      isQueuedOrPublished(item) ||
+      (liveItem && isQueuedOrPublished(liveItem))
+    ) {
+      toast.error(
+        "Already queued",
+        "This article is already queued or published.",
+      );
+      return;
+    }
+
     const position = getPosition(item.id);
     if (!position) {
       toast.error(
@@ -361,8 +464,7 @@ export default function NewsRoomPage() {
       metadata: { title: item.title, position },
     });
 
-    // Add to publishing set
-    setPublishingIds((prev) => new Set(prev).add(item.id));
+    markInFlight([item.id]);
 
     try {
       const response = await intelligenceApi.publishItem(
@@ -389,6 +491,8 @@ export default function NewsRoomPage() {
         return;
       }
 
+      queuedRef.current.add(item.id);
+
       logger.info("Item queued for publication", {
         component: "NewsRoomPage",
         action: "publish_success",
@@ -407,6 +511,9 @@ export default function NewsRoomPage() {
           i.id === item.id ? { ...i, status: "publication_pending" } : i,
         ),
       );
+      // The preview holds a stale copy of the item; close it so the article
+      // just queued is not offered Publish again from the dialog.
+      setPreviewItem((p) => (p?.id === item.id ? null : p));
     } catch (error) {
       logger.error(
         "Failed to publish item",
@@ -420,14 +527,20 @@ export default function NewsRoomPage() {
 
       toast.error("Error", "Failed to publish article");
     } finally {
-      // Remove from publishing set
-      setPublishingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(item.id);
-        return next;
-      });
+      releaseInFlight(item.id);
     }
   };
+
+  // previewItem is a snapshot taken when the dialog opened; the publication
+  // state is read from the live list so an article queued or published since
+  // is never offered Publish again. Fall back to the snapshot's own status
+  // when the item is not in the list.
+  const previewLiveItem = previewItem
+    ? (items.find((i) => i.id === previewItem.id) ?? previewItem)
+    : null;
+  const previewIsQueued = previewLiveItem
+    ? isQueuedOrPublished(previewLiveItem)
+    : false;
 
   if (loading) {
     return (
@@ -501,7 +614,6 @@ export default function NewsRoomPage() {
             <SelectItem value="all">All Types</SelectItem>
             <SelectItem value="NEW">New Only</SelectItem>
             <SelectItem value="UPDATED">Updated Only</SelectItem>
-            <SelectItem value="critical">Critical Only</SelectItem>
           </SelectContent>
         </Select>
 
@@ -958,7 +1070,8 @@ export default function NewsRoomPage() {
           />
           <button
             onClick={handleBulkPublish}
-            className="text-[11px] font-bold px-4 py-1.5 rounded-xl transition-all duration-300 hover:shadow-[0_4px_20px_-4px_var(--bz-accent-glow)]"
+            disabled={bulkPublishing}
+            className="text-[11px] font-bold px-4 py-1.5 rounded-xl transition-all duration-300 hover:shadow-[0_4px_20px_-4px_var(--bz-accent-glow)] disabled:opacity-50"
             style={{
               background:
                 "linear-gradient(135deg, color-mix(in srgb, var(--bz-accent) 20%, transparent) 0%, color-mix(in srgb, var(--bz-accent) 10%, transparent) 100%)",
@@ -1009,21 +1122,38 @@ export default function NewsRoomPage() {
                   </span>
                   <span>•</span>
                   <span style={{ color: "var(--bz-accent)" }}>
-                    {previewItem.detection_type}
+                    {detectionKind(previewItem.detection_type)}
                   </span>
                 </div>
               )}
             </DialogDescription>
           </DialogHeader>
-          {previewItem?.cover_image && (
-            <div className="w-full h-64 rounded-lg overflow-hidden mb-4">
-              <img
-                src={previewItem.cover_image}
+          {previewItem?.cover_image &&
+            (/^(https?:\/\/|data:)/i.test(previewItem.cover_image) ? (
+              <div className="w-full h-64 rounded-lg overflow-hidden mb-4">
+                <img
+                  src={previewItem.cover_image}
+                  alt={previewItem.title}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : /^covers\/[^/]+$/.test(previewItem.cover_image) ? (
+              // An uploaded cover is a staging-relative path ('covers/<id>.jpg');
+              // the backend serves it to a signed-in session through the proxy.
+              <CoverPreview
+                // one remount per item, so a failed load never sticks to the next
+                key={previewItem.id}
+                src={`/api/intel/staging/${encodeURIComponent(previewItem.type)}/${encodeURIComponent(previewItem.id)}/cover`}
                 alt={previewItem.title}
-                className="w-full h-full object-cover"
               />
-            </div>
-          )}
+            ) : (
+              <p
+                className="text-[12px] mb-4"
+                style={{ color: "var(--bz-text-2)" }}
+              >
+                Cover uploaded (no preview in this dialog)
+              </p>
+            ))}
           {previewItem?.content && (
             <div
               className="prose prose-sm max-w-none mt-4"
@@ -1038,44 +1168,46 @@ export default function NewsRoomPage() {
             </div>
           )}
           <div className="flex gap-2 mt-6">
-            <Select
-              value={previewItem ? getPosition(previewItem.id) : undefined}
-              onValueChange={(value) =>
-                previewItem &&
-                setPublishPosition((prev) => ({
-                  ...prev,
-                  [previewItem.id]: value as PublishPosition,
-                }))
-              }
-            >
-              <SelectTrigger
-                className="w-[160px] rounded-xl"
-                style={{
-                  background: "var(--surface-raised)",
-                  borderColor: "var(--bz-border)",
-                  color: "var(--bz-text-2)",
-                }}
+            {!previewIsQueued && (
+              <Select
+                value={previewItem ? getPosition(previewItem.id) : undefined}
+                onValueChange={(value) =>
+                  previewItem &&
+                  setPublishPosition((prev) => ({
+                    ...prev,
+                    [previewItem.id]: value as PublishPosition,
+                  }))
+                }
               >
-                <MapPin
-                  className="w-3 h-3 mr-1 shrink-0"
-                  style={{ color: "var(--bz-text-3)" }}
-                />
-                <SelectValue placeholder="Choose position" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="latest">Latest</SelectItem>
-                <SelectItem value="hero_main">Hero Main</SelectItem>
-                <SelectItem value="hero_2">Hero 2</SelectItem>
-                <SelectItem value="hero_3">Hero 3</SelectItem>
-                <SelectItem value="hero_4">Hero 4</SelectItem>
-                <SelectItem value="hero_5">Hero 5</SelectItem>
-                <SelectItem value="insight_1">Insight 1</SelectItem>
-                <SelectItem value="insight_2">Insight 2</SelectItem>
-                <SelectItem value="insight_3">Insight 3</SelectItem>
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  className="w-[160px] rounded-xl"
+                  style={{
+                    background: "var(--surface-raised)",
+                    borderColor: "var(--bz-border)",
+                    color: "var(--bz-text-2)",
+                  }}
+                >
+                  <MapPin
+                    className="w-3 h-3 mr-1 shrink-0"
+                    style={{ color: "var(--bz-text-3)" }}
+                  />
+                  <SelectValue placeholder="Choose position" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="latest">Latest</SelectItem>
+                  <SelectItem value="hero_main">Hero Main</SelectItem>
+                  <SelectItem value="hero_2">Hero 2</SelectItem>
+                  <SelectItem value="hero_3">Hero 3</SelectItem>
+                  <SelectItem value="hero_4">Hero 4</SelectItem>
+                  <SelectItem value="hero_5">Hero 5</SelectItem>
+                  <SelectItem value="insight_1">Insight 1</SelectItem>
+                  <SelectItem value="insight_2">Insight 2</SelectItem>
+                  <SelectItem value="insight_3">Insight 3</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
             <button
-              className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-[12px] font-semibold transition-all"
+              className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-[12px] font-semibold transition-all disabled:opacity-50"
               style={{
                 background:
                   "color-mix(in srgb, var(--bz-accent) 12%, transparent)",
@@ -1087,11 +1219,19 @@ export default function NewsRoomPage() {
               disabled={
                 previewItem
                   ? publishingIds.has(previewItem.id) ||
-                    !getPosition(previewItem.id)
+                    !getPosition(previewItem.id) ||
+                    previewIsQueued
                   : true
               }
             >
-              {previewItem && publishingIds.has(previewItem.id) ? (
+              {previewIsQueued ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  {previewLiveItem?.status === "published"
+                    ? "Published"
+                    : "Queued"}
+                </>
+              ) : previewItem && publishingIds.has(previewItem.id) ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Publishing...

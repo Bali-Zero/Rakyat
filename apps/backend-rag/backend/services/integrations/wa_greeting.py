@@ -1,4 +1,4 @@
-"""Deterministic scripted greeting turn for the WhatsApp product.
+"""Deterministic scripted greetings and courtesy turns for WhatsApp.
 
 WHY THIS EXISTS (measured, cycle 359, 2026-09-01, WhatsApp thread 30)
 ---------------------------------------------------------------------
@@ -246,13 +246,104 @@ _GREETING_REPLIES: dict[str, str] = {
 
 _FALLBACK_LANG = "en"
 
+_WELCOME = {
+    "it": {
+        "team": "Ciao! Sono Zantara. Su quale attività operativa ti do una mano?",
+        "owner": "Ciao Zero! Da dove partiamo oggi?",
+        "client": "Ciao, che piacere risentirti! Sono Zantara. Riprendiamo una pratica o hai una nuova domanda?",
+        "lead": "Ciao! Sono Zantara di Bali Zero. Che cosa vuoi fare in Indonesia?",
+    },
+    "en": {
+        "team": "Hi! I’m Zantara. What are we working on today?",
+        "owner": "Hi Zero! What should we work on first?",
+        "client": "Welcome back! I’m Zantara. Are we continuing a case or starting something new?",
+        "lead": "Hi! I’m Zantara from Bali Zero. What are you planning to do in Indonesia?",
+    },
+    "id": {
+        "team": "Halo! Saya Zantara. Ada tugas yang bisa saya bantu hari ini?",
+        "owner": "Halo Zero! Kita mulai dari mana hari ini?",
+        "client": "Selamat datang kembali! Saya Zantara. Mau melanjutkan urusan sebelumnya atau membahas hal baru?",
+        "lead": "Halo! Saya Zantara dari Bali Zero. Apa rencana Anda di Indonesia?",
+    },
+    "ru": {
+        "team": "Привет! Я Зантара. С какой рабочей задачей помочь?",
+        "owner": "Привет, Zero! С чего начнём?",
+        "client": "Рада снова вас видеть! Продолжим работу над вашим делом или у вас новый вопрос?",
+        "lead": "Здравствуйте! Я Зантара из Bali Zero. Какие у вас планы в Индонезии?",
+    },
+    "uk": {
+        "team": "Привіт! Я Зантара. З яким робочим завданням допомогти?",
+        "owner": "Привіт, Zero! З чого почнемо?",
+        "client": "Рада знову вас бачити! Продовжимо роботу над вашою справою чи у вас нове запитання?",
+        "lead": "Вітаю! Я Зантара з Bali Zero. Які у вас плани в Індонезії?",
+    },
+}
+
 
 @dataclass(frozen=True)
 class GreetingTurn:
-    """A matched greeting and the scripted answer for it."""
+    """A matched social turn and the scripted answer for it."""
 
     language: str
     text: str
+
+    def welcome(self, style: str) -> str:
+        if self.text != _GREETING_REPLIES.get(self.language):
+            return self.text
+        return _WELCOME.get(self.language, {}).get(style, self.text)
+
+
+# Only whole phrases with a fixed, non-factual reply. In particular "ok",
+# "yes" and "no" on their own may be answers to a previous question.
+_COURTESIES = {
+    phrase: GreetingTurn(language, reply)
+    for language, reply, phrases in (
+        ("it", "Prego!", ("grazie", "grazie mille", "mille grazie", "grazie di cuore")),
+        (
+            "en",
+            "You're welcome!",
+            ("thanks", "thank you", "thank you so much", "thanks a lot", "thx"),
+        ),
+        (
+            "id",
+            "Sama-sama!",
+            ("terima kasih", "terima kasih banyak", "terimakasih", "makasih", "makasih ya"),
+        ),
+        ("ru", "Пожалуйста!", ("спасибо", "спасибо большое", "большое спасибо")),
+        ("uk", "Будь ласка!", ("дякую", "дуже дякую")),
+        (
+            "it",
+            "Certo, dimmi pure!",
+            ("posso chiedere", "posso chiederti una cosa", "posso fare una domanda"),
+        ),
+        (
+            "en",
+            "Of course! What would you like to know?",
+            ("can i ask a question", "can i ask something", "can you help me"),
+        ),
+        (
+            "id",
+            "Tentu, silakan tanya!",
+            ("boleh tanya", "mau tanya", "saya mau tanya", "bisa bantu"),
+        ),
+        ("ru", "Конечно, спрашивайте!", ("можно спросить", "можно задать вопрос")),
+        ("uk", "Звісно, запитуйте!", ("можна запитати", "можна поставити питання")),
+    )
+    for phrase in phrases
+}
+_ADDRESS = frozenset({"kak", "pak", "bu", "ibu", "bapak", "mas", "mbak", "zantara"})
+_SOCIAL_TEXT = re.compile(r"[\w\s.,!?…！？，🙏👍👋😊🙂❤\ufe0f\U0001f3fb-\U0001f3ff]+")
+_REPEATED_END = re.compile(r"(\w)\1+$")
+
+
+def _courtesy(tokens: list[str]) -> GreetingTurn | None:
+    if tokens[0] in _GREETING_TOKENS or tokens[0] in {"ok", "okay", "oke", "sip"}:
+        tokens = tokens[1:]
+    if tokens and tokens[0] in _ADDRESS:
+        tokens = tokens[1:]
+    if tokens and tokens[-1] in _ADDRESS:
+        tokens = tokens[:-1]
+    return _COURTESIES.get(" ".join(tokens))
 
 
 def _normalize(text: str) -> str:
@@ -267,12 +358,13 @@ def _normalize(text: str) -> str:
 
 
 def match_greeting(text: str | None) -> GreetingTurn | None:
-    """Return the scripted turn when `text` is a bare greeting, else None.
+    """Return the scripted turn for a bare greeting or courtesy, else None.
 
     Never raises, never performs I/O. `None` is the safe answer and means
     "not my business" — the caller runs the normal generation route.
 
-    The message is consumed left to right: a multi-word greeting phrase, then
+    Try a whole courtesy phrase first. For greetings, consume the message
+    left to right: a multi-word greeting phrase, then
     a single-word greeting, then an allowed vocative. ANY token that is none
     of those ends the match immediately, and at least one real greeting must
     have been consumed. So "selamat pagi kak" is a greeting, "bali zero" is
@@ -291,7 +383,17 @@ def match_greeting(text: str | None) -> GreetingTurn | None:
     if not normalized:
         return None
 
+    # Restrict new matches to social punctuation and emoji. A currency
+    # symbol, for instance, would otherwise disappear during normalization.
     tokens = normalized.split()
+    if _SOCIAL_TEXT.fullmatch(text):
+        for index, token in enumerate(tokens):
+            short = _REPEATED_END.sub(r"\1", token)
+            if short in _GREETING_TOKENS or short in _COURTESIES:
+                tokens[index] = short
+        courtesy = _courtesy(tokens)
+        if courtesy is not None:
+            return courtesy
     if not tokens or len(tokens) > _MAX_GREETING_TOKENS:
         return None
 

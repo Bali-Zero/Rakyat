@@ -27,6 +27,7 @@ from fastapi import HTTPException
 
 from backend.app.routers import crm_practices
 from backend.app.utils import crm_utils
+from backend.services.crm.company_link_access import LINK_REFUSAL
 
 OWNER = "synthetic.owner@example.invalid"
 TAX_LEAD = {"email": "synthetic.taxlead@example.invalid", "role": "Tax Lead"}
@@ -182,3 +183,87 @@ async def test_pool_member_without_tax_role_on_new_process_is_still_403(
         await _resolve(_conn(_client_row()), reception, allow_tax_create=True)
     assert caught.value.status_code == 403
     resolver.assert_not_awaited()
+
+
+# --- Q37 on this door: the REAL resolver and the REAL company gate ------------
+
+
+class _CompanyConn:
+    """One client of the caller, one existing company, no link between them."""
+
+    def __init__(self, *, created_by: str | None, owners: list[dict]) -> None:
+        self._created_by = created_by
+        self._owners = owners
+        self.written: list[str] = []
+
+    def transaction(self) -> _Tx:
+        return _Tx()
+
+    async def fetchval(self, query: str, *_a: object) -> int:
+        assert "FROM companies" in query
+        return 1
+
+    async def fetchrow(self, query: str, *_a: object) -> dict | None:
+        if "FROM client_company_links" in query:
+            return None
+        if "FROM companies" in query:
+            return {"created_by": self._created_by}
+        return _client_row()
+
+    async def fetch(self, query: str, *_a: object) -> list[dict]:
+        assert "FROM client_company_links" in query
+        return self._owners
+
+    async def execute(self, query: str, *_a: object) -> str:
+        if "pg_advisory" not in query:
+            self.written.append(query)
+        return "OK"
+
+
+async def _name_existing_company(conn: _CompanyConn) -> int:
+    return await crm_practices._resolve_invoice_company_http(
+        conn, 12, company_id=77, name=None, npwp=None, current_user=OWNER_USER
+    )
+
+
+@pytest.fixture
+def no_pools(monkeypatch: pytest.MonkeyPatch) -> None:
+    from backend.app.utils import client_pools
+
+    monkeypatch.setattr(client_pools, "_VALIDATED", ())
+
+
+COLLEAGUE = "synthetic.colleague@example.invalid"
+CLIENT_OF_COLLEAGUE = {"assigned_to": COLLEAGUE, "created_by": None, "tax_consultant": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("created_by", "owners"),
+    [
+        (COLLEAGUE, []),
+        ("company_extract_import", [CLIENT_OF_COLLEAGUE]),
+        (None, [CLIENT_OF_COLLEAGUE]),
+    ],
+    ids=["created_by_a_colleague", "imported_with_a_client", "no_creator_with_a_client"],
+)
+async def test_form_refuses_a_company_managed_by_others_and_writes_nothing(
+    no_pools: None, created_by: str | None, owners: list[dict]
+) -> None:
+    conn = _CompanyConn(created_by=created_by, owners=owners)
+    with pytest.raises(HTTPException) as caught:
+        await _name_existing_company(conn)
+    assert caught.value.status_code == 403
+    assert caught.value.detail == LINK_REFUSAL["practice_invoice_company"]
+    assert conn.written == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("created_by", [None, "company_extract_import", OWNER])
+async def test_form_links_a_free_imported_or_own_company(
+    no_pools: None, created_by: str | None
+) -> None:
+    conn = _CompanyConn(created_by=created_by, owners=[])
+    assert await _name_existing_company(conn) == 77
+    assert len(conn.written) == 1
+    assert "INSERT INTO client_company_links" in conn.written[0]

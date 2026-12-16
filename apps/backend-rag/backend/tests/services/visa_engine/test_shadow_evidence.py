@@ -275,7 +275,9 @@ async def shadow_evidence_schema(db_pool: asyncpg.Pool, visa_schema: None) -> As
             # visa_decision_retention_policies (264) — see
             # unwind_garuda_voa_retention_fk's docstring (conftest.py) for the
             # DependentObjectsStillExistError this avoids.
-            unwound_281 = await unwind_garuda_voa_retention_fk(conn)
+            unwound_281 = await unwind_garuda_voa_retention_fk(
+                conn, keep_garuda_checks_columns=True
+            )
             await conn.execute(rollback_264)
         await conn.execute(rollback_256)
         await conn.execute(rollback_255)
@@ -405,7 +407,9 @@ def test_green_shadow_projection_still_cannot_arm_enforce() -> None:
 
     gates = report["gates"]
     assert gates["G-a-vol"]["green"] is True
+    assert gates["G-a-vol"]["invalid_evaluated_at"] == 0
     assert gates["G-a-breadth"]["green"] is False
+    assert gates["G-a-breadth"]["invalid_evaluated_at"] == 0
     assert gates["G-a-breadth"]["total_audit_rows"] == 0
     assert gates["G-c"]["green"] is True
     assert gates["G-b"]["status"] == "UNMEASURED"
@@ -513,6 +517,63 @@ def test_window_shorter_than_seven_full_days_fails_volume() -> None:
     assert gate_a["longest_consecutive_utc_day_streak"] == 7
     assert gate_a["window_duration_hours"] == 167
     assert gate_a["green"] is False
+
+
+@pytest.mark.parametrize(
+    "bad_evaluated_at",
+    [
+        None,
+        datetime(2026, 7, 20, 12, 0, 0),
+        gold_loader.GOLD_EFFECTIVE_AT - timedelta(days=400),
+        gold_loader.GOLD_EFFECTIVE_AT - timedelta(microseconds=1),
+        gold_loader.GOLD_EFFECTIVE_AT + timedelta(days=8),
+        (gold_loader.GOLD_EFFECTIVE_AT + timedelta(days=9)).astimezone(
+            timezone(timedelta(hours=8))
+        ),
+    ],
+    ids=[
+        "none",
+        "naive",
+        "400-days-before-start",
+        "just-before-start",
+        "at-end",
+        "non-utc-after-end",
+    ],
+)
+def test_invalid_or_out_of_window_evaluated_at_fails_closed(
+    bad_evaluated_at: object,
+) -> None:
+    rows, pack, db_pack_id = _green_fixture()
+    rows[-1]["evaluated_at"] = bad_evaluated_at
+
+    report = _evaluate(rows, pack, db_pack_id)
+
+    gate_a = report["gates"]["G-a-vol"]
+    assert gate_a["green"] is False
+    assert gate_a["invalid_evaluated_at"] == 1
+    # Every other G-a threshold still holds, so only the timestamp guard
+    # can be what turns the gate red.
+    assert gate_a["distinct_requests"] == 1_000
+    assert gate_a["active_utc_days"] == 7
+    assert gate_a["longest_consecutive_utc_day_streak"] == 7
+    assert gate_a["missing_request_fingerprints"] == 0
+    assert gate_a["missing_or_invalid_categories"] == 0
+    assert gate_a["malformed_candidate_summaries"] == 0
+    assert gate_a["invalid_candidate_bindings"] == 0
+    assert "G-a-vol" in report["blockers"]
+
+
+def test_non_utc_evaluated_at_is_compared_in_utc() -> None:
+    rows, pack, db_pack_id = _green_fixture()
+    rows[0]["evaluated_at"] = cast(datetime, rows[0]["evaluated_at"]).astimezone(
+        timezone(timedelta(hours=8))
+    )
+
+    gate_a = _evaluate(rows, pack, db_pack_id)["gates"]["G-a-vol"]
+
+    assert gate_a["green"] is True
+    assert gate_a["invalid_evaluated_at"] == 0
+    assert gate_a["active_utc_days"] == 7
 
 
 def test_empty_window_is_red_not_vacuously_green() -> None:

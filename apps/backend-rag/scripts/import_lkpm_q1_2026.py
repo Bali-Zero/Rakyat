@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-One-off import: 59 LKPM Q1 2026 rows from Lori's PDF.
+One-off import: 59 LKPM Q1 2026 rows from the Q1 2026 LKPM client PDF.
 
 What it does:
-1. For each of the 59 PMA in LORI_59:
+1. For each of the 59 PMA rows in the private rows file (see `_load_pma_rows`):
    - Resolves company_id (54 pre-mapped, 5 minimal auto-create).
    - Upserts lkpm_client_config with OSS credentials.
    - Upserts lkpm_reports with Q1 2026, status='draft', lkpm_assigned_to=NULL.
@@ -16,6 +16,20 @@ runtime from an UNTRACKED, gitignored JSON file (see
 `_load_oss_credentials()` below); this script fails closed with no fallback
 if that file is absent.
 
+CLIENT ROWS (2026-12-15): the client company names and pre-mapped company_ids
+used to be an inline table in this public file. They now live in an UNTRACKED,
+gitignored JSON file loaded at runtime by `_load_pma_rows(path)` from
+`--rows-file`, else `LKPM_Q1_2026_ROWS_FILE`, else the sibling
+`.lkpm_q1_2026_rows.json`. Expected JSON shape:
+    {
+      "source": "the Q1 2026 LKPM client PDF",
+      "rows": [
+        {"pdf_row": 1, "pdf_name": "PT Example Synthetic", "company_id": 123},
+        {"pdf_row": 2, "pdf_name": "PT Example Unmapped", "company_id": null}
+      ]
+    }
+Missing or malformed files fail closed with SystemExit — no embedded fallback.
+
 2. Idempotent: safe to re-run. UNIQUE constraints on
    (client_id) for lkpm_client_config and (client_id, quarter, year) for
    lkpm_reports guarantee no duplicates.
@@ -25,8 +39,8 @@ if that file is absent.
    has client_id=10889 which is actually a company_id in lkpm_client_config).
    Wait — NO. Verify first: re-read recon. Existing row: lkpm_client_config has
    client_id=1 (integer, no FK). The LKPM system treats client_id as an
-   opaque integer — we use company_id here because Lori's list is all PMAs
-   (companies), not individual clients.
+   opaque integer — we use company_id here because the Q1 2026 LKPM client PDF
+   list is all PMAs (companies), not individual clients.
 
 4. DRY-RUN by default. Pass --commit to actually write.
 
@@ -37,14 +51,13 @@ Usage:
     DATABASE_URL=... PYTHONPATH=. python scripts/import_lkpm_q1_2026.py --commit
 
 Non-derivable knowledge:
-- #56 "PT The Nadc Group" in Lori's PDF has a typo; the real DB record is
-  "PT The Nandc Group" (id=2624). Confirmed by the user.
-- #28 "PT Waves Are Live" is also a typo; real name is "PT Waves Are Life"
-  (id=2477). Not a company mismatch — just a spelling.
-- 5 PMAs had no match in DB and no Profil Perseroan available on 2026-04-07:
-  Atlas Property Management, Alis Vloat Propertiis, Gharsat All Barakah,
-  Canna Bali Dreams, World Obiac Cernandes. These are created minimal here
-  (name + type='PT PMA' only). Fully populating them is a separate task.
+- Row #56 in the Q1 2026 LKPM client PDF has a typo in the company name; the
+  real DB record uses the corrected spelling (id=2624). Confirmed by the user.
+- Row #28 in the Q1 2026 LKPM client PDF is also a spelling typo; the DB
+  record uses the corrected spelling (id=2477). Not a company mismatch.
+- 5 PMAs had no match in DB and no Profil Perseroan available on 2026-04-07.
+  These are created minimal here (name + type='PT PMA' only). Fully populating
+  them is a separate task.
 """
 
 import argparse
@@ -69,6 +82,11 @@ logging.basicConfig(
 # using the ROTATED credentials (the 2026-04-07 set is burned — public repo).
 OSS_CREDENTIALS_FILE = Path(__file__).with_name(".lkpm_credentials.json")
 
+# Untracked, gitignored client rows from the Q1 2026 LKPM client PDF.
+# Never committed — see _load_pma_rows() below.
+PMA_ROWS_FILE = Path(__file__).with_name(".lkpm_q1_2026_rows.json")
+PMA_ROWS_ENV_VAR = "LKPM_Q1_2026_ROWS_FILE"
+
 
 def _load_oss_credentials() -> dict[int, tuple[str, str]]:
     """Load {pdf_row: (oss_username, oss_password)} from the local secret file.
@@ -91,72 +109,82 @@ def _load_oss_credentials() -> dict[int, tuple[str, str]]:
     return {int(k): (v[0], v[1]) for k, v in raw.items()}
 
 
-# 59 PMA from Lori's PDF (Client LKPM Report Bose Antonello 2026.pdf, 2 pages).
-# Each tuple: (pdf_row, pdf_name, company_id_or_None). OSS credentials are
-# NOT stored here — see _load_oss_credentials() below.
-# company_id_or_None is None for the 5 minimal-create cases.
-LORI_59: list[tuple[int, str, int | None]] = [
-    (1, 'PT Meraki Creation Bali', 3097),
-    (2, 'PT Amberger Holistic Support', 4066),
-    (3, 'PT Nusa Futura Wan', 2277),
-    (4, 'PT Paradise Beach Brothers', 2962),
-    (5, 'PT Nayat Ibiza Beauty', 3037),
-    (6, 'PT Bali Accommodation Management', 16),
-    (7, 'PT Atlas Property Management', None),
-    (8, 'PT Jungle Dream House', 1978),
-    (9, 'PT BIMALA INVESTMENTS BALI', 1467),
-    (10, 'PT MINGGU DIGITAL STUDIO', 4065),
-    (11, 'PT Royal Aura Brands', 2380),
-    (12, 'PT Karta Developers Paradise', 1999),
-    (13, 'PT Ventura Impact Positif', 2375),
-    (14, 'PT Bali Nea Karma', 1382),
-    (15, 'PT Urban Jungle Bali', 2520),
-    (16, 'PT KHALI BALI UBUD', 2020),
-    (17, 'PT Future Textile Solutions', 1770),
-    (18, 'PT Sduare Property Bali', 2399),
-    (19, 'PT Fashion Trading Center', 1734),
-    (20, 'PT Karta Entertainment Found', 2000),
-    (21, 'PT Triple Peak Properties', 2359),
-    (22, 'PT Megah Sentosa Properti', 2170),
-    (23, 'PT Berkualitas Lestari Properti', 1455),
-    (24, 'PT Kinoh Real Estate', 2024),
-    (25, 'PT Oceane Group Bali', 3005),
-    (26, 'PT Paradise Street Style', 2959),
-    (27, 'PT Super Bagus Labs', 2685),
-    (28, 'PT Waves Are Life', 2477),
-    # ---- page 2 ----
-    (29, 'PT Alis Vloat Propertiis', None),
-    (30, 'PT Ichnos West Sumbawa', 1897),
-    (31, 'PT Sette Bello Labs', 2768),
-    (32, 'PT Pijar Cerah Dunia', 2942),
-    (33, 'PT Gharsat All Barakah', None),
-    (34, 'PT Canna Bali Dreams', None),
-    (35, 'PT Disruptives Idea Indonesia', 1638),
-    (36, 'PT Landscape Art Bali', 2060),
-    (37, 'PT Bali Social Raket', 2316),
-    (38, 'PT Nepu Global Invest', 2345),
-    (39, 'PT Cirera and Nello Investments', 2349),
-    (40, 'PT Happy Events Bali Travel', 3135),
-    (41, 'PT Chloe Nature Escape', 3203),
-    (42, 'PT World Obiac Cernandes', None),
-    (43, 'PT Bayu Bali Nol', 98),
-    (44, 'PT Rocco Leo Cecilia', 2840),
-    (45, 'PT Friends and Family', 1764),
-    (46, 'PT Bali Bliss Travel', 2336),
-    (47, 'PT ALWAYS STAY PRESENT', 4067),
-    (48, 'PT Singa Investments Bali', 2758),
-    (49, 'PT The Manolia Ventures', 2625),
-    (50, 'PT Black Pork Consulting', 1478),
-    (51, 'PT Whatsyum Tech Group', 2467),
-    (52, 'PT Villa Stella Belle', 2498),
-    (53, 'PT Bale Glory Home', 15),
-    (54, 'PT Domus Dei Amare', 1645),
-    (55, 'PT Sea Vista Travel', 2797),
-    (56, 'PT The Nandc Group', 2624),
-    (57, 'PT Yume Innovation Studio', 2366),
-    (58, 'PT The Ping Group', 2612),
-    (59, 'PT Indo Mita Consulting', 1906),
-]
+def _resolve_pma_rows_file(cli_path: Path | None = None) -> Path:
+    """Resolve rows path: --rows-file, else LKPM_Q1_2026_ROWS_FILE, else sibling file."""
+    if cli_path is not None:
+        return cli_path
+    env_path = os.environ.get(PMA_ROWS_ENV_VAR)
+    if env_path:
+        return Path(env_path)
+    return PMA_ROWS_FILE
+
+
+def _load_pma_rows(path: Path) -> list[tuple[int, str, int | None]]:
+    """Load (pdf_row, pdf_name, company_id_or_None) rows from the private JSON file.
+
+    Expected shape:
+        {"source": "...", "rows": [{"pdf_row": int, "pdf_name": str, "company_id": int | null}, ...]}
+    Fails closed with SystemExit if the file is missing, is not valid JSON,
+    does not match that exact shape, or has duplicate pdf_row values.
+    """
+    if not path.is_file():
+        raise SystemExit(
+            f"LKPM Q1 2026 client rows file not found: {path}\n"
+            f"Pass --rows-file, set {PMA_ROWS_ENV_VAR}, or create {PMA_ROWS_FILE} "
+            'as JSON: {"source": "...", "rows": [{"pdf_row": 1, "pdf_name": "PT ...", '
+            '"company_id": 123}]} ("company_id" may be null).',
+        )
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"Malformed LKPM Q1 2026 client rows file {path}: {exc}") from exc
+
+    if not isinstance(raw, dict) or set(raw) != {"source", "rows"}:
+        raise SystemExit(
+            f"Malformed LKPM Q1 2026 client rows file {path}: expected a JSON object "
+            'with exactly the keys "source" and "rows".',
+        )
+    if not isinstance(raw["source"], str) or not isinstance(raw["rows"], list):
+        raise SystemExit(
+            f"Malformed LKPM Q1 2026 client rows file {path}: "
+            '"source" must be a string and "rows" must be a list.',
+        )
+
+    pma_rows: list[tuple[int, str, int | None]] = []
+    seen: set[int] = set()
+    for index, item in enumerate(raw["rows"]):
+        if not isinstance(item, dict) or set(item) != {"pdf_row", "pdf_name", "company_id"}:
+            raise SystemExit(
+                f"Malformed LKPM Q1 2026 client rows file {path}: row {index} must be "
+                'an object with exactly the keys "pdf_row", "pdf_name", "company_id".',
+            )
+        pdf_row = item["pdf_row"]
+        pdf_name = item["pdf_name"]
+        company_id = item["company_id"]
+        if type(pdf_row) is not int or pdf_row < 1:
+            raise SystemExit(
+                f"Malformed LKPM Q1 2026 client rows file {path}: "
+                f"row {index} pdf_row must be a positive integer, got {pdf_row!r}.",
+            )
+        if pdf_row in seen:
+            raise SystemExit(
+                f"Malformed LKPM Q1 2026 client rows file {path}: duplicate pdf_row {pdf_row}.",
+            )
+        if not isinstance(pdf_name, str) or not pdf_name.strip():
+            raise SystemExit(
+                f"Malformed LKPM Q1 2026 client rows file {path}: "
+                f"row {index} pdf_name must be a non-empty string.",
+            )
+        if company_id is not None and type(company_id) is not int:
+            raise SystemExit(
+                f"Malformed LKPM Q1 2026 client rows file {path}: "
+                f"row {index} (pdf_row {pdf_row}) company_id must be an integer or null, "
+                f"got {company_id!r}.",
+            )
+        seen.add(pdf_row)
+        pma_rows.append((pdf_row, pdf_name, company_id))
+    return pma_rows
+
 
 MARKER_CREATED_BY = "lkpm_q1_2026_minimal_import"
 MARKER_UPDATED_BY = "lkpm_q1_2026_import"
@@ -283,9 +311,10 @@ async def _process_rows(
     conn: asyncpg.Connection,
     stats: dict[str, int],
     oss_credentials: dict[int, tuple[str, str]],
+    pma_rows: list[tuple[int, str, int | None]],
 ) -> None:
-    """Core loop: process all 59 rows. Caller owns the transaction."""
-    for pdf_row, pdf_name, cid in LORI_59:
+    """Core loop: process all rows from the Q1 2026 LKPM client PDF. Caller owns the transaction."""
+    for pdf_row, pdf_name, cid in pma_rows:
         oss_user, oss_pass = oss_credentials.get(pdf_row, (None, None))
         try:
             # Resolve company
@@ -305,7 +334,11 @@ async def _process_rows(
                     continue
 
             cfg_action, _ = await upsert_lkpm_config(
-                conn, cid, pdf_name, oss_user, oss_pass,
+                conn,
+                cid,
+                pdf_name,
+                oss_user,
+                oss_pass,
             )
             stats[f"lkpm_config_{cfg_action}"] += 1
 
@@ -323,18 +356,19 @@ async def _process_rows(
             stats["errors"] += 1
 
 
-async def main(dry_run: bool) -> int:
+async def main(dry_run: bool, rows_file: Path | None = None) -> int:
     dsn = os.environ.get("DATABASE_URL")
     if not dsn:
         logger.error("DATABASE_URL not set")
         return 2
 
+    pma_rows = _load_pma_rows(_resolve_pma_rows_file(rows_file))
     oss_credentials = _load_oss_credentials()
 
     logger.info("=" * 70)
     logger.info(f"LKPM Q1 2026 import (dry_run={dry_run})")
     logger.info("=" * 70)
-    logger.info(f"Total PDF rows: {len(LORI_59)}")
+    logger.info(f"Total PDF rows: {len(pma_rows)}")
 
     stats = {
         "companies_minimal_created": 0,
@@ -351,14 +385,14 @@ async def main(dry_run: bool) -> int:
             # Run inside transaction, then force rollback.
             try:
                 async with conn.transaction():
-                    await _process_rows(conn, stats, oss_credentials)
+                    await _process_rows(conn, stats, oss_credentials, pma_rows)
                     logger.info("\n⏪ DRY RUN — rolling back transaction (no changes saved)")
                     raise _DryRunRollback()
             except _DryRunRollback:
                 pass  # expected
         else:
             async with conn.transaction():
-                await _process_rows(conn, stats, oss_credentials)
+                await _process_rows(conn, stats, oss_credentials, pma_rows)
 
         logger.info("\n" + "=" * 70)
         logger.info("STATS")
@@ -389,7 +423,7 @@ async def main(dry_run: bool) -> int:
 
     total_ok = stats["lkpm_reports_inserted"] + stats["lkpm_reports_exists"]
     logger.info(
-        f"\n{'DRY-RUN' if dry_run else 'COMMIT'} complete: {total_ok}/{len(LORI_59)} rows processed",
+        f"\n{'DRY-RUN' if dry_run else 'COMMIT'} complete: {total_ok}/{len(pma_rows)} rows processed",
     )
     return 0 if stats["errors"] == 0 else 1
 
@@ -398,7 +432,7 @@ class _DryRunRollback(Exception):
     """Sentinel to abort dry-run transaction cleanly."""
 
 
-if __name__ == "__main__":
+def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Import 59 LKPM Q1 2026 rows")
     parser.add_argument(
         "--commit",
@@ -410,6 +444,19 @@ if __name__ == "__main__":
         action="store_true",
         help="Rollback after pretending to write (default).",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--rows-file",
+        type=Path,
+        default=None,
+        help=(
+            "Private JSON rows file from the Q1 2026 LKPM client PDF "
+            f"(default: ${PMA_ROWS_ENV_VAR} or {PMA_ROWS_FILE})."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+if __name__ == "__main__":
+    args = _parse_args()
     dry = not args.commit
-    sys.exit(asyncio.run(main(dry_run=dry)))
+    sys.exit(asyncio.run(main(dry_run=dry, rows_file=args.rows_file)))

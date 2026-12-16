@@ -147,11 +147,14 @@ export const greeting = () => {
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 };
-export const UNVERIFIED = "On file — not yet in DOKUMEN KARYAWAN";
+export const UNVERIFIED = "On file — not yet in the HR folder";
 export const driveUrl = (id: string | null | undefined) =>
   id && /^[A-Za-z0-9_-]{10,200}$/.test(id)
     ? `https://drive.google.com/file/d/${id}/view`
     : null;
+// The own view opens a paper through kita (STAFF_CARD.md C14): staff have no Drive access.
+export const ownPaperUrl = (slot: string, id: string | null | undefined) =>
+  id ? `/api/hr/me/documents/${encodeURIComponent(slot)}/file` : null;
 export const s = (c: Card, k: keyof Card) => {
   const v = c[k];
   return typeof v === "string" && v.trim() ? v : null;
@@ -471,6 +474,7 @@ const SOURCE_LABEL: Record<BonusSource, string> = {
   delivery: "Deliveries",
   editorial: "Editorial",
   manual: "Manual",
+  impact: "My impact",
 };
 const MONTH_STATE_LABEL: Record<BonusMonthState, string> = {
   paid: "Paid",
@@ -495,8 +499,10 @@ function BonusRows({
             <Row
               key={b.id}
               left={
-                editorialCodeLabel(b.practice_type_code) ??
-                (b.practice_type_code || "Practice")
+                b.practice_type_code === "my_impact"
+                  ? "My impact"
+                  : (editorialCodeLabel(b.practice_type_code) ??
+                    (b.practice_type_code || "Practice"))
               }
               sub={
                 day.startsWith(thisMonth)
@@ -611,7 +617,7 @@ export function PayDetail({
             className={`rounded-2xl border border-dashed ${HAIR} px-4 py-6 text-center text-[14px] ${SOFT}`}
           >
             {you
-              ? "No bonuses yet this year — they appear here as soon as a practice is awarded."
+              ? "No bonuses yet this year. New bonuses appear here when recorded."
               : "No bonuses yet this year."}
           </p>
         ) : (
@@ -824,11 +830,16 @@ export function MeDetail({
   const c = me.card;
   const tone = TONE.me;
   const none = { present: false, file_id: null };
-  const papers: [string, { present: boolean; file_id: string | null }][] = [
-    ["Contract", c.documents?.contract ?? none],
+  const papers: [
+    string,
+    string,
+    { present: boolean; file_id: string | null },
+  ][] = [
+    ["contract", "Contract", c.documents?.contract ?? none],
     ...SLOTS.map(
       ([k, l]) =>
-        [l, c.documents?.[k as keyof typeof c.documents] ?? none] as [
+        [k, l, c.documents?.[k as keyof typeof c.documents] ?? none] as [
+          string,
           string,
           { present: boolean; file_id: string | null },
         ],
@@ -882,8 +893,10 @@ export function MeDetail({
             tone={tone}
           >
             <div className="flex flex-wrap gap-2">
-              {papers.map(([label, doc]) => {
-                const url = driveUrl(doc.file_id);
+              {papers.map(([slot, label, doc]) => {
+                const url = you
+                  ? ownPaperUrl(slot, doc.file_id)
+                  : driveUrl(doc.file_id);
                 return url ? (
                   <a
                     key={label}

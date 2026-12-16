@@ -514,17 +514,20 @@ def test_the_enrichment_source_has_no_e28g_and_no_unsourced_e28_claim(src):
     assert "Golden Visa" not in kitap_concept["text"]
 
 
-FORBIDDEN_CONCEPT = [r"15 miliar", r"15 billion", r"E28[^\n]*all variants", r"Pasal 176\(2\)\(c\)", r"E28A requires"]
+FORBIDDEN_CONCEPT = [r"15 miliar", r"E28[^\n]*all variants", r"E28[^\n]*Pasal 176\(2\)\(c\)", r"E28A requires"]
 
 
 def test_the_kitap_concept_makes_no_e28_kitap_claim_the_sources_do_not_support(src):
     text = next(d for d in src.CONCEPT_DOCS if d["concept_id"] == "nb2-kitap-conversion")["text"]
     assert not [p for p in FORBIDDEN_CONCEPT if re.search(p, text)]
-    # innocence: the unrelated E31 line and the neutral E28 line survive
-    assert "E31 series, all variants" in text and "Investors (E28 series): KITAP eligibility is NOT stated" in text
+    # innocence: no per-code investor claim — the note states only the sourced PMA condition
+    assert "E28" not in text and "Golden Visa" not in text
+    assert "the page asks every investor shares of at least Rp 15 billion" in text  # official ITAP page, Khusus PMA
     # guilt: the PROD old text trips the matcher
-    old = text.replace("Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising",
-                       "Investors (E28 series, all variants)") + "\n- KITAP E28A requires: **Rp 15 billion** in shares (Pasal 176(2)(c))"
+    old = text + (
+        "\n- Investors (E28 series, all variants)"
+        "\n- KITAP E28A requires: **Rp 15 billion** in shares (Pasal 176(2)(c))"
+    )
     assert len([p for p in FORBIDDEN_CONCEPT if re.search(p, old)]) >= 3
 
 
@@ -546,6 +549,84 @@ def test_the_stated_stay_claims_are_neutral_where_the_page_is_silent(src, code):
         assert md["stay_initial_days"] == 730 and "stay_tier_days" not in md
     else:
         assert md["stay_tier_days"] == [1825, 3650] and "stay_initial_days" not in md, "both tiers kept"
+
+
+def test_no_rule_writes_zero_for_an_unknown_stay_value(src):
+    """GUILT: across every RULES row, an unknown total or extension count is absent, never 0,
+    and 0 extension days/counts appear only on explicitly non-extendable rows."""
+    violations = []
+    for code, rule in src.RULES.items():
+        if rule.max_total_days == 0:
+            violations.append(f"{code}: RULES uses max_total_days=0 sentinel")
+        md = src.build_metadata(
+            {"stay_max_total_days": 0, "stay_max_extensions": 0, "stay_extension_days": 0},
+            rule,
+        )
+        if rule.max_total_days is None:
+            if "stay_max_total_days" in md:
+                violations.append(f"{code}: unknown stay_max_total_days={md['stay_max_total_days']!r}")
+        elif md.get("stay_max_total_days") != rule.max_total_days:
+            violations.append(f"{code}: stay_max_total_days={md.get('stay_max_total_days')!r}")
+        if rule.extension_days is None:
+            if "stay_extension_days" in md:
+                violations.append(f"{code}: unknown stay_extension_days={md['stay_extension_days']!r}")
+        elif md.get("stay_extension_days") != rule.extension_days:
+            violations.append(f"{code}: stay_extension_days={md.get('stay_extension_days')!r}")
+        non_extendable = rule.max_extensions == 0 or (
+            isinstance(rule.max_extensions, str) and rule.max_extensions.startswith("0")
+        )
+        if md.get("stay_extension_days") == 0 and not non_extendable:
+            violations.append(f"{code}: extendable row wrote stay_extension_days=0")
+        if isinstance(rule.max_extensions, int):
+            if md.get("stay_max_extensions") != rule.max_extensions:
+                violations.append(f"{code}: stay_max_extensions={md.get('stay_max_extensions')!r}")
+        elif non_extendable:
+            if md.get("stay_max_extensions") != 0:
+                violations.append(f"{code}: non-extendable row lost stay_max_extensions=0")
+        elif "stay_max_extensions" in md:
+            violations.append(
+                f"{code}: descriptive max_extensions {rule.max_extensions!r} wrote "
+                f"stay_max_extensions={md['stay_max_extensions']!r}"
+            )
+        if md.get("stay_max_extensions_desc") != str(rule.max_extensions):
+            violations.append(f"{code}: stay_max_extensions_desc drifted")
+    assert violations == []
+
+
+@pytest.mark.parametrize("code", ["C4", "E31A"])
+def test_descriptive_extension_rules_omit_an_unknown_extension_count(src, code):
+    """GUILT: a known per-extension length or total cap does not state an extension count."""
+    rule = src.RULES[code]
+    md = src.build_metadata({"stay_max_extensions": 0, "stay_max_total_days": 0}, rule)
+    assert "stay_max_extensions" not in md
+    assert md["stay_max_extensions_desc"] == rule.max_extensions
+    assert md.get("stay_extension_days") == rule.extension_days
+    if rule.max_total_days is None:
+        assert "stay_max_total_days" not in md
+        assert "Max total stay" not in src.build_stay_section(rule)
+    else:
+        assert md["stay_max_total_days"] == rule.max_total_days
+
+
+@pytest.mark.parametrize("code", ["A1", "C7A", "C18", "D3", "D7A"])
+def test_non_extendable_rules_keep_their_real_zero_values(src, code):
+    """INNOCENCE: a genuinely non-extendable visa really allows 0 extensions for 0 days."""
+    rule = src.RULES[code]
+    md = src.build_metadata({}, rule)
+    assert md["stay_max_extensions"] == 0
+    assert md["stay_extension_days"] == 0
+    assert md["stay_max_total_days"] == rule.initial_days > 0
+    assert md["stay_max_extensions_desc"] == rule.max_extensions
+
+
+@pytest.mark.parametrize("code", ["B1", "C1", "C12", "D1"])
+def test_int_extension_rules_keep_their_exact_counts_and_totals(src, code):
+    """INNOCENCE: numeric extension counts and fixed totals are written unchanged."""
+    rule = src.RULES[code]
+    md = src.build_metadata({}, rule)
+    assert md["stay_max_extensions"] == rule.max_extensions
+    assert md["stay_max_total_days"] == rule.max_total_days
+    assert md["stay_extension_days"] == rule.extension_days
 
 
 def test_e28a_keeps_its_two_year_stay_and_the_figures_in_each_note_are_on_the_page(src):
@@ -587,22 +668,17 @@ def _old_point(fx, code):
     return {"id": fx.CODE_POINTS[code], "payload": {"text": text, "metadata": meta}, "vector": {"dense": [0.1, 0.2]}}
 
 
-OLD_SECTION = (
-    "## E28A KITAS vs KITAP threshold (IMPORTANT)\n- KITAS E28A requires: Rp 10 billion in shares\n"
-    "- KITAP E28A requires: **Rp 15 billion** in shares (Permenkumham 11/2024 Pasal 176(2)(c))\n\n"
-)
-NEUTRAL = "- Investors (E28 series): KITAP eligibility is NOT stated on the official visa pages; confirm before advising"
-
-
 def _old_concept_text(fx, src):
+    """A synthetic pre-cure concept text: the source note plus one line of E28 claims, so that the
+    e28 fixer's drift guard (every changed line must be an E28 line) still accepts it."""
     new = next(d for d in src.CONCEPT_DOCS if d["concept_id"] == fx.CONCEPT_ID)["text"].strip()
-    anchor = "## Document checklist (Pasal 176)"
-    b = "- NB-2 has no documented age-based exemption"
-    c = "- **E31A spouse of WNI**"
-    assert NEUTRAL in new and anchor in new and b in new and c in new
-    old = new.replace(NEUTRAL, "- Investors (E28 series, all variants)").replace(anchor, OLD_SECTION + anchor)
-    old = old.replace(c, "- **E28B/E28G Golden Visa**: direct KITAP-INV after 5 years (skip language test, maintain investment)\n" + c)
-    return old.replace(b, "- Exemption: Golden Visa investors (E28B, E28G)\n" + b)
+    old_line = (
+        "- **E28B/E28G Golden Visa** (E28 series, all variants): direct KITAP-INV after 5 years "
+        "(skip language test), **Rp 15 billion** in shares (Permenkumham 11/2024 Pasal 176(2)(c))"
+    )
+    assert all(a in old_line for a in fx.OLD_CONCEPT_ANCHORS)
+    assert "E28G" not in new
+    return new + "\n" + old_line
 
 
 def _old_concept(fx, src):
@@ -902,6 +978,104 @@ def test_a_surviving_anchor_is_caught_by_the_post_apply_verify_too(fx, src):
     done[fx.CODE_POINTS["E28D"]] = {**done[fx.CODE_POINTS["E28D"]], "text": done[fx.CODE_POINTS["E28D"]]["text"] + "\n" + fx.OLD_ANCHORS["E28D"]}
     with pytest.raises(fx.RefusedError):
         fx.plan_changes(src, done)
+
+
+class _PostWriteFakeQdrant(FakeQdrant):
+    """FakeQdrant with an optional acked-but-unpersisted write and a hook run after the last write."""
+
+    def __init__(self, *args, drop_pid: str | None = None, after_writes=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._drop_pid = drop_pid
+        self._after_writes = after_writes
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        body = json.loads(request.content or b"{}")
+        if (
+            self._drop_pid is not None
+            and request.method == "POST"
+            and path == "/collections/visa_oracle/points/payload"
+            and body["points"] == [self._drop_pid]
+        ):
+            self.log.append((request.url.host, path, body))
+            assert request.headers["api-key"] == SECRET
+            self._writes_seen += 1
+            if self.backup_existed_at_first_write is None and self.backup_path is not None:
+                self.backup_existed_at_first_write = self.backup_path.exists()
+            return httpx.Response(200, json={"result": {"status": "completed"}})
+        response = super().handler(request)
+        if self._after_writes is not None and self._writes_seen == 7:
+            hook, self._after_writes = self._after_writes, None
+            hook(self)
+        return response
+
+
+def test_an_acked_write_that_does_not_persist_fails_the_verify_and_prints_the_restore_command(
+    fx, src, capsys, tmp_path
+):
+    """GUILT: a set_payload acked with 200 OK that never persisted is caught by the post-apply verify."""
+    fake = _PostWriteFakeQdrant(fx, src, drop_pid=fx.CODE_POINTS["E28D"])
+    b = tmp_path / "b.json"
+    code, out, err = _run(fx, fake, ["--apply", "--backup", str(b)], capsys)
+    assert code == 4, f"expected rc 4 from VERIFY FAILED, got {code}: {err}"
+    assert len(fake.writes()) == 7 and b.exists()
+    assert "VERIFY FAILED: 1 change(s) still pending after apply" in err
+    assert (
+        f"Restore with: python3 scripts/fix_visa_oracle_e28_points.py --restore {b} --apply" in err
+    )
+    assert "verified: re-read shows 0 pending changes" not in out
+    assert SECRET not in out + err
+
+
+@pytest.mark.parametrize("mode", ["wrong_code", "surviving_anchor"])
+def test_a_refused_point_on_the_post_apply_re_read_prints_the_restore_command_instead_of_raising(
+    fx, src, capsys, tmp_path, mode
+):
+    """GUILT: another editor changes E28D between the writes and the re-read; the verify plan_changes
+    raises RefusedError, and main() must print the exact restore command instead of a traceback."""
+    pid = fx.CODE_POINTS["E28D"]
+
+    def tamper(fake):
+        p = fake.points[pid]["payload"]
+        if mode == "wrong_code":
+            p["metadata"]["code"] = "OTHER"
+        else:
+            p["text"] += f"\n## Concurrent edit\n{fx.OLD_ANCHORS['E28D']}\n"
+
+    fake = _PostWriteFakeQdrant(fx, src, after_writes=tamper)
+    b = tmp_path / "b.json"
+    code, out, err = _run(fx, fake, ["--apply", "--backup", str(b)], capsys)
+    assert code == 4, f"expected rc 4 from the verify refusal, got {code}: {err}"
+    assert len(fake.writes()) == 7 and b.exists()
+    assert "VERIFY FAILED:" in err
+    assert ("expected 'E28D'" if mode == "wrong_code" else "survives outside the stay block") in err
+    assert (
+        f"Restore with: python3 scripts/fix_visa_oracle_e28_points.py --restore {b} --apply" in err
+    )
+    assert "verified: re-read shows 0 pending changes" not in out
+    assert SECRET not in out + err
+
+
+@pytest.mark.parametrize("concurrent_edit", [False, True])
+def test_a_clean_or_benignly_edited_re_read_verifies_without_a_restore_command(
+    fx, src, capsys, tmp_path, concurrent_edit
+):
+    """INNOCENCE: a re-read that matches the cure — even with a concurrent edit outside the stay
+    block that revives no old claim — verifies with rc 0 and never prints VERIFY FAILED / Restore."""
+    pid = fx.CODE_POINTS["E28D"]
+
+    def benign_edit(fake):
+        fake.points[pid]["payload"]["text"] += "\n## Concurrent note\nUnrelated editorial note.\n"
+
+    fake = _PostWriteFakeQdrant(fx, src, after_writes=benign_edit if concurrent_edit else None)
+    b = tmp_path / "b.json"
+    code, out, err = _run(fx, fake, ["--apply", "--backup", str(b)], capsys)
+    assert code == 0, err
+    assert "verified: re-read shows 0 pending changes" in out
+    assert "VERIFY FAILED" not in err and "Restore with:" not in err
+    if concurrent_edit:
+        assert "Unrelated editorial note." in fake.points[pid]["payload"]["text"]
+    assert SECRET not in out + err
 
 
 def test_migration_128_writes_the_remaining_false_or_missing_columns():

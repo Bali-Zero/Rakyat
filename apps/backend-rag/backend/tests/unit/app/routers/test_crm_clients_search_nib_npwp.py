@@ -58,6 +58,7 @@ CREATE TABLE clients (
     status TEXT NOT NULL DEFAULT 'active',
     client_type TEXT NOT NULL DEFAULT 'individual',
     assigned_to TEXT,
+    created_by TEXT,
     tax_consultant TEXT,
     avatar_url TEXT,
     first_contact_date TIMESTAMPTZ,
@@ -85,6 +86,8 @@ CREATE TABLE interactions (
     client_id INTEGER,
     sentiment TEXT,
     summary TEXT,
+    interaction_type TEXT,
+    team_member TEXT,
     interaction_date TIMESTAMPTZ
 );
 CREATE TABLE crm_guardian_summary_queue (

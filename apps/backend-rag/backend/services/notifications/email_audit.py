@@ -19,9 +19,10 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from backend.app.utils.log_safety import describe_error
 from backend.core.secret_log_redaction import install_telegram_token_redaction
 from backend.core.telegram_retirement import telegram_is_retired
 from backend.security.pii_log_identifier import redact_identifier_for_log
@@ -105,6 +106,9 @@ NON_RESURRECTABLE_EMAIL_TYPES: frozenset[str] = frozenset(
         "payment_client",
         "status_submitted_client",
         "status_approved_client",
+        # The team copy of a milestone the client is not told about (hidden practice): a late
+        # "[RETRY]" stub of it would mislead.
+        "milestone_hidden_team",
         # The daily notifier run is its own retry (the invoices stay due until
         # the digest is delivered); a "[RETRY]" stub on top would be a duplicate.
         "unpaid_invoice_digest",
@@ -161,8 +165,10 @@ async def log_email_attempt(
         # C4 (PR #7385 gate follow-up): a DB exception's text is not
         # controlled input — a unique-constraint violation on `to_email`,
         # for instance, echoes the value straight back. Scrub before it
-        # reaches the log, same helper the Telegram alert below uses.
-        logger.warning("email_audit: log_email_attempt failed: %s", _bounded_scrub(str(exc), 400))
+        # reaches the log: describe_error returns a fixed family label, and the logger
+        # logs that; this exception is a database error, so no HTTP status is
+        # appended, and the exception's own text never reaches the log.
+        logger.warning("email_audit: log_email_attempt failed: %s", describe_error(exc))
         return None
 
 
@@ -174,11 +180,15 @@ async def record_email_result(
     provider: str | None = None,
     error_message: str | None = None,
 ) -> None:
-    """Update the 'sending' row with terminal status.
+    """Update the 'sending' row with terminal status, in one acquisition and one UPDATE.
 
-    status ∈ {'sent','failed','escalated','skipped_idempotent'}. On 'failed', computes
-    ``retry_after`` via :data:`_RETRY_BACKOFF`. If ``row_id`` is None
-    (audit insert failed earlier), this is a no-op.
+    status ∈ {'sent','failed','escalated','skipped_idempotent'}. On 'failed' the UPDATE itself
+    sets ``retry_after`` from the row's own ``attempt_number`` and ``email_type`` (database
+    clock, :data:`_RETRY_BACKOFF`, never for :data:`NON_RESURRECTABLE_EMAIL_TYPES`), so there is no
+    separate lookup whose failure could leave a retry-safe type with a NULL ``retry_after``.
+    A lost wait for the only write leaves the row 'sending' for every type, as a lost wait on a
+    'sent' result always did, and the stale monitor takes it. If ``row_id`` is None (audit insert
+    failed earlier), this is a no-op.
     """
     if row_id is None:
         return
@@ -186,35 +196,7 @@ async def record_email_result(
         logger.warning("email_audit: invalid status %r, coercing to failed", status)
         status = "failed"
 
-    retry_after: datetime | None = None
-    if status == "failed":
-        # Read current attempt_number + email_type to decide next retry window.
-        # Non-resurrectable types skip retry entirely — retry_after stays
-        # None and escalate_unrecoverable() picks them up directly.
-        try:
-            async with pool.acquire() as conn:
-                row = await conn.fetchrow(
-                    "SELECT attempt_number, email_type FROM email_send_log WHERE id = $1",
-                    row_id,
-                )
-                if row:
-                    attempt_n = row["attempt_number"]
-                    et = row["email_type"]
-                    if et in NON_RESURRECTABLE_EMAIL_TYPES:
-                        # leave retry_after=None → escalated on next monitor pass
-                        pass
-                    elif attempt_n and attempt_n <= len(_RETRY_BACKOFF):
-                        retry_after = datetime.now(tz=timezone.utc) + _RETRY_BACKOFF[attempt_n - 1]
-                        # attempt 3 = no more retries; retry_after stays None →
-                        # escalate_unrecoverable() will pick it up.
-        except Exception as exc:
-            logger.warning(
-                "email_audit: could not resolve attempt_n for %d: %s",
-                row_id,
-                _bounded_scrub(str(exc), 400),
-            )
-
-    # `status` travels twice, as $2 and $6. One shared parameter used to
+    # `status` travels twice, as $2 and $5. One shared parameter used to
     # feed both the `status` assignment (character varying) and the
     # `CASE WHEN ... = 'sent'` comparison (text): Postgres refuses to
     # PREPARE a parameter whose uses deduce two types ("inconsistent types
@@ -228,6 +210,8 @@ async def record_email_result(
     # attempt 2, one per attempt-1 row, while every client-facing type
     # was escalated to the owner as undeliverable. Same defect, same cure
     # as `notifications/service.py` (notification_alerts, 2026-09-01).
+    # $5 only appears in text comparisons; the non-resurrectable set ($6, text[]) and the
+    # backoff ($7, interval[]) come from the module constants, the one source.
     try:
         async with pool.acquire() as conn:
             await conn.execute(
@@ -236,22 +220,29 @@ async def record_email_result(
                    SET status = $2,
                        provider = COALESCE($3, provider),
                        error_message = $4,
-                       sent_at = CASE WHEN $6 = 'sent' THEN NOW() ELSE sent_at END,
-                       retry_after = $5
+                       sent_at = CASE WHEN $5 = 'sent' THEN NOW() ELSE sent_at END,
+                       retry_after = CASE
+                           WHEN $5 = 'failed'
+                            AND NOT (email_type = ANY($6::text[]))
+                            AND attempt_number BETWEEN 1 AND cardinality($7::interval[])
+                           THEN NOW() + ($7::interval[])[attempt_number]
+                           ELSE NULL
+                       END
                  WHERE id = $1
                 """,
                 row_id,
                 status,
                 provider,
                 (error_message or "")[:4000] if error_message else None,
-                retry_after,
                 status,
+                sorted(NON_RESURRECTABLE_EMAIL_TYPES),
+                list(_RETRY_BACKOFF),
             )
     except Exception as exc:
         logger.warning(
             "email_audit: record_email_result failed for %d: %s",
             row_id,
-            _bounded_scrub(str(exc), 400),
+            describe_error(exc),
         )
 
 
@@ -510,12 +501,7 @@ def _bounded_scrub(text: str, limit: int) -> str:
     """
     was_truncated = len(text) > limit
     truncated = text[:limit]
-    if (
-        was_truncated
-        and truncated
-        and not truncated[-1].isspace()
-        and not text[limit].isspace()
-    ):
+    if was_truncated and truncated and not truncated[-1].isspace() and not text[limit].isspace():
         truncated = _strip_trailing_partial_token(truncated).rstrip()
     return _scrub_email_tokens(truncated)
 
@@ -528,11 +514,13 @@ def notify_email_failure_critical(
     practice_id: int | None,
     error: str,
 ) -> None:
-    """Synchronous Telegram page for a critical-email failure.
+    """Nobody is paged: Telegram was retired on 2026-11-07, so this returns at once.
 
-    Uses urllib (not httpx) because callers are already deep in the send path
-    and shouldn't spawn an async client. Errors are swallowed — a failed
-    Telegram ping must not cascade into the caller's retry logic.
+    The failure shows in the caller's own log line in the rag log and, for an audited
+    send, in the failed or escalated rows of /api/admin/email-health, not as a page. The body
+    below is the retired Telegram path, kept dormant behind telegram_is_retired():
+    it uses urllib (not httpx) because callers are already deep in the send path,
+    and swallows its errors so a failed ping could not cascade into a retry.
     """
     if telegram_is_retired():
         return
@@ -602,7 +590,11 @@ def notify_email_failure_critical(
 
 
 def is_critical(email_type: str) -> bool:
-    """Return True iff a failure of ``email_type`` should page immediately."""
+    """Return True iff a failure of ``email_type`` is critical.
+
+    Since the Telegram retirement of 2026-11-07 nobody is paged: a critical failure is logged
+    and, for an audited send, visible in /api/admin/email-health.
+    """
     return email_type in CRITICAL_EMAIL_TYPES
 
 
@@ -620,6 +612,7 @@ def format_send_error(exc: BaseException) -> str:
     msg = str(exc).strip()
     try:
         import httpx  # local import — keep email_audit dep-light
+
         if isinstance(exc, httpx.HTTPStatusError):
             resp = exc.response
             body = (resp.text or "").strip()[:500]

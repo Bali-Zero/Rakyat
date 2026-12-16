@@ -24,9 +24,13 @@ from fastapi import HTTPException
 
 from backend.app.utils.service_accounts import TEAM_ROLES
 from backend.services.crm.partners.models import Partner, PartnerAuditLogEntry
-from backend.services.crm.partners.repository import PartnersRepository
+from backend.services.crm.partners.repository import AUDIT_SENSITIVE_FIELDS, PartnersRepository
 
 logger = logging.getLogger(__name__)
+
+
+def _audit_text(value: Any) -> str:
+    return "" if value is None else str(value).strip()
 
 
 # CATA-6: the staff roles that may work with partners. It is the team roster of
@@ -158,23 +162,55 @@ class PartnersService:
             await self.repo.update_partner(partner_id, **fields)
         except ValueError as e:
             raise ConflictError(str(e))
+        # A sensitive field is audited only when its value really changed (None and "" are
+        # both empty), so the masked entry in the trail is always a true statement.
+        after = dict(fields)
+        for name in AUDIT_SENSITIVE_FIELDS & before.keys() & after.keys():
+            if _audit_text(before[name]) == _audit_text(after[name]):
+                del before[name], after[name]
         await self.repo.insert_audit(
             partner_id=partner_id,
             action="updated",
             actor_user_id=actor_user,
             before=before,
-            after=fields,
+            after=after,
         )
 
-    async def activate_partner(self, partner_id: UUID, *, actor_user: str) -> None:
+    async def activate_partner(self, partner_id: UUID, *, actor_user: str) -> bool:
         # CATA-5: actor_user is team_members.id (VARCHAR string ID)
+        # Returns True when the partner was 'pending_approval' and is now
+        # 'active'; False when the guarded UPDATE changed no row — the route
+        # answers 409 from that write, inside the same transaction (Q31).
         if not await _is_admin(self.conn, actor_user):
             raise HTTPException(status_code=403, detail="admin only")
-        await self.repo.activate_partner(partner_id)
+        changed = await self.repo.activate_partner(partner_id)
+        if not changed:
+            return False
         await self.repo.insert_audit(
             partner_id=partner_id,
             action="activated",
             actor_user_id=actor_user,
+        )
+        return True
+
+    async def reactivate_partner(self, partner_id: UUID, *, actor_user: str) -> None:
+        # CATA-5: actor_user is team_members.id (VARCHAR string ID)
+        # Q31 (2026-12-15): an inactive partner's commissions stay frozen
+        # (Q7) until an admin flips the partner back to 'active'. This does
+        # not approve or pay any commission and does not queue a welcome.
+        if not await _is_admin(self.conn, actor_user):
+            raise HTTPException(status_code=403, detail="admin only")
+        changed = await self.repo.reactivate_partner(partner_id)
+        if not changed:
+            current = await self.repo.get_partner(partner_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail="partner not found")
+            raise HTTPException(status_code=409, detail={"code": "partner_not_inactive"})
+        await self.repo.insert_audit(
+            partner_id=partner_id,
+            action="reactivated",
+            actor_user_id=actor_user,
+            reason="reactivated",
         )
 
     async def deactivate_partner(self, partner_id: UUID, *, actor_user: str) -> None:

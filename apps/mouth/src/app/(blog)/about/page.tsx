@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import { MapPin, Users, BadgeCheck, Calendar } from "lucide-react";
+import { MapPin, BadgeCheck, Calendar } from "lucide-react";
 import { rosterBySlug } from "@/data/team-roster";
 import { publicEntries } from "@/lib/team-public-listing";
 
@@ -12,8 +12,7 @@ export const metadata: Metadata = {
 };
 
 const STATS = [
-  { value: "5,000+", label: "Clients served", icon: Users },
-  { value: "2019", label: "Founded", icon: Calendar },
+  { value: "2006", label: "Group origins", icon: Calendar },
   { value: "18+", label: "Team members", icon: BadgeCheck },
   { value: "Bali", label: "Headquartered", icon: MapPin },
 ];
@@ -87,16 +86,19 @@ export default function AboutPage() {
           style={{ color: "var(--text-secondary)" }}
         >
           <p>
-            Bali Zero started in 2019 when Zainal Abidin and Pak Heru — friends
-            for 30 years, partners in business — decided that expats and
-            founders in Bali deserved better than the opaque, overpriced agency
-            model. One staffed with licensed professionals. One that tells you
-            the truth about Indonesian regulation, even when it's inconvenient.
+            Started in Kerobokan in 2006 through parent entity CV Bayu Santero,
+            and licensed since 2020 as Bali Zero (PT Bali Nol Impresariat, PT
+            Bali Nol Konsultan, PT Bayu Bali Nol), when Zainal Abidin and Pak
+            Heru — friends for 30 years, partners in business — decided that
+            expats and founders in Bali deserved better than the opaque,
+            overpriced agency model. One staffed with licensed professionals.
+            One that tells you the truth about Indonesian regulation, even when
+            it's inconvenient.
           </p>
           <p>
             Today we are a team of 18+ across visa processing, company setup,
-            tax compliance, and property due diligence. We file about 50 KITAS
-            and 8-10 PT PMAs per month. We also built Zantara, an AI assistant
+            tax compliance, and property due diligence. We handle about 47 KITAS
+            and 9 PT PMAs per month. We also built Zantara, an AI assistant
             trained on every regulation we've read, every edge case we've
             solved, every filing we've made. It drafts. Our licensed team signs.
           </p>
@@ -110,7 +112,7 @@ export default function AboutPage() {
 
       {/* Stats */}
       <section className="max-w-4xl mx-auto px-6 md:px-10 pb-16">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
           {STATS.map((s) => (
             <div
               key={s.label}

@@ -1,8 +1,11 @@
-"""Done today: the transfers the accountant handled in the current WITA day. Read-only.
+"""Done today: what the accountant handled on one WITA day (today unless a day is asked for). Read-only.
 
-One SELECT over reconciliation_log. A transfer counts once, under its newest log row, and
+Two SELECTs over reconciliation_log: the transfers, then the cash receipts recorded that day.
+A transfer counts once, under its newest log row, and
 only while its current status is matched, manual, ignored or set_aside, or unmatched with a standing
-confirmation (a partly applied transfer); a reopened transfer is back in the inbox, so it is not "done". The reason typed for an ignore is stored but never returned.
+confirmation (a partly applied transfer); a reopened transfer is back in the inbox, so it is not "done". A confirmed transfer is placed
+(day, time, log id) by its newest STANDING confirmation, never by a reversal row, so undoing the newest
+part of a transfer applied in parts leaves the other parts on their own day with their own log id. The reason typed for an ignore is stored but never returned.
 """
 
 from __future__ import annotations
@@ -36,33 +39,56 @@ _ACTION_OF_STATUS = {
 # closed transfer reads the same row; a linked one (no confirmation) falls back to the bank row.
 DONE_TODAY_SQL = f"""
 SELECT bt.id AS txn_id, bt.txn_date, bt.amount_idr, bt.description,
-       bt.reconciled_status, l.confirmed_at,
+       bt.reconciled_status, a.at AS confirmed_at, a.id AS log_id,
        bs.account_number, i.id AS invoice_id, i.issuer_entity_key, i.invoice_number, c.full_name AS client_name
 FROM reconciliation_log l
 JOIN bank_transactions bt ON bt.id = l.bank_txn_id
 LEFT JOIN bank_statements bs ON bs.id = bt.statement_id
 LEFT JOIN LATERAL (
-    SELECT r.practice_id, r.invoice_ids FROM reconciliation_log r
+    SELECT r.id, r.confirmed_at, r.practice_id, r.invoice_ids FROM reconciliation_log r
     WHERE r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
     ORDER BY r.id DESC LIMIT 1
 ) s ON true
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN bt.reconciled_status IN ('matched', 'unmatched') AND s.id IS NOT NULL
+                THEN s.id ELSE l.id END AS id,
+           CASE WHEN bt.reconciled_status IN ('matched', 'unmatched') AND s.id IS NOT NULL
+                THEN s.confirmed_at ELSE l.confirmed_at END AS at
+) a
 LEFT JOIN invoices i ON i.id = COALESCE((s.invoice_ids->>0)::bigint, bt.matched_invoice_id)
 LEFT JOIN practices p ON p.id = COALESCE(s.practice_id, bt.matched_practice_id)
 LEFT JOIN clients c ON c.id = p.client_id
-WHERE l.confirmed_at >= $1 AND l.confirmed_at < $2
+WHERE a.at >= $1 AND a.at < $2
   AND bt.direction = 'credit'{{period}}
   AND (bt.reconciled_status IN ('matched', 'manual', 'ignored', 'set_aside')
        OR (bt.reconciled_status = 'unmatched' AND s.practice_id IS NOT NULL))
   AND NOT EXISTS (
       SELECT 1 FROM reconciliation_log later
       WHERE later.bank_txn_id = l.bank_txn_id AND later.id > l.id)
-ORDER BY l.confirmed_at DESC, bt.id DESC
+ORDER BY a.at DESC, bt.id DESC
+"""
+
+# The cash receipts recorded in the window: a standing confirmation with no transfer, whose
+# cash-out row is a cash one. Client and invoice are read as the transfers' rows read them.
+CASH_RECEIPTS_SQL = f"""
+SELECT r.id AS log_id, r.confirmed_at, r.amount_applied_idr, wc.movement_date,
+       wc.description AS reference, i.invoice_number, c.full_name AS client_name
+FROM reconciliation_log r
+JOIN weekly_cashout wc ON wc.id = r.cashout_id AND wc.payment_method = 'cash'
+LEFT JOIN invoices i ON i.id = (r.invoice_ids->>0)::bigint
+LEFT JOIN practices p ON p.id = r.practice_id
+LEFT JOIN clients c ON c.id = p.client_id
+WHERE r.bank_txn_id IS NULL AND r.confirmed_at >= $1 AND r.confirmed_at < $2{{period}}
+  AND {STANDING_CONFIRMATION_SQL}
+ORDER BY r.confirmed_at DESC, r.id DESC
+LIMIT {CAP}
 """
 
 
-def window_bounds(now: datetime) -> tuple[datetime, datetime]:
-    """[00:00, next 00:00) of NOW's WITA calendar date, as timezone-aware datetimes."""
-    day = now.astimezone(BUSINESS_TZ).date()
+def window_bounds(now: datetime, day: date | None = None) -> tuple[datetime, datetime]:
+    """[00:00, next 00:00) of the WITA calendar date DAY, else NOW's, as timezone-aware datetimes."""
+    if day is None:
+        day = now.astimezone(BUSINESS_TZ).date()
     start = datetime.combine(day, time.min, tzinfo=BUSINESS_TZ)
     end = datetime.combine(day + timedelta(days=1), time.min, tzinfo=BUSINESS_TZ)
     return start, end
@@ -81,6 +107,7 @@ def _item(row: Any, action: str) -> dict[str, Any]:
             }
     return {
         "other_company": other_company,
+        "log_id": int(row["log_id"]),
         "txn_id": int(row["txn_id"]),
         "action": action,
         "done_at": row["confirmed_at"].astimezone(BUSINESS_TZ).isoformat(timespec="seconds"),
@@ -92,13 +119,34 @@ def _item(row: Any, action: str) -> dict[str, Any]:
     }
 
 
+def _cash_item(row: Any) -> dict[str, Any]:
+    return {
+        "log_id": int(row["log_id"]),
+        "action": "cash_received",
+        "done_at": row["confirmed_at"].astimezone(BUSINESS_TZ).isoformat(timespec="seconds"),
+        "txn_date": str(row["movement_date"]),
+        "amount_idr": int(row["amount_applied_idr"]),
+        "description": row["reference"] or "",
+        "invoice_number": row["invoice_number"],
+        "client_name": row["client_name"],
+    }
+
+
 async def load_done_today(
-    conn: asyncpg.Connection, now: datetime, *, month: date | None = None, since: date | None = None
+    conn: asyncpg.Connection,
+    now: datetime,
+    *,
+    month: date | None = None,
+    since: date | None = None,
+    day: date | None = None,
 ) -> dict[str, Any]:
-    start, end = window_bounds(now)
+    start, end = window_bounds(now, day)
     params = [start, end]
     period = month_condition("bt.txn_date", month, params, since)
     rows = await conn.fetch(DONE_TODAY_SQL.format(period=period), *params)
+    cash_params = [start, end]
+    cash_period = month_condition("wc.movement_date", month, cash_params, since)
+    cash_rows = await conn.fetch(CASH_RECEIPTS_SQL.format(period=cash_period), *cash_params)
     counts = {"confirmed": 0, "linked": 0, "ignored": 0, "set_aside": 0}
     items = []
     for row in rows:
@@ -114,4 +162,5 @@ async def load_done_today(
         "counts": {**counts, "total": total},
         "items": items,
         "truncated": total > len(items),
+        "cash_receipts": [_cash_item(row) for row in cash_rows],
     }

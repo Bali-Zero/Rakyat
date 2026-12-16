@@ -75,7 +75,7 @@ beforeEach(() => {
 });
 
 describe("article metadata category validation", () => {
-  it("uses actual bare and query-string language hrefs for a translated canonical page", async () => {
+  it("uses actual bare and subfolder language hrefs for a translated canonical page", async () => {
     const translated = { ...article, locale: "id" as const };
     vi.mocked(getArticleByLocale).mockResolvedValue(translated);
     vi.mocked(getIndexableArticleLocales).mockReturnValue(["en", "id"]);
@@ -83,10 +83,10 @@ describe("article metadata category validation", () => {
     const result = await metadata("living", "id");
     expect(result.alternates).toEqual({
       canonical:
-        "https://balizero.com/living/bali-digital-nomad-complete-guide?lang=id",
+        "https://balizero.com/id/living/bali-digital-nomad-complete-guide",
       languages: {
         en: "https://balizero.com/living/bali-digital-nomad-complete-guide",
-        id: "https://balizero.com/living/bali-digital-nomad-complete-guide?lang=id",
+        id: "https://balizero.com/id/living/bali-digital-nomad-complete-guide",
         "x-default":
           "https://balizero.com/living/bali-digital-nomad-complete-guide",
       },
@@ -106,7 +106,7 @@ describe("article metadata category validation", () => {
       'href="https://balizero.com/living/bali-digital-nomad-complete-guide"',
     );
     expect(translatedHtml).toContain(
-      'href="https://balizero.com/living/bali-digital-nomad-complete-guide?lang=id"',
+      'href="https://balizero.com/id/living/bali-digital-nomad-complete-guide"',
     );
 
     vi.mocked(getArticleBySlug).mockResolvedValue(article);
@@ -116,6 +116,44 @@ describe("article metadata category validation", () => {
       searchParams: Promise.resolve({}),
     });
     expect(renderToString(fallbackPage)).not.toContain("Article languages");
+  });
+
+  it("renders subfolder route (/it/[category]/[slug]) and permanently redirects English-only fallback", async () => {
+    const { default: ItalianArticlePage, generateMetadata: itMetadata } =
+      await import("@/app/(blog)/it/[category]/[slug]/page");
+    const translated = { ...article, locale: "it" as const };
+    vi.mocked(getArticleByLocale).mockResolvedValueOnce(translated);
+    vi.mocked(getIndexableArticleLocales).mockReturnValueOnce(["en", "it"]);
+
+    const itMeta = await itMetadata({
+      params: Promise.resolve({ category: "living", slug: article.slug }),
+    });
+    expect(itMeta.alternates?.canonical).toBe(
+      "https://balizero.com/it/living/bali-digital-nomad-complete-guide",
+    );
+
+    vi.mocked(getArticleByLocale).mockResolvedValueOnce({
+      ...article,
+      locale: "en",
+    });
+    vi.mocked(getIndexableArticleLocales).mockReturnValueOnce(["en"]);
+    const fallbackMeta = await itMetadata({
+      params: Promise.resolve({ category: "living", slug: article.slug }),
+    });
+    expect(fallbackMeta.robots).toEqual({ index: false, follow: true });
+    expect(fallbackMeta.alternates?.canonical).toBe(
+      "https://balizero.com/living/bali-digital-nomad-complete-guide",
+    );
+
+    vi.mocked(getArticleByLocale).mockResolvedValueOnce({
+      ...article,
+      locale: "en",
+    });
+    await expect(
+      ItalianArticlePage({
+        params: Promise.resolve({ category: "living", slug: article.slug }),
+      }),
+    ).rejects.toThrow("NEXT_REDIRECT");
   });
 
   // /blog/<real living slug> reproduced the defect: the parent renders its

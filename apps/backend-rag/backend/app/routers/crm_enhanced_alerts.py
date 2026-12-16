@@ -29,6 +29,13 @@ logger = get_logger(__name__)
 
 router = APIRouter(prefix="/api/crm", tags=["crm-enhanced-alerts"])
 
+# The family-member and document arms of client_expiry_alerts_view do not exclude
+# soft-deleted clients; every staff read of the view applies this predicate.
+_LIVE_CLIENT = (
+    "EXISTS (SELECT 1 FROM clients c WHERE c.id = client_expiry_alerts_view.client_id "
+    "AND c.deleted_at IS NULL)"
+)
+
 
 class MemberObligation(BaseModel):
     kind: Literal["passport", "process"]
@@ -220,12 +227,13 @@ async def get_all_expiry_alerts(
         elif user_filter is None and assigned_to:
             owners = [assigned_to]
 
-        query = """
+        query = f"""
             SELECT
                 entity_type, entity_id, entity_name, client_id, client_name,
                 document_type, expiry_date, days_until_expiry, alert_color, assigned_to
             FROM client_expiry_alerts_view
             WHERE 1=1
+                AND {_LIVE_CLIENT}
         """
         params = []
         param_num = 1
@@ -261,10 +269,10 @@ async def get_expiry_alerts_summary(
     user_filter = get_practices_user_filter(current_user)
 
     async with pool.acquire() as conn:
-        rbac_clause = ""
+        rbac_clause = f"WHERE {_LIVE_CLIENT}"
         params: list = []
         if user_filter:
-            rbac_clause = "WHERE LOWER(assigned_to) = ANY($1::text[])"
+            rbac_clause += " AND LOWER(assigned_to) = ANY($1::text[])"
             params.append(user_filter)
 
         summary = await conn.fetchrow(
@@ -281,7 +289,7 @@ async def get_expiry_alerts_summary(
         )
 
         # Get top 5 urgent alerts
-        urgent_where = "WHERE alert_color IN ('expired', 'red')"
+        urgent_where = f"WHERE alert_color IN ('expired', 'red') AND {_LIVE_CLIENT}"
         if user_filter:
             urgent_where += " AND LOWER(assigned_to) = ANY($1::text[])"
 

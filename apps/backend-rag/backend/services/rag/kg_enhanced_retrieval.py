@@ -395,18 +395,21 @@ class KGEnhancedRetrieval:
         "kitas_work": GoldenRoute(
             route_id="kitas_work",
             name="Work KITAS Application",
-            description="Process to obtain work permit and stay permit for foreign workers",
+            description="Visa and stay permit for foreigners employed in Indonesia (E23), as the official page states it",
             path=[
-                "Apply for TKA allocation quota and IMTA via SPKP system (Kementerian Ketenagakerjaan)",
-                "Apply for E-Visa online via imigrasi.go.id",
-                "Enter Indonesia with approved visa",
-                "Convert to KITAS at immigration office within 60 days",
-                "Complete biometrics and obtain KITAS card",
+                "The employer in Indonesia acts as your sponsor and obtains the work authorization from the Ministry of Manpower",
+                "The sponsor applies online at evisa.imigrasi.go.id, with an account of its own",
+                "Documents: the sponsor's application letter and statement letter, passport valid for at least 6 months before its expiry, bank statements of the last 3 months with at least USD 2,000, in your name or your sponsor's, a recent colour photo, CV, travel itinerary and the work authorization",
+                "Pay the official visa fee (PNBP)",
+                "Enter Indonesia within 90 days from the issue of the visa",
+                "The stay permit (KITAS) and the re-entry permit are issued automatically when the immigration officer lets you in at the checkpoint",
+                "The sponsor extends the stay permit online at evisa.imigrasi.go.id",
             ],
             key_conditions=[
-                "Sponsor company must be registered",
-                "Position must be on approved list",
-                "Valid passport with 18+ months validity",
+                "A sponsor is required",
+                "Stay of 180 days, 1 year or 2 years, counted from the date of arrival",
+                "You can bring your family, in accordance with the immigration rules",
+                "Forbidden: staying beyond the stay permit, work that does not match it, and selling goods or services unless that work requires it",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -451,7 +454,7 @@ class KGEnhancedRetrieval:
                 "KBLI 56101 is open for foreign investment (PMA) with conditions",
                 "F&B sector requires Sertifikat Standar or Izin based on risk level",
                 "Foreign ownership up to 100% allowed for restaurants via PMA",
-                "Must hire Indonesian staff (minimum ratio applies)",
+                "Indonesian workers come first in every position; no fixed ratio is set",
                 "Halal certification recommended but not mandatory for non-halal restaurants",
             ],
             estimated_timeline_months=None,
@@ -495,7 +498,7 @@ class KGEnhancedRetrieval:
                 "Apply for Tanda Daftar PSE (electronic system registration)",
                 "Comply with PP 71/2019 data localization requirements if applicable",
                 "E28A Investor KITAS: sponsored by your PT PMA, with your own shareholding of at least IDR 10 billion in it (official E28A page); E28A lets you act as director or commissioner of that company, while hands-on operational work needs a Working KITAS (E23)",
-                "Apply for IMTA for foreign tech workers",
+                "Get the approval of your foreign worker plan (RPTKA) before you hire foreign tech workers; a technology start-up may employ one for up to 3 months without it, only in the positions the Minister sets and after it sends the worker's details on TKA Online",
                 "Register for NPWP and digital tax obligations",
                 "Consider Sertifikasi ISO 27001 for data security compliance",
             ],
@@ -536,22 +539,22 @@ class KGEnhancedRetrieval:
             name="Hire Foreign Worker (TKA Process)",
             description="Complete process to legally employ a foreign worker in Indonesia",
             path=[
-                "Apply for TKA allocation quota to Kementerian Ketenagakerjaan",
-                "Apply for IMTA (Izin Mempekerjakan TKA) via SPKP system",
-                "Receive IMTA approval with approved positions and duration",
-                "Pay DKP-TKA compensation fund (USD 100/month per foreign worker)",
-                "Worker applies for E-Visa online via imigrasi.go.id",
-                "Worker enters Indonesia and converts to the Working KITAS (E23) at the immigration office",
-                "Register worker with BPJS Kesehatan and BPJS Ketenagakerjaan",
-                "Appoint Indonesian understudy (pendamping TKA) for knowledge transfer",
-                "Renew IMTA and KITAS annually (max 5 years per position)",
+                "The employer applies on TKA Online for the approval of its foreign worker plan (RPTKA): how many workers, for which positions, for how long, and which Indonesian counterpart (pendamping TKA) will learn from them, unless the position is on the exempt list below",
+                "Insure the worker before the approval: BPJS Ketenagakerjaan if the work lasts more than 6 months, an insurance policy that covers work accidents if it lasts less",
+                "Send the worker's details and documents online, with the number of that enrolment or policy and the letter that appoints the counterpart",
+                "Pay the compensation fund (DKPTKA) with the billing code the Ministry sends",
+                "Receive the RPTKA approval (Pengesahan RPTKA)",
+                "The employer, as sponsor, applies for the E23 work visa at evisa.imigrasi.go.id, with the work authorization from the Ministry of Manpower",
+                "The worker enters within 90 days of the visa; the Working KITAS (E23) and the re-entry permit are issued automatically when the officer lets the worker in at the checkpoint",
+                "If the work lasts more than 6 months, enrol the worker in BPJS Kesehatan too",
+                "To extend, apply to extend the RPTKA at least 30 working days before it ends; the sponsor extends the KITAS online at evisa.imigrasi.go.id",
             ],
             key_conditions=[
-                "Position must be on approved list (not in Jabatan Tertutup for TKA)",
-                "Company must have minimum 10 Indonesian employees per 1 TKA",
-                "DKP-TKA: USD 100/month mandatory compensation fund",
-                "Indonesian understudy (pendamping) is legally required",
-                "IMTA valid for max 5 years, renewable",
+                "The position must be one the Minister allows foreigners to hold; personnel (HR) positions and two positions in one company are banned",
+                "Indonesian workers come first in every position, and the plan must say how many Indonesians the company will take on each year; no fixed ratio is set",
+                "DKPTKA: USD 100 per position per person per month, paid in advance for the whole term; under one month pays one full month; not owed by government bodies, foreign missions, international bodies, social and religious institutions and some education posts",
+                "An Indonesian counterpart is required, except for directors, commissioners, heads of a representative office, foundation board members and temporary work",
+                "The RPTKA runs up to 6 months and cannot be extended for temporary work; up to 2 years, extendable, for work over 6 months; up to 5 years, extendable, only in a special economic zone (KEK)",
                 "Foreign worker must have relevant qualifications/experience",
             ],
             estimated_timeline_months=None,
@@ -713,23 +716,23 @@ class KGEnhancedRetrieval:
         "visa_tourism_c1_d1": GoldenRoute(
             route_id="visa_tourism_c1_d1",
             name="Tourism Visa (C1 Single Entry / D1 Multiple Entry)",
-            description="Apply for a tourism visa to visit Indonesia",
+            description="Visit visa for tourism, for one entry (C1) or several entries (D1), as the official pages state it",
             path=[
-                "Choose visa type: C1 (single entry, 60 days) or D1 (multiple entry, 60 days per visit)",
-                "Apply online via molina.imigrasi.go.id or e-Visa portal",
-                "Upload required documents: passport (18+ months validity), photo, return ticket, hotel booking",
-                "Pay visa fee (PNBP) online",
-                "Receive e-Visa approval via email",
-                "Enter Indonesia at designated immigration checkpoint",
-                "C1: extendable 2x30 days at immigration office (total max 120 days)",
-                "D1: valid for multiple entries within 1-2 years, max 60 days per visit",
+                "Choose the visa: C1 (one entry) or D1 (several entries, valid for 1, 2 or 5 years)",
+                "Apply online at evisa.imigrasi.go.id with an account of your own",
+                "Documents: passport valid for at least 6 months before its expiry, bank statements of the last 3 months with at least USD 2,000, in your name or your sponsor's, a recent colour photo",
+                "D1 also asks for a CV, a travel itinerary, and a letter from a government body or private institution, or from your Indonesian husband, wife or parent",
+                "Pay the official visa fee (PNBP)",
+                "C1: stay of up to 60 days from arrival, extendable several times up to 180 days",
+                "D1: stay of up to 60 days from each arrival, extendable several times up to 180 days; the official page says the sponsor does the extension online",
             ],
             key_conditions=[
-                "C1 is single entry, D1 is multiple entry",
-                "C1 extendable at local immigration office (2x30 days)",
-                "D1 cannot be extended per visit but allows re-entry",
+                "No sponsor is needed, except in the cases listed on the official pages (for example citizens of some countries)",
+                "The stay permit of a C1 can be converted into a KITAS, that of a D1 cannot",
+                "C1: a travel document other than a national passport must be valid for 12 months",
+                "Forbidden: selling goods or services, or receiving pay from a person or company in Indonesia",
+                "C1 and D1 let you attend meetings, conventions and exhibitions as a participant; a speaker needs C10",
                 "Alternative: Visa on Arrival (B1) for 30 days, extendable 1x30 days",
-                "E-VOA available for quick processing at airport",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -737,24 +740,25 @@ class KGEnhancedRetrieval:
         "visa_business_c2_d2": GoldenRoute(
             route_id="visa_business_c2_d2",
             name="Business Visit Visa (C2 Single Entry / D2 Multiple Entry)",
-            description="Apply for a business visit visa for meetings, conferences, or business exploration",
+            description="Visit visa for business meetings, negotiations and purchases, for one entry (C2) or several entries (D2), as the official pages state it",
             path=[
-                "Choose visa type: C2 (single entry, 60 days) or D2 (multiple entry, 60 days per visit)",
-                "Obtain sponsor letter from Indonesian company or business partner",
-                "Apply online via molina.imigrasi.go.id or e-Visa portal",
-                "Upload documents: passport, sponsor letter, company letter, photo",
-                "Pay visa fee (PNBP) online",
-                "Receive e-Visa approval",
-                "Enter Indonesia for business activities (meetings, negotiations, conferences)",
-                "C2: extendable 2x60 days at immigration office",
-                "D2: valid for multiple entries, max 60 days per stay",
+                "Choose the visa: C2 (one entry) or D2 (several entries, valid for 1, 2 or 5 years)",
+                "Apply online at evisa.imigrasi.go.id with an account of your own",
+                "Documents: passport valid for at least 6 months before its expiry, bank statements of the last 3 months in your name or your sponsor's (D2: at least USD 2,000), a recent colour photo, and a letter, invitation or correspondence from a government body or private institution that explains its relationship with you",
+                "D2 also asks for a CV and a travel itinerary; instead of that letter it accepts one from your Indonesian husband, wife or parent",
+                "Pay the official visa fee (PNBP)",
+                "C2: stay of up to 60 days from arrival, extendable several times up to 180 days",
+                "D2: stay of up to 60 days from each arrival, extendable several times up to 180 days; the official page says the sponsor does the extension online",
             ],
             key_conditions=[
-                "Business visit does NOT allow working or earning income in Indonesia",
-                "Requires sponsor (Indonesian company, organization, or government entity)",
-                "C2 extendable up to 180 days total",
-                "D2 valid 1-2 years with multiple entries",
+                "Allowed: business, meetings, buying goods, negotiating and signing business agreements, checking goods at an office, factory or production site",
+                "No sponsor is needed, except in the cases listed on the official pages (for example citizens of some countries)",
+                "Forbidden: selling goods or services, or receiving pay from a person or company in Indonesia",
+                "D2 also forbids continuous supervision of production or sales",
+                "The stay permit of a C2 can be converted into a KITAS, that of a D2 cannot",
+                "C2: a travel document other than a national passport must be valid for 12 months",
                 "For actual work: need the Working KITAS (E23) instead",
+                "To study a future investment (field survey, feasibility study): D12",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -762,23 +766,21 @@ class KGEnhancedRetrieval:
         "visa_pre_investment_d12": GoldenRoute(
             route_id="visa_pre_investment_d12",
             name="Pre-Investment Visa (D12)",
-            description="Visa for business investigation and pre-investment activities in Indonesia",
+            description="Visit visa for several entries, for pre-investment activities or to start a business, such as field surveys and feasibility studies, as the official page states it",
             path=[
-                "Apply for D12 visa online via e-Visa portal (imigrasi.go.id)",
-                "Provide documents: passport, business plan/proposal, financial proof",
-                "Obtain sponsor letter (can be from BKPM/investment board or local partner)",
-                "Pay visa fee (PNBP)",
-                "Receive D12 visa (valid 60-90 days per entry, multiple entry)",
-                "Enter Indonesia to explore business opportunities, visit locations, meet partners",
-                "Use D12 period to set up PT PMA if proceeding with investment",
+                "Apply online at evisa.imigrasi.go.id with an account of your own",
+                "Documents: passport valid for at least 6 months before its expiry (12 months for a travel document other than a national passport), bank statements of the last 3 months with at least USD 5,000, in your name or your sponsor's, a recent colour photo, CV, travel itinerary",
+                "Also a letter, invitation or correspondence from a government body or private institution that explains its relationship with you",
+                "Pay the official visa fee (PNBP)",
+                "Stay of up to 180 days from each arrival",
+                "The stay can be extended once, up to a total of 12 months or 2 years, depending on the visa you choose; the official page says the sponsor does the extension online",
                 "Once the company is established, apply for the E28A Investor KITAS: sponsored by your PT PMA, with your own shareholding of at least IDR 10 billion in that company (official E28A page)",
             ],
             key_conditions=[
-                "D12 is specifically for pre-investment investigation",
-                "Max stay 60-90 days per entry, extendable",
-                "Multiple entry valid up to 1 year",
-                "Does NOT allow working - only investigation/exploration",
-                "Good stepping stone before PT PMA + Investor KITAS",
+                "No sponsor is needed",
+                "The stay permit of a D12 cannot be converted into a KITAS: the E28A is a separate visa application",
+                "Forbidden: selling goods or services, or receiving pay from a person or company in Indonesia",
+                "Tourism and visits to friends and family are allowed too",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -786,25 +788,22 @@ class KGEnhancedRetrieval:
         "visa_digital_nomad_e33g": GoldenRoute(
             route_id="visa_digital_nomad_e33g",
             name="Digital Nomad / Remote Worker Visa (E33G)",
-            description="KITAS for digital nomads and remote workers working for foreign employers",
+            description="KITAS of 1 year for people who work from Indonesia for a company abroad, as the official page states it",
             path=[
-                "Apply for E-Visa E33G online via imigrasi.go.id",
-                "Provide documents: passport, proof of remote employment/freelance income",
-                "Show proof of income (minimum threshold applies)",
-                "Provide health insurance valid in Indonesia",
-                "Pay visa fee (PNBP)",
-                "Receive VITAS E33G approval",
-                "Enter Indonesia and convert VITAS to KITAS E33G at immigration",
-                "Complete biometrics at immigration office",
-                "KITAS E33G valid for 1 year, renewable",
+                "Apply online at evisa.imigrasi.go.id with an account of your own",
+                "Documents: passport valid for at least 6 months before its expiry, bank statements of the last 3 months with at least USD 2,000, in your name or your sponsor's, a recent colour photo, CV, travel itinerary",
+                "Special documents: an employment agreement with a company established outside Indonesia, and bank statements that prove a salary or income of at least USD 60,000 a year",
+                "Pay the official visa fee (PNBP)",
+                "Enter Indonesia within 90 days from the issue of the visa",
+                "The stay permit (KITAS) and the re-entry permit are issued automatically when the immigration officer lets you in at the checkpoint",
+                "Stay of 1 year; the stay permit can be extended online at evisa.imigrasi.go.id",
             ],
             key_conditions=[
-                "Must work for foreign company or be freelancer with foreign clients",
+                "No sponsor is needed",
+                "The official page asks for an employment agreement with a foreign company; it does not mention freelancers",
                 "Cannot work for Indonesian companies on this visa",
-                "No Indonesian employer/sponsor needed",
-                "Income earned must be from outside Indonesia",
-                "Health insurance coverage in Indonesia required",
-                "SKTT reporting required every 90 days",
+                "Tourism and visits to friends and family are allowed",
+                "Forbidden: staying beyond the stay permit, work that does not match it, and selling goods or services unless that work requires it",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -812,55 +811,57 @@ class KGEnhancedRetrieval:
         "visa_spouse_family_e31": GoldenRoute(
             route_id="visa_spouse_family_e31",
             name="Spouse / Family Reunion KITAS (E31 Series)",
-            description="KITAS for spouse or family members of Indonesian citizens or KITAS holders",
+            description="KITAS for a relative of an Indonesian citizen or of a KITAS/KITAP holder, as the official pages state it",
             path=[
-                "Determine KITAS type: E31A (spouse of Indonesian), E31B (spouse of KITAS holder), E31J (child)",
-                "Prepare marriage certificate (legalized/apostilled) or birth certificate",
-                "Indonesian spouse or KITAS holder acts as sponsor",
-                "Apply for E-Visa online via imigrasi.go.id",
-                "Upload documents: passport, marriage/birth certificate, sponsor KTP/KITAS, photo",
-                "Pay visa fee (PNBP)",
-                "Enter Indonesia and convert VITAS to KITAS at immigration",
-                "Complete biometrics at immigration office",
-                "KITAS valid 1-2 years, renewable",
-                "After 3 consecutive years: eligible for KITAP (permanent stay)",
+                "Choose the code for a husband or wife: E31A (of an Indonesian citizen) or E31B (of a KITAS/KITAP holder)",
+                "Choose the code for a child: E31C (born from the legal marriage of a foreigner and an Indonesian), E31D (brought by the foreigner into a marriage with an Indonesian), E31E (under 18 and not married, of a KITAS/KITAP holder), E31F (joining an Indonesian parent, with a legal tie), E31J (under 18 and not married, joining a brother or sister who holds a KITAS/KITAP)",
+                "Choose the code for a parent: E31G (of an Indonesian child aged 21 or older) or E31H (of a child who holds a KITAS/KITAP)",
+                "The sponsor applies online at evisa.imigrasi.go.id, with an account of their own",
+                "Documents: passport valid for at least 6 months before its expiry, bank statements of the last 3 months with at least USD 2,000, in your name or your sponsor's, a recent colour photo, CV, travel itinerary, and the proofs of the family tie named on the page of the code",
+                "Also a visa request letter from the Indonesian relative (E31A, E31C, E31D, E31F, E31G; the E31B page asks a letter from the husband or wife), or a guarantee or commitment letter and the valid KITAS, KITAP or limited stay visa of the relative you join (E31E, E31H, E31J)",
+                "For a husband or wife: the Indonesian marriage book or certificate; if you married abroad, proof that the marriage was reported or registered and the certificate translated by a sworn translator, unless it is in English",
+                "Pay the official visa fee (PNBP)",
+                "Enter Indonesia within 90 days from the issue of the visa",
+                "The stay permit (KITAS) and the re-entry permit are issued automatically when the immigration officer lets you in at the checkpoint",
+                "Stay of 1 or 2 years; the stay permit can be extended online at evisa.imigrasi.go.id",
+                "KITAP: no 3-year wait, it can be asked as soon as the KITAS is given (Permenkumham 22/2023 art. 179(2)); for the husband or wife of an Indonesian the marriage must be at least 2 years old (art. 179(3))",
             ],
             key_conditions=[
-                "E31A: spouse of Indonesian citizen (WNI)",
-                "E31B: spouse of KITAS/KITAP holder",
-                "E31J: child joining parent with KITAS",
-                "E31E: elderly parent joining child in Indonesia",
-                "Marriage must be legally recognized (registered at Catatan Sipil)",
-                "Spouse KITAS allows working with separate IMTA",
-                "Mixed marriage: special property rules apply (prenuptial agreement recommended)",
+                "A sponsor is required",
+                "E31B, E31E, E31H and E31J: neither the visa nor the KITAP can be asked to join a relative whose own permit is a family reunification one (Permenkumham 11/2024 art. 33(7) and 120(6))",
+                "E31E and E31H cannot be used to join a golden visa holder as a family dependant",
+                "The husband or wife of an Indonesian citizen may work or run a business to support themselves and the family, with the KITAS (E31A) or the KITAP (UU 6/2011 art. 61); that article does not cover E31B",
+                "E31C and E31D allow work or study once reported to Immigration",
+                "Forbidden: staying beyond the stay permit, work that does not match it, and selling goods or services unless that work requires it",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
         ),
         "visa_retirement_e33e": GoldenRoute(
             route_id="visa_retirement_e33e",
-            name="Retirement Visa (E33E / Silver Hair)",
-            description="KITAS for retirees wanting to live in Indonesia",
+            name="Retirement: Second Home Visa for Seniors, 5 years (E33E)",
+            description="KITAS of up to 5 years for people aged 55 or older who settle in Indonesia without a sponsor, as the official page states it",
             path=[
                 "Confirm eligibility: minimum age 55 years",
-                "Prepare proof of pension or passive income (min USD 3,000/month)",
-                "Arrange accommodation in Indonesia (rental agreement or property proof)",
-                "Obtain health insurance valid in Indonesia",
-                "Apply for E-Visa E33E online via imigrasi.go.id",
-                "Upload documents: passport, pension proof, insurance, accommodation proof, photo",
-                "Pay visa fee (PNBP)",
-                "Enter Indonesia and convert VITAS to KITAS E33E",
-                "Complete biometrics at immigration office",
-                "KITAS valid 1 year, renewable annually",
-                "Must employ Indonesian helper/caretaker (recommended, not always enforced)",
+                "Prepare proof of income or pension of at least USD 3,000 a month",
+                "Sign the commitment to deposit at least USD 50,000 in an account of your own at a state-owned bank (Immigration Guarantee)",
+                "Apply online at evisa.imigrasi.go.id with an account of your own",
+                "Documents: passport valid for at least 6 months before its expiry, personal bank statements of the last 3 months with at least USD 2,000, a recent colour photo, CV, travel history and itinerary, documents that explain the purpose of your visit",
+                "Pay the official visa fee (PNBP)",
+                "Enter Indonesia within 90 days from the issue of the visa",
+                "The stay permit (KITAS) and the re-entry permit are issued automatically when the immigration officer lets you in at the checkpoint",
+                "Make the deposit and report it to the immigration office within 90 days from your entry",
+                "Stay of up to 5 years; it can be extended online, up to 10 years in total",
             ],
             key_conditions=[
                 "Minimum age: 55 years",
-                "Cannot work or earn income in Indonesia",
-                "Must show proof of pension/passive income",
-                "Health insurance mandatory",
-                "SKTT reporting every 90 days",
-                "Alternative: Second Home Visa (E33) for younger retirees with savings",
+                "No sponsor is needed",
+                "The USD 50,000 must stay in the account as long as the stay permit is valid",
+                "Your family can live in Indonesia with you, in accordance with the immigration rules",
+                "Work, study or other activities are possible only after you report dual activities to the immigration office that issued the stay permit",
+                "Forbidden: staying beyond the stay permit, work that does not match it, and selling goods or services unless that work requires it",
+                "Alternative of 1 year, with a sponsor and without a deposit: E33F",
+                "Alternative without an age rule: Second Home Visa (E33)",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -868,25 +869,24 @@ class KGEnhancedRetrieval:
         "visa_second_home": GoldenRoute(
             route_id="visa_second_home",
             name="Second Home Visa",
-            description="Long-term visa (up to 5 years first grant) for wealthy foreigners to live in Indonesia",
+            description="KITAS of up to 5 years for foreigners who settle in Indonesia without a sponsor (E33), as the official page states it",
             path=[
-                "Confirm eligibility: show bank balance of min USD 130,000",
-                "Apply for Second Home Visa online via e-Visa portal (imigrasi.go.id)",
-                "Upload documents: passport, bank statements (6 months), photo",
-                "Pay visa fee (PNBP)",
-                "Receive Second Home Visa approval",
-                "Enter Indonesia - visa valid for 5 years, extendable to 10 years",
-                "No need for annual renewal during validity period",
-                "Register at local immigration office and obtain SKTT",
+                "Choose the Immigration Guarantee: a commitment to deposit at least USD 130,000 in an account of your own at a state-owned bank, or to own an apartment worth at least USD 1,000,000",
+                "Apply online at evisa.imigrasi.go.id",
+                "Documents: passport valid for at least 6 months before its expiry, personal bank statements of the last 3 months with at least USD 2,000, a recent colour photo, CV, travel history and itinerary, the commitment letter",
+                "Pay the official visa fee (PNBP)",
+                "Enter Indonesia within 90 days from the issue of the visa",
+                "The stay permit (KITAS) and the re-entry permit are issued automatically when the immigration officer lets you in at the checkpoint",
+                "Fulfil the guarantee and report it within 90 days from the stay permit",
+                "Stay of up to 5 years; it can be extended online, up to 10 years in total",
             ],
             key_conditions=[
-                "Bank balance requirement: USD 130,000 (or equivalent)",
-                "Valid for 5 years, extendable once for another 5 years (total 10)",
-                "No age requirement (unlike retirement E33E)",
-                "Cannot work in Indonesia on this visa",
-                "Can invest/own PT PMA separately",
-                "Family members can apply as dependents",
-                "No need for annual extension - valid full duration",
+                "No sponsor is needed",
+                "No age requirement (unlike E33E)",
+                "The guarantee must be kept as long as the stay permit is valid",
+                "Your family can live in Indonesia with you, in accordance with the immigration rules",
+                "Work, study or other activities are possible only after you report dual activities to the immigration office that issued the stay permit",
+                "Forbidden: staying beyond the stay permit, work that does not match it, and selling goods or services unless that work requires it",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -915,27 +915,23 @@ class KGEnhancedRetrieval:
         ),
         "visa_performing_event_c7_c10_c11": GoldenRoute(
             route_id="visa_performing_event_c7_c10_c11",
-            name="Performing Arts / Event Visa (C7, C10, C11)",
-            description="Visa for performers, event participants, and exhibitors",
+            name="Performers, Speakers and Product Promotion (C7, C10, C11)",
+            description="Visit visas for one entry for performers and their crew (C7 family), speakers (C10) and product promotion (C11)",
             path=[
-                "Determine visa type: C7 (performing arts), C10 (event participant), C11 (exhibitor)",
-                "Obtain sponsor letter from event organizer or Indonesian promoter",
-                "C7: provide performance contract, event details, itinerary",
-                "C10: provide event invitation, participation confirmation",
-                "C11: provide exhibition details, booth registration",
-                "Apply online via e-Visa portal (imigrasi.go.id)",
-                "Pay visa fee (PNBP)",
-                "Enter Indonesia for the specific event/performance",
-                "Visa valid for event duration (typically 30-60 days)",
+                "Choose the visa: C7 (arts and culture performers), C7A (music performers), C7B (crew of a music performance), C7C (talent and arts performers), C10 (speakers and presenters at meetings, conventions and exhibitions), C11 (promotion of products and services)",
+                "The sponsor applies online at evisa.imigrasi.go.id, with an account of its own",
+                "C7 family documents: the event organizer's statement letter, passport valid for at least 6 months before its expiry, bank statements of the last 3 months in your name or your sponsor's, a recent colour photo, and the organizer's invitation letter, or for music the impresario's letters and the contract between performer and organizer",
+                "C10 documents: the sponsor's application letter and statement letter, passport valid for at least 6 months before its expiry, bank statements of the last 3 months with at least USD 2,000, in your name or your sponsor's, a recent colour photo, and the invitation with the agenda and the topic of the talk",
+                "Pay the official visa fee (PNBP)",
+                "C7 family: stay of up to 30 days from arrival, with no extension",
+                "C10: stay of up to 60 days from arrival, extendable up to 180 days",
             ],
             key_conditions=[
-                "C7: music concerts, theater, cultural performances",
-                "C7A/B/C: sub-categories for different performing arts types",
-                "C10: conferences, seminars, sports events",
-                "C11: trade fairs, exhibitions",
-                "All require Indonesian sponsor/organizer",
-                "Limited to specific event - not for general work",
-                "Extension possible if event schedule changes",
+                "A sponsor is required for the C7 family and for C10",
+                "C7 family and C10: you can receive pay for the activity; the pages of C7, C7A and C10 forbid an employment relationship in Indonesia",
+                "Who only attends an event as a participant can use C1 or D1",
+                "Sports have their own visas, only for non-commercial events: C8A (athletes) and C8B (officials)",
+                "For C11 ask us for the current requirements",
             ],
             estimated_timeline_months=None,
             estimated_cost_range_usd=None,
@@ -954,13 +950,18 @@ class KGEnhancedRetrieval:
             "dirikan perusahaan",
         ],
         "kitas_work": [
-            "kitas",
             "work permit",
             "izin kerja",
             "working visa",
+            "work visa",
+            "visa kerja",
+            "work kitas",
+            "working kitas",
+            "kitas kerja",
+            "kitas lavorativo",
+            "visto di lavoro",
+            "permesso di lavoro",
             "imta",
-            "rptka",
-            "stay permit",
         ],
         "nib_oss": ["nib", "oss", "nomor induk berusaha", "business number", "izin usaha"],
         "restaurant_foreigner": [
@@ -1001,14 +1002,13 @@ class KGEnhancedRetrieval:
         ],
         "investor_kitas_retirement": [
             "investor kitas",
-            "retirement",
-            "pensiun",
-            "retire in bali",
-            "second home",
-            "lansia",
+            "kitas investor",
+            "investor visa",
+            "visa investor",
+            "investment visa",
+            "visa investasi",
+            "visto investitore",
             "passive income",
-            "kitap",
-            "permanent stay",
         ],
         "hire_foreign_worker": [
             "hire foreigner",
@@ -1084,113 +1084,347 @@ class KGEnhancedRetrieval:
         ],
         "visa_tourism_c1_d1": [
             "tourist visa",
+            "tourism visa",
+            "holiday visa",
             "visa wisata",
             "visa turis",
-            "visa c1",
-            "visa d1",
-            "holiday visa",
-            "visit indonesia",
-            "visa kunjungan",
-            "tourism visa",
+            "visa kunjungan wisata",
+            "visto turistico",
+            "conference visa",
         ],
         "visa_business_c2_d2": [
             "business visa",
-            "visa bisnis",
-            "visa c2",
-            "visa d2",
             "business visit",
             "meeting visa",
-            "conference visa",
+            "visa bisnis",
             "visa kunjungan bisnis",
+            "visa kunjungan usaha",
+            "visto business",
+            "visto per affari",
+            "visto d'affari",
         ],
         "visa_pre_investment_d12": [
-            "d12",
             "pre-investment",
+            "pre-investment visa",
+            "pre investment visa",
             "pra investasi",
+            "pra-investasi",
+            "visa kunjungan pra investasi",
+            "visa kunjungan pra-investasi",
+            "pre-investimento",
             "business investigation",
             "explore business",
-            "investment visa",
-            "visa investasi",
         ],
         "visa_digital_nomad_e33g": [
             "digital nomad",
-            "remote worker",
-            "e33g",
-            "freelance visa",
-            "work remotely",
-            "pekerja jarak jauh",
             "nomad digital",
-            "remote work bali",
+            "nomade digitale",
+            "nomadi digitali",
+            "remote worker",
+            "remote work",
+            "work remotely",
+            "lavoro da remoto",
+            "pekerja jarak jauh",
+            "freelance visa",
         ],
         "visa_spouse_family_e31": [
             "spouse visa",
-            "visa pasangan",
-            "e31a",
-            "e31b",
-            "family visa",
+            "spouse kitas",
             "marriage visa",
             "mixed marriage",
-            "penyatuan keluarga",
+            "family visa",
+            "family reunion",
+            "dependent visa",
+            "visa pasangan",
             "visa keluarga",
             "visa nikah",
+            "penyatuan keluarga",
+            "kitas istri",
+            "kitas suami",
+            "ricongiungimento",
+            "visto coniuge",
+            "kitas per mia moglie",
+            "kitas per mio marito",
         ],
         "visa_retirement_e33e": [
             "retirement visa",
-            "visa pensiun",
-            "e33e",
-            "silver hair",
-            "retire indonesia",
-            "visa lansia",
+            "visa retirement",
+            "retirement kitas",
             "pension visa",
+            "retire in bali",
             "retire bali",
+            "retire indonesia",
+            "silver hair",
+            "visa pensiun",
+            "kitas pensiun",
+            "pensiun di bali",
+            "visa lansia",
+            "second home senior",
+            "pensionato",
+            "visto per pensionati",
+            "in pensione",
         ],
         "visa_second_home": [
             "second home",
             "rumah kedua",
+            "visto seconda casa",
             "visa 5 tahun",
-            "visa 10 tahun",
             "long term visa",
-            "long stay",
+            "long stay visa",
         ],
         "visa_golden": [
             "golden visa",
+            "golden visa 5 tahun",
+            "golden visa 10 tahun",
             "visa emas",
             "investor visa premium",
             "high value investor",
+            "visa 10 tahun",
         ],
         "visa_performing_event_c7_c10_c11": [
             "performing visa",
+            "performer visa",
             "concert visa",
             "event visa",
-            "visa c7",
-            "visa c10",
-            "visa c11",
             "exhibition visa",
-            "performer visa",
             "visa pertunjukan",
+            "speaker visa",
+            "speaker at",
+            "as a speaker",
+            "relatore",
+            "pembicara",
+            "musician",
+            "musicista",
+            "musisi",
+            "dj visa",
         ],
     }
+
+    # An official visa code names its route by itself; the text of that route names the code.
+    VISA_CODE_ROUTES = {
+        "E23": "kitas_work",
+        **dict.fromkeys(("C1", "D1"), "visa_tourism_c1_d1"),
+        **dict.fromkeys(("C2", "D2"), "visa_business_c2_d2"),
+        "D12": "visa_pre_investment_d12",
+        "E33G": "visa_digital_nomad_e33g",
+        **dict.fromkeys(
+            ("E31", "E31A", "E31B", "E31C", "E31D", "E31E", "E31F", "E31G", "E31H", "E31J"),
+            "visa_spouse_family_e31",
+        ),
+        "E33E": "visa_retirement_e33e",
+        "E33": "visa_second_home",
+        **dict.fromkeys(("E28B", "E28C", "E28D", "E28F"), "visa_golden"),
+        **dict.fromkeys(("E28A", "E33F"), "investor_kitas_retirement"),
+        **dict.fromkeys(
+            ("C7", "C7A", "C7B", "C7C", "C10", "C11"), "visa_performing_event_c7_c10_c11"
+        ),
+    }
+    VISA_ROUTES = frozenset(VISA_CODE_ROUTES.values())
+    KITAS_ROUTES = VISA_ROUTES - {
+        "visa_tourism_c1_d1",
+        "visa_business_c2_d2",
+        "visa_pre_investment_d12",
+        "visa_performing_event_c7_c10_c11",
+    }
+
+    # "E31J", "E31-J", "E33 G". Never "e 31": in Italian that is "and 31".
+    _CODE = re.compile(
+        r"(?<![A-Za-z0-9])([B-Eb-e]\d{1,2})(?:[-_]?([A-Za-z])|\s([A-HJa-hj])(?!['’]))?(?![A-Za-z0-9])"
+    )
+    # Only these codes are visas by themselves. C1 is also a level of English and D1 a block of flats:
+    # the others need a visa word beside them.
+    _CODE_ALONE = re.compile(r"E[23]\d|D12")
+    _VISA_WORD = r"(?:visas?|vist[oi]|voa|kunjungan|kitas|itas|(?:single|multiple) entry)"
+    _BETWEEN = r"\W+(?:(?:or|and|vs|e|o|dan|atau|[B-E]\d{1,2}[A-Z]?)\W+)*"
+    _IMMIGRATION = re.compile(
+        r"\b(?:visas?|vist[oi]|voa|kitas|kitap|itas|imigrasi|immigra\w*|overstay|(?:single|multiple) entry"
+        r"|(?:work|stay|residence) permits?|izin (?:tinggal|kerja)|permesso di (?:lavoro|soggiorno))\b",
+        re.IGNORECASE,
+    )
+    # "ho visto" is "I have seen", "visto che" is "since".
+    _SEEN = re.compile(
+        r"\b(?:ho|hai|ha|abbiamo|avete|hanno|aver(?:e|lo|la)?)\s+(?:gi[aà]\s+|mai\s+)?vist[oi]\b|\bvisto che\b",
+        re.IGNORECASE,
+    )
+    # A gate, a flat, a car, an error: the code after one of these words is not a visa.
+    _PLACE = re.compile(
+        r"\b(?:unit|apartment|appartamento|apartemen|flat|block|blok|blocco|lot|lotto|gate|exit|seat|flight|volo|room"
+        r"|kamar|parking|parcheggio|villa|ruko|toko|kavling|tanah|size|model|error(?: code)?|errore|bmw|kbli)"
+        r"\s+(?:is\s+|no\.?\s+)?$",
+        re.IGNORECASE,
+    )
+    _LANGUAGE = re.compile(
+        r"\b(?:english|ielts|toefl|cefr|inggris|inglese|italian[oa]?|level|livello|language|lingua)\b",
+        re.IGNORECASE,
+    )
+    # "open a bar with an E33G", "E33G holder": the visa one already has is not what the question is about.
+    _HAS = re.compile(
+        r"\b(?:with|on|con|dengan|pakai|punya|have|has|hold(?:s|ing)?|got|ho|pemegang|titolare di)\s+"
+        r"(?:(?:an?|the|my|un|una|il|la|visa|visto|kitas|izin|valid)\s+|(?:l|un)['’])*$",
+        re.IGNORECASE,
+    )
+    _HOLDER = re.compile(
+        r"\s+(?:visa\s+|kitas\s+)?(?:holders?|can|bisa|boleh|pu[oò]|wants?|mau)\b", re.IGNORECASE
+    )
+    # "important" is not "import". "importo" is an amount, unless the goods and their way in are named.
+    # A working holiday is E35, which has no route.
+    _FALSE_FRIENDS = re.compile(
+        r"\bimport(?:an\w+|i)\b|['’]importo\b|\bwork(?:ing)?(?: and)? holiday(?: visas?)?\b"
+        r"|\bimporto\b(?!.{0,80}\b(?:licenz[ae]|dogana|dall?|dalla|container|merc[ei]|in indonesia)\b)"
+    )
+
+    @classmethod
+    def names_a_visa(cls, query: str) -> bool:
+        """The question has a word of immigration or a code that is only a visa."""
+        return bool(cls._IMMIGRATION.search(cls._SEEN.sub(" ", query)) or cls._visa_codes(query))
+
+    @classmethod
+    def _has_it(cls, text: str, start: int, end: int) -> bool:
+        """The visa named at text[start:end] is one the person already holds."""
+        return bool(
+            cls._HAS.search(text[max(0, start - 40) : start])
+            or cls._HOLDER.match(text[end : end + 30])
+        )
+
+    @classmethod
+    def _visa_codes(cls, query: str) -> list[tuple[str, bool]]:
+        """(official visa code, the person already holds it), in the order of the question."""
+        seen = cls._SEEN.sub(" ", query)
+        capitals = query.isupper()
+        words_between = 0 if cls._LANGUAGE.search(query) else 1  # "visa with C1 English" is a level
+        shop_number = not cls._IMMIGRATION.search(seen) and bool(
+            cls._best_business(query.lower())[0]
+        )
+        codes = []
+        for found in cls._CODE.finditer(query):
+            before, after = (
+                query[max(0, found.start() - 40) : found.start()],
+                query[found.end() : found.end() + 40],
+            )
+            if cls._PLACE.search(before):
+                continue
+            base, joined, spaced = (part or "" for part in found.groups())
+            # "E33 e costi" is "E33 and costs", "E33 a Bali" is "E33 in Bali"; "KITAS E33 E" is E33E.
+            small_word = spaced in ("a", "e") or (spaced in ("A", "E") and capitals)
+            if small_word and re.match(r"\s+[A-Za-z]", after):
+                spaced = ""
+            base, joined, spaced = base.upper(), joined.upper(), spaced.upper()
+            code = base + joined
+            # "E33 G" is E33G and "E33 B" is E33B, which has no route; "C1 A" is C1 and a word.
+            if spaced and (base + spaced in cls.VISA_CODE_ROUTES or re.fullmatch(r"E\d\d", base)):
+                code = base + spaced
+            if cls._CODE_ALONE.fullmatch(base):
+                # "E23" in a question on a shop can be its number; E33G can not.
+                if code == base and shop_number:
+                    continue
+            else:
+                gap = rf"(?:\w+\W+){{0,{words_between}}}"
+                visa_before = rf"\b{cls._VISA_WORD}{cls._BETWEEN}{gap}$"
+                visa_after = rf"{cls._BETWEEN}{gap}{cls._VISA_WORD}\b"
+                if not (
+                    re.search(visa_before, cls._SEEN.sub(" ", before), re.IGNORECASE)
+                    or re.match(visa_after, after, re.IGNORECASE)
+                ):
+                    continue
+            if code != "E28":  # a family, not a visa: E28A and E28B have different routes
+                codes.append((code, cls._has_it(query, found.start(), found.end())))
+        return codes
+
+    @staticmethod
+    def _keyword_re(keyword: str) -> re.Pattern[str]:
+        return re.compile(rf"(?<![a-z0-9]){re.escape(keyword)}(?:e?s|nya)?(?![a-z0-9])")
+
+    @classmethod
+    def _best_visa(cls, text: str) -> tuple[str, int, bool]:
+        """(visa route, number of its keywords, the person already holds it). Whole words; the longest wins a tie."""
+        best, best_score, has_it = "", (0, 0), False
+        for route_id in cls.ROUTE_KEYWORDS:
+            if route_id in cls.VISA_ROUTES:
+                found = [
+                    m
+                    for kw in cls.ROUTE_KEYWORDS[route_id]
+                    if (m := cls._keyword_re(kw).search(text))
+                ]
+                score = (len(found), max((len(m.group()) for m in found), default=0))
+                if score > best_score:
+                    best, best_score = route_id, score
+                    has_it = any(cls._has_it(text, m.start(), m.end()) for m in found)
+        return best, best_score[0], has_it
+
+    @classmethod
+    def _best_business(cls, text: str) -> tuple[str, int]:
+        """(business route, number of its keywords). The first route wins a tie."""
+        best, best_count = "", 0
+        # RPTKA and DKPTKA are also TKA matters; the "digital" of a digital nomad is not a digital business.
+        text = text.replace("ptka", "ptka tka")
+        text = re.sub(
+            r"digital nomad|nomad[ei]? digital[ei]?", " ", cls._FALSE_FRIENDS.sub(" ", text)
+        )
+        for route_id, keywords in cls.ROUTE_KEYWORDS.items():
+            if route_id not in cls.VISA_ROUTES:
+                # "posso" holds "oss" and "barang" holds "bar": the shortest keywords match whole words only.
+                count = sum(
+                    bool(cls._keyword_re(kw).search(text)) if len(kw) <= 3 else kw in text
+                    for kw in keywords
+                )
+                if count > best_count:
+                    best, best_count = route_id, count
+        return best, best_count
 
     def match_golden_route(self, query: str) -> GoldenRoute | None:
         """
         Match user query to a predefined golden route.
 
-        Returns the best matching route or None.
+        An official visa code wins over the words. A code with no route of its own rules
+        out every visa route: no route is better than the facts of another visa. Only a
+        visa on arrival (B1) leaves a KITAS asked by name: it is where one starts from.
+
+        Between a visa and a business, the route with most keywords wins and the visa wins
+        a tie. The business keeps its question when no visa is spoken of ("a cafe for
+        digital nomads") and when the visa is only the one the person already holds
+        ("open a bar with an E33G"). The route that loses is not lost: see second_route.
         """
-        query_lower = query.lower()
-        best_match: tuple[str, int] | None = None
+        route_id, _ = self._match(query)
+        if not route_id:
+            return None
+        logger.info(f"Matched golden route: {route_id}")
+        return self.GOLDEN_ROUTES[route_id]
 
-        for route_id, keywords in self.ROUTE_KEYWORDS.items():
-            match_count = sum(1 for kw in keywords if kw in query_lower)
-            if match_count > 0 and (best_match is None or match_count > best_match[1]):
-                best_match = (route_id, match_count)
+    def second_route(self, query: str) -> GoldenRoute | None:
+        """
+        The other route of a question that names a visa and a business.
 
-        if best_match and best_match[0] in self.GOLDEN_ROUTES:
-            route = self.GOLDEN_ROUTES[best_match[0]]
-            logger.info(f"Matched golden route: {route.route_id} (score: {best_match[1]})")
-            return route
+        "Can I work from a bar with an E33G?" asks about the visa, "can I open a bar with
+        an E33G?" about the bar. The words do not tell them apart, so the context carries
+        both texts and match_golden_route only says which one comes first.
+        """
+        _, second = self._match(query)
+        return self.GOLDEN_ROUTES[second] if second else None
 
-        return None
+    def _match(self, query: str) -> tuple[str, str]:
+        """(the route of the question, the other one when it names both a visa and a business)."""
+        codes = self._visa_codes(query)
+        text = query.lower()
+        visa, visa_count, has_it = self._best_visa(self._FALSE_FRIENDS.sub(" ", text))
+        coded = next(
+            ((self.VISA_CODE_ROUTES[c], h) for c, h in codes if c in self.VISA_CODE_ROUTES), None
+        )
+        if coded:
+            visa, visa_count, has_it = coded[0], max(visa_count, 1), coded[1]
+            # E33 alone is a family too: "E33 retirement visa" is E33E.
+            if visa == "visa_second_home" and re.search(r"retire|pension|pensiun|lansia", text):
+                visa = "visa_retirement_e33e"
+            elif visa == "visa_second_home" and re.search(r"nomad|remote work", text):
+                visa = "visa_digital_nomad_e33g"
+        elif codes and not (visa in self.KITAS_ROUTES and all(code[0] == "B" for code, _ in codes)):
+            visa = ""
+
+        business, business_count = self._best_business(text)
+        if not (visa and business and self.names_a_visa(query)):
+            return business or visa, ""
+        if has_it or visa_count < business_count:
+            return business, visa
+        return visa, business
 
     def format_golden_route(self, route: GoldenRoute) -> str:
         """Format golden route for LLM context."""
@@ -1230,6 +1464,7 @@ class KGEnhancedRetrieval:
         relationships: list[dict],
         query_mentions: list[tuple[str, str]],
         golden_route: GoldenRoute | None = None,
+        second_route: GoldenRoute | None = None,
     ) -> str:
         """
         Build a human-readable summary of the KG context for the LLM.
@@ -1243,6 +1478,9 @@ class KGEnhancedRetrieval:
         # Include golden route if matched
         if golden_route:
             lines.append(self.format_golden_route(golden_route))
+        if second_route:
+            lines.append("The question also names this:")
+            lines.append(self.format_golden_route(second_route))
 
         # Group entities by type
         entity_by_type = {}
@@ -1337,6 +1575,7 @@ class KGEnhancedRetrieval:
             relationships,
             mentions,
             golden_route,
+            second_route=self.second_route(query),
         )
 
         # Calculate confidence based on match quality

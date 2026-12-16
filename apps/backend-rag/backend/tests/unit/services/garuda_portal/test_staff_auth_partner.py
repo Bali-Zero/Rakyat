@@ -50,5 +50,6 @@ def test_partner_role_is_refused_on_the_role_path_with_the_admin_allowlist_empti
     assert _staff_principal_from_role("partner@example.com", "partner") is None
     assert _staff_principal_from_role("staff@balizero.com", "Reception") == {
         "email": "staff@balizero.com",
+        "role": "Reception",
         "is_admin": False,
     }

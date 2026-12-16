@@ -25,6 +25,34 @@ describe("/services company, property & tax SSOT alignment", () => {
         alcohol!.livePriceKey!,
       ),
     ).toBe("12.000.000 IDR");
+
+    const slhs = SERVICES_DATA.company.packages.find(
+      (pkg) => pkg.name === "SLHS (Hygiene Certificate)",
+    );
+    expect(slhs?.livePriceCategory).toBe("company_services");
+    expect(slhs?.livePriceKey).toBe(
+      "SLHS (Sertifikat Laik Higiene Sanitasi)",
+    );
+    expect(
+      getExactSnapshotPrice(slhs!.livePriceCategory!, slhs!.livePriceKey!),
+    ).toBe("10.000.000 IDR");
+  });
+
+  it("excludes retired SKLD / standalone re-entry, auto-tax-resident, and 80y Hak Sewa myths", () => {
+    const visaIncluded = SERVICES_DATA.visa.included.join(" ");
+    expect(visaIncluded).not.toContain("SKLD");
+    expect(visaIncluded).not.toContain("Re-entry permit arrangement");
+
+    const taxText = JSON.stringify(SERVICES_DATA.tax);
+    expect(taxText).not.toContain("automatically tax residents");
+    expect(taxText).not.toContain("KITAS holders must file taxes");
+    expect(taxText).toContain("more than 183 days");
+    expect(taxText).toContain("Double Taxation Agreement");
+
+    const propText = JSON.stringify(SERVICES_DATA.property);
+    expect(propText).not.toContain("Hak Sewa up to 80 years");
+    expect(propText).not.toContain("can lease (up to 80 years total)");
+    expect(propText).toContain("25-30 years initial term");
   });
 
   it("states PP 18/2021 80-year HGB and PP 16/2021 PBG/SLF via SIMBG", () => {

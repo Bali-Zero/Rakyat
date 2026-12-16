@@ -34,10 +34,12 @@ were read:
   ``semantic_change`` verdict (``none`` / ``changed`` / ``unsure``).
 * ``disposition.json`` — the orchestrator's named acceptance of every
   ``changed`` verdict (a page offering more than the pack models is not page
-  drift, but someone has to say so, by id, with a reason).
+  drift, but someone has to say so, by id, with a reason). A verdict of
+  ``unsure`` is never accepted: it is RESOLVED, under ``resolved_unsure``, by id
+  and with the source that settles the doubt; the verdict itself stays on file.
 
 The fold refuses unless, for EVERY portal record: at least one receipt is a
-200 with the key phrase found; at least one judgement is not ``unsure``; every
+200 with the key phrase found; every ``unsure`` is resolved by id; every
 ``changed`` is dispositioned; and every ``checked_sentence`` is a substring of
 the saved visible text it claims to quote. ``verified_at`` is then the
 EARLIEST successful ``fetched_at`` across the whole ledger — the most
@@ -153,6 +155,7 @@ class Ledger:
     receipts: list[dict[str, Any]] = field(default_factory=list)
     judgements: list[dict[str, Any]] = field(default_factory=list)
     accepted_changed: dict[str, str] = field(default_factory=dict)
+    resolved_unsure: dict[str, str] = field(default_factory=dict)
     text_dir: Path | None = None
 
 
@@ -182,13 +185,14 @@ def load_ledger(ledger_dir: Path) -> Ledger:
     disposition_path = ledger_dir / "disposition.json"
     if disposition_path.exists():
         disposition = json.loads(disposition_path.read_text(encoding="utf-8"))
-        accepted = disposition.get("accepted_changed", {})
-        if not isinstance(accepted, dict) or any(
-            not isinstance(k, str) or not isinstance(v, str) or not v.strip()
-            for k, v in accepted.items()
-        ):
-            _fail("disposition.json accepted_changed must map source_record_id -> non-empty reason")
-        ledger.accepted_changed = dict(accepted)
+        for name in ("accepted_changed", "resolved_unsure"):
+            named = disposition.get(name, {})
+            if not isinstance(named, dict) or any(
+                not isinstance(k, str) or not isinstance(v, str) or not v.strip()
+                for k, v in named.items()
+            ):
+                _fail(f"disposition.json {name} must map source_record_id -> non-empty reason")
+            setattr(ledger, name, dict(named))
     if not ledger.receipts:
         _fail(f"no *-receipts.jsonl under {ledger_dir} — nothing was fetched")
     if not ledger.judgements:
@@ -298,7 +302,7 @@ def attestation_instant(
             verdict = judgement.get("semantic_change")
             if verdict not in JUDGEMENT_VERDICTS:
                 _fail(f"{record_id[:8]}: judgement verdict {verdict!r} is not one of {sorted(JUDGEMENT_VERDICTS)}")
-            if verdict == "unsure":
+            if verdict == "unsure" and record_id not in ledger.resolved_unsure:
                 _fail(f"{record_id[:8]} ({record['source_key']}): a reader is unsure — resolve before stamping")
             if verdict == "changed" and record_id not in ledger.accepted_changed:
                 _fail(

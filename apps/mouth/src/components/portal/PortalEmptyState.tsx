@@ -24,6 +24,11 @@ interface PortalEmptyStateProps {
     label: string;
     href: string;
   };
+  /**
+   * Adds "Ask the team" (opens Messages) beside the CTA as the secondary
+   * step, as on the dashboard's empty cards (#1674).
+   */
+  askTeam?: boolean;
   className?: string;
 }
 
@@ -32,6 +37,7 @@ export function PortalEmptyState({
   title,
   description,
   cta,
+  askTeam = false,
   className,
 }: PortalEmptyStateProps) {
   return (
@@ -61,21 +67,36 @@ export function PortalEmptyState({
           {description}
         </p>
       )}
-      {cta && (
-        <Link
-          href={cta.href}
-          prefetch={false}
-          className="inline-flex items-center gap-1.5 mt-4 px-4 py-2 rounded-full text-sm font-medium transition-opacity hover:opacity-80"
-          style={{
-            /* WS3: small copper text reads the AA daylight step (slice-1
+      {(cta || askTeam) && (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+          {cta && (
+            <Link
+              href={cta.href}
+              prefetch={false}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-medium transition-opacity hover:opacity-80"
+              style={{
+                /* WS3: small copper text reads the AA daylight step (slice-1
                re-arm; --tx-secondary fallback until that merges); tint
                follows the theme copper instead of a hardcoded gold rgba. */
-            background: "color-mix(in srgb, var(--bz-copper) 12%, transparent)",
-            color: "var(--bz-copper-text, var(--tx-secondary))",
-          }}
-        >
-          {cta.label}
-        </Link>
+                background:
+                  "color-mix(in srgb, var(--bz-copper) 12%, transparent)",
+                color: "var(--bz-copper-text, var(--tx-secondary))",
+              }}
+            >
+              {cta.label}
+            </Link>
+          )}
+          {askTeam && (
+            <Link
+              href="/portal/messages"
+              prefetch={false}
+              className="text-sm font-medium transition-opacity hover:opacity-80"
+              style={{ color: "var(--bz-copper-text, var(--tx-secondary))" }}
+            >
+              Ask the team
+            </Link>
+          )}
+        </div>
       )}
     </section>
   );

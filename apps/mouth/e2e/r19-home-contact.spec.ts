@@ -41,6 +41,34 @@ type Handoff = {
   capture: Record<string, unknown>;
 };
 
+// The site-chrome handoffs (DAI-270): the masthead CTA (NavWhatsAppCTA) and
+// the footer link (FooterWhatsAppLink). Both used to be bare wa.me links
+// firing the deprecated home_whatsapp_cta event; they now capture a lead.
+const NAV: Handoff = {
+  name: "header/nav_whatsapp",
+  source: "nav_whatsapp",
+  locate: (page) =>
+    page.locator('.site-header a[data-lead-source="nav_whatsapp"]'),
+  capture: {
+    source: "nav_whatsapp",
+    context: { trigger: "nav", page: "home" },
+    whatsapp_context: [{ label: "Source", value: "Website menu" }],
+    utm: { page: "/" },
+  },
+};
+const FOOTER: Handoff = {
+  name: "footer/footer_whatsapp",
+  source: "footer_whatsapp",
+  locate: (page) =>
+    page.locator('footer a[data-lead-source="footer_whatsapp"]'),
+  capture: {
+    source: "footer_whatsapp",
+    context: { trigger: "footer", page: "home" },
+    whatsapp_context: [{ label: "Source", value: "Website footer" }],
+    utm: { page: "/" },
+  },
+};
+
 // The live hero handoff (HeroCTA): same source, context and Source row.
 const HERO: Handoff = {
   name: "hero/homepage_hero",
@@ -76,6 +104,8 @@ const HANDOFFS: Handoff[] = [
       utm: { page: "/" },
     },
   })),
+  NAV,
+  FOOTER,
 ];
 
 type Gtag = unknown[];
@@ -169,7 +199,8 @@ test.describe("R19 home contact actions", () => {
       })),
     );
     const whatsapp = links.filter((l) => l.href.includes("wa.me"));
-    // Header CTA, hero handoff, eight cta_handoff and the footer's tracked link.
+    // Header CTA, hero handoff, eight cta_handoff and the footer link: all
+    // tracked handoffs.
     expect(whatsapp).toHaveLength(11);
     for (const { href } of whatsapp) {
       const url = new URL(href);
@@ -177,8 +208,10 @@ test.describe("R19 home contact actions", () => {
     }
     const tracked = whatsapp.filter((l) => l.lead);
     expect(tracked.map((l) => l.lead)).toEqual([
+      "nav_whatsapp",
       "homepage_hero",
       ...ACTIONS.map(() => "cta_handoff"),
+      "footer_whatsapp",
     ]);
     // The header CTA, the hero fallback and the footer link are the live
     // home's own link.
@@ -286,53 +319,6 @@ test.describe("R19 home contact actions", () => {
     });
   }
 
-  // The two plain-link WhatsApp actions of the live home: the header CTA
-  // (NavWhatsAppCTA, trigger "nav") and the footer link (Footer, trigger
-  // "footer"). Both open the company chat in a new tab and fire the same event.
-  for (const [name, selector, trigger] of [
-    ["header", ".site-header a[href*='wa.me']", "nav"],
-    ["footer", "footer a[href*='wa.me']", "footer"],
-  ] as const) {
-    test(`the ${name} WhatsApp action opens the company chat in a new tab and fires the ${trigger} event`, async ({
-      page,
-      context,
-    }) => {
-      const gtag = await armGtag(page);
-      const beacons = await armBeacon(page, false);
-      await page.goto("/");
-      const link = page.locator(selector);
-      await expect(link).toHaveCount(1);
-      await link.scrollIntoViewIfNeeded();
-      expect(await link.getAttribute("href")).toBe(HOME_LINK);
-      expect(await link.getAttribute("target")).toBe("_blank");
-      expect(await link.getAttribute("rel")).toBe("noopener noreferrer");
-      const opened = context.waitForEvent("page");
-      await link.click();
-      const tab = await opened;
-      await tab.waitForLoadState("domcontentloaded");
-      expect(tab.url()).toBe(HOME_LINK);
-      await expect.poll(() => events(gtag, "home_whatsapp_cta").length).toBe(1);
-      const [event] = events(gtag, "home_whatsapp_cta");
-      expect(event).toMatchObject({
-        event: "home_whatsapp_cta",
-        session_id: expect.any(String),
-      });
-      expect(JSON.parse(event.payload as string)).toEqual({ trigger });
-      await expect.poll(() => beacons.length).toBe(1);
-      expect(beacons).toEqual([
-        {
-          session_id: expect.any(String),
-          event: "home_whatsapp_cta",
-          payload: { trigger },
-          hostname: expect.any(String),
-        },
-      ]);
-      // A bare wa.me link: no lead capture, so no capture events.
-      expect(events(gtag, "lead_whatsapp_cta")).toEqual([]);
-      expect(events(gtag, "lead_created")).toEqual([]);
-    });
-  }
-
   test("@offline the footer keeps active contact destinations and offers no Telegram", async ({
     page,
   }) => {
@@ -359,10 +345,15 @@ test.describe("R19 home contact actions", () => {
       `tel:+${WA_NUMBER}`,
       LOCATION,
     ]);
-    for (const c of r19.filter((c) => /^https:/.test(c.href!))) {
+    // The WhatsApp link is a same-tab lead handoff (footer_whatsapp, like
+    // every other handoff on the page); the other https contact opens a tab.
+    for (const c of r19.filter(
+      (c) => /^https:/.test(c.href!) && !c.href!.startsWith(WA),
+    )) {
       expect(c.target).toBe("_blank");
       expect(c.rel).toBe("noopener noreferrer");
     }
+    await expect(FOOTER.locate(page)).toHaveAttribute("href", HOME_LINK);
   });
 
   HANDOFFS.forEach((handoff, index) => {

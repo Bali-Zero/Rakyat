@@ -80,6 +80,7 @@ import httpx
 
 from backend.services.common.background import spawn
 from backend.services.garuda_portal import idempotency
+from backend.services.garuda_portal.customer_email import access_email
 from backend.services.garuda_portal.magic_link import (
     MAGIC_LINK_TTL_MINUTES,
     ExchangeOutcome,
@@ -104,6 +105,8 @@ _ACCOUNT_SESSION_TTL_DAYS = 30
 #: threshold in this repo.
 _MAX_ISSUES_PER_EMAIL_PER_WINDOW = 5
 _ISSUE_RATE_WINDOW_MINUTES = 15
+# Fixed seed for the per-email advisory lock key (hashtextextended).
+_ISSUE_LOCK_SEED = 0x6D6C6973  # "mlis"
 
 _ISSUE_OPERATION = "requestMagicLink"
 _EXCHANGE_OPERATION = "exchangeMagicLink"
@@ -149,14 +152,7 @@ async def _default_send_magic_link_email(*, email: str, result_id: str, raw_toke
         "https://nuzantara-rag.fly.dev/api/notifications/send-email",
     )
     api_key = os.getenv("NUZANTARA_API_KEY", "")
-    html_body = (
-        "Hello,<br><br>"
-        "Use the secure link below to continue your GARUDA VOA application. "
-        f"This link works once and expires in {MAGIC_LINK_TTL_MINUTES} minutes.<br><br>"
-        f'<a href="{link_url}">Continue my application</a><br><br>'
-        "If you didn't request this, you can safely ignore this email.<br><br>"
-        "— Bali Zero"
-    )
+    html_body = access_email(link_url, MAGIC_LINK_TTL_MINUTES)
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
@@ -164,7 +160,7 @@ async def _default_send_magic_link_email(*, email: str, result_id: str, raw_toke
                 headers={"X-API-Key": api_key},
                 json={
                     "to": email,
-                    "subject": "Your Bali Zero VOA result link",
+                    "subject": "Continue your Visa on Arrival application | Bali Zero",
                     "body": html_body,
                     # DECLARED, not incidental. Without this the send
                     # choke-point classifies the mail as ordinary client
@@ -178,9 +174,14 @@ async def _default_send_magic_link_email(*, email: str, result_id: str, raw_toke
                 },
             )
             resp.raise_for_status()
-        logger.info("garuda_magic_link: email dispatched via Brevo")
-    except Exception:
-        logger.warning("garuda_magic_link: email send failed", exc_info=True)
+            delivery = resp.json()
+            if not isinstance(delivery, dict) or delivery.get("success") is not True:
+                logger.warning("garuda_magic_link: email send failed or unconfirmed")
+                return
+        logger.info("garuda_magic_link: email accepted by notifications")
+    except Exception as exc:
+        # Provider exception text can include an address or the private link.
+        logger.warning("garuda_magic_link: email send failed (%s)", type(exc).__name__)
 
 
 class PostgresMagicLinkStore:
@@ -290,6 +291,18 @@ class PostgresMagicLinkStore:
             # plan; a functional index is a fair follow-up if this table's
             # per-email row count ever makes it a real cost, not a
             # speculative one to add here.
+            # Serialise same-mailbox issues (be-garuda-finance-19): a plain
+            # count-then-INSERT lets N concurrent requests all read the same
+            # count and all mint. The transaction-scoped advisory lock (released
+            # at commit/rollback, same connection as the count and the INSERT)
+            # makes the second issuer wait until the first one's row is visible.
+            # Key = 64-bit hash of lower(email), the same normalisation as the
+            # count; the fixed seed namespaces it away from other advisory users.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(lower($1), $2))",
+                email,
+                _ISSUE_LOCK_SEED,
+            )
             recent_count = await conn.fetchval(
                 """
                 SELECT count(*) FROM garuda_magic_link_tokens

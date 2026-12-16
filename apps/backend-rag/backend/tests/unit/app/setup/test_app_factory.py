@@ -83,6 +83,19 @@ class TestSafeStop:
         assert args[1] == "SlowService"
 
     @pytest.mark.asyncio
+    async def test_a_given_timeout_replaces_the_default(self):
+        from backend.app.setup.app_factory import _safe_stop
+
+        async def slow_coro():
+            await asyncio.sleep(100)
+
+        with patch("backend.app.setup.app_factory.logger") as mock_logger:
+            await _safe_stop("SlowService", slow_coro(), timeout=0.01)
+
+        args, _ = mock_logger.warning.call_args
+        assert args[1:] == ("SlowService", 0.01)
+
+    @pytest.mark.asyncio
     async def test_exception_stop(self):
         from backend.app.setup.app_factory import _safe_stop
 

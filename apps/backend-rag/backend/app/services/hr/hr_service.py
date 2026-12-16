@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from datetime import date, datetime, time, timedelta, timezone
 from enum import Enum
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import asyncpg
@@ -64,6 +65,10 @@ MANUAL_BONUS_CODE = "manual"
 
 class BonusPeriodLockedError(Exception):
     """The bonus month is closed: its payroll is approved or paid, or its bonus run is closed."""
+
+
+class BonusClientRequestReuseError(Exception):
+    """A client_request_id already names a DIFFERENT manual bonus (the router maps this to 409)."""
 
 
 class PayrollBonusesChangedError(Exception):
@@ -504,17 +509,20 @@ class HRService:
 
     # ─── EMPLOYEES ───────────────────────────────────────────────────
 
-    async def list_employees(self) -> list[dict[str, Any]]:
-        """List all HR employees with team member info."""
+    async def list_employees(self, include_inactive: bool = False) -> list[dict[str, Any]]:
+        """List HR employees with team member info (active only unless asked)."""
         async with self.db_pool.acquire() as conn:
-            rows = await conn.fetch(f"""
+            rows = await conn.fetch(
+                f"""
                 SELECT e.*, {payroll_set_sql()} AS on_payroll,
                        tm.full_name, tm.email, tm.role, tm.department
                 FROM hr_employees e
                 JOIN team_members tm ON tm.id = e.team_member_id
-                WHERE e.is_active = TRUE
+                WHERE ($1::bool OR e.is_active = TRUE)
                 ORDER BY tm.full_name
-            """)
+            """,
+                include_inactive,
+            )
             out = []
             for r in rows:
                 row = self._legacy_row(r)
@@ -952,6 +960,7 @@ class HRService:
             out = []
             for r in rows:
                 row = dict(r)
+                row.pop("client_request_id", None)  # idempotency key: never served
                 row["employee_department"] = department_of(
                     row.get("employee_email"), row.get("employee_department")
                 )
@@ -1035,7 +1044,9 @@ class HRService:
                     approved_by,
                 )
             logger.info("Bonus %s approved", bonus_id)
-            return dict(row)
+            out = dict(row)
+            out.pop("client_request_id", None)  # idempotency key: never served
+            return out
 
     # ─── MANUAL BONUSES ──────────────────────────────────────────────
 
@@ -1070,17 +1081,36 @@ class HRService:
         practice_type_code: str | None,
         awarded_on: date,
         created_by: str,
+        client_request_id: UUID | None = None,
     ) -> dict[str, Any] | None:
         """Insert a pending manual bonus. None when the employee is unknown or inactive.
 
         Raises ValueError for an unknown service code, OffPayrollError when the employee's
         card says they are not on payroll, and BonusPeriodLockedError when the payroll month
         of `awarded_on` is already approved or paid.
+
+        `client_request_id` (migration 480) is the idempotency key of one submit attempt:
+        the kita dialog keeps it across retries of the SAME payload. A retry that finds the
+        row the first attempt committed returns that row instead of inserting a twin, with
+        no second period/payroll check; the key reused for a DIFFERENT bonus raises
+        BonusClientRequestReuseError. Old clients send no key and behave exactly as before.
+        The key is never part of the returned bonus.
         """
         awarded_at = datetime.combine(awarded_on, time(12, 0), tzinfo=ZoneInfo(BUSINESS_TZ))
         async with self.db_pool.acquire() as conn:
             async with conn.transaction():
                 await _lock_bonus_allocations(conn, exclusive=False)
+                if client_request_id is not None:
+                    seen = await self._bonus_for_client_request(conn, client_request_id)
+                    if seen is not None:
+                        logger.info("Manual bonus %s replayed for the same request", seen["id"])
+                        return self._reuse_client_request_bonus(
+                            seen,
+                            employee_id=employee_id,
+                            amount_idr=amount_idr,
+                            reason=reason,
+                            awarded_on=awarded_on,
+                        )
                 emp = await conn.fetchrow(
                     f"SELECT e.id, {payroll_set_sql()} AS on_payroll "
                     "FROM hr_employees e JOIN team_members tm ON tm.id = e.team_member_id "
@@ -1102,23 +1132,101 @@ class HRService:
                         raise ValueError(msg)
                 await _lock_bonus_month(conn, awarded_on.month, awarded_on.year, exclusive=False)
                 await _refuse_if_bonus_month_closed(conn, awarded_on.month, awarded_on.year)
-                row = await conn.fetchrow(
-                    """
-                    INSERT INTO hr_bonus_ledger (
-                        employee_id, practice_type_code, amount_idr, status,
-                        awarded_at, source, reason, created_by
-                    ) VALUES ($1, $2, $3, 'pending', $4, 'manual', $5, $6)
-                    RETURNING *
-                    """,
-                    employee_id,
-                    practice_type_code or MANUAL_BONUS_CODE,
-                    amount_idr,
-                    awarded_at,
-                    reason.strip(),
-                    created_by,
-                )
+                if client_request_id is None:
+                    row = await conn.fetchrow(
+                        """
+                        INSERT INTO hr_bonus_ledger (
+                            employee_id, practice_type_code, amount_idr, status,
+                            awarded_at, source, reason, created_by
+                        ) VALUES ($1, $2, $3, 'pending', $4, 'manual', $5, $6)
+                        RETURNING *
+                        """,
+                        employee_id,
+                        practice_type_code or MANUAL_BONUS_CODE,
+                        amount_idr,
+                        awarded_at,
+                        reason.strip(),
+                        created_by,
+                    )
+                else:
+                    row = await conn.fetchrow(
+                        """
+                        INSERT INTO hr_bonus_ledger (
+                            employee_id, practice_type_code, amount_idr, status,
+                            awarded_at, source, reason, created_by, client_request_id
+                        ) VALUES ($1, $2, $3, 'pending', $4, 'manual', $5, $6, $7)
+                        ON CONFLICT (client_request_id) WHERE client_request_id IS NOT NULL
+                        DO NOTHING
+                        RETURNING *
+                        """,
+                        employee_id,
+                        practice_type_code or MANUAL_BONUS_CODE,
+                        amount_idr,
+                        awarded_at,
+                        reason.strip(),
+                        created_by,
+                        client_request_id,
+                    )
+                    if row is None:
+                        # Two identical requests raced; the other one inserted. Its row
+                        # decides, with the same rule as the read at the top.
+                        winner = await self._bonus_for_client_request(conn, client_request_id)
+                        return self._reuse_client_request_bonus(
+                            winner,
+                            employee_id=employee_id,
+                            amount_idr=amount_idr,
+                            reason=reason,
+                            awarded_on=awarded_on,
+                        )
         logger.info("Manual bonus %s created for employee %s", row["id"], employee_id)
-        return dict(row)
+        out = dict(row)
+        out.pop("client_request_id", None)  # the key is a write detail, never served
+        return out
+
+    @staticmethod
+    async def _bonus_for_client_request(
+        conn: Any, client_request_id: UUID
+    ) -> dict[str, Any] | None:
+        """The manual bonus a client_request_id already names, or None. The WITA calendar
+        day of awarded_at comes along so the caller can compare it with the request date."""
+        row = await conn.fetchrow(
+            """SELECT *, (awarded_at AT TIME ZONE 'Asia/Makassar')::date AS awarded_on
+               FROM hr_bonus_ledger WHERE client_request_id = $1""",
+            client_request_id,
+        )
+        return dict(row) if row else None
+
+    @staticmethod
+    def _reuse_client_request_bonus(
+        seen: dict[str, Any] | None,
+        *,
+        employee_id: int,
+        amount_idr: int,
+        reason: str,
+        awarded_on: date,
+    ) -> dict[str, Any]:
+        """Decide what a repeated client_request_id means.
+
+        Same employee, amount, reason and awarded day: the first submit committed and its
+        answer was lost, so return THAT bonus (same shape a fresh create returns). Any
+        difference is a key reused for a different bonus, a client bug:
+        BonusClientRequestReuseError. `seen` None cannot happen (the unique index and the
+        race read guarantee a row), but it is the same refusal rather than a crash.
+        """
+        same = (
+            seen is not None
+            and seen["employee_id"] == employee_id
+            and seen["amount_idr"] == amount_idr
+            and (seen["reason"] or "") == reason.strip()
+            and seen["awarded_on"] == awarded_on
+        )
+        if not same:
+            msg = "This request was already used for a different bonus"
+            raise BonusClientRequestReuseError(msg)
+        out = dict(seen)
+        out.pop("client_request_id", None)  # the key is a write detail, never served
+        out.pop("awarded_on", None)  # comparison helper, not a column of the ledger
+        return out
 
     async def reject_bonus(
         self, bonus_id: int, rejected_by: str, note: str | None = None
@@ -1156,6 +1264,7 @@ class HRService:
             logger.info("Bonus %s rejected", bonus_id)
             out = dict(row)
             out.pop("_existed", None)
+            out.pop("client_request_id", None)  # idempotency key: never served
             return out
 
     async def delete_manual_bonus(self, bonus_id: int) -> str:
@@ -2146,11 +2255,27 @@ class HRService:
 
     # ─── MY OVERVIEW (GET /api/hr/me/overview) ───────────────────────
 
+    # Every row of the current WITA year ($2), plus every row (all statuses, so the month block's
+    # totals stay right) of any WITA month of the PREVIOUS year that still holds a pending or approved
+    # row: on 1 January last December's bonuses are still owed (paid by the December run in early
+    # January) and must not vanish. bonus_totals still counts the current month / year only.
     _MY_BONUSES_SQL = """
         SELECT id, practice_type_code, awarded_at, status, amount_idr
         FROM hr_bonus_ledger
         WHERE employee_id = $1
-          AND EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $2
+          AND (
+            EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $2
+            OR (
+              EXTRACT(YEAR FROM (awarded_at AT TIME ZONE 'Asia/Makassar')) = $2 - 1
+              AND date_trunc('month', awarded_at AT TIME ZONE 'Asia/Makassar') IN (
+                SELECT date_trunc('month', o.awarded_at AT TIME ZONE 'Asia/Makassar')
+                FROM hr_bonus_ledger o
+                WHERE o.employee_id = $1
+                  AND o.status IN ('pending', 'approved')
+                  AND EXTRACT(YEAR FROM (o.awarded_at AT TIME ZONE 'Asia/Makassar')) = $2 - 1
+              )
+            )
+          )
         ORDER BY awarded_at DESC
     """
 

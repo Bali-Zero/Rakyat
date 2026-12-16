@@ -161,3 +161,27 @@ describe("HomeJournal Insight row over the real reader", () => {
     ).toEqual(["/business/pin-live"]);
   });
 });
+
+describe("HomeJournal homepage WebPage dateModified", () => {
+  const block = () =>
+    document.querySelector<HTMLScriptElement>("script#home-webpage-jsonld");
+
+  it("is the newest date among the stories the homepage shows", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    for (let i = 0; i < 7; i++) article("feed-" + i, 20 - i);
+    article("pin-live", 3);
+    render(await HomeJournal());
+    const schema = JSON.parse(block()?.textContent ?? "null");
+    expect(schema).toMatchObject({
+      "@type": "WebPage",
+      isPartOf: { "@id": expect.stringMatching(/\/#website$/) },
+    });
+    expect(schema.dateModified).toBe(new Date("2026-10-20").toISOString());
+  });
+
+  it("is absent when the homepage shows no stories, never a made-up date", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    render(await HomeJournal());
+    expect(block()).toBeNull();
+  });
+});

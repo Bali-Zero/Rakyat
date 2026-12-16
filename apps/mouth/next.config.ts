@@ -35,7 +35,7 @@ export const PUBLIC_CSP_REPORT_ONLY = [
   "script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
-  "media-src 'self' https://storage.googleapis.com",
+  "media-src 'self' https://storage.googleapis.com https://media.balizero.com",
   "font-src 'self' data:",
   "connect-src 'self' https://nuzantara-rag.fly.dev wss://nuzantara-rag.fly.dev https://*.fly.dev https://*.sentry.io https://*.ingest.sentry.io https://www.google-analytics.com https://*.google-analytics.com https://analytics.google.com https://www.googletagmanager.com https://stats.g.doubleclick.net",
   "worker-src 'self' blob:",
@@ -169,6 +169,10 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "storage.googleapis.com",
       },
+      {
+        protocol: "https",
+        hostname: "media.balizero.com",
+      },
     ],
   },
   async headers() {
@@ -297,7 +301,7 @@ const nextConfig: NextConfig = {
           {
             key: "Content-Security-Policy",
             value:
-              "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' https://storage.googleapis.com; connect-src 'self' https://nuzantara-rag.fly.dev wss://nuzantara-rag.fly.dev https://*.sentry.io https://www.google-analytics.com; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
+              "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com https://www.google-analytics.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; media-src 'self' https://storage.googleapis.com https://media.balizero.com https://*.r2.cloudflarestorage.com; connect-src 'self' https://nuzantara-rag.fly.dev wss://nuzantara-rag.fly.dev https://*.sentry.io https://www.google-analytics.com; worker-src 'self' blob:; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
           },
         ],
       },
@@ -332,6 +336,15 @@ const nextConfig: NextConfig = {
         source: "/api/prime/zones-geojson",
         destination: primeZones.path,
         permanent: false,
+      },
+      // Late-arrival reminder emails link to /hr/late-reply/<id>?token=…
+      // (attendance_monitor.HR_REPLY_BASE_URL), but the form is served by the
+      // backend under /api/hr. Emails already in inboxes keep that link, so the
+      // address is redirected here; the query string (token) is carried over.
+      {
+        source: "/hr/late-reply/:id",
+        destination: "/api/hr/late-reply/:id",
+        permanent: true,
       },
       // Recruitment assessment retired after hire (2026-10-21).
       {
@@ -507,6 +520,55 @@ const nextConfig: NextConfig = {
           "/business/starting-a-business-in-indonesia-complete-guide",
         permanent: true,
       }, // 4 refs
+      {
+        source: "/business/kbli-2025-migration-guide",
+        destination: "/business/kbli-2025-oss-licence-update",
+        statusCode: 301,
+      },
+      {
+        source: "/immigration/indonesian-visa-types-2025",
+        destination:
+          "/visas/indonesia-visa-requirements-2026-complete-guide-for-foreigners",
+        statusCode: 301,
+      },
+      {
+        source: "/lifestyle/cost-of-living-bali",
+        destination: "/living/cost-of-living-bali",
+        statusCode: 301,
+      },
+      // Placeholder article removed (FIX-1212): its public URL in every language
+      // and the legacy folder URL go to the complete digital nomad guide. The
+      // guide has no French version, so /fr goes to the English page.
+      {
+        source: "/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/tax-legal/living-in-bali-as-a-digital-nomad",
+        destination: "/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/id/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/id/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/it/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/it/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/ru/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/ru/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
+      {
+        source: "/fr/taxes/living-in-bali-as-a-digital-nomad",
+        destination: "/living/bali-digital-nomad-complete-guide",
+        statusCode: 301,
+      },
       {
         source: "/tax-legal/freelancer-taxes-indonesia",
         destination: "/taxes/freelancer-tax-guide",
@@ -796,6 +858,54 @@ const nextConfig: NextConfig = {
       {
         source: "/visas/e311a-retirement-visa-kitas-guide",
         destination: "/visas/retirement-visa-indonesia",
+        permanent: true,
+      },
+      // Truncated stub retirement (2026-12-09): four imported articles stopped
+      // mid-sentence (182-245 words). Each points to the complete guide on the
+      // same topic and is kept out of listings and the sitemap (noIndex). The
+      // /immigration and /tax-legal forms must precede their catch-alls below.
+      {
+        source:
+          "/taxes/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know",
+        destination:
+          "/taxes/indonesia-activates-global-15-minimum-tax-can-djp-deliver",
+        permanent: true,
+      },
+      {
+        source:
+          "/tax-legal/global-minimum-tax-arrives-in-indonesia-what-investors-need-to-know",
+        destination:
+          "/taxes/indonesia-activates-global-15-minimum-tax-can-djp-deliver",
+        permanent: true,
+      },
+      {
+        source: "/visas/bridging-visa-indonesia",
+        destination: "/visas/kitas-upgrade-downgrade-conversion",
+        permanent: true,
+      },
+      {
+        source: "/immigration/bridging-visa-indonesia",
+        destination: "/visas/kitas-upgrade-downgrade-conversion",
+        permanent: true,
+      },
+      {
+        source:
+          "/visas/bali-residency-in-2025-2026-which-visa-actually-works-for-you",
+        destination:
+          "/visas/kitas-decoded-which-indonesian-residence-permit-actually-fits-your-life",
+        permanent: true,
+      },
+      {
+        source:
+          "/immigration/bali-residency-in-2025-2026-which-visa-actually-works-for-you",
+        destination:
+          "/visas/kitas-decoded-which-indonesian-residence-permit-actually-fits-your-life",
+        permanent: true,
+      },
+      {
+        source:
+          "/business/how-to-open-a-pma-company-in-sumba-indoned-consultancy",
+        destination: "/business/pt-pma-2026-foreign-company-setup-rules",
         permanent: true,
       },
       {

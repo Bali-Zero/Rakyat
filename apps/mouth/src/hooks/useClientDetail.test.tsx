@@ -44,6 +44,7 @@ const leadsToAnswer = () => ({
       state: "missing",
       from: [{ practice_id: 1, type_name: "Zz type", link_id: 2 }],
       has: [],
+      covered_periods: [],
     },
   ],
 });
@@ -201,7 +202,7 @@ describe("buildBusinessStorySearchTerms", () => {
       {
         link_id: 1,
         company_id: 10,
-        company_name: "Bimala Investments Bali PT",
+        company_name: "zz-test-company",
         company_type: "PT PMA",
         role: "Shareholder",
         is_primary: true,
@@ -210,7 +211,7 @@ describe("buildBusinessStorySearchTerms", () => {
       {
         link_id: 2,
         company_id: 10,
-        company_name: "  Bimala Investments Bali PT  ",
+        company_name: "  zz-test-company  ",
         company_type: "PT PMA",
         role: "Director",
         is_primary: false,
@@ -220,7 +221,7 @@ describe("buildBusinessStorySearchTerms", () => {
 
     expect(buildBusinessStorySearchTerms("Wefize Cej Cejuliv", links)).toEqual([
       "Wefize Cej Cejuliv",
-      "Bimala Investments Bali PT",
+      "zz-test-company",
     ]);
   });
 

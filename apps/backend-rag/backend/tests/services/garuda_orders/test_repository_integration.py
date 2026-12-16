@@ -19,10 +19,12 @@ reachable database in CI is a finding, not a reason to pass.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -37,6 +39,7 @@ from backend.services.garuda_orders.idempotency import canonical_payload_sha256,
 from backend.services.garuda_orders.models import Applicant
 from backend.services.garuda_orders.ports import ReviewedCheckSnapshot
 from backend.services.garuda_orders.repository import GarudaOrderRepository
+from backend.services.payments.midtrans import MidtransFeeConfig, MidtransPaymentProvider
 from backend.services.payments.port import (
     ChargeConfirmation,
     NormalizedFailureEvent,
@@ -60,6 +63,7 @@ class _FakeLookup:
 
     async def get_reviewed_check(self, result_id: str) -> ReviewedCheckSnapshot | None:
         return ReviewedCheckSnapshot(
+            price_idr=790_000,
             result_id=result_id, case_type=self._case_type, review_confirmed=True
         )
 
@@ -1109,6 +1113,160 @@ async def test_reconciliation_still_expires_an_order_the_provider_confirms_unpai
     assert journal_count == 0
 
 
+async def _snap_404_order(pool, repository, *, n: int, expired_ago: timedelta) -> str:
+    key_digest = scoped_key_sha256(
+        actor=f"actor-s404-{n}", operation="createOrderFromCheck", raw_key=f"idem-key-s404-{n:04d}"
+    )
+    result_id = f"result-s404-{n:010d}"
+    payload_digest = canonical_payload_sha256({"result_id": result_id, "applicant": {"e": n}})
+    body, _ = await repository.create_order_and_checkout(
+        result_id=result_id,
+        applicant=_applicant(),
+        review_confirmed=True,
+        idempotency_key_sha256=key_digest,
+        canonical_payload_sha256=payload_digest,
+    )
+    order_id = body["order_id"]
+    await pool.execute(
+        "UPDATE garuda_orders SET checkout_expires_at = now() - $2::interval WHERE order_id = $1",
+        order_id,
+        expired_ago,
+    )
+    repository._provider.charge_confirmation_override = ChargeConfirmation(
+        confirmed_unpaid=False,
+        provider_charge_id=None,
+        provider_status="not_found",
+        unpaid_once_checkout_expired=True,
+    )
+    return order_id
+
+
+@pytest.mark.asyncio
+async def test_snap_404_past_window_and_grace_expires_the_order_without_a_late_case(
+    pool, repository
+):
+    order_id = await _snap_404_order(pool, repository, n=1, expired_ago=timedelta(hours=1))
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    summary = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert summary.expired == 1
+    assert summary.late_cases_opened == 0
+
+    state, late_open = await pool.fetchrow(
+        "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1", order_id
+    )
+    assert state == "expired"
+    assert late_open is False
+
+
+@pytest.mark.asyncio
+async def test_snap_404_inside_the_grace_margin_waits_for_the_next_sweep(pool, repository):
+    order_id = await _snap_404_order(pool, repository, n=2, expired_ago=timedelta(minutes=1))
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    summary = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert summary.expired == 0
+    assert summary.late_cases_opened == 0
+
+    state, late_open = await pool.fetchrow(
+        "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1", order_id
+    )
+    assert state == "awaiting_payment"
+    assert late_open is False
+    # (c) a not-confirmed answer WITHOUT the flag still opens the late case:
+    # pinned by test_op_f08_opens_a_late_case_when_reconciliation_finds_a_charge_and_no_webhook_ever_came.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("n", "expired_ago", "expected_state"),
+    [
+        (3, timedelta(minutes=4, seconds=30), "awaiting_payment"),
+        (4, timedelta(minutes=5, seconds=30), "expired"),
+    ],
+)
+async def test_the_grace_after_the_checkout_window_is_five_minutes(
+    pool, repository, n: int, expired_ago: timedelta, expected_state: str
+):
+    order_id = await _snap_404_order(pool, repository, n=n, expired_ago=expired_ago)
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    await reconcile_expired_checkouts(pool, repository, limit=10)
+    state = await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+    assert state == expected_state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("n", "moved_on_to"), [(5, "paid"), (6, "expired")])
+async def test_a_snap_404_writes_nothing_on_an_order_that_already_moved_on(
+    pool, repository, n: int, moved_on_to: str
+):
+    order_id = await _snap_404_order(pool, repository, n=n, expired_ago=timedelta(hours=1))
+    if moved_on_to == "paid":
+        price_idr = await pool.fetchval(
+            "SELECT price_idr FROM garuda_orders WHERE order_id = $1", order_id
+        )
+        await repository.handle_paid_event(
+            NormalizedPaidEvent(
+                provider_event_id="evt-s404-paid",
+                provider_charge_id="charge-s404",
+                provider_session_id=f"sess-{order_id}",
+                amount_idr=price_idr,
+                currency="IDR",
+            ),
+            canonical_payload_sha256=b"\x21" * 32,
+        )
+    else:
+        first = await repository.expire_if_unpaid(
+            order_id=order_id, provider_session_id=f"sess-{order_id}"
+        )
+        assert first.expired is True
+    count = "SELECT count(*) FROM garuda_order_journal WHERE aggregate_id = $1"
+    before = await pool.fetchval(count, order_id)
+
+    outcome = await repository.expire_if_unpaid(
+        order_id=order_id, provider_session_id=f"sess-{order_id}"
+    )
+
+    assert (outcome.expired, outcome.late_case_opened) == (False, False)
+    state = await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+    assert state == moved_on_to
+    assert await pool.fetchval(count, order_id) == before
+
+
+@pytest.mark.asyncio
+async def test_a_midtrans_outage_opens_no_late_case_and_the_next_sweep_expires_the_order(
+    pool, repository
+):
+    """The real Midtrans adapter behind the sweep: first a 503, then its answer."""
+    order_id = await _snap_404_order(pool, repository, n=7, expired_ago=timedelta(hours=1))
+    answers = [
+        httpx.Response(503, json={"status_code": "503"}),
+        httpx.Response(200, json={"transaction_status": "expire", "transaction_id": "txn_test"}),
+    ]
+    midtrans = MidtransPaymentProvider(
+        server_key="SB-Mid-server-TESTONLY",
+        fee_config=MidtransFeeConfig(),
+        public_base_url="https://example.com",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(lambda request: answers.pop(0))),
+    )
+    repository._provider.confirm_no_successful_charge = midtrans.confirm_no_successful_charge
+    row = "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1"
+
+    from backend.services.garuda_orders.reconciliation import reconcile_expired_checkouts
+
+    outage = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert (outage.candidates, outage.expired, outage.late_cases_opened) == (1, 0, 0)
+    assert tuple(await pool.fetchrow(row, order_id)) == ("awaiting_payment", False)
+
+    answered = await reconcile_expired_checkouts(pool, repository, limit=10)
+    assert (answered.expired, answered.late_cases_opened) == (1, 0)
+    assert tuple(await pool.fetchrow(row, order_id)) == ("expired", False)
+
+
 @pytest.mark.asyncio
 async def test_op_f08_does_not_open_a_case_on_an_order_the_webhook_already_paid(pool, repository):
     """Guilt test for the `state = 'awaiting_payment'` predicate (Codex
@@ -1391,7 +1549,7 @@ async def test_a_refunded_op_f08_case_leaves_awaiting_payment_so_a_replay_cannot
     # so the assertions that exist have to carry the contract themselves.
     # `customer_visible` is FALSE on purpose: `order.late_resolved` is the
     # customer's notice, and the detail here is the resolution enum, never the
-    # staff free text that `resolveLateOrder` accepts unbounded.
+    # staff free text that `resolveLateOrder` accepts with no charset rule.
     refund_event = await pool.fetchrow(
         "SELECT customer_visible, detail FROM garuda_order_journal "
         "WHERE aggregate_id = $1 AND event_name = 'payment.refunded_after_late_case' "
@@ -2441,3 +2599,329 @@ async def test_refunded_order_paid_with_a_different_charge_is_still_a_late_case(
         )
         == 1
     )
+
+
+# ---- Midtrans `deny` is one refused card attempt, not the end of the order ----
+
+
+async def _midtrans_order(repository, tag):
+    body, _ = await _create_for(repository, f"result-deny-{tag}-00001", f"idem-deny-{tag}")
+    return body["order_id"], body["price_idr"]
+
+
+def _deny_event(order_id, *, event_id="txn-deny-1:deny:202", retryable=True):
+    return NormalizedFailureEvent(
+        provider_event_id=event_id,
+        provider_session_id=f"sess-{order_id}",
+        failure=classify(FailureOutcome.DECLINED_BY_ISSUER),
+        attempt_only_while_checkout_open=retryable,
+    )
+
+
+async def _outbox_jobs(pool, order_id):
+    rows = await pool.fetch(
+        "SELECT job_type FROM garuda_order_outbox WHERE order_id = $1 "
+        "AND job_type <> 'checkout_ready_email' ORDER BY 1",
+        order_id,
+    )
+    return [r["job_type"] for r in rows]
+
+
+@pytest.mark.asyncio
+async def test_deny_inside_the_checkout_window_keeps_the_order_awaiting_payment(pool, repository):
+    order_id, _ = await _midtrans_order(repository, "in")
+
+    transition = await repository.handle_failure_event(
+        _deny_event(order_id), canonical_payload_sha256=b"\x21" * 32
+    )
+
+    assert transition == "ATTEMPT_DECLINED"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "awaiting_payment"
+    )
+    assert await _outbox_jobs(pool, order_id) == []  # no failure e-mail, no staff page
+    # No journal row at all for the attempt (OP-07 is the browser observation).
+    assert (
+        await pool.fetchval(
+            "SELECT count(*) FROM garuda_order_journal WHERE aggregate_id = $1 "
+            "AND (event_name = 'payment.attempt_declined' OR transition_id = 'OP-07')",
+            order_id,
+        )
+        == 0
+    )
+    assert (
+        await pool.fetchval(
+            "SELECT outcome || ':' || coalesce(transition_id, 'NULL') FROM garuda_payment_inbox "
+            "WHERE provider_event_id = 'txn-deny-1:deny:202'"
+        )
+        == "committed:NULL"
+    )
+
+
+@pytest.mark.asyncio
+async def test_deny_then_settlement_ends_paid_with_no_late_case(pool, repository):
+    order_id, price = await _midtrans_order(repository, "pay")
+    await repository.handle_failure_event(
+        _deny_event(order_id), canonical_payload_sha256=b"\x22" * 32
+    )
+
+    transition = await repository.handle_paid_event(
+        NormalizedPaidEvent(
+            provider_event_id="txn-retry-1:paid",
+            provider_charge_id="txn-retry-1",
+            provider_session_id=f"sess-{order_id}",
+            amount_idr=price,
+            currency="IDR",
+        ),
+        canonical_payload_sha256=b"\x23" * 32,
+    )
+
+    assert transition == "OP-02"
+    state, late_open = await pool.fetchrow(
+        "SELECT state, late_case_open FROM garuda_orders WHERE order_id = $1", order_id
+    )
+    assert (state, late_open) == ("paid", False)
+
+
+@pytest.mark.asyncio
+async def test_deny_after_checkout_expiry_is_terminal_as_before(pool, repository):
+    order_id, _ = await _midtrans_order(repository, "late")
+    await pool.execute(
+        "UPDATE garuda_orders SET checkout_expires_at = now() - interval '1 minute' "
+        "WHERE order_id = $1",
+        order_id,
+    )
+
+    transition = await repository.handle_failure_event(
+        _deny_event(order_id), canonical_payload_sha256=b"\x24" * 32
+    )
+
+    assert transition == "OP-03"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "failed"
+    )
+    assert await _outbox_jobs(pool, order_id) == ["payment_failed_email"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [FailureOutcome.EXPIRED, FailureOutcome.PROVIDER_UNAVAILABLE])
+async def test_expire_and_cancel_stay_terminal_inside_the_window(pool, repository, outcome):
+    order_id, _ = await _midtrans_order(repository, f"term-{outcome.value.lower()}")
+
+    transition = await repository.handle_failure_event(
+        NormalizedFailureEvent(
+            provider_event_id=f"txn-term-{outcome.value}:x:407",
+            provider_session_id=f"sess-{order_id}",
+            failure=classify(outcome),
+            attempt_only_while_checkout_open=False,
+        ),
+        canonical_payload_sha256=b"\x25" * 32,
+    )
+
+    assert transition == "OP-03"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "failed"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_non_midtrans_decline_is_still_terminal_inside_the_window(pool, repository):
+    order_id, _ = await _midtrans_order(repository, "xnd")
+
+    transition = await repository.handle_failure_event(
+        _deny_event(order_id, event_id="evt-xnd-decline", retryable=False),
+        canonical_payload_sha256=b"\x26" * 32,
+    )
+
+    assert transition == "OP-03"
+    assert (
+        await pool.fetchval("SELECT state FROM garuda_orders WHERE order_id = $1", order_id)
+        == "failed"
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["TKT-1", "TKT-1\n\t+62", "é日😀", "\x01\x7f", "\uffff", "TKT-1\x00", "\ud800", "\udc00 TKT-1"],
+    ids=["plain", "break-tab", "multibyte", "control", "non-character", "nul", "high", "low"],
+)
+async def test_storable_text_agrees_with_the_database(pool, value: str) -> None:
+    """The late-resolution route refuses exactly what a TEXT column cannot keep."""
+    from backend.app.routers.garuda_orders_router import _storable_text
+
+    try:
+        kept = await pool.fetchval("SELECT $1::text", value) == value
+    except (asyncpg.DataError, asyncpg.CharacterNotInRepertoireError, UnicodeEncodeError):
+        kept = False
+    assert _storable_text(value) is kept
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stale", [(800_000, "test"), (None, None), (790_000, None)])
+async def test_price_refusal_rolls_back_reservation_before_a_corrected_retry(
+    pool, repository, monkeypatch, stale
+):
+    from backend.services.garuda_orders.errors import PriceUnresolvable
+    from backend.services.garuda_orders.repository import pricing
+
+    args = {
+        "result_id": "result-quote-retry-0000001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"r" * 32,
+        "canonical_payload_sha256": b"v" * 32,
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr(pricing, "price_for_case", lambda *a, **kw: stale)
+        with pytest.raises(PriceUnresolvable):
+            await repository.create_order_and_checkout(**args)
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 0
+    assert await pool.fetchval("SELECT count(*) FROM garuda_order_idempotency") == 0
+    args.update(canonical_payload_sha256=b"w" * 32)
+    response, replay = await repository.create_order_and_checkout(**args)
+    assert not replay and response["price_idr"] == 790_000
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+
+
+@pytest.mark.asyncio
+async def test_parked_provider_preserves_order_reads_but_cannot_resume(pool, repository, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from backend.services.garuda_orders.errors import PaymentProviderUnavailable
+
+    args = {
+        "result_id": "result-quote-resume-000001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"q" * 32,
+        "canonical_payload_sha256": b"p" * 32,
+    }
+    body, _ = await repository.create_order_and_checkout(**args)
+    monkeypatch.setattr(repository, "_environment", "PRODUCTION")
+    monkeypatch.setattr(repository, "_active_order_policy_available", AsyncMock(return_value=True))
+    provider = repository.provider_for("xendit")
+    resume = AsyncMock(side_effect=AssertionError("must not contact a parked provider"))
+    monkeypatch.setattr(provider, "resume_checkout_session", resume, raising=False)
+    with pytest.raises(PaymentProviderUnavailable):
+        await repository.resume_checkout(order_id=body["order_id"], result_id=args["result_id"])
+    resume.assert_not_awaited()
+    for digest, replayed in ((b"q", True), (b"s", False)):
+        args.update(idempotency_key_sha256=digest * 32)
+        read, replay = await repository.create_order_and_checkout(**args)
+        assert replay is replayed
+        assert read == {**body, "checkout_url": None}
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("same_key", [True, False])
+async def test_overlapping_checkouts_share_one_session_and_one_notice(
+    pool, repository, monkeypatch, same_key
+):
+    provider = repository.provider_for("xendit")
+    original = provider.create_checkout_session
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def delayed(**kwargs):
+        calls.append(kwargs["order_id"])
+        entered.set()
+        await asyncio.wait_for(release.wait(), timeout=5)
+        return await original(**kwargs)
+
+    monkeypatch.setattr(provider, "create_checkout_session", delayed)
+
+    async def submit(key):
+        return await repository.create_order_and_checkout(
+            result_id="result-synthetic-inflight-0001",
+            applicant=_applicant(),
+            review_confirmed=True,
+            idempotency_key_sha256=key * 32,
+            canonical_payload_sha256=b"p" * 32,
+        )
+
+    first = asyncio.create_task(submit(b"a"))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    # The order and reservation must be durable before the first provider call.
+    assert await pool.fetchval("SELECT state FROM garuda_orders") == "created"
+    second = asyncio.create_task(submit(b"a" if same_key else b"b"))
+    try:
+        await asyncio.sleep(0.15)
+    finally:
+        release.set()
+    replies = await asyncio.wait_for(asyncio.gather(first, second), timeout=5)
+    (initial, replay1), (copy, replay2) = replies
+    assert not replay1 and replay2 is same_key
+    assert initial["checkout_url"] and copy == {**initial, "checkout_url": None}
+    assert calls == [initial["order_id"]]
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+    assert await pool.fetchval(
+        "SELECT count(*) FROM garuda_order_journal WHERE event_name='payment.awaiting'"
+    ) == 1
+    assert await pool.fetchval(
+        "SELECT count(*) FROM garuda_order_outbox WHERE job_type='checkout_ready_email'"
+    ) == 1
+
+
+@pytest.mark.asyncio
+async def test_retry_with_a_new_browser_key_reuses_the_original_provider_key(
+    pool, repository, monkeypatch
+):
+    provider = repository.provider_for("xendit")
+    original = provider.create_checkout_session
+    keys = []
+
+    async def interrupted(**kwargs):
+        keys.append(kwargs["idempotency_key"])
+        if len(keys) == 1:
+            raise TimeoutError("synthetic interruption")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(provider, "create_checkout_session", interrupted)
+    args = {
+        "result_id": "result-synthetic-interrupt-01",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "canonical_payload_sha256": b"h" * 32,
+    }
+    with pytest.raises(PaymentProviderUnavailable):
+        await repository.create_order_and_checkout(**args, idempotency_key_sha256=b"a" * 32)
+    saved, _ = await repository.create_order_and_checkout(**args, idempotency_key_sha256=b"b" * 32)
+    assert keys == [(b"a" * 32).hex()] * 2
+    assert saved["checkout_url"] and saved["order_state"] == "awaiting_payment"
+    assert await pool.fetchval("SELECT count(*) FROM garuda_orders") == 1
+
+
+@pytest.mark.asyncio
+async def test_cancelled_checkout_releases_its_turn_and_can_resume(pool, repository, monkeypatch):
+    provider = repository.provider_for("xendit")
+    entered = asyncio.Event()
+
+    async def parked(**kwargs):
+        entered.set()
+        await asyncio.Event().wait()
+
+    args = {
+        "result_id": "result-synthetic-cancel-0001",
+        "applicant": _applicant(),
+        "review_confirmed": True,
+        "idempotency_key_sha256": b"x" * 32,
+        "canonical_payload_sha256": b"y" * 32,
+    }
+    with monkeypatch.context() as patch:
+        patch.setattr(provider, "create_checkout_session", parked)
+        pending = asyncio.create_task(repository.create_order_and_checkout(**args))
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+
+    assert await pool.fetchval("SELECT state FROM garuda_orders") == "created"
+    assert await pool.fetchval("SELECT count(*) FROM garuda_order_outbox") == 0
+    body, replay = await asyncio.wait_for(repository.create_order_and_checkout(**args), timeout=5)
+    assert body["checkout_url"] and not replay
+    assert await pool.fetchval("SELECT count(*) FROM garuda_order_outbox") == 1

@@ -13,7 +13,7 @@ type Redirect = {
 // search results, emails) from becoming a 404 when a page is renamed or
 // removed. This file puts the table itself under test: its size, its shape,
 // and the absence of a source that two entries claim.
-const EXPECTED_ENTRY_COUNT = 115;
+const EXPECTED_ENTRY_COUNT = 132;
 
 // Two-hop paths that already exist in the table. They are not loops (each ends
 // on a real page after two permanent redirects) and are recorded here so a NEW
@@ -62,7 +62,13 @@ describe("next.config.ts redirects table", () => {
         r.destination.startsWith("/"),
         `${r.source} -> ${r.destination}`,
       ).toBe(true);
-      expect(r.permanent, r.source).toBe(r.source !== TEMPORARY_SOURCE);
+      const isPermanent =
+        r.permanent === true || r.statusCode === 301 || r.statusCode === 308;
+      expect(isPermanent, r.source).toBe(r.source !== TEMPORARY_SOURCE);
+      expect(
+        r.permanent !== undefined && r.statusCode !== undefined,
+        r.source,
+      ).toBe(false);
       expect(r.source, "self redirect").not.toBe(r.destination);
     }
   });
@@ -138,5 +144,50 @@ describe("retired /v2 generation of the homepage and news index", () => {
     // /v2/news/<slug> was a 404 before this change and stays one: no wildcard.
     expect(entryFor(redirects, "/v2/news/some-slug")).toBeUndefined();
     expect(entryFor(redirects, "/v2/other")).toBeUndefined();
+  });
+});
+
+describe("late-arrival reply link from the reminder email", () => {
+  it("sends /hr/late-reply/<id> to the backend form under /api/hr", async () => {
+    const redirects = await table();
+    const entry = entryFor(
+      redirects,
+      "/hr/late-reply/8909a981-fb86-41b1-a2fb-9b82bad268cf",
+    );
+    expect(entry).toEqual({
+      source: "/hr/late-reply/:id",
+      destination: "/api/hr/late-reply/:id",
+      permanent: true,
+    });
+    // The form itself is never caught by the table.
+    expect(
+      entryFor(
+        redirects,
+        "/api/hr/late-reply/8909a981-fb86-41b1-a2fb-9b82bad268cf",
+      ),
+    ).toBeUndefined();
+    // Only one segment: nothing deeper under /hr is claimed.
+    expect(entryFor(redirects, "/hr/late-reply")).toBeUndefined();
+    expect(entryFor(redirects, "/hr/late-reply/a/b")).toBeUndefined();
+  });
+});
+
+describe("2026-12 AI Search retired slug redirects", () => {
+  it("emits explicit HTTP 301 statusCode to canonical destinations", async () => {
+    const redirects = await table();
+    for (const [source, destination] of [
+      ["/business/kbli-2025-migration-guide", "/business/kbli-2025-oss-licence-update"],
+      [
+        "/immigration/indonesian-visa-types-2025",
+        "/visas/indonesia-visa-requirements-2026-complete-guide-for-foreigners",
+      ],
+      ["/lifestyle/cost-of-living-bali", "/living/cost-of-living-bali"],
+    ]) {
+      expect(entryFor(redirects, source)).toEqual({
+        source,
+        destination,
+        statusCode: 301,
+      });
+    }
   });
 });

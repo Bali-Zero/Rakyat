@@ -169,13 +169,13 @@ async def test_stats_route_uses_session_owner_filter_and_unauthenticated_call_is
     _cache_misses(monkeypatch, _scoped_practices_stats)
     route_pool, route_conn = _pool_with_connection()
     route_conn.fetch = AsyncMock(side_effect=[[], []])
-    route_conn.fetchrow = AsyncMock(side_effect=[{}, {"count": 0}])
+    route_conn.fetchrow = AsyncMock(side_effect=[{}, {}, {"count": 0}])
     current_user = {"email": "viewer@example.test", "role": "team"}
     await get_practices_stats_route(db_pool=route_pool, current_user=current_user)
     assert route_conn.fetch.await_args_list[0].args[1] == ["viewer@example.test"]
 
     internal_pool, internal_conn = _pool_with_connection()
     internal_conn.fetch = AsyncMock(side_effect=[[], []])
-    internal_conn.fetchrow = AsyncMock(side_effect=[{}, {"count": 0}])
+    internal_conn.fetchrow = AsyncMock(side_effect=[{}, {}, {"count": 0}])
     await get_practices_stats(db_pool=internal_pool, current_user={})
     assert internal_conn.fetch.await_args_list[0].args[1] == []

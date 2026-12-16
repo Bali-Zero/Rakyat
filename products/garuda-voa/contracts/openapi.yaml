@@ -1771,6 +1771,20 @@ components:
               pattern: "^garuda_voa\\.action\\.[a-z0-9_]+$"
         artifact_available:
           type: boolean
+        document_request:
+          description: >-
+            Progress of the current document hold. Only the CRM assignee or
+            administrator receives the CRM practice number.
+          type: object
+          additionalProperties: false
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [pending, uploaded, verified, rejected, unavailable]
+            practice_id:
+              type: integer
+              minimum: 1
         private_staff_note:
           oneOf:
             - type: "null"

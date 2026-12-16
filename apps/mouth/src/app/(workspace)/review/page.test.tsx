@@ -1,4 +1,11 @@
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ApiError } from "@/lib/api/error-handler";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ReviewPage from "./page";
@@ -52,7 +59,7 @@ describe("ReviewPage", () => {
     // NULL-received_by NO_MATCH fixture (admin-only by the backend
     // contract) still paints copper unless a test overrides the identity.
     getUserProfileMock.mockReturnValue({
-      email: "adit@balizero.com",
+      email: "staff@example.test",
       role: "admin",
     });
     apiMock.get.mockImplementation(async (endpoint: string) => {
@@ -65,7 +72,7 @@ describe("ReviewPage", () => {
               decision: "AUTO_ATTACH",
               source: "whatsapp",
               status: "review_pending",
-              received_by: "adit@balizero.com",
+              received_by: "staff@example.test",
               entity_candidates: [
                 {
                   client_id: 21,
@@ -132,12 +139,12 @@ describe("ReviewPage", () => {
     render(<ReviewPage />);
 
     const phoneCopies = await screen.findAllByText(
-      "Operator: adit@balizero.com",
+      "Operator: staff@example.test",
     );
     expect(phoneCopies).toHaveLength(1);
     expect(screen.getAllByText("Operator: unassigned")).toHaveLength(1);
 
-    const deskCopies = screen.getAllByText("adit@balizero.com");
+    const deskCopies = screen.getAllByText("staff@example.test");
     expect(deskCopies).toHaveLength(1);
     expect(screen.getAllByText("unassigned")).toHaveLength(1);
 
@@ -269,14 +276,14 @@ describe("ReviewPage", () => {
   });
 
   it("creates the new client then files the document via the existing approve flow", async () => {
-    getProfileMock.mockResolvedValue({ email: "adit@balizero.com" });
+    getProfileMock.mockResolvedValue({ email: "staff@example.test" });
     createClientMock.mockResolvedValue({
       id: 999,
       full_name: "Walter White",
       email: undefined,
       phone: undefined,
       nationality: "US",
-      assigned_to: "adit@balizero.com",
+      assigned_to: "staff@example.test",
     });
 
     render(<ReviewPage />);
@@ -298,7 +305,7 @@ describe("ReviewPage", () => {
     const [payload, createdBy] = createClientMock.mock.calls[0];
     expect(payload.full_name).toBe("Walter White");
     expect(payload.passport_number).toBe("P9900001");
-    expect(createdBy).toBe("adit@balizero.com");
+    expect(createdBy).toBe("staff@example.test");
 
     // The SAME approve path files the doc to the new client_id (999).
     await waitFor(() => {
@@ -319,13 +326,151 @@ describe("ReviewPage", () => {
     decision: "AUTO_ATTACH",
     source: "whatsapp",
     status: "routed",
-    received_by: "adit@balizero.com",
+    received_by: "staff@example.test",
     entity_candidates: [{ client_id: 21, full_name: "Client One" }],
     extracted_fields: {},
     created_at: "2026-06-15T09:00:00Z",
     routing: {},
   };
   const PENDING_DETAIL = { ...ROUTED_DETAIL, status: "review_pending" };
+
+  async function openKitasDetail(override: Record<string, unknown>) {
+    const baseGet = apiMock.get.getMockImplementation()!;
+    apiMock.get.mockImplementation(async (endpoint: string) => {
+      if (endpoint === "/api/intake/review/1") {
+        return {
+          ...PENDING_DETAIL,
+          doc_type: "kitas",
+          entity_candidates: [],
+          ...override,
+        };
+      }
+      if (/^\/api\/intake\/review\/clients\//.test(endpoint))
+        return { items: [] };
+      return baseGet(endpoint);
+    });
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    await screen.findByRole("button", { name: "Approve" });
+  }
+
+  it.each([true, false])(
+    "does not offer client creation for a known KITAS holder (local match %s)",
+    async (local) => {
+      await openKitasDetail({
+        entity_resolution: { reason: { kita_holder: { state: "exact" } } },
+        entity_candidates: local
+          ? [{ client_id: 21, full_name: "Holder Example" }]
+          : [],
+        extracted_fields: {
+          name: "Holder Example",
+          passport_no: { value: "T12345678" },
+        },
+      });
+      if (!local)
+        expect(
+          await screen.findByText(/holder already exists in Kita/),
+        ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: /create.*client/i }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("➕ New client")).not.toBeInTheDocument();
+      expect(createClientMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("blocks creating a client after a reviewer supplies the missing extracted passport", async () => {
+    await openKitasDetail({
+      extracted_fields: {
+        name: "Holder Example",
+        passport_no: { value: null },
+      },
+    });
+    expect(
+      await screen.findByRole("button", { name: /create new client \+ file/i }),
+    ).toBeVisible();
+    fireEvent.change(screen.getByLabelText("passport_no"), {
+      target: { value: "T12345678" },
+    });
+    expect(await screen.findByText(/use the Clients page/i)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /create new client \+ file/i }),
+    ).not.toBeInTheDocument();
+    expect(createClientMock).not.toHaveBeenCalled();
+  });
+
+  it("blocks a passport typed in the registration form before it can create a client", async () => {
+    await openKitasDetail({ extracted_fields: { name: "Holder Example" } });
+    const create = await screen.findByRole("button", {
+      name: /create new client \+ file/i,
+    });
+    fireEvent.change(screen.getByLabelText("Passport number"), {
+      target: { value: "T12345678" },
+    });
+    expect(await screen.findByText(/use the Clients page/i)).toBeVisible();
+    expect(create).toBeDisabled();
+    fireEvent.click(create);
+    expect(createClientMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Passport number")).toHaveValue("T12345678");
+  });
+
+  it("uses the Clients workflow for an unconfirmed complete KITAS identity pair", async () => {
+    await openKitasDetail({
+      extracted_fields: { name: "Holder Example", passport_no: "T12345678" },
+    });
+    expect(await screen.findByText(/use the Clients page/i)).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /create.*client/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["2031-07-16", "2031-07-16"],
+    [null, ""],
+  ])(
+    "uses only the passport expiry in an incomplete KITAS registration (%s)",
+    async (passportExpiry, expected) => {
+      await openKitasDetail({
+        extracted_fields: {
+          name: "Holder Example",
+          kitas_no: "PERMIT123",
+          expiry: "2027-02-12",
+          passport_expiry: { value: passportExpiry },
+        },
+      });
+      expect(await screen.findByLabelText("Passport expiry")).toHaveValue(
+        expected,
+      );
+      expect(screen.getByLabelText("Passport number")).toHaveValue("");
+    },
+  );
+
+  it("keeps the claimed document open and explains the KITAS target conflict", async () => {
+    const baseGet = apiMock.get.getMockImplementation()!;
+    apiMock.get.mockImplementation(async (endpoint: string) => {
+      if (endpoint === "/api/intake/review/1") return PENDING_DETAIL;
+      if (/^\/api\/intake\/review\/clients\//.test(endpoint))
+        return { items: [] };
+      return baseGet(endpoint);
+    });
+    render(<ReviewPage />);
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Review" }))[0],
+    );
+    const approve = await screen.findByRole("button", { name: "Approve" });
+    await waitFor(() => expect(approve).toBeEnabled());
+    const detail = "Select the client identified by this KITAS.";
+    apiMock.post.mockRejectedValueOnce(
+      new ApiError(detail, 409, { code: "kitas_holder_conflict", detail }),
+    );
+    fireEvent.click(approve);
+    const panel = screen.getByRole("dialog", { name: "Review document" });
+    expect(await within(panel).findByRole("alert")).toHaveTextContent(detail);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
 
   it("opens a terminal (routed) proposal READ-ONLY without an error and without claiming", async () => {
     // The detail GET for proposal 1 reports a terminal status (it turned

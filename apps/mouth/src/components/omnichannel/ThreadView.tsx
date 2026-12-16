@@ -1,36 +1,50 @@
 "use client";
 
 import { useCallback, useRef, useState, useEffect } from "react";
+import { Film } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AutoResizeTextarea } from "@/components/ui/auto-resize-textarea";
+import { WaVideoClipPicker } from "@/components/omnichannel/WaVideoClipPicker";
 import {
   CHANNEL_COLORS,
   CHANNEL_LABELS,
   type Thread,
   type ThreadMessage,
 } from "@/lib/api/omnichannel/omnichannel.types";
+import type { WaVideoClip } from "@/lib/api/whatsapp/whatsapp.types";
+
+/** "refused": the server answered no. "unknown": it may have saved the message. */
+export type SendOutcome = "sent" | "refused" | "unknown";
 
 interface ThreadViewProps {
   thread: Thread | null;
   messages: ThreadMessage[];
+  recipientPhone?: string;
   onSendMessage: (
     content: string,
     opts: { channel?: string; isNote?: boolean },
-  ) => void;
+  ) => Promise<SendOutcome>;
   onUpdateThread: (update: { status?: string; priority?: string }) => void;
 }
 
 export function ThreadView({
   thread,
   messages,
+  recipientPhone,
   onSendMessage,
   onUpdateThread,
 }: ThreadViewProps) {
   const [input, setInput] = useState("");
   const [isNote, setIsNote] = useState(false);
   const [replyChannel, setReplyChannel] = useState<string | undefined>();
+  const [isSending, setIsSending] = useState(false);
+  const [videoPickerOpen, setVideoPickerOpen] = useState(false);
+  const [sendFailure, setSendFailure] = useState<"refused" | "unknown" | null>(
+    null,
+  );
+  const sendingRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Auto-scroll to bottom on new messages
@@ -40,20 +54,42 @@ export function ThreadView({
     }
   }, [messages.length]);
 
-  // Set default reply channel from thread
+  // Default reply channel from the thread; a refetch (new array identity)
+  // keeps the current choice while it is still one of the thread's channels.
+  const threadId = thread?.id;
+  const channelsKey = thread?.channels.join(",") ?? "";
   useEffect(() => {
-    if (thread?.channels.length) {
-      setReplyChannel(thread.channels[0]);
-    }
-  }, [thread?.channels]);
+    const channels = channelsKey ? channelsKey.split(",") : [];
+    if (!channels.length) return;
+    setReplyChannel((cur) =>
+      cur && channels.includes(cur) ? cur : channels[0],
+    );
+  }, [threadId, channelsKey]);
 
-  const handleSend = useCallback(() => {
-    if (!input.trim()) return;
-    onSendMessage(input.trim(), {
-      channel: isNote ? undefined : replyChannel,
-      isNote,
-    });
-    setInput("");
+  const handleSend = useCallback(async () => {
+    const sentRaw = input;
+    const text = input.trim();
+    if (!text || sendingRef.current) return;
+    sendingRef.current = true;
+    setIsSending(true);
+    try {
+      const outcome = await onSendMessage(text, {
+        channel: isNote ? undefined : replyChannel,
+        isNote,
+      });
+      if (outcome === "sent") {
+        // Clear only what was sent: a draft typed meanwhile stays
+        setInput((cur) =>
+          cur.startsWith(sentRaw) ? cur.slice(sentRaw.length).trimStart() : cur,
+        );
+        setSendFailure(null);
+      } else {
+        setSendFailure(outcome);
+      }
+    } finally {
+      sendingRef.current = false;
+      setIsSending(false);
+    }
   }, [input, isNote, replyChannel, onSendMessage]);
 
   const handleKeyDown = useCallback(
@@ -183,6 +219,15 @@ export function ThreadView({
               ))}
             </select>
           )}
+
+          <button
+            type="button"
+            onClick={() => setVideoPickerOpen(true)}
+            className="ml-auto text-xs px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background-secondary)] text-[var(--foreground)] hover:bg-[var(--background)] inline-flex items-center gap-1.5"
+          >
+            <Film className="w-3.5 h-3.5" />
+            Video Clip
+          </button>
         </div>
 
         {/* Input */}
@@ -191,7 +236,10 @@ export function ThreadView({
         >
           <AutoResizeTextarea
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setSendFailure(null);
+            }}
             onKeyDown={handleKeyDown}
             placeholder={
               isNote ? "Write an internal note..." : "Type a reply..."
@@ -200,14 +248,39 @@ export function ThreadView({
           />
           <Button
             onClick={handleSend}
-            disabled={!input.trim()}
+            disabled={!input.trim() || isSending}
             size="sm"
             className="self-end h-9"
           >
             Send
           </Button>
         </div>
+        {!isNote && (
+          <p className="mt-1 text-xs text-[var(--foreground-muted)]">
+            Replies are not sent from this inbox. Write an internal note, or
+            contact the client on the original channel.
+          </p>
+        )}
+        {sendFailure && (
+          <p role="alert" className="mt-1 text-xs text-red-500">
+            {sendFailure === "refused"
+              ? "Not sent. Your text is kept."
+              : "The send failed, but the message may have been saved. Check the thread before sending it again. Your text is kept."}
+          </p>
+        )}
       </div>
+      <WaVideoClipPicker
+        open={videoPickerOpen}
+        onOpenChange={setVideoPickerOpen}
+        recipientPhone={recipientPhone}
+        onInsertClip={(clip: WaVideoClip) => {
+          const snippet = `${clip.caption}\n${clip.video_url}`;
+          setInput((prev) =>
+            prev.trim() ? `${prev.trimEnd()}\n${snippet}` : snippet,
+          );
+          setSendFailure(null);
+        }}
+      />
     </div>
   );
 }

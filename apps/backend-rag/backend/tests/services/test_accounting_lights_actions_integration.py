@@ -1345,6 +1345,38 @@ async def test_the_list_is_one_statement_and_a_newest_row_that_is_not_an_ignore_
     assert [r["ignore_note"] for r in rows] == [None]
 
 
+@pytest.mark.parametrize(
+    "note_name",
+    [
+        "LINK_NOTE",
+        "LINK_EMAILS_NOTE",
+        "REOPEN_NOTE",
+        "REOPEN_REVERSED_NOTE",
+        "UNDO_NOTE",
+        "HISTORICAL_NOTE",
+    ],
+)
+async def test_a_newest_row_another_action_wrote_is_never_shown_as_an_ignore_reason(
+    db, note_name
+) -> None:
+    """Every note an action writes, the Yes link's (LINK_EMAILS_NOTE) included, is not a reason."""
+    from backend.services.accounting import reconcile_service as rs
+    from backend.services.accounting.cashout_service import list_bank_transactions
+
+    conn, _ = db
+    txid = await _bank(conn)
+    await ignore_transaction(conn, bank_txn_id=txid, reason="bunga bank", ignored_by=WHO)
+    await conn.execute(
+        "INSERT INTO reconciliation_log (bank_txn_id, confirmed_by, confirmed_at, amount_applied_idr, note)"
+        " VALUES ($1, $2, now(), 0, $3)",
+        txid,
+        WHO,
+        getattr(rs, note_name),
+    )
+    rows = await list_bank_transactions(conn, reconciled_status="ignored")
+    assert [r["ignore_note"] for r in rows] == [None]
+
+
 async def test_the_linked_and_ignored_list_carries_the_latest_ignore_reason_only_for_ignored(
     db,
 ) -> None:
@@ -1969,7 +2001,7 @@ async def test_invoice_search_reads_open_invoices_across_companies_with_receiver
     )
     pid, wanted = await _practice(conn, "unpaid")
     await conn.execute("UPDATE practices SET invoice_company_id=$1 WHERE id=$2", company, pid)
-    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-01545' WHERE id=$1", wanted)
+    await conn.execute("UPDATE invoices SET invoice_number='INV-202611-90002' WHERE id=$1", wanted)
     await _practice(conn, "paid")
     foreign_key = next(key for key in ENTITIES if key != DEFAULT_ENTITY_KEY)
     _, foreign = await _practice(conn, "unpaid")
@@ -1995,7 +2027,7 @@ async def test_invoice_search_reads_open_invoices_across_companies_with_receiver
     await conn.execute("UPDATE invoices SET generated_at='2025-01-01' WHERE id=$1", wanted)
 
     async with conn.transaction(readonly=True):
-        for q in ["oRCharD", "inv-202611", "01545", "20261101545"]:
+        for q in ["oRCharD", "inv-202611", "90002", "20261190002"]:
             result = await invoice_search(txn, q, pool, admin)
             assert [row["invoice_id"] for row in result["results"]] == [wanted]
         result = await invoice_search(txn, " klien ", pool, admin)

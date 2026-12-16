@@ -29,6 +29,17 @@
   },
   {
    "file": "app/routers/crm_clients.py",
+   "function": "append_client_internal_note",
+   "target": "log_success",
+   "message": "'Appended client internal note'",
+   "args": [],
+   "fields": {
+    "client_id": "client_id"
+   },
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_clients.py",
    "function": "create_client",
    "target": "logger.info",
    "message": "'create_client phone dedup hit: existing client id=%s'",
@@ -196,6 +207,17 @@
   {
    "file": "app/routers/crm_clients.py",
    "function": "update_client",
+   "target": "logger.info",
+   "message": "'update_client phone dedup hit: existing client id=%s'",
+   "args": [
+    "_dup['id']"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_clients.py",
+   "function": "update_client",
    "target": "logger.error",
    "message": "'Portal notification for profile update failed: %s'",
    "args": [
@@ -259,6 +281,17 @@
    "message": "'upsert-by-phone: cache invalidation failed: %s'",
    "args": [
     "type(exc).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "_company_reuse_write",
+   "target": "logger.error",
+   "message": "'Failed to write company document reuse: %s'",
+   "args": [
+    "type(e).__name__"
    ],
    "fields": {},
    "exc_info": null
@@ -542,6 +575,28 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_period",
+   "target": "logger.info",
+   "message": "'Practice %s released a period'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "delete_practice_period",
+   "target": "logger.error",
+   "message": "'Failed to release a practice period: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "delete_practice_subject_company",
    "target": "logger.info",
    "message": "'Practice %s subject company cleared'",
@@ -656,6 +711,17 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "get_practice_periods",
+   "target": "logger.error",
+   "message": "'Failed to get the practice periods: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "get_practice_situation",
    "target": "logger.error",
    "message": "'Failed to get practice situation: %s'",
@@ -701,6 +767,17 @@
    "function": "get_reuse_proposals",
    "target": "logger.error",
    "message": "'Failed to read document reuse proposals: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "get_waits_for",
+   "target": "logger.error",
+   "message": "'Failed to read waiting practices: %s'",
    "args": [
     "type(e).__name__"
    ],
@@ -765,6 +842,28 @@
   },
   {
    "file": "app/routers/crm_practices.py",
+   "function": "patch_practice_period",
+   "target": "logger.info",
+   "message": "'Practice %s marked a period as filed'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "patch_practice_period",
+   "target": "logger.error",
+   "message": "'Failed to mark a practice period as filed: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
    "function": "post_confirm_reuse",
    "target": "logger.error",
    "message": "'Failed to confirm document reuse: %s'",
@@ -815,6 +914,28 @@
    "function": "put_practice_link_decision",
    "target": "logger.error",
    "message": "'Failed to decide on a practice link: %s'",
+   "args": [
+    "type(e).__name__"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_period",
+   "target": "logger.info",
+   "message": "'Practice %s claimed a period'",
+   "args": [
+    "practice_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/routers/crm_practices.py",
+   "function": "put_practice_period",
+   "target": "logger.error",
+   "message": "'Failed to claim a practice period: %s'",
    "args": [
     "type(e).__name__"
    ],
@@ -1186,6 +1307,17 @@
    "args": [
     "row['id']",
     "employee_id"
+   ],
+   "fields": {},
+   "exc_info": null
+  },
+  {
+   "file": "app/services/hr/hr_service.py",
+   "function": "HRService.create_manual_bonus",
+   "target": "logger.info",
+   "message": "'Manual bonus %s replayed for the same request'",
+   "args": [
+    "seen['id']"
    ],
    "fields": {},
    "exc_info": null

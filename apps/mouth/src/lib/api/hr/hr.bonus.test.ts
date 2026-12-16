@@ -44,3 +44,19 @@ describe("bonus client", () => {
     expect(apiMock.delete).toHaveBeenCalledWith("/api/hr/bonuses/4");
   });
 });
+
+describe("employees client", () => {
+  it("lists active employees by default", () => {
+    hr.listEmployees();
+    expect(apiMock.get).toHaveBeenCalledWith("/api/hr/employees");
+  });
+
+  it("asks for inactive employees only when told to", () => {
+    hr.listEmployees({ includeInactive: true });
+    expect(apiMock.get).toHaveBeenCalledWith(
+      "/api/hr/employees?include_inactive=true",
+    );
+    hr.listEmployees({ includeInactive: false });
+    expect(apiMock.get).toHaveBeenLastCalledWith("/api/hr/employees");
+  });
+});

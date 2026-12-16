@@ -71,7 +71,7 @@ describe("AccountingPage Done today", () => {
     await screen.findByRole("heading", {name:"CONTOH TRANSFER"});
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(await screen.findByText("No cashout rows yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing in the cash book yet.")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /^done today/i })).toBeNull();
     expect(api.getDoneToday).toHaveBeenCalledTimes(1);
   });

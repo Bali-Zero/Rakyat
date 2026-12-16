@@ -1,3 +1,4 @@
+import { articleHeadingId } from "@/lib/blog/article-language-urls";
 import { MDXRemote, MDXRemoteSerializeResult } from "next-mdx-remote";
 import Image from "next/image";
 import Link from "next/link";
@@ -21,6 +22,25 @@ import {
 import { ArticleToolEmbed } from "@/components/blog/ArticleToolEmbed";
 import { ArticleClusterCTA } from "@/components/blog/ArticleClusterCTA";
 import { HeaderWhatsAppCTA as FunnelHeaderWhatsAppCTA } from "@/components/funnel/HeaderWhatsAppCTA";
+import { mdxScope } from "./mdx-scope";
+
+const mergedMdxScopes = new WeakMap<
+  Record<string, unknown>,
+  Record<string, unknown>
+>();
+
+function stableMdxScope(
+  sourceScope: Record<string, unknown> | undefined,
+): Record<string, unknown> {
+  if (!sourceScope || Object.keys(sourceScope).length === 0) return mdxScope;
+
+  const cached = mergedMdxScopes.get(sourceScope);
+  if (cached) return cached;
+
+  const merged = { ...sourceScope, ...mdxScope };
+  mergedMdxScopes.set(sourceScope, merged);
+  return merged;
+}
 
 // Blog MDX wrapper — funnel optional, defaults "tax" for article context
 // TODO Phase 2: pipe category through MDXContent for accurate funnel attribution
@@ -58,10 +78,7 @@ function headingId(children: React.ReactNode): string {
       : Array.isArray(children)
         ? children.map((c) => (typeof c === "string" ? c : "")).join("")
         : "";
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-");
+  return articleHeadingId(text);
 }
 
 // Custom components for MDX
@@ -323,7 +340,11 @@ export function MDXContent({ source }: MDXContentProps) {
       className="mdx-content"
       style={{ fontSize: "1.3rem", lineHeight: "1.8" }}
     >
-      <MDXRemote {...source} components={mdxComponents} />
+      <MDXRemote
+        {...source}
+        scope={stableMdxScope(source.scope)}
+        components={mdxComponents}
+      />
     </div>
   );
 }

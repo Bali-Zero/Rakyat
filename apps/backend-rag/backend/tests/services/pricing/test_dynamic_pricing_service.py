@@ -89,15 +89,16 @@ class TestCalculatePricing:
     async def test_returns_pricing_result(self, service: DynamicPricingService) -> None:
         synthesis_result = MagicMock()
         synthesis_result.sources = {
-            "visa_oracle": {
+            "bali_zero_pricing_hybrid": {
                 "success": True,
+                "collection": "bali_zero_pricing_hybrid",
                 "results": [{"text": "KITAS Investor fee: Rp 84.000.600"}],
             }
         }
         synthesis_result.timeline = "3-4 months"
         synthesis_result.risks = []
         synthesis_result.confidence = 0.8
-        synthesis_result.oracles_consulted = ["visa_oracle"]
+        synthesis_result.oracles_consulted = ["bali_zero_pricing_hybrid"]
         synthesis_result.scenario_type = "visa"
 
         service.synthesis.synthesize = AsyncMock(return_value=synthesis_result)
@@ -126,7 +127,9 @@ class TestCalculatePricing:
         synthesis_result.scenario_type = "general"
 
         service.synthesis.synthesize = AsyncMock(return_value=synthesis_result)
-        service.search.search = AsyncMock(return_value={"results": []})
+        service.search.search = AsyncMock(
+            return_value={"results": [{"id": "p", "text": "no figures"}]}
+        )
 
         result = await service.calculate_pricing("what documents for KITAS?")
 
@@ -145,7 +148,9 @@ class TestCalculatePricing:
         synthesis_result.scenario_type = "test"
 
         service.synthesis.synthesize = AsyncMock(return_value=synthesis_result)
-        service.search.search = AsyncMock(return_value={"results": []})
+        service.search.search = AsyncMock(
+            return_value={"results": [{"id": "p", "text": "no figures"}]}
+        )
 
         await service.calculate_pricing("test scenario")
 

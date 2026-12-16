@@ -27,15 +27,25 @@ from fastapi import (
     UploadFile,
 )
 from fastapi.responses import RedirectResponse, Response
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
 from backend.app.deps.crm_service_write import verify_crm_write_key
-from backend.app.deps.process_access import assignment_clause, process_assignees, process_session
+from backend.app.deps.process_access import (
+    assignment_clause,
+    process_assignees,
+    process_session,
+    require_process_actor,
+)
 from backend.app.services.crm.audit_logger import audit_change, audit_logger
 from backend.app.services.crm.metrics import metrics_collector, track_client_creation
-from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.client_pools import (
+    caller_pool_peers,
+    can_manage_client_tax_documents,
+    neutral_last_summary,
+    redact_interaction_details,
+)
 from backend.app.utils.crm_utils import (
     AvatarUrl,
     is_crm_admin,
@@ -51,6 +61,7 @@ from backend.db.repositories.client_repository import (
     incoming_phone_cores,
 )
 from backend.phone_lock import lock_phone_cores, phone_core
+from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.common.background import spawn
 from backend.services.crm import client_search
 from backend.services.crm.client_service import ClientService
@@ -286,6 +297,8 @@ class ClientCreate(BaseModel):
     passport_expiry: str | None = None  # ISO date string (YYYY-MM-DD)
     date_of_birth: str | None = None  # ISO date string (YYYY-MM-DD)
     gender: str | None = None
+    # Typed or confirmed by staff on the new-client form (the passport scan fills it).
+    birthplace: str | None = Field(None, max_length=255)
     status: str = "active"  # 'active', 'inactive', 'prospect', 'lead'
     client_type: str = "individual"  # 'individual' or 'company'
     assigned_to: str | None = None  # team member email
@@ -419,6 +432,9 @@ class ClientUpdate(BaseModel):
     nib: str | None = None
     current_visa_type: str | None = None
     current_visa_sponsor: str | None = None
+    # Not a DB column — stripped before field_mapping. Set True to confirm a
+    # phone/whatsapp change to a number another live client already holds.
+    allow_duplicate_phone: bool = False
 
     # avatar_url is guarded by the shared `AvatarUrl` type (crm_utils) — the
     # validator travels with the type, so every model that stores an avatar gets
@@ -905,6 +921,9 @@ async def list_clients(
                     c.tags, c.created_at, c.updated_at,
                     i.sentiment as last_sentiment,
                     i.summary as last_interaction_summary,
+                    i.interaction_type as last_i_type,
+                    i.team_member as last_i_team_member,
+                    c.created_by as last_i_client_created_by,
                     CASE
                         WHEN c.ai_summary IS NOT NULL THEN 'available'
                         WHEN gq.status IS NOT NULL THEN 'pending'
@@ -930,7 +949,7 @@ async def list_clients(
                     END AS ai_extraction_confidence
                 FROM clients c
                 LEFT JOIN LATERAL (
-                    SELECT sentiment, summary
+                    SELECT sentiment, summary, interaction_type, team_member
                     FROM interactions
                     WHERE client_id = c.id
                     ORDER BY interaction_date DESC
@@ -1052,7 +1071,20 @@ async def list_clients(
             query = " ".join(query_parts)
             rows = await conn.fetch(query, *params)
 
-            clients = [ClientResponse(**dict(row)) for row in rows]
+            # Q35: helper keys feed neutral_last_summary only; pop them so the
+            # response keeps its shape (the list never exposes created_by).
+            clients = []
+            for row in rows:
+                item = dict(row)
+                item["last_interaction_summary"] = neutral_last_summary(
+                    current_user,
+                    _row_str(item, "assigned_to"),
+                    item.pop("last_i_client_created_by", None),
+                    item.pop("last_i_type", None),
+                    item.pop("last_i_team_member", None),
+                    item.get("last_interaction_summary"),
+                )
+                clients.append(ClientResponse(**item))
             logger.info("📋 [CRM Clients] Returning %d clients", len(clients))
             return clients
 
@@ -1090,10 +1122,12 @@ async def get_client(
                    c.npwp, c.nib,
                    c.created_at, c.updated_at, c.created_by,
                    i.sentiment as last_sentiment,
-                   i.summary as last_interaction_summary
+                   i.summary as last_interaction_summary,
+                   i.interaction_type as last_i_type,
+                   i.team_member as last_i_team_member
                    FROM clients c
                    LEFT JOIN LATERAL (
-                       SELECT sentiment, summary
+                       SELECT sentiment, summary, interaction_type, team_member
                        FROM interactions
                        WHERE client_id = c.id
                        ORDER BY interaction_date DESC
@@ -1106,7 +1140,16 @@ async def get_client(
             if not row:
                 raise HTTPException(status_code=404, detail="Client not found")
 
-            return ClientResponse(**dict(row))
+            item = dict(row)
+            item["last_interaction_summary"] = neutral_last_summary(
+                current_user,
+                _row_str(item, "assigned_to"),
+                _row_str(item, "created_by"),
+                item.pop("last_i_type", None),
+                item.pop("last_i_team_member", None),
+                item.get("last_interaction_summary"),
+            )
+            return ClientResponse(**item)
 
     except HTTPException:
         raise
@@ -1277,10 +1320,12 @@ async def get_client_by_email(
                    c.npwp, c.nib,
                    c.created_at, c.updated_at, c.created_by,
                    i.sentiment as last_sentiment,
-                   i.summary as last_interaction_summary
+                   i.summary as last_interaction_summary,
+                   i.interaction_type as last_i_type,
+                   i.team_member as last_i_team_member
                    FROM clients c
                    LEFT JOIN LATERAL (
-                       SELECT sentiment, summary
+                       SELECT sentiment, summary, interaction_type, team_member
                        FROM interactions
                        WHERE client_id = c.id
                        ORDER BY interaction_date DESC
@@ -1296,7 +1341,16 @@ async def get_client_by_email(
             # RBAC: verify user has access to this specific client
             await verify_client_access(row["id"], current_user, conn, allow_assigned=True)
 
-            return ClientResponse(**dict(row))
+            item = dict(row)
+            item["last_interaction_summary"] = neutral_last_summary(
+                current_user,
+                _row_str(item, "assigned_to"),
+                _row_str(item, "created_by"),
+                item.pop("last_i_type", None),
+                item.pop("last_i_team_member", None),
+                item.get("last_interaction_summary"),
+            )
+            return ClientResponse(**item)
 
     except HTTPException:
         raise
@@ -1450,6 +1504,27 @@ class ClientUpsertByPhone(BaseModel):
         if not v.isdigit() or not (6 <= len(v) <= 20):
             raise ValueError("phone_normalized must be 6-20 digits with no '+'")
         return v
+
+
+class KitasHolderLookup(BaseModel):
+    nonce: str = Field(pattern=r"^[0-9a-f]{32}$", repr=False)
+    passport_tag: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
+    holder_tag: str = Field(pattern=r"^[0-9a-f]{64}$", repr=False)
+
+
+@router.post("/resolve-kitas-holder")
+async def resolve_kitas_holder(
+    payload: KitasHolderLookup,
+    request: Request,
+    actor: str = Depends(verify_crm_write_key),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+) -> dict:
+    from backend.services.intake.kitas_holder import canonical_match
+
+    service_key = request.headers["X-CRM-Write-Key"].strip()  # validated by the dependency
+    return await canonical_match(
+        db_pool, service_key, payload.nonce, payload.passport_tag, payload.holder_tag
+    )
 
 
 @router.post("/upsert-by-phone")
@@ -1708,6 +1783,10 @@ async def update_client(
                 client_id, current_user, conn, allow_assigned=True, write=True
             )
             # Build update query dynamically
+            update_data = updates.dict(exclude_unset=True)
+            # Confirmation flag, not a DB column — strip before field_mapping
+            # and before the activity-log field list (same as create_client).
+            allow_dup_phone = bool(update_data.pop("allow_duplicate_phone", False))
             update_fields: list[str] = []
             params: list[Any] = []
             param_index = 1
@@ -1752,7 +1831,8 @@ async def update_client(
             nullable_fields = {"tax_consultant"}
             written: dict[str, Any] = {}
 
-            for field, value in updates.dict(exclude_unset=True).items():
+            notes_param_idx: int | None = None
+            for field, value in update_data.items():
                 if field not in field_mapping:
                     raise HTTPException(status_code=400, detail=f"Invalid field name: {field}")
 
@@ -1786,6 +1866,8 @@ async def update_client(
                 # Allow explicit NULL assignment for nullable fields
                 if value is not None or field in nullable_fields:
                     column_name = field_mapping[field]
+                    if field == "notes":
+                        notes_param_idx = len(params)
                     update_fields.append(f"{column_name} = ${param_index}")
                     params.append(value)
                     param_index += 1
@@ -1822,7 +1904,7 @@ async def update_client(
             # frontend resubmits the whole client (incl. unchanged strategic_recap), which
             # would otherwise silently flip every recap to 'manual' and permanently lock
             # out the automated wa-mirror recap updater (panel finding 2026-06-06).
-            if "strategic_recap" in updates.dict(exclude_unset=True):
+            if "strategic_recap" in update_data:
                 _current_recap = await conn.fetchval(
                     "SELECT strategic_recap FROM clients WHERE id = $1", client_id
                 )
@@ -1896,6 +1978,67 @@ async def update_client(
                             status_code=409,
                             detail="phone_lock_convergence_failed — concurrent phone writers, retry",
                         )
+                    # Block only a number the row does NOT already hold:
+                    # full-form edits resubmit unchanged numbers (in any
+                    # formatting), and existing shared-phone groups stay
+                    # editable. Runs AFTER lock convergence so a concurrent
+                    # writer cannot claim a new core between check and write.
+                    _held_cores = {
+                        c
+                        for c in (
+                            phone_core(_row_str(_cur, "phone")),
+                            phone_core(_row_str(_cur, "phone_normalized")),
+                            phone_core(_row_str(_cur, "whatsapp")),
+                        )
+                        if c is not None
+                    }
+                    _new_cores = [
+                        c
+                        for c in incoming_phone_cores(updates.phone, updates.whatsapp)
+                        if c not in _held_cores
+                    ]
+                    if _new_cores and not allow_dup_phone:
+                        _dup = await conn.fetchrow(DUP_OWNER_SQL, _new_cores)
+                        if _dup:
+                            # Never log the raw number (UU PDP / Law 2 — CodeQL
+                            # clear-text-logging gate); the existing client id
+                            # is a non-PII internal reference.
+                            logger.info(
+                                "update_client phone dedup hit: existing client id=%s",
+                                _dup["id"],
+                            )
+                            raise HTTPException(
+                                status_code=409,
+                                detail={
+                                    "error": "duplicate_phone",
+                                    "message": (
+                                        "A client with this phone already exists. Open the "
+                                        "existing record, or resend with allow_duplicate_phone "
+                                        "to add a separate person on a shared number."
+                                    ),
+                                    "existing_client_id": _dup["id"],
+                                    "existing_full_name": _dup["full_name"],
+                                    "existing_assigned_to": _dup["assigned_to"],
+                                },
+                            )
+                    if notes_param_idx is not None:
+                        _cur_notes = await conn.fetchval(
+                            "SELECT notes FROM clients WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+                            client_id,
+                        )
+                        params[notes_param_idx] = _preserve_appended_note_lines(
+                            _cur_notes, params[notes_param_idx]
+                        )
+                    row = await conn.fetchrow(query, *params)  # nosemgrep
+            elif notes_param_idx is not None:
+                async with conn.transaction():
+                    _cur_notes = await conn.fetchval(
+                        "SELECT notes FROM clients WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+                        client_id,
+                    )
+                    params[notes_param_idx] = _preserve_appended_note_lines(
+                        _cur_notes, params[notes_param_idx]
+                    )
                     row = await conn.fetchrow(query, *params)  # nosemgrep
             else:
                 row = await conn.fetchrow(query, *params)  # nosemgrep
@@ -1904,7 +2047,7 @@ async def update_client(
                 raise HTTPException(status_code=404, detail="Client not found")
 
             # Log activity
-            updated_fields = ", ".join(updates.dict(exclude_unset=True).keys())
+            updated_fields = ", ".join(update_data.keys())
             await conn.execute(
                 """
                 INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
@@ -1954,6 +2097,156 @@ async def update_client(
         raise handle_database_error(e) from e
 
 
+_APPENDED_NOTE_MARKER_RE = re.compile(r"\[[a-z0-9._-]+:dedup:[^\s\]]+\]")
+
+
+def _preserve_appended_note_lines(current_notes: str | None, incoming_notes: str | None) -> str:
+    """Keep structured dedup-marked internal lines when a stale full-form PATCH saves notes."""
+    incoming = (incoming_notes or "").rstrip()
+    if not current_notes:
+        return incoming
+    missing_lines: list[str] = []
+    # Split strictly on '\n' (the append delimiter) so Unicode separators never bisect a line.
+    for raw_line in current_notes.split("\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+        markers = _APPENDED_NOTE_MARKER_RE.findall(line)
+        if markers and any(m not in incoming for m in markers):
+            missing_lines.append(line)
+    if not missing_lines:
+        return incoming
+    joined = "\n".join(missing_lines)
+    return f"{incoming}\n{joined}" if incoming else joined
+
+
+_FORBIDDEN_LINE_SEPS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029\x00")
+
+
+class ClientInternalNoteAppend(BaseModel):
+    """Atomic, idempotent append-only internal note payload for clients.notes."""
+
+    line: str = Field(..., min_length=1, max_length=2000)
+    dedup_marker: str = Field(..., min_length=8, max_length=160)
+
+    @field_validator("line", "dedup_marker", mode="before")
+    @classmethod
+    def _validate_single_line(cls, value: Any) -> str:
+        if not isinstance(value, str):
+            raise ValueError("Must be a string")
+        if any(ch in _FORBIDDEN_LINE_SEPS for ch in value):
+            raise ValueError("Must be a single line without line separators or NUL bytes")
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Must be non-empty")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _ensure_marker_in_line(self) -> "ClientInternalNoteAppend":
+        if not _APPENDED_NOTE_MARKER_RE.fullmatch(self.dedup_marker):
+            raise ValueError(
+                "dedup_marker must match [<namespace>:dedup:<key>] format"
+            )
+        if self.dedup_marker not in self.line:
+            raise ValueError("dedup_marker must appear verbatim inside line")
+        return self
+
+
+class ClientInternalNoteAppendResponse(BaseModel):
+    """Result of an atomic append to clients.notes."""
+
+    client_id: int
+    appended: bool
+    deduped: bool
+    client_assigned_to: str | None = None
+    tax_consultant: str | None = None
+
+
+@router.post("/{client_id}/internal-notes", response_model=ClientInternalNoteAppendResponse)
+async def append_client_internal_note(
+    payload: ClientInternalNoteAppend = Body(...),
+    client_id: int = Path(..., gt=0, description="Client ID"),
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict = Depends(get_current_user),
+) -> ClientInternalNoteAppendResponse:
+    """Atomically and idempotently append one internal note line to ``clients.notes``.
+
+    Acquires a ``FOR UPDATE`` row lock on ``clients.id`` inside a transaction;
+    coordinated with ``PATCH /{client_id}`` (which also locks the row and preserves
+    ``[<agent>:dedup:<key>]`` lines on stale full-form saves). Never triggers client
+    portal notifications and never bumps ``clients.last_interaction_date``.
+    """
+    user_email = (current_user.get("email") or "").lower()
+    actor_token = redact_identifier_for_log(user_email)
+    try:
+        async with db_pool.acquire() as conn:
+            await verify_client_access(
+                client_id, current_user, conn, allow_assigned=True, write=True
+            )
+            async with conn.transaction():
+                row = await conn.fetchrow(
+                    """
+                    SELECT id, notes, assigned_to, tax_consultant
+                    FROM clients
+                    WHERE id = $1 AND deleted_at IS NULL
+                    FOR UPDATE
+                    """,
+                    client_id,
+                )
+                if not row:
+                    raise HTTPException(status_code=404, detail="Client not found")
+
+                existing_notes = row["notes"] or ""
+                if payload.dedup_marker in existing_notes:
+                    return ClientInternalNoteAppendResponse(
+                        client_id=client_id,
+                        appended=False,
+                        deduped=True,
+                        client_assigned_to=row["assigned_to"],
+                        tax_consultant=row["tax_consultant"],
+                    )
+
+                await conn.execute(
+                    """
+                    UPDATE clients
+                    SET notes = CASE
+                            WHEN NULLIF(BTRIM(COALESCE(notes, '')), '') IS NULL THEN $2
+                            ELSE RTRIM(notes) || E'\n' || $2
+                        END,
+                        updated_at = NOW()
+                    WHERE id = $1 AND deleted_at IS NULL
+                    """,
+                    client_id,
+                    payload.line,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO activity_log (entity_type, entity_id, action, performed_by, description)
+                    VALUES ($1, $2, $3, $4, $5)
+                    """,
+                    "client",
+                    client_id,
+                    "internal_note_appended",
+                    actor_token,
+                    "Appended internal note",
+                )
+
+            await invalidate_cache("zantara:crm_clients_stats:*")
+            log_success(logger, "Appended client internal note", client_id=client_id)
+            return ClientInternalNoteAppendResponse(
+                client_id=client_id,
+                appended=True,
+                deduped=False,
+                client_assigned_to=row["assigned_to"],
+                tax_consultant=row["tax_consultant"],
+            )
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise handle_database_error(e) from e
+
+
 @router.delete("/{client_id}")
 @audit_change(entity_type="client", change_type="delete")
 async def delete_client(
@@ -1982,7 +2275,11 @@ async def delete_client(
             row = await conn.fetchrow(
                 """
                 UPDATE clients
-                SET status = 'inactive', updated_at = NOW(), deleted_at = NOW()
+                SET status = 'inactive', updated_at = NOW(), deleted_at = NOW(),
+                    ai_summary = NULL, ai_summary_generated_at = NULL,
+                    ai_summary_file_hash = NULL, ai_summary_schema_version = NULL,
+                    strategic_recap = NULL, strategic_recap_updated_at = NULL,
+                    strategic_recap_source = NULL
                 WHERE id = $1 AND deleted_at IS NULL
                 RETURNING id
                 """,
@@ -2040,6 +2337,9 @@ async def get_client_summary(
     Access Control:
     - Admin users: Can view any client summary
     - Team members: Can only view summary of clients assigned to them
+    - Recent interactions: full_content, extracted_entities and action_items follow Q15
+      (client owner / pool group, row author / author pool peers, and CRM admins only;
+      null for everyone else)
     """
     try:
         async with db_pool.acquire() as conn:
@@ -2055,6 +2355,12 @@ async def get_client_summary(
 
             if not client_row:
                 raise HTTPException(status_code=404, detail="Client not found")
+
+            # Read separately: client_row is returned verbatim and must not gain created_by.
+            creator_row = await conn.fetchrow(
+                "SELECT created_by FROM clients WHERE id = $1",
+                client_id,
+            )
 
             owners = await process_assignees(conn, current_user)
             practice_params = [client_id]
@@ -2103,7 +2409,12 @@ async def get_client_summary(
             )
 
             practices = [dict(row) for row in practices_rows]
-            interactions = [dict(row) for row in interactions_rows]
+            interactions = redact_interaction_details(
+                interactions_rows,
+                current_user,
+                _row_str(client_row, "assigned_to"),
+                _row_str(creator_row, "created_by"),
+            )
             renewals = [dict(row) for row in renewals_rows]
 
             return {
@@ -2228,15 +2539,15 @@ async def get_clients_stats(
             )
 
             # Passport health counts
+            # Passport predicate stays in the FILTERs so silent_30d counts clients with no passport.
             passport_health_row = await conn.fetchrow(
                 f"""
                 SELECT
-                    COUNT(*) FILTER (WHERE passport_expiry < CURRENT_DATE) as expired,
-                    COUNT(*) FILTER (WHERE passport_expiry >= CURRENT_DATE AND passport_expiry <= CURRENT_DATE + INTERVAL '90 days') as expiring_soon,
+                    COUNT(*) FILTER (WHERE passport_expiry IS NOT NULL AND passport_expiry < CURRENT_DATE) as expired,
+                    COUNT(*) FILTER (WHERE passport_expiry IS NOT NULL AND passport_expiry >= CURRENT_DATE AND passport_expiry <= CURRENT_DATE + INTERVAL '90 days') as expiring_soon,
                     COUNT(*) FILTER (WHERE last_interaction_date < NOW() - INTERVAL '30 days' OR last_interaction_date IS NULL) as silent_30d
                 FROM clients
-                WHERE deleted_at IS NULL AND status != 'inactive'
-                    AND passport_expiry IS NOT NULL{" AND (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))" if scoped else ""}
+                WHERE deleted_at IS NULL AND status != 'inactive'{" AND (assigned_to = ANY($1::text[]) OR tax_consultant = ANY($1::text[]))" if scoped else ""}
                 """,
                 *([peers] if scoped else []),
             )
@@ -2265,13 +2576,34 @@ async def get_clients_stats(
         raise handle_database_error(e) from e
 
 
+def _exposed_client_fields_only(snapshot: Any) -> Any:
+    """Keep only the keys ``ClientResponse`` exposes; audit snapshots are ``SELECT *`` rows."""
+    if isinstance(snapshot, str):
+        try:
+            snapshot = json.loads(snapshot)
+        except ValueError:
+            return {}
+    if not isinstance(snapshot, dict):
+        return {}
+    exposed = ClientResponse.model_fields
+    return {key: value for key, value in snapshot.items() if key in exposed}
+
+
+def _client_audit_entry_for_response(entry: dict[str, Any]) -> dict[str, Any]:
+    out = dict(entry)
+    for key in ("old_state", "new_state", "changes"):
+        if key in out:
+            out[key] = _exposed_client_fields_only(out[key])
+    return out
+
+
 @router.get("/{client_id}/audit-trail")
 async def get_client_audit_trail(
     _request: Request,
     client_id: int = Path(..., gt=0, description="Client ID"),
     limit: int = Query(50, ge=1, le=200, description="Max audit entries to return"),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
-    current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(require_process_actor),
 ) -> dict[str, Any]:
     """
     Get audit trail for a specific client.
@@ -2279,11 +2611,37 @@ async def get_client_audit_trail(
     Access Control:
     - Admin users: Can view audit trail for any client
     - Team members: Can only view audit trail of clients assigned to them
+      (or created by them, or by a pool peer, or where they are the tax consultant)
+    - Machine keys, service roles and non-human sessions: 403
+    Snapshots and changes are limited to the fields the client API exposes.
     """
     try:
         async with db_pool.acquire() as conn:
             # RBAC: verify user has access to this specific client
-            await verify_client_access(client_id, current_user, conn, allow_assigned=True)
+            try:
+                await verify_client_access(
+                    client_id, current_user, conn, allow_assigned=True, write=True
+                )
+            except HTTPException as denial:
+                if denial.status_code != 403:
+                    raise
+                # The client's tax consultant reads the history too, matched
+                # exactly like the Tax Documents rule (Q4, 2026-12-15).
+                access_row = await conn.fetchrow(
+                    "SELECT assigned_to, created_by, tax_consultant "
+                    "FROM clients WHERE id = $1 AND deleted_at IS NULL",
+                    client_id,
+                )
+                if not access_row or not can_manage_client_tax_documents(
+                    current_user,
+                    access_row["assigned_to"],
+                    access_row["created_by"],
+                    access_row["tax_consultant"],
+                ):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="You do not have access to this client's change history.",
+                    ) from denial
 
             client = await conn.fetchrow(
                 "SELECT id, full_name, assigned_to FROM clients WHERE id = $1 AND deleted_at IS NULL",
@@ -2306,7 +2664,7 @@ async def get_client_audit_trail(
                 "full_name": client["full_name"],
                 "assigned_to": client["assigned_to"],
             },
-            "audit_trail": trail,
+            "audit_trail": [_client_audit_entry_for_response(entry) for entry in trail],
             "total_entries": len(trail),
         }
 
@@ -2467,7 +2825,8 @@ async def get_client_ai_summary(
     Access control:
       - Admin (`is_crm_admin`): can read any client's summary
       - Team member: can read only clients matching their RBAC filter
-        (own assigned_to or null assigned_to)
+        (own assigned_to or tax_consultant; unassigned clients are
+        admin-only, like the client list)
       - Non-team: 403
 
     Returns 404 if client doesn't exist (or RBAC denies visibility);
@@ -2493,7 +2852,8 @@ async def get_client_ai_summary(
                            ai_summary_schema_version, ai_summary_file_hash
                     FROM clients
                     WHERE id = $1
-                      AND (assigned_to = ANY($2::text[]) OR tax_consultant = ANY($2::text[]) OR assigned_to IS NULL)
+                      AND deleted_at IS NULL
+                      AND (assigned_to = ANY($2::text[]) OR tax_consultant = ANY($2::text[]))
                     """,
                     client_id,
                     assigned_filter,
@@ -2503,7 +2863,7 @@ async def get_client_ai_summary(
                     """
                     SELECT id, ai_summary, ai_summary_generated_at,
                            ai_summary_schema_version, ai_summary_file_hash
-                    FROM clients WHERE id = $1
+                    FROM clients WHERE id = $1 AND deleted_at IS NULL
                     """,
                     client_id,
                 )

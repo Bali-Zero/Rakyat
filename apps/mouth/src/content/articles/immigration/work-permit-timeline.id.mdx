@@ -49,10 +49,10 @@ relatedArticles:
   - "work-permit-mistakes"
 tableOfContents: true
 seoTitle: "Linimasa Izin Kerja Indonesia 2026: Berapa Lama?"
-seoDescription: "Waktu pemrosesan izin kerja di Indonesia 2026. RPTKA 5-14 hari, VITAS 3-5 hari, KITAS 5-7 hari. Total 4-8 minggu dengan penjelasan penundaan umum."
+seoDescription: "Waktu pemrosesan izin kerja di Indonesia 2026. RPTKA: batas waktu resmi Kemnaker 2 hari kerja per tahap, VITAS 3-5 hari, KITAS 5-7 hari. Total 4-6 minggu (estimasi Bali Zero) dengan penjelasan penundaan umum."
 aiOptimization:
   primaryQuestion: "Berapa lama waktu yang dibutuhkan untuk mendapatkan izin kerja di Indonesia?"
-  answerSnippet: "Proses izin kerja lengkap di Indonesia memakan waktu 4-8 minggu. Persetujuan RPTKA: 5-14 hari, Notifikasi: 1-3 hari, penerbitan VITAS: 3-5 hari, masuk dan konversi KITAS dengan biometrik: 5-7 hari. Penundaan umum termasuk dokumen tidak lengkap, masa libur, dan penumpukan sistem."
+  answerSnippet: "Proses izin kerja lengkap di Indonesia memakan waktu 4-6 minggu (estimasi Bali Zero). Persetujuan RPTKA: batas waktu resmi Kemnaker 2 hari kerja per tahap, Notifikasi: 1-3 hari, penerbitan VITAS: 3-5 hari, masuk dan konversi KITAS dengan biometrik: 5-7 hari. Penundaan umum termasuk dokumen tidak lengkap, masa libur, dan penumpukan sistem."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Imigrasi"
@@ -64,7 +64,7 @@ aiOptimization:
       name: "RPTKA (Rencana Penggunaan Tenaga Kerja Asing)"
 faq:
   - question: "Berapa waktu pemrosesan izin kerja tercepat yang memungkinkan?"
-    answer: "Dalam kondisi ideal dengan dokumentasi lengkap dan tidak ada penumpukan, pemrosesan tercepat adalah sekitar 3-4 minggu. Ini memerlukan dokumen yang sudah disiapkan sebelumnya, agen berpengalaman, dan tidak ada masa libur atau gangguan sistem."
+    answer: "Dalam kondisi ideal dengan dokumentasi lengkap dan tidak ada penumpukan, proses dapat berada di batas bawah rentang 4-6 minggu (estimasi Bali Zero). Ini memerlukan dokumen yang sudah disiapkan sebelumnya, agen berpengalaman, dan tidak ada masa libur atau gangguan sistem."
   - question: "Apa yang biasanya menunda pemrosesan izin kerja?"
     answer: "Penundaan utama: dokumen tidak lengkap atau salah (menambah 1-2 minggu), penumpukan sistem Kemnaker (menambah 1-2 minggu), masa libur seperti Ramadan atau akhir tahun (menambah 2-4 minggu), masalah kepatuhan perusahaan (tidak menentu), dan antrean biometrik di kantor imigrasi."
   - question: "Dapatkah saya bekerja sambil menunggu izin kerja saya?"
@@ -76,123 +76,131 @@ contentStructure:
 canonicalUrl: "https://balizero.com/id/immigration/work-permit-timeline"
 ogImage: "/static/insights/immigration/timeline.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "ae3f76ba2a4364b155bc0175b301cc96923a0b02abdb6a026e189f4f48e7b04b"
+source_sha256: "c133617d9b89cf080b3b829ac935099130478e7c863df9aa2a0043b0ce56b03d"
 ---
+
+import {
+  JourneyMap,
+  ComparisonTable,
+  InfoCard,
+  AskZantara,
+} from "@/components/insights/interactive";
 
 # Waktu Pemrosesan Izin Kerja di Indonesia 2026
 
-Perencanaan sangat penting. Berikut adalah garis waktu realistis untuk mendapatkan izin kerja Anda di Indonesia.
+Perencanaan sangat penting. Berikut adalah linimasa realistis untuk mendapatkan izin kerja Anda di Indonesia.
 
-## Ringkasan Cepat
+## Gambaran Singkat
 
-| Tahap          | Durasi         | Kumulatif   |
-| -------------- | -------------- | ----------- |
-| Persetujuan RPTKA | 5-14 hari      | 2 minggu    |
-| Notifikasi     | 1-3 hari       | 2,5 minggu  |
-| VITAS          | 3-5 hari       | 3 minggu    |
-| Masuk + KITAS  | 5-7 hari       | 4 minggu    |
-| SKTT/Laporan   | 7-14 hari      | 5-6 minggu  |
-| **Total**      | **4-6 minggu** | —           |
+| Tahap          | Durasi        | Kumulatif |
+| -------------- | ------------- | --------- |
+| Persetujuan RPTKA | Batas waktu resmi Kemnaker: 2 hari kerja per tahap | —         |
+| Notifikasi     | 1-3 hari      | —         |
+| VITAS          | 3-5 hari      | —         |
+| Masuk + KITAS  | 5-7 hari      | —         |
+| SKTT/Pelaporan | 7-14 hari     | —         |
+| **Total**      | **4-6 minggu (estimasi Bali Zero)** | —         |
 
-<InfoCard variant="warning" title="Rencanakan Lebih Lama">
+<InfoCard variant="warning" title="Plan for Longer">
 
-  Meskipun prosesnya BISA memakan waktu 4 minggu, **rencanakan untuk 6-8 minggu** untuk memperhitungkan: -
-  Dokumen tidak lengkap - Keterlambatan sistem - Libur nasional - Masalah verifikasi perusahaan
+  Proses ini memakan waktu **4-6 minggu** (estimasi Bali Zero); sediakan waktu tambahan
+  untuk mengantisipasi: - Dokumen tidak lengkap - Penundaan sistem - Hari libur
+  nasional - Masalah verifikasi perusahaan
 </InfoCard>
 
 ---
 
-## Garis Waktu Detail
+## Linimasa Terperinci
 
 <JourneyMap
-  title="Garis Waktu Izin Kerja"
-  description="Rincian mingguan"
-  estimatedTotal="4-8 minggu"
+  title="Work Permit Timeline"
+  description="Week-by-week breakdown"
+  estimatedTotal="4-6 weeks (Bali Zero estimate)"
   steps={[
     {
       id: "prep",
-      title: "Persiapan Dokumen",
-      description: "Kumpulkan dan siapkan semua dokumen",
-      duration: "1-2 minggu sebelumnya",
+      title: "Document Preparation",
+      description: "Gather and prepare all documents",
+      duration: "1-2 weeks before",
       status: "required",
       tips: [
-        "Mulai mengumpulkan dokumen lebih awal",
-        "Legalisasi dokumen asing",
-        "Dapatkan terjemahan jika diperlukan",
-        "Siapkan foto paspor",
+        "Start collecting documents early",
+        "Legalize foreign documents",
+        "Get translations if needed",
+        "Prepare passport photos",
       ],
     },
     {
       id: "rptka",
-      title: "Pengajuan RPTKA",
-      description: "Pekerja mengajukan rencana pekerja asing",
-      duration: "Minggu 1-2",
+      title: "RPTKA Application",
+      description: "Employer submits foreign worker plan",
+      duration: "Week 1-2",
       status: "required",
       tips: [
-        "Perusahaan wajib mengajukan",
-        "5-14 hari untuk persetujuan",
-        "Bayar biaya DKP-TKA",
-        "Mungkin perlu klarifikasi",
+        "Employer must apply",
+        "Official Kemnaker ceiling: 2 working days per step",
+        "Pay DKP-TKA fee",
+        "May need clarification",
       ],
     },
     {
       id: "notif",
-      title: "Notifikasi Diterbitkan",
-      description: "Pemberitahuan izin kerja dibuat",
-      duration: "Minggu 2-3",
+      title: "Notifikasi Issued",
+      description: "Work permit notification generated",
+      duration: "Week 2-3",
       status: "required",
       tips: [
-        "Otomatis setelah RPTKA",
-        "1-3 hari pemrosesan",
-        "Serahkan detail paspor pekerja",
+        "Auto-generated after RPTKA",
+        "1-3 days processing",
+        "Submit worker's passport details",
       ],
     },
     {
       id: "vitas",
-      title: "Pengajuan VITAS",
-      description: "Ajukan visa kerja",
-      duration: "Minggu 3",
+      title: "VITAS Application",
+      description: "Apply for work visa",
+      duration: "Week 3",
       status: "required",
       tips: [
-        "Imigrasi meninjau",
-        "3-5 hari biasanya",
-        "Mungkin memerlukan dokumen tambahan",
+        "Immigration reviews",
+        "3-5 days typical",
+        "May require additional documents",
       ],
     },
     {
       id: "travel",
-      title: "Perjalanan ke Indonesia",
-      description: "Masuk negara dengan VITAS",
-      duration: "Minggu 3-4",
+      title: "Travel to Indonesia",
+      description: "Enter country with VITAS",
+      duration: "Week 3-4",
       status: "required",
       tips: [
-        "Pesan penerbangan setelah VITAS disetujui",
-        "Bawa semua dokumen asli",
-        "Masuk melalui pelabuhan yang ditunjuk",
+        "Book flights after VITAS approved",
+        "Bring all original documents",
+        "Enter through designated port",
       ],
     },
     {
       id: "kitas",
-      title: "Penerbitan KITAS",
-      description: "Ubah VITAS menjadi KITAS",
-      duration: "Minggu 4-5",
+      title: "KITAS Issuance",
+      description: "Convert VITAS to KITAS",
+      duration: "Week 4-5",
       status: "required",
       tips: [
-        "Janji temu biometrik",
-        "5-7 hari pemrosesan",
-        "Kartu fisik diterbitkan",
+        "Biometrics appointment",
+        "5-7 days processing",
+        "Physical card issued",
       ],
     },
     {
       id: "sktt",
-      title: "Pendaftaran Pasca-KITAS",
-      description: "Persyaratan pelaporan lokal",
-      duration: "Minggu 5-6",
+      title: "Post-KITAS Registration",
+      description: "Local reporting requirements",
+      duration: "Week 5-6",
       status: "required",
       tips: [
-        "SKTT di kantor polisi",
-        "Laporkan ke RT/RW",
-        "Selesaikan dalam 14 hari",
+        "SKTT at police station",
+        "Report to RT/RW",
+        "Complete within 14 days",
       ],
     },
   ]}
@@ -200,107 +208,107 @@ Perencanaan sangat penting. Berikut adalah garis waktu realistis untuk mendapatk
 
 ---
 
-## Apa yang Dapat Memperlambat Pengajuan Anda?
+## Apa yang Dapat Menunda Permohonan Anda?
 
 ### Masalah Dokumen (Paling Umum)
 
 <ComparisonTable
-  title="Keterlambatan Dokumen Umum"
-  description="Masalah yang memperlambat pemrosesan"
+  title="Common Document Delays"
+  description="Issues that slow down processing"
   items={[
     {
-      name: "Keabsahan paspor",
+      name: "Passport validity",
       values: {
-        Problem: "Sisa kurang dari 24 bulan",
-        Solution: "Perbarui paspor terlebih dahulu",
-        Delay: "2-4 minggu",
+        Problem: "Less than 6 months remaining",
+        Solution: "Renew passport first",
+        Delay: "2-4 weeks",
       },
       highlight: true,
     },
     {
-      name: "Legalisasi hilang",
+      name: "Missing legalization",
       values: {
-        Problem: "Dokumen asing tidak diapostilkan",
-        Solution: "Dapatkan legalisasi yang tepat",
-        Delay: "1-3 minggu",
+        Problem: "Foreign documents not apostilled",
+        Solution: "Get proper legalization",
+        Delay: "1-3 weeks",
       },
     },
     {
-      name: "Spesifikasi foto",
+      name: "Photo specifications",
       values: {
-        Problem: "Ukuran atau latar belakang salah",
-        Solution: "Ambil ulang foto",
-        Delay: "1-2 hari",
+        Problem: "Wrong size or background",
+        Solution: "Retake photos",
+        Delay: "1-2 days",
       },
     },
     {
-      name: "CV tidak lengkap",
+      name: "Incomplete CV",
       values: {
-        Problem: "Kurang pengalaman 5 tahun",
-        Solution: "Dapatkan surat referensi",
-        Delay: "1-2 minggu",
+        Problem: "Missing 5 years experience",
+        Solution: "Get reference letters",
+        Delay: "1-2 weeks",
       },
     },
   ]}
 />
 
-### Keterlambatan Sistem & Waktu
+### Penundaan Sistem & Waktu
 
-- **Libur nasional** - Tidak ada pemrosesan selama Lebaran, Natal, dll.
-- **Pemeliharaan sistem** - TKA Online kadang mati
-- **Periode volume tinggi** - Lebih lambat saat puncak
+- **Hari libur nasional** - Tidak ada pemrosesan selama Lebaran, Natal, dan sebagainya.
+- **Pemeliharaan sistem** - TKA Online terkadang tidak dapat diakses
+- **Periode volume tinggi** - Lebih lambat pada periode puncak
 - **Verifikasi perusahaan** - Jika perusahaan belum pernah menggunakan sistem sebelumnya
 
-### Keterlambatan Pihak Perusahaan
+### Penundaan dari Sisi Pemberi Kerja
 
 - **Permintaan klarifikasi RPTKA** - Kementerian mungkin mengajukan pertanyaan
-- **Keterlambatan pembayaran** - DKP-TKA harus dibayar untuk melanjutkan
-- **Klasifikasi posisi salah** - Mungkin perlu mengajukan ulang
-- **Dokumen perusahaan hilang** - NIB, NPWP, dll.
+- **Penundaan pembayaran** - DKP-TKA harus dibayar untuk melanjutkan
+- **Klasifikasi jabatan yang salah** - Mungkin perlu mengajukan ulang
+- **Dokumen perusahaan tidak lengkap** - NIB, NPWP, dan sebagainya.
 
 ---
 
-## Garis Waktu Berdasarkan Situasi
+## Linimasa Berdasarkan Situasi
 
 <ComparisonTable
-  title="Skenario Waktu Pemrosesan"
-  description="Garis waktu realistis untuk situasi berbeda"
+  title="Processing Time Scenarios"
+  description="Realistic timelines for different situations"
   items={[
     {
-      name: "Kasus Terbaik",
-      subtitle: "Semua sempurna",
+      name: "Best Case",
+      subtitle: "Everything perfect",
       values: {
-        Preparation: "Dokumen siap",
-        Processing: "3-4 minggu",
-        Total: "4 minggu",
+        Preparation: "Docs ready",
+        Processing: "Dikonfirmasi dalam penawaran",
+        Total: "Dikonfirmasi dalam penawaran",
       },
     },
     {
-      name: "Kasus Tipikal",
-      subtitle: "Masalah minor",
+      name: "Typical Case",
+      subtitle: "Minor issues",
       values: {
-        Preparation: "1-2 minggu",
-        Processing: "4-5 minggu",
-        Total: "5-7 minggu",
+        Preparation: "1-2 weeks",
+        Processing: "Dikonfirmasi dalam penawaran",
+        Total: "4-6 minggu (estimasi Bali Zero)",
       },
       highlight: true,
     },
     {
-      name: "Kasus Kompleks",
-      subtitle: "Perusahaan baru, pekerja pertama",
+      name: "Complex Case",
+      subtitle: "New company, first worker",
       values: {
-        Preparation: "2-3 minggu",
-        Processing: "5-6 minggu",
-        Total: "7-9 minggu",
+        Preparation: "2-3 weeks",
+        Processing: "Dikonfirmasi dalam penawaran",
+        Total: "Dikonfirmasi dalam penawaran",
       },
     },
     {
-      name: "Perpanjangan",
-      subtitle: "Perbarui KITAS yang ada",
+      name: "Extension",
+      subtitle: "Existing KITAS renewal",
       values: {
         Preparation: "Minimal",
-        Processing: "2-3 minggu",
-        Total: "2-3 minggu",
+        Processing: "2-3 weeks",
+        Total: "2-3 weeks",
       },
     },
   ]}
@@ -310,55 +318,65 @@ Perencanaan sangat penting. Berikut adalah garis waktu realistis untuk mendapatk
 
 ## Tips Perencanaan
 
-<InfoCard variant="tip" title="Mulai Lebih Awal">
-  1. **Mulai 3 bulan sebelum** tanggal rencana dimulai 2. **Siapkan dokumen** sementara
-  perusahaan menangani RPTKA 3. **Jangan pesan penerbangan** sampai VITAS disetujui 4.
-  **Ajukan perpanjangan** 30 hari sebelum kedaluwarsa
+<InfoCard variant="tip" title="Start Early">
+  1. **Mulai 3 bulan sebelum** tanggal mulai yang direncanakan 2. **Siapkan
+  dokumen** sementara pemberi kerja mengurus RPTKA 3. **Jangan memesan
+  penerbangan** hingga VITAS disetujui 4. **Ajukan perpanjangan** 30 hari sebelum
+  masa berlaku berakhir
 </InfoCard>
 
-### Batas Waktu Kritis
+### Tenggat Penting
 
-| Tindakan                      | Batas Waktu              |
-| ----------------------------- | ------------------------ |
-| Pengajuan perpanjangan KITAS | 30 hari sebelum kedaluwarsa |
-| Keluar jika izin ditolak      | Sebelum visa kadaluarsa   |
-| Pendaftaran SKTT              | 14 hari setelah KITAS     |
-| Laporkan perubahan alamat     | 7 hari                    |
+| Tindakan                    | Tenggat               |
+| --------------------------- | --------------------- |
+| Permohonan perpanjangan KITAS | 30 hari sebelum berakhir |
+| Keluar jika izin ditolak    | Sebelum visa berakhir |
+| Pendaftaran SKTT            | 14 hari setelah KITAS |
+| Laporkan perubahan alamat   | Wajib                 |
 
 ---
 
 ## Bisakah Anda Mempercepatnya?
 
-### Apa yang TIDAK BISA Anda Desak
+### Yang TIDAK Dapat Anda Percepat
 
-- Tinjauan RPTKA (pemerintah mengatur kecepatan)
+- Peninjauan RPTKA (pemerintah menentukan waktunya)
 - Waktu pemrosesan sistem
 - Penjadwalan biometrik
 
-### Apa yang BISA Dioptimalkan
+### Yang Dapat Anda Optimalkan
 
 - Persiapan dokumen (mulai lebih awal)
-- Pemilihan agen (pengalaman = lebih cepat)
+- Pemilihan agen (berpengalaman = lebih cepat)
 - Kesiapan perusahaan (perbarui NIB sebelumnya)
-- Pengajuan lengkap (tidak ada item hilang)
+- Permohonan lengkap (tanpa item yang kurang)
 
-<InfoCard variant="warning" title="Tidak Ada Layanan Desak Resmi">
+<InfoCard variant="warning" title="No Official Rush Service">
 
-  Tidak ada proses izin kerja "ekspres" resmi. Siapa pun yang menjanjikan percepatan terjamin harus dipandang dengan skeptis. Agen berpengalaman lebih cepat karena mereka menghindari kesalahan, bukan karena mereka memiliki akses khusus.
+  Tidak ada proses izin kerja "ekspres" resmi. Siapa pun yang menjanjikan
+  percepatan yang terjamin sebaiknya dipandang dengan skeptis. Agen berpengalaman
+  lebih cepat karena mereka menghindari kesalahan, bukan karena mereka memiliki
+  akses khusus.
 </InfoCard>
 
 ---
 
+<InfoCard variant="tip" title="Planning a foreign hire's start date?">
+
+Mengurutkan otorisasi kerja, visa, dan izin tinggal agar tenaga kerja tersebut dapat mulai tepat waktu merupakan bagian dari layanan visa kami. [Lihat layanan visa dan KITAS kami](/services/visa).
+
+</InfoCard>
+
 ## Pertanyaan Umum
 
 <AskZantara
-  context="Waktu pemrosesan izin kerja, garis waktu KITAS, durasi RPTKA, keterlambatan imigrasi"
-  placeholder="Tanya tentang garis waktu izin kerja..."
+  context="Work permit processing time, KITAS timeline, RPTKA duration, immigration delays"
+  placeholder="Ask about work permit timeline..."
   suggestedQuestions={[
-    "Bisakah saya mulai bekerja sementara KITAS diproses?",
-    "Bagaimana jika saya perlu memulai dengan segera?",
-    "Seberapa jauh sebelumnya harus saya ajukan perpanjangan?",
-    "Apa yang terjadi jika pemrosesan memakan terlalu lama?",
+    "Can I start working while KITAS is processing?",
+    "What if I need to start urgently?",
+    "How far in advance should I apply for extension?",
+    "What happens if processing takes too long?",
   ]}
 />
 

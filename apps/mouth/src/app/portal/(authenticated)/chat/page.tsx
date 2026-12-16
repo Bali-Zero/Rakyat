@@ -34,6 +34,7 @@
  */
 
 import React, { useEffect, useState, useRef, useCallback } from "react";
+import { readableSystemContent } from "@/lib/portal/legacy-profile-event";
 import {
   AlertCircle,
   Check,
@@ -43,9 +44,22 @@ import {
   Send,
   MessageCircle,
   Users,
+  Pin,
+  Search,
 } from "lucide-react";
+import ChatSearch from "@/components/portal/ChatSearch";
+import PinnedBar from "@/components/portal/PinnedBar";
+import {
+  loadPins,
+  savePins,
+  togglePin,
+  type PinnedRef,
+} from "@/lib/portal/pinnedMessages";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import FileSendFlow from "@/components/portal/FileSendFlow";
+import FileMessageCard from "@/components/portal/FileMessageCard";
+import { parseFileMessage } from "@/lib/portal/fileMessage";
 import { useQueryClient } from "@tanstack/react-query";
 import { portalUnreadKey } from "@/hooks/usePortalUnreadMessages";
 import { useToast } from "@/components/ui/toast";
@@ -58,6 +72,7 @@ import type {
 import { Button } from "@/components/ui/button";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import { CHAT_POLL_VISIBLE_MS, useVisiblePolling } from "@/lib/chatPolling";
+import { askTeamDraft } from "@/lib/portal/ask-team-context";
 
 const PAGE_SIZE = 100;
 
@@ -89,6 +104,29 @@ export default function ChatPage() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [pins, setPins] = useState<PinnedRef[]>([]);
+  useEffect(() => setPins(loadPins()), []);
+  const handleTogglePin = useCallback((message: ChatMessage) => {
+    setPins((prev) => {
+      const next = togglePin(prev, message);
+      savePins(next);
+      return next;
+    });
+  }, []);
+  const jumpToMessage = useCallback((id: string) => {
+    const el = document.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(id)}"]`,
+    );
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.dataset.flash = "true";
+    window.setTimeout(() => delete el.dataset.flash, 1500);
+  }, []);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchActiveId, setSearchActiveId] = useState<string | null>(null);
+  const [searchMatches, setSearchMatches] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [offset, setOffset] = useState(0);
   const [newMessage, setNewMessage] = useState("");
   const [activeThread, setActiveThread] = useState<number | null>(null);
@@ -265,6 +303,17 @@ export default function ChatPage() {
       el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
   };
 
+  // Arriving from the header help icon (?about=<section>): the page the
+  // client was on becomes an editable draft. Never sent on its own.
+  useEffect(() => {
+    const draft = askTeamDraft(
+      new URLSearchParams(window.location.search).get("about"),
+    );
+    if (!draft) return;
+    setNewMessage((current) => current || draft);
+    inputRef.current?.focus();
+  }, []);
+
   // Composer grows with its content (WhatsApp), capped, then scrolls.
   useEffect(() => {
     const el = inputRef.current;
@@ -339,8 +388,13 @@ export default function ChatPage() {
   const handleSendMessage = () => {
     const content = newMessage.trim();
     if (!content) return;
+    setNewMessage("");
+    sendContent(content, activeThread ?? undefined);
+  };
+
+  // Shared optimistic send: composer text and file-sent confirmations.
+  const sendContent = (content: string, practiceId?: number) => {
     const localId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const practiceId = activeThread ?? undefined;
     const pending: ChatMessage = {
       id: localId,
       content,
@@ -356,7 +410,6 @@ export default function ChatPage() {
       messagesRef.current = next;
       return next;
     });
-    setNewMessage("");
     inputRef.current?.focus();
     void deliver(localId, content, practiceId);
   };
@@ -564,10 +617,42 @@ export default function ChatPage() {
             className="flex items-center gap-2 text-sm"
             style={{ color: "var(--bz-text-2)" }}
           >
+            <button
+              type="button"
+              aria-label="Search messages"
+              aria-expanded={searchOpen}
+              data-testid="chat-search-toggle"
+              onClick={() => setSearchOpen((v) => !v)}
+              className="p-1.5 rounded-full hover:bg-[var(--bz-card)]"
+            >
+              <Search className="w-4 h-4" />
+            </button>
             <Users className="w-4 h-4" />
             <span>Bali Zero Team</span>
           </div>
         </div>
+        {searchOpen && (
+          <ChatSearch
+            messages={filteredMessages.filter((m) => !m.isSystem)}
+            canLoadMore={hasMore}
+            onChange={(id, ids) => {
+              setSearchActiveId(id);
+              setSearchMatches(ids);
+            }}
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
+        <PinnedBar
+          pins={pins}
+          onJump={jumpToMessage}
+          onUnpin={(id) =>
+            setPins((prev) => {
+              const next = prev.filter((p) => p.id !== id);
+              savePins(next);
+              return next;
+            })
+          }
+        />
         {unreadCount > 0 && (
           <div className="mt-2 flex items-center gap-2">
             <div
@@ -713,6 +798,15 @@ export default function ChatPage() {
                         i === 0 || !isSameSender(dateMessages[i - 1], message)
                       }
                       onRetry={handleRetry}
+                      pinned={pins.some((p) => p.id === message.id)}
+                      onTogglePin={handleTogglePin}
+                      searchState={
+                        searchActiveId === message.id
+                          ? "active"
+                          : searchMatches.has(message.id)
+                            ? "match"
+                            : undefined
+                      }
                     />
                   ))}
                 </div>
@@ -729,6 +823,10 @@ export default function ChatPage() {
         style={{ borderColor: "var(--bz-border)" }}
       >
         <div className="flex items-end gap-2">
+          <FileSendFlow
+            practiceId={activeThread ?? undefined}
+            onSubmitMessage={sendContent}
+          />
           <textarea
             ref={inputRef}
             rows={1}
@@ -783,14 +881,31 @@ function MessageBubble({
   formatTime,
   startsGroup,
   onRetry,
+  pinned = false,
+  onTogglePin,
+  searchState,
 }: {
   message: ChatMessage;
+  pinned?: boolean;
+  onTogglePin?: (message: ChatMessage) => void;
+  /** "match" = contains the search query; "active" = the result in focus. */
+  searchState?: "match" | "active";
   formatTime: (date: string) => string;
   /** First of a run from the same sender: gets avatar, name and tail. */
   startsGroup: boolean;
   onRetry: (message: ChatMessage) => void;
 }) {
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (searchState === "active") {
+      bubbleRef.current?.scrollIntoView({
+        block: "center",
+        behavior: "smooth",
+      });
+    }
+  }, [searchState]);
   const isFromTeam = message.direction === "team_to_client";
+  const fileMessage = parseFileMessage(message.content);
   const isUnread = isFromTeam && !message.readAt;
   const failed = message.localStatus === "failed";
 
@@ -811,7 +926,7 @@ function MessageBubble({
             color: "var(--tx-secondary)",
           }}
         >
-          {message.content}
+          {readableSystemContent(message.content)}
           <span className="ml-2 text-[10px]">
             {formatTime(message.createdAt)}
           </span>
@@ -822,10 +937,14 @@ function MessageBubble({
 
   return (
     <div
+      ref={bubbleRef}
+      data-pinned={pinned ? "true" : undefined}
       data-testid="portal-message"
+      data-message-id={message.id}
+      data-search={searchState}
       data-starts-group={startsGroup ? "true" : "false"}
       className={cn(
-        "flex gap-2 first:mt-0",
+        "group flex gap-2 first:mt-0 rounded-2xl transition-colors data-[flash=true]:bg-[color-mix(in_srgb,var(--bz-copper)_12%,transparent)]",
         startsGroup ? "mt-3" : "mt-0.5",
         isFromTeam ? "justify-start" : "justify-end",
       )}
@@ -860,6 +979,10 @@ function MessageBubble({
             isFromTeam && "border",
             startsGroup && (isFromTeam ? "rounded-tl-sm" : "rounded-tr-sm"),
             message.localStatus === "sending" && "opacity-80",
+            searchState === "match" &&
+              "ring-1 ring-[var(--bz-copper)] ring-offset-1",
+            searchState === "active" &&
+              "ring-2 ring-[var(--bz-copper)] ring-offset-2",
           )}
           style={
             isFromTeam
@@ -901,15 +1024,19 @@ function MessageBubble({
             </p>
           )}
 
-          {/* Message content */}
-          <p
-            className="text-sm whitespace-pre-wrap break-words"
-            style={{
-              color: isFromTeam ? "var(--tx-primary)" : "var(--bz-on-warm)",
-            }}
-          >
-            {message.content}
-          </p>
+          {/* Message content: a file sent from chat renders as a file card */}
+          {fileMessage ? (
+            <FileMessageCard file={fileMessage} onWarm={!isFromTeam} />
+          ) : (
+            <p
+              className="text-sm whitespace-pre-wrap break-words"
+              style={{
+                color: isFromTeam ? "var(--tx-primary)" : "var(--bz-on-warm)",
+              }}
+            >
+              {message.content}
+            </p>
+          )}
 
           {/* Time + ticks bottom-right, as in WhatsApp. Full-strength fg on
               both bubble kinds: 60%-opacity ink measured 2.54:1 on daylight
@@ -920,10 +1047,29 @@ function MessageBubble({
               color: isFromTeam ? "var(--tx-secondary)" : "var(--bz-on-warm)",
             }}
           >
+            {pinned && (
+              <Pin aria-label="Pinned" role="img" className="w-3 h-3" />
+            )}
             {formatTime(message.createdAt)}
             {!isFromTeam && <DeliveryStatus message={message} />}
           </p>
         </div>
+
+        {onTogglePin && !message.id.startsWith("local-") && !failed && (
+          <button
+            type="button"
+            data-testid="portal-message-pin"
+            aria-label={pinned ? "Unpin message" : "Pin message"}
+            aria-pressed={pinned}
+            onClick={() => onTogglePin(message)}
+            className="mt-1 inline-flex items-center gap-1 text-xs opacity-60 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+            style={{ color: "var(--tx-secondary)" }}
+          >
+            {/* Text glyph, not an icon: the bubble's only svg stays the tick. */}
+            <span aria-hidden="true">📌</span>
+            {pinned ? "Unpin" : "Pin"}
+          </button>
+        )}
 
         {failed && (
           <button

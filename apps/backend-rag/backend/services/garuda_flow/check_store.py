@@ -26,6 +26,7 @@ import hashlib
 import json
 import re
 import secrets
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -75,6 +76,20 @@ _SESSION_SECRET_BYTES = 32
 # Idempotency-Key per-operation, never globally).
 _CREATE_KEY_NAMESPACE = "create-eligibility-check"
 _DELETE_KEY_NAMESPACE = "delete-eligibility-result"
+
+# Second argument of the per-key advisory lock (hashtextextended(text, bigint)), the
+# idiom of accounting/bank_import_service.py. A SELECT ... FOR UPDATE locks nothing for
+# a key never seen, so two first requests with one Idempotency-Key both missed and the
+# second INSERT hit the primary key. The text locked is the hex of the namespaced
+# key_sha256 (create and delete already hash apart, so they cannot share a lock); the
+# seed is the migration number that made the table, which no accounting lock uses.
+_KEY_LOCK_SEED = 286
+
+
+async def _lock_key(conn: asyncpg.Connection, key_sha256: bytes) -> None:
+    await conn.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))", key_sha256.hex(), _KEY_LOCK_SEED
+    )
 
 
 def _canonical_json(payload: dict[str, Any]) -> bytes:
@@ -127,6 +142,8 @@ class PostgresCheckStore:
     """Real ``CheckStore`` over ``garuda_voa_check_results``."""
 
     def __init__(self, pool: asyncpg.Pool, *, environment: str) -> None:
+        if environment not in retention._ENVIRONMENTS:
+            raise ValueError("environment must be TEST, STAGING, or PRODUCTION")
         self._pool = pool
         self._environment = environment
 
@@ -141,12 +158,13 @@ class PostgresCheckStore:
         *,
         idempotency_key: str,
         canonical_request: dict[str, object],
-        outcome: EligibilityCheckOutcome,
+        outcome: EligibilityCheckOutcome | Callable[[], EligibilityCheckOutcome],
     ) -> StoredCheck:
         key_sha256 = _scoped_key_sha256(namespace=_CREATE_KEY_NAMESPACE, raw_key=idempotency_key)
         payload_sha256 = hashlib.sha256(_canonical_json(canonical_request)).digest()
 
         async with self._pool.acquire() as conn, conn.transaction():
+            await _lock_key(conn, key_sha256)
             existing = await conn.fetchrow(
                 """
                 SELECT canonical_payload_sha256, result_id
@@ -178,6 +196,13 @@ class PostgresCheckStore:
                     idempotency_replayed=True,
                     session_secret=None,
                 )
+
+            # A new key: only now is the outcome evaluated (and priced) when the
+            # caller passed a factory. Before the policy check, so a request that
+            # cannot be priced still answers as it did when the caller evaluated
+            # first. A raise rolls the transaction back and stores nothing.
+            if callable(outcome):
+                outcome = outcome()
 
             now = datetime.now(UTC)
             if not await self._policy_available(conn, created_at=now):
@@ -303,6 +328,7 @@ class PostgresCheckStore:
         ).digest()
 
         async with self._pool.acquire() as conn, conn.transaction():
+            await _lock_key(conn, key_sha256)
             existing = await conn.fetchrow(
                 """
                 SELECT canonical_payload_sha256

@@ -95,7 +95,7 @@ const K = {
 
 const bare = (n: number) => Math.round(n).toLocaleString("id-ID");
 
-/** A fixed 3-column statement strip: a caps micro-label over the amount, an em dash for zero. */
+/** Each amount has a compact label. Zero amounts use an em dash. */
 function MicroGrid({ cells }: { cells: [string, number][] }) {
   return (
     <div className={`${css.cells} border-t border-[var(--bz-border)] pt-2`}>
@@ -211,6 +211,8 @@ export function BonusHeroPlate({ summary: s, name }: Props) {
   const sources: [string, number][] = (
     ["delivery", "editorial", "manual"] as const
   ).map((k) => [SOURCE_LABEL[k], bySrc.get(k) ?? 0]);
+  if (bySrc.has("impact"))
+    sources.push([SOURCE_LABEL.impact, bySrc.get("impact") ?? 0]);
   return (
     <div className={css.box}>
       <section

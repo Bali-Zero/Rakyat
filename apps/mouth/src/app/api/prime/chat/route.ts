@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { formatPrice } from "@/components/maps/mapHelpers";
 
 export const runtime = "nodejs";
 
@@ -58,8 +59,7 @@ function buildLocationContext(loc: LocationContext): string {
     lines.push(`Risk score: ${(loc.riskScore * 100).toFixed(0)}%`);
   }
   if (loc.avgPricePerAre && loc.avgPricePerAre > 0) {
-    const priceM = loc.avgPricePerAre / 1_000_000;
-    lines.push(`Est. land price: Rp ${priceM.toFixed(0)}M / are`);
+    lines.push(`Est. land price: ${formatPrice(loc.avgPricePerAre)}`);
   }
   if (loc.businesses && loc.businesses.length > 0) {
     const biz = loc.businesses

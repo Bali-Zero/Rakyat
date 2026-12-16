@@ -87,6 +87,51 @@ def test_absent_token_file_fails_closed_without_network_call(
     assert "refusing to fall back to traffic_source=real" in caplog.text
 
 
+# ---------------------------------------------------------------------------
+# Driver token file custody: chmod bits + regular-file shape
+# ---------------------------------------------------------------------------
+
+
+def _token_file_at_mode(path: Path, mode: int) -> Path:
+    path.write_text("test-driver-token-never-log\n", encoding="utf-8")
+    path.chmod(mode)
+    return path
+
+
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604])
+def test_load_driver_token_refuses_group_or_other_accessible_file(
+    tmp_path: Path, mode: int
+) -> None:
+    token_path = _token_file_at_mode(tmp_path / "driver-token", mode)
+
+    with pytest.raises(probe_evaluate.ProbeEvaluateError, match="group/other-accessible"):
+        probe_evaluate._load_driver_token(token_path)
+
+
+def test_load_driver_token_refuses_a_directory(tmp_path: Path) -> None:
+    token_dir = tmp_path / "driver-token-dir"
+    token_dir.mkdir()
+
+    with pytest.raises(probe_evaluate.ProbeEvaluateError, match="not a regular file"):
+        probe_evaluate._load_driver_token(token_dir)
+
+
+def test_load_driver_token_loads_a_0600_regular_file(tmp_path: Path) -> None:
+    token = _write_token(tmp_path / "driver-token")
+
+    assert probe_evaluate._load_driver_token(tmp_path / "driver-token") == token
+
+
+def test_load_driver_token_follows_a_symlink_to_a_0600_file(tmp_path: Path) -> None:
+    # The check stats the TARGET (path.stat(), not lstat): a symlink whose
+    # target is a 0600 regular file is accepted -- pinned on purpose.
+    _write_token(tmp_path / "real-driver-token")
+    link = tmp_path / "linked-driver-token"
+    link.symlink_to(tmp_path / "real-driver-token")
+
+    assert probe_evaluate._load_driver_token(link) == "test-driver-token-never-log"
+
+
 def test_synthetic_probe_constructs_authenticated_request_and_reports_pack(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

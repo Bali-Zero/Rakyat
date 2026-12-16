@@ -53,7 +53,7 @@ import { QUESTIONS } from "./tree";
  * shared, instead of once per `it()`, so the suite's wall time stays close
  * to a small constant multiple of that single traversal rather than growing
  * with the number of read-only assertions on it. The determinism test below
- * deliberately builds TWICE, fresh — that comparison IS its point.
+ * compares the shared build to an independent fresh build.
  */
 const REAL_SPACE = countExactWalks();
 const REAL_SUBSET = buildCoveringSubset(REAL_SPACE);
@@ -61,7 +61,7 @@ const REAL_MANIFEST = buildManifest();
 
 describe("countExactWalks — determinism", () => {
   it("two renders of the full manifest are byte-identical", async () => {
-    const first = await renderManifest(buildManifest());
+    const first = await renderManifest(REAL_MANIFEST);
     const second = await renderManifest(buildManifest());
     expect(second).toBe(first);
     // A7-M (2026-09-22, gate `vo-gate-a7-m` L4): `birth_date` joining
@@ -178,6 +178,7 @@ describe("REPRESENTATIVE_VALUES is complete (GATE-B1-REPORT-6842.md Check 2, MED
       [
         "birth_date",
         "family_sponsor_nationalities",
+        "remote_employer_country",
         "investment_paid_up_capital_idr",
         "investment_own_shareholding_idr",
         "permit_expiry",
@@ -411,6 +412,11 @@ describe("Y3 — every covering walk reaches a verdict through flowReducer AND t
       );
     }
     const reached = results.filter((result) => result.restoredVerdict).length;
+    expect(
+      results
+        .filter((result) => !result.restoredVerdict)
+        .map((result) => result.label),
+    ).toEqual([]);
     expect(reached).toBe(walks.length);
   });
 });
@@ -766,15 +772,13 @@ describe("the memo-key projection is injectable, and a guilt/innocence PAIR prov
   }, 5_000);
 
   it("the full graph's memoProjection defaults to BRANCH_RELEVANT_FACT_KEYS — production numbers are unaffected by this injection point", () => {
-    const withDefault = countExactWalks();
     const withExplicitDefault = countExactWalks(computeNextNode, undefined, {
       memoProjection: BRANCH_RELEVANT_FACT_KEYS,
     });
     expect(withExplicitDefault.walksTotalExact).toBe(
-      withDefault.walksTotalExact,
+      REAL_SPACE.walksTotalExact,
     );
-    // Same A7-M/L4 budget bump as the determinism test above — two full
-    // countExactWalks() runs over the now-larger space, same cause.
+    // REAL_SPACE is the independently computed default traversal.
   }, 120_000);
 });
 
@@ -791,7 +795,7 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
   // A6-bis (mouth slice, PLAN-ratified, not yet merged) adds two more "Not sure" defaults and may
   // move this pinned literal — do not re-pin speculatively; re-measure and re-pin only when
   // A6-bis lands, by command (MANDATE-vo.md, row 4 "enumeration memo-space").
-  it("cardinality: the covering subset renders 262 walks including company sponsorship and E33 property title", () => {
+  it("covers every education, social activity, transitional permit, remote employment and family sponsor option", () => {
     // Slice A7-M (2026-09-22): `birth_date` joins `BRANCH_RELEVANT_FACT_KEYS`
     // with two representative values (adult, minor) — 252 → 254.
     // PR-M (2026-09-27): the retirement branch asks the E33F penjamin sibling
@@ -799,7 +803,52 @@ describe("renderCoveringWalks — assessment_id is a per-walk deterministic UUID
     // covering subset — 254 → 256.
     // E28A adds the sponsoring-company question and two capital/share-value branches — 256 → 260.
     // NC-08 adds `secondhome_property_title` (completed_strata vs non-qualifying + unsure) — 260 → 262.
-    expect(RENDERED.length).toBe(262);
+    for (const id of ["study_kek_campus", "study_formal_exchange"]) {
+      expect(
+        new Set(
+          REAL_SUBSET.walks
+            .filter((walk) => walk.asked.includes(id))
+            .map((walk) => walk.facts[id]),
+        ),
+      ).toEqual(new Set(["no", "yes", "unknown"]));
+    }
+    for (const id of [
+      "social_activity",
+      "social_filing_sponsor",
+      "social_activity_letter",
+      "social_payment_source",
+    ]) {
+      const covered = new Set(
+        REAL_SUBSET.walks
+          .filter((w) => w.asked.includes(id))
+          .map((w) => w.facts[id]),
+      );
+      expect(covered).toEqual(
+        new Set(QUESTIONS[id].options.map((option) => option.key)),
+      );
+    }
+    expect(
+      REAL_SUBSET.walks.some((walk) => walk.facts.current_status_code === "B1"),
+    ).toBe(true);
+    expect(
+      new Set(
+        REAL_SUBSET.walks
+          .map((walk) => walk.facts.bridge_destination)
+          .filter(Boolean),
+      ),
+    ).toEqual(
+      new Set([
+        ...QUESTIONS.bridge_destination.options.map((option) => option.key),
+        "unsure",
+      ]),
+    );
+    for (const id of ["remote_foreign_employment_agreement_confirmed", "family_sponsor_golden_visa_confirmed"]) {
+      expect(new Set(REAL_SUBSET.walks.filter((walk) => walk.asked.includes(id)).map((walk) => walk.facts[id]))).toEqual(new Set(["no", "yes", "unsure"]));
+    }
+    const activities = new Set(REAL_SUBSET.walks.map((walk) => walk.facts.business_activity));
+    expect(activities.has("exploring")).toBe(true);
+    expect(activities.has("exploring_meetings")).toBe(true);
+    expect(RENDERED.length).toBe(315);
   });
 
   it("guilt+innocence: every rendered walk's assessment_id is a valid v5 UUID", () => {

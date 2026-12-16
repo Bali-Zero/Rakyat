@@ -37,11 +37,11 @@ _SEARCH_HINTS: dict[VisaType, tuple[str, ...]] = {
     VisaType.C1: ("C1 Tourism",),
     VisaType.C2: ("C2 Business",),
     VisaType.C6: ("C6 Social Activity", "C6"),
-    VisaType.C7: ("C7A&B Music/Art", "C7"),  # best-effort
-    VisaType.C7A: ("C7A&B Music/Art", "C7A"),
-    VisaType.C7B: ("C7A&B Music/Art", "C7B"),
+    VisaType.C7: ("C7A,B,C Music/Art", "C7A&B Music/Art", "C7"),  # best-effort
+    VisaType.C7A: ("C7A,B,C Music/Art", "C7A&B Music/Art", "C7A"),
+    VisaType.C7B: ("C7A,B,C Music/Art", "C7A&B Music/Art", "C7B"),
     VisaType.C18: ("C18 Work Trial",),
-    VisaType.C22A: ("C22A&B Internship (60 Days)", "C22A&B Internship"),
+    VisaType.C22A: ("C22A&B Internship (180 Days)", "C22A&B Internship"),
     # D2 has its own catalogue row; quoting the D12 row first priced D2 at
     # 7.500.000 instead of 6.500.000 (audit 2026-10-12).
     VisaType.D2: ("D2 Business (1 Year)", "D2"),
@@ -65,18 +65,30 @@ _SEARCH_HINTS: dict[VisaType, tuple[str, ...]] = {
 }
 
 
+#: Thousands in groups of three with one and the same sign, or plain digits; then an optional
+#: decimal part of one or two digits.
+_IDR_AMOUNT = re.compile(r"(\d{1,3}(?:([.,])\d{3}(?:\2\d{3})*)?|\d+)(?:([.,])(\d{1,2}))?")
+
+
 def _idr_string_to_int(raw: str) -> int | None:
-    """Parse '5.800.000 IDR' → 5_800_000. Returns None if unparseable."""
+    """Parse '5.800.000 IDR' → 5_800_000. Returns None if unparseable.
+
+    A zero decimal part is dropped ('1,500.00 IDR' → 1500). An amount with real decimals, or
+    whose signs can be read in two ways, gives None: no price is better than one a hundred
+    times too high.
+    """
     if not raw:
         return None
     match = re.search(r"([\d.,]+)\s*IDR", raw)
     if not match:
         return None
-    digits = re.sub(r"[.,]", "", match.group(1))
-    try:
-        return int(digits)
-    except ValueError:
+    amount = _IDR_AMOUNT.fullmatch(match.group(1).strip(".,"))
+    if amount is None:
         return None
+    whole, thousands_sign, decimal_sign, decimals = amount.groups()
+    if decimals and (decimal_sign == thousands_sign or int(decimals) != 0):
+        return None
+    return int(re.sub(r"[.,]", "", whole))
 
 
 def estimate_match_cost(
@@ -96,8 +108,20 @@ def estimate_match_cost(
             continue
         services = results.get("results") or results.get("services") or results
         candidate = _best_pricing_candidate(services, hint)
-        if candidate is not None:
-            return candidate
+        if candidate is None:
+            continue
+        cost, source = candidate
+        if cost is None:
+            # The visa's own row exists but cannot be read: a weaker hint would only
+            # find another visa's row, so there is no estimate.
+            logger.warning(
+                "pricing_bridge: own row %r for %s has no readable price (hint=%r)",
+                source,
+                visa_type.value,
+                hint,
+            )
+            return None, None
+        return cost, source
 
     logger.warning(
         "pricing_bridge: no quote found for %s (hints=%s)",
@@ -119,26 +143,29 @@ def _match_terms(raw: str) -> set[str]:
 def _best_pricing_candidate(
     services: Any,
     hint: str,
-) -> tuple[int, str] | None:
+) -> tuple[int | None, str] | None:
     """Pick the strongest candidate from a broad PricingService result.
 
     `PricingService.search_service` intentionally returns broad keyword
     matches. For example, "E33G Remote Worker" can also match the C7 artist row
     because its description mentions "cultural workers". The bridge has a
-    stricter hint from `VisaType`, so rank candidates by key/name/code before
-    falling back to description-level matches.
+    stricter hint from `VisaType`, so only a row of the visa's own counts (the
+    hint is in its key, name or code, `_OWN_ROW_SCORE`). A description-level
+    match is another visa's row: return None, and the next hint is tried.
+
+    Rows whose price cannot be read are ranked too: when the best row has no
+    readable price, return `(None, source)`. A tie between a readable and an
+    unreadable row counts as unreadable.
     """
     if not isinstance(services, dict):
         return None
 
-    candidates: list[tuple[int, int, str]] = []
+    candidates: list[tuple[int, int | None, str]] = []
     for category, items in services.items():
         if category == "contact_info":
             continue
         for key, item in _iter_candidate_items(items):
             cost = _extract_cost(item)
-            if cost is None:
-                continue
             name = str(item.get("name") or item.get("code") or key or hint)
             source = str(key or name)
             score = _candidate_score(hint, source, item)
@@ -146,7 +173,14 @@ def _best_pricing_candidate(
 
     if not candidates:
         return None
-    _score, cost, source = max(candidates, key=lambda candidate: candidate[0])
+    score, cost, source = max(candidates, key=lambda candidate: candidate[0])
+    if score < _OWN_ROW_SCORE:
+        return None
+    # A readable row tied with an unreadable one is not taken: it may be another
+    # product ("C1 Tourism Extension" next to "C1 Tourism"), and no price beats a wrong one.
+    unreadable = [c for c in candidates if c[0] == score and c[1] is None]
+    if unreadable:
+        return None, unreadable[0][2]
     return cost, source
 
 
@@ -164,13 +198,18 @@ def _iter_candidate_items(items: Any) -> list[tuple[str, dict[str, Any]]]:
     for key, item in items.items():
         if not isinstance(item, dict):
             continue
-        if _extract_cost(item) is not None:
+        if "price" in item or "price_idr" in item:
             candidates.append((str(key), item))
             continue
         for nested_key, nested_item in item.items():
             if isinstance(nested_item, dict):
                 candidates.append((str(nested_key), nested_item))
     return candidates
+
+
+# The whole hint is in the row's key, name or code: the row is the visa's own, not a
+# description match. Term overlap adds at most a few hundred, so it never reaches this.
+_OWN_ROW_SCORE = 1000
 
 
 def _candidate_score(hint: str, source: str, item: dict[str, Any]) -> int:
@@ -204,7 +243,7 @@ def _candidate_score(hint: str, source: str, item: dict[str, Any]) -> int:
 
     score = 0
     if hint_text and hint_text in label_text:
-        score += 1000
+        score += _OWN_ROW_SCORE
     score += 20 * len(hint_terms & label_terms)
     score += len(hint_terms & full_terms)
     return score

@@ -49,10 +49,15 @@ research/visa/2026-10-15-e28-family-audit.md
 research/visa/2026-10-13-organ-reattest-seq29/
 research/visa/2026-10-11-organ-reattest-seq28/
 research/visa/2026-10-14-e33-documents/
+research/visa/2026-12-15-e29-e35-pages/
+research/visa/2026-12-16-portal-addresses-seq38/
+research/visa/2026-12-16-guinea-extensions-seq39/
 research/visa/2026-10-14-v05-a1-page/
 research/legal/2026-05-26-kepmen-visa-taxonomy/
 scripts/fix_visa_oracle_e28_points.py
+scripts/fix_visa_oracle_stay_points.py
 scripts/enrich_visa_oracle_stay_rules.py
+scripts/visa_oracle_keys.py
 # CI helpers called by the surviving hosted workflows (detect-secrets changed-file list, shard partitioner, apt helper,
 # npm-audit gate) and their self-tests.
 scripts/ci/apt_install.sh
@@ -61,6 +66,9 @@ scripts/ci/npm_audit_gate.py
 scripts/ci/shard_tests.py
 scripts/ci/test_npm_audit_gate.py
 scripts/ci/test_shard_tests.py
+# tests.yml reports an editorial cohort alongside the full suite and verifies summary behavior.
+scripts/ci/editorial_shadow.py
+scripts/ci/test_editorial_shadow.py
 # backend-static (tests.yml) runs the LLM cost-tracking check.
 scripts/check_llm_cost_tracking.py
 # Merah Putih DAY contrast context (its test lives outside apps/mouth until a later relocation PR).
@@ -107,6 +115,7 @@ scripts/ci/test_perimeter_check.py
 # Vercel cancels a monorepo project's build when its package.json graph says a commit did not affect it.
 scripts/ci/check_mouth_workspace_deps.py
 scripts/ci/test_check_mouth_workspace_deps.py
+scripts/ci/test_fly_deploy_retry_grep.py
 
 # Moved to backstage: tests that read paths outside this repository. They stay at the source commit;
 # whole files first, then single test functions removed from the copies here.

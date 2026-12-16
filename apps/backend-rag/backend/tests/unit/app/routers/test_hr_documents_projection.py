@@ -77,7 +77,7 @@ def _client() -> tuple[TestClient, list[Any]]:
 def client():
     c, patchers = _client()
     yield c
-    for p in patchers:
+    for p in reversed(patchers):  # LIFO: patches of one attribute must unwind in order
         p.stop()
 
 

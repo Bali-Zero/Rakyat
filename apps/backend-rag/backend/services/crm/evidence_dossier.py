@@ -6,7 +6,10 @@ from typing import Any
 
 import asyncpg
 
+from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.crm_utils import is_active_tax_department_member, is_crm_admin
 from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
+from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
 from backend.services.crm.tax_company_pilot import (
     DriveConfidence,
     TaxCompanyPilotDocument,
@@ -17,7 +20,6 @@ from backend.services.crm.tax_company_pilot import (
     TaxCompanyPilotStoryEvidence,
     TaxCompanyPilotTaxMember,
     TaxCompanyPilotWorkspaceAiSnapshot,
-    get_tax_company_pilot_map,
 )
 from backend.services.crm.workspace_ai_snapshots import (
     fetch_latest_workspace_ai_snapshots,
@@ -25,38 +27,94 @@ from backend.services.crm.workspace_ai_snapshots import (
 
 _PORTAL_RULE = "Client portal: download approved documents only."
 _TEAM_RULE = "Team workspace: open Drive evidence and shortcuts from kita."
-_PILOT_KEYS = ("ocean", "bimala")
 
 
 async def build_evidence_dossiers(
     pool: asyncpg.Pool,
     *,
+    current_user: dict[str, Any],
     companies: Sequence[str] | None = None,
     limit: int = 10,
 ) -> list[TaxCompanyPilotMap]:
-    """Build team-only CRM evidence dossiers from DB/KG rows.
+    """Build CRM evidence dossiers from DB/KG rows, scoped to ``current_user``.
 
-    Falls back to the curated Ocean/Bimala pilot maps when no dynamic data is
-    available for the requested pilot keys.
+    CRM admins (``is_crm_admin``) and active tax-department members
+    (``is_active_tax_department_member``) read every dossier with every
+    non-deleted linked person, ended links included. Any other team member
+    reads only dossiers of companies with at least one non-deleted,
+    ACTIVE-linked client whose ``assigned_to`` matches the caller's CRM peer
+    set (``caller_pool_peers``), and only that company's ACTIVE-linked
+    persons: an ended link (a status other than 'active' or an end date)
+    counts on no surface for them. A visible dossier is kept whole: its
+    other ACTIVE-linked persons are never trimmed to the caller's own
+    clients. ``limit`` applies after the scope filter. Returns an empty list
+    when no company row matches.
     """
     requested = _normalize_terms(companies)
     safe_limit = max(1, min(limit, 25))
 
-    dynamic_maps = await _build_dynamic_maps(pool, requested, safe_limit)
-    if dynamic_maps:
-        missing_fallbacks = _pilot_fallbacks_missing_from(dynamic_maps, requested)
-        return [*dynamic_maps, *missing_fallbacks]
+    dynamic_maps = await _build_dynamic_maps(pool, requested, safe_limit, current_user)
+    return dynamic_maps
 
-    return _pilot_fallbacks(requested)
+
+async def _resolve_dossier_scope(
+    current_user: dict[str, Any],
+    conn: asyncpg.Connection,
+) -> tuple[bool, list[str]]:
+    if is_crm_admin(current_user):
+        return True, []
+    if await is_active_tax_department_member(current_user, conn):
+        return True, []
+    return False, sorted(caller_pool_peers(current_user) - {""})
+
+
+# Public name for routers that must follow the same evidence-dossier rule
+# (Q29: the Workspace AI review queue). One scope decision, no re-derivation.
+resolve_dossier_scope = _resolve_dossier_scope
+
+
+def _assignee_scope_exists_sql(company_id_expr: str, assignees_param: str) -> str:
+    return f"""EXISTS (
+        -- Inner l shadows the outer link alias on purpose (ACTIVE_LINK_SQL is written for l).
+        SELECT 1
+        FROM client_company_links l
+        JOIN clients scoped_cl ON scoped_cl.id = l.client_id
+        WHERE l.company_id = {company_id_expr}
+          AND {ACTIVE_LINK_SQL}
+          AND scoped_cl.deleted_at IS NULL
+          AND LOWER(BTRIM(scoped_cl.assigned_to)) = ANY({assignees_param}::text[])
+    )"""
+
+
+async def can_read_company_dossier(
+    current_user: dict[str, Any],
+    conn: asyncpg.Connection,
+    company_id: int,
+) -> bool:
+    """Q1 rule for one company: admin, active tax member, or peer of an ACTIVE-linked client."""
+    full_access, assignees = await _resolve_dossier_scope(current_user, conn)
+    if full_access:
+        return True
+    if not assignees:
+        return False
+    return bool(
+        await conn.fetchval(
+            f"SELECT {_assignee_scope_exists_sql('$1', '$2')}",
+            company_id,
+            assignees,
+        )
+    )
 
 
 async def _build_dynamic_maps(
     pool: asyncpg.Pool,
     requested: list[str],
     limit: int,
+    current_user: dict[str, Any],
 ) -> list[TaxCompanyPilotMap]:
     async with pool.acquire() as conn:
-        company_rows = await conn.fetch(_COMPANY_SQL, requested, limit)
+        full_access, assignees = await _resolve_dossier_scope(current_user, conn)
+        company_rows = await conn.fetch(_COMPANY_SQL, requested, limit, full_access, assignees)
         if not company_rows:
             return []
 
@@ -540,49 +598,11 @@ def _normalize_terms(companies: Sequence[str] | None) -> list[str]:
     return terms
 
 
-def _pilot_fallbacks(requested: list[str]) -> list[TaxCompanyPilotMap]:
-    keys = _PILOT_KEYS if not requested else tuple(_pilot_key(term) for term in requested)
-    maps: list[TaxCompanyPilotMap] = []
-    seen: set[str] = set()
-    for key in keys:
-        if not key or key in seen:
-            continue
-        pilot = get_tax_company_pilot_map(key)
-        if pilot is not None:
-            maps.append(pilot)
-            seen.add(key)
-    return maps
-
-
-def _pilot_fallbacks_missing_from(
-    dynamic_maps: list[TaxCompanyPilotMap],
-    requested: list[str],
-) -> list[TaxCompanyPilotMap]:
-    if not requested:
-        return []
-    dynamic_names = " ".join(dossier.company.name.lower() for dossier in dynamic_maps)
-    missing = [
-        key for key in (_pilot_key(term) for term in requested) if key and key not in dynamic_names
-    ]
-    if not missing:
-        return []
-    return _pilot_fallbacks(missing)
-
-
-def _pilot_key(term: str) -> str | None:
-    lowered = term.lower()
-    if "ocean" in lowered:
-        return "ocean"
-    if "bimala" in lowered:
-        return "bimala"
-    return None
-
-
 def _row_dict(row: Any) -> dict[str, Any]:
     return dict(row)
 
 
-_COMPANY_SQL = """
+_COMPANY_SQL = f"""
 SELECT
     cl.id AS client_id,
     cl.full_name AS client_name,
@@ -596,12 +616,13 @@ SELECT
     co.npwp_company,
     co.kbli_code,
     co.status AS company_status,
-    ccl.role AS link_role,
-    ccl.is_primary
-FROM client_company_links ccl
-JOIN clients cl ON cl.id = ccl.client_id
-JOIN companies co ON co.id = ccl.company_id
+    l.role AS link_role,
+    l.is_primary
+FROM client_company_links l
+JOIN clients cl ON cl.id = l.client_id
+JOIN companies co ON co.id = l.company_id
 WHERE cl.deleted_at IS NULL
+  AND ($3::boolean OR {ACTIVE_LINK_SQL})
   AND (
     cardinality($1::text[]) = 0
     OR EXISTS (
@@ -611,7 +632,11 @@ WHERE cl.deleted_at IS NULL
            OR LOWER(cl.full_name) LIKE '%' || LOWER(term) || '%'
     )
   )
-ORDER BY ccl.is_primary DESC, co.company_name, cl.full_name
+  AND (
+    $3::boolean
+    OR {_assignee_scope_exists_sql("co.id", "$4")}
+  )
+ORDER BY l.is_primary DESC, co.company_name, cl.full_name
 LIMIT $2
 """
 

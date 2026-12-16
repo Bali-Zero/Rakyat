@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from backend.app.dependencies import get_current_user
 from backend.app.deps.auth import reject_portal_roles
 from backend.app.deps.crm_access import can_view_all_clients
-from backend.app.utils.client_pools import caller_pool_peers
+from backend.app.utils.client_pools import caller_pool_peers, neutral_last_summary
 from backend.core.cache import invalidate_cache
 from backend.core.telegram_retirement import telegram_is_retired
 from backend.security.pii_log_identifier import redact_identifier_for_log
@@ -46,6 +46,13 @@ class SendMessageRequest(BaseModel):
     content: str
     channel: str | None = None  # None = internal note
     is_internal_note: bool = False
+
+
+INBOX_REPLY_NOT_SENT_CODE = "inbox_reply_not_sent"
+INBOX_REPLY_NOT_SENT_MESSAGE = (
+    "Replies are not sent from this inbox, and nothing was saved. "
+    "Write an internal note, or contact the client on the original channel."
+)
 
 
 # ---------------------------------------------------------------------------
@@ -254,8 +261,20 @@ async def send_thread_message(
     if not thread_row:
         raise HTTPException(status_code=404, detail="Thread not found")
 
+    # Owner decision 2026-12-15: this inbox does not send to clients. Storing an
+    # outbound reply would show staff a "sent" answer the client never received.
+    # Refuse it before anything is written; only internal notes are accepted.
+    if not body.is_internal_note:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": INBOX_REPLY_NOT_SENT_CODE,
+                "message": INBOX_REPLY_NOT_SENT_MESSAGE,
+            },
+        )
+
     channel = body.channel or "internal"
-    direction = "internal" if body.is_internal_note else "outbound"
+    direction = "internal"
 
     # Persist message
     msg_id = await db_pool.fetchval(
@@ -288,10 +307,6 @@ async def send_thread_message(
         preview=body.content[:200],
         direction=direction,
     )
-
-    # If outbound reply (not internal note), send via channel adapter
-    if not body.is_internal_note and body.channel:
-        await _send_via_channel(request, thread_row, body.channel, body.content)
 
     # Emit WebSocket event
     await _emit_thread_event(request, thread_id, "new_message", user)
@@ -352,7 +367,7 @@ async def assign_thread(
 async def get_thread_context(
     request: Request,
     thread_id: UUID = Path(...),
-    _user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Get CRM enrichment for a thread (client profile, practices, alerts)."""
     db_pool = _get_db(request)
@@ -369,15 +384,18 @@ async def get_thread_context(
     if not client_id:
         return {"client": None, "practices": [], "alerts": [], "interactions": []}
 
-    # Client profile
+    # Client profile (created_by is a Q35 helper key: popped before the response)
     client = await db_pool.fetchrow(
         """
         SELECT id, full_name, email, phone, whatsapp, nationality, status,
-               company_name, assigned_to, avatar_url, created_at
+               company_name, assigned_to, avatar_url, created_at, created_by
         FROM clients WHERE id = $1
         """,
         client_id,
     )
+    client_dict = dict(client) if client else None
+    client_created_by = client_dict.pop("created_by", None) if client_dict else None
+    client_assigned_to = client_dict["assigned_to"] if client_dict else None
 
     # Active practices
     practices = await db_pool.fetch(
@@ -404,10 +422,11 @@ async def get_thread_context(
         str(client_id),
     )
 
-    # Recent interactions
+    # Recent interactions (team_member is a Q35 helper key: popped before the
+    # response, so the shape is unchanged)
     interactions = await db_pool.fetch(
         """
-        SELECT id, interaction_type, channel, sentiment, summary, created_at
+        SELECT id, interaction_type, channel, sentiment, summary, created_at, team_member
         FROM interactions
         WHERE client_id = $1
         ORDER BY created_at DESC
@@ -415,12 +434,25 @@ async def get_thread_context(
         """,
         client_id,
     )
+    interaction_dicts = []
+    for row in interactions:
+        item = dict(row)
+        team_member = item.pop("team_member", None)
+        item["summary"] = neutral_last_summary(
+            current_user,
+            client_assigned_to,
+            client_created_by,
+            item.get("interaction_type"),
+            team_member,
+            item.get("summary"),
+        )
+        interaction_dicts.append(item)
 
     return {
-        "client": dict(client) if client else None,
+        "client": client_dict,
         "practices": [dict(p) for p in practices],
         "alerts": [dict(a) for a in alerts],
-        "interactions": [dict(i) for i in interactions],
+        "interactions": interaction_dicts,
     }
 
 
@@ -501,28 +533,3 @@ async def _emit_thread_event(
             )
     except Exception as e:
         logger.debug("WebSocket emit failed (non-fatal): %s", e)
-
-
-async def _send_via_channel(
-    request: Request,
-    thread_row: Any,
-    channel: str,
-    content: str,
-) -> None:
-    """Send outbound message via the appropriate channel adapter."""
-    try:
-        channel_router = getattr(request.app.state, "channel_router", None)
-        if not channel_router:
-            logger.warning("ChannelRouter not available for outbound send")
-            return
-
-        adapter = channel_router.adapters.get(channel)
-        if not adapter:
-            logger.warning("No adapter registered for the requested outbound channel")
-            return
-
-        # Extract channel_id from thread metadata
-        # For now, we log a warning — full outbound routing needs channel_id
-        logger.info("Outbound reply via %s: %d chars", channel, len(content or ""))
-    except Exception as e:
-        logger.warning("Outbound send failed: %s", e)

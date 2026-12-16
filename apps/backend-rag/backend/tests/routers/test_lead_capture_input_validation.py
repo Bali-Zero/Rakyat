@@ -115,3 +115,27 @@ def test_a_refusal_never_echoes_the_submitted_value(client: TestClient) -> None:
     assert response.status_code == 422
     assert "synthetic-marker" not in response.text
     assert all(set(e) == {"loc", "msg", "type"} for e in response.json()["detail"])
+
+
+@pytest.mark.parametrize("valid", [True, False])
+def test_handoff_uses_only_cookie_digest(
+    client: TestClient, repository: SimpleNamespace, valid: bool
+) -> None:
+    import hashlib
+
+    sid = "11111111-1111-4111-8111-111111111111"
+    client.cookies.set("bz_session", sid if valid else "invalid")
+    response = client.post(
+        "/api/lead/capture",
+        json={
+            "source": "garuda_voa",
+            "context": {"funnel_session_sha256": "spoofed", "step": 3},
+        },
+    )
+    assert response.status_code == 201
+    ctx = repository.insert.await_args.kwargs["context"]
+    assert ctx["step"] == 3
+    assert ctx.get("funnel_session_sha256") == (
+        hashlib.sha256(sid.encode()).hexdigest() if valid else None
+    )
+    assert sid not in str(ctx) and sid not in response.text

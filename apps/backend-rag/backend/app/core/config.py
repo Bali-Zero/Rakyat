@@ -85,6 +85,11 @@ class Settings(BaseSettings):
             return gemini_token
         return None
 
+    # Team Drive router (/api/drive/status): root folder probed when the generic listing
+    # fails (TEAM_DRIVE_ROOT_FOLDER_ID, unset = probe skipped, root_folder_id null) and
+    # the quota label shown in the status body (TEAM_DRIVE_QUOTA_LABEL, names no mailbox).
+    team_drive_root_folder_id: str | None = None
+    team_drive_quota_label: str = "Workspace quota"
     stability_api_key: str | None = None  # Set via STABILITY_API_KEY env var (for Stability AI)
     brave_api_key: str | None = None  # Set via BRAVE_API_KEY env var (for Brave Web Search)
     tavily_api_key: str | None = (
@@ -101,6 +106,8 @@ class Settings(BaseSettings):
     legal_lex_v1_supersedes_sha256: str | None = None
     legal_lex_v1_federated: str = "merge"  # merge | share (env LEGAL_LEX_V1_FEDERATED)
     legal_lex_v1_rerank: str = "off"  # off | on (env LEGAL_LEX_V1_RERANK)
+    # 0..3 more lex hits after the legal positions of a `share` answer (env LEGAL_LEX_V1_SHARE_EXTRA)
+    legal_lex_v1_share_extra: str = "0"
     embedding_dimensions: int = 1536  # Matches migrated collections
 
     @field_validator("openai_api_key", mode="before")
@@ -1187,11 +1194,20 @@ class Settings(BaseSettings):
         None  # Set via GDRIVE_COMPANIES_FOLDER_ID env var (parent for company clients)
     )
 
-    # HR document door (STAFF_CARD.md C13): the owner's private tree HR&FINANCE/HR/DOKUMEN
-    # KARYAWAN and the Workspace user the service account impersonates to write into it (the
-    # service account itself is only a reader there).
-    hr_documents_drive_root_id: str = "1cihc-wQibnTrlJfbal4vPyJViS3CDsjX"
+    # HR document door (STAFF_CARD.md C13): the owner's private HR staff tree, where each member's
+    # tagged person folder lives, and the Workspace user the service account impersonates to write
+    # into it (the service account itself is only a reader there). Production sets
+    # HR_DOCUMENTS_DRIVE_ROOT_ID to HR&FINANCE/HR/KARYAWAN. There is no default: unset or blank
+    # (hr_documents.hr_root() strips it), the HR document door, the own reads and the tagging job
+    # answer drive_unavailable and make no Drive call.
+    hr_documents_drive_root_id: str = ""
     hr_documents_drive_subject: str = "zero@balizero.com"
+
+    # Payment proofs ingest (accounting): the private Drive folder that holds the proof originals and the
+    # Workspace user the service account impersonates there ("" = the Drive service's default delegated user). Unset or
+    # blank: the signed ingest route still answers its 401/403/422 and answers 503 at the store step.
+    accounting_proofs_drive_folder_id: str = ""
+    accounting_proofs_drive_subject: str = ""
 
     # Shared secret used by Pro-side `wa-mirror-auto-promote-leads.py` (and similar
     # service-to-service scripts that bypass POST /api/crm/clients/) to call
@@ -1347,6 +1363,28 @@ class Settings(BaseSettings):
     balizero_website_url: str = Field(
         default="https://balizero.com",
         description="Bali Zero public website URL for article publishing. Set via BALIZERO_WEBSITE_URL env var",
+    )
+    cf_r2_access_key_id: SecretStr | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Cloudflare R2 S3-compatible access key ID for private portal media signing",
+    )
+    cf_r2_secret_access_key: SecretStr | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Cloudflare R2 S3-compatible secret access key for private portal media signing",
+    )
+    cf_r2_endpoint: SecretStr | None = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+        description="Canonical Cloudflare R2 S3 endpoint URL (https://<account_id>.r2.cloudflarestorage.com)",
+    )
+    cf_r2_portal_bucket: str = Field(
+        default="balizero-portal-media",
+        description="Private Cloudflare R2 bucket name for client portal milestone explainers",
     )
     qdrant_default_url: str = Field(
         default="http://localhost:6333",

@@ -35,6 +35,9 @@ _AMOUNT_OF = {
     "partial": 6_000_000,  # the transfer is 2/3 of it
     "over": 1_000_000,  # the transfer exceeds it
     "none": 100_000_000,  # the transfer is under 10% of it: noise, not a partial
+    # inside the FX band (2% of the invoice, at most 100,000): the transfer is 50,000 short / over
+    "fx_under": 4_050_000,
+    "fx_over": 3_950_000,
 }
 _GEN_OF = {"in": date(2026, 6, 20), "out": date(2025, 1, 1), "nodate": None}
 
@@ -74,16 +77,20 @@ _TABLE = {
 }
 
 
-def _tally(specs) -> tuple[int, int]:
-    """(candidates, strong) of one pool, from the dimensions alone."""
-    cands = [s for s in specs if s[0] in ("exact", "net")]
-    strong = [s for s in cands if s[1] and s[2] != "out"]
+def _tally(specs, *, open_pool: bool) -> tuple[int, int]:
+    """(candidates, strong) of one pool, from the dimensions alone.
+
+    An FX-band invoice is a candidate of the open pool only, and never strong.
+    """
+    fits = ("exact", "net", "fx_under", "fx_over") if open_pool else ("exact", "net")
+    cands = [s for s in specs if s[0] in fits]
+    strong = [s for s in cands if s[0] in ("exact", "net") and s[1] and s[2] != "out"]
     return len(cands), len(strong)
 
 
 def _oracle(open_specs, rec_specs) -> tuple[str, tuple[int, int, int, int]]:
-    oc, os_ = _tally(open_specs)
-    rc, rs = _tally(rec_specs)
+    oc, os_ = _tally(open_specs, open_pool=True)
+    rc, rs = _tally(rec_specs, open_pool=False)
     counts = (oc, os_, rc, rs)
     if oc + rc == 0:
         return RED, counts
@@ -107,13 +114,17 @@ def _oracle_suggestion(light, open_specs, rec_specs) -> int | None:
     return None
 
 
-# 12 specs on the amounts that can be candidates, 6 on the ones that cannot
-_SPECS = [
-    (rel, named, win)
-    for rel in ("exact", "net")
-    for named in (True, False)
-    for win in ("in", "out", "nodate")
-] + [(rel, named, "in") for rel in ("partial", "over", "none") for named in (True, False)]
+# 12 specs on the amounts that can be candidates, 4 in the FX band (open pool only), 6 that cannot
+_SPECS = (
+    [
+        (rel, named, win)
+        for rel in ("exact", "net")
+        for named in (True, False)
+        for win in ("in", "out", "nodate")
+    ]
+    + [(rel, named, "in") for rel in ("fx_under", "fx_over") for named in (True, False)]
+    + [(rel, named, "in") for rel in ("partial", "over", "none") for named in (True, False)]
+)
 
 
 def _pools(max_size: int = 2):
@@ -125,7 +136,7 @@ def _pools(max_size: int = 2):
 
 def test_every_pair_of_pools_up_to_two_invoices_each_gets_the_oracles_light_and_counts() -> None:
     pools = _pools()
-    assert len(pools) == 1 + 18 + 171
+    assert len(pools) == 1 + 22 + 253
     checked = 0
     seen = set()
     for open_specs in pools:
@@ -156,6 +167,51 @@ def test_every_pair_of_pools_up_to_two_invoices_each_gets_the_oracles_light_and_
 
 _STRONG = ("exact", True, "in")
 _NAMELESS = ("exact", False, "in")
+
+
+def test_an_fx_band_open_invoice_is_a_candidate_but_never_strong() -> None:
+    # Named and in the window, yet only 50,000 off: "Pick the invoice", never "Ready".
+    for rel in ("fx_under", "fx_over"):
+        got = _classify([(rel, True, "in")], [])
+        assert (got.light, got.open_candidates, got.open_strong, got.suggestion) == (
+            YELLOW,
+            1,
+            0,
+            None,
+        ), rel
+
+
+def test_an_fx_band_recorded_invoice_is_no_candidate() -> None:
+    got = _classify([], [("fx_under", True, "in")])
+    assert (got.light, got.recorded_candidates, got.recorded_strong) == (RED, 0, 0)
+
+
+def test_an_fx_band_invoice_leaves_a_green_or_recorded_light_as_it_was() -> None:
+    assert _classify([_STRONG, ("fx_over", True, "in")], []).light == GREEN
+    assert _classify([("fx_under", True, "in")], [_STRONG]).light == RECORDED
+
+
+@pytest.mark.parametrize(
+    ("transfer", "invoice", "light"),
+    [
+        (4_000_000, 4_070_000, YELLOW),  # 70,000 short: the band of 4,070,000 is 81,400
+        (4_000_000, 4_085_000, RED),  # 85,000 short: past its band of 81,700 (and not net)
+        (4_000_000, 3_925_000, YELLOW),  # 75,000 over: the band of 3,925,000 is 78,500
+        (4_000_000, 3_915_000, RED),  # 85,000 over: past its band of 78,300
+        (10_000_000, 10_090_000, YELLOW),  # 90,000 short: under the 100,000 cap
+        (10_000_000, 10_150_000, RED),  # 150,000 short: 2% would allow it, the cap does not
+    ],
+)
+def test_the_fx_band_edge(transfer: int, invoice: int, light: str) -> None:
+    inv = OpenInvoice(1, 10, "Zzzz Qqqq", invoice, _DAY)
+    got = classify_transfer(
+        transfer_amount_idr=transfer,
+        transfer_date=_DAY,
+        payer_memo=_MEMO,
+        open_invoices=[inv],
+        recorded_invoices=[],
+    )
+    assert got.light == light
 
 
 def test_empty_pools_are_red_and_total() -> None:
@@ -294,7 +350,7 @@ def _reference_classify(
 ):
     """The first implementation, kept as the reference: rank the WHOLE pool, filter afterwards."""
 
-    def cands(pool):
+    def cands(pool, fx):
         if not pool:
             return []
         ranked = rank_candidates(
@@ -304,11 +360,23 @@ def _reference_classify(
             open_invoices=pool,
             limit=len(pool),
         )
-        return [c for c in ranked if c.amount_relation in ("exact", "net")]
+        # the open pool also takes the matcher's "FX difference" invoices, read from its reasons
+        return [
+            c
+            for c in ranked
+            if c.amount_relation in ("exact", "net")
+            or (fx and any(r.startswith("FX difference") for r in c.reasons))
+        ]
 
-    oc, rc = cands(open_invoices), cands(recorded_invoices)
-    os_ = [c for c in oc if c.name_score >= 60.0 and c.in_window]
-    rs = [c for c in rc if c.name_score >= 60.0 and c.in_window]
+    def strong(cs):
+        return [
+            c
+            for c in cs
+            if c.amount_relation in ("exact", "net") and c.name_score >= 60.0 and c.in_window
+        ]
+
+    oc, rc = cands(open_invoices, True), cands(recorded_invoices, False)
+    os_, rs = strong(oc), strong(rc)
     suggestion = None
     ranked = ()
     if not oc and not rc:
@@ -413,10 +481,12 @@ def test_the_name_floor_is_applied_to_the_raw_score_without_rounding() -> None:
 
 
 def test_the_exact_tolerance_is_1000_inside_and_1001_outside() -> None:
-    assert _one(amount=_AMOUNT + 1_000).open_candidates == 1
-    assert _one(amount=_AMOUNT - 1_000).open_candidates == 1
-    assert _one(amount=_AMOUNT + 1_001).open_candidates == 0
-    assert _one(amount=_AMOUNT - 1_001).open_candidates == 0  # a partial payment, not a candidate
+    assert _one(amount=_AMOUNT + 1_000).open_strong == 1
+    assert _one(amount=_AMOUNT - 1_000).open_strong == 1
+    # 1,001 off is no longer exact: an FX-band candidate (still counted), never a strong one
+    for off in (1_001, -1_001):
+        got = _one(amount=_AMOUNT + off)
+        assert (got.open_strong, got.open_candidates, got.light) == (0, 1, YELLOW), off
     # the same two edges around the net-of-PPh amount (4,081,633 less 81,633 is 4,000,000)
     assert _one(invoice_amount=4_081_633 + 1_000).open_candidates == 1
     assert _one(invoice_amount=4_081_633 + 1_300).open_candidates == 0

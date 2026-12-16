@@ -327,6 +327,10 @@ async def test_the_batch_is_all_or_nothing(db) -> None:
     )
     done = await _pnbp(db, sid, "820261121000005")
     await _justify(db, done, "pnbp_case")
+    tax_code = await _pnbp(db, sid, "020261121000006")
+    customs_code = await _pnbp(db, sid, "420261121000007")
+    assert "not a PNBP" in await _batch_refused(db, 422, [ok, tax_code])
+    assert "not a PNBP" in await _batch_refused(db, 422, [ok, customs_code])
     assert "only PNBP" in await _batch_refused(db, 422, [ok, tax])
     assert "only PNBP" in await _batch_refused(db, 422, [ok, credit])
     assert "e-billing code" in await _batch_refused(db, 422, [ok, no_code])
@@ -337,6 +341,33 @@ async def test_the_batch_is_all_or_nothing(db) -> None:
     await _batch_refused(db, 422, list(range(1, BATCH_LIMIT + 2)))
     # nothing of the refused batches was written: only the one justified by hand stands
     assert await db.fetchval("SELECT count(*) FROM outgoing_justifications") == 1
+
+
+async def test_a_tax_billing_code_is_justified_by_hand_and_an_old_record_stays_as_it_is(db) -> None:
+    sid = await _statement(db)
+    by_hand = await _pnbp(db, sid, "020261121000008", hour=11)
+    await _justify(db, by_hand, "tax")
+    # Recorded as PNBP in a batch before the code was read (three such rows exist): the record
+    # is not rewritten. It is listed under its own kind with what was recorded, and can be undone.
+    old = await _pnbp(db, sid, "020261121000009", hour=10)
+    await db.execute(
+        "INSERT INTO outgoing_justifications (txn_id, company_key, category, justified_by, batch_id)"
+        " VALUES ($1, 'other', 'pnbp_case', $2, $3)",
+        old,
+        WHO,
+        uuid.uuid4(),
+    )
+    items = {i["id"]: i for i in (await load_outgoings(db, state="justified"))["items"]}
+    assert (items[by_hand]["kind"], items[by_hand]["justification"]["category"]) == ("tax", "tax")
+    assert items[by_hand]["justification"]["batch_id"] is None
+    assert (items[old]["kind"], items[old]["reading"]["label"]) == ("tax", "Tax")
+    assert items[old]["justification"]["category"] == "pnbp_case"
+    assert items[old]["justification"]["batch_id"] is not None
+    await undo_justification(db, txn_id=old, undone_by=WHO)
+    await _justify(db, old, "tax")
+    again = {i["id"]: i for i in (await load_outgoings(db, state="justified"))["items"]}
+    assert again[old]["justification"]["category"] == "tax"
+    assert await db.fetchval("SELECT count(*) FROM outgoing_justifications") == 3
 
 
 async def test_a_code_debited_twice_is_counted_and_left_to_justify_by_hand(db) -> None:

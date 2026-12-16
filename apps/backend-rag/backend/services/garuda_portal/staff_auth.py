@@ -66,7 +66,10 @@ which a magic-link identity produces a non-`None` return from this module.
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import asyncpg
@@ -222,7 +225,7 @@ def _staff_principal_from_role(email: str, role: str | None) -> dict[str, Any] |
     """The ONE eligibility check both the cookie path and the Bearer path
     in `require_garuda_staff` run through (cross-family refuter finding
     #4): `email` must be non-empty and `role` must pass `_is_staff_role`.
-    Returns the `{"email","is_admin"}` actor shape, or `None` for anything
+    Preserves the verified role for CRM decisions. Returns `None` for anything
     that fails eligibility -- the same shape an unrecognized/absent
     credential gets, per `_require_staff_actor`'s own "no caller wired yet,
     never a silent bypass" contract.
@@ -230,7 +233,7 @@ def _staff_principal_from_role(email: str, role: str | None) -> dict[str, Any] |
     email = (email or "").strip().lower()
     if not email or not can_manage_garuda_practices({"email": email, "role": role}):
         return None
-    return {"email": email, "is_admin": email in _garuda_practice_admin_emails()}
+    return {"email": email, "role": role, "is_admin": email in _garuda_practice_admin_emails()}
 
 
 def _decode_staff_jwt(token: str) -> dict[str, Any] | None:
@@ -271,11 +274,25 @@ def _decode_staff_jwt(token: str) -> dict[str, Any] | None:
     return payload
 
 
+# ONE worker on purpose: `_decode_staff_jwt` ends in a blocking check on the shared
+# sync Redis pool (core/redis_manager.py, SYNC_POOL_MAX_CONNECTIONS, which RAISES
+# instead of waiting). The pool is sized with this executor counted as one holder, so
+# more workers here would break that count and could exhaust the pool and make a VALID
+# token fail closed. Serialized, this caller never holds more than one connection.
+# Threads start lazily on first submit: nothing runs at import.
+_STAFF_DECODE_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="garuda-staff-auth")
+
+
 async def _resolve_bearer_actor(authorization: str) -> dict[str, Any] | None:
     scheme, _, token = authorization.partition(" ")
     if scheme.lower() != "bearer" or not token:
         return None
-    payload = _decode_staff_jwt(token)
+    # `_decode_staff_jwt` ends in a blocking sync Redis revocation check; keep it
+    # off the event loop on the dedicated one-worker executor. The context is copied
+    # as asyncio.to_thread did, and exceptions propagate unchanged.
+    payload = await asyncio.get_running_loop().run_in_executor(
+        _STAFF_DECODE_EXECUTOR, contextvars.copy_context().run, _decode_staff_jwt, token
+    )
     if payload is None:
         return None
     return _staff_principal_from_role(

@@ -45,7 +45,7 @@ seoTitle: "Panduan Pajak Indonesia untuk Orang Asing 2026 | Lengkap"
 seoDescription: "Panduan lengkap pajak Indonesia untuk orang asing. Aturan residensi pajak, tarif PPh 21 (5-35%), pendaftaran NPWP, manfaat tax treaty, pelaporan tahunan, dan perencanaan pajak ekspatriat."
 aiOptimization:
   primaryQuestion: "Apa saja pajak yang dibayar orang asing di Indonesia?"
-  answerSnippet: "Orang asing di Indonesia membayar pajak penghasilan progresif (PPh 21) sebesar 5-35% atas penghasilan kerja. Residensi pajak dipicu setelah 183 hari. Residen memerlukan pendaftaran NPWP, melaporkan SPT tahunan paling lambat 31 Maret, dan dapat memanfaatkan tax treaty. Penghasilan dari sumber luar negeri dapat memenuhi syarat untuk 0% berdasarkan aturan teritorial PMK 18/2021."
+  answerSnippet: "Orang asing di Indonesia membayar pajak penghasilan progresif (PPh 21) sebesar 5-35% atas penghasilan kerja. Residensi pajak dimulai jika Anda bertempat tinggal di sini, jika Anda berada di sini dalam tahun pajak dengan niat untuk bertempat tinggal, atau setelah lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan di Indonesia. Residen dikenai pajak atas penghasilan seluruh dunia, memerlukan NPWP, melaporkan SPT tahunan paling lambat 31 Maret, dan dapat memanfaatkan tax treaty."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -55,11 +55,11 @@ aiOptimization:
       sameAs: "https://pajak.go.id/id/uu-hpp"
 faq:
   - question: "Kapan orang asing menjadi residen pajak di Indonesia?"
-    answer: "Anda menjadi residen pajak Indonesia setelah tinggal selama 183 hari dalam periode 12 bulan apa pun, atau jika Anda berniat untuk tinggal di Indonesia (dibuktikan dengan KITAS/izin kerja). Residen pajak membayar tarif progresif atas penghasilan seluruh dunia dan harus mendaftar NPWP."
+    answer: "Residensi pajak dimulai setelah lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan di Indonesia, atau jika Anda bertempat tinggal di Indonesia, atau berada di sini dalam tahun pajak dengan niat untuk bertempat tinggal (dapat dibuktikan dengan KITAS yang berlaku lebih dari 183 hari). Residen pajak membayar tarif progresif atas penghasilan seluruh dunia dan harus mendaftar NPWP."
   - question: "Berapa tarif pajak penghasilan untuk orang asing di Indonesia?"
     answer: "Berlaku tarif progresif: 5% untuk penghasilan hingga Rp 60 juta, 15% untuk Rp 60-250 juta, 25% untuk Rp 250-500 juta, 30% untuk Rp 500 juta - 5 miliar, dan 35% di atas Rp 5 miliar. Non-residen membayar pajak pemotongan flat 20% atas penghasilan yang bersumber dari Indonesia."
   - question: "Apakah ekspatriat di Indonesia membayar pajak atas penghasilan luar negeri?"
-    answer: "Berdasarkan PMK 18/2021, penghasilan dari sumber luar negeri dikenakan pajak 0% jika tidak dibawa masuk ke Indonesia, dengan syarat Anda memenuhi kondisi tertentu. Ini menciptakan sistem pajak teritorial yang menguntungkan ekspatriat yang berpenghasilan dari klien atau pemberi kerja di luar negeri."
+    answer: "Ya, jika mereka residen pajak. Residen membayar pajak atas penghasilan seluruh dunia meskipun uangnya tetap di luar negeri, dan bayaran atas pekerjaan yang dilakukan di Indonesia adalah penghasilan dari Indonesia, siapa pun yang membayarnya. Tax treaty dapat menentukan negara mana yang mengenakan pajak, dan pajak luar negeri dapat dikreditkan dalam batas undang-undang. Warga negara asing dengan keahlian tertentu dapat mengajukan permohonan agar dikenai pajak hanya atas penghasilan dari Indonesia selama empat tahun pajak (PMK 81/2024, Pasal 442-447), tetapi tidak bersamaan dengan tax treaty."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -76,11 +76,11 @@ tags:
   - tarif pajak Indonesia
   - perencanaan pajak ekspatriat
   - manfaat tax treaty
-  - PMK 18/2021
+  - PMK 81/2024
 canonicalUrl: "https://balizero.com/tax/indonesia-tax-guide-for-foreigners"
 ogImage: "/static/insights/tax/indonesia-tax-guide.jpg"
 twitterCard: "summary_large_image"
-source_sha256: "9c1ede26b9b4b656be5b614d591577bd89c0a265eae1c8a14a415f4f588adeff"
+source_sha256: "a2443ed77260c2c894d4c59959bfaadaf96921fbc41c5f3a7873a1fdf5fd834a"
 ---
 
 import {
@@ -132,200 +132,189 @@ Panduan komprehensif ini menjelaskan perpajakan Indonesia dari perspektif warga 
 Pertanyaan terpenting bagi setiap warga negara asing di Indonesia: **Apakah Anda merupakan subjek pajak dalam negeri?** Hal ini menentukan apakah Indonesia hanya mengenakan pajak atas penghasilan Anda dari Indonesia, atau atas penghasilan Anda di seluruh dunia.
 
 <DecisionTree
-  title="Determine Your Tax Residency Status"
-  description="Answer these questions to understand your Indonesian tax obligations"
+  title="Tentukan Status Residensi Pajak Anda"
+  description="Jawab pertanyaan berikut untuk memahami kewajiban pajak Anda di Indonesia"
   nodes={[
     {
       id: "start",
       question:
-        "Have you been in Indonesia for more than 183 days in a 12-month period?",
+        "Apakah Anda sudah berada di Indonesia lebih dari 183 hari dalam 12 bulan sejak kedatangan Anda?",
       options: [
         {
-          label: "Yes, more than 183 days",
+          label: "Ya, lebih dari 183 hari",
           nextNodeId: "result-resident-days",
         },
-        { label: "No, less than 183 days", nextNodeId: "check-intent" },
-        { label: "I'm not sure", nextNodeId: "count-days" },
-      ],
-    },
-    {
-      id: "check-intent",
-      question: "Do you intend to stay in Indonesia permanently or long-term?",
-      options: [
-        { label: "Yes, I plan to live here", nextNodeId: "check-ties" },
-        { label: "No, temporary stay only", nextNodeId: "check-kitas" },
-      ],
-    },
-    {
-      id: "check-ties",
-      question: "Do you have strong ties to Indonesia?",
-      helpText: "Family, permanent home, primary business activities, etc.",
-      options: [
-        {
-          label: "Yes, I have strong ties",
-          nextNodeId: "result-resident-ties",
-        },
-        { label: "No strong ties yet", nextNodeId: "check-kitas" },
-      ],
-    },
-    {
-      id: "check-kitas",
-      question: "What type of stay permit do you have?",
-      options: [
-        {
-          label: "KITAS (work, spouse, investor)",
-          nextNodeId: "result-likely-resident",
-        },
-        { label: "Tourist visa / VOA", nextNodeId: "check-work" },
-        { label: "Business visa / multiple entry", nextNodeId: "check-work" },
-      ],
-    },
-    {
-      id: "check-work",
-      question: "Are you earning income in Indonesia?",
-      options: [
-        {
-          label: "Yes, from Indonesian sources",
-          nextNodeId: "result-non-resident-taxable",
-        },
-        { label: "No, only foreign income", nextNodeId: "result-non-resident" },
-        {
-          label: "Remote work for foreign company",
-          nextNodeId: "result-remote-complex",
-        },
+        { label: "Tidak, 183 hari atau kurang", nextNodeId: "check-home" },
+        { label: "Saya tidak yakin", nextNodeId: "count-days" },
       ],
     },
     {
       id: "count-days",
       question:
-        "Let's count your days. In the past 12 months, approximately how many days in Indonesia?",
+        "Mari hitung hari Anda. Berapa hari Anda berada di Indonesia dalam 12 bulan yang dimulai sejak kedatangan?",
+      description:
+        "Jumlahkan semua kunjungan dalam 12 bulan itu. Sebagian hari dihitung sebagai satu hari penuh.",
       options: [
-        { label: "0-90 days", nextNodeId: "result-short-stay" },
-        { label: "91-182 days", nextNodeId: "result-approaching" },
-        { label: "183+ days", nextNodeId: "result-resident-days" },
+        { label: "183 hari atau kurang", nextNodeId: "check-home" },
+        { label: "Lebih dari 183 hari", nextNodeId: "result-resident-days" },
+      ],
+    },
+    {
+      id: "check-home",
+      question: "Apakah Anda bertempat tinggal di Indonesia?",
+      description:
+        "Ya, jika Anda bermukim di suatu tempat di sini yang dapat Anda gunakan setiap saat dan bukan tempat persinggahan, atau jika pusat urusan pribadi, sosial, ekonomi, atau keuangan Anda ada di sini, atau jika Anda menjalankan kebiasaan atau kegiatan sehari-hari di sini (PER-23/PJ/2025, Pasal 4 ayat (1)).",
+      options: [
+        { label: "Ya", nextNodeId: "result-resident-home" },
+        { label: "Tidak", nextNodeId: "check-intent" },
+      ],
+    },
+    {
+      id: "check-intent",
+      question:
+        "Apakah dalam tahun pajak ini Anda berada di Indonesia dengan niat untuk bertempat tinggal di sini?",
+      description:
+        "Dokumen yang dapat membuktikannya: KITAP, VITAS atau KITAS yang berlaku lebih dari 183 hari, kontrak kerja atau usaha di Indonesia lebih dari 183 hari, kontrak sewa tempat tinggal lebih dari 183 hari, dokumen pemindahan anggota keluarga (PER-23/PJ/2025, Pasal 4 ayat (3)).",
+      options: [
+        { label: "Ya", nextNodeId: "result-resident-intent" },
+        { label: "Tidak", nextNodeId: "check-work" },
+      ],
+    },
+    {
+      id: "check-work",
+      question: "Apakah Anda memiliki penghasilan dari Indonesia?",
+      options: [
+        {
+          label: "Ya, dari sumber di Indonesia",
+          nextNodeId: "result-non-resident-taxable",
+        },
+        { label: "Tidak, hanya penghasilan luar negeri", nextNodeId: "result-non-resident" },
+        {
+          label: "Saya bekerja jarak jauh dari Indonesia untuk perusahaan asing",
+          nextNodeId: "result-remote",
+        },
       ],
     },
     {
       id: "result-resident-days",
       isResult: true,
-      title: "Tax Resident (183-Day Rule)",
-      description:
-        "You are an Indonesian tax resident based on physical presence.",
-      recommendation:
-        "As a tax resident, Indonesia can tax your worldwide income. You must obtain NPWP, file annual SPT, and report all income sources. Tax credits available for foreign taxes paid.",
-      nextSteps: [
-        "Register for NPWP immediately",
-        "Track all income sources",
-        "Consider tax treaty benefits",
-        "File SPT Tahunan by March 31",
-      ],
+      result: {
+        title: "Subjek pajak dalam negeri: lebih dari 183 hari",
+        color: "red",
+        description:
+          "Anda memenuhi uji kehadiran dalam Undang-Undang Pajak Penghasilan.",
+        recommendations: [
+          "Indonesia dapat mengenakan pajak atas penghasilan global Anda, bukan hanya penghasilan dari Indonesia.",
+          "Penghitungan tidak mengikuti tahun kalender: berjalan 12 bulan sejak kedatangan Anda.",
+        ],
+        nextSteps: [
+          "Daftarkan NPWP",
+          "Catat semua sumber penghasilan, di Indonesia dan di luar negeri",
+          "Periksa P3B dengan negara Anda",
+          "Sampaikan SPT Tahunan paling lambat 31 Maret",
+        ],
+      },
     },
     {
-      id: "result-resident-ties",
+      id: "result-resident-home",
       isResult: true,
-      title: "Tax Resident (Intention/Ties)",
-      description:
-        "You may be considered tax resident based on intention to stay and ties.",
-      recommendation:
-        "Even without 183 days, strong ties (family, home ownership, business) can establish residency. Consult a tax advisor to confirm your status.",
-      nextSteps: [
-        "Document your ties to Indonesia",
-        "Get NPWP",
-        "Consider timing of residency",
-        "Review tax treaty",
-      ],
+      result: {
+        title: "Subjek pajak dalam negeri: Anda bertempat tinggal di Indonesia",
+        color: "red",
+        description:
+          "Bertempat tinggal di Indonesia adalah uji tersendiri. Tidak perlu 183 hari.",
+        recommendations: [
+          "Indonesia dapat mengenakan pajak atas penghasilan global Anda, bukan hanya penghasilan dari Indonesia.",
+          "Yang dilihat adalah keadaan sebenarnya: rumah, pusat urusan, dan kehidupan sehari-hari Anda.",
+        ],
+        nextSteps: [
+          "Daftarkan NPWP",
+          "Simpan dokumen yang menunjukkan tempat tinggal Anda dan sejak kapan",
+          "Periksa P3B dengan negara Anda",
+          "Sampaikan SPT Tahunan paling lambat 31 Maret",
+        ],
+      },
     },
     {
-      id: "result-likely-resident",
+      id: "result-resident-intent",
       isResult: true,
-      title: "Likely Tax Resident (KITAS Holder)",
-      description: "KITAS holders are generally treated as tax residents.",
-      recommendation:
-        "If you hold KITAS and work in Indonesia, you're almost certainly a tax resident. Your employer should withhold PPh 21. You must file annual SPT.",
-      nextSteps: [
-        "NPWP through employer or direct",
-        "Monthly PPh 21 withholding",
-        "Annual SPT filing",
-        "Check if you need to report foreign assets",
-      ],
+      result: {
+        title: "Subjek pajak dalam negeri: Anda di sini untuk bertempat tinggal",
+        color: "red",
+        description:
+          "Berada di Indonesia dalam tahun pajak dengan niat untuk bertempat tinggal sudah cukup. Tidak perlu 183 hari.",
+        recommendations: [
+          "Indonesia dapat mengenakan pajak atas penghasilan global Anda, bukan hanya penghasilan dari Indonesia.",
+          "KITAS yang berlaku lebih dari 183 hari dapat membuktikan niat tersebut.",
+        ],
+        nextSteps: [
+          "Daftarkan NPWP",
+          "Simpan izin tinggal, kontrak, dan perjanjian sewa Anda bersama-sama",
+          "Periksa P3B dengan negara Anda",
+          "Sampaikan SPT Tahunan paling lambat 31 Maret",
+        ],
+      },
     },
     {
       id: "result-non-resident-taxable",
       isResult: true,
-      title: "Non-Resident with Indonesian Income",
-      description:
-        "You're not a tax resident but have Indonesian-source income.",
-      recommendation:
-        "Non-residents pay tax only on Indonesian-source income. Withholding tax (PPh 26) at 20% applies unless tax treaty reduces this. No SPT filing required.",
-      nextSteps: [
-        "Check if tax treaty applies",
-        "Ensure withholding is correct",
-        "Obtain SKD for treaty benefits",
-        "Keep records for home country",
-      ],
+      result: {
+        title: "Nonresiden dengan penghasilan dari Indonesia",
+        color: "amber",
+        description:
+          "Berdasarkan jawaban ini Anda bukan subjek pajak dalam negeri, tetapi penghasilan Anda dari Indonesia dikenai pajak.",
+        recommendations: [
+          "PPh Pasal 26 sebesar 20% dipotong atas penghasilan bersumber dari Indonesia, kecuali P3B menurunkannya.",
+        ],
+        nextSteps: [
+          "Periksa apakah ada P3B yang berlaku",
+          "Minta surat keterangan domisili dari negara asal Anda",
+          "Simpan bukti potong",
+        ],
+      },
     },
     {
       id: "result-non-resident",
       isResult: true,
-      title: "Non-Resident, No Indonesian Income",
-      description: "You have no Indonesian tax obligations.",
-      recommendation:
-        "No Indonesian-source income means no Indonesian tax liability. You don't need NPWP. Be careful not to exceed 183 days or create taxable presence.",
-      nextSteps: [
-        "Track your days carefully",
-        "Avoid Indonesian-source income",
-        "Consider home country obligations",
-        "Review if situation changes",
-      ],
+      result: {
+        title: "Nonresiden, tanpa penghasilan dari Indonesia",
+        color: "green",
+        description:
+          "Berdasarkan jawaban ini tidak ada penghasilan Anda yang dapat dikenai pajak di Indonesia.",
+        recommendations: [
+          "Jawabannya berubah jika Anda melewati 183 hari, mulai bertempat tinggal di sini, atau datang dengan niat untuk bertempat tinggal.",
+        ],
+        nextSteps: [
+          "Catat tanggal masuk dan keluar Anda",
+          "Periksa kembali jika izin, tempat tinggal, atau rencana Anda berubah",
+        ],
+      },
     },
     {
-      id: "result-remote-complex",
+      id: "result-remote",
       isResult: true,
-      title: "Digital Nomad / Remote Worker",
-      description: "Your situation requires careful analysis.",
-      recommendation:
-        "Remote work is a gray area. Technically, work performed in Indonesia could be Indonesian-source income. Many digital nomads don't register, but this carries risk. Second Home Visa holders have specific rules.",
-      nextSteps: [
-        "Consider Second Home Visa rules",
-        "Track days carefully",
-        "Consult tax professional",
-        "Consider voluntary registration",
-      ],
-    },
-    {
-      id: "result-short-stay",
-      isResult: true,
-      title: "Short-Term Visitor",
-      description: "You're clearly not a tax resident.",
-      recommendation:
-        "With under 90 days, you're a non-resident. Only Indonesian-source income is taxable (rare for short visitors). Focus on your home country tax obligations.",
-      nextSteps: [
-        "No Indonesian tax registration needed",
-        "Declare any Indonesian income at home",
-        "Track entry/exit dates",
-      ],
-    },
-    {
-      id: "result-approaching",
-      isResult: true,
-      title: "Approaching Residency Threshold",
-      description: "You're close to becoming a tax resident.",
-      recommendation:
-        "91-182 days means you're approaching the threshold. Carefully track your days. Consider whether becoming a resident is advantageous or if you should limit your stay.",
-      nextSteps: [
-        "Track days precisely",
-        "Plan exit strategy if needed",
-        "Consider tax implications",
-        "Consult advisor before crossing 183",
-      ],
+      result: {
+        title: "Kerja jarak jauh dari Indonesia: mintalah pemeriksaan",
+        color: "amber",
+        description:
+          "Jawaban ini saja belum menentukan bagaimana gaji Anda dikenai pajak.",
+        recommendations: [
+          "Hal itu bergantung pada jumlah hari Anda di Indonesia, niat Anda untuk bertempat tinggal, kontrak Anda, dan P3B dengan negara Anda.",
+        ],
+        nextSteps: [
+          "Hitung hari Anda sejak kedatangan",
+          "Baca ketentuan P3B tentang penghasilan dari pekerjaan",
+          "Tanyakan kepada konsultan pajak terdaftar sebelum melapor",
+        ],
+      },
     },
   ]}
 />
 
 <InfoCard variant="important" title="The 183-Day Rule">
-183 hari tersebut tidak harus berturut-turut. Indonesia menghitung hari dalam setiap **periode 12 bulan**, yang dapat mencakup beberapa tahun kalender. Hari masuk dan hari keluar sama-sama dihitung sebagai satu hari penuh.
+183 hari tersebut tidak harus berturut-turut. Indonesia menghitung hari dalam **12 bulan sejak kedatangan Anda**, yang dapat mencakup beberapa tahun kalender. Hari masuk dan hari keluar sama-sama dihitung sebagai satu hari penuh.
 
-Contoh: Jika Anda tiba pada 1 Oktober 2024 dan menghitung 12 bulan ke depan hingga 30 September 2026—jumlah hari Anda berada di Indonesia selama periode ini menentukan status domisili.
+Contoh: Jika Anda tiba pada 1 Oktober 2024 dan menghitung 12 bulan ke depan hingga 30 September 2025—jumlah hari Anda berada di Indonesia selama periode ini menentukan status domisili.
 
 </InfoCard>
 
@@ -419,7 +408,7 @@ Contoh: Jika Anda tiba pada 1 Oktober 2024 dan menghitung 12 bulan ke depan hing
         "Deadline: March 31 for individuals",
         "Reports all income sources",
         "Can claim deductions and credits",
-        "Filed online via DJP Online",
+        "Filed online through Coretax",
       ],
       impact:
         "Late filing = penalties. Even if you owe no additional tax, you must file.",
@@ -593,35 +582,35 @@ Anda tidak membayar 35% atas seluruh penghasilan jika Anda memperoleh lebih dari
     let tax = 0;
     let remaining = taxableIncome;
 
-    // Bracket 1: 0-60M at 5%
+    // Bracket 1: Rp 0-Rp 60 jt at 5%
     if (remaining > 0) {
       const bracket1 = Math.min(remaining, 60000000);
       tax += bracket1 * 0.05;
       remaining -= bracket1;
     }
 
-    // Bracket 2: 60M-250M at 15%
+    // Bracket 2: Rp 60 jt-Rp 250 jt at 15%
     if (remaining > 0) {
       const bracket2 = Math.min(remaining, 190000000);
       tax += bracket2 * 0.15;
       remaining -= bracket2;
     }
 
-    // Bracket 3: 250M-500M at 25%
+    // Bracket 3: Rp 250 jt-Rp 500 jt at 25%
     if (remaining > 0) {
       const bracket3 = Math.min(remaining, 250000000);
       tax += bracket3 * 0.25;
       remaining -= bracket3;
     }
 
-    // Bracket 4: 500M-5B at 30%
+    // Bracket 4: Rp 500 jt-Rp 5 miliar at 30%
     if (remaining > 0) {
       const bracket4 = Math.min(remaining, 4500000000);
       tax += bracket4 * 0.30;
       remaining -= bracket4;
     }
 
-    // Bracket 5: >5B at 35%
+    // Bracket 5: > Rp 5 miliar at 35%
     if (remaining > 0) {
       tax += remaining * 0.35;
     }
@@ -732,8 +721,8 @@ Indonesia memiliki <GlossaryTerm term="Tax Treaty" definition="Perjanjian Penghi
       values: {
         Dividends: "10%/15%",
         Interest: "10%",
-        Royalties: "10%",
-        "Treaty Year": "1990",
+        Royalties: "10% / 8%",
+        "Treaty Year": "2020",
       },
     },
     {
@@ -856,7 +845,7 @@ Serahkan dokumen-dokumen ini kepada pihak pembayar di Indonesia sebelum pembayar
       documents: ["NPWP card (physical)", "SKT (registration certificate)"],
       tips: [
         "Save your NPWP number immediately",
-        "Register for DJP Online",
+        "Activate your Coretax account",
         "Update bank accounts with NPWP",
       ],
     },
@@ -909,23 +898,23 @@ Serahkan dokumen-dokumen ini kepada pihak pembayar di Indonesia sebelum pembayar
       category: "documents",
     },
     {
-      id: "efin",
-      label: "Get EFIN (Electronic Filing ID)",
-      description: "Required for DJP Online access - one-time registration",
+      id: "coretax",
+      label: "Activate your Coretax account",
+      description: "With an authorization code or electronic certificate; no EFIN needed",
       required: true,
       category: "registration",
     },
     {
       id: "djp-login",
-      label: "Access DJP Online",
-      description: "Login at djponline.pajak.go.id",
+      label: "Access Coretax",
+      description: "Log in at coretaxdjp.pajak.go.id",
       required: true,
       category: "registration",
     },
     {
       id: "form-type",
-      label: "Select correct form",
-      description: "1770SS (&lt;60M), 1770S (employee), or 1770 (business/mixed)",
+      label: "Choose PPh Orang Pribadi, then SPT Tahunan",
+      description: "One SPT Tahunan form for every individual; attachments depend on your answers",
       required: true,
       category: "filing",
     },
@@ -953,7 +942,7 @@ Serahkan dokumen-dokumen ini kepada pihak pembayar di Indonesia sebelum pembayar
     {
       id: "submit",
       label: "Submit SPT electronically",
-      description: "E-filing through DJP Online",
+      description: "Filed through Coretax (Bayar dan Lapor)",
       required: true,
       category: "filing",
     },
@@ -984,7 +973,7 @@ Sanksi keterlambatan pelaporan:
 - Orang pribadi: IDR 100.000
 - Badan: IDR 1.000.000
 
-Keterlambatan pembayaran: 2% per bulan atas pajak yang belum dibayar
+Keterlambatan pembayaran: bunga bulanan dengan tarif variabel yang ditetapkan KMK (maks. 24 bulan) atas pajak yang belum dibayar
 
 </InfoCard>
 
@@ -997,22 +986,22 @@ Keterlambatan pembayaran: 2% per bulan atas pajak yang belum dibayar
 <InfoCard variant="warning" title="Digital Nomad Tax Gray Area">
 Indonesia tidak memiliki rezim pajak khusus untuk "nomaden digital". Secara teknis:
 
-- Pekerjaan yang dilakukan di Indonesia = berpotensi menjadi penghasilan dari sumber Indonesia
-- 183+ hari = subjek pajak dalam negeri, penghasilan seluruh dunia dikenai pajak
+- Pekerjaan yang dilakukan di Indonesia = penghasilan dari sumber Indonesia, meskipun dibayar klien asing di luar negeri
+- Lebih dari 183 hari = subjek pajak dalam negeri, penghasilan seluruh dunia dikenai pajak
 - Visa turis tidak mengubah kewajiban pajak
 
 **Kenyataan**: Banyak nomaden digital tidak mendaftar. Ini merupakan risiko. Kantor pajak semakin menyadari keberadaan pekerja jarak jauh.
 
-**Pendekatan paling aman**: Tinggal kurang dari 183 hari, atau pertimbangkan pendaftaran sukarela jika tinggal lebih lama.
+**Pendekatan paling aman**: Jangan hanya mengandalkan jumlah hari. Dengan kurang dari 183 hari pun Anda adalah residen pajak jika bertempat tinggal di sini, atau berada di sini dengan niat untuk bertempat tinggal, dan izin tinggal yang berlaku lebih dari 183 hari dapat membuktikan niat itu (PER-23/PJ/2025, Pasal 4).
 
 </InfoCard>
 
 ### Pemegang Second Home Visa
 
-**Second Home Visa** yang baru (pemberian pertama selama 5 tahun, dapat diperpanjang hingga maksimum kumulatif 10 tahun) tidak secara otomatis menciptakan domisili pajak, tetapi:
+**Second Home Visa** yang baru (pemberian pertama selama 5 tahun, dapat diperpanjang hingga maksimum kumulatif 10 tahun) bukan status pajak tersendiri, tetapi:
 
-- 183+ hari tetap memicu status domisili
-- Anda mungkin perlu membuktikan bahwa penghasilan tidak berasal dari Indonesia
+- Bertempat tinggal di sini, berada di sini dalam tahun pajak dengan niat untuk bertempat tinggal, atau tinggal lebih dari 183 hari dalam jangka waktu 12 bulan sejak kedatangan menjadikan Anda residen pajak
+- Sebagai residen pajak, Anda dikenai pajak atas penghasilan seluruh dunia, dan pajak luar negeri dapat dikreditkan
 - Pertimbangkan pendaftaran NPWP secara sukarela untuk keperluan perbankan/properti
 
 ### Ekspatriat dalam Penugasan
@@ -1038,8 +1027,8 @@ SPT jatuh tempo pada 31 Maret. Terlambat = sanksi. Pasang pengingat.
 **3. Mengabaikan Penghasilan Luar Negeri**
 Subjek pajak dalam negeri wajib melaporkan penghasilan seluruh dunia. Rekening bank luar negeri, investasi, penghasilan sewa—semuanya dikenai pajak.
 
-**4. Salah Memilih Jenis Formulir**
-Menggunakan 1770SS saat Anda memiliki beberapa sumber penghasilan. Gunakan formulir yang tepat sesuai situasi Anda.
+**4. Lampiran Tidak Lengkap**
+Tidak mengisi lampiran yang diharuskan oleh jawaban Anda pada induk. Lengkapi semua lampiran yang diwajibkan.
 
 **5. Tidak Mengklaim Manfaat Perjanjian Pajak**
 Jika Anda dikenai pajak 20% tetapi negara Anda memiliki perjanjian untuk tarif 10%, berarti Anda membayar terlalu banyak.

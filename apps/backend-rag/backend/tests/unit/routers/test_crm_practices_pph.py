@@ -303,3 +303,60 @@ def test_create_without_pph_writes_no_metadata(mock_db_pool, mock_db_conn):
         if "INSERT INTO practices" in c.args[0]
     )
     assert "metadata" not in insert
+
+
+# ---------------------------------------------------------------------------
+# POST gate: only a human team member on a human session may open a practice
+# ---------------------------------------------------------------------------
+
+_CREATE_BODY = {
+    "client_id": 42,
+    "practice_type_code": "tax_monthly",
+    "assigned_to": CONSULTANT["email"],
+}
+
+
+def _post_tracking_kickoff(pool: MagicMock, user: dict[str, Any]):
+    kickoff = AsyncMock()
+    with (
+        patch.object(crm_practices, "invalidate_cache", new=AsyncMock()),
+        patch(
+            "backend.services.crm.welcome.welcome_practice_service.send_practice_kickoff",
+            new=kickoff,
+        ),
+    ):
+        response = _client(pool, user).post("/api/crm/practices/", json=_CREATE_BODY)
+    return response, kickoff
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        {"email": "user@zantara.dev", "role": "user", "auth_method": "api_key"},
+        {"email": "consultant@example.test", "role": "consultant", "auth_method": "api_key"},
+        {"email": "probe@example.test", "role": "monitoring", "auth_method": "jwt_header"},
+    ],
+    ids=["api_key_user", "api_key_with_team_role", "monitoring_service_account"],
+)
+def test_machine_callers_cannot_open_a_practice(mock_db_pool, mock_db_conn, caller):
+    mock_db_conn.fetchrow = AsyncMock(
+        side_effect=[_type_row(), _inserted_row(discount_amount=None)]
+    )
+    response, kickoff = _post_tracking_kickoff(mock_db_pool, caller)
+
+    assert response.status_code == 403
+    mock_db_conn.fetchrow.assert_not_awaited()
+    mock_db_conn.execute.assert_not_awaited()
+    kickoff.assert_not_awaited()
+
+
+def test_human_team_member_on_a_jwt_session_still_opens_a_practice(mock_db_pool, mock_db_conn):
+    mock_db_conn.fetchrow = AsyncMock(
+        side_effect=[_type_row(), _inserted_row(discount_amount=None)]
+    )
+    caller = {**CONSULTANT, "auth_method": "jwt_header"}
+    response, kickoff = _post_tracking_kickoff(mock_db_pool, caller)
+
+    assert response.status_code == 200, response.text
+    assert mock_db_conn.fetchrow.await_count == 2
+    assert kickoff.await_count == 1

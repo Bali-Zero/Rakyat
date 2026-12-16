@@ -7,7 +7,7 @@
  * cash withdrawal the recipient and a breakdown that sums to the debit) and can undo it the
  * same day (WITA). The PNBP debits can be justified in one go and that batch undone the same day;
  * a PNBP whose e-billing code was debited more than once is flagged and left to justify by hand.
- * Nothing here enters the cash-out.
+ * Nothing here goes into the cash book.
  */
 
 import { useAccountingPeriod } from "./accountingPeriod";
@@ -34,6 +34,10 @@ import { CompanyStrip, useCompanies } from "./CompanyStrip";
 
 const ALL = "all";
 const COMPANY_STORAGE_KEY = "accounting-outgoings-company";
+const PHONE_BORDERED_BUTTON_CLASSES =
+  "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center";
+const PHONE_TEXT_ACTION_CLASSES =
+  "max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:justify-center max-sm:rounded max-sm:border max-sm:border-[var(--bz-border)] max-sm:px-3 max-sm:text-sm max-sm:no-underline";
 
 function timeOf(postedAt: string | null): string {
   const m = postedAt ? /T(\d{2}:\d{2})/.exec(postedAt) : null;
@@ -59,16 +63,6 @@ const witaDayAndTime = (iso: string): [string, string, string] | null => {
   }).format(d);
   return [iso, dayInWita(iso) ?? "", time];
 };
-/** Undo is offered only for a justification made today, Bali time (the server decides too). */
-const justifiedToday = (iso: string): boolean =>
-  dayInWita(iso) === dayInWita(new Date().toISOString());
-
-const DAY_MS = 86_400_000;
-const WITA_OFFSET_MS = 8 * 3_600_000; // Asia/Makassar has no daylight saving
-/** Milliseconds until the next midnight in Bali. */
-const msToWitaMidnight = (): number =>
-  DAY_MS - ((Date.now() + WITA_OFFSET_MS) % DAY_MS);
-
 /** « · Client — Service» for a case, its number only when the case is gone. */
 const caseNote = (x: {
   practice_id?: number | null;
@@ -134,16 +128,76 @@ function KindButton({
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`rounded-full border px-3 py-1.5 text-sm ${
+      className={`rounded-full border px-3 py-1.5 text-sm ${PHONE_BORDERED_BUTTON_CLASSES} ${
         active
           ? "border-[var(--bz-text-1)] font-semibold text-[var(--bz-text-1)]"
           : "border-[var(--bz-border)] text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
       }`}
     >
-      {label} · {n} · <Money compact value={total} />
+      {/* In whole rupiah: "Rp 24M" is 24 million in English and 24 miliar in Indonesian. */}
+      <span>{label} · {n} · <Money value={total} /></span>
     </button>
   );
 }
+
+/** The question that stands in place of an Undo: nothing is sent until she says yes. */
+function UndoAsk({
+  testId,
+  sentence,
+  yes,
+  keep,
+  busy,
+  onYes,
+  onKeep,
+}: {
+  testId: string;
+  sentence: string;
+  yes: string;
+  keep: string;
+  busy: boolean;
+  onYes: () => void;
+  onKeep: () => void;
+}) {
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const textId = `${testId}-text`;
+  useEffect(() => {
+    keepRef.current?.focus();
+  }, []);
+  const buttonClass =
+    `text-xs font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`;
+  return (
+    <span
+      role="group"
+      aria-labelledby={textId}
+      data-testid={testId}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || busy) return;
+        e.stopPropagation();
+        onKeep();
+      }}
+      className="inline-flex max-w-md flex-wrap items-center gap-x-3 gap-y-1 whitespace-normal text-xs max-sm:gap-y-2"
+    >
+      <span id={textId}>{sentence}</span>
+      <button type="button" disabled={busy} onClick={onYes} className={buttonClass}>
+        {busy ? "Undoing…" : yes}
+      </button>
+      <button
+        type="button"
+        ref={keepRef}
+        disabled={busy}
+        onClick={onKeep}
+        className={buttonClass}
+      >
+        {keep}
+      </button>
+    </span>
+  );
+}
+
+const batchSentence = (n: number): string =>
+  n === 1
+    ? "Undo this one? It goes back to To justify, and has to be justified again."
+    : `Undo all ${n}? They go back to To justify, and each one has to be justified again.`;
 
 export function OutgoingsView() {
   const period = useAccountingPeriod();
@@ -170,6 +224,30 @@ export function OutgoingsView() {
   const [undoing, setUndoing] = useState(false);
   const [confirmBatch, setConfirmBatch] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
+  // The one Undo question open on the page: "row:<id>" or "batch:<id>".
+  const [askUndo, setAskUndo] = useState<string | null>(null);
+  const undoButtons = useRef(new Map<string, HTMLButtonElement | null>());
+  const focusBack = useRef<string | null>(null);
+  const undoButtonRef = (key: string) => (el: HTMLButtonElement | null) => {
+    undoButtons.current.set(key, el);
+  };
+  const openAsk = (key: string) => {
+    dismissUndoToasts();
+    setAskUndo(key);
+  };
+  const keepAsk = (key: string) => {
+    focusBack.current = key;
+    setAskUndo(null);
+  };
+  useEffect(() => {
+    if (askUndo === null && focusBack.current) {
+      undoButtons.current.get(focusBack.current)?.focus();
+      focusBack.current = null;
+    }
+  }, [askUndo]);
+  useEffect(() => {
+    setAskUndo(null);
+  }, [tab, company, period, kind]);
   const [batchError, setBatchError] = useState<string | null>(null);
   const [lastBatch, setLastBatch] = useState<{
     id: string;
@@ -179,16 +257,6 @@ export function OutgoingsView() {
   } | null>(null);
   // Token of the latest load: an older one answering late changes nothing.
   const loadReq = useRef(0);
-  // Re-render just after midnight in Bali, so no Undo of yesterday stays on an open screen
-  // (gate r2 on #616).
-  const [dayTick, setDayTick] = useState(0);
-  useEffect(() => {
-    const t = setTimeout(
-      () => setDayTick((n) => n + 1),
-      msToWitaMidnight() + 1000,
-    );
-    return () => clearTimeout(t);
-  }, [dayTick]);
 
   const load = useCallback(async () => {
     const token = ++loadReq.current;
@@ -219,20 +287,35 @@ export function OutgoingsView() {
       selectCompany(companies.rows[0].key);
   }, [companies, company, selectCompany]);
 
+  // A reload can empty the selected kind (its last row was justified): the kind then leaves
+  // the buttons, and a filter that names it would show an empty grid under no pressed button.
+  // The filter falls back to All.
+  const effectiveKind =
+    tab === "to_justify" &&
+    kind !== ALL &&
+    data !== null &&
+    !data.by_kind.some((k) => k.kind === kind)
+      ? ALL
+      : kind;
+
   const rows = useMemo(
     () =>
       (data?.items ?? []).filter(
-        (i) => tab === "justified" || kind === ALL || i.kind === kind,
+        (i) =>
+          tab === "justified" ||
+          effectiveKind === ALL ||
+          i.kind === effectiveKind,
       ),
-    [data, kind, tab],
+    [data, effectiveKind, tab],
   );
 
   // «Justify all PNBP»: the PNBP still to justify whose code no other debit carries, newest first.
   // Offered only where those rows are on screen: the All and PNBP filters (gate r1 on #616).
   const pnbpShown =
-    tab === "to_justify" && (kind === ALL || kind === "government_fee");
-  // The Undo of the set just justified, only on the Bali day it was made (the server decides too).
-  const undoable = lastBatch && lastBatch.company === company && justifiedToday(lastBatch.at) ? lastBatch : null;
+    tab === "to_justify" &&
+    (effectiveKind === ALL || effectiveKind === "government_fee");
+  // The Undo of the set just justified: any day, the server has no day limit.
+  const undoable = lastBatch && lastBatch.company === company ? lastBatch : null;
   const pnbp = useMemo(() => {
     const open = (data?.items ?? []).filter(
       (i) => i.kind === "government_fee" && i.state === "to_justify",
@@ -247,9 +330,8 @@ export function OutgoingsView() {
     };
   }, [data]);
 
-  // Sets justified together today, for their «Undo» on the Justified tab. Computed on every
-  // render (not memoized) so the midnight re-render drops yesterday's.
-  const todayBatches = (() => {
+  // Sets justified together, for their «Undo» on the Justified tab, whatever day they were made.
+  const batches = (() => {
     const out = new Map<
       string,
       { n: number; total: number; activeCount?: number }
@@ -257,7 +339,6 @@ export function OutgoingsView() {
     for (const i of data?.items ?? []) {
       const j = i.justification;
       if (i.state !== "justified" || !j?.batch_id || j.follows_txn_id) continue;
-      if (!justifiedToday(j.at)) continue;
       const b = out.get(j.batch_id) ?? {
         n: 0,
         total: 0,
@@ -377,7 +458,7 @@ export function OutgoingsView() {
         setConfirmBatch(false);
         setBatchError(null);
       }}
-      className={`rounded-full border px-3 py-1.5 text-sm ${
+      className={`rounded-full border px-3 py-1.5 text-sm ${PHONE_BORDERED_BUTTON_CLASSES} ${
         tab === value
           ? "border-[var(--bz-text-1)] font-semibold text-[var(--bz-text-1)]"
           : "border-[var(--bz-border)] text-[var(--bz-text-2)] hover:text-[var(--bz-text-1)]"
@@ -395,10 +476,10 @@ export function OutgoingsView() {
   return (
     <section data-testid="outgoings" className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Outgoings</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Money out</h1>
         <p className="mt-1 text-sm text-[var(--bz-text-2)]">
           Every payment out of the imported statements, newest first, with what
-          the bank wrote. Justify each one; nothing here enters the cash-out.
+          the bank wrote. Justify each one; nothing here goes into the cash book.
         </p>
       </div>
 
@@ -406,6 +487,7 @@ export function OutgoingsView() {
         companies={companies}
         selected={company}
         allowAll={false}
+        count={false}
         locked={Boolean(justifying) || undoing || batchBusy}
         onSelect={selectCompany}
       />
@@ -416,7 +498,7 @@ export function OutgoingsView() {
         </p>
       )}
 
-      {company && <div role="group" aria-label="Outgoings state" className="flex gap-2">
+      {company && <div role="group" aria-label="Which payments to show" className="flex gap-2">
         {tabButton("to_justify", "To justify", data?.n)}
         {tabButton("justified", "Justified", data?.n_justified)}
       </div>}
@@ -431,14 +513,29 @@ export function OutgoingsView() {
             {undoable && (
               <p role="status">
                 {undoable.n} PNBP justified.{" "}
-                <button
-                  type="button"
-                  disabled={batchBusy}
-                  onClick={() => void undoBatch(undoable.id)}
-                  className="font-semibold underline underline-offset-4 disabled:opacity-50"
-                >
-                  Undo
-                </button>
+                {askUndo === `batch:${undoable.id}` ? (
+                  <UndoAsk
+                    testId={`batch-ask-${undoable.id}`}
+                    sentence={batchSentence(undoable.n)}
+                    yes={undoable.n === 1 ? "Yes, undo" : `Yes, undo all ${undoable.n}`}
+                    keep={undoable.n === 1 ? "Keep it" : "Keep them"}
+                    busy={batchBusy}
+                    onYes={() =>
+                      void undoBatch(undoable.id).then(() => setAskUndo(null))
+                    }
+                    onKeep={() => keepAsk(`batch:${undoable.id}`)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    ref={undoButtonRef(`batch:${undoable.id}`)}
+                    disabled={batchBusy}
+                    onClick={() => openAsk(`batch:${undoable.id}`)}
+                    className={`font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
+                  >
+                    Undo
+                  </button>
+                )}
               </p>
             )}
             {pnbp.ready.length > 0 && !confirmBatch && (
@@ -448,7 +545,7 @@ export function OutgoingsView() {
                   dismissUndoToasts();
                   setConfirmBatch(true);
                 }}
-                className="rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold"
+                className={`rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold ${PHONE_BORDERED_BUTTON_CLASSES}`}
               >
                 Justify all PNBP ({pnbp.ready.length})
               </button>
@@ -457,13 +554,13 @@ export function OutgoingsView() {
               <div className="flex flex-wrap items-center gap-3">
                 <span>
                   Mark the {pnbp.ready.length} PNBP payments as justified?{" "}
-                  <Money value={pnbp.total} /> · You can undo it today.
+                  <Money value={pnbp.total} /> · You can undo it.
                 </span>
                 <button
                   type="button"
                   disabled={batchBusy}
                   onClick={() => void justifyAllPnbp()}
-                  className="rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold disabled:opacity-50"
+                  className={`rounded-full border border-[var(--bz-text-1)] px-3 py-1.5 font-semibold disabled:opacity-50 ${PHONE_BORDERED_BUTTON_CLASSES}`}
                 >
                   {batchBusy ? "Justifying…" : "Yes, justify all"}
                 </button>
@@ -471,7 +568,7 @@ export function OutgoingsView() {
                   type="button"
                   disabled={batchBusy}
                   onClick={() => setConfirmBatch(false)}
-                  className="underline underline-offset-4 disabled:opacity-50"
+                  className={`underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
                 >
                   Cancel
                 </button>
@@ -494,16 +591,16 @@ export function OutgoingsView() {
 
       {status === "loading" && (
         <div className="flex items-center p-10 text-[var(--bz-text-2)]">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading outgoings…
+          <Loader2 className="mr-2 h-5 w-5 animate-spin" /> Loading payments…
         </div>
       )}
 
       {status === "failed" && (
         <div role="alert" className="flex items-center gap-3 text-sm">
-          Could not load the outgoings.
+          Could not load the payments.
           <button
             type="button"
-            className="font-semibold underline underline-offset-4"
+            className={`font-semibold underline underline-offset-4 ${PHONE_TEXT_ACTION_CLASSES}`}
             onClick={() => void load()}
           >
             Try again
@@ -527,7 +624,7 @@ export function OutgoingsView() {
                 label="All"
                 n={data.n}
                 total={data.total_idr}
-                active={kind === ALL}
+                active={effectiveKind === ALL}
                 onClick={() => setKind(ALL)}
               />
               {data.by_kind.map((k) => (
@@ -536,7 +633,7 @@ export function OutgoingsView() {
                   label={k.label}
                   n={k.n}
                   total={k.total_idr}
-                  active={kind === k.kind}
+                  active={effectiveKind === k.kind}
                   onClick={() => setKind(k.kind)}
                 />
               ))}
@@ -545,29 +642,42 @@ export function OutgoingsView() {
           {tab === "justified" && (
             <p className="text-sm text-[var(--bz-text-2)]">
               {data.n_justified} justified ·{" "}
-              <Money compact value={data.justified_total_idr} />
+              <Money value={data.justified_total_idr} />
             </p>
           )}
           {tab === "justified" &&
-            todayBatches.map(([id, b]) => (
+            batches.map(([id, b]) => (
               <div
                 key={id}
                 data-testid={`batch-${id}`}
                 className="flex flex-wrap items-center gap-3 text-sm"
               >
                 <span>
-                  {b.n} PNBP justified together today ·{" "}
-                  <Money compact value={b.total} />
+                  {b.n} PNBP justified together ·{" "}
+                  <Money value={b.total} />
                 </span>
                 {b.n === b.activeCount || (!period && b.activeCount == null) ? (
-                  <button
-                    type="button"
-                    disabled={batchBusy}
-                    onClick={() => void undoBatch(id)}
-                    className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50"
-                  >
-                    Undo
-                  </button>
+                  askUndo === `batch:${id}` ? (
+                    <UndoAsk
+                      testId={`batch-ask-${id}`}
+                      sentence={batchSentence(b.n)}
+                      yes={b.n === 1 ? "Yes, undo" : `Yes, undo all ${b.n}`}
+                      keep={b.n === 1 ? "Keep it" : "Keep them"}
+                      busy={batchBusy}
+                      onYes={() => void undoBatch(id).then(() => setAskUndo(null))}
+                      onKeep={() => keepAsk(`batch:${id}`)}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      ref={undoButtonRef(`batch:${id}`)}
+                      disabled={batchBusy}
+                      onClick={() => openAsk(`batch:${id}`)}
+                      className={`text-xs font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
+                    >
+                      Undo
+                    </button>
+                  )
                 ) : (
                   <span>
                     Part of this group is outside the list. Undo individual
@@ -586,39 +696,55 @@ export function OutgoingsView() {
               Showing the newest {data.items.length} of {shownCount}.
             </p>
           )}
-          <div className="overflow-x-auto rounded-lg border border-[var(--bz-border)]">
-            <table className="w-full text-sm">
-              <thead className="bg-[var(--bz-surface-2)] text-left text-xs uppercase text-[var(--bz-text-2)]">
-                <tr>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">What</th>
-                  <th className="px-3 py-2">Paid to</th>
-                  <th className="px-3 py-2">Detail</th>
-                  <th className="px-3 py-2 text-right">Amount</th>
-                  <th className="px-3 py-2">
+          {/* Below 640 px each payment is a block of its own: what it is and how much, then
+              when, to whom, what the bank wrote and the action. Every class added for that
+              starts with max-sm:, so from 640 px it is the table it was. The roles are written
+              out for the browsers that stop reading a table as one when its display changes.
+              `relative` keeps the hidden label of the last column inside this box where the
+              table is wider than the box: outside it, that label made the whole page wider
+              than the screen. */}
+          <div className="relative overflow-x-auto rounded-lg border border-[var(--bz-border)]">
+            <table role="table" className="w-full text-sm max-sm:block">
+              <thead
+                role="rowgroup"
+                className="bg-[var(--bz-surface-2)] text-left text-xs uppercase text-[var(--bz-text-2)] max-sm:sr-only"
+              >
+                <tr role="row">
+                  <th role="columnheader" className="px-3 py-2">Date</th>
+                  <th role="columnheader" className="px-3 py-2">What</th>
+                  <th role="columnheader" className="px-3 py-2">Paid to</th>
+                  <th role="columnheader" className="px-3 py-2">Detail</th>
+                  <th role="columnheader" className="px-3 py-2 text-right">Amount</th>
+                  <th role="columnheader" className="px-3 py-2">
                     <span className="sr-only">Action</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup" className="max-sm:block">
                 {rows.map((i) => {
                   const followsTransfer =
                     i.kind === "transfer_fee" && i.fee_of_txn_id !== null;
                   const canUndo =
                     i.state === "justified" &&
                     i.justification !== null &&
-                    !i.justification.follows_txn_id &&
-                    justifiedToday(i.justification.at);
+                    !i.justification.follows_txn_id;
                   return (
                     <tr
                       key={i.id}
+                      role="row"
                       data-testid={`outgoing-${i.id}`}
-                      className="border-t border-[var(--bz-border)]"
+                      className="border-t border-[var(--bz-border)] max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-0.5 max-sm:px-3 max-sm:py-2.5 max-sm:first:border-t-0"
                     >
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)]">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 tabular-nums text-[var(--bz-text-2)] max-sm:order-3 max-sm:col-span-2 max-sm:block max-sm:p-0 max-sm:text-xs"
+                      >
                         {ccShort(i.txn_date)} {timeOf(i.posted_at)}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 font-medium">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 font-medium max-sm:order-1 max-sm:block max-sm:min-w-0 max-sm:whitespace-normal max-sm:p-0"
+                      >
                         {i.reading.label}
                         {(i.reading.code_debits ?? 0) > 1 && (
                           <span
@@ -629,17 +755,35 @@ export function OutgoingsView() {
                           </span>
                         )}
                       </td>
-                      <td className="px-3 py-2">{i.reading.payee || "—"}</td>
-                      <td className="px-3 py-2 text-[var(--bz-text-2)]">
+                      <td
+                        role="cell"
+                        className={`px-3 py-2 ${
+                          i.reading.payee
+                            ? "max-sm:order-4 max-sm:col-span-2 max-sm:block max-sm:break-words max-sm:p-0 max-sm:before:text-[var(--bz-text-2)] max-sm:before:content-['Paid_to_']"
+                            : "max-sm:sr-only"
+                        }`}
+                      >
+                        {i.reading.payee || "—"}
+                      </td>
+                      <td
+                        role="cell"
+                        className="px-3 py-2 text-[var(--bz-text-2)] max-sm:order-5 max-sm:col-span-2 max-sm:block max-sm:break-words max-sm:p-0"
+                      >
                         {i.reading.detail}
                         {i.state === "justified" && (
                           <JustificationBlock item={i} />
                         )}
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 text-right tabular-nums max-sm:order-2 max-sm:block max-sm:p-0"
+                      >
                         <Money value={i.amount_idr} />
                       </td>
-                      <td className="whitespace-nowrap px-3 py-2">
+                      <td
+                        role="cell"
+                        className="whitespace-nowrap px-3 py-2 max-sm:order-6 max-sm:col-span-2 max-sm:block max-sm:whitespace-normal max-sm:p-0 max-sm:pt-1"
+                      >
                         {i.state === "to_justify" && !followsTransfer && (
                           <button
                             type="button"
@@ -648,7 +792,7 @@ export function OutgoingsView() {
                               dismissUndoToasts();
                               setJustifying(i);
                             }}
-                            className="text-xs font-semibold underline underline-offset-4"
+                            className={`text-xs font-semibold underline underline-offset-4 ${PHONE_TEXT_ACTION_CLASSES}`}
                           >
                             Justify
                           </button>
@@ -658,13 +802,25 @@ export function OutgoingsView() {
                             Follows its transfer
                           </span>
                         )}
-                        {canUndo && (
+                        {canUndo && askUndo === `row:${i.id}` && (
+                          <UndoAsk
+                            testId={`undo-ask-${i.id}`}
+                            sentence="Undo this justification? The payment goes back to To justify, and what was written for it is cleared."
+                            yes="Yes, undo"
+                            keep="Keep it"
+                            busy={undoing}
+                            onYes={() => void undo(i.id).then(() => setAskUndo(null))}
+                            onKeep={() => keepAsk(`row:${i.id}`)}
+                          />
+                        )}
+                        {canUndo && askUndo !== `row:${i.id}` && (
                           <button
                             type="button"
                             data-testid={`undo-${i.id}`}
+                            ref={undoButtonRef(`row:${i.id}`)}
                             disabled={undoing}
-                            onClick={() => void undo(i.id)}
-                            className="text-xs font-semibold underline underline-offset-4 disabled:opacity-50"
+                            onClick={() => openAsk(`row:${i.id}`)}
+                            className={`text-xs font-semibold underline underline-offset-4 disabled:opacity-50 ${PHONE_TEXT_ACTION_CLASSES}`}
                           >
                             Undo
                           </button>

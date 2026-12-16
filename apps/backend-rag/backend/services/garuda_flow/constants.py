@@ -30,25 +30,26 @@ Every number here is traceable to a governance document, NOT invented:
   `app/routers/garuda_voa.py` for the boundary this backs.
 - ``INTERNAL_ESCALATION_DAYS`` (D-3) / ``FINAL_CHECK_DAYS`` (D-1): internal
   Bali Zero checkpoints only (SOP §6) — never quoted to clients.
-- ``MIN_PASSPORT_VALIDITY_DAYS`` (≥6 months from entry): SOP §1 + §4 checklist.
+- ``MIN_PASSPORT_VALIDITY_MONTHS`` (6 CALENDAR months, counted from entry on an
+  issuance and from the day of the request on an extension): the official
+  B1 page, https://www.imigrasi.go.id/wna/daftar-visa-indonesia/B1 (re-read
+  2026-12-15), says "paling singkat 6 bulan"; the passport must expire on or
+  after ``earliest_accepted_passport_expiry(...)``, never a day count. For the
+  extension the Ngurah Rai page asks for "di atas 6 bulan" and names no start
+  day; counting from the request is the prudent reading (decided
+  2026-12-15).
 - ``RULES_VERIFIED_ON``: the single machine-read stamp `freshness.py` reads for
   the "rule constants" truth source (DECISIONS.md Q9 / GROUND.md §2 — D-7,
-  D-14, the eVOA usability window, and the max-total-stay convention). This
-  bundle has THREE different dates already in this docstring above —
-  2026-07-14 (eVOA usability window, ``## GARUDA B1 — fatti chiave`` line 41),
-  2026-07-24 (D-7/D-10, verified verbatim on ngurahrai.imigrasi.go.id), and
-  2026-08-23 (the max-total-stay day-counting CONVENTION, a code-correctness
-  verification, not a re-read of a regulation page). The stamp takes the
-  OLDEST of the two genuine source-verification dates — 2026-07-14 — never
-  the newest: a single stamp covering several facts is only honest if it
-  reports how long the WEAKEST-verified fact in the bundle has gone
-  unchecked, and taking the newest date would let one freshly-touched fact
-  (or, worse, an unrelated code fix like the 2026-08-23 entry) hide that the
-  others have not been looked at in longer. On a future re-verification pass,
-  bump this the same way ``nationality_eligibility.RETRIEVED_ON`` already
-  mandates in prose: re-source, re-check every constant this bundle covers,
-  and only then move the date — never hand-edit one constant and carry the
-  old stamp forward.
+  D-14, the eVOA usability window, the passport validity and the
+  max-total-stay convention). This
+  bundle was re-read in full on the official pages on 2026-12-15 (D-7 and
+  D-14 on https://ngurahrai.imigrasi.go.id/layanan-wna/, which still states
+  both readings of D-14; on the B1 page the e-VOA 90 days, the passport 6
+  months, 30 days counted from arrival and one extension up to 60 days in
+  total). A single stamp covering several facts is only honest if it reports
+  the WEAKEST-verified one, so on a future pass re-source, re-check every
+  constant this bundle covers, and only then move the date — never hand-edit
+  one constant and carry the old stamp forward.
 - ``b1_max_total_stay_exceeded()``: B1 stay is counted with the arrival day AS
   DAY 1 — imigrasi.go.id's own B1 page states the initial stay is "maksimal 30
   hari, dihitung sejak tanggal kedatangan" (max 30 days, counted FROM the
@@ -68,6 +69,9 @@ These are the enforceable form of what the Gate-1 role-play validated by hand.
 
 from __future__ import annotations
 
+import calendar
+from datetime import date
+
 # ── Safe Clock (days before the VOA/extension expiry) ────────────────
 EXTENSION_WINDOW_OPENS_DAYS: int = 14  # D-14 — earliest the window opens
 PUBLISHED_FILING_DEADLINE_DAYS: int = 7  # D-7 — published Ngurah Rai deadline (client-facing)
@@ -76,19 +80,19 @@ INTERNAL_ESCALATION_DAYS: int = 3  # D-3 — internal escalation checkpoint
 FINAL_CHECK_DAYS: int = 1  # D-1 — internal final-check checkpoint
 
 # ── Intake ───────────────────────────────────────────────────────────
-MIN_PASSPORT_VALIDITY_DAYS: int = 180  # >= 6 months from entry (SOP §1/§4)
+# 6 calendar months; official B1 page, re-read 2026-12-15: "paling singkat 6 bulan"
+MIN_PASSPORT_VALIDITY_MONTHS: int = 6
 # eVOA usability window from the GARUDA charter truth-sheet
-# (## GARUDA B1 — fatti chiave, line 41, verified 14 Jul 2026):
+# (## GARUDA B1 — fatti chiave, line 41; re-read 2026-12-15):
 # "eVOA berlaku 90 hari sejak diterbitkan untuk digunakan."
 # The engine has no issuance_date input, so today is used as the earliest
 # possible issuance date; the gate is therefore conservative.
 EVOA_USABILITY_WINDOW_DAYS: int = 90
 
 # G-FRESHNESS-FAIL-CLOSED (DECISIONS.md Q9) — see the module docstring entry
-# above for why this is 2026-07-14, the OLDEST of the bundle's dates, not the
-# newest. Read by `freshness.rule_constants_freshness`; never compared to
-# `today` anywhere else.
-RULES_VERIFIED_ON: str = "2026-07-14"
+# above for why one stamp covers the whole bundle. Read by
+# `freshness.rule_constants_freshness`; never compared to `today` anywhere else.
+RULES_VERIFIED_ON: str = "2026-12-15"
 
 
 def b1_max_total_stay_exceeded(day_difference: int, max_total_stay_days: int) -> bool:
@@ -104,14 +108,32 @@ def b1_max_total_stay_exceeded(day_difference: int, max_total_stay_days: int) ->
     return day_difference >= max_total_stay_days
 
 
+def earliest_accepted_passport_expiry(counted_from: date) -> date:
+    """The earliest passport expiry date accepted, counting from ``counted_from``.
+
+    Same day ``MIN_PASSPORT_VALIDITY_MONTHS`` calendar months later; when that
+    month is shorter, its LAST day (31 Aug -> 28/29 Feb), never the next month.
+    Raises ``OverflowError`` when the target falls past the last supported
+    year, the same exception the engine raises for any other uncomputable date.
+    """
+    month_index = counted_from.month - 1 + MIN_PASSPORT_VALIDITY_MONTHS
+    year = counted_from.year + month_index // 12
+    month = month_index % 12 + 1
+    if year > date.max.year:
+        raise OverflowError("date value out of range")
+    day = min(counted_from.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
+
+
 __all__ = [
     "EVOA_USABILITY_WINDOW_DAYS",
     "EXTENSION_WINDOW_OPENS_DAYS",
     "FINAL_CHECK_DAYS",
     "INTERNAL_ESCALATION_DAYS",
-    "MIN_PASSPORT_VALIDITY_DAYS",
+    "MIN_PASSPORT_VALIDITY_MONTHS",
     "PILOT_INTAKE_THRESHOLD_DAYS",
     "PUBLISHED_FILING_DEADLINE_DAYS",
     "RULES_VERIFIED_ON",
     "b1_max_total_stay_exceeded",
+    "earliest_accepted_passport_expiry",
 ]

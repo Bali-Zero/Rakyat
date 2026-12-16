@@ -126,6 +126,8 @@ export function VisaCard({
         },
       )) as {
         success: boolean;
+        error?: string;
+        client_updated?: boolean;
         extracted?: {
           expiry_date?: string;
           issue_date?: string;
@@ -140,12 +142,16 @@ export function VisaCard({
           details.push(`Issue: ${response.extracted.issue_date}`);
         if (response.extracted.expiry_date)
           details.push(`Expiry: ${response.extracted.expiry_date}`);
+        if (response.client_updated === false)
+          details.push("saved on this document, client card not changed");
         if (details.length > 0) {
           toast.success("Visa data extracted!", {
             description: details.join(" | "),
           });
         }
         await onRefresh();
+      } else if (!response.success) {
+        toast.error("Dates not read", { description: response.error });
       }
     } catch (err) {
       logger.error("Visa OCR failed", { metadata: { error: String(err) } });

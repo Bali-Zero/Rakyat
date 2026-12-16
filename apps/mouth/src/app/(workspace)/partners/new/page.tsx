@@ -17,7 +17,9 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { logger } from "@/lib/logger";
+import { ApiError } from "@/lib/api/error-handler";
 import * as partnersApi from "@/lib/api/partners/partners";
+import { commissionValueError } from "@/lib/api/partners/commission-value";
 import type {
   CreatePartnerBody,
   TaxWithholdingCategory,
@@ -197,6 +199,21 @@ export default function NewPartnerPage() {
     }
   };
 
+  const handleCommissionTypeChange = (next: "percentage" | "flat") => {
+    setForm((prev) => ({
+      ...prev,
+      default_commission_type: next,
+      // A new type makes the old number meaningless (10% is not IDR 10):
+      // clear it so the operator enters the value for the new type.
+      // Switching back restores the initial value.
+      default_commission_value:
+        next === INITIAL_FORM.default_commission_type
+          ? INITIAL_FORM.default_commission_value
+          : "",
+    }));
+    setFieldErrors((prev) => ({ ...prev, default_commission_value: "" }));
+  };
+
   const validate = (): boolean => {
     const errors: Record<string, string> = {};
     if (!form.full_name.trim()) errors.full_name = "Full name is required";
@@ -204,7 +221,16 @@ export default function NewPartnerPage() {
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email))
       errors.email = "Invalid email address";
     if (!form.pdp_consent) errors.pdp_consent = "PDP consent is required";
+    // The commission the operator typed is the commission that is saved: an
+    // out-of-range or emptied value is refused here, never sent (the backend
+    // would default an omitted value to 10).
+    const commissionProblem = commissionValueError(
+      form.default_commission_type,
+      form.default_commission_value,
+    );
+    if (commissionProblem) errors.default_commission_value = commissionProblem;
     setFieldErrors(errors);
+    if (commissionProblem) setActiveSection("commission");
     return Object.keys(errors).length === 0;
   };
 
@@ -249,14 +275,14 @@ export default function NewPartnerPage() {
         { component: "NewPartnerPage" },
         err as Error,
       );
-      const msg = err instanceof Error ? err.message : String(err);
-      if (
-        msg.includes("409") ||
-        msg.toLowerCase().includes("conflict") ||
-        msg.toLowerCase().includes("already exists")
-      ) {
+      // The create route answers a duplicate email with HTTP 409 (detail
+      // "email already in use" / "email is already a team/admin user"); the
+      // status is on the error, never in the message — branch on it.
+      if (err instanceof ApiError && err.status === 409) {
         toastError("A partner with this email already exists");
-        setFieldErrors({ email: "Email already registered" });
+        setFieldErrors({
+          email: "A partner with this email already exists.",
+        });
         setActiveSection("profile");
       } else {
         toastError("Failed to create partner. Please try again.");
@@ -499,8 +525,7 @@ export default function NewPartnerPage() {
                   <select
                     value={form.default_commission_type}
                     onChange={(e) =>
-                      setField(
-                        "default_commission_type",
+                      handleCommissionTypeChange(
                         e.target.value as "percentage" | "flat",
                       )
                     }
@@ -527,6 +552,7 @@ export default function NewPartnerPage() {
                         ? "e.g. 10"
                         : "e.g. 500000"
                     }
+                    error={fieldErrors.default_commission_value}
                   />
                 </FieldGroup>
               </div>

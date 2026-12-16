@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { ClientDocument, ClientProfile } from "@/lib/api/crm/crm.types";
@@ -69,6 +70,55 @@ describe("VisaCard OCR runs only on an explicit click", () => {
       "/api/crm/clients/42/extract-visa",
       { file_id: "drive-visa-1", doc_id: 9 },
     ]);
+  });
+});
+
+describe("VisaCard says when nothing was read", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("a success:false answer shows its message instead of staying silent", async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      success: false,
+      error: "The page could not be read: type the fields by hand or upload a sharper page",
+    });
+    renderCard(visaDoc());
+    fireEvent.click(screen.getByRole("button", { name: /extract/i }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Dates not read", {
+        description:
+          "The page could not be read: type the fields by hand or upload a sharper page",
+      }),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("INNOCENCE: a read answer still shows the extracted data and no error", async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      success: true,
+      extracted: { expiry_date: "2027-06-08", visa_type: "ITAS" },
+    });
+    renderCard(visaDoc());
+    fireEvent.click(screen.getByRole("button", { name: /extract/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("tells staff when only the document was updated", async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      success: true,
+      client_updated: false,
+      extracted: { expiry_date: "2027-06-08" },
+    });
+    renderCard(visaDoc());
+    fireEvent.click(screen.getByRole("button", { name: /extract/i }));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Visa data extracted!", {
+        description:
+          "Expiry: 2027-06-08 | saved on this document, client card not changed",
+      }),
+    );
   });
 });
 

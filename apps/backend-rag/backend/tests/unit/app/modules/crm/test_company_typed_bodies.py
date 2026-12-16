@@ -67,6 +67,12 @@ def client(conn: FakeConn, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(cr, "is_crm_admin", lambda user: True)
     monkeypatch.setattr(cr, "can_create_company", lambda user: True)
     monkeypatch.setattr(cr, "verify_client_access", AsyncMock())
+    # The Q37 link gate validates pools itself and reads the company even for this
+    # synthetic caller; keep both off the wire.
+    from backend.app.utils import client_pools
+
+    monkeypatch.setattr(client_pools, "_VALIDATED", ())
+    monkeypatch.setattr(client_pools, "_LAST_ATTEMPT", None)
     app = FastAPI()
     app.include_router(cr.router)
     app.dependency_overrides[get_database_pool] = lambda: FakePool(conn)
@@ -191,7 +197,9 @@ def test_update_with_no_known_fields_is_400(client, conn, body):
 
 
 def test_link_start_date_string_is_bound_as_date(client, conn):
-    conn.fetchrow.side_effect = [None, {"id": 55}]  # no existing link, then INSERT
+    # no existing link, the gate's own link check, the gate's created_by read
+    # (a creator-less company with no owners is free), then INSERT
+    conn.fetchrow.side_effect = [None, None, {"created_by": None}, {"id": 55}]
     r = client.post(f"{COMPANIES}/4157/clients/12414/link", json={"start_date": "2026-09-01"})
     assert r.status_code == 200
     params = list(conn.fetchrow.await_args_list[-1].args[1:])

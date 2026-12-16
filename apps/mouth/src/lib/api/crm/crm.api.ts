@@ -17,6 +17,7 @@ import type {
   InvoiceCompanySuggestion,
   PphSelection,
   RenewalAlert,
+  RenewalReview,
   ClientSummary,
   ClientProfile,
   FamilyMember,
@@ -34,15 +35,19 @@ import type {
   PortalAccessStatus,
   PortalMessageThread,
   PassportOcrResult,
-  TaxCompanyPilotKey,
+  PassportBirthplaceResult,
   TaxCompanyPilotMap,
   AiSummaryResponse,
+  ClientOutboundDraft,
+  ClientOutboundDraftLanguage,
+  ClientOutboundDraftList,
   ClientRecap,
   WaCaseIntelligenceResponse,
   WorkspaceAiAutoApproveResult,
   WorkspaceAiSnapshotReviewItem,
   WorkspaceAiSnapshotReviewStatus,
 } from "./crm.types";
+import type { PracticeDesk } from "@/lib/types/practice-summary";
 import type {
   RequiredDocument,
   RequiredDocumentCreate,
@@ -50,6 +55,48 @@ import type {
   ClientDocumentUpload,
   ClientRequiredDocument,
 } from "@/lib/types/required-documents";
+
+export interface ClientUploadSlot {
+  slot_id: number;
+  label: string;
+  uploaded_at: string | null;
+}
+
+export interface ClientUploadPractice {
+  practice_id: number;
+  client_id: number;
+  client_name: string;
+  service: string | null;
+  slots: ClientUploadSlot[];
+  latest_uploaded_at: string | null;
+}
+
+export interface ClientUploadsToCheck {
+  practices: ClientUploadPractice[];
+  total_slots: number;
+}
+
+export interface ReuseProposalToConfirm {
+  slot_id: number;
+  document_type: string;
+  label: string;
+  from_practice_id: number;
+  from_service: string | null;
+  source: "case" | "whatsapp" | "drive" | "intake" | "company";
+}
+
+export interface ReuseProposalPractice {
+  practice_id: number;
+  client_id: number;
+  client_name: string;
+  service: string | null;
+  proposals: ReuseProposalToConfirm[];
+}
+
+export interface ReuseProposalsToConfirm {
+  practices: ReuseProposalPractice[];
+  total_proposals: number;
+}
 
 /**
  * Revenue growth statistics response
@@ -149,6 +196,28 @@ export class CrmApi {
   }
 
   /**
+   * Every open practice the caller may see, by whose turn it is (the Desk view).
+   *
+   * Backend endpoint: GET /api/crm/practices/desk
+   */
+  async getPracticeDesk({
+    session,
+  }: {
+    session: SessionIdentity;
+  }): Promise<PracticeDesk> {
+    const response = await this.client.requestWithCredential?.<PracticeDesk>(
+      "/api/crm/practices/desk",
+    );
+    if (!response || !acceptResponse(response, session)) {
+      throw new ApiError(
+        "Your session changed. Reload the process board.",
+        403,
+      );
+    }
+    return response.data;
+  }
+
+  /**
    * Get a single practice by ID
    *
    * Backend endpoint: GET /api/crm/practices/{id}
@@ -214,6 +283,16 @@ export class CrmApi {
     );
   }
 
+  async getRenewalReview(session: SessionIdentity): Promise<RenewalReview> {
+    const response = await this.client.requestWithCredential?.<RenewalReview>(
+      "/api/crm/practices/renewals/review",
+    );
+    if (!response || !acceptResponse(response, session)) {
+      throw new ApiError("Your session changed. Reload the process board.", 403);
+    }
+    return response.data;
+  }
+
   /**
    * Get upcoming renewals/critical deadlines
    */
@@ -229,14 +308,6 @@ export class CrmApi {
   async getRevenueGrowth(): Promise<RevenueGrowthResponse> {
     return this.client.request<RevenueGrowthResponse>(
       "/api/crm/practices/stats/revenue-growth",
-    );
-  }
-
-  async getTaxCompanyPilotMap(
-    company: TaxCompanyPilotKey,
-  ): Promise<TaxCompanyPilotMap> {
-    return this.client.request<TaxCompanyPilotMap>(
-      `/api/crm/pilot/tax-company-map?company=${encodeURIComponent(company)}`,
     );
   }
 
@@ -387,11 +458,15 @@ export class CrmApi {
 
   /**
    * Extract passport data from an existing client document and persist it.
+   * When the passport name is far from the record's the server saves nothing and
+   * answers `name_confirmation_required`; sending `confirmNameMismatch` asks it to
+   * read the image again and save anyway.
    */
   async extractPassportForClient(
     imageBase64: string,
     mimeType: string,
     clientId: number,
+    options?: { confirmNameMismatch?: boolean },
   ): Promise<PassportOcrResult> {
     return this.client.request<PassportOcrResult>(
       "/api/crm/clients/extract-passport-enhanced",
@@ -401,6 +476,30 @@ export class CrmApi {
           image_base64: imageBase64,
           mime_type: mimeType,
           client_id: clientId,
+          ...(options?.confirmNameMismatch
+            ? { confirm_name_mismatch: true }
+            : {}),
+        }),
+      },
+      120000,
+    );
+  }
+
+  /**
+   * Second step of the passport scan: read the birthplace (slow, ~10-15 s).
+   * Read-only: it writes nothing, the value is a proposal for a human to confirm.
+   */
+  async extractPassportBirthplace(
+    imageBase64: string,
+    mimeType: string,
+  ): Promise<PassportBirthplaceResult> {
+    return this.client.request<PassportBirthplaceResult>(
+      "/api/crm/clients/extract-passport-birthplace",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          image_base64: imageBase64,
+          mime_type: mimeType,
         }),
       },
       120000,
@@ -420,6 +519,7 @@ export class CrmApi {
         description: string | null;
         base_price: number | null;
         typical_duration_days: number | null;
+        match_terms?: string[];
       }>;
     }>;
     total_services: number;
@@ -488,6 +588,7 @@ export class CrmApi {
       payment_status: string;
       assigned_to: string | null;
       notes: string;
+      client_visible: boolean; // true shows the practice in the client portal
       start_date: string | null;
       pph: PphSelection | null; // null clears it; tax team and CRM admins only
     }> &
@@ -791,13 +892,16 @@ export class CrmApi {
   async updateDocument(
     clientId: number,
     docId: number,
-    updates: Partial<
-      DocumentCreate & {
-        status: string;
-        is_archived: boolean;
-        client_visible: boolean;
-      }
-    >,
+    updates: Omit<
+      Partial<
+        DocumentCreate & {
+          status: string;
+          is_archived: boolean;
+          client_visible: boolean;
+        }
+      >,
+      "expiry_date"
+    > & { expiry_date?: string | null },
   ): Promise<{ success: boolean }> {
     return this.client.request<{ success: boolean }>(
       `/api/crm/clients/${clientId}/documents/${docId}`,
@@ -1017,7 +1121,9 @@ export class CrmApi {
       avatar_url: string;
       passport_expiry: string;
       date_of_birth: string;
+      birthplace: string;
       company_name: string;
+      allow_duplicate_phone?: boolean;
     }>,
     updatedBy: string,
   ): Promise<Client> {
@@ -1481,6 +1587,20 @@ export class CrmApi {
     );
   }
 
+  async getClientUploadsToCheck(limit = 10): Promise<ClientUploadsToCheck> {
+    return this.client.request<ClientUploadsToCheck>(
+      `/api/crm/notifications/client-uploads?limit=${limit}`,
+    );
+  }
+
+  async getReuseProposalsToConfirm(
+    limit = 10,
+  ): Promise<ReuseProposalsToConfirm> {
+    return this.client.request<ReuseProposalsToConfirm>(
+      `/api/crm/notifications/reuse-proposals?limit=${limit}`,
+    );
+  }
+
   async getPortalUnreadCount(): Promise<{
     total_unread: number;
     total_pending?: number;
@@ -1527,5 +1647,77 @@ export class CrmApi {
       };
     }>("/api/crm/portal/messages/unread-count");
     return resp.data;
+  }
+
+  /** List outbound client follow-up drafts (Legge 5 human approval queue). */
+  async getClientDrafts(
+    clientId: number,
+    status:
+      | "pending_review"
+      | "queued"
+      | "needs_reconciliation"
+      | "actionable"
+      | "sent"
+      | "dismissed"
+      | "all" = "actionable",
+    limit = 15,
+  ): Promise<ClientOutboundDraftList> {
+    const params = new URLSearchParams({ status, limit: String(limit) });
+    return this.client.request<ClientOutboundDraftList>(
+      `/api/crm/clients/${clientId}/drafts?${params.toString()}`,
+    );
+  }
+
+  /** Human staff edit of a pending_review or send_failed outbound draft. */
+  async updateClientDraft(
+    clientId: number,
+    draftId: number,
+    data: {
+      language?: ClientOutboundDraftLanguage;
+      subject?: string;
+      body?: string;
+    },
+  ): Promise<ClientOutboundDraft> {
+    return this.client.request<ClientOutboundDraft>(
+      `/api/crm/clients/${clientId}/drafts/${draftId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(data),
+      },
+    );
+  }
+
+  /** Dismiss a pending_review or send_failed outbound draft without contacting client. */
+  async dismissClientDraft(
+    clientId: number,
+    draftId: number,
+  ): Promise<ClientOutboundDraft> {
+    return this.client.request<ClientOutboundDraft>(
+      `/api/crm/clients/${clientId}/drafts/${draftId}/dismiss`,
+      {
+        method: "POST",
+      },
+    );
+  }
+
+  /** Approve and send an outbound draft strictly under the human staff member's session. */
+  async approveAndSendClientDraft(
+    clientId: number,
+    draftId: number,
+    data?: {
+      subject?: string;
+      body?: string;
+      confirm_manual_whatsapp?: boolean;
+      confirm_manual_sent?: boolean;
+      force_retry_after_reconciliation?: boolean;
+    },
+  ): Promise<ClientOutboundDraft> {
+    return this.client.request<ClientOutboundDraft>(
+      `/api/crm/clients/${clientId}/drafts/${draftId}/approve-send`,
+      {
+        method: "POST",
+        body: JSON.stringify(data ?? {}),
+      },
+    );
   }
 }

@@ -46,6 +46,8 @@ async def test_fast_answer_happy_path_builds_grounded_prompt(monkeypatch) -> Non
     prompt = complete.await_args.args[0]
     assert "Reply in the language of the question." in prompt
     assert "DOCUMENTS:\nSynthetic legal document" in prompt
+    assert "state the shared duration once" not in prompt
+    assert "Quote only the services the user asked about" not in prompt
     assert "QUESTION:\nWhat does the synthetic document require?" in prompt
     assert result is not None
     assert result.answer == "Synthetic answer [1]."
@@ -112,6 +114,40 @@ async def test_missing_vector_tool_returns_none() -> None:
         )
         is None
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Oltre quale pendenza viene regolamentata la coltivazione degli ortaggi?",
+        "Qual è il programma di potenziamento della gestione dei rifiuti?",
+        "What does the plan say about waste? Rispondi in italiano.",
+    ],
+)
+async def test_grounded_reply_language_is_anchored_after_source_text(monkeypatch, query) -> None:
+    text = "Program peningkatan sarana pengelolaan sampah. " * 200
+    vector = _vector(content=text)
+    complete = AsyncMock(return_value="Synthetic answer [1].")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+
+    result = await fast_answer.try_fast_answer(
+        query=query,
+        conversation_history=None,
+        vector_tool=vector,
+        start_time=time.time(),
+    )
+
+    assert result is not None
+    vector.execute.assert_awaited_once_with(query=query)
+    complete.assert_awaited_once()
+    prompt = complete.await_args.args[0]
+    assert prompt.endswith("QUESTION:\n" + query)
+    tail = prompt.split("DOCUMENTS:\n" + text, 1)[1].split("QUESTION:\n", 1)[0]
+    assert "explicitly requested" in tail
+    assert "language of the question" in tail
+    assert "headings" in tail
+    assert "citations" in tail
 
 
 @pytest.mark.asyncio
@@ -211,6 +247,47 @@ async def test_pricing_block_uses_expected_service_type(monkeypatch, query, serv
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        "How much does Bali Zero charge for an investor KITAS?",
+        "What is the retribusi tariff for a market kiosk?",
+    ],
+)
+async def test_every_prompt_carries_the_all_inclusive_price_rule(monkeypatch, query) -> None:
+    pricing = SimpleNamespace(execute=AsyncMock(return_value="Synthetic pricing"))
+    monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)
+    complete = AsyncMock(return_value=SimpleNamespace(text="Synthetic answer"))
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+
+    result = await fast_answer.try_fast_answer(
+        query=query,
+        conversation_history=None,
+        vector_tool=_vector(),
+        start_time=time.time(),
+    )
+
+    assert result is not None
+    rules = complete.await_args.args[0].split("DOCUMENTS:\n")[0]
+    assert "Bali Zero quotes ONE all-inclusive price." in rules
+    assert "never state, list or cite a government fee, PNBP, levy or retribusi figure" in rules
+    assert "never split the price into a government part and a Bali Zero part" in rules
+    assert "in place of a price the PRICING block does not list" in rules
+
+
+def test_the_price_rule_leaves_a_government_tariff_question_a_legal_one() -> None:
+    rules = fast_answer._RULES.format(today="2026-01-01")
+    price_rule = next(line for line in rules.splitlines() if "ONE all-inclusive price" in line)
+    tariff_rule = next(line for line in rules.splitlines() if "government tariff itself" in line)
+
+    assert price_rule.startswith("- ") and tariff_rule.startswith("- ")
+    assert "When the question asks what a service costs" in price_rule
+    assert "is a legal question: answer it from the DOCUMENTS" in tariff_rule
+    assert "with no Bali Zero price beside the figure" in tariff_rule
+    assert rules.index(price_rule) < rules.index(tariff_rule)
+
+
+@pytest.mark.asyncio
 async def test_pricing_failure_drops_only_pricing_block(monkeypatch) -> None:
     pricing = SimpleNamespace(execute=AsyncMock(side_effect=RuntimeError("synthetic")))
     monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)
@@ -253,3 +330,70 @@ async def test_history_keeps_six_roles_and_truncates_content(monkeypatch) -> Non
     assert len(lines) == 6
     assert lines[0].startswith("USER: 1")
     assert all(len(line.split(": ", 1)[1]) == 600 for line in lines)
+
+
+@pytest.mark.asyncio
+async def test_price_continuation_distinguishes_duration_from_processing_route(monkeypatch) -> None:
+    offers = "Sample permit, 2 years, onshore | Sample permit, 2 years, offshore"
+    pricing = SimpleNamespace(execute=AsyncMock(return_value=offers))
+    monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)
+    complete = AsyncMock(return_value="Synthetic answer")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+    vector = _vector()
+    question = "Qual è il prezzo del servizio di cui parlavamo?"
+    result = await fast_answer.try_fast_answer(
+        query=question,
+        conversation_history=[{"role": "user", "content": "Investor KITAS"}],
+        vector_tool=vector,
+        start_time=time.time(),
+    )
+
+    assert result is not None
+    vector.execute.assert_awaited_once_with(query=question)
+    pricing.execute.assert_awaited_once_with(service_type="kitas")
+    prompt = complete.await_args.args[0]
+    rules = prompt.split("DOCUMENTS:")[0]
+    assert "state the shared duration once" in rules
+    assert "different durations only when PRICING explicitly lists them" in rules
+    assert "PRICING:\n" + offers in prompt
+    assert "QUESTION:\n" + question in prompt
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "history", "expected"),
+    [
+        ("What kind of cost should I budget for that?", "PT PMA formation", "business_setup"),
+        ("What does the Investor KITAS cost?", "", "kitas"),
+        ("What does a PT PMA cost and what is KBLI 56101?", "", "business_setup"),
+    ],
+)
+async def test_quote_scope_is_explicit_when_pricing_is_available(
+    monkeypatch, question, history, expected
+):
+    offers = "Requested service | a different, separately priced service"
+    pricing = SimpleNamespace(execute=AsyncMock(return_value=offers))
+    monkeypatch.setattr(fast_answer, "PricingTool", lambda: pricing)
+    lookup = SimpleNamespace(execute=AsyncMock(return_value="Synthetic classification"))
+    monkeypatch.setattr(fast_answer, "KBLICanonicalLookupTool", lambda: lookup)
+    complete = AsyncMock(return_value="Synthetic answer")
+    monkeypatch.setattr(fast_answer, "complete_async", complete)
+    vector = _vector()
+    result = await fast_answer.try_fast_answer(
+        query=question,
+        conversation_history=[{"role": "user", "content": history}] if history else [],
+        vector_tool=vector,
+        start_time=time.time(),
+    )
+    assert result is not None
+    vector.execute.assert_awaited_once_with(query=question)
+    pricing.execute.assert_awaited_once_with(service_type=expected)
+    prompt = complete.await_args.args[0]
+    rules = prompt.split("DOCUMENTS:")[0]
+    assert "Quote only the services the user asked about" in rules
+    assert "Do not add prices for related services" in rules
+    assert "each requested service" in rules
+    assert "PRICING:\n" + offers in prompt
+    assert "QUESTION:\n" + question in prompt
+    if "KBLI" in question:
+        assert "KBLI CATALOGUE:\nSynthetic classification" in prompt

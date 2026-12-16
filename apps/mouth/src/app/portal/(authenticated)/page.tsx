@@ -42,7 +42,12 @@ import {
   PortalEmptyState,
   PortalListSkeleton,
   PracticeRecapCard,
+  Term,
 } from "@/components/portal";
+import { daysPhrase, deadlineState } from "@/lib/portal/deadline-days";
+import { PORTAL_GLOSSARY_TERMS } from "@/lib/portal/glossary";
+import { trackPortalHelp } from "@/lib/portal-analytics";
+import { readPortalUsageContext } from "@/lib/portal-usage-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,6 +61,7 @@ import type {
 } from "@/lib/api/portal/portal.types";
 import { DeadlineBadge } from "@balizero/core";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { DailyEditorialBox } from "@/components/editorial/DailyEditorialBox";
 import {
   collectOverdue,
   lkpmReadState,
@@ -169,6 +175,20 @@ function matterState(status: string | null, pending: string | null) {
     label: "Pending",
     sentence: "Open with your team.",
   };
+}
+
+/** Dashboard Tax card sub-label: WITA-day words, 0 is "Due today", never negative. */
+function taxSubLabel(
+  nextDeadline: string | null,
+  daysToDeadline: number | null,
+): string {
+  const dl = deadlineState(nextDeadline);
+  if (dl?.kind === "overdue") return `${daysPhrase(dl.days)} overdue`;
+  if (dl?.kind === "today") return "Due today";
+  if (dl) return daysPhrase(dl.days);
+  if (typeof daysToDeadline !== "number") return "None tracked";
+  if (daysToDeadline < 0) return `${daysPhrase(-daysToDeadline)} overdue`;
+  return daysToDeadline === 0 ? "Due today" : daysPhrase(daysToDeadline);
 }
 
 function getStatusCode(error: unknown): number | undefined {
@@ -329,6 +349,8 @@ export default function PortalHomePage() {
       {/* 1 · masthead — copper rule + serif headline + the existing subtitle */}
       <Masthead />
 
+      <DailyEditorialBox surface="portal" />
+
       {/* 2 · matters: one next move + the numbered index of the others */}
       <HeroCards
         summary={summary}
@@ -360,6 +382,11 @@ export default function PortalHomePage() {
           expiry={defaultDashboard.visa.expiryDate}
           daysRemaining={defaultDashboard.visa.daysRemaining}
           emptyHint="When your team files a visa or KITAS for you, its status and expiry show here."
+          emptyAction={{
+            label: "Upload your passport",
+            href: "/portal/vault",
+            action: "upload_passport",
+          }}
           onClick={() => router.push("/portal/visa")}
         />
         <StatusCard
@@ -369,6 +396,11 @@ export default function PortalHomePage() {
           label={defaultDashboard.company.primaryCompanyName || "No Company"}
           subLabel={`${defaultDashboard.company.totalCompanies} compan${defaultDashboard.company.totalCompanies !== 1 ? "ies" : "y"}`}
           emptyHint="When a company is set up or linked for you, it shows here."
+          emptyAction={{
+            label: "Upload company documents",
+            href: "/portal/vault",
+            action: "upload_company_documents",
+          }}
           onClick={() => router.push("/portal/companies")}
         />
         <StatusCard
@@ -383,12 +415,16 @@ export default function PortalHomePage() {
                 })
               : "No Deadline"
           }
-          subLabel={
-            defaultDashboard.taxes.daysToDeadline
-              ? `${defaultDashboard.taxes.daysToDeadline} days`
-              : "None tracked"
-          }
+          subLabel={taxSubLabel(
+            defaultDashboard.taxes.nextDeadline,
+            defaultDashboard.taxes.daysToDeadline,
+          )}
           emptyHint="When your team tracks a tax deadline for you, the next one shows here."
+          emptyAction={{
+            label: "Upload your NPWP",
+            href: "/portal/vault",
+            action: "upload_npwp",
+          }}
           onClick={() => router.push("/portal/taxes")}
         />
       </section>
@@ -528,6 +564,16 @@ export default function PortalHomePage() {
           </button>
         )}
       </section>
+
+      {/* 8 · the words this portal uses, each with its definition */}
+      <section aria-label="Words you'll see">
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-2 text-[13px] text-[var(--tx-secondary)]">
+          <span className={EYEBROW}>Words you&apos;ll see</span>
+          {PORTAL_GLOSSARY_TERMS.map((term) => (
+            <Term key={term} term={term} className="text-[var(--tx-primary)]" />
+          ))}
+        </p>
+      </section>
     </div>
   );
 }
@@ -544,6 +590,7 @@ function StatusCard({
   expiry,
   daysRemaining,
   emptyHint,
+  emptyAction,
   onClick,
   "aria-label": ariaLabel,
 }: {
@@ -563,6 +610,17 @@ function StatusCard({
   daysRemaining?: number | null;
   /** What fills this card, said while nothing is tracked yet. */
   emptyHint?: string;
+  /**
+   * The one primary next step on an empty card — something the client can
+   * do now (put the paper the team needs in the Vault). "Ask the team"
+   * stays beside it as the secondary step.
+   */
+  emptyAction?: {
+    label: string;
+    href: string;
+    /** Fixed key for the GA4 `empty_state_cta_click` event. */
+    action: string;
+  };
   onClick?: () => void;
   // Callers already passed aria-label but it was silently dropped (WS3 a11y
   // fix): forward it to the button so the card has an accessible name.
@@ -643,8 +701,34 @@ function StatusCard({
         <p className="text-[13px] text-[var(--tx-secondary)]">{emptyHint}</p>
         <span className="mt-auto flex flex-wrap items-center gap-3 pt-3">
           <StatePill tone={state.tone} label={state.label} />
+          {emptyAction ? (
+            <a
+              href={emptyAction.href}
+              onClick={() =>
+                trackPortalHelp(
+                  {
+                    event: "empty_state_cta_click",
+                    action: emptyAction.action,
+                  },
+                  readPortalUsageContext,
+                )
+              }
+              className={cn(
+                "inline-flex h-10 items-center rounded-full border border-[var(--bz-copper)] px-4 text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:bg-[var(--bz-base)]",
+                FOCUS,
+              )}
+            >
+              {emptyAction.label}
+            </a>
+          ) : null}
           <a
             href="/portal/messages"
+            onClick={() =>
+              trackPortalHelp(
+                { event: "help_ask_team_click" },
+                readPortalUsageContext,
+              )
+            }
             className={cn(
               "rounded-sm text-xs font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
               FOCUS,

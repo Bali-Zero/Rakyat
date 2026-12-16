@@ -43,10 +43,12 @@ Binding invariants:
     retry); ``410`` means the lease expired server-side and the job's fold
     already happened there (move on).
 
-Since B2.4 (PR-1), before generating the loop judges support on the CLAIMED
+Since B2.4 (PR-1), before releasing text the loop judges support on the CLAIMED
 package with the unchanged I26 judge (``CodexSupportJudge``, three
 repetitions, strict ``majority()``), reusing THIS daemon's own
 ``CodexExecClient`` for both the judge's votes and the eventual generation.
+An eligible redacted package may be drafted concurrently. Negative and
+unavailable verdicts discard that private draft, even when already complete.
 The verdict — and, on ``SUPPORTED``, the generated text — travels back
 inside an HMAC-sealed ``wa_completion_envelope``, never as raw model text,
 so a prompt-injected reply cannot forge a verdict the routing leg would
@@ -159,6 +161,7 @@ class DaemonConfig:
     net_margin_s: float = 1.0
     codex_bin: str | None = None
     codex_home: str | None = None
+    parallel_draft: bool = True
 
     @classmethod
     def from_env(cls) -> DaemonConfig:
@@ -199,6 +202,8 @@ class DaemonConfig:
             net_margin_s=net_margin_s,
             codex_bin=os.environ.get("WA_CODEX_BIN") or None,
             codex_home=os.environ.get("CODEX_HOME") or None,
+            parallel_draft=os.getenv("WA_BROKER_PARALLEL_DRAFT", "true").strip().lower()
+            in {"1", "on", "true"},
         )
 
 
@@ -235,6 +240,24 @@ class _Claim:
     package_hash: str
     deadline_at: str
     server_now: str
+
+
+def _can_draft(package: str) -> bool:
+    """Only run ahead for DLP-enabled packages above the frozen evidence threshold."""
+    # support_inputs_from_wire has already verified the JSON object.
+    evidence = json.loads(package).get("evidence_inputs")
+    return (
+        isinstance(evidence, dict)
+        and evidence.get("dlp") is True
+        and evidence.get("abstain") is False
+        and evidence.get("support_judge") == "deferred:broker"
+    )
+
+
+async def _discard_draft(task: asyncio.Task) -> None:
+    # Also retrieve a completed exception. It cannot override a negative verdict.
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
 
 
 class WaCodexDaemon:
@@ -533,22 +556,32 @@ class WaCodexDaemon:
         # model knob).
         judge_budget = min(_JUDGE_BUDGET_CAP_S, budget_s * _JUDGE_BUDGET_FRACTION)
         judge = CodexSupportJudge(timeout_s=judge_budget, client=self._codex)
+        # Both calls read the same immutable package. The draft has no
+        # access to the votes or completion endpoint. Use the original lease.
+        draft = None
+        if self._config.parallel_draft and context.strip() and _can_draft(claim.package):
+            draft = asyncio.create_task(self._codex.generate(claim.package, timeout_s=budget_s))
+        verdict = None
         try:
-            votes = await judge.vote_repetitions(query, context)
-        except Exception as exc:
-            votes = (SupportVerdict.UNAVAILABLE,) * 3
-            logger.error(
-                "wa-codex-daemon: support judge vote_repetitions failed for job %s: %s",
-                claim.job_id,
-                type(exc).__name__,
-            )
-        verdict = majority(votes)
+            try:
+                votes = await judge.vote_repetitions(query, context)
+            except Exception as exc:
+                votes = (SupportVerdict.UNAVAILABLE,) * 3
+                logger.error(
+                    "wa-codex-daemon: support judge failed for job %s: %s",
+                    claim.job_id,
+                    type(exc).__name__,
+                )
+            verdict = majority(votes)
+        finally:
+            if draft is not None and verdict is not SupportVerdict.SUPPORTED:
+                await _discard_draft(draft)
         votes_repr = ",".join(vote.value for vote in votes)
 
         if verdict is SupportVerdict.UNAVAILABLE:
             logger.error(
                 "wa-codex-daemon: support judge ABSENT for job %s (judge=%s votes=%s) — "
-                "reported as support_judge_unavailable, nothing generated",
+                "reported as support_judge_unavailable, no answer released",
                 claim.job_id,
                 judge.name,
                 votes_repr,
@@ -575,7 +608,7 @@ class WaCodexDaemon:
             )
             logger.info(
                 "wa-codex-daemon: support verdict %s for job %s (judge=%s votes=%s) — "
-                "nothing generated",
+                "no answer released",
                 verdict.value,
                 claim.job_id,
                 judge.name,
@@ -592,7 +625,7 @@ class WaCodexDaemon:
             )
             return
 
-        # verdict is SUPPORTED — generate, then seal the answer in the envelope.
+        # Only a positive verdict can consume a draft or generate a new answer.
         logger.info(
             "wa-codex-daemon: support verdict %s for job %s (judge=%s votes=%s)",
             verdict.value,
@@ -602,6 +635,8 @@ class WaCodexDaemon:
         )
         remaining = budget_s - (time.monotonic() - started)
         if remaining <= 0:
+            if draft is not None:
+                await _discard_draft(draft)
             exec_ms = int((time.monotonic() - started) * 1000)
             self._last_exec_ms = exec_ms
             await self._complete(
@@ -616,8 +651,12 @@ class WaCodexDaemon:
         # initialized (CodeQL cannot track the error_class correlation).
         result = None
         try:
-            result = await self._codex.generate(claim.package, timeout_s=remaining)
-        except CodexExecTimeoutError:
+            async with asyncio.timeout(remaining):
+                if draft is not None:
+                    result = await draft
+                else:
+                    result = await self._codex.generate(claim.package, timeout_s=remaining)
+        except (CodexExecTimeoutError, TimeoutError):
             error_class = "exec_timeout"
         except CodexExecUnavailableError:
             error_class = "spawn_failure"

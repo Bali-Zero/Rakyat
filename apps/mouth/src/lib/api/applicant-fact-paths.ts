@@ -8,6 +8,7 @@ const applicantFactPaths = {
   "family.marriage_registered": true,
   "family.relation_to_sponsor": true,
   "family.sponsor_confirmed": true,
+  "family.sponsor_golden_visa_confirmed": true,
   "family.spouse_application_support_confirmed": true,
   "family.sponsor_nationalities": true,
   "family.sponsor_permit_basis": true,
@@ -23,6 +24,7 @@ const applicantFactPaths = {
   "immigration.violation_history": true,
   "intent.desired_entry_date": true,
   "intent.entry_pattern": true,
+  "intent.preinvestment_survey": true,
   "intent.purposes": true,
   "intent.requested_product_code": true,
   "intent.stay_days": true,
@@ -60,6 +62,7 @@ const applicantFactPaths = {
   "study.sponsor_confirmed": true,
   "work.annual_foreign_income_usd": true,
   "work.employer_country_code": true,
+  "work.foreign_employment_agreement_confirmed": true,
   "work.employer_is_indonesian_entity": true,
   "work.indonesia_source_compensation": true,
   "work.indonesian_work_sponsor_confirmed": true,
@@ -68,8 +71,10 @@ const applicantFactPaths = {
 
 export const APPLICANT_FACT_COUNT = Object.keys(applicantFactPaths).length;
 
-/** Backend fact paths temporarily omitted during an ordered rollout. */
-export const ORDERED_ROLLOUT_OPTIONAL_PATHS: ReadonlySet<string> = new Set();
+/** Only explicit survey answers add this optional fact to a request. */
+export const CONDITIONALLY_EMITTED_FACT_PATHS: ReadonlySet<string> = new Set([
+  "intent.preinvestment_survey",
+]);
 
-export const FRONTEND_EMITTED_FACT_COUNT =
-  APPLICANT_FACT_COUNT - ORDERED_ROLLOUT_OPTIONAL_PATHS.size;
+export const ALWAYS_EMITTED_FACT_COUNT =
+  APPLICANT_FACT_COUNT - CONDITIONALLY_EMITTED_FACT_PATHS.size;

@@ -19,11 +19,14 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import asyncpg
 
 from backend.app.deps.process_access import assignment_clause
+from backend.services.crm.duty_reads import today_wita
+from backend.services.crm.period_links import covered_for_rows, periods_for_links
 from backend.services.crm.practice_cases import Viewer
 from backend.services.crm.service_link_openings import opened_by_link
 
@@ -169,6 +172,8 @@ async def leads_to_for_practice(
     *,
     can_act: Callable[[str | None, str | None], bool] | None = None,
     viewer: Viewer | None = None,
+    today: date | None = None,
+    with_periods: bool = True,
 ) -> dict | None:
     """The links of the practice's service and what is still unknown about them; None when no
     such practice.
@@ -178,7 +183,8 @@ async def leads_to_for_practice(
     write routes use for access, called here with the creator and the assignee of the row this
     read has (False when none is given). A decision is shown on its link, ``null`` when there is
     none. ``opened`` lists what was opened from the link (D5b-B) as the ``viewer`` may see it: none
-    when no viewer is given.
+    when no viewer is given. A link that is one per period also gets ``periods`` (B3-5), offered as of
+    ``today`` (the WITA day by default), unless ``with_periods`` is false.
     """
     practice = await conn.fetchrow(
         "SELECT practice_type_id, status, created_by, assigned_to FROM practices WHERE id = $1",
@@ -274,6 +280,11 @@ async def leads_to_for_practice(
     for link in links:
         del link["_keys"]
         link["opened"] = opened.get(link["id"], [])
+    if with_periods:
+        periods = await periods_for_links(conn, practice_id, links, viewer, today or today_wita())
+        for link in links:
+            if link["one_per"] == "period":
+                link["periods"] = periods.get(link["id"])
     return {"questions": questions, "links": links, **top}
 
 
@@ -311,7 +322,7 @@ async def leads_to_for_client(
 
     Suggest links that apply, have no decision, and have no case opening for case links.
     Coverage includes visible non-cancelled target group members other than the row's sources.
-    A period is always periodic, a person with coverage is unclear, and a case is covered
+    A period is always periodic and lists its company's ``covered_periods``, a person with coverage is unclear, and a case is covered
     only by a practice with the same subject company (including no company).
     """
     params: list[Any] = [client_id]
@@ -338,7 +349,9 @@ async def leads_to_for_client(
     for p in practices:
         if p["practice_type_id"] not in candidates:
             continue
-        read = await leads_to_for_practice(conn, p["id"], can_act=can_act, viewer=viewer)
+        read = await leads_to_for_practice(
+            conn, p["id"], can_act=can_act, viewer=viewer, with_periods=False
+        )
         if not read or not read["links"]:
             continue
         company = subjects.get(p["id"])
@@ -397,6 +410,7 @@ async def leads_to_for_client(
             for p in matches
         ]
         row["state"] = _client_row_state(row)
+    await covered_for_rows(conn, [r for r in merged.values() if r["one_per"] == "period"], viewer)
     rank = {state: i for i, state in enumerate(("missing", "unclear", "periodic", "covered"))}
     # Stable sorting preserves the source and link order already in the merged dict.
     rows = sorted(

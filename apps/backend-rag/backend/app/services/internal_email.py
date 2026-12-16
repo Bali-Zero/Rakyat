@@ -96,6 +96,13 @@ _EMAIL_API_URL = os.getenv(
 _EMAIL_API_KEY = os.getenv("NUZANTARA_API_KEY", "")
 
 
+#: Types whose ``email_type`` the route must see even though the caller passes no idempotency
+#: key (a key would pin one provider and lose the fallback). A fixed set decided here, never
+#: "every type": the route derives the copy list from the type, so forwarding another type
+#: would change who is copied on that caller's mail.
+FORWARDED_EMAIL_TYPES = frozenset({"visa_clock_confirmation"})
+
+
 async def send_internal_email(
     *,
     to: str,
@@ -169,6 +176,8 @@ async def send_internal_email(
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
             payload["email_type"] = email_type or "portal_message"
+        elif email_type in FORWARDED_EMAIL_TYPES:
+            payload["email_type"] = email_type
         if cc:
             payload["cc"] = ", ".join(cc)
 
@@ -220,9 +229,10 @@ async def send_internal_email(
         # Type only in the log line, never `err_msg`: it relays the
         # provider's own text (see the `raise` above and
         # `format_send_error`'s HTTPStatusError branch), which can name the
-        # rejected recipient. `err_msg` still feeds the audit row and the
-        # critical-failure Telegram page below — both are diagnostic
-        # surfaces that need the detail this log line does not.
+        # rejected recipient. `err_msg` still feeds the audit row (visible in
+        # /api/admin/email-health) and the critical-failure notifier below (a no-op
+        # since the Telegram retirement of 2026-11-07: nobody is paged) — both are
+        # diagnostic surfaces that need the detail this log line does not.
         logger.warning(
             "Internal email failed (context=%s): %s",
             log_context or "",

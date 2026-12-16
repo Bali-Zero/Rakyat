@@ -60,7 +60,7 @@ ogImage: "/static/insights/business/monthly-bookkeeping-indonesia.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "it"
-source_sha256: "298c34d64f13c60a74478f0214b2512977087f4f24afb252c58aba87a715fcfc"
+source_sha256: "ae0ec98de2c087f13d408331789f767daa41316fe49ef94ced0435940d2c70fc"
 ---
 
 ## Perché una Contabilità Corretta è Importante per PT PMA
@@ -159,17 +159,21 @@ Un piano dei conti corretto è la base della contabilità. Ecco una struttura ra
 - Calcola le trattenute BPJS Ketenagakerjaan (2% JHT + 1% JP)
 - Prepara i pagamenti degli stipendi netti
 
-**Giorno 10: Pagamento BPJS**
+**Giorno 10: Pagamento BPJS Kesehatan**
 
 - Paga i contributi BPJS Kesehatan (datore di lavoro 4% + dipendente 1%)
-- Paga i contributi BPJS Ketenagakerjaan (tutti i programmi)
 - Scadenza: il 10 di ogni mese
+
+**Giorno 15: Pagamento BPJS Ketenagakerjaan**
+
+- Paga i contributi BPJS Ketenagakerjaan (tutti i programmi) per le retribuzioni del mese precedente
+- Scadenza: il 15 del mese successivo
 
 **Giorno 10-15: Pagamenti Fiscali**
 
-- PPh 21: Versa l'imposta sui redditi dei dipendenti entro il 10, dichiara entro il 20
+- PPh 21: Versa l'imposta sui redditi dei dipendenti entro il 15, dichiara entro il 20
 - PPh 25: Versa la rata societaria entro il 15, dichiara entro il 20
-- PPh 23/26: Versa la ritenuta entro il 10, dichiara entro il 20
+- PPh 23/26: Versa la ritenuta entro il 15, dichiara entro il 20
 - PPN (IVA): Versa e dichiara entro la fine del mese successivo
 
 ### Settimana 3 (16-22): Riconciliazione e Revisione
@@ -212,7 +216,7 @@ Un piano dei conti corretto è la base della contabilità. Ecco una struttura ra
 ### Registrazione di una Vendita (con IVA)
 
 ```
-Sales invoice to client: IDR 110,000,000 (including 11% PPN)
+Fattura di vendita al cliente: IDR 110,000,000 (inclusa IVA al 12% × 11/12, 11% effettivo)
 
 Debit:  1200 - Accounts Receivable     IDR 110,000,000
 Credit: 4100 - Service Revenue          IDR  99,099,099
@@ -287,10 +291,10 @@ Entrambi i saldi rettificati devono coincidere. In caso di difformità, analizza
 
 | Imposta        | Scadenza Versamento       | Scadenza Dichiarazione     | Modulo             |
 | -------------- | ---------------------- | ---------------------- | ------------------ |
-| PPh 21         | 10                     | 20                     | SPT Masa PPh 21    |
-| PPh 23/26      | 10                     | 20                     | SPT Masa PPh 23/26 |
+| PPh 21         | 15                     | 20                     | SPT Masa PPh 21    |
+| PPh 23/26      | 15                     | 20                     | SPT Masa PPh 23/26 |
 | PPh 25         | 15                     | 20                     | SPT Masa PPh 25    |
-| PPh 4(2) Final | 10                     | 20                     | SPT Masa PPh 4(2)  |
+| PPh 4(2) Final | 15                     | 20                     | SPT Masa PPh 4(2)  |
 | PPN (IVA)      | Fine del mese successivo | Fine del mese successivo | SPT Masa PPN       |
 
 ### Punti di Riconciliazione

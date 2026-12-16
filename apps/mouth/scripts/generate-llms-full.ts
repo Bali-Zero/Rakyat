@@ -32,6 +32,53 @@ const ARTICLES_ONLY = process.env.LLMS_GENERATE_ARTICLES_ONLY === "1";
 const FULL_ONLY = process.env.LLMS_GENERATE_FULL_ONLY === "1" && !ARTICLES_ONLY;
 const LOCALE_FILE = /\.(id|it|ru|fr)\.mdx$/;
 
+function endOfBaliDayMs(nowMs: number = Date.now()): number {
+  const baliCalendar = new Date(nowMs + 8 * 60 * 60 * 1000);
+  return Date.UTC(
+    baliCalendar.getUTCFullYear(),
+    baliCalendar.getUTCMonth(),
+    baliCalendar.getUTCDate(),
+    23,
+    59,
+    59,
+    999,
+  );
+}
+
+function parseValidTime(
+  value: unknown,
+  maxValidMs: number = endOfBaliDayMs(),
+): number | null {
+  let t: number;
+  if (value instanceof Date) {
+    t = value.getTime();
+  } else if (typeof value === "string" || typeof value === "number") {
+    t = new Date(value).getTime();
+  } else {
+    return null;
+  }
+  // Ignore future placeholder timestamps (e.g. "2026-12-31") so they cannot
+  // hijack the top slots of the llms.txt freshness block ahead of real updates.
+  if (Number.isNaN(t) || t > maxValidMs) return null;
+  return t;
+}
+
+/**
+ * Returns the latest valid timestamp between publishedAt and updatedAt so
+ * evergreen pillars updated after initial publication stay in llms.txt freshness.
+ * An undated article sorts last: the day of the build is not a date it carries.
+ */
+function effectiveFreshnessAt(publishedAt: unknown, updatedAt: unknown): string {
+  const pubTime = parseValidTime(publishedAt);
+  const updTime = parseValidTime(updatedAt);
+  if (pubTime !== null && updTime !== null) {
+    return new Date(Math.max(pubTime, updTime)).toISOString();
+  }
+  if (pubTime !== null) return new Date(pubTime).toISOString();
+  if (updTime !== null) return new Date(updTime).toISOString();
+  return new Date(0).toISOString();
+}
+
 async function generate(): Promise<void> {
   console.log("🚀 Generating AI Master Data files...");
 
@@ -79,6 +126,10 @@ async function generate(): Promise<void> {
       });
     }
 
+    const frontmatterByFile = new Map(
+      parsedFiles.map(({ file, frontmatter }) => [file, frontmatter]),
+    );
+
     // The site's rule (../src/lib/blog/publication): only published files
     // count, and a translation is hidden with its unpublished English article.
     const hiddenBases = new Set(
@@ -97,12 +148,20 @@ async function generate(): Promise<void> {
       // Category and slug both come from `../src/lib/blog/categories` — the same
       // table the site routes with. Deriving them from the folder name and the
       // raw filename here is what published ~1,600 dead URLs: see that file.
+      // A translation without its own dates takes the English article's. The
+      // fallback used to be the time of the build, printed as PUBLISHED.
+      const base = frontmatterByFile.get(file.replace(LOCALE_FILE, ".mdx"));
+      const publishedAt = frontmatter.publishedAt || base?.publishedAt;
       const articleData = {
         title: frontmatter.title,
         isCanonical: file === `${publicSlug(file)}.mdx`,
         category: normalizeCategory(category),
         url: articleUrl(category, file),
-        publishedAt: frontmatter.publishedAt || new Date().toISOString(),
+        publishedAt: publishedAt || "not stated",
+        freshnessAt: effectiveFreshnessAt(
+          publishedAt,
+          frontmatter.updatedAt || base?.updatedAt,
+        ),
         excerpt: frontmatter.excerpt || frontmatter.description || "",
         content: content.trim(),
       };
@@ -133,11 +192,11 @@ async function generate(): Promise<void> {
   // enumerate in the order the freshness block wanted, a mutant with no sort at all
   // still looks correct. The second key makes the output a function of the content.
   const byFreshnessThenUrl = (
-    a: { publishedAt: string; url: string },
-    b: { publishedAt: string; url: string },
+    a: { freshnessAt: string; url: string },
+    b: { freshnessAt: string; url: string },
   ) => {
     const byDate =
-      new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime();
+      new Date(b.freshnessAt).getTime() - new Date(a.freshnessAt).getTime();
     return byDate !== 0 ? byDate : a.url.localeCompare(b.url);
   };
   enArticles.sort(byFreshnessThenUrl);
@@ -196,10 +255,10 @@ async function generate(): Promise<void> {
     // list OF, keeping the most recent date when a url arrives more than once.
     const byUrl = new Map<string, (typeof enArticles)[number]>();
     for (const a of enArticles.filter((x) => x.isCanonical)) {
-      // First wins, because the array is already sorted date-DESC above and the first
-      // sighting of a url is therefore its most recent entry. Comparing dates here as
-      // well would be dead code that LOOKS like the guarantee while the sort actually
-      // provides it.
+      // First wins, because the array is already sorted freshness-DESC (max of
+      // publishedAt and updatedAt) above and the first sighting of a url is therefore
+      // its most recent entry. Comparing dates here as well would be dead code that
+      // LOOKS like the guarantee while the sort actually provides it.
       if (!byUrl.has(a.url)) byUrl.set(a.url, a);
     }
     // NO second sort here, deliberately. A reviewer proposed one, reasoning that
@@ -207,7 +266,7 @@ async function generate(): Promise<void> {
     // de-duplication that kept a LATER-arriving entry could leave it at an older
     // position and let `slice(0, 5)` drop the newest article. That is true of a
     // last-wins de-duplication; this one is first-wins over an array already sorted
-    // date-DESC, so the case cannot arise — and the probe confirmed it: removing a
+    // freshness-DESC, so the case cannot arise — and the probe confirmed it: removing a
     // re-sort left every test green, i.e. it was code no test could redden.
     //
     // What the reviewer was right about is the COUPLING: these five lines depend on
@@ -218,7 +277,7 @@ async function generate(): Promise<void> {
       .slice(0, 5)
       .map(
         (a) =>
-          `- [${a.title}](${a.url}) (${new Date(a.publishedAt).toISOString().split("T")[0]})`,
+          `- [${a.title}](${a.url}) (${new Date(a.freshnessAt).toISOString().split("T")[0]})`,
       )
       .join("\n");
     const newFreshnessSection = `${freshnessHeader}\n\n${latest5}\n\n`;

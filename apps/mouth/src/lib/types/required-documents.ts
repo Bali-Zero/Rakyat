@@ -63,21 +63,78 @@ export interface CardDocumentOffer {
   provider: "client" | "us" | "sponsor";
 }
 
-/** A verified paper offered for a pending slot from another practice. */
+/** Where a proposed paper comes from: another practice of the case, or an intake document. */
+export type ReuseSource = "case" | "whatsapp" | "drive" | "intake";
+
+/** A paper offered for a pending slot: verified on another practice, or taken in by intake. */
 export interface ReuseProposal {
+  slot_id: number;
+  document_type: string;
+  document_label: string;
+  /** 0 when the paper is an intake document (`source` is not "case"). */
+  from_practice_id: number;
+  source: ReuseSource;
+  from_service: string | null;
+  document_id: number | null;
+  file_name: string | null;
+}
+
+/** A slot whose paper comes out of another practice of the same case. */
+export interface WaitingSlot {
   slot_id: number;
   document_type: string;
   document_label: string;
   from_practice_id: number;
   from_service: string | null;
-  document_id: number | null;
-  file_name: string | null;
+  from_status: string;
+  from_person: string | null;
+  from_is_client: boolean;
+}
+
+/** Availability and the slots of a practice that wait for another practice of its case. */
+export interface WaitsForResult {
+  available: boolean;
+  slots: WaitingSlot[];
 }
 
 /** Availability and current reusable papers for a practice. */
 export interface ReuseProposalsResult {
   available: boolean;
   proposals: ReuseProposal[];
+  /** Absent from a backend from before the company file: read as none. */
+  company_proposals?: CompanyProposalGroup[];
+  company_confirmed?: CompanyConfirmedSlot[];
+}
+
+/** One paper typed on the practice's subject company that could answer a slot. */
+export interface CompanyPaperOption {
+  company_document_id: number;
+  company_document_type: string;
+  file_name: string | null;
+  fiscal_year: number | null;
+  expiry_date: string | null;
+}
+
+/** The company papers a person can pick from for one pending slot; none is preselected. */
+export interface CompanyProposalGroup {
+  slot_id: number;
+  document_type: string;
+  label: string;
+  company_id: number;
+  /** Newest first, capped; `total` is the real count. */
+  options: CompanyPaperOption[];
+  total: number;
+  /** Listed beside the deed and never pickable: they are not the deed. */
+  amendments: CompanyPaperOption[];
+}
+
+/** A verified slot that was filled from a company paper; `removed` says the paper is gone. */
+export interface CompanyConfirmedSlot {
+  slot_id: number;
+  document_type: string;
+  company_document_type: string | null;
+  file_name: string | null;
+  removed: boolean;
 }
 
 export interface CardDocumentsResult {
@@ -153,6 +210,14 @@ export interface ClientRequiredDocument {
   client_notes: string | null;
   /** Present only on a slot a consultant's request created: who added it, and when. */
   case_request?: { added_by: string | null; added_at: string } | null;
+  /** Present only on a pending slot the team can fill with a paper already verified for another of the client's services. */
+  on_file?: { from_service: string | null } | null;
+  /** Present only on a pending slot whose paper comes out of another open practice of the client's case. */
+  comes_from?: {
+    service: string | null;
+    person: string | null;
+    is_client: boolean;
+  } | null;
 }
 
 // Predefined document types for selection

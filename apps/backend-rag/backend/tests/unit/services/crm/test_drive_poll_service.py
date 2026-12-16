@@ -23,6 +23,14 @@ def _configured_root_parents(monkeypatch):
     monkeypatch.setattr(settings, "gdrive_companies_folder_id", "companies")
 
 
+class _Tx:
+    async def __aenter__(self) -> "_Tx":
+        return self
+
+    async def __aexit__(self, *_args: Any) -> bool:
+        return False
+
+
 def _configure_current_ownership(conn, drive):
     """Supply current DB owners and physical metadata for existing poll flow tests."""
     subfolders, clients, companies = list(conn.fetch.side_effect)
@@ -44,6 +52,8 @@ def _configure_current_ownership(conn, drive):
     async def fetchval(sql, *_args):
         if "EXISTS" in sql:
             return False
+        if "FROM system_settings" in sql:
+            return None
         return next(original_values)
 
     conn.fetch.side_effect = fetch
@@ -369,6 +379,7 @@ class TestPollDriveChanges:
                 return None
 
         conn = AsyncMock()
+        conn.transaction = MagicMock(return_value=_Tx())
         conn.fetchrow.side_effect = [
             {"value": "start-token"},
         ]
@@ -385,6 +396,7 @@ class TestPollDriveChanges:
         ]
         conn.fetchval.side_effect = [
             None,  # existing document by file_id
+            None,  # in-lock recheck by file_id
             99,  # inserted documents.id
         ]
 
@@ -664,6 +676,7 @@ class TestPollDriveChanges:
                 return None
 
         conn = AsyncMock()
+        conn.transaction = MagicMock(return_value=_Tx())
         conn.fetchrow.return_value = {"value": "start-token"}
         conn.fetch.side_effect = [
             [
@@ -678,6 +691,7 @@ class TestPollDriveChanges:
         ]
         conn.fetchval.side_effect = [
             None,  # existing document by file_id
+            None,  # in-lock recheck by file_id
             99,  # inserted documents.id
         ]
 
@@ -820,6 +834,7 @@ async def test_poll_cursor_and_legacy_owner_boundaries(scenario):
     from backend.services.crm.drive_poll_service import _do_poll_drive_changes
 
     conn = AsyncMock()
+    conn.transaction = MagicMock(return_value=_Tx())
     conn.fetchrow.return_value = {"value": "start-token"}
     clients = [{"id": 42, "google_drive_folder_id": "client-root-folder"}]
     if scenario == "legacy-conflict":
@@ -838,7 +853,7 @@ async def test_poll_cursor_and_legacy_owner_boundaries(scenario):
         clients,
         [],
     ]
-    conn.fetchval.side_effect = [None, 99]
+    conn.fetchval.side_effect = [None, None, 99]
     pool = MagicMock()
     pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)

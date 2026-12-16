@@ -1,0 +1,302 @@
+.root {
+  --ed-active-accent: var(--ed-accent-light);
+  --ed-active-tint: var(--ed-surface-tint-light);
+  --ed-active-badge-bg: var(--ed-badge-bg-light);
+  --ed-active-badge-ink: var(--ed-badge-ink-light);
+  --ed-active-border: var(--ed-border-light);
+  --ed-active-ink: #1d2c3b;
+  --ed-active-muted: #435464;
+  --ed-active-card: #fffcf7;
+  --ed-active-divider: #dad8d1;
+  --ed-active-primary-ink: var(--ed-primary-ink-light, #ffffff);
+  position: relative;
+  color: var(--ed-active-ink);
+  font-family: var(--font-sans, "Manrope", system-ui, sans-serif);
+}
+
+:global([data-theme="operative-dark"][data-product="kita"])
+  .root[data-surface="kita"] {
+  --ed-active-accent: var(--ed-accent-dark);
+  --ed-active-tint: var(--ed-surface-tint-dark);
+  --ed-active-badge-bg: var(--ed-badge-bg-dark);
+  --ed-active-badge-ink: var(--ed-badge-ink-dark);
+  --ed-active-border: var(--ed-border-dark);
+  --ed-active-ink: var(--tx-pure, #f7f4ee);
+  --ed-active-muted: var(--tx-secondary, #b8c2cc);
+  --ed-active-card: var(--bz-card, #1d2731);
+  --ed-active-divider: var(--bz-border, #2e3c4a);
+  --ed-active-primary-ink: var(--ed-primary-ink-dark, #121a22);
+}
+
+/* ── SURFACE 1: balizero.com Home band ── */
+.homeBand {
+  width: min(1320px, 90%);
+  margin: 0 auto;
+  padding: 40px 0 18px;
+}
+
+.homeCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  background: var(--ed-active-tint);
+  border: 1px solid var(--ed-active-border);
+  border-top: 3px solid var(--ed-active-accent);
+  overflow: hidden;
+}
+
+.homeMedia {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: #141c24;
+  min-height: 320px;
+}
+
+.homeImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 290px;
+  max-height: 440px;
+  object-fit: cover;
+}
+
+.homeCaption {
+  margin: 0;
+  padding: 10px 16px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #e6e3dc;
+  background: #141c24;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.homeBody {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 28px 30px;
+}
+
+/* ── SURFACE 2: kita.balizero.com Dashboard opening strip ── */
+.root[data-surface="kita"] {
+  margin-bottom: 20px;
+}
+
+.kitaCard {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  gap: 20px;
+  padding: 16px 18px;
+  background: var(--ed-active-tint);
+  border: 1px solid var(--ed-active-border);
+  border-left: 3px solid var(--ed-active-accent);
+}
+
+.kitaMedia {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kitaImage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border: 1px solid var(--ed-active-border);
+}
+
+/* ── SURFACE 3: my.balizero.com Portal RAPI card ── */
+.portalCard {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 22px;
+  padding: 20px;
+  border-radius: 8px;
+  background: var(--ed-active-tint);
+  border: 1px solid var(--ed-active-border);
+  border-top: 3px solid var(--ed-active-accent);
+}
+
+.portalImage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--ed-active-border);
+}
+
+/* ── Shared typography & controls (>= 11px floor strictly held) ── */
+.metaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ed-active-accent);
+}
+
+.moodPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: var(--ed-active-badge-bg);
+  color: var(--ed-active-badge-ink);
+  border: 1px solid var(--ed-active-border);
+}
+
+.moodDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dateMeta {
+  font-size: 12px;
+  color: var(--ed-active-muted);
+}
+
+.headline {
+  margin: 0;
+  font-family: var(--font-serif, "Fraunces", Georgia, serif);
+  font-weight: 450;
+  line-height: 1.14;
+  letter-spacing: -0.02em;
+  color: var(--ed-active-ink);
+  text-wrap: balance;
+}
+
+.homeHeadline {
+  font-size: clamp(26px, 2.5vw, 34px);
+}
+
+.compactHeadline {
+  font-size: clamp(20px, 1.9vw, 25px);
+}
+
+.deck {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ed-active-muted);
+  text-wrap: pretty;
+}
+
+.takeaways {
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--ed-active-divider);
+}
+
+.takeawayItem {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ed-active-ink);
+}
+
+.takeawayLabel {
+  font-weight: 700;
+  color: var(--ed-active-accent);
+  margin-right: 6px;
+}
+
+.briefPanel {
+  padding-top: 12px;
+  border-top: 1px solid var(--ed-active-divider);
+  display: grid;
+  gap: 10px;
+}
+
+.briefParagraph {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ed-active-ink);
+  text-wrap: pretty;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.primaryLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 16px;
+  background: var(--ed-active-accent);
+  color: var(--ed-active-primary-ink);
+  font-size: 13px;
+  font-weight: 650;
+  text-decoration: none;
+  border-radius: 4px;
+}
+
+.primaryLink:hover {
+  opacity: 0.92;
+  text-decoration: none;
+}
+
+.primaryLink:focus-visible,
+.toggleBtn:focus-visible {
+  outline: 2px solid var(--ed-active-accent);
+  outline-offset: 2px;
+}
+
+.toggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 14px;
+  background: var(--ed-active-card);
+  color: var(--ed-active-ink);
+  border: 1px solid var(--ed-active-border);
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.creditLine {
+  font-size: 11px;
+  color: var(--ed-active-muted);
+}
+
+@media (max-width: 960px) {
+  .homeCard,
+  .kitaCard,
+  .portalCard {
+    grid-template-columns: 1fr;
+  }
+
+  .homeBody {
+    padding: 22px 20px;
+  }
+}

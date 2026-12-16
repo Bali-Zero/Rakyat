@@ -727,6 +727,61 @@ class TestAnalyzeInvestment:
 
         assert result["zone"]["source"] == "unavailable"
 
+    @pytest.mark.asyncio
+    async def test_no_zone_data_blocks_verdict(self) -> None:
+        from backend.app.routers.dashboard import AnalyzeInvestmentRequest, analyze_investment
+
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(side_effect=Exception("timeout"))
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch("backend.app.routers.dashboard.httpx.AsyncClient", return_value=mock_client),
+            patch(
+                "backend.app.routers.dashboard._gistaru_rdtr_lookup",
+                new=AsyncMock(return_value=None),
+            ),
+        ):
+            req = AnalyzeInvestmentRequest(lat=-8.65, lon=115.2)
+            result = await analyze_investment(req)
+
+        assert result["zone"]["source"] == "unavailable"
+        assert result["verdict"]["risk_level"] == "HIGH"
+        assert result["verdict"]["can_invest"] is False
+        assert "Nessun dato zona disponibile" in result["verdict"]["hard_blocks"]
+
+    @pytest.mark.asyncio
+    async def test_gistaru_buildable_zone_keeps_verdict(self) -> None:
+        from backend.app.routers.dashboard import AnalyzeInvestmentRequest, analyze_investment
+
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(side_effect=Exception("timeout"))
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+
+        gistaru_zone = {
+            "code": "K-1",
+            "name": "Komersial",
+            "source": "gistaru_rdtr",
+            "overlays": {},
+            "klb": "2.0",
+        }
+
+        with (
+            patch("backend.app.routers.dashboard.httpx.AsyncClient", return_value=mock_client),
+            patch(
+                "backend.app.routers.dashboard._gistaru_rdtr_lookup",
+                new=AsyncMock(return_value=gistaru_zone),
+            ),
+        ):
+            req = AnalyzeInvestmentRequest(lat=-8.65, lon=115.2)
+            result = await analyze_investment(req)
+
+        assert result["zone"]["source"] == "gistaru_rdtr"
+        assert result["verdict"]["can_invest"] is True
+        assert "Nessun dato zona disponibile" not in result["verdict"]["hard_blocks"]
+
 
 # ---------------------------------------------------------------------------
 # Constants / module-level

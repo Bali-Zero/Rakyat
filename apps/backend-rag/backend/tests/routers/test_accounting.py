@@ -7,6 +7,7 @@ three read endpoints, and query-param validation.
 
 from __future__ import annotations
 
+import datetime as dt
 import io
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -123,6 +124,49 @@ class TestBankTransactionsEndpoint:
         assert resp.status_code == 200
 
 
+class TestPagingRoutes:
+    def test_offset_reaches_the_service_and_defaults_to_zero(self, mock_db_pool, asya_user) -> None:
+        _pool, conn = mock_db_pool
+        conn.fetch = AsyncMock(return_value=[])
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        base = "/api/crm/accounting"
+        # bank: the offset is the parameter before the notes list; cashout: the last, only when set
+        assert client.get(f"{base}/bank-transactions?limit=5&offset=5").status_code == 200
+        assert conn.fetch.await_args.args[-2] == 5
+        assert client.get(f"{base}/bank-transactions?limit=5").status_code == 200
+        assert conn.fetch.await_args.args[-2] == 0
+        assert client.get(f"{base}/cashout?limit=5&offset=5").status_code == 200
+        assert conn.fetch.await_args.args[-1] == 5
+        assert client.get(f"{base}/cashout?limit=5").status_code == 200
+        assert "OFFSET" not in conn.fetch.await_args.args[0]
+
+    def test_a_negative_offset_is_refused(self, mock_db_pool, asya_user) -> None:
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        for path in ("bank-transactions", "cashout"):
+            assert client.get(f"/api/crm/accounting/{path}?offset=-1").status_code == 422
+
+    def test_count_routes_answer_a_count_with_the_list_filters(self, mock_db_pool, asya_user) -> None:
+        _pool, conn = mock_db_pool
+        conn.fetchval = AsyncMock(return_value=312)
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        resp = client.get("/api/crm/accounting/bank-transactions/count?reconciled_status=ignored&since=2026-11-01")
+        assert (resp.status_code, resp.json()) == (200, {"count": 312})
+        assert conn.fetchval.await_args.args[1:] == ("ignored", dt.date(2026, 11, 1))
+        resp = client.get("/api/crm/accounting/cashout/count?type=expense")
+        assert (resp.status_code, resp.json()) == (200, {"count": 312})
+        assert "reversed_by_id IS NULL" in conn.fetchval.await_args.args[0]
+
+    def test_count_routes_keep_the_list_checks(self, mock_db_pool, asya_user, outsider_user) -> None:
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        assert client.get("/api/crm/accounting/bank-transactions/count?reconciled_status=bogus").status_code == 422
+        for path in ("bank-transactions/count", "cashout/count"):
+            both = f"/api/crm/accounting/{path}?month=2026-11-01&since=2026-11-01"
+            assert client.get(both).status_code == 422
+        out = TestClient(_build_app(mock_db_pool, outsider_user), raise_server_exceptions=False)
+        for path in ("bank-transactions/count", "cashout/count"):
+            assert out.get(f"/api/crm/accounting/{path}").status_code == 403
+
+
 class TestMatchCandidates:
     def test_txn_not_found_404(self, mock_db_pool, asya_user) -> None:
         _pool, conn = mock_db_pool
@@ -159,6 +203,40 @@ def test_manual_cash_routes_require_accounting_access(mock_db_pool, outsider_use
     assert client.post("/api/crm/accounting/cash-receipts", json=payload).status_code == 403
 
 
+class TestPaidStart:
+    path = "/api/crm/accounting/practices/71/start"
+    key = "a" * 64
+
+    def test_both_calls_require_accounting(self, mock_db_pool, outsider_user):
+        client = TestClient(_build_app(mock_db_pool, outsider_user))
+        assert client.get(self.path + "-review").status_code == 403
+        assert client.post(self.path, json={"review_key": self.key}).status_code == 403
+        mock_db_pool[0].acquire.assert_not_called()
+
+    def test_stale_or_missing_review_does_not_start(self, mock_db_pool):
+        client = TestClient(_build_app(mock_db_pool, {"email": "a@example.test", "role": "admin"}))
+        assert client.post(self.path, json={}).status_code == 422
+        with patch.object(
+            accounting_module.reconcile_service, "start_paid_case",
+            side_effect=accounting_module.ReconcileError("Changed"),
+        ), patch.object(accounting_module, "_invalidate_payment_caches") as invalidate:
+            assert client.post(self.path, json={"review_key": self.key}).status_code == 409
+            invalidate.assert_not_awaited()
+
+    def test_reads_do_not_start_and_actor_comes_from_session(self, mock_db_pool):
+        client = TestClient(_build_app(mock_db_pool, {"email": "a@example.test", "role": "admin"}))
+        service = accounting_module.reconcile_service
+        with patch.object(service, "paid_start_review", return_value=None), patch.object(
+            service, "start_paid_case"
+        ) as start, patch.object(accounting_module, "_invalidate_payment_caches") as invalidate:
+            assert client.get(self.path + "-review").json() is None
+            start.assert_not_awaited()
+            result = client.post(self.path, json={"review_key": self.key})
+            assert result.json() == {"practice_id": 71, "status": "on_process"}
+            start.assert_awaited_once_with(mock_db_pool[1], 71, self.key, "a@example.test")
+            invalidate.assert_awaited_once()
+
+
 class TestConfirm:
     def test_outsider_denied(self, mock_db_pool, outsider_user) -> None:
         client = TestClient(_build_app(mock_db_pool, outsider_user), raise_server_exceptions=False)
@@ -176,20 +254,23 @@ class TestConfirm:
 
     def test_invoice_changed_returns_the_stable_code(self, mock_db_pool, asya_user) -> None:
         _, conn = mock_db_pool
+        conn.fetchval.return_value = 0  # the transfer's applied amount
         conn.fetchrow.side_effect = [
+            {"direction": "credit", "reconciled_status": "unmatched", "amount_idr": 1000},
             {"payment_status": "partial", "paid_amount": 20, "status": "inquiry"},
             {"practice_id": 1, "amount_idr": 120, "issuer_entity_key": None, "paid_date": None,
-             "paid_amount_idr": None, "paid_idr": 20},
+             "paid_amount_idr": None, "pph_expected_idr": 0, "paid_idr": 20},
         ]
         client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
         resp = client.post("/api/crm/accounting/confirm", json={
-            "practice_id": 1, "invoice_id": 2, "amount_applied_idr": 100, "seen_balance_idr": 101,
+            "bank_txn_id": 3, "practice_id": 1, "invoice_id": 2, "amount_applied_idr": 100,
+            "seen_balance_idr": 101,
         })
         assert resp.status_code == 422
         assert resp.json() == {
             "detail": "The invoice balance changed since you opened the list.", "code": "invoice_changed",
         }
-        practice_read, invoice_read = conn.fetchrow.await_args_list
+        _bank_read, practice_read, invoice_read = conn.fetchrow.await_args_list
         assert "FOR UPDATE" in practice_read.args[0]
         assert "FOR SHARE" in invoice_read.args[0]
         conn.execute.assert_not_awaited()
@@ -288,7 +369,7 @@ class TestConfirm:
             client = TestClient(_build_app(mock_db_pool, mixed), raise_server_exceptions=False)
             resp = client.post(
                 "/api/crm/accounting/confirm",
-                json={"practice_id": 1, "amount_applied_idr": 100, "new_status": "paid"},
+                json={"bank_txn_id": 3, "practice_id": 1, "amount_applied_idr": 100, "new_status": "paid"},
             )
         assert resp.status_code == 200
         assert confirm_mock.await_args.kwargs["confirmed_by"] == "admin@example.test"
@@ -310,11 +391,68 @@ class TestConfirm:
             client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
             resp = client.post(
                 "/api/crm/accounting/confirm",
-                json={"practice_id": 10, "invoice_id": 5, "amount_applied_idr": 100, "new_status": "paid"},
+                json={"bank_txn_id": 3, "practice_id": 10, "invoice_id": 5, "amount_applied_idr": 100,
+                      "new_status": "paid"},
             )
         assert resp.status_code == 200
         invalidated = {c.args[0] for c in cache_mock.await_args_list}
         assert "zantara:crm_practices_revenue_growth:*" in invalidated
+
+    def _post(self, mock_db_pool, user, confirm_mock, body):
+        with patch(
+            "backend.app.routers.accounting.reconcile_service.confirm_payment", confirm_mock
+        ), patch("backend.core.cache.invalidate_cache", AsyncMock()):
+            client = TestClient(_build_app(mock_db_pool, user), raise_server_exceptions=False)
+            return client.post("/api/crm/accounting/confirm", json=body)
+
+    @pytest.mark.parametrize("extra", [{}, {"invoice_id": 5, "seen_balance_idr": 100}])
+    def test_a_confirmation_without_a_transfer_is_closed(self, mock_db_pool, asya_user, extra) -> None:
+        confirm_mock = AsyncMock()
+        resp = self._post(
+            mock_db_pool, asya_user, confirm_mock, {"practice_id": 1, "amount_applied_idr": 100, **extra}
+        )
+        assert resp.status_code == 422
+        assert resp.json()["detail"] == "A payment without a bank transfer is recorded as a cash receipt."
+        confirm_mock.assert_not_awaited()
+
+    @pytest.mark.parametrize("body", [
+        {"payment_method": "crypto"},
+        {"amount_applied_idr": 10**19},
+        {"amount_applied_idr": 0},
+        {"pph_withheld_idr": -1},
+    ])
+    def test_a_bad_value_is_a_422_with_fixed_text_not_a_500(self, mock_db_pool, asya_user, body) -> None:
+        client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+        resp = client.post("/api/crm/accounting/confirm", json={
+            "bank_txn_id": 3, "practice_id": 1, "invoice_id": 5, "amount_applied_idr": 100, **body,
+        })
+        assert resp.status_code == 422
+        assert isinstance(resp.json()["detail"], str)
+        _, conn = mock_db_pool
+        conn.execute.assert_not_awaited()
+
+    @pytest.mark.parametrize("error", [
+        "DataError", "CheckViolationError", "NumericValueOutOfRangeError", "StringDataRightTruncationError",
+    ])
+    def test_a_database_refusal_is_a_422_with_fixed_text_and_leaks_nothing(
+        self, mock_db_pool, asya_user, error
+    ) -> None:
+        import asyncpg
+
+        failure = getattr(asyncpg, error)("secret-row-value 12345")
+        resp = self._post(mock_db_pool, asya_user, AsyncMock(side_effect=failure), {
+            "bank_txn_id": 3, "practice_id": 1, "amount_applied_idr": 100,
+        })
+        assert resp.status_code == 422
+        assert resp.json() == {"detail": "The payment could not be recorded: check the values entered."}
+        assert "secret" not in resp.text
+
+    def test_an_unexpected_failure_is_a_fixed_500_that_leaks_nothing(self, mock_db_pool, asya_user) -> None:
+        resp = self._post(mock_db_pool, asya_user, AsyncMock(side_effect=RuntimeError("secret-row-value")), {
+            "bank_txn_id": 3, "practice_id": 1, "amount_applied_idr": 100,
+        })
+        assert resp.status_code == 500
+        assert "secret" not in resp.text
 
 
 class TestExportSheet:
@@ -354,6 +492,7 @@ class TestExportSheet:
         write_mock = AsyncMock(return_value={"updatedCells": 20})
 
         class FakeSheets:
+            clear_range = AsyncMock(return_value={})
             write_range = write_mock
 
         with patch(
@@ -385,6 +524,7 @@ class TestExportSheet:
         write_mock = AsyncMock(return_value={"updatedCells": 10})
 
         class FakeSheets:
+            clear_range = AsyncMock(return_value={})
             write_range = write_mock
 
         with patch(
@@ -406,6 +546,7 @@ class TestExportSheet:
         conn.fetch = AsyncMock(return_value=[])
 
         class FakeSheets:
+            clear_range = AsyncMock(return_value={})
             write_range = AsyncMock(
                 side_effect=FileNotFoundError("Google credentials not found.")
             )
@@ -417,6 +558,154 @@ class TestExportSheet:
             client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
             resp = client.post("/api/crm/accounting/export-sheet")
         assert resp.status_code == 503
+
+    def _run_export(self, mock_db_pool, asya_user, monkeypatch, fetch, sheets, tab=None):
+        monkeypatch.setenv("ACCOUNTING_EXPORT_SHEET_ID", "sheet-abc-123")
+        if tab:
+            monkeypatch.setenv("ACCOUNTING_EXPORT_SHEET_TAB", tab)
+        _pool, conn = mock_db_pool
+        conn.fetch = fetch
+        with patch("backend.services.integrations.sheets_service.SheetsService", sheets):
+            client = TestClient(_build_app(mock_db_pool, asya_user), raise_server_exceptions=False)
+            return client.post("/api/crm/accounting/export-sheet")
+
+    def test_clears_only_the_export_columns_then_writes_from_a1(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        calls: list[tuple] = []
+
+        class FakeSheets:
+            async def clear_range(self, spreadsheet_id, range_):
+                calls.append(("clear", spreadsheet_id, range_))
+                return {}
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                calls.append(("write", spreadsheet_id, range_))
+                return {"updatedCells": 10}
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch,
+            AsyncMock(return_value=[{"client_name": "Placeholder Client A"}]), FakeSheets, tab="Weekly Cashout",
+        )
+        assert resp.status_code == 200
+        assert calls == [
+            ("clear", "sheet-abc-123", "'Weekly Cashout'!A:J"),
+            ("write", "sheet-abc-123", "'Weekly Cashout'!A1"),
+        ]
+        body = resp.json()
+        assert set(body) >= {"spreadsheet_id", "rows_exported", "updated_cells", "range"}
+        assert body["range"] == "'Weekly Cashout'!A1"
+
+    def test_a_tab_name_with_a_single_quote_is_quoted_in_the_clear_range_too(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        calls: list[tuple] = []
+
+        class FakeSheets:
+            async def clear_range(self, spreadsheet_id, range_):
+                calls.append(("clear", range_))
+                return {}
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                calls.append(("write", range_))
+                return {"updatedCells": 10}
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch,
+            AsyncMock(return_value=[{"client_name": "Placeholder Client B"}]), FakeSheets,
+            tab="Cash's Out",
+        )
+        assert resp.status_code == 200
+        assert calls == [
+            ("clear", "'Cash''s Out'!A:J"),
+            ("write", "'Cash''s Out'!A1"),
+        ]
+
+    def test_a_clear_failure_is_a_502_and_nothing_is_written(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        write_mock = AsyncMock(return_value={"updatedCells": 1})
+
+        class FakeSheets:
+            clear_range = AsyncMock(side_effect=RuntimeError("quota"))
+            write_range = write_mock
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch, AsyncMock(return_value=[]), FakeSheets
+        )
+        assert resp.status_code == 502
+        assert write_mock.await_count == 0
+
+    def test_more_than_1000_rows_are_all_exported(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        total = 2350
+        everything = [{"client_name": f"Client {i}", "amount_idr": i} for i in range(total)]
+
+        async def fetch(_sql, *params):
+            has_offset = "OFFSET" in _sql
+            limit, offset = (params[-2], params[-1]) if has_offset else (params[-1], 0)
+            return everything[offset : offset + limit]
+
+        written: list[list[list[str]]] = []
+
+        class FakeSheets:
+            clear_range = AsyncMock(return_value={})
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                written.append(values)
+                return {"updatedCells": len(values) * 10}
+
+        resp = self._run_export(mock_db_pool, asya_user, monkeypatch, fetch, FakeSheets)
+        assert resp.status_code == 200
+        assert resp.json()["rows_exported"] == total
+        assert len(written[0]) == total + 1  # header + every row
+        assert written[0][-1][2] == f"Client {total - 1}"
+
+    def test_past_the_row_cap_it_refuses_visibly_and_writes_nothing(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        from backend.app.routers import accounting as acc
+
+        monkeypatch.setattr(acc, "EXPORT_MAX_ROWS", 1500)
+        everything = [{"client_name": f"Client {i}"} for i in range(2000)]
+
+        async def fetch(_sql, *params):
+            has_offset = "OFFSET" in _sql
+            limit, offset = (params[-2], params[-1]) if has_offset else (params[-1], 0)
+            return everything[offset : offset + limit]
+
+        clear_mock = AsyncMock(return_value={})
+
+        class FakeSheets:
+            clear_range = clear_mock
+            write_range = AsyncMock(return_value={})
+
+        resp = self._run_export(mock_db_pool, asya_user, monkeypatch, fetch, FakeSheets)
+        assert resp.status_code == 422
+        assert "Nothing was written" in resp.json()["detail"]
+        assert clear_mock.await_count == 0
+
+    def test_a_formula_name_reaches_the_sheet_quoted(
+        self, mock_db_pool, asya_user, monkeypatch
+    ) -> None:
+        written: list[list[list[str]]] = []
+
+        class FakeSheets:
+            clear_range = AsyncMock(return_value={})
+
+            async def write_range(self, spreadsheet_id, range_, values):
+                written.append(values)
+                return {"updatedCells": 10}
+
+        resp = self._run_export(
+            mock_db_pool, asya_user, monkeypatch,
+            AsyncMock(return_value=[{"client_name": "=HYPERLINK(1)", "margin_idr": -5000}]),
+            FakeSheets,
+        )
+        assert resp.status_code == 200
+        assert written[0][1][2] == "'=HYPERLINK(1)"
+        assert written[0][1][7] == "-5000"
 
 
 class TestImportCashout:

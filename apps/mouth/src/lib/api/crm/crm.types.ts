@@ -1,3 +1,31 @@
+export interface RenewalReview {
+  /** Optional during a rolling deployment of the review endpoint. */
+  undated_permits?: {
+    client_id: number;
+    client_name: string;
+    document_id: number;
+    added_on: string;
+  }[];
+  document_conflicts?: {
+    client_id: number;
+    holder: string;
+    permit_id: number;
+    permit_date: string;
+    visa_id: number;
+    profile_date: string;
+  }[];
+  today: string;
+  through: string;
+  rows: {
+    practice_id: number;
+    holder: string | null;
+    service: string;
+    assignee: string | null;
+    next_renewal_date: string;
+    expiry_date: string | null;
+  }[];
+}
+
 export interface StatusTransition {
   status: string;
   at: string; // ISO timestamp
@@ -11,6 +39,7 @@ export interface PracticeStatusChange {
 }
 
 export interface Practice {
+  voa_stage?: import("@/lib/voa-stage").VoaStage;
   id: number;
   uuid?: string;
   client_id: number;
@@ -22,6 +51,7 @@ export interface Practice {
   practice_type_id: number;
   practice_type_name?: string;
   practice_type_code?: string;
+  practice_category?: string | null;
   status: string;
   priority: string;
   quoted_price?: number;
@@ -54,6 +84,7 @@ export interface Practice {
   completion_date?: string | null;
   expiry_date?: string | null;
   notes?: string | null;
+  title?: string | null; // Service name of a Custom practice (V8b)
   created_at: string;
   updated_at?: string;
   status_transitions?: StatusTransition[];
@@ -63,6 +94,10 @@ export interface Practice {
   family_member_relationship?: string;
   invoice_company_id?: number | null;
   invoice_company_name?: string | null;
+  /** false = the client portal does not list it; null or absent = visible. */
+  client_visible?: boolean | null;
+  /** For the team only; no client-facing code reads it. */
+  internal_notes?: string | null;
   /** Backend JSONB; may arrive as JSON text. Read `pph` with pphFromMetadata. */
   metadata?: unknown;
 }
@@ -100,7 +135,6 @@ export type InvoiceCompanyParams = {
   invoice_company_npwp?: string;
 };
 
-export type TaxCompanyPilotKey = "ocean" | "bimala";
 export type TaxCompanyPilotConfidence =
   "confirmed" | "high" | "medium" | "low" | "unconfirmed";
 
@@ -336,6 +370,9 @@ export interface PracticeStats {
     total_revenue: number;
     paid_revenue: number;
     outstanding_revenue: number;
+    // Optional: a cached answer may predate the field. Collected on cancelled
+    // practices is reported apart from the three figures above.
+    collected_on_cancelled?: number;
   };
 }
 
@@ -630,6 +667,9 @@ export interface ClientProfile {
     title?: string;
     practice_type_code: string;
     practice_type_name: string;
+    practice_category?: string | null;
+    subject_company_id?: number | null;
+    subject_company_name?: string | null;
     alert_color?: string;
     quoted_price?: number;
     actual_price?: number;
@@ -743,7 +783,19 @@ export interface PassportOcrResult {
   issuing_country: string | null;
   birthplace: string | null;
   name_match?: boolean | null;
+  /** True when the MRZ was read but the birthplace still has to be fetched. */
+  birthplace_pending?: boolean;
+  /** Persist mode: the passport name is far from the record's and nothing was saved. */
+  name_confirmation_required?: boolean;
+  /** The client record's name, set together with name_confirmation_required. */
+  existing_full_name?: string | null;
   warnings: string[];
+  message: string | null;
+}
+
+export interface PassportBirthplaceResult {
+  success: boolean;
+  birthplace: string | null;
   message: string | null;
 }
 
@@ -1174,7 +1226,8 @@ export interface CreatePracticeParams {
   practice_type_code?: string; // Omit to open an inquiry without a service
   status?: string; // inquiry, quotation_sent, in_progress, completed, etc.
   priority?: string; // normal, high, urgent
-  notes?: string; // Maps from frontend "title"
+  notes?: string;
+  title?: string; // Service name of a Custom practice (V8b)
   internal_notes?: string;
   quoted_price?: number;
   // Discount (added 2026-05-06): fixed-IDR adjustment subtracted from
@@ -1452,4 +1505,44 @@ export interface ClientRecap {
   generated_at: string | null;
   model: string | null;
   stale: boolean;
+}
+
+export type ClientOutboundDraftChannel = "whatsapp" | "email" | "note";
+export type ClientOutboundDraftLanguage = "en" | "it" | "id";
+export type ClientOutboundDraftStatus =
+  | "pending_review"
+  | "approved_sending"
+  | "queued"
+  | "sent"
+  | "send_failed"
+  | "needs_reconciliation"
+  | "dismissed";
+
+export interface ClientOutboundDraft {
+  id: number;
+  client_id: number;
+  practice_id: number | null;
+  channel: ClientOutboundDraftChannel;
+  language: ClientOutboundDraftLanguage;
+  subject: string | null;
+  body: string;
+  dedup_marker: string | null;
+  owner_team: string | null;
+  assigned_backup_email: string | null;
+  status: ClientOutboundDraftStatus;
+  created_by: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  sent_at: string | null;
+  send_error: string | null;
+  external_message_id: string | null;
+  created_at: string;
+  updated_at: string;
+  deduped?: boolean;
+}
+
+export interface ClientOutboundDraftList {
+  client_id: number;
+  count: number;
+  drafts: ClientOutboundDraft[];
 }

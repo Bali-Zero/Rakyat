@@ -3,6 +3,7 @@
 import React, { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { Money } from "@balizero/core";
+import { formatIDR } from "@balizero/core/utils";
 
 import {
   editorialErrorMessage,
@@ -22,7 +23,6 @@ import {
   memberLabel,
   ORIGIN_LABEL,
   parseIdr,
-  shortIdr,
 } from "@/lib/hr/editorial-format";
 import {
   BTN_PRIMARY,
@@ -92,7 +92,7 @@ function QueueCard({
         onClick={() => approve(decision, rate)}
       >
         {DECISION_LABEL[decision]}
-        {amount !== null && ` (${shortIdr(amount)})`}
+        {amount !== null && ` (${formatIDR(amount)})`}
       </button>
     );
   };

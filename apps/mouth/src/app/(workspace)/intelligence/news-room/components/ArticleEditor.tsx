@@ -24,6 +24,15 @@ import { Loader2, Edit } from "lucide-react";
 import { logger } from "@/lib/logger";
 import { AutoResizeTextarea } from "@/components/ui/auto-resize-textarea";
 
+const CATEGORY_OPTIONS = [
+  { value: "visas", label: "Visas" },
+  { value: "property", label: "Property" },
+  { value: "business", label: "Business" },
+  { value: "news", label: "News" },
+  { value: "tax", label: "Taxes" },
+  { value: "living", label: "Living" },
+] as const;
+
 interface ArticleEditorProps {
   item: StagingItem;
   open: boolean;
@@ -114,13 +123,16 @@ export function ArticleEditor({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="visas">Visas</SelectItem>
-                <SelectItem value="property">Property</SelectItem>
-                <SelectItem value="business">Business</SelectItem>
-                <SelectItem value="news">News</SelectItem>
-                <SelectItem value="visa">Visa</SelectItem>
-                <SelectItem value="tax">Taxes</SelectItem>
-                <SelectItem value="living">Living</SelectItem>
+                {CATEGORY_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+                {/* Legacy value outside the offered set: keep it displayed and
+                    selectable for this item only, never offered to others. */}
+                {!CATEGORY_OPTIONS.some(
+                  (option) => option.value === category,
+                ) && <SelectItem value={category}>{category}</SelectItem>}
               </SelectContent>
             </Select>
           </div>

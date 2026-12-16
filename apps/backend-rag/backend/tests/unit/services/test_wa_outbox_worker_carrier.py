@@ -52,6 +52,8 @@ _REQUIRED_COLUMNS = (
     ("wa_outbox", "abstained_at"),
     ("wa_outbox", "evidence_score"),
     ("wa_outbox", "served_by"),
+    ("wa_outbox", "focus_kind"),
+    ("wa_outbox", "focus_epoch"),
 )
 
 
@@ -91,7 +93,7 @@ async def db_pool() -> asyncpg.Pool:
                     if not exists:
                         skip_reason = (
                             f"wa_outbox_worker carrier tests: {table}.{column} "
-                            "missing (migration 314 or 322 not applied to the test DB)"
+                            "missing (apply the WhatsApp outbox migrations to the test DB)"
                         )
                         break
         if skip_reason is None:
@@ -263,7 +265,7 @@ async def _seed_row(
 async def _fetch_carrier(pool: asyncpg.Pool, outbox_id: int) -> asyncpg.Record:
     async with pool.acquire() as conn:
         return await conn.fetchrow(
-            "SELECT status, abstained_at, evidence_score, served_by "
+            "SELECT status, abstained_at, evidence_score, served_by, focus_kind, focus_epoch "
             "FROM wa_outbox WHERE id = $1",
             outbox_id,
         )
@@ -286,6 +288,84 @@ async def _fetch_evidence_score_text(pool: asyncpg.Pool, outbox_id: int) -> str 
         return await conn.fetchval(
             "SELECT evidence_score::text FROM wa_outbox WHERE id = $1", outbox_id
         )
+
+
+@pytest.mark.parametrize(
+    "kind,route", [("investor_timing", "codex"), ("investor_menu", "scripted_clarification")]
+)
+@pytest.mark.parametrize("change", [None, "new_question", "media", "handover", "lost_claim"])
+async def test_focus_only_for_the_immediately_delivered_pair(
+    db_pool, monkeypatch, kind, route, change
+):
+    from backend.services.integrations.wa_focus import _RECEIPT, Receipt
+
+    monkeypatch.setenv("WA_OUTBOX_MANNERS_ENABLED", "false")
+    row = await _seed_row(db_pool)
+    thread = row["thread_id"]
+    new_pair = """
+        INSERT INTO meta_inbox_messages(thread_id, direction, sender_role, body, media_type)
+        VALUES ($1, 'inbound', 'customer', 'Question', 'text'), ($1, 'outbound', 'bot', NULL, NULL)
+        RETURNING id
+    """
+    first, reply = await db_pool.fetch(new_pair, thread)
+    await db_pool.execute(
+        "UPDATE wa_outbox SET inbound_message_id=$1, message_id=$2 WHERE id=$3",
+        first["id"],
+        reply["id"],
+        row["outbox_id"],
+    )
+    result = wa_codex_leg.CodexLegResult(text="Answer", served_by=route, focus_kind=kind)
+    monkeypatch.setattr(wa_codex_leg, "attempt", _codex_leg_stub([result]))
+    assert await process_outbox_once(db_pool, _StubWhatsApp(), _never_bot_gen) == "sent"
+    inbound, stub = await db_pool.fetch(new_pair, thread)
+    token = uuid.uuid4()
+    current = await db_pool.fetchval(
+        """INSERT INTO wa_outbox(thread_id, inbound_message_id, message_id, needs_generation, status, claim_token)
+           VALUES ($1, $2, $3, true, 'generating', $4) RETURNING id""",
+        thread,
+        inbound["id"],
+        stub["id"],
+        token,
+    )
+    args = (_RECEIPT, thread, current, inbound["id"], token, 0)
+    assert await db_pool.fetchval(*args) is None
+    await db_pool.execute(
+        "UPDATE meta_inbox_messages SET status='delivered' WHERE id=$1", reply["id"]
+    )
+    assert await db_pool.fetchval(*args) == kind
+    assert await db_pool.fetchval(*args[:-1], 1) is None
+    assert await db_pool.fetchval(*args[:-2], uuid.uuid4(), 0) is None
+
+    # Let the worker take a new claim. Interrupt AFTER resolution, during generation.
+    await db_pool.execute("UPDATE wa_outbox SET status='pending' WHERE id=$1", current)
+
+    async def generate(pool, *, claim_token, **kwargs):
+        assert await pool.fetchval(*args[:-2], claim_token, 0) == kind
+        if change == "new_question":
+            await pool.fetch(new_pair.replace("Question", "NPWP"), thread)
+        elif change == "media":
+            await pool.execute(
+                """INSERT INTO meta_inbox_messages(thread_id,direction,sender_role,media_type)
+                   VALUES ($1,'inbound','customer','image')""",
+                thread,
+            )
+        elif change == "handover":
+            await pool.execute(
+                "UPDATE meta_inbox_threads SET handling_version=2 WHERE thread_id=$1", thread
+            )
+        elif change == "lost_claim":
+            await pool.execute(
+                "UPDATE wa_outbox SET claim_token=$1 WHERE id=$2", uuid.uuid4(), current
+            )
+        return wa_codex_leg.CodexLegResult(text="Draft", receipt=Receipt(inbound["id"], kind))
+
+    monkeypatch.setattr(wa_codex_leg, "attempt", generate)
+    service = _StubWhatsApp()
+    outcome = await process_outbox_once(db_pool, service, _never_bot_gen)
+    assert outcome == ("fenced" if change == "lost_claim" else "failed" if change else "sent")
+    assert len(service.calls) == int(not change)
+    body = await db_pool.fetchval("SELECT body FROM meta_inbox_messages WHERE id=$1", stub["id"])
+    assert body == (None if change else "Draft")
 
 
 # ── 1. generated-supported ──────────────────────────────────────────────────
@@ -437,6 +517,7 @@ async def test_stale_claim_at_terminal_commit_persists_nothing(
                     evidence_abstain_label=False,
                     evidence_score=0.60,
                     package_ref="pkg-hash-stale-claim",
+                    focus_kind="investor_documents",
                 )
             ],
             side_effect=_steal_claim_token,
@@ -467,6 +548,7 @@ async def test_stale_claim_at_terminal_commit_persists_nothing(
     carrier = await _fetch_carrier(db_pool, row["outbox_id"])
     assert carrier["abstained_at"] is None
     assert carrier["evidence_score"] is None
+    assert carrier["focus_kind"] is carrier["focus_epoch"] is None
 
 
 # ── 5. takeover mid-generation — pre-send fence catches it, no send ────────

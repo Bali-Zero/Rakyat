@@ -1,0 +1,285 @@
+import React from "react";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ClientDraftsCard } from "./ClientDraftsCard";
+import type { ClientOutboundDraft } from "@/lib/api/crm/crm.types";
+
+const mocks = vi.hoisted(() => ({
+  getClientDrafts: vi.fn(),
+  approveAndSendClientDraft: vi.fn(),
+  dismissClientDraft: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
+  toastError: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    crm: {
+      getClientDrafts: mocks.getClientDrafts,
+      approveAndSendClientDraft: mocks.approveAndSendClientDraft,
+      dismissClientDraft: mocks.dismissClientDraft,
+    },
+  },
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: mocks.toastSuccess,
+    info: mocks.toastInfo,
+    error: mocks.toastError,
+  },
+}));
+
+vi.mock("@/lib/logger", () => ({
+  logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
+
+const sampleEmailDraft: ClientOutboundDraft = {
+  id: 11,
+  client_id: 101,
+  practice_id: 501,
+  channel: "email",
+  language: "en",
+  subject: "Sponsor letter needed",
+  body: "Please send the signed sponsor letter.",
+  dedup_marker: "[naga:dedup:worker-open-practice:501]",
+  owner_team: "visa",
+  assigned_backup_email: null,
+  status: "pending_review",
+  created_by: "naga-ops-worker",
+  approved_by: null,
+  approved_at: null,
+  sent_at: null,
+  send_error: null,
+  external_message_id: null,
+  created_at: "2026-12-07T02:00:00Z",
+  updated_at: "2026-12-07T02:00:00Z",
+};
+
+const sampleWaDraft: ClientOutboundDraft = {
+  ...sampleEmailDraft,
+  id: 12,
+  channel: "whatsapp",
+  subject: null,
+  body: "Quick reminder on invoice payment.",
+  owner_team: "accounting",
+};
+
+describe("ClientDraftsCard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("hides cleanly when no actionable drafts exist", async () => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 0,
+      drafts: [],
+    });
+    const { container } = render(<ClientDraftsCard clientId={101} />);
+    await waitFor(() =>
+      expect(mocks.getClientDrafts).toHaveBeenCalledWith(101, "actionable", 10),
+    );
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("allows inline edit and 1-click Approve & Send for email drafts", async () => {
+    const onSent = vi.fn();
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [sampleEmailDraft],
+    });
+    mocks.approveAndSendClientDraft.mockResolvedValue({
+      ...sampleEmailDraft,
+      status: "sent",
+    });
+
+    render(<ClientDraftsCard clientId={101} onSent={onSent} />);
+    const bodyInput = await screen.findByLabelText("Message body for draft 11");
+    fireEvent.change(bodyInput, { target: { value: "Edited human message." } });
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve & Send/i }));
+
+    await waitFor(() =>
+      expect(mocks.approveAndSendClientDraft).toHaveBeenCalledWith(101, 11, {
+        subject: "Sponsor letter needed",
+        body: "Edited human message.",
+        confirm_manual_whatsapp: false,
+      }),
+    );
+    expect(onSent).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("client-draft-item-11")).toBeNull();
+  });
+
+  it("surfaces manual WhatsApp handoff when 24h window is closed and supports dismiss", async () => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [sampleWaDraft],
+    });
+    mocks.approveAndSendClientDraft
+      .mockRejectedValueOnce(new Error("whatsapp_24h_window_closed"))
+      .mockResolvedValueOnce({ ...sampleWaDraft, status: "sent" });
+
+    const synthPhone = "+" + "62" + " " + "800" + "-" + "0000" + "-0101";
+    render(<ClientDraftsCard clientId={101} clientWhatsapp={synthPhone} />);
+    await screen.findByTestId("client-draft-item-12");
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve & Send/i }));
+    const manualBtn = await screen.findByRole("button", {
+      name: /Mark Sent Manually/i,
+    });
+    expect(screen.getByRole("link", { name: /Open WhatsApp/i })).toBeTruthy();
+
+    fireEvent.click(manualBtn);
+    await waitFor(() =>
+      expect(mocks.approveAndSendClientDraft).toHaveBeenLastCalledWith(
+        101,
+        12,
+        {
+          subject: undefined,
+          body: "Quick reminder on invoice payment.",
+          confirm_manual_whatsapp: true,
+        },
+      ),
+    );
+  });
+
+  it("keeps a queued WhatsApp draft visible, supports manual Refresh, and restores retry on send_failed", async () => {
+    mocks.getClientDrafts
+      .mockResolvedValueOnce({
+        client_id: 101,
+        count: 1,
+        drafts: [sampleWaDraft],
+      })
+      .mockResolvedValueOnce({
+        client_id: 101,
+        count: 1,
+        drafts: [
+          {
+            ...sampleWaDraft,
+            status: "send_failed",
+            send_error: "meta_window_expired",
+          },
+        ],
+      });
+    mocks.approveAndSendClientDraft.mockResolvedValue({
+      ...sampleWaDraft,
+      status: "queued",
+      external_message_id: "wa_msg:77",
+    });
+
+    render(<ClientDraftsCard clientId={101} />);
+    await screen.findByTestId("client-draft-item-12");
+
+    fireEvent.click(screen.getByRole("button", { name: /Approve & Send/i }));
+
+    await screen.findByText(/Queued for WhatsApp delivery/i);
+    expect(screen.getByTestId("client-draft-item-12")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Approve & Send/i }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dismiss/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Refresh drafts/i }));
+
+    await screen.findByText(/Previous send failed \(meta_window_expired\)/i);
+    expect(
+      screen.getByRole("button", { name: /Approve & Send/i }),
+    ).toBeTruthy();
+  });
+
+  it("polls queued drafts automatically so delivery failures surface without remount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.getClientDrafts
+        .mockResolvedValueOnce({
+          client_id: 101,
+          count: 1,
+          drafts: [{ ...sampleWaDraft, status: "queued" }],
+        })
+        .mockResolvedValueOnce({
+          client_id: 101,
+          count: 1,
+          drafts: [
+            {
+              ...sampleWaDraft,
+              status: "send_failed",
+              send_error: "outbox_timeout",
+            },
+          ],
+        });
+
+      render(<ClientDraftsCard clientId={101} />);
+      await screen.findByText(/Queued for WhatsApp delivery/i);
+
+      await vi.advanceTimersByTimeAsync(10_500);
+
+      await screen.findByText(/Previous send failed \(outbox_timeout\)/i);
+      expect(
+        screen.getByRole("button", { name: /Approve & Send/i }),
+      ).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("surfaces explicit reconciliation actions for needs_reconciliation email drafts", async () => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [
+        {
+          ...sampleEmailDraft,
+          status: "needs_reconciliation",
+          send_error: "stale_claim_verify_zoho_sent_before_retry",
+        },
+      ],
+    });
+    mocks.approveAndSendClientDraft.mockResolvedValue({
+      ...sampleEmailDraft,
+      status: "sent",
+    });
+
+    render(<ClientDraftsCard clientId={101} />);
+    await screen.findByText(/Delivery uncertain/i);
+    expect(
+      screen.queryByRole("button", { name: /Approve & Send/i }),
+    ).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Mark Sent Manually/i }),
+    );
+    await waitFor(() =>
+      expect(mocks.approveAndSendClientDraft).toHaveBeenCalledWith(101, 11, {
+        subject: "Sponsor letter needed",
+        body: "Please send the signed sponsor letter.",
+        confirm_manual_whatsapp: false,
+        confirm_manual_sent: true,
+      }),
+    );
+  });
+
+  it("dismisses a draft without contacting the client", async () => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [sampleWaDraft],
+    });
+    mocks.dismissClientDraft.mockResolvedValue({
+      ...sampleWaDraft,
+      status: "dismissed",
+    });
+
+    render(<ClientDraftsCard clientId={101} />);
+    await screen.findByTestId("client-draft-item-12");
+
+    fireEvent.click(screen.getByRole("button", { name: /Dismiss/i }));
+    await waitFor(() =>
+      expect(mocks.dismissClientDraft).toHaveBeenCalledWith(101, 12),
+    );
+    expect(screen.queryByTestId("client-draft-item-12")).toBeNull();
+  });
+});

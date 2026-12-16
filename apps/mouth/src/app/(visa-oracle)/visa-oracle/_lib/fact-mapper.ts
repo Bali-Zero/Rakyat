@@ -5,10 +5,13 @@
  */
 import { canonicalCountryCodes } from "./countries";
 import {
+  transitionalPermitCheck,
+  hasFamilySponsorPermitConflict,
   parseIsoDateUtc,
   QUESTIONS,
   STAY_PERMIT_CODES,
   type CategoryKey,
+  isPreinvestmentBusinessVisit,
   type OracleFacts,
 } from "./tree";
 import type {
@@ -202,6 +205,7 @@ const STUDY_LEVELS = [
 ] as const satisfies readonly StudyLevel[];
 const CURRENT_STATUS_CODES = [
   "A1",
+  "B1",
   "C1",
   "C2",
   "C6",
@@ -336,6 +340,7 @@ export function mapPurposes(facts: OracleFacts): FactValue<Purpose[]> {
   // covers it. `no` and `unsure` fall through to OTHER unchanged: `no` is
   // the honest negative (C6 stays reachable) and `unsure` is a disclosed
   // uncertainty the NOT_CERTAIN flag already holds on.
+  if (isTransitionalStay(facts)) return known(["OTHER"]);
   if (category === "other" && facts.other_paid_activity === "yes") {
     return known(["EMPLOYMENT"]);
   }
@@ -351,14 +356,12 @@ export function mapPurposes(facts: OracleFacts): FactValue<Purpose[]> {
   if (category === "other" && facts.other_purpose === "transit") {
     return known(["TRANSIT"]);
   }
-  // W-VO-Q item 7 (owner ruling 2026-09-14): a business visitor exploring
-  // whether to invest or open a business declares INVESTMENT, ALONE. Joined
-  // with BUSINESS_MEETINGS it would reach no D12 at all: `hit_policy.
-  // eligibility = COVER_ALL_DECLARED_PURPOSES`, and D12's catalogue
-  // coverage (INVESTMENT/TOURISM/FAMILY) does not include BUSINESS_MEETINGS
-  // — measured on seq-20 and seq-21, the pair names only C2 or nothing.
-  if (category === "business" && facts.business_activity === "exploring") {
-    return known(["INVESTMENT"]);
+  // The engine checks a visa against every declared purpose. Include meetings
+  // only when the applicant explicitly combines them with field surveys.
+  if (isPreinvestmentBusinessVisit(facts)) {
+    return facts.business_activity === "exploring_meetings"
+      ? known(["INVESTMENT", "BUSINESS_MEETINGS"])
+      : known(["INVESTMENT"]);
   }
   const purpose = CATEGORY_TO_PURPOSE[category];
   return purpose === undefined ? unknownFact(NOT_APPLICABLE) : known([purpose]);
@@ -494,7 +497,13 @@ export const ACTIVITY_BOUNDARY_DECIDABLE_ANSWERS = {
   // `exploring` added (W-VO-Q item 7): it maps to INVESTMENT (`mapPurposes`),
   // which `el.d12-*` and `el.c2.business` decide off facts the explorer
   // sequence asks (`businessExplorerQuestionIds`, flow.ts).
-  business_activity: ["meetings", "negotiation", "conference", "exploring"],
+  business_activity: [
+    "meetings",
+    "negotiation",
+    "conference",
+    "exploring",
+    "exploring_meetings",
+  ],
   // `property`/`bank_deposit` added (PR-D3, D3-1): `mapPurposes` now routes
   // both to SECOND_HOME alone, and `el.e33.property-basis`/`el.e33.
   // deposit-basis` decide E33 off the Second Home facts the interview
@@ -554,7 +563,8 @@ export const ACTIVITY_BOUNDARY_DECIDABLE_ANSWERS = {
   // purpose, which `el.a1.tourism`/`el.d1-*` (rulepack-prod-020) do decide
   // on. Verified: those are the only rules in the signed pack whose
   // `covered_purposes` include `TRANSIT`.
-  other_purpose: ["transit"],
+  other_purpose: ["transit", "permit_transition"],
+  bridge_filing_receipt: ["yes"],
   // `yes`/`no` added (PR-D3, D3-2): `mapPurposes` now routes `yes` to
   // EMPLOYMENT (only `el.e23-employment-support` covers it) and leaves `no`
   // on OTHER (`el.c6.social` stays reachable) — both are decisive on the
@@ -584,6 +594,7 @@ function hasUndecidableActivityAnswer(facts: OracleFacts): boolean {
 
 export function mapDisclosedReviewFlags(
   rawFacts: OracleFacts,
+  collectedAt: Date = new Date(),
 ): DisclosedReviewFlagWire[] {
   const facts = resolveConservativeAnswers(rawFacts);
   const flags = new Set<DisclosedReviewFlagWire>();
@@ -596,7 +607,11 @@ export function mapDisclosedReviewFlags(
   // Human-context answers the signed vocabulary cannot decide may only lower
   // the result to review. An answer it CAN decide must not: this flag is a
   // hold that deletes candidates, never a label (see the table above).
-  if (hasUndecidableActivityAnswer(facts)) {
+  if (
+    hasUndecidableActivityAnswer(facts) ||
+    (isTransitionalStay(facts) &&
+      documentedTransition(facts, collectedAt).status !== "KNOWN")
+  ) {
     flags.add("ACTIVITY_BOUNDARY");
   }
   // NARROW-1 (owner ruling SHWEB-20260911, 2026-09-12 20:35 WITA): the flag
@@ -861,6 +876,9 @@ function mapFamilySponsorPermitBasis(
   }
   const value = facts.family_sponsor_permit_basis;
   if (value === undefined) return unknownFact(NOT_ASKED);
+  if (hasFamilySponsorPermitConflict(facts)) {
+    return unknownFact(CONFLICTING);
+  }
   return unknownFact(UNVERIFIED);
 }
 
@@ -940,8 +958,7 @@ function propertyBasisDecisivelyNotChosen(facts: OracleFacts): boolean {
  */
 function propertyTitleDisqualifies(facts: OracleFacts): boolean {
   return (
-    facts.secondhome_property_title ===
-    "non_qualifying_leasehold_villa_offplan"
+    facts.secondhome_property_title === "non_qualifying_leasehold_villa_offplan"
   );
 }
 
@@ -957,11 +974,27 @@ export const PRODUCT_CODES = [
   "C1",
   "C2",
   "C6",
+  "C12",
   "D1",
   "D2",
   "D12",
   ...STAY_PERMIT_CODES,
 ] as const;
+
+function isTransitionalStay(facts: OracleFacts): boolean {
+  return (
+    facts.category === "other" && facts.other_purpose === "permit_transition"
+  );
+}
+
+function documentedTransition(
+  facts: OracleFacts,
+  collectedAt: Date,
+): FactValue<string> {
+  if (transitionalPermitCheck(facts, collectedAt))
+    return unknownFact(UNVERIFIED);
+  return enumFact(facts.bridge_destination, STAY_PERMIT_CODES);
+}
 
 /**
  * Derive `intent.requested_product_code` when the selected onshore conversion /
@@ -969,7 +1002,13 @@ export const PRODUCT_CODES = [
  * `hf.visit.not-e28a-conversion` and `review.e28a.bridging-origin`). Keep
  * `UNKNOWN(NOT_ASKED)` unless the interview establishes the destination.
  */
-export function mapRequestedProductCode(facts: OracleFacts): FactValue<string> {
+export function mapRequestedProductCode(
+  facts: OracleFacts,
+  collectedAt: Date = new Date(),
+): FactValue<string> {
+  if (isTransitionalStay(facts))
+    return documentedTransition(facts, collectedAt);
+  if (facts.bridge_destination !== undefined) return unknownFact(UNVERIFIED);
   if (facts.requested_product_code !== undefined) {
     return enumFact(facts.requested_product_code, PRODUCT_CODES);
   }
@@ -1044,9 +1083,21 @@ export function mapOracleFactsToApplicantFacts(
     "intent.stay_days": mapStayDays(facts),
     "intent.desired_entry_date": unknownFact(NOT_ASKED),
     "intent.entry_pattern": enumFact(facts.entry_pattern, ENTRY_PATTERNS),
-    "intent.requested_product_code": mapRequestedProductCode(facts),
+    ...(isPreinvestmentBusinessVisit(facts)
+      ? { "intent.preinvestment_survey": known(true) }
+      : {}),
+    "intent.requested_product_code": mapRequestedProductCode(
+      facts,
+      options.collectedAt,
+    ),
     "work.employer_country_code": countryCodeFact(
       facts.remote_employer_country,
+    ),
+    "work.foreign_employment_agreement_confirmed": booleanFact(
+      facts.remote_foreign_employment_agreement_confirmed,
+    ),
+    "family.sponsor_golden_visa_confirmed": booleanFact(
+      facts.family_sponsor_golden_visa_confirmed,
     ),
     "work.employer_is_indonesian_entity": mapEmployerIsIndonesianEntity(facts),
     "work.serves_indonesian_clients": remoteClients.servesIndonesianClients,
@@ -1136,11 +1187,17 @@ export function mapOracleFactsToApplicantFacts(
       facts.family_spouse_application_support_confirmed === "pending"
         ? unknownFact(UNVERIFIED)
         : booleanFact(facts.family_spouse_application_support_confirmed),
-    "family.sponsor_confirmed": pairedBooleanFact(
-      facts.family_sponsor_confirmed,
-      facts.business_sponsor_confirmed,
-      facts.retirement_penjamin_confirmed,
-    ),
+    "family.sponsor_confirmed": isTransitionalStay(facts)
+      ? unknownFact(NOT_ASKED)
+      : isPreinvestmentBusinessVisit(facts) &&
+          facts.business_sponsor_confirmed === "yes" &&
+          facts.sponsor_category === "NONE"
+        ? unknownFact(CONFLICTING)
+        : pairedBooleanFact(
+            facts.family_sponsor_confirmed,
+            facts.business_sponsor_confirmed,
+            facts.retirement_penjamin_confirmed,
+          ),
     "study.level": enumFact(facts.study_level, STUDY_LEVELS),
     "study.admission_confirmed": booleanFact(facts.study_admission_confirmed),
     "study.sponsor_confirmed": booleanFact(facts.study_sponsor_confirmed),
@@ -1240,7 +1297,7 @@ export function mapOracleFactsToApplicantFacts(
     assessment_id: options.assessmentId,
     collected_at: options.collectedAt.toISOString(),
     facts: data,
-    disclosed_review_flags: mapDisclosedReviewFlags(facts),
+    disclosed_review_flags: mapDisclosedReviewFlags(facts, options.collectedAt),
   };
 }
 

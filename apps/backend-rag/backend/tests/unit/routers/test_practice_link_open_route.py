@@ -274,3 +274,53 @@ def test_a_type_id_larger_than_an_integer_column_is_422(world: World) -> None:
     assert world.call(_body(practice_type_id=2**31)).status_code == 422
     assert not world.opening.await_count
     assert world.call(_body(practice_type_id=2**31 - 1)).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _fixed(periods=[]),
+        _fixed(periods=[f"20{n:02d}-01" for n in range(20, 29)]),
+        _fixed(periods=["FY2027", "FY2027"]),
+        _fixed(periods=["2027-Q5"]),
+        _fixed(periods=["FY2027\x00"]),
+        _fixed(periods=["FY2027\n"]),
+        _fixed(periods=[2027]),
+        _fixed(periods="FY2027"),
+        _fixed(company_id=7),
+        _fixed(periods=["FY2027"], company_id="7"),
+        _fixed(periods=["FY2027"], company_id=True),
+        _fixed(periods=["FY2027"], company_id=0),
+        _fixed(periods=["FY2027"], company_id=2_147_483_648),
+    ],
+    ids=lambda b: ",".join(f"{k}={v!r}"[:28] for k, v in b.items() if k != "request_id")[:90],
+)
+def test_a_malformed_period_body_is_422_and_nothing_runs(world: World, body: dict) -> None:
+    response = world.call(body)
+    assert response.status_code == 422, response.text
+    assert not world.opening.await_count
+
+
+def test_the_periods_and_the_company_are_handed_to_the_opening(world: World) -> None:
+    assert world.call(_body(periods=["2027-Q2", "2027-Q1"], company_id=7)).status_code == 201
+    payload = world.opening.await_args.args[3]
+    assert (payload.periods, payload.company_id) == (["2027-Q2", "2027-Q1"], 7)
+    assert world.call().status_code == 201
+    payload = world.opening.await_args.args[3]
+    assert (payload.periods, payload.company_id) == (None, None)
+
+
+def test_a_refusal_of_held_periods_lists_them_in_the_detail(world: World) -> None:
+    held = [{"period_key": "FY2027", "held_by": {"hidden": True}}]
+    world.opening.side_effect = crm_practices._opening_refused(
+        "periods_already_claimed",
+        "Every period asked for is already held.",
+        {"already_claimed": held},
+    )
+    response = world.call(_body(periods=["FY2027"]))
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "periods_already_claimed",
+        "message": "Every period asked for is already held.",
+        "already_claimed": held,
+    }

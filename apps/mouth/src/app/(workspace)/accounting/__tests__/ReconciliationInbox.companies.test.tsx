@@ -10,7 +10,7 @@ import {
   accountingApi,
   type AccountingCompany,
 } from "@/lib/api/workspace/accounting.api";
-import { companyStatus } from "../_components/CompanyStrip";
+import { companyCount, companyCoverage } from "../_components/CompanyStrip";
 import { ReconciliationInbox } from "../_components/ReconciliationInbox";
 import { candidate, inboxItem, previewFixture, importFixture, classifyButton, confirmButton } from "./fixtures";
 
@@ -180,6 +180,18 @@ describe("the companies strip", () => {
     expect(api.getBankTransactions).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps partial coverage visible when a company is reopened", async () => {
+    const partial = { ...COMPANIES[1], has_partial_export: true };
+    api.getCompanies.mockResolvedValue([COMPANIES[0], partial]);
+    api.getBankTransactions.mockResolvedValue([{ txn_date: "2026-01-17" } as never]);
+    renderInbox();
+    await screen.findAllByText("SATU A");
+    expect(companyCoverage(partial, undefined)).toMatch(/^Partial export/);
+    expect(screen.getByTestId("cc-bank-date")).toHaveTextContent("Includes partial exports");
+    fireEvent.click(card("co_dua"));
+    expect(screen.getByTestId("cc-bank-date")).toHaveTextContent("partial export · latest");
+  });
+
   it("asks for the whole waiting list, not the newest page", async () => {
     renderInbox();
     await screen.findByTestId("cc-companies");
@@ -190,12 +202,13 @@ describe("the companies strip", () => {
     renderInbox();
     await screen.findByTestId("cc-companies");
     expect(card("all")).toHaveTextContent("All companies");
-    expect(card("all")).toHaveTextContent("3 to reconcile");
+    expect(card("all")).toHaveTextContent("3 to do");
     expect(card("co_satu")).toHaveTextContent("PT CONTOH SATU");
     expect(card("co_satu")).toHaveTextContent("BANK SATU · 000111");
-    expect(card("co_satu")).toHaveTextContent("2 to reconcile");
+    expect(card("co_satu")).toHaveTextContent("2 to do");
     expect(card("co_dua")).toHaveTextContent("BANK DUA · 000-222");
     expect(card("co_tiga")).toHaveTextContent("No statement yet");
+    expect(card("co_tiga")).not.toHaveTextContent("to do");
     expect(card("all")).toHaveAttribute("aria-checked", "true");
   });
 
@@ -207,13 +220,13 @@ describe("the companies strip", () => {
     renderInbox();
     await screen.findAllByText("SATU A");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^3$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 2$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(1\) · Pick the invoice \(1\) · Look for the invoice \(1\)$/);
     fireEvent.click(card("co_dua"));
     expect(card("co_dua")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^1$/);
     expect(screen.getAllByText("DUA A").length).toBeGreaterThan(0);
     expect(screen.queryAllByText("SATU A")).toHaveLength(0);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Needs your choice 1$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Pick the invoice \(1\)$/);
     expect(screen.queryByTestId("inbox-row-2")).toBeNull();
     expect(screen.getByTestId("cc-bank-date")).toHaveTextContent(
       "PT CONTOH DUA: bank data through",
@@ -221,17 +234,50 @@ describe("the companies strip", () => {
     fireEvent.click(card("co_dua"));
     expect(card("all")).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("cc-count-todo")).toHaveTextContent(/^3$/);
-    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready to confirm 1 · Needs your choice 2$/);
+    expect(screen.getByTestId("cc-todo-summary")).toHaveTextContent(/^Ready \(1\) · Pick the invoice \(1\) · Look for the invoice \(1\)$/);
   });
 
   it("a company with no statement shows nothing to work on and says so", async () => {
+    api.getDoneToday.mockResolvedValue({
+      day: "2026-01-17",
+      timezone: "Asia/Makassar",
+      counts: { confirmed: 4, linked: 3, ignored: 2, total: 9 },
+      items: [],
+      truncated: false,
+    });
     renderInbox();
     await screen.findAllByText("SATU A");
     fireEvent.click(card("co_tiga"));
+    // 3 transfers wait in the other companies: the page says so, and never "all done"
+    const empty = await screen.findByTestId("cc-company-empty");
+    expect(empty).toHaveTextContent("Nothing waiting for CV CONTOH TIGA");
+    expect(empty).toHaveTextContent("3 transfers wait in other companies.");
+    expect(empty).not.toHaveTextContent("All done for today");
+    // the day's handled count (9 here) is not this company's: it is not shown
+    expect(empty).not.toHaveTextContent("handled");
+    expect(empty).not.toHaveTextContent("9");
+    expect(screen.queryByTestId("cc-calm")).not.toBeInTheDocument();
     expect(screen.queryByTestId("cc-work")).not.toBeInTheDocument();
     expect(screen.getByTestId("cc-bank-date")).toHaveTextContent(
       "CV CONTOH TIGA: no statement yet",
     );
+  });
+
+  it("says all done for today only when nothing waits for any company", async () => {
+    api.getReconciliationInbox.mockResolvedValue([]);
+    api.getBankTransactions.mockResolvedValue([
+      { txn_date: "2026-01-17" } as never,
+    ]);
+    renderInbox();
+    expect(await screen.findByTestId("cc-calm")).toHaveTextContent(
+      "All done for today",
+    );
+    expect(screen.queryByTestId("cc-company-empty")).toBeNull();
+    fireEvent.click(card("co_tiga"));
+    expect(screen.getByTestId("cc-calm")).toHaveTextContent(
+      "All done for today",
+    );
+    expect(screen.queryByTestId("cc-company-empty")).toBeNull();
   });
 
   it("reloads the companies after an action, so their counts follow", async () => {
@@ -424,14 +470,12 @@ describe("the companies strip, corrections of the gate on the spec", () => {
   });
 });
 
-describe("companyStatus", () => {
-  it("names the date and what waits, or that nothing is imported", () => {
-    expect(companyStatus(COMPANIES[0])).toMatch(
-      /^Data through .+ · 2 to reconcile$/,
-    );
-    expect(companyStatus({ ...COMPANIES[0], to_reconcile: 0 })).toMatch(
-      /· all reconciled$/,
-    );
-    expect(companyStatus(COMPANIES[2])).toBe("No statement yet");
+describe("companyCount and companyCoverage", () => {
+  it("name what waits and the date, or that nothing is imported", () => {
+    expect(companyCount(COMPANIES[0])).toBe("2 to do");
+    expect(companyCoverage(COMPANIES[0], undefined)).toMatch(/^Data through .+$/);
+    expect(companyCount({ ...COMPANIES[0], to_reconcile: 0 })).toBe("All done");
+    expect(companyCount(COMPANIES[2])).toBeNull();
+    expect(companyCoverage(COMPANIES[2], undefined)).toBe("No statement yet");
   });
 });

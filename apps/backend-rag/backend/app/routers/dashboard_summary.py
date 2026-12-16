@@ -20,11 +20,13 @@ from backend.app.dependencies import get_current_user, get_database_pool, requir
 from backend.app.deps.process_access import assignment_clause, process_assignees, process_session
 from backend.app.routers.crm_interactions import get_interactions_stats, list_interactions
 from backend.app.routers.crm_practices import get_practices_stats, list_practices
-from backend.app.utils.crm_utils import AvatarUrl
+from backend.app.utils.client_pools import WHATSAPP_SUMMARY_PLACEHOLDER
+from backend.app.utils.crm_utils import AvatarUrl, can_view_all_practices, is_crm_admin
 from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import get_cache_service
 from backend.core.collection_registry import resolve_collection_name
 from backend.core.qdrant_db import QdrantClient
+from backend.services.accounting.reconcile_service import STANDING_CONFIRMATION_SQL
 from backend.services.integrations.zoho_email_service import ZohoEmailService
 from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
 from backend.services.memory.collective_memory_service import CollectiveMemoryService
@@ -37,6 +39,75 @@ DASHBOARD_CACHE_TTL = 30  # 30 seconds cache for dashboard
 NEURAL_PULSE_CACHE_TTL = 60  # 60 seconds cache for neural pulse
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
+
+# "Money received in a month": a credit bank movement the staff confirmed as a
+# payment ('matched') or linked to a payment already recorded ('manual'). The
+# month of a payment is the DATE OF THE BANK MOVEMENT, not the last edit of the
+# practice row (updated_at moves on any touch). Same predicate as
+# crm_analytics.get_revenue_summary; a parity test fails if the two diverge.
+MONEY_RECEIVED_PREDICATE = (
+    "bt.direction = 'credit' AND bt.reconciled_status IN ('matched', 'manual')"
+)
+
+
+def _paid_practices_query(months_ago: int = 0) -> str:
+    """Count DISTINCT practices paid `months_ago` months ago, dated by the bank.
+
+    A paid practice counts ONCE, in the month of the LATEST credit applied to
+    it. "Applied to it" is the credit's matched_practice_id, OR a standing
+    confirmation in reconciliation_log linking that credit to the practice:
+    confirm_payment applies ONE transfer in PARTS to several practices and only
+    the part that closes the transfer writes matched_practice_id, so the parts
+    must come from the log or the other practices of a split transfer are lost.
+    Only practices with payment_status = 'paid' count; a 'partial' practice paid
+    by a credit this month is still owed money and counts nowhere.
+    """
+    month_start = "date_trunc('month', CURRENT_DATE)"
+    if months_ago:
+        month_start += f" - INTERVAL '{months_ago} month'"
+    return f"""
+        WITH credit_parts AS (
+            SELECT bt.matched_practice_id AS practice_id, bt.txn_date
+            FROM bank_transactions bt
+            WHERE {MONEY_RECEIVED_PREDICATE}
+              AND bt.matched_practice_id IS NOT NULL
+            UNION
+            SELECT r.practice_id, bt.txn_date
+            FROM bank_transactions bt
+            JOIN reconciliation_log r
+              ON r.bank_txn_id = bt.id AND {STANDING_CONFIRMATION_SQL}
+            WHERE {MONEY_RECEIVED_PREDICATE}
+        ),
+        last_credit AS (
+            SELECT practice_id, MAX(txn_date) AS last_credit_date
+            FROM credit_parts
+            GROUP BY practice_id
+        )
+        SELECT COUNT(*)
+        FROM last_credit
+        JOIN practices p ON p.id = last_credit.practice_id
+        WHERE p.payment_status = 'paid'
+          AND last_credit.last_credit_date >= {month_start}
+          AND last_credit.last_credit_date < {month_start} + INTERVAL '1 month'
+    """
+
+
+def _money_received_query(select_expr: str, months_ago: int = 0) -> str:
+    """SELECT over bank_transactions for money received `months_ago` months ago.
+
+    `months_ago` = 0 is the current month, 1 the previous one; the month
+    window is half-open [first day of the month, first day of the next one).
+    """
+    month_start = "date_trunc('month', CURRENT_DATE)"
+    if months_ago:
+        month_start += f" - INTERVAL '{months_ago} month'"
+    return f"""
+        SELECT {select_expr}
+        FROM bank_transactions bt
+        WHERE {MONEY_RECEIVED_PREDICATE}
+        AND bt.txn_date >= {month_start}
+        AND bt.txn_date < {month_start} + INTERVAL '1 month'
+    """
 
 
 # Default fallback data
@@ -72,6 +143,16 @@ def _is_admin(current_user: dict) -> bool:
     """Check if user is admin."""
     role = current_user.get("role", "").lower()
     return role in ["admin", "founder", "owner"]
+
+
+def _may_read_company_finance(current_user: dict[str, Any]) -> bool:
+    """Return True when `is_crm_admin` allows the user.
+
+    The accounting seat reaches `is_crm_admin` through the CRM extra-admin
+    environment list (`CRM_EXTRA_ADMIN_EMAILS_JSON`). Seeing every practice
+    (`can_view_all_practices`) does not open the company's money figures.
+    """
+    return is_crm_admin(current_user)
 
 
 async def _get_email_stats(db_pool: asyncpg.Pool, user_id: str) -> dict:
@@ -173,41 +254,30 @@ async def _get_total_clients(db_pool: asyncpg.Pool) -> int:
         return 0
 
 
-async def _calculate_revenue_growth(db_pool: asyncpg.Pool) -> float:
+async def _calculate_revenue_growth(db_pool: asyncpg.Pool) -> float | None:
     """
     Calculate revenue growth percentage (current month vs previous month).
 
-    Returns growth percentage as float (e.g., 5.5 for 5.5% growth).
+    Both months count money received by bank movement date (see
+    MONEY_RECEIVED_PREDICATE). Returns the growth percentage as a float
+    (e.g., 5.5 for 5.5% growth), or None ("n/d") when the previous month's
+    total is 0 — including when both months are 0. A timeout or error still
+    falls back to 0.0 at the call site: an error is not "n/d".
     """
     try:
         async with db_pool.acquire() as conn:
-            # Get current month revenue
-            current_month = await conn.fetchrow(
-                """
-                SELECT COALESCE(SUM(actual_price), 0) as revenue
-                FROM practices
-                WHERE actual_price IS NOT NULL
-                AND payment_status = 'paid'
-                AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE)
-                """,
+            current_revenue = float(
+                await conn.fetchval(_money_received_query("COALESCE(SUM(bt.amount_idr), 0)")) or 0
             )
-
-            # Get previous month revenue
-            previous_month = await conn.fetchrow(
-                """
-                SELECT COALESCE(SUM(actual_price), 0) as revenue
-                FROM practices
-                WHERE actual_price IS NOT NULL
-                AND payment_status = 'paid'
-                AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE - INTERVAL '1 month')
-                """,
+            previous_revenue = float(
+                await conn.fetchval(
+                    _money_received_query("COALESCE(SUM(bt.amount_idr), 0)", months_ago=1)
+                )
+                or 0
             )
-
-            current_revenue = float(current_month["revenue"] or 0) if current_month else 0
-            previous_revenue = float(previous_month["revenue"] or 0) if previous_month else 0
 
             if previous_revenue == 0:
-                return 0.0 if current_revenue == 0 else 100.0
+                return None
 
             growth = ((current_revenue - previous_revenue) / previous_revenue) * 100
             return round(growth, 1)
@@ -326,7 +396,16 @@ async def get_dashboard_summary(
                 ),
                 DEFAULT_PRACTICE_STATS,
             ),
-            _with_timeout(get_interactions_stats(user_id, db_pool), DEFAULT_INTERACTION_STATS),
+            _with_timeout(
+                get_interactions_stats(
+                    team_member=None,
+                    current_user=current_user,
+                    db_pool=db_pool,
+                    user_id=None,
+                    pool=None,
+                ),
+                DEFAULT_INTERACTION_STATS,
+            ),
             _with_timeout(
                 list_practices(
                     status="in_progress",
@@ -338,10 +417,17 @@ async def get_dashboard_summary(
             ),
             _with_timeout(
                 list_interactions(
+                    client_id=None,
+                    practice_id=None,
+                    team_member=None,
                     interaction_type="whatsapp",
+                    sentiment=None,
                     limit=5,
-                    user_id=user_id,
-                    pool=db_pool,
+                    offset=0,
+                    current_user=current_user,
+                    db_pool=db_pool,
+                    user_id=None,
+                    pool=None,
                 ),
                 [],
             ),
@@ -390,7 +476,9 @@ async def get_dashboard_summary(
             if is_admin and not isinstance(results[6], Exception)
             else {"total_revenue": 0, "paid_revenue": 0, "outstanding_revenue": 0}
         )
-        revenue_growth = results[7] if is_admin and not isinstance(results[7], Exception) else 0.0
+        revenue_growth: float | None = (
+            results[7] if is_admin and not isinstance(results[7], Exception) else 0.0
+        )
         total_clients = results[8] if is_admin and not isinstance(results[8], Exception) else 0
 
         # Check system health
@@ -584,12 +672,17 @@ async def get_neural_pulse(
                     # A WhatsApp session id embeds a phone number: never echo it.
                     last_activity = "Last chat recorded"
                 else:
-                    # Fallback to interactions table
-                    last_int = await conn.fetchval(
-                        "SELECT summary FROM interactions ORDER BY created_at DESC LIMIT 1",
+                    # Fallback to interactions table. No user on this route: the
+                    # caller is always outside the Q15/Q35 rule, so a WhatsApp
+                    # summary is replaced by the neutral text.
+                    last_int = await conn.fetchrow(
+                        "SELECT interaction_type, summary FROM interactions ORDER BY created_at DESC LIMIT 1",
                     )
                     if last_int:
-                        last_activity = f"Last CRM: {last_int[:30]}..."
+                        if last_int["interaction_type"] == "whatsapp_message":
+                            last_activity = f"Last CRM: {WHATSAPP_SUMMARY_PLACEHOLDER}..."
+                        elif last_int["summary"]:
+                            last_activity = f"Last CRM: {last_int['summary'][:30]}..."
 
         except Exception as e:
             logger.warning("Failed to get last activity for pulse: %s", e)
@@ -635,7 +728,12 @@ async def get_role_metrics(
     """
     Get role-specific dashboard metrics.
     Supports roles: zero, team, tax, marketing, accounting.
+    Company-wide finance figures require `_may_read_company_finance`.
     """
+    may_read_finance = _may_read_company_finance(_current_user)
+    if role == "accounting" and not may_read_finance:
+        raise HTTPException(status_code=403, detail="Accounting access denied")
+
     try:
         async with db_pool.acquire() as conn:
             # Common stats used by multiple roles
@@ -652,12 +750,7 @@ async def get_role_metrics(
                 or 0
             )
             revenue_mtd = (
-                await conn.fetchval(
-                    """SELECT COALESCE(SUM(actual_price), 0) FROM practices
-                   WHERE payment_status = 'paid'
-                   AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE)""",
-                )
-                or 0
+                await conn.fetchval(_money_received_query("COALESCE(SUM(bt.amount_idr), 0)")) or 0
             )
             expiring_soon = (
                 await conn.fetchval(
@@ -678,11 +771,17 @@ async def get_role_metrics(
                 "agenti_count": int(agenti_count),
             }
         elif role == "team":
+            may_read_colleagues = may_read_finance or can_view_all_practices(_current_user)
+            assignee = (
+                user_id
+                if may_read_colleagues
+                else (_current_user.get("email") or "").strip().lower()
+            )
             async with db_pool.acquire() as conn:
                 user_practices = (
                     await conn.fetchval(
                         "SELECT COUNT(*) FROM practices WHERE assigned_to = $1 AND status NOT IN ('completed', 'cancelled')",
-                        user_id,
+                        assignee,
                     )
                     or 0
                 )
@@ -692,7 +791,7 @@ async def get_role_metrics(
                        WHERE assigned_to = $1
                        AND updated_at < CURRENT_DATE - INTERVAL '7 days'
                        AND status NOT IN ('completed', 'cancelled')""",
-                        user_id,
+                        assignee,
                     )
                     or 0
                 )
@@ -701,7 +800,7 @@ async def get_role_metrics(
                        WHERE assigned_to = $1
                        AND expiry_date IS NOT NULL
                        AND status NOT IN ('completed', 'cancelled')""",
-                    user_id,
+                    assignee,
                 )
             metrics = {
                 "assigned_cases": int(user_practices),
@@ -738,14 +837,7 @@ async def get_role_metrics(
             }
         elif role == "accounting":
             async with db_pool.acquire() as conn:
-                paid_mtd = (
-                    await conn.fetchval(
-                        """SELECT COUNT(*) FROM practices
-                       WHERE payment_status = 'paid'
-                       AND DATE_TRUNC('month', updated_at) = DATE_TRUNC('month', CURRENT_DATE)""",
-                    )
-                    or 0
-                )
+                paid_mtd = await conn.fetchval(_paid_practices_query()) or 0
                 overdue_total = (
                     await conn.fetchval(
                         """SELECT COALESCE(SUM(actual_price - COALESCE(paid_amount, 0)), 0)
@@ -768,6 +860,10 @@ async def get_role_metrics(
                 "fatture_overdue": int(overdue_invoices),
                 "agenti_count": int(agenti_count),
             }
+
+        if not may_read_finance and role not in ("team", "tax", "marketing", "accounting"):
+            metrics.pop("revenue_mtd", None)
+            metrics.pop("fatture_overdue", None)
 
         return {"role": role, "metrics": metrics, "alerts": []}
 

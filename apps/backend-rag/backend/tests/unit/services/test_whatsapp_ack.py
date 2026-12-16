@@ -28,6 +28,10 @@ class TestShouldSendAck:
         assert ack.should_send_ack("ok thanks!! 🙏", "62811111") is False
         assert ack.should_send_ack("terima kasih 🙏", "62811111") is False
 
+    def test_long_courtesy_turn_only_gets_the_answer(self):
+        assert not ack.should_send_ack("Ciao, posso chiederti una cosa?", "test")
+        assert ack.should_send_ack("Ciao, posso chiederti una cosa sul KITAS?", "test")
+
     def test_short_message_skipped(self):
         assert ack.should_send_ack("price?", "62811111") is False
 

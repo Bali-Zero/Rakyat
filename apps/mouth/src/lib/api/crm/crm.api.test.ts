@@ -93,44 +93,12 @@ describe("CrmApi", () => {
     });
   });
 
-  describe("getTaxCompanyPilotMap", () => {
-    it("should fetch the read-only tax company pilot map by key", async () => {
-      const mockPilotMap = {
-        key: "ocean",
-        company: { name: "OCEAN CLOTHES AND SHOES PT", aliases: [] },
-        tax_member: {
-          name: "DEA",
-          workspace_branch: "TAX DEPARTMENT/Members/Dea",
-          source_folder_url: "https://drive.google.com/drive/folders/dea",
-        },
-        drive_folders: {},
-        persons: [],
-        documents: [],
-        duplicate_candidates: [],
-        gaps: [],
-        evidence_links: [],
-        ai_recap: [],
-        read_only: true,
-        confidence: "medium",
-      };
-
-      mockClient.request.mockResolvedValue(mockPilotMap);
-
-      const result = await crmApi.getTaxCompanyPilotMap("ocean");
-
-      expect(mockClient.request).toHaveBeenCalledWith(
-        "/api/crm/pilot/tax-company-map?company=ocean",
-      );
-      expect(result).toEqual(mockPilotMap);
-    });
-  });
-
   describe("getEvidenceDossiers", () => {
     it("should fetch team-only evidence dossiers with repeated company filters", async () => {
       const mockDossiers = [
         {
-          key: "ocean",
-          company: { name: "OCEAN CLOTHES AND SHOES PT", aliases: [] },
+          key: "zz-test-company",
+          company: { name: "zz-test-company", aliases: [] },
           tax_member: {
             name: "DEA",
             workspace_branch: "TAX DEPARTMENT/Members/Dea",
@@ -151,12 +119,12 @@ describe("CrmApi", () => {
       mockClient.request.mockResolvedValue(mockDossiers);
 
       const result = await crmApi.getEvidenceDossiers({
-        companies: ["ocean", "bimala"],
+        companies: ["zz-test-company", "zz-test-other-company"],
         limit: 2,
       });
 
       expect(mockClient.request).toHaveBeenCalledWith(
-        "/api/crm/intelligence/evidence-dossiers?company=ocean&company=bimala&limit=2",
+        "/api/crm/intelligence/evidence-dossiers?company=zz-test-company&company=zz-test-other-company&limit=2",
       );
       expect(result).toEqual(mockDossiers);
     });
@@ -169,7 +137,7 @@ describe("CrmApi", () => {
           id: "snapshot-draft",
           company_id: 7,
           client_id: null,
-          company_name: "OCEAN CLOTHES AND SHOES PT",
+          company_name: "zz-test-other-company",
           provider: "gemini",
           source_file_ids: [],
           facts: [],
@@ -198,7 +166,7 @@ describe("CrmApi", () => {
         id: "snapshot-draft",
         company_id: 7,
         client_id: null,
-        company_name: "OCEAN CLOTHES AND SHOES PT",
+        company_name: "zz-test-other-company",
         provider: "gemini",
         source_file_ids: [],
         facts: [],
@@ -231,7 +199,7 @@ describe("CrmApi", () => {
           {
             snapshot_id: "snapshot-safe",
             company_id: 7,
-            company_name: "OCEAN CLOTHES AND SHOES PT",
+            company_name: "zz-test-other-company",
             policy_version: "workspace-ai-v1-factual-structural",
             eligible: true,
             approved: false,
@@ -487,6 +455,69 @@ describe("CrmApi", () => {
             );
           }
           expect(mockClient.request).not.toHaveBeenCalled();
+        } finally {
+          localStorage.removeItem("auth_token");
+        }
+      });
+
+      it("binds renewal dates to the current operator", async () => {
+        localStorage.setItem("auth_token", tokenFor("synthetic-owner"));
+        const session = readSessionIdentity()!;
+        const data = { today: "2026-12-15", through: "2027-01-13", rows: [] };
+        const requestWithCredential = vi
+          .fn()
+          .mockResolvedValue({ data, sentSub: session.sub });
+        const bound = new CrmApi({
+          ...mockClient,
+          requestWithCredential,
+        } as unknown as ApiClientBase);
+        try {
+          await expect(bound.getRenewalReview(session)).resolves.toEqual(data);
+          expect(requestWithCredential).toHaveBeenCalledWith(
+            "/api/crm/practices/renewals/review",
+          );
+          for (const sentSub of [null, "different-owner"]) {
+            requestWithCredential.mockResolvedValueOnce({ data, sentSub });
+            await expect(bound.getRenewalReview(session)).rejects.toMatchObject(
+              { statusCode: 403 },
+            );
+          }
+        } finally {
+          localStorage.removeItem("auth_token");
+        }
+      });
+
+      it("reads the desk with the bearer actually sent, and refuses another session's answer", async () => {
+        localStorage.setItem("auth_token", tokenFor("board-owner"));
+        const session = readSessionIdentity()!;
+        const desk = {
+          today: "2026-12-01",
+          total: 0,
+          columns: { ours: [], client: [], accounting: [], authority: [] },
+        };
+        const requestWithCredential = vi.fn().mockResolvedValue({
+          data: desk,
+          sentSub: session.sub,
+          sentToken: null,
+        });
+        const bound = new CrmApi({
+          ...mockClient,
+          requestWithCredential,
+        } as unknown as ApiClientBase);
+        try {
+          await expect(bound.getPracticeDesk({ session })).resolves.toEqual(
+            desk,
+          );
+          expect(requestWithCredential).toHaveBeenCalledWith(
+            "/api/crm/practices/desk",
+          );
+          requestWithCredential.mockResolvedValueOnce({
+            data: desk,
+            sentSub: "other-member",
+          });
+          await expect(
+            bound.getPracticeDesk({ session }),
+          ).rejects.toMatchObject({ statusCode: 403 });
         } finally {
           localStorage.removeItem("auth_token");
         }
@@ -1286,6 +1317,34 @@ describe("CrmApi", () => {
       const { messages } = await crmApi.getPortalMessages(7);
       expect(messages[0].direction).toBe("team_to_client");
       expect(messages[0].is_read).toBe(true);
+    });
+  });
+
+  describe("extractPassportForClient", () => {
+    const body = (i: number) =>
+      JSON.parse(mockClient.request.mock.calls[i][1].body);
+    it("sends confirm_name_mismatch only when asked", async () => {
+      mockClient.request.mockResolvedValue({ success: true });
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7);
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7, {});
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7, {
+        confirmNameMismatch: false,
+      });
+      await crmApi.extractPassportForClient("aGk=", "image/jpeg", 7, {
+        confirmNameMismatch: true,
+      });
+      const plain = {
+        image_base64: "aGk=",
+        mime_type: "image/jpeg",
+        client_id: 7,
+      };
+      expect(body(0)).toEqual(plain);
+      expect(body(1)).toEqual(plain);
+      expect(body(2)).toEqual(plain);
+      expect(body(3)).toEqual({ ...plain, confirm_name_mismatch: true });
+      expect(mockClient.request.mock.calls[0][0]).toBe(
+        "/api/crm/clients/extract-passport-enhanced",
+      );
     });
   });
 

@@ -96,10 +96,14 @@ const itemColors = {
     text: "text-red-400",
     badge: "bg-red-500/20 text-red-400",
   },
+  // "purple" stays as the MDX colour key; it renders as brand copper
+  // (violet belongs to the Zantara widget alone, COM-129).
   purple: {
-    header: "bg-purple-500/10 border-purple-500/30",
-    text: "text-purple-400",
-    badge: "bg-purple-500/20 text-purple-400",
+    header:
+      "bg-[color-mix(in_srgb,var(--r19-copper)_10%,transparent)] border-[color-mix(in_srgb,var(--r19-copper)_30%,transparent)]",
+    text: "text-[var(--r19-copper)]",
+    badge:
+      "bg-[color-mix(in_srgb,var(--r19-copper)_20%,transparent)] text-[var(--r19-copper)]",
   },
 };
 

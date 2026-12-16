@@ -1,6 +1,10 @@
 """Pricing services module."""
 
-from .dynamic_pricing_service import DynamicPricingService
+from .dynamic_pricing_service import (
+    DynamicPricingService,
+    PricingDataUnavailable,
+    ScenarioNotPriceable,
+)
 from .pricing_service import (
     PricingService,
     get_all_prices,
@@ -15,7 +19,9 @@ from .pricing_service import (
 
 __all__ = [
     "DynamicPricingService",
+    "PricingDataUnavailable",
     "PricingService",
+    "ScenarioNotPriceable",
     "get_all_prices",
     "get_business_prices",
     "get_kitas_prices",

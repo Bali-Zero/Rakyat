@@ -14,6 +14,7 @@ import {
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
 import { translate, type I18nKey } from "../_lib/i18n";
+import { D12VisitOption } from "./D12VisitOption";
 
 export interface ConfirmationCardProps {
   language: Language;
@@ -233,6 +234,7 @@ export function ConfirmationCard({
         </section>
       )}
 
+      <D12VisitOption language={language} facts={facts} />
       <p className="oracle-question__hint">
         {translate(language, "confirmation.price_preview")}
       </p>

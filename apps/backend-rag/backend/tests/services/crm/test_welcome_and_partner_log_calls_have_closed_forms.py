@@ -506,6 +506,14 @@ CHAINS: dict[str, dict[str, Chain]] = {
         ),
     },
     "partners.emails": {
+        "flush_outbox": Chain(
+            reads=('row["id"]',),
+            producers={
+                "repo": ("assign", "PartnersRepository(conn)"),
+                "pending": ("assign", "await repo.claim_pending_outbox(limit=limit)"),
+                "row": ("for", "pending"),
+            },
+        ),
         "enqueue_commission_earned": _COMMISSION_READ,
         "send_commission_earned": _COMMISSION_READ,
     },
@@ -725,6 +733,18 @@ TABLE: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
         ),
         (
             "_send_email",
+            "logger.error",
+            "PracticeKickoff Email: endpoint reported no delivery for practice %s",
+            ("id_fact(practice_id)",),
+        ),
+        (
+            "_send_email",
+            "logger.error",
+            "PracticeKickoff Email: endpoint reported uncertain delivery for practice %s",
+            ("id_fact(practice_id)",),
+        ),
+        (
+            "_send_email",
             "logger.info",
             "PracticeKickoff Email: sent to client %s practice %s (lang=%s)",
             ("id_fact(client_id)", "id_fact(practice_id)", "choice_fact(lang, LANGUAGES)"),
@@ -836,6 +856,30 @@ TABLE: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = {
             ("uuid_fact(commission_id)",),
         ),
         (
+            "flush_outbox",
+            "logger.info",
+            "flush_outbox: welcome cancelled for outbox %s: partner not active",
+            ("uuid_fact(row['id'])",),
+        ),
+        (
+            "flush_outbox",
+            "logger.error",
+            "flush_outbox: retry bookkeeping failed for outbox %s: %s error",
+            ("uuid_fact(row['id'])", "error_word(book_err)"),
+        ),
+        (
+            "flush_outbox",
+            "logger.error",
+            "flush_outbox: sent mail not marked for outbox %s: %s error",
+            ("uuid_fact(row['id'])", "error_word(book_err)"),
+        ),
+        (
+            "flush_outbox",
+            "logger.error",
+            "flush_outbox: sent mail not stamped on its source for outbox %s: %s error",
+            ("uuid_fact(row['id'])", "error_word(book_err)"),
+        ),
+        (
             "send_welcome",
             "logger.warning",
             "send_welcome: partner %s not found — skip",
@@ -926,9 +970,9 @@ def test_every_log_call_of_a_module_has_a_closed_form_and_pinned_bindings(module
 def test_the_table_reads_the_whole_of_every_module() -> None:
     assert {module: len(rows) for module, rows in TABLE.items()} == {
         "welcome_email_service": 17,
-        "welcome_practice_service": 16,
+        "welcome_practice_service": 18,
         "welcome_whatsapp_service": 8,
-        "partners.emails": 15,
+        "partners.emails": 19,
         "partners.repository": 3,
     }
 

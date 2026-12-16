@@ -25,6 +25,13 @@ logger = logging.getLogger(__name__)
 _SYNTHESIS_MAX_OUTPUT_TOKENS = 8192
 _SYNTHESIS_MAX_QUERY_CHARS = 2000
 
+# Returned instead of a model answer when no oracle produced evidence: the service
+# abstains and never produces a plan, timeline or cost from model memory.
+_NO_EVIDENCE_SYNTHESIS = (
+    "No source in the knowledge base answered this question, so no plan, timeline "
+    "or cost is given. The Bali Zero team can confirm the details."
+)
+
 
 @dataclass
 class OracleQuery:
@@ -277,14 +284,18 @@ class CrossOracleSynthesisService:
                 collection_override=oracle_query.collection,
             )
 
-            return {
+            answer = {
                 "collection": oracle_query.collection,
                 "priority": oracle_query.priority,
                 "rationale": oracle_query.rationale,
                 "results": results.get("results", []),
                 "result_count": len(results.get("results", [])),
                 "success": len(results.get("results", [])) > 0,
+                "collection_substituted": bool(results.get("collection_substituted")),
             }
+            if results.get("error"):
+                answer["error"] = results["error"]
+            return answer
 
         except Exception as e:
             logger.error(f"❌ Error querying {oracle_query.collection}: {e}")
@@ -360,6 +371,10 @@ class CrossOracleSynthesisService:
                 for i, res in enumerate(result["results"][:3], 1):
                     context_parts.append(f"\n[{i}] {res['text'][:500]}")  # First 500 chars
 
+        if not context_parts:
+            # Defence in depth: never ask the model to answer without evidence.
+            return _NO_EVIDENCE_SYNTHESIS
+
         context = "\n".join(context_parts)
 
         # Synthesis prompt
@@ -400,6 +415,7 @@ Format your response as:
 - [Risk 2]
 ...
 
+Use only the Oracle Results above. Where they state no timeline or no cost, write "Not stated in the sources" under that heading instead of estimating a figure.
 Be specific, actionable, and reference which Oracle provided which information when relevant.
 Keep the response comprehensive but concise (max 800 words).
 """
@@ -538,6 +554,26 @@ Keep the response comprehensive but concise (max 800 words).
             * (self.synthesis_stats["total_syntheses"] - 1)
             + len(oracles_consulted)
         ) / self.synthesis_stats["total_syntheses"]
+
+        if not oracles_consulted:
+            # No oracle produced evidence: abstain, never let the model answer from memory.
+            logger.warning(
+                "Cross-oracle synthesis abstained: no oracle returned evidence (%s)",
+                scenario_type,
+            )
+            return SynthesisResult(
+                query=query,
+                scenario_type=scenario_type,
+                oracles_consulted=[],
+                synthesis=_NO_EVIDENCE_SYNTHESIS,
+                timeline=None,
+                investment=None,
+                key_requirements=[],
+                risks=[],
+                sources=oracle_results,
+                confidence=0.0,
+                cached=False,
+            )
 
         # Step 5: Synthesize with ZANTARA AI
         synthesis_text = await self.synthesize_with_zantara(query, scenario_type, oracle_results)

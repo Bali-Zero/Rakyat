@@ -21,6 +21,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.services.passport_scan.pro_client import ProOcrUnreadable
+
 SENTINEL = "QQSENTINEL7731"
 ROUTER = "backend.app.routers.crm_enhanced"
 ENRICHMENT = "backend.services.crm.enrichment"
@@ -92,14 +94,11 @@ OCR_CASES = [
     ),
     (
         "_auto_ocr_nib",
-        {
-            **_sentinel_fields("nib_number", "company_name", "address", "issue_date"),
-            "kbli_codes": [f"{SENTINEL}-kbli"],
-        },
+        {**_sentinel_fields("nib_number"), "printed_name": f"PT {SENTINEL}"},
     ),
     (
         "_auto_ocr_npwp",
-        _sentinel_fields("npwp_number", "full_name", "address", "kpp_name", "registration_date"),
+        {**_sentinel_fields("npwp_number"), "printed_name": f"PT {SENTINEL}"},
     ),
     (
         "_auto_ocr_company_profile",
@@ -143,14 +142,30 @@ async def test_passport_without_document_is_safe_and_does_not_log_raw_ocr(
     assert _leaks(caplog) == []
 
 
-def _ocr_patches(response_text: str, extracted: dict[str, Any] | None) -> list[Any]:
+PRO_KINDS = {"_auto_ocr_visa", "_auto_ocr_nib", "_auto_ocr_npwp"}
+
+
+def _ocr_patches(response_text: str, extracted: dict[str, Any] | None, name: str = "") -> list[Any]:
+    # These are read on the Pro (read_document): its fields come back parsed, so
+    # the "raw response" of the old path is now the text carried by a failure.
+    if name in PRO_KINDS:
+        reader = (
+            AsyncMock(return_value=extracted)
+            if extracted is not None
+            else AsyncMock(side_effect=ProOcrUnreadable(response_text))
+        )
+        reading = [patch(f"{ROUTER}.read_document", new=reader)]
+    else:
+        reading = [
+            patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value=response_text)),
+            patch(f"{ROUTER}.extract_json_from_llm_response", return_value=extracted),
+        ]
     return [
         patch(
             f"{ROUTER}._download_drive_file",
             new=AsyncMock(return_value=(b"x", "image/jpeg")),
         ),
-        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value=response_text)),
-        patch(f"{ROUTER}.extract_json_from_llm_response", return_value=extracted),
+        *reading,
         patch(f"{ROUTER}.to_jsonb", return_value="{}"),
     ]
 
@@ -180,7 +195,7 @@ async def test_parse_failure_never_logs_the_raw_response(
     caplog.set_level(logging.DEBUG)
 
     raw = f'not json, but the document said "{SENTINEL}"'
-    result = await _run_ocr(name, mock_db_pool, _ocr_patches(raw, None))
+    result = await _run_ocr(name, mock_db_pool, _ocr_patches(raw, None, name))
 
     assert result["success"] is False
     assert _logged_from(caplog, ROUTER) > 0
@@ -201,13 +216,17 @@ async def test_extracted_fields_and_response_never_reach_a_log(
     # Rows shaped as each helper reads them, so every case reaches its write
     # and its completion log: the client row (passport), the linked company
     # row by "id" (NIB, NPWP), and for the company profile the company id
-    # followed by its existing custom_fields JSON.
-    mock_db_conn.fetchrow = AsyncMock(return_value={"full_name": "X", "id": 7})
-    mock_db_conn.fetchval = AsyncMock(side_effect=[7, '{"old": "v"}'])
+    # followed by the UPDATE's RETURNING jsonb_typeof(custom_fields).
+    mock_db_conn.fetchrow = AsyncMock(
+        return_value={"full_name": "X", "id": 7, "company_name": f"PT {SENTINEL}"}
+    )
+    mock_db_conn.fetchval = AsyncMock(side_effect=[7, "object"])
     caplog.set_level(logging.DEBUG)
 
     raw = f'{{"note": "{SENTINEL}"}}'
-    result = await _run_ocr(name, mock_db_pool, _ocr_patches(raw, dict(extracted, confidence=0.9)))
+    result = await _run_ocr(
+        name, mock_db_pool, _ocr_patches(raw, dict(extracted, confidence=0.9), name)
+    )
 
     assert result["success"] is True
     assert _leaks(caplog) == []
@@ -442,7 +461,7 @@ async def test_a_failure_echoing_a_document_value_is_logged_by_type_only(
     )
     caplog.set_level(logging.DEBUG)
 
-    await _run_ocr(name, mock_db_pool, _ocr_patches("{}", dict(extracted, confidence=0.9)))
+    await _run_ocr(name, mock_db_pool, _ocr_patches("{}", dict(extracted, confidence=0.9), name))
 
     assert _leaks(caplog) == []
     assert any("RuntimeError" in r.getMessage() for r in caplog.records)

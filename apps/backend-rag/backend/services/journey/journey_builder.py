@@ -12,6 +12,13 @@ from backend.services.journey.journey_templates import JourneyTemplatesService
 logger = logging.getLogger(__name__)
 
 
+def _completion_date(total_days: int | None) -> str | None:
+    """The date the journey may end, None when a step has no known duration."""
+    if total_days is None:
+        return None
+    return (datetime.now(tz=timezone.utc) + timedelta(days=total_days)).isoformat()
+
+
 class JourneyBuilderService:
     """
     Service for building client journeys.
@@ -53,6 +60,7 @@ class JourneyBuilderService:
             ClientJourney,
             JourneyStatus,
             JourneyStep,
+            total_duration_days,
         )
 
         template = self.templates.get_template(template_key)
@@ -69,15 +77,12 @@ class JourneyBuilderService:
                 description=step_template["description"],
                 prerequisites=step_template.get("prerequisites", []),
                 required_documents=step_template.get("required_documents", []),
-                estimated_duration_days=step_template.get("estimated_duration_days", 0),
+                estimated_duration_days=step_template.get("estimated_duration_days"),
             )
             steps.append(step)
 
         # Calculate estimated completion
-        total_days = sum(s.estimated_duration_days for s in steps)
-        estimated_completion = (
-            datetime.now(tz=timezone.utc) + timedelta(days=total_days)
-        ).isoformat()
+        estimated_completion = _completion_date(total_duration_days(steps))
 
         journey = ClientJourney(
             journey_id=journey_id,
@@ -126,6 +131,7 @@ class JourneyBuilderService:
             ClientJourney,
             JourneyStatus,
             JourneyStep,
+            total_duration_days,
         )
 
         journey_steps = []
@@ -137,15 +143,12 @@ class JourneyBuilderService:
                 description=step_data.get("description", ""),
                 prerequisites=step_data.get("prerequisites", []),
                 required_documents=step_data.get("required_documents", []),
-                estimated_duration_days=step_data.get("estimated_duration_days", 0),
+                estimated_duration_days=step_data.get("estimated_duration_days"),
             )
             journey_steps.append(step)
 
         # Calculate estimated completion
-        total_days = sum(s.estimated_duration_days for s in journey_steps)
-        estimated_completion = (
-            datetime.now(tz=timezone.utc) + timedelta(days=total_days)
-        ).isoformat()
+        estimated_completion = _completion_date(total_duration_days(journey_steps))
 
         journey = ClientJourney(
             journey_id=journey_id,

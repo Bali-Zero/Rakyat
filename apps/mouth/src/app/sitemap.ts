@@ -56,6 +56,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/team",
     "/contact",
     "/kbli-explorer",
+    "/v",
     // llms*.txt are not listed: the sitemap holds HTML pages only. Those
     // files stay reachable at their URLs, allowed in robots.ts and linked
     // from the root layout's <head>.
@@ -167,6 +168,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: kbliLastModified,
     }));
     routes.push(...kbliPages);
+    routes.push({
+      url: `${baseUrl}/kbli/foreign-ownership-index`,
+      lastModified: kbliLastModified,
+    });
   } catch (error) {
     logger.error(
       "[SITEMAP] Failed to load KBLI codes",

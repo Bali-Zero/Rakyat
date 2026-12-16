@@ -91,11 +91,10 @@ class JourneyTemplatesService:
                     "required_documents": [
                         "Passport",
                         "Company NIB",
-                        "IMTA",
+                        "Approved RPTKA (a director or commissioner may be exempt when they hold the shareholding the law requires, PP 34/2021 art. 19; we check the case)",
                         "Sponsor letter",
                         "Health certificate",
                     ],
-                    "estimated_duration_days": 30,
                 },
             ],
         },
@@ -113,8 +112,8 @@ class JourneyTemplatesService:
                 },
                 {
                     "step_id": "imta_application",
-                    "title": "IMTA Application",
-                    "description": "Apply for Work Permit (IMTA) from Ministry of Manpower",
+                    "title": "RPTKA Approval",
+                    "description": "Employer obtains the approval of the foreign worker plan (RPTKA) from the Ministry of Manpower",
                     "prerequisites": ["sponsor_letter"],
                     "required_documents": [
                         "Sponsor letter",
@@ -122,7 +121,6 @@ class JourneyTemplatesService:
                         "Job description",
                         "Educational certificates",
                     ],
-                    "estimated_duration_days": 14,
                 },
                 {
                     "step_id": "kitas_application",
@@ -130,13 +128,12 @@ class JourneyTemplatesService:
                     "description": "Apply for KITAS at Immigration Office",
                     "prerequisites": ["imta_application"],
                     "required_documents": [
-                        "IMTA",
+                        "Approved RPTKA",
                         "Passport",
                         "Sponsor letter",
                         "Health certificate",
                         "Police clearance",
                     ],
-                    "estimated_duration_days": 30,
                 },
             ],
         },

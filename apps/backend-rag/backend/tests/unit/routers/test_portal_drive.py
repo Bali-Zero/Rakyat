@@ -161,3 +161,31 @@ async def test_list_files_returns_same_safe_projection_when_no_folder() -> None:
         "message": "No client Drive folder is configured",
     }
     mock_drive.get_folder_structure.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_stored_folder_id_that_fails_the_check_answers_as_no_folder() -> None:
+    """A malformed stored id is answered as a missing folder: no 500, no Drive call, no id."""
+    mock_conn = AsyncMock()
+    mock_conn.fetchval.return_value = "x' or 'leak-marker'='a"
+    mock_pool = MagicMock()
+    mock_pool.acquire.return_value.__aenter__ = AsyncMock(return_value=mock_conn)
+    mock_pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+    mock_drive = MagicMock()
+    mock_drive.get_folder_structure = AsyncMock()
+
+    result = await _list_client_drive_files(mock_pool, mock_drive, client_id=1)
+
+    assert result == {
+        "files": [],
+        "folders": [],
+        "total_files": 0,
+        "message": "No client Drive folder is configured",
+    }
+    mock_drive.get_folder_structure.assert_not_awaited()
+
+    response = await list_drive_files(
+        client={"client_id": 1}, db_pool=mock_pool, drive_service=mock_drive
+    )
+    assert response["success"] is True
+    assert "leak-marker" not in str(response)

@@ -22,6 +22,9 @@ from backend.services.intake.writer import write_client_document
 SOURCE = "drive-repair-v1"
 MAX_BYTES = 20 * 1024 * 1024
 FOLDER_MIME = "application/vnd.google-apps.folder"
+# A Drive file or folder id as the manifest carries it. `ReadOnlyDrive.content`
+# checks it again where the id enters the path of a Drive URL.
+DRIVE_ID_RE = re.compile(r"[A-Za-z0-9_-]{10,256}")
 KEYS = {
     "client_id",
     "file_id",
@@ -97,9 +100,7 @@ def validate_manifest(manifest: Any) -> list[dict]:
         }:
             raise RepairRejected("MANIFEST_CLASSIFICATION")
         for key in ("file_id", "root_id", "source_parent_id", "target_folder_id"):
-            if not isinstance(row[key], str) or not re.fullmatch(
-                r"[A-Za-z0-9_-]{10,256}", row[key]
-            ):
+            if not isinstance(row[key], str) or not DRIVE_ID_RE.fullmatch(row[key]):
                 raise RepairRejected("MANIFEST_ID")
         for key in (
             "passport_sha256",
@@ -143,6 +144,10 @@ class ReadOnlyDrive:
         return await asyncio.to_thread(request.execute)
 
     async def content(self, file_id):
+        # The id goes into the path of the Drive URL below: checked here,
+        # whatever validated the manifest upstream.
+        if not isinstance(file_id, str) or not DRIVE_ID_RE.fullmatch(file_id):
+            raise RepairRejected("MANIFEST_ID")
         credentials = self.drive.credentials
         if not credentials.valid:
             await asyncio.to_thread(credentials.refresh, Request())
