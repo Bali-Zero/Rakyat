@@ -770,21 +770,12 @@ async def test_claim_fire_refuses_a_row_past_the_limit_even_as_it_was_read(pool)
 async def test_a_batch_that_crosses_the_limit_while_sending_mails_no_late_reminder(
     pool, recorded_mail, monkeypatch
 ):
-    monkeypatch.setattr(scheduler, "MAX_LATE", timedelta(seconds=3))
-    older = await _insert_row(pool, due_minutes=1, email="older@example.test")
-    newer = await _insert_row(pool, due_minutes=1, email="newer@example.test")
-    await pool.execute(
-        "UPDATE email_subscriptions SET next_fire_at = NOW() - INTERVAL '1500 milliseconds'"
-        " WHERE id = $1",
-        older["id"],
-    )
-    await pool.execute(
-        "UPDATE email_subscriptions SET next_fire_at = NOW() - INTERVAL '1 second' WHERE id = $1",
-        newer["id"],
-    )
+    await _insert_row(pool, due_minutes=10, email="older@example.test")
+    newer = await _insert_row(pool, due_minutes=9, email="newer@example.test")
 
     async def slow(**kw):
-        await asyncio.sleep(2.6)  # the second row is past the limit when its claim comes
+        # while this mail is being sent the limit passes the second row
+        monkeypatch.setattr(scheduler, "MAX_LATE", timedelta(minutes=1))
         recorded_mail.append(kw)
         return True
 
