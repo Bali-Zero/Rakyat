@@ -72,6 +72,7 @@ scripts/ci/compose_editorial.py
 # tests.yml reports an editorial cohort alongside the full suite and verifies summary behavior.
 scripts/ci/editorial_shadow.py
 scripts/ci/test_editorial_shadow.py
+scripts/ci/test_verdict_pins.py
 # backend-static (tests.yml) runs the LLM cost-tracking check.
 scripts/check_llm_cost_tracking.py
 # Merah Putih DAY contrast context (its test lives outside apps/mouth until a later relocation PR).
