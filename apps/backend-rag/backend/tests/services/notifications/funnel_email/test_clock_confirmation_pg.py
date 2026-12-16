@@ -23,6 +23,7 @@ from backend.services.notifications.funnel_email.repository import (
     EmailSubscriptionRepository,
 )
 from backend.services.notifications.funnel_email.scheduler import MAX_LATE
+from backend.tests.fixtures.prod_shaped_pool import init_prod_shaped_connection
 
 _DSN = os.environ.get("TEST_DATABASE_URL", "postgresql://test:test@localhost:5433/test")
 ADDR = "person@example.test"
@@ -46,8 +47,13 @@ async def pool() -> AsyncIterator[asyncpg.Pool]:
             " CREATE TABLE email_subscriptions"
             " (LIKE public.email_subscriptions INCLUDING ALL);"
         )
+        # production jsonb codec on the pool, private schema kept
         p = await asyncpg.create_pool(
-            _DSN, min_size=1, max_size=2, server_settings={"search_path": schema}
+            _DSN,
+            min_size=1,
+            max_size=2,
+            server_settings={"search_path": schema},
+            init=init_prod_shaped_connection,
         )
         try:
             yield p

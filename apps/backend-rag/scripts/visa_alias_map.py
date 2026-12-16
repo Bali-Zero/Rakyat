@@ -13,6 +13,7 @@ The footer exists so that a client's own words find the right card. The defect i
      family stays on its base card alone, because the siblings have other conditions and it would pull a general
      question to them: "second home visa" and "visa rumah kedua" on E33 (not E33E, E33F, E33G), "investor visa",
      "investor KITAS" and "KITAS investor" on E28A, where our own route sends them (not E28B, setting up a company);
+     "working KITAS" and "KITAS kerja" on E23, the KITAS of an employee (not E25B, whose holder works as a director);
   C. a name goes when it is FALSE for the code (VOA on C1), when the code it names is RETIRED (the signed rule pack
      records B211A as a former code of C1, C2 and C6, B211B of C2 and B211 of E28A; visa_oracle.py forbids B211A as
      another name of a living code), when it names a condition our sources leave in conflict ("retirement visa 55+": the minimum

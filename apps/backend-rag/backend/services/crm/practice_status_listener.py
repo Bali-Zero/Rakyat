@@ -40,6 +40,7 @@ from backend.services.accounting.reconcile_service import (
 from backend.services.crm.automation import (
     ProcessAutomationService,
     _fetch_practice_with_client,
+    _log_activity,
     hidden_from_client,
     team_address,
 )
@@ -828,6 +829,21 @@ Zantara — Bali Zero Team
         assigned_to = data.get("assigned_to") or "system"
         try:
             if new_status == "on_process":
+                # A separate Accounting start never sends mail. Use the committed event,
+                # even if another transaction has since undone the payment. A link that
+                # explicitly asked for payment emails has already gone through M4 above.
+                if (
+                    data.get("old_status") == "sending_invoice"
+                    and data.get("old_payment") == data.get("new_payment") == "paid"
+                ):
+                    await _log_activity(
+                        self._db_pool,
+                        practice_id,
+                        assigned_to,
+                        "process_started",
+                        "Process started - no start emails (payment was already recorded)",
+                    )
+                    return
                 # Existing method already handles client + team emails for this milestone
                 # Its reads run here under the budget; the service only sends and logs.
                 reads = _READS.get()
