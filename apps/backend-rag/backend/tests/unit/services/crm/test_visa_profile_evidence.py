@@ -393,3 +393,124 @@ def test_legacy_label_and_date_use_the_same_product(caption, typed, printed, cod
         assert document_permit(row, CATALOGUE).date_role == role
     row.update(permit_reading=True, permit_preexisting_expiry=False)
     assert document_permit(row, CATALOGUE).date_role is None
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_grant_stamp_never_competes_with_a_primary_permit(holder):
+    from backend.services.crm.client_attention import build_client_attention
+
+    def items(*docs):
+        return build_client_attention(
+            client={"id": 42},
+            family_members=[{"id": 5}],
+            documents=docs,
+            company_links=[],
+            lkpm_reports=[],
+            catalogue=CATALOGUE,
+            today=date(2026, 12, 17),
+        )["attention"]
+
+    grant = {
+        "id": 1,
+        "family_member_id": holder,
+        "status": "active",
+        "document_type": "e-Visa",
+        "issue_date": date(2026, 9, 1),
+        "ocr_status": "completed",
+        "ocr_extracted_data": {"raw_response": {"permit_kind": "evisa", "visa_index": "D12"}},
+    }
+    stamp = {
+        "id": 2,
+        "family_member_id": holder,
+        "status": "active",
+        "document_type": "ITK D12",
+        "issue_date": date(2026, 10, 1),
+        "expiry_date": date(2027, 1, 25),
+    }
+    urgent = dict(
+        stamp,
+        id=3,
+        document_type="KITAS E28A",
+        issue_date=date(2026, 12, 1),
+        expiry_date=date(2026, 12, 20),
+    )
+    exit_record = dict(urgent, document_type="EPO")
+    for pair in ([grant, stamp], [stamp, grant]):
+        assert not items(stamp) and not items(grant)
+        (visit,) = items(*pair)
+        assert (visit["document_id"], visit["subject_id"]) == (2, holder)
+        for primary in (urgent, exit_record):
+            assert items(*pair, primary) == items(primary) == items(primary, *pair)
+    (item,) = items(urgent)
+    assert (item["state"], item["days"], item["document_id"]) == ("urgent", 3, 3)
+    assert not items(exit_record)
+
+
+@pytest.mark.parametrize(
+    "raw,role", [({"visa_type": "Visit Visa (C1)"}, "visit"), ({"visa_index": "E28A"}, "stay")]
+)
+def test_empty_printed_kind_is_legacy(raw, role):
+    from backend.services.crm.client_attention import document_permit
+
+    def resolve(extra):
+        row = {"document_type": "visa", "ocr_extracted_data": {"raw_response": {**raw, **extra}}}
+        return document_permit(row, CATALOGUE)
+
+    expected = resolve({})
+    assert expected.date_role == role
+    assert resolve({"permit_kind": " \t "}) == expected
+
+
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "Spouse Visa E31A",
+        "Temporary Residence Visa E28A",
+        "Residence Visa / KITAS E28A",
+        "Employee Visa E28A",
+        "Single Visa E28A",
+        "Freelance Visa E28A",
+        "evisa kitas",
+        "e-Visa KITAP",
+        "Investor Visa E28A",
+    ],
+)
+@pytest.mark.parametrize("holder", [None, 5])
+def test_word_ending_in_e_before_visa_does_not_veto_a_recorded_stay(caption, holder):
+    from backend.services.crm.client_attention import build_client_attention, document_permit
+
+    cat = {**CATALOGUE, "E31A": "E31A - Family"}
+    for title, raw in ((caption, {}), ("visa", {"visa_type": caption})):
+        for recovery in (True, False):
+            row = {
+                "id": 1,
+                "status": "active",
+                "family_member_id": holder,
+                "document_type": title,
+                "ocr_extracted_data": {"raw_response": raw},
+                "expiry_date": date(2027, 1, 6),
+                "permit_reading": recovery,
+                "permit_preexisting_expiry": recovery,
+            }
+            assert document_permit(row, cat).date_role == "stay"
+            (item,) = build_client_attention(
+                client={"id": 42},
+                family_members=[{"id": 5}],
+                documents=[row],
+                company_links=[],
+                lkpm_reports=[],
+                today=date(2026, 12, 17),
+                catalogue=cat,
+            )["attention"]
+            assert (item["subject_id"], item["document_id"], item["days"]) == (holder, 1, 20)
+
+
+def test_empty_or_untrusted_ocr_cannot_suppress_named_services():
+    from backend.services.crm.permit_label import resolve_permit_label
+
+    for service in ("BRIDGING", "KITAP-INV", "KITAP-DEP", "KITAP-RET"):
+        cat = {**CATALOGUE, service: "Sample"}
+        raw = {"visa_index": " \t " if service != "BRIDGING" else "C1"}
+        assert resolve_permit_label(service, {"raw_response": raw}, cat)["permit_code"] == service
+    raw = {"visa_index": "C1", "visa_type": "BRIDGING"}
+    assert resolve_permit_label("visa", {"raw_response": raw}, cat)["permit_code"] == "C1"

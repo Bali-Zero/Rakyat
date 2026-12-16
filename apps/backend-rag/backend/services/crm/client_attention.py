@@ -13,9 +13,9 @@ member):
 * Documents that are deleted, archived or rejected never count.
 * Immigration documents (stay permits, visit visas, EPO) supersede each other:
   only the LATEST (max expiry; ties -> later issue date, then later upload) is
-  live; older ones produce no item. An ITK alone cannot create a visit.
-  A recognized entry grant can establish the visit but only its ITK can
-  supply the stay date, urgency and document id.
+  live. ITK stamps stay out of this election. Only when there is no primary
+  record can a recognized grant establish a visit with its matching ITK.
+  Only the stamp supplies the stay date, urgency and document id.
 * Stay permit (KITAS/KITAP): ``urgent`` at <= 90 days, ``expired`` at <= 0.
 * Visit visa: always an item; its date is the expiry of the ITK stamp that
   extends it (else its own expiry with ``note: "itk_missing"``).
@@ -103,6 +103,12 @@ _EPO_RE = re.compile(r"\bepo\b|exit permit only")
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^(?:[A-E]\d|F[14])")
+# Only an explicit entry caption can veto a recorded E-series stay.
+# "E28AeVisa" is joined. The last e in "Spouse Visa" belongs to Spouse.
+_ENTRY_CAPTION = re.compile(
+    r"(?<!\w)(?:[a-f] ?\d{1,2}[a-z]?(?: ?2[a-z]\d{0,2})? ?)?"
+    r"(?:e(?:lectronic)? ?visa|telex(?: ?visa)?)(?=$|[^\w]|[a-f] ?\d|\d)"
+)
 # A compact index may touch the entry caption, never a word such as Page1.
 _ENTRY_E_INDEX = re.compile(r"(?:^|[^a-z0-9]|visa|telex)e ?\d")
 
@@ -322,7 +328,8 @@ def _document_role(
     dtype: str, raw: Any, permit: PermitLabel | None, pending: bool
 ) -> tuple[str, str, str | None] | None:
     """A raw D12 alone cannot distinguish a grant from its ITK."""
-    if isinstance(raw, dict) and raw.get("permit_kind"):
+    kind = str(raw.get("permit_kind") or "").strip().lower() if isinstance(raw, dict) else ""
+    if kind:
         if not permit:
             return None
         if permit["permit_family"] == FAMILY_MERP:
@@ -331,7 +338,7 @@ def _document_role(
         code = permit["permit_code"]
         code = code if code and _INDEX_RE.match(code) else None
         if family == FAMILY_EVISA:
-            if str(raw["permit_kind"]).strip().lower() != "evisa":
+            if kind != "evisa":
                 return None
             # An unresolved product can show its entry deadline, never
             # establish a visit. A bare E index is not a visit either.
@@ -350,7 +357,7 @@ def _document_role(
     title = str(dtype or "").strip().lower()
     if text and (not title or title in _GENERIC_TYPES):
         title = f"{title} {text}"
-    explicit_entry = FAMILY_EVISA in permit_families(title)
+    explicit_entry = _ENTRY_CAPTION.search(normalize_permit_title(title))
     if bucket == VISIT and code and code.startswith("E"):
         return ENTRY, "e-Visa", code
     if explicit_entry and bucket in (VISIT, STAY):
@@ -358,7 +365,7 @@ def _document_role(
         # Even an unresolved E reference vetoes this link, but a page
         # number does not. Only entry captions consult these extra fields.
         printed = str(raw.get("visa_index") or "") if isinstance(raw, dict) else ""
-        if bucket == STAY or any(
+        if (code and code.startswith("E")) or any(
             _ENTRY_E_INDEX.search(normalize_permit_title(part))
             for part in (title, text, printed)
             if part
@@ -378,14 +385,17 @@ def _person_permit_items(
     today: date,
 ) -> list[dict[str, Any]]:
     live_pool = [i for i in immigration if i.bucket in (STAY, VISIT, EPO)]
-    live_pool.extend(
-        i
-        for i in immigration
-        if i.bucket == ITK
-        and i.document_id is not None
-        and (not i.issue or i.issue <= today)
-        and any(g.matches(i) for g in grants)
-    )
+    if not live_pool:
+        # A visit with no separate primary record may still have both a
+        # grant and a stamp. It must not suppress a stay or override an EPO.
+        live_pool = [
+            i
+            for i in immigration
+            if i.bucket == ITK
+            and i.document_id is not None
+            and (not i.issue or i.issue <= today)
+            and any(g.matches(i) for g in grants)
+        ]
     if not live_pool:
         return []
     live = max(live_pool, key=lambda i: (i.expiry, i.issue or date.min, i.uploaded))

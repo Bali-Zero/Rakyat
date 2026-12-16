@@ -1014,13 +1014,15 @@ async def get_client_profile(
                     }
                     if expected.get(kind) == permit["permit_family"]:
                         doc["permit_kind"] = kind
-                        address = raw.get("permit_address")
-                        if isinstance(address, str) and address.strip():
-                            doc["permit_address"] = address.strip()
-                        if kind == "evisa" and isinstance(raw.get("entry_deadline"), str):
-                            doc["entry_deadline"] = raw["entry_deadline"].strip()
-                        if kind == "itas" and isinstance(raw.get("reentry_expiry_date"), str):
-                            doc["reentry_expiry_date"] = raw["reentry_expiry_date"].strip()
+                        fields = ["permit_address"]
+                        if kind == "evisa":
+                            fields.append("entry_deadline")
+                        if kind == "itas":
+                            fields.append("reentry_expiry_date")
+                        for field in fields:
+                            value = raw.get(field)
+                            if isinstance(value, str) and value.strip():
+                                doc[field] = value.strip()
             documents_out.append(doc)
 
         # Get expiry alerts

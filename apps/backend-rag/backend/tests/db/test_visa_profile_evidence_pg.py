@@ -261,3 +261,19 @@ async def test_legacy_index_controls_both_the_display_and_the_reminder(pool, rea
     row, alerts = await project("IMK", permit_kind="imk", visa_index="D12", permit_address=" TEST ")
     assert row["permit_address"] == "TEST" and row["permit_date_role"] == "reentry"
     assert not alerts
+
+
+@pytest.mark.parametrize("kind,key", [("evisa", "entry_deadline"), ("itas", "reentry_expiry_date")])
+async def test_no_blank_permit_dates(pool, read_profile, kind, key):
+    for value in (" \t ", " 2027-10-15 "):
+        raw = {"permit_kind": kind, "visa_index": "E28A", key: value}
+        await pool.execute(
+            "UPDATE documents SET ocr_status='completed',ocr_extracted_data=$1 WHERE id=2",
+            json.dumps({"raw_response": raw}),
+        )
+        doc = next(d for d in (await read_profile())["documents"] if d["id"] == 2)
+        assert doc["permit_kind"] == kind
+        if value.strip():
+            assert doc[key] == value.strip()
+        else:
+            assert key not in doc

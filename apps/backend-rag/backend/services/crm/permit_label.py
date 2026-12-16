@@ -168,7 +168,7 @@ NEUTRAL_UPLOAD_TYPES = {
 
 
 # Filenames can mention an index as a paper size, attachment or invoice line.
-# Keep this veto aligned with crm_visa_ocr_other_file in migration 498.
+# A mention on such a file cannot turn it into a permit.
 _OTHER_FILE = re.compile(
     r"receipt|invoice|payment|application|request|sponsor|letter|pembayaran|tagihan|"
     r"kuitansi|kwitansi|permohonan|(^|[^a-z])(npwp|nib|akta|oss|berusaha|spt|lkpm|pph|"
@@ -488,6 +488,7 @@ def resolve_permit_label(
 
     # A generic upload can contain a stay permit, an entry visa or a separate IMK.
     # Preserve its printed family even when the visa_type is just a catalogue code.
+    printed = ""
     if trust_ocr:
         proven = _classify(kind)
         if proven:
@@ -505,8 +506,8 @@ def resolve_permit_label(
     # Keep them outside catalogue_index and the worker's proof grammar.
     named = (ocr_visa_type if is_generic and ocr_visa_type else dt).upper()
     if (
-        not kind
-        and not raw_response.get("visa_index")
+        not (trust_ocr and kind)
+        and not printed
         and index is None
         and named in {"KITAP-INV", "KITAP-DEP", "KITAP-RET", "BRIDGING"}
         and cat.get(named)
