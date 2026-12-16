@@ -27,6 +27,10 @@ type Phase = "idle" | "previewing" | "ready" | "importing" | "done";
 
 export const BANK_FILE_INPUT_ID = "bank-statement-file";
 
+// A missing reply can follow a successful write. Only a fresh preview can tell.
+const UNCONFIRMED_SAVE =
+  "Kita could not confirm the save. Select the same file again to preview it. Check which transactions are already in Kita before importing.";
+
 /** Every statement the importer reads; the day-one card says the same line. */
 export const BANK_STATEMENT_FORMATS =
   "CIMB Niaga, Bank Mandiri and BNIdirect Transaction Inquiry CSV files, or Bank Mandiri, BNI and Bank Permata PDF statements (IDR).";
@@ -154,8 +158,15 @@ export function BankStatementUpload({
     setMessage(null);
   };
 
-  const fail = (title: string, err: unknown) => {
-    const detail = accountingMessage(err);
+  const fail = (action: "preview" | "import", err: unknown) => {
+    const detail = accountingMessage(
+      err,
+      action === "import" ? UNCONFIRMED_SAVE : undefined,
+    );
+    const title =
+      detail === UNCONFIRMED_SAVE
+        ? "Statement save unconfirmed"
+        : `Statement ${action} failed`;
     setMessage(detail);
     setChosen(null, null);
     setPhase("idle");
@@ -181,7 +192,7 @@ export function BankStatementUpload({
         setPhase("ready");
       }
     } catch (err) {
-      fail("Statement preview failed", err);
+      fail("preview", err);
     } finally {
       inFlight.current = false;
     }
@@ -205,7 +216,7 @@ export function BankStatementUpload({
         setPhase("done");
         onImported(res.import.company === null ? null : res.import.company?.key);
       } catch (err) {
-        fail("Statement import failed", err);
+        fail("import", err);
       } finally {
         inFlight.current = false;
       }
