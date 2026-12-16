@@ -61,7 +61,7 @@ faq:
   - question: "Can I deduct expenses against rental income tax in Indonesia?"
     answer: "No. The 10% PPh Final on rental income is calculated on gross rental payments with no deductions allowed for property management fees, maintenance, depreciation, or other expenses. This simplifies compliance but means the effective tax rate on net income is higher than 10% when expenses are considered."
   - question: "How do I report and pay rental income tax in Indonesia?"
-    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay with a billing code from Coretax, and report in your annual SPT. Payment is due by the 15th of the following month."
+    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay with a billing code from Coretax, and report the tax on the SPT Masa PPh Unifikasi. Payment is due by the 15th of the following month and the report by the 20th. The rent also goes in your annual SPT."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -97,7 +97,7 @@ import {
 
 "Окончательный" означает, что это полный налог — вы не добавляете его к другим своим доходам для прогрессивных ставок.
 
-Это налог на аренду. Услуги размещения, такие как посуточное проживание туристов, ими не облагаются (Постановление правительства 34/2017, ст. 2(3)).
+Это налог на аренду. Услуги размещения, такие как посуточное проживание туристов, им не облагаются (Постановление правительства 34/2017, ст. 2(3)).
 
 </InfoCard>
 
@@ -200,7 +200,7 @@ import {
 1. Вы получаете полную арендную плату (100%)
 2. **Вы** должны уплатить 10% налог
 3. Уплата через банк или налоговую инспекцию
-4. Отчет в годовой налоговой декларации
+4. Отчёт до 20-го числа в SPT Masa PPh Unifikasi, затем в годовой налоговой декларации
 
 ---
 
@@ -272,7 +272,7 @@ import {
       values: {
         "Tax Rate": "10%",
         Collection: "Обычно самостоятельная уплата",
-        Reporting: "Годовой SPT",
+        Reporting: "Ежемесячно до 20-го числа, затем годовой SPT",
       },
     },
     {
@@ -281,7 +281,7 @@ import {
       values: {
         "Tax Rate": "10%",
         Collection: "Часто удерживается",
-        Reporting: "Годовой SPT",
+        Reporting: "Ежемесячно, если вы платите налог сами; годовой SPT",
       },
       highlight: true,
     },
@@ -300,7 +300,7 @@ import {
       values: {
         "Tax Rate": "10%",
         Collection: "Компания платит",
-        Reporting: "Корпоративный SPT",
+        Reporting: "Ежемесячно до 20-го числа, затем годовой SPT компании",
       },
     },
   ]}

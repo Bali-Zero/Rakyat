@@ -62,7 +62,7 @@ faq:
   - question: "Dapatkah saya mengurangi biaya terhadap pajak penghasilan sewa di Indonesia?"
     answer: "Tidak. PPh Final 10% atas penghasilan sewa dihitung dari pembayaran sewa bruto tanpa pengurangan yang diperbolehkan untuk biaya manajemen properti, pemeliharaan, penyusutan, atau biaya lainnya. Ini menyederhanakan kepatuhan tetapi berarti tarif pajak efektif atas penghasilan bersih lebih tinggi dari 10% ketika biaya dipertimbangkan."
   - question: "Bagaimana cara melaporkan dan membayar pajak penghasilan sewa di Indonesia?"
-    answer: "Jika penyewa Anda adalah entitas korporasi, mereka memotong 10% dan memberikan Anda bukti potong. Untuk penyewa perorangan, Anda harus menghitung sendiri, membayar dengan kode billing dari Coretax, dan melaporkan dalam SPT tahunan Anda. Pembayaran jatuh tempo pada tanggal 15 bulan berikutnya."
+    answer: "Jika penyewa Anda adalah entitas korporasi, mereka memotong 10% dan memberikan Anda bukti potong. Untuk penyewa perorangan, Anda harus menghitung sendiri, membayar dengan kode billing dari Coretax, dan melaporkan pajaknya dalam SPT Masa PPh Unifikasi. Pembayaran jatuh tempo pada tanggal 15 bulan berikutnya dan pelaporan paling lambat tanggal 20. Sewa itu juga dicantumkan dalam SPT tahunan Anda."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -200,7 +200,7 @@ Jika penyewa Anda adalah individu:
 1. Anda menerima sewa penuh (100%)
 2. **Anda** wajib membayar pajak 10%
 3. Bayar melalui bank atau kantor pajak
-4. Laporkan dalam SPT tahunan
+4. Laporkan paling lambat tanggal 20 dalam SPT Masa PPh Unifikasi, lalu dalam SPT tahunan
 
 ---
 
@@ -272,7 +272,7 @@ Jika penyewa Anda adalah individu:
       values: {
         "Tax Rate": "10%",
         Collection: "Usually self-pay",
-        Reporting: "Annual SPT",
+        Reporting: "Bulanan paling lambat tanggal 20, lalu SPT tahunan",
       },
     },
     {
@@ -281,7 +281,7 @@ Jika penyewa Anda adalah individu:
       values: {
         "Tax Rate": "10%",
         Collection: "Often withheld",
-        Reporting: "Annual SPT",
+        Reporting: "Bulanan jika Anda menyetor sendiri; SPT tahunan",
       },
       highlight: true,
     },
@@ -300,7 +300,7 @@ Jika penyewa Anda adalah individu:
       values: {
         "Tax Rate": "10%",
         Collection: "Company pays",
-        Reporting: "Corporate SPT",
+        Reporting: "Bulanan paling lambat tanggal 20, lalu SPT tahunan badan",
       },
     },
   ]}

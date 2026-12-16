@@ -61,7 +61,7 @@ faq:
   - question: "Can I deduct expenses against rental income tax in Indonesia?"
     answer: "No. The 10% PPh Final on rental income is calculated on gross rental payments with no deductions allowed for property management fees, maintenance, depreciation, or other expenses. This simplifies compliance but means the effective tax rate on net income is higher than 10% when expenses are considered."
   - question: "How do I report and pay rental income tax in Indonesia?"
-    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay with a billing code from Coretax, and report in your annual SPT. Payment is due by the 15th of the following month."
+    answer: "If your tenant is a corporate entity, they withhold 10% and provide you with a bukti potong (withholding tax receipt). For individual tenants, you must self-assess, pay with a billing code from Coretax, and report the tax on the SPT Masa PPh Unifikasi. Payment is due by the 15th of the following month and the report by the 20th. The rent also goes in your annual SPT."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -198,7 +198,7 @@ If your tenant is an individual:
 1. You receive full rent (100%)
 2. **You** must pay 10% tax
 3. Pay via bank or tax office
-4. Report in annual tax return
+4. Report it by the 20th on the SPT Masa PPh Unifikasi, then in the annual tax return
 
 ---
 
@@ -270,7 +270,7 @@ If your tenant is an individual:
       values: {
         "Tax Rate": "10%",
         Collection: "Usually self-pay",
-        Reporting: "Annual SPT",
+        Reporting: "Monthly by the 20th, then annual SPT",
       },
     },
     {
@@ -279,7 +279,7 @@ If your tenant is an individual:
       values: {
         "Tax Rate": "10%",
         Collection: "Often withheld",
-        Reporting: "Annual SPT",
+        Reporting: "Monthly if you pay the tax yourself; annual SPT",
       },
       highlight: true,
     },
@@ -298,7 +298,7 @@ If your tenant is an individual:
       values: {
         "Tax Rate": "10%",
         Collection: "Company pays",
-        Reporting: "Corporate SPT",
+        Reporting: "Monthly by the 20th, then the company's annual SPT",
       },
     },
   ]}

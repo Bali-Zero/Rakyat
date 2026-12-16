@@ -62,7 +62,7 @@ faq:
   - question: "Posso detrarre le spese dalla tassa sul reddito da locazione in Indonesia?"
     answer: "No. Il 10% di PPh Final sul reddito da locazione è calcolato sui pagamenti lordi della locazione senza detrazioni consentite per spese di gestione immobiliare, manutenzione, ammortamento o altre spese. Questo semplifica la conformità ma significa che l'aliquota fiscale effettiva sul reddito netto è superiore al 10% quando si considerano le spese."
   - question: "Come posso dichiarare e pagare la tassa sul reddito da locazione in Indonesia?"
-    answer: "Se il tuo inquilino è un'entità aziendale, tratterrà il 10% e ti fornirà un bukti potong (ricevuta della ritenuta d'acconto). Per gli inquilini individuali, devi autodenunciarti, pagare con un codice billing di Coretax e dichiarare nel tuo SPT annuale. Il pagamento è dovuto entro il 15 del mese successivo."
+    answer: "Se il tuo inquilino è un'entità aziendale, tratterrà il 10% e ti fornirà un bukti potong (ricevuta della ritenuta d'acconto). Per gli inquilini individuali, devi autodenunciarti, pagare con un codice billing di Coretax e dichiarare l'imposta nello SPT Masa PPh Unifikasi. Il pagamento è dovuto entro il 15 del mese successivo e la dichiarazione entro il 20. Il canone va anche nel tuo SPT annuale."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -200,7 +200,7 @@ Se il tuo conduttore è una persona fisica:
 1. Ricevi il canone completo (100%)
 2. **Tu** devi pagare l'imposta del 10%
 3. Paga tramite banca o ufficio delle imposte
-4. Riporta l'importo nella dichiarazione dei redditi annuale
+4. Dichiara l'imposta entro il 20 nello SPT Masa PPh Unifikasi, poi nella dichiarazione dei redditi annuale
 
 ---
 
@@ -272,7 +272,7 @@ Se il tuo conduttore è una persona fisica:
       values: {
         "Tax Rate": "10%",
         Collection: "Usually self-pay",
-        Reporting: "Annual SPT",
+        Reporting: "Mensile entro il 20, poi SPT annuale",
       },
     },
     {
@@ -281,7 +281,7 @@ Se il tuo conduttore è una persona fisica:
       values: {
         "Tax Rate": "10%",
         Collection: "Often withheld",
-        Reporting: "Annual SPT",
+        Reporting: "Mensile se paghi tu l'imposta; SPT annuale",
       },
       highlight: true,
     },
@@ -300,7 +300,7 @@ Se il tuo conduttore è una persona fisica:
       values: {
         "Tax Rate": "10%",
         Collection: "Company pays",
-        Reporting: "Corporate SPT",
+        Reporting: "Mensile entro il 20, poi SPT annuale della società",
       },
     },
   ]}
