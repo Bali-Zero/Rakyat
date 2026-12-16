@@ -67,7 +67,7 @@ from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
 from backend.services.misc.pricing_intent import catalogue_query
-from backend.services.pricing.pricing_service import get_pricing_service
+from backend.services.pricing.pricing_service import get_pricing_service, searchable_name
 from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
 from backend.services.rag.agentic._support_signal import SupportVerdict
@@ -461,19 +461,27 @@ def _append_pricing_evidence_chunk(
                 continue
             price = entry.get("price") or " - ".join(entry.get("tier_range") or [])
             if price:
-                lines.append(f"{name}: {price}")
+                lines.append(f"{searchable_name(name, entry)}: {price}")
     if not lines:
         return
 
-    # Names and figures only, no descriptions: ~2k chars, well under
-    # `_MAX_CHUNK_CHARS`, where the raw block (~6.6k) would be cut mid-JSON.
-    # Measured the same lift as the full block on all five probe phrasings.
-    if label:
-        lines.insert(0, label)
-    text = "Bali Zero official price list 2026\n" + "\n".join(lines)
+    # Names and figures only, no descriptions: ~2k chars for one subject, where
+    # the raw block (~6.6k) would be cut mid-JSON. Measured the same lift as the
+    # full block on all five probe phrasings. A question over several categories
+    # passes `_MAX_CHUNK_CHARS`: whole lines are left out, never half a name or a
+    # name without its price (`pricing_block` still carries every row).
+    text = "Bali Zero official price list 2026" + (f"\n{label}" if label else "")
+    left_out = 0
+    for line in lines:
+        if len(text) + 1 + len(line) <= _MAX_CHUNK_CHARS:
+            text += f"\n{line}"
+        else:
+            left_out += 1
+    if left_out:
+        logger.info("wa_package_builder: %d price line(s) left out of the evidence text", left_out)
     chunk = {
         "collection": "pricing",
-        "text": text[:_MAX_CHUNK_CHARS],
+        "text": text,
         "score": 1.0,
     }
     score_provenance.stamp(chunk, score_provenance.CURATED_SYNTHETIC)

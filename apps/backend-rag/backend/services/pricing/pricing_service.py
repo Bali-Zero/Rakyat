@@ -134,6 +134,21 @@ _KEY_KEPT_AFTER_RENAME = frozenset(
     }
 )
 
+
+def searchable_name(key: str, entry: dict[str, Any]) -> str:
+    """The official name of a row, with its key beside it when the key holds a word that the name does not.
+
+    For a text that is matched against the question of a client: they may ask by any word of the list ("Tier 0-50",
+    "ERP"), and a word that is dropped here makes the assistant refuse a question it could answer.
+    """
+    name = str(entry.get("name") or key)
+    if set(_words(key.replace("_", " "))) <= set(_words(name)):  # a snake_case id is no client word
+        return name
+    return (
+        f"{name} ({'earlier name' if key in _KEY_KEPT_AFTER_RENAME else 'also listed as'}: {key})"
+    )
+
+
 # A negator drops the single word after it ("non alcoholic", "minuman tanpa alkohol").
 _NEGATORS = frozenset({"non", "tanpa", "senza", "without"})
 
