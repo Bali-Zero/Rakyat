@@ -160,7 +160,7 @@ export const SERVICES_DATA: Record<string, ServiceData> = {
       {
         question: "What is the path to permanent residency (KITAP)?",
         answer:
-          "KITAP can be granted after at least 3 consecutive years on the KITAS, plus an Integration Statement; the immigration office approves at its discretion.",
+          "Not every KITAS leads to a KITAP. After at least 3 consecutive years from the first KITAS it is open to a worker in the top position of a company, a religious worker, an investor with shares of at least IDR 15 billion and a second-home holder. Family reunification has no 3-year wait, but the spouse of an Indonesian citizen needs 2 years of marriage. An Integration Statement is required, and the immigration office approves at its discretion (Permenkumham 22/2023, arts. 120, 173, 176 and 179, as amended by 11/2024).",
       },
       {
         question: "What is the Second Home Visa (E33)?",

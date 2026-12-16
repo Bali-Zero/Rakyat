@@ -53,7 +53,7 @@ const childAfterParent =
   /(?:After parent obtains KITAP, children|Setelah orang tua memperoleh KITAP, anak|Dopo che il genitore ottiene il KITAP, anche i figli|Après que le parent ait obtenu le KITAP, les enfants|После получения родителями KITAP, дети)/iu;
 // The KITAS of a spouse asked by any KITAP holder, without arts. 33(7) and 101(6).
 const everyHolderSponsors =
-  /(?:(?:all|every|any) KITAP holders?|semua pemegang KITAP|tutti i titolari di KITAP|tous les titulaires de KITAP|все держатели KITAP)(?!\p{L}).{0,60}(?:sponsor|mensponsori|sponsorizzare|parrainer|спонсировать)/iu;
+  /(?:(?:all|every|any) KITAP holders?|a KITAP holder can always|semua pemegang KITAP|tutti i titolari di KITAP|tous les titulaires de KITAP|все держатели KITAP)(?!\p{L}).{0,60}(?:sponsor|mensponsori|sponsorizzare|parrainer|спонсировать)/iu;
 const missesException = (lines: string[], i: number) =>
   everyHolderSponsors.test(lines[i].replace(/\*\*/g, "")) ||
   ((familyRoute.test(lines[i]) ||
@@ -102,7 +102,7 @@ const asksSixMonths = (line: string) =>
 // The 3-year wait is not for every KITAS: a sentence that gives it must, on the
 // same line or the next, name the top position or the activity it speaks of.
 const threeYears =
-  /(?<![\d.,])3[\s-]*(?:\+\s*)?(?:consecutive|années consécutives|ans consécutifs|anni consecutivi|tahun berturut|лет подряд|года подряд|год подряд)|(?:after|dopo|après|setelah|через|после)\s+3\s+(?:years?|anni|ans|tahun|года|лет)/iu;
+  /(?<![\p{L}\d.,])(?:3|three|tre|trois|tiga|тр(?:и|[её]х))[\s-]*(?:\+\s*)?(?:consecutive|années consécutives|ans consécutifs|anni consecutivi|tahun berturut|лет подряд|года подряд|год подряд)|(?:after|dopo|après|setelah|через|после)\s+(?:3|three|tre|trois|tiga|тр(?:и|[её]х))\s+(?:years?|anni|ans|tahun|года|лет)/iu;
 const aboutResidence = /KITA[SP]|permanent|permanen|permanente|постоянн/iu;
 // Family reunification and repatriation are not here: they have no 3-year wait, so naming
 // them next to it does not make the sentence true.
@@ -134,10 +134,10 @@ const marriageRules =
 // The second-home page said that no public rule settles the KITAP for an E33: arts.
 // 120(1)(f), 173(f) and 179(1) settle it.
 const unsettled =
-  /not (?:yet )?settled|belum (?:ada pengaturan|diatur|ditetapkan|jelas)|non è (?:ancora )?(?:fissat|stabilit|definit|chiarit)\p{L}|n['’]est pas (?:encore )?(?:fixé|tranché|réglé|défini)|не (?:закреплен|закреплён|урегулирован|определен|определён|установлен)\p{L}*/iu;
+  /not (?:yet )?settled|no public rule (?:says|settles)|belum (?:ada pengaturan|diatur|ditetapkan|jelas)|non è (?:ancora )?(?:fissat|stabilit|definit|chiarit)\p{L}|n['’]est pas (?:encore )?(?:fixé|tranché|réglé|défini)|не (?:закреплен|закреплён|урегулирован|определен|определён|установлен)\p{L}*/iu;
 // No rule says which conversion starts the 3 years again: the office decides.
 const startsAgain =
-  /reset\p{L}* (?:the |your |their )?(?:KITAP |eligibility )*clock|KITAP (?:eligibility )?clock|mengatur ulang (?:hitungan|perhitungan)|azzer\p{L}+ il conteggio|réinitialise\p{L}* (?:probablement )?l['’]horloge|horloge du KITAP|сб(?:росить|расывает|расывают) отсч[её]т/iu;
+  /reset\p{L}* (?:the |your |their )?(?:KITAP |eligibility )*clock|KITAP (?:eligibility )?clock|re(?:start|set)s? the (?:count|years)|mengatur ulang (?:hitungan|perhitungan)|azzer\p{L}+ il conteggio|réinitialise\p{L}* (?:probablement )?l['’]horloge|horloge du KITAP|сб(?:росить|расывает|расывают) отсч[её]т/iu;
 const resetsTheCount = (line: string) =>
   startsAgain.test(line) && /KITAP/u.test(line);
 const notSettled = (line: string) => unsettled.test(line) && /ITAP/u.test(line);
@@ -154,6 +154,7 @@ describe("conditions of the KITAP and of a document check", () => {
     "4. **Family KITAP:** After parent obtains KITAP, children can also apply",
     "4. **KITAP keluarga:** Setelah orang tua memperoleh KITAP, anak juga dapat mengajukan",
     "- **All KITAP holders** can sponsor spouse dependent KITAS",
+    "A KITAP holder can always sponsor a spouse.",
     "- **Tous les titulaires de KITAP** peuvent parrainer un KITAS de conjoint dépendant",
     "- **Все держатели KITAP** могут спонсировать зависимую KITAS для супругов",
   ])("catches the family route without its exception: %s", (line) => {
@@ -251,6 +252,9 @@ describe("conditions of the KITAP and of a document check", () => {
     "| **Путь к KITAP** | Да (после 3 лет подряд) | Ограниченный |",
     "- The spouse of an Indonesian can apply for a KITAP after 3 consecutive years on the KITAS",
     "- Il coniuge di un WNI ottiene il KITAP dopo 3 anni consecutivi con il KITAS",
+    "KITAP can be granted after at least 3 consecutive years on the KITAS, plus an Integration Statement.",
+    "After three years on a KITAS you can ask for the KITAP.",
+    "Dopo tre anni di KITAS si può chiedere il KITAP.",
   ])("catches a 3-year wait given to every KITAS: %s", (line) => {
     expect(promisesToEveryone([line, "- Next item"], 0)).toBe(true);
   });
@@ -349,6 +353,7 @@ describe("conditions of the KITAP and of a document check", () => {
     "**Impatto sul KITAP**: Probabilmente azzera il conteggio (cambio di categoria).",
     "**Impact sur le KITAP** : **Peut réinitialiser l'horloge du KITAP**",
     "**Влияние на KITAP**: Вероятно, сбрасывает отсчет (смена категории).",
+    "A conversion restarts the count from zero for the KITAP.",
   ])("catches a count that a conversion resets: %s", (line) => {
     expect(resetsTheCount(line)).toBe(true);
   });
@@ -394,6 +399,25 @@ describe("conditions of the KITAP and of a document check", () => {
         if (notSettled(line)) offenders.push(`${rel}:${i + 1} not settled`);
       });
     }
+    expect(offenders).toEqual([]);
+  });
+
+  // The service pages print these answers, and their structured data repeats them.
+  it("the service pages follow the same rule", () => {
+    const lines = fs
+      .readFileSync(
+        path.join(process.cwd(), "src/data/services_data.ts"),
+        "utf8",
+      )
+      .split("\n");
+    const offenders = lines.flatMap((line, i) =>
+      promisesToEveryone(lines, i) ||
+      resetsTheCount(line) ||
+      notSettled(line) ||
+      missesException(lines, i)
+        ? [`services_data.ts:${i + 1}`]
+        : [],
+    );
     expect(offenders).toEqual([]);
   });
 });

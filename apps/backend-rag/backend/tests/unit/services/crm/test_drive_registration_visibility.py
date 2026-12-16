@@ -90,6 +90,8 @@ async def _poll_one_file(file_name: str) -> AsyncMock:
             return None
         if "INSERT INTO documents" in sql:
             return 99
+        if "FROM system_settings" in sql:
+            return None
         raise AssertionError(sql)
 
     conn.fetch.side_effect = fetch

@@ -1,5 +1,6 @@
 """Synthetic regressions for fail-closed automatic Drive ownership."""
 
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -9,6 +10,7 @@ from httplib2 import Response
 from backend.app.core.config import settings
 from backend.services.crm.drive_poll_ownership import (
     FOLDER_MIME,
+    drive_error_text,
     is_billing_file,
     ownership_maps,
     revalidate_poll_owner,
@@ -198,6 +200,8 @@ async def test_poll_write_boundary_and_nested_conflict(scenario):
             return scenario == "late-billing" and bill_checks > 1
         if "SELECT EXISTS" in sql:
             return False
+        if "FROM system_settings" in sql:
+            return None
         if "INSERT INTO client_drive_subfolders" in sql:
             assert "ON CONFLICT (client_id, subfolder_name)" in sql
             assert "WHERE client_drive_subfolders.subfolder_id = EXCLUDED.subfolder_id" in sql
@@ -440,3 +444,83 @@ async def test_final_write_boundary_catches_late_legacy_reference(foreign_owner,
     assert await revalidate_poll_owner(conn, drive, 11, "root", "profile", "01_Profile") is (
         not foreign_owner
     )
+
+
+def _uri_http_error(status: int, body: bytes) -> HttpError:
+    return HttpError(
+        Response({"status": str(status)}),
+        body,
+        uri="https://www.googleapis.com/drive/v3/files/zz-secret-folder",
+    )
+
+
+@pytest.mark.parametrize(
+    "status,body,expected",
+    [
+        (
+            403,
+            json.dumps(
+                {
+                    "error": {
+                        "errors": [{"reason": "rateLimitExceeded", "domain": "global"}],
+                        "code": 403,
+                        "message": "Rate limit for zz-secret-folder",
+                    }
+                }
+            ).encode(),
+            "Drive error 403 (rateLimitExceeded)",
+        ),
+        (
+            503,
+            json.dumps(
+                {
+                    "error": {
+                        "errors": [
+                            {"reason": "rateLimitExceeded"},
+                            {"reason": "backendError"},
+                            {"reason": "backendError"},
+                        ],
+                        "message": "Backend error for zz-secret-folder",
+                    }
+                }
+            ).encode(),
+            "Drive error 503 (backendError, rateLimitExceeded)",
+        ),
+        (
+            503,
+            b'{"error":{"message":"Backend error for zz-secret-folder"}}',
+            "Drive error 503 (unknown reason)",
+        ),
+        (403, b"not json", "Drive error 403 (unknown reason)"),
+        (403, b"", "Drive error 403 (unknown reason)"),
+        (403, b'{"error":{}}', "Drive error 403 (unknown reason)"),
+        (403, b'{"error":{"errors":[]}}', "Drive error 403 (unknown reason)"),
+        (403, b'{"error":{"errors":[{"reason":null}]}}', "Drive error 403 (unknown reason)"),
+        (403, b'{"error":{"errors":"forbidden"}}', "Drive error 403 (unknown reason)"),
+        (403, b"\xff\xfe\x80", "Drive error 403 (unknown reason)"),
+        (401, b"", "Drive error 401 (unknown reason)"),
+        (
+            429,
+            b'{"error":{"errors":[{"reason":"tooManyRequests"}]}}',
+            "Drive error 429 (tooManyRequests)",
+        ),
+    ],
+)
+def test_drive_error_text_strips_uri_and_message(status, body, expected):
+    error = _uri_http_error(status, body)
+    assert "zz-secret-folder" in str(error)
+    text = drive_error_text(error)
+    assert text == expected
+    assert "zz-secret-folder" not in text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("synthetic runtime failure"),
+        OSError("synthetic io failure"),
+        KeyError("zz-missing-key"),
+    ],
+)
+def test_drive_error_text_keeps_the_text_of_other_errors(error):
+    assert drive_error_text(error) == str(error)
