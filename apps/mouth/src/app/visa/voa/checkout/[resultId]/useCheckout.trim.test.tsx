@@ -69,6 +69,17 @@ describe("useCheckout — the applicant is sent trimmed", () => {
     expect(sent(0).applicant.email).toBe("Person.One@Example.test");
   });
 
+  it("sends just one order for simultaneous taps", async () => {
+    const { result } = renderHook(() => useCheckout("result-1"));
+    await act(async () => {
+      await Promise.all([
+        result.current.submit(CLEAN),
+        result.current.submit(CLEAN),
+      ]);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("two submits that differ only by surrounding spaces reuse the idempotency key", async () => {
     const { result } = renderHook(() => useCheckout("result-1"));
     await act(async () => {

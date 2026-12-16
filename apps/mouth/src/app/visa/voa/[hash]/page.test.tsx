@@ -117,6 +117,27 @@ describe("VoaResultPage — DECLINE (owner decision 5, constraint 5b)", () => {
     expect(screen.getByRole("link", { name: /WhatsApp/i })).toBeInTheDocument();
   });
 
+  it("offers help and a fresh check ahead of deletion on a group decline", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ verdict: "DECLINE", reason_codes: ["GROUP_CASE"] }),
+    });
+    renderWithHash();
+    const assistance = await screen.findByRole("link", { name: /WhatsApp/i });
+    const remove = screen.getByRole("button", { name: /delete this check/i });
+    expect(
+      assistance.compareDocumentPosition(remove) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: /start again/i })).toHaveAttribute(
+      "href",
+      "/visa/voa",
+    );
+    expect(screen.getByTestId("bz-empty-stamp")).not.toHaveAccessibleName(
+      /not approved/i,
+    );
+  });
+
   it("never shows a price or checkout action on DECLINE", async () => {
     fetchMock.mockResolvedValue({
       ok: true,
@@ -200,7 +221,51 @@ describe("VoaResultPage — ACCEPT", () => {
     fetchMock.mockReset();
   });
 
+  it.each(["issuance", null])(
+    "hides the extension countdown for %s, even if another draft is an extension",
+    async (caseType) => {
+      window.localStorage.setItem(
+        "bz.garuda_voa.wizard",
+        JSON.stringify({ values: { case_type: "extension" } }),
+      );
+      if (caseType)
+        window.sessionStorage.setItem(
+          "bz.garuda_voa.check.opaque-test-hash",
+          JSON.stringify({ case_type: caseType }),
+        );
+      fetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          verdict: "ACCEPT",
+          reason_codes: [],
+          price_idr: 750000,
+          published_filing_deadline: "2030-07-06",
+        }),
+      });
+      renderWithHash();
+      await screen.findByTestId("bz-stamp");
+      expect(screen.queryByLabelText("Filing deadline")).toBeNull();
+      expect(document.body.textContent).not.toMatch(
+        /2030|days to file|the date above/i,
+      );
+      expect(
+        screen.queryByRole("checkbox", { name: /Ngurah Rai/i }),
+      ).toBeNull();
+      fireEvent.click(screen.getByText("Documents to prepare"));
+      expect(screen.getByText(/separate colour portrait/i)).toBeVisible();
+      expect(screen.getByText(/return or onward ticket/i)).toBeVisible();
+      expect(Boolean(screen.queryByText(/in-person photo/i))).toBe(
+        caseType === null,
+      );
+      window.localStorage.clear();
+    },
+  );
+
   it("shows the ink stamp with the all-inclusive price, never the empty stamp", async () => {
+    window.sessionStorage.setItem(
+      "bz.garuda_voa.check.opaque-test-hash",
+      JSON.stringify({ case_type: "extension" }),
+    );
     fetchMock.mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -217,10 +282,30 @@ describe("VoaResultPage — ACCEPT", () => {
     );
     expect(screen.queryByTestId("bz-empty-stamp")).not.toBeInTheDocument();
     expect(screen.getByTestId("bz-stamp")).toHaveTextContent(/790/);
-    expect(screen.getByText(/Ngurah Rai/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Filing deadline")).toBeNull();
+    expect(screen.getByText(/in-person photo and interview/i)).toBeVisible();
+    fireEvent.click(screen.getByText("Documents to prepare"));
+    expect(screen.getByText(/current stay permit/i)).toBeVisible();
+    expect(screen.queryByText(/separate colour portrait/i)).toBeNull();
+    const office = screen.getByRole("checkbox", { name: /Ngurah Rai/i });
+    fireEvent.click(office);
+    expect(screen.getByLabelText("Filing deadline")).toBeVisible();
+    fireEvent.click(office);
+    expect(screen.queryByLabelText("Filing deadline")).toBeNull();
     // Magic-link email capture is present on the accepted path.
     expect(screen.getByLabelText(/your email/i)).toBeInTheDocument();
     expect(trackerMocks.resultViewed).toHaveBeenCalledWith("opaque-test-hash");
+  });
+
+  it("does not open checkout for a malformed positive verdict", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ verdict: "ACCEPT", reason_codes: [], price_idr: 0 }),
+    });
+    renderWithHash();
+    await screen.findByRole("link", { name: /start again/i });
+    expect(screen.queryByTestId("bz-stamp")).toBeNull();
+    expect(screen.queryByLabelText(/your email/i)).toBeNull();
   });
 
   it("copying the share link fires shareClicked('copy'), never the applicant's data", async () => {
@@ -281,6 +366,39 @@ describe("VoaResultPage — ACCEPT", () => {
     expect(sent.textContent).not.toMatch(
       /straight to|directly to|immediately opens/i,
     );
+  });
+
+  it("lets the traveller fix their email without automatically sending another link", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        verdict: "ACCEPT",
+        reason_codes: [],
+        price_idr: 750000,
+      }),
+    });
+    fetchMock.mockResolvedValueOnce({ status: 202 });
+    renderWithHash();
+    const user = userEvent.setup();
+    await user.type(
+      await screen.findByLabelText(/your email/i),
+      "visitor@example.invalid",
+    );
+    await user.click(
+      screen.getByRole("button", { name: /email me the link/i }),
+    );
+    const confirmation = await screen.findByRole("status");
+    expect(confirmation).toHaveTextContent(/15 minutes/);
+    expect(confirmation).not.toHaveTextContent("visitor@example.invalid");
+    await user.click(
+      screen.getByRole("button", { name: /check or change email/i }),
+    );
+    expect(screen.getByLabelText(/your email/i)).toHaveFocus();
+    expect(
+      fetchMock.mock.calls.filter(([path]) =>
+        String(path).includes("magic-links"),
+      ),
+    ).toHaveLength(1);
   });
 
   it("magic-link request fires emailSubscribed on 202, never the email address", async () => {

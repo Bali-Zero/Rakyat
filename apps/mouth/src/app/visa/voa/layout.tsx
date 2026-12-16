@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { isGarudaVoaPublicEnabled } from "./flag";
+import { isGarudaVoaPublicEnabled, isGarudaPaymentsLive } from "./flag";
+import { PaymentAvailability } from "./PaymentAvailability";
 import "../../portal/r19-fonts.css";
 import "./voa-r19.css";
+import "./journey.css";
 
 /**
  * Ship-dark per docs/factory/ASSEMBLY-LINE.md stage 6: the funnel is real
@@ -96,7 +98,9 @@ export default function GarudaVoaLayout({
   }
   return (
     <div data-theme="operative-light" data-product="my" data-garuda-voa="r19">
-      {children}
+      <PaymentAvailability value={isGarudaPaymentsLive()}>
+        {children}
+      </PaymentAvailability>
     </div>
   );
 }

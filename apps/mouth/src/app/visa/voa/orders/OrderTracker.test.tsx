@@ -73,14 +73,37 @@ describe("OrderTracker", () => {
     },
   );
 
+  it.each(["created", "awaiting_payment", "expired", "failed"] as const)(
+    "offers assisted payment only for %s when checkout is off",
+    async (state) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(200, order({ order_state: state })),
+      );
+      render(<OrderTracker orderId="order-1" paymentsLive={false} />);
+      expect(
+        await screen.findByText(/online payment is currently unavailable/i),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(
+          /complete your payment|start a new checkout|setting up your payment/i,
+        ),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: /pay now/i })).toBeNull();
+      expect(screen.queryByRole("link", { name: /pay again/i })).toBeNull();
+      expect(
+        screen.getByRole("link", { name: /consultant|whatsapp/i }),
+      ).toBeVisible();
+    },
+  );
+
   it("renders a current marker, a subtitle and a focusable control for the created state", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, order({ order_state: "created" })),
     );
-    render(<OrderTracker orderId="order-1" />);
+    render(<OrderTracker paymentsLive orderId="order-1" />);
 
     await screen.findByText(
-      "Setting up your payment — this takes a few seconds.",
+      "Setting up your payment. Your status will update here.",
     );
 
     const steps = screen.getByLabelText("Application progress");
@@ -98,6 +121,95 @@ describe("OrderTracker", () => {
       }),
     ).toBeInTheDocument();
   });
+
+  it("does not present approval as a guaranteed milestone and rechecks on request", async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        200,
+        order({
+          order_state: "paid",
+          practice: {
+            state: "Submitted",
+            practice_id: "p",
+            artifact_available: false,
+          },
+        }),
+      ),
+    );
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        200,
+        order({
+          order_state: "paid",
+          practice: {
+            state: "Approved",
+            practice_id: "p",
+            artifact_available: true,
+          },
+        }),
+      ),
+    );
+    render(<OrderTracker orderId="order-1" />);
+    const rail = await screen.findByLabelText("Application progress");
+    expect(rail).toHaveTextContent("Immigration decision");
+    expect(rail).not.toHaveTextContent("Approved");
+    await act(async () => {
+      screen.getByRole("button", { name: "Refresh status" }).click();
+    });
+    expect(rail.querySelector('[aria-current="step"]')).toHaveTextContent(
+      "Approved",
+    );
+    expect(screen.getByText("Status checked")).toBeVisible();
+  });
+
+  it("shows the pending status instead of marking payment confirmed as the current step", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, order({ order_state: "awaiting_payment" })),
+    );
+    render(<OrderTracker orderId="order-1" paymentsLive={false} />);
+    const rail = await screen.findByLabelText("Application progress");
+    expect(rail.querySelector('[aria-current="step"]')).toHaveTextContent(
+      /awaiting payment/i,
+    );
+    expect(screen.queryByRole("button", { name: /pay now/i })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /refresh status/i }),
+    ).toBeVisible();
+  });
+
+  it("keeps the payment button out of the return-observed state and announces the next action", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        200,
+        order({
+          order_state: "awaiting_payment",
+          browser_observation: "browser_return_observed",
+        }),
+      ),
+    );
+    render(<OrderTracker orderId="order-1" paymentsLive />);
+    expect(await screen.findByText(/do not pay again/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /pay now/i })).toBeNull();
+  });
+
+  it.each(["Blocked", "Rejected"] as const)(
+    "stops the timeline at %s instead of suggesting approval",
+    async (state) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse(
+          200,
+          order({
+            order_state: "paid",
+            practice: { state, practice_id: "p", artifact_available: false },
+          }),
+        ),
+      );
+      render(<OrderTracker orderId="order-1" />);
+      const rail = await screen.findByLabelText("Application progress");
+      expect(rail.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+      expect(rail).not.toHaveTextContent(/Approved|Delivered/);
+    },
+  );
 
   it("never claims paid/success from a browser-return observation alone", async () => {
     fetchMock.mockResolvedValue(
@@ -214,7 +326,7 @@ describe("OrderTracker", () => {
     render(<OrderTracker orderId="order-1" />);
 
     await screen.findByText(/Rp/);
-    expect(screen.getAllByText("This order was refunded.")).toHaveLength(2);
+    expect(screen.getByText("This order was refunded.")).toBeVisible();
     expect(document.body.textContent).not.toMatch(/in full|full refund/i);
     expect(screen.getByText("Order total")).toBeInTheDocument();
     expect(screen.queryByText("Total paid")).not.toBeInTheDocument();
@@ -226,7 +338,7 @@ describe("OrderTracker", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows a WhatsApp route when the practice is Blocked", async () => {
+  it("offers My document requests before WhatsApp for a blocked practice", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(
         200,
@@ -245,6 +357,15 @@ describe("OrderTracker", () => {
 
     await screen.findByText(/we need something from you/i);
     expect(screen.getByText(/resubmit passport photo/i)).toBeInTheDocument();
+    const portal = screen.getByRole("link", {
+      name: /check requests in my bali zero/i,
+    });
+    expect(portal).toHaveAttribute(
+      "href",
+      "https://my.balizero.com/portal/process",
+    );
+    expect(portal).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(screen.getByText(/matching request/i)).toBeVisible();
     expect(
       screen.getByRole("link", { name: /continue on whatsapp/i }),
     ).toBeInTheDocument();

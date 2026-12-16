@@ -94,12 +94,12 @@ describe("UploadFlow error step", () => {
     expect(screen.queryByRole("link", { name: /Start again/ })).toBeNull();
   });
 
-  it("keeps the store-down error exactly as it was", async () => {
+  it("offers one recovery action when the store is down", async () => {
     await reachError(503, "PERSISTENCE_POLICY_UNAVAILABLE", false);
 
     expect(
       screen.getAllByRole("link", { name: /type your passport details/i }),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     expect(
       screen.queryByRole("button", { name: "Choose another photo" }),
     ).toBeNull();

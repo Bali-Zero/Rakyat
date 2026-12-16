@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { AppFrame } from "@balizero/core";
+import Link from "next/link";
+import { RefreshCw } from "lucide-react";
 import {
   GarudaOrderError,
   GarudaOrderUnexpectedError,
@@ -11,7 +12,7 @@ import {
 
 /**
  * `/visa/voa/orders/{orderId}/return` — where the payment provider redirects the
- * browser back to us (owner decision 1: Xendit). This route's ONLY job is OP-07: record
+ * browser back to us. This route's ONLY job is OP-07: record
  * the untrusted `return_nonce` as a non-authoritative observation, then hand off to the
  * tracker (`/visa/voa/orders/{orderId}`), which is the sole place order state is read
  * from the server and rendered.
@@ -76,14 +77,25 @@ export default function OrderReturnPage() {
   }, [orderId, returnNonce, router]);
 
   return (
-    <AppFrame
-      funnel="visa"
-      title="Your Visa on Arrival"
-      subtitle={error ?? "Confirming your payment…"}
-    >
-      <p aria-live="polite" style={{ color: "var(--color-text-muted)" }}>
-        One moment while we check your order status.
-      </p>
-    </AppFrame>
+    <main className="voa-access" data-funnel="visa">
+      <section className="voa-letter">
+        <RefreshCw
+          className="voa-insignia voa-rotate"
+          size={30}
+          aria-hidden="true"
+        />
+        <h1>{error ?? "Confirming your payment…"}</h1>
+        <p role="status">One moment while we check your order status.</p>
+        <p>Please do not make another payment while we check.</p>
+        {orderId && (
+          <Link
+            className="voa-forward"
+            href={"/visa/voa/orders/" + encodeURIComponent(orderId)}
+          >
+            Open my order
+          </Link>
+        )}
+      </section>
+    </main>
   );
 }

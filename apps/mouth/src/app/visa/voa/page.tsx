@@ -1,14 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import {
-  AppFrame,
-  AppTrustStrip,
-  AppWizard,
-  useFunnelApp,
-  type WizardStep,
-} from "@balizero/core";
+import { useContext, useRef, useState } from "react";
+import { CalendarPlus, Check, MessageCircle, PlaneLanding } from "lucide-react";
+import { PaymentAvailability } from "./PaymentAvailability";
+import { AppWizard, useFunnelApp, type WizardStep } from "@balizero/core";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import type { CaseType, Purpose } from "@/components/garuda/declineEducation";
@@ -101,36 +97,9 @@ const fieldStyle: React.CSSProperties = {
   minHeight: 44,
 };
 
-const cardButtonStyle = (selected: boolean): React.CSSProperties => ({
-  padding: "var(--space-3, 0.85rem)",
-  borderRadius: 4,
-  border: selected
-    ? "2px solid var(--accent-funnel)"
-    : "1px solid var(--color-border-subtle)",
-  background: selected ? "var(--surface-raised)" : "transparent",
-  textAlign: "left",
-  cursor: "pointer",
-  color: "var(--text-primary)",
-  minHeight: 44,
-  fontSize: "1rem",
-  fontFamily: "inherit",
-});
-
-interface WizardAnswers {
-  case_type?: CaseType;
-  purpose?: Purpose;
-  nationality?: string;
-  travellers?: number;
-  self_pay?: boolean;
-  entry_date?: string;
-  passport_expiry_date?: string;
-  voa_expiry_date?: string;
-  extension_already_used?: boolean;
-  retention_notice_acknowledged?: boolean;
-}
-
 export default function VoaEligibilityPage() {
   const router = useRouter();
+  const paymentsLive = useContext(PaymentAvailability);
   const locale = useVoaLocale();
   const t = voaCopy(locale);
   const tracker = useFunnelApp("visa_voa");
@@ -140,11 +109,6 @@ export default function VoaEligibilityPage() {
   // re-rendered the disabled button, and every attempt mints its own
   // Idempotency-Key, so a duplicate POST would create a second result row.
   const inFlight = useRef(false);
-  // AppWizard's per-step render only sees that step's own value, never the
-  // whole answer set — but the "dates" step needs to know case_type (extension
-  // asks two extra contract-required fields the issuance case must NOT send).
-  // Mirrored here as the wizard's own step 1 answer is set.
-  const [caseType, setCaseType] = useState<CaseType | undefined>();
   const pinnedNationalityLabels = Object.fromEntries(
     Object.entries(PINNED_NATIONALITY_LABEL_KEYS).map(([iso, key]) => [
       iso,
@@ -156,6 +120,24 @@ export default function VoaEligibilityPage() {
     pinnedNationalityLabels,
   );
 
+  // A civil date has no offset. Spell out the month so travellers can
+  // double-check the browser's local numeric date convention.
+  const dateHint = (day?: string) => {
+    if (!day) return null;
+    const date = new Date(day + "T00:00:00Z");
+    if (Number.isNaN(date.getTime())) return null;
+    return (
+      <time dateTime={day}>
+        {date.toLocaleDateString(locale === "en" ? "en-GB" : "id-ID", {
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+          timeZone: "UTC",
+        })}
+      </time>
+    );
+  };
+
   const steps: WizardStep[] = [
     {
       id: "case_type",
@@ -166,35 +148,29 @@ export default function VoaEligibilityPage() {
       },
       render: ({ value, setValue }) => (
         <div>
-          <p style={labelStyle}>{t("step.case.question")}</p>
-          <div
-            style={{
-              display: "grid",
-              gap: "var(--space-2, 0.5rem)",
-              marginTop: "var(--space-3, 1rem)",
-            }}
-          >
-            {CASE_TYPES.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => {
-                  setValue(c.id);
-                  setCaseType(c.id);
-                }}
-                style={cardButtonStyle(value === c.id)}
-              >
-                <div>{t(c.labelKey)}</div>
-                <div
-                  style={{
-                    fontSize: "var(--text-sm, 0.85rem)",
-                    color: "var(--color-text-muted)",
-                  }}
+          <h2>{t("step.case.question")}</h2>
+          <div className="voa-options">
+            {CASE_TYPES.map((c) => {
+              const Icon = c.id === "issuance" ? PlaneLanding : CalendarPlus;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="voa-choice"
+                  aria-pressed={value === c.id}
+                  onClick={() => setValue(c.id)}
                 >
-                  {t(c.hintKey)}
-                </div>
-              </button>
-            ))}
+                  <Icon aria-hidden="true" size={26} strokeWidth={1.6} />
+                  <span>
+                    <strong>{t(c.labelKey)}</strong>
+                    <small>{t(c.hintKey)}</small>
+                  </span>
+                  <span className="voa-choice-mark" aria-hidden="true">
+                    {value === c.id && <Check size={15} strokeWidth={3} />}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       ),
@@ -209,22 +185,20 @@ export default function VoaEligibilityPage() {
       },
       render: ({ value, setValue }) => (
         <div>
-          <p style={labelStyle}>{t("step.purpose.question")}</p>
-          <div
-            style={{
-              display: "grid",
-              gap: "var(--space-2, 0.5rem)",
-              marginTop: "var(--space-3, 1rem)",
-            }}
-          >
+          <h2>{t("step.purpose.question")}</h2>
+          <div className="voa-options">
             {PURPOSES.map((p) => (
               <button
                 key={p.id}
                 type="button"
                 onClick={() => setValue(p.id)}
-                style={cardButtonStyle(value === p.id)}
+                aria-pressed={value === p.id}
+                className="voa-choice voa-purpose"
               >
                 {t(p.labelKey)}
+                <span className="voa-choice-mark" aria-hidden="true">
+                  {value === p.id && <Check size={15} strokeWidth={3} />}
+                </span>
               </button>
             ))}
           </div>
@@ -237,10 +211,9 @@ export default function VoaEligibilityPage() {
       title: t("step.trip.title"),
       summary: (v) => {
         const trip = v as
-          | { nationality?: string; travellers?: number }
-          | undefined;
+          { nationality?: string; travellers?: number } | undefined;
         return trip?.nationality
-          ? t("trip.summary", {
+          ? t((trip.travellers ?? 1) === 1 ? "trip.single" : "trip.summary", {
               nationality: formatVoaNationality(
                 trip.nationality,
                 locale,
@@ -292,7 +265,8 @@ export default function VoaEligibilityPage() {
                 onChange={(e) =>
                   setValue({
                     ...v,
-                    travellers: Math.max(1, Number(e.target.value) || 1),
+                    travellers:
+                      e.target.value === "" ? "" : Number(e.target.value),
                   })
                 }
                 style={{
@@ -322,8 +296,13 @@ export default function VoaEligibilityPage() {
         );
       },
       validate: (v) => {
-        const trip = v as { nationality?: string } | undefined;
-        return trip?.nationality ? null : t("validate.pickNationality");
+        const trip = v as
+          { nationality?: string; travellers?: number } | undefined;
+        if (!trip?.nationality) return t("validate.pickNationality");
+        const count = trip.travellers ?? 1;
+        return Number.isSafeInteger(count) && count >= 1
+          ? null
+          : t("validate.travellers");
       },
     },
     {
@@ -331,8 +310,7 @@ export default function VoaEligibilityPage() {
       title: t("step.dates.title"),
       summary: () => t("step.dates.summary"),
       render: ({ value, values: allValues, setValue }) => {
-        const activeCaseType =
-          (allValues.case_type as CaseType | undefined) ?? caseType;
+        const activeCaseType = allValues.case_type as CaseType | undefined;
         const v =
           (value as {
             entry_date?: string;
@@ -344,7 +322,11 @@ export default function VoaEligibilityPage() {
         return (
           <div style={{ display: "grid", gap: "var(--space-4, 1.2rem)" }}>
             <div>
-              <p style={labelStyle}>{t("dates.entry.question")}</p>
+              <p style={labelStyle}>
+                {activeCaseType === "extension"
+                  ? t("dates.entryPast")
+                  : t("dates.entry.question")}
+              </p>
               <input
                 type="date"
                 value={v.entry_date ?? ""}
@@ -352,6 +334,7 @@ export default function VoaEligibilityPage() {
                 style={{ ...fieldStyle, marginTop: "var(--space-2, 0.5rem)" }}
                 aria-label={t("dates.entry.aria")}
               />
+              {dateHint(v.entry_date)}
             </div>
             <div>
               <p style={labelStyle}>{t("dates.passport.question")}</p>
@@ -364,6 +347,7 @@ export default function VoaEligibilityPage() {
                 style={{ ...fieldStyle, marginTop: "var(--space-2, 0.5rem)" }}
                 aria-label={t("dates.passport.aria")}
               />
+              {dateHint(v.passport_expiry_date)}
             </div>
             {activeCaseType === "extension" ? (
               <>
@@ -381,6 +365,7 @@ export default function VoaEligibilityPage() {
                     }}
                     aria-label={t("dates.voaExpiry.aria")}
                   />
+                  {dateHint(v.voa_expiry_date)}
                 </div>
                 <label
                   style={{
@@ -430,8 +415,7 @@ export default function VoaEligibilityPage() {
         );
       },
       validate: (v, allValues) => {
-        const activeCaseType =
-          (allValues.case_type as CaseType | undefined) ?? caseType;
+        const activeCaseType = allValues.case_type as CaseType | undefined;
         const answered = v as
           | {
               entry_date?: string;
@@ -577,79 +561,74 @@ export default function VoaEligibilityPage() {
        * and under the ruling in force this simply re-states `en`.
        */}
       <ContentLangSync locale={locale} />
-      <AppFrame
-        funnel="visa"
-        title={t("frame.title")}
-        subtitle={t("frame.subtitle")}
-        trustStrip={
-          <AppTrustStrip
-            items={[
-              { value: "4", label: t("trust.questions.label") },
-              { value: "1", label: t("trust.price.label") },
-              { value: "0", label: t("trust.government.label") },
-            ]}
-          />
-        }
-      >
-        {/*
-         * Measured on production 2026-09-16 at 390px: the only WhatsApp
-         * controls on this page were the nav link (height 0 — it lives inside
-         * the collapsed hamburger) and a footer "Get Started". A visitor who
-         * wants a human had nothing to tap in the first screen. This is that
-         * control, and it is a WhatsAppLeadButton rather than a bare wa.me
-         * anchor so the tap writes a lead_intents row first: a tourist who
-         * leaves the funnel for a human is a lead saved, not a lead lost.
-         */}
-        <div className="voa-hero-wa">
-          <p className="voa-hero-wa__line">{t("hero.wa.line")}</p>
-          <WhatsAppLeadButton
-            source="garuda_voa"
-            className="voa-hero-wa__cta"
-            fallbackHref={buildWhatsAppLink("visa", t("hero.wa.message"))}
-            whatsappContext={[
-              {
-                label: t("lead.context.pageLabel"),
-                value: t("lead.context.pageValue"),
-              },
-            ]}
-            context={{ surface: "voa_hero" }}
-          >
-            {t("hero.wa.cta")}
-          </WhatsAppLeadButton>
+      <main className="voa-journey" data-funnel="visa">
+        <header className="voa-arrival">
+          <div className="voa-intro">
+            <h1>{t("frame.title")}</h1>
+            <p>{t("frame.subtitle")}</p>
+          </div>
+        </header>
+        <div className="voa-desk">
+          <div className="voa-hero-wa">
+            <p className="voa-hero-wa__line">{t("hero.wa.line")}</p>
+            <WhatsAppLeadButton
+              source="garuda_voa"
+              className="voa-hero-wa__cta"
+              fallbackHref={buildWhatsAppLink("visa", t("hero.wa.message"))}
+              whatsappContext={[
+                {
+                  label: t("lead.context.pageLabel"),
+                  value: t("lead.context.pageValue"),
+                },
+              ]}
+              context={{ surface: "voa_hero" }}
+            >
+              <MessageCircle size={17} aria-hidden="true" />
+              {t("hero.wa.cta")}
+            </WhatsAppLeadButton>
+          </div>
+          <div className="voa-questions">
+            <AppWizard
+              steps={steps}
+              labels={{
+                stepOf: (current, total) =>
+                  t("wizard.stepOf", { current, total }),
+                back: t("wizard.back"),
+                next: t("wizard.next"),
+                finish: t("wizard.finish"),
+              }}
+              persistKey="bz.garuda_voa.wizard"
+              onStepChange={(step, total) =>
+                tracker.wizardStep(step + 1, total)
+              }
+              onAbandon={(step) => tracker.wizardAbandoned(step)}
+              onComplete={onComplete}
+              pending={submitting}
+            />
+            {submitting ? (
+              <p style={{ color: "var(--color-text-muted)" }} role="status">
+                {t("status.checking")}
+              </p>
+            ) : null}
+            {submitError ? (
+              <p
+                role="alert"
+                style={{
+                  color: "var(--tx-pure)",
+                  margin: 0,
+                  borderLeft: "3px solid var(--bz-border)",
+                  paddingLeft: "0.75rem",
+                }}
+              >
+                {submitError}
+              </p>
+            ) : null}
+          </div>
+          <p className="voa-payment-note">
+            {paymentsLive ? t("payment.online") : t("payment.assisted")}
+          </p>
         </div>
-        <AppWizard
-          steps={steps}
-          labels={{
-            stepOf: (current, total) => t("wizard.stepOf", { current, total }),
-            back: t("wizard.back"),
-            next: t("wizard.next"),
-            finish: t("wizard.finish"),
-          }}
-          persistKey="bz.garuda_voa.wizard"
-          onStepChange={(step, total) => tracker.wizardStep(step + 1, total)}
-          onAbandon={(step) => tracker.wizardAbandoned(step)}
-          onComplete={onComplete}
-          pending={submitting}
-        />
-        {submitting ? (
-          <p style={{ color: "var(--color-text-muted)" }} role="status">
-            {t("status.checking")}
-          </p>
-        ) : null}
-        {submitError ? (
-          <p
-            role="alert"
-            style={{
-              color: "var(--tx-pure)",
-              margin: 0,
-              borderLeft: "3px solid var(--bz-border)",
-              paddingLeft: "0.75rem",
-            }}
-          >
-            {submitError}
-          </p>
-        ) : null}
-      </AppFrame>
+      </main>
     </>
   );
 }

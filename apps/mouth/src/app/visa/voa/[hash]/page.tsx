@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   AppFrame,
   AppShareBar,
@@ -8,6 +10,7 @@ import {
   AppWhatsAppCTA,
   useFunnelApp,
 } from "@balizero/core";
+import { MailCheck } from "lucide-react";
 import { formatIDR } from "@balizero/core/utils";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 import { ContentLangSync } from "@/i18n/ContentLangSync";
@@ -22,6 +25,7 @@ import { VOA_PRIMARY_ACTION_STYLE } from "../voa-action-style";
 import { NextSteps } from "../NextSteps";
 import { SafeClockHero } from "../SafeClock";
 import { clearCheckoutHandoff } from "../checkoutHandoff";
+import { PaymentAvailability } from "../PaymentAvailability";
 import { useVoaLocale } from "../useVoaLocale";
 import {
   SUBMITTED_CHECK_PREFIX,
@@ -65,6 +69,19 @@ const PINNED_NATIONALITY_LABEL_KEYS: Partial<Record<string, VoaCopyKey>> = {
   NLD: "nationality.NLD",
   SGP: "nationality.SGP",
 };
+
+// The API also returns an extension date for new arrivals. An unrelated
+// draft or a different tab cannot establish that this check is an extension.
+function submittedCase(hash: string | null) {
+  if (!hash) return null;
+  try {
+    const raw = window.sessionStorage.getItem(SUBMITTED_CHECK_PREFIX + hash);
+    const kind: unknown = raw ? JSON.parse(raw)?.case_type : null;
+    return kind === "extension" || kind === "issuance" ? kind : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Answers the wizard persisted client-side before submitting (per-hash sessionStorage, with localStorage fallback). */
 function readSubmittedAnswers(hash: string | null): EligibilitySubmission {
@@ -135,12 +152,16 @@ export default function VoaResultPage({
 }) {
   const tracker = useFunnelApp("visa_voa", { trackView: false });
   const locale = useVoaLocale();
+  const paymentsLive = useContext(PaymentAvailability);
   const t = voaCopy(locale);
   const stampRef = useRef<HTMLDivElement | null>(null);
   const [hash, setHash] = useState<string | null>(null);
   const [data, setData] = useState<VoaResult | null>(null);
   const [err, setErr] = useState<VoaCopyKey | null>(null);
   const [deleted, setDeleted] = useState(false);
+  const [confirmedOfficeFor, setConfirmedOfficeFor] = useState<string | null>(
+    null,
+  );
 
   useEffect(() => {
     void params.then((p) => setHash(p.hash));
@@ -158,6 +179,14 @@ export default function VoaResultPage({
           return;
         }
         const result = (await res.json()) as VoaResult;
+        if (
+          (result.verdict !== "DECLINE" && result.verdict !== "ACCEPT") ||
+          (result.verdict === "ACCEPT" &&
+            (!Number.isSafeInteger(result.price_idr) || result.price_idr <= 0))
+        ) {
+          setErr("quote.missing");
+          return;
+        }
         setData(result);
         // Verdict + price shown together (they render on the same screen) —
         // one event covers both funnel steps the mandate names.
@@ -178,7 +207,7 @@ export default function VoaResultPage({
       >
         <ContentLangSync locale={locale} />
         <p>
-          <a href="/visa/voa">{t("verdict.startAgain")}</a>
+          <Link href="/visa/voa">{t("verdict.startAgain")}</Link>
         </p>
       </AppFrame>
     );
@@ -189,7 +218,8 @@ export default function VoaResultPage({
       <AppFrame funnel="visa" title={t("verdict.title")} subtitle={t(err)}>
         <ContentLangSync locale={locale} />
         <p>
-          <a href="/visa/voa">{t("verdict.startAgain")}</a> {t("verdict.or")}{" "}
+          <Link href="/visa/voa">{t("verdict.startAgain")}</Link>{" "}
+          {t("verdict.or")}{" "}
           <a
             href={buildWhatsAppLink("visa", t("hero.wa.message"))}
             target="_blank"
@@ -256,12 +286,8 @@ export default function VoaResultPage({
             paddingTop: "var(--space-4, 1.5rem)",
           }}
         >
-          <EmptyStampReveal />
+          <EmptyStampReveal ariaLabel={t("verdict.decline.stamp")} />
         </div>
-        <DeleteCheckControl
-          resultId={hash ?? ""}
-          onDeleted={() => setDeleted(true)}
-        />
         {edu ? (
           <section
             style={{
@@ -283,7 +309,7 @@ export default function VoaResultPage({
               }}
             >
               {edu.routeKind === "oracle" ? (
-                <a
+                <Link
                   href="/visa/match"
                   onClick={() =>
                     tracker.ctaClicked("try_visa_match", "/visa/match")
@@ -299,7 +325,7 @@ export default function VoaResultPage({
                   }}
                 >
                   {t("verdict.decline.oracle")}
-                </a>
+                </Link>
               ) : null}
               <a
                 href={buildWhatsAppLink(
@@ -316,8 +342,7 @@ export default function VoaResultPage({
                   textAlign: "center",
                   padding: "0.9rem 1.4rem",
                   borderRadius: 8,
-                  background: "#25D366",
-                  color: "#0a0a0a",
+                  ...VOA_PRIMARY_ACTION_STYLE,
                   textDecoration: "none",
                   fontWeight: 600,
                 }}
@@ -327,6 +352,13 @@ export default function VoaResultPage({
             </div>
           </section>
         ) : null}
+        <Link className="voa-restart" href="/visa/voa">
+          {t("verdict.startAgain")}
+        </Link>
+        <DeleteCheckControl
+          resultId={hash ?? ""}
+          onDeleted={() => setDeleted(true)}
+        />
         <AppShareBar
           url={publicUrl}
           title={t("verdict.decline.share.title")}
@@ -336,75 +368,108 @@ export default function VoaResultPage({
     );
   }
 
-  // ACCEPT
+  // ACCEPT. This civil date applies only to extensions at this office.
+  const kind = submittedCase(hash);
+  const extension = kind === "extension";
+  const date =
+    extension && confirmedOfficeFor === hash
+      ? data.published_filing_deadline
+      : undefined;
+  const deadlineHelp = buildWhatsAppLink("visa", t("verdict.wa.deadlineMsg"));
   return (
     <AppFrame
       funnel="visa"
       title={t("verdict.accept.title")}
       subtitle={
-        data.published_filing_deadline
-          ? // Deliberately NOT "your filing window": the clock below has a
-            // `passed` branch, reachable because this result page is a
-            // shareable URL over a stored check, and a header promising a live
-            // window above a hero saying the day is gone is a page arguing
-            // with itself. This sentence is true in every branch.
-            t("verdict.accept.subtitle")
-          : t("verdict.accept.subtitleNoDeadline")
+        extension && !date
+          ? t("verdict.accept.subtitleNoDeadline")
+          : t("verdict.accept.subtitle")
       }
       footer={t("verdict.accept.priceFooter")}
     >
       <ContentLangSync locale={locale} />
-      {data.published_filing_deadline ? (
-        <SafeClockHero
-          deadline={data.published_filing_deadline}
-          handoffHref={buildWhatsAppLink("visa", t("verdict.wa.deadlineMsg"))}
-        />
-      ) : null}
-      <div
-        ref={stampRef}
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: "var(--space-2, 0.5rem)",
-          paddingTop: "var(--space-4, 1.5rem)",
-        }}
-      >
-        <AppStampReveal
-          code={formatIDR(data.price_idr)}
-          ariaLabel={t("verdict.stamp.aria", {
-            price: formatIDR(data.price_idr),
-          })}
-        />
+      <div className="voa-offer">
+        <section className="voa-fare" ref={stampRef}>
+          <h2>{t("quote.total")}</h2>
+          <AppStampReveal
+            code={formatIDR(data.price_idr)}
+            ariaLabel={t("verdict.stamp.aria", {
+              price: formatIDR(data.price_idr),
+            })}
+          />
+          <p>{t("quote.about")}</p>
+          <div className="voa-prep">
+            {kind !== "issuance" && (
+              <p className="voa-visit">{t("prep.visit")}</p>
+            )}
+            <details>
+              <summary>{t("prep.title")}</summary>
+              <ul>
+                {kind !== "extension" && <li>{t("prep.passport")}</li>}
+                {kind !== "extension" && <li>{t("prep.portrait")}</li>}
+                {kind !== "issuance" && <li>{t("prep.stay")}</li>}
+                <li>{t("prep.ticket")}</li>
+              </ul>
+              <p>{t("prep.upload")}</p>
+            </details>
+          </div>
+          {extension && data.published_filing_deadline && (
+            <label className="voa-office">
+              <input
+                type="checkbox"
+                checked={confirmedOfficeFor === hash}
+                onChange={(event) =>
+                  setConfirmedOfficeFor(event.target.checked ? hash : null)
+                }
+              />
+              {t("verdict.office.confirm")}
+            </label>
+          )}
+          {date ? (
+            <SafeClockHero deadline={date} handoffHref={deadlineHelp} />
+          ) : extension ? (
+            <a href={deadlineHelp} target="_blank" rel="noopener noreferrer">
+              {t("verdict.office.help")}
+            </a>
+          ) : null}
+        </section>
+        <div className="voa-options">
+          {paymentsLive && <MagicLinkRequestForm resultId={hash ?? ""} />}
+          <div className="voa-concierge">
+            <AppWhatsAppCTA
+              source="garuda_voa"
+              headline={
+                paymentsLive ? t("verdict.human.headline") : t("quote.assist")
+              }
+              description={
+                paymentsLive
+                  ? t("verdict.human.description")
+                  : t("payment.assisted")
+              }
+              whatsappContext={[
+                {
+                  label: t("verdict.wa.priceLabel"),
+                  value: formatIDR(data.price_idr),
+                },
+              ]}
+              defaultLabel={t("verdict.human.cta")}
+              onCaptured={({ leadIntentId }) =>
+                tracker.whatsappHandoff(leadIntentId)
+              }
+            />
+          </div>
+          {!paymentsLive && <MagicLinkRequestForm resultId={hash ?? ""} />}
+        </div>
       </div>
-      {/* ORDER IS THE POINT, and it was backwards. The step that OPENS the
-          application used to render BELOW "delete this check" — a destructive
-          control ahead of the only forward path on the screen. Reachable only
-          once `data` is set, which itself requires `hash` (see the two effects
-          above), so this is never actually empty at render time. */}
-      <MagicLinkRequestForm resultId={hash ?? ""} />
+      <NextSteps
+        handoffHref={buildWhatsAppLink("visa", t("verdict.wa.beforePayMsg"))}
+        hasDeadline={Boolean(date)}
+        application={!extension}
+        paymentsLive={paymentsLive}
+      />
       <DeleteCheckControl
         resultId={hash ?? ""}
         onDeleted={() => setDeleted(true)}
-      />
-      <AppWhatsAppCTA
-        source="garuda_voa"
-        headline={t("verdict.human.headline")}
-        description={t("verdict.human.description")}
-        whatsappContext={[
-          {
-            label: t("verdict.wa.priceLabel"),
-            value: formatIDR(data.price_idr),
-          },
-        ]}
-        defaultLabel={t("verdict.human.cta")}
-        postScrollLabel={t("verdict.human.cta")}
-        stampRef={stampRef}
-        onCaptured={({ leadIntentId }) => tracker.whatsappHandoff(leadIntentId)}
-      />
-      <NextSteps
-        handoffHref={buildWhatsAppLink("visa", t("verdict.wa.beforePayMsg"))}
-        hasDeadline={Boolean(data.published_filing_deadline)}
       />
       <AppShareBar
         url={publicUrl}
@@ -451,8 +516,20 @@ function MagicLinkRequestForm({ resultId }: { resultId: string }) {
     "idle",
   );
 
+  const inputRef = useRef<HTMLInputElement>(null);
+  const editing = useRef(false);
+  const sending = useRef(false);
+  useEffect(() => {
+    if (status === "idle" && editing.current) {
+      editing.current = false;
+      inputRef.current?.focus();
+    }
+  }, [status]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sending.current) return;
+    sending.current = true;
     setStatus("sending");
     let httpStatus: number | null = null;
     try {
@@ -480,18 +557,34 @@ function MagicLinkRequestForm({ resultId }: { resultId: string }) {
     } catch {
       setStatus("error");
       tracker.formSubmitFailed("/api/visa/voa/auth/magic-links", httpStatus);
+    } finally {
+      sending.current = false;
     }
   };
 
   if (status === "sent") {
     return (
-      <section aria-labelledby="voa-entry-heading" className="voa-entry">
-        <h2 className="voa-entry__heading" id="voa-entry-heading">
-          {t("entry.heading")}
+      <section
+        aria-labelledby="voa-entry-heading"
+        className="voa-entry voa-inbox"
+      >
+        <h2 id="voa-entry-heading">
+          <MailCheck aria-hidden="true" />
+          {t("entry.inbox")}
         </h2>
         <p className="voa-entry__status" role="status">
           {t("entry.sent")}
         </p>
+        <p>{t("entry.help")}</p>
+        <button
+          type="button"
+          onClick={() => {
+            editing.current = true;
+            setStatus("idle");
+          }}
+        >
+          {t("entry.edit")}
+        </button>
       </section>
     );
   }
@@ -508,7 +601,12 @@ function MagicLinkRequestForm({ resultId }: { resultId: string }) {
         </label>
         <input
           className="voa-entry__input"
+          ref={inputRef}
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
           id="voa-email"
+          autoComplete="email"
           onChange={(e) => setEmail(e.target.value)}
           placeholder={t("entry.emailPlaceholder")}
           required
@@ -617,6 +715,7 @@ function DeleteCheckControl({
             background: "none",
             border: "none",
             padding: 0,
+            minHeight: 44,
             font: "inherit",
             fontSize: "0.85rem",
             color: "var(--bz-copper-text, var(--color-text-muted))",
