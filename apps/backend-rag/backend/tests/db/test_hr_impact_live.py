@@ -4848,10 +4848,21 @@ PASSPORT_FUNCTION = """
 
 
 async def passport(
-    db, i, stamp, *, extraction=None, job="completed", card=None, doc=None, status=None, job_at=None
+    db,
+    i,
+    stamp,
+    *,
+    extraction=None,
+    job="completed",
+    card=None,
+    doc=None,
+    status=None,
+    job_at=None,
+    more=False,
 ):
     """One client with a card and one uploaded passport. Synthetic values only."""
-    await practice(db, i, stamp)
+    if not more:
+        await practice(db, i, stamp)
     card = {
         "full_name": "Sample Holder",
         "passport_number": f"T{i:07d}",
@@ -4970,6 +4981,15 @@ async def _passports_scenario(db, http, clock):
     )
     # 27 is read the day after the period closed: not a success of this period.
     await passport(db, 27, opened, job_at=CLOSE + timedelta(days=1))
+    # One client is one unit: 28 sent the same passport three times and counts once, 29 sent a blurred
+    # photo (held for review) and then a clear one: a success, 30 sent a blurred one and deleted it:
+    # still in the count, still a miss.
+    await passport(db, 28, opened)
+    for _ in range(2):
+        await passport(db, 28, opened, more=True)
+    await passport(db, 29, opened, job="review", doc={"ocr_status": "review"})
+    await passport(db, 29, opened + timedelta(hours=2), more=True)
+    await passport(db, 30, opened, job="review", doc={"ocr_status": "review", "deleted_at": opened})
     # Not counted: a family document, an inactive client, a document that is not a passport,
     # one outside the period, one with no queue row.
     await passport(db, 21, opened, doc={"family_member_id": 5})
@@ -4981,10 +5001,10 @@ async def _passports_scenario(db, http, clock):
     got = item(await read(http), "passports")
     # While the period is open the unread one is waiting, never a failure.
     assert got["reading"]["status"] == "incomplete"
-    assert (got["reading"]["counted"], got["reading"]["expected"]) == (14, 17)
-    assert got["reading"]["detail"].startswith("3 passport(s) are not decided yet")
+    assert (got["reading"]["counted"], got["reading"]["expected"]) == (16, 20)
+    assert got["reading"]["detail"].startswith("4 client(s) have no passport read correctly yet")
     clock[0] = CLOSE
     got = item(await read(http), "passports")
-    assert got["values"] == {"n": 12, "base_n": 5, "before": 1, "after": 9}
+    assert got["values"] == {"n": 15, "base_n": 5, "before": 1, "after": 11}
     assert got["reading"]["status"] == "ready"
     assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
