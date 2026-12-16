@@ -24,7 +24,7 @@ def normalized(value: str | None) -> str:
     return " ".join(unicodedata.normalize("NFC", value or "").upper().split())
 
 
-def parse_layout(text: str) -> dict[str, str] | None:
+def parse_layout(text: str, *, for_crm: bool = False) -> dict[str, str] | None:
     pages = text.rstrip("\f").split("\f")
     page = pages[0]
     lines = [line for line in page.splitlines() if line.strip()]
@@ -93,10 +93,12 @@ def parse_layout(text: str) -> dict[str, str] | None:
             for j in range(i + 1, min(len(candidates), i + 8) + 1)
         ):
             raise ValueError("holder_salutation_disagrees")
+        base = r"[A-E]\d\d?[A-Z0-9]{0,3}"
+        index = rf"(?:{base}|F[14])" if for_crm else base
         indexes = [
             match.group(1)
             for line in lines[:start]
-            if (match := re.search(r"(?:^|\s{2,})([A-E]\d\d?[A-Z0-9]{0,3})\s*$", line))
+            if (match := re.search(rf"(?:^|\s{{2,}})({index})\s*$", line))
         ]
         if len(indexes) != 1:
             raise ValueError("invalid_visa_type")

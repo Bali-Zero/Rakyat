@@ -493,3 +493,49 @@ async def test_exact_monthly_cap_and_extra_award(db_tx):
     assert view["missing"] == view["unconfigured"] == view["pending"] == 0
     await impact_records.append(db_tx, OWNER, MONTH, END, cmd("sign", view["revision"], ""))
     assert (await read(db_tx))["amount"] == 840
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("passports_after", "extra"), [(95, True), (75, False)])
+async def test_the_extra_step_needs_all_six_at_their_highest_step(db_tx, passports_after, extra):
+    await setup(db_tx)
+    rates = {"base_n": 100, "n": 100, "before": 10, "after": 30}
+    six = {
+        "workflows": {"n": 3, "passed": 3},
+        "passports": {**rates, "before": 0, "after": passports_after},
+        "invitations": rates,
+        "completion": rates,
+        "usage": rates,
+        "replies": {**rates, "after": 8},
+    }
+    for i, (key, values) in enumerate(six.items()):
+        for who, action, rev in ((MEMBER, "submit", i * 2), (OWNER, "verify", i * 2 + 1)):
+            await impact_records.append(
+                db_tx,
+                who,
+                MONTH,
+                END,
+                cmd(
+                    action,
+                    rev,
+                    key,
+                    source=f"SOURCECODE{i:03d}",
+                    benefits=[f"RESULTCODE{i:03d}"],
+                    values=values,
+                ),
+            )
+    view = await read(db_tx, OWNER)
+    steps = 10 if passports_after >= 90 else 5
+    areas = (5 + steps + 5 + 5 + 5 + 5) * 7
+    assert view["amount"] == areas + (5 * 7 if extra else 0)
+    assert view["extra"]["amount"] == (5 * 7 if extra else 0)
+    assert view["extra"]["measures"] == [
+        "workflows",
+        "passports",
+        "invitations",
+        "completion",
+        "usage",
+        "replies",
+    ]
+    await impact_records.append(db_tx, OWNER, MONTH, END, cmd("sign", view["revision"], ""))
+    assert (await read(db_tx))["amount"] == view["amount"]

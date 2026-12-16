@@ -141,6 +141,26 @@ _NEW = {c: {"requirements", "restrictions"} for c in _PINS}
 _NEW["D12"].add("process_steps")
 for _c in ("C6", "C8A", "C8B", "C18", "E30A", "E30B", "E31F", "E31G", "E31J"):
     _NEW[_c] = {"requirements"}
+# The prohibitions of the decree that the official sheet of the code leaves out (Keputusan Menteri
+# Imigrasi dan Pemasyarakatan M.IP-08.GR.01.01 of 2 May 2025, annex), served after the sheet's own.
+_DECREE = {
+    "C2": [
+        "Dilarang melakukan pengawasan kegiatan produksi terhadap produsen/penjual (rapat, "
+        "presentasi, paparan, melihat, atau sejenisnya) secara terus menerus",
+        "Dilarang mengoperasikan, memperbaiki, atau memasang mesin",
+    ],
+    "C7A": ["Dilarang menjual barang atau jasa"],
+    "C7B": [
+        "Dilarang menjual barang atau jasa",
+        "Dilarang bekerja dalam hubungan kerja dengan perorangan atau korporasi di Indonesia",
+    ],
+    "C10": ["Dilarang menjual barang atau jasa secara langsung"],
+    "D7": [
+        "Dilarang mempertunjukkan seni, budaya, atau perilaku yang tidak sesuai dengan peraturan "
+        "perundang-undangan atau norma yang berlaku",
+        "Dilarang menjual barang atau jasa",
+    ],
+}
 _LEFT_OUT = [
     (c, f)
     for c in _STORED
@@ -238,6 +258,10 @@ def test_the_field_is_the_sheets_and_says_nothing_the_sheet_and_the_stored_text_
     if field == "process_steps":
         assert out == [s for s in _D12_STEPS if "PNBP" not in s]
         return
+    if field == "restrictions" and code in _DECREE:
+        own = len(out) - len(_DECREE[code])
+        assert out[own:] == _DECREE[code]
+        out = out[:own]
     assert out == _expected(row["law_card"], field)  # all of them, in order, once
     sheet = _sheet_items(row["law_card"], field)
     for item in out:
@@ -273,9 +297,40 @@ def test_a_permission_in_the_prohibited_list_is_not_served_as_a_prohibition():
 
 
 def test_c10_keeps_the_permission_with_its_ban_in_one_sentence():
-    (sentence,) = _served(_row("C10"))["restrictions"]
+    sentence = _served(_row("C10"))["restrictions"][0]
     assert "diperkenankan menerima imbalan" in sentence
     assert "tidak diperbolehkan bekerja dalam hubungan kerja" in sentence
+
+
+def test_the_decree_adds_to_the_five_codes_and_to_no_other():
+    assert set(knowledge_visa._DECREE_RESTRICTIONS) == set(_DECREE)
+    for code in _STORED:
+        out = _served(_row(code))["restrictions"]
+        assert len(out) == len(set(out)), code
+        if code not in _DECREE and code not in knowledge_visa._SHEET_RESTRICTIONS_ADD:
+            card = _row(code)["law_card"]
+            sheet = _expected(card, "restrictions")
+            assert out in (sheet, _stored(_row(code))["restrictions"]), code
+
+
+@pytest.mark.parametrize("code", sorted(_DECREE))
+def test_a_missing_ban_of_the_decree_is_not_in_the_sheet(code):
+    """The day the official page says it, the sentence here is a repetition and must go."""
+    sheet = " ".join(" ".join(_sheet_items(_row(code)["law_card"], "restrictions")).lower().split())
+    words = {
+        "C2": ("secara terus menerus", "memasang mesin"),
+        "C7A": ("menjual", "penjualan"),
+        "C7B": ("menjual", "penjualan", "hubungan kerja"),
+        "C10": ("menjual", "penjualan"),
+        "D7": ("menjual", "penjualan", "norma yang berlaku"),
+    }[code]
+    assert not any(w in sheet for w in words)
+
+
+@pytest.mark.parametrize("code", sorted(_DECREE))
+def test_without_a_usable_sheet_the_stored_restrictions_stay_alone(code):
+    row = _row(code, law_card=None)
+    assert _served(row)["restrictions"] == _stored(row)["restrictions"]
 
 
 def test_d12_steps_lose_only_the_fee_step_and_keep_their_order():
