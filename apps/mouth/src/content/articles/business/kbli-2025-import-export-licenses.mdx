@@ -30,7 +30,7 @@ aiGenerated: true
 aiConfidenceScore: 0.88
 aiOptimization:
   primaryQuestion: "Which KBLI codes need import licenses in Indonesia?"
-  answerSnippet: "Manufacturing KBLI codes (10-33xxx) need API-P (Producer Importer ID) for raw material imports. Wholesale (46xxx) and retail (47xxx) codes need API-U (General Importer ID). Your KBLI must match your import activities - mismatched codes result in import denial at customs. Both licenses are obtained..."
+  answerSnippet: "Manufacturing KBLI codes (10-33xxx) need API-P (Producer Importer ID) for raw material imports. Wholesale (46xxx) and retail (47xxx) codes need API-U (General Importer ID). Your KBLI must match your import activities - a mismatch can stop the goods at customs. Both licenses are obtained through OSS as part of NIB registration."
   entityMentions:
     - type: "Regulation"
       name: "Permendag (Ministry of Trade Regulations)"
@@ -42,11 +42,11 @@ faq:
   - question: "What is the difference between API-U and API-P?"
     answer: "API-U (Umum/General) is for trading companies that import finished goods for resale. API-P (Produsen/Producer) is for manufacturers importing raw materials or components for their production. You cannot use API-P goods for direct resale."
   - question: "Can an e-commerce business import goods?"
-    answer: "Yes. KBLI 47911 (e-commerce retail) can obtain API-U for importing goods to sell online. However, some product categories have additional Lartas restrictions requiring BPOM, SNI, or other certifications."
+    answer: "Yes. An online shop can obtain API-U for importing goods to sell. KBLI 2025 has no separate e-commerce retail code: the code follows the goods sold. However, some product categories have additional Lartas restrictions requiring BPOM, SNI, or other certifications."
   - question: "What are Lartas restrictions?"
     answer: "Lartas (Larangan dan Pembatasan) are government restrictions on importing/exporting specific goods. Examples: food requires BPOM registration, electronics need SNI + postel certification, textiles have quota restrictions."
   - question: "Does my KBLI code affect export eligibility?"
-    answer: "Yes. Export-focused KBLI codes may qualify for tax incentives like super deductions. Some goods require ET (Eksportir Terdaftar) registration. Your KBLI must justify the export activity."
+    answer: "Yes. Some goods require ET (Eksportir Terdaftar) registration. Your KBLI must justify the export activity."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -66,9 +66,9 @@ twitterCard: "summary_large_image"
 
 **The nightmare scenario:** You've registered your PT PMA, invested IDR 10 billion, and ordered your first container of raw materials. The shipment arrives at Tanjung Priok. Customs rejects it. **Reason:** Your KBLI code doesn't match your import activities, and you don't have the right API license.
 
-**Indonesia's import/export licensing system is directly tied to your KBLI classification**. Choose the wrong code during company registration, and you'll be blocked at customs—sometimes permanently.
+**Indonesia's import/export licensing system is directly tied to your KBLI classification**. Choose the wrong code during company registration, and your goods can be held at customs.
 
-With KBLI 2025 adding 2,661 new codes and reorganizing entire sectors, the stakes have never been higher. This guide decodes which business codes require import licenses (API-U vs. API-P), export permits, and how to navigate Indonesia's Lartas (prohibited/restricted goods) system without losing millions in detained shipments.
+KBLI 2025 replaces KBLI 2020, so check your code before you import. This guide explains which business codes require import licenses (API-U vs. API-P), which goods need export permits, and how Indonesia's Lartas (prohibited/restricted goods) system works.
 
 ## Understanding Indonesia's Import License System
 
@@ -81,7 +81,7 @@ Indonesia has two primary import licenses, and they're **not interchangeable**:
 **Eligible KBLI codes:**
 
 - **46xxx (Wholesale trade)** – All subcategories
-- **47xxx (Retail trade)** – Including e-commerce (47911)
+- **47xxx (Retail trade)** – Including online shops
 - **77xxx (Rental and leasing)** – For importing equipment to rent
 
 **What you can import:**
@@ -123,17 +123,17 @@ Indonesia has two primary import licenses, and they're **not interchangeable**:
 
 | KBLI Code Range | Sector                                  | License Type | Common Imports                                                  | Additional Requirements                                                      |
 | --------------- | --------------------------------------- | ------------ | --------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| **10xxx-12xxx** | Food & Beverage Manufacturing           | API-P        | Raw ingredients, packaging materials, food processing equipment | BPOM registration for all food items, Halal certification (PP 42/2024, as amended by PP 40/2026)       |
-| **13xxx-15xxx** | Textile & Apparel Manufacturing         | API-P        | Fabrics, yarns, dyes, sewing machinery                          | Permendag textile quota restrictions, SNI for certain products               |
-| **20xxx-23xxx** | Chemical & Pharmaceutical Manufacturing | API-P        | Chemical raw materials, pharmaceutical ingredients              | K3L permit, hazardous materials license, BPOM for pharma                     |
+| **10xxx-11xxx** | Food & Beverage Manufacturing           | API-P        | Raw ingredients, packaging materials, food processing equipment | BPOM registration for all food items, Halal certification (PP 42/2024, as amended by PP 40/2026)       |
+| **13xxx-15xxx** | Textile, Apparel & Leather Manufacturing | API-P        | Fabrics, yarns, dyes, sewing machinery                          | Permendag textile quota restrictions, SNI for certain products               |
+| **20xxx-21xxx** | Chemical & Pharmaceutical Manufacturing | API-P        | Chemical raw materials, pharmaceutical ingredients              | K3L permit, hazardous materials license, BPOM for pharma                     |
 | **26xxx-28xxx** | Electronics & Machinery Manufacturing   | API-P        | Electronic components, industrial parts                         | SNI certification, Postel type approval for telecoms                         |
-| **29xxx-30xxx** | Automotive Manufacturing                | API-P        | Auto parts, vehicle components                                  | SNI, TKDN (domestic content requirements)                                    |
-| **46111-46199** | Wholesale of Agricultural Products      | API-U        | Imported produce, grains, seeds                                 | Karantina (quarantine) clearance, import permit from Ministry of Agriculture |
-| **46410-46499** | Wholesale of Textiles & Apparel         | API-U        | Finished garments, fabrics                                      | Permendag quota allocation                                                   |
-| **46510-46599** | Wholesale of Electronics                | API-U        | Consumer electronics, IT equipment                              | SNI + SDPPI (Postel) certification required                                  |
-| **46900**       | Wholesale of Non-Specialized Goods      | API-U        | Mixed general merchandise                                       | Case-by-case Lartas checks                                                   |
-| **47111-47199** | Retail in Supermarkets/Hypermarkets     | API-U        | Imported consumer goods                                         | BPOM for food/drugs, SNI for electronics                                     |
-| **47911**       | E-commerce Retail                       | API-U        | Direct-imported products                                        | Same as retail + OSS electronic commerce license                             |
+| **29xxx-30xxx** | Motor Vehicle & Other Transport Equipment Manufacturing | API-P        | Vehicle parts and components                                  | SNI, TKDN (domestic content requirements)                                    |
+| **46201-46209** | Wholesale of Agricultural Products and Live Animals | API-U        | Grains, rice seed, flowers, live animals | Karantina (quarantine) clearance, import permit from Ministry of Agriculture |
+| **46411-46415** | Wholesale of Textiles, Clothing & Footwear         | API-U        | Finished garments, fabrics                                      | Permendag quota allocation                                                   |
+| **46511-46523** | Wholesale of Computers, Software, Electronic Parts & Telecom Equipment | API-U        | Computers, electronic components, telecom equipment | SNI + SDPPI (Postel) certification required                                  |
+| **46901-46902** | Wholesale of Mixed Goods      | API-U        | Mixed general merchandise                                       | Case-by-case Lartas checks                                                   |
+| **47111-47192** | Shops and Supermarkets with Mixed Goods     | API-U        | Imported consumer goods                                         | BPOM for food/drugs, SNI for electronics                                     |
+| **By goods sold** | Online Retail (no separate code in KBLI 2025) | API-U        | Direct-imported products                                        | Same as a shop that sells the same goods                                     |
 
 ## API-U vs. API-P: The Critical Differences
 
@@ -144,7 +144,6 @@ Indonesia has two primary import licenses, and they're **not interchangeable**:
 | **Goods allowed**       | Finished products ready for sale         | Raw materials, components, machinery       |
 | **Resale restriction**  | Allowed and expected                     | **Prohibited** – goods must be transformed |
 | **Proof required**      | Business address, warehouse              | Factory facilities, production equipment   |
-| **Customs scrutiny**    | Moderate (value/classification checks)   | **High** (production records audited)      |
 | **KBLI alignment**      | Must be trade/retail code (46xxx/47xxx)  | Must be manufacturing code (10xxx-33xxx)   |
 | **OSS integration**     | Direct approval if KBLI matches          | Requires facility verification documents   |
 
@@ -165,14 +164,14 @@ Not all exports require permits, but certain goods and sectors do. Here's the br
 
 - **01xxx-03xxx** (Agriculture, forestry, fishery)
 - **05xxx-09xxx** (Mining and quarrying)
-- **10xxx-12xxx** (Food manufacturing – if exporting processed goods)
+- **10xxx-11xxx** (Food and drinks manufacturing – if exporting processed goods)
 - **46xxx** (Wholesale trade – export-oriented)
 
 **Registration:** Through OSS after company formation. Requires proof of export capacity (contracts, facility audit, product samples).
 
 ### Export Incentives Tied to KBLI
 
-Indonesia offered **tax holidays** and offers **super deductions** for export-oriented businesses. Applications under PMK 130/PMK.010/2020, as amended by PMK 69/2024, had to be submitted by 31 December 2025 (art. 21 of PMK 69/2024), so that window is closed. Eligibility depended on the KBLI code:
+Indonesia offered **tax holidays** and offers **super deductions**. Applications under PMK 130/PMK.010/2020, as amended by PMK 69/2024, had to be submitted by 31 December 2025 (art. 21 of PMK 69/2024), so that window is closed. Eligibility depended on the KBLI code:
 
 **Sectors that were eligible for the tax holiday (PMK 130/PMK.010/2020, as amended by PMK 69/2024):**
 
@@ -180,12 +179,10 @@ Indonesia offered **tax holidays** and offers **super deductions** for export-or
 - Economic infrastructure (energy, telecom)
 - Main components of electronics or telematics equipment, and main pharmaceutical raw materials
 
-**Super tax deduction (PMK 128/2019):**
+**Super tax deduction:**
 
-- Vocational training for export workforce
-- R&D for export product development
-
-**Note:** Your KBLI must clearly demonstrate export focus. A retail code (47xxx) won't qualify—you need a manufacturing or wholesale code with documented export activities.
+- Internships, apprenticeships and vocational training: up to 200% of the cost (PMK 128/2019)
+- Certain R&D in Indonesia can also qualify (PMK 81/2024, art. 432)
 
 ## Lartas: Prohibited and Restricted Goods
 
@@ -204,11 +201,9 @@ Indonesia offered **tax holidays** and offers **super deductions** for export-or
 **Affected KBLI codes:**
 
 - 10xxx-11xxx (Food/beverage manufacturing)
-- 46311-46339 (Wholesale of food/beverage)
-- 47111-47199 (Supermarket/retail with food)
-- 47911 (E-commerce selling food)
-
-**Processing time:** 3-6 months for BPOM registration (product testing required).
+- 46311 to 46334 and 46339 (Wholesale of food and drinks)
+- 47111 (Supermarkets, mainly food)
+- 47211 and the other food and drink codes of group 472 (Specialised food shops, online sellers included)
 
 #### 2. Electronics and IT Equipment
 
@@ -220,12 +215,11 @@ Indonesia offered **tax holidays** and offers **super deductions** for export-or
 **Affected KBLI codes:**
 
 - 26xxx (Electronics manufacturing)
-- 46510-46599 (Wholesale of electronics)
-- 47410-47499 (Retail of electronics)
+- 46511-46523 (Wholesale of computers, software, electronic parts and telecom equipment)
+- 46491 (Wholesale of kitchenware and household electronics)
+- 47401-47406 (Retail of computers, software, phones, audio and video)
 
-**Processing time:** 1-3 months for SNI, 2-4 months for Postel.
-
-**Common issue:** Importing smartphones without IMEI registration results in device blocking by Postel.
+**Note:** Importing smartphones without IMEI registration results in device blocking by Postel.
 
 #### 3. Textiles and Apparel
 
@@ -237,10 +231,8 @@ Indonesia offered **tax holidays** and offers **super deductions** for export-or
 **Affected KBLI codes:**
 
 - 13xxx-14xxx (Textile/apparel manufacturing)
-- 46410-46499 (Wholesale of textiles)
-- 47510-47599 (Retail of textiles)
-
-**Processing time:** Quota applications open annually (usually Q4 for next year).
+- 46411-46415 (Wholesale of textiles, clothing and footwear)
+- 47511-47513 (Retail of textiles)
 
 #### 4. Chemicals and Hazardous Materials
 
@@ -254,9 +246,8 @@ Indonesia offered **tax holidays** and offers **super deductions** for export-or
 
 - 20xxx (Chemical manufacturing)
 - 21xxx (Pharmaceutical manufacturing)
-- 46750 (Wholesale of chemical products)
-
-**Processing time:** 2-4 months (includes environmental impact assessment).
+- 46751 (Wholesale of chemicals)
+- 46753 (Wholesale of hazardous materials)
 
 #### 5. Pharmaceuticals and Medical Devices
 
@@ -268,15 +259,14 @@ Indonesia offered **tax holidays** and offers **super deductions** for export-or
 
 **Affected KBLI codes:**
 
-- 21001 (Pharmaceutical manufacturing)
-- 32501 (Medical instrument manufacturing)
-- 46460 (Wholesale of pharma/medical)
-
-**Processing time:** 6-12 months (clinical trials may be required).
+- 21012 (Manufacture of pharmaceutical products for humans)
+- 32502 (Medical instrument manufacturing)
+- 46441 (Wholesale of pharmaceuticals for humans)
+- 46791 (Wholesale of medical and laboratory equipment for humans)
 
 ## The KBLI-Customs Alignment Problem
 
-**The most expensive mistake:** Registering your company with a KBLI code that doesn't match your actual import/export activities.
+**A costly mistake:** Registering your company with a KBLI code that doesn't match your actual import/export activities.
 
 ### How to Avoid KBLI-Import Mismatch
 
@@ -286,20 +276,20 @@ Before choosing KBLI codes, map out:
 
 - What are you importing? (Raw materials → API-P, Finished goods → API-U)
 - What are you exporting? (Agricultural/mining → ET required)
-- Any Lartas goods? (Add 3-12 months to timeline)
+- Any Lartas goods?
 
 **Step 2: Choose the right KBLI hierarchy**
 
-If you're manufacturing AND trading:
+An importer can hold only one: API-U or API-P (Permendag 16/2025, art. 3). If you manufacture AND trade, choose the one that fits the goods you import:
 
-- **Primary KBLI:** Manufacturing code (10xxx-33xxx) → Qualifies for API-P
-- **Secondary KBLI:** Wholesale/retail code (46xxx/47xxx) → Qualifies for API-U
+- **Goods for your own production:** Manufacturing code (10xxx-33xxx) → API-P
+- **Goods to resell:** Wholesale/retail code (46xxx/47xxx) → API-U
 
 Example: A garment factory that also runs an e-commerce store:
 
-- Primary: KBLI 14111 (Manufacture of men's outerwear)
-- Secondary: KBLI 47911 (E-commerce retail)
-- Result: Eligible for both API-P (import fabrics) and API-U (import finished accessories to resell)
+- Primary: KBLI 14111 (Manufacture of ready-made clothing from textiles)
+- Secondary: KBLI 47711 (Retail of clothing, online or in a shop)
+- Result: It must choose one. API-P covers fabrics for its own production; API-U covers finished accessories to resell
 
 **Step 3: Verify during NIB application**
 
@@ -311,9 +301,9 @@ When applying for NIB through OSS:
    - For API-P: Factory address, machinery invoices, production flow diagram
    - For API-U: Warehouse address, business plan showing trading activities
 
-**Step 4: Pre-clearance with Customs**
+**Step 4: Check before the goods ship**
 
-Before your first shipment, file a **PIB (Pemberitahuan Impor Barang)** test submission with Customs. They'll verify:
+Before your first shipment, prepare the import declaration, the **PIB (Pemberitahuan Impor Barang)**, and check that:
 
 - KBLI code matches goods
 - API license is active
@@ -321,23 +311,22 @@ Before your first shipment, file a **PIB (Pemberitahuan Impor Barang)** test sub
 
 This catches issues before your container arrives.
 
-## Cost and Timeline for Import/Export Licensing
+## Cost of Import/Export Licensing
 
-| License/Permit               | Processing Time    | Government Fee          | Professional Service Cost                  | Total Estimate            |
-| ---------------------------- | ------------------ | ----------------------- | ------------------------------------------ | ------------------------- |
-| **API-U (via OSS)**          | 1-2 weeks          | Free (included in NIB)  | IDR 5-10 million (consultant)              | IDR 5-10 million          |
-| **API-P (via OSS)**          | 2-4 weeks          | Free (included in NIB)  | IDR 10-15 million (facility docs)          | IDR 10-15 million         |
-| **ET (Registered Exporter)** | 2-3 weeks          | Free                    | IDR 5-7 million                            | IDR 5-7 million           |
-| **BPOM Food Registration**   | 3-6 months         | IDR 3-5 million/product | IDR 20-40 million (lab tests + consultant) | IDR 25-50 million/product |
-| **SNI Certification**        | 1-3 months         | IDR 10-20 million       | IDR 15-25 million                          | IDR 30-50 million         |
-| **Postel Type Approval**     | 2-4 months         | IDR 5-15 million        | IDR 10-20 million                          | IDR 20-40 million         |
-| **Permendag Textile Quota**  | Annual application | Free                    | IDR 8-12 million (quota management)        | IDR 8-12 million/year     |
+| License/Permit               | Government Fee          | Professional Service Cost                  | Total Estimate            |
+| ---------------------------- | ----------------------- | ------------------------------------------ | ------------------------- |
+| **API-U (via OSS)**          | Free (included in NIB)  | IDR 5-10 million (consultant)              | IDR 5-10 million          |
+| **API-P (via OSS)**          | Free (included in NIB)  | IDR 10-15 million (facility docs)          | IDR 10-15 million         |
+| **ET (Registered Exporter)** | Free                    | IDR 5-7 million                            | IDR 5-7 million           |
+| **BPOM Food Registration**   | IDR 3-5 million/product | IDR 20-40 million (lab tests + consultant) | IDR 25-50 million/product |
+| **SNI Certification**        | IDR 10-20 million       | IDR 15-25 million                          | IDR 30-50 million         |
+| **Postel Type Approval**     | IDR 5-15 million        | IDR 10-20 million                          | IDR 20-40 million         |
+| **Permendag Textile Quota**  | Free                    | IDR 8-12 million (quota management)        | IDR 8-12 million/year     |
 
 **Hidden costs:**
 
 - **Customs broker fees:** IDR 2-5 million per shipment
 - **Lartas compliance:** IDR 50-200 million (depending on product category)
-- **Re-registration:** IDR 100-300 million if you chose wrong KBLI initially
 
 ## Step-by-Step: Obtaining Import License After Company Formation
 
@@ -345,7 +334,7 @@ Assuming your PT PMA is already registered with correct KBLI codes:
 
 ### For API-U (Traders)
 
-**Week 1-2:**
+**Stage 1:**
 
 1. Log into OSS (oss.go.id)
 2. Navigate to "Perizinan Berusaha" → "Fasilitas Impor"
@@ -356,23 +345,21 @@ Assuming your PT PMA is already registered with correct KBLI codes:
    - NPWP and NIB
 5. Submit
 
-**Week 2-3:**
+**Stage 2:**
 
 - OSS auto-verifies if KBLI matches (46xxx/47xxx)
 - If approved, API-U is added to your NIB certificate
 - Download updated NIB
 
-**Week 3-4:**
+**Stage 3:**
 
 - Register with Customs (CEISA system) using NIB
-- Appoint customs broker
-- File first PIB for test clearance
-
-**Total time:** 3-4 weeks
+- Appoint a customs broker (PPJK), or clear the goods yourself
+- File the PIB for your first shipment
 
 ### For API-P (Manufacturers)
 
-**Week 1-3:**
+**Stage 1:**
 
 1. Gather facility documentation:
    - Factory address proof
@@ -383,36 +370,34 @@ Assuming your PT PMA is already registered with correct KBLI codes:
 3. Upload all facility docs
 4. Submit
 
-**Week 3-5:**
+**Stage 2:**
 
 - OSS may request on-site verification (for high-risk industries)
-- Verifier visits factory within 2-3 weeks
+- Verifier visits the factory
 - Verification report submitted
 
-**Week 5-6:**
+**Stage 3:**
 
 - API-P approved and added to NIB
 - Download updated NIB certificate
 
-**Week 6-8:**
+**Stage 4:**
 
 - Register with Customs (CEISA)
 - Submit production plan to Customs (required for API-P audit trail)
 - File first PIB with detailed HS codes
 
-**Total time:** 6-8 weeks
-
 ## Common Mistakes That Trigger Import Denial
 
 ### Mistake 1: Using API-P Goods for Resale
 
-**Hypothetical example:** A furniture manufacturer (KBLI 31001, API-P) imports teak wood. They make 100 tables, but sell 50 raw wood planks to another carpenter.
+**Hypothetical example:** A furniture manufacturer (KBLI 31011, API-P) imports teak wood. They make 100 tables, but sell 50 raw wood planks to another carpenter.
 
 **Problem:** API-P prohibits reselling imported raw materials.
 
 ### Mistake 2: Importing Lartas Goods Without Pre-Approval
 
-**Hypothetical example:** An e-commerce business (KBLI 47911, API-U) imports Korean skincare products. No BPOM registration.
+**Hypothetical example:** An online cosmetics shop (KBLI 47724, API-U) imports Korean skincare products. No BPOM registration.
 
 **Problem:** All cosmetics require BPOM ML permit **before** import. Customs will not release goods without it.
 
@@ -420,41 +405,39 @@ Assuming your PT PMA is already registered with correct KBLI codes:
 
 ### Mistake 3: KBLI Code Too Vague
 
-**Hypothetical example:** A company registered as KBLI 46900 (Wholesale of non-specialized goods) imports electronics, textiles, and food.
+**Hypothetical example:** A company registered as KBLI 46902 (Wholesale of mixed goods) imports electronics, textiles, and food.
 
 **Problem:** Customs may ask how one company can handle such diverse Lartas categories.
 
-**Fix:** Use specific KBLI codes for each product line (46510 for electronics, 46410 for textiles, 46311 for food).
+**Fix:** Use specific KBLI codes for each product line (46521 for electronic parts, 46411 for textiles, 46339 for snacks and ready meals).
 
-### Mistake 4: No Customs Broker Pre-Registration
+### Mistake 4: No Plan for Customs Clearance
 
-**Hypothetical example:** A startup imports their first container. Tries to clear Customs without a registered broker.
+**Hypothetical example:** A startup imports its first container. Nobody has decided who will clear it.
 
-**Problem:** Indonesia requires PPJK (Pengusaha Pengurusan Jasa Kepabeanan) – licensed customs broker – for commercial imports. DIY clearance is only allowed for small value imports (&lt;USD 1,500).
+**Problem:** You can clear the goods yourself or authorise a PPJK (Pengusaha Pengurusan Jasa Kepabeanan), a licensed customs broker (Customs Law 10/1995, art. 29). Decide this before the goods arrive.
 
-**Penalty:** Shipment held at port. Daily storage fees accumulate.
+**Result:** The shipment can stay at the port, and storage fees can add up.
 
 ## KBLI 2025 Changes Affecting Import/Export
 
 ### Expanded Manufacturing Codes = More API-P Opportunities
 
-KBLI 2025 added granular manufacturing codes, especially in:
+KBLI 2025 has manufacturing codes in fields such as:
 
-- **Food processing** (10xxx): 47 new codes (e.g., plant-based meat, functional beverages)
-- **Electronics** (26xxx): 22 new codes (e.g., IoT devices, drone manufacturing)
-- **Renewable energy equipment** (27xxx): 15 new codes (e.g., solar panel components, EV chargers)
+- **Food** (10xxx): e.g., soy protein and textured vegetable protein (10799)
+- **Drinks** (11xxx): e.g., soft drinks (11053)
+- **Electronics** (26xxx): e.g., solar cells, solar panels and inverters (26110)
+- **Batteries** (272xx): e.g., batteries for electric vehicles (27203)
+- **Drones:** unmanned aircraft are 30302; recreational drones are 32402
 
-**Impact:** More specific API-P classifications. You can now import raw materials precisely matched to your production, reducing Customs audit risk.
+**Impact:** Choose the code that matches what you produce. API-P covers goods for your own production.
 
 ### E-commerce Import Compliance
 
-KBLI 47911 (E-commerce retail) is now explicitly recognized in OSS. **New requirements:**
+KBLI 2025 has no separate code for online retail. Retail is classified by the goods sold, whether you sell in a shop or online (BPS Regulation 7/2025, division 47). A platform that only brings sellers and buyers together for a fee has its own code: 47901 (digital platform for retail intermediation).
 
-- Must declare "import facility" during NIB registration
-- Must link to online platform (URL verification)
-- Lartas compliance **per product SKU** (not blanket approval)
-
-**Example:** An Amazon-style marketplace selling electronics, food, and apparel must obtain:
+**Example:** An online shop that imports electronics, food, and apparel needs, for each kind of goods:
 
 - SNI for electronics
 - BPOM for food items
@@ -466,37 +449,31 @@ KBLI 47911 (E-commerce retail) is now explicitly recognized in OSS. **New requir
 
 ### Import Duties and KBLI Alignment
 
-Indonesia uses HS codes (Harmonized System) for customs duties, but **Customs cross-checks HS codes against your KBLI**.
+Indonesia uses HS codes (Harmonized System) for customs duties. Your KBLI should match what you import.
 
 **Example:**
 
 - You import "coffee beans" (HS code 0901.11)
 - Your KBLI is 47111 (Supermarket retail)
-- **Customs question:** Why is a retailer importing raw coffee beans? (Should be roasted/packaged for retail)
-- **Result:** Audit trigger. You may need to justify or provide proof of packaging facility.
+- **The mismatch:** a supermarket code describes retail sale, not roasting or packing
 
 **Proper alignment:**
 
-- KBLI 10831 (Coffee processing) → Can import raw beans (HS 0901.11) for roasting
-- KBLI 47111 (Supermarket) → Should import packaged coffee (HS 2101.11)
+- KBLI 10761 (Coffee processing) → Can import raw beans (HS 0901.11) for roasting
+- KBLI 47111 (Supermarket) → Should import coffee already packed for sale
 
-### Export Tax Incentives
+### Income Tax on Imports and Super Deduction
 
-**PPh 22 Import Tax:**
+**PPh 22 on imports (prepaid income tax, PMK 51/2025):**
 
-- API-U: 2.5% of import value (prepaid income tax)
-- API-P: 0.5% of import value (lower rate for manufacturers)
+- General rate with an API, API-U or API-P: 2.5% of import value
+- Soybeans, wheat and wheat flour with an API: 0.5%
+- Some listed goods: 7.5% or 10%
 
-**Export Tax Exemption:**
+**Super deduction:**
 
-- Companies with KBLI 46xxx (export-oriented wholesale) can apply for PPh 22 export exemption
-- Requires proof of minimum 50% revenue from exports
-
-**Super Deduction (150% tax deduction):**
-
-- Available for export-focused manufacturers
-- Eligible KBLI: 10xxx-33xxx with documented export contracts
-- Deduction applies to vocational training and R&D costs for export products
+- Internships, apprenticeships and vocational training: up to 200% of the cost (PMK 128/2019)
+- Certain R&D in Indonesia can also qualify (PMK 81/2024, art. 432)
 
 ## Future-Proofing Your Import/Export Setup
 
@@ -507,12 +484,6 @@ Indonesia uses HS codes (Harmonized System) for customs duties, but **Customs cr
 - OSS RBA 2.1 does NOT yet include full KBLI 2025 codes
 - API licensing still uses KBLI 2020 framework
 - Manual Lartas permit applications required
-
-**Expected update (mid-2026):**
-
-- OSS will integrate KBLI 2025 codes
-- AI-powered KBLI-to-HS code verification
-- One-click Lartas permit bundling for common imports
 
 **Action:** If registering or amending a company now, verify the live OSS treatment and use the correct KBLI 2025-aligned code path rather than assuming old 2020 behavior still applies.
 
@@ -548,13 +519,12 @@ Before registering your company or applying for import licenses:
 - [ ] Choose KBLI codes that justify your imports:
   - Manufacturing activity → 10xxx-33xxx codes
   - Trading activity → 46xxx/47xxx codes
-  - Both → Use primary + secondary KBLI
+  - Both → Choose one: API-U or API-P
 - [ ] Verify KBLI code is 100% PMA-eligible (if foreign-owned)
 - [ ] Calculate total Lartas compliance cost (BPOM, SNI, Postel, etc.)
-- [ ] Add 3-6 months to timeline for Lartas permits
 - [ ] Register with OSS and apply for import facility
-- [ ] Appoint licensed customs broker (PPJK)
-- [ ] File test PIB before first commercial shipment
+- [ ] Decide who clears the goods: you or a licensed customs broker (PPJK)
+- [ ] Prepare the PIB before the first commercial shipment
 
 ## When to Hire Professionals
 
@@ -581,17 +551,17 @@ Registering the right business codes so your import and export licences line up 
 
 ## Final Takeaway: KBLI Is Your Import License Foundation
 
-Indonesia's import/export system isn't bureaucracy for its own sake—it's a **direct link between your business classification (KBLI) and your operational permissions**. Get the KBLI code wrong during company formation, and you'll spend 6-12 months untangling the mess at Customs.
+Indonesia's import/export system isn't bureaucracy for its own sake—it's a **direct link between your business classification (KBLI) and your operational permissions**. Get the KBLI code wrong during company formation, and you may have to correct the registration before you can import.
 
 **The core principle:** Your KBLI code must **tell the truth** about your business activities. If you manufacture, use a manufacturing code. If you trade, use a trading code. If you do both, register both as primary and secondary KBLI.
 
-With KBLI 2025 adding granular classifications, there's no excuse for mismatched codes. The cost of compliance is high (IDR 50-500 million depending on Lartas), but the cost of non-compliance is catastrophic: detained shipments, destroyed goods, API suspension, and potential criminal liability under customs law.
+With KBLI 2025 adding granular classifications, there's no excuse for mismatched codes. The cost of compliance is high (IDR 50-500 million depending on Lartas), but non-compliance can mean detained shipments, destroyed goods, API suspension, and criminal liability under customs law.
 
 **Next steps:**
 
 1. Map your import/export activities to KBLI codes BEFORE company formation
 2. Budget for Lartas compliance (not just API licensing)
-3. Work with a customs consultant for first 3-6 shipments
+3. Work with a customs consultant for your first shipments
 4. Build a Customs audit trail (production records for API-P, sales records for API-U)
 
-The businesses that thrive in Indonesia's trade environment are those that treat KBLI selection as a **strategic legal decision**, not an administrative formality. Choose wisely—your supply chain depends on it.
+Treat KBLI selection as a **strategic legal decision**, not an administrative formality. Choose wisely—your supply chain depends on it.
