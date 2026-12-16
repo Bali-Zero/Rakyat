@@ -80,6 +80,26 @@ it("shows the same indexed document and holder fields on both surfaces without p
   expect(api.post).not.toHaveBeenCalled();
 });
 
+it("shows the complete stay index alongside its product on both tabs only after verification", () => {
+  const confirmed = { ...permit, permit_kind: "itk" } as ClientDocument;
+  show(confirmed);
+  expect(screen.getAllByText("D122B15")).toHaveLength(2);
+  expect(
+    screen.getAllByText("D12 · Pre-Investment").length,
+  ).toBeGreaterThanOrEqual(2);
+  cleanup();
+  show({ ...confirmed, ocr_status: "review" });
+  expect(screen.queryByText("D122B15")).toBeNull();
+  cleanup();
+  show({
+    ...confirmed,
+    permit_family: "evisa",
+    permit_kind: "evisa",
+    entry_deadline: "2027-01-01",
+  });
+  expect(screen.queryByText("D122B15")).toBeNull();
+});
+
 it("uses a review state instead of a generic document type, including for an already dated file", () => {
   const doc = {
     ...permit,

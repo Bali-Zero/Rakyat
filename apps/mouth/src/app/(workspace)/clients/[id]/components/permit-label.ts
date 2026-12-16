@@ -47,6 +47,28 @@ const genericBucket = /^(?:(?:e|electronic)[-_ ]?)?visa$/i;
 const isIndex = (code?: string | null) =>
   /^(?:[A-E]\d{1,2}[A-Z]?|F[14]|B211[A-Z]?)$/i.test(code?.trim() || "");
 
+/** The product and its stay suffix are resolved together by the reader. */
+export function confirmedStayIndex(doc?: {
+  permit_code?: string | null;
+  permit_kind?: string;
+  permit_stay_index?: string;
+  ocr_status?: string | null;
+  permit_reading?: boolean;
+}): string | null {
+  if (
+    !doc ||
+    doc.ocr_status !== "completed" ||
+    doc.permit_reading ||
+    !["itk", "itas", "itap"].includes(doc.permit_kind ?? "")
+  )
+    return null;
+  const code = doc.permit_code?.trim().toUpperCase();
+  const suffix = doc.permit_stay_index?.trim().toUpperCase();
+  return code && isIndex(code) && suffix && /^2[A-Z][0-9]{0,2}$/.test(suffix)
+    ? code + suffix
+    : null;
+}
+
 /** Never present the upload bucket itself as a visa classification. */
 export function unresolvedIndex(doc: {
   document_type?: string;

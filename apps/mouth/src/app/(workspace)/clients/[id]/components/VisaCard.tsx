@@ -18,7 +18,11 @@ import {
   extractDriveFileId,
   getDocumentOpenUrl,
 } from "./utils";
-import { documentPermitLabel, unresolvedIndex } from "./permit-label";
+import {
+  confirmedStayIndex,
+  documentPermitLabel,
+  unresolvedIndex,
+} from "./permit-label";
 import {
   countVoidPermitsFor,
   isReentryDocument,
@@ -105,6 +109,7 @@ export function VisaCard({
 
   // The current visa/KITAS — see pickCurrentVisa.
   const latestVisa = pickCurrentVisa(documents, day);
+  const stayIndex = confirmedStayIndex(latestVisa);
   const entry = latestVisa && isEntryGrant(latestVisa);
   const embeddedReentry =
     latestVisa?.multiple_reentry_expiry || latestVisa?.reentry_expiry_date;
@@ -447,6 +452,11 @@ export function VisaCard({
                 ) : (
                   NOT_RECORDED
                 )}
+              </Fact>
+            )}
+            {stayIndex && (
+              <Fact label="Stay index" wide>
+                {stayIndex}
               </Fact>
             )}
             {latestVisa.permit_number && (

@@ -22,7 +22,11 @@ import {
   isItkDocument,
   isEpoDocument,
 } from "./immigration-doc-type";
-import { documentPermitLabel, unresolvedIndex } from "./permit-label";
+import {
+  confirmedStayIndex,
+  documentPermitLabel,
+  unresolvedIndex,
+} from "./permit-label";
 import { COMPLETED_PILL, CURRENT_PILL } from "./permit-status-pills";
 import { AiRecap } from "./AiRecap";
 import {
@@ -543,6 +547,7 @@ export function ImmigrationTab({
   // The history shows the current permit first, marked and larger.
   const historyRows = [...(actualVisa ? [actualVisa] : []), ...previousVisas];
 
+  const stayIndex = confirmedStayIndex(actualVisa);
   const entry = actualVisa && isEntryGrant(actualVisa);
   const embeddedReentry =
     actualVisa?.multiple_reentry_expiry || actualVisa?.reentry_expiry_date;
@@ -710,6 +715,14 @@ export function ImmigrationTab({
               <span>
                 Multiple re-entry valid until{" "}
                 <b>{formatDate(embeddedReentry)}</b>
+              </span>
+            )}
+            {stayIndex && (
+              <span>
+                Stay index{" "}
+                <b className="font-semibold text-[var(--tx-pure)]">
+                  {stayIndex}
+                </b>
               </span>
             )}
             {actualVisa.permit_number && (
