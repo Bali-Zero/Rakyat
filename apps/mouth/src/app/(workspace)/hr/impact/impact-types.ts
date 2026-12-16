@@ -110,6 +110,14 @@ export type Statement = {
   revision: number;
   groups: Group[];
   award: Measure;
+  // Computed from six measures, with no reading or record of its own.
+  extra?: {
+    title: string;
+    measures: string[];
+    cap: number;
+    amount: number | null;
+    provisional: number | null;
+  };
   amount: number | null;
   cap: number;
   pending: number;

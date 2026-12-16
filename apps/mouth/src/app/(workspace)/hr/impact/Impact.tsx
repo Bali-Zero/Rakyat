@@ -478,6 +478,18 @@ export function Impact({
           })}
         </div>
       </section>
+      {data.extra && !viewOnly && (
+        <p className={s.tip} data-testid="extra-step">
+          Extra step · {money(data.extra.cap)} when workflows, passports,
+          invitations, completion, usage and replies all reach their highest
+          step ·{" "}
+          {data.extra.amount
+            ? "Earned"
+            : data.extra.provisional
+              ? "On track"
+              : "Not reached"}
+        </p>
+      )}
       <details className={s.box}>
         <summary>
           <span className={s.badge}>

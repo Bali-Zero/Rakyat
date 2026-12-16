@@ -509,6 +509,7 @@ def main() -> int:
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS verified_by VARCHAR(255)",
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ",
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS expiry_date DATE",
+            "ALTER TABLE documents ADD COLUMN IF NOT EXISTS issue_date DATE",
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS notes TEXT",
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS rejection_reason TEXT",
             "ALTER TABLE documents ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()",

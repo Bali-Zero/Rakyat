@@ -231,10 +231,12 @@ _COMPLETION_ALL = _COMPLETION_BODY.replace("{case}", "")
 # invitation was created from that case until the period ends AND its email was sent. A client
 # team member row is not an account: creating a client with an email provisions one with a
 # placeholder PIN no one can use ($5). A registration updates that row in place and marks the
-# invitation used, so the account at the time of the case is: an invitation used by then, or a real
-# row older than the case with no invitation used after it. Known limit: a deactivated real account
-# that is reactivated by an invitation after the case reads as a first onboarding, since nothing
-# records that the row was ever real before. A client invited before the case still counts when
+# invitation used, so the account at the time of the case is an ACTIVE real row, older than the case or
+# with an invitation used by then, and with no invitation used after the case (registering again on
+# a deactivated account must not erase the success it earned). A deactivated real account
+# does not work, so that client still needs an invitation and a later registration is a true success.
+# Known limit: a row deactivated after the case reads as no account only from then on, and nothing
+# records when it was deactivated. A client invited before the case still counts when
 # invited again after it. The sent email is an email_send_log row of the same client, status sent,
 # created from a minute before to a day after the invitation: type portal_invitation, or welcome
 # for an invitation older than the deploy that gave invitations their own type ($6).
@@ -261,13 +263,15 @@ _INVITATIONS = (
  LEFT JOIN client_invitations i ON i.client_id=c.id AND i.created_at>=f.first_case
    AND i.created_at<hi AND {_SENT}
  WHERE marker.eligible IS NOT FALSE
-   AND NOT EXISTS (SELECT 1 FROM client_invitations u
-                   WHERE u.client_id=c.id AND u.used_at IS NOT NULL AND u.used_at<=f.first_case)
-   AND NOT (EXISTS (SELECT 1 FROM team_members t WHERE t.linked_client_id=c.id AND t.role='client'
-                    AND t.pin_hash IS DISTINCT FROM $5::text
-                    AND t.created_at AT TIME ZONE 'UTC'<=f.first_case)
-            AND NOT EXISTS (SELECT 1 FROM client_invitations u
-                            WHERE u.client_id=c.id AND u.used_at>f.first_case))
+   AND NOT EXISTS (
+     SELECT 1 FROM team_members t
+      WHERE t.linked_client_id=c.id AND t.role='client' AND t.active
+        AND t.pin_hash IS DISTINCT FROM $5::text
+        AND NOT EXISTS (SELECT 1 FROM client_invitations u
+                        WHERE u.client_id=c.id AND u.used_at>f.first_case)
+        AND (EXISTS (SELECT 1 FROM client_invitations u
+                     WHERE u.client_id=c.id AND u.used_at IS NOT NULL AND u.used_at<=f.first_case)
+             OR t.created_at AT TIME ZONE 'UTC'<=f.first_case))
  GROUP BY is_new,c.id,f.first_case,marker.eligible
 """
     + _RATES
@@ -279,12 +283,15 @@ SELECT count(*) FROM client_invitations i WHERE i.created_at>=$1 AND i.created_a
 """
 
 
-# A passport is one uploaded passport document that entered the reading queue, counted once for its
-# upload date whatever happens to it later (deleted and archived ones stay). It succeeds when the reading
-# was complete before the window ended (a repair made later changes neither window) and the number, the
-# name (as a set of words), the birth date and the expiry of the extraction equal the client card. Anything else waits while the period is open ($5 false) and
-# counts as not read once it has closed. A reading without dates cannot be checked and never
-# succeeds. A document with no queue row (team intake) and a document removed for good are not seen.
+# A passport is one CLIENT with at least one passport document that entered the reading queue,
+# uploaded in the window; the client counts once however many documents they sent, deleted and archived
+# ones included. It succeeds when ANY of those documents was read completely before the window ended
+# (a repair made later changes neither window) and the number, the name (as a set of words), the birth
+# date and the expiry of the extraction equal the client card: a blurred photo replaced by a clear one is
+# a success, a blurred one deleted stays a miss. Anything else waits while the period is open ($5
+# false) and counts as not read once it has closed. A reading without dates cannot be checked and never
+# succeeds. A document with no queue row (team intake), a family document, an inactive client and a
+# document removed for good are not seen.
 _TOKENS = """(SELECT array_agg(DISTINCT t ORDER BY t) FROM regexp_split_to_table(
         lower(normalize({text}, NFKC)), '[^[:alnum:]]+') AS t WHERE t <> '')"""
 _NUMBER = "upper(regexp_replace(coalesce({text},''), '[^A-Za-z0-9]', '', 'g'))"
@@ -302,15 +309,22 @@ _CORRECT = f"""j.updated_at<hi AND j.status='completed' AND d.ocr_status='comple
 _PASSPORTS = (
     _WINDOWS
     + f"""
- SELECT is_new,d.id::text AS unit,greatest(d.created_at,CASE WHEN j.updated_at<hi THEN j.updated_at ELSE d.created_at END) AS seen,
+ SELECT is_new,c.id::text AS unit,p.seen,
         CASE WHEN marker.eligible THEN
-          CASE WHEN {_CORRECT} THEN 1 WHEN is_new AND NOT $5::boolean THEN NULL ELSE 0 END
+          CASE WHEN p.good THEN 1 WHEN is_new AND NOT $5::boolean THEN NULL ELSE 0 END
         END AS value
  FROM win
- JOIN documents d ON d.created_at>=lo AND d.created_at<hi
-  AND crm_passport_ocr_is_passport(d.document_type) AND d.family_member_id IS NULL
- JOIN crm_passport_ocr_jobs j ON j.document_id=d.id
- JOIN clients c ON c.id=d.client_id AND c.deleted_at IS NULL AND c.status='active'
+ CROSS JOIN LATERAL (
+   SELECT d.client_id,
+          bool_or({_CORRECT}) AS good,
+          max(greatest(d.created_at,CASE WHEN j.updated_at<hi THEN j.updated_at ELSE d.created_at END)) AS seen
+     FROM documents d
+     JOIN crm_passport_ocr_jobs j ON j.document_id=d.id
+     JOIN clients c ON c.id=d.client_id
+    WHERE d.created_at>=lo AND d.created_at<hi
+      AND crm_passport_ocr_is_passport(d.document_type) AND d.family_member_id IS NULL
+    GROUP BY d.client_id) p
+ JOIN clients c ON c.id=p.client_id AND c.deleted_at IS NULL AND c.status='active'
  {CLIENT_MARKERS}
  WHERE marker.eligible IS NOT FALSE
 """
