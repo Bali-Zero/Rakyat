@@ -23,19 +23,28 @@ ASKED = {
     "biaya bikin perusahaan di Bali": ("New Company (PT PMA)",),
     "how much to set up a company": ("New Company (PT PMA)",),
     "berapa biaya ganti direktur?": ("Akta Perubahan (Revision Company)",),
-    "biaya pindah alamat": ("Mutation Address", "Mutation Address 2 Kanim"),
-    "harga ganti paspor": ("Mutation Passport",),
+    "biaya pindah alamat di KITAS": ("Mutation Address", "Mutation Address 2 Kanim"),
+    "biaya ganti paspor di KITAS": ("Mutation Passport",),
+    "harga ganti paspor": ("Passport 5 Years", "Passport 10 Years"),
+    "harga perpanjangan paspor": ("Passport 5 Years", "Passport 10 Years"),
     "berapa harga izin kerja?": ("Working KITAS (Altus/Onshore)", "Working KITAS (Offshore)"),
     "berapa harga kitas istri?": ("Spouse 1 Year (Altus/Onshore)", "Spouse 1 Year (Offshore)"),
+    "how much is a KITAS for my wife?": (
+        "Spouse 1 Year (Altus/Onshore)",
+        "Spouse 1 Year (Offshore)",
+    ),
     "kitas untuk suami berapa?": ("Spouse 1 Year (Altus/Onshore)", "Spouse 1 Year (Offshore)"),
     "harga kitas anak": ("Dependent 1 Year (Altus/Onshore)", "Dependent 1 Year (Offshore)"),
     "harga kitas pensiun": ("E33F Second Home Senior (1 Year, Offshore)",),
     "berapa harga visa turis?": ("A1 Visa-Free Tourism", "B1 Visa on Arrival (VOA)"),
     "harga visa bisnis": ("C2 Business",),
     "harga visa pelajar": ("E30A Education Visa (1 Year)",),
+    "harga visa mahasiswa": ("E30B Higher Education (1 Year)", "E30B Higher Education (2 Years)"),
     "berapa harga perpanjangan visa?": ("B1 Visa on Arrival Extension", "C1 Tourism Extension"),
     "harga perpanjangan kitas istri": ("Spouse 1 Year (Extend)", "Spouse 2 Years (Extend)"),
+    "harga perpanjang KITAS saya": ("Working KITAS (Extend)", "Investor KITAS 2 Years (Extend)"),
     "biaya lapor pajak bulanan": ("monthly_tax_basic::Tier 0-50",),
+    "biaya lapor pajak tahunan": ("Annual Tax Company", "Annual Tax Personal"),
     "biaya SPT tahunan": ("Annual Tax Company", "Annual Tax Personal"),
     "harga surat kelakuan baik": ("SKCK",),
     "how much is a police clearance": ("SKCK",),
@@ -43,12 +52,47 @@ ASKED = {
     "berapa biaya bikin SIM?": ("Driving License",),
     "harga sertifikat halal": ("Halal Certificate",),
 }
-# nothing of this is in the price list: no words of ours may lead to a row
-NOT_SOLD = (
+# none of this is our business, or the list has no row for it: our words must not lead to a row. The first lines share a
+# word with a phrase of ours (found by the first reviewer: "pasang AC" met "pasangan" and got the price of a spouse KITAS)
+NOT_OURS = (
+    "berapa biaya pasang AC?", "harga pasangan sepatu", "how much is my wife ticket?", "tiket untuk istri saya berapa?",
+    "berapa biaya perpanjangan kontrak rumah?", "harga perpanjang domain", "harga paspor Amerika", "sarung paspor harga",
+    "berapa harga software akuntansi buat PT saya?", "harga laptop buat perusahaan", "harga sekolah anak saya",
+    "student discount price", "harga wisata Nusa Penida", "tourist map price", "quanto costa una SIM a Bali?",
+    "harga kartu sim", "likuidasi aset harga", "biaya pindah alamat rumah", "biaya domisili email",
     "harga merek dagang", "trademark price", "biaya izin restoran", "biaya PBG", "harga penerjemah tersumpah",
-    "apostille cost", "biaya menikah di Bali", "harga kartu sim", "biaya akta nikah", "biaya surat kuasa",
+    "apostille cost", "biaya menikah di Bali", "biaya akta nikah", "biaya surat kuasa", "price wedding planner",
     "biaya buka rekening bank", "harga sewa kantor", "biaya perjanjian sewa",
 )  # fmt: skip
+# what a phrase must name, by the category of the rows it finds: one word alone never says which service is meant
+OBJECTS = {
+    "single_entry_visas": {"visa"},
+    "multiple_entry_visas": {"visa"},
+    "kitas_permits": {"visa", "kitas", "kerja", "work"},
+    "company_services": {
+        "pt",
+        "perusahaan",
+        "company",
+        "direktur",
+        "direksi",
+        "director",
+        "directors",
+        "halal",
+    },
+    "consultant_services": {"pt", "perusahaan", "company"},
+    "other_process": {
+        "paspor",
+        "kitas",
+        "kitap",
+        "alamat",
+        "surat",
+        "police",
+        "domicile",
+        "driving",
+        "sim",
+    },
+    "tax_accounting": {"pajak", "spt", "tax"},
+}
 
 
 @pytest.fixture(scope="module")
@@ -105,9 +149,19 @@ def test_a_row_that_shows_its_key_shows_the_word_too():
     assert "(also listed as: monthly_tax_basic::Tier 0-50) (asked as: pajak bulanan): " in line
 
 
-@pytest.mark.parametrize("question", NOT_SOLD)
-def test_a_service_that_we_do_not_sell_gets_no_words(service, question):
+@pytest.mark.parametrize("question", NOT_OURS)
+def test_a_question_about_something_else_gets_no_words(service, question):
     assert not [key for key, entry in _rows(service, question) if "asked_as" in entry]
+
+
+def test_every_phrase_names_the_service_with_its_object(service):
+    category = {key: c for c, key, _e in pricing._iter_service_entries(service.prices["services"])}
+    for phrases, keys in SEARCH_WORDS:
+        for phrase in phrases:
+            words = set(phrase.split())
+            assert len(words) > 1, phrase
+            for key in keys:
+                assert words & OBJECTS[category[key]], (phrase, key)
 
 
 def test_every_row_that_has_words_is_in_the_list_and_can_be_shown(service):
@@ -185,4 +239,5 @@ def test_the_longest_question_is_sealed_whole():
     for key, entry in shown:
         price = entry.get("price") or " - ".join(entry["tier_range"])
         assert f"{pricing.searchable_name(key, entry)}: {price}" in text.splitlines(), key
-    assert len(shown) > 120 and len(text) < 12000
+    # about 4,000 tokens for a question that nobody asks: when the phrases outgrow this, a person decides
+    assert len(shown) > 120 and len(text) < 17000

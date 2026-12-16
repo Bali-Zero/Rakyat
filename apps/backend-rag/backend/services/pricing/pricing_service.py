@@ -311,6 +311,7 @@ class _PreparedQuery:
     ) -> None:
         self.whole_query = whole_query
         self.query_tokens = query_tokens
+        self._query_words = frozenset(query_tokens)
         self.single_hits: frozenset[str] = frozenset()
         self.word_terms: dict[str, list[str]] = {}
         self.compounds: list[tuple[str, list[str], frozenset[str]]] = []
@@ -354,7 +355,9 @@ class _PreparedQuery:
         found = self._phrase_credit.get(phrase)
         if found is None:
             words = list(phrase)
-            if _contains_phrase(self.query_tokens, words) or _contains_phrase(self.stripped, words):
+            if self._query_words.issuperset(words) and (
+                _contains_phrase(self.query_tokens, words) or _contains_phrase(self.stripped, words)
+            ):
                 found = frozenset([t for t in self.terms if t in phrase] or [" ".join(phrase)])
             else:
                 found = frozenset()

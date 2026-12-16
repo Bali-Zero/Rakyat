@@ -2,10 +2,12 @@
 
 The list names its rows in English ("Dissolving Company") and clients ask in Indonesian and in plain English ("tutup
 perusahaan", "close my company"). These words only find a row: they change no name and no price, and they are not in
-the official list. A phrase counts when it is in the question word for word; a single word counts for a word of the
-question that it equals or begins ("perpanjang" for "perpanjangan").
+the official list.
 
-A service that is not in the list gets no words here: a question about it must find nothing.
+Each entry is a phrase that names the service by itself, with its object: "kitas istri", never "istri" (a ticket for a
+wife is not our business), "perpanjang visa", never "perpanjang" (a house contract is extended too). It counts when the
+question holds its words side by side, the noise words of the search left out ("kitas untuk istri saya"). "buat" is
+also "for" ("software buat PT"), so it needs more than its object. A service that is not in the list gets no entry.
 """
 
 from __future__ import annotations
@@ -16,52 +18,77 @@ _SPOUSE = tuple(
     for w in ("Altus/Onshore", "Offshore", "Extend")
 )
 _DEPENDENT = tuple(name.replace("Spouse", "Dependent") for name in _SPOUSE)
-_MONTHLY_TAX = tuple(f"Tier {tier}" for tier in ("0-50", "50-100", "100-200", "200+"))
+_MONTHLY_TAX = ("Tier 0-50", "Tier 50-100", "Tier 100-200", "Tier 200+")
+_ANNUAL_TAX = ("Annual Tax Company", "Annual Tax Personal", "Annual Tax Personal (additional)")
 _PASSPORT = tuple(
     f"{kind} {y} Years" for kind in ("Passport", "Electronic Passport") for y in (5, 10)
 )
+_E30A = tuple(f"E30A Education Visa ({y})" for y in ("1 Year", "2 Years"))
+_E30B = tuple(f"E30B Higher Education ({y})" for y in ("1 Year", "2 Years", "4 Years"))
+_VISA_EXTENSION = ("B1 Visa on Arrival Extension", "C1 Tourism Extension", "D12 Extension")
+_KITAS_EXTENSION = (
+    "Working KITAS (Extend)", "Investor KITAS 2 Years (Extend)", "E33G Remote Worker (Extend)",
+    "E33E Second Home Senior (Extend)", "E33F Second Home Senior (Extend)",
+    *(name for name in (*_SPOUSE, *_DEPENDENT) if "Extend" in name),
+)  # fmt: skip
 
-# (the words, the keys of the rows they find)
+# (the phrases, the keys of the rows they find)
 SEARCH_WORDS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
-        ("buat pt", "bikin pt", "dirikan pt", "mendirikan pt", "pendirian pt", "buat perusahaan", "bikin perusahaan",
-         "dirikan perusahaan", "mendirikan perusahaan", "pendirian perusahaan", "open a company", "start a company",
-         "set up a company", "register a company", "company registration", "company formation", "company setup"),
+        ("bikin pt", "buat pt baru", "buat pt pma", "dirikan pt", "mendirikan pt", "pendirian pt", "bikin perusahaan",
+         "buat perusahaan baru", "dirikan perusahaan", "mendirikan perusahaan", "pendirian perusahaan", "open a company",
+         "start a company", "set up a company", "register a company", "company registration", "company formation",
+         "company setup"),
         ("New Company (PT PMA)",),
     ),
     (
         ("tutup pt", "tutup perusahaan", "menutup pt", "menutup perusahaan", "penutupan pt", "penutupan perusahaan",
-         "pembubaran", "membubarkan", "likuidasi", "liquidation", "liquidate", "dissolution", "close my company",
-         "close our company", "close a company", "close the company", "closing a company", "company closure"),
+         "pembubaran pt", "pembubaran perusahaan", "membubarkan pt", "membubarkan perusahaan", "likuidasi pt",
+         "likuidasi perusahaan", "liquidate company", "liquidate a company", "liquidate my company",
+         "company liquidation", "company dissolution", "close my company", "close our company", "close a company",
+         "close the company", "closing a company", "company closure"),
         ("Dissolving Company", "Close PMA Company"),
     ),
     (
         ("ganti direktur", "ganti direksi", "perubahan direksi", "ganti alamat perusahaan", "pindah alamat perusahaan",
-         "change director", "change directors", "change the director", "change of director", "change of directors",
-         "change company address", "change of company address"),
+         "pindah alamat pt", "change director", "change directors", "change the director", "change of director",
+         "change of directors", "change company address", "change of company address"),
         ("Akta Perubahan (Revision Company)",),
     ),
     (
-        ("pindah alamat", "change of address", "change my address"),
+        ("mutasi alamat", "pindah alamat kitas", "ganti alamat kitas", "pindah alamat kitap", "ganti alamat kitap",
+         "change address kitas", "kitas change of address"),
         ("Mutation Address", "Mutation Address 2 Kanim"),
     ),
-    (("paspor",), ("Mutation Passport", *_PASSPORT)),
-    (("ganti paspor", "mutasi paspor"), ("Mutation Passport",)),
-    (("paspor baru", "bikin paspor", "buat paspor", "perpanjang paspor"), _PASSPORT),
+    (("mutasi paspor", "ganti paspor kitas", "ganti paspor kitap"), ("Mutation Passport",)),
+    (
+        ("bikin paspor", "buat paspor baru", "pembuatan paspor", "paspor baru", "paspor elektronik",
+         "perpanjang paspor", "perpanjangan paspor", "ganti paspor"),
+        _PASSPORT,
+    ),
     (
         ("izin kerja", "visa kerja", "kitas kerja", "work permit", "work visa"),
         ("Working KITAS (Altus/Onshore)", "Working KITAS (Offshore)", "Working KITAS (Extend)"),
     ),
-    (("pajak bulanan", "lapor pajak", "laporan pajak", "monthly tax", "tax report"), _MONTHLY_TAX),
-    (("istri", "suami", "pasangan", "wife", "husband"), _SPOUSE),
-    (("kitas anak", "visa anak", "anak saya", "my child", "my children", "my son", "my daughter"), _DEPENDENT),
+    (
+        ("kitas istri", "kitas suami", "kitas pasangan", "visa istri", "visa suami", "visa pasangan", "kitas wife",
+         "kitas husband", "visa wife", "visa husband", "kitas for my wife", "kitas for my husband", "visa for my wife",
+         "visa for my husband", "wife visa", "husband visa", "spouse visa"),
+        _SPOUSE,
+    ),
+    (
+        ("kitas anak", "visa anak", "kitas child", "kitas children", "visa child", "visa children", "kitas for my child",
+         "kitas for my children", "visa for my child", "visa for my children", "child visa",
+         "dependent visa"),
+        _DEPENDENT,
+    ),
     (
         ("kitas pensiun", "visa pensiun", "retirement kitas", "retirement visa"),
         ("E33F Second Home Senior (1 Year, Offshore)", "E33F Second Home Senior (1 Year, Altus/Onshore)",
          "E33F Second Home Senior (Extend)"),
     ),
     (
-        ("turis", "wisata", "visa turis", "visa wisata", "tourist", "tourist visa"),
+        ("visa turis", "visa wisata", "tourist visa"),
         ("A1 Visa-Free Tourism", "B1 Visa on Arrival (VOA)", "B1 Visa on Arrival Extension", "C1 Tourism",
          "C1 Tourism Extension", "D1 Tourism (1 Year)", "D1 Tourism (2 Years)", "D1 Tourism (5 Years)"),
     ),
@@ -69,25 +96,25 @@ SEARCH_WORDS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
         ("visa bisnis", "business visa"),
         ("C2 Business", "D2 Business (1 Year)", "D2 Business (2 Years)", "D2 Business (5 Years)"),
     ),
+    (("visa pelajar", "kitas pelajar", "student visa", "student kitas"), (*_E30A, *_E30B)),
+    (("visa sekolah", "kitas sekolah", "school visa"), _E30A),
+    (("visa mahasiswa", "kitas mahasiswa", "visa kuliah", "kitas kuliah", "university visa"), _E30B),
     (
-        ("pelajar", "mahasiswa", "visa pelajar", "kitas pelajar", "student", "student visa"),
-        ("E30A Education Visa (1 Year)", "E30A Education Visa (2 Years)", "E30B Higher Education (1 Year)",
-         "E30B Higher Education (2 Years)", "E30B Higher Education (4 Years)"),
+        ("perpanjang visa", "perpanjangan visa", "memperpanjang visa", "visa extension", "extend visa",
+         "extend my visa"),
+        (*_VISA_EXTENSION, *_KITAS_EXTENSION),
     ),
     (
-        ("perpanjang", "perpanjangan", "memperpanjang"),
-        ("B1 Visa on Arrival Extension", "C1 Tourism Extension", "D12 Extension", "Working KITAS (Extend)",
-         "Investor KITAS 2 Years (Extend)", "E33G Remote Worker (Extend)", "E33E Second Home Senior (Extend)",
-         "E33F Second Home Senior (Extend)", "Spouse 1 Year (Extend)", "Spouse 2 Years (Extend)",
-         "Dependent 1 Year (Extend)", "Dependent 2 Years (Extend)"),
+        ("perpanjang kitas", "perpanjangan kitas", "memperpanjang kitas", "kitas extension", "extend kitas",
+         "extend my kitas", "kitas renewal", "renew kitas", "renew my kitas"),
+        _KITAS_EXTENSION,
     ),
-    (
-        ("pajak tahunan", "spt tahunan", "annual tax return"),
-        ("Annual Tax Company", "Annual Tax Personal", "Annual Tax Personal (additional)"),
-    ),
-    (("surat kelakuan baik", "kelakuan baik", "police clearance", "police certificate"), ("SKCK",)),
-    (("domisili", "surat domisili", "domicile", "domicile letter"), ("Domicilie Letter",)),
-    (("driving licence", "bikin sim", "buat sim", "urus sim", "sim a", "sim c"), ("Driving License",)),
+    (("pajak bulanan", "monthly tax"), _MONTHLY_TAX),
+    (("pajak tahunan", "spt tahunan", "annual tax return"), _ANNUAL_TAX),
+    (("lapor pajak", "laporan pajak", "tax report"), (*_MONTHLY_TAX, *_ANNUAL_TAX)),
+    (("surat kelakuan baik", "police clearance", "police certificate"), ("SKCK",)),
+    (("surat domisili", "surat keterangan domisili", "domicile letter"), ("Domicilie Letter",)),
+    (("driving licence", "bikin sim", "pembuatan sim"), ("Driving License",)),
     (("sertifikat halal", "sertifikasi halal"), ("Halal Certificate",)),
 )  # fmt: skip
 
@@ -98,5 +125,5 @@ for _words, _keys in SEARCH_WORDS:
 
 
 def words_for(key: str) -> tuple[str, ...]:
-    """The extra search words of one row of the list, by its key."""
+    """The extra search phrases of one row of the list, by its key."""
     return _BY_KEY.get(key, ())
