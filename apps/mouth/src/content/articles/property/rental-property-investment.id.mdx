@@ -48,7 +48,7 @@ seoTitle: "Investasi Properti Sewa Indonesia 2026: Panduan Imbal Hasil"
 seoDescription: "Berinvestasi dalam properti sewa di Indonesia sebagai orang asing. Ekspektasi yield, struktur kepemilikan, opsi manajemen properti, dan cara memaksimalkan keuntungan sewa."
 aiOptimization:
   primaryQuestion: "Apakah investasi properti sewa di Indonesia menguntungkan bagi orang asing?"
-  answerSnippet: "Properti sewa di Bali dapat menghasilkan imbal hasil kotor 8-15% per tahun untuk vila di lokasi strategis. Yield bersih setelah biaya manajemen, pajak, dan pemeliharaan biasanya berkisar antara 5-10%. Kesuksesan tergantung pada lokasi, kualitas manajemen properti, dan struktur hukum. Kepemilikan PT PMA menawarkan fleksibilitas paling besar untuk operasi penyewaan komersial."
+  answerSnippet: "Properti sewa di Bali dapat menghasilkan imbal hasil kotor 8-15% per tahun untuk vila di lokasi strategis. Yield bersih setelah biaya manajemen dan pemeliharaan, sebelum pajak penghasilan, biasanya berkisar antara 5-10%. Kesuksesan tergantung pada lokasi, kualitas manajemen properti, dan struktur hukum. Kepemilikan PT PMA menawarkan fleksibilitas paling besar untuk operasi penyewaan komersial."
   entityMentions:
     - type: "Place"
       name: "Bali"
@@ -58,7 +58,7 @@ aiOptimization:
       sameAs: "https://en.wikipedia.org/wiki/Indonesia"
 faq:
   - question: "Berapa yield sewa yang bisa saya harapkan dari properti di Bali?"
-    answer: "Yield sewa kotor untuk vila di lokasi utama Bali (Canggu, Seminyak, Uluwatu) berkisar antara 8-15% per tahun. Yield bersih setelah biaya manajemen properti (20-30%), pemeliharaan, asuransi, dan pajak penghasilan sewa 10% biasanya turun menjadi 5-10%. Tingkat okupansi 60-80% dapat dicapai di area populer dengan manajemen profesional."
+    answer: "Yield sewa kotor untuk vila di lokasi utama Bali (Canggu, Seminyak, Uluwatu) berkisar antara 8-15% per tahun. Yield bersih setelah biaya manajemen properti (20-30%), pemeliharaan, dan asuransi biasanya turun menjadi 5-10%, sebelum pajak penghasilan. Tingkat okupansi 60-80% dapat dicapai di area populer dengan manajemen profesional."
   - question: "Haruskah saya menggunakan perusahaan manajemen properti di Bali?"
     answer: "Ya, bagi sebagian besar investor asing. Manajer properti profesional menangani komunikasi tamu, pembersihan, pemeliharaan, pemasaran, dan kepatuhan peraturan setempat. Biaya biasanya 20-30% dari pendapatan sewa kotor. Mengelola sendiri menantang dari luar negeri dan dapat menyebabkan tingkat okupansi yang lebih rendah, masalah pemeliharaan, dan masalah kepatuhan."
   - question: "Apa struktur kepemilikan terbaik untuk investasi properti sewa di Indonesia?"
@@ -276,9 +276,8 @@ Targetkan imbal hasil neto 5-8% untuk perencanaan yang realistis.
     const managementFee = values.managed === "yes" ? annualGross * 0.20 : 0;
     const maintenance = annualGross * 0.10; // 10% for maintenance
     const utilities = values.monthlyRate * 0.1 * 12; // Rough utility estimate
-    const tax = annualGross * 0.10; // 10% rental income tax
 
-    const totalExpenses = managementFee + maintenance + utilities + tax;
+    const totalExpenses = managementFee + maintenance + utilities;
     const netIncome = annualGross - totalExpenses;
 
     const grossYield = (annualGross / values.purchase) * 100;
@@ -291,13 +290,12 @@ Targetkan imbal hasil neto 5-8% untuk perencanaan yang realistis.
         { label: "Property management", amount: -Math.round(managementFee) },
         { label: "Maintenance (10%)", amount: -Math.round(maintenance) },
         { label: "Utilities estimate", amount: -Math.round(utilities) },
-        { label: "Rental tax (10%)", amount: -Math.round(tax) },
-        { label: "NET ANNUAL INCOME", amount: Math.round(netIncome) },
+        { label: "PENGHASILAN TAHUNAN BERSIH (sebelum pajak penghasilan)", amount: Math.round(netIncome) },
         { label: "Gross yield", amount: `${grossYield.toFixed(1)}%` },
         { label: "Net yield", amount: `${netYield.toFixed(1)}%` }
       ],
       currency: "IDR",
-      note: `Net yield: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/year)`
+      note: `Imbal hasil bersih: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/tahun). Pajak penghasilan tidak termasuk.`
     };
 
 }}
@@ -456,7 +454,7 @@ Targetkan imbal hasil neto 5-8% untuk perencanaan yang realistis.
 ### Pajak Penghasilan Sewa
 
 <InfoCard variant="note" title="10% Final Tax">
-Pendapatan sewa dari properti dikenakan:
+Sewa properti dikenai:
 
 **Pajak Final 10%** atas pendapatan sewa bruto
 
@@ -464,6 +462,7 @@ Pendapatan sewa dari properti dikenakan:
 - Bersifat final (tidak ditambahkan ke penghasilan lainnya)
 - Dipotong oleh penyewa badan usaha
 - Dihitung sendiri untuk penyewa perorangan
+- Menginap harian untuk wisatawan adalah jasa penginapan, di luar pajak ini: dikenai pajak sebagai penghasilan usaha (PP 34/2017, Pasal 2 ayat (3))
 </InfoCard>
 
 ### Melalui PT PMA

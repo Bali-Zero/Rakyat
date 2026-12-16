@@ -185,12 +185,12 @@ Keberhasilan memerlukan ekspektasi yang realistis dan perencanaan yang tepat.
 ## Kalkulator Investasi
 
 <Calculator
-  title="Villa Investment Analysis"
-  description="Estimate investment costs and returns"
+  title="Analisis Investasi Vila"
+  description="Perkirakan biaya dan imbal hasil investasi"
   fields={[
     {
       id: "purchasePrice",
-      label: "Purchase/Lease Price (IDR)",
+      label: "Harga Beli/Sewa (IDR)",
       type: "number",
       defaultValue: 5000000000,
       min: 1000000000,
@@ -199,30 +199,30 @@ Keberhasilan memerlukan ekspektasi yang realistis dan perencanaan yang tepat.
     },
     {
       id: "bedrooms",
-      label: "Bedrooms",
+      label: "Kamar Tidur",
       type: "select",
       options: [
-        { value: "2", label: "2 Bedroom" },
-        { value: "3", label: "3 Bedroom" },
-        { value: "4", label: "4 Bedroom" },
-        { value: "5", label: "5+ Bedroom" }
+        { value: "2", label: "2 Kamar Tidur" },
+        { value: "3", label: "3 Kamar Tidur" },
+        { value: "4", label: "4 Kamar Tidur" },
+        { value: "5", label: "5+ Kamar Tidur" }
       ],
       defaultValue: "3"
     },
     {
       id: "location",
-      label: "Location",
+      label: "Lokasi",
       type: "select",
       options: [
-        { value: "premium", label: "Premium (Seminyak, Canggu center)" },
-        { value: "good", label: "Good (Pererenan, Umalas)" },
-        { value: "developing", label: "Developing (Tabanan, North)" }
+        { value: "premium", label: "Premium (Seminyak, pusat Canggu)" },
+        { value: "good", label: "Bagus (Pererenan, Umalas)" },
+        { value: "developing", label: "Berkembang (Tabanan, Utara)" }
       ],
       defaultValue: "good"
     },
     {
       id: "occupancy",
-      label: "Expected Occupancy %",
+      label: "Perkiraan Okupansi %",
       type: "number",
       defaultValue: 60,
       min: 20,
@@ -259,16 +259,16 @@ Keberhasilan memerlukan ekspektasi yang realistis dan perencanaan yang tepat.
     return {
       total: netIncome,
       breakdown: [
-        { label: "Gross Annual Revenue", amount: annualGross },
-        { label: "Management (20%)", amount: -management },
-        { label: "Maintenance", amount: -maintenance },
-        { label: "Utilities", amount: -utilities },
-        { label: "Marketing/OTA", amount: -marketing },
-        { label: "Insurance", amount: -insurance },
+        { label: "Pendapatan Kotor Tahunan", amount: annualGross },
+        { label: "Manajemen (20%)", amount: -management },
+        { label: "Pemeliharaan", amount: -maintenance },
+        { label: "Utilitas", amount: -utilities },
+        { label: "Pemasaran/OTA", amount: -marketing },
+        { label: "Asuransi", amount: -insurance },
         { label: "Penghasilan Tahunan Bersih (sebelum pajak penghasilan)", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Gross yield: ${grossYield.toFixed(1)}% | Net yield: ${netYield.toFixed(1)}%. Pajak penghasilan tidak termasuk: menginap harian dikenai pajak sebagai penghasilan usaha, bukan dengan PPh 10% atas sewa (PP 34/2017, Pasal 2 ayat (3)).`
+      note: `Imbal hasil kotor: ${grossYield.toFixed(1)}% | Imbal hasil bersih: ${netYield.toFixed(1)}%. Pajak penghasilan tidak termasuk: menginap harian dikenai pajak sebagai penghasilan usaha, bukan dengan PPh 10% atas sewa (PP 34/2017, Pasal 2 ayat (3)).`
     };
 
 }}
