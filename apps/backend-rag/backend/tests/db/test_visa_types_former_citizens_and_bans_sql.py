@@ -62,7 +62,7 @@ REVIEWED = {
         "restrictions": (116356684979891, 45630345930107),
     },
     "E31E": {
-        "restrictions": (249624980900295, 182057566870696),
+        "restrictions": (252559935235889, 255302485506067),
     },
     "E31F": {
         "restrictions": (208177548573301, 123927007242565),
@@ -106,21 +106,21 @@ REVIEWED = {
 }
 #: the same for the sources quoted above each UPDATE: a quote that is changed without its value turns this red
 QUOTED = {
-    "E32A": 155243162533616,
-    "E32C": 138317835012501,
-    "E32D": 260071321422273,
-    "E32B": 224475318175206,
+    "E32A": 222244715062809,
+    "E32C": 279027519580746,
+    "E32D": 21716698212802,
+    "E32B": 24593965082582,
     "E32G": 67778725186307,
     "E32H": 113279059228709,
     "E32": 259936522697274,
-    "E31B": 109140957277101,
-    "E31E": 109140957277101,
-    "E31F": 109140957277101,
-    "E31G": 109140957277101,
-    "E31H": 109140957277101,
-    "E31J": 109140957277101,
-    "E33F": 109140957277101,
-    "E33": 109140957277101,
+    "E31B": 264191358890536,
+    "E31E": 264191358890536,
+    "E31F": 264191358890536,
+    "E31G": 264191358890536,
+    "E31H": 264191358890536,
+    "E31J": 264191358890536,
+    "E33F": 271892361313113,
+    "E33": 264191358890536,
     "E31C": 118465868980173,
     "E25E": 84533233414605,
     "E25F": 84533233414605,
@@ -344,6 +344,22 @@ def test_the_guarantee_names_both_sources_and_the_check_before_any_money_moves()
         assert check == "The amount is confirmed with us before any money is moved", code
     # the revoked articles of the 2023 regulation asked more: no row, value or source, carries them
     assert not re.search(r"Permenkumham 22/2023|US\$(15|35|50|100)[.,]000", FORWARD_TEXT)
+
+
+def test_no_guard_holds_what_the_public_route_adds_to_the_stored_row():
+    """Found by the final signer: a guard copied from the listing held a sentence that is not in the table."""
+    from backend.app.routers import knowledge_visa as route
+
+    for code, entry in FORWARD.items():
+        served_from_the_sheet = route._SHEET_LIST_FIELDS.get(code, frozenset())
+        assert not served_from_the_sheet & set(entry["set"]), (code, "the change would not be seen")
+        if code in route._SHEET_RESTRICTIONS_ADD and "restrictions" in entry["set"]:
+            for value in (entry["guard"]["restrictions"], entry["set"]["restrictions"]):
+                assert not any(re.match(r"Orang Asing|Visa ini", x) for x in value), code
+    assert FORWARD["E31E"]["guard"]["restrictions"] == [
+        "No work permitted",
+        "Age restrictions apply",
+    ]
 
 
 def test_a_worker_is_told_the_condition_of_the_kitap():

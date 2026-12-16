@@ -16,19 +16,22 @@
 --  * E31C, the child of a lawful marriage between a foreigner and an Indonesian: the right to work of art. 35 of the same act, with its
 --    limit (to support oneself and the family). The sentence of the page on reporting to Immigration stays.
 --  * Twelve family, second-home and former-citizen visas: the ban on selling goods or services. The page adds "unless the work requires
---    it", the decree has no exception: the row says that an exception is possible only after a check with us. E33E says it already.
+--    it"; the decree writes no exception (for E33F it names direct selling alone): the row says that an exception is possible only
+--    after a check with us. E33E says it already.
 --  * E25E, E25F, E23U, E23X, E23Y: "Path to KITAP" becomes the condition of the law (Permenkumham 11/2024, art. 120(5)).
 --  * C20: "installing or repairing a broken machine" could be read as installing a broken machine.
 --
 -- SOURCES: the official classification of visas, Keputusan Menteri Imigrasi dan Pemasyarakatan M.IP-08.GR.01.01 of 2 May 2025, annex,
 -- row of each code ("decree" below); the official page of the visa on www.imigrasi.go.id, saved on 2026-12-16; Permen Imipas 3/2025 on
--- the diaspora; Permenkumham 11/2024. The sources of each changed field are above its UPDATE, quoted; a sentence of ours is named as
--- ours. The wording on work, the guarantee and the ban was decided by the General of the campaign on 2026-12-16.
+-- the diaspora; Permenkumham 11/2024. The sources of each changed field are above its UPDATE, quoted. The
+-- sentences that send the client to us ("only after the case is checked with us", "kasusnya diperiksa bersama kami") are ours. The
+-- wording on work, the guarantee and the ban was decided by the General of the campaign on 2026-12-16.
 --
 -- GUARD: one UPDATE per row, WHERE code = ... (the primary key of production is in the comment) and EVERY changed column IS NOT
--- DISTINCT FROM its stored value (the public listing after migration 491). A row that is missing or that someone changed since is
--- SKIPPED with a NOTICE naming its code and the others still change; the file never raises, because apply-all runs it on a fresh
--- database in CI and in every deploy.
+-- DISTINCT FROM its stored value, read from the production table on 2026-12-16 after migration 491. Not from the public listing,
+-- which adds sentences of the official sheet to some rows (E31E here). A row that is missing, or with one of those columns changed
+-- since, is SKIPPED with a NOTICE naming its code and the others still change. The file holds no RAISE EXCEPTION, because apply-all
+-- runs it on a fresh database in CI and in every deploy.
 --
 -- EXPECTED: 22 rows changed on the first run, 0 on the second. Undo: the section below the marker, guarded on the new values.
 
@@ -47,7 +50,7 @@ BEGIN
     -- anak berkewarganegaraan ganda Republik Indonesia"; decree: "Melakukan kegiatan lain selain jenis kegiatannya sesuai dengan
     -- uraian kegiatan dan haknya, kecuali telah melakukan pengajuan rangkap jenis kegiatan atau perubahan jenis kegiatan".
     -- restrictions: decree: "Orang asing yang pernah menjadi warga negara Indonesia"; official page: "melakukan penjualan barang atau
-    -- jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- jasa, terkecuali diperlukan dalam pekerjaannya"; decree: "Melakukan penjualan barang atau jasa".
     -- requirements: official page: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit US$25.000 (dua puluh
     -- lima ribu dolar Amerika); pernyataan komitmen akan membeli saham pada perusahaan terbuka di Indonesia paling sedikit US$25.000
     -- (dua puluh lima ribu dolar Amerika); pernyataan komitmen akan membeli reksa dana di Indonesia paling sedikit US$25.000 (dua
@@ -81,7 +84,7 @@ BEGIN
     -- telah melakukan pengajuan rangkap jenis kegiatan atau perubahan jenis kegiatan".
     -- restrictions: decree: "Orang asing yang pernah menjadi warga negara Indonesia"; official page: "Anda dilarang menerima imbalan,
     -- upah, atau yang serupa dari orang pribadi atau perusahaan di Indonesia"; official page: "melakukan penjualan barang atau jasa,
-    -- terkecuali diperlukan dalam pekerjaannya".
+    -- terkecuali diperlukan dalam pekerjaannya"; decree: "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
         allowed_activities = ARRAY['Hanya untuk eks WNI', 'Masa tinggal maksimal 2 tahun', 'Membutuhkan penjamin/sponsor untuk pengajuan visa', 'Halaman resmi: aktivitas yang berhubungan dengan pekerjaan dan pendidikan selama mengikuti ketentuan yang berlaku', 'Permen Imipas 3/2025 pasal 35 memberi hak bekerja kepada eks WNI pemegang Izin Tinggal Tetap, dan tidak menyebut izin tinggal terbatas ini', 'Keputusan Menteri M.IP-08.GR.01.01 tidak mencantumkan hak bekerja untuk kode ini dan melarang kegiatan lain, kecuali telah mengajukan rangkap atau perubahan jenis kegiatan; sebelum kegiatan berbayar apa pun, kasusnya diperiksa bersama kami']::text[],
         restrictions = ARRAY['Harus membuktikan status eks WNI', 'Mengikuti aturan izin tinggal yang berlaku', 'Halaman resmi: dilarang menerima imbalan, upah, atau yang serupa dari orang pribadi atau perusahaan di Indonesia', 'Dilarang menjual barang atau jasa; pengecualian hanya setelah kasusnya diperiksa bersama kami']::text[],
@@ -103,7 +106,7 @@ BEGIN
     -- kegiatan dan haknya, kecuali telah melakukan pengajuan rangkap jenis kegiatan atau perubahan jenis kegiatan".
     -- restrictions: decree: "Orang asing yang pernah menjadi warga negara Indonesia"; official page: "Anda dilarang menerima imbalan,
     -- upah, atau yang serupa dari orang pribadi atau perusahaan di Indonesia"; official page: "melakukan penjualan barang atau jasa,
-    -- terkecuali diperlukan dalam pekerjaannya".
+    -- terkecuali diperlukan dalam pekerjaannya"; decree: "Melakukan penjualan barang atau jasa".
     -- requirements: official page: "Pernyataan kesanggupan untuk membeli surat berharga negara Indonesia, saham pada perusahaan
     -- terbuka di Indonesia, reksa dana pada perusahaan terbuka di Indonesia, atau menyimpan dana dalam bentuk deposito pada bank milik
     -- negara dengan jumlah paling sedikit US$10.000 (sepuluh ribu dollar Amerika Serikat)"; Permen Imipas 3/2025: "a. pernyataan
@@ -135,7 +138,7 @@ BEGIN
     -- kegiatannya sesuai dengan uraian kegiatan dan haknya, kecuali telah melakukan pengajuan rangkap jenis kegiatan atau perubahan
     -- jenis kegiatan".
     -- restrictions: decree: "Orang asing Keturunan eks warga negara Indonesia paling banyak derajat kedua"; official page: "melakukan
-    -- penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree: "Melakukan penjualan barang atau jasa".
     -- requirements: official page: "pernyataan komitmen akan membeli obligasi pemerintah Indonesia paling sedikit US$30.000 (tiga
     -- puluh ribu dolar Amerika); pernyataan komitmen akan membeli saham pada perusahaan terbuka di Indonesia paling sedikit US$30.000
     -- (tiga puluh ribu dolar Amerika); pernyataan komitmen akan membeli reksa dana di Indonesia paling sedikit US$30.000 (tiga puluh
@@ -221,7 +224,8 @@ BEGIN
     total := total + n;
 
     -- E31B (id 256)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
         restrictions = ARRAY['No work permitted', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
         last_updated = now()
@@ -234,12 +238,13 @@ BEGIN
     total := total + n;
 
     -- E31E (id 259)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
-        restrictions = ARRAY['No work permitted', 'Age restrictions apply', 'Visa ini tidak dapat digunakan untuk tujuan bergabung dengan pemegang golden visa sebagai Family Dependant', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
+        restrictions = ARRAY['No work permitted', 'Age restrictions apply', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
         last_updated = now()
     WHERE code = 'E31E'
-      AND restrictions IS NOT DISTINCT FROM ARRAY['No work permitted', 'Age restrictions apply', 'Visa ini tidak dapat digunakan untuk tujuan bergabung dengan pemegang golden visa sebagai Family Dependant']::text[];
+      AND restrictions IS NOT DISTINCT FROM ARRAY['No work permitted', 'Age restrictions apply']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '492 forward: row E31E (id 259 in production) skipped: it is missing or does not hold the expected old values';
@@ -247,7 +252,8 @@ BEGIN
     total := total + n;
 
     -- E31F (id 260)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
         restrictions = ARRAY['No work without separate permit', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
         last_updated = now()
@@ -260,7 +266,8 @@ BEGIN
     total := total + n;
 
     -- E31G (id 261)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
         restrictions = ARRAY['No work permitted', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
         last_updated = now()
@@ -273,7 +280,8 @@ BEGIN
     total := total + n;
 
     -- E31H (id 262)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
         restrictions = ARRAY['No work without separate permit', 'This visa cannot be used to join a golden visa holder as a Family Dependant', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
         last_updated = now()
@@ -286,7 +294,8 @@ BEGIN
     total := total + n;
 
     -- E31J (id 263)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
         restrictions = ARRAY['No work permitted', 'Age restrictions apply', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
         last_updated = now()
@@ -299,7 +308,8 @@ BEGIN
     total := total + n;
 
     -- E33F (id 279)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa secara langsung".
     UPDATE visa_types SET
         restrictions = ARRAY['No work permitted', 'Proof of income or allowance of at least US$3,000 per month is required', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[],
         last_updated = now()
@@ -312,7 +322,8 @@ BEGIN
     total := total + n;
 
     -- E33 (id 273)
-    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya".
+    -- restrictions: official page: "melakukan penjualan barang atau jasa, terkecuali diperlukan dalam pekerjaannya"; decree:
+    -- "Melakukan penjualan barang atau jasa".
     UPDATE visa_types SET
         restrictions = ARRAY['Dilarang bekerja tanpa izin', 'Dilarang menjual barang atau jasa; pengecualian hanya setelah kasusnya diperiksa bersama kami']::text[],
         last_updated = now()
@@ -549,10 +560,10 @@ BEGIN
 
     -- E31E (id 259)
     UPDATE visa_types SET
-        restrictions = ARRAY['No work permitted', 'Age restrictions apply', 'Visa ini tidak dapat digunakan untuk tujuan bergabung dengan pemegang golden visa sebagai Family Dependant']::text[],
+        restrictions = ARRAY['No work permitted', 'Age restrictions apply']::text[],
         last_updated = now()
     WHERE code = 'E31E'
-      AND restrictions IS NOT DISTINCT FROM ARRAY['No work permitted', 'Age restrictions apply', 'Visa ini tidak dapat digunakan untuk tujuan bergabung dengan pemegang golden visa sebagai Family Dependant', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[];
+      AND restrictions IS NOT DISTINCT FROM ARRAY['No work permitted', 'Age restrictions apply', 'Must not sell goods or services; an exception is possible only after the case is checked with us']::text[];
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n = 0 THEN
         RAISE NOTICE '492 rollback: row E31E (id 259 in production) skipped: it is missing or does not hold the expected new values';
