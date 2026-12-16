@@ -18,8 +18,9 @@ Scope of the refusals. For a visa row the fixer overwrites the stay block (from 
 ``## `` heading, ``---`` footer or "Alternative names" line, which it keeps) and rewrites its metadata. It refuses
 when the heading line or a line of the OLD block is neither a line of the new block nor a label line
 (``- **Label**:``) that ``build_stay_section`` writes, so an operator's line or a ``###`` part inside the block is
-never lost silently; when ANY line stands between the "Alternative names" line and the next heading or ``---``, a
-label line too, because nothing rewrites it; and when an old claim (``OLD_CAPS``,
+never lost silently; when the "Alternative names" line stands INSIDE the stay block and ANY line follows it before the
+next heading or ``---``, a label line too, because nothing rewrites it (after ``---`` the names line is kept and what
+follows it is not looked at); and when an old claim (``OLD_CAPS``,
 ``OLD_CLAIMS``) is left outside the block. Two whole lines OUTSIDE the block are taken off (``WRONG_LINES``): on
 E32A the line of the spouse visa names, on E32B the line of the company of US$2,500,000. The rest of the text is kept
 as it is, and a foreign line outside the block is not refused. The KITAP-conversion concept note is stricter: it must carry its deterministic uuid5,
@@ -39,9 +40,9 @@ Modes
 Idempotent: a second run plans 0 changes. Stops at the FIRST write error and prints the exact
 restore command; a refusal during the post-apply verify prints it too.
 
-Environment: QDRANT_URL, QDRANT_API_KEY (never printed).
+Keys: QDRANT_URL and QDRANT_API_KEY, from the environment or from apps/backend-rag/.env, through
+``scripts/visa_oracle_keys.py``; no other name is read and no value is printed.
 
-    cd apps/backend-rag && set -a && . ./.env && set +a && cd ../..
     python3 scripts/fix_visa_oracle_stay_points.py                      # dry-run
     python3 scripts/fix_visa_oracle_stay_points.py --backup ~/visa_oracle_stay_backup.json --apply
     python3 scripts/fix_visa_oracle_stay_points.py --restore ~/visa_oracle_stay_backup.json --apply   # undo
@@ -102,15 +103,21 @@ CONCEPT_POINT_ID = "b50440ec-a48a-54b5-95b4-2ffe9695dbf5"
 SCRIPT = "scripts/fix_visa_oracle_stay_points.py"
 
 
-def _load_source() -> Any:
-    path = Path(__file__).resolve().parent / "enrich_visa_oracle_stay_rules.py"
-    name = "_enrich_visa_oracle_stay_rules_src"
+def _load_sibling(stem: str, name: str) -> Any:
+    path = Path(__file__).resolve().parent / f"{stem}.py"
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     sys.modules[name] = mod  # dataclasses needs the module registered
     spec.loader.exec_module(mod)
     return mod
+
+
+def _load_source() -> Any:
+    return _load_sibling("enrich_visa_oracle_stay_rules", "_enrich_visa_oracle_stay_rules_src")
+
+
+_KEYS = _load_sibling("visa_oracle_keys", "_visa_oracle_keys")  # opens no file until main() asks for the keys
 
 
 class RefusedError(Exception):
@@ -494,7 +501,6 @@ def main(
     ap.add_argument("--backup", metavar="PATH", help="write the full current points here (0600) first")
     ap.add_argument("--restore", metavar="PATH", help="put the payloads back from a backup")
     args = ap.parse_args(argv)
-    env = os.environ if env is None else env
 
     if args.apply and not args.backup and not args.restore:
         print("REFUSED: --apply requires --backup <path>", file=sys.stderr)
@@ -503,10 +509,17 @@ def main(
         # A restore puts back every point of its file: the flag could not keep its promise.
         print("REFUSED: --concept-only does not limit --restore; restore its own backup", file=sys.stderr)
         return 2
-    url, key = env.get("QDRANT_URL"), env.get("QDRANT_API_KEY")
-    if not url or not key:
-        print("REFUSED: QDRANT_URL and QDRANT_API_KEY must be set in the environment", file=sys.stderr)
+    keys = _KEYS.load_keys(("QDRANT_URL", "QDRANT_API_KEY"), environ=env)
+    if lacking := _KEYS.missing(keys):
+        print(
+            f"REFUSED: {' and '.join(lacking)} missing or not usable, in the environment and in apps/backend-rag/.env",
+            file=sys.stderr,
+        )
         return 2
+    url, key = (keys[n].reveal() for n in ("QDRANT_URL", "QDRANT_API_KEY"))
+
+    def said(exc: Exception) -> str:
+        return _KEYS.redact(f"{type(exc).__name__}: {exc}", keys.values())
 
     factory = client_factory or (
         lambda u, k: httpx.Client(base_url=u, headers={"api-key": k}, timeout=60.0)
@@ -518,7 +531,7 @@ def main(
             try:
                 return restore_from_backup(client, args.restore, args.apply)
             except Exception as exc:  # stop at once, say what failed
-                print(f"RESTORE STOPPED: {type(exc).__name__}: {exc}", file=sys.stderr)
+                print(f"RESTORE STOPPED: {said(exc)}", file=sys.stderr)
                 return 5
     src = _load_source()
     with factory(url, key) as client:
@@ -527,6 +540,9 @@ def main(
             changes = plan_changes(src, found, only_concept=args.concept_only)
         except RefusedError as exc:
             print(f"REFUSED: {exc}", file=sys.stderr)
+            return 3
+        except httpx.HTTPError as exc:
+            print(f"READ STOPPED, nothing written: {said(exc)}", file=sys.stderr)
             return 3
 
         for change in changes:
@@ -544,7 +560,7 @@ def main(
                 apply_change(client, change)
             except Exception as exc:  # stop at the first error; the backup is complete
                 print(
-                    f"STOPPED at set_payload {change.label} {change.point_id}: {type(exc).__name__}: {exc}\n"
+                    f"STOPPED at set_payload {change.label} {change.point_id}: {said(exc)}\n"
                     f"Restore with: {restore_cmd}",
                     file=sys.stderr,
                 )
@@ -559,7 +575,7 @@ def main(
             )
         except Exception as exc:  # a refusal here must still hand the operator the undo command
             print(
-                f"VERIFY STOPPED: {type(exc).__name__}: {exc}\nRestore with: {restore_cmd}",
+                f"VERIFY STOPPED: {said(exc)}\nRestore with: {restore_cmd}",
                 file=sys.stderr,
             )
             return 4

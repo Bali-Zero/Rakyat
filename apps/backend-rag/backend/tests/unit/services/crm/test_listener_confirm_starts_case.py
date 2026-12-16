@@ -141,6 +141,35 @@ def _start_by_link(**over) -> str:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("link_requested_emails", [False, True])
+async def test_already_paid_start_keeps_activity_and_no_start_email_after_undo(
+    listener, link_requested_emails
+):
+    listener._on_payment_received = AsyncMock()
+    listener._fetch_start = AsyncMock(return_value=({"payment_status": "unpaid"}, {"id": 1}))
+    with (
+        patch(
+            "backend.services.crm.practice_status_listener.linked_with_emails",
+            AsyncMock(return_value=link_requested_emails),
+        ),
+        patch("backend.services.crm.practice_status_listener._log_activity", AsyncMock()) as log,
+    ):
+        await listener._handle_notification(_start_by_link())
+    if link_requested_emails:
+        listener._on_payment_received.assert_awaited_once()
+    else:
+        listener._on_payment_received.assert_not_awaited()
+    listener._process_svc.trigger_on_process_start.assert_not_awaited()
+    log.assert_awaited_once_with(
+        listener._db_pool,
+        7,
+        "system",
+        "process_started",
+        "Process started - no start emails (payment was already recorded)",
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_start_by_a_link_answered_yes_sends_the_payment_emails_then_the_start(listener):
     """Owner 2026-12-06: the link's start (paid -> paid) sends the emails a confirmation's would."""
     calls: list[str] = []

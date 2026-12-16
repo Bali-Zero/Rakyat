@@ -64,7 +64,7 @@ describe("the accounting screens say what happens to a case without its stage na
   it("the two case notes say starts or keeps waiting", () => {
     expect(CASE_STARTS_NOTE).toBe("A case waiting for this payment starts.");
     expect(CASE_STAYS_NOTE).toBe(
-      "A case waiting for this payment keeps waiting: to start it, choose Yes, which sends the emails.",
+      "The case keeps waiting. Choose Yes to start it and send emails now. Accounting can start a fully settled case later from its page without emailing anyone.",
     );
   });
 
@@ -73,7 +73,7 @@ describe("the accounting screens say what happens to a case without its stage na
       "Links this transfer to the payment already recorded on the invoice. The invoice is then fully paid, so the case waiting for it starts. You can undo the link from Done today; the case stays started.",
     );
     expect(LINK_WAITS_NOTE).toBe(
-      "Links this transfer to the payment already recorded on the invoice. The case waiting for it keeps waiting: to start it, choose Yes, which sends the emails. You can undo the link from Done today.",
+      "Links this transfer to the payment already recorded on the invoice. The case keeps waiting. Choose Yes to start it and send emails now. Accounting can start it later from its page without emailing anyone. You can undo the link from Done today.",
     );
   });
 

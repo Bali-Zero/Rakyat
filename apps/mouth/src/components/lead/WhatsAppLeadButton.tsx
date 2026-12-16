@@ -3,7 +3,9 @@
 import {
   useState,
   type CSSProperties,
+  type FocusEventHandler,
   type MouseEvent,
+  type MouseEventHandler,
   type ReactNode,
 } from "react";
 
@@ -41,6 +43,12 @@ export interface WhatsAppLeadButtonProps {
   fallbackHref?: string;
   className?: string;
   style?: CSSProperties;
+  /** Hover/focus hooks for callers that style their own hover state
+   *  (NavWhatsAppCTA). They never touch the capture or the handoff. */
+  onMouseEnter?: MouseEventHandler<HTMLAnchorElement>;
+  onMouseLeave?: MouseEventHandler<HTMLAnchorElement>;
+  onFocus?: FocusEventHandler<HTMLAnchorElement>;
+  onBlur?: FocusEventHandler<HTMLAnchorElement>;
   children: ReactNode;
 }
 
@@ -59,6 +67,10 @@ export function WhatsAppLeadButton({
   fallbackHref = FALLBACK_WA_URL,
   className,
   style,
+  onMouseEnter,
+  onMouseLeave,
+  onFocus,
+  onBlur,
   children,
 }: WhatsAppLeadButtonProps) {
   const [pending, setPending] = useState(false);
@@ -115,6 +127,10 @@ export function WhatsAppLeadButton({
     <a
       href={fallbackHref}
       onClick={handoff}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
       className={className}
       style={style}
       aria-busy={pending}

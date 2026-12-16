@@ -888,6 +888,50 @@ async def record_cash_receipt(
     return result
 
 
+class PaidStartRequest(BaseModel):
+    review_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/practices/{practice_id}/start-review")
+async def review_paid_start(
+    practice_id: int,
+    response: Response,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any] | None:
+    """Show Accounting the invoice that would allow this case to start."""
+    _require_accounting_access(current_user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with db_pool.acquire() as conn:
+        try:
+            return await reconcile_service.paid_start_review(conn, practice_id)
+        except Exception as exc:
+            _fail_action(exc)
+
+
+@router.post("/practices/{practice_id}/start")
+async def start_paid_case(
+    practice_id: int,
+    payload: PaidStartRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Start a previously settled case without touching the payment or sending mail."""
+    _require_accounting_access(current_user)
+    actor = (current_user.get("email") or "").strip().lower()
+    if not actor:
+        raise HTTPException(status_code=403, detail="An identified accountant is required.")
+    async with db_pool.acquire() as conn:
+        try:
+            await reconcile_service.start_paid_case(conn, practice_id, payload.review_key, actor)
+        except ReconcileError as exc:
+            raise _refusal(409, exc) from exc
+        except Exception as exc:
+            _fail_action(exc)
+    await _invalidate_payment_caches()
+    return {"practice_id": practice_id, "status": "on_process"}
+
+
 class ConfirmRequest(BaseModel):
     bank_txn_id: int | None = None
     practice_id: int
