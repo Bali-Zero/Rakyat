@@ -24,10 +24,13 @@ from backend.services.crm.drive_poll_ownership import ownership_maps
 WINDOW_CYCLES = 36  # 3 hours at one cycle every 300 s
 MIN_LAG = timedelta(hours=1)
 DOCUMENTS_CHUNK = 1000
+# One measure walks at most 600,000 changes, for at most 8 minutes: with the 5 minutes of
+# pause after it, the next heartbeat still comes before the 15 minutes of "stale".
+MAX_PAGES = 600
+DEADLINE_SECONDS = 480
 _FOLDER_MIME = "application/vnd.google-apps.folder"
 _FIELDS = (
-    "nextPageToken,newStartPageToken,"
-    "changes(time,removed,fileId,file(mimeType,trashed,parents))"
+    "nextPageToken,newStartPageToken,changes(time,removed,fileId,file(mimeType,trashed,parents))"
 )
 
 
@@ -130,8 +133,8 @@ async def measure_backlog(
     pool: Any,
     *,
     start_token: str,
-    max_pages: int = 300,
-    deadline_seconds: float = 240,
+    max_pages: int = MAX_PAGES,
+    deadline_seconds: float = DEADLINE_SECONDS,
     clock: Callable[[], float] = time.monotonic,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
