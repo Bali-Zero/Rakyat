@@ -15,10 +15,14 @@ SSE stream still carries the real correlation id.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
 
 import pytest
 
+from backend.app.setup import sentry_config
+from backend.app.setup.log_redaction import install_api_log_redaction
+from backend.app.setup.sentry_config import _redact_string
 from backend.channels.base import ChannelResponse
 from backend.channels.telegram.adapter import TelegramChannelAdapter
 from backend.channels.web.adapter import WebChannelAdapter
@@ -45,6 +49,12 @@ def _assert_no_pii(lines: list[str], *needles: str) -> None:
         assert needle not in blob
     assert "SENTINELTEXT" not in blob
     assert "@example.com" not in blob
+
+
+def _assert_log_line(actual: list[str], expected: str) -> None:
+    # The API logging boundary may be installed by another test. A randomly
+    # keyed digest can resemble a phone number and be redacted a second time.
+    assert actual in ([expected], [_redact_string(expected)])
 
 
 def _whatsapp_event() -> dict:
@@ -99,9 +109,10 @@ async def test_whatsapp_inbound_line_carries_no_name_and_no_text(
     lines = _messages(caplog, "backend.channels.whatsapp.adapter")
     _assert_no_pii(lines, _NAME, _PHONE)
     inbound = [line for line in lines if line.startswith("📨 WhatsApp message:")]
-    assert inbound == [
-        f"📨 WhatsApp message: phone={redact_identifier_for_log(_PHONE)}, text_chars={len(_TEXT)}"
-    ]
+    _assert_log_line(
+        inbound,
+        f"📨 WhatsApp message: phone={redact_identifier_for_log(_PHONE)}, text_chars={len(_TEXT)}",
+    )
     assert message.text == _TEXT
 
 
@@ -116,10 +127,11 @@ async def test_telegram_inbound_line_carries_no_name_username_or_text(
     lines = _messages(caplog, "backend.channels.telegram.adapter")
     _assert_no_pii(lines, _NAME, _USERNAME, "Sentinelname", str(_CHAT_ID))
     inbound = [line for line in lines if line.startswith("📨 Telegram message received:")]
-    assert inbound == [
+    _assert_log_line(
+        inbound,
         "📨 Telegram message received: "
-        f"chat_id={redact_identifier_for_log(_CHAT_ID)}, text_chars={len(_TEXT)}"
-    ]
+        f"chat_id={redact_identifier_for_log(_CHAT_ID)}, text_chars={len(_TEXT)}",
+    )
     assert message.text == _TEXT
 
 
@@ -135,12 +147,13 @@ async def test_web_inbound_line_redacts_email_shaped_user_and_session_and_drops_
     lines = _messages(caplog, "backend.channels.web.adapter")
     _assert_no_pii(lines, _EMAIL, _EMAIL[:20], "sentinel.user", _SESSION, "sentinel.session")
     inbound = [line for line in lines if line.startswith("🌐 Web message received:")]
-    assert inbound == [
+    _assert_log_line(
+        inbound,
         "🌐 Web message received: "
         f"user={redact_identifier_for_log(_EMAIL)}, "
         f"session={redact_identifier_for_log(f'web_{_SESSION}')}, "
-        f"text_chars={len(_TEXT)}"
-    ]
+        f"text_chars={len(_TEXT)}",
+    )
     assert message.text == _TEXT
     assert message.session_id == f"web_{_SESSION}"
 
@@ -158,12 +171,25 @@ async def test_web_inbound_line_keeps_the_anonymous_placeholder(
         for line in _messages(caplog, "backend.channels.web.adapter")
         if line.startswith("🌐 Web message received:")
     ]
-    assert inbound == [
+    _assert_log_line(
+        inbound,
         "🌐 Web message received: user=anonymous, "
-        f"session={redact_identifier_for_log(_WEB_SESSION)}, text_chars=2"
-    ]
+        f"session={redact_identifier_for_log(_WEB_SESSION)}, text_chars=2",
+    )
     assert _WEB_SESSION not in "\n".join(inbound)
     assert message.session_id == _WEB_SESSION
+
+
+@pytest.mark.asyncio
+async def test_web_inbound_assertion_with_api_redaction(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Force the normally random digest collision without using a phone-shaped fixture.
+    monkeypatch.setattr(sentry_config, "_PHONE_ID_RE", re.compile(r"id:[a-f0-9]{12}"))
+    monkeypatch.setattr(logging.Handler, "handle", logging.Handler.handle)
+    install_api_log_redaction()
+    await test_web_inbound_line_keeps_the_anonymous_placeholder(caplog)
+    assert "session=[REDACTED]" in caplog.text
 
 
 @pytest.mark.asyncio
@@ -185,5 +211,5 @@ async def test_web_outbound_lines_redact_the_channel_id_and_the_stream_keeps_it(
     _assert_no_pii(lines, _SESSION, "sentinel.session")
     digest = redact_identifier_for_log(channel_id)
     assert len(lines) == 3
-    assert all(digest in line for line in lines)
+    assert all(digest in line or _redact_string(digest) in line for line in lines)
     assert sum(channel_id in event for event in events) == 2
