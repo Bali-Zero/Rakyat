@@ -8,6 +8,11 @@ from backend.services.garuda_ops.crm_handoff import PRACTICE_TYPE_CODE_BY_CASE_T
 VOA_CODES = frozenset(PRACTICE_TYPE_CODE_BY_CASE_TYPE.values())
 
 
+def is_garuda_voa(creator: str | None, code: str | None) -> bool:
+    """The catalogue also serves cases opened manually by consultants."""
+    return creator == CREATED_BY_GARUDA and code in VOA_CODES
+
+
 async def _visible_cases(
     conn: asyncpg.Connection, client_id: int, practice_ids: list[int], *, staff: bool
 ) -> list[asyncpg.Record]:
@@ -28,7 +33,8 @@ async def _visible_cases(
                AND lower(btrim(c.email))=lower(btrim(o.applicant_email))
          WHERE p.id=ANY($1::int[]) AND p.client_id=$2 AND p.created_by=$3
            AND ($4::boolean OR p.client_visible IS NOT FALSE)
-           AND p.status NOT IN ('cancelled', 'rejected')
+           AND (p.status NOT IN ('cancelled', 'rejected')
+                OR ($4::boolean AND o.state='refunded'))
         """,
         practice_ids,
         client_id,

@@ -126,7 +126,9 @@ async def test_my_and_crm_follow_the_paid_case_through_its_decision(pool, decisi
 @pytest.mark.parametrize("order_state", ["paid", "refunded"])
 @pytest.mark.parametrize("change", ["mailbox", "service"])
 async def test_active_crm_files_remain_available_when_the_voa_link_no_longer_matches(
-    pool, change, order_state  # noqa: F811
+    pool,
+    change,
+    order_state,  # noqa: F811
 ):
     practice, event = await _seed_full_case(pool)
     crm = await PostgresCrmWriter(pool).create_client_and_practice(
@@ -163,3 +165,66 @@ async def test_active_crm_files_remain_available_when_the_voa_link_no_longer_mat
             assert await accepts_client_file(conn, client, crm, CREATED_BY_GARUDA) == (
                 status == "waiting_documents"
             )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["cancelled", "rejected"])
+async def test_refund_remains_visible_only_to_the_assigned_consultant(
+    pool,
+    status,
+    monkeypatch,  # noqa: F811
+):
+    from fastapi import HTTPException
+
+    from backend.app.routers.crm_practices import get_practice
+
+    monkeypatch.setenv("PROCESS_VIEW_GRANTS_JSON", "{}")
+    practice, event = await _seed_full_case(pool)
+    crm = await PostgresCrmWriter(pool).create_client_and_practice(
+        _snapshot(),
+        source_idempotency_key=hashlib.sha256(event.encode()).hexdigest(),
+        practice_type_code=PRACTICE_TYPE,
+    )
+    client = await pool.fetchval(
+        "UPDATE practices SET assigned_to='case@example.invalid', status=$2 "
+        "WHERE id=$1 RETURNING client_id",
+        crm,
+        status,
+    )
+    await pool.execute(
+        "UPDATE garuda_orders SET state='refunded' WHERE order_id = "
+        "(SELECT order_id FROM garuda_practices WHERE practice_id=$1)",
+        practice,
+    )
+
+    async def detail(email):
+        return await get_practice(
+            request=None,
+            practice_id=crm,
+            db_pool=pool,
+            current_user={"email": email, "role": "consultant"},
+        )
+
+    with pytest.raises(HTTPException) as error:
+        await detail("other@example.invalid")
+    assert error.value.status_code == 404
+    async with pool.acquire() as conn:
+        assert not await accepts_client_file(conn, client, crm, CREATED_BY_GARUDA)
+        assert not await stages_for_cases(conn, client, [crm])
+    seen = await detail("case@example.invalid")
+    assert seen["status"] == status and seen["payment_status"] == "paid"
+    assert seen.get("voa_stage") == "refunded"
+
+
+@pytest.mark.parametrize("stage", ["rejected", "refunded"])
+def test_unsuccessful_outcome_has_no_stay_proposal(stage):
+    matter = {"stay": {"entry_confirmed": False, "extension": {"answer": "pending"}}}
+    portal_matters._apply_voa_stage(matter, stage)
+    assert matter["stay"] is None
+
+
+def test_payment_reversal_does_not_remove_a_confirmed_stay():
+    stay = {"entry_confirmed": True, "end_of_stay": "2030-06-30"}
+    matter = {"stay": stay}
+    portal_matters._apply_voa_stage(matter, "refunded")
+    assert matter["stay"] == stay

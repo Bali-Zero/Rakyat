@@ -26,7 +26,7 @@ CLIENT = {"client_id": 31}
 SQL = """
 CREATE TABLE practice_types (id int PRIMARY KEY, name text, category text, code text);
 CREATE TABLE practices (id int PRIMARY KEY, client_id int, client_visible boolean, status text,
-    missing_documents text, expiry_date timestamptz, updated_at timestamptz, practice_type_id int);
+    missing_documents text, expiry_date timestamptz, updated_at timestamptz, practice_type_id int, created_by text);
 INSERT INTO practice_types VALUES (1, 'Zz Visit Visa', 'visa');
 INSERT INTO practices VALUES
     (1, 31, true, 'on_process', NULL, NULL, '2026-12-01', 1),
@@ -164,3 +164,10 @@ async def test_a_hidden_practice_or_another_clients_is_not_found(pool, matter_id
         await detail(pool, matter_id)
 
     assert caught.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_manual_voa_matters_need_no_garuda_tables(pool):
+    await pool.execute("UPDATE practice_types SET code='ext_b1_voa' WHERE id=1")
+    for matter in ((await listed(pool))[1], await detail(pool, 1)):
+        assert "voa_stage" not in matter and "created_by" not in matter

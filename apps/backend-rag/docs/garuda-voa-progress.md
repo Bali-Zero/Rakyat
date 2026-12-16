@@ -22,3 +22,9 @@ before storing a file. When a mailbox or service changes, the old order no
 longer supplies a stage. The visible, active CRM practice can still receive its
 own documents. A matching delivered, rejected or refunded application blocks
 both upload paths even if the client has an older page open.
+
+Manual cases that use the same catalogue codes skip the order lookup. An
+authorized consultant can still reconcile a refund after CRM cancellation
+or rejection. The closed case remains absent from My. A failed application
+or refund clears an unconfirmed stay proposal in the display. A confirmed
+entry and its stay dates remain visible independently of payment.

@@ -770,8 +770,12 @@ class TestGetPractice:
         self, mock_db_pool, mock_db_conn, admin_user, practice_row
     ):
         from backend.app.routers.crm_practices import get_practice
+        from backend.services.garuda_ops.adapters_pg import CREATED_BY_GARUDA
 
-        record = dict(practice_row, practice_type_code="visa_b1_voa", payment_status="paid")
+        record = dict(
+            practice_row, practice_type_code="visa_b1_voa", payment_status="paid",
+            created_by=CREATED_BY_GARUDA,
+        )
         mock_db_conn.fetchrow = AsyncMock(return_value=record)
         with (
             patch("backend.app.routers.crm_practices.process_assignees", return_value=None),
@@ -3691,3 +3695,19 @@ async def test_refunded_voa_request_stops_before_storage_or_notice(mock_db_pool,
     assert error.value.status_code == 409
     assert not tasks.tasks
     upload.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_manual_voa_never_reads_order_history(mock_db_pool, mock_db_conn, team_user, practice_row):
+    from backend.app.routers.crm_practices import get_practice
+
+    mock_db_conn.fetchrow.return_value = dict(practice_row, practice_type_code="ext_b1_voa")
+    with patch(
+        "backend.services.garuda_portal.case_progress.stages_for_cases",
+        new=AsyncMock(return_value={}),
+    ) as stages:
+        result = await get_practice(
+            request=None, practice_id=1, db_pool=mock_db_pool, current_user=team_user
+        )
+    stages.assert_not_awaited()
+    assert "voa_stage" not in result

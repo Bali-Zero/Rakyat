@@ -2081,9 +2081,9 @@ async def get_practice(
                     practice.pop(PRACTICE_CLIENT_NATIONALITY_FIELD, None)
             # Display-only. The status editor, payment ledger and bonus workflow
             # must continue to use the recorded CRM fields.
-            from backend.services.garuda_portal.case_progress import VOA_CODES, stages_for_cases
+            from backend.services.garuda_portal.case_progress import is_garuda_voa, stages_for_cases
 
-            if practice.get("practice_type_code") in VOA_CODES:
+            if is_garuda_voa(practice.get("created_by"), practice.get("practice_type_code")):
                 stages = await stages_for_cases(
                     conn, practice["client_id"], [practice_id], staff=True
                 )

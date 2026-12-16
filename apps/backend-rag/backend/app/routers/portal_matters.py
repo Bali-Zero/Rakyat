@@ -33,7 +33,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.delivery_progress import PARTIAL, documents_pending, wording_of
 from backend.services.crm.practice_state_machine import normalize_state
 from backend.services.crm.practice_stay import propose_entry, stay_of
-from backend.services.garuda_portal.case_progress import VOA_CODES, stages_for_cases
+from backend.services.garuda_portal.case_progress import is_garuda_voa, stages_for_cases
 
 logger = get_logger(__name__)
 
@@ -96,6 +96,7 @@ _MATTER_FROM = """
     SELECT p.id,
            pt.name AS title,
            pt.code AS service_code,
+           p.created_by AS practice_creator,
            pt.category,
            p.status,
            p.missing_documents,
@@ -253,6 +254,9 @@ def _apply_voa_stage(matter: dict[str, Any], stage: str) -> None:
     matter.update(voa_stage=stage, type="visa", next_step=description)
     if "status_label" in matter:
         matter.update(status_label=label, description=description)
+    if stage in {"rejected", "refunded"} and not (matter.get("stay") or {}).get("entry_confirmed"):
+        # A payment outcome cannot revoke an independently confirmed stay.
+        matter["stay"] = None
     if stage in {"delivered", "rejected", "refunded"}:
         matter.update(
             progress=100 if stage == "delivered" else 0,
@@ -449,7 +453,12 @@ async def list_matters(
         async with pool.acquire() as conn:
             rows = await conn.fetch(MATTERS_SQL, client_id)
             stages = await stages_for_cases(
-                conn, client_id, [r["id"] for r in rows if r.get("service_code") in VOA_CODES]
+                conn,
+                client_id,
+                [
+                    r["id"] for r in rows
+                    if is_garuda_voa(r.get("practice_creator"), r.get("service_code"))
+                ],
             )
             matters = []
             for row in rows:
@@ -522,7 +531,7 @@ async def get_matter_detail(
                     logger.warning("matter %s completion wording failed", matter_id, exc_info=True)
             matter = _shape_matter_detail(row, wording)
             matter["stay"] = await _stay_of_matter(conn, row)
-            if row.get("service_code") in VOA_CODES:
+            if is_garuda_voa(row.get("practice_creator"), row.get("service_code")):
                 stages = await stages_for_cases(conn, client_id, [matter_id])
                 if matter_id in stages:
                     _apply_voa_stage(matter, stages[matter_id])

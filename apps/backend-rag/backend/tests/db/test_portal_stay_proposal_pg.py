@@ -38,7 +38,7 @@ CREATE TABLE practice_types (id int PRIMARY KEY, code text, name text, category 
     is_active boolean);
 CREATE TABLE practices (id int PRIMARY KEY, client_id int, family_member_id int, assigned_to text,
     client_visible boolean, status text, missing_documents text, expiry_date timestamptz,
-    updated_at timestamptz, created_at timestamptz, practice_type_id int, payment_status text);
+    updated_at timestamptz, created_at timestamptz, practice_type_id int, payment_status text, created_by text);
 CREATE TABLE service_cards (practice_type_id integer PRIMARY KEY, visa_type_code text, stage text,
     active boolean);
 CREATE TABLE visa_types (code text PRIMARY KEY, verification_status text, superseded_by text,
