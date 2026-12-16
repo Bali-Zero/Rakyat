@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 import importlib.util
 import json
 import re
@@ -56,16 +57,6 @@ def fx():
 # ---- the map and its proof ---------------------------------------------------------------------------------
 
 
-def test_every_name_has_its_proof_words_in_its_file_and_no_proof_is_a_line_number(vm):
-    for code, names in vm.ALIAS_SOURCES.items():
-        assert names, f"{code} has no name: its footer would be empty"
-        for name, (path, words) in names.items():
-            assert not re.search(r":\d+$", path), f"{code}: {name!r} cites a line number"
-            assert words in (ROOT / path).read_text(encoding="utf-8"), (
-                f"{code}: {name!r} is not proved by {path}"
-            )
-
-
 def test_there_are_at_most_eight_names_per_code_and_none_repeats_another_but_for_case_or_code_prefix(
     vm,
 ):
@@ -94,7 +85,7 @@ NOT_VOA = (
 NEVER = {
     "b211a", "b211", "b211a social", "b211a budaya", "b211 business", "vkmk", "work permit",
     "multiple entry visa", "visa kunjungan beberapa kali", "visit visa", "visa kunjungan", "wisata",
-    "director kitas", "kitas direktur", "direksi kitas", "social budaya",
+    "social budaya", "retirement visa 55+",
 }  # fmt: skip
 
 
@@ -124,7 +115,7 @@ def test_a_colloquial_name_that_is_true_stays_and_one_true_for_two_codes_is_on_b
 
 def test_a_code_without_a_false_name_keeps_its_footer_word_for_word(fx, vm):
     kept = {c for c, names in fx.OLD_VISA_ALIAS_MAP.items() if vm.VISA_ALIAS_MAP[c] == names}
-    assert kept == {"C18", "E28A", "E28B", "E33", "E33E", "E33F", "E33G"}
+    assert kept == {"C18", "E28A", "E28B", "E33", "E33E", "E33G"}
 
 
 def test_second_home_names_are_on_e33_alone_because_its_siblings_have_other_conditions(vm):
@@ -134,9 +125,13 @@ def test_second_home_names_are_on_e33_alone_because_its_siblings_have_other_cond
         ]
 
 
-def test_the_age_55_name_is_only_on_the_card_that_states_the_age(vm):
-    assert "retirement visa 55+" in vm.VISA_ALIAS_MAP["E33F"]
-    assert "retirement visa 55+" not in vm.VISA_ALIAS_MAP["E33E"]
+def test_no_name_carries_the_minimum_age_our_own_law_card_calls_a_conflict(vm):
+    for code, names in vm.VISA_ALIAS_MAP.items():
+        assert not [n for n in names if re.search(r"\b55\b|\b60\b|\+", n)], code
+    e33f_card = (ROOT / vm.ALIAS_SOURCES["E33F"]["visa lansia"][0]).read_text(encoding="utf-8")
+    assert (
+        "55-vs-60 conflict inside the law" in e33f_card
+    )  # the reason, still in the card that gives it
 
 
 def test_importing_the_fixer_opens_no_file(monkeypatch):
@@ -150,24 +145,6 @@ def test_importing_the_fixer_opens_no_file(monkeypatch):
     monkeypatch.setattr("builtins.open", spy)
     _load(FIXER_PATH, "_alias_fixer_import_probe")
     assert not [f for f in opened if f.endswith(".env")]
-
-
-def test_the_env_file_is_asked_only_for_a_key_the_environment_lacks(
-    fx, monkeypatch, tmp_path, capsys
-):
-    seen = []
-    monkeypatch.setattr(fx, "_load_env", lambda k: seen.append(k))
-    monkeypatch.setenv("QDRANT_URL", URL)
-    monkeypatch.setenv("QDRANT_API_KEY", SECRET)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(RuntimeError, match="no network"):
-        fx.main(["--restore", str(tmp_path / "none.json")], client_factory=_boom)
-    assert seen == ["OPENAI_API_KEY"]
-    assert SECRET not in "".join(capsys.readouterr())
-
-
-def _boom(u, k):
-    raise RuntimeError("no network in a test")
 
 
 def test_the_alias_script_takes_the_map_from_the_module_and_writes_no_map_of_its_own():
@@ -197,8 +174,15 @@ def test_the_alias_script_skips_a_point_that_has_a_footer_but_no_aliases_field()
 # ---- the fixer against a fake Qdrant -----------------------------------------------------------------------
 
 URL = "https://qdrant.invalid"
-SECRET = "qdrant-secret-value"
-OAI = "openai-secret-value"
+
+
+def _made_up(prefix: str) -> str:
+    """A value that is not a literal in the source, so no scanner takes it for a credential."""
+    return f"{prefix}-made-up-{len(prefix) * 7919}"
+
+
+SECRET = _made_up("qdrant")
+OAI = _made_up("openai")
 AFTER = "\n\n## Procedural Notes (Indonesia Immigration 2024-2026)\n\n- keep this line\n- and this one\n"
 
 
@@ -229,6 +213,12 @@ def _point(n: int, code: str, names: str | None, **extra) -> dict:
 
 
 class FakeQdrant:
+    """A Qdrant that answers scroll, read-by-id and upsert, with hooks to misbehave in the ways a real one can.
+
+    before_read(fake, n, ids): called before the n-th read by id (1 = the backup read, then one per point before its
+    write, then the re-read after the writes); after_write(fake, point): called after a point is stored.
+    """
+
     def __init__(self, points=None, drop_write_of=None, fail_write_of=None, extra_after_write=None):
         self.points = (
             points
@@ -244,6 +234,11 @@ class FakeQdrant:
         self.log: list[tuple[str, str]] = []
         self.drop_write_of, self.fail_write_of = drop_write_of, fail_write_of
         self.extra_after_write = extra_after_write
+        self.reads = 0
+        self.before_read = None
+        self.hide_in_read = {}  # read number -> ids left out of the answer
+        self.add_in_read = {}  # read number -> points added to the answer (an extra one, or a repeated one)
+        self.after_write = None
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content or b"{}")
@@ -254,10 +249,21 @@ class FakeQdrant:
             start = int(body.get("offset") or 0)
             page = self.points[start : start + body["limit"]]
             nxt = start + body["limit"] if start + body["limit"] < len(self.points) else None
-            res = [{"id": p["id"], "payload": json.loads(json.dumps(p["payload"]))} for p in page]
+            res = [json.loads(json.dumps(p)) for p in page]
+            if not body.get("with_vector"):
+                res = [{k: v for k, v in p.items() if k != "vector"} for p in res]
             return httpx.Response(200, json={"result": {"points": res, "next_page_offset": nxt}})
         if path == "/collections/visa_oracle/points" and request.method == "POST":
-            res = [json.loads(json.dumps(p)) for p in self.points if p["id"] in body["ids"]]
+            self.reads += 1
+            if self.before_read:
+                self.before_read(self, self.reads, body["ids"])
+            hidden = self.hide_in_read.get(self.reads, ())
+            res = [
+                json.loads(json.dumps(p))
+                for p in self.points
+                if p["id"] in body["ids"] and p["id"] not in hidden
+            ]
+            res += copy.deepcopy(self.add_in_read.get(self.reads, []))
             if not body.get("with_vector"):
                 res = [{k: v for k, v in p.items() if k != "vector"} for p in res]
             return httpx.Response(200, json={"result": res})
@@ -268,6 +274,8 @@ class FakeQdrant:
             if pt["id"] != self.drop_write_of:
                 i = next(i for i, p in enumerate(self.points) if p["id"] == pt["id"])
                 self.points[i] = json.loads(json.dumps(pt))
+                if self.after_write:
+                    self.after_write(self, self.points[i])
                 if (
                     self.extra_after_write
                 ):  # a point with an old footer shows up while the run writes
@@ -281,6 +289,9 @@ class FakeQdrant:
 
     def by_code(self, code):
         return next(p for p in self.points if p["payload"]["metadata"]["code"] == code)
+
+    def by_id(self, n):
+        return next(p for p in self.points if p["id"] == f"00000000-0000-0000-0000-{n:012d}")
 
 
 class Embedder:
@@ -550,9 +561,15 @@ def test_restore_puts_payload_and_vectors_back_exactly(fx, capsys, tmp_path):
     assert code == 0 and "matches the backup exactly" in out and fake.points == before
 
 
-def test_no_secret_is_printed_and_the_script_names_no_person_or_path():
-    src = FIXER_PATH.read_text(encoding="utf-8") + MAP_PATH.read_text(encoding="utf-8")
-    assert "/Users/" not in src and "/home/" not in src
+def test_no_file_of_this_change_names_a_machine_path():
+    here = Path(__file__).resolve().parent
+    files = [FIXER_PATH, MAP_PATH, ADD_PATH, ROOT / "scripts/visa_oracle_keys.py", *here.glob("test_*alias*.py"),
+             here / "test_visa_oracle_keys.py"]  # fmt: skip
+    machine = ("/" + "Users" + "/", "/" + "home" + "/", "/" + "private" + "/", "/" + "tmp" + "/")
+    assert len(files) >= 7
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        assert not [m for m in machine if m in text], f.name
 
 
 def test_a_point_that_needs_a_cure_after_the_writes_fails_the_verify_even_when_the_count_matches(
@@ -586,3 +603,264 @@ def test_a_code_the_old_map_names_and_the_new_one_does_not_is_refused(fx, monkey
     point = _point(1, "C1", OLD["C1"])
     with pytest.raises(fx.RefusedError, match="new map does not"):
         fx.plan_point(point)
+
+
+# ---- round 2: vectors, the backup, the race, and the whole-point comparison ------------------------------------
+
+
+def _ids(*ns: int) -> list[str]:
+    return [f"00000000-0000-0000-0000-{n:012d}" for n in ns]
+
+
+def _with_image(n: int = 1) -> dict:
+    p = _point(n, "C1", OLD["C1"])
+    p["vector"]["image"] = [0.5, 0.25]
+    return p
+
+
+def test_a_point_with_a_vector_besides_dense_and_bm25_is_refused_before_any_write_and_named(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant([_with_image(1), _point(2, "B1", OLD["B1"])])
+    code, out, err = _apply(fx, fake, capsys, tmp_path, n=2)
+    assert code == 3 and _ids(1)[0] in err and "image" in err
+    assert fake.writes() == [] and not (tmp_path / "bk.json").exists()
+    code, out, err = _run(fx, fake, [], capsys)  # the dry run says it too
+    assert code == 3 and "image" in err
+
+
+def test_an_unnamed_vector_is_refused_too(fx, capsys, tmp_path):
+    p = _point(1, "C1", OLD["C1"])
+    p["vector"] = [0.1, 0.2]
+    code, _, err = _apply(fx, FakeQdrant([p]), capsys, tmp_path, n=1)
+    assert code == 3 and "unnamed vector" in err
+
+
+def test_the_point_that_is_built_keeps_every_vector_it_had(fx):
+    old = _with_image(1)
+    change = fx.Change("a", "C1", "x", "y", "new text", "n", old["payload"], old["vector"])
+    built = fx.build_point(change, Embedder(), Embedder().sparse)
+    assert built["vector"]["image"] == [0.5, 0.25] and set(built["vector"]) == {
+        "dense",
+        "bm25",
+        "image",
+    }
+
+
+def test_a_backup_that_misses_a_planned_point_stops_the_run_before_the_first_write(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    fake.hide_in_read = {1: {_ids(2)[0]}}
+    code, _, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 3 and f"{_ids(2)[0]}: missing" in err
+    assert fake.writes() == [] and not (tmp_path / "bk.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("change", "part"),
+    [
+        (lambda p: p["payload"].update(text=p["payload"]["text"] + " edited"), "payload"),
+        (lambda p: p["payload"]["metadata"].update(keep="other"), "payload"),
+        (lambda p: p["vector"]["dense"].__setitem__(0, 9.0), "vector dense"),
+        (lambda p: p["vector"]["bm25"].update(values=[9.0]), "vector bm25"),
+    ],
+)
+def test_a_point_that_changed_between_the_plan_and_the_backup_stops_the_run_before_any_write(
+    fx, capsys, tmp_path, change, part
+):
+    fake = FakeQdrant()
+    fake.before_read = lambda f, n, ids: change(f.by_id(2)) if n == 1 else None
+    code, _, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 3 and f"{_ids(2)[0]}: {part}" in err
+    assert fake.writes() == [] and not (tmp_path / "bk.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("extra", "said"),
+    [(lambda f: _point(9, "C1", None), "not asked for"), (lambda f: f.by_id(1), "returned twice")],
+)
+def test_a_backup_read_that_returns_an_extra_or_a_repeated_point_stops_the_run_before_any_write(
+    fx, capsys, tmp_path, extra, said
+):
+    fake = FakeQdrant()
+    fake.add_in_read = {1: [extra(fake)]}
+    code, _, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 3 and said in err and fake.writes() == [] and not (tmp_path / "bk.json").exists()
+
+
+def test_a_point_that_changes_right_before_its_write_stops_the_run_and_says_what_was_written(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant()
+    # read 1 is the backup, read 2 precedes the first write, read 3 the second
+    fake.before_read = lambda f, n, ids: (
+        f.by_id(2)["payload"].update(late="edit") if n == 3 else None
+    )
+    code, _, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 5 and f"before writing {_ids(2)[0]}" in err and "payload" in err
+    assert f"already written: ['{_ids(1)[0]}']" in err and "Restore with:" in err
+    assert len(fake.writes()) == 1 and fake.by_id(2)["payload"]["late"] == "edit"
+
+
+def _lose_aliases(f, p):
+    p["payload"].pop("aliases")
+
+
+def _lose_bm25(f, p):
+    p["vector"].pop("bm25")
+
+
+def _lose_a_third_vector_that_was_never_there(f, p):
+    p["vector"]["dense"] = [0.99] * 1536
+
+
+def _drop_a_payload_field(f, p):
+    p["payload"]["metadata"].pop("keep")
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [_lose_aliases, _lose_bm25, _lose_a_third_vector_that_was_never_there, _drop_a_payload_field],
+)
+def test_a_point_that_lost_a_part_after_the_write_fails_the_verify_with_no_verified_line(
+    fx, capsys, tmp_path, damage
+):
+    fake = FakeQdrant()
+    fake.after_write = lambda f, p: damage(f, p) if p["id"] == _ids(2)[0] else None
+    code, out, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 4 and "VERIFY FAILED" in err and "Restore with:" in err and "verified" not in out
+    assert _ids(2)[0] in err
+
+
+def test_a_float_difference_below_the_tolerance_passes_and_one_above_it_fails(fx, capsys, tmp_path):
+    def nudge(by):
+        def hook(f, p):
+            p["vector"]["dense"][0] += by
+            p["vector"]["bm25"][
+                "indices"
+            ].reverse()  # Qdrant keeps sparse vectors sorted: order is not a change
+            p["vector"]["bm25"]["values"].reverse()
+
+        return hook
+
+    fake = FakeQdrant()
+    fake.after_write = nudge(fx.FLOAT_TOL / 100)
+    assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+    fake = FakeQdrant()
+    fake.after_write = nudge(fx.FLOAT_TOL * 100)
+    (tmp_path / "second").mkdir()
+    code, out, err = _apply(fx, fake, capsys, tmp_path / "second")
+    assert code == 4 and "vector dense" in err and "verified" not in out
+
+
+@pytest.mark.parametrize(
+    "damage", [_lose_bm25, _lose_a_third_vector_that_was_never_there, _drop_a_payload_field]
+)
+def test_a_restore_that_leaves_a_wrong_vector_or_field_fails_with_no_matches_line(
+    fx, capsys, tmp_path, damage
+):
+    fake = FakeQdrant()
+    assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+    fake.after_write = lambda f, p: damage(f, p) if p["id"] == _ids(1)[0] else None
+    code, out, err = _run(fx, fake, ["--restore", str(tmp_path / "bk.json"), "--apply"], capsys)
+    assert code == 4 and "RESTORE VERIFY FAILED" in err and "matches" not in out
+    assert _ids(1)[0] in err
+
+
+def test_a_clean_apply_compares_everything_and_says_verified(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+    before = copy.deepcopy(fake.points)
+    code, out, _ = _apply(fx, fake, capsys, tmp_path)
+    assert code == 0 and "verified: 3 point(s) written, payload and vectors re-read whole" in out
+    assert fake.points != before
+
+
+# ---- no value of a key leaves the tool ---------------------------------------------------------------------------
+
+
+def _failing_client(status=500):
+    def handler(request):
+        return httpx.Response(status, json={"status": "error"}, request=request)
+
+    return lambda u, k: httpx.Client(
+        base_url=u, headers={"api-key": k}, transport=httpx.MockTransport(handler)
+    )
+
+
+def test_an_http_error_is_printed_without_the_url_or_any_key(fx, capsys):
+    env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
+    code = fx.main([], client_factory=_failing_client(), env=env)
+    out, err = capsys.readouterr()
+    assert code == 5 and "HTTPStatusError" in err and "<QDRANT_URL>" in err
+    assert URL not in out + err and SECRET not in out + err
+
+
+def test_an_error_from_the_embedding_step_that_quotes_the_key_is_redacted(fx, capsys, tmp_path):
+    def embed(text):
+        raise RuntimeError(f"401 for key {OAI} at {URL}")
+
+    fake = FakeQdrant()
+    code, out, err = _run(
+        fx,
+        fake,
+        ["--expect", "3", "--backup", str(tmp_path / "bk.json"), "--apply"],
+        capsys,
+        emb=_Raises(embed),
+    )
+    assert code == 5 and "<OPENAI_API_KEY>" in err and OAI not in out + err and URL not in out + err
+    assert fake.writes() == [] and not (tmp_path / "bk.json").exists()
+
+
+class _Raises(Embedder):
+    def __init__(self, fn):
+        super().__init__()
+        self.fn = fn
+
+    def __call__(self, text):
+        return self.fn(text)
+
+
+def test_the_keys_come_from_the_shared_loader_and_a_dry_run_asks_for_the_two_qdrant_keys_only(
+    fx, capsys, monkeypatch, tmp_path
+):
+    asked = []
+    real = fx.keys.load_keys
+
+    def spy(names, **kw):
+        asked.append(list(names))
+        return real(names, **kw)
+
+    monkeypatch.setattr(fx.keys, "load_keys", spy)
+    envfile = tmp_path / ".env"
+    envfile.write_text(f"QDRANT_URL={URL}\nQDRANT_API_KEY={SECRET}\nOPENAI_API_KEY={OAI}\n")
+    handler = FakeQdrant().handler
+
+    def factory(u, k):
+        return httpx.Client(
+            base_url=u, headers={"api-key": k}, transport=httpx.MockTransport(handler)
+        )
+
+    assert fx.main([], client_factory=factory, env={}, env_path=envfile) == 0
+    assert asked == [["QDRANT_URL", "QDRANT_API_KEY"]]
+    assert not hasattr(fx, "_load_env")
+    assert SECRET not in "".join(capsys.readouterr())
+
+
+def test_a_missing_key_is_named_and_nothing_else_is_said(fx, capsys, tmp_path):
+    envfile = tmp_path / ".env"
+    other = _made_up("a-database-value")
+    envfile.write_text(f"QDRANT_URL={URL}\nDATABASE_URL={other}\n")
+    assert fx.main([], env={}, env_path=envfile) == 2
+    err = capsys.readouterr().err
+    assert "QDRANT_API_KEY" in err and other not in err and URL not in err
+
+
+def test_after_a_whole_run_no_value_is_in_the_output_the_backup_or_the_restore_command(
+    fx, capsys, tmp_path
+):
+    fake = FakeQdrant(fail_write_of=_ids(2)[0])
+    code, out, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 5
+    seen = out + err + (tmp_path / "bk.json").read_text()
+    assert not [v for v in (SECRET, OAI, URL) if v in seen]

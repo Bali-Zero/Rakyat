@@ -26,17 +26,27 @@ Modes
                 QDRANT_API_KEY only (no embedding key); writes nothing.
   --expect N    the number of points the run is to change; --apply refuses when the plan is not exactly N.
   --backup P    write the full current points (payload + vectors) of the points to change to P (0600, refuses to
-                overwrite) BEFORE any write.
+                overwrite) BEFORE any write. The points read for it must be exactly the planned ones, id by id,
+                payload and vectors (a missing or changed point stops the run, nothing written).
   --apply       perform the writes. Needs --backup, --expect and OPENAI_API_KEY (text-embedding-3-small, a paid
                 per-token endpoint: run it only with the owner's authorization). Every vector is built before the
-                first write; the first write error stops the run and prints the restore command; after the writes
-                the points are re-read and the plan must be empty.
-  --restore P   put every point of the backup P back (payload and vectors); dry-run unless --apply is given.
+                first write; right before each write the point is read again and must equal its backup, else the
+                run stops and says which points were already written; the first write error stops the run and
+                prints the restore command; after the writes every point is re-read and compared WHOLE (payload,
+                ``aliases`` and every vector) with what was meant to be written, and the plan must be empty.
+  --restore P   put every point of the backup P back (payload and vectors); dry-run unless --apply is given. After
+                --apply every restored point is re-read and compared whole with the backup.
+
+Vectors: the points are read with all their vectors. A point to change that has a vector name other than ``dense``
+and ``bm25`` is REFUSED (the run stops before any write and names the point): the tool rebuilds only those two and
+would lose the other. Float vectors are compared with a tolerance (FLOAT_TOL), sparse ones as sorted pairs.
+Any difference after --apply or --restore ends with exit code 4 and no "verified" / "matches" line.
 
 Idempotent: a second run plans 0 changes.
 
-Keys: QDRANT_URL, QDRANT_API_KEY (and OPENAI_API_KEY for --apply) come from the environment, or else from
-apps/backend-rag/.env like the twin enrich script; no need to source anything. Never printed.
+Keys: QDRANT_URL, QDRANT_API_KEY (and OPENAI_API_KEY for --apply) come from the shared loader
+scripts/visa_oracle_keys.py: the environment, or else apps/backend-rag/.env; no need to source anything. No value is
+ever printed: every message is redacted before it leaves.
 
     PYTHONPATH=apps/backend-rag python3 scripts/fix_visa_oracle_alias_footers.py                    # dry-run
     PYTHONPATH=apps/backend-rag python3 scripts/fix_visa_oracle_alias_footers.py --expect N \\
@@ -52,35 +62,25 @@ import json
 import logging
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import visa_oracle_keys as keys  # noqa: E402  the shared loader of the three keys
+
 COLLECTION = "visa_oracle"
 SCRIPT = "scripts/fix_visa_oracle_alias_footers.py"
 EMBEDDING_MODEL = "text-embedding-3-small"
 EMBEDDING_DIMS = 1536  # FROZEN, as in add_visa_aliases.py
 PAGE = 100
-
-
-def _load_env(key: str) -> str | None:
-    """Read one key from apps/backend-rag/.env, as scripts/enrich_visa_oracle_stay_rules.py does. Never printed.
-
-    Called only from main() and only for a key the process environment lacks: importing this module opens no file.
-    """
-    env_path = Path(__file__).resolve().parent.parent / "apps/backend-rag/.env"
-    try:
-        with open(env_path) as fh:
-            for line in fh:
-                line = line.strip()
-                if line.startswith(f"{key}="):
-                    return line.split("=", 1)[1].strip().strip('"').strip("'")
-    except OSError:
-        return None
-    return None
+VECTOR_NAMES = ("dense", "bm25")  # the only vectors this tool rebuilds
+# Qdrant stores float32 and may renormalise a cosine vector: two reads of the same vector agree far below this,
+# a different vector differs far above it.
+FLOAT_TOL = 1e-4
 
 
 def _load_map() -> Any:
@@ -132,7 +132,27 @@ class Change:
     new_footer: str
     new_text: str
     new_aliases: str
-    before: dict[str, Any]
+    before: dict[str, Any]  # the payload as read
+    vector: Any = None  # the vectors as read
+
+    @property
+    def planned(self) -> dict[str, Any]:
+        """The point as the plan read it: what the backup read must equal."""
+        return {"id": self.point_id, "payload": self.before, "vector": self.vector}
+
+
+def vector_problem(vector: Any) -> str | None:
+    """Why the vectors of a point cannot be rebuilt without losing one, or None."""
+    if vector is None:
+        return None
+    if not isinstance(vector, dict):
+        return "an unnamed vector"
+    extra = sorted(set(vector) - set(VECTOR_NAMES))
+    return (
+        f"vector(s) {extra} besides dense and bm25, which this tool would lose"
+        if extra
+        else None
+    )
 
 
 def footer_spans(text: str) -> list[tuple[int, int]]:
@@ -191,6 +211,9 @@ def plan_point(point: dict[str, Any]) -> Change | str | None:
         )
     if line == new_line and (field is None or field == new_joined):
         return None  # nothing to do: a second run lands here
+    problem = vector_problem(point.get("vector"))
+    if problem:
+        raise RefusedError(f"point {pid} ({code}): {problem}")
     return Change(
         pid,
         code or "",
@@ -199,6 +222,7 @@ def plan_point(point: dict[str, Any]) -> Change | str | None:
         text[:start] + new_line + text[end:],
         new_joined,
         payload,
+        point.get("vector"),
     )
 
 
@@ -221,18 +245,78 @@ def plan(
     return changes, foreign, with_footer
 
 
+# ---- comparing points: what is the same, to the byte or to the tolerance ---------------------------------------
+
+
+def _canon(vec: Any) -> Any:
+    """A sparse vector as sorted [index, value] pairs (Qdrant keeps sparse vectors sorted by index)."""
+    if (
+        isinstance(vec, dict)
+        and isinstance(vec.get("indices"), list)
+        and isinstance(vec.get("values"), list)
+    ):
+        return [
+            [i, v] for i, v in sorted(zip(vec["indices"], vec["values"], strict=False))
+        ]
+    return vec
+
+
+def _close(a: Any, b: Any) -> bool:
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_close(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= FLOAT_TOL
+    return a == b
+
+
+def point_diff(want: dict[str, Any], got: dict[str, Any]) -> list[str]:
+    """The parts that differ between two full points: "payload" (exact, ``aliases`` included) and each vector."""
+    out = [] if want.get("payload") == got.get("payload") else ["payload"]
+    wv, gv = want.get("vector"), got.get("vector")
+    if isinstance(wv, dict) and isinstance(gv, dict):
+        out += [
+            f"vector {n}"
+            for n in sorted(set(wv) | set(gv))
+            if not _close(_canon(wv.get(n)), _canon(gv.get(n)))
+        ]
+    elif wv != gv:
+        out.append("vector")
+    return out
+
+
+def compare(expected: list[dict[str, Any]], fetched: list[dict[str, Any]]) -> list[str]:
+    """Every difference between the points expected and the points read: ids and parts, never a value."""
+    got: dict[str, dict[str, Any]] = {}
+    out: list[str] = []
+    for p in fetched:
+        pid = str(p["id"])
+        if pid in got:
+            out.append(f"{pid}: returned twice")
+        got[pid] = p
+    asked = {str(e["id"]) for e in expected}
+    out += [f"{pid}: not asked for" for pid in sorted(set(got) - asked)]
+    for e in expected:
+        pid = str(e["id"])
+        out += (
+            [f"{pid}: missing"]
+            if pid not in got
+            else [f"{pid}: {d}" for d in point_diff(e, got[pid])]
+        )
+    return out
+
+
 # ---- Qdrant I/O (httpx, injectable client) ---------------------------------------
 
 
 def scroll_all(client: httpx.Client) -> list[dict[str, Any]]:
-    """Read-only scroll of the whole collection, payload only."""
+    """Read-only scroll of the whole collection: payload and ALL vectors."""
     out: list[dict[str, Any]] = []
     offset: Any = None
     while True:
         body: dict[str, Any] = {
             "limit": PAGE,
             "with_payload": True,
-            "with_vector": False,
+            "with_vector": True,
         }
         if offset is not None:
             body["offset"] = offset
@@ -280,13 +364,9 @@ def restore_from_backup(client: httpx.Client, path: str, apply: bool) -> int:
     if not apply:
         print(f"{len(saved)} point(s) would be restored (dry-run; add --apply)")
         return 0
-    after = {
-        str(p["id"]): p["payload"]
-        for p in fetch_full(client, [str(p["id"]) for p in saved])
-    }
-    bad = [str(p["id"]) for p in saved if after.get(str(p["id"])) != p["payload"]]
+    bad = compare(saved, fetch_full(client, [str(p["id"]) for p in saved]))
     if bad:
-        print(f"RESTORE VERIFY FAILED for {bad}", file=sys.stderr)
+        print(f"RESTORE VERIFY FAILED: {bad}", file=sys.stderr)
         return 4
     print(f"restored {len(saved)} point(s); re-read matches the backup exactly")
     return 0
@@ -328,26 +408,116 @@ def build_point(
     payload = dict(change.before)
     payload["text"] = change.new_text
     payload["aliases"] = change.new_aliases
-    return {
-        "id": change.point_id,
-        "vector": {
-            "dense": dense,
-            "bm25": {"indices": sp["indices"], "values": sp["values"]},
-        },
-        "payload": payload,
-    }
+    vector = (
+        dict(change.vector) if isinstance(change.vector, dict) else {}
+    )  # every vector the point had stays
+    vector["dense"] = dense
+    vector["bm25"] = {"indices": sp["indices"], "values": sp["values"]}
+    return {"id": change.point_id, "vector": vector, "payload": payload}
 
 
 def describe(c: Change) -> str:
     return f"--- id={c.point_id}  code={c.code}\n  old: {c.old_footer}\n  new: {c.new_footer}"
 
 
+# ---- the run ---------------------------------------------------------------------------------------------------
+
+
+def apply_changes(client, changes, args, embed, sparse, err) -> int:
+    """Embed everything, check and save the backup, write point by point, then compare the whole of every point."""
+    restore_cmd = f"python3 {SCRIPT} --restore {args.backup} --apply"
+    ids = [c.point_id for c in changes]
+    try:
+        sparse = sparse or default_sparse()
+        built = [build_point(c, embed, sparse) for c in changes]  # every vector first
+        backup = fetch_full(client, ids)
+        bad = compare([c.planned for c in changes], backup)
+        if bad:
+            err(
+                f"REFUSED before any write: the points read for the backup are not the planned ones: {bad}"
+            )
+            return 3
+        write_backup(args.backup, backup)
+    except Exception as exc:
+        err(f"STOPPED before any write: {type(exc).__name__}: {exc}")
+        return 5
+    print(f"backup written: {args.backup} ({len(changes)} point(s), mode 0600)")
+    saved = {str(p["id"]): p for p in backup}
+    done: list[str] = []
+    for point in built:
+        pid = str(point["id"])
+        try:
+            changed = compare(
+                [saved[pid]], fetch_full(client, [pid])
+            )  # right before the write
+            if changed:
+                err(
+                    f"STOPPED before writing {pid}: it changed since the backup {changed}; already written: {done or 'none'}\nRestore with: {restore_cmd}"
+                )
+                return 5
+            upsert(client, point)
+        except Exception as exc:  # stop at the first error; the backup is complete
+            err(
+                f"STOPPED at {pid}: {type(exc).__name__}: {exc}; already written: {done or 'none'}\nRestore with: {restore_cmd}"
+            )
+            return 5
+        done.append(pid)
+        print(f"applied upsert {pid}")
+    try:  # "written" is what the re-read shows, not what the calls claimed
+        bad = compare(built, fetch_full(client, ids))
+        left, _, _ = plan(scroll_all(client))
+    except Exception as exc:
+        err(f"VERIFY STOPPED: {type(exc).__name__}: {exc}\nRestore with: {restore_cmd}")
+        return 4
+    if bad or left:
+        err(
+            f"VERIFY FAILED: {len(built) - len({b.split(':')[0] for b in bad})} of {args.expect} point(s) hold exactly "
+            f"what was written ({len(done)} calls made): {bad}; {len(left)} change(s) still pending\nRestore with: {restore_cmd}"
+        )
+        return 4
+    print(
+        f"verified: {len(built)} point(s) written, payload and vectors re-read whole, 0 pending changes"
+    )
+    return 0
+
+
+def run(client, args, embed, sparse, err) -> int:
+    if args.restore:
+        try:
+            return restore_from_backup(client, args.restore, args.apply)
+        except Exception as exc:
+            err(f"RESTORE STOPPED: {type(exc).__name__}: {exc}")
+            return 5
+    try:
+        changes, foreign, with_footer = plan(scroll_all(client))
+    except RefusedError as exc:
+        err(f"REFUSED: {exc}")
+        return 3
+    for c in changes:
+        print(describe(c))
+    for pid, code in foreign:
+        print(f"left alone: id={pid} code={code} (footer of a code outside both maps)")
+    print(
+        f"{len(changes)} point(s) to change; {with_footer} point(s) with a footer; "
+        f"{len(foreign)} left alone ({'APPLY' if args.apply else 'dry-run'})"
+    )
+    if not args.apply:
+        return 0
+    if len(changes) != args.expect:
+        err(
+            f"REFUSED: the plan is {len(changes)} point(s), --expect said {args.expect}"
+        )
+        return 3
+    return apply_changes(client, changes, args, embed, sparse, err) if changes else 0
+
+
 def main(
     argv: list[str] | None = None,
     client_factory: Callable[[str, str], httpx.Client] | None = None,
-    env: dict[str, str] | None = None,
+    env: Mapping[str, str] | None = None,
     embed: Callable[[str], list[float]] | None = None,
     sparse: Callable[[str], dict[str, Any]] | None = None,
+    env_path: Path | None = None,
 ) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument(
@@ -370,124 +540,52 @@ def main(
         "--restore", metavar="PATH", help="put the points back from a backup"
     )
     args = ap.parse_args(argv)
-    if (
-        env is None
-    ):  # the real run: the process environment, then apps/backend-rag/.env for what is missing
-        env = {
-            k: v
-            for k in ("QDRANT_URL", "QDRANT_API_KEY", "OPENAI_API_KEY")
-            if (v := os.environ.get(k) or _load_env(k))
-        }
-
     if args.apply and not args.restore and (not args.backup or args.expect is None):
         print(
             "REFUSED: --apply requires --backup <path> and --expect <N>",
             file=sys.stderr,
         )
         return 2
-    url, key = env.get("QDRANT_URL"), env.get("QDRANT_API_KEY")
-    if not url or not key:
+
+    # The two Qdrant keys always; the embedding key only for a real --apply. env given = a test: no file unless env_path.
+    wanted = ["QDRANT_URL", "QDRANT_API_KEY"]
+    if args.apply and not args.restore:
+        wanted.append("OPENAI_API_KEY")
+    path = (
+        env_path
+        if env_path is not None
+        else (None if env is not None else keys.DEFAULT_ENV_PATH)
+    )
+    secrets = keys.load_keys(wanted, environ=env, env_path=path)
+
+    def err(message: str) -> None:
         print(
-            "REFUSED: QDRANT_URL and QDRANT_API_KEY must be set (environment or apps/backend-rag/.env)",
-            file=sys.stderr,
+            keys.redact(message, secrets.values()), file=sys.stderr
+        )  # no value ever leaves
+
+    lacking = keys.missing(secrets)
+    if {"QDRANT_URL", "QDRANT_API_KEY"} & set(lacking):
+        err(
+            "REFUSED: QDRANT_URL and QDRANT_API_KEY must be set (environment or apps/backend-rag/.env)"
         )
         return 2
-    if (
-        args.apply
-        and not args.restore
-        and embed is None
-        and not env.get("OPENAI_API_KEY")
-    ):
-        print(
-            "REFUSED: --apply needs OPENAI_API_KEY (the dry run does not)",
-            file=sys.stderr,
-        )
+    if "OPENAI_API_KEY" in lacking and embed is None:
+        err("REFUSED: --apply needs OPENAI_API_KEY (the dry run does not)")
         return 2
 
+    url, key = secrets["QDRANT_URL"].reveal(), secrets["QDRANT_API_KEY"].reveal()
     factory = client_factory or (
         lambda u, k: httpx.Client(base_url=u, headers={"api-key": k}, timeout=60.0)
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # never log request URLs
-    restore_cmd = f"python3 {SCRIPT} --restore {args.backup} --apply"
-    with factory(url, key) as client:
-        if args.restore:
-            try:
-                return restore_from_backup(client, args.restore, args.apply)
-            except Exception as exc:
-                print(f"RESTORE STOPPED: {type(exc).__name__}: {exc}", file=sys.stderr)
-                return 5
-        try:
-            changes, foreign, with_footer = plan(scroll_all(client))
-        except RefusedError as exc:
-            print(f"REFUSED: {exc}", file=sys.stderr)
-            return 3
-        for c in changes:
-            print(describe(c))
-        for pid, code in foreign:
-            print(
-                f"left alone: id={pid} code={code} (footer of a code outside both maps)"
-            )
-        print(
-            f"{len(changes)} point(s) to change; {with_footer} point(s) with a footer; "
-            f"{len(foreign)} left alone ({'APPLY' if args.apply else 'dry-run'})"
-        )
-        if not args.apply:
-            return 0
-        if len(changes) != args.expect:
-            print(
-                f"REFUSED: the plan is {len(changes)} point(s), --expect said {args.expect}",
-                file=sys.stderr,
-            )
-            return 3
-        if not changes:
-            return 0
-
-        embed = embed or default_embed(env["OPENAI_API_KEY"])
-        try:
-            sparse = sparse or default_sparse()
-            built = [
-                build_point(c, embed, sparse) for c in changes
-            ]  # every vector before the first write
-            write_backup(args.backup, fetch_full(client, [c.point_id for c in changes]))
-        except Exception as exc:
-            print(
-                f"STOPPED before any write: {type(exc).__name__}: {exc}",
-                file=sys.stderr,
-            )
-            return 5
-        print(f"backup written: {args.backup} ({len(changes)} point(s), mode 0600)")
-        done = 0
-        for point in built:
-            try:
-                upsert(client, point)
-            except Exception as exc:  # stop at the first error; the backup is complete
-                print(
-                    f"STOPPED at {point['id']}: {type(exc).__name__}: {exc}\nRestore with: {restore_cmd}",
-                    file=sys.stderr,
-                )
-                return 5
-            done += 1
-            print(f"applied upsert {point['id']}")
-        try:  # "written" is what the re-read shows, not what the calls claimed
-            after = scroll_all(client)
-            left, _, _ = plan(after)
-            texts = {str(p["id"]): (p.get("payload") or {}).get("text") for p in after}
-            written = sum(1 for c in changes if texts.get(c.point_id) == c.new_text)
-        except Exception as exc:
-            print(
-                f"VERIFY STOPPED: {type(exc).__name__}: {exc}\nRestore with: {restore_cmd}",
-                file=sys.stderr,
-            )
-            return 4
-        if written != args.expect or left:
-            print(
-                f"VERIFY FAILED: {written} of {args.expect} point(s) hold the new text ({done} calls made), "
-                f"{len(left)} change(s) still pending\nRestore with: {restore_cmd}",
-                file=sys.stderr,
-            )
-            return 4
-        print(f"verified: {written} point(s) written, re-read shows 0 pending changes")
-    return 0
+    try:
+        with factory(url, key) as client:
+            if embed is None and "OPENAI_API_KEY" in secrets:
+                embed = default_embed(secrets["OPENAI_API_KEY"].reveal())
+            return run(client, args, embed, sparse, err)
+    except Exception as exc:  # whatever else goes wrong: one redacted line, never a traceback with a URL in it
+        err(f"STOPPED: {type(exc).__name__}: {exc}")
+        return 5
 
 
 if __name__ == "__main__":

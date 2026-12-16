@@ -841,6 +841,19 @@ Hotel/villa/accommodation operators are LEGALLY OBLIGED (PP 31/2013 Pasal 187) t
 """
 
 
+# The "Alternative names" footer (apps/backend-rag/scripts/visa_alias_map.py, FOOTER_LABEL; a test ties the two) is
+# a block of its own: a block this file rewrites ends where a heading, a "---" footer or that line begins, so the
+# footer is kept in place, once, whichever of the two tools wrote its block last.
+ALIAS_FOOTER_LABEL = "Alternative names: "
+BLOCK_ENDS = ("\n## ", "\n---", "\n" + ALIAS_FOOTER_LABEL)
+
+
+def _block_end(text: str, start: int) -> int | None:
+    """Index where the block that runs from ``start`` ends: the earliest of BLOCK_ENDS, None if none follows."""
+    ends = [i for i in (text.find(marker, start) for marker in BLOCK_ENDS) if i != -1]
+    return min(ends) if ends else None
+
+
 def replace_stay_block(original_text: str, rule: StayRule) -> str:
     """Replace (or insert) ONLY the stay block of a visa document; every byte outside it is kept."""
     text = original_text
@@ -861,8 +874,8 @@ def replace_stay_block(original_text: str, rule: StayRule) -> str:
         before = text.split(found_heading, 1)[0].rstrip()
         rest = text.split(found_heading, 1)[1]
         # the block ends at the earliest "\n## " heading or "\n---" footer (as the procedural block does)
-        ends = [i for i in (rest.find("\n## ", 1), rest.find("\n---", 1)) if i != -1]
-        after = rest[min(ends):] if ends else ""
+        end = _block_end(rest, 1)
+        after = rest[end:] if end is not None else ""
         text = f"{before}\n\n{stay_block}{after}"
     else:
         # insert before Base Legale or ---
@@ -891,11 +904,8 @@ def build_full_enriched_text(original_text: str, rule: StayRule) -> str:
     pnotes_header = "## Procedural Notes (Indonesia Immigration 2024-2026)"
     if pnotes_header in text:
         idx = text.find(pnotes_header)
-        nxt = text.find("\n## ", idx + 1)
-        end = text.find("\n---", idx + 1)
-        # find the earliest terminator
-        candidates = [c for c in (nxt, end) if c != -1]
-        cut = min(candidates) if candidates else len(text)
+        cut = _block_end(text, idx + 1)  # the earliest terminator
+        cut = len(text) if cut is None else cut
         text = text[:idx] + PROCEDURAL_NOTES_BLOCK.lstrip("\n") + text[cut:]
     else:
         text = text.rstrip() + "\n\n" + PROCEDURAL_NOTES_BLOCK.lstrip("\n")

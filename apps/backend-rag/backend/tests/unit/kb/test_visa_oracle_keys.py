@@ -1,0 +1,152 @@
+"""The shared loader of the visa_oracle keys: it reads three names, shows no value, and opens no file by itself."""
+
+from __future__ import annotations
+
+import copy
+import importlib.util
+import logging
+import pickle
+import sys
+import traceback
+from pathlib import Path
+
+import pytest
+
+
+def _repo_root() -> Path:
+    p = Path(__file__).resolve()
+    while p != p.parent:
+        if (p / "apps").is_dir() and (p / "scripts").is_dir():
+            return p
+        p = p.parent
+    raise AssertionError("repo root not found")
+
+
+ROOT = _repo_root()
+KEYS_PATH = ROOT / "scripts/visa_oracle_keys.py"
+
+
+def _load(name: str = "_visa_keys_under_test"):
+    spec = importlib.util.spec_from_file_location(name, KEYS_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture(scope="module")
+def vk():
+    return _load()
+
+
+def _made_up(prefix: str) -> str:
+    return f"{prefix}-made-up-{len(prefix) * 104729}"
+
+
+URL, QKEY, OKEY = _made_up("https-url"), _made_up("qdrant"), _made_up("openai")
+OTHER = _made_up("some-other-secret")
+
+
+@pytest.fixture
+def envfile(tmp_path):
+    path = tmp_path / ".env"
+    path.write_text(
+        f"# a comment\nDATABASE_URL={OTHER}\nexport QDRANT_URL='{URL}'\nQDRANT_API_KEY=\"{QKEY}\"\n"
+        f"OPENAI_API_KEY = {OKEY}\nJWT_SECRET_KEY={OTHER}\n"
+    )
+    return path
+
+
+def test_importing_the_loader_opens_no_file(monkeypatch):
+    opened = []
+    real = open
+    monkeypatch.setattr(
+        "builtins.open", lambda f, *a, **k: (opened.append(str(f)), real(f, *a, **k))[1]
+    )
+    _load("_visa_keys_import_probe")
+    assert opened == []
+
+
+def test_a_name_that_is_not_one_of_the_three_is_refused_before_the_file_is_opened(
+    vk, monkeypatch, envfile
+):
+    opened = []
+    real = open
+    monkeypatch.setattr(
+        "builtins.open", lambda f, *a, **k: (opened.append(str(f)), real(f, *a, **k))[1]
+    )
+    with pytest.raises(vk.KeyNameRefused, match="DATABASE_URL"):
+        vk.load_keys(["QDRANT_URL", "DATABASE_URL"], environ={}, env_path=envfile)
+    assert opened == []
+    for name in ("JWT_SECRET_KEY", "ANTHROPIC_API_KEY", "qdrant_url", ""):
+        with pytest.raises(vk.KeyNameRefused):
+            vk.load_keys([name], environ={}, env_path=envfile)
+
+
+def test_the_environment_wins_over_the_file_and_the_file_fills_what_is_missing(vk, envfile):
+    got = vk.load_keys(vk.ALLOWED_NAMES, environ={"QDRANT_API_KEY": "from-env"}, env_path=envfile)
+    assert got["QDRANT_API_KEY"].reveal() == "from-env"
+    assert got["QDRANT_URL"].reveal() == URL and got["OPENAI_API_KEY"].reveal() == OKEY
+    assert set(got) == set(vk.ALLOWED_NAMES) and vk.missing(got) == []
+
+
+def test_the_file_is_not_opened_when_the_environment_has_every_key(vk, monkeypatch, tmp_path):
+    monkeypatch.setattr("builtins.open", lambda *a, **k: pytest.fail("the file was opened"))
+    env = dict.fromkeys(vk.ALLOWED_NAMES, "v")
+    assert vk.missing(vk.load_keys(vk.ALLOWED_NAMES, environ=env, env_path=tmp_path / ".env")) == []
+
+
+def test_only_the_names_asked_for_are_taken_from_the_file(vk, envfile):
+    got = vk.load_keys(["QDRANT_URL"], environ={}, env_path=envfile)
+    assert list(got) == ["QDRANT_URL"]
+    assert OTHER not in repr(got) and OKEY not in repr(got)
+
+
+def test_a_missing_file_a_directory_and_a_binary_file_leave_the_names_missing_and_say_no_line(
+    vk, tmp_path
+):
+    binary = tmp_path / "bin.env"
+    binary.write_bytes(b"\xff\xfe\x00QDRANT_URL=\xff\n")
+    for path in (tmp_path / "nope", tmp_path, binary):
+        got = vk.load_keys(["QDRANT_URL", "QDRANT_API_KEY"], environ={}, env_path=path)
+        assert vk.missing(got) == ["QDRANT_URL", "QDRANT_API_KEY"]
+        with pytest.raises(KeyError) as exc:
+            got["QDRANT_URL"].reveal()
+        assert str(exc.value) == "'QDRANT_URL is missing'"
+
+
+def test_the_value_is_in_no_repr_str_format_log_traceback_or_exception(vk, envfile, caplog):
+    got = vk.load_keys(vk.ALLOWED_NAMES, environ={}, env_path=envfile)
+    env = dict(got)
+    shown = [repr(env), str(env), repr(tuple(got.values())), f"{got['QDRANT_API_KEY']}", str(got["QDRANT_URL"]),
+             format(got["OPENAI_API_KEY"], ">40"), repr({"args": [got["QDRANT_API_KEY"]]})]  # fmt: skip
+    with caplog.at_level(logging.DEBUG):
+        logging.getLogger("t").info("keys %s %r", got["QDRANT_API_KEY"], got)
+        shown.append(caplog.text)
+    try:
+        raise RuntimeError(f"failed with {got['QDRANT_API_KEY']!r} and {got}")
+    except RuntimeError:
+        shown.append(traceback.format_exc())
+    for text in shown:
+        assert not [v for v in (URL, QKEY, OKEY, OTHER) if v in text], text
+    assert "QDRANT_API_KEY: set" in repr(got["QDRANT_API_KEY"])
+    assert "missing" in repr(vk.load_keys(["QDRANT_URL"], environ={}, env_path=None)["QDRANT_URL"])
+
+
+def test_a_secret_cannot_be_pickled_copied_or_inspected_for_its_value(vk, envfile):
+    s = vk.load_keys(["QDRANT_API_KEY"], environ={}, env_path=envfile)["QDRANT_API_KEY"]
+    for fn in (pickle.dumps, copy.copy, copy.deepcopy):
+        with pytest.raises(TypeError):
+            fn(s)
+    with pytest.raises(TypeError):
+        vars(s)
+    assert s.reveal() == QKEY and bool(s) is True
+
+
+def test_redact_removes_every_value_from_a_text_and_leaves_missing_ones_alone(vk, envfile):
+    got = vk.load_keys(vk.ALLOWED_NAMES, environ={}, env_path=envfile)
+    text = f"GET {URL}/x with {QKEY} and {OKEY}; nothing else"
+    out = vk.redact(text, got.values())
+    assert out == "GET <QDRANT_URL>/x with <QDRANT_API_KEY> and <OPENAI_API_KEY>; nothing else"
+    gone = vk.load_keys(["QDRANT_URL"], environ={}, env_path=None)
+    assert vk.redact("text", gone.values()) == "text"

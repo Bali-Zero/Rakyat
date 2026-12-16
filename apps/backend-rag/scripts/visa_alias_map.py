@@ -8,16 +8,17 @@ The footer exists so that a client's own words find the right card. The defect i
   A. a name stays when it is TRUE for the code: its official name, its purpose or conditions in a source, or the
      words our own routes already send to that code (triggers in kg_enhanced_retrieval.py);
   B. a name true for more than one code of the map is on each of them (tourist visa: C1 and B1);
-  C. a name goes when it is FALSE for the code (VOA on C1, B211A anywhere, "work permit" on E23), when sources
-     contradict each other (director on E25B), or when it would pull a generic question to one narrow product
-     ("multiple entry visa" on D12);
-  D. a code whose footer holds no such name keeps it word for word (C18, E28A, E28B and the whole E33 family): "second
+  C. a name goes when it is FALSE for the code (VOA on C1, B211A anywhere, "work permit" on E23), when it names a
+     condition our sources leave in conflict ("retirement visa 55+": the minimum age 55 or 60), or when it would
+     pull a generic question to one narrow product ("multiple entry visa" on D12);
+  D. a code whose footer holds no such name keeps it word for word (C18, E28A, E28B, E33, E33E, E33G): "second
      home visa" stays on E33 alone, because E33E, E33F and E33G have other conditions;
   E. at most 8 names per code.
 
-Each name carries its proof as ``(file, words)``: the words must be in that file, no line number (the files
-are living code: catalogue.py, pricing_bridge.py, the routes). ``test_visa_alias_map`` opens every file and looks
-for the words.
+Each name carries its proof as ``(file, words)``: the words must be in the part of that file that belongs to that
+code (its table row, its catalogue entry, its migration insert, its route), no line number (the files are living
+code: catalogue.py, pricing_bridge.py, the routes). ``test_visa_alias_footers`` opens every file, cuts it into its
+entries and looks for the words in the entry of the code.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ _M_D = _M + "341_visa_types_law_family_d.sql"
 _M_E23 = _M + "338_visa_types_law_family_e23.sql"
 _M_E28 = _M + "335_visa_types_law_family_e28.sql"
 _M_E33 = _M + "336_visa_types_law_family_e33.sql"
+_RAW = "research/legal/2026-05-26-kepmen-visa-taxonomy/01-raw-extraction.md"  # the law's activity per code
 _B1_EXCERPT = (
     _B + "tests/services/visa_engine/fixtures/documentation_catalog/B1.official-excerpt.txt"
 )
@@ -47,7 +49,7 @@ _B1_EXCERPT = (
 # code -> {name: (file that proves it, words of that file that prove it)}
 ALIAS_SOURCES: dict[str, dict[str, tuple[str, str]]] = {
     "B1": {
-        "Visa on Arrival": (_CAT, "Visa on Arrival"),
+        "Visa on Arrival": (_M_B, "B1 Visa on Arrival (VOA)"),
         "VOA": (_CAT, 'category="VOA"'),
         # e-VOA is the electronic form of the same product (practice code visa_b1_voa, "B1 - VOA").
         "e-VOA": (_M + "302_practice_types_voa_price_790.sql", "e-VOA"),
@@ -100,7 +102,14 @@ ALIAS_SOURCES: dict[str, dict[str, tuple[str, str]]] = {
         "E23 Visa Kerja": (_M_E23, "E23 Visa Kerja"),
     },
     "E25B": {
-        # Sources contradict each other on who E25B is for, so only its official title stays.
+        # The law text gives E25B the work of a director (the English label of that table row says "Educator /
+        # Lecturer", an annotation that disagrees with the law column; no source calls the director names misleading).
+        "director KITAS": (_SEED, "Working Visa Company Director"),
+        "KITAS direktur": (_RAW, "Melakukan pekerjaan sebagai direktur"),
+        "direksi KITAS": (
+            _RAW,
+            "Melakukan pekerjaan sebagai direktur",
+        ),  # the board that the director sits on
         "Working Visa Company Director": (_SEED, "Working Visa Company Director"),
     },
     "E28A": {
@@ -123,7 +132,8 @@ ALIAS_SOURCES: dict[str, dict[str, tuple[str, str]]] = {
         "retirement KITAS": (_KG, '"retirement kitas"'),
     },
     "E33F": {
-        "retirement visa 55+": (_CAT, "Standard 55+ retirement"),
+        # "retirement visa 55+" is out: our own law card of E33F records a "55-vs-60 conflict inside the law" for the
+        # minimum age (336_visa_types_law_family_e33.sql, the E33F row), so no age belongs in a name.
         "visa lansia": (_M_E33, "Lansia Untuk 1 Tahun"),
     },
     "E33G": {
