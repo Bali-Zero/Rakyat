@@ -4,6 +4,7 @@ import json
 import logging
 import time
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -17,6 +18,7 @@ from backend.app.routers import payment_proofs_internal as door
 from backend.services.accounting import payment_proofs as proofs
 from backend.services.crm import issued_visa_delivery as visa
 
+NOW = 1_800_000_000
 KEY = "k" * 40
 WRITE_KEY = "w" * 24
 ROUTE = "/api/crm/internal/payment-proofs/suggest-amount"
@@ -102,6 +104,12 @@ def rig(monkeypatch):
 
     post.conn, post.pool, post.service = conn, pool, service
     return post
+
+
+@pytest.fixture
+def fixed_clock(monkeypatch):
+    """The server reads NOW: no second passes between the signature and the check."""
+    monkeypatch.setattr(visa, "time", SimpleNamespace(time=lambda: float(NOW)))
 
 
 def refused(rig, resp, status):
@@ -205,8 +213,13 @@ def test_short_grant_key_is_503_before_the_stamp(rig, monkeypatch):
 
 
 @pytest.mark.parametrize("skew", [-121, 121])
-def test_a_stamp_outside_120_seconds_is_403(rig, skew):
-    refused(rig, rig(stamp=int(time.time()) + skew), 403)
+def test_a_stamp_outside_120_seconds_is_403(rig, fixed_clock, skew):
+    refused(rig, rig(stamp=NOW + skew), 403)
+
+
+@pytest.mark.parametrize("skew", [-120, 120])
+def test_a_stamp_120_seconds_away_is_read(rig, fixed_clock, skew):
+    assert rig(stamp=NOW + skew).status_code == 200
 
 
 def test_a_wrong_signature_is_403(rig):
