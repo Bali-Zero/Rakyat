@@ -1,0 +1,383 @@
+"""Document-bound visa extraction shared by staff uploads, intake and the Drive worker."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import re
+from datetime import date
+from typing import Any
+from uuid import uuid4
+
+import asyncpg
+
+from backend.app.utils.json_utils import from_jsonb, to_jsonb
+from backend.core.cache import invalidate_cache
+from backend.services.crm.documents import validate_client_document_date
+from backend.services.crm.issued_visa_fields import business_today
+from backend.services.crm.visa_reading import index_for, read_pdf
+from backend.services.garuda_documents.byte_validation import MAX_UPLOAD_BYTES
+from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
+from backend.services.passport_scan.pro_client import ProOcrUnreadable, read_document
+
+logger = logging.getLogger(__name__)
+
+
+def _key(value: str | None) -> str:
+    return re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+
+
+# A lease survives a worker crash, expires, then admits at most two retries.
+# The API and the Drive worker race for the same row. No lock spans network I/O.
+async def claim(
+    pool: Any,
+    client_id: int | None = None,
+    file_id: str | None = None,
+    doc_id: int | None = None,
+    *,
+    manual: bool = False,
+) -> dict[str, Any] | None:
+    async with pool.acquire() as conn, conn.transaction():
+        if manual:
+            # A legacy Extract call may omit the document id. It must still bind
+            # to exactly one live document of this client and Drive file.
+            matches = await conn.fetch(
+                """SELECT d.id FROM documents d WHERE d.client_id=$1
+                AND crm_visa_ocr_file(d)=$2 AND ($3::bigint IS NULL OR d.id=$3)
+                AND crm_visa_ocr_candidate(d) LIMIT 2 FOR UPDATE""",
+                client_id,
+                file_id,
+                doc_id,
+            )
+            if len(matches) != 1:
+                return None
+            doc_id = matches[0]["id"]
+            await conn.execute(
+                """INSERT INTO crm_visa_ocr_jobs(document_id) VALUES($1)
+                ON CONFLICT(document_id) DO UPDATE SET status='pending',attempts=0,available_at=now()
+                WHERE crm_visa_ocr_jobs.status IN ('review','completed')""",
+                doc_id,
+            )
+        row = await conn.fetchrow(
+            """SELECT d.id,d.client_id,d.family_member_id,d.document_type,d.content_hash,
+                      crm_visa_ocr_file(d) AS file_id,j.attempts,
+                      crm_visa_ocr_candidate(d) AND crm_visa_ocr_bound(d) AND
+                        ($4 OR crm_visa_ocr_needed(d)) AS eligible
+               FROM crm_visa_ocr_jobs j JOIN documents d ON d.id=j.document_id
+               WHERE j.status IN ('pending','leased') AND j.available_at<=clock_timestamp()
+               AND ($1::bigint IS NULL OR d.id=$1)
+               AND ($2::bigint IS NULL OR d.client_id=$2)
+               AND ($3::text IS NULL OR crm_visa_ocr_file(d)=$3)
+               ORDER BY j.available_at,j.document_id LIMIT 1 FOR UPDATE OF j SKIP LOCKED""",
+            doc_id,
+            client_id,
+            file_id,
+            manual,
+        )
+        if row is None:
+            return None
+        if not row["eligible"]:
+            await conn.execute(
+                "UPDATE crm_visa_ocr_jobs SET status='review',lease_token=NULL WHERE document_id=$1",
+                row["id"],
+            )
+            return None
+        token = uuid4()
+        await conn.execute(
+            """UPDATE crm_visa_ocr_jobs SET status='leased',lease_token=$2,
+                attempts=least(attempts+1,3),available_at=clock_timestamp()+interval '5 minutes'
+                WHERE document_id=$1""",
+            row["id"],
+            token,
+        )
+        return {**dict(row), "token": token, "manual": manual}
+
+
+async def extract(job: dict[str, Any]) -> dict[str, Any]:
+    drive = await asyncio.to_thread(ServiceAccountDriveService)
+    file_id = job["file_id"]
+    meta = await drive.get_file_metadata(file_id)
+    mime = meta.get("mimeType")
+    size = int(meta.get("size") or 0)
+    if (
+        meta.get("id") != file_id
+        or meta.get("trashed") is not False
+        or mime not in {"application/pdf", "image/png", "image/jpeg", "image/webp"}
+        or not 0 < size <= MAX_UPLOAD_BYTES
+    ):
+        raise ValueError("unsupported_file")
+    data = await drive.download_file_content(file_id)
+    digest = job["content_hash"]
+    if len(data) != size or (
+        digest
+        and digest.lower()
+        not in {
+            hashlib.md5(data, usedforsecurity=False).hexdigest(),
+            hashlib.sha256(data).hexdigest(),
+        }
+    ):
+        raise ValueError("file_changed")
+    fields = await asyncio.to_thread(read_pdf, data)
+    if fields is None:
+        fields = await read_document("visa", data, mime)
+    current = await drive.get_file_metadata(file_id)
+    if any(
+        meta.get(k) != current.get(k) for k in ("id", "parents", "modifiedTime", "trashed", "size")
+    ):
+        raise ValueError("file_changed")
+    return fields
+
+
+def _dates(raw: dict[str, Any]) -> tuple[date | None, date | None]:
+    issue, expiry = (
+        date.fromisoformat(raw[k]) if raw.get(k) else None for k in ("issue_date", "expiry_date")
+    )
+    if issue:
+        validate_client_document_date(issue)
+    if expiry:
+        validate_client_document_date(expiry)
+    if (issue and issue > business_today()) or (issue and expiry and issue > expiry):
+        raise ValueError("invalid_dates")
+    return issue, expiry
+
+
+async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tuple[str, bool]:
+    """Keep a document's own fields. Only a proven stay may update the primary holder."""
+    passport = _key(raw.get("passport_number"))
+    member = doc["family_member_id"]
+    if member is None:
+        holder = await conn.fetchrow(
+            "SELECT passport_number,date_of_birth FROM clients WHERE id=$1 AND deleted_at IS NULL AND lower(coalesce(status,'')) NOT IN ('inactive','archived') FOR UPDATE",
+            doc["client_id"],
+        )
+    else:
+        holder = await conn.fetchrow(
+            """SELECT passport_number,date_of_birth FROM client_family_members
+               WHERE id=$1 AND client_id=$2 FOR UPDATE""",
+            member,
+            doc["client_id"],
+        )
+    if (
+        not holder
+        or not passport
+        or passport != _key(holder["passport_number"])
+        or (
+            raw.get("birth_date")
+            and holder["date_of_birth"]
+            and str(holder["date_of_birth"]) != raw["birth_date"]
+        )
+    ):
+        return "review", False
+
+    old = from_jsonb(doc["ocr_extracted_data"]) or {}
+    if not isinstance(old, dict) or not isinstance(old.get("raw_response", {}), dict):
+        return "review", False
+    previous = old.get("raw_response") or {}
+    if (
+        not raw.get("visa_number")
+        or previous.get("visa_number") not in (None, raw["visa_number"])
+        or (
+            old.get("source") in ("issued_visa_pdf", "issued_stay_pdf")
+            and previous.get("visa_type") not in (None, "", raw.get("visa_type"))
+        )
+    ):
+        return "review", False
+    issue, expiry = _dates(raw)
+    title = str(raw.get("visa_type") or "").lower()
+    kind = raw.get("permit_kind") or {
+        "visit stay permit": "itk",
+        "itk": "itk",
+        "itas": "itas",
+        "kitas": "itas",
+        "itap": "itap",
+        "kitap": "itap",
+        "re-entry permit": "imk",
+        "imk": "imk",
+    }.get(title)
+    dtype = (doc["document_type"] or "").lower().replace("-", "").replace("_", "").replace(" ", "")
+    declared = {
+        "imk": "imk",
+        "merp": "imk",
+        "reentrypermit": "imk",
+        "itk": "itk",
+        "itas": "itas",
+        "kitas": "itas",
+        "itap": "itap",
+        "kitap": "itap",
+        "evisa": "evisa",
+        "electronicvisa": "evisa",
+    }.get(dtype)
+    if declared and kind and declared != kind:
+        return "review", False
+    kind = kind or declared
+    if kind == "evisa" and (expiry or doc["expiry_date"]):  # a grant is not permission to stay
+        return "review", False
+    if (issue and doc["issue_date"] not in (None, issue)) or (
+        expiry and doc["expiry_date"] not in (None, expiry)
+    ):
+        return "review", False
+
+    catalogue = {
+        r["code"]: r["name"]
+        for r in await conn.fetch("SELECT upper(code) AS code,name FROM visa_types")
+    }
+    code = index_for(raw, catalogue)
+    status = "completed" if code and kind and issue and (expiry or kind == "evisa") else "review"
+    combined = {
+        **previous,
+        **{k: v for k, v in raw.items() if v and k not in ("passport_number", "birth_date")},
+    }
+    if kind:
+        combined["permit_kind"] = kind
+    payload = {**old, "raw_response": combined, "auto_triggered": not manual}
+    await conn.execute(
+        """UPDATE documents SET ocr_status=CASE WHEN intake_proposal_id IS NOT NULL AND
+           ocr_status='completed' THEN ocr_status ELSE $1 END,ocr_extracted_data=$2::text::jsonb,
+           issue_date=coalesce(issue_date,$3),expiry_date=coalesce(expiry_date,$4),
+           ocr_completed_at=coalesce(ocr_completed_at,now()),updated_at=now() WHERE id=$5 AND client_id=$6""",
+        status,
+        to_jsonb(payload),
+        issue,
+        expiry,
+        doc["id"],
+        doc["client_id"],
+    )
+    if (
+        status != "completed"
+        or member is not None
+        or kind not in {"itk", "itas", "itap"}
+        or expiry is None
+        or expiry < business_today()
+    ):
+        return status, False
+    result = await conn.execute(
+        """UPDATE clients SET visa_expiry_date=$1,current_visa_type=$2,
+               current_visa_sponsor=coalesce($6,current_visa_sponsor),updated_at=now()
+           WHERE regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') = $3
+             AND id=$4 AND deleted_at IS NULL AND (visa_expiry_date IS NULL OR visa_expiry_date<=$1)
+             AND EXISTS (SELECT 1 FROM documents WHERE id=$5 AND family_member_id IS NULL
+                          AND client_id=$4 AND lower(coalesce(subfolder,''))<>'previous visa'
+                          AND crm_visa_ocr_candidate(documents))""",
+        expiry,
+        code,
+        passport,
+        doc["client_id"],
+        doc["id"],
+        raw.get("sponsor") or None,
+    )
+    return status, result == "UPDATE 1"
+
+
+async def finish(
+    pool: Any, job: dict[str, Any], raw: dict[str, Any] | None = None, *, retry: bool = False
+) -> tuple[str, bool]:
+    async with pool.acquire() as conn, conn.transaction():
+        doc = await conn.fetchrow(
+            """SELECT id,client_id,family_member_id,document_type,content_hash,issue_date,expiry_date,
+               ocr_extracted_data,ocr_status,crm_visa_ocr_file(d) AS file_id,crm_visa_ocr_needed(d) AS needed
+               FROM documents d WHERE id=$1 AND crm_visa_ocr_candidate(d) AND crm_visa_ocr_bound(d) FOR UPDATE""",
+            job["id"],
+        )
+        token = await conn.fetchval(
+            "SELECT lease_token FROM crm_visa_ocr_jobs WHERE document_id=$1 FOR UPDATE", job["id"]
+        )
+        if not token or token != job["token"]:
+            return "superseded", False
+        bound = doc and all(
+            doc[k] == job[k]
+            for k in ("client_id", "family_member_id", "file_id", "content_hash", "document_type")
+        )
+        writable = bound and (job["manual"] or doc["needed"])
+        status, updated = "review", False
+        if writable and retry and job["attempts"] < 2:
+            status = "pending"
+        elif writable and raw:
+            status, updated = await _apply(conn, doc, raw, job["manual"])
+        if writable and status == "review":
+            await conn.execute(
+                """UPDATE documents SET ocr_status='review',ocr_completed_at=now()
+                   WHERE id=$1 AND coalesce(ocr_status,'pending')='pending'""",
+                job["id"],
+            )
+        await conn.execute(
+            """UPDATE crm_visa_ocr_jobs SET status=$1,lease_token=NULL,
+               available_at=clock_timestamp()+interval '1 minute' WHERE document_id=$2""",
+            status,
+            job["id"],
+        )
+        return status, updated
+
+
+async def process_one(
+    pool: Any,
+    client_id: int | None = None,
+    file_id: str | None = None,
+    doc_id: int | None = None,
+    *,
+    manual: bool = False,
+) -> dict[str, Any]:
+    job = await claim(pool, client_id, file_id, doc_id, manual=manual)
+    if job is None:
+        return {
+            "success": False,
+            "status": "not_claimed",
+            "error": "No matching document is ready.",
+        }
+    raw = None
+    retry = False
+    try:
+        if job["attempts"] < 3:
+            raw = await asyncio.wait_for(extract(job), timeout=120)
+            _dates(raw)
+    except (ValueError, ProOcrUnreadable) as exc:
+        logger.info("Visa reading requires review (%s)", type(exc).__name__)
+        raw = None
+    except Exception as exc:
+        logger.warning("Visa reader unavailable (%s)", type(exc).__name__)
+        retry = True
+        raw = None
+    status, updated = await finish(pool, job, raw, retry=retry)
+    if updated:
+        await invalidate_cache("zantara:crm_clients_stats:*")
+    if status == "completed":
+        logger.info("Auto OCR visa completed for client %s", job["client_id"])
+        fields = {
+            k: v
+            for k, v in (raw or {}).items()
+            if k
+            in (
+                "visa_type",
+                "visa_index",
+                "visa_number",
+                "issue_date",
+                "expiry_date",
+                "entry_deadline",
+            )
+        }
+        return {"success": True, "status": status, "extracted": fields, "client_updated": updated}
+    return {
+        "success": False,
+        "client_updated": False,
+        "status": status,
+        "error": (
+            "Document reading is unavailable right now: try again later"
+            if retry
+            else "Check the holder and visa index or upload a sharper page."
+        ),
+    }
+
+
+async def run_visa_loop(database_url: str, stop: asyncio.Event) -> None:
+    async with asyncpg.create_pool(database_url, min_size=0, max_size=1) as pool:
+        while not stop.is_set():
+            try:
+                result = await process_one(pool)
+                if result["status"] != "not_claimed":
+                    continue
+            except Exception as exc:
+                logger.warning("CRM visa OCR cycle failed (%s)", type(exc).__name__)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=10)
+            except TimeoutError:
+                pass

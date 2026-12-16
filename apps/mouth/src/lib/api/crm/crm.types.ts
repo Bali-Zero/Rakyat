@@ -549,6 +549,11 @@ export interface ClientDocument {
   /** The `2B14`-style stay-permit sub-index, when the OCR text fused one
    * onto the visa index (e.g. "E33G2C12"). Display-only, safe to ignore. */
   permit_stay_index?: string;
+  ocr_status?: string | null;
+  permit_reading?: boolean;
+  permit_address?: string;
+  /** Last day to use the entry visa, independent of a stay's expiry. */
+  entry_deadline?: string;
   permit_number?: string;
   /** Multiple re-entry expiry printed on the verified ITAS itself. */
   multiple_reentry_expiry?: string | null;

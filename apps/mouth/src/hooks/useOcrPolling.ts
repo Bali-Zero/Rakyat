@@ -42,7 +42,7 @@ export interface UseOcrPollingOptions {
 
 export interface UseOcrPollingResult {
   ocrPolling: boolean;
-  pollOcrStatus: () => void;
+  pollOcrStatus: (documentId?: number) => void;
 }
 
 /**
@@ -86,41 +86,44 @@ export function useOcrPolling({
     if (awaitOnDone) await result;
   }, [awaitOnDone]);
 
-  const pollOcrStatus = useCallback(() => {
-    setOcrPolling(true);
-    let attempts = 0;
-    const poll = async () => {
-      if (isAborted()) return;
-      try {
-        const status = (await api.request(
-          `/api/crm/clients/${clientId}/ocr-status`,
-        )) as { pending_ocr: number };
-        if (status.pending_ocr === 0 || attempts >= maxAttempts) {
+  const pollOcrStatus = useCallback(
+    (documentId?: number) => {
+      setOcrPolling(true);
+      let attempts = 0;
+      const poll = async () => {
+        if (isAborted()) return;
+        try {
+          const status = (await api.request(
+            `/api/crm/clients/${clientId}/ocr-status${documentId ? `?document_id=${documentId}` : ""}`,
+          )) as { pending_ocr: number };
+          if (status.pending_ocr === 0 || attempts >= maxAttempts) {
+            if (!isAborted()) {
+              setOcrPolling(false);
+              await callOnDone();
+            }
+            return;
+          }
+          attempts++;
+          timerRef.current = setTimeout(poll, intervalMs);
+        } catch {
           if (!isAborted()) {
             setOcrPolling(false);
-            await callOnDone();
+            if (callOnDoneOnError) await callOnDone();
           }
-          return;
         }
-        attempts++;
-        timerRef.current = setTimeout(poll, intervalMs);
-      } catch {
-        if (!isAborted()) {
-          setOcrPolling(false);
-          if (callOnDoneOnError) await callOnDone();
-        }
-      }
-    };
-    timerRef.current = setTimeout(poll, initialDelayMs);
-  }, [
-    clientId,
-    isAborted,
-    callOnDone,
-    callOnDoneOnError,
-    initialDelayMs,
-    intervalMs,
-    maxAttempts,
-  ]);
+      };
+      timerRef.current = setTimeout(poll, initialDelayMs);
+    },
+    [
+      clientId,
+      isAborted,
+      callOnDone,
+      callOnDoneOnError,
+      initialDelayMs,
+      intervalMs,
+      maxAttempts,
+    ],
+  );
 
   return { ocrPolling, pollOcrStatus };
 }

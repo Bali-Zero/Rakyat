@@ -10,6 +10,7 @@ Runs every 5 minutes via the autonomous scheduler.
 import hashlib
 import logging
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -929,7 +930,9 @@ def _infer_document_type(filename: str, folder_name: str) -> str:
     # Keyword-based detection (priority order)
     if "passport" in fn or "paspor" in fn:
         return "passport"
-    if any(kw in fn for kw in ["kitas", "kitap", "itas"]):
+    if re.search(r"(?<![a-z])k?itap(?![a-z])", fn):
+        return "kitap"
+    if re.search(r"(?<![a-z])k?itas(?![a-z])", fn):
         return "kitas"
     if any(kw in fn for kw in ["visa", "voa", "b211", "evisa", "e-visa"]):
         return "visa"

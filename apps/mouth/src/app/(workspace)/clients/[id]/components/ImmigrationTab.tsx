@@ -22,7 +22,7 @@ import {
   isItkDocument,
   isEpoDocument,
 } from "./immigration-doc-type";
-import { documentPermitLabel } from "./permit-label";
+import { documentPermitLabel, unresolvedIndex } from "./permit-label";
 import { COMPLETED_PILL, CURRENT_PILL } from "./permit-status-pills";
 import { AiRecap } from "./AiRecap";
 import {
@@ -106,6 +106,8 @@ function formatDocType(type: string): string {
  * ("KITAS / ITAS — Limited Stay Permit") only repeats the kind, so it is not
  * shown. */
 function permitDisplayLabel(doc: ClientDocument): string {
+  const unresolved = unresolvedIndex(doc);
+  if (unresolved && !isEpoDocument(doc)) return unresolved;
   if (!doc.permit_label) {
     return isEpoDocument(doc)
       ? "EPO · Exit permit"
@@ -123,7 +125,7 @@ function documentKindLabel(doc: ClientDocument): string {
   if (/kitas|itas/.test(t)) return "KITAS card";
   if (/kitap|itap/.test(t)) return "KITAP card";
   if (/\bitk\b/.test(t)) return "ITK";
-  if (t.includes("visa")) return "Visa";
+  if (t.includes("visa")) return permitDisplayLabel(doc);
   const words = formatDocType(doc.document_type ?? "document").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -164,10 +166,11 @@ function downloadDocument(doc: ClientDocument) {
 // cannot drift apart again — that drift is exactly what hid an unexpired
 // VOA from "Actual Visa" while still surfacing it once expired.
 export const isVisaFamilyDocument = (
-  d: Pick<ClientDocument, "document_type">,
+  d: Pick<ClientDocument, "document_type" | "permit_family">,
 ) => {
   const t = d.document_type?.toLowerCase() ?? "";
   return (
+    (!!d.permit_family && d.permit_family !== "merp") ||
     isStayPermitType(t) ||
     t.includes("kitas") ||
     t.includes("kitap") ||
@@ -319,6 +322,8 @@ export function ImmigrationTab({
   // alone, "Issued" for an issue date or (last resort) the upload date, so a
   // row never reads as two dashes while the record carries any date.
   const historyDateText = (doc: ClientDocument): string => {
+    if (doc.entry_deadline)
+      return `Use for entry before ${formatDate(doc.entry_deadline)}`;
     const { expiry, state } = documentValidity(doc, day);
     const issue = parseCalendarDate(doc.issue_date);
     if (issue && expiry) return `${formatDate(issue)} → ${formatDate(expiry)}`;
@@ -536,7 +541,7 @@ export function ImmigrationTab({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="mb-2 text-[10px] font-[650] uppercase tracking-[0.14em] text-[var(--tx-secondary)]">
-                Current permit
+                {actualVisa.entry_deadline ? "Entry visa" : "Current permit"}
               </p>
               <span
                 className={cn(
@@ -596,23 +601,24 @@ export function ImmigrationTab({
           </div>
 
           <div className="mt-4 flex flex-wrap items-end gap-7">
-            {parseCalendarDate(actualVisa.issue_date) && (
-              <div>
-                <Numeral
-                  n={Math.max(
-                    0,
-                    dayNumber(day) -
-                      dayNumber(parseCalendarDate(actualVisa.issue_date)!),
-                  )}
-                  size="kpi"
-                  tone="wait"
-                  className="text-[var(--tx-pure)]"
-                />
-                <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
-                  Days on this permit
-                </p>
-              </div>
-            )}
+            {!actualVisa.entry_deadline &&
+              parseCalendarDate(actualVisa.issue_date) && (
+                <div>
+                  <Numeral
+                    n={Math.max(
+                      0,
+                      dayNumber(day) -
+                        dayNumber(parseCalendarDate(actualVisa.issue_date)!),
+                    )}
+                    size="kpi"
+                    tone="wait"
+                    className="text-[var(--tx-pure)]"
+                  />
+                  <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
+                    Days on this permit
+                  </p>
+                </div>
+              )}
             {currentValidity && currentValidity.daysLeft !== null && (
               <div>
                 <Numeral
@@ -634,11 +640,13 @@ export function ImmigrationTab({
             )}
           </div>
 
-          <ValidityTrack
-            issueDate={actualVisa.issue_date}
-            expiryDate={actualVisa.expiry_date}
-            day={day}
-          />
+          {!actualVisa.entry_deadline && (
+            <ValidityTrack
+              issueDate={actualVisa.issue_date}
+              expiryDate={actualVisa.expiry_date}
+              day={day}
+            />
+          )}
 
           <div className="mt-1 flex flex-wrap gap-5 text-[12.5px] text-[var(--tx-secondary)]">
             {parseCalendarDate(actualVisa.issue_date) && (
@@ -658,6 +666,12 @@ export function ImmigrationTab({
                 </b>
               </span>
             )}
+            {actualVisa.entry_deadline && (
+              <span>
+                Use for entry before{" "}
+                <b>{formatDate(actualVisa.entry_deadline)}</b>
+              </span>
+            )}
             {actualVisa.multiple_reentry_expiry && (
               <span>
                 Multiple re-entry valid until{" "}
@@ -666,7 +680,9 @@ export function ImmigrationTab({
             )}
             {actualVisa.permit_number && (
               <span>
-                Permit no.{" "}
+                {actualVisa.permit_family === "evisa"
+                  ? "Visa no."
+                  : "Permit no."}{" "}
                 <b className="font-semibold text-[var(--tx-pure)]">
                   {actualVisa.permit_number}
                 </b>
@@ -678,6 +694,11 @@ export function ImmigrationTab({
                 <b className="font-semibold text-[var(--tx-pure)]">
                   {actualVisa.permit_sponsor}
                 </b>
+              </span>
+            )}
+            {actualVisa.permit_address && (
+              <span>
+                Registered address <b>{actualVisa.permit_address}</b>
               </span>
             )}
             {actualVisa.family_member_name && (
@@ -707,7 +728,9 @@ export function ImmigrationTab({
                   className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--bz-border)] bg-[var(--bz-base)] px-2.5 py-1 text-[12px] text-[var(--tx-secondary)]"
                 >
                   <RefreshCw className="w-3 h-3" />
+                  {doc.permit_number && <>Re-entry · </>}
                   {permitDisplayLabel(doc)}
+                  {doc.permit_number && ` · ${doc.permit_number}`}
                   {documentValidity(doc, day).expiry &&
                     ` · Exp ${formatDate(documentValidity(doc, day).expiry!)}`}
                 </span>

@@ -77,6 +77,11 @@ export const clientDetailQueryOptions = (clientId: string | number) => ({
 export function useClientDetail(clientId: string | number) {
   return useQuery<ClientProfile>({
     ...clientDetailQueryOptions(clientId),
+    // Only watch a recent, actually enqueued read. Old pending scans have no timer.
+    refetchInterval: (query) =>
+      query.state.data?.documents?.some((doc) => doc.permit_reading)
+        ? 4000
+        : false,
     refetchOnWindowFocus: true,
     enabled: !!clientId && Number(clientId) > 0,
   });

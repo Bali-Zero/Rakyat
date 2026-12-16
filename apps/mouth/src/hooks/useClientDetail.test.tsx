@@ -13,6 +13,7 @@ import {
   useSetClientCache,
   clientTimelineQueryKey,
   useClientLeadsTo,
+  useClientDetail,
 } from "./useClientDetail";
 import type {
   Client,
@@ -20,7 +21,50 @@ import type {
   ClientProfile,
 } from "@/lib/api/crm/crm.types";
 
-vi.mock("@/lib/api", () => ({ api: { get: vi.fn() } }));
+vi.mock("@/lib/api", () => ({
+  api: { get: vi.fn(), crm: { getClientProfile: vi.fn() } },
+}));
+
+it("only refreshes while a recent permit job is running, then stops on the indexed result", async () => {
+  vi.useFakeTimers();
+  const cache = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const getProfile = vi.mocked(api.crm.getClientProfile);
+  const pending = {
+    documents: [{ ocr_status: "pending", permit_reading: true }],
+  } as ClientProfile;
+  const settled = {
+    documents: [
+      { ocr_status: "pending" },
+      { permit_code: "D12", permit_reading: false },
+    ],
+  } as ClientProfile;
+  getProfile.mockResolvedValueOnce(pending).mockResolvedValue(settled);
+  const view = renderHook(() => useClientDetail(7), {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={cache}>{children}</QueryClientProvider>
+    ),
+  });
+  try {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(getProfile).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4100);
+    });
+    expect(view.result.current.data?.documents[1].permit_code).toBe("D12");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(16000);
+    });
+    expect(getProfile).toHaveBeenCalledTimes(2);
+  } finally {
+    view.unmount();
+    cache.clear();
+    vi.useRealTimers();
+  }
+});
 
 const leadsToAnswer = () => ({
   practices: [

@@ -1,0 +1,232 @@
+"""Synthetic examples of grants, permissions to stay and separate re-entry documents."""
+
+from datetime import date
+from unittest.mock import AsyncMock
+
+import pytest
+
+from backend.services.crm.permit_label import resolve_permit_label
+from backend.services.crm.visa_reading import index_for, read_pdf
+from backend.services.passport_scan.doc_fields import agree_visa, parse_visa
+from backend.tests.unit.routers.test_issued_stay_permits import layout, pdf
+
+CATALOGUE = {
+    "D12": "D12 - Pre-Investment (Multiple Entry)",
+    "E28A": "E28A - Investor KITAS (Standard)",
+    "C1": "C1 - Tourism",
+    "C12": "C12 - Other",
+}
+
+
+@pytest.mark.parametrize(
+    ("kind", "index", "code", "family"),
+    [
+        ("itk", "D122B15", "D12", "itk"),
+        ("itas", "E28A2C11", "E28A", "kitas"),
+        ("itk", "C12B14", "C1", "itk"),
+        ("imk", "E28A", "E28A", "merp"),
+        ("evisa", "C1", "C1", "evisa"),
+    ],
+)
+def test_index_and_family_are_independent(kind, index, code, family):
+    raw = {"permit_kind": kind, "visa_index": index, "visa_type": "VISIT STAY PERMIT"}
+    assert index_for(raw, CATALOGUE) == code
+    display = resolve_permit_label("visa", {"raw_response": raw}, CATALOGUE)
+    assert display["permit_code"] == code
+    assert display["permit_family"] == family
+    assert display["permit_label"] == CATALOGUE[code].replace(" - ", " — ")
+
+
+@pytest.mark.parametrize("value", ["VISA", "VISIT STAY PERMIT", "D122B15009999", "D12 E28A", "E97"])
+def test_never_guess_from_a_title_serial_or_conflicting_index(value):
+    assert index_for({"visa_index": value, "visa_number": "D122B15009999"}, CATALOGUE) is None
+
+
+def test_both_reads_must_agree_on_the_printed_index_even_with_a_title():
+    sample = """VISIT STAY PERMIT
+PERMIT NUMBER : SYN12345678
+STAY PERMIT EXPIRY : 06/04/2027
+STAY PERMIT INDEX
+D122B15
+Passport Number : Z1122334
+"""
+    a = parse_visa(sample)
+    b = parse_visa(sample.replace("VISIT STAY PERMIT", ""))
+    assert agree_visa(a, b)["visa_index"] == "D122B15"
+    c = parse_visa(sample.replace("D122B15", "D132B15"))
+    assert not agree_visa(a, c).get("visa_index")
+
+
+def test_native_stay_fields_are_used_without_vision():
+    lines = [x for x in layout() if "INDEX" not in x]
+    lines += [
+        "STAY PERMIT INDEX",
+        "D122B15",
+        "Guarantor : PT EXAMPLE",
+        "Penjamin",
+        "Address : TEST STREET",
+        "Address    EXAMPLE CITY",
+        "Occupation : -",
+    ]
+    result = read_pdf(pdf(lines))
+    assert result["visa_index"] == "D122B15"
+    assert result["permit_kind"] == "itk"
+    assert result["sponsor"] == "PT EXAMPLE"
+    assert result["permit_address"] == "TEST STREET EXAMPLE CITY"
+    assert date.fromisoformat(result["issue_date"]) < date.fromisoformat(result["expiry_date"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("dtype", "filename"),
+    [
+        ("visa", "scan.pdf"),
+        ("itk", "scan.pdf"),
+        ("ITK - 180 days", "scan.pdf"),
+        ("e visa D12", "scan.pdf"),
+        ("visa", "passport attachment.pdf"),
+        ("IMK", "scan.pdf"),
+        ("e-visa", "scan.pdf"),
+        ("", "ITK 123.pdf"),
+        ("", "IMK-2026.pdf"),
+        ("ITAS", "scan.jpg"),
+        ("MERP", "scan.pdf"),
+    ],
+)
+async def test_dispatches_without_content_classifier(monkeypatch, dtype, filename):
+    from backend.app.routers import crm_enhanced
+    from backend.services.documents.ocr_dispatcher_service import dispatch_ocr_by_folder
+
+    handler = AsyncMock(return_value={"success": True})
+    classifier = AsyncMock(side_effect=AssertionError("wrong path"))
+    monkeypatch.setattr(crm_enhanced, "_auto_ocr_visa", handler)
+    monkeypatch.setattr(crm_enhanced, "_auto_classify_content", classifier)
+    result = await dispatch_ocr_by_folder(AsyncMock(), 42, "file-42", "misc", filename, 9, dtype)
+    assert result["handler"] == "visa"
+    handler.assert_awaited_once()
+    assert handler.await_args.kwargs == {"manual": False}
+    classifier.assert_not_awaited()
+
+
+def test_native_grant_receipt_is_only_a_timestamp():
+    from io import BytesIO
+
+    from pypdf import PdfWriter
+
+    grant = pdf(
+        [
+            "DIREKTORAT JENDERAL IMIGRASI",
+            "E-VISA",
+            "Dear",
+            "SAMPLE HOLDER",
+            "D12",
+            "Name : SAMPLE HOLDER",
+            "Sex : M",
+            "Reference No. : REFSYN123",
+            "Nomor Referensi",
+            "Visa No. : SYNTH12345",
+            "Nomor Visa",
+            "Tipe Visa",
+            "Date of Birth : 06/02/1980",
+            "Passport No. : TEST12345",
+            "Date of issue : 01/11/2026",
+            "Must be used before : 31/10/2027",
+        ]
+    )
+
+    def attach(*lines):
+        writer, out = PdfWriter(), BytesIO()
+        writer.append(BytesIO(grant))
+        writer.append(BytesIO(pdf(list(lines))))
+        writer.write(out)
+        return out.getvalue()
+
+    receipt = "EVISA RECEIPT 02/11/2026 11:34:56"
+    fields = read_pdf(attach(receipt))
+    assert fields["permit_kind"] == "evisa"
+    assert fields["entry_deadline"] == "2027-10-31"
+    assert fields["visa_index"] == "D12"
+    assert "expiry_date" not in fields
+    with pytest.raises(ValueError):
+        read_pdf(attach(receipt, "Passport No. : TEST99999"))
+
+
+def test_photographed_grant_and_imk_use_their_own_captions():
+    grant = """E-VISA
+C1
+Visa No. : SYNTH12345
+Date of issue : 01/11/2026
+Passport No. : TEST12345
+Must be used before : 31/01/2027
+"""
+    result = parse_visa(grant)
+    assert result["expiry_date"] is None
+    assert result["permit_kind"] == "evisa"
+    assert result["entry_deadline"] == "2027-01-31"
+    assert result["visa_index"] == "C1"
+    assert agree_visa(result, parse_visa(grant.replace("C1", "D12")))["visa_index"] is None
+    imk = parse_visa("""RE-ENTRY PERMIT
+RE-ENTRY PERMIT NUMBER : SYNTH12345
+RE-ENTRY PERMIT EXPIRY : 01/01/2027
+RE-ENTRY PERMIT INDEX : E28A
+Passport Number : TEST12345
+Date of issue : 01/11/2026
+""")
+    assert imk["visa_type"] == "RE-ENTRY PERMIT"
+    assert imk["visa_index"] == "E28A"
+    assert imk["expiry_date"] == "2027-01-01"
+
+
+def test_unknown_printed_code_does_not_get_catalogue_status():
+    raw = {"permit_kind": "itk", "visa_type": "E97", "visa_index": "E97"}
+    assert resolve_permit_label("visa", {"raw_response": raw}, CATALOGUE)["permit_code"] == "ITK"
+    assert index_for({"visa_index": "E28A 2C11"}, CATALOGUE) == "E28A"
+    assert index_for({"visa_index": "C12B"}, {**CATALOGUE, "C12B": "another"}) is None
+
+
+def test_profile_attention_understands_stay_permits_and_reentry():
+    from backend.services.crm.client_attention import build_client_attention
+
+    def document(number, kind, value):
+        return {
+            "id": number,
+            "document_type": "visa",
+            "status": "active",
+            "expiry_date": date(2027, 1, 13),
+            "issue_date": date(2026, 11, 12),
+            "ocr_extracted_data": {
+                "raw_response": {"visa_type": value, "visa_index": value, "permit_kind": kind}
+            },
+        }
+
+    def items(*docs):
+        return build_client_attention(
+            client={"id": 42},
+            family_members=[],
+            documents=docs,
+            company_links=[],
+            lkpm_reports=[],
+            company_documents=[],
+            today=date(2026, 12, 16),
+            catalogue=CATALOGUE,
+        )["attention"]
+
+    itk = document(1, "itk", "D122B15")
+    imk = document(2, "imk", "E28A")
+    assert items(itk, imk) == []  # no phantom grant with "ITK missing"
+    stay = document(3, "itas", "E28A2C11")
+    (alert,) = items(imk, stay)
+    assert alert["document_id"] == 3 and alert["code"] == "E28A"
+    assert "Investor KITAS" in alert["label"]
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [("KITAP_2026.pdf", "kitap"), ("ITAP_2026.png", "kitap"), ("ITAS_2026.pdf", "kitas")],
+)
+def test_drive_registration_uses_the_same_permit_family(filename, expected):
+    from backend.app.routers.admin_drive_health import _infer_type, _is_schema_compliant
+    from backend.services.crm.drive_poll_service import _infer_document_type
+
+    assert _is_schema_compliant(filename)[0] == "immigration"
+    assert _infer_type(filename) == _infer_document_type(filename, "01_Immigration") == expected

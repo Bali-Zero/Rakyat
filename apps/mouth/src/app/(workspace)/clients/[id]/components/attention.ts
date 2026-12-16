@@ -241,6 +241,17 @@ function visaRowFromDocument(
   const doc = pickCurrentVisa(documents, day);
   const line = permitLine(documents, day);
   if (!doc || !line) return null;
+  if (doc.entry_deadline) {
+    return {
+      key: "visa-doc",
+      area: "Visa",
+      headline: true,
+      route: { card: "visa-card" },
+      title: `${line} — use for entry before ${fullDate(doc.entry_deadline)}`,
+      word: "Entry",
+      tone: "info",
+    };
+  }
   const validity = documentValidity(doc, day);
   const days = validity.daysLeft;
   const until = shortDate(validity.expiry, now);

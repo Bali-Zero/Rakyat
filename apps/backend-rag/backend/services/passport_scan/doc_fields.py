@@ -300,9 +300,24 @@ def parse_visa(text: str) -> dict[str, Any] | None:
         return None
     # The legal notes at the foot of a permit repeat the captions inside sentences.
     notes = next((i for i, r in enumerate(rows) if re.match(r"DISCLAIMER\b", r, re.I)), len(rows))
-    scans = _scan(rows[:notes], _VISA)
-    number = _one([_ident(v) for v in _values(scans, "permit_number")])
-    expiry = _one([_iso(v) for v in _values(scans, "stay_expiry")])
+    captions = rows[:notes]
+    for i in range(len(captions) - 1):
+        if re.fullmatch(r"(?:STAY|RE-ENTRY) PERMIT INDEX\s*:?", captions[i], re.I) and re.fullmatch(
+            r"[A-E]\d[A-Z0-9]{0,14}", captions[i + 1], re.I
+        ):
+            captions[i] += " " + captions[i + 1]
+    scans = _scan(captions, _VISA)
+    kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
+    entry = any(r.upper() in {"E-VISA", "EVISA", "ELECTRONIC VISA"} for r in captions)
+    numbers = _values(scans, "permit_number")
+    expires = _values(scans, "stay_expiry")
+    if kinds == {"RE-ENTRY PERMIT"}:
+        numbers += _values(scans, "reentry_number")
+        expires += _values(scans, "reentry_expiry")
+    if entry and (kinds or expires or _values(scans, "reentry_expiry")):
+        return None
+    number = _one([_ident(v) for v in numbers])
+    expiry = _one([_iso(v) for v in expires])
     issued = [_iso(v) for v in _values(scans, "issue_date")]
     if expiry:
         # The issue row "City, 11 December 2026" has no caption: it is printed under the legal
@@ -312,15 +327,27 @@ def parse_visa(text: str) -> dict[str, Any] | None:
     issue, expiry = _plausible(issue, expiry)
     if not number or not (expiry or issue):
         return None  # the minimum, also asked of two readings by agree_visa
-    kinds = {_TITLES[r.upper()] for r in rows if r.upper() in _TITLES}
-    index = _one(
-        [
-            v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{2,16}", v) else None
-            for v in _values(scans, "index")
+    indexes = _values(scans, "index")
+    extra = {}
+    if entry:
+        # A printed entry deadline is never a grant of permission to stay.
+        extra["permit_kind"] = "evisa"
+        deadlines = [
+            _iso(m[1])
+            for r in captions
+            if (m := re.fullmatch(r"Must be used before\s*:\s*(.+)", r, re.I))
         ]
+        deadline = _one(deadlines)
+        if deadline and issue and deadline >= issue:
+            extra["entry_deadline"] = deadline
+        indexes += [r for r in captions if re.fullmatch(r"[A-E]\d\d?[A-Z]?", r, re.I)]
+    index = _one(
+        [v.upper() if re.fullmatch(r"(?=.*[0-9])[A-Za-z0-9]{2,16}", v) else None for v in indexes]
     )
     return {
         "visa_type": next(iter(kinds)) if len(kinds) == 1 else "" if kinds else index,
+        **extra,
+        "visa_index": index,
         "visa_number": number,
         "expiry_date": expiry,
         "issue_date": issue,
@@ -345,10 +372,14 @@ def agree_visa(first: dict[str, Any], second: dict[str, Any] | None) -> dict[str
     both = {k: v if second.get(k) == v else None for k, v in first.items()}
     if not both["visa_number"] or not (both["expiry_date"] or both["issue_date"]):
         return None
+    if first.get("permit_kind") != second.get("permit_kind"):
+        return None
     types = {first["visa_type"], second["visa_type"]}
     titles = types & set(_TITLES.values())
     if titles or "" in types:  # "": one reading saw two titles
         both["visa_type"] = titles.pop() if len(titles) == 1 and "" not in types else None
+        if both["visa_type"] is None:
+            both["visa_index"] = None
     return both
 
 

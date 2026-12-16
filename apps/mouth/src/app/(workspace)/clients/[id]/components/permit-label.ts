@@ -40,3 +40,27 @@ export function permitDisplay(
   const rest = clean.replace(prefix, "").trim();
   return rest ? `${c} · ${rest}` : c;
 }
+
+/** Never present the upload bucket itself as a visa classification. */
+export function unresolvedIndex(doc: {
+  document_type?: string;
+  permit_label?: string | null;
+  permit_code?: string | null;
+  ocr_status?: string | null;
+  permit_reading?: boolean;
+}): string | null {
+  if (doc.permit_reading) return "Reading visa index…";
+  if (doc.permit_code && /^[A-E]\d{1,2}[A-Z]?$/i.test(doc.permit_code))
+    return doc.ocr_status === "review"
+      ? `${documentPermitLabel(doc) || doc.permit_code} · Check document`
+      : null;
+  const generic = /^(?:e[-_ ]?)?visa$/i.test(
+    doc.permit_label || doc.document_type?.trim() || "",
+  );
+  if (!generic && doc.ocr_status !== "review") return null;
+  return doc.ocr_status === "processing"
+    ? "Reading visa index…"
+    : /^e[-_ ]?visa$/i.test(doc.document_type ?? "")
+      ? "e-Visa · Index needs review"
+      : "Visa index needs review";
+}

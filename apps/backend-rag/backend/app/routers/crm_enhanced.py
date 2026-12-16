@@ -10,7 +10,6 @@ Provides endpoints for:
 
 import asyncio
 import logging
-import re as regex
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -251,133 +250,16 @@ def _ocr_failure(exc: Exception) -> str:
     return _OCR_UNREADABLE if isinstance(exc, ProOcrUnreadable) else _OCR_UNAVAILABLE
 
 
-def _passport_key(value: Any) -> str:
-    return regex.sub(r"[^A-Z0-9]", "", str(value or "").upper())
-
-
 async def _auto_ocr_visa(
-    db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None
+    db_pool: Any, client_id: int, file_id: str, doc_id: int | None = None, *, manual: bool = True
 ) -> dict:
-    """
-    OCR on visa/KITAS/KITAP document → extract visa_type, expiry, number.
-    Updates documents.expiry_date and documents.ocr_extracted_data, then syncs
-    the client's visa expiry and type when the passport number printed on the
-    permit is the client's and the document is not a family member's.
-    Uses the shared app-level pool passed in to avoid connection churn.
-    """
+    """Run the same document-bound job for an upload and for a staff retry."""
+    from backend.services.documents.visa_ocr_jobs import process_one
+
     try:
-        # Download from Drive, then read the page on the Pro (Apple Vision, labels)
-        image_data, mime_type = await _download_drive_file(file_id)
-        try:
-            extracted = await read_document("visa", image_data, mime_type)
-        except (ProOcrUnreadable, ProOcrUnavailable) as exc:
-            logger.info("Auto OCR visa not read for client %s: %s", client_id, type(exc).__name__)
-            return {"success": False, "error": _ocr_failure(exc)}
-
-        ocr_data = {
-            "extracted_at": datetime.now(timezone.utc).isoformat(),
-            "auto_triggered": True,
-            "raw_response": extracted,
-            "file_id": file_id,
-            "document_type": "visa",
-        }
-
-        # One transaction: the document and the client card are both written or neither.
-        async with db_pool.acquire() as conn, conn.transaction():
-            # Update document with OCR data and expiry
-            update_parts = [
-                "ocr_status = 'completed'",
-                "ocr_completed_at = NOW()",
-                "ocr_extracted_data = $1::text::jsonb",
-            ]
-            params: list[Any] = [to_jsonb(ocr_data)]
-            param_idx = 2
-
-            if extracted.get("expiry_date"):
-                try:
-                    expiry = datetime.strptime(extracted["expiry_date"], "%Y-%m-%d").date()
-                    validate_client_document_date(expiry)
-                    update_parts.append(f"expiry_date = ${param_idx}")
-                    params.append(expiry)
-                    param_idx += 1
-                except ValueError:
-                    logger.debug(
-                        "Skipping invalid visa expiry_date format for client %s", client_id
-                    )
-
-            if extracted.get("issue_date"):
-                try:
-                    issue = datetime.strptime(extracted["issue_date"], "%Y-%m-%d").date()
-                    update_parts.append(f"issue_date = ${param_idx}")
-                    params.append(issue)
-                    param_idx += 1
-                except ValueError:
-                    logger.debug("Skipping invalid visa issue_date format for client %s", client_id)
-
-            if doc_id:
-                params.append(doc_id)
-                await conn.execute(
-                    f"UPDATE documents SET {', '.join(update_parts)}, updated_at = NOW() WHERE id = ${param_idx}",
-                    *params,
-                )
-
-            # Sync visa data to clients table for notifications and CRM display
-            visa_type = extracted.get("visa_type")
-            expiry_date_parsed = None
-            if extracted.get("expiry_date"):
-                try:
-                    expiry_date_parsed = datetime.strptime(
-                        extracted["expiry_date"], "%Y-%m-%d"
-                    ).date()
-                    validate_client_document_date(expiry_date_parsed)
-                except ValueError:
-                    expiry_date_parsed = None
-                    logger.info(
-                        "crm_enhanced.visa_expiry_unparseable",
-                        extra={"raw_expiry_len": len(str(extracted.get("expiry_date")))},
-                    )
-
-            client_updated = False
-            passport_key = _passport_key(extracted.get("passport_number"))
-            if expiry_date_parsed and passport_key:
-                # The client's visa fields describe the client's OWN permit in force: the
-                # passport number printed on it must be the one on the card, a document of a
-                # family member (`family_member_id` set) keeps its OCR on the document only, and
-                # an older permit never takes the place of a later expiry. The guards sit in the
-                # same statement, so they hold whichever caller ran the OCR. No doc_id (NULL)
-                # matches no document. The type goes only with the expiry printed beside it.
-                result = await conn.execute(
-                    "UPDATE clients SET visa_expiry_date = $1, "
-                    "current_visa_type = COALESCE($2, current_visa_type), updated_at = NOW() "
-                    "WHERE regexp_replace(upper(passport_number), '[^A-Z0-9]', '', 'g') = $3 "
-                    "AND id = $4 AND (visa_expiry_date IS NULL OR visa_expiry_date <= $1) "
-                    "AND NOT EXISTS (SELECT 1 FROM documents WHERE id = $5 "
-                    "AND family_member_id IS NOT NULL)",
-                    expiry_date_parsed,
-                    visa_type[:50] if visa_type else None,
-                    passport_key,
-                    client_id,
-                    doc_id,
-                )
-                client_updated = result != "UPDATE 0"
-            logger.info(
-                "Visa OCR client sync for client %s: updated=%s type=%s expiry=%s passport_read=%s",
-                client_id,
-                client_updated,
-                bool(visa_type),
-                bool(expiry_date_parsed),
-                bool(passport_key),
-            )
-
-        logger.info(
-            "Auto OCR visa completed for client %s (visa_type extracted: %s)",
-            client_id,
-            bool(extracted.get("visa_type")),
-        )
-        return {"success": True, "extracted": extracted, "client_updated": client_updated}
-
-    except Exception as e:
-        logger.error("Auto OCR visa failed for client %s: %s", client_id, type(e).__name__)
+        return await process_one(db_pool, client_id, file_id, doc_id, manual=manual)
+    except Exception as exc:
+        logger.warning("Auto OCR visa failed for client %s: %s", client_id, type(exc).__name__)
         return {"success": False, "error": _OCR_FAILED}
 
 
@@ -1018,7 +900,12 @@ async def get_client_profile(
             SELECT
                 d.id, d.client_id, d.document_type, d.document_category,
                 d.file_name, d.file_id, d.file_url, d.google_drive_file_url,
-                d.status, d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                d.status, CASE WHEN vj.status='review' AND crm_visa_ocr_candidate(d)
+                    AND (d.ocr_status IS DISTINCT FROM 'completed' OR d.intake_proposal_id IS NOT NULL)
+                    THEN 'review' ELSE d.ocr_status END AS ocr_status,
+                d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                coalesce(vj.status IN ('pending','leased')
+                    AND vj.available_at > now() - interval '10 minutes', false) AS permit_reading,
                 d.family_member_id,
                 d.practice_id, d.created_at, d.updated_at,
                 d.deleted_at, d.uploaded_source, d.ocr_extracted_data, d.client_visible,
@@ -1032,6 +919,7 @@ async def get_client_profile(
                 END as alert_color
             FROM documents d
             LEFT JOIN client_family_members fm ON d.family_member_id = fm.id
+            LEFT JOIN crm_visa_ocr_jobs vj ON vj.document_id=d.id
             WHERE d.client_id = $1
               AND (d.is_archived IS NULL OR d.is_archived = false)
               AND {admin_document_not_team_deleted_clause("d")}
@@ -1082,6 +970,14 @@ async def get_client_profile(
                     doc["permit_number"] = permit["permit_number"]
                 if permit["permit_sponsor"]:
                     doc["permit_sponsor"] = permit["permit_sponsor"]
+                raw = ocr_data.get("raw_response") if isinstance(ocr_data, dict) else None
+                if isinstance(raw, dict):
+                    if isinstance(raw.get("permit_address"), str):
+                        doc["permit_address"] = raw["permit_address"]
+                    if raw.get("permit_kind") == "evisa" and isinstance(
+                        raw.get("entry_deadline"), str
+                    ):
+                        doc["entry_deadline"] = raw["entry_deadline"]
             documents_out.append(doc)
 
         # Get expiry alerts

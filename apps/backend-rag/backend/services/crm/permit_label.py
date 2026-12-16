@@ -71,6 +71,7 @@ _GENERIC_DOCUMENT_TYPES = {
     "other",
     "document",
     "immigration_document",
+    "visa_kunjungan",
 }
 
 
@@ -94,7 +95,7 @@ def _is_kitap(t: str) -> bool:
 def _is_merp(t: str) -> bool:
     return (
         "merp" in t
-        or bool(re.search(r"\bimk\b",t.replace("_"," ")))
+        or bool(re.search(r"\bimk\b", t.replace("_", " ")))
         or "re-entry" in t
         or "reentry" in t
         or "re entry" in t
@@ -229,6 +230,16 @@ def _best_candidate(
     return max(pool, key=lambda c: len(c[0]))
 
 
+def catalogue_index(token: str, catalogue: Mapping[str, str]) -> tuple[str, str | None] | None:
+    """Accept one complete printed code, possibly fused to its stay suffix."""
+    token = token.strip().upper()
+    token = re.sub(r"^([A-E]\d{1,2}[A-Z]?) (2[A-Z]\d{0,2})$", r"\1\2", token)
+    if not re.fullmatch(r"[A-E][A-Z0-9]{1,15}", token):
+        return None
+    matches = [pair for pair in _parse_index_token(token) if pair[0] in catalogue]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _extract_index(text: str, catalogue: Mapping[str, str]) -> tuple[str, str | None] | None:
     if not text:
         return None
@@ -302,7 +313,17 @@ def resolve_permit_label(
     # or an index from unrelated OCR text sitting on the same row — measured
     # prod bug: those documents' OCR text sometimes quotes the client's own
     # KITAS/visa index (e.g. the sponsor's permit number on an RPTKA form).
-    is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES
+    kind = str(raw_response.get("permit_kind") or "").lower()
+    # Only a bound CRM reading can refine a code-only or legacy upload bucket.
+    typed_upload = bool(
+        kind
+        and (
+            not dt_norm
+            or dt_norm in {"voa", "evoa", "e-voa", "electronic visa"}
+            or re.match(r"^(?:stay[ _-]permit|[a-e][0-9]{1,2}[a-z]?)(?:$|[ _-])", dt_norm)
+        )
+    )
+    is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES or typed_upload
     dt_family = _classify(dt_probe)
     trust_ocr = is_generic or dt_family is not None
 
@@ -315,6 +336,20 @@ def resolve_permit_label(
         index = _extract_index(ocr_visa_type, cat) or _extract_index(dt_probe, cat)
     else:
         index = _extract_index(dt_probe, cat)
+
+    # A generic upload can contain a stay permit, an entry visa or a separate IMK.
+    # Preserve its printed family even when the visa_type is just a catalogue code.
+    if trust_ocr:
+        proven = _classify(kind)
+        if proven and (is_generic or dt_family == proven):
+            family = proven
+        printed = str(raw_response.get("visa_index") or "").strip().upper()
+        if printed:
+            index = (
+                catalogue_index(printed, cat)
+                if cat
+                else _best_candidate(_parse_index_token(printed), cat)
+            )
 
     if family is None and index is None:
         return None

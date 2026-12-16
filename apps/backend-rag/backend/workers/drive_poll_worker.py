@@ -27,6 +27,7 @@ from googleapiclient.errors import HttpError
 from backend.services.crm.drive_poll_backlog import run_backlog_loop
 from backend.services.crm.drive_poll_ownership import drive_error_text
 from backend.services.crm.drive_poll_service import poll_drive_changes
+from backend.services.documents.visa_ocr_jobs import run_visa_loop
 from backend.workers.crm_kg_maintenance import load_kg_maintenance_config, run_maintenance_loop
 from backend.workers.passport_ocr import run_passport_loop
 
@@ -220,6 +221,7 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
     kg_config = load_kg_maintenance_config()
     kg_task: asyncio.Task[None] | None = None
     passport_task: asyncio.Task[None] | None = None
+    visa_task: asyncio.Task[None] | None = None
     backlog_task: asyncio.Task[None] | None = None
     if not config.once:
         # CRM KG maintenance belongs to the long-running worker, not --once. It runs in
@@ -234,6 +236,10 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
             run_passport_loop(config.database_url, stop_event), name="crm-passport-ocr"
         )
         passport_task.add_done_callback(_log_maintenance_task_end)
+        visa_task = asyncio.create_task(
+            run_visa_loop(config.database_url, stop_event), name="crm-visa-ocr"
+        )
+        visa_task.add_done_callback(_log_maintenance_task_end)
         # The backlog measure counts the changes the poll has not read yet. It has its own
         # connection and thread and never touches the poll's loop, lock or data.
         backlog_task = asyncio.create_task(
@@ -257,7 +263,9 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
     finally:
         stop_event.set()
         pending = {
-            task for task in (kg_task, passport_task, backlog_task) if task and not task.done()
+            task
+            for task in (kg_task, passport_task, visa_task, backlog_task)
+            if task and not task.done()
         }
         if pending:
             for task in pending:
@@ -274,7 +282,9 @@ def _log_maintenance_task_end(task: asyncio.Task[None]) -> None:
         return
     exc = task.exception()
     if exc is not None:
-        logger.error("CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__)
+        logger.error(
+            "CRM worker task %s ended unexpectedly (%s)", task.get_name(), type(exc).__name__
+        )
 
 
 def main(argv: list[str] | None = None) -> int:

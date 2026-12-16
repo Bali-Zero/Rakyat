@@ -16,6 +16,7 @@ Used by both CRM uploads and Portal uploads.
 """
 
 import os
+import re
 from typing import Any
 
 from backend.app.utils.logging_utils import get_logger
@@ -173,8 +174,39 @@ async def dispatch_ocr_by_folder(
 
     # ─── Tier 1: filename / folder keyword match ─────────────────────────
 
-    # Passport detection
-    if is_passport_document_type(document_type) or "passport" in fn_lower or "paspor" in fn_lower:
+    visa_types = {
+        "visa",
+        "visa kunjungan",
+        "immigration document",
+        "e visa",
+        "evisa",
+        "electronic visa",
+        "voa",
+        "evoa",
+        "e voa",
+        "itas",
+        "itap",
+        "kitas",
+        "kitap",
+        "imk",
+        "itk",
+        "merp",
+        "stay permit",
+        "re entry permit",
+        "visit stay permit",
+        "limited stay permit",
+        "permanent stay permit",
+    }
+    typed_visa = dtype_lower.replace("-", " ") in visa_types or bool(
+        re.match(r"^(?:e[ -]?visa|k?itas|k?itap|itk|imk|merp|stay[ -]permit)[ -]", dtype_lower)
+        and not re.search(
+            r"receipt|invoice|payment|application|request|sponsor|letter", dtype_lower
+        )
+    )
+    # An explicit document type has priority over the words in a file name.
+    if is_passport_document_type(document_type) or (
+        not typed_visa and ("passport" in fn_lower or "paspor" in fn_lower)
+    ):
         ocr_result = await _auto_ocr_passport(db_pool, client_id, file_id, doc_id)
         return {
             "dispatched": True,
@@ -184,41 +216,28 @@ async def dispatch_ocr_by_folder(
         }
 
     # Visa / KITAS / KITAP detection
-    visa_keywords = [
-        "kitas",
-        "kitap",
-        "visa",
-        "voa",
-        "b211",
-        "c31",
-        "itas",
-        "itap",
-        "telex",
-        "evisa",
-    ]
-    if any(kw in fn_lower for kw in visa_keywords):
-        if (
-            any(kw in fn_lower for kw in visa_keywords)
-            or "permit" in fn_lower
-            or "stay" in fn_lower
-        ):
-            logger.info("OCR dispatch: visa detected for client %s, file %s", client_id, filename)
-            ocr_result = await _auto_ocr_visa(db_pool, client_id, file_id, doc_id)
-            await _kg_link_after_ocr(
-                db_pool,
-                file_id=file_id,
-                client_id=client_id,
-                doc_type="visa",
-                handler_result=ocr_result,
-                doc_id=doc_id,
-                filename=filename,
-            )
-            return {
-                "dispatched": True,
-                "handler": "visa",
-                "tier": "filename",
-                "result": ocr_result,
-            }
+    if typed_visa or re.search(
+        r"(?<![a-z])(?:e[ _-]?)?(?:visa|voa|k?itas|k?itap|imk|itk|merp|b211[a-z]?|c31|telex|"
+        r"stay[ _-]permit|re[ _-]?entry[ _-]permit)(?![a-z])",
+        fn_lower,
+    ):
+        logger.info("OCR dispatch: visa detected for client %s", client_id)
+        ocr_result = await _auto_ocr_visa(db_pool, client_id, file_id, doc_id, manual=False)
+        await _kg_link_after_ocr(
+            db_pool,
+            file_id=file_id,
+            client_id=client_id,
+            doc_type="visa",
+            handler_result=ocr_result,
+            doc_id=doc_id,
+            filename=filename,
+        )
+        return {
+            "dispatched": True,
+            "handler": "visa",
+            "tier": "filename",
+            "result": ocr_result,
+        }
 
     # NIB detection
     if "nib" in fn_lower or "berusaha" in fn_lower or "oss" in fn_lower:
@@ -326,7 +345,7 @@ async def dispatch_ocr_by_folder(
     # their handlers ship in Phase 2.
     handler_map = {
         "passport": ("passport", lambda: _auto_ocr_passport(db_pool, client_id, file_id, doc_id)),
-        "visa": ("visa", lambda: _auto_ocr_visa(db_pool, client_id, file_id, doc_id)),
+        "visa": ("visa", lambda: _auto_ocr_visa(db_pool, client_id, file_id, doc_id, manual=False)),
         "nib": ("nib", lambda: _auto_ocr_nib(db_pool, client_id, file_id, doc_id)),
         "npwp": ("npwp", lambda: _auto_ocr_npwp(db_pool, client_id, file_id, doc_id)),
         "company_profile": (

@@ -47,6 +47,7 @@ SCHEMA_KEYWORDS: dict[str, list[str]] = {
     "immigration": [
         "kitas",
         "kitap",
+        "itap",
         "itas",
         "visa",
         "voa",
@@ -122,7 +123,9 @@ def _infer_type(filename: str) -> str:
     fn = filename.lower()
     if "passport" in fn or "paspor" in fn:
         return "passport"
-    if "kitas" in fn or "kitap" in fn:
+    if "kitap" in fn or "itap" in fn:
+        return "kitap"
+    if "kitas" in fn or "itas" in fn:
         return "kitas"
     if any(k in fn for k in ["visa", "voa", "b211", "evisa", "e-visa"]):
         return "visa"

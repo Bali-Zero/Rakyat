@@ -38,12 +38,14 @@ const isVisaDocument = (doc: ClientDocument): boolean =>
   // keyed on the document type, and old rows carry no category.
   (!doc.document_category || doc.document_category === "immigration") &&
   !isReentryDocument(doc) &&
-  (isStayPermitType(doc.document_type) ||
+  (Boolean(doc.permit_family) ||
+    isStayPermitType(doc.document_type) ||
     VISA_TYPE_MARKERS.some((marker) =>
       doc.document_type?.toLowerCase().includes(marker),
     ));
 
 export const isElectronicEntryVisa = (doc: ClientDocument): boolean =>
+  Boolean(doc.entry_deadline) ||
   /^e[ _-]?visa$/i.test(doc.document_type?.trim() ?? "");
 
 const typeOf = (doc: ClientDocument): string =>
