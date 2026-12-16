@@ -788,6 +788,22 @@ def _failing_client(status=500):
     )
 
 
+@pytest.mark.parametrize("flag", ["--backup", "--restore"])
+def test_a_path_that_holds_a_key_is_refused_before_anything_is_read(fx, capsys, tmp_path, flag):
+    """The path is printed and becomes a file name: a key pasted into it would leave the tool both ways."""
+    path = tmp_path / f"backup-{SECRET}.json"
+    env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET, "OPENAI_API_KEY": _made_up("openai")}
+
+    def no_client(u, k):
+        raise AssertionError("no client may be opened")
+
+    code = fx.main([flag, str(path), "--apply", "--expect", "1"], client_factory=no_client, env=env)
+    got = capsys.readouterr()
+    assert code == 2 and "the path of the backup holds the value of a key" in got.err
+    assert SECRET not in got.out + got.err
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_an_http_error_is_printed_without_the_url_or_any_key(fx, capsys):
     env = {"QDRANT_URL": URL, "QDRANT_API_KEY": SECRET}
     code = fx.main([], client_factory=_failing_client(), env=env)

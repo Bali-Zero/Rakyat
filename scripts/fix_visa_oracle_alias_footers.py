@@ -563,6 +563,14 @@ def main(
             keys.redact(message, secrets.values()), file=sys.stderr
         )  # no value ever leaves
 
+    if any(
+        s.is_set() and s.reveal() in f"{args.backup}{args.restore}"
+        for s in secrets.values()
+    ):
+        err(
+            "REFUSED: the path of the backup holds the value of a key"
+        )  # it would be printed and be a file name
+        return 2
     lacking = keys.missing(secrets)
     if {"QDRANT_URL", "QDRANT_API_KEY"} & set(lacking):
         err(
