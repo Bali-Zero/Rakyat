@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
@@ -146,7 +147,14 @@ async def viewer(
     view_only = "KITA_IMPACT_VIEW_PAIR" in os.environ
     if view_only and any(
         f"KITA_IMPACT_{key}" in os.environ
-        for key in ("PAIR", "START", "TARGETS", "COHORTS", "USAGE_CONFIRMATION")
+        for key in (
+            "PAIR",
+            "START",
+            "TARGETS",
+            "COHORTS",
+            "USAGE_CONFIRMATION",
+            "COMPLETION_CONFIRMATION",
+        )
     ):
         return None
     pair = "KITA_IMPACT_VIEW_PAIR" if view_only else "KITA_IMPACT_PAIR"
@@ -182,28 +190,33 @@ async def viewer(
         if launch > today() or not 2000 <= launch.year <= 2098:
             return None
         targets = agreements(os.getenv("KITA_IMPACT_TARGETS", "{}"))
-        confirmation = os.getenv("KITA_IMPACT_USAGE_CONFIRMATION")
 
-        def confirmed(study: impact_cohorts.Cohort) -> bool:
-            goal = targets.get(launch.strftime("%Y-%m"), {}).get("usage")
-            if goal is None or today() <= launch:
-                return False
-            return confirmation == digest(
-                [
-                    "opening-usage-v1",
-                    VERSION,
-                    ids,
-                    int(rate),
-                    launch.isoformat(),
-                    goal,
-                    study.model_dump(),
-                ]
-            )
+        def opening(metric: str, name: str) -> Callable[[impact_cohorts.Cohort], bool] | None:
+            confirmation = os.getenv(f"KITA_IMPACT_{name}_CONFIRMATION")
+
+            def confirmed(study: impact_cohorts.Cohort) -> bool:
+                goal = targets.get(launch.strftime("%Y-%m"), {}).get(metric)
+                if goal is None or today() <= launch:
+                    return False
+                return confirmation == digest(
+                    [
+                        f"opening-{name.lower()}-v1",
+                        VERSION,
+                        ids,
+                        int(rate),
+                        launch.isoformat(),
+                        goal,
+                        study.model_dump(),
+                    ]
+                )
+
+            return confirmed if confirmation is not None else None
 
         cohorts = impact_cohorts.parse(
             os.getenv("KITA_IMPACT_COHORTS", "{}"),
             launch,
-            confirm_usage=confirmed if confirmation is not None else None,
+            confirm_usage=opening("usage", "USAGE"),
+            confirm_completion=opening("completion", "COMPLETION"),
         )
     except (ValueError, TypeError, OverflowError, HTTPException, RecursionError):
         return None
