@@ -117,6 +117,13 @@ class KnownUngatedMutation:
 INTENTIONALLY_PUBLIC_MUTATIONS: tuple[IntentionalPublicMutation, ...] = (
     # ── Private marketing bridge: middleware bypass, route-key gated ──
     IntentionalPublicMutation(
+        "POST",
+        "/api/workspace-marketing/news/import",
+        "Private workspace import; require_workspace_marketing_key rejects missing, "
+        "wrong, unconfigured and general API keys with 401 before intake. "
+        "Covered by test_workspace_editorial_import.py with HybridAuthMiddleware.",
+    ),
+    IntentionalPublicMutation(
         "PUT",
         "/api/workspace-marketing/news/{item_id}/editorial",
         "Private workspace bridge route; an exact dedicated API-key Depends "
