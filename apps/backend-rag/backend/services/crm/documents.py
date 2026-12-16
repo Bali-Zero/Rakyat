@@ -236,6 +236,13 @@ CATEGORIZATION_RULES: dict[str, dict[str, list[str]]] = {
 }
 
 
+# The explicit personal NPWP names, without the bare boundary keyword: a file named with one of
+# these is personal tax even though the "pma" rules (which hold the bare "npwp") come first.
+_PERSONAL_NPWP_KEYWORDS: tuple[str, ...] = tuple(
+    kw for kw in CATEGORIZATION_RULES["tax"]["npwp_personal"] if kw != "npwp"
+)
+
+
 _BOUNDARY_KEYWORDS: frozenset[str] = frozenset(
     {
         "son",
@@ -296,6 +303,15 @@ def auto_categorize_document(filename: str) -> dict[str, Any]:
         _keyword_matches(filename_normalized, filename_lower, kw)
         for kw in FAMILY_MEMBER_KEYWORDS
     )
+
+    for keyword in _PERSONAL_NPWP_KEYWORDS:
+        if _keyword_matches(filename_normalized, filename_lower, keyword):
+            return {
+                "document_type": _format_document_type("npwp_personal"),
+                "document_category": "tax",
+                "confidence": _calculate_confidence(filename_normalized, keyword),
+                "matched_keyword": keyword,
+            }
 
     for category, doc_types in CATEGORIZATION_RULES.items():
         if category == "family" and not is_family_doc:

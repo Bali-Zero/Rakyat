@@ -25,6 +25,7 @@ from backend.core.cache import invalidate_crm_stats
 from backend.core.secret_log_redaction import install_telegram_token_redaction
 from backend.core.telegram_retirement import telegram_is_retired
 from backend.services.crm.document_categorizer import auto_categorize_document
+from backend.services.crm.drive_poll_forbidden import record_forbidden_file
 from backend.services.crm.drive_poll_ownership import (
     is_billing_file,
     ownership_maps,
@@ -457,6 +458,7 @@ async def _do_poll_drive_changes(
         processed = 0
         ocr_dispatched = 0
         skipped = 0
+        forbidden_skipped = 0
         for change in changes:
             if change.get("removed"):
                 continue
@@ -654,9 +656,28 @@ async def _do_poll_drive_changes(
                 doc_category = "immigration"
 
             async with db_pool.acquire() as conn:
+                refusals: list[str] = []
                 if not await revalidate_poll_owner(
-                    conn, drive_service, client_id, client_roots[client_id], parent_id, folder_name
-                ) or await is_billing_file(conn, file_id):
+                    conn,
+                    drive_service,
+                    client_id,
+                    client_roots[client_id],
+                    parent_id,
+                    folder_name,
+                    refusals=refusals,
+                ):
+                    if refusals:
+                        await record_forbidden_file(
+                            conn,
+                            file_id=file_id,
+                            folder_id=parent_id,
+                            client_id=client_id,
+                            reason=refusals[0],
+                        )
+                        forbidden_skipped += 1
+                    skipped += 1
+                    continue
+                if await is_billing_file(conn, file_id):
                     skipped += 1
                     continue
                 # Preserve visa rotation, but only after ownership and billing revalidation.
@@ -742,6 +763,7 @@ async def _do_poll_drive_changes(
             "changes": len(changes),
             "processed": processed,
             "skipped": skipped,
+            "forbidden_skipped": forbidden_skipped,
             "inline_ocr": inline_ocr,
             "ocr_dispatched": ocr_dispatched,
             "guardian_queue": guardian_queue,

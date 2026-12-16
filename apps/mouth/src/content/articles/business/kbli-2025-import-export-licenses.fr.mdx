@@ -61,14 +61,14 @@ ogImage: "/static/insights/business/kbli-2025-import-export-licenses.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
 locale: "fr"
-source_sha256: "900350f070f80f19c7bbe234d4ea26e804c55c16d65bfef62a1b26cebdb554e0"
+source_sha256: "3273431219ea61fc0daf4e81f418a790544083e611b511c15b2919659922dce3"
 ---
 
 ## Licences d’importation et d’exportation KBLI 2025 : API-U, API-P et permis commerciaux par code d’activité
 
 **Le scénario cauchemardesque :** Vous avez enregistré votre PT PMA, investi 10 milliards IDR et commandé votre premier conteneur de matières premières. L’expédition arrive à Tanjung Priok. Les douanes la refusent. **Raison :** Votre code KBLI ne correspond pas à vos activités d’importation et vous ne disposez pas de la bonne licence API.
 
-Ce n’est pas un cas hypothétique. Cela arrive à des dizaines d’entreprises étrangères chaque mois. Le problème ? **Le système indonésien de licences d’importation/exportation est directement lié à votre classification KBLI**. Choisissez le mauvais code lors de l’enregistrement de votre société et vous serez bloqué aux douanes — parfois de manière permanente.
+**Le système indonésien de licences d’importation/exportation est directement lié à votre classification KBLI**. Choisissez le mauvais code lors de l’enregistrement de votre société et vous serez bloqué aux douanes — parfois de manière permanente.
 
 Avec l’ajout de 2 661 nouveaux codes par KBLI 2025 et la réorganisation de secteurs entiers, les enjeux n’ont jamais été aussi élevés. Ce guide explique quels codes d’activité nécessitent des licences d’importation (API-U ou API-P), des permis d’exportation, et comment naviguer dans le système indonésien des Lartas (marchandises interdites/restreintes) sans perdre des millions dans des expéditions immobilisées.
 
@@ -149,8 +149,6 @@ L’Indonésie dispose de deux principales licences d’importation, et elles **
 | **Contrôle douanier**   | Modéré (contrôles de valeur/classification) | **Élevé** (registres de production audités) |
 | **Alignement KBLI**     | Doit être un code de commerce/détail (46xxx/47xxx) | Doit être un code de fabrication (10xxx-33xxx) |
 | **Intégration OSS**     | Approbation directe si le KBLI correspond | Nécessite des documents de vérification des installations |
-
-**Cas réel :** Un magasin de surf basé à Bali (KBLI 47640 – Vente au détail d’articles de sport) s’est enregistré avec API-U pour importer des planches de surf. **Aucun problème.** Un an plus tard, il souhaitait importer de la fibre de verre brute et de la résine pour fabriquer des planches sur mesure. Les douanes l’ont refusé — API-U ne couvre pas les matières premières. **Solution :** L’entreprise a dû enregistrer une seconde société avec le KBLI 30992 (Fabrication d’articles de sport) et obtenir une API-P.
 
 ## Permis d’exportation et KBLI 2025
 
@@ -282,16 +280,6 @@ Les **Lartas (Larangan dan Pembatasan)** sont des restrictions gouvernementales 
 
 **L’erreur la plus coûteuse :** Enregistrer votre société avec un code KBLI qui ne correspond pas à vos activités réelles d’importation/exportation.
 
-### Études de cas réelles
-
-**Cas 1 : le fabricant mal classé**
-
-Une entreprise de meubles s’est enregistrée sous le KBLI 47591 (Vente au détail de meubles). Elle pensait que cela couvrait l’importation de bois brut pour fabriquer des meubles. **Résultat :** Les douanes ont refusé ses importations de bois, car les codes de détail exigent API-U, laquelle ne couvre que les produits finis. **Correction :** Elle a dû enregistrer une nouvelle société sous le KBLI 31001 (Fabrication de meubles) et obtenir API-P. Coût : 150 millions IDR de marchandises retenues + 6 mois de retard.
-
-**Cas 2 : le piège du commerce électronique**
-
-Une boutique de mode en ligne (KBLI 47911 – Commerce électronique de détail) importait des vêtements depuis la Chine. La première expédition a été dédouanée sans problème. La seconde a été signalée parce que son profil OSS ne faisait apparaître aucun enregistrement de facilité d’importation. **Résultat :** Permendag lui a imposé d’obtenir formellement API-U, de fournir la preuve d’un entrepôt et de payer des amendes rétroactives. Coût : 45 millions IDR + 2 mois de retard d’expédition.
-
 ### Comment éviter l’inadéquation KBLI-importation
 
 **Étape 1 : Déterminez vos besoins en licences à rebours**
@@ -420,37 +408,33 @@ En supposant que votre PT PMA est déjà enregistrée avec les bons codes KBLI :
 
 ### Erreur 1 : revendre des marchandises API-P
 
-**Scénario :** Un fabricant de meubles (KBLI 31001, API-P) importe du bois de teck. Il fabrique 100 tables, mais vend 50 planches de bois brut à un autre menuisier.
+**Exemple hypothétique :** Un fabricant de meubles (KBLI 31001, API-P) importe du bois de teck. Il fabrique 100 tables, mais vend 50 planches de bois brut à un autre menuisier.
 
-**Problème :** API-P interdit la revente de matières premières importées. Les douanes l’ont détecté lors d’un audit par recoupement des registres d’importation et des factures de vente.
-
-**Sanction :** Amende de 200 millions IDR + suspension d’API-P pendant 6 mois.
+**Problème :** API-P interdit la revente de matières premières importées.
 
 ### Erreur 2 : importer des marchandises Lartas sans approbation préalable
 
-**Scénario :** Une entreprise de commerce électronique (KBLI 47911, API-U) importe des produits de soin coréens. Aucun enregistrement BPOM.
+**Exemple hypothétique :** Une entreprise de commerce électronique (KBLI 47911, API-U) importe des produits de soin coréens. Aucun enregistrement BPOM.
 
 **Problème :** Tous les cosmétiques nécessitent un permis BPOM ML **avant** l’importation. Les douanes ne libéreront pas les marchandises sans ce permis.
 
-**Sanction :** Marchandises retenues indéfiniment ou détruites. Aucun remboursement des frais d’expédition/douane.
+**Sanction :** Marchandises retenues en douane.
 
 ### Erreur 3 : code KBLI trop vague
 
-**Scénario :** Une entreprise enregistrée sous le KBLI 46900 (Commerce de gros de marchandises non spécialisées) importe de l’électronique, des textiles et des aliments.
+**Exemple hypothétique :** Une entreprise enregistrée sous le KBLI 46900 (Commerce de gros de marchandises non spécialisées) importe de l’électronique, des textiles et des aliments.
 
-**Problème :** Les douanes ont signalé l’importation comme suspecte — comment une seule entreprise peut-elle traiter des catégories Lartas aussi diverses ? Cela a déclenché un audit approfondi.
-
-**Résultat :** Retard de dédouanement de 4 mois pendant la fourniture de permis Lartas individuels pour chaque catégorie de produits.
+**Problème :** Les douanes peuvent demander comment une seule entreprise traite des catégories Lartas aussi diverses.
 
 **Correction :** Utilisez des codes KBLI spécifiques pour chaque gamme de produits (46510 pour l’électronique, 46410 pour les textiles, 46311 pour les aliments).
 
 ### Erreur 4 : absence de préenregistrement d’un courtier en douane
 
-**Scénario :** Une startup importe son premier conteneur. Elle tente de le dédouaner sans courtier enregistré.
+**Exemple hypothétique :** Une startup importe son premier conteneur. Elle tente de le dédouaner sans courtier enregistré.
 
 **Problème :** L’Indonésie exige un PPJK (Pengusaha Pengurusan Jasa Kepabeanan) – courtier en douane agréé – pour les importations commerciales. Le dédouanement autonome n’est autorisé que pour les importations de faible valeur (&lt;USD 1,500).
 
-**Sanction :** Expédition retenue au port. Les frais de stockage quotidiens (500 000 à 2 millions IDR/jour) s’accumulent.
+**Sanction :** Expédition retenue au port. Les frais de stockage quotidiens s’accumulent.
 
 ## Changements KBLI 2025 affectant l’importation/exportation
 

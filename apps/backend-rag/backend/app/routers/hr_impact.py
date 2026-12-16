@@ -87,7 +87,15 @@ async def statement(
                         conn, begin, end, checked, set(impact_live.SOURCES) - set(readings)
                     )
                 )
-                data = impact_statement.statement(who, month, now, rows, readings)
+                enabled = None
+                usage = readings.get("usage")
+                if who.is_owner and usage and usage["status"] in {"ready", "small_sample"}:
+                    enabled = await impact_native.enabled_accounts(
+                        conn, who.cohorts[month]["usage"], begin, end, checked, usage["values"]["n"]
+                    )
+                data = impact_statement.statement(
+                    who, month, now, rows, readings, enabled_accounts=enabled
+                )
                 await impact_bonus.describe(conn, who, begin.replace(day=1), now, rows, data)
                 if (
                     who.is_owner

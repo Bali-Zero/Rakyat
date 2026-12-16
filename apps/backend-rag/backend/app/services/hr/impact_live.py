@@ -60,6 +60,7 @@ EXPLAIN = {
     "empty": "No eligible observations in this period yet.",
     "baseline": "A comparable earlier sample is missing.",
     "incomplete": "Coverage is incomplete. No estimate for this measure.",
+    "small_sample": "Too few eligible clients to estimate a bonus.",
     "target": "Agree the starting rate and goal before estimating.",
     "delayed": "The source is late. Waiting for an update.",
     "maturing": "Waiting for a full day after payment.",
@@ -94,7 +95,8 @@ def assess(
         return "incomplete"
     if key in BASELINE and sample.facts.get("base_n", sample.baseline_count) < study.minimum:
         return "baseline"
-    if sample.facts.get("n", sample.counted) < study.minimum:
+    too_few = sample.facts.get("n", sample.counted) < study.minimum
+    if too_few and key != "usage":
         return "incomplete"
     through = sample.through or sample.latest
     lag = (min(window.end, window.now) - through).total_seconds()
@@ -104,14 +106,15 @@ def assess(
         return "delayed"
     if sample.through and window.now >= window.end and sample.through < window.end:
         return "incomplete"
-    return "ready"
+    return "small_sample" if too_few else "ready"
 
 
 def capture(who: Viewer, month: str, key: str, w: Window, s: Sample) -> dict[str, Any]:
     study = who.cohorts[month][key]
     target = who.targets.get(month, {}).get(key)
     status = assess(key, study, s, w, target)
-    if status == "ready":
+    # A descriptive rate still requires the agreed baseline and valid fractions.
+    if status in {"ready", "small_sample"}:
         try:
             calculate(key, s.facts, who.unit, target)
         except EvidenceError:

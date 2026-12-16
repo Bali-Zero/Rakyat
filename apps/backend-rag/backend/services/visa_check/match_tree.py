@@ -672,23 +672,24 @@ _STEPS_BY_VISA: dict[VisaType, list[str]] = {
     # The catalogue has one code for the nine family visas (E31A to E31J): after the common documents, the
     # papers of each case, from its own page and from Permenkumham 22/2023 art. 43 to 49 and 11/2024 art. 50, 50A.
     VisaType.E31: [
-        _PASSPORT_6_MONTHS + " (if your foreign parent is married to an Indonesian citizen: 12 months for a travel document that is not a "
-        "national passport)",
+        _PASSPORT_6_MONTHS + " (if your foreign parent is or was married to an Indonesian citizen: 12 months for a travel "
+        "document that is not a national passport)",
         _BANK_2000,
         _PHOTO,
         _CV,
         _ITINERARY,
         "Application letter for the visa from your spouse, or from your Indonesian parent, step-parent or child",
-        "If the relative you join holds a KITAS or KITAP: a guarantee from your sponsor or a commitment letter, and your "
-        "relative's valid KITAS, KITAP or limited stay visa",
+        "If the relative you join holds a KITAS or KITAP: a guarantee from your sponsor or a commitment letter from the "
+        "parent (if you and the relative are parent and child) or from the brother or sister (if you join your brother or "
+        "sister), and your relative's valid KITAS, KITAP or limited stay visa",
         "If you join your spouse: the marriage certificate; if you married outside Indonesia, also the proof that the "
         "marriage was reported or registered at an Indonesian mission or civil registry",
-        "If your foreign parent is married to an Indonesian citizen, your parent or step-parent: your birth certificate, "
-        "their marriage certificate and the family card (Kartu Keluarga) of your Indonesian parent or step-parent; if they "
+        "If your foreign parent is or was married to an Indonesian citizen, your parent or step-parent: your birth "
+        "certificate, their marriage certificate and the family card (Kartu Keluarga) of your Indonesian parent or step-parent; if they "
         "married outside Indonesia, also the proof that the marriage was reported or registered at an Indonesian mission or "
         "civil registry",
-        "If one of your parents is Indonesian and you were born outside Indonesia: the proof that your birth was reported at "
-        "an Indonesian mission or civil registry",
+        "If your parents are or were married to each other, one of them is Indonesian and you were born outside "
+        "Indonesia: the proof that your birth was reported at an Indonesian mission or civil registry",
         "If you are under 18, unmarried and join a parent who holds a KITAS or KITAP: your birth certificate and your "
         "parents' marriage certificate",
         "If an Indonesian court ruling makes you the child of an Indonesian citizen: that ruling and the family card "

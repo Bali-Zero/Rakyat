@@ -1,5 +1,6 @@
 """Fail-closed ownership and billing-reference checks for automatic Drive ingestion."""
 
+import json
 from collections import defaultdict
 from typing import Any
 
@@ -13,6 +14,23 @@ from backend.services.crm.drive_taxonomy import (
 )
 
 FOLDER_MIME = "application/vnd.google-apps.folder"
+_PERMANENT_FORBIDDEN = frozenset(
+    {"forbidden", "insufficientFilePermissions", "appNotAuthorizedToFile"}
+)
+
+
+def _permanent_forbidden_reason(exc: HttpError) -> str | None:
+    """Return the permanent refusal reason from Drive's structured error, or None."""
+    if exc.resp.status != 403:
+        return None
+    try:
+        errors = json.loads(exc.content.decode("utf-8"))["error"]["errors"]
+        reasons = {entry["reason"] for entry in errors}
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if reasons and reasons <= _PERMANENT_FORBIDDEN:
+        return sorted(reasons)[0]
+    return None
 
 
 def ownership_maps(subfolders: list, clients: list) -> tuple[dict, dict]:
@@ -89,7 +107,13 @@ async def validate_client_root(
 
 
 async def revalidate_poll_owner(
-    conn: Any, drive: Any, client_id: int, root_id: str, folder_id: str, folder_name: str
+    conn: Any,
+    drive: Any,
+    client_id: int,
+    root_id: str,
+    folder_id: str,
+    folder_name: str,
+    refusals: list[str] | None = None,
 ) -> bool:
     """Read current ownership and ancestry again at the write boundary."""
     try:
@@ -158,6 +182,11 @@ async def revalidate_poll_owner(
         )
     except HttpError as exc:
         if exc.resp.status == 404:
+            return False
+        reason = _permanent_forbidden_reason(exc)
+        if reason is not None:
+            if refusals is not None:
+                refusals.append(reason)
             return False
         raise
     except (ValueError, KeyError):
