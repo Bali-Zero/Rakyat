@@ -138,6 +138,8 @@ def test_six_limits_and_unconfigured_goals():
     with pytest.raises(EvidenceError):
         calculate("usage", sample(1, 100), 7)
     assert calculate("usage", sample(30, 40), 7, (3000, 4000))[0] == 35
+    # The agreed baseline is fixed: a recount that moved (30 of 100 read as 29 of 100) pays the same.
+    assert calculate("usage", sample(29, 40), 7, (3000, 4000))[0] == 35
     assert calculate("completion", sample(30, 39), 7, (3000, 4000))[0] == 0
     assert calculate("contacts", sample(50, 20), 7, (5000, 2000))[0] == 35
     # Replies: 204 of 1,255 before is 1,625 basis points. The goal is 10% or less.
@@ -153,12 +155,14 @@ def test_six_limits_and_unconfigured_goals():
         )[0]
         == 0
     )
-    with pytest.raises(EvidenceError):
+    # A recount that no longer reads the agreed baseline is information, never an error or a loss.
+    assert (
         calculate(
             "replies", {"base_n": 1255, "before": 204, "n": 300, "after": 30}, 50_000, (1500, 1000)
-        )
-    with pytest.raises(EvidenceError):
-        calculate("contacts", sample(80, 20), 7, (5000, 2000))
+        )[0]
+        == 250_000
+    )
+    assert calculate("contacts", sample(80, 20), 7, (5000, 2000))[0] == 35
     for goals in (
         '{"2027-01":{"usage":[10,5]}}',
         '{"2027-01":{"contacts":[2,3]}}',
@@ -183,9 +187,11 @@ def test_passports_have_two_goals_worth_one_step_each():
     assert read(89)[0] == 250_000
     assert read(90) == (500_000, 2)
     assert read(100)[0] == 500_000
-    # The baseline has to be the measured one, and both goals have to be agreed.
-    with pytest.raises(EvidenceError):
-        calculate("passports", {"base_n": 28, "before": 1, "n": 100, "after": 95}, 50_000, goals)
+    # The agreed baseline is fixed, the recount of the earlier period never changes the amount, and
+    # both goals have to be agreed.
+    assert calculate(
+        "passports", {"base_n": 26, "before": 1, "n": 100, "after": 95}, 50_000, goals
+    ) == (calculate("passports", {"base_n": 26, "before": 0, "n": 100, "after": 95}, 50_000, goals))
     with pytest.raises(EvidenceError):
         calculate(
             "passports", {"base_n": 28, "before": 0, "n": 100, "after": 95}, 50_000, (0, 7000)

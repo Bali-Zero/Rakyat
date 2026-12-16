@@ -53,7 +53,7 @@ const spec: { file: string; right: RegExp[] }[] = [
   },
   {
     file: "business/kbli-2025-future-proofing-flexibility.id.mdx",
-    right: [/Pendirian PT PMA baru: Rp 25M \(/],
+    right: [/Pendirian PT PMA baru: Rp 25 juta \(/],
   },
   {
     file: "business/kbli-2025-future-proofing-flexibility.it.mdx",
