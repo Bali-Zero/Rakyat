@@ -36,8 +36,9 @@ Modes
                 ``aliases`` and every vector) with what was meant to be written, and the plan must be empty.
   --restore P   put every point of the backup P back (payload and vectors); dry-run unless --apply is given, and
                 --apply wants --expect N equal to the number of points of the backup. The backup carries a sha256 of
-                its points: any edit by hand (text, vectors, ids, a point added, dropped or moved) is refused before
-                any request, as is a file of another shape or collection. After --apply every restored point is
+                its points: a damaged or edited file (text, vectors, ids, a point added, dropped or moved) is refused
+                before any request, as is a file of another shape or collection. The sha256 is not a signature:
+                whoever edits the file and recomputes it is not stopped. After --apply every restored point is
                 re-read and compared whole with the backup.
 
 Vectors: the points are read with all their vectors. A point to change that has a vector name other than ``dense``
@@ -54,7 +55,8 @@ ever printed: every message is redacted before it leaves.
     PYTHONPATH=apps/backend-rag python3 scripts/fix_visa_oracle_alias_footers.py                    # dry-run
     PYTHONPATH=apps/backend-rag python3 scripts/fix_visa_oracle_alias_footers.py --expect N \\
         --backup ~/visa_oracle_alias_backup.json --apply
-    python3 scripts/fix_visa_oracle_alias_footers.py --restore ~/visa_oracle_alias_backup.json --apply   # undo
+    python3 scripts/fix_visa_oracle_alias_footers.py --restore ~/visa_oracle_alias_backup.json \\
+        --expect N --apply                                                                         # undo
 """
 
 from __future__ import annotations
@@ -459,7 +461,7 @@ def _point_is_whole(p: Any) -> bool:
 
 
 def load_backup(path: str) -> list[dict[str, Any]]:
-    """The points of a backup this tool wrote and nobody edited: anything else is refused, before any request."""
+    """The points of an undamaged backup of this tool: another shape or a stale sha256 is refused, before any request."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except ValueError:
@@ -511,7 +513,11 @@ def restore_from_backup(
     if not apply:
         out(f"{len(saved)} point(s) would be restored (dry-run; add --apply)")
         return 0
-    bad = compare(saved, fetch_full(client, [str(p["id"]) for p in saved]))
+    try:
+        bad = compare(saved, fetch_full(client, ids))
+    except Exception as exc:
+        err(f"RESTORE VERIFY STOPPED: {why(exc)}; restored, not checked: {done}")
+        return 4
     if bad:
         err(f"RESTORE VERIFY FAILED: {bad}")
         return 4
@@ -580,7 +586,7 @@ def why(exc: BaseException) -> str:
 
 def apply_changes(client, changes, args, embed, sparse, secrets, out, err) -> int:
     """Embed everything, check and save the backup, write point by point, then compare the whole of every point."""
-    restore_cmd = f"python3 {SCRIPT} --restore <the backup file> --apply"
+    restore_cmd = f"python3 {SCRIPT} --restore <the backup file> --expect {len(changes)} --apply"
     ids = [c.point_id for c in changes]
     try:
         sparse = sparse or default_sparse()
@@ -608,6 +614,7 @@ def apply_changes(client, changes, args, embed, sparse, secrets, out, err) -> in
     done: list[str] = []
     for point in built:
         pid = str(point["id"])
+        sent = False
         try:
             changed = compare(
                 [saved[pid]], fetch_full(client, [pid])
@@ -618,10 +625,11 @@ def apply_changes(client, changes, args, embed, sparse, secrets, out, err) -> in
                     f"already written: {done or 'none'}\nRestore with: {restore_cmd}"
                 )
                 return 5
+            sent = True
             upsert(client, point)
         except Exception as exc:  # stop at the first error; the backup is complete
             err(
-                f"STOPPED at {pid}: {why(exc)}; already written: {done or 'none'}; in doubt: {pid}\n"
+                f"STOPPED at {pid}: {why(exc)}; already written: {done or 'none'}; in doubt: {pid if sent else 'none'}\n"
                 f"Restore with: {restore_cmd}"
             )
             return 5
@@ -631,7 +639,7 @@ def apply_changes(client, changes, args, embed, sparse, secrets, out, err) -> in
         bad = compare(built, fetch_full(client, ids))
         left, _, _ = plan(scroll_all(client))
     except Exception as exc:
-        err(f"VERIFY STOPPED: {why(exc)}\nRestore with: {restore_cmd}")
+        err(f"VERIFY STOPPED: {why(exc)}; written, not checked: {done}\nRestore with: {restore_cmd}")
         return 4
     if bad or left:
         err(

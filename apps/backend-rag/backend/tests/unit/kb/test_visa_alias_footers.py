@@ -527,6 +527,7 @@ def test_the_first_write_error_stops_the_run_and_names_the_restore_command(fx, c
     fake = FakeQdrant(fail_write_of="00000000-0000-0000-0000-000000000002")
     code, _, err = _apply(fx, fake, capsys, tmp_path)
     assert code == 5 and "Restore with:" in err and len(fake.writes()) == 2
+    assert f"in doubt: {_ids(2)[0]}" in err
 
 
 def test_a_wrong_embedding_size_stops_before_any_write_and_before_the_backup(fx, capsys, tmp_path):
@@ -944,7 +945,7 @@ def test_the_help_still_works_and_keeps_its_own_exit_code(fx, capsys):
 def test_the_restore_command_and_every_line_name_no_path(fx, capsys, tmp_path):
     fake = FakeQdrant(fail_write_of=_ids(2)[0])
     code, out, err = _apply(fx, fake, capsys, tmp_path)
-    assert code == 5 and "--restore <the backup file> --apply" in err
+    assert code == 5 and "--restore <the backup file> --expect 3 --apply" in err
     assert "bk.json" not in out + err and str(tmp_path) not in out + err
 
 
@@ -1166,6 +1167,10 @@ BAD_BACKUPS = {
     "no text": lambda d: d["points"][0]["payload"].pop("text"),
     "a dense of 3 numbers": lambda d: d["points"][0]["vector"].update(dense=[0.1, 0.2, 0.3]),
     "a dense with a string": lambda d: d["points"][0]["vector"]["dense"].__setitem__(0, "x"),
+    "a dense with a true": lambda d: d["points"][0]["vector"]["dense"].__setitem__(0, True),
+    "a sparse with a value that is text": lambda d: d["points"][0]["vector"]["bm25"].update(
+        indices=[1], values=["x"]
+    ),
     "no dense": lambda d: d["points"][0]["vector"].pop("dense"),
     "a sparse with an extra key": lambda d: d["points"][0]["vector"]["bm25"].update(extra=[1]),
     "a sparse with one value less": lambda d: d["points"][0]["vector"]["bm25"].update(values=[]),
@@ -1178,11 +1183,17 @@ BAD_BACKUPS = {
 }
 
 
+@pytest.mark.parametrize("resealed", [False, True])
 @pytest.mark.parametrize("what", sorted(BAD_BACKUPS))
-def test_a_backup_of_another_shape_is_refused_before_any_read_or_write(fx, capsys, tmp_path, what):
-    doc = _backup_of(fx, FakeQdrant(), capsys, tmp_path)
+def test_a_backup_of_another_shape_is_refused_before_any_read_or_write(
+    fx, capsys, tmp_path, what, resealed
+):
+    # resealed: the sha256 is the right one for the edited points, so only the check of the shape can refuse
+    doc = _edited(_backup_of(fx, FakeQdrant(), capsys, tmp_path), BAD_BACKUPS[what])
+    if resealed:
+        doc["sha256"] = fx.seal(doc["points"])
     bad = tmp_path / "edited.json"
-    bad.write_text(json.dumps(_edited(doc, BAD_BACKUPS[what])))
+    bad.write_text(json.dumps(doc))
     fake = FakeQdrant()
     code, out, err = _run(fx, fake, ["--restore", str(bad), "--apply", "--expect", "3"], capsys)
     assert code == 3 and "the backup is not one this tool wrote" in err
@@ -1274,6 +1285,61 @@ def test_restore_with_apply_wants_an_expect_equal_to_the_points_of_the_backup(fx
         code, out, err = _run(fx, fake, ["--restore", bk, "--apply", "--expect", n], capsys)
         assert code == 3 and "the backup holds 3 point(s)" in err and len(fake.log) == log
     assert _run(fx, fake, ["--restore", bk, "--apply", "--expect", "3"], capsys)[0] == 0
+
+
+def test_the_undo_command_the_tool_prints_runs_as_it_is_and_undoes_the_write(fx, capsys, tmp_path):
+    fake = FakeQdrant(fail_write_of=_ids(3)[0])
+    before = json.loads(json.dumps(fake.points))
+    code, _, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 5 and len(fake.writes()) == 3 and fake.points != before
+    fake.fail_write_of = None
+    printed = err.split("Restore with: ")[1].splitlines()[0]
+    assert printed.startswith("python3 scripts/fix_visa_oracle_alias_footers.py ")
+    argv = printed.replace("<the backup file>", str(tmp_path / "bk.json")).split()[2:]
+    assert _run(fx, fake, argv, capsys)[0] == 0 and fake.points == before
+
+
+def test_the_undo_example_of_the_docstring_carries_the_count(fx):
+    undo = next(b for b in fx.__doc__.split("    python3 scripts/")[1:] if "--restore" in b)
+    assert "--expect N --apply" in undo
+
+
+def test_a_read_error_before_a_write_puts_no_point_in_doubt(fx, capsys, tmp_path):
+    fake = FakeQdrant()
+
+    def broken(f, n, ids):
+        if n == 3:  # read 1 is the backup, read 2 precedes the first write, read 3 the second
+            raise RuntimeError("no answer")
+
+    fake.before_read = broken
+    code, _, err = _apply(fx, fake, capsys, tmp_path)
+    assert code == 5 and len(fake.writes()) == 1
+    assert f"already written: ['{_ids(1)[0]}']; in doubt: none" in err
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_a_check_that_cannot_be_read_names_the_points_written(fx, capsys, tmp_path, restore):
+    fake = FakeQdrant()
+    ids = _ids(1, 2, 3)
+    reads = {"n": 0}
+    if restore:
+        assert _apply(fx, fake, capsys, tmp_path)[0] == 0
+
+    def broken(f, n, asked):
+        reads["n"] += 1
+        # apply: the backup, one before each of the three writes, then the check; restore: the ids held, then the check
+        if reads["n"] == (2 if restore else 5):
+            raise RuntimeError("no answer")
+
+    fake.before_read = broken
+    if restore:
+        argv = ["--restore", str(tmp_path / "bk.json"), "--apply", "--expect", "3"]
+        code, out, err = _run(fx, fake, argv, capsys)
+    else:
+        code, out, err = _apply(fx, fake, capsys, tmp_path)
+    said = "restored, not checked" if restore else "written, not checked"
+    assert code == 4 and said in err and all(i in err for i in ids)
+    assert "verified" not in out and "matches" not in out
 
 
 def test_apply_without_expect_or_without_backup_is_refused_but_a_restore_needs_no_backup(
