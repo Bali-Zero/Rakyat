@@ -146,7 +146,7 @@ def import_editorial_draft(
         if receipt is not None and receipt.get("fingerprint") != fingerprint:
             raise IntakeConflict("request_key_payload_conflict")
 
-        matches: list[tuple[str, dict[str, Any]]] = []
+        matches: list[tuple[str, dict[str, Any], str]] = []
         for kind in ("news", "visa"):
             root = service.get_staging_dir(kind)
             if not root.is_dir():
@@ -163,11 +163,19 @@ def import_editorial_draft(
                 except ValueError:
                     same_source = source == data["source_url"]
                 if same_source:
-                    matches.append((kind, item))
+                    parts = path.relative_to(root).parts
+                    status = item.get("status", "pending")
+                    if parts[0] == "archived":
+                        status = (
+                            parts[1]
+                            if len(parts) == 3 and parts[1] in {"approved", "rejected", "published"}
+                            else "archived"
+                        )
+                    matches.append((kind, item, status))
         if len(matches) > 1:
             raise IntakeConflict("multiple_source_matches_reconcile_first")
         if matches:
-            kind, item = matches[0]
+            kind, item, status = matches[0]
             if kind != "news":
                 raise IntakeConflict("source_destination_conflict")
             item_id = item.get("item_id")
@@ -199,6 +207,7 @@ def import_editorial_draft(
             }
             service.save_staging_item("news", item_id, item)
             duplicate = False
+            status = "pending"
         _receipt(
             receipt_path, {"fingerprint": fingerprint, "item_id": item_id, "state": "completed"}
         )
@@ -207,5 +216,5 @@ def import_editorial_draft(
             "success": True,
             "item_id": item_id,
             "duplicate": duplicate,
-            "status": item.get("status", "pending"),
+            "status": status,
         }

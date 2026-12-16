@@ -111,6 +111,24 @@ class EditorialIntakeTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(self.writer.writes, 0)
 
+    def test_archive_location_overrides_stale_pending_status(self):
+        for decision in ("rejected", "approved", "published", "legacy"):
+            with self.subTest(decision=decision):
+                root = self.writer.get_staging_dir("news") / "archived" / decision
+                root.mkdir(parents=True)
+                path = root / "news_existing.json"
+                path.write_text(
+                    json.dumps({**self.payload, "item_id": "news_existing", "status": "pending"})
+                )
+                before = path.read_bytes()
+                result = self.submit("request-" + decision)
+                self.assertEqual(result["status"], decision if decision != "legacy" else "archived")
+                self.assertEqual(result["item_id"], "news_existing")
+                self.assertTrue(result["duplicate"])
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(self.writer.writes, 0)
+                path.unlink()
+
     def test_source_in_visa_queue_refuses_without_move(self):
         path = self.writer.get_staging_dir("visa") / "visa_existing.json"
         path.write_text(json.dumps({**self.payload, "item_id": "visa_existing"}))
