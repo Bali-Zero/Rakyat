@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -820,9 +821,11 @@ def test_the_cards_given_on_a_commitment_ask_to_fulfil_it_first():
     assert sorted(asked) == ["E31B", "E31E", "E31H", "E31J", "E32A", "E32B", "E32C", "E32D"]
     for code in asked:
         assert (
-            "if the KITAS was given on a commitment (investment or immigration guarantee), "
-            "that commitment must be fulfilled first (Pasal 178)" in _kitap_line(code)
-        )
+            "the guarantee must be fulfilled first (Pasal 178)"  # these three always carry one
+            if code in {"E32A", "E32B", "E32D"}
+            else "if the KITAS was given on a commitment (investment or immigration guarantee), "
+            "that commitment must be fulfilled first (Pasal 178)"
+        ) in _kitap_line(code)
 
 
 @pytest.mark.parametrize(
@@ -830,10 +833,10 @@ def test_the_cards_given_on_a_commitment_ask_to_fulfil_it_first():
     [
         # Official pages read 2026-12-16, https://www.imigrasi.go.id/id/detail-visa/<slug>; stay lengths also in
         # Permenkumham 11/2024 Pasal 105(9): (a) with a sponsor 1 or 2 years, (b) without 1 or 5, (c) descendants 5 or 10.
-        ("E32A", 1825, None, 3650, "b", ("up to 5 years", "no sponsor needed", "USD 25,000")),
-        ("E32B", None, [1825, 3650], 3650, "c", ("no sponsor needed", "USD 30,000", "USD 60,000")),
+        ("E32A", 1825, None, 3650, "b", ("up to 5 years", "no sponsor needed")),
+        ("E32B", None, [1825, 3650], 3650, "c", ("Child or grandchild", "no sponsor needed")),
         ("E32C", 730, None, 2190, "a", ("up to 2 years", "sponsor needed", "USD 2,000")),
-        ("E32D", 365, None, 2190, "b", ("up to 1 year", "no sponsor needed", "USD 10,000")),
+        ("E32D", 365, None, 2190, "b", ("up to 1 year", "no sponsor needed")),
     ],
 )
 def test_each_repatriation_card_gives_the_stay_and_the_sponsor_of_its_own_page(
@@ -1025,7 +1028,64 @@ def test_e32a_keeps_the_exclusion_by_citizenship_and_the_ninety_days():
 
 def test_e32b_pays_30000_for_five_years_and_60000_for_ten_in_that_order():
     # E32B page: US$30.000 for 5 years, US$60.000 for 10 years (E32B.txt:125-135).
-    assert "at least USD 30,000 (5 years) or USD 60,000 (10 years)" in ENRICH.RULES["E32B"].notes
+    assert ENRICH.RULES["E32B"].guarantee.startswith("at least USD 30,000 (5 years) or USD 60,000 (10 years), official page")
+
+
+# The guarantee: the official page (E32A.txt, E32B.txt, E32D.txt, read 2026-12-16) and Permen Imipas 3/2025 Pasal 7(2),
+# 10(2) and 11(2), 6(2) give the same amounts. Pasal 45 of the same act revokes Pasal 52 to 55 of Permenkumham 22/2023,
+# which asked more: a revoked article or its amount is never on a card.
+GUARANTEES = {
+    "E32A": ("USD 25,000", "Pasal 7"),
+    "E32B": ("USD 30,000 (5 years) or USD 60,000 (10 years)", "Pasal 10 and 11"),
+    "E32D": ("USD 10,000", "Pasal 6"),
+}
+
+
+@pytest.mark.parametrize("code", GUARANTEES)
+def test_the_guarantee_names_both_sources_and_asks_to_confirm_before_money_moves(code):
+    amount, pasal = GUARANTEES[code]
+    line = (
+        f"- **Immigration guarantee**: at least {amount}, official page read 2026-12-16 and Permen Imipas 3/2025 {pasal}. "
+        "Confirm the amount with us before moving money"
+    )
+    rule = ENRICH.RULES[code]
+    block = ENRICH.build_stay_section(rule)
+    lines = block.splitlines()
+    assert lines.count(line) == 1
+    assert lines[lines.index(line) + 1].startswith("- **KITAP conversion**")  # read before what depends on it
+    # no one reads the amount without the rest of that line: it is nowhere else in the block or in the metadata
+    rest = block.replace(line, "") + str(ENRICH.build_metadata({}, rule))
+    for found in re.findall(r"\d+,000", amount):
+        assert found not in rest
+    # Pasal 178 holds without an "if": these three visas always carry the guarantee
+    assert rule.kitap_note.endswith("; the guarantee must be fulfilled first (Pasal 178)")
+
+
+def test_no_card_cites_an_article_that_permen_imipas_3_2025_revoked():
+    for code, rule in ENRICH.RULES.items():
+        text = ENRICH.build_stay_section(rule)
+        assert not re.search(r"22/2023[^;.]*Pasal (43|45|52|53|54|55)\b", text), code
+        for old in ("35,000", "50,000", "100,000", "15,000"):
+            assert code not in GUARANTEES or old not in text, (code, old)
+
+
+def test_what_the_guarantee_asks_stays_on_the_cards():
+    assert "government bonds, listed shares, mutual funds or a state-bank deposit" in ENRICH.RULES["E32A"].notes
+    for code, words in (("E32A", "met and reported within 90 days of entry"), ("E32B", "met and reported within 90 days of entry"), ("E32D", "Guarantee met within 90 days of entry")):
+        assert words in ENRICH.RULES[code].notes
+
+
+def test_only_those_three_cards_carry_a_guarantee_line():
+    assert {c for c, r in ENRICH.RULES.items() if r.guarantee} == set(GUARANTEES)
+    for code, rule in ENRICH.RULES.items():
+        assert ("**Immigration guarantee**" in ENRICH.build_stay_section(rule)) is (code in GUARANTEES)
+
+
+def test_the_e32b_note_still_ends_where_the_whatsapp_assistant_stops_reading():
+    # wa_package_builder cuts a card at 4,000 characters; on the live card the stay block starts at character 2,872.
+    block = ENRICH.build_stay_section(ENRICH.RULES["E32B"]).lstrip("\n")
+    end = block.index("\n", block.index("**Operational notes**"))
+    assert 2872 + end <= 4000
 
 
 def test_e31j_asks_under_18_and_unmarried_and_e31j_needs_a_sponsor():
