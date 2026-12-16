@@ -35,9 +35,11 @@ const returnDuty = (line: string) =>
   line
     .split(/(?<=[.!?])\s/)
     .some((part) => has(report, part) && has(back, part) && has(day, part));
+// Nor do they send a stay-permit holder to the neighbourhood office (RT/RW) within a day.
+const neighbourhoodDay = (line: string) => has("RT/RW", line) && has(day, line);
 // The same duty as a heading or a checklist entry, without the hours.
 const travelReport =
-  /(?<!\p{L})(?:travel report(?:ing)?|(?:pe)?laporan perjalanan|segnalazion[ei] di viaggio|déclarations? de voyage|rapport de voyage|отчет\p{L}* о поездк\p{L}*)(?!\p{L})/iu;
+  /(?<!\p{L})(?:travel report(?:ing)?|(?:pe)?laporan (?:setelah )?perjalanan|segnalazion[ei] (?:tardiv[ae] )?(?:di|dopo un) viaggio|déclarations? (?:de |post-)voyage|rapport de voyage|отч[её]т\p{L}* (?:о|после) поездк\p{L}*)(?!\p{L})/iu;
 
 describe("nobody has to report a return to Indonesia", () => {
   it.each([
@@ -67,6 +69,11 @@ describe("nobody has to report a return to Indonesia", () => {
     "### Segnalazione tardiva di viaggio o segnalazione di viaggio",
     "3. **Déclaration de voyage :** Avez-vous déclaré les retours ?",
     "### Просроченный отчет о поездке",
+    "### Segnalazione tardiva di viaggio",
+    "## Pelaporan setelah perjalanan",
+    "## Déclaration post-voyage",
+    "## Segnalazione dopo un viaggio",
+    "## Отчётность после поездки",
   ])("catches the entry: %s", (line) => {
     expect(travelReport.test(line)).toBe(true);
   });
@@ -78,6 +85,19 @@ describe("nobody has to report a return to Indonesia", () => {
     expect(travelReport.test(line)).toBe(false);
   });
 
+  it("catches a day to register with the neighbourhood, and spares the rest", () => {
+    expect(
+      neighbourhoodDay(
+        "- **Police registration:** Register with local RT/RW (neighborhood) within 24 hours of arrival",
+      ),
+    ).toBe(true);
+    expect(
+      neighbourhoodDay(
+        "Active participation in local RT/RW shows integration.",
+      ),
+    ).toBe(false);
+  });
+
   it("no article asks for it", () => {
     const offenders = files.flatMap((rel) =>
       fs
@@ -86,6 +106,7 @@ describe("nobody has to report a return to Indonesia", () => {
         .split("\n")
         .flatMap((line, i) =>
           returnDuty(line) ||
+          neighbourhoodDay(line) ||
           (/^immigration\//.test(rel) && travelReport.test(line))
             ? [`${rel}:${i + 1}: ${line.slice(0, 120)}`]
             : [],

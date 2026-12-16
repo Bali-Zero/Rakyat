@@ -248,14 +248,14 @@ const courtPractice: RegExp[] = [
 
 const increasedEnforcement: RegExp[] = [
   /\b(?:increas\p{L}*|grow\p{L}*|escalat\p{L}*|tighten\p{L}*|intensif\p{L}*)[^.\n]{0,50}\b(?:scrutin\p{L}*|enforcement)|\b(?:enforcement|scrutin\p{L}*)[^.\n]{0,50}\b(?:increas\p{L}*|escalat\p{L}*|tighten\p{L}*|intensif\p{L}*|rising)|with more scrutiny/iu,
-  /(?:meningkat\p{L}*|peningkatan|semakin|memperketat|pengetatan)[^.\n]{0,40}(?:pengawasan|penegakan|diperiksa|ditargetkan)|(?:penegakan|pengawasan)[^.\n]{0,50}(?:meningkat|diperketat)/iu,
-  /(?:intensificat\p{L}*|rafforz\p{L}*|aumentat\p{L}*|maggior\p{L}*|sempre (?:più|maggior\p{L}*))[^.\n]{0,40}(?:controll\p{L}*|scrut\p{L}*|applicazion\p{L}*)|controll\p{L}* sempre maggior\p{L}*|applicazione[^.\n]{0,70}aumentat\p{L}*/iu,
-  /(?:surveillance|contrôles?|application|exécution)[^.\n]{0,60}(?:accrue?s?|croissante?s?|renforc\p{L}*|augmenté|intensifi\p{L}*)|(?:intensifi\p{L}*|resserré|renforc\p{L}*)[^.\n]{0,30}(?:contrôles?|application|exécution)/iu,
-  /(?:ужесточ\p{L}*|усил\p{L}*|раст\p{L}*)[^.\n]{0,40}(?:контрол\p{L}*|правоприменен\p{L}*|вниман\p{L}*|принудительн\p{L}*|применение законов)|правоприменен\p{L}*[^.\n]{0,50}усил\p{L}*/iu,
+  /(?:meningkat\p{L}*|peningkatan|semakin|memperketat|pengetatan)[^.\n]{0,40}(?:pengawasan|penegakan|diperiksa|ditargetkan)|(?:penegakan|pengawasan|pemeriksaan)[^.\n]{0,50}(?:meningkat|diperketat|semakin sering)/iu,
+  /(?:intensificat\p{L}*|rafforz\p{L}*|aumentat\p{L}*|maggior\p{L}*|sempre (?:più|maggior\p{L}*))[^.\n]{0,40}(?:controll\p{L}*|scrut\p{L}*|applicazion\p{L}*)|controll\p{L}* sempre maggior\p{L}*|applicazione[^.\n]{0,70}aumentat\p{L}*|controll[io](?!\p{L})[^.\n]{0,50}(?:in aumento|aumentano|si moltiplicano|più frequenti)/iu,
+  /(?:surveillance|contrôles?|application|exécution)[^.\n]{0,60}(?:accrue?s?|croissante?s?|renforc\p{L}*|augmenté|intensifi\p{L}*)|(?:intensifi\p{L}*|resserré|renforc\p{L}*)[^.\n]{0,30}(?:contrôles?|application|exécution)|contrôles?(?!\p{L})[^.\n]{0,50}(?:en hausse|augmentent|se multiplient|plus fréquents)/iu,
+  /(?:ужесточ\p{L}*|усил\p{L}*|раст\p{L}*)[^.\n]{0,40}(?:контрол\p{L}*|правоприменен\p{L}*|вниман\p{L}*|принудительн\p{L}*|применение законов)|правоприменен\p{L}*[^.\n]{0,50}усил\p{L}*|проверк\p{L}*[^.\n]{0,50}(?:участил|учаща|становится больше|становятся чаще)/iu,
 ];
 
 const nomineeMention =
-  /\bnominees?\b|prestanome|\bnomini\b|accord\p{L}* fiduciari\p{L}*|intestazione fiduciaria|nominativ[oi]\b|tramite nomina\b|prête-nom|arrangement de mandataire|structures? de nomination|(?:pengaturan|hubungan|struktur|sebagai) penjamin(?:an)?|penama(?:an)?\b|struktur penunjukan|номинал\p{L}*/iu;
+  /\bnominees?\b|prestanome|\bnomini\b|accord\p{L}* fiduciari\p{L}*|intestazione fiduciaria|nominativ[oi]\b|tramite nomina\b|prête-nom|nominatifs?(?!\p{L})|\bnommés(?!\p{L})|arrangement de mandataire|structures? de nomination|(?:pengaturan|hubungan|struktur|sebagai) penjamin(?:an)?|penama(?:an)?\b|struktur penunjukan|номинал\p{L}*/iu;
 const hasCourtPractice = (text: string) =>
   courtPractice.some((rule) => rule.test(text));
 const hasIncreasedEnforcement = (text: string) =>
@@ -264,6 +264,97 @@ const isForbiddenCourtPractice = (text: string) =>
   nomineeMention.test(text) && hasCourtPractice(text);
 const isForbiddenIncreasedEnforcement = (text: string) =>
   nomineeMention.test(text) && hasIncreasedEnforcement(text);
+// UUPA art. 26(2): the land falls to the State. The nominee does not keep it.
+const nomineeOwner: RegExp[] = [
+  /\bnominees? (?:still |then )?(?:legally owns?|(?:is|remains?|stays?) (?:the )?(?:sole |only |true )?(?:legal|registered legal) owner|holds? the real title)|legal owner of the company and the land is/iu,
+  /(?:nominee|penjamin|penama) (?:adalah|tetap(?: menjadi)?|memegang) (?:pemilik (?:sah|hukum|legal)|kepemilikan yang sebenarnya)/iu,
+  /terreno (?:resta|rimane) (?:di proprietà )?(?:del|al) (?:cittadino|partner|socio) (?:indonesiano|locale)|(?:nominee|nominativo|prestanome) (?:(?:è|resta|rimane) (?:il |l['’]unico )?(?:legittimo )?proprietario(?: legale| legittimo)?|detiene il titolo reale)/iu,
+  /prête-nom (?:est|reste|demeure) (?:le |l['’]unique )?propriétaire l[ée]gal/iu,
+  /номинал\p{L}* (?:\p{L}+ )?(?:оста[её]тся|является) (?:\p{L}+ )?(?:законным|юридическим) (?:владельцем|собственником)/iu,
+];
+// No law read punishes a nominee agreement with a criminal penalty. Four families
+// report Bali Regulation 4/2026, whose official text could not be opened: they are
+// a declared follow-up.
+const regulation42026Families = new Set([
+  "business/bali-rice-field-conversion-criminalization-perda-4-2026.mdx",
+  "business_regulations/balis-airbnb-era-under-pressure-what-the-2026-rules-mean-for-short-stay-rentals.mdx",
+  "property/bali-property-2026-new-laws-reshape-the-market-for-foreign-buyers.mdx",
+  "property/property-investment-guide.mdx",
+]);
+const crime =
+  /(?<!\p{L})(?:criminal\p{L}*|prison|jail|pidana|(?:di)?penjara(?:kan)?|penal[ei]|penalmente|carcere|pénal\p{L}*|уголовн\p{L}*|тюрьм\p{L}*)(?!\p{L})/iu;
+// A page about a nominee deal that tells the reader to act before the checks come:
+// the prediction and the word «nominee» can stand on different lines of a section.
+const checksAreComing =
+  /\bbefore (?:the )?(?:enforcement|checks?|inspections?|crackdowns?)[^.\n]{0,40}\b(?:escalat|reach|intensif|arriv|com(?:e|es|ing)\b|catch|begin|start|find)|\b(?:do not|don['’]t|rather than|instead of) wait(?:ing)? for (?:an? |the )?(?:enforcement|regulatory trigger|inspection|audit)|(?:jangan|daripada) menunggu (?:tindakan |pemicu )?(?:penegakan|pemeriksaan|regulasi)|non aspettare (?:che )?(?:i controlli|un trigger)|plutôt que d['’]attendre (?:un |une |l['’])?(?:événement d['’]application|contrôle)|не ждите (?:события )?(?:применения|проверк\p{L}*)|\bincreasingly (?:being )?(?:targeted|scrutini[sz]ed|audited|investigated)|sebelum (?:operasi )?(?:penegakan|pemeriksaan)[^.\n]{0,40}(?:diperparah|menjangkau|mencapai|meningkat|diperketat|datang)|semakin (?:sering )?(?:ditargetkan|diincar|diperiksa)|prima che (?:i controlli|l['’]applicazione)[^.\n]{0,40}(?:raggiung|intensific|arriv|inaspr)|sempre più (?:spesso )?(?:presi di mira|controllat)|avant que (?:l['’]application|les contrôles)[^.\n]{0,40}(?:attei|intensif|arriv|renforc)|de plus en plus (?:souvent )?(?:ciblé|contrôlé|visé)|(?:до|прежде чем|раньше,? чем) (?:эскалации|усилени\p{L}*|принудительн\p{L}*|проверк\p{L}*)|вс[её] чаще (?:становятся|попадают|проверя)/iu;
+// Advice tied to checks that may come, whatever the verb: a window that will close, a
+// notice that will arrive, a wait that costs more.
+const waitsForChecks = new RegExp(
+  [
+    "(?:not|never) remain open|not after the first enforcement|waiting for enforcement|(?:increasing|growing) enforcement risk",
+    "tidak akan (?:tetap )?terbuka|bukan setelah pemberitahuan penegakan|menunggu tindakan penegakan|risiko penegakan meningkat",
+    "non (?:rimarrà|resterà) aperta|non dopo l['’]arrivo del primo avviso|attendere un['’]azione di controllo|rischio di applicazione crescente",
+    "n['’]attendez pas (?:un |une |l['’])?(?:déclencheur|événement|contrôle|application)|ne restera pas ouverte|d['’]attendre le premier avis|attendre que l['’](?:action d['’])?application|risque d['’]application croissant",
+    "не ждите (?:регуляторного )?триггера|не останется открыт|ждать первого уведомления|ожидание действий по применению|увеличение риска принудительного",
+  ].join("|"),
+  "iu",
+);
+// The same pressure without a date: a chance of being caught, a window, a delay
+// that costs more, a campaign that will widen.
+const pressesTheReader = new RegExp(
+  [
+    "era of tolerated|probability of being caught|window to (?:restructure|regulari[sz]e)|the longer such|is a fraction of the cost|now is the time to (?:engage|audit|regulari[sz]e|restructure)|pilot project|wider campaign|(?:risk|posture)[^.\\n]{0,40} materially increased|compounding legal risk|will continue and intensify|enforcement has intensified",
+    "era ambiguitas|probabilitas tertangkap|jendela untuk (?:restrukturisasi|regularisasi)|semakin lama pengaturan|hanya sebagian kecil dari biaya|kini adalah waktunya|proyek percontohan|secara material meningkat|risiko hukum berlapis|operasi penegakan[^.\\n]{0,220} semakin intensif|penegakan hukum telah meningkat",
+    "era dell['’]ambiguità|probabilità di essere scoperti|finestra per (?:ristrutturare|regolarizzare)|più a lungo durano|è una frazione del costo|è il momento di (?:rivolgersi|regolarizzare)|progetto pilota|aumentato materialmente|rischio legale crescente|si intensificheranno|si è intensificata negli ultimi anni",
+    "fenêtre pour (?:restructurer|régulariser)|plus ces arrangements persistent|est une fraction du coût|probabilité d['’]être|projet pilote",
+    "чем дольше такие схемы|вероятност\\p{L}* быть|окн\\p{L}* для (?:реструктуризации|легализации)|(?:лишь|только) (?:(?:мал|небольш)\\p{L}+ )?(?:част\\p{L}+|дол\\p{L}+) (?:от )?(?:стоимост|расход|затрат)\\p{L}*|пилотн\\p{L}* проект",
+  ].join("|"),
+  "iu",
+);
+// How many people do it, who sells it and how it is watched: no source counts it.
+const saysHowCommon = new RegExp(
+  [
+    "alarmingly common|historically widespread|common but (?:extremely risky|\\*\\*prohibited)|most common risk for foreign buyers|greatest legal risk our clients|quiet fiction|whispered alternative|overwhelming majority of foreign transactions|usually nominee|clearest enforcement signal|subject to immediate audit|simple nominee tax structures is over|many foreign investors hold nominee|not a theoretical risk|not recognise a grace period",
+    "masih sangat umum|secara historis praktik ini tersebar luas|lazim terjadi, tetapi|umum dilakukan, tetapi|risiko paling umum bagi pembeli asing|risiko hukum terbesar yang dihadapi klien|wajib diaudit segera|bukan risiko teoretis|sinyal penegakan hukum paling jelas|tidak mengakui masa tenggang",
+    "allarmantemente diffusa|storicamente diffusi|comune,? ma (?:estremamente|\\*\\*vietato)|rischio più comune per gli acquirenti stranieri|più grande rischio legale affrontato|soggetti a verifica immediata|alternativa sussurrata|segnale di applicazione più chiaro|non come un rischio teorico|periodo di grazia per la regolarizzazione",
+    "alarmamment courante|courant mais (?:extrêmement|\\*\\*interdit)|risque le plus courant pour les acheteurs étrangers|soumises à un audit immédiat",
+    "тревожно распростран|распространено, но (?:крайне|\\*\\*запрещено)|распростран[её]нный риск для иностранных покупателей|подлежит немедленной проверке",
+  ].join("|"),
+  "iu",
+);
+const nomineeSectionsWithChecks = (raw: string) => {
+  let line = 1;
+  return raw.split(/^(?=#{1,6} )/mu).flatMap((section) => {
+    const start = line;
+    const lines = section.split("\n");
+    line += lines.length - 1;
+    if (!nomineeMention.test(section)) return [];
+    return lines.flatMap((text, index) =>
+      checksAreComing.test(text) ||
+      waitsForChecks.test(text) ||
+      pressesTheReader.test(text) ||
+      saysHowCommon.test(text)
+        ? [`${start + index}: ${text.slice(0, 180)}`]
+        : [],
+    );
+  });
+};
+// «The article names no criminal penalty» is the correct sentence.
+const deniesCrime =
+  /\b(?:no|not|never|nothing|without)\b[^.\n]{0,40}\bcriminal|\b(?:tidak|tanpa|bukan)\b[^.\n]{0,50}\bpidana|\b(?:non|nessun\p{L}*|senza)\b[^.\n]{0,50}\bpenal|\b(?:aucune?|pas|sans|ni)\b[^.\n]{0,50}(?<!\p{L})pénal|(?<!\p{L})(?:не|нет|без)(?!\p{L})[^.\n]{0,50}уголовн/iu;
+const makesNomineeOwner = (text: string) =>
+  nomineeOwner.some((rule) => rule.test(text));
+const makesNomineeCrime = (text: string) =>
+  nomineeMention.test(text) &&
+  crime.test(text) &&
+  text
+    .split(/(?<=[.!?])\s/u)
+    .some(
+      (sentence) =>
+        nomineeMention.test(sentence) &&
+        crime.test(sentence) &&
+        !deniesCrime.test(sentence),
+    );
 const isForbiddenNomineeClaim = (text: string) =>
   isForbiddenCourtPractice(text) || isForbiddenIncreasedEnforcement(text);
 
@@ -437,7 +528,6 @@ const nomineeClaimDetectors: NomineeClaimDetector[] = [
 ];
 const nomineeClaimExceptionFamilies = new Set([
   "business/bali-property-nominee-risks-unverified-85-percent-claim.mdx",
-  "business_regulations/pt-pma-vs-nominee-the-math-of-the-bet.mdx",
 ]);
 
 const wrongClaims = [
@@ -889,18 +979,6 @@ const increasedEnforcementTargetFamilies = new Set([
   "property/title-insurance-indonesia.mdx",
   "tax-legal/bali-long-term-rentals-the-tax-traps-landlords-and-tenants-ignore.mdx",
 ]);
-// Declared follow-up: these eight families still state increased enforcement
-// without a source. No corpus scan covers increased enforcement yet.
-const increasedEnforcementFollowUpFamilies = new Set([
-  "immigration/bali-2026-the-rules-every-visitor-must-know-before-landing.mdx",
-  "immigration/bali-governor-downplays-crime-surge-as-foreign-cases-mount.mdx",
-  "immigration/canggus-breakfast-economy-what-the-caf-boom-tells-expats-about-living-costs.mdx",
-  "immigration/bali-opens-new-dining-frontiers-march-2026s-restaurant-wave.mdx",
-  "immigration/bali-property-market-2025-what-the-numbers-actually-reveal.mdx",
-  "business/indonesia-replaced-its-building-permit-in-2021-bali-is-enforcing-the-change.mdx",
-  "business_regulations/bali-market-entry-2026-the-regulatory-maze-foreign-investors-must-navigate.mdx",
-  "business/thailand-vs-bali-the-hidden-cost-of-picking-the-wrong-jurisdiction.mdx",
-]);
 const landRiskByLocale: Record<Locale, string> = {
   en: "risks losing the land",
   id: "berisiko kehilangan tanahnya",
@@ -1127,13 +1205,122 @@ describe("land and nominee claims follow the UUPA and Investment Law", () => {
     expect(hits).toEqual([]);
   });
 
-  it("names the eight increased-enforcement families left to a follow-up", () => {
-    const corpusFamilies = new Set(files.map(articleFamily));
-    const missingFamilies = [...increasedEnforcementFollowUpFamilies].filter(
-      (family) => !corpusFamilies.has(family),
-    );
+  it.each([
+    "- The nominee legally owns the property; the foreigner has only a private agreement",
+    "Strip away the side-letters and the legal owner of the company and the land is the local partner.",
+    "| Nominee Indonesia | Berisiko secara hukum, nominee adalah pemilik sah secara hukum |",
+    "Legale rischioso, il nominativo è il proprietario legale",
+    "Con un prestanome il terreno resta di proprietà del cittadino indonesiano.",
+    "Номинальный держатель остаётся законным владельцем земли.",
+  ])("rejects the nominee as the owner: %s", (line) => {
+    expect(makesNomineeOwner(line)).toBe(true);
+  });
+  it.each([
+    "Nominee deals are expressly illegal under Indonesian law and carry criminal exposure for both parties.",
+    "Les accords de prête-nom exposent les deux parties à des poursuites pénales.",
+    "Perjanjian nominee membawa risiko pidana bagi kedua belah pihak.",
+    "Chi usa un prestanome rischia il carcere.",
+    "Pengguna nominee dapat dipenjara.",
+    "A nominee deal can end in prison for both parties.",
+  ])("rejects a criminal penalty for the nominee: %s", (line) => {
+    expect(makesNomineeCrime(line)).toBe(true);
+  });
+  it.each([
+    "The transfer to a nominee is void by law and the land falls to the State.",
+    "Illegal work exposes individuals to criminal liability. A nominee arrangement is not a way around it: it is void by law.",
+    "The legal owner of the land is on the certificate.",
+    "For a nominee share agreement, art. 33 names no criminal penalty: the agreement is void.",
+    "Article 33 says nothing of a criminal penalty for a nominee agreement.",
+    "Per l'accordo con il prestanome la legge non prevede una sanzione penale: è nullo.",
+  ])("spares: %s", (line) => {
+    expect(makesNomineeOwner(line) || makesNomineeCrime(line)).toBe(false);
+  });
 
-    expect(increasedEnforcementFollowUpFamilies.size).toBe(8);
-    expect(missingFamilies).toEqual([]);
+  it.each([
+    "**Your situation:**\n- You own a villa via nominee arrangement\n\n- Consider selling property before enforcement escalates",
+    "If you're in a nominee structure, consider legitimate options before enforcement reaches your area.",
+    "Nominee arrangements are increasingly being targeted.",
+    "Nominee deals over land are prohibited. Now is the time to audit, not after the first enforcement notice arrives.",
+    "Nominee structures: the window to regularize will not remain open indefinitely.",
+    "Accordi con prestanome: attendere un'azione di controllo prima di intervenire costa di più.",
+    "Si vous exploitez une entreprise via des arrangements nominatifs, commencez une revue. N'attendez pas un déclencheur réglementaire.",
+    "Если бизнес ведётся через номинальные договорённости, начните обзор. Не ждите регуляторного триггера.",
+    "If you hold a nominee arrangement, ask whether restructuring is advisable before enforcement actions begin.",
+    "Nominee arrangements: ask for a structured compliance audit before enforcement finds you.",
+    "If you hold property through a nominee structure, consult a notary. Do not wait for enforcement actions to begin.",
+    "Struktur nominee: konsultasikan dengan notaris. Jangan menunggu tindakan penegakan hukum dimulai.",
+    "Under a nominee arrangement, commission a review now rather than waiting for a regulatory trigger.",
+    "Jika Anda menggunakan struktur nominee, bertindaklah sebelum penegakan diperparah.",
+    "Struttura con prestanome: considera di vendere prima che i controlli raggiungano la tua zona.",
+    "Structure de prête-nom : vendez avant que l'application ne s'intensifie.",
+    "Номинальная схема: рассмотрите продажу до эскалации принуждения.",
+    "Penindakan nominee: fokus operasi mengindikasikan bahwa ini adalah proyek percontohan yang kemungkinan besar akan diperluas.",
+    "Running a business through a local nominee: the era of tolerated ambiguity is closing.",
+    "A local nominee: what changes now is the probability of being caught.",
+    "Menjalankan bisnis melalui nominee lokal: yang berubah sekarang adalah probabilitas tertangkap.",
+    "Gestire un'azienda con un prestanome: ciò che cambia ora è la probabilità di essere scoperti.",
+    "If you hold property under a nominee arrangement, the window to restructure into a compliant format is best pursued proactively.",
+    "Pengaturan penama: jendela untuk restrukturisasi sebaiknya dilakukan secara proaktif.",
+    "You hold property through a nominee arrangement. The longer such arrangements persist, the harder they are to unwind.",
+    "Pengaturan nominee: semakin lama pengaturan semacam itu bertahan, semakin sulit untuk menguraikannya.",
+    "Arrangement de mandataire : plus ces arrangements persistent, plus ils sont difficiles à défaire.",
+    "Схема номинала: чем дольше такие схемы сохраняются, тем сложнее их распутать.",
+    "Nominee arrangement: the cost of voluntary remediation is a fraction of the cost of an immigration audit.",
+    "Arrangement nominatif : le coût de ce conseil est une fraction du coût d'une expulsion.",
+    "Аранжировка с номиналом: стоимость добровольной коррекции составляет лишь малую часть стоимости аудита BKPM.",
+    "Номинальные договорённости: стоимость этого совета составляет лишь малую часть стоимости депортации.",
+    "Nominee structures: now is the time to engage qualified legal counsel.",
+    "The nominee arrangement remains alarmingly common.",
+    "Nominee: common but **prohibited and void**",
+    "Nominee fraud: the most common risk for foreign buyers in Bali.",
+    "Nominee-held land in agricultural zones is subject to immediate audit.",
+    "Nominee: Umum dilakukan, tetapi **dilarang dan batal karena hukum**",
+    "Pengaturan nominee: struktur yang masih sangat umum.",
+    "L'accordo con prestanome, una struttura che rimane allarmantemente diffusa.",
+    "Prestanome: comune, ma estremamente rischioso",
+    "Arrangement de prête-nom : courant mais extrêmement risqué",
+    "Номинальный владелец: распространено, но крайне рискованно",
+  ])("rejects checks that are coming: %s", (text) => {
+    expect(nomineeSectionsWithChecks(text)).toHaveLength(1);
+  });
+  it.each([
+    "A nominee deal over land is void by law.\n\n## Rentals\nGet the licence before enforcement reaches your area.",
+    "A nominee structure is checked by the notary before the deed is signed.",
+    "If you hold property through a nominee arrangement, seek a legal review.",
+    "Nominee deals are void by law.\n\n## Costs\nThe deed fee is a fraction of the cost of the land.",
+    "Nominee arrangements were the target of the checks in Badung in 2025.",
+    "A nominee deal is void by law; a lease is the most common form of use for a foreigner.",
+    "Accordo con prestanome: nullo di diritto. Il contratto di locazione è comune.",
+  ])("spares: %s", (text) => {
+    expect(nomineeSectionsWithChecks(text)).toEqual([]);
+  });
+  it("no page about a nominee deal says that the checks are coming", () => {
+    const hits = files.flatMap((name) =>
+      nomineeSectionsWithChecks(
+        fs.readFileSync(path.join(articles, name), "utf8"),
+      ).map((hit) => `${name}:${hit}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("no article gives the land to the nominee, a crime without its law, or more checks", () => {
+    const hits = files.flatMap((name) => {
+      const family = articleFamily(name);
+      if (nomineeClaimExceptionFamilies.has(family)) return [];
+      const regulation = regulation42026Families.has(family);
+
+      return fs
+        .readFileSync(path.join(articles, name), "utf8")
+        .split("\n")
+        .flatMap((line, index) =>
+          makesNomineeOwner(line) ||
+          isForbiddenIncreasedEnforcement(line) ||
+          (!regulation && makesNomineeCrime(line))
+            ? [`${name}:${index + 1}: ${line.slice(0, 180)}`]
+            : [],
+        );
+    });
+
+    expect(hits).toEqual([]);
   });
 });

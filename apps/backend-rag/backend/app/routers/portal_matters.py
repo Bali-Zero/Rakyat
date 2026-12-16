@@ -188,12 +188,29 @@ def _client_stay(stay: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
+async def _without_hidden_extension(
+    conn: Any, stay: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """The staff clock with no extension line when the practice opened for the extension is hidden
+    from the client (``client_visible`` false; NULL and true show): the client would otherwise read
+    the service of a practice it must not see. ``extension`` becomes None, not an unanswered offer,
+    which would say the extension can still be filed. Entry day and end of stay stay. A failed
+    lookup raises; the caller treats it like a failed clock read."""
+    extension = stay["extension"] if stay else None
+    if extension is None or extension.get("practice_id") is None:
+        return stay
+    hidden = await conn.fetchval(
+        "SELECT client_visible IS FALSE FROM practices WHERE id = $1", extension["practice_id"]
+    )
+    return {**stay, "extension": None} if hidden else stay
+
+
 async def _stay_of_matter(conn: Any, row: asyncpg.Record) -> dict[str, Any] | None:
     """Best-effort clock read on the matter connection."""
     if normalize_state(row["status"] or "") != "completed":
         return None
     try:
-        return _client_stay(await stay_of(conn, row["id"]))
+        return _client_stay(await _without_hidden_extension(conn, await stay_of(conn, row["id"])))
     except asyncpg.PostgresError as exc:
         logger.warning("matter %s stay read failed: %s", row["id"], type(exc).__name__)
         return None
@@ -461,7 +478,13 @@ async def propose_entry_day(
         raise HTTPException(
             status_code=503, detail="The entry day could not be saved, please try again"
         ) from exc
-    return {"stay": _client_stay(written["stay"])}
+    try:
+        async with pool.acquire() as conn:
+            stay = await _without_hidden_extension(conn, written["stay"])
+    except (asyncpg.PostgresError, asyncpg.InterfaceError) as exc:
+        logger.warning("matter %s stay read failed: %s", matter_id, type(exc).__name__)
+        return {"stay": None}
+    return {"stay": _client_stay(stay)}
 
 
 @router.get("/{matter_id}")

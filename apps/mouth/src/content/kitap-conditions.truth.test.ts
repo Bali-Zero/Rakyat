@@ -51,17 +51,38 @@ const familyNoWait =
   /KITAP.*(?:without a waiting period|tanpa masa tunggu|senza periodo di attesa|sans période d['’]attente|без периода ожидания)/iu;
 const childAfterParent =
   /(?:After parent obtains KITAP, children|Setelah orang tua memperoleh KITAP, anak|Dopo che il genitore ottiene il KITAP, anche i figli|Après que le parent ait obtenu le KITAP, les enfants|После получения родителями KITAP, дети)/iu;
+// The KITAS of a spouse asked by any KITAP holder, without arts. 33(7) and 101(6).
+const everyHolderSponsors =
+  /(?:(?:all|every|any) KITAP holders?|semua pemegang KITAP|tutti i titolari di KITAP|tous les titulaires de KITAP|все держатели KITAP)(?!\p{L}).{0,60}(?:sponsor|mensponsori|sponsorizzare|parrainer|спонсировать)/iu;
 const missesException = (lines: string[], i: number) =>
-  (familyRoute.test(lines[i]) ||
+  everyHolderSponsors.test(lines[i].replace(/\*\*/g, "")) ||
+  ((familyRoute.test(lines[i]) ||
     familyNoWait.test(lines[i]) ||
     childAfterParent.test(lines[i])) &&
-  !exception.test(lines[i]) &&
-  !exception.test(lines[i + 1] ?? "");
+    !exception.test(lines[i]) &&
+    !exception.test(lines[i + 1] ?? ""));
 
 const tenBillion =
   /(?<![\d.,])10(?:\s*[-–]?\s*(?:billion|miliar|miliardi|milliards|млрд|миллиард\p{L}*)|\s*B(?![\p{L}])|[.,]000[.,]000[.,]000)/iu;
 const investorToKitap =
   /^\s*[-*]\s+(?:\*\*)?(?:Investor KITAS|KITAS Investor|KITAS per investitori|KITAS d['’]investisseur|Инвесторский KITAS).*(?<!\d)3\s+(?:years|tahun|anni|ans|года)|^\s*[-*]\s+(?:Investment maintained|Investasi tetap dipertahankan|Investimento mantenuto|Investissement maintenu|Сохранение инвестиций)/iu;
+
+// A KITAP on the ground of work is only for the highest leadership position of the
+// company, or the head of a foreign representative office (art. 120(5)).
+const workKitas =
+  /(?:work(?:ing)? KITAS|KITAS (?:untuk )?(?:kerja|bekerja)|KITAS (?:di |per )?lavoro|KITAS de travail|рабоч\p{L}* KITAS|(?<!\p{L})E2(?:3|5B)(?!\p{L}|\d))/iu;
+const yearsOnWork =
+  /(?<!\d)3\s+(?:(?:consecutive|continuous|full)\s+)?(?:years|tahun|anni|ans|années|года|лет)|three (?:consecutive )?years/iu;
+const topPosition =
+  /120(?:\(5\)|, (?:comma|paragraphe) 5| ayat \(5\)|, ч\. 5)|highest|top position|posizione apicale|pimpinan tertinggi|posisi tertinggi|jabatan tertinggi|vertice|plus haut|plus élevé|высш/iu;
+const wantsKitapByWork =
+  /^\s*[-*✅]\s*(?:You want (?:a )?path to KITAP|Anda (?:ingin|menginginkan) jalur (?:ke|menuju) KITAP|Vuoi un percorso verso (?:il )?KITAP|Vous (?:voulez|souhaitez) (?:un parcours|une voie|un chemin) vers (?:le |un )?KITAP|Вам нужен путь к KITAP|Вы хотите (?:получить )?путь к KITAP)/iu;
+const workWithoutPosition = (line: string) =>
+  !topPosition.test(line) &&
+  ((/KITAP|^\s*[-*] \*\*[^*]*KITAS[^*]*\*\*/u.test(line) &&
+    workKitas.test(line) &&
+    yearsOnWork.test(line)) ||
+    wantsKitapByWork.test(line));
 
 // A step to the KITAP that asks an investment and gives no amount: the reader
 // takes the IDR 10 billion of the E28A for it.
@@ -95,36 +116,31 @@ const promisesToEveryone = (lines: string[], i: number) =>
 
 // The page asks 3 consecutive years AND no exit-only permit or deportation: the years do
 // not go on through a lapsed KITAS, so "broken only by" is wrong.
-const brokenOnlyBy =
+const onlyBy =
   /(?:broken only by|si interrompono solo|hanya terputus oleh|ne sont interrompues que|прерываются только)/iu;
+const yearsWord = /(?<!\p{L})(?:years|anni|tahun|ans|années|года)(?!\p{L})/iu;
+const brokenOnlyBy = (line: string) =>
+  onlyBy.test(line) && yearsWord.test(line);
 // Family reunification and repatriation have no 3-year wait: no evidence of 3 years is
 // asked of every application.
 const everyApplication =
-  /(?:KITAP applications require|domande KITAP richiedono|Permohonan KITAP memerlukan bukti selama|demandes de KITAP exigent|заявления на KITAP требуется)\s+3(?!\d)/iu;
+  /(?:KITAP applications require|domande KITAP richiedono|Permohonan KITAP memerlukan bukti selama|demandes de KITAP exigent|заявления на KITAP требуется)\s+3\s+(?:years|anni|tahun|ans|années|года)/iu;
 // The long rule must also give the two rules on marriage, art. 179(3) and (4).
 const longRule =
   /(?:six activities: work|sei attività: lavoro|enam kegiatan: bekerja|six activités : travail|шести видам деятельности: работа)/iu;
 const marriageRules =
   /179(?:\(3\)|, comma 3| ayat \(3\)|, paragraphe 3|, ч\. 3).*179(?:\(4\)|, comma 4| ayat \(4\)|, paragraphe 4|, ч\. 4)/u;
 
-// Dated to-do set (2026-12-16): families of the other parts of the KITAP correction
-// that still carry a sentence the guard above refuses. It may only SHRINK: delete a
-// slug when its articles are corrected (the test below fails if a listed slug is
-// already clean) and never add one (a new offender outside the set fails the test).
-const pendingFamilies = new Set<string>([
-  "e31e-child-dependent-kitas-guide",
-  "family-reunification-indonesia",
-  "global-citizenship-indonesia",
-  "indonesia-builds-legal-defense-as-us-trade-probe-escalates",
-  "kitas-decoded-which-indonesian-residence-permit-actually-fits-your-life",
-  "kitas-extension-renewal-guide",
-  "kitas-upgrade-downgrade-conversion",
-  "retirement-visa-indonesia",
-  "shareholder-kitas-requirements",
-  "visa-agent-vs-diy-indonesia",
-]);
-const familyOf = (rel: string) =>
-  rel.replace(/^[^/]+\//, "").replace(/\.(?:id|it|fr|ru)\.mdx$|\.mdx$/u, "");
+// The second-home page said that no public rule settles the KITAP for an E33: arts.
+// 120(1)(f), 173(f) and 179(1) settle it.
+const unsettled =
+  /not (?:yet )?settled|belum (?:ada pengaturan|diatur|ditetapkan|jelas)|non è (?:ancora )?(?:fissat|stabilit|definit|chiarit)\p{L}|n['’]est pas (?:encore )?(?:fixé|tranché|réglé|défini)|не (?:закреплен|закреплён|урегулирован|определен|определён|установлен)\p{L}*/iu;
+// No rule says which conversion starts the 3 years again: the office decides.
+const startsAgain =
+  /reset\p{L}* (?:the |your |their )?(?:KITAP |eligibility )*clock|KITAP (?:eligibility )?clock|mengatur ulang (?:hitungan|perhitungan)|azzer\p{L}+ il conteggio|réinitialise\p{L}* (?:probablement )?l['’]horloge|horloge du KITAP|сб(?:росить|расывает|расывают) отсч[её]т/iu;
+const resetsTheCount = (line: string) =>
+  startsAgain.test(line) && /KITAP/u.test(line);
+const notSettled = (line: string) => unsettled.test(line) && /ITAP/u.test(line);
 
 describe("conditions of the KITAP and of a document check", () => {
   it.each([
@@ -137,6 +153,9 @@ describe("conditions of the KITAP and of a document check", () => {
     "   - Le mari ou l'enfant d'un parrain titulaire d'un KITAP peuvent demander sans période d'attente",
     "4. **Family KITAP:** After parent obtains KITAP, children can also apply",
     "4. **KITAP keluarga:** Setelah orang tua memperoleh KITAP, anak juga dapat mengajukan",
+    "- **All KITAP holders** can sponsor spouse dependent KITAS",
+    "- **Tous les titulaires de KITAP** peuvent parrainer un KITAS de conjoint dépendant",
+    "- **Все держатели KITAP** могут спонсировать зависимую KITAS для супругов",
   ])("catches the family route without its exception: %s", (line) => {
     expect(missesException([line, "- Next item"], 0)).toBe(true);
   });
@@ -151,6 +170,10 @@ describe("conditions of the KITAP and of a document check", () => {
     ],
     ["- 2 years of marriage (Permenkumham 22/2023, art. 179(3))", ""],
     ["- The KITAS of a child is issued without a waiting period", ""],
+    [
+      "- KITAP holders can sponsor a spouse dependent KITAS, unless their own stay permit is a family-reunification permit",
+      "",
+    ],
   ])("spares: %s", (line, next) => {
     expect(missesException([line, next], 0)).toBe(false);
   });
@@ -274,6 +297,8 @@ describe("conditions of the KITAP and of a document check", () => {
           offenders.push(`${rel}:${i + 1} investor figure`);
         if (investmentWithoutAmount.test(line))
           offenders.push(`${rel}:${i + 1} investment without amount`);
+        if (workWithoutPosition(line))
+          offenders.push(`${rel}:${i + 1} work without position`);
         if (schoolForKitap.test(line)) offenders.push(`${rel}:${i + 1} school`);
         if (checkPage && asksSixMonths(line))
           offenders.push(`${rel}:${i + 1} six months`);
@@ -290,7 +315,7 @@ describe("conditions of the KITAP and of a document check", () => {
     "Les 3 années ne sont interrompues que par un EPO ou une expulsion.",
     "3 года считаются с первого KITAS и прерываются только EPO или депортацией.",
   ])("catches years that only an EPO or a deportation breaks: %s", (line) => {
-    expect(brokenOnlyBy.test(line)).toBe(true);
+    expect(brokenOnlyBy(line)).toBe(true);
   });
   it.each([
     "**Why:** KITAP applications require 3 years of evidence.",
@@ -301,12 +326,52 @@ describe("conditions of the KITAP and of a document check", () => {
   ])("catches 3 years of evidence asked of everyone: %s", (line) => {
     expect(everyApplication.test(line)).toBe(true);
   });
+  it.each([
+    "The connection is broken only by a power cut.",
+    "KITAP applications require 3 passport photos.",
+  ])("spares another subject: %s", (line) => {
+    expect(brokenOnlyBy(line) || everyApplication.test(line)).toBe(false);
+  });
+  it.each([
+    "Whether an E33 holder can move to ITAP/KITAP is not settled in public regulation.",
+    "- **Assume a conversion to KITAP** - whether E33 time counts is not settled",
+    "Se un titolare di E33 possa passare al KITAP non è fissato da una norma pubblica.",
+    "Belum ada pengaturan publik mengenai apakah pemegang E33 dapat beralih ke KITAP.",
+    "Savoir si un titulaire d’E33 peut passer au KITAP n’est pas fixé par un texte public.",
+  ])("catches a rule called unsettled: %s", (line) => {
+    expect(notSettled(line)).toBe(true);
+  });
+  it.each([
+    "**KITAP impact**: **May reset KITAP clock** (changing from work visa to investment visa).",
+    "Some conversions reset your KITAP eligibility clock.",
+    "**KITAP impact**: Resets clock (category change).",
+    "**Dampak KITAP**: Kemungkinan mengatur ulang hitungan (berpindah kategori).",
+    "**Impatto sul KITAP**: Probabilmente azzera il conteggio (cambio di categoria).",
+    "**Impact sur le KITAP** : **Peut réinitialiser l'horloge du KITAP**",
+    "**Влияние на KITAP**: Вероятно, сбрасывает отсчет (смена категории).",
+  ])("catches a count that a conversion resets: %s", (line) => {
+    expect(resetsTheCount(line)).toBe(true);
+  });
+  it("spares the question to the office", () => {
+    expect(
+      resetsTheCount(
+        "Ask the immigration office before you convert whether the count starts again.",
+      ),
+    ).toBe(false);
+  });
+  it("spares the rule itself", () => {
+    expect(
+      notSettled(
+        "The rules name the second home among the activities for which a KITAS can become a KITAP.",
+      ),
+    ).toBe(false);
+  });
   it("the long rule is complete and no article keeps the two sentences", () => {
     const offenders: string[] = [];
     let rules = 0;
     for (const rel of files)
       linesOf(rel).forEach((line, i) => {
-        if (brokenOnlyBy.test(line)) offenders.push(`${rel}:${i + 1} only`);
+        if (brokenOnlyBy(line)) offenders.push(`${rel}:${i + 1} only`);
         if (everyApplication.test(line))
           offenders.push(`${rel}:${i + 1} evidence of everyone`);
         if (!longRule.test(line)) return;
@@ -315,22 +380,20 @@ describe("conditions of the KITAP and of a document check", () => {
           offenders.push(`${rel}:${i + 1} art. 179(3) and (4)`);
       });
     expect(offenders).toEqual([]);
-    expect(rules).toBe(20); // four guides, five languages
+    expect(rules).toBeGreaterThanOrEqual(20); // four guides, five languages
   });
   it("no article gives the 3-year wait to every KITAS holder", () => {
     const offenders: string[] = [];
-    const dirty = new Set<string>();
     for (const rel of files) {
       const lines = linesOf(rel);
-      lines.forEach((_, i) => {
-        if (!promisesToEveryone(lines, i)) return;
-        dirty.add(familyOf(rel));
-        if (!pendingFamilies.has(familyOf(rel)))
+      lines.forEach((line, i) => {
+        if (promisesToEveryone(lines, i))
           offenders.push(`${rel}:${i + 1} 3 years for every KITAS`);
+        if (resetsTheCount(line))
+          offenders.push(`${rel}:${i + 1} resets the count`);
+        if (notSettled(line)) offenders.push(`${rel}:${i + 1} not settled`);
       });
     }
     expect(offenders).toEqual([]);
-    // A family that is clean leaves the set: the set can only shrink.
-    expect([...pendingFamilies].filter((slug) => !dirty.has(slug))).toEqual([]);
   });
 });

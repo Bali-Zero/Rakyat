@@ -11,6 +11,7 @@ from typing import Any
 import asyncpg
 
 from backend.services.common.cache import cache_invalidating
+from backend.services.portal._document_visibility import message_visible_clause
 from backend.services.portal._rbac import ClientContext, require_client_access
 
 TEAM_SENDER_FALLBACK = "Bali Zero"
@@ -71,6 +72,18 @@ class PortalMessagingMixin:
         unreachable — it is now reachable, and answers 404 like
         `get_dashboard` does.
         """
+        # The client's own view leaves out an automatic message about a practice hidden from the
+        # client. A message a person wrote stays, without the practice's name and id (the chat
+        # page titles a thread "Practice #<id>" when the name is missing). The staff view
+        # (``team_view``) reads everything as before.
+        shown = "" if team_view else f"\n                AND {message_visible_clause('m')}"
+        shown_bare = "" if team_view else f"\n                AND {message_visible_clause()}"
+        practice = (
+            "p.id AS practice_id, pt.name AS practice_name"
+            if team_view
+            else "CASE WHEN p.client_visible IS FALSE THEN NULL ELSE p.id END AS practice_id, "
+            "CASE WHEN p.client_visible IS FALSE THEN NULL ELSE pt.name END AS practice_name"
+        )
         async with self.pool.acquire() as conn:
             client = await conn.fetchrow(
                 "SELECT id FROM clients WHERE id = $1 AND deleted_at IS NULL",
@@ -80,11 +93,11 @@ class PortalMessagingMixin:
                 raise ValueError(f"Client {client_id} not found")
 
             messages = await conn.fetch(
-                """
+                f"""
                 SELECT m.id, m.subject, m.content, m.direction, m.sent_by,
-                       m.read_at, m.created_at, m.practice_id,
+                       m.read_at, m.created_at,
                        m.is_system_generated,
-                       p.id as practice_id, pt.name as practice_name,
+                       {practice},
                        tm.sender_name
                 FROM portal_messages m
                 LEFT JOIN practices p ON p.id = m.practice_id
@@ -98,7 +111,7 @@ class PortalMessagingMixin:
                     ORDER BY t.id
                     LIMIT 1
                 ) tm ON TRUE
-                WHERE m.client_id = $1
+                WHERE m.client_id = $1{shown}
                 ORDER BY m.created_at DESC, m.id DESC
                 LIMIT $2 OFFSET $3
                 """,
@@ -108,16 +121,16 @@ class PortalMessagingMixin:
             )
 
             total = await conn.fetchval(
-                "SELECT COUNT(*) FROM portal_messages WHERE client_id = $1",
+                f"SELECT COUNT(*) FROM portal_messages WHERE client_id = $1{shown_bare}",
                 client_id,
             )
 
             unread = await conn.fetchval(
-                """
+                f"""
                 SELECT COUNT(*) FROM portal_messages
                 WHERE client_id = $1
                 AND direction = 'team_to_client'
-                AND read_at IS NULL
+                AND read_at IS NULL{shown_bare}
                 """,
                 client_id,
             )
@@ -158,7 +171,11 @@ class PortalMessagingMixin:
         *,
         current_user: ClientContext,
     ) -> dict[str, Any]:
-        """Send a message from client to team."""
+        """Send a message from client to team.
+
+        The message is always saved. It keeps the link to ``practice_id`` only when that practice
+        is the client's own (a hidden one included: the team needs the link, while this answer and
+        the thread withhold it); any other id is stored as no practice, never as an error."""
         async with self.pool.acquire() as conn:
             # Get client email for sent_by
             client = await conn.fetchrow(
@@ -173,8 +190,12 @@ class PortalMessagingMixin:
                 INSERT INTO portal_messages (
                     client_id, practice_id, subject, direction, content, sent_by
                 )
-                VALUES ($1, $2, $3, 'client_to_team', $4, $5)
-                RETURNING id, subject, content, direction, sent_by, read_at, created_at, practice_id
+                VALUES ($1, (SELECT p.id FROM practices p WHERE p.id = $2 AND p.client_id = $1),
+                        $3, 'client_to_team', $4, $5)
+                RETURNING id, subject, content, direction, sent_by, read_at, created_at,
+                          (SELECT p.id FROM practices p
+                           WHERE p.id = portal_messages.practice_id
+                             AND p.client_visible IS NOT FALSE) AS practice_id
                 """,
                 client_id,
                 practice_id,
