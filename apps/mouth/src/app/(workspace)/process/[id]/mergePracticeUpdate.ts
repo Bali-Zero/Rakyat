@@ -61,8 +61,8 @@ export function mergePracticeUpdate(
   }
   if (
     (options.service && current.practice_type_id !== merged.practice_type_id) ||
-    merged.status === "cancelled" ||
-    merged.status === "rejected"
+    (merged.voa_stage !== "refunded" &&
+      (merged.status === "cancelled" || merged.status === "rejected"))
   ) {
     delete merged.voa_stage;
   }

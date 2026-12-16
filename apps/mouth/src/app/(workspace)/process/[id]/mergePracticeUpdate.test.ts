@@ -278,3 +278,34 @@ describe("mergePracticeUpdate", () => {
     ).toBe(answerWithDate);
   });
 });
+
+describe("reconciliation after a practice save", () => {
+  const refunded: Practice = {
+    ...base,
+    payment_status: "paid",
+    voa_stage: "refunded",
+  };
+
+  it.each(["cancelled", "rejected"])(
+    "keeps the verified refund on a %s service until the balance is reconciled",
+    (status) => {
+      const update = { ...base, payment_status: "paid", status } as Practice;
+      const saved = mergePracticeUpdate(refunded, update);
+      expect(saved.voa_stage).toBe("refunded");
+      expect(saved.payment_status).toBe("paid");
+      expect(saved.status).toBe(status);
+      expect(
+        mergePracticeUpdate({ ...base, voa_stage: "blocked" }, update)
+          .voa_stage,
+      ).toBeUndefined();
+    },
+  );
+
+  it("does not carry the earlier order over to a different service", () => {
+    const changed = { ...base, practice_type_id: 17 };
+    expect(
+      mergePracticeUpdate(refunded, changed, { service: true }).voa_stage,
+    ).toBeUndefined();
+    expect(mergePracticeUpdate(refunded, changed).voa_stage).toBe("refunded");
+  });
+});
