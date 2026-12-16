@@ -7,6 +7,8 @@ fall through to R2-R5 like any ordinary name. None/missing/"" must not raise.
 
 from __future__ import annotations
 
+import unicodedata
+
 import pytest
 
 from backend.services.crm_guardian.base import (
@@ -109,6 +111,74 @@ def test_earlier_rules_win_over_test_name_marker():
     assert (
         compute_rule(_row(full_name=testy), exceptions={("client", "100")}) is Rule.SKIP_EXCEPTION
     )
-    assert compute_rule(_row(client_id=OWNER_CLIENT_ID, full_name=testy)) is Rule.SKIP_ANTONELLO
+    assert compute_rule(_row(client_id=OWNER_CLIENT_ID, full_name=testy)) is Rule.SKIP_OWNER
     assert compute_rule(_row(full_name=testy, status="team_internal")) is Rule.SKIP_TEAM_INTERNAL
     assert compute_rule(_row(full_name=testy, status="archived")) is Rule.SKIP_ARCHIVED
+
+
+@pytest.mark.parametrize(
+    "full_name",
+    [
+        "test01 Example",
+        "Demo2 Example",
+        "01test Example",
+        "QATest User",
+        "TESTUser Example",
+        "Example AUTOCHECKRun",
+    ],
+)
+def test_digit_and_acronym_edges_make_a_whole_marker_token(full_name):
+    assert compute_rule(_row(full_name=full_name)) is Rule.R1_TEST_DATA
+
+
+@pytest.mark.parametrize(
+    "full_name",
+    [
+        "NASA Contestabile",
+        "ABC Demos",
+        "ABC Testini",
+        "Sim_ad038dcc",
+        "qatest Example",
+        "Room 12 Latest",
+    ],
+)
+def test_edges_do_not_make_a_marker_out_of_a_longer_word(full_name):
+    assert compute_rule(_row(full_name=full_name)) is Rule.R2_CLEAN
+
+
+def test_new_token_boundaries():
+    assert _name_word_tokens("QATest") == ["qa", "test"]
+    assert _name_word_tokens("TESTUser") == ["test", "user"]
+    assert _name_word_tokens("test01") == ["test", "01"]
+    assert _name_word_tokens("01test") == ["01", "test"]
+    assert _name_word_tokens("Sim_ad038dcc") == ["sim", "ad", "038", "dcc"]
+    # all-lowercase fused text has no boundary: kept whole on purpose
+    assert _name_word_tokens("qatest") == ["qatest"]
+
+
+def test_decomposed_accents_give_the_same_rule_as_composed_ones():
+    composed_demo = "D\u00e9mo Ltd"
+    decomposed_demo = unicodedata.normalize("NFD", composed_demo)
+    assert decomposed_demo != composed_demo
+    assert compute_rule(_row(full_name=decomposed_demo)) is compute_rule(
+        _row(full_name=composed_demo)
+    )
+    assert _name_word_tokens(decomposed_demo) == _name_word_tokens(composed_demo)
+
+
+def test_decomposed_accent_does_not_cut_a_marker_out_of_an_accented_word():
+    # "Demó" is not "demo"; written with a combining accent it must still not match
+    composed = "Dem\u00f3 Example"
+    decomposed = unicodedata.normalize("NFD", composed)
+    assert decomposed != composed
+    assert compute_rule(_row(full_name=composed)) is Rule.R2_CLEAN
+    assert compute_rule(_row(full_name=decomposed)) is Rule.R2_CLEAN
+    decomposed_teste = unicodedata.normalize("NFD", "Test\u00e9 Ruiz Example")
+    assert compute_rule(_row(full_name=decomposed_teste)) is Rule.R2_CLEAN
+
+
+def test_owner_with_a_test_looking_name_is_still_skipped_with_the_owner_member():
+    assert Rule.SKIP_OWNER.value == "SKIP_owner"
+    assert (
+        compute_rule(_row(client_id=OWNER_CLIENT_ID, full_name="Demo01 Example")) is Rule.SKIP_OWNER
+    )
