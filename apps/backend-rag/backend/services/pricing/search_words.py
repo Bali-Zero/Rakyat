@@ -14,8 +14,8 @@ Rules of this table, learned from a wider one that three reviews refused:
   it got before;
 - the opening of a PT PMA has one row only ("New Company (PT PMA)") and the list has no row for another new company. A list
   of words that switch the phrases off never ends (bookkeeping, "dalam negeri", "after"), so here it is the other way
-  round: a phrase counts only when every other word of the question is in a short list of harmless ones (price, person,
-  greeting, place, the PMA kind). One unknown word, and the question gets the answer it got before;
+  round: a phrase counts only in a question with a word for the price, when every other word is in a short list of harmless
+  ones (price, person, greeting, place, the PMA kind). One unknown word, and the question gets the answer it got before;
 - a question that holds a phrase for the closing keeps the answer that the closing gives, whatever else it asks.
 """
 
@@ -57,38 +57,53 @@ _OPEN_A_PT = (
     "company formation", "company incorporation", "company setup", "form a company", "pt formation", "pt incorporation",
     "pt setup",
 )  # fmt: skip
-# The words that may stand beside an opening phrase. Any other word switches it off.
+# The words that may stand beside an opening phrase. Any other word switches it off. "modal" (capital) and "need" are not
+# here: "berapa modal pendirian perusahaan?" and "how much do I need" ask for the money to put in, not for our price.
 _BESIDE_AN_OPENING = frozenset(
     # the price
     "harga harganya biaya biayanya berapa brp ongkos tarif total jasa fee estimasi kisaran proses cara price prices pricing "
     "cost costs much how what s is are the a an for of to in it does do as "
     # the person and the wish
-    "saya aku kami kita i we you your my me us mau ingin pengen pengin pingin mo minta tolong bantu bisa apakah boleh tanya "
-    "info tahu tau kalau kalo jika untuk akan rencana langsung mereka want would like need can could please help know if "
+    "saya aku kami kita i we you your my me mau ingin pengen pengin pingin mo minta tolong bantu bisa apakah boleh tanya "
+    "info tahu tau kalau kalo jika untuk akan rencana langsung mereka want would like can could will charge please help know if "
     "halo hai hi hello selamat pagi siang sore malam kak min admin pak bapak bu ibu mas mbak dong ya sih nih terima kasih "
     "thanks thank good morning afternoon evening "
     # the kind of company of the row, and the place
-    "pt pma perusahaan company asing foreign foreigner owned modal penanaman baru new "
+    "pt pma perusahaan company asing foreign foreigner foreigners owned baru new "
     "di bali indonesia jakarta lombok denpasar canggu ubud sanur kuta seminyak here".split()
 )  # fmt: skip
-# "buat" is "make" and, when people chat, also "for": "berapa harganya buat perusahaan?" asks the price of something named
-# before. It is "for" after these words, and when the company is already the client's ("buat PT saya").
-_BEFORE_FOR = frozenset("harganya biayanya berapa brp jasa fee info".split())
+# The question asks for a price: "can I open a company in Bali?" and "cara buka PT" do not.
+_PRICE = frozenset(
+    "harga harganya biaya biayanya berapa brp ongkos tarif fee price prices pricing cost costs much".split()
+)
+# "buat" is "make" and, when people chat, also "for": "berapa harganya ya buat perusahaan?" and "kalau buat perusahaan?" ask
+# the price of something named before. It is "make" only right after one of these words, or in "biaya buat PT"; and never
+# when the company is already the client's ("buat PT saya").
+_BEFORE_MAKE = frozenset(
+    "mau ingin pengen pengin pingin mo bantu tolong akan rencana cara proses untuk saya aku kami kita mereka".split()
+)
 _MINE = frozenset("saya aku kami kita".split())
+
+
+def _is_make(phrase: str, before: list[str], after: list[str]) -> bool:
+    last = before[-1] if before else ""
+    sure = last in _BEFORE_MAKE or (last in ("biaya", "ongkos") and phrase == "buat pt")
+    return sure and not (after and after[0] in _MINE)
 
 
 def _opening(question: Sequence[str]) -> dict[str, str]:
     words = list(question)
+    if _PRICE.isdisjoint(words):
+        return {}
     for phrase in _OPEN_A_PT:
         size = len(parts := phrase.split())
         for i in range(len(words) - size + 1):
             if words[i : i + size] != parts:
                 continue
             before, after = words[:i], words[i + size :]
-            for_a_company = parts[0] == "buat" and (
-                (before and before[-1] in _BEFORE_FOR) or (after and after[0] in _MINE)
-            )
-            if not for_a_company and _BESIDE_AN_OPENING.issuperset(before + after):
+            if parts[0] == "buat" and not _is_make(phrase, before, after):
+                continue
+            if _BESIDE_AN_OPENING.issuperset(before + after):
                 return {_NEW_PMA: phrase}
     return {}
 

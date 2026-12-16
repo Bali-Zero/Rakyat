@@ -38,7 +38,11 @@ ASKED = {
     "how much to register a company in Bali": "register a company",
     "Mereka mau buat PT PMA, berapa?": "buat pt",
     "bisa bantu saya buat perusahaan, berapa biayanya?": "buat perusahaan",
-    "Mau langsung buat PT PMA, berapa biayanya?": "buat pt",
+    "Mau buat PT PMA, berapa biayanya?": "buat pt",
+    "berapa harganya ya kalau mau buat perusahaan?": "buat perusahaan",
+    "biaya untuk buat PT di Bali": "buat pt",
+    "how much do you charge to set up a company?": "set up a company",
+    "apakah bisa buka PT di Bali, berapa biayanya?": "buka pt",
     "Halo kak, mau tanya harga buka PT di Canggu": "buka pt",
     "Hi, how much is it to open a company in Bali? Thank you": "open a company",
 }
@@ -62,7 +66,11 @@ ANOTHER_THING = (
     "Biaya mendirikan perusahaan dengan semua pemegang saham WNI berapa?", "harga visa untuk orang yang mendirikan perusahaan",
     "how much is the investor KITAS if I set up a company", "harga buka PT dan KITAS investor",
     "I work for a company formation agency, how much is a visa", "berapa biaya pendirian perusahaan dan pajak tahunan?",
-    "harga konsultasi sebelum buka PT", "how much to set up a company in Singapore", "sewa kantor untuk buka PT berapa",
+    "can I open a company in Bali?", "can foreigner open a company in Bali", "apakah saya bisa mendirikan PT", "bisa buka PT",
+    "cara buka PT", "proses pendirian PT", "how to set up a company in Bali", "what is a company formation", "info buka PT",
+    "how much does it cost to set up a company in the US", "company formation price in the us", "mereka buka PT",
+    "berapa orang untuk buka PT", "Berapa modal pendirian perusahaan asing?", "modal buat perusahaan asing berapa?", "berapa modal untuk bikin PT",
+    "How much do I need to open a company in Bali?", "berapa lama pendirian PT", "harga konsultasi sebelum buka PT", "how much to set up a company in Singapore", "sewa kantor untuk buka PT berapa",
 )  # fmt: skip
 # "buat" here is "for": the question asks for another service, for a company that exists.
 FOR_A_COMPANY = (
@@ -71,7 +79,9 @@ FOR_A_COMPANY = (
     "laporan keuangan buat perusahaan", "payroll buat PT berapa", "sewa mobil buat perusahaan",
     "Jasa pembukuan, berapa harganya buat perusahaan?", "Pembukuan bulanan berapa biayanya buat perusahaan kecil?",
     "KITAS kerja berapa harganya buat perusahaan saya?", "berapa harganya buat perusahaan?", "biayanya buat PT berapa",
-    "berapa buat perusahaan", "jasa buat perusahaan", "harga buat perusahaan saya", "biaya buat PT kami",
+    "Berapa harganya ya buat perusahaan?", "Berapa biayanya sih buat perusahaan?", "kalau buat perusahaan berapa?",
+    "buat perusahaan berapa?", "harga buat perusahaan", "biaya buat perusahaan berapa ya", "harga buat PT berapa",
+    "berapa ya kak buat PT", "mau buat PT saya berapa", "berapa buat perusahaan", "jasa buat perusahaan", "harga buat perusahaan saya", "biaya buat PT kami",
 )  # fmt: skip
 # written here too, so that a phrase or a word that leaves or enters the code is seen
 PHRASES = (
@@ -87,12 +97,12 @@ PHRASES = (
 )  # fmt: skip
 BESIDE = (
     "a admin afternoon akan aku an apakah are as asing bali bantu bapak baru berapa biaya biayanya bisa boleh brp "
-    "bu can canggu cara company cost costs could denpasar di do does dong estimasi evening fee for foreign "
-    "foreigner good hai halo harga harganya hello help here hi how i ibu if in indonesia info ingin is it jakarta "
-    "jasa jika kak kalau kalo kami kasih kisaran kita know kuta langsung like lombok malam mas mau mbak me mereka "
-    "min minta mo modal morning much my need new nih of ongkos owned pagi pak penanaman pengen pengin perusahaan "
-    "pingin please pma price prices pricing proses pt rencana s sanur saya selamat seminyak siang sih sore tahu "
-    "tanya tarif tau terima thank thanks the to tolong total ubud untuk us want we what would ya you your"
+    "bu can canggu cara charge company cost costs could denpasar di do does dong estimasi evening fee for foreign "
+    "foreigner foreigners good hai halo harga harganya hello help here hi how i ibu if in indonesia info ingin is "
+    "it jakarta jasa jika kak kalau kalo kami kasih kisaran kita know kuta langsung like lombok malam mas mau "
+    "mbak me mereka min minta mo morning much my new nih of ongkos owned pagi pak pengen pengin perusahaan pingin "
+    "please pma price prices pricing proses pt rencana s sanur saya selamat seminyak siang sih sore tahu tanya "
+    "tarif tau terima thank thanks the to tolong total ubud untuk want we what will would ya you your"
 ).split()
 # questions with a phrase for the closing: the closing answers, whatever else they ask
 CLOSING_AND_OPENING = (
@@ -105,7 +115,7 @@ OFF = (
     "tutup close pmdn lokal local domestic cv perorangan yayasan koperasi non bukan tanpa tidak not without no bank account "
     "rekening trademark merek website cabang branch office kantor virtual spt pajak tax denda ubah perubahan ganti change "
     "direktur director alamat address izin license alkohol halal pembukuan bookkeeping payroll kitas visa setelah after "
-    "wni negeri lalu dan and or atau kecil xyz"
+    "wni negeri lalu dan and or atau kecil modal capital need butuh lama us orang xyz"
 ).split()
 
 
@@ -207,14 +217,20 @@ def test_a_word_that_is_not_harmless_switches_the_opening_off(word):
 @pytest.mark.parametrize("word", BESIDE)
 def test_a_harmless_word_leaves_the_opening_on(word):
     assert list(asked_for(pricing._words(f"{word} biaya pendirian PT"))) == [NEW_PMA]
-    assert list(asked_for(pricing._words(f"company formation {word}"))) == [NEW_PMA]
+    assert list(asked_for(pricing._words(f"company formation price {word}"))) == [NEW_PMA]
 
 
 @pytest.mark.parametrize("phrase", PHRASES)
 def test_every_phrase_names_a_company_and_finds_the_row(service, phrase):
     assert {"pt", "perusahaan", "company"} & set(phrase.split()) and len(phrase.split()) > 1
-    assert [k for k, e in _rows(service, f"harga {phrase}").items() if "asked_as" in e] == [NEW_PMA]
-    assert asked_for(f"x{phrase}".split()) == asked_for(f"{phrase}x".split()) == {}
+    lead = (
+        "harga mau" if phrase.startswith("buat ") else "harga"
+    )  # "harga buat PT" may be "the price for a PT"
+    assert [k for k, e in _rows(service, f"{lead} {phrase}").items() if "asked_as" in e] == [
+        NEW_PMA
+    ]
+    assert asked_for(f"harga mau x{phrase}".split()) == {}
+    assert asked_for(f"harga mau {phrase}x".split()) == {}
 
 
 @pytest.mark.parametrize("question", ANOTHER_THING)
@@ -227,6 +243,14 @@ def test_a_phrase_beside_another_thing_does_not_ask_for_an_opening(service, ques
 def test_buat_that_means_for_does_not_ask_for_an_opening(service, question):
     assert asked_for(pricing._words(question)) == {}
     assert json.dumps(service.search_service(question)) == _without_opening(service, question)
+
+
+def test_only_a_question_for_a_price_asks_for_an_opening():
+    price = "harga harganya biaya biayanya berapa brp ongkos tarif fee price prices pricing cost costs much".split()
+    assert sorted(search_words._PRICE) == sorted(price) and set(price) <= set(BESIDE)
+    for word in BESIDE:
+        found = asked_for(pricing._words(f"{word} pendirian PT"))
+        assert list(found) == ([NEW_PMA] if word in price else []), word
 
 
 def test_the_code_holds_the_phrases_and_the_words_that_are_tested_here():
