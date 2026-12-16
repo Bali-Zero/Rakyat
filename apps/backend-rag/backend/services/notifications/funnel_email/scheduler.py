@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import os
-import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
@@ -40,12 +39,6 @@ _PUBLIC_HOST = os.getenv("PUBLIC_HOST", "https://balizero.com").rstrip("/")
 # 01:00 UTC = 09:00 WITA of one day, so the window runs from 09:00 WITA to the end
 # of that WITA day (15 hours), after which "expires tomorrow" is no longer right.
 MAX_LATE = timedelta(hours=15)
-
-# The notifications endpoint accepts only a UUID as idempotency key.
-_KEY_NAMESPACE = uuid.UUID("0d4e7a52-8b1c-4f6a-9e3d-5c2a1b7f9e40")
-# Own type, so the copies are exactly those of a keyed mail without a type
-# ("portal_message"): the endpoint's cc rule has no case for either.
-EMAIL_TYPE = "funnel_reminder"
 
 
 # ----------------------------------------------------------------------
@@ -208,13 +201,6 @@ async def subscribe_visa_match_prearrival(
 # ----------------------------------------------------------------------
 
 
-def idempotency_key(sub: EmailSubscription) -> str:
-    """Same row and same time give the same key; another row, trigger or time, another."""
-    assert sub.next_fire_at is not None
-    fire = sub.next_fire_at.astimezone(timezone.utc).isoformat()
-    return str(uuid.uuid5(_KEY_NAMESPACE, f"{sub.id}:{sub.trigger_type}:{fire}"))
-
-
 async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
     """Send the rows that are due and not too late, returning counts.
 
@@ -249,13 +235,13 @@ async def fire_due(*, pool: Any, limit: int = 100) -> dict[str, int]:
         if not await repo.claim_fire(sub.id, expected_next_fire_at=sub.next_fire_at):
             continue  # another run took it, or the owner opted out since the read
 
+        # No idempotency key on purpose: a keyed mail has one provider and no fallback, and
+        # for a visa deadline a second copy does less harm than no mail.
         delivered = await send_internal_email(
             to=sub.email,
             subject=rendered.subject,
             body=rendered.html,
             log_context=f"funnel={sub.app} trigger={sub.trigger_type} sub_id={sub.id}",
-            email_type=EMAIL_TYPE,
-            idempotency_key=idempotency_key(sub),
         )
         if delivered:
             sent += 1

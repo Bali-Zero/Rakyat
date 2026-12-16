@@ -23,13 +23,11 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-from backend.app.modules.notifications.router import _enforce_balizero_cc
 from backend.services.notifications.funnel_email import scheduler
 from backend.services.notifications.funnel_email.confirmation import _address_digest
 from backend.services.notifications.funnel_email.repository import (
     MISSED_KEY,
     PENDING_KEY,
-    EmailSubscription,
     EmailSubscriptionRepository,
 )
 
@@ -402,48 +400,11 @@ async def test_a_sender_that_returns_false_is_failed_not_sent_and_not_retried(
     assert again["due"] == 0 and len(recorded_mail) == 1
 
 
-async def test_the_send_carries_the_key_and_the_type(pool, recorded_mail):
-    row = await _insert_row(pool, due_minutes=1)
+async def test_the_send_keeps_the_fallback_providers(pool, recorded_mail):
+    """A keyed mail goes to one provider only, so a reminder carries no key."""
+    await _insert_row(pool, due_minutes=1)
     await scheduler.fire_due(pool=pool)
-    mail = recorded_mail[0]
-    sub = EmailSubscription(
-        id=row["id"], email=ADDR, app="visa_clock", context_hash="h1",
-        trigger_type="visa_clock_d7", next_fire_at=row["next_fire_at"], fired_count=0,
-        unsubscribed=False, unsubscribe_token="u" * 28, payload=None,
-        created_at=row["next_fire_at"], updated_at=row["next_fire_at"],
-    )  # fmt: skip
-    assert mail["idempotency_key"] == scheduler.idempotency_key(sub)
-    assert mail["email_type"] == scheduler.EMAIL_TYPE
-    assert "pool" not in mail
-
-
-def _sub(sid=7, trigger="visa_clock_d7", fire=datetime(2031, 3, 1, 1, 0, tzinfo=timezone.utc)):
-    return EmailSubscription(
-        id=sid, email=ADDR, app="visa_clock", context_hash="h", trigger_type=trigger,
-        next_fire_at=fire, fired_count=0, unsubscribed=False, unsubscribe_token="u" * 28,
-        payload=None, created_at=fire, updated_at=fire,
-    )  # fmt: skip
-
-
-def test_the_key_is_a_uuid_stable_for_a_row_and_time_and_different_otherwise():
-    key = scheduler.idempotency_key(_sub())
-    assert str(uuid.UUID(key)) == key
-    assert scheduler.idempotency_key(_sub()) == key
-    assert scheduler.idempotency_key(_sub(sid=8)) != key
-    assert scheduler.idempotency_key(_sub(trigger="visa_clock_d1")) != key
-    later = datetime(2031, 3, 2, 1, 0, tzinfo=timezone.utc)
-    assert scheduler.idempotency_key(_sub(fire=later)) != key
-    # the same instant in another zone is the same time
-    wita = datetime(2031, 3, 1, 9, 0, tzinfo=timezone(timedelta(hours=8)))
-    assert scheduler.idempotency_key(_sub(fire=wita)) == key
-
-
-@pytest.mark.parametrize("to", ["client@example.test", "team@balizero.com"])
-def test_the_mail_type_gives_the_same_copies_as_a_keyed_mail_without_one(to):
-    """The endpoint turns a missing type into "portal_message" when a key is present."""
-    mine = _enforce_balizero_cc(to, None, None, scheduler.EMAIL_TYPE, None)
-    assert mine == _enforce_balizero_cc(to, None, None, "portal_message", None)
-    assert mine == _enforce_balizero_cc(to, None, None, None, None)
+    assert not recorded_mail[0].get("idempotency_key")
 
 
 async def test_every_reminder_fires_at_0100_utc_so_the_window_ends_at_midnight_wita(
