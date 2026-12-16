@@ -1,11 +1,10 @@
 """Label reading of visa and stay permit pages. Every value here is synthetic."""
 
-import time
-
 import pytest
 
 from backend.services.passport_scan import doc_fields
 from backend.services.passport_scan.doc_fields import parse_visa
+from backend.tests.cpu_time import least_cpu_seconds
 
 ITAS = """REPUBLIC OF INDONESIA
 DIRECTORATE GENERAL OF IMMIGRATION
@@ -395,11 +394,12 @@ def test_oversized_text_is_refused_and_long_rows_ignored():
     "unit", ["PERMIT NUMBER : A ", "STAY PERMIT EXPIRY : 1 ", "Guarantor : A "]
 )
 def test_parsing_cost_stays_linear(unit):
-    start = time.monotonic()
-    parse_visa(BASE + unit * 4000)
-    parse_visa(BASE + (unit.strip() + "\n") * 4000)
-    parse_visa((BASE + (unit.strip() + "\n") * 900)[:20_000])
-    assert time.monotonic() - start < 0.5
+    def read() -> None:
+        parse_visa(BASE + unit * 4000)
+        parse_visa(BASE + (unit.strip() + "\n") * 4000)
+        parse_visa((BASE + (unit.strip() + "\n") * 900)[:20_000])
+
+    assert least_cpu_seconds(read) < 0.5
 
 
 def test_a_cyrillic_twin_letter_reads_as_latin_and_never_as_a_digit():
