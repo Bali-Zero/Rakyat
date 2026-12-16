@@ -682,7 +682,7 @@ export function ImmigrationTab({
             />
           )}
 
-          <div className="mt-1 flex flex-wrap gap-5 text-[12.5px] text-[var(--tx-secondary)]">
+          <div className="mt-1 flex flex-wrap gap-5 text-[12.5px] text-[var(--tx-secondary)] [overflow-wrap:anywhere]">
             {parseCalendarDate(actualVisa.issue_date) && (
               <span>
                 Issued{" "}
@@ -759,7 +759,7 @@ export function ImmigrationTab({
               {merpDocs.map((doc) => (
                 <span
                   key={doc.id}
-                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--bz-border)] bg-[var(--bz-base)] px-2.5 py-1 text-[12px] text-[var(--tx-secondary)]"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-[6px] border border-[var(--bz-border)] bg-[var(--bz-base)] px-2.5 py-1 text-[12px] text-[var(--tx-secondary)] [overflow-wrap:anywhere]"
                 >
                   <RefreshCw className="w-3 h-3" />
                   {doc.permit_number && <>Re-entry · </>}

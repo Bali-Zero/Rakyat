@@ -68,6 +68,7 @@ function show(doc: ClientDocument, ...other: ClientDocument[]) {
 
 it("shows the same indexed document and holder fields on both surfaces without posting", () => {
   show(permit);
+  expect(screen.getByTestId("visa-card-title")).toHaveTextContent(/^ITK$/);
   for (const text of [
     "D12 · Pre-Investment",
     "TEST00001",
@@ -84,10 +85,14 @@ it("uses a review state instead of a generic document type, including for an alr
     ...permit,
     permit_label: undefined,
     permit_code: undefined,
+    file_id: "synthetic-file-review",
     ocr_status: "review",
   };
   expect(permitLine([doc], day)).toBe("Visa index needs review");
   show(doc);
+  expect(
+    screen.getByRole("button", { name: "Retry reading this document" }),
+  ).toBeEnabled();
   expect(
     screen.getAllByText("Visa index needs review").length,
   ).toBeGreaterThanOrEqual(2);
@@ -104,6 +109,7 @@ it("keeps the grant deadline separate from permission to stay", () => {
     file_id: "synthetic-drive-grant",
   } as ClientDocument;
   show(grant);
+  expect(screen.getByTestId("visa-card-title")).toHaveTextContent(/^e-Visa$/);
   expect(buildLedger([], [grant], Date.parse(day)).rows[0].title).toContain(
     "use for entry before",
   );
@@ -276,6 +282,7 @@ it("keeps the IMK visible on both views without creating a current stay", () => 
     family_member_id: 9,
     permit_number: "FAMILY002",
   });
+  expect(screen.getByTestId("visa-card-title")).toHaveTextContent(/^IMK$/);
   expect(screen.getAllByText(/REENTRY001/).length).toBeGreaterThanOrEqual(2);
   expect(screen.queryByText(/FAMILY002/)).toBeNull();
   expect(

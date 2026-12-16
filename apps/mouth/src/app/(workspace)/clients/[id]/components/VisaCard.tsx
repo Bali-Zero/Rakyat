@@ -41,6 +41,32 @@ import {
   Runway,
 } from "./cardKit";
 
+// The heading shares a narrow column with the illustration. The full
+// product code and catalogue name have their own line beneath it.
+function permitHeading(
+  doc: ClientDocument | undefined,
+  hasReentry: boolean,
+): string {
+  if (!doc) return hasReentry ? "IMK" : "Visa";
+  if (isEntryGrant(doc)) return "e-Visa";
+  switch (
+    doc.permit_kind ??
+    doc.permit_family ??
+    doc.document_type?.toLowerCase()
+  ) {
+    case "itk":
+      return "ITK";
+    case "itas":
+    case "kitas":
+      return "KITAS";
+    case "itap":
+    case "kitap":
+      return "KITAP";
+    default:
+      return "Permit";
+  }
+}
+
 export function VisaCard({
   client,
   documents,
@@ -119,6 +145,8 @@ export function VisaCard({
   const permitName = latestVisa ? permitLine(documents, day) : null;
   const address = latestVisa?.permit_address?.trim() || client.address?.trim();
   const ocrBusy = ocrPolling || isExtracting;
+  const retry = latestVisa?.ocr_status === "review";
+  const heading = permitHeading(latestVisa, reentries.length > 0);
 
   // Same download flow as the passport: through the backend proxy, never
   // rendered on the page.
@@ -275,8 +303,14 @@ export function VisaCard({
   return (
     <CardFrame
       tone="forest"
-      kicker={entry ? "Entry visa" : "Stay permit"}
-      title={latestVisa || reentries.length ? "Immigration" : "Visa"}
+      kicker={
+        heading === "IMK"
+          ? "Re-entry permit"
+          : entry || retry || latestVisa?.permit_reading
+            ? "Immigration"
+            : "Stay permit"
+      }
+      title={heading}
       art="visa"
       testId="visa-card"
       headerExtra={
@@ -338,7 +372,11 @@ export function VisaCard({
                   className="min-h-8 gap-1.5 text-[var(--tx-secondary)]"
                   onClick={() => void handleExtractVisa()}
                   disabled={isExtracting}
-                  aria-label="Extract dates from the visa scan"
+                  aria-label={
+                    retry
+                      ? "Retry reading this document"
+                      : "Extract dates from the visa scan"
+                  }
                   data-testid="visa-extract-dates"
                 >
                   {isExtracting ? (
@@ -349,7 +387,11 @@ export function VisaCard({
                   ) : (
                     <FileText className="h-4 w-4" aria-hidden="true" />
                   )}
-                  {isExtracting ? "Extracting…" : "Extract dates"}
+                  {isExtracting
+                    ? "Reading…"
+                    : retry
+                      ? "Retry reading"
+                      : "Extract dates"}
                 </Button>
               ) : null}
               <Button
