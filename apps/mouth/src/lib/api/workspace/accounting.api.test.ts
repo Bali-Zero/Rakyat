@@ -38,7 +38,95 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe("temporary statement preview outage", () => {
+  const unavailable = {
+    error: "Proxy error",
+    message: "Service temporarily unavailable",
+  };
+  const outage = () => fail(500, "Internal Server Error", unavailable);
+
+  it("retries a read-only preview once after a delay with the same file and credentials", async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(outage())
+      .mockResolvedValueOnce(ok({ rows: 2 }));
+    await Promise.all([
+      expect(accountingApi.previewBankStatement(file)).resolves.toEqual({
+        rows: 2,
+      }),
+      vi.advanceTimersByTimeAsync(749).then(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        return vi.advanceTimersByTimeAsync(1);
+      }),
+    ]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [first, second] = fetchMock.mock.calls;
+    expect(second).toEqual(first);
+    expect(second[1].body.get("file")).toBe(file);
+    expect(second[1].body.has("confirmed_account")).toBe(false);
+  });
+
+  it.each([
+    [outage(), "Internal Server Error"],
+    [
+      fail(422, "Unprocessable Entity", { detail: "file is empty" }),
+      "file is empty",
+    ],
+    [fail(413, "Too Large"), "Too Large"],
+  ] as const)(
+    "stops at the second response and reports %s",
+    async (response, message) => {
+      vi.useFakeTimers();
+      fetchMock.mockResolvedValueOnce(outage()).mockResolvedValue(response);
+      await Promise.all([
+        expect(accountingApi.previewBankStatement(file)).rejects.toThrow(
+          message,
+        ),
+        vi.advanceTimersByTimeAsync(3000),
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    fail(500, "Internal Server Error"),
+    fail(500, "Failed", { ...unavailable, detail: "file is empty" }),
+    fail(500, "Failed", { ...unavailable, error: "Other" }),
+    fail(500, "Failed", { ...unavailable, message: "Other" }),
+    ...[403, 413, 422, 429, 503].map((status) =>
+      fail(status, "Failed", unavailable),
+    ),
+  ])("does not replay other errors ($status)", async (response) => {
+    fetchMock.mockResolvedValue(response);
+    await expect(accountingApi.previewBankStatement(file)).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves transport rejections alone", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    await expect(accountingApi.previewBankStatement(file)).rejects.toThrow(
+      "fetch failed",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["importBankStatement", "importCashout"] as const)(
+    "never resubmits %s",
+    async (method) => {
+      fetchMock.mockResolvedValue(outage());
+      const result =
+        method === "importBankStatement"
+          ? accountingApi.importBankStatement(file, "0000017")
+          : accountingApi.importCashout(file);
+      await expect(result).rejects.toThrow("Internal Server Error");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 it("puts a confirmed account only in the import form alongside the same file", async () => {
