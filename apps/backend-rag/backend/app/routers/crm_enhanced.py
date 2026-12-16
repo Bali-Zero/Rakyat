@@ -29,9 +29,19 @@ from backend.app.utils.crm_utils import (
 from backend.app.utils.json_utils import from_jsonb, to_jsonb
 from backend.core.cache import invalidate_cache
 from backend.services.crm.admin_document_visibility import admin_document_not_team_deleted_clause
-from backend.services.crm.client_attention import build_client_attention, today_wita
+from backend.services.crm.client_attention import (
+    build_client_attention,
+    permit_date_role,
+    today_wita,
+)
 from backend.services.crm.documents import validate_client_document_date
-from backend.services.crm.permit_label import resolve_permit_label
+from backend.services.crm.permit_label import (
+    NEUTRAL_UPLOAD_TYPES,
+    non_permit_attachment,
+    normalize_permit_title,
+    permit_upload_bucket,
+    resolve_permit_label,
+)
 from backend.services.crm.welcome.log_facts import id_fact
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 from backend.services.passport_scan.doc_fields import names_company
@@ -900,7 +910,14 @@ async def get_client_profile(
             SELECT
                 d.id, d.client_id, d.document_type, d.document_category,
                 d.file_name, d.file_id, d.file_url, d.google_drive_file_url,
-                d.status, d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                d.status, d.subfolder, vj.document_id IS NOT NULL AS permit_tracked,
+                CASE WHEN vj.status='review'
+                    AND (d.ocr_status IS DISTINCT FROM 'completed' OR d.intake_proposal_id IS NOT NULL)
+                    THEN 'review' ELSE d.ocr_status END AS ocr_status,
+                d.expiry_date, d.issue_date, d.fiscal_year, d.fiscal_period, d.notes,
+                coalesce(vj.status IN ('pending','leased'), false) AS permit_reading,
+                coalesce(vj.status IN ('pending','leased')
+                    AND vj.available_at <= now() - interval '10 minutes', false) AS permit_delayed,
                 d.family_member_id,
                 d.practice_id, d.created_at, d.updated_at,
                 d.deleted_at, d.uploaded_source, d.ocr_extracted_data, d.client_visible,
@@ -914,6 +931,8 @@ async def get_client_profile(
                 END as alert_color
             FROM documents d
             LEFT JOIN client_family_members fm ON d.family_member_id = fm.id
+            LEFT JOIN crm_visa_ocr_jobs vj ON vj.document_id=d.id
+              AND crm_visa_ocr_candidate(d)
             WHERE d.client_id = $1
               AND (d.is_archived IS NULL OR d.is_archived = false)
               AND {admin_document_not_team_deleted_clause("d")}
@@ -949,8 +968,44 @@ async def get_client_profile(
         for d in documents:
             doc = dict(d)
             ocr_data = from_jsonb(doc.pop("ocr_extracted_data", None))
+            # An intake can have its own completed OCR result before the
+            # permit reader has verified this source. Do not surface those
+            # fields as a stay during reading or review. Keep a previously
+            # settled CRM read on a staff retry and bound recovery evidence.
+            if (
+                (
+                    doc.get("permit_reading")
+                    or (doc.get("permit_tracked") and doc.get("ocr_status") == "review")
+                )
+                and not doc.get("permit_preexisting_expiry")
+                and not (
+                    doc.get("ocr_status") == "completed"
+                    and isinstance(ocr_data, dict)
+                    and isinstance(ocr_data.get("auto_triggered"), bool)
+                )
+            ):
+                ocr_data = None
+            # Some historical application forms used the same bucket as a grant.
+            # Keep these undated attachments in Documents without retyping the file.
+            dtype = doc.get("document_type") or ""
+            if (
+                not ocr_data
+                and not doc.get("expiry_date")
+                and not doc.get("issue_date")
+                and not doc.get("permit_tracked")
+                and non_permit_attachment(doc.get("file_name"))
+                and (
+                    normalize_permit_title(dtype).strip() in NEUTRAL_UPLOAD_TYPES
+                    or permit_upload_bucket(dtype)
+                )
+            ):
+                doc["permit_supporting"] = True
             # Raw OCR stays server-side: only the attention classifier reads it.
-            attention_docs.append({**doc, "ocr_extracted_data": ocr_data})
+            evidence = {**doc, "ocr_extracted_data": ocr_data}
+            attention_docs.append(evidence)
+            role = permit_date_role(evidence, visa_catalogue)
+            if role:
+                doc["permit_date_role"] = role
             permit = resolve_permit_label(
                 doc.get("document_type"), ocr_data, catalogue=visa_catalogue
             )
@@ -964,6 +1019,24 @@ async def get_client_profile(
                     doc["permit_number"] = permit["permit_number"]
                 if permit["permit_sponsor"]:
                     doc["permit_sponsor"] = permit["permit_sponsor"]
+                raw = ocr_data.get("raw_response") if isinstance(ocr_data, dict) else None
+                if isinstance(raw, dict):
+                    kind = str(raw.get("permit_kind") or "").lower()
+                    expected = {
+                        "itk": "itk",
+                        "itas": "kitas",
+                        "itap": "kitap",
+                        "imk": "merp",
+                        "evisa": "evisa",
+                    }
+                    if expected.get(kind) == permit["permit_family"]:
+                        doc["permit_kind"] = kind
+                        if isinstance(raw.get("permit_address"), str):
+                            doc["permit_address"] = raw["permit_address"]
+                        if kind == "evisa" and isinstance(raw.get("entry_deadline"), str):
+                            doc["entry_deadline"] = raw["entry_deadline"]
+                        if kind == "itas" and isinstance(raw.get("reentry_expiry_date"), str):
+                            doc["reentry_expiry_date"] = raw["reentry_expiry_date"]
             documents_out.append(doc)
 
         # Get expiry alerts

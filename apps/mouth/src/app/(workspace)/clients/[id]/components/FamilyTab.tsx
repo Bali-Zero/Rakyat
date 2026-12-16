@@ -40,8 +40,6 @@ import {
   levelPill,
   pickMemberPassport,
 } from "./familyValidity";
-import { documentPermitLabel } from "./permit-label";
-import { pickCurrentPermitFor } from "./pickCurrentVisa";
 import { resolveCardDay } from "./witaClock";
 import { RemovedSignpost } from "./RemovedSignpost";
 
@@ -132,7 +130,7 @@ function FamilyMemberUploadButton({
           mime_type: file.type,
           family_member_id: memberId,
         },
-      )) as { success: boolean; message?: string };
+      )) as { success: boolean; message?: string; document_id?: number };
       if (response.success) {
         if (replace) {
           toast.success(
@@ -148,7 +146,9 @@ function FamilyMemberUploadButton({
             `${label} uploaded for ${memberName} — OCR in corso...`,
           );
         }
-        pollOcrStatus();
+        pollOcrStatus(
+          documentType === "visa" ? response.document_id : undefined,
+        );
       } else {
         toast.error("Upload failed", { description: response.message });
       }
@@ -342,7 +342,7 @@ function MemberActions({
   );
 
   return (
-    <div className="flex min-h-11 items-center justify-end gap-0.5 px-2.5 max-[640px]:justify-start">
+    <div className="flex min-h-11 flex-wrap items-center justify-end gap-0.5 px-2.5 @max-[53rem]/family:justify-start">
       <Button
         type="button"
         variant="ghost"
@@ -441,21 +441,15 @@ export function FamilyTab({
         </span>
       }
       actions={addAction}
+      className="@container/family"
+      wrapActions
     >
       {familyMembers.length === 0 ? (
         <EmptyState>No family members on file.</EmptyState>
       ) : (
-        <HairlineGrid
-          cols="minmax(16rem, 1.8fr) minmax(9rem, 1fr) minmax(10rem, 0.9fr) minmax(18rem, auto)"
-          // `colsCollapsed` + `collapseAt` + `id` is inert on this primitive
-          // (#6520, see ObligationsTable ~471-487): the collapse stylesheet
-          // sets `--cols` under a media query, and an inline style already
-          // sets `--cols` on the same element, so the rule never wins
-          // without `!important`. This overrides the template on the rows
-          // themselves instead, which does win.
-          className="max-[640px]:[&_.grid]:!grid-cols-[minmax(0,1fr)]"
-        >
-          <HairlineHead className="max-[640px]:hidden">
+        // The four columns need 53rem in the panel, excluding the workspace rails.
+        <HairlineGrid cols="minmax(14rem, 1.4fr) minmax(11rem, 1fr) minmax(10rem, 0.9fr) minmax(18rem, auto)">
+          <HairlineHead className="@max-[53rem]/family:hidden">
             <span>Member</span>
             <span>Visa</span>
             <span>Expires</span>
@@ -467,25 +461,10 @@ export function FamilyTab({
               // from, so the type, the date and the file icons describe one
               // permit (the main client's `pickCurrentVisa` rule).
               const passportDocument = pickMemberPassport(documents, member.id);
-              const visaDocument = pickCurrentPermitFor(
-                [...documents],
-                member.id,
-              );
               const permit = familyPermit(member, documents, day);
               const passport = familyPassport(member, documents, day);
-              // The type follows the date's source: the member's typed field
-              // when the date is typed (or there is none), else the permit
-              // the server resolved on the document (as the Immigration
-              // panel shows it). Never the raw `document_type`: a document on
-              // file with nothing extracted yet is not a visa TYPE, it is
-              // OCR pending — see the note rendered below.
-              const documentPermit = visaDocument
-                ? documentPermitLabel(visaDocument)
-                : "";
-              const visaType =
-                (permit.source === "document"
-                  ? documentPermit || member.current_visa_type
-                  : member.current_visa_type || documentPermit) || undefined;
+              const visaDocument = permit.document;
+              const visaType = permit.label;
               const pill = permit.level
                 ? levelPill(permit.level)
                 : undatedVisaPill(Boolean(visaType || visaDocument));
@@ -508,6 +487,7 @@ export function FamilyTab({
               return (
                 <HairlineRow
                   key={member.id}
+                  className="@max-[53rem]/family:grid-cols-[minmax(0,1fr)]"
                   data-testid={`family-member-row-${member.id}`}
                 >
                   <div className="min-w-0 px-2.5 py-3">
@@ -538,6 +518,7 @@ export function FamilyTab({
                   </div>
                   <div className="px-2.5 py-3">
                     <CellStack
+                      className="[overflow-wrap:anywhere] [&>span:first-child]:whitespace-normal"
                       primary={
                         visaType ?? (visaDocument ? "—" : "No visa on file")
                       }
@@ -545,9 +526,14 @@ export function FamilyTab({
                         <StatePill tone={pill.tone} label={pill.label} />
                       }
                     />
+                    {permit.entryDeadline && (
+                      <p className="mt-1 text-xs text-[var(--tx-secondary)]">
+                        Use for entry before {formatDate(permit.entryDeadline)}
+                      </p>
+                    )}
                     {visaDocument && !visaType ? (
                       <p className="mt-1 text-xs text-[var(--tx-secondary)]">
-                        Document on file — upload to extract data via OCR
+                        Document on file — check the visa index
                       </p>
                     ) : null}
                     {hasPermit ? (

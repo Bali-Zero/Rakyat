@@ -4,7 +4,7 @@ import type {
 } from "@/lib/api/crm/crm.types";
 import { humanize } from "./overview-brief";
 import { pickCurrentVisa } from "./pickCurrentVisa";
-import { permitDisplay } from "./permit-label";
+import { documentPermitLabel, unresolvedIndex } from "./permit-label";
 
 /**
  * Pure derivations behind the client header: who the client is in their PT and
@@ -38,12 +38,11 @@ export function permitLine(
   const doc = pickCurrentVisa(documents, day);
   if (!doc) return null;
   return (
-    permitDisplay(
-      doc.permit_code,
-      doc.permit_label ||
-        doc.permit_family_label ||
-        humanize(doc.document_type),
-    ) || null
+    unresolvedIndex(doc) ||
+    documentPermitLabel(doc) ||
+    doc.permit_family_label ||
+    humanize(doc.document_type) ||
+    null
   );
 }
 

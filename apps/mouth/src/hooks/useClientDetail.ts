@@ -77,6 +77,14 @@ export const clientDetailQueryOptions = (clientId: string | number) => ({
 export function useClientDetail(clientId: string | number) {
   return useQuery<ClientProfile>({
     ...clientDetailQueryOptions(clientId),
+    // Keep watching a real backlog at lower frequency. Legacy pending scans have no timer.
+    refetchInterval: (query) => {
+      const active = query.state.data?.documents?.filter(
+        (doc) => doc.permit_reading,
+      );
+      if (!active?.length) return false;
+      return active.every((doc) => doc.permit_delayed) ? 60_000 : 4000;
+    },
     refetchOnWindowFocus: true,
     enabled: !!clientId && Number(clientId) > 0,
   });

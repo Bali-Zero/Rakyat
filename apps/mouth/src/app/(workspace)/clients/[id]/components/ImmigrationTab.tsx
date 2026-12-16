@@ -22,7 +22,11 @@ import {
   isItkDocument,
   isEpoDocument,
 } from "./immigration-doc-type";
-import { documentPermitLabel } from "./permit-label";
+import {
+  confirmedStayIndex,
+  documentPermitLabel,
+  unresolvedIndex,
+} from "./permit-label";
 import { COMPLETED_PILL, CURRENT_PILL } from "./permit-status-pills";
 import { AiRecap } from "./AiRecap";
 import {
@@ -42,6 +46,10 @@ import {
   isReentryDocument as isMerpDocument,
   isStayPermitDocument,
   isElectronicEntryVisa,
+  isEntryGrant,
+  hasEntryDeadlineOnFile,
+  isUnconfirmedUpload,
+  isPreviousVisa,
   pickCurrentVisa,
 } from "./pickCurrentVisa";
 import {
@@ -61,7 +69,14 @@ import { resolveCardDay } from "./witaClock";
  * fewer left (already expired included). A void document is never renewable.
  */
 export function isRenewable(doc: ClientDocument, day: string): boolean {
-  if (!isLive(doc)) return false;
+  if (
+    !isLive(doc) ||
+    isEntryGrant(doc) ||
+    isUnconfirmedUpload(doc) ||
+    isMerpDocument(doc) ||
+    isPreviousVisa(doc)
+  )
+    return false;
   const { daysLeft } = documentValidity(doc, day);
   return (
     daysLeft !== null &&
@@ -106,7 +121,10 @@ function formatDocType(type: string): string {
  * ("KITAS / ITAS — Limited Stay Permit") only repeats the kind, so it is not
  * shown. */
 function permitDisplayLabel(doc: ClientDocument): string {
-  if (!doc.permit_label) {
+  const unresolved = unresolvedIndex(doc);
+  if (unresolved && !isEpoDocument(doc))
+    return isMerpDocument(doc) ? `IMK · ${unresolved}` : unresolved;
+  if (!doc.permit_label && !doc.permit_code) {
     return isEpoDocument(doc)
       ? "EPO · Exit permit"
       : formatDocType(doc.document_type);
@@ -123,7 +141,7 @@ function documentKindLabel(doc: ClientDocument): string {
   if (/kitas|itas/.test(t)) return "KITAS card";
   if (/kitap|itap/.test(t)) return "KITAP card";
   if (/\bitk\b/.test(t)) return "ITK";
-  if (t.includes("visa")) return "Visa";
+  if (t.includes("visa")) return permitDisplayLabel(doc);
   const words = formatDocType(doc.document_type ?? "document").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
@@ -164,10 +182,19 @@ function downloadDocument(doc: ClientDocument) {
 // cannot drift apart again — that drift is exactly what hid an unexpired
 // VOA from "Actual Visa" while still surfacing it once expired.
 export const isVisaFamilyDocument = (
-  d: Pick<ClientDocument, "document_type">,
+  d: Pick<
+    ClientDocument,
+    | "document_type"
+    | "permit_family"
+    | "permit_kind"
+    | "permit_tracked"
+    | "permit_reading"
+  >,
 ) => {
   const t = d.document_type?.toLowerCase() ?? "";
   return (
+    Boolean(d.permit_tracked || d.permit_kind || d.permit_reading) ||
+    (!!d.permit_family && d.permit_family !== "merp") ||
     isStayPermitType(t) ||
     t.includes("kitas") ||
     t.includes("kitap") ||
@@ -265,6 +292,9 @@ export function ImmigrationTab({
         (d) =>
           (isVisaFamilyDocument(d) || isItkDocument(d)) &&
           !isMerpDocument(d) &&
+          !isPreviousVisa(d) &&
+          !isEntryGrant(d) &&
+          !isUnconfirmedUpload(d) &&
           !(
             (isItkDocument(actualVisa) || actualVisa.multiple_reentry_expiry) &&
             isElectronicEntryVisa(d)
@@ -290,6 +320,10 @@ export function ImmigrationTab({
   // Working permits
   const workingPermits = sortedDocs.filter(
     (d) =>
+      d !== actualVisa &&
+      !previousVisas.includes(d) &&
+      !sameFiles.includes(d) &&
+      !isMerpDocument(d) &&
       !isEpoDocument(d) &&
       !isItkDocument(d) &&
       (d.document_type?.toLowerCase().includes("permit") ||
@@ -319,6 +353,16 @@ export function ImmigrationTab({
   // alone, "Issued" for an issue date or (last resort) the upload date, so a
   // row never reads as two dashes while the record carries any date.
   const historyDateText = (doc: ClientDocument): string => {
+    if (isUnconfirmedUpload(doc))
+      return doc.expiry_date
+        ? `Date on file ${formatDate(doc.expiry_date)}`
+        : "—";
+    if (doc.entry_deadline)
+      return `Use for entry before ${formatDate(doc.entry_deadline)}`;
+    if (isEntryGrant(doc))
+      return doc.issue_date
+        ? "Issued " + formatDate(doc.issue_date)
+        : "Entry deadline not recorded";
     const { expiry, state } = documentValidity(doc, day);
     const issue = parseCalendarDate(doc.issue_date);
     if (issue && expiry) return `${formatDate(issue)} → ${formatDate(expiry)}`;
@@ -410,7 +454,7 @@ export function ImmigrationTab({
                   {validity}
                 </span>
               </div>
-              <span className="max-sm:hidden whitespace-nowrap">
+              <span className="min-w-0 py-1 pr-1 leading-snug text-balance whitespace-normal max-sm:hidden">
                 {validity}
               </span>
               {rowActions(doc, false)}
@@ -435,6 +479,11 @@ export function ImmigrationTab({
         <p className="mt-1 text-[12.5px] text-[var(--tx-secondary)]">
           {historyDateText(doc)}
         </p>
+        {isMerpDocument(doc) && doc.permit_number && (
+          <p className="mt-1 break-words text-[13px]">
+            Re-entry · {doc.permit_number}
+          </p>
+        )}
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-2">
         {hasFile(doc) && (
@@ -507,7 +556,15 @@ export function ImmigrationTab({
   // The history shows the current permit first, marked and larger.
   const historyRows = [...(actualVisa ? [actualVisa] : []), ...previousVisas];
 
-  const currentValidity = actualVisa ? documentValidity(actualVisa, day) : null;
+  const stayIndex = confirmedStayIndex(actualVisa);
+  const entry = actualVisa && isEntryGrant(actualVisa);
+  const unconfirmed = actualVisa && isUnconfirmedUpload(actualVisa);
+  const embeddedReentry =
+    actualVisa?.multiple_reentry_expiry || actualVisa?.reentry_expiry_date;
+  const currentValidity =
+    actualVisa && !entry && !unconfirmed
+      ? documentValidity(actualVisa, day)
+      : null;
   const expiryTone = actualVisa
     ? isUrgent(actualVisa, day)
       ? "text-[var(--state-warning)]"
@@ -536,14 +593,20 @@ export function ImmigrationTab({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="mb-2 text-[10px] font-[650] uppercase tracking-[0.14em] text-[var(--tx-secondary)]">
-                Current permit
+                {entry
+                  ? "Entry visa"
+                  : unconfirmed
+                    ? "Immigration document"
+                    : "Current permit"}
               </p>
               <span
                 className={cn(
                   "inline-flex items-center rounded-[6px] bg-[var(--bz-kita-ink-fill)] px-3 py-1.5 text-[19px] font-medium text-[var(--bz-base)]",
                   // Capitalize only the raw
                   // document_type fallback, never an official catalogue name.
-                  !actualVisa.permit_label && "capitalize",
+                  !actualVisa.permit_label &&
+                    !unresolvedIndex(actualVisa) &&
+                    "capitalize",
                 )}
                 style={{ fontFamily: "var(--font-serif)" }}
               >
@@ -596,23 +659,25 @@ export function ImmigrationTab({
           </div>
 
           <div className="mt-4 flex flex-wrap items-end gap-7">
-            {parseCalendarDate(actualVisa.issue_date) && (
-              <div>
-                <Numeral
-                  n={Math.max(
-                    0,
-                    dayNumber(day) -
-                      dayNumber(parseCalendarDate(actualVisa.issue_date)!),
-                  )}
-                  size="kpi"
-                  tone="wait"
-                  className="text-[var(--tx-pure)]"
-                />
-                <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
-                  Days on this permit
-                </p>
-              </div>
-            )}
+            {!entry &&
+              !unconfirmed &&
+              parseCalendarDate(actualVisa.issue_date) && (
+                <div>
+                  <Numeral
+                    n={Math.max(
+                      0,
+                      dayNumber(day) -
+                        dayNumber(parseCalendarDate(actualVisa.issue_date)!),
+                    )}
+                    size="kpi"
+                    tone="wait"
+                    className="text-[var(--tx-pure)]"
+                  />
+                  <p className="mt-1.5 text-[11px] font-[650] uppercase tracking-[0.06em] text-[var(--tx-secondary)]">
+                    Days on this permit
+                  </p>
+                </div>
+              )}
             {currentValidity && currentValidity.daysLeft !== null && (
               <div>
                 <Numeral
@@ -634,13 +699,15 @@ export function ImmigrationTab({
             )}
           </div>
 
-          <ValidityTrack
-            issueDate={actualVisa.issue_date}
-            expiryDate={actualVisa.expiry_date}
-            day={day}
-          />
+          {!entry && !unconfirmed && (
+            <ValidityTrack
+              issueDate={actualVisa.issue_date}
+              expiryDate={actualVisa.expiry_date}
+              day={day}
+            />
+          )}
 
-          <div className="mt-1 flex flex-wrap gap-5 text-[12.5px] text-[var(--tx-secondary)]">
+          <div className="mt-1 flex flex-wrap gap-5 text-[12.5px] text-[var(--tx-secondary)] [overflow-wrap:anywhere]">
             {parseCalendarDate(actualVisa.issue_date) && (
               <span>
                 Issued{" "}
@@ -658,15 +725,36 @@ export function ImmigrationTab({
                 </b>
               </span>
             )}
-            {actualVisa.multiple_reentry_expiry && (
+            {unconfirmed && actualVisa.expiry_date && (
+              <span>
+                Date on file <b>{formatDate(actualVisa.expiry_date)}</b>
+              </span>
+            )}
+            {actualVisa.entry_deadline && (
+              <span>
+                Use for entry before{" "}
+                <b>{formatDate(actualVisa.entry_deadline)}</b>
+              </span>
+            )}
+            {embeddedReentry && (
               <span>
                 Multiple re-entry valid until{" "}
-                <b>{formatDate(actualVisa.multiple_reentry_expiry)}</b>
+                <b>{formatDate(embeddedReentry)}</b>
+              </span>
+            )}
+            {stayIndex && (
+              <span>
+                Stay index{" "}
+                <b className="font-semibold text-[var(--tx-pure)]">
+                  {stayIndex}
+                </b>
               </span>
             )}
             {actualVisa.permit_number && (
               <span>
-                Permit no.{" "}
+                {entry || actualVisa.permit_family === "evisa"
+                  ? "Visa no."
+                  : "Permit no."}{" "}
                 <b className="font-semibold text-[var(--tx-pure)]">
                   {actualVisa.permit_number}
                 </b>
@@ -678,6 +766,11 @@ export function ImmigrationTab({
                 <b className="font-semibold text-[var(--tx-pure)]">
                   {actualVisa.permit_sponsor}
                 </b>
+              </span>
+            )}
+            {actualVisa.permit_address && (
+              <span>
+                Address on permit <b>{actualVisa.permit_address}</b>
               </span>
             )}
             {actualVisa.family_member_name && (
@@ -704,12 +797,16 @@ export function ImmigrationTab({
               {merpDocs.map((doc) => (
                 <span
                   key={doc.id}
-                  className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--bz-border)] bg-[var(--bz-base)] px-2.5 py-1 text-[12px] text-[var(--tx-secondary)]"
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-[6px] border border-[var(--bz-border)] bg-[var(--bz-base)] px-2.5 py-1 text-[12px] text-[var(--tx-secondary)] [overflow-wrap:anywhere]"
                 >
                   <RefreshCw className="w-3 h-3" />
+                  {doc.permit_number && <>Re-entry · </>}
                   {permitDisplayLabel(doc)}
-                  {documentValidity(doc, day).expiry &&
-                    ` · Exp ${formatDate(documentValidity(doc, day).expiry!)}`}
+                  {doc.permit_number && ` · ${doc.permit_number}`}
+                  {isUnconfirmedUpload(doc)
+                    ? doc.expiry_date && ` · ${historyDateText(doc)}`
+                    : documentValidity(doc, day).expiry &&
+                      ` · Exp ${formatDate(documentValidity(doc, day).expiry!)}`}
                 </span>
               ))}
             </div>
@@ -747,11 +844,13 @@ export function ImmigrationTab({
           <HairlineGrid
             cols={
               showIssued
-                ? "1.5fr 0.7fr 0.9fr 1.5fr 140px"
-                : "1.6fr 0.8fr 1.5fr 140px"
+                ? "minmax(0,1.5fr) minmax(96px,0.7fr) minmax(106px,0.9fr) minmax(230px,1.5fr) 140px"
+                : "minmax(0,1.6fr) minmax(96px,0.8fr) minmax(230px,1.5fr) 140px"
             }
-            colsCollapsed="1.6fr 1fr 1fr 140px"
+            colsCollapsed="minmax(0,1.6fr) 96px minmax(230px,1fr) 140px"
             id="immigration-visa-history"
+            // HairlineGrid emits an inclusive max-width. Match Tailwind's width < 1360px.
+            collapseAt={1359.98}
             // `colsCollapsed`'s own scoped style sets `--cols` under a media
             // query, but an inline `--cols` on the very same element already
             // wins over it (PR 6520, not this window's to fix — see
@@ -764,18 +863,22 @@ export function ImmigrationTab({
             // the `.grid` descendant, scoped and `!important`, at the same
             // 1360px breakpoint `colsCollapsed` was already targeting.
             //
-            // Below 640px (`max-sm`) Status and Expires leave the grid the
+            // On phones and narrow panels the validity and status cells leave the grid the
             // same way, on top of the 1360px step above — their content
             // relocates onto the first cell's own secondary block instead,
             // the same technique DocumentsTab.tsx uses (PR 6889), narrowing
             // the row to Visa type + Actions on a phone width.
-            className="max-[1360px]:[&_.grid]:!grid-cols-[1.6fr_1fr_1fr_140px] max-sm:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto]"
+            className="@container/history max-[1360px]:[&_.grid]:!grid-cols-[minmax(0,1.6fr)_96px_minmax(230px,1fr)_140px] max-sm:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto] @max-[650px]/history:[&_.grid]:!grid-cols-[minmax(0,1fr)_auto] @max-[650px]/history:[&_[data-collapse]]:!hidden @max-[650px]/history:[&_[data-collapsed-meta]]:!inline"
           >
             <HairlineHead>
               <span>Visa type</span>
-              <span className="max-sm:hidden">Status</span>
+              <span className="max-sm:hidden @max-[650px]/history:hidden">
+                Status
+              </span>
               {showIssued && <span data-collapse>Issued</span>}
-              <span className="max-sm:hidden">Validity</span>
+              <span className="max-sm:hidden @max-[650px]/history:hidden">
+                Validity
+              </span>
               <span className="sr-only">Actions</span>
             </HairlineHead>
             <HairlineBody>
@@ -783,18 +886,30 @@ export function ImmigrationTab({
                 // Every history row is neutral: no countdown, no warning tone.
                 // The current permit is marked and larger; the rest are smaller.
                 const current = doc === actualVisa;
+                const linkedGrant =
+                  !current && hasEntryDeadlineOnFile(doc, day);
                 const statusNode = (
                   <span
                     className={cn(
                       "inline-flex items-center rounded-[2px] px-2 py-0.5 text-[11px] font-medium",
-                      current ? CURRENT_PILL : COMPLETED_PILL,
+                      current
+                        ? CURRENT_PILL
+                        : linkedGrant
+                          ? "bg-[var(--bz-card)] text-[var(--tx-secondary)]"
+                          : COMPLETED_PILL,
                     )}
                   >
-                    {current
-                      ? doc.status === "verified"
-                        ? "Verified"
-                        : "Current"
-                      : "Completed"}
+                    {doc.permit_reading
+                      ? "Reading"
+                      : doc.ocr_status === "review"
+                        ? "Review"
+                        : current
+                          ? doc.status === "verified"
+                            ? "Verified"
+                            : "Current"
+                          : linkedGrant
+                            ? "e-Visa"
+                            : "Completed"}
                   </span>
                 );
                 const expiresText = historyDateText(doc);
@@ -806,6 +921,12 @@ export function ImmigrationTab({
                   >
                     <div className="min-w-0 px-2.5">
                       <CellStack
+                        className="[&>span]:!whitespace-normal [overflow-wrap:anywhere]"
+                        secondary={
+                          linkedGrant && doc.permit_number ? (
+                            <span className="block">{doc.permit_number}</span>
+                          ) : undefined
+                        }
                         primary={
                           <span
                             className={cn(
@@ -821,12 +942,14 @@ export function ImmigrationTab({
                           issued ? `Issued ${formatDate(issued)}` : undefined
                         }
                       />
-                      <span className="mt-1 flex flex-col gap-0.5 text-[11px] text-[var(--tx-secondary)] sm:hidden">
+                      <span className="mt-1 flex flex-col items-start gap-0.5 text-[11px] text-[var(--tx-secondary)] sm:hidden @max-[650px]/history:!flex">
                         {statusNode}
                         <span>{expiresText}</span>
                       </span>
                     </div>
-                    <span className="max-sm:hidden">{statusNode}</span>
+                    <span className="max-sm:hidden @max-[650px]/history:hidden">
+                      {statusNode}
+                    </span>
                     {showIssued && (
                       <span
                         data-collapse
@@ -837,7 +960,7 @@ export function ImmigrationTab({
                     )}
                     <span
                       className={cn(
-                        "max-sm:hidden whitespace-nowrap",
+                        "max-sm:hidden @max-[650px]/history:hidden whitespace-nowrap",
                         !current && "text-[12.5px] text-[var(--tx-secondary)]",
                       )}
                     >

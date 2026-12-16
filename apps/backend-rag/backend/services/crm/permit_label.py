@@ -47,8 +47,10 @@ FAMILY_KITAS = "kitas"
 FAMILY_ITK = "itk"
 FAMILY_MERP = "merp"
 FAMILY_EVISA = "evisa"
+FAMILY_BRIDGING = "bridging"
 
 _FAMILY_LABEL: dict[str, str] = {
+    FAMILY_BRIDGING: "BRIDGING",
     FAMILY_KITAP: "Permanent Stay Permit",
     FAMILY_KITAS: "Limited Stay Permit",
     FAMILY_ITK: "Visit Stay Permit",
@@ -57,6 +59,7 @@ _FAMILY_LABEL: dict[str, str] = {
 }
 
 _FAMILY_CODE: dict[str, str] = {
+    FAMILY_BRIDGING: "BRIDGING",
     FAMILY_KITAP: "KITAP / ITAP",
     FAMILY_KITAS: "KITAS / ITAS",
     FAMILY_ITK: "ITK",
@@ -122,6 +125,105 @@ def normalize_permit_title(text: str) -> str:
     """Normalize separators in family names only. Keep the original index tokens intact."""
     plain = re.sub(r"[\s_‐‑‒–—−-]+", " ", unicodedata.normalize("NFKC", text).casefold())
     return re.sub(r"\bijin\b", "izin", plain)
+
+
+_UPLOAD_INDEX = r"(?:(?:[a-e][0-9]{1,2}[a-z]?|f[14])(?:2[a-z][0-9]{0,2})?|b211[a-z]?)"
+_CARD_PREFIX = r"(?:(?:working|investor) ?)?(?:e ?)?"
+_STAY_UPLOAD = r"(?:electronic ?)?stay ?permit"
+_UPLOAD_MARKERS = (
+    (
+        "kitap",
+        _CARD_PREFIX
+        + r"k?itap|(?:electronic ?)?permanent ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?tetap",
+    ),
+    (
+        "kitas",
+        _CARD_PREFIX
+        + r"k?itas|(?:electronic ?)?limited ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?terbatas|residence ?permit",
+    ),
+    ("itk", _CARD_PREFIX + r"itk|(?:electronic ?)?visit ?stay ?permit|i[zj]in ?tinggal ?kunjungan"),
+    (
+        "imk",
+        _CARD_PREFIX
+        + r"(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|i[zj]in ?masuk ?kembali",
+    ),
+    (
+        "visa",
+        r"(?:(?:e|electronic|tourist|telex|family|investor|working|repatriation|visit) ?)?visa|visa ?(?:kunjungan|on ?arrival)|(?:e ?)?voa|telex",
+    ),
+)
+# Use the same phrases on either side of an index, including joined titles.
+_UPLOAD_FAMILY = "|".join(pattern for _, pattern in _UPLOAD_MARKERS) + "|" + _STAY_UPLOAD
+NEUTRAL_UPLOAD_TYPES = {
+    "",
+    "other",
+    "misc document",
+    "document",
+    "unknown",
+    "misc",
+    "uncategorized",
+    "profile document",
+    "family document",
+}
+
+
+# Filenames can mention an index as a paper size, attachment or invoice line.
+# Keep this veto aligned with crm_visa_ocr_other_file in migration 498.
+_OTHER_FILE = re.compile(
+    r"receipt|invoice|payment|application|request|sponsor|letter|pembayaran|tagihan|"
+    r"kuitansi|kwitansi|permohonan|(^|[^a-z])(npwp|nib|akta|oss|berusaha|spt|lkpm|pph|"
+    r"ppn|pajak|bpjs|ktp|id card|imta|rptka|sktt|tax id|bukti (potong|bayar)|"
+    r"company profile|profil(e)? (pt|perseroan|perusahaan)|kemenkumham|menkumham|"
+    r"deed|surat|billing)([^a-z]|$)"
+)
+
+
+def non_permit_attachment(value: str | None) -> bool:
+    """A document-specific tax, company, receipt or letter marker outweighs a bare code."""
+    text = normalize_permit_title(value or "")
+    # Some catalogue Investor Visa titles describe company establishment.
+    if re.search(r"(^|[^a-z])(pendirian|perubahan)([^a-z]|$)", text) and not re.search(
+        r"(^|[^a-z])investor ?visa([^a-z]|$)", text
+    ):
+        return True
+    # Retain the legacy explicitly labelled ITK_work_permit card.
+    return bool(_OTHER_FILE.search(text)) or (
+        "work permit" in text
+        and not re.search(r"(^|[^a-z])(e ?)?(itk|k?itas|k?itap)([^a-z]|$)", text)
+    )
+
+
+def is_passport_filename(value: str | None) -> bool:
+    """Include the existing PPORT marker, without matching words such as support."""
+    return bool(
+        re.search(
+            r"passport|paspor|(?<![a-z])pport(?=[^a-z]|$|[a-f][0-9])",
+            normalize_permit_title(value or ""),
+        )
+    )
+
+
+def permit_upload_bucket(value: str | None, *, filename: bool = False) -> str | None:
+    """Route known uploads only. Neither a path nor its guessed bucket can supply an index."""
+    text = normalize_permit_title(value or "").strip()
+    if non_permit_attachment(text) or (filename and is_passport_filename(text)):
+        return None
+    if text == "immigration document" and not filename:
+        return "visa"
+    start = r"(?<![a-z])" if filename else "^"
+    signals = {
+        bucket
+        for bucket, pattern in _UPLOAD_MARKERS
+        if re.search(rf"{start}(?:{pattern})(?=[^a-z]|$|{_UPLOAD_INDEX})", text)
+    }
+    if signals:
+        return next(iter(signals)) if len(signals) == 1 else "visa"
+    if re.search(rf"{start}{_STAY_UPLOAD}(?=[^a-z]|$|{_UPLOAD_INDEX})", text):
+        return "visa"
+    left = r"(?<![a-z0-9])" if filename else "^"
+    if re.search(rf"{left}{_UPLOAD_INDEX}(?=[^a-z0-9]|$|{_UPLOAD_FAMILY})", text):
+        return "visa"
+    return None
 
 
 def _is_kitap(t: str) -> bool:
@@ -366,10 +468,8 @@ def resolve_permit_label(
     typed_upload = bool(
         kind
         and (
-            not dt_norm
-            or declared_permit_kind(dt_norm) is not None
-            or dt_norm in {"voa", "evoa", "e-voa"}
-            or re.match(r"^(?:stay[ _-]permit|[a-e][0-9]{1,2}[a-z]?|f[14])(?:$|[ _-])", dt_norm)
+            normalize_permit_title(dt_norm).strip() in NEUTRAL_UPLOAD_TYPES
+            or permit_upload_bucket(dt_norm)
         )
     )
     is_generic = dt_norm in _GENERIC_DOCUMENT_TYPES or typed_upload
@@ -400,6 +500,20 @@ def resolve_permit_label(
                 else _best_candidate(_parse_index_token(_join_index(printed)), cat)
             )
 
+    # Four catalogue entries have service names rather than a printed
+    # immigration index. Preserve an explicit selection for display only.
+    # Keep them outside catalogue_index and the worker's proof grammar.
+    named = (ocr_visa_type if is_generic and ocr_visa_type else dt).upper()
+    if (
+        not kind
+        and not raw_response.get("visa_index")
+        and index is None
+        and named in {"KITAP-INV", "KITAP-DEP", "KITAP-RET", "BRIDGING"}
+        and cat.get(named)
+    ):
+        index = (named, None)
+        if named == "BRIDGING":
+            family = FAMILY_BRIDGING
     if family is None and index is None:
         return None
 

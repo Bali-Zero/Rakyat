@@ -13,10 +13,27 @@ import {
 } from "@/lib/upload/base64UploadLimit";
 import { useOcrPolling } from "@/hooks/useOcrPolling";
 import type { ClientProfile, ClientDocument } from "@/lib/api/crm/crm.types";
-import { downloadHrefFor, extractDriveFileId } from "./utils";
-import { countVoidPermitsFor, pickCurrentVisa } from "./pickCurrentVisa";
+import {
+  downloadHrefFor,
+  extractDriveFileId,
+  getDocumentOpenUrl,
+} from "./utils";
+import {
+  confirmedStayIndex,
+  documentPermitLabel,
+  unresolvedIndex,
+} from "./permit-label";
+import {
+  countVoidPermitsFor,
+  isReentryDocument,
+  isPreviousVisa,
+  isEntryGrant,
+  hasEntryDeadlineOnFile,
+  isUnconfirmedUpload,
+  pickCurrentVisa,
+} from "./pickCurrentVisa";
 import { elapsedShare, humanize } from "./overview-brief";
-import { documentValidity } from "./documentValidity";
+import { documentValidity, isLive } from "./documentValidity";
 import { resolveCardDay } from "./witaClock";
 import { RemovedSignpost } from "./RemovedSignpost";
 import { permitLine } from "./header-facts";
@@ -29,6 +46,32 @@ import {
   NOT_RECORDED,
   Runway,
 } from "./cardKit";
+
+// The heading shares a narrow column with the illustration. The full
+// product code and catalogue name have their own line beneath it.
+function permitHeading(
+  doc: ClientDocument | undefined,
+  hasReentry: boolean,
+): string {
+  if (!doc) return hasReentry ? "IMK" : "Visa";
+  if (isEntryGrant(doc)) return "e-Visa";
+  switch (
+    doc.permit_kind ??
+    doc.permit_family ??
+    doc.document_type?.toLowerCase()
+  ) {
+    case "itk":
+      return "ITK";
+    case "itas":
+    case "kitas":
+      return "KITAS";
+    case "itap":
+    case "kitap":
+      return "KITAP";
+    default:
+      return "Permit";
+  }
+}
 
 export function VisaCard({
   client,
@@ -59,19 +102,43 @@ export function VisaCard({
   const [isExtracting, setIsExtracting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Poll OCR status after upload
-  // NOTE: cleanupOnUnmount=false reproduces this copy's original gap — it
-  // never guarded against firing setState after unmount. Not fixed here
-  // per the "no behaviour change" mandate; see PR body.
+  // Follow this upload only. Older pending files must not delay the refreshed card.
   const { ocrPolling, pollOcrStatus } = useOcrPolling({
     clientId,
     onDone: onRefresh,
-    cleanupOnUnmount: false,
+    maxAttempts: 30,
   });
 
   // The current visa/KITAS — see pickCurrentVisa.
   const latestVisa = pickCurrentVisa(documents, day);
-  const latestVisaFileUrl = latestVisa?.google_drive_file_url;
+  const unconfirmed = latestVisa && isUnconfirmedUpload(latestVisa);
+  const additional = documents.filter(
+    (doc) =>
+      doc !== latestVisa &&
+      !doc.permit_supporting &&
+      doc.client_id === clientId &&
+      !doc.family_member_id &&
+      !doc.family_member_name &&
+      isLive(doc) &&
+      !isPreviousVisa(doc) &&
+      !/passport|paspor/i.test(doc.document_type ?? ""),
+  );
+  const otherReadings = additional.filter(
+    (doc) => !isReentryDocument(doc) && isUnconfirmedUpload(doc),
+  );
+  const stayIndex = confirmedStayIndex(latestVisa);
+  const entry = latestVisa && isEntryGrant(latestVisa);
+  const embeddedReentry =
+    latestVisa?.multiple_reentry_expiry || latestVisa?.reentry_expiry_date;
+  const travelDocuments = additional.filter(
+    (doc) => isReentryDocument(doc) || hasEntryDeadlineOnFile(doc, day),
+  );
+  const latestVisaFileUrl =
+    latestVisa?.google_drive_file_url ||
+    latestVisa?.file_url ||
+    (latestVisa?.file_id && /^[\w-]+$/.test(latestVisa.file_id)
+      ? `https://drive.google.com/file/d/${latestVisa.file_id}/view`
+      : undefined);
 
   // Find active visa process
   const visaProcess = activePractices.find(
@@ -83,16 +150,24 @@ export function VisaCard({
       p.practice_type_name?.toLowerCase().includes("kitas"),
   );
 
-  // Get visa dates from document metadata or practice
-  const visaStartDate = latestVisa?.issue_date || visaProcess?.start_date;
-  const validity = latestVisa ? documentValidity(latestVisa, day) : null;
+  // A practice can start before the document is issued.
+  const visaStartDate = latestVisa?.issue_date;
+  const validity =
+    latestVisa && !entry && !unconfirmed
+      ? documentValidity(latestVisa, day)
+      : null;
   const visaExpiryDate = validity?.expiry ?? null;
   const expiryDays = validity?.daysLeft ?? null;
   const share = elapsedShare(latestVisa?.issue_date, visaExpiryDate, day);
   const voidPermits = countVoidPermitsFor(documents, null);
   const permitName = latestVisa ? permitLine(documents, day) : null;
-  const address = client.address?.trim();
+  const address = latestVisa?.permit_address?.trim() || client.address?.trim();
   const ocrBusy = ocrPolling || isExtracting;
+  const retry = latestVisa?.ocr_status === "review";
+  const heading = permitHeading(
+    latestVisa,
+    travelDocuments.some(isReentryDocument),
+  );
 
   // Same download flow as the passport: through the backend proxy, never
   // rendered on the page.
@@ -109,12 +184,10 @@ export function VisaCard({
     document.body.removeChild(link);
   };
 
-  // OCR is only ever started by the explicit "Extract dates" action: opening a
-  // client must never send a document to OCR (the backend overwrites the
-  // client's visa fields with whatever it reads).
+  // Ingestion queues OCR. This control only retries a missing or inconclusive read.
   const handleExtractVisa = async () => {
-    if (!latestVisa?.google_drive_file_url || isExtracting) return;
-    const fileId = extractDriveFileId(latestVisa.google_drive_file_url);
+    if (!latestVisa || !latestVisaFileUrl || isExtracting) return;
+    const fileId = latestVisa.file_id || extractDriveFileId(latestVisaFileUrl);
     if (!fileId) return;
     setIsExtracting(true);
     try {
@@ -205,11 +278,12 @@ export function VisaCard({
       )) as {
         success: boolean;
         message?: string;
+        document_id?: number;
       };
 
       if (response.success) {
-        toast.success("Visa uploaded — OCR in corso...");
-        pollOcrStatus();
+        toast.success("Visa uploaded. Reading the document…");
+        pollOcrStatus(response.document_id);
       } else {
         toast.error("Upload failed", { description: response.message });
       }
@@ -250,8 +324,14 @@ export function VisaCard({
   return (
     <CardFrame
       tone="forest"
-      kicker="Stay permit"
-      title="Visa"
+      kicker={
+        heading === "IMK"
+          ? "Re-entry permit"
+          : entry || retry || latestVisa?.permit_reading
+            ? "Immigration"
+            : "Stay permit"
+      }
+      title={heading}
       art="visa"
       testId="visa-card"
       headerExtra={
@@ -302,14 +382,22 @@ export function VisaCard({
           </Button>
           {latestVisa && latestVisaFileUrl ? (
             <span className="ml-auto flex items-center gap-1">
-              {!visaExpiryDate ? (
+              {((!visaExpiryDate && !latestVisa.entry_deadline) ||
+                latestVisa.ocr_status === "review" ||
+                latestVisa.ocr_status === "pending") &&
+              !latestVisa.permit_reading &&
+              latestVisa.ocr_status !== "processing" ? (
                 <Button
                   variant="ghost"
                   size="sm"
                   className="min-h-8 gap-1.5 text-[var(--tx-secondary)]"
                   onClick={() => void handleExtractVisa()}
                   disabled={isExtracting}
-                  aria-label="Extract dates from the visa scan"
+                  aria-label={
+                    retry
+                      ? "Retry reading this document"
+                      : "Extract dates from the visa scan"
+                  }
                   data-testid="visa-extract-dates"
                 >
                   {isExtracting ? (
@@ -320,7 +408,11 @@ export function VisaCard({
                   ) : (
                     <FileText className="h-4 w-4" aria-hidden="true" />
                   )}
-                  {isExtracting ? "Extracting…" : "Extract dates"}
+                  {isExtracting
+                    ? "Reading…"
+                    : retry
+                      ? "Retry reading"
+                      : "Extract dates"}
                 </Button>
               ) : null}
               <Button
@@ -360,19 +452,50 @@ export function VisaCard({
             <Fact label="Issued">
               {visaStartDate ? formatDate(visaStartDate) : NOT_RECORDED}
             </Fact>
-            <Fact label="Expires">
-              {visaExpiryDate ? (
-                <span className="flex flex-wrap items-baseline gap-x-2">
-                  <span>{formatDate(visaExpiryDate)}</span>
-                  <ExpiryText days={expiryDays} />
-                </span>
-              ) : (
-                NOT_RECORDED
-              )}
-            </Fact>
-            {latestVisa.multiple_reentry_expiry && (
+            {unconfirmed ? (
+              <Fact label="Date on file">
+                {latestVisa.expiry_date
+                  ? formatDate(latestVisa.expiry_date)
+                  : NOT_RECORDED}
+              </Fact>
+            ) : entry ? (
+              <Fact label="Use for entry before">
+                {latestVisa.entry_deadline
+                  ? formatDate(latestVisa.entry_deadline)
+                  : NOT_RECORDED}
+              </Fact>
+            ) : (
+              <Fact label="Expires">
+                {visaExpiryDate ? (
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span>{formatDate(visaExpiryDate)}</span>
+                    <ExpiryText days={expiryDays} />
+                  </span>
+                ) : (
+                  NOT_RECORDED
+                )}
+              </Fact>
+            )}
+            {stayIndex && (
+              <Fact label="Stay index" wide>
+                {stayIndex}
+              </Fact>
+            )}
+            {latestVisa.permit_number && (
+              <Fact
+                label={
+                  entry || latestVisa.permit_family === "evisa"
+                    ? "Visa no."
+                    : "Permit no."
+                }
+                wide
+              >
+                {latestVisa.permit_number}
+              </Fact>
+            )}
+            {embeddedReentry && (
               <Fact label="Multiple re-entry valid until" wide>
-                {formatDate(latestVisa.multiple_reentry_expiry)}
+                {formatDate(embeddedReentry)}
               </Fact>
             )}
             {latestVisa.permit_sponsor ? (
@@ -412,11 +535,6 @@ export function VisaCard({
           and its dates are read from it.
         </p>
       )}
-      <RemovedSignpost
-        count={voidPermits}
-        onOpen={onOpenRemoved}
-        className="mt-3"
-      />
       <div
         className={
           address
@@ -426,7 +544,9 @@ export function VisaCard({
         data-testid="visa-address"
       >
         <p className="text-[12px] text-[var(--tx-secondary)]">
-          Registered address
+          {latestVisa?.permit_address
+            ? "Address on permit"
+            : "Registered address"}
         </p>
         {address ? (
           <p className="mt-0.5 break-words text-[14px] leading-[1.45] text-[var(--tx-pure)]">
@@ -438,6 +558,58 @@ export function VisaCard({
           </p>
         )}
       </div>
+      {otherReadings.map((doc) => (
+        <p key={doc.id} className="mt-3 text-[13px] text-[var(--tx-secondary)]">
+          Additional document ·{" "}
+          <span>{unresolvedIndex(doc) || "Index needs review"}</span>
+        </p>
+      ))}
+      {travelDocuments.map((doc) => {
+        const href = getDocumentOpenUrl(doc);
+        const grant = isEntryGrant(doc);
+        const expiry = grant
+          ? doc.entry_deadline
+          : documentValidity(doc, day).expiry;
+        const dateLabel = grant
+          ? "Use for entry before"
+          : isUnconfirmedUpload(doc)
+            ? "Date on file"
+            : "Re-entry valid until";
+        return (
+          <div
+            key={doc.id}
+            className="mt-3 break-words border-t border-[var(--bz-border)] pt-3 text-[13px] text-[var(--tx-secondary)]"
+          >
+            <p className="font-medium text-[var(--tx-pure)]">
+              {grant ? "e-Visa" : "Re-entry"} ·{" "}
+              {unresolvedIndex(doc) ||
+                documentPermitLabel(doc) ||
+                "Index needs review"}
+            </p>
+            {doc.permit_number && <p>{doc.permit_number}</p>}
+            {expiry && (
+              <p>
+                {dateLabel} {formatDate(expiry)}
+              </p>
+            )}
+            {href && (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+              >
+                {grant ? "Open e-Visa" : "Open re-entry permit"}
+              </a>
+            )}
+          </div>
+        );
+      })}
+      <RemovedSignpost
+        count={voidPermits}
+        onOpen={onOpenRemoved}
+        className="mt-3"
+      />
     </CardFrame>
   );
 }

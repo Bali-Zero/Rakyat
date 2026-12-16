@@ -54,7 +54,8 @@ only to choose the Valid / Rejected pill. No other surface reads it when decidin
   when their date is NULL.
 - **Day mismatch.** The server computes the ledger for its own WITA day at fetch time
   (`client_attention.py:93-94`). The card never refreshes those rows at midnight
-  (`useClientDetail.ts:61-68`: no interval).
+  on a dedicated timer. `useClientDetail.ts` polls only for active permit reads, every
+  four seconds initially and once a minute when all reads are overdue by ten minutes.
 - **Formatter.** Dates are formatted in the browser's timezone (`ClientDetailClient.tsx:460-468`).
   In a browser west of UTC, a date-only expiry shows the previous day.
 
@@ -256,6 +257,25 @@ urgent = live && (state === "expired" || state === "expiring" ||
 
 An undated document is never renewable, never "expiring soon", and never urgent by date.
 
+### Permit dates and stored evidence
+
+The staff API and attention ledger share `permit_date_role` for each document.
+A recorded `stay` or `itk` retains its existing countdown. This includes the
+old E-index rule even when the family label defaults to evisa. A recorded
+date alone never populates the printed `permit_kind`, which takes precedence
+on a verified read. An `entry` deadline is distinct from a stay. A recognized
+visit grant may establish context for the same holder's compatible ITK. Only
+that ITK supplies the reminder date and document link. An E-index grant cannot
+establish this visit, even when the ITK has no code. Existing untracked visits
+retain their legacy ordering.
+
+A newly tracked upload can appear as Reading or Review. An intake's prior
+classification is insufficient to confirm its fields. A pre-existing stay
+can retain its countdown during recovery only if the writer attests the same
+file, holder and date. The profile never creates that binding. Review cards
+belong to the relevant person. The Family list stacks its fields when its
+four columns no longer fit the panel.
+
 ### Family: one shared result
 
 `familyPermit(member, documents, day)` and `familyPassport(member, documents, day)`
@@ -310,7 +330,7 @@ precedence.
 
 | # | Surface | Today | After |
 |---|---|---|---|
-| 1 | `pickCurrentPermitFor` / `pickCurrentVisa` (`pickCurrentVisa.ts:79-125`) | Filter on `deleted_at`, `is_archived` | The filter becomes `live`. **Comparator unchanged:** farthest stored `expiry_date`, ties to the higher id. An undated candidate (newest `created_at`, then id) wins only when uploaded after the dated winner. A non-stay winner yields to the live stay-permit document of the same permit, by issue date, then upload, then id. `pickCurrentVisa.guard.test.ts` passes unchanged. |
+| 1 | `pickCurrentPermitFor` / `pickCurrentVisa` | Filter on deletion and archive flags | Select within one holder. Omit void records, Previous Visa files and standalone re-entry permits. An existing stay through today or later takes precedence over unread uploads for the same holder, even across practices or with no recorded issue date. A future issue date provides no such protection. Keep entry grants separate from the active stay. Until the reader identifies a new attachment, its recorded date is visible without a stay countdown. A previously dated stay keeps its countdown during automatic recovery only while the document, holder, source and date still match. For stays, prefer the farthest expiry, then the higher id. A newer undated upload can show progress. An entry deadline never drives a stay countdown. |
 | 2 | `pickCurrentPassport` (`utils.ts:294-311`) | Same filter; newest upload | Filter becomes `live`; comparator unchanged. |
 | 3 | VisaCard Expires, `ExpiryText`, runway, empty state | `spanValue` sign | Model state and ladder. No live permit: "No valid visa or KITAS on file" plus the signpost when a void permit exists, otherwise today's text. |
 | 4 | PassportCard Expires, colour, alert | 30-day months | `dateValidity(client.passport_expiry, day)` and the passport windows. The scan is the live pick. |
@@ -324,7 +344,7 @@ precedence.
 | 12 | Immigration `isUrgent` / `expiryTone` (`ImmigrationTab.tsx:81-90`) | `alert_color`, or ceil ≤ 90 | The urgency formula with window 90 and `enumUrgent` from `alert_color`. |
 | 13 | Start Renewal | Renewable type; dated; ≤ 90 or past | Renewable type, `live`, `daysLeft !== null && daysLeft <= 90`. |
 | 14 | Immigration list, buckets, sort | All statuses | Live only, today's buckets and sort, plus the signpost. |
-| 15 | History status pill | "Verified" / "Current" / "Completed" | As today on live rows. "Current" marks the pick. |
+| 15 | History status pill | "Verified" / "Current" / "Completed" | "Current" marks the pick. Reading and Review describe unfinished reads. A separate e-Visa with a printed entry deadline today or later displays its kind and number. Older files keep the Completed pill. |
 | 16 | History date text (`ImmigrationTab.tsx:350`) | Sign of ceil days; raw `formatDate` | Both dates: the period via the formatter. Expiry only: "Valid until <date>" in `valid`/`expiring`, "Ended <date>" in `expired`. Undated: today's issue/upload text. |
 | 17 | MERP chips | `expiry_date` | Live only; the formatter. |
 | 18 | Immigration empty state | Any document | No live immigration document gives "No immigration documents yet", plus the signpost when void ones exist. |

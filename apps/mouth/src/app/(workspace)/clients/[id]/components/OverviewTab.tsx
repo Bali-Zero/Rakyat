@@ -571,9 +571,9 @@ export function OverviewTab({
                           : "text-[var(--tx-secondary)]"
                       }`}
                     >
-                      {m.current_visa_type ? (
+                      {permit.label ? (
                         <span className="block">
-                          {m.current_visa_type}
+                          {permit.label}
                           {visaDays !== null
                             ? ` · ${expiryWording(visaDays)}`
                             : ""}

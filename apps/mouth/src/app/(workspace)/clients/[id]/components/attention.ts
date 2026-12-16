@@ -3,7 +3,11 @@ import { spanValue, witaDateKey } from "./overview-brief";
 import { permitLine } from "./header-facts";
 import { permitDisplay } from "./permit-label";
 import { documentValidity } from "./documentValidity";
-import { pickCurrentVisa } from "./pickCurrentVisa";
+import {
+  isEntryGrant,
+  isUnconfirmedUpload,
+  pickCurrentVisa,
+} from "./pickCurrentVisa";
 
 /**
  * Wording and tone for the "Needs attention" ledger rows the backend computes
@@ -241,6 +245,30 @@ function visaRowFromDocument(
   const doc = pickCurrentVisa(documents, day);
   const line = permitLine(documents, day);
   if (!doc || !line) return null;
+  if (isUnconfirmedUpload(doc)) {
+    return {
+      key: "visa-doc",
+      area: "Visa",
+      headline: true,
+      route: { card: "visa-card" },
+      title: line,
+      word: doc.permit_reading ? "Reading" : "Review",
+      tone: doc.permit_reading ? "info" : "warning",
+    };
+  }
+  if (isEntryGrant(doc)) {
+    return {
+      key: "visa-doc",
+      area: "Visa",
+      headline: true,
+      route: { card: "visa-card" },
+      title: doc.entry_deadline
+        ? `${line} — use for entry before ${fullDate(doc.entry_deadline)}`
+        : `${line} — entry deadline not recorded`,
+      word: "Entry",
+      tone: "info",
+    };
+  }
   const validity = documentValidity(doc, day);
   const days = validity.daysLeft;
   const until = shortDate(validity.expiry, now);
