@@ -250,9 +250,8 @@ Keberhasilan memerlukan ekspektasi yang realistis dan perencanaan yang tepat.
     const utilities = 36000000; // Utilities avg
     const marketing = 24000000; // OTA fees, marketing
     const insurance = 12000000;
-    const tax = annualGross * 0.10; // Rental income tax
 
-    const totalCosts = management + maintenance + utilities + marketing + insurance + tax;
+    const totalCosts = management + maintenance + utilities + marketing + insurance;
     const netIncome = annualGross - totalCosts;
     const grossYield = (annualGross / purchase) * 100;
     const netYield = (netIncome / purchase) * 100;
@@ -266,11 +265,10 @@ Keberhasilan memerlukan ekspektasi yang realistis dan perencanaan yang tepat.
         { label: "Utilities", amount: -utilities },
         { label: "Marketing/OTA", amount: -marketing },
         { label: "Insurance", amount: -insurance },
-        { label: "Rental Tax (10%)", amount: -tax },
-        { label: "Net Annual Income", amount: netIncome }
+        { label: "Penghasilan Tahunan Bersih (sebelum pajak penghasilan)", amount: netIncome }
       ],
       currency: "IDR",
-      note: `Gross yield: ${grossYield.toFixed(1)}% | Net yield: ${netYield.toFixed(1)}%`
+      note: `Gross yield: ${grossYield.toFixed(1)}% | Net yield: ${netYield.toFixed(1)}%. Pajak penghasilan tidak termasuk: menginap harian dikenai pajak sebagai penghasilan usaha, bukan dengan PPh 10% atas sewa (PP 34/2017, Pasal 2 ayat (3)).`
     };
 
 }}
