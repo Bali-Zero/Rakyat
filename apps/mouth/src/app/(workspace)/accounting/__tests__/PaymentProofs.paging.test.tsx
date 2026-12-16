@@ -275,8 +275,7 @@ describe("Show more in the panels", () => {
     );
     let pressed = false;
     const firstCards = new MutationObserver(() => {
-      if (pressed || screen.queryAllByTestId("payment-proof").length !== 5)
-        return;
+      if (pressed || cards().length !== 5) return;
       pressed = true;
       const button = screen.getByRole("button", {
         name: "Show more (22 left)",

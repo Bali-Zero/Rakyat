@@ -1,29 +1,26 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { trackFunnelEvent } from "@balizero/core/analytics";
-import { getOrCreateSessionId } from "@balizero/core/auth";
+import { WhatsAppLeadButton } from "@/components/lead/WhatsAppLeadButton";
 import { buildWhatsAppLink } from "@/lib/whatsapp-utm";
 
 /**
- * The home footer's WhatsApp link exactly as the pre-R19 v2 Footer rendered it
- * on "/": the home link with greeting and utm parameters, opened in a new tab,
- * firing home_whatsapp_cta with {trigger: "footer"}.
+ * The home footer's WhatsApp link. A tracked lead handoff
+ * (source "footer_whatsapp", DAI-270) that replaced the deprecated
+ * home_whatsapp_cta bare link, so a chat started from the footer carries a
+ * lead_source. If the capture fails it falls back to the same home wa.me
+ * link, greeting and utm parameters included.
  */
 export function FooterWhatsAppLink({ children }: { children: ReactNode }) {
   return (
-    <a
-      href={buildWhatsAppLink("home")}
-      target="_blank"
-      rel="noopener noreferrer"
-      onClick={() =>
-        void trackFunnelEvent("home_whatsapp_cta", {
-          sessionId: getOrCreateSessionId(),
-          payload: { trigger: "footer" },
-        })
-      }
+    <WhatsAppLeadButton
+      source="footer_whatsapp"
+      context={{ trigger: "footer", page: "home" }}
+      whatsappContext={[{ label: "Source", value: "Website footer" }]}
+      utm={{ page: "/" }}
+      fallbackHref={buildWhatsAppLink("home")}
     >
       {children}
-    </a>
+    </WhatsAppLeadButton>
   );
 }

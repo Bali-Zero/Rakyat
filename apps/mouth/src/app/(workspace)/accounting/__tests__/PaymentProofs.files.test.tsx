@@ -160,10 +160,9 @@ describe("long lists keep the user's place", () => {
       }),
     );
     expect(await screen.findByText(PROOF_DONE)).toBeTruthy();
-    // The notice can come before the Attached list it opened: wait for the card, as a user does.
-    const mine = (await screen.findByText("synthetic caption 100")).closest(
-      '[data-testid="payment-proof"]',
-    );
+    const mine = screen
+      .getByText("synthetic caption 100")
+      .closest('[data-testid="payment-proof"]');
     expect(mine).toBeTruthy();
     expect(
       within(mine as HTMLElement).getByRole("button", { name: "Undo" }),
