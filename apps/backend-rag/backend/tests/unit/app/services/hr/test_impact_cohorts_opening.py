@@ -198,3 +198,23 @@ def test_every_other_measure_keeps_the_strict_date_rule(metric):
     everything = {f"confirm_{m}": (lambda c: True) for m in ("usage", "completion", *PAIR)}
     with pytest.raises(ValueError):
         parse(raw(**{metric: payload}), LAUNCH, **everything)
+
+
+def test_current_production_shape_stays_valid_with_two_confirmations_present_and_two_absent():
+    shape = raw(
+        usage=entry("usage", "2026-12-16"),
+        completion=entry("completion", "2026-12-16"),
+        workflows=_entry("workflows", "2026-12-10"),
+        contacts=_entry("contacts", "2026-12-10"),
+    )
+    got = parse(shape, LAUNCH, confirm_usage=lambda c: True, confirm_completion=lambda c: True)
+    assert set(got[MONTH]) == {"usage", "completion", "workflows", "contacts"}
+    only = raw(completion=entry("completion", "2026-12-16"))
+    assert parse(only, LAUNCH, confirm_completion=lambda c: True)[MONTH]["completion"]
+
+
+@pytest.mark.parametrize("metric", PAIR)
+def test_a_confirmation_without_its_late_workflows_or_contacts_cohort_blocks(metric):
+    early = raw(**{metric: _entry(metric, "2026-12-10")})
+    with pytest.raises(ValueError):
+        parse(early, LAUNCH, **{f"confirm_{metric}": lambda c: True})

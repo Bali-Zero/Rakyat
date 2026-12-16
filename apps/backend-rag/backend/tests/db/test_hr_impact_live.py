@@ -4433,3 +4433,34 @@ async def test_opening_workflows_and_contacts_reach_the_owner_page_and_verificat
         assert item(closed, "contacts")["state"] == "verified"
         assert closed["can_sign"] is True
         assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 2
+
+
+@pytest.mark.asyncio
+async def test_two_present_and_two_absent_opening_confirmations_keep_the_pilot_open(
+    live_db, monkeypatch
+):
+    db = live_db
+    usage = dict(PORTAL, approved="2027-01-11", minimum=4)
+    signups = dict(SIGNUPS, approved="2027-01-11", minimum=4)
+    sources = {
+        "usage": usage,
+        "completion": signups,
+        "workflows": dict(study("WORKFLOWS01"), minimum=2),
+        "contacts": study("CONTACTS001", baseline=BASE),
+    }
+    goals = {"usage": [0, 2500], "completion": [0, 2500], "contacts": [10000, 5000]}
+    async with clients(db, monkeypatch, sources, goals) as (http, user, clock):
+        monkeypatch.setenv("KITA_IMPACT_START", "2027-01-10")
+        monkeypatch.setenv("KITA_IMPACT_USAGE_CONFIRMATION", opening_grant(usage))
+        monkeypatch.setenv("KITA_IMPACT_COMPLETION_CONFIRMATION", opening_signups_grant(signups))
+        clock[0] = STAMP.replace(day=11)
+        for name in ("WORKFLOWS", "CONTACTS"):
+            assert f"KITA_IMPACT_{name}_CONFIRMATION" not in os.environ
+        who = await impact.viewer(user, db)
+        assert set(who.cohorts[MONTH]) == set(sources)
+        assert (await http.get(MONTH)).status_code == 200
+        # Dropping either present confirmation still blocks, as before.
+        for name in ("USAGE", "COMPLETION"):
+            with monkeypatch.context() as change:
+                change.delenv(f"KITA_IMPACT_{name}_CONFIRMATION")
+                assert (await http.get(MONTH)).status_code == 404
