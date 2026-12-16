@@ -310,3 +310,24 @@ def test_spaced_index_keeps_code_and_suffix_without_catalogue():
     evidence = read_pdf(pdf(stay("itas", "E28A 2C11")))
     doc = resolve_permit_label("visa", {"raw_response": evidence}, None)
     assert (doc["permit_code"], doc["permit_stay_index"]) == ("E28A", "2C11")
+
+
+@pytest.mark.parametrize(
+    "when",
+    [
+        "14/MAY/2027",
+        "MAY 14, 2027",
+        "2027.NOV.14",
+        "14-OKTOBER-2027",
+        "22 AGU 2027",
+        "2027/9/30",
+        "7 September, 2028",
+        "Apr. 06 2027",
+        "Mei 14 2027",
+        "14.05.27",
+    ],
+)
+def test_address_cannot_contain_a_calendar_date(when):
+    for rows in (stay(), grant()):
+        with pytest.raises(ValueError):
+            read_pdf(pdf([row.replace("TEST STREET C1,", f"TEST ROAD {when}") for row in rows]))

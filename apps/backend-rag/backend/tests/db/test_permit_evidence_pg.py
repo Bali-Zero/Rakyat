@@ -568,3 +568,67 @@ async def test_grants_reentry_or_unapproved_files_cannot_block_new_primary(
         kind,
     )
     assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("completed", True)
+
+
+@pytest.mark.parametrize(
+    ("card", "family"),
+    [
+        ("ITAS 2 years", "itas"),
+        ("Investor KITAS", "itas"),
+        ("ELECTRONIC LIMITED STAY PERMIT", "itas"),
+        ("Visa Tinggal Terbatas", "itas"),
+        ("ITK", "itk"),
+        ("Ijin Tinggal Kunjungan", "itk"),
+        ("VISIT STAY PERMIT", "itk"),
+        ("KITAP", "itap"),
+        ("IZIN TINGGAL TETAP", "itap"),
+        ("Izin Masuk Kembali", "imk"),
+        ("IMK", "imk"),
+        ("e-Visa", "evisa"),
+        ("KITAP / ITK", "conflict"),
+        ("D12 / KITAS", "itas"),
+        ("Unconfirmed legacy title", "conflict"),
+        ("D12 / E28A", "conflict"),
+        ("D12", "any"),
+        ("Visa", "any"),
+        ("Stay Permit", "any"),
+        ("", "any"),
+        (None, "any"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["itk", "itas", "itap"])
+async def test_equal_expiry_must_agree_with_all_current_card_facts(pool, card, family, kind):
+    await pool.execute(
+        """UPDATE clients SET current_visa_type=$1,visa_expiry_date='2027-05-14'""", card
+    )
+    before = await pool.fetchval("SELECT to_jsonb(c) FROM clients c")
+    matched = family in {"any", kind}
+    assert await jobs.finish(pool, await jobs.claim(pool), dict(STAY, permit_kind=kind)) == (
+        "completed",
+        matched,
+    )
+    assert (
+        await pool.fetchval(
+            "SELECT ocr_extracted_data->'raw_response'->>'permit_kind' FROM documents WHERE id=1"
+        )
+        == kind
+    )
+    if matched:
+        assert await pool.fetchval("SELECT current_visa_type FROM clients") == "D12"
+    else:
+        assert await pool.fetchval("SELECT to_jsonb(c) FROM clients c") == before
+
+
+@pytest.mark.parametrize(
+    ("previous", "expected"), [("2027-05-13", True), ("2027-05-14", False), ("2027-05-15", False)]
+)
+async def test_a_newer_renewal_may_change_the_sponsor_but_a_tie_may_not(pool, previous, expected):
+    await pool.execute(
+        """UPDATE clients SET current_visa_type='ITK',current_visa_sponsor='OTHER',
+       visa_expiry_date=$1""",
+        date.fromisoformat(previous),
+    )
+    assert await jobs.finish(pool, await jobs.claim(pool), STAY) == ("completed", expected)
+    assert await pool.fetchval("SELECT current_visa_sponsor FROM clients") == (
+        "PT EXAMPLE" if expected else "OTHER"
+    )

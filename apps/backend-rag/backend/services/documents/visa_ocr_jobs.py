@@ -189,7 +189,7 @@ _KIND = {"kitas": "itas", "kitap": "itap", "merp": "imk"}
 def _kinds(label: str | None) -> set[str]:
     """Handle both current upload labels and the titles stored by older readers."""
     value = str(label or "").strip()
-    plain = re.sub(r"[-_ ]+", " ", value)
+    plain = re.sub(r"\bijin\b", "izin", re.sub(r"[-_ ]+", " ", value.lower()))
     kinds = {_KIND.get(f, f) for f in permit_families(value) | permit_families(plain)}
     if declared := declared_permit_kind(value):
         kinds.add(declared)
@@ -199,6 +199,22 @@ def _kinds(label: str | None) -> set[str]:
 def _conflicting_kind(label: str | None, kind: str) -> bool:
     allowed = {kind, "stay"} if kind in _STAYS else {kind}
     return bool(_kinds(label) - allowed)
+
+
+def _card_agrees(holder: Any, raw: dict[str, Any], code: str, kind: str) -> bool:
+    """Only compatible evidence may enrich a primary stay on the same expiry."""
+    label = (holder.get("current_visa_type") or "").strip()
+    if label.casefold() not in {"", "visa", "stay permit"} and not (
+        _kinds(label) or code_shaped_tokens(label)
+    ):
+        return False
+    if _conflicting_code(label, code) or _conflicting_kind(label, kind):
+        return False
+    return not raw.get("sponsor") or holder.get("current_visa_sponsor") in (
+        None,
+        "",
+        raw["sponsor"],
+    )
 
 
 async def _has_newer_stay(conn: Any, doc: Any, issue: date, expiry: date) -> bool:
@@ -371,16 +387,7 @@ async def _apply(conn: Any, doc: Any, raw: dict[str, Any], manual: bool) -> tupl
         or kind not in {"itk", "itas", "itap"}
         or expiry is None
         or expiry < business_today()
-        or (
-            holder.get("visa_expiry_date") == expiry
-            and (
-                _conflicting_code(holder.get("current_visa_type"), code)
-                or (
-                    raw.get("sponsor")
-                    and holder.get("current_visa_sponsor") not in (None, "", raw["sponsor"])
-                )
-            )
-        )
+        or (holder.get("visa_expiry_date") == expiry and not _card_agrees(holder, raw, code, kind))
     ):
         return status, False
     if await _has_newer_stay(conn, doc, issue, expiry):

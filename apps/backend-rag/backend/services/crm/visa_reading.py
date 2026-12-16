@@ -12,6 +12,7 @@ from typing import Any
 
 from backend.services.crm.issued_stay_fields import (
     _CRM_TITLES,
+    _MONTHS,
     _RENDER_LOCK,
     _date,
     parse_stay_pdf,
@@ -78,6 +79,21 @@ class _Rows:
         return bool(self.lines and self.lines[0].startswith(prefix))
 
 
+_MONTH_WORDS = {word.upper() for word in _MONTHS}
+_MONTH_WORDS |= {word[:3] for word in _MONTH_WORDS} | {"SEPT", "AGT", "MRT"}
+
+
+def _date_in_address(value: str) -> bool:
+    # Date components may be in any order, with or without punctuation.
+    parts = re.findall(r"\w+", value)
+    for i in range(len(parts) - 2):
+        triple = parts[i : i + 3]
+        numbers = sum(word.isdigit() for word in triple)
+        if numbers == 3 or (numbers == 2 and _MONTH_WORDS.intersection(triple)):
+            return True
+    return False
+
+
 def _text(value: str, *, address: bool = False) -> str:
     _require(0 < len(value) <= 255 and not _TITLE_WORD.search(value))
     _require(not permit_families(value))
@@ -90,7 +106,7 @@ def _text(value: str, *, address: bool = False) -> str:
         rest = re.sub(
             r"\b(?:STREET|ROAD|UNIT|BLOCK|BLOK|LOT|JL|NO)\.? [A-Z][0-9]{1,2}\b", " ", value, count=1
         )
-        _require(not re.search(r"\d[./ -]+\d{1,2}[./ -]+\d|\d +[A-Z]+ +\d{4}\b", value))
+        _require(not _date_in_address(value))
         rest = re.sub(r"\b[0-9]{1,6}[A-Z]?\b", " ", rest)
     _require(not any(ch.isdigit() for ch in rest))
     return value
