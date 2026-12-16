@@ -180,18 +180,27 @@ async def test_a_client_without_a_passport_number_is_never_matched(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("on_card", "changed"),
-    [(None, True), ("2027-12-30", True), ("2027-12-31", True), ("2028-01-01", False)],
+    ("on_card", "label", "changed"),
+    [
+        (None, "E33G", True),
+        ("2027-12-30", "E33G", True),
+        ("2027-12-31", "D12", True),
+        ("2027-12-31", "VISIT STAY PERMIT", True),
+        ("2027-12-31", "E33G", False),  # A tie cannot settle two different indexes.
+        ("2028-01-01", "E33G", False),
+    ],
 )
 async def test_an_older_permit_never_takes_the_place_of_a_later_expiry(
-    pool: asyncpg.Pool, on_card: str | None, changed: bool
+    pool: asyncpg.Pool, on_card: str | None, label: str, changed: bool
 ) -> None:
     on_card = on_card and date.fromisoformat(on_card)
-    await pool.execute("UPDATE clients SET visa_expiry_date = $1", on_card)
+    await pool.execute(
+        "UPDATE clients SET visa_expiry_date = $1,current_visa_type=$2", on_card, label
+    )
     result = await _run_ocr(pool, _OWN_DOC)
 
     assert result["success"] is True and result["client_updated"] is changed
     visa_type, expiry, _ = await _client_visa(pool)
-    assert (visa_type, expiry) == (("D12", date(2027, 12, 31)) if changed else ("E33G", on_card))
+    assert (visa_type, expiry) == (("D12", date(2027, 12, 31)) if changed else (label, on_card))
     doc = await pool.fetchrow("SELECT expiry_date FROM documents WHERE id = $1", _OWN_DOC)
     assert doc["expiry_date"] == date(2027, 12, 31)
