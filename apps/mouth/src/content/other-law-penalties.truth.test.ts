@@ -38,6 +38,11 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
     ),
   ],
   [
+    "immigration law art. 122",
+    /(?<!\d)122(?!\d)/u,
+    new RegExp(`(?<!\\d)500${amount}`, "iu"),
+  ],
+  [
     "BPJS law art. 55",
     /BPJS|24\/2011/iu,
     new RegExp(`(?<!\\d)1 ${billion}`, "iu"),
@@ -59,10 +64,14 @@ const OLD: [name: string, subject: RegExp, figure: RegExp][] = [
   ],
 ];
 const oldPenalty = (line: string) =>
-  OLD.filter(
-    ([, subject, figure]) =>
-      penal.test(line) && subject.test(line) && figure.test(line),
-  ).map(([name]) => name);
+  line
+    .split(/(?<=[.!?;])\s+/u)
+    .flatMap((s) =>
+      OLD.filter(
+        ([, subject, figure]) =>
+          penal.test(s) && subject.test(s) && figure.test(s),
+      ).map(([name]) => name),
+    );
 const published = (raw: string) =>
   raw.match(/^publishedAt: ["']?(\d{4}-\d{2}-\d{2})/m)?.[1] ?? "";
 
@@ -75,6 +84,7 @@ describe("penalties of other laws after Law 1/2026", () => {
     "Driving without a valid license carries fines up to Rp 1,000,000 and up to 4 months imprisonment.",
     "UU ITE: hingga dua belas tahun penjara dan denda hingga 12 miliar rupiah",
     "- Criminal penalties up to IDR 400,000,000",
+    "5. **Criminal charges** - Up to 5 years imprisonment and/or IDR 500,000,000 fine under Immigration Law Article 122",
     "- Denda pidana hingga Rp400.000.000.",
     "- Sanctions pénales pouvant aller jusqu'à 400 000 000 IDR",
     "Sanksi pidana: denda sampai Rp 400 juta bagi yang mempekerjakan orang asing tanpa izin",
@@ -87,7 +97,7 @@ describe("penalties of other laws after Law 1/2026", () => {
     "Up to 8 years in prison or a fine of up to IDR 500 million (UU 24/2011 art. 55, as changed by UU 1/2026)",
     "In this example, the accounting profit is IDR 400 million.",
     "La cybercriminalité a causé 400 millions d'attaques : un crime pénal",
-    "BPJS contributions on a payroll of IDR 1 billion a month",
+    "BPJS contributions on a payroll of IDR 1 billion a month; failure to remit them is a criminal offence.",
     "A fine of up to Rp 1,000,000 (since UU 1/2026 there is no prison term)",
     "A halal production line with an investment of IDR 2 billion",
   ])("spares: %s", (line) => {
