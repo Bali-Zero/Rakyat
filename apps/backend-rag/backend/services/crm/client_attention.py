@@ -246,12 +246,6 @@ def _recorded_role(
     """Pass the historical receipt to the same resolver used on the profile."""
     title = doc.get("document_type")
     data = doc.get("ocr_extracted_data")
-    fields = data.get("raw_response") if isinstance(data, dict) else None
-    if isinstance(fields, dict) and (fields.get("permit_kind") or fields.get("visa_index")):
-        # The existing calendar uses the caption only for modern reads.
-        # Never coerce a structured value to text.
-        text = fields.get("visa_type")
-        return classify_immigration(title, text if isinstance(text, str) else None, catalogue)
     return _legacy_role(title, resolve_permit_evidence(title, data, catalogue))
 
 

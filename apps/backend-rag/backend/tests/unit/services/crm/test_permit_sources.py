@@ -612,3 +612,158 @@ def test_explicit_paperwork_does_not_borrow_a_reader_in_either_source(title):
         )
         assert item.attachment and not item.settled_kind and not item.label
         assert classify_immigration(doc, caption, CAT) is None
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Temporary Residence Visa E28A",
+        "Residence-Visa-E28A",
+        "Residence Visa / KITAS E28A",
+        "Single Visa E28A",
+        "Employee Visa E28A",
+        "Freelance Visa E28A",
+        "Visa E28A",
+        "Investor Visa E28A",
+        "eVisa E28A / KITAS",
+        "Telex E28A / KITAP",
+        "e-Visa D12 Issue1",
+        "eVisa D12 Reference22",
+        "electronic visa C1 June1",
+        "Dependent KITAS",
+        "Retirement KITAS",
+        "KITAS Extension",
+    ],
+)
+def test_existing_file_descriptions_are_complete_with_or_without_a_caption(title):
+    for dtype, caption in ((title, None), ("visa", title)):
+        reading = decision(dtype, visa_type=caption, visa_number="N", sponsor="S")
+        assert reading.label and not reading.settled_kind
+        assert (reading.label["permit_number"], reading.label["permit_sponsor"]) == ("N", "S")
+        assert classify_immigration(dtype, caption, CAT)
+    for junk in (" Draft1", " receipt", " extraneous"):
+        for extra in ({}, {"permit_kind": "itas", "visa_index": "E28A"}):
+            rejected = decision(
+                title + junk, visa_type="KITAS E28A", visa_number="N", sponsor="S", **extra
+            )
+            assert not rejected.label and not rejected.settled_kind
+            assert not classify_immigration(title + junk, "KITAS E28A", CAT)
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_exit_must_be_the_document_and_not_a_reference(holder):
+    current = {
+        "id": 1,
+        "document_type": "Retirement KITAS",
+        "expiry_date": "2027-01-05",
+        "family_member_id": holder,
+    }
+    saved = _alert_docs(current)
+    assert len(saved) == 1 and saved[0]["document_id"] == 1
+    for title, exit_only in [
+        ("EPO", True),
+        ("Exit Permit Only (EPO)", True),
+        ("EPO E28A", True),
+        ("Office EPO", False),
+        ("EPO miscellaneous text", False),
+        ("Staff memo regarding Exit Permit Only processing timeline", False),
+        ("Exit Permit Only meeting", False),
+        ("eVisa E28A Draft1", False),
+    ]:
+        for doc, caption in [(title, "KITAS E28A"), ("misc document", title)]:
+            fields = {
+                "permit_kind": "itas",
+                "visa_type": caption,
+                "visa_index": "E28A",
+                "visa_number": "N",
+                "sponsor": "S",
+            }
+            item = decision(doc, **fields)
+            assert item.exit_permit is exit_only
+            assert not item.label and not item.settled_kind and not item.visa_type
+            later = {
+                **current,
+                "id": 2,
+                "document_type": doc,
+                "expiry_date": "2027-01-06",
+                "ocr_extracted_data": {"raw_response": fields},
+            }
+            assert (
+                _alert_docs(current, later)
+                == _alert_docs(later, current)
+                == ([] if exit_only else saved)
+            )
+
+
+@pytest.mark.parametrize(
+    ("code", "stay", "kind"), [("D12", "2B15", "itk"), ("E28A", "2C11", "itas")]
+)
+def test_a_split_product_remains_indexed_without_a_reader_or_catalogue(code, stay, kind):
+    for sep in [" ", "_", "-", " — ", ""]:
+        title = code + sep + stay
+        for catalogue in [CAT, None]:
+            for extra in [{}, {"visa_index": code + stay, "permit_kind": kind}]:
+                raw = {"raw_response": dict(visa_number="N", sponsor="S", **extra)}
+                label = resolve_permit_label(title, raw, catalogue)
+                assert (label["permit_code"], label["permit_stay_index"]) == (code, stay)
+                assert (label["permit_number"], label["permit_sponsor"]) == ("N", "S")
+                assert classify_immigration(title, None, catalogue)
+        record = {
+            "id": 1,
+            "document_type": title,
+            "expiry_date": "2027-01-09",
+            "ocr_extracted_data": {"raw_response": {"visa_index": code + stay}},
+        }
+        assert _alert_docs(record)[0]["code"] == code
+
+
+@pytest.mark.parametrize("title", ["D12", "ITK D12", "KITAS D12", "Visa D12", "D12 Pre-Investment"])
+def test_a_different_product_has_no_right_to_legacy_or_typed_fields(title):
+    for kind in (None, "itas"):
+        raw = {
+            "permit_kind": kind,
+            "visa_type": "KITAS E28A",
+            "visa_index": "E28A",
+            "visa_number": "N",
+            "sponsor": "S",
+        }
+        for catalogue in (CAT, None):
+            item = resolve_permit_evidence(title, {"raw_response": raw}, catalogue)
+            assert item.label["permit_code"] == "D12"
+            assert not item.settled_kind and not item.visa_type and not item.printed_index
+            assert not item.label["permit_number"] and not item.label["permit_sponsor"]
+
+
+def test_historical_family_and_named_card_keep_their_own_alert():
+    for title in ("Student KITAS (Higher Education)", "B211", "B211A", "B-211"):
+        row = {"id": 1, "document_type": title, "expiry_date": "2027-01-08"}
+        assert _alert_docs(row)[0]["document_id"] == 1
+    for title in ["Visa Synthetic Holder", "Visa D12 Synthetic Holder"]:
+        data = {
+            "auto_triggered": False,
+            "extracted_at": "2026-12-01",
+            "raw_response": {
+                "full_name": "Synthetic Holder",
+                "visa_type": "D12",
+                "visa_number": "N",
+                "sponsor": "S",
+            },
+        }
+        item = resolve_permit_evidence(title, data, CAT)
+        assert item.label["permit_code"] == "D12"
+        assert item.label["permit_number"] == "N" and item.label["permit_sponsor"] == "S"
+        assert not item.settled_kind and "Synthetic Holder" not in str(item)
+        row = {
+            "id": 1,
+            "document_type": title,
+            "expiry_date": "2027-01-08",
+            "ocr_extracted_data": data,
+        }
+        assert _alert_docs(row)[0]["code"] == "D12"
+
+
+def test_sequence_and_grant_descriptions_keep_the_real_printed_product():
+    for title in ("e-Visa C1", "Electronic Visa C1", "Telex D12", "eVisa C1 Page1"):
+        item = decision(title, visa_type="Visit Visa (C1)", visa_index="E28A2C11", visa_number="N")
+        assert item.label["permit_code"] == "E28A" and item.label["permit_stay_index"] == "2C11"
+        assert item.label["permit_number"] == "N"
