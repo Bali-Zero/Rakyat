@@ -415,7 +415,11 @@ def _extract_index(text: str, catalogue: Mapping[str, str]) -> tuple[str, str | 
             ref = form["base"] + form["stay"]
         if ref:
             return _best_candidate(_parse_index_token(_join_index(ref)), catalogue)
-    plain = _title_words(text).upper()
+    words = _title_words(text)
+    if words in _HISTORICAL_TITLES and len(code_shaped_tokens(words)) > 1:
+        # A deprecation notice can cite replacement products.
+        return None
+    plain = words.upper()
     joined = re.sub(
         r"(?<![A-Z0-9])([A-E][0-9]{1,2}[A-Z]?|F[14]) (2[A-Z][0-9]{0,2})(?![A-Z0-9])",
         r"\1\2",
@@ -500,7 +504,7 @@ _HOLDER_FORM = (
 _CARD = r"(?:e ?)?k?ita[ps]"
 _FORM = (
     rf"(?:{_UPLOAD_FAMILY}|b ?211[a-z]?|visitor ?visa|visit ?stay|visit ?permit|limited ?stay ?visa|"
-    rf"electronic ?visa|pre ?entry ?visa|erp exit re entry permit|"
+    rf"electronic ?visa|pre ?entry ?visa|erp exit re entry permit|(?:e ?)?(?:itk|k?ita[ps]) work permit|"
     rf"{_HOLDER_FORM} (?:visa|{_CARD})|{_CARD} (?:{_HOLDER_FORM}|extension))"
 )
 _DURATION = r"[0-9]{1,4} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?"
@@ -529,17 +533,43 @@ def _title_words(text: str) -> str:
     return re.sub(r"[^\w]+", " ", normalize_permit_title(text)).strip()
 
 
-def _form_match(title: str) -> re.Match[str] | None:
+_CARD_END = re.compile(rf" (?:(?P<photo>photo|foto)|(?P<duration>{_DURATION}))$")
+
+
+def _photo_card(text: str) -> bool:
+    # A visa with its reference is a document. A photo plus only a
+    # product key or a request for a visa photo is not a card.
+    return bool(_classify(text) or (re.search(r"\bvisa\b", text) and code_shaped_tokens(text)))
+
+
+def _card_title(title: str) -> tuple[str, bool]:
+    """Peel one each of photo, sequence and duration, in any order."""
     text = _title_words(title)
-    if _classify(text):
-        text = (
-            text.removeprefix("photo ")
-            .removeprefix("foto ")
-            .removesuffix(" photo")
-            .removesuffix(" foto")
-        )
-    # Page and file sequence numbers on scanned originals are not indexes.
-    text = _FILE_SEQUENCE.sub("", text)
+    card = _photo_card(text)
+    if card:
+        text = text.removeprefix("photo ").removeprefix("foto ")
+    page = photo = False
+    duration = ""
+    while True:
+        if not page and (sequence := _FILE_SEQUENCE.search(text)):
+            page = True
+            text = text[: sequence.start()]
+            continue
+        end = _CARD_END.search(text)
+        if not end:
+            break
+        if end["duration"] and not duration:
+            duration = end[0]
+        elif end["photo"] and card and not photo:
+            photo = True
+        else:
+            break
+        text = text[: end.start()]
+    return text + duration, page
+
+
+def _form_match(title: str) -> re.Match[str] | None:
+    text, _ = _card_title(title)
     # Older grants spell out their purpose between code and duration.
     text = re.sub(r"^(e ?visa d12) multiple pre investment(?= |$)", r"\1", text)
     return _FORM_TITLE.fullmatch(text)
@@ -576,6 +606,7 @@ def _legacy_title(
         stem = stem.removesuffix(" " + issuer)
     if stem and (
         _reader_form(stem)
+        or _service_code(stem, catalogue)
         or _STAMP.fullmatch(stem)
         or neutral_permit_title(stem)
         or is_exit_permit(stem)
@@ -621,7 +652,7 @@ def _selected_product(
     if not index:
         return False
     code, stay = index
-    words = _FILE_SEQUENCE.sub("", _title_words(title))
+    words, _ = _card_title(title)
     # A duration can belong to the registered name, e.g. 1 Tahun.
     if not _matches_name(words, code, catalogue):
         words = re.sub(rf" {_DURATION}$", "", words)
@@ -648,6 +679,42 @@ def _selected_product(
     )
 
 
+_OLD_VISIT = re.compile(r"\bb ?211[a-z]?\b")
+_VISIT_FORM = re.compile(r"\b(?:e? ?voa|visa ?on ?arrival|(?:tourist|visitor|visit) ?visa)\b")
+
+
+def _visit_conflict(
+    text: str, fields: Mapping[str, Any], caption: str, candidate: str, catalogue: Mapping[str, str]
+) -> bool:
+    """A specific visit without a current key cannot become a residence card."""
+    historic = _OLD_VISIT.search(text)
+    if not historic and not _VISIT_FORM.search(text):
+        return False
+    if candidate:
+        if candidate not in {"itk", "evisa"}:
+            return True
+    elif _classify(caption) in {FAMILY_MERP, FAMILY_KITAS, FAMILY_KITAP}:
+        return True
+    return bool(
+        historic and (not _absent(fields.get("visa_index")) or _extract_index(caption, catalogue))
+    )
+
+
+def _own_service_read(
+    service: str, fields: Mapping[str, Any], caption: str, catalogue: Mapping[str, str]
+) -> bool:
+    if not (_absent(fields.get("permit_kind")) and _absent(fields.get("visa_index"))):
+        return False
+    if not caption or _service_code(caption, catalogue) == service:
+        return True
+    return service != "BRIDGING" and _title_words(caption) in {
+        "kitap",
+        "itap",
+        "permanent stay permit",
+        "izin tinggal tetap",
+    }
+
+
 def _supporting(title: str) -> bool:
     # "Foto KITAS" can be the card itself. "Photo E28A" alone is
     # supporting material and has no family to authenticate its role.
@@ -659,7 +726,7 @@ def _supporting(title: str) -> bool:
     ):
         return True
     return (
-        (bool(re.search(r"\b(?:photo|foto)\b", text)) and not _classify(title))
+        (bool(re.search(r"\b(?:photo|foto)\b", text)) and not _photo_card(text))
         or non_permit_attachment(title)
         or is_passport_filename(title)
         or bool(_SUPPORTING_TITLE.search(text))
@@ -767,7 +834,7 @@ def resolve_permit_evidence(
     )
     selected = False
     historic = False
-    retain_details = False
+    retain_details = bool(service and _own_service_read(service, fields, caption, cat))
     block_fallback = False
     scan_description = False
     title_index = None
@@ -779,7 +846,7 @@ def resolve_permit_evidence(
             if selected:
                 # A registered description can itself cite other products.
                 index = listed
-        words = _title_words(dt)
+        words, page = _card_title(dt)
         reference = bool(
             listed
             and re.fullmatch(_REFERENCE, words)
@@ -797,9 +864,7 @@ def resolve_permit_evidence(
         if grant and index and 0 < grant.start("grant") < len(index[0]):
             # The last E of E28E Visa belongs to the product.
             grant = None
-        scan_description = bool(
-            (form and grant) or ((form or selected) and _FILE_SEQUENCE.search(words))
-        )
+        scan_description = bool((form and grant) or ((form or selected) and page))
         # A scan description can yield only to a verified print. Treat
         # absent and unreadable tokens differently even when both fail parsing.
         if index and not (scan_description and listed):
@@ -816,6 +881,9 @@ def resolve_permit_evidence(
             ):
                 fields = {}
                 candidate = caption = ""
+        elif not index and not selected and _visit_conflict(words, fields, caption, candidate, cat):
+            fields = {}
+            candidate = caption = ""
         retain_details = selected or bool(form and index)
         if historic:
             # Matching typed products already qualified as selections.

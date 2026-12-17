@@ -399,7 +399,14 @@ def test_route_hint_does_not_authorize_a_reader(form):
             assert item.label["permit_code"] != "E28A"
             assert not item.label["permit_number"] and not item.label["permit_sponsor"]
     control = decision(form, **raw)
-    assert control.settled_kind == "itas" and control.label["permit_number"] == "N"
+    if form in {"Tourist visa", "VOA", "e-VOA", "Visit Visa"}:
+        assert not control.settled_kind and not control.printed_index
+        assert not control.label or not control.label["permit_number"]
+        read = decision(form, permit_kind="itk", visa_index="C1", visa_number="N", sponsor="S")
+        assert read.settled_kind == "itk" and read.label["permit_code"] == "C1"
+        assert read.label["permit_number"] == "N" and read.label["permit_sponsor"] == "S"
+    else:
+        assert control.settled_kind == "itas" and control.label["permit_number"] == "N"
 
 
 @pytest.mark.parametrize(
@@ -1015,3 +1022,160 @@ def test_a_file_extension_or_duration_preserves_the_complete_registered_product(
         assert label["permit_code"] == code
         assert not resolve_permit_label("Invoice " + title, None, cat)
         assert not resolve_permit_label(title + " summary", None, cat)
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_a_decorated_card_keeps_its_details_and_ignores_a_later_attachment(holder):
+    from itertools import permutations
+
+    for suffix in permutations(["photo", "2 Tahun", "Page 1"]):
+        title = "KITAS E28A 2C11 " + " ".join(suffix)
+        payload = {
+            "raw_response": {
+                "permit_kind": "itas",
+                "visa_index": "E28A2C11",
+                "visa_number": "N",
+                "sponsor": "S",
+            }
+        }
+        valid = {
+            "id": 2,
+            "family_member_id": holder,
+            "expiry_date": "2027-01-16",
+            "document_type": title,
+            "ocr_extracted_data": payload,
+        }
+        label = resolve_permit_label(title, payload, CAT)
+        assert label["permit_stay_index"] == "2C11"
+        assert label["permit_number"] == "N" and label["permit_sponsor"] == "S"
+        for bad in ("Work Permit Letter Foto Page 2", "E28A photo Page 1", title + " invoice"):
+            other = dict(valid, id=3, document_type=bad, expiry_date="2027-12-11")
+            assert not resolve_permit_label(bad, payload, CAT)
+            for rows in [(valid, other), (other, valid)]:
+                (alert,) = _alert_docs(*rows)
+                assert (alert["document_id"], alert["code"], alert["days"]) == (2, "E28A", 30)
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_a_specific_visit_cannot_turn_into_an_unrelated_stay_or_reentry(holder):
+    for title in (
+        "B211",
+        "B-211A",
+        "Visa B211A",
+        "Visa on arrival",
+        "VOA",
+        "e-VOA",
+        "Visit Visa",
+        "Visitor Visa",
+    ):
+        for kind in ("itas", "itap", "imk"):
+            raw = {
+                "permit_kind": kind,
+                "visa_type": "KITAS E28A",
+                "visa_index": "E28A",
+                "visa_number": "N",
+                "sponsor": "S",
+            }
+            item = decision(title, **raw)
+            assert not item.settled_kind and not item.printed_index
+            assert not item.label or not (
+                item.label["permit_number"] or item.label["permit_sponsor"]
+            )
+            visit = {
+                "id": 1,
+                "document_type": title,
+                "family_member_id": holder,
+                "expiry_date": "2027-04-16",
+                "ocr_extracted_data": {"raw_response": raw},
+            }
+            other = dict(visit, id=2, document_type="Visa fee C1", expiry_date="2027-12-23")
+            for rows in [(visit, other), (other, visit)]:
+                (alert,) = _alert_docs(*rows)
+                assert (alert["document_id"], alert["days"], alert["code"]) == (1, 120, None)
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_an_explicit_work_permit_card_is_a_stamp_but_a_work_permit_alone_is_not(holder):
+    visit = {
+        "id": 1,
+        "family_member_id": holder,
+        "document_type": "Visa D12",
+        "issue_date": "2026-10-01",
+        "expiry_date": "2027-07-05",
+    }
+    payload = {
+        "raw_response": {
+            "permit_kind": "itk",
+            "visa_index": "D12",
+            "visa_number": "N",
+            "sponsor": "S",
+        }
+    }
+    for title in ("ITK_work_permit", "ITK Work Permit D12", "ITK Work Permit foto File 2"):
+        stamp = dict(
+            visit,
+            id=2,
+            document_type=title,
+            issue_date="2026-12-01",
+            expiry_date="2026-12-22",
+            ocr_extracted_data=payload,
+        )
+        assert resolve_permit_label(title, payload, CAT)["permit_number"] == "N"
+        for rows in [(visit, stamp), (stamp, visit)]:
+            (alert,) = _alert_docs(*rows)
+            assert (alert["document_id"], alert["days"], alert["state"]) == (2, 5, "urgent")
+        for name in ("Work Permit", "ITK Work permit letter D12"):
+            paper = dict(stamp, document_type=name)
+            for rows in [(visit, paper), (paper, visit)]:
+                assert _alert_docs(*rows)[0]["document_id"] == 1
+    assert (
+        decision("KITAS Work Permit", permit_kind="itas", visa_index="E28A").label["permit_code"]
+        == "E28A"
+    )
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_a_named_service_preserves_only_the_compatible_legacy_record(holder):
+    for service in ("BRIDGING", "KITAP-INV", "KITAP-DEP", "KITAP-RET"):
+        name = " Bill Price"
+        caption = "Bridging Visa" if service == "BRIDGING" else "KITAP"
+        raw = {
+            "visa_type": caption,
+            "visa_index": " ",
+            "visa_number": "N",
+            "sponsor": "PT Flight",
+            "full_name": name,
+        }
+        data = {"auto_triggered": False, "extracted_at": "2026-12-01", "raw_response": raw}
+        original = resolve_permit_label(service, data, CAT)
+        assert original["permit_number"] == "N" and original["permit_sponsor"] == "PT Flight"
+        titled = service + " PT Flight" + name + ".pdf"
+        assert resolve_permit_label(titled, data, CAT) == original
+        wrong = decision(service, **dict(raw, visa_type="KITAS E28A"))
+        assert not wrong.label["permit_number"] and not wrong.label["permit_sponsor"]
+        row = {
+            "id": 3,
+            "document_type": titled,
+            "expiry_date": "2027-01-16",
+            "family_member_id": holder,
+            "ocr_extracted_data": data,
+        }
+        other = dict(row, id=5, document_type="invoice " + titled, expiry_date="2028-12-31")
+        for rows in [(row, other), (other, row)]:
+            alerts = _alert_docs(*rows)
+            if service == "BRIDGING":
+                assert not alerts
+            else:
+                assert (
+                    len(alerts) == 1 and alerts[0]["document_id"] == 3 and alerts[0]["days"] == 30
+                )
+
+
+def test_a_historical_description_does_not_select_a_suggested_replacement():
+    from backend.services.crm.permit_names import HISTORICAL_NAMES
+
+    for note in HISTORICAL_NAMES["E28G"][:2]:
+        assert not resolve_permit_label(note, None, CAT)
+        assert not decision("visa", visa_type=note).label
+        selected = resolve_permit_label("E28G " + note, None, {**CAT, "E28G": note})
+        assert selected["permit_code"] == "E28G"
