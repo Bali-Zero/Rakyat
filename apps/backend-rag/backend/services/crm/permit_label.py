@@ -395,7 +395,27 @@ def catalogue_index(token: str, catalogue: Mapping[str, str]) -> tuple[str, str 
 def _extract_index(text: str, catalogue: Mapping[str, str]) -> tuple[str, str | None] | None:
     if not text:
         return None
-    plain = normalize_permit_title(text).upper()
+    # Use the same complete form for recognition and extraction. The
+    # family can separate the base from the stay reference on the card.
+    if form := _form_match(text):
+        # D12KITAS is D12 + KITAS, not D12K + ITAS. Keep an
+        # actual longer key (E28E) intact when it precedes ITAS.
+        front = form["before"] or form["base"]
+        if (
+            front
+            and front.endswith(("e", "k"))
+            and front.upper() not in (catalogue or HISTORICAL_NAMES)
+            and front[:-1].upper() in (catalogue or HISTORICAL_NAMES)
+            and not form.string[len(front) :].startswith(" ")
+        ):
+            separated = front[:-1] + " " + form.string[len(front) - 1 :]
+            form = _FORM_TITLE.fullmatch(separated) or form
+        ref = form["before"] or form["after"] or form["inner"]
+        if form["base"]:
+            ref = form["base"] + form["stay"]
+        if ref:
+            return _best_candidate(_parse_index_token(_join_index(ref)), catalogue)
+    plain = _title_words(text).upper()
     joined = re.sub(
         r"(?<![A-Z0-9])([A-E][0-9]{1,2}[A-Z]?|F[14]) (2[A-Z][0-9]{0,2})(?![A-Z0-9])",
         r"\1\2",
@@ -485,8 +505,9 @@ _FORM = (
 )
 _DESCRIPTION = rf"{_FORM}(?: {_FORM})?(?: ?[0-9]{{1,4}} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?)?"
 _FORM_TITLE = re.compile(
-    rf"(?:{_REFERENCE} ?)?{_DESCRIPTION}|{_DESCRIPTION} ?{_REFERENCE}|"
-    rf"{_BASE_CODE} ?{_DESCRIPTION} ?{_STAY_SUFFIX}|{_FORM} {_REFERENCE} {_FORM}"
+    rf"(?:(?P<before>{_REFERENCE}) ?)?{_DESCRIPTION}|{_DESCRIPTION} ?(?P<after>{_REFERENCE})|"
+    rf"(?P<base>{_BASE_CODE}) ?{_DESCRIPTION} ?(?P<stay>{_STAY_SUFFIX})|"
+    rf"{_FORM} (?P<inner>{_REFERENCE}) {_FORM}"
 )
 _FILE_SEQUENCE = re.compile(
     r" (?:page|file|halaman|issue|reference|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|"
@@ -495,7 +516,7 @@ _FILE_SEQUENCE = re.compile(
 )
 # An actual grant scan is identified by its printed reference. A word
 # ending in e before Visa is not an electronic grant marker.
-_GRANT_SCAN = re.compile(rf"^(?:{_REFERENCE} ?)?(?:e(?:lectronic)? ?visa|telex)")
+_GRANT_SCAN = re.compile(rf"^(?:{_REFERENCE} ?)?(?P<grant>e(?:lectronic)? ?visa|telex)")
 _STAMP = re.compile(
     r"stamp itk [0-9]{1,3} days?|itk (?:[0-9]{1,3} extension|extension [0-9]{1,2}|"
     r"[0-9]{1,4} [0-9]{1,2} [0-9]{1,4})"
@@ -506,7 +527,7 @@ def _title_words(text: str) -> str:
     return re.sub(r"[^\w]+", " ", normalize_permit_title(text)).strip()
 
 
-def _reader_form(title: str) -> bool:
+def _form_match(title: str) -> re.Match[str] | None:
     text = _title_words(title)
     if _classify(text):
         text = (
@@ -517,7 +538,11 @@ def _reader_form(title: str) -> bool:
         )
     # Page and file sequence numbers on scanned originals are not indexes.
     text = _FILE_SEQUENCE.sub("", text)
-    return bool(_FORM_TITLE.fullmatch(text))
+    return _FORM_TITLE.fullmatch(text)
+
+
+def _reader_form(title: str) -> bool:
+    return _form_match(title) is not None
 
 
 def _legacy_title(title: str, reading: Any, fields: Mapping[str, Any]) -> str:
@@ -643,6 +668,7 @@ class PermitEvidence:
     printed_index: str = ""
     attachment: bool = False
     exit_permit: bool = False
+    legacy_title: str = ""
 
 
 def resolve_permit_label(
@@ -684,8 +710,10 @@ def resolve_permit_evidence(
     cat = catalogue or {}
     # A personal file description must be explained by a receipt for
     # this same read. Strip only an exact trailing holder and issuer.
+    original = dt
     if not _supporting(dt):
         dt = _legacy_title(dt, ocr_extracted_data, fields)
+    legacy_title = dt if dt != original else ""
     neutral = neutral_permit_title(dt)
     source = caption if neutral else dt
 
@@ -714,8 +742,11 @@ def resolve_permit_evidence(
     selected = False
     historic = False
     retain_details = False
+    block_fallback = False
+    scan_description = False
+    title_index = None
     if not (neutral or service):
-        index = _extract_index(dt, cat)
+        title_index = index = _extract_index(dt, cat)
         selected = _selected_product(dt, index, cat)
         if listed and not selected:
             selected = _matches_name(dt, listed[0], cat)
@@ -736,17 +767,31 @@ def resolve_permit_evidence(
 
         # A different instrument cannot donate fields to a selected product.
         # A scan description is not an explicit product selection.
-        if index and not (form and _GRANT_SCAN.match(words)):
-            recorded = (
-                listed if fields.get("visa_index") is not None else _extract_index(caption, cat)
+        grant = _GRANT_SCAN.match(words)
+        if grant and index and 0 < grant.start("grant") < len(index[0]):
+            # The last E of E28E Visa belongs to the product.
+            grant = None
+        scan_description = form and bool(grant or _FILE_SEQUENCE.search(words))
+        if index and not scan_description:
+            recorded = listed or _extract_index(caption, cat)
+            supplied = fields.get("visa_index")
+            block_fallback = (
+                listed is None
+                and supplied is not None
+                and (not isinstance(supplied, str) or bool(token_text))
             )
-            if recorded and recorded[0] != index[0]:
+            if block_fallback or (recorded and recorded[0] != index[0]):
                 fields = {}
                 candidate = caption = ""
         retain_details = selected or historic or bool(form and index)
 
     kind = candidate if candidate in _READER_FAMILY and not (service or historic) else None
-    trusted = not (service or historic) and (neutral or kind is not None or dt_family is not None)
+    trusted = not (service or historic) and (
+        neutral
+        or kind is not None
+        or dt_family is not None
+        or (scan_description and listed is not None)
+    )
     token = fields.get("visa_index") if trusted or (neutral and service) else None
     printed = _reader_text(token).upper()
     if not trusted:
@@ -758,7 +803,7 @@ def resolve_permit_evidence(
     if not kind and neutral and not service:
         family = _classify(caption)
     index = None
-    if token is not None and not isinstance(token, str):
+    if block_fallback or (token is not None and not isinstance(token, str)):
         # Invalid printed evidence cannot silently use a different product.
         pass
     elif printed:
@@ -767,9 +812,12 @@ def resolve_permit_evidence(
         family = FAMILY_BRIDGING if service == "BRIDGING" else FAMILY_KITAP
         index = (service, None)
     else:
-        index = _extract_index(caption, cat) or _extract_index(dt, cat)
+        index = _extract_index(caption, cat) or title_index
+        if title_index and index == (title_index[0], None):
+            # A caption repeating the product cannot erase its stay suffix.
+            index = title_index
     if family is None and index is None:
-        return PermitEvidence(visa_type=caption, printed_index=printed)
+        return PermitEvidence(visa_type=caption, printed_index=printed, legacy_title=legacy_title)
 
     # An index with no family keyword still surfaces as an e-Visa bucket —
     # today's behaviour, kept: most bare-index OCR text ("D12") belongs to
@@ -802,4 +850,4 @@ def resolve_permit_evidence(
         permit_number=_reader_text(fields.get("visa_number")) or None,
         permit_sponsor=_reader_text(fields.get("sponsor")) or None,
     )
-    return PermitEvidence(label, kind, caption, printed)
+    return PermitEvidence(label, kind, caption, printed, legacy_title=legacy_title)

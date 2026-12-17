@@ -142,7 +142,7 @@ def _legacy_role(
 ) -> tuple[str, str, str | None] | None:
     if evidence.attachment:
         return None
-    title = document_type or ""
+    title = evidence.legacy_title or document_type or ""
     if neutral_permit_title(title) and evidence.visa_type:
         title = evidence.visa_type
     probe = normalize_permit_title(title).strip()

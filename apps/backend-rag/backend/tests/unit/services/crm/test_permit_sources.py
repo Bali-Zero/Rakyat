@@ -699,8 +699,8 @@ def test_exit_must_be_the_document_and_not_a_reference(holder):
     ("code", "stay", "kind"), [("D12", "2B15", "itk"), ("E28A", "2C11", "itas")]
 )
 def test_a_split_product_remains_indexed_without_a_reader_or_catalogue(code, stay, kind):
-    for sep in [" ", "_", "-", " — ", ""]:
-        title = code + sep + stay
+    for sep in [" ", "_", "-", " — ", "", "/", " / ", " · ", " ("]:
+        title = code + sep + stay + (")" if "(" in sep else "")
         for catalogue in [CAT, None]:
             for extra in [{}, {"visa_index": code + stay, "permit_kind": kind}]:
                 raw = {"raw_response": dict(visa_number="N", sponsor="S", **extra)}
@@ -763,7 +763,92 @@ def test_historical_family_and_named_card_keep_their_own_alert():
 
 
 def test_sequence_and_grant_descriptions_keep_the_real_printed_product():
-    for title in ("e-Visa C1", "Electronic Visa C1", "Telex D12", "eVisa C1 Page1"):
+    for title in (
+        "e-Visa C1",
+        "Electronic Visa C1",
+        "Telex D12",
+        "eVisa C1 Page1",
+        "KITAS D12 Page 1",
+        "Visa D12 File2",
+        "ITK D12 Halaman 3",
+    ):
         item = decision(title, visa_type="Visit Visa (C1)", visa_index="E28A2C11", visa_number="N")
         assert item.label["permit_code"] == "E28A" and item.label["permit_stay_index"] == "2C11"
         assert item.label["permit_number"] == "N"
+
+
+@pytest.mark.parametrize("title", ["D12", "ITK D12", "Visa D12", "KITAS D12", "D12 Pre-Investment"])
+def test_an_empty_or_bad_token_cannot_hide_a_different_product(title):
+    for index in (None, "", "  ", ["E28A"], {"index": "E28A"}, 28, "C1 and E28A", "C22A"):
+        for kind in (None, "itas"):
+            item = decision(
+                title,
+                visa_type="KITAS E28A",
+                visa_index=index,
+                permit_kind=kind,
+                visa_number="N",
+                sponsor="S",
+            )
+            assert not item.visa_type and not item.printed_index and not item.settled_kind
+            label = item.label or {}
+            assert not label.get("permit_number") and not label.get("permit_sponsor")
+            if index in (None, "", "  "):
+                assert label["permit_code"] == "D12"
+            else:
+                assert label.get("permit_code") not in ("E28A", "C1", "D12")
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_a_named_neutral_receipt_keeps_the_same_role_and_reminders(holder):
+    earlier = {
+        "id": 1,
+        "family_member_id": holder,
+        "document_type": "D12",
+        "expiry_date": "2027-01-10",
+    }
+    for title in ("Visa", "Visa Kunjungan"):
+        for text in ("Visit Visa (C1)", "VOA", "B211A", "KITAS MERP E28A", "VISIT STAY PERMIT"):
+            data = {
+                "auto_triggered": False,
+                "extracted_at": "2026-11-30",
+                "raw_response": {
+                    "full_name": "Synthetic Holder",
+                    "visa_type": text,
+                    "visa_number": "N",
+                    "sponsor": "Issuer",
+                },
+            }
+            plain = {
+                "id": 2,
+                "family_member_id": holder,
+                "document_type": title,
+                "expiry_date": "2027-01-18",
+                "ocr_extracted_data": data,
+            }
+            named = dict(plain, document_type=title + " Issuer Synthetic Holder.pdf")
+            if text == "Visit Visa (C1)":
+                assert _alert_docs(named)[0]["code"] == "C1"
+            assert _alert_docs(named) == _alert_docs(plain)
+            assert _alert_docs(earlier, named) == _alert_docs(plain, earlier)
+            assert "Synthetic Holder" not in str(
+                resolve_permit_evidence(named["document_type"], data, CAT)
+            )
+            paper = dict(plain, document_type=title + " Summary Synthetic Holder")
+            assert _alert_docs(paper, earlier) == _alert_docs(earlier)
+
+
+def test_a_partial_caption_keeps_the_complete_card_reference():
+    for code, form, stay in [
+        ("E28A", "KITAS", "2C11"),
+        ("D12", "ITK", "2B15"),
+        ("C1", "eVisa", "2B14"),
+    ]:
+        for title in [f"{code} {form} {stay}", f"{form} {code}/{stay}", code + form + stay]:
+            for text in (None, code):
+                item = decision(title, visa_type=text, visa_number="N", sponsor="S")
+                assert (item.label["permit_code"], item.label["permit_stay_index"]) == (code, stay)
+                assert item.label["permit_number"] == "N" and item.label["permit_sponsor"] == "S"
+    cat = dict(CAT, E28E="Registered")
+    record = {"raw_response": {"visa_index": "D12", "visa_number": "X"}}
+    item = resolve_permit_evidence("E28E Visa", record, cat)
+    assert item.label["permit_code"] == "E28E" and not item.label["permit_number"]
