@@ -883,7 +883,14 @@ def test_only_a_valid_print_can_override_the_product_on_a_scan(title):
             else:
                 assert label.get("permit_code") not in ("D12", "E28A", "C1")
     item = decision(title, visa_index="E28A2C11", visa_number="N", sponsor="S")
-    assert item.label["permit_code"] == "E28A" and item.label["permit_number"] == "N"
+    if title == "ITK D12 June 2":
+        assert item.label["permit_code"] == "D12"
+        assert not item.label["permit_number"] and not item.label["permit_sponsor"]
+        own = decision(title, visa_index="D122B15", visa_number="N", sponsor="S")
+        assert own.label["permit_stay_index"] == "2B15"
+        assert own.label["permit_number"] == "N" and own.label["permit_sponsor"] == "S"
+    else:
+        assert item.label["permit_code"] == "E28A" and item.label["permit_number"] == "N"
 
 
 @pytest.mark.parametrize("holder", [None, 5])
@@ -1179,3 +1186,110 @@ def test_a_historical_description_does_not_select_a_suggested_replacement():
         assert not decision("visa", visa_type=note).label
         selected = resolve_permit_label("E28G " + note, None, {**CAT, "E28G": note})
         assert selected["permit_code"] == "E28G"
+
+
+@pytest.mark.parametrize("owner", [None, 5])
+def test_a_current_card_or_extension_clears_a_false_expired_alert(owner):
+    old = {
+        "id": 1,
+        "document_type": "KITAS E28A",
+        "expiry_date": "2026-12-14",
+        "family_member_id": owner,
+    }
+    assert _alert_docs(old)[0]["state"] == "expired"
+    for title in (
+        "kitas_card",
+        "itap_card",
+        "current_itas_card",
+        "current_kitas_card",
+        "KITAS E28A card",
+        "KITAS E28A extension",
+        "ITAS E28A Investor",
+        "KITAS E31A Spouse",
+        "KITAS E28A 2025",
+        "KITAS 2025-2026",
+    ):
+        renewal = dict(old, id=2, document_type=title, expiry_date="2027-12-12")
+        for rows in ((old, renewal), (renewal, old)):
+            assert not _alert_docs(*rows)
+        current = dict(renewal, expiry_date="2026-12-27")
+        assert _alert_docs(current)[0]["days"] == 10
+        for extra in ("invoice", "replacement fee", "application", "letter", "checklist"):
+            paper = dict(renewal, document_type=title + " " + extra)
+            assert _alert_docs(old, paper) == _alert_docs(paper, old) == _alert_docs(old)
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+def test_the_reference_can_precede_follow_or_divide_an_extension(holder):
+    visit = {
+        "id": 1,
+        "document_type": "Visa D12",
+        "expiry_date": "2027-07-05",
+        "issue_date": "2026-10-01",
+        "family_member_id": holder,
+    }
+    for title in (
+        "ITK D12 extension 1",
+        "ITK_card",
+        "ITK extension 2 D12",
+        "D12 ITK 2nd extension",
+        "ITK D12 Perpanjangan 2",
+    ):
+        payload = {
+            "raw_response": {
+                "visa_index": "D122B15",
+                "permit_kind": "itk",
+                "sponsor": "S",
+                "visa_number": "N",
+            }
+        }
+        stamp = dict(
+            visit,
+            id=2,
+            document_type=title,
+            issue_date="2026-12-01",
+            expiry_date="2026-12-22",
+            ocr_extracted_data=payload,
+        )
+        result = resolve_permit_label(title, payload, CAT)
+        assert result["permit_stay_index"] == "2B15"
+        assert result["permit_number"] == "N" and result["permit_sponsor"] == "S"
+        for rows in ((visit, stamp), (stamp, visit)):
+            (alert,) = _alert_docs(*rows)
+            assert (alert["document_id"], alert["days"], alert["state"]) == (2, 5, "urgent")
+        for suffix in (" fee", " letter"):
+            paper = dict(stamp, document_type=title + suffix)
+            assert _alert_docs(visit, paper) == _alert_docs(paper, visit) == _alert_docs(visit)
+
+
+def test_reference_dates_do_not_allow_overriding_a_selected_product():
+    for tail in ("2025", "2025-2026", "May 2025", "issue 2", "reference 42", "2026-01-28"):
+        title = "KITAS E28A " + tail
+        wrong = decision(title, permit_kind="itas", visa_index="E33G", visa_number="N", sponsor="S")
+        assert not wrong.settled_kind and wrong.label["permit_code"] == "E28A"
+        assert not wrong.label["permit_number"] and not wrong.label["permit_sponsor"]
+        own = decision(title, permit_kind="itas", visa_index="E28A", visa_number="N", sponsor="S")
+        assert own.settled_kind == "itas"
+        assert own.label["permit_number"] == "N" and own.label["permit_sponsor"] == "S"
+
+
+@pytest.mark.parametrize("code", ["C22A", "C22B"])
+def test_an_ambiguous_print_neither_erases_an_explicit_selection_nor_donates_fields(code):
+    catalogue = {**CAT, code: "Example"}
+    data = {
+        "raw_response": {
+            "visa_index": code,
+            "visa_number": "N",
+            "sponsor": "S",
+            "permit_kind": "evisa",
+            "visa_type": code,
+        }
+    }
+    for title in (code, "Visa " + code, "eVisa " + code + " 2025"):
+        item = resolve_permit_evidence(title, data, catalogue)
+        assert item.label["permit_code"] == code
+        assert not item.settled_kind and not item.printed_index
+        assert not item.label["permit_number"] and not item.label["permit_sponsor"]
+    for title in ("visa", "Visa C2 2" + code[-1], "Visa C22 " + code[-1] + " 2025-2026"):
+        item = resolve_permit_evidence(title, data, catalogue)
+        assert not item.label or item.label["permit_code"] not in ("C2", code)

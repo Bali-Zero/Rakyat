@@ -502,24 +502,32 @@ _HOLDER_FORM = (
     r"business|multiple entry|single(?: entry)?|(?:temporary |permanent )?residence)"
 )
 _CARD = r"(?:e ?)?k?ita[ps]"
-_FORM = (
+_ORDINAL = r"[0-9]{1,2}(?:st|nd|rd|th)?"
+_RENEWAL = r"(?:extension|renewal|perpanjangan)"
+_CARD_DETAIL = rf"(?:card|permit|work permit|{_RENEWAL}(?: {_ORDINAL})?|{_ORDINAL} {_RENEWAL})"
+_FAMILY_FORM = (
     rf"(?:{_UPLOAD_FAMILY}|b ?211[a-z]?|visitor ?visa|visit ?stay|visit ?permit|limited ?stay ?visa|"
-    rf"electronic ?visa|pre ?entry ?visa|erp exit re entry permit|(?:e ?)?(?:itk|k?ita[ps]) work permit|"
-    rf"{_HOLDER_FORM} (?:visa|{_CARD})|{_CARD} (?:{_HOLDER_FORM}|extension))"
+    rf"electronic ?visa|pre ?entry ?visa|erp exit re entry permit|"
+    rf"{_HOLDER_FORM} (?:visa|{_CARD})|{_CARD} {_HOLDER_FORM})"
 )
+_FORM = rf"{_FAMILY_FORM}(?: {_CARD_DETAIL})?"
 _DURATION = r"[0-9]{1,4} ?(?:days?|months?|years?|hari|bulan|tahun)(?: arrival)?"
 _DESCRIPTION = rf"{_FORM}(?: {_FORM})?(?: ?{_DURATION})?"
 _FORM_TITLE = re.compile(
     rf"(?:(?P<before>{_REFERENCE}) ?(?:{_DURATION} )?)?{_DESCRIPTION}|"
     rf"{_DESCRIPTION} ?(?P<after>{_REFERENCE})(?: ?{_DURATION})?|"
     rf"(?P<base>{_BASE_CODE}) ?{_DESCRIPTION} ?(?P<stay>{_STAY_SUFFIX})(?: ?{_DURATION})?|"
-    rf"{_FORM} (?P<inner>{_REFERENCE}) {_FORM}(?: ?{_DURATION})?"
+    rf"{_FORM} (?P<inner>{_REFERENCE}) (?:{_FORM}|{_HOLDER_FORM}|{_CARD_DETAIL})(?: ?{_DURATION})?"
 )
-_FILE_SEQUENCE = re.compile(
-    r" (?:page|file|halaman|issue|reference|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|"
+_YEAR = r"(?:19|20)[0-9]{2}"
+_FILE_DATE = re.compile(
+    rf" (?:{_YEAR}(?: {_YEAR}| [0-9]{{1,2}} [0-9]{{1,2}})?|"
+    rf"[0-9]{{1,2}} [0-9]{{1,2}} {_YEAR}|"
+    r"(?:issue|reference|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|"
     r"apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
-    r"nov(?:ember)?|dec(?:ember)?) ?[0-9]{1,4}$"
+    r"nov(?:ember)?|dec(?:ember)?) ?[0-9]{1,4})$"
 )
+_FILE_SEQUENCE = re.compile(r" (?:page|file|halaman) ?[0-9]{1,4}$")
 # An actual grant scan is identified by its printed reference. A word
 # ending in e before Visa is not an electronic grant marker.
 _GRANT_SCAN = re.compile(rf"^(?:{_REFERENCE} ?)?(?P<grant>e(?:lectronic)? ?visa|telex)")
@@ -533,7 +541,9 @@ def _title_words(text: str) -> str:
     return re.sub(r"[^\w]+", " ", normalize_permit_title(text)).strip()
 
 
-_CARD_END = re.compile(rf" (?:(?P<photo>photo|foto)|(?P<duration>{_DURATION}))$")
+_CARD_END = re.compile(
+    rf" (?:(?P<photo>photo|foto|copy|scan|original|new)|(?P<duration>{_DURATION}))$"
+)
 
 
 def _photo_card(text: str) -> bool:
@@ -543,17 +553,22 @@ def _photo_card(text: str) -> bool:
 
 
 def _card_title(title: str) -> tuple[str, bool]:
-    """Peel one each of photo, sequence and duration, in any order."""
+    """Only a page or file marker gives scan precedence over a title index."""
     text = _title_words(title)
     card = _photo_card(text)
     if card:
-        text = text.removeprefix("photo ").removeprefix("foto ")
-    page = photo = False
+        text = re.sub(r"^(?:photo|foto|copy(?: of)?|scan(?: of)?|original|new) ", "", text)
+        text = text.removeprefix("current ")
+    page = dated = photo = False
     duration = ""
     while True:
         if not page and (sequence := _FILE_SEQUENCE.search(text)):
             page = True
             text = text[: sequence.start()]
+            continue
+        if not dated and (stamp := _FILE_DATE.search(text)):
+            dated = True
+            text = text[: stamp.start()]
             continue
         end = _CARD_END.search(text)
         if not end:
@@ -881,6 +896,16 @@ def resolve_permit_evidence(
             ):
                 fields = {}
                 candidate = caption = ""
+                # C22A is both a key and C2 + 2A. The same ambiguous
+                # read cannot erase a separate, complete title selection.
+                if (
+                    block_fallback
+                    and not index[1]
+                    and token_text.upper() == index[0]
+                    and index[0] in cat
+                    and index[0].lower() in words.split()
+                ):
+                    block_fallback = False
         elif not index and not selected and _visit_conflict(words, fields, caption, candidate, cat):
             fields = {}
             candidate = caption = ""
