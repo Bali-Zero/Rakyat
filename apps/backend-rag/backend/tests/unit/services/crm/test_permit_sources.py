@@ -1404,3 +1404,148 @@ def test_a_current_stay_slot_needs_evidence_of_its_product():
         "Application VOA copy",
     ):
         assert not decision(title, permit_kind="itas", visa_index="E28A").label
+
+
+@pytest.mark.parametrize(
+    "pattern", ["Copy of {}", "{} scan", "photo {}", "{} card", "Foto {} halaman 2", "{} 2026"]
+)
+def test_presentation_keeps_an_exit_but_cannot_make_one_from_a_filing(pattern):
+    for owner in (None, 5):
+        current = {
+            "id": 1,
+            "family_member_id": owner,
+            "document_type": "KITAS E28A",
+            "expiry_date": "2026-12-05",
+        }
+        baseline = _alert_docs(current)
+        assert len(baseline) == 1
+        for title in ("EPO", "Exit Permit Only", "KITAS E28A EPO", "EPO KITAS E28A"):
+            shown = pattern.format(title)
+            for source in (shown, shown + " request", "Previous " + shown):
+                closes = source == shown
+                later = dict(current, id=2, document_type=source, expiry_date="2026-12-18")
+                assert decision(source).exit_permit is closes
+                assert decision("visa", visa_type=source).exit_permit is closes
+                assert (
+                    _alert_docs(current, later)
+                    == _alert_docs(later, current)
+                    == ([] if closes else baseline)
+                )
+    for text in (
+        "exit card permit only",
+        "renewal EPO",
+        "EPO instructions",
+        "EPO refusal",
+        "EPO reference 1",
+    ):
+        assert not decision(pattern.format(text)).exit_permit
+
+
+@pytest.mark.parametrize("pattern", ["Original {} copy", "{} card", "Foto {} Page 1", "{} scan"])
+def test_presentation_around_a_registered_name_or_service_is_not_another_product(pattern):
+    for code, role in [("E33A", "Tenaga Ahli"), ("E33C", "World Figure")]:
+        name = f"Second Home Visa {role} Government Invitation"
+        data = {"raw_response": {"permit_kind": "itas", "visa_index": code, "visa_number": "N"}}
+        for text in (name, f"{code} {name}", f"{name} {code}"):
+            shown = pattern.format(text)
+            resolved = resolve_permit_evidence(shown, data, {code: name})
+            assert resolved.label["permit_code"] == code and resolved.label["permit_number"] == "N"
+            assert resolve_permit_evidence("Letter " + shown, data, {code: name}).attachment
+    for service in ("KITAP-DEP", "KITAP-RET", "KITAP-INV", "BRIDGING"):
+        shown = pattern.format(service)
+        assert decision(shown, visa_type=service, visa_number="N").label["permit_number"] == "N"
+        other = decision(shown, permit_kind="itas", visa_index="E28A", visa_number="N")
+        assert other.label["permit_code"] == service and not other.label["permit_number"]
+
+
+def test_unsupported_kind_is_ignored_only_for_the_kind_veto():
+    for title in ("Visit Visa", "visit_visa_copy"):
+        for words in ("D12", "Visit Visa C1", "KITAS E28A", "MERP E28A"):
+            data = {"visa_type": words, "visa_number": "N"}
+            assert decision(title, **data, permit_kind="unknown") == decision(title, **data)
+    receipt = {
+        "auto_triggered": True,
+        "extracted_at": "2026-01-01",
+        "raw_response": {
+            "visa_number": "N",
+            "visa_type": "C1",
+            "full_name": "Test Holder",
+            "permit_kind": "unknown",
+        },
+    }
+    assert resolve_permit_evidence("Visit Visa Test Holder", receipt, CAT).attachment
+    del receipt["raw_response"]["permit_kind"]
+    assert (
+        resolve_permit_evidence("Visit Visa Test Holder", receipt, CAT).label["permit_number"]
+        == "N"
+    )
+
+
+def test_standalone_title_retains_an_unlisted_key_without_trusting_an_unknown_print():
+    assert "C31" not in CAT
+    for label in ("C31", "C31 copy", "Scan C31"):
+        assert decision(label).label["permit_label"] == "C31"
+        assert classify_immigration(label, None, CAT) == ("visit", "Visit visa", "C31")
+        assert not decision(label, visa_index="C31", permit_kind="itk", visa_number="N").label
+    for label in ("C31 photo", "Meeting C31", "C31 request"):
+        assert not decision(label, visa_type="C31").label
+
+
+def test_qualified_title_has_priority_over_codes_in_the_published_description():
+    from backend.services.crm.permit_names import HISTORICAL_NAMES
+
+    for note in HISTORICAL_NAMES["E28G"][:2]:
+        catalogue = {**CAT, "E28G": note}
+        assert not resolve_permit_label("Copy of " + note, None, catalogue)
+        for shown in (f"Copy of {note} E28G", f"E28G {note} scan"):
+            assert resolve_permit_label(shown, None, catalogue)["permit_code"] == "E28G"
+    receipt = {"raw_response": {"visa_number": "N", "visa_index": "C1", "permit_kind": "evisa"}}
+    catalogue = {"C1": "C1 - Tourism", "A1": "A1 - Tourism"}
+    for title in ("Foto Tourism", "Tourism C1 photo", "Foto C1 Tourism"):
+        assert resolve_permit_label(title, receipt, catalogue)["permit_number"] == "N"
+    for title in ("Foto C1", "Visa Photo", "Foto Tourism receipt", "Foto Tourism costs"):
+        assert resolve_permit_label(title, receipt, catalogue) is None
+
+
+@pytest.mark.parametrize("owner", [None, 5])
+def test_a_dated_copy_still_replaces_the_expired_card(owner):
+    from backend.services.crm.document_requests import derive_document_type
+
+    old = {
+        "id": 1,
+        "document_type": "KITAS E28A",
+        "family_member_id": owner,
+        "expiry_date": "2026-11-27",
+    }
+    baseline = _alert_docs(old)
+    assert baseline[0]["state"] == "expired"
+    for form in ("KITAS E28A", "VOA", "Visitor Visa", "KITAP", "ITAS", "B211A"):
+        for pattern in (
+            "{} 12 March 2026",
+            "{} March 12, 2026",
+            "{} scan copy",
+            "Scan copy of {}",
+            "{} 12 Maret 2026",
+            "{} Februari 2026",
+            "12 Desember 2026 {}",
+            "1st extension {}",
+            "Scanned copy of {}",
+            "Foto {} 13 Agustus 2026 Page 1",
+            "Current {} 15th October 2026 copy",
+        ):
+            title = pattern.format(form)
+            for value in (title, derive_document_type(title)):
+                new = dict(old, id=2, document_type=value, expiry_date="2027-01-11")
+                for pair in [(new, old), (old, new)]:
+                    (alert,) = _alert_docs(*pair)
+                    assert (alert["document_id"], alert["days"]) == (2, 25)
+                assert _alert_docs(old, dict(new, document_type=value + " receipt")) == baseline
+    for value in ("KITAS E28A 12 March 2026", "Scan copy of KITAS E28A"):
+        item = decision(value, visa_index="E33G", permit_kind="itas", visa_number="N")
+        assert item.label["permit_code"] == "E28A" and not item.label["permit_number"]
+    for value in ("Family card KITAS E31A", "Copy of Family Card KITAS", "Kartu Keluarga E31A"):
+        assert decision(value, visa_index="E31A", permit_kind="itas").attachment
+    assert (
+        decision("Family KITAS E31A card", visa_index="E31A", permit_kind="itas").settled_kind
+        == "itas"
+    )

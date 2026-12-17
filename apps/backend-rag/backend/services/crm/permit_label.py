@@ -415,10 +415,14 @@ def _extract_index(text: str, catalogue: Mapping[str, str]) -> tuple[str, str | 
             ref = form["base"] + form["stay"]
         if ref:
             return _best_candidate(_parse_index_token(_join_index(ref)), catalogue)
-    words = _title_words(text)
-    if words in _HISTORICAL_TITLES and len(code_shaped_tokens(words)) > 1:
-        # A deprecation notice can cite replacement products.
-        return None
+    words, _ = _card_title(text, presentation_only=True)
+    if len(code_shaped_tokens(words)) > 1:
+        # A notice can cite replacement products before its own key.
+        if words in _HISTORICAL_TITLES:
+            return None
+        name, _, end = words.rpartition(" ")
+        if end.upper() in HISTORICAL_NAMES and _matches_name(name, end.upper(), catalogue):
+            return end.upper(), None
     plain = words.upper()
     joined = re.sub(
         r"(?<![A-Z0-9])([A-E][0-9]{1,2}[A-Z]?|F[14]) (2[A-Z][0-9]{0,2})(?![A-Z0-9])",
@@ -475,7 +479,7 @@ _SUPPORTING_TITLE = re.compile(
 
 
 def _service_code(title: str, catalogue: Mapping[str, str]) -> str | None:
-    name = normalize_permit_title(title).strip()
+    name, _ = _card_title(title, presentation_only=True)
     if not name:
         return None
     if name in {"bridging", "bridging visa", "izin tinggal peralihan"}:
@@ -483,11 +487,7 @@ def _service_code(title: str, catalogue: Mapping[str, str]) -> str | None:
     for code in _SERVICES:
         if name == normalize_permit_title(code):
             return code
-    matches = [
-        code
-        for code in _SERVICES
-        if name == normalize_permit_title(catalogue.get(code) or "").strip()
-    ]
+    matches = [code for code in _SERVICES if name == _title_words(catalogue.get(code) or "")]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -521,13 +521,22 @@ _FORM_TITLE = re.compile(
     rf"{_FORM} (?P<inner>{_REFERENCE}) (?:{_FORM}|{_HOLDER_FORM}|{_CARD_DETAIL})(?: ?{_DURATION})?"
 )
 _YEAR = r"(?:19|20)[0-9]{2}"
-_FILE_DATE = re.compile(
-    rf" (?:{_YEAR}(?: {_YEAR}| [0-9]{{1,2}} [0-9]{{1,2}})?|"
-    rf"[0-9]{{1,2}} [0-9]{{1,2}} {_YEAR}|"
-    r"(?:issue|reference|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|"
-    r"apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|"
-    r"nov(?:ember)?|dec(?:ember)?) ?[0-9]{1,4})$"
+_MONTH = (
+    r"(?:jan(?:uary|uari)?|feb(?:ruary|ruari)?|mar(?:ch|et)?|apr(?:il)?|may|mei|"
+    r"jun(?:e|i)?|jul(?:y|i)?|aug(?:ust)?|agu(?:stus)?|agt|sept?(?:ember)?|"
+    r"o[ck]t(?:ober)?|nov(?:ember)?|de[cs](?:ember)?)"
 )
+_DAY = r"(?:0?[1-9]|[12][0-9]|3[01])(?:st|nd|rd|th)?"
+# DMY and MDY are equally useful as presentation. Never extract a
+# validity date from a title or let one override an explicit product.
+_CALENDAR = (
+    rf"(?:{_YEAR}(?: {_YEAR}| [0-9]{{1,2}} [0-9]{{1,2}}| {_MONTH} {_DAY})?|"
+    rf"[0-9]{{1,2}} [0-9]{{1,2}} {_YEAR}|"
+    rf"{_DAY}(?: of)? {_MONTH} {_YEAR}|{_MONTH} {_DAY} {_YEAR}|"
+    rf"{_MONTH} ?[0-9]{{1,4}})"
+)
+_FILE_DATE = re.compile(rf" (?:{_CALENDAR}|(?:issue|reference) ?[0-9]{{1,4}})$")
+_LEADING_DATE = re.compile(rf"^{_CALENDAR} ")
 _FILE_SEQUENCE = re.compile(r" (?:page|file|halaman) ?[0-9]{1,4}(?: (?:of|dari) [0-9]{1,4})?$")
 # An actual grant scan is identified by its printed reference. A word
 # ending in e before Visa is not an electronic grant marker.
@@ -553,7 +562,7 @@ _RENEWAL_TERM = re.compile(
     rf"(?<!\S)(?:{_ORDINAL} {_RENEWAL}|{_RENEWAL}(?: of| (?:ke )?(?!{_DURATION}){_ORDINAL})?)(?!\S)"
 )
 _CARD_WORD = re.compile(r"(?<!\S)(?:card|stamp|stempel)(?!\S)")
-_COPY_WORD = r"(?:photo|foto|copy|scan)"
+_COPY_WORD = r"(?:photo|foto|copy|scan|scanned|photocopy|fotokopi|salinan)"
 _PREFIX = re.compile(rf"^(?:(?P<copy>{_COPY_WORD}(?: of)?)|(?P<version>current|original|new)) ")
 _CARD_END = re.compile(
     rf" (?:(?P<copy>{_COPY_WORD})|(?P<version>current|original|new)|(?P<duration>{_DURATION}))$"
@@ -571,9 +580,10 @@ def _photo_card(text: str) -> bool:
     )
 
 
-def _card_title(title: str) -> tuple[str, bool]:
+def _card_title(title: str, *, presentation_only: bool = False) -> tuple[str, bool]:
     """Use the same stem across word orders. Only page markers imply a scan."""
-    text = _title_words(title)
+    # derive_document_type prepends doc_ to dates and ordinals that start a slot.
+    text = re.sub(r"^doc (?=[0-9])", "", _title_words(title))
     page = dated = False
     duration = ""
     seen: set[str] = set()
@@ -583,8 +593,14 @@ def _card_title(title: str) -> tuple[str, bool]:
             text = text[: sequence.start()]
             continue
         if not dated and (stamp := _FILE_DATE.search(text)):
+            if presentation_only and stamp[0].startswith((" issue", " reference")):
+                break
             dated = True
             text = text[: stamp.start()]
+            continue
+        if not dated and (stamp := _LEADING_DATE.match(text)):
+            dated = True
+            text = text[stamp.end() :]
             continue
         end = _CARD_END.search(text)
         if end and end["duration"] and not duration:
@@ -592,14 +608,23 @@ def _card_title(title: str) -> tuple[str, bool]:
             text = text[: end.start()]
             continue
         prefix = _PREFIX.match(text)
-        if prefix and prefix.lastgroup not in seen:
-            seen.add(prefix.lastgroup or "")
+        # "Scan copy of VOA" has two distinct presentation words.
+        if prefix and (word := prefix[0].partition(" ")[0]) not in seen:
+            seen.add(word)
             text = text[prefix.end() :]
             continue
-        if end and end.lastgroup not in seen and not end["duration"]:
-            seen.add(end.lastgroup or "")
+        if end and not end["duration"] and (word := end[0].strip()) not in seen:
+            seen.add(word)
             text = text[: end.start()]
             continue
+        # An exit, service or published invitation must remain complete.
+        # Never turn "exit card permit only" or "renewal EPO" into an exit.
+        if presentation_only:
+            if "card" not in seen and (edge := re.search(r"^card | card$", text)):
+                seen.add("card")
+                text = text[: edge.start()] + text[edge.end() :]
+                continue
+            break
         # A slot may say "Perpanjangan ITK D12" or put an ordinal
         # after the card. Never consume an index as an ordinal.
         if "renewal" not in seen and (renewal := _RENEWAL_TERM.search(text)):
@@ -714,7 +739,9 @@ def _selected_product(
             return _matches_name(words, code, catalogue)
         head, tail = reference, words.removesuffix(" " + reference)
     if catalogue and head.upper() not in catalogue and catalogue_index(head, catalogue) != index:
-        return False
+        # A recorded standalone key can outlive its catalogue listing.
+        # No such fallback applies to a print, free text or an unbound suffix.
+        return not stay and words == reference
     if not tail or tail in {"visa", "card"} or _matches_name(tail, code, catalogue):
         return True
     name = _strip_catalogue_prefix(catalogue.get(code) or "", code)
@@ -732,7 +759,7 @@ def _visit_conflict(
     historic = _OLD_VISIT.search(text)
     if not historic and not _VISIT_FORM.search(text):
         return False
-    if candidate:
+    if candidate in _READER_FAMILY:
         if candidate not in {"itk", "evisa"}:
             return True
     elif _classify(caption) in {FAMILY_MERP, FAMILY_KITAS, FAMILY_KITAP}:
@@ -757,18 +784,30 @@ def _own_service_read(
     }
 
 
-def _supporting(title: str) -> bool:
+def _supporting(title: str, service: str | None, named_product: bool) -> bool:
     # "Foto KITAS" can be the card itself. "Photo E28A" alone is
     # supporting material and has no family to authenticate its role.
     text = normalize_permit_title(title).strip()
-    # Two older published Second Home names end in Government Invitation.
-    if re.search(r"\binvitation\b", text) and not re.fullmatch(
-        r"(?:e33[ac] )?second home visa (?:tenaga ahli|world figure) government invitation",
-        text,
+    if re.search(r"\bfamily card\b", text) and not re.search(
+        r"\b(?:k?ita[ps]|itk|visa)\b.*\bfamily card\b", text
     ):
         return True
+    # Two older published Second Home names end in Government Invitation.
+    if re.search(r"\binvitation\b", text):
+        stem, _ = _card_title(title, presentation_only=True)
+        if not any(
+            stem in {name, f"{code} {name}", f"{name} {code}"}
+            for code, name in (
+                ("e33a", "second home visa tenaga ahli government invitation"),
+                ("e33c", "second home visa world figure government invitation"),
+            )
+        ):
+            return True
     return (
-        (bool(re.search(r"\b(?:photo|foto)\b", text)) and not _photo_card(text))
+        (
+            bool(re.search(r"\b(?:photo|foto)\b", text))
+            and not (service or named_product or _photo_card(text) or is_exit_permit(text))
+        )
         or non_permit_attachment(title)
         or is_passport_filename(title)
         or bool(_SUPPORTING_TITLE.search(text))
@@ -786,7 +825,7 @@ _EXIT_DETAILS = re.compile(rf"{_CARD}(?: {_REFERENCE})?|{_REFERENCE}(?: {_CARD})
 
 def is_exit_permit(title: str) -> bool:
     """An exit can supersede an entire stay. Mere mention is insufficient."""
-    text = re.sub(r" (?:file|page|halaman) ?[0-9]{1,4}$", "", _title_words(title))
+    text, _ = _card_title(title, presentation_only=True)
     marker = _EXIT_TITLE.search(text)
     if not marker:
         return False
@@ -854,7 +893,23 @@ def resolve_permit_evidence(
 
     # A note about an exit must neither terminate a stay nor inherit an
     # unrelated reading. This applies equally to a generic bucket's caption.
-    if _supporting(source):
+    token_text = _reader_text(fields.get("visa_index"))
+    listed = (
+        catalogue_index(token_text, cat)
+        if cat
+        else _best_candidate(_parse_index_token(_join_index(token_text.upper())), cat)
+    )
+    service = _service_code(source, cat)
+    named = False
+    if listed:
+        stem, _ = _card_title(source, presentation_only=True)
+        key = listed[0]
+        if stem not in {"visa", key.lower()}:
+            named = _matches_name(stem, key, cat) or (
+                stem.endswith(" " + key.lower())
+                and _matches_name(stem.rpartition(" ")[0], key, cat)
+            )
+    if _supporting(source, service, named):
         card = re.fullmatch(r"(e? ?k?itas) (?:imta|rptka)", normalize_permit_title(source))
         if not neutral or not card:
             return PermitEvidence(attachment=True)
@@ -865,15 +920,8 @@ def resolve_permit_evidence(
     if re.search(rf"\b{_EXIT_WORD}\b", _title_words(source)):
         return PermitEvidence(attachment=True)
 
-    service = _service_code(source, cat)
     dt_family = _classify(dt)
     candidate = _reader_text(fields.get("permit_kind")).lower()
-    token_text = _reader_text(fields.get("visa_index"))
-    listed = (
-        catalogue_index(token_text, cat)
-        if cat
-        else _best_candidate(_parse_index_token(_join_index(token_text.upper())), cat)
-    )
     selected = False
     historic = False
     retain_details = bool(service and _own_service_read(service, fields, caption, cat))
@@ -884,7 +932,7 @@ def resolve_permit_evidence(
         title_index = index = _extract_index(dt, cat)
         selected = _selected_product(dt, index, cat)
         if listed and not selected:
-            selected = _matches_name(dt, listed[0], cat)
+            selected = named
             if selected:
                 # A registered description can itself cite other products.
                 index = listed
