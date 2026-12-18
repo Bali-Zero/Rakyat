@@ -7,6 +7,7 @@ import type {
   InvoiceCompanyMatch,
   InvoiceCompanyParams,
 } from "@/lib/api/crm/crm.types";
+import { companyNameKey } from "@/lib/crm/company-name-key";
 import { logger } from "@/lib/logger";
 import { toError } from "@/lib/types/common";
 
@@ -37,6 +38,11 @@ export interface InvoiceCompanyAmbiguity {
 const NEW = "__new__";
 const SEARCH_MIN_CHARS = 2;
 const SEARCH_DEBOUNCE_MS = 250;
+// Q37 (backend `company_link_access.py`): linking a client to a company someone
+// already manages takes an admin or that colleague. Stated as the rule, not as a
+// claim about this company, which the list cannot see.
+export const LINK_RIGHT_HINT =
+  "Not linked to this client yet. Only an admin, or a colleague who already manages this company, can link it.";
 
 export function invoiceCompanyParams(
   value: InvoiceCompanyValue,
@@ -136,6 +142,8 @@ export function InvoiceCompanyField({
   const [searchFailedFor, setSearchFailedFor] = useState<string | null>(null);
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [picked, setPicked] = useState<InvoiceCompanyChoice | null>(null);
+  // The company picked from the live list is not linked to this client yet.
+  const [pickedUnlinked, setPickedUnlinked] = useState(false);
   const touched = useRef(false);
   const autoFilled = useRef(false);
   const prefillId = useRef<number | null>(null);
@@ -233,6 +241,7 @@ export function InvoiceCompanyField({
   }, [clientId, practiceTypeCode, autofill]);
 
   const typedQuery = value.name.trim();
+  const typedKey = companyNameKey(typedQuery);
   const searchCtx = `${clientId ?? ""}|${practiceTypeCode ?? ""}`;
   const searchKey = `${searchCtx}|${typedQuery}`;
   const searchActive =
@@ -272,6 +281,14 @@ export function InvoiceCompanyField({
       clearTimeout(timer);
     };
   }, [searchActive, clientId, typedQuery, searchCtx, searchKey]);
+
+  // The backend resolves a typed name to the company with the same key (it drops
+  // "PT"/"CV"/"Tbk"), so "Create" would only link that company: offer it instead.
+  const sameName =
+    typedKey && search?.q === typedQuery
+      ? (search.rows.find((m) => companyNameKey(m.company_name) === typedKey) ??
+        null)
+      : null;
 
   // Editing the name (also back to an earlier text) reopens a list the user had closed.
   useEffect(() => {
@@ -422,6 +439,7 @@ export function InvoiceCompanyField({
                   touched.current = true;
                   setTyping(false);
                   setSearch(null);
+                  setPickedUnlinked(!m.linked);
                   setPicked({
                     id: m.id,
                     company_name: m.company_name,
@@ -441,16 +459,35 @@ export function InvoiceCompanyField({
                 )}
               </button>
             ))}
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => setDismissedFor(typedQuery)}
-              className="block w-full text-left px-3 py-1.5 rounded border border-dashed border-[var(--border)] hover:bg-[var(--background-elevated)]"
-            >
-              Create &laquo;{typedQuery}&raquo;
-            </button>
+            {sameName ? (
+              <p
+                className="px-3 py-1.5 text-xs text-[var(--foreground-muted)]"
+                data-testid="invoice-company-exists"
+              >
+                &laquo;{sameName.company_name}&raquo; already exists: pick it
+                above.{!sameName.linked && <> {LINK_RIGHT_HINT}</>}
+              </p>
+            ) : (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => setDismissedFor(typedQuery)}
+                className="block w-full text-left px-3 py-1.5 rounded border border-dashed border-[var(--border)] hover:bg-[var(--background-elevated)]"
+              >
+                Create &laquo;{typedQuery}&raquo;
+              </button>
+            )}
           </div>
         )}
+      {pickedUnlinked && picked && value.companyId === picked.id && (
+        <p
+          role="status"
+          className="text-xs text-[var(--state-warning)]"
+          data-testid="invoice-company-link-right"
+        >
+          {LINK_RIGHT_HINT}
+        </p>
+      )}
       {ambiguity && (
         <div
           role="alert"
