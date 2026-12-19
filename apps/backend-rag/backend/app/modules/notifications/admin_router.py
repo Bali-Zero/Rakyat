@@ -26,6 +26,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/admin/notifications", tags=["notifications-admin"])
 
 
+_SEARCH_MAX_LEN = 100
+
+
+def _like_pattern(text: str) -> str:
+    """A `%text%` pattern in which `%`, `_` and `\\` stand for themselves."""
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 class AlertListItem(BaseModel):
     """Alert item for list endpoint."""
 
@@ -236,6 +245,14 @@ async def list_alerts(
     status: str | None = Query(None, description="Filter by status"),
     alert_type: str | None = Query(None, description="Filter by type"),
     client_id: int | None = Query(None, description="Filter by client"),
+    search: str | None = Query(
+        None,
+        description=(
+            "Literal, case-insensitive text found in the client name, the "
+            "client e-mail or the subject. Blank means no filter; at most "
+            f"{_SEARCH_MAX_LEN} characters once stripped."
+        ),
+    ),
     days: int = Query(30, ge=1, le=365, description="Days to look back"),
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
@@ -245,8 +262,21 @@ async def list_alerts(
     """
     List alerts with filtering and pagination.
     Admin only.
+
+    Newest first, with the id as the second key: rows written by the same burst
+    can share a time, and paging on the time alone could then lose and repeat
+    rows between two pages; the id makes the order certain. `total` counts the same joined rows the list pages
+    through.
     """
     require_admin(current_user)
+    search_text = (search or "").strip()
+    if len(search_text) > _SEARCH_MAX_LEN:
+        raise HTTPException(
+            status_code=422,
+            detail=f"search must be at most {_SEARCH_MAX_LEN} characters",
+        )
+    if "\x00" in search_text:
+        raise HTTPException(status_code=422, detail="search cannot contain a NUL character")
 
     # Build query — use parameterized interval for safety
     interval = timedelta(days=days)
@@ -269,13 +299,22 @@ async def list_alerts(
         params.append(client_id)
         param_idx += 1
 
+    if search_text:
+        where_clauses.append(
+            f"(c.full_name ILIKE ${param_idx} OR c.email ILIKE ${param_idx}"
+            f" OR na.email_subject ILIKE ${param_idx})"
+        )
+        params.append(_like_pattern(search_text))
+        param_idx += 1
+
     where_sql = " AND ".join(where_clauses)
 
     async with pool.acquire() as conn:
-        # Get total count
+        # Get total count (joined to clients exactly as the list is)
         count_sql = f"""
             SELECT COUNT(*)
             FROM notification_alerts na
+            JOIN clients c ON c.id = na.client_id
             WHERE {where_sql}
         """
         total = await conn.fetchval(count_sql, *params)
@@ -290,14 +329,13 @@ async def list_alerts(
                 na.alert_type,
                 na.status,
                 na.email_subject,
-                na.email_body,
                 na.created_at,
                 na.sent_at,
                 na.error_message
             FROM notification_alerts na
             JOIN clients c ON c.id = na.client_id
             WHERE {where_sql}
-            ORDER BY na.created_at DESC
+            ORDER BY na.created_at DESC, na.id DESC
             LIMIT ${param_idx} OFFSET ${param_idx + 1}
         """
         params.extend([limit, offset])

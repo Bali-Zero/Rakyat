@@ -20,6 +20,7 @@ import NotificationsDashboardPage from "./page";
 
 const DASHBOARD = "/api/admin/notifications/dashboard";
 const RETRY = "/api/admin/notifications/retry";
+const ALERTS = "/api/admin/notifications/alerts?";
 
 function dashboard(failedIn24h: number) {
   return {
@@ -34,7 +35,6 @@ function dashboard(failedIn24h: number) {
       alerts_by_status: {},
       top_clients: [],
     },
-    recent_alerts: [],
     system_status: "healthy",
   };
 }
@@ -56,6 +56,12 @@ function callsTo(url: string) {
   return requestMock.mock.calls.filter((call) => call[0] === url);
 }
 
+function listCalls() {
+  return requestMock.mock.calls.filter((call) =>
+    String(call[0]).startsWith(ALERTS),
+  );
+}
+
 describe("retrying the failed notifications", () => {
   let retries: ReturnType<typeof pendingRetries>;
   let failedIn24h: number;
@@ -67,7 +73,9 @@ describe("retrying the failed notifications", () => {
     requestMock.mockImplementation((url: string) =>
       url === RETRY
         ? retries.promise()
-        : Promise.resolve(dashboard(failedIn24h)),
+        : url.startsWith(ALERTS)
+          ? Promise.resolve({ alerts: [], total: 0, has_more: false })
+          : Promise.resolve(dashboard(failedIn24h)),
     );
   });
 
@@ -94,8 +102,10 @@ describe("retrying the failed notifications", () => {
         "Retried 3 alerts, 2 successful",
       ),
     );
-    // The list is read again, and the button is live for what is still failed.
+    // The tiles and the list are both read again, and the button is live for
+    // what is still failed.
     await waitFor(() => expect(callsTo(DASHBOARD)).toHaveLength(2));
+    await waitFor(() => expect(listCalls()).toHaveLength(2));
     const again = await screen.findByRole("button", { name: /retry failed/i });
     expect(again).toBeEnabled();
     fireEvent.click(again);
