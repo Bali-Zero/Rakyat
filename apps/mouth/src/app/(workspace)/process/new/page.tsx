@@ -30,6 +30,7 @@ import { createPracticeSchema, flattenErrors } from "@/lib/api/crm/crm.schemas";
 import { casesMetrics } from "@/lib/metrics/cases-metrics";
 import { suggestTypes } from "@/lib/practice-type-suggest";
 import { CustomTypeSuggestion } from "./CustomTypeSuggestion";
+import { PortalInviteOption } from "./PortalInviteOption";
 import { logger } from "@/lib/logger";
 import { toError } from "@/lib/types/common";
 import { useTeamMemberOptions } from "@/hooks/useTeamMembers";
@@ -145,6 +146,9 @@ export default function NewPracticePage() {
   const [clientSearch, setClientSearch] = useState("");
   const [clients, setClients] = useState<Client[]>([]);
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
+  // Portal invitation sent right after the case is created (consultant can untick).
+  const [sendPortalInvite, setSendPortalInvite] = useState(true);
+  const [portalInviteEligible, setPortalInviteEligible] = useState(false);
   const [isSearchingClients, setIsSearchingClients] = useState(false);
   const [showClientDropdown, setShowClientDropdown] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
@@ -603,6 +607,40 @@ export default function NewPracticePage() {
       );
       casesMetrics.endPerformanceMark("case_creation", caseId, user.email);
 
+      let inviteNote: string | null = null;
+      const inviteEmail = selectedClient?.email?.trim();
+      if (
+        sendPortalInvite &&
+        portalInviteEligible &&
+        inviteEmail &&
+        selectedClient?.id &&
+        createdPractice?.id
+      ) {
+        try {
+          const { emailSent, emailError } = await api.crm.sendPortalInvite(
+            selectedClient.id,
+            inviteEmail,
+          );
+          inviteNote = emailSent
+            ? null
+            : `Case created, but the portal invitation email was not sent${
+                emailError ? `: ${emailError}` : ""
+              }. Resend it from the client card.`;
+        } catch (inviteErr) {
+          // Non-fatal: the case exists. The consultant can invite from the client card.
+          logger.warn(
+            "Portal invitation after case creation failed",
+            { component: "NewProcess", action: "sendPortalInvite" },
+            toError(inviteErr),
+          );
+          inviteNote =
+            "Case created, but the portal invitation was not sent. Send it from the client card.";
+        }
+      }
+
+      if (inviteNote) {
+        toast.warning(inviteNote);
+      }
       if (referralSaveFailed) {
         toast.warning("Case created, but the partner referral was not saved.");
       } else {
@@ -800,6 +838,16 @@ export default function NewPracticePage() {
                 {fieldErrors.client_id}
               </p>
             )}
+            {selectedClient?.id ? (
+              <PortalInviteOption
+                clientId={selectedClient.id}
+                clientEmail={selectedClient.email}
+                checked={sendPortalInvite}
+                onCheckedChange={setSendPortalInvite}
+                onEligibleChange={setPortalInviteEligible}
+                disabled={isLoading}
+              />
+            ) : null}
           </div>
 
           {/* Service Selection — 2 levels */}
