@@ -28,6 +28,7 @@ import { PrimeNexusContext } from "@/contexts/PrimeNexusContext";
 import { AccordionSection, LayerToggle } from "./MapControls";
 import { ZONE_COLORS, CATEGORY_COLORS } from "./mapConstants";
 import { formatPrice } from "./mapHelpers";
+import { runInSlices } from "./runInSlices";
 import type {
   Coordinate,
   ZoningInfo,
@@ -37,7 +38,17 @@ import type {
   MapLayers,
 } from "./mapTypes";
 
-export default function PrimeMap3D() {
+export interface PrimeMap3DProps {
+  /** The 3D map element is in the page. */
+  onMapMounted?: () => void;
+  /** The first zone layer has finished drawing, or failed to. */
+  onMapSettled?: () => void;
+}
+
+export default function PrimeMap3D({
+  onMapMounted,
+  onMapSettled,
+}: PrimeMap3DProps = {}) {
   // Optional: connect to PrimeNexusContext when mounted inside PrimeNexusLayout.
   // Falls back gracefully to null when no provider is present.
   const primeNexus = useContext(PrimeNexusContext);
@@ -83,6 +94,20 @@ export default function PrimeMap3D() {
   // Refs for zone polygon management
   const zonesGeoJsonRef = useRef<any>(null);
   const zonePolygonsRef = useRef<any[]>([]);
+  // Each draw takes a new number; an older draw still running sees it and stops.
+  const zoneDrawRef = useRef(0);
+  const onMapMountedRef = useRef(onMapMounted);
+  const onMapSettledRef = useRef(onMapSettled);
+  useEffect(() => {
+    onMapMountedRef.current = onMapMounted;
+    onMapSettledRef.current = onMapSettled;
+  }, [onMapMounted, onMapSettled]);
+  useEffect(
+    () => () => {
+      zoneDrawRef.current += 1;
+    },
+    [],
+  );
   const isResizing = useRef(false);
   const filtersRef = useRef<HTMLDivElement>(null);
 
@@ -214,6 +239,8 @@ export default function PrimeMap3D() {
     ) => {
       const map = map3DElement;
       if (!map) return;
+      const draw = ++zoneDrawRef.current;
+      const isStale = () => zoneDrawRef.current !== draw;
 
       // Always clear existing polygons first to redraw correctly
       zonePolygonsRef.current.forEach((p) => {
@@ -225,7 +252,10 @@ export default function PrimeMap3D() {
       });
       zonePolygonsRef.current = [];
 
-      if (!enabled) return;
+      if (!enabled) {
+        onMapSettledRef.current?.();
+        return;
+      }
 
       try {
         if (!zonesGeoJsonRef.current) {
@@ -238,15 +268,17 @@ export default function PrimeMap3D() {
         )) as {
           Polygon3DElement: GoogleMapsConstructor;
         };
+        if (isStale()) return;
         const features = zonesGeoJsonRef.current?.features ?? [];
 
-        for (const feature of features) {
+        // Tens of thousands of polygons: drawing them in one go blocks the tab.
+        const drawZone = (feature: any) => {
           const geom = feature.geometry;
           const props = feature.properties;
           const zoneCode = props?.zone_code;
           let color: string = props?.color ?? "#6B7280";
 
-          if (!geom) continue;
+          if (!geom) return;
 
           // KBLI Highlight logic
           const isHighlighted =
@@ -265,7 +297,7 @@ export default function PrimeMap3D() {
                   ? geom.coordinates[0][0]
                   : null;
 
-            if (!coords || coords.length < 3) continue;
+            if (!coords || coords.length < 3) return;
 
             const outerCoords = coords.map(([lng, lat]: [number, number]) => ({
               lat,
@@ -306,7 +338,8 @@ export default function PrimeMap3D() {
           } catch (_) {
             /* skip malformed polygons */
           }
-        }
+        };
+        if (!(await runInSlices(features, drawZone, isStale))) return;
 
         logger.info(
           `[Prime] Zone layer: ${zonePolygonsRef.current.length} polygons drawn (extrude=${extrude})`,
@@ -318,6 +351,7 @@ export default function PrimeMap3D() {
           e instanceof Error ? e : new Error(String(e)),
         );
       }
+      if (!isStale()) onMapSettledRef.current?.();
     },
     [map3DElement],
   );
@@ -402,6 +436,8 @@ export default function PrimeMap3D() {
   useEffect(() => {
     if (map3DElement && layers.zoneColors) {
       toggleZoneColors(true, layers.extrusion, highlightedZones);
+    } else if (map3DElement) {
+      onMapSettledRef.current?.();
     }
   }, [
     map3DElement,
@@ -442,6 +478,7 @@ export default function PrimeMap3D() {
         if (!mapContainerRef.current) return;
         mapContainerRef.current.appendChild(map);
         setMap3DElement(map);
+        onMapMountedRef.current?.();
 
         map.addEventListener("gmp-click", async (event: Map3DClickEvent) => {
           if (!event.position) return;
