@@ -52,7 +52,7 @@ PINS = {
         "bf8f5e7c": "safety", "bd8618c6": "detect-secrets", "e0735fcc": "security-summary",
     },
     "tests.yml": {
-        "fb45dda1": "top", "183ed2e1": "backend-static", "a0096cbc": "backend-shard",
+        "fb45dda1": "top", "05820b26": "backend-static", "a0096cbc": "backend-shard",
         "d9ec553a": "backend-tests", "5f313e71": "frontend-tests", "1f3824b1": "npm-audit",
         "e71ba536": "packages-core-tests", "e964ade4": "e2e-tests", "e022d5df": "visa-oracle-fullstack-smoke",
         "185719d3": "repo-scanners", "039dd8d1": "test-summary",

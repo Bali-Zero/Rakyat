@@ -650,14 +650,7 @@ export function PassportScanSection({
           <p className="text-sm text-[var(--state-danger)]">{state.message}</p>
         </div>
         <div className="flex gap-3 justify-end">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              scanRunRef.current += 1;
-              dispatch({ type: "DISCARDED" });
-            }}
-          >
+          <Button variant="outline" size="sm" onClick={handleDiscard}>
             Fill manually
           </Button>
           <Button
