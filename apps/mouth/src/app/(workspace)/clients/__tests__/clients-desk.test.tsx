@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -705,5 +706,48 @@ describe("/clients ?q= (Cmd+K search clients)", () => {
     expect(mockUseCrmClients).toHaveBeenCalledWith(
       expect.objectContaining({ search: undefined }),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Unresponsive view → list
+// ---------------------------------------------------------------------------
+
+describe("unresponsive view", () => {
+  const pressed = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("aria-pressed");
+
+  it("opens the list, with a notice, when the map hung on the last load", () => {
+    window.localStorage.setItem("kita:clients:viewMode", "map");
+    window.localStorage.setItem("kita:clients:viewPending", "map");
+    renderPage();
+    expect(pressed("Switch to list view")).toBe("true");
+    expect(screen.queryByTestId("prime-nexus-mock")).toBeNull();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(window.localStorage.getItem("kita:clients:viewMode")).toBe("list");
+    expect(window.localStorage.getItem("kita:clients:viewPending")).toBeNull();
+  });
+
+  it("leaves a map that never mounts after 5 s, with a notice", () => {
+    vi.useFakeTimers();
+    try {
+      renderPage();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Switch to map view" }),
+      );
+      expect(pressed("Switch to map view")).toBe("true");
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(pressed("Switch to list view")).toBe("true");
+      expect(screen.getByRole("status")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restores a saved map view when nothing hung", () => {
+    window.localStorage.setItem("kita:clients:viewMode", "map");
+    renderPage();
+    expect(pressed("Switch to map view")).toBe("true");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });
