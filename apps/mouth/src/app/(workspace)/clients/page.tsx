@@ -72,9 +72,15 @@ import { useQuery } from "@tanstack/react-query";
 import { logger } from "@/lib/logger";
 import {
   CLIENTS_VIEW_MODE_KEY,
+  CLIENTS_VIEW_PENDING_KEY,
   loadViewMode,
   saveViewMode,
 } from "@/lib/utils/view-mode-storage";
+import {
+  markViewPending,
+  readStuckView,
+  useViewWatchdog,
+} from "@/hooks/useViewWatchdog";
 import { STRINGS } from "@/lib/strings";
 import UnnamedLeadsBanner from "./UnnamedLeadsBanner";
 import {
@@ -139,6 +145,13 @@ const VIEW_MODES = [
   { mode: "table" as const, icon: Table2, aria: "Switch to table view" },
   { mode: "map" as const, icon: MapIcon, aria: "Switch to map view" },
 ];
+
+const SELF_REPORTING_VIEWS = ["map"] as const;
+const VIEW_LABELS: Record<string, string> = {
+  kanban: "Board",
+  table: "Table",
+  map: "Map",
+};
 
 const KPI_TONE_COLOR: Record<string, string> = {
   ink: "var(--tx-pure)",
@@ -330,12 +343,16 @@ function ClientsListContent() {
   const [currentUserEmail, setCurrentUserEmail] = useState<string>("");
   const [isMounted, setIsMounted] = useState(false);
   // P2.2: persist the view toggle across navigations (lazy-init + write-through)
+  // A view that hung on the last load is not opened again by itself.
+  const [stuckView] = useState(() => readStuckView(CLIENTS_VIEW_PENDING_KEY));
   const [viewMode, setViewMode] = useState<ViewMode>(() =>
-    loadViewMode(
-      CLIENTS_VIEW_MODE_KEY,
-      ["list", "kanban", "table", "map"],
-      "list",
-    ),
+    stuckView
+      ? "list"
+      : loadViewMode(
+          CLIENTS_VIEW_MODE_KEY,
+          ["list", "kanban", "table", "map"],
+          "list",
+        ),
   );
   useEffect(() => {
     saveViewMode(CLIENTS_VIEW_MODE_KEY, viewMode);
@@ -379,6 +396,35 @@ function ClientsListContent() {
     },
     [],
   );
+
+  const handleUnresponsive = useCallback(
+    (view: string) => {
+      setViewMode("list");
+      showSlip({
+        tone: "you",
+        title: `${VIEW_LABELS[view] ?? "This"} view did not respond`,
+        detail:
+          "Switched to List. You can open it again from the view buttons.",
+      });
+    },
+    [showSlip],
+  );
+  const { reportMounted, reportSettled } = useViewWatchdog({
+    storageKey: CLIENTS_VIEW_PENDING_KEY,
+    view: viewMode,
+    safeView: "list",
+    selfReporting: SELF_REPORTING_VIEWS,
+    onUnresponsive: handleUnresponsive,
+  });
+  useEffect(() => {
+    if (stuckView) handleUnresponsive(stuckView);
+  }, [stuckView, handleUnresponsive]);
+
+  const changeView = useCallback((mode: ViewMode) => {
+    // Written before rendering: a render that hangs never reaches an effect.
+    if (mode !== "list") markViewPending(CLIENTS_VIEW_PENDING_KEY, mode);
+    setViewMode(mode);
+  }, []);
 
   const dismissSlip = useCallback(() => {
     if (slipTimerRef.current) clearTimeout(slipTimerRef.current);
@@ -959,7 +1005,7 @@ function ClientsListContent() {
                     type="button"
                     aria-pressed={viewMode === mode}
                     aria-label={aria}
-                    onClick={() => setViewMode(mode)}
+                    onClick={() => changeView(mode)}
                     className={cn(
                       "flex h-11 w-11 items-center justify-center border border-[var(--line-control)]",
                       viewMode === mode
@@ -1153,7 +1199,11 @@ function ClientsListContent() {
           }}
           aria-label="Clients on Prime 3D map"
         >
-          <PrimeNexusLayout initialMode="crm" />
+          <PrimeNexusLayout
+            initialMode="crm"
+            onMapMounted={reportMounted}
+            onMapSettled={reportSettled}
+          />
         </div>
       ) : isLoading && !clients.length ? (
         <div

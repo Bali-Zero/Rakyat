@@ -9,6 +9,8 @@
 import { safeStorage } from "./storage";
 
 export const CLIENTS_VIEW_MODE_KEY = "kita:clients:viewMode";
+/** Holds the view being opened until it proves responsive (useViewWatchdog). */
+export const CLIENTS_VIEW_PENDING_KEY = "kita:clients:viewPending";
 export const PROCESS_VIEW_MODE_KEY = "kita:process:viewMode";
 export const CLIENT_DOCUMENTS_VIEW_MODE_KEY = "kita:client-documents:viewMode";
 
