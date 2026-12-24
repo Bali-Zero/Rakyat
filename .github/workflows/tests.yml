@@ -305,13 +305,11 @@ jobs:
             )
           fi
           # pillow 13.0.0 (CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9, 2026-12-22, no fixed release: ImageMath divide/modulo
-          # SIGFPE; nothing here calls ImageMath) and transformers 5.15.0 (CVE-2026-145808 / GHSA-p9cj-vqc4-6qf6, fixed
-          # 5.25.0 behind a huggingface-hub 2.x bump: `transformers serve` only; we never run it). Temporary, decided
-          # 2026-12-22, rationale in .pip-audit-ignore.md. The excuse ends by itself: from 2027-01-05 this step is red again.
+          # SIGFPE; nothing here calls ImageMath). Temporary, decided 2026-12-22, rationale in .pip-audit-ignore.md.
+          # The excuse ends by itself: from 2027-01-05 this step is red again.
           if [[ "$(date -u +%F)" < "2027-01-05" ]]; then
             IGNORES+=(
               --ignore-vuln CVE-2026-137940
-              --ignore-vuln CVE-2026-145808
             )
           fi
           # pypdf 6.21.4 (CVE-2026-150312 / GHSA-vxwm-8m4v-3m2w, 2026-12-22, fixed in 7.2.0: large memory use from crafted
