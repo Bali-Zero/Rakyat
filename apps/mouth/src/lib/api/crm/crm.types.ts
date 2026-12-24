@@ -766,6 +766,8 @@ export interface CreateClientParams {
   avatar_url?: string;
   /** The same-name warning was shown and it is a different company. */
   allow_duplicate_company_name?: boolean;
+  /** The 409 duplicate_phone notice was shown and it is another person's number. */
+  allow_duplicate_phone?: boolean;
 }
 
 /** Result from passport OCR preview endpoint */

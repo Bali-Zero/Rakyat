@@ -64,6 +64,20 @@ export default function NewClientPage() {
   const [existingClient, setExistingClient] = useState<ExistingClient | null>(
     null,
   );
+  // The (phone, whatsapp) pair the API refused with 409 duplicate_phone,
+  // exactly as SENT. "Create anyway" confirms this pair, never a newer one.
+  const [refusedPhone, setRefusedPhone] = useState<{
+    phone: string;
+    whatsapp: string;
+  } | null>(null);
+  // The pair staff confirmed with "Create anyway". It outlives one answer only,
+  // the company-name warning, where nothing was created. Any other answer ends
+  // it: kept longer, the next request would skip the phone check that stops a
+  // second copy of the client just created.
+  const [confirmedPhone, setConfirmedPhone] = useState<{
+    phone: string;
+    whatsapp: string;
+  } | null>(null);
   // The company name the same-name warning was shown for: sent again, it is confirmed.
   const [warnedCompany, setWarnedCompany] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<
@@ -107,9 +121,15 @@ export default function NewClientPage() {
     }
   }, [formData.phone, formData.whatsapp]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFieldErrors({});
+  const handleSubmit = async (e?: React.FormEvent, phoneConfirmed = false) => {
+    e?.preventDefault();
+    // A confirmed resubmit keeps the notice up (button disabled) until the
+    // answer arrives; a normal submit drops it — it returns on another 409.
+    if (!phoneConfirmed) {
+      setFieldErrors({});
+      setExistingClient(null);
+      setRefusedPhone(null);
+    }
 
     // Validate with Zod schema
     const result = createClientSchema.safeParse(formData);
@@ -143,7 +163,25 @@ export default function NewClientPage() {
     }
 
     setIsLoading(true);
-    setExistingClient(null);
+    // The pair as it will be SENT: a 409 confirms against this, never
+    // against what happens to be in the form when "Create anyway" is clicked.
+    const sentPair = {
+      phone: result.data.phone ?? "",
+      whatsapp: result.data.whatsapp ?? "",
+    };
+    const isSentPair = (
+      pair: { phone: string; whatsapp: string } | null,
+    ): pair is { phone: string; whatsapp: string } =>
+      pair !== null &&
+      pair.phone === sentPair.phone &&
+      pair.whatsapp === sentPair.whatsapp;
+    // "Create anyway" counts only while the form still holds the refused
+    // pair; the consent then survives later submits until the pair changes.
+    const confirmPair =
+      phoneConfirmed && isSentPair(refusedPhone) ? refusedPhone : null;
+    if (confirmPair) setConfirmedPhone(confirmPair);
+    const allowDuplicatePhone =
+      confirmPair !== null || isSentPair(confirmedPhone);
     try {
       const user = await api.getProfile();
       if (!user?.email) {
@@ -159,8 +197,15 @@ export default function NewClientPage() {
         ...(warnedCompany !== null && warnedCompany === formData.company_name
           ? { allow_duplicate_company_name: true }
           : {}),
+        ...(allowDuplicatePhone ? { allow_duplicate_phone: true } : {}),
       };
       const newClient = await api.crm.createClient(cleanData, user.email);
+      // Created: the consent is spent and its notice goes, although the page
+      // stays up until the uploads and the navigation are over.
+      setConfirmedPhone(null);
+      setRefusedPhone(null);
+      setExistingClient(null);
+      setFieldErrors({});
 
       // Upload the avatar now that the client has an id. A failure here must not
       // lose the client that was just created — warn and carry on, the photo can
@@ -198,8 +243,12 @@ export default function NewClientPage() {
       if (nameWarning) {
         setWarnedCompany(formData.company_name ?? "");
         setFieldErrors({ _form: nameWarning });
+        // The phone consent (confirmedPhone) survives: only the notice goes.
+        setExistingClient(null);
         return;
       }
+      // The client may have been saved although the answer was lost.
+      setConfirmedPhone(null);
       logger.error(
         "Failed to create client",
         { component: "NewClientPage", action: "createClient" },
@@ -231,6 +280,7 @@ export default function NewClientPage() {
       if (duplicate) {
         errorMessage = duplicate.message || "This phone is already registered.";
         setExistingClient(duplicate.existing);
+        setRefusedPhone(sentPair);
       } else {
         setExistingClient(null);
       }
@@ -258,11 +308,22 @@ export default function NewClientPage() {
         ? "+" + value.replace(/^\++/, "")
         : value;
     setFormData((prev) => ({ ...prev, [name]: cleanValue }));
-    // Clear error for this field on change
-    if (fieldErrors[name]) {
+    // Another number withdraws the "Create anyway" consent and hides the
+    // notice: it names the existing client of the number that was refused.
+    if (name === "phone" || name === "whatsapp") {
+      setExistingClient(null);
+      setRefusedPhone(null);
+      setConfirmedPhone(null);
+    }
+    // Clear error for this field on change. The form-level text goes only with the
+    // phone notice: a company-name warning stays readable.
+    const hidesPhoneNotice =
+      existingClient !== null && (name === "phone" || name === "whatsapp");
+    if (fieldErrors[name] || hidesPhoneNotice) {
       setFieldErrors((prev) => {
         const next = { ...prev };
         delete next[name];
+        if (hidesPhoneNotice) delete next._form;
         return next;
       });
     }
@@ -538,7 +599,22 @@ export default function NewClientPage() {
                 <DuplicatePhoneNotice
                   message={fieldErrors._form}
                   existing={existingClient}
-                />
+                >
+                  {/* No Cancel: the form stays open anyway. The button only
+                      confirms the pair that was refused — changing phone or
+                      whatsapp withdraws the consent and hides this notice. */}
+                  <div className="mt-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isLoading}
+                      onClick={() => handleSubmit(undefined, true)}
+                    >
+                      Create anyway
+                    </Button>
+                  </div>
+                </DuplicatePhoneNotice>
               ) : (
                 <div className="rounded-lg border border-[color-mix(in_srgb,var(--state-danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_10%,transparent)] p-4 text-sm text-[var(--state-danger)]">
                   {fieldErrors._form}
