@@ -338,6 +338,11 @@ _SHORT_IDENTIFIERS: frozenset[str] = frozenset(
 )
 
 
+# Signs at the edge of a word that are not part of it: punctuation, the curly quotes and long dashes of a phone, and the
+# marks of WhatsApp for bold, italic, strikethrough and code. A question with "*KITAS*" asks about the KITAS.
+_EDGE_SIGNS = ".,!?;:()[]{}\"'" + "“”„‘’«»…–—" + "*_~`"
+
+
 def calculate_evidence_score(
     sources: list[dict] | None,
     context_gathered: list[str],
@@ -592,7 +597,7 @@ def calculate_evidence_score(
     query_words = [
         stripped
         for w in query_lower.split()
-        if (stripped := w.strip(".,!?;:()[]{}\"'")) not in stop_words
+        if (stripped := w.strip(_EDGE_SIGNS)) not in stop_words
         and (len(stripped) > 3 or stripped in _SHORT_IDENTIFIERS)
     ]
 
@@ -689,7 +694,7 @@ def calculate_evidence_score(
     legacy_seen: set[str] = set()
     legacy_keywords: list[str] = []
     for w in query_lower.split():
-        if len(w) > 3 and (stripped := w.strip(".,!?;:()[]{}\"'")) not in stop_words:
+        if len(w) > 3 and (stripped := w.strip(_EDGE_SIGNS)) not in stop_words:
             if stripped not in legacy_seen and len(stripped) > 2:
                 legacy_seen.add(stripped)
                 legacy_keywords.append(stripped)
