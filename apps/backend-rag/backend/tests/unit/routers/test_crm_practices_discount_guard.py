@@ -51,10 +51,27 @@ def _patch_row(conn: MagicMock, body: dict[str, Any], **row: Any):
     price_touched = bool(
         {"quoted_price", "discount_amount", "discount_reason", "actual_price"} & body.keys()
     )
+    discount_touched = bool({"discount_amount", "discount_reason"} & body.keys())
     # A price PATCH locks and re-reads the row inside the transaction, then appends
-    # metadata.price_log with UPDATE ... RETURNING metadata.
-    side_effect = [old, old, _updated_row(), {"metadata": row.get("metadata") or {}}]
-    conn.fetchrow = AsyncMock(side_effect=side_effect if price_touched else [old, _updated_row()])
+    # metadata.price_log with UPDATE ... RETURNING metadata. A PATCH touching the
+    # discount first locks and re-reads metadata/discount_amount (be-crm-3b) and
+    # appends discount_log the same way, before price_log.
+    side_effect = [old, _updated_row()]
+    if price_touched:
+        side_effect = [old]
+        if discount_touched:
+            side_effect.append(
+                {
+                    "metadata": row.get("metadata") or {},
+                    "discount_amount": row.get("discount_amount"),
+                }
+            )
+        side_effect.append(old)  # the price lock re-read
+        side_effect.append(_updated_row())
+        if discount_touched:
+            side_effect.append({"metadata": row.get("metadata") or {}})
+        side_effect.append({"metadata": row.get("metadata") or {}})
+    conn.fetchrow = AsyncMock(side_effect=side_effect)
     return body
 
 
@@ -209,6 +226,9 @@ def test_a_stored_full_discount_can_be_fixed_in_the_same_move(mock_db_pool, mock
                 quoted_price=DISCOUNT,
                 discount_amount=DISCOUNT,
             ),
+            # be-crm-3b: the discount PATCH first re-reads metadata/discount_amount
+            # under FOR UPDATE inside the transaction
+            {"metadata": {}, "discount_amount": DISCOUNT},
             _old_row(
                 TAX_LEAD["email"],
                 status="waiting_documents",
@@ -217,7 +237,8 @@ def test_a_stored_full_discount_can_be_fixed_in_the_same_move(mock_db_pool, mock
             ),
             {"status": "waiting_documents", "quoted_price": DISCOUNT, "discount_amount": DISCOUNT},
             _updated_row(status="sending_invoice"),
-            {"metadata": {}},
+            {"metadata": {}},  # discount_log RETURNING
+            {"metadata": {}},  # price_log RETURNING
         ]
     )
     with patch.object(crm_practices, "InvoiceAutomationService", return_value=MagicMock()):

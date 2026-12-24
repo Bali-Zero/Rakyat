@@ -161,6 +161,9 @@ def _metadata_from_tax_lead_patch(body: dict[str, Any]) -> dict[str, Any]:
                 "client_lead": TAX_LEAD["email"],
                 "practice_type_code": "tax_monthly",
             },
+            # be-crm-3b: the pph PATCH re-reads metadata/discount_amount under
+            # FOR UPDATE inside the transaction before the UPDATE
+            {"metadata": {}, "discount_amount": None},
             {"id": 7, "status": "on_process", "client_id": 42, "practice_type_id": 10},
         ]
     )

@@ -54,37 +54,32 @@ def _wire_conn(
     locked_row: dict[str, Any] | None = None,
     append_error: Exception | None = None,
 ) -> list[dict[str, Any]]:
-    """Simulate the row's metadata across the PATCH: the discount_log overwrite via
-    execute, then the SQL jsonb_set price_log append via fetchrow."""
+    """Simulate the row's metadata across the PATCH: the SQL jsonb_set appends
+    (discount_log first, then price_log) via fetchrow."""
     locked = locked_row if locked_row is not None else _row(status)
     stored_meta: dict[str, Any] = dict(locked.get("metadata") or {})
     writes: list[dict[str, Any]] = []
 
     async def fetchrow(sql: str, *args: Any):
         if "UPDATE practices SET metadata = jsonb_set(" in sql:
-            if append_error is not None:
+            key = "discount_log" if "'{discount_log}'" in sql else "price_log"
+            if append_error is not None and key == "price_log":
                 raise append_error
             entries = args[0]
-            assert isinstance(entries, list), "price_log must bind a Python list, not json.dumps"
-            log = stored_meta.get("price_log")
-            stored_meta["price_log"] = [*(log if isinstance(log, list) else []), *entries]
+            assert isinstance(entries, list), "log appends must bind a Python list, not json.dumps"
+            log = stored_meta.get(key)
+            stored_meta[key] = [*(log if isinstance(log, list) else []), *entries]
             writes.append(dict(stored_meta))
             return {"metadata": dict(stored_meta)}
-        if "FROM practices WHERE id = $1 FOR UPDATE" in sql and "actual_price" in sql:
+        if "FROM practices WHERE id = $1 FOR UPDATE" in sql:
+            # the be-crm-3b metadata/discount_amount lock and the price lock both
+            # read the row as it is when the transaction runs
             return locked
         if "SELECT p.status, p.client_id" in sql:
             return _row(status)
         return _row(status)
 
-    async def execute(sql: str, *args: Any):
-        if "UPDATE practices SET metadata = $1" in sql:
-            stored_meta.clear()
-            stored_meta.update(args[0])
-            writes.append(dict(stored_meta))
-        return "OK"
-
     conn.fetchrow = AsyncMock(side_effect=fetchrow)
-    conn.execute = AsyncMock(side_effect=execute)
     conn._metadata_writes = writes
     return writes
 
