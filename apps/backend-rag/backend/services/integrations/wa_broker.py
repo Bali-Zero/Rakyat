@@ -96,9 +96,12 @@ MAX_DEPTH = 1
 # one job at a time, so without a cap a visitor who repeats the question would
 # keep WhatsApp on its retry ladder. One job may start every WEB_SPACING_S,
 # longer than the longest web deadline (chat_fallback.MAX_DEADLINE_S), so the
-# bridge is free between two of them.
+# bridge is free between two of them; the daily cap bounds what the public can
+# spend of the ChatGPT plan.
 WEB_SPACING_S = 60
-WEB_JOBS_PER_HOUR = 30
+WEB_JOBS_PER_DAY = 100
+# How long past its deadline a web job may still be consumed by its own waiter.
+WEB_CLOSE_GRACE_S = 5
 
 # Retry budget for the codex leg (spec gradino 2/5, migration 296): the most
 # broker_jobs rows a single outbox_id may ever accumulate (mode='serve').
@@ -527,10 +530,13 @@ async def offer_job(
         # (unscoped) never exceeds MAX_DEPTH=1 at any committed state —
         # if THIS row already holds the one live slot, no OTHER row can
         # hold one too, so excluding self can never hide a real conflict.
+        # A web job has no outbox_id, hence IS DISTINCT FROM; one past its
+        # deadline no longer occupies the daemon and must not hold WhatsApp.
         depth = await conn.fetchval(
             """
             SELECT count(*) FROM broker_jobs
-            WHERE state IN ('offered', 'leased') AND outbox_id != $1
+            WHERE state IN ('offered', 'leased') AND outbox_id IS DISTINCT FROM $1
+              AND (mode <> 'web' OR deadline_at > now())
             """,
             outbox_id,
         )
@@ -765,22 +771,26 @@ async def offer_web_job(
         if gauge["breaker_state"] != "closed":
             return OfferResult(OfferOutcome.BREAKER_OPEN)
         depth = await conn.fetchval(
-            "SELECT count(*) FROM broker_jobs WHERE state IN ('offered', 'leased')"
+            """
+            SELECT count(*) FROM broker_jobs
+            WHERE state IN ('offered', 'leased')
+              AND (mode <> 'web' OR deadline_at > now())
+            """
         )
         if int(depth or 0) >= MAX_DEPTH:
             return OfferResult(OfferOutcome.QUEUE_FULL)
         used = await conn.fetchrow(
             """
-            SELECT count(*) AS last_hour,
+            SELECT count(*) AS last_day,
                    count(*) FILTER (
                        WHERE created_at > now() - ($1 * INTERVAL '1 second')
                    ) AS just_now
             FROM broker_jobs
-            WHERE mode = 'web' AND created_at > now() - INTERVAL '1 hour'
+            WHERE mode = 'web' AND created_at > now() - INTERVAL '1 day'
             """,
             WEB_SPACING_S,
         )
-        if used["just_now"] or used["last_hour"] >= WEB_JOBS_PER_HOUR:
+        if used["just_now"] or used["last_day"] >= WEB_JOBS_PER_DAY:
             return OfferResult(OfferOutcome.WEB_CAP)
         job_id = await conn.fetchval(
             """
@@ -799,6 +809,33 @@ async def offer_web_job(
         )
     logger.info("wa_broker: offered web job %s (deadline=%.0fs)", job_id, deadline_s)
     return OfferResult(OfferOutcome.OFFERED, job_id=job_id, thread_epoch=0)
+
+
+async def close_web_jobs(
+    conn: asyncpg.Connection | asyncpg.Pool, job_id: uuid.UUID | None = None
+) -> None:
+    """Expire web jobs nobody waits for and erase their payload.
+
+    Without ``job_id``: every live web job past its deadline plus the grace.
+    ``claim_job`` runs it on each poll, so a job whose visitor or worker
+    vanished is closed within seconds and needs no scheduled reaper.
+    With ``job_id``: that job too, unless the daemon is executing it. A leased
+    job stays visible to WhatsApp's depth check until its deadline, because
+    the daemon really is busy until then.
+    """
+    await conn.execute(
+        """
+        UPDATE broker_jobs
+        SET state = 'expired', package = NULL, evidence_inputs = NULL,
+            result_text = NULL, outcome = 'expired_web'
+        WHERE mode = 'web'
+          AND ((state IN ('offered', 'leased', 'completed_pending_consume')
+                AND deadline_at <= now() - ($2 * INTERVAL '1 second'))
+            OR (state IN ('offered', 'completed_pending_consume') AND job_id = $1::uuid))
+        """,
+        job_id,
+        WEB_CLOSE_GRACE_S,
+    )
 
 
 async def wait_for_job(
@@ -938,6 +975,7 @@ async def claim_job(
         in_flight,
         last_exec_ms,
     )
+    await close_web_jobs(conn)
 
     fence_token = uuid.uuid4()
     # package is a TEXT column (migration 272, Codex re-verdict r4): the

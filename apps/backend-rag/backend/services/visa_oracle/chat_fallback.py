@@ -12,17 +12,21 @@ built and restored only in the answer, exactly as on the WhatsApp route.
 
 from __future__ import annotations
 
+import asyncio
 import enum
 import hashlib
 import json
 import logging
 import math
+import re
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
 import asyncpg
 
 from backend.app.core.config import settings
+from backend.services.common.background import spawn
 from backend.services.integrations import wa_broker
 from backend.services.integrations.wa_completion_envelope import decode_completion
 from backend.services.rag.agentic._support_signal import SupportVerdict
@@ -37,6 +41,12 @@ TOTAL_BUDGET_S = 50.0
 MAX_DEADLINE_S = 40.0
 # Below this a normal answer (about 13 s, judge included) has no time to arrive.
 MIN_DEADLINE_S = 15.0
+# The job's deadline runs on the database clock from the moment it is offered. This is the wall-clock
+# room around it for a busy connection pool or admission lock.
+HARD_MARGIN_S = 4.0
+
+# A placeholder the model bent (other case, lost bracket) is one restore_text cannot recognise.
+_BENT_PLACEHOLDER_RE = re.compile(r"PII-[A-Z_]+-\d", re.IGNORECASE)
 
 
 class FallbackOutcome(str, enum.Enum):
@@ -102,24 +112,41 @@ async def answer_through_broker(
     ):
         return _UNAVAILABLE
     try:
-        package = build_package(
-            instructions=instructions,
-            wizard_context=wizard_context,
-            question=question,
-            history=history,
-            chunks=chunks,
-        )
-        async with pool.acquire() as conn:
-            offer = await wa_broker.offer_web_job(
-                conn,
-                package=package.wire_text(),
-                evidence_inputs=json.dumps(package.evidence_inputs),
-                package_hash=package.package_hash,
+        async with asyncio.timeout(deadline_s + HARD_MARGIN_S):
+            return await _ask(
+                pool,
+                broker_key=broker_key,
                 deadline_s=deadline_s,
+                package=build_package(
+                    instructions=instructions,
+                    wizard_context=wizard_context,
+                    question=question,
+                    history=history,
+                    chunks=chunks,
+                ),
             )
-        if offer.job_id is None:
-            logger.warning("visa chat fallback: not offered (%s)", offer.outcome.value)
-            return _UNAVAILABLE
+    except Exception as exc:
+        # The TYPE only: the text may carry the visitor's question.
+        logger.error("visa chat fallback failed: %s", type(exc).__name__)
+        return _UNAVAILABLE
+
+
+async def _ask(
+    pool: asyncpg.Pool, *, package: ContextPackage, broker_key: str, deadline_s: float
+) -> FallbackAnswer:
+    async with pool.acquire() as conn:
+        offer = await wa_broker.offer_web_job(
+            conn,
+            package=package.wire_text(),
+            evidence_inputs=json.dumps(package.evidence_inputs),
+            package_hash=package.package_hash,
+            deadline_s=deadline_s,
+        )
+    if offer.job_id is None:
+        logger.warning("visa chat fallback: not offered (%s)", offer.outcome.value)
+        return _UNAVAILABLE
+    sealed: str | None = None
+    try:
         wait = await wa_broker.wait_for_job(pool, offer.job_id)
         if wait.outcome is not wa_broker.WaitOutcome.COMPLETED:
             logger.warning(
@@ -131,19 +158,33 @@ async def answer_through_broker(
             return _UNAVAILABLE
         async with pool.acquire() as conn:
             sealed = await wa_broker.consume_result(conn, offer.job_id)
-        completion = decode_completion(sealed, key=broker_key, package_hash=package.package_hash)
-        if completion is None:
-            logger.error("visa chat fallback: job %s has no authentic verdict", offer.job_id)
-            return _UNAVAILABLE
-        if completion.verdict is not SupportVerdict.SUPPORTED:
-            logger.info("visa chat fallback: job %s %s", offer.job_id, completion.verdict.value)
-            return FallbackAnswer(FallbackOutcome.UNSUPPORTED)
-        text = restore_text(completion.answer or "", package.reversal_map).strip()
-        if not text:
-            return _UNAVAILABLE
-        logger.info("visa chat fallback: job %s answered", offer.job_id)
-        return FallbackAnswer(FallbackOutcome.ANSWERED, text)
-    except Exception as exc:
-        # The TYPE only: the text may carry the visitor's question.
-        logger.error("visa chat fallback failed: %s", type(exc).__name__)
+    finally:
+        if sealed is None:
+            # The visitor left, the time ran out or the read failed. A task of its own, because this
+            # one may be under cancellation; claim_job closes whatever this misses.
+            spawn(_close(pool, offer.job_id), name="visa-chat-fallback-close")
+    return _release(sealed, package=package, broker_key=broker_key, job_id=offer.job_id)
+
+
+async def _close(pool: asyncpg.Pool, job_id: uuid.UUID) -> None:
+    async with pool.acquire() as conn:
+        await wa_broker.close_web_jobs(conn, job_id)
+
+
+def _release(
+    sealed: str | None, *, package: ContextPackage, broker_key: str, job_id: uuid.UUID
+) -> FallbackAnswer:
+    """Only an authentic, supported verdict becomes text for the visitor."""
+    completion = decode_completion(sealed, key=broker_key, package_hash=package.package_hash)
+    if completion is None:
+        logger.error("visa chat fallback: job %s has no authentic verdict", job_id)
         return _UNAVAILABLE
+    if completion.verdict is not SupportVerdict.SUPPORTED:
+        logger.info("visa chat fallback: job %s %s", job_id, completion.verdict.value)
+        return FallbackAnswer(FallbackOutcome.UNSUPPORTED)
+    text = restore_text(completion.answer or "", package.reversal_map).strip()
+    if not text or _BENT_PLACEHOLDER_RE.search(text):
+        logger.warning("visa chat fallback: job %s answer not usable", job_id)
+        return _UNAVAILABLE
+    logger.info("visa chat fallback: job %s answered", job_id)
+    return FallbackAnswer(FallbackOutcome.ANSWERED, text)

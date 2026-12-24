@@ -1701,9 +1701,62 @@ async def test_website_share_is_capped(conn: asyncpg.Connection) -> None:
         "INSERT INTO broker_jobs (mode, state, package_hash, thread_epoch, deadline_at,"
         " expires_at, created_at) SELECT 'web', 'expired', 'x', 0, now(), now(),"
         " now() - INTERVAL '10 minutes' FROM generate_series(2, $1::int)",
-        wa_broker.WEB_JOBS_PER_HOUR,
+        wa_broker.WEB_JOBS_PER_DAY,
     )
     assert (await _offer_web(conn)).outcome is OfferOutcome.WEB_CAP
+
+
+async def test_whatsapp_sees_a_live_web_job_and_ignores_an_overdue_one(
+    conn: asyncpg.Connection,
+) -> None:
+    await _seed_alive_gauge(conn)
+    await _offer_web(conn)
+    outbox_id, thread_id, claim = await _outbox_row(conn)
+    assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.QUEUE_FULL
+    await conn.execute("UPDATE broker_jobs SET deadline_at = now() WHERE mode = 'web'")
+    assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.OFFERED
+
+
+@pytest.mark.parametrize("state", ["offered", "leased", "completed_pending_consume"])
+async def test_next_poll_closes_a_web_job_nobody_waits_for(
+    conn: asyncpg.Connection, state: str
+) -> None:
+    await _seed_alive_gauge(conn)
+    offer = await _offer_web(conn)
+    await conn.execute(
+        "UPDATE broker_jobs SET state = $1, result_text = 'x', completed_at = now()", state
+    )
+    read = "SELECT state, package, evidence_inputs, result_text FROM broker_jobs WHERE job_id = $1"
+    await conn.execute("UPDATE broker_jobs SET deadline_at = now() - INTERVAL '4 seconds'")
+    await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+    assert (await conn.fetchrow(read, offer.job_id))["state"] == state
+    await conn.execute("UPDATE broker_jobs SET deadline_at = now() - INTERVAL '6 seconds'")
+    await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+    assert tuple(await conn.fetchrow(read, offer.job_id)) == ("expired", None, None, None)
+    assert await _breaker(conn) == ("closed", 0)
+
+
+async def test_closing_one_web_job_spares_the_running_one_and_whatsapp(
+    conn: asyncpg.Connection,
+) -> None:
+    await _seed_alive_gauge(conn)
+    offer = await _offer_web(conn)
+    await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+    await wa_broker.close_web_jobs(conn, offer.job_id)
+    state = "SELECT state FROM broker_jobs WHERE job_id = $1"
+    assert await conn.fetchval(state, offer.job_id) == "leased"  # the daemon is still busy with it
+    await conn.execute("UPDATE broker_jobs SET state = 'offered'")
+    await wa_broker.close_web_jobs(conn, offer.job_id)
+    assert await conn.fetchval(state, offer.job_id) == "expired"
+
+    outbox_id, thread_id, claim = await _outbox_row(conn)
+    whatsapp = await _offer(conn, outbox_id, thread_id, claim)
+    await conn.execute(
+        "UPDATE broker_jobs SET deadline_at = now() - INTERVAL '1 hour' WHERE job_id = $1",
+        whatsapp.job_id,
+    )
+    await wa_broker.close_web_jobs(conn, whatsapp.job_id)
+    assert await conn.fetchval(state, whatsapp.job_id) == "offered"
 
 
 @pytest.mark.parametrize("mode", ["serve", "shadow"])

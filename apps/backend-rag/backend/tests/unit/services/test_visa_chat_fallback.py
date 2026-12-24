@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import uuid
@@ -41,6 +42,7 @@ class _Bridge:
 
     def __init__(self) -> None:
         self.offers: list[dict[str, Any]] = []
+        self.closed: list[uuid.UUID | None] = []
         self.outcome = wa_broker.OfferOutcome.OFFERED
         self.wait = wa_broker.WaitResult(wa_broker.WaitOutcome.COMPLETED)
         self.verdict = SupportVerdict.SUPPORTED
@@ -54,6 +56,9 @@ class _Bridge:
 
     async def wait_for(self, _pool: Any, _job_id: uuid.UUID) -> wa_broker.WaitResult:
         return self.wait
+
+    async def close(self, _conn: Any, job_id: uuid.UUID | None = None) -> None:
+        self.closed.append(job_id)
 
     async def consume(self, _conn: Any, _job_id: uuid.UUID) -> str:
         return encode_completion(
@@ -74,6 +79,7 @@ def bridge(monkeypatch: pytest.MonkeyPatch) -> _Bridge:
     monkeypatch.setattr(wa_broker, "offer_web_job", fake.offer)
     monkeypatch.setattr(wa_broker, "wait_for_job", fake.wait_for)
     monkeypatch.setattr(wa_broker, "consume_result", fake.consume)
+    monkeypatch.setattr(wa_broker, "close_web_jobs", fake.close)
     return fake
 
 
@@ -127,6 +133,61 @@ async def test_refused_failed_or_broken_bridge_is_unavailable(
         raise RuntimeError(QUESTION)
 
     monkeypatch.setattr(wa_broker, "offer_web_job", _boom)
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+
+
+async def test_visitor_who_leaves_and_a_read_that_fails_close_the_job(
+    bridge: _Bridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await answer_through_broker(_Pool(), **ASK)
+    await asyncio.sleep(0)
+    assert bridge.closed == []  # consumed: nothing left to close
+
+    waiting = asyncio.Event()
+
+    async def _never(*_a: Any) -> None:
+        waiting.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(wa_broker, "wait_for_job", _never)
+    visitor = asyncio.create_task(answer_through_broker(_Pool(), **ASK))
+    await waiting.wait()
+    visitor.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await visitor
+    await asyncio.sleep(0)
+    assert len(bridge.closed) == 1
+
+    async def _boom(*_a: Any) -> None:
+        raise RuntimeError(QUESTION)
+
+    monkeypatch.setattr(wa_broker, "wait_for_job", bridge.wait_for)
+    monkeypatch.setattr(wa_broker, "consume_result", _boom)
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+    await asyncio.sleep(0)
+    assert len(bridge.closed) == 2
+
+
+async def test_a_blocked_pool_cannot_hold_the_visitor(
+    bridge: _Bridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Exhausted:
+        @asynccontextmanager
+        async def acquire(self):
+            await asyncio.Event().wait()
+            yield object()
+
+    monkeypatch.setattr(chat_fallback, "MAX_DEADLINE_S", 0.02)
+    monkeypatch.setattr(chat_fallback, "MIN_DEADLINE_S", 0.01)
+    monkeypatch.setattr(chat_fallback, "HARD_MARGIN_S", 0.02)
+    async with asyncio.timeout(2):
+        result = await answer_through_broker(_Exhausted(), **ASK)
+    assert result.outcome is FallbackOutcome.UNAVAILABLE
+
+
+@pytest.mark.parametrize("bent", ["[pii-phone-1]", "[PII-PHONE-1", "Pii-Phone-1"])
+async def test_a_bent_placeholder_is_never_shown(bridge: _Bridge, bent: str) -> None:
+    bridge.answer = f"We will write to {bent}."
     assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
 
 
