@@ -20,7 +20,12 @@ GATE = 0.15
 BACKEND = Path(__file__).resolve().parents[6] / "backend"
 SHEETS = BACKEND / "services/visa_engine/families/law"
 SEED = BACKEND / "migrations/scripts/seed_visa_types_complete_2026.py"
-FROM_MIGRATIONS = {"D7A", "D7B", "D8A", "D8B"}  # in the public list, in neither of the two above
+ONLY_IN_PRODUCTION = {
+    "D7A",
+    "D7B",
+    "D8A",
+    "D8B",
+}  # rows of the public list that no file of the repository creates
 INTERNSHIP = "C22A&B Internship (60 Days): 4.800.000 IDR"  # rows of the official price list
 STUDENT = "E30A Education Visa (1 Year): 9.000.000 IDR"
 
@@ -29,7 +34,7 @@ def _codes():
     sheets = {p.stem for p in SHEETS.glob("*/*.json")}
     seed = set(re.findall(r'"code":\s*"([A-F]\d{1,2}[A-Z]?)"', SEED.read_text(encoding="utf-8")))
     assert len(sheets) > 50 and len(seed) > 50, "the visa codes are not where this test looks"
-    return sorted(c for c in sheets | seed | FROM_MIGRATIONS if len(c) <= 3)
+    return sorted(c for c in sheets | seed | ONLY_IN_PRODUCTION if len(c) <= 3)
 
 
 def _score(question, text):
