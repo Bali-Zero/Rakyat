@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api/error-handler";
 import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
 import {
   duplicatePhoneDetail,
@@ -175,8 +176,8 @@ export default function NewClientPage() {
       pair !== null &&
       pair.phone === sentPair.phone &&
       pair.whatsapp === sentPair.whatsapp;
-    // "Create anyway" counts only while the form still holds the refused
-    // pair; the consent then survives later submits until the pair changes.
+    // "Create anyway" counts only while the form still holds the refused pair.
+    // How long the consent lasts: see confirmedPhone above.
     const confirmPair =
       phoneConfirmed && isSentPair(refusedPhone) ? refusedPhone : null;
     if (confirmPair) setConfirmedPhone(confirmPair);
@@ -228,11 +229,13 @@ export default function NewClientPage() {
 
       // Upload passport scan if OCR was used
       if (passportFile) {
-        const uploaded = await uploadPassportWithRetry(newClient.id);
-        if (!uploaded) {
+        const scan = await uploadPassportWithRetry(newClient.id);
+        if (!scan.uploaded) {
           toastError(
             "Passport upload failed",
-            "Client created but passport scan could not be uploaded. You can upload it later from the client page.",
+            scan.reason
+              ? `Client created, but the passport scan was not saved: ${scan.reason.replace(/\.$/, "")}. You can upload it later from the client page.`
+              : "Client created but passport scan could not be uploaded. You can upload it later from the client page.",
           );
         }
       }
@@ -435,8 +438,8 @@ export default function NewClientPage() {
 
   const uploadPassportWithRetry = async (
     clientId: number,
-  ): Promise<boolean> => {
-    if (!passportFile) return true;
+  ): Promise<{ uploaded: boolean; reason?: string }> => {
+    if (!passportFile) return { uploaded: true };
 
     // A PDF scan is stored as a PDF; photos keep the historical .jpg name.
     const isPdf = passportMimeType === "application/pdf";
@@ -452,16 +455,34 @@ export default function NewClientPage() {
           document_category: "personal",
           expiry_date: formData.passport_expiry || undefined,
         });
-        return true;
+        return { uploaded: true };
       } catch (err) {
+        const status = err instanceof ApiError ? err.statusCode : 0;
+        const message = err instanceof Error ? err.message : "";
+        // An earlier try was saved and only its answer was lost.
+        if (status === 409 && message.startsWith("Duplicate file:")) {
+          return { uploaded: true };
+        }
         logger.warn("Passport upload attempt failed", {
           component: "NewClientPage",
-          metadata: { attempt: i + 1 },
+          metadata: { attempt: i + 1, status },
         });
-        if (i === delays.length - 1) return false;
+        // A refusal of this scan stays the same however often it is sent. Not
+        // so 408, 429 and 409: the API answers 409 also when Drive does not
+        // answer while the new client's folder is being made.
+        if (
+          status >= 400 &&
+          status < 500 &&
+          ![408, 409, 429].includes(status)
+        ) {
+          // "HTTP 413" is the client's stand-in for an answer without a reason.
+          return /^HTTP \d+$/.test(message)
+            ? { uploaded: false }
+            : { uploaded: false, reason: message };
+        }
       }
     }
-    return false;
+    return { uploaded: false };
   };
 
   const FieldError = ({ field }: { field: string }) => {
