@@ -5,11 +5,15 @@ Auth/validation paths tested without real Tigris S3 — boto3 client mocked.
 
 from __future__ import annotations
 
+import asyncio
+import io
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, UploadFile
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 
 
 @pytest.fixture
@@ -206,3 +210,65 @@ def test_content_addressed_key_is_deterministic(
             keys.append(r.json()["tigris_key"])
 
     assert keys[0] == keys[1], f"key drift: {keys}"
+
+
+@pytest.mark.asyncio
+async def test_a_slow_object_store_does_not_stall_the_event_loop(configured_token, jpg_payload):
+    # A handshake, not a clock: the fake store says the write has started, then waits to be
+    # released by a coroutine on the event loop. If the write holds the loop, nobody can
+    # release it, the wait ends by its safety limit and the record says False.
+    from backend.app.routers import asset_upload
+
+    started = threading.Event()
+    released = threading.Event()
+    seen: list[bool] = []
+
+    def slow_put(**_: object) -> dict[str, str]:
+        started.set()
+        seen.append(released.wait(timeout=5))
+        return {}
+
+    fake_s3 = MagicMock()
+    fake_s3.put_object.side_effect = slow_put
+
+    async def releaser() -> None:
+        while not started.is_set():
+            await asyncio.sleep(0)
+        released.set()
+
+    release_task = asyncio.create_task(releaser())
+    try:
+        with patch(
+            "backend.app.routers.asset_upload._tigris.get_s3_client", return_value=fake_s3
+        ):
+            result = await asset_upload.upload_asset(
+                file=UploadFile(
+                    filename="hero.jpg",
+                    file=io.BytesIO(jpg_payload),
+                    headers=Headers({"content-type": "image/jpeg"}),
+                ),
+                prefix="wr2-hero",
+                session_id="slow-store",
+                auth_token=configured_token,
+            )
+    finally:
+        released.set()
+        release_task.cancel()
+
+    assert result["bytes"] == len(jpg_payload)
+    assert seen == [True], "the event loop was held while the object store was being written"
+
+
+def test_upload_502_when_the_store_client_cannot_be_built(client, configured_token, jpg_payload):
+    with patch(
+        "backend.app.routers.asset_upload._tigris.get_s3_client",
+        side_effect=RuntimeError("no credentials"),
+    ):
+        r = client.post(
+            "/api/assets/upload",
+            files={"file": ("01-hero.jpg", jpg_payload, "image/jpeg")},
+            data={"prefix": "wr2-hero", "session_id": "c5a"},
+            headers={"X-Asset-Upload-Token": configured_token},
+        )
+
+    assert r.status_code == 502
