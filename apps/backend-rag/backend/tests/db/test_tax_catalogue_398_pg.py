@@ -80,9 +80,7 @@ async def test_the_migrated_schema_has_18_active_bands_and_4_inactive_wide_codes
 async def test_the_migrated_schema_carries_the_38_rates_and_no_rate_for_registration(
     db_tx,
 ) -> None:
-    # Migration 498 re-priced the yearly LKPM (400,000) under its own note: that row is no longer 398's.
-    expected = {c: a for c, a in expected_rates().items() if c != "tax_lkpm_yearly"}
-    assert await _rates(db_tx) == expected
+    assert await _rates(db_tx) == expected_rates()
     assert not await db_tx.fetchval(
         "SELECT count(*) FROM hr_bonus_rates WHERE practice_type_code = ANY($1::text[])",
         ["tax_registration", *WIDE_CODES],

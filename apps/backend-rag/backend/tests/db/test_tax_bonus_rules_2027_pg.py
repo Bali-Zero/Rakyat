@@ -1,7 +1,7 @@
 """Migration 498: the Tax Team bonus rules of the January 2027 bonus month (real Postgres).
 
-The amount rule and the receipt writer run on the isolated schema of the delivery suite; the two rate rows are read
-on the database where `apply-all` has run (`db_tx`). Synthetic data only.
+The amount rule and the receipt writer run on the isolated schema of the delivery suite; the migrated
+schema is read on the database where `apply-all` has run (`db_tx`). Synthetic data only.
 """
 
 from datetime import date, datetime
@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import asyncpg
 import pytest
 
-from backend.app.services.hr.delivery_bonus import record_delivery_bonus
+from backend.app.services.hr.delivery_bonus import announced_amount, record_delivery_bonus
 from backend.db.migration_base import extract_dependencies, split_migration_sql
 from backend.tests.db.test_kita_document_delivery_pg import STAFF, pool  # noqa: F401
 
@@ -90,6 +90,7 @@ async def seed(conn):
                 None,
                 datetime(2026, 12, 1, tzinfo=WITA),
             ),
+            (50, 503, STAFF["email"], 10, 3_430_000, None, datetime(2026, 12, 31, 23, tzinfo=WITA)),
         ],
     )
 
@@ -100,27 +101,19 @@ def test_the_file_declares_its_dependencies_and_a_rollback() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_two_rates_are_as_ruled(db_tx) -> None:
-    rows = await db_tx.fetch(
-        "SELECT practice_type_code, amount_idr FROM hr_bonus_rates"
-        " WHERE practice_type_code IN ('tax_npwp_closing', 'tax_lkpm_yearly') AND is_active"
-    )
-    assert {r["practice_type_code"]: int(r["amount_idr"]) for r in rows} == {
-        "tax_npwp_closing": 1_000_000,
-        "tax_lkpm_yearly": 400_000,
-    }
-
-
-@pytest.mark.asyncio
-async def test_the_postcondition_refuses_a_rate_that_is_not_as_ruled(db_tx) -> None:
-    forward = FORWARD.replace("SET amount_idr = 1000000", "SET amount_idr = 1000001")
-    assert forward != FORWARD
+async def test_the_migrated_schema_has_the_rule_and_the_rollback_removes_it(db_tx) -> None:
+    assert await amount(db_tx, None, "tax_npwp_closing", 1_000_000, DECEMBER) == 1_500_000
     await db_tx.execute(ROLLBACK)
-    with pytest.raises(asyncpg.RaiseError, match="migration 498"):
+    with pytest.raises(asyncpg.UndefinedFunctionError):
         async with db_tx.transaction():
-            await db_tx.execute(forward)
+            await amount(db_tx, None, "tax_npwp_closing", 1_000_000, DECEMBER)
     await db_tx.execute(FORWARD)
     assert await amount(db_tx, None, "tax_npwp_closing", 1_000_000, JANUARY) == 1_000_000
+
+
+def test_the_file_changes_no_rate() -> None:
+    # The two new amounts are a later migration, applied once the code that calls the rule is live.
+    assert "hr_bonus_rates SET" not in FORWARD and "INSERT INTO hr_bonus_rates" not in FORWARD
 
 
 @pytest.mark.asyncio
@@ -142,6 +135,10 @@ async def test_from_january_a_monthly_report_is_the_lower_of_the_table_and_a_sha
         await seed(conn)
         # A client with a monthly report before 2027: 20% of 3,430,000.
         assert await amount(conn, 20, MONTHLY, 850_000, JANUARY) == 686_000
+        # A client's first monthly practice, opened in 2026 and delivered late, is itself what makes the client
+        # an existing one.
+        assert await amount(conn, 19, MONTHLY, 850_000, date(2027, 2, 10)) == 686_000
+        assert await amount(conn, 50, MONTHLY, 850_000, JANUARY) == 686_000
         # A client acquired from 2027-01-01: 15% of the fee net of discount (3,430,000).
         assert await amount(conn, 30, MONTHLY, 850_000, JANUARY) == 514_500
         # At list price the table amount stands: 15% of 6,500,000 is above it.
@@ -182,3 +179,17 @@ async def test_the_receipt_is_booked_at_the_amount_of_its_bonus_month(pool) -> N
             "SELECT practice_id, amount_idr FROM hr_bonus_ledger WHERE practice_id IN (19, 20) ORDER BY 1"
         )
         assert [tuple(r.values()) for r in ledger] == [(19, 850_000), (20, 686_000)]
+
+
+@pytest.mark.asyncio
+async def test_the_announced_amount_is_the_one_a_proof_uploaded_now_would_book(pool) -> None:  # noqa: F811
+    async with pool.acquire() as conn:
+        await seed(conn)
+        opened = datetime(2026, 11, 23, tzinfo=WITA)
+        # On 3 January a practice opened in November still books in December: no ceiling is announced.
+        in_window = datetime(2027, 1, 3, 10, tzinfo=WITA)
+        assert await announced_amount(conn, 19, MONTHLY, 850_000, opened, in_window) == 850_000
+        # On 6 January it books in January.
+        after = datetime(2027, 1, 6, 10, tzinfo=WITA)
+        assert await announced_amount(conn, 19, MONTHLY, 850_000, opened, after) == 686_000
+        assert await announced_amount(conn, 19, MONTHLY, None, opened, after) is None
