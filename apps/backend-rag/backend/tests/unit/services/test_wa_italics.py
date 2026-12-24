@@ -69,6 +69,7 @@ def test_the_marks_of_italics_are_removed(written, read):
         "",
         "_one\ntwo_",
         "https://example.com/_next_/page",
+        "http://example.com/_next_/page",
         "my_name_@example.com",
         "_someone_@example.com",
         "me@example.com/_a_",
@@ -190,6 +191,37 @@ def test_nothing_that_was_redacted_as_written_is_left_uncovered(form, number):
         assert value in text and value.strip("_") not in package.wire_text()
     left = Counter(re.sub(r"\[PII-[A-Z_]+-\d+\]", "", before.history[0]["content"]))
     assert Counter(re.sub(r"\[PII-[A-Z_]+-\d+\]", "", package.history[-1]["content"])) <= left
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"[\s_.\-+()/]", "", text)
+
+
+@pytest.mark.parametrize("currency", ["_Rp_", "_IDR_"])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "quanto _chiedete_ per KITAS",
+        "_quanto chiedete_ per KITAS",
+        "quanto chiedete per _KITAS_",
+        "_quanto_ mi chiedete per una PT PMA",
+        "how much is the _D12_",
+        "_berapa harga KITAS_",
+    ],
+)
+def test_no_text_made_from_the_question_shows_a_covered_number(question, currency):
+    """The price search cuts the clean question, and a card number is covered after "_Rp_", not after "Rp"."""
+    package = _package(f"{question}, {currency} 4532 7916 8402 6751")
+    assert "4532791684026751" not in _digits(package.wire_text())
+    assert package.pricing_block["results"]
+    assert package.pricing_block["search_query"] == ""
+
+
+def test_the_echo_of_the_search_repeats_a_question_without_personal_data():
+    """An answer may repeat an amount that the client wrote: the check of its prices reads the echo."""
+    package = _package("how much is the _D12_, is 9.000.000 IDR right?")
+    assert package.pricing_block["search_query"] == "how much is the D12, is 9.000.000 IDR right?"
+    assert package.pricing_block["search_query"] == package.history[-1]["content"]
 
 
 def test_two_values_never_share_a_placeholder():

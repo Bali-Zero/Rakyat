@@ -993,11 +993,6 @@ def seal_evidence(
         pricing_search_query = (
             pricing_block.get("search_query") if pricing_block is not None else None
         )
-        # The search ran on the text without italics; the redaction must read its echo as the client wrote it too.
-        for form in (written, catalogue_query(written)):
-            if form and without_italics(form) == pricing_search_query:
-                pricing_search_query = form
-                break
         try:
             dlp_result = redact_package_fields(payload_history, chunks, pricing_search_query)
         except Exception as exc:
@@ -1010,7 +1005,12 @@ def seal_evidence(
         chunks = dlp_result.chunks
         reversal_map = dlp_result.reversal_map
         if pricing_block is not None:
-            pricing_block = {**pricing_block, "search_query": dlp_result.search_query}
+            echo = dlp_result.search_query
+            if written != user_query:
+                # The search ran on a text made from the clean question: the redaction never read it as the client wrote
+                # it, so it does not leave. The echo repeats the question, or is empty if the redaction covered anything.
+                echo = "" if dlp_result.hits else payload_history[-1]["content"]
+            pricing_block = {**pricing_block, "search_query": echo}
 
     persona_digest = _build_persona_digest()
     if conversation_style is not None:
