@@ -8,6 +8,7 @@ the text as written and then without the marks, so nothing that it covered befor
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from unittest.mock import AsyncMock
@@ -15,11 +16,12 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.services.integrations import wa_codex_leg
+from backend.services.integrations.wa_finalize import finalize_wa_answer
 from backend.services.rag.agentic import wa_dlp, wa_tool_planner
 from backend.services.rag.agentic import wa_package_builder as builder
 from backend.services.rag.agentic.query_planner import QueryPlanner
 from backend.services.rag.agentic.wa_italics import plain_turns, redact_twice, without_italics
-from backend.tests.unit.services.test_wa_codex_leg import _run, _wire_stubs
+from backend.tests.unit.services.test_wa_codex_leg import ScriptedConn, _run, _wire_stubs
 
 
 def _package(text: str) -> builder.ContextPackage:
@@ -145,10 +147,14 @@ async def test_the_builder_sees_the_same_scripted_turns_as_the_leg(form, query, 
     "question", ["how much is the {}", "_how much is the {}_", "how much is the _{}_"]
 )
 @pytest.mark.parametrize("subject", ["D12", "E33G", "KITAS investor"])
-def test_an_italic_question_gets_the_same_package(question, subject):
-    package, plain = _package(question.format(subject)), _package(f"how much is the {subject}")
-    assert [c["text"] for c in package.chunks if c["collection"] == "pricing"]
-    assert package.package_hash == plain.package_hash
+def test_an_italic_question_gets_the_same_package_without_the_echo(question, subject):
+    asked, plain = question.format(subject), f"how much is the {subject}"
+    package, expected = (json.loads(_package(text).wire_text()) for text in (asked, plain))
+    assert [c["text"] for c in package["chunks"] if c["collection"] == "pricing"]
+    echo = package["pricing_block"].pop("search_query")
+    assert echo == ("" if "_" in asked else plain)
+    assert expected["pricing_block"].pop("search_query") == plain
+    assert package == expected
 
 
 PERSONAL = [
@@ -234,7 +240,7 @@ def test_no_text_made_from_the_question_shows_a_covered_number(question, currenc
         ),
     ],
 )
-def test_the_echo_is_empty_when_only_the_cut_of_the_search_is_covered(question, number):
+def test_the_echo_shows_nothing_that_only_the_cut_of_the_search_covered(question, number):
     """The search takes "Bali Zero" away, so a number comes near the word that makes the redaction cover it."""
     package = _package(question)
     assert package.pricing_block["search_query"] == ""
@@ -243,11 +249,25 @@ def test_the_echo_is_empty_when_only_the_cut_of_the_search_is_covered(question, 
     )
 
 
-def test_the_echo_of_the_search_repeats_a_question_without_personal_data():
-    """An answer may repeat an amount that the client wrote: the check of its prices reads the echo."""
-    package = _package("how much is the _D12_, is 9.000.000 IDR right?")
-    assert package.pricing_block["search_query"] == "how much is the D12, is 9.000.000 IDR right?"
-    assert package.pricing_block["search_query"] == package.history[-1]["content"]
+@pytest.mark.asyncio
+@pytest.mark.parametrize("subject", ["D12", "_D12_"])
+async def test_an_answer_may_repeat_an_amount_of_the_client(monkeypatch, subject):
+    """The check of the prices reads the echo of the question; with italics the echo is empty, and it reads the question."""
+    query = f"how much is the {subject}, is 9.000.000 IDR right?"
+    package = _package(query)
+    rows = next(iter(package.pricing_block["results"].values()))
+    price = next(iter(rows.values()))["price"]
+    answer = f"No, not 9.000.000 IDR: the D12 is {price}."
+    build = {
+        "package_wire": package.wire_text(),
+        "package_hash": package.package_hash,
+        "unbuildable": None,
+    }
+    stubs = _wire_stubs(monkeypatch, query=query, media_type="text", build=build, consume=answer)
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    assert (await _run(conn=conn)).text == answer
+    assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == query
 
 
 def test_two_values_never_share_a_placeholder():

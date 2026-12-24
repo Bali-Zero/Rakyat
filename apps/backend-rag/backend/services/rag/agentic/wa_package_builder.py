@@ -990,13 +990,13 @@ def seal_evidence(
     # string, then spliced back before hashing.
     reversal_map: dict[str, str] = {}
     if dlp:
+        if pricing_block is not None and written != user_query:
+            # The search ran on a text made from the clean question, which the redaction never read as the client wrote it.
+            # It does not leave: the redacted history is then the only place of the package with a text of the client.
+            pricing_block = {**pricing_block, "search_query": ""}
         pricing_search_query = (
             pricing_block.get("search_query") if pricing_block is not None else None
         )
-        if written != user_query:
-            # The search ran on a text made from the clean question, which the redaction would not read as the client wrote
-            # it: that text does not leave. Its form as written is read here, only to know if something is covered in it.
-            pricing_search_query = catalogue_query(written)
         try:
             dlp_result = redact_package_fields(payload_history, chunks, pricing_search_query)
         except Exception as exc:
@@ -1009,11 +1009,7 @@ def seal_evidence(
         chunks = dlp_result.chunks
         reversal_map = dlp_result.reversal_map
         if pricing_block is not None:
-            echo = dlp_result.search_query
-            if written != user_query:
-                # The echo repeats the redacted question, or is empty if the redaction covered anything.
-                echo = "" if dlp_result.hits else payload_history[-1]["content"]
-            pricing_block = {**pricing_block, "search_query": echo}
+            pricing_block = {**pricing_block, "search_query": dlp_result.search_query}
 
     persona_digest = _build_persona_digest()
     if conversation_style is not None:

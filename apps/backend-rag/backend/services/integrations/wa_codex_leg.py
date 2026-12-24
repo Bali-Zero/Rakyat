@@ -1528,6 +1528,10 @@ async def _attempt(
         price_sources.append(
             json.dumps(parsed_wire["pricing_block"], ensure_ascii=False, sort_keys=True)
         )
+        if written != query:
+            # The block echoes the question, and an answer may repeat an amount of the client ("no, not 9.000.000"). With
+            # italics the echo is empty, see `seal_evidence`: the question is read here, and goes nowhere.
+            price_sources.append(question)
 
     # `phone` and `_tell` are defined once, above, right after `evidence_inputs`
     # is parsed — reused here unchanged (moved up in B2.1 so the support-
