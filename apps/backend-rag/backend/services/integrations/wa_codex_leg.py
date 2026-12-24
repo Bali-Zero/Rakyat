@@ -154,6 +154,7 @@ from backend.services.integrations.wa_inbox_bot import (
     _tell_a_human,
     is_bot_autoreply_enabled,
 )
+from backend.services.integrations.wa_italics import read_plain
 from backend.services.rag.agentic._support_signal import (
     SupportVerdict,
     has_visible_character,
@@ -818,6 +819,7 @@ async def _attempt(
         _load_bound_thread_context(pool, thread_id=thread_id, outbox_id=outbox_id),
         sender_style(thread["counterpart_phone"], pool),
     )
+    bound = read_plain(bound)
     query, history = bound.query, bound.history
     # B2.5 (ruling a/b): log WHICH inbound this attempt is bound to — an
     # integer id only, never the body — so a retry's context can be told
