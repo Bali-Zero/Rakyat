@@ -175,6 +175,22 @@ class TestWhatTheCallerIsTold:
         assert (result.status_code, result.headers) == (503, {"Retry-After": "3"})
 
     @pytest.mark.parametrize(
+        "text",
+        [
+            "cannot call Connection.fetch(): connection has been released back to the pool",
+            "cannot call Transaction.start(): "
+            "the underlying connection has been released back to the pool",
+        ],
+    )
+    def test_a_connection_the_pool_took_back_is_503_and_an_error_line(self, text, caplog):
+        # Lost between two queries, or used after its release: the driver says the same.
+        result = handle_database_error(raised(asyncpg.InterfaceError(text)))
+
+        assert (result.status_code, result.headers) == (503, {"Retry-After": "3"})
+        assert [r.levelname for r in caplog.records] == ["ERROR"]
+        assert "InterfaceError" in caplog.text and "in raised" in caplog.text
+
+    @pytest.mark.parametrize(
         "error",
         [
             asyncpg.UndefinedColumnError(ROW_TEXT),
@@ -187,7 +203,7 @@ class TestWhatTheCallerIsTold:
             asyncpg.InterfaceError(
                 "cannot call PreparedStmt.fetch(): the prepared statement is closed"
             ),
-            asyncpg.InterfaceError("connection has been released back to the pool"),
+            asyncpg.ObjectInUseError(ROW_TEXT),
             KeyError(ROW_TEXT),
         ],
     )

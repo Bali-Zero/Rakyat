@@ -29,6 +29,10 @@ _REFUSED_VALUE = ("22", "23")
 _PASSING = ("08", "40", "53", "57", "58", "25006", "55P03")
 # The driver has one class for a lost connection and for a misuse of it.
 _LOST = re.compile(r"\b(connection|pool) is clos(ed|ing)\b")
+# The words when the server drops a connection of the pool between two queries of a
+# route: the pool takes it back at once. A route that uses it after giving it back gets
+# the same words, so this one is a 503 and still an error line, with its place.
+_TAKEN_BACK = "connection has been released back to the pool"
 
 
 def api_error(
@@ -93,8 +97,12 @@ def handle_database_error(e: Exception) -> HTTPException:
 
     # Happens on the first request after a Fly.io cold start: a stale pool connection.
     # 503 so that the client tries again; the next request gets a fresh connection.
-    if isinstance(e, asyncpg.InterfaceError) and _LOST.search(str(e)):
-        logger.warning("Stale DB connection (likely cold start): %s", exception_kind(e))
+    taken_back = isinstance(e, asyncpg.InterfaceError) and _TAKEN_BACK in str(e)
+    if taken_back or (isinstance(e, asyncpg.InterfaceError) and _LOST.search(str(e))):
+        if taken_back:
+            logger.error(f"DB connection lost, or used after its release: {exception_place(e)}")
+        else:
+            logger.warning("Stale DB connection (likely cold start): %s", exception_kind(e))
         return HTTPException(
             status_code=503,
             detail="Database connection temporarily unavailable. Please retry.",
