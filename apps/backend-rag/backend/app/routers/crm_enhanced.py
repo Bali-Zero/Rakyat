@@ -748,6 +748,8 @@ class DocumentUpdate(BaseModel):
     notes: str | None = None
     is_archived: bool | None = None
     client_visible: bool | None = None
+    # absent = untouched, null = the client in person
+    family_member_id: int | None = None
 
     @field_validator("expiry_date")
     @classmethod

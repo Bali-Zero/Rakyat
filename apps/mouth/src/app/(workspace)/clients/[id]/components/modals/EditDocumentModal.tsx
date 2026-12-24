@@ -37,14 +37,24 @@ export function EditDocumentModal({
   const initialVisible = document.client_visible === true;
   const [clientVisible, setClientVisible] = useState(initialVisible);
   const initialExpiry = document.expiry_date?.split("T")[0] || "";
+  // Belongs To: sent only when the select moved (contract like
+  // `client_visible` below) — an unrelated save must never re-file the
+  // document under a family member or back to the client.
+  const initialFamilyMember = document.family_member_id?.toString() || "";
   const [formData, setFormData] = useState({
     file_name: document.file_name || "",
     document_type: document.document_type || "",
     document_category: document.document_category || "other",
     expiry_date: initialExpiry,
     google_drive_file_url: document.google_drive_file_url || "",
-    family_member_id: document.family_member_id?.toString() || "",
+    family_member_id: initialFamilyMember,
   });
+  // A stored member the list no longer returns (deleted member, scope
+  // change): keep the real value visible instead of silently showing
+  // "Main Client".
+  const storedMemberMissing =
+    document.family_member_id != null &&
+    !familyMembers.some((m) => m.id === document.family_member_id);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,9 +74,15 @@ export function EditDocumentModal({
         // form cannot render must never be wiped by an unrelated save.
         expiry_date: formData.expiry_date || (initialExpiry ? null : undefined),
         google_drive_file_url: formData.google_drive_file_url || undefined,
-        family_member_id: formData.family_member_id
-          ? Number(formData.family_member_id)
-          : undefined,
+        // Send ONLY when the user moved the select: a number for a member,
+        // null for "Main Client" (the backend writes explicit null here).
+        ...(formData.family_member_id !== initialFamilyMember
+          ? {
+              family_member_id: formData.family_member_id
+                ? Number(formData.family_member_id)
+                : null,
+            }
+          : {}),
         // Contract (Comm Log 192): send the field ONLY when the viewer
         // actually moved the toggle — the backend writes a Timeline row
         // per real change and 403s the whole PATCH for other roles.
@@ -167,6 +183,11 @@ export function EditDocumentModal({
             className={inputClass}
           >
             <option value="">Main Client</option>
+            {storedMemberMissing && (
+              <option value={document.family_member_id}>
+                Family member no longer listed
+              </option>
+            )}
             {familyMembers.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.full_name} ({m.relationship})
