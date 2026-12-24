@@ -838,10 +838,8 @@ _PPH_EXPECTED_SQL = (
     "SELECT COALESCE((to_jsonb(i)->>'pph_expected_idr')::numeric, 0) FROM invoices i WHERE i.id = $1"
 )
 
-# Whether a 'payment received' email (the listener's pair, client and team) went out for a case, or
-# may have: told means "went out, or may have". A case told once is not asked about again by a link;
-# the inbox (link_asks_emails), link_recorded and the listener (linked_with_emails) all read this
-# one SQL. $1 practice id. Counted, by email_send_log.status:
+# Whether a row of email_send_log went out, or may have: told means "went out, or may have". Read by
+# _PAYMENT_EMAILED_SQL below and by client_told_today. Counted, by email_send_log.status:
 #   sent             it went out.
 #   sending          the attempt is under way, outcome unknown.
 #   retry_scheduled  the retry worker claimed a failed row: its retry is in flight (the claim marks a
@@ -860,6 +858,9 @@ _TOLD_SQL = """(status IN ('sent', 'sending', 'retry_scheduled')
                OR (status = 'failed' AND retry_after IS NOT NULL)
                OR (status IN ('failed', 'escalated', 'superseded')
                    AND starts_with(error_message, 'stale_sending:')))"""
+# Whether a 'payment received' email (the listener's pair, client and team) told a case. A case told
+# once is not asked about again by a link; the inbox (link_asks_emails), link_recorded and the
+# listener (linked_with_emails) all read this one SQL. $1 practice id.
 _PAYMENT_EMAILED_SQL = f"""
     SELECT EXISTS (
         SELECT 1 FROM email_send_log

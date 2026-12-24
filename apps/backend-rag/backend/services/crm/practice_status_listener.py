@@ -135,7 +135,9 @@ def _practice_type_of(practice_data: dict) -> str:
 
 def _payment_client_subject(practice_data: dict) -> str:
     """The one subject of the client's payment email: client_told_today looks for it."""
-    return f"[CLIENT] ✅ Payment Received — Your {_practice_type_of(practice_data)} is Now in Motion!"
+    return (
+        f"[CLIENT] ✅ Payment Received — Your {_practice_type_of(practice_data)} is Now in Motion!"
+    )
 
 
 def _read_error_class(exc: BaseException) -> str:
@@ -749,8 +751,8 @@ class PracticeStatusListener:
             practice_id, practice_data, client_data
         ):
             logger.info(
-                "M4: client payment email skipped for practice %s: the same email went out in the "
-                "last 24 hours",
+                "M4: client payment email skipped for practice %s: the same email went out, or may "
+                "have, in the last 24 hours",
                 id_for_log(practice_id),
             )
         elif client_email:

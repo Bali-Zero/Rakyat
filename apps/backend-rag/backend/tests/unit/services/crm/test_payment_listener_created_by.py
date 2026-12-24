@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from backend.services.crm import practice_status_listener as listener_mod
 from backend.services.crm.practice_status_listener import PracticeStatusListener
 from backend.services.invoicing.accounting import ACCOUNTING_EMAIL
 
@@ -19,10 +20,7 @@ from backend.services.invoicing.accounting import ACCOUNTING_EMAIL
 def _client_not_told_yet(monkeypatch):
     """No earlier payment email: the pools here are doubles and cannot answer the check
     (test_payment_mail_not_repeated_integration.py reads a real log)."""
-    monkeypatch.setattr(
-        "backend.services.crm.practice_status_listener.client_told_today",
-        AsyncMock(return_value=False),
-    )
+    monkeypatch.setattr(listener_mod, "client_told_today", AsyncMock(return_value=False))
 
 
 ASSIGNEE = "assignee@example.test"

@@ -99,7 +99,7 @@ async def test_a_payment_recorded_twice_is_told_to_the_client_once_and_to_the_co
             await case.again()
         assert case.to_client() == [(CLIENT, SUBJECT)]
         assert len(case.to_team()) == 3
-        assert caplog.text.count("the same email went out in the last 24 hours") == 2
+        assert caplog.text.count("the same email went out, or may have, in the last 24 hours") == 2
         assert CLIENT not in caplog.text
 
 
