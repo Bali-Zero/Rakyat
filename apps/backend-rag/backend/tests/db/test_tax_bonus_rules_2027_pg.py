@@ -44,12 +44,52 @@ async def seed(conn):
                                  practice_type_id, quoted_price, discount_amount, created_at)
            VALUES ($1, $2, $3, false, 'completed', 'paid', $4, $5, $6, $7)""",
         [
-            (19, OLD_CLIENT, STAFF["email"], 10, 3_430_000, None, datetime(2026, 11, 23, tzinfo=WITA)),
-            (20, OLD_CLIENT, STAFF["email"], 10, 3_430_000, None, datetime(2027, 1, 20, tzinfo=WITA)),
-            (30, NEW_CLIENT, STAFF["email"], 10, 3_500_000, 70_000, datetime(2027, 1, 1, tzinfo=WITA)),
-            (31, NEW_CLIENT, STAFF["email"], 10, 6_500_000, None, datetime(2027, 1, 5, tzinfo=WITA)),
+            (
+                19,
+                OLD_CLIENT,
+                STAFF["email"],
+                10,
+                3_430_000,
+                None,
+                datetime(2026, 11, 23, tzinfo=WITA),
+            ),
+            (
+                20,
+                OLD_CLIENT,
+                STAFF["email"],
+                10,
+                3_430_000,
+                None,
+                datetime(2027, 1, 20, tzinfo=WITA),
+            ),
+            (
+                30,
+                NEW_CLIENT,
+                STAFF["email"],
+                10,
+                3_500_000,
+                70_000,
+                datetime(2027, 1, 1, tzinfo=WITA),
+            ),
+            (
+                31,
+                NEW_CLIENT,
+                STAFF["email"],
+                10,
+                6_500_000,
+                None,
+                datetime(2027, 1, 5, tzinfo=WITA),
+            ),
             (32, NEW_CLIENT, STAFF["email"], 10, 0, None, datetime(2027, 1, 5, tzinfo=WITA)),
-            (40, OLD_CLIENT, STAFF["email"], 11, 6_000_000, None, datetime(2026, 12, 1, tzinfo=WITA)),
+            (
+                40,
+                OLD_CLIENT,
+                STAFF["email"],
+                11,
+                6_000_000,
+                None,
+                datetime(2026, 12, 1, tzinfo=WITA),
+            ),
         ],
     )
 
@@ -95,7 +135,9 @@ async def test_december_2026_is_paid_as_agreed(pool) -> None:  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_from_january_a_monthly_report_is_the_lower_of_the_table_and_a_share_of_the_fee(pool) -> None:  # noqa: F811
+async def test_from_january_a_monthly_report_is_the_lower_of_the_table_and_a_share_of_the_fee(
+    pool,
+) -> None:  # noqa: F811
     async with pool.acquire() as conn:
         await seed(conn)
         # A client with a monthly report before 2027: 20% of 3,430,000.
