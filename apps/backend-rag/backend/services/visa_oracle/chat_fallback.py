@@ -1,0 +1,222 @@
+"""Second door of the public visa chat: the ChatGPT subscription bridge.
+
+``POST /api/v1/visa-oracle/chat`` answers through the Claude Console seats. When every seat fails
+(credit used up, expired key, outage) the question goes to the broker on Pro that already writes the
+WhatsApp answers through the owner's ChatGPT plan (owner order 2026-12-24). The daemon needs no
+change: the job is the same sealed wire, so its support judge still votes on whether the retrieved
+evidence carries the answer, and nothing is released without a positive, authenticated verdict.
+
+Personal data the visitor wrote (question, history, wizard context) is replaced by plain words, such as
+"(a phone number)", before the wire is built, and nothing is put back. The WhatsApp route sends numbered
+placeholders and restores them in the answer; here the answer has no reason to repeat the visitor's own
+details, and with no placeholder there is none the model can bend and the visitor see. The evidence
+goes as it is: it is the public corpus this chat already quotes to anyone, and a fee or a regulation
+number mistaken for a phone number could not be put back.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import enum
+import hashlib
+import json
+import logging
+import math
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+import asyncpg
+
+from backend.app.core.config import settings
+from backend.services.common.background import spawn
+from backend.services.integrations import wa_broker
+from backend.services.integrations.wa_completion_envelope import decode_completion
+from backend.services.rag.agentic._support_signal import SupportVerdict
+from backend.services.rag.agentic.wa_dlp import _PLACEHOLDER_RE, redact_package_fields
+from backend.services.rag.agentic.wa_package_builder import ContextPackage, _canonical_wire
+
+logger = logging.getLogger(__name__)
+
+# The visitor waits on an open request: Claude and this door share one budget, under the 60 s after
+# which an idle connection is dropped in front of the backend.
+TOTAL_BUDGET_S = 50.0
+MAX_DEADLINE_S = wa_broker.WEB_DEADLINE_MAX_S
+# Below this a normal answer (about 13 s, judge included) has no time to arrive.
+MIN_DEADLINE_S = 15.0
+# The job's deadline runs on the database clock from the moment it is offered. This is the wall-clock
+# room around it for a busy connection pool or admission lock.
+HARD_MARGIN_S = 4.0
+
+# What the model reads in place of each kind of personal data wa_dlp finds.
+_PLAIN_WORDS = {
+    "BANK_ACCOUNT": "(a bank account number)",
+    "CREDENTIAL": "(a password or key)",
+    "EMAIL": "(an email address)",
+    "NIK_KTP": "(an identity card number)",
+    "NPWP": "(a tax number)",
+    "PASSPORT": "(a passport number)",
+    "PHONE": "(a phone number)",
+}
+
+
+class FallbackOutcome(str, enum.Enum):
+    ANSWERED = "answered"
+    UNSUPPORTED = "unsupported"  # the judge ruled that the evidence does not carry an answer
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class FallbackAnswer:
+    outcome: FallbackOutcome
+    text: str = ""
+
+
+_UNAVAILABLE = FallbackAnswer(FallbackOutcome.UNAVAILABLE)
+
+
+def _in_plain_words(redacted: str) -> str:
+    return _PLACEHOLDER_RE.sub(
+        lambda found: _PLAIN_WORDS.get(found.group(1), "(a personal detail)"), redacted
+    )
+
+
+def build_package(
+    *,
+    instructions: str,
+    wizard_context: str,
+    question: str,
+    history: list[dict[str, str]],
+    chunks: list[str],
+) -> ContextPackage:
+    """Seal the question, without the visitor's personal data, and its evidence in the daemon's wire."""
+    redacted = redact_package_fields(
+        [*history, {"role": "user", "content": question}],
+        [],
+        search_query=wizard_context,
+    )
+    fields: dict[str, Any] = {
+        "history": [
+            {**turn, "content": _in_plain_words(turn["content"])} for turn in redacted.history
+        ],
+        "chunks": [{"text": text} for text in chunks],
+        "pricing_block": None,
+        "persona_digest": f"{_in_plain_words(redacted.search_query or '')}{instructions}",
+        # The three values the daemon reads before it drafts while the judge votes.
+        "evidence_inputs": {"dlp": True, "abstain": False, "support_judge": "deferred:broker"},
+        "thread_epoch": 0,
+    }
+    digest = hashlib.sha256(_canonical_wire(fields).encode("utf-8")).hexdigest()
+    return ContextPackage(**fields, package_hash=digest)
+
+
+async def answer_through_broker(
+    pool: asyncpg.Pool,
+    *,
+    instructions: str,
+    wizard_context: str,
+    question: str,
+    history: list[dict[str, str]],
+    chunks: list[str],
+    elapsed_s: float,
+) -> FallbackAnswer:
+    """One attempt through the bridge. Never raises: every failure is ``UNAVAILABLE``."""
+    deadline_s = min(MAX_DEADLINE_S, TOTAL_BUDGET_S - elapsed_s)
+    broker_key = settings.wa_broker_key
+    if (
+        not settings.visa_chat_broker_fallback
+        or not broker_key
+        or not math.isfinite(deadline_s)
+        or deadline_s < MIN_DEADLINE_S
+    ):
+        return _UNAVAILABLE
+    try:
+        async with asyncio.timeout(deadline_s + HARD_MARGIN_S):
+            return await _ask(
+                pool,
+                broker_key=broker_key,
+                deadline_s=deadline_s,
+                package=build_package(
+                    instructions=instructions,
+                    wizard_context=wizard_context,
+                    question=question,
+                    history=history,
+                    chunks=chunks,
+                ),
+            )
+    except Exception as exc:
+        # The TYPE only: the text may carry the visitor's question.
+        logger.error("visa chat fallback failed: %s", type(exc).__name__)
+        return _UNAVAILABLE
+
+
+async def _ask(
+    pool: asyncpg.Pool, *, package: ContextPackage, broker_key: str, deadline_s: float
+) -> FallbackAnswer:
+    job_id: uuid.UUID | None = None
+    left_open = True
+    try:
+        async with pool.acquire() as conn:
+            offer = await wa_broker.offer_web_job(
+                conn,
+                package=package.wire_text(),
+                evidence_inputs=json.dumps(package.evidence_inputs),
+                package_hash=package.package_hash,
+                deadline_s=deadline_s,
+            )
+        job_id = offer.job_id
+        if job_id is None:
+            left_open = False
+            logger.warning("visa chat fallback: not offered (%s)", offer.outcome.value)
+            return _UNAVAILABLE
+        wait = await wa_broker.wait_for_job(pool, job_id)
+        if wait.outcome is not wa_broker.WaitOutcome.COMPLETED:
+            logger.warning(
+                "visa chat fallback: job %s ended %s (%s)",
+                job_id,
+                wait.outcome.value,
+                wait.error_class,
+            )
+            return _UNAVAILABLE
+        async with pool.acquire() as conn:
+            sealed = await wa_broker.consume_result(conn, job_id)
+        left_open = sealed is None
+    finally:
+        if left_open:
+            # The visitor left, the time ran out or a call failed. A task of its own, because this
+            # one may be under cancellation.
+            spawn(_close(pool, job_id, deadline_s), name="visa-chat-fallback-close")
+    return _release(sealed, package.package_hash, broker_key=broker_key, job_id=job_id)
+
+
+async def _close(pool: asyncpg.Pool, job_id: uuid.UUID | None, deadline_s: float) -> None:
+    """Erase the abandoned question now, and once more after its deadline.
+
+    The daemon's next poll closes the row; the second pass here is for a daemon that died with the
+    job in hand. ``job_id`` is ``None`` when the offer itself was cut short, so only the second pass
+    can find the row.
+    """
+    if job_id is not None:
+        try:
+            async with pool.acquire() as conn:
+                await wa_broker.close_web_jobs(conn, job_id)
+        except Exception as exc:
+            logger.warning("visa chat fallback: job %s not closed yet: %s", job_id, type(exc).__name__)
+    await asyncio.sleep(deadline_s + wa_broker.WEB_CLOSE_GRACE_S + 1)
+    async with pool.acquire() as conn:
+        await wa_broker.close_web_jobs(conn)
+
+
+def _release(
+    sealed: str | None, package_hash: str, *, broker_key: str, job_id: uuid.UUID
+) -> FallbackAnswer:
+    """Only an authentic, supported verdict becomes text for the visitor."""
+    completion = decode_completion(sealed, key=broker_key, package_hash=package_hash)
+    if completion is None:
+        logger.error("visa chat fallback: job %s has no authentic verdict", job_id)
+        return _UNAVAILABLE
+    if completion.verdict is not SupportVerdict.SUPPORTED:
+        logger.info("visa chat fallback: job %s %s", job_id, completion.verdict.value)
+        return FallbackAnswer(FallbackOutcome.UNSUPPORTED)
+    logger.info("visa chat fallback: job %s answered", job_id)
+    return FallbackAnswer(FallbackOutcome.ANSWERED, (completion.answer or "").strip())

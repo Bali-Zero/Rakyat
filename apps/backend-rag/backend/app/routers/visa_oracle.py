@@ -10,6 +10,7 @@ No authentication required (public product).
 import asyncio
 import json
 import logging
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -1041,6 +1042,10 @@ async def chat(
         complete_async,
     )
     from backend.services.rag.hybrid_search import HybridSearchService
+    from backend.services.visa_oracle.chat_fallback import (
+        FallbackOutcome,
+        answer_through_broker,
+    )
 
     # Resolve response language early so every fallback branch (no results,
     # ABSTAIN, timeout, CAUTIOUS hedging) uses the user's language, not the
@@ -1141,6 +1146,7 @@ async def chat(
 
         # Include recent conversation history for context
         history_ctx = ""
+        recent_turns: list[dict[str, str]] = []
         if body.conversation_history:
             recent = body.conversation_history[-4:]  # Last 2 exchanges
             history_lines = []
@@ -1149,6 +1155,7 @@ async def chat(
                 content = msg.content
                 if role in ("user", "assistant") and content:
                     history_lines.append(f"{role}: {content[:200]}")
+                    recent_turns.append({"role": role, "content": content[:200]})
             if history_lines:
                 history_ctx = "[Previous conversation:\n" + "\n".join(history_lines) + "]\n\n"
 
@@ -1281,6 +1288,7 @@ async def chat(
         )
 
         # --- Generate answer via Claude, Console door of the linked orgs (30s) ---
+        started = time.monotonic()
         try:
             completion = await asyncio.wait_for(
                 complete_async(
@@ -1302,13 +1310,37 @@ async def chat(
                 type(exc).__name__,
                 body.session_id[:12],
             )
-            return ChatResponse(
-                success=True,
-                answer=TIMEOUT_FALLBACK_BY_LANG.get(response_lang, TIMEOUT_FALLBACK_BY_LANG["en"]),
-                confidence=CONFIDENCE_CAUTIOUS,
-                sources=sources,
-                session_id=body.session_id,
+            # Second door: the ChatGPT bridge that writes the WhatsApp answers.
+            second = await answer_through_broker(
+                db_pool,
+                instructions=system.removeprefix(system_prompt_prefix),
+                wizard_context=system_prompt_prefix,
+                question=body.message,
+                history=recent_turns,
+                chunks=[chunk for chunk in context_chunks if chunk],
+                elapsed_s=time.monotonic() - started,
             )
+            if second.outcome is FallbackOutcome.UNSUPPORTED:
+                return ChatResponse(
+                    success=True,
+                    answer=ABSTAIN_FALLBACK_BY_LANG.get(
+                        response_lang, ABSTAIN_FALLBACK_BY_LANG["en"]
+                    ),
+                    confidence=CONFIDENCE_ABSTAIN,
+                    sources=[],
+                    session_id=body.session_id,
+                )
+            if second.outcome is not FallbackOutcome.ANSWERED:
+                return ChatResponse(
+                    success=True,
+                    answer=TIMEOUT_FALLBACK_BY_LANG.get(
+                        response_lang, TIMEOUT_FALLBACK_BY_LANG["en"]
+                    ),
+                    confidence=CONFIDENCE_CAUTIOUS,
+                    sources=sources,
+                    session_id=body.session_id,
+                )
+            answer_text = second.text
 
         if confidence == CONFIDENCE_CAUTIOUS:
             answer_text = (
