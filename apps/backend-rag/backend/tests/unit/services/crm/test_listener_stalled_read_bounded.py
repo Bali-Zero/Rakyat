@@ -15,6 +15,14 @@ import pytest
 from backend.services.crm import automation
 from backend.services.crm import practice_status_listener as mod
 
+
+@pytest.fixture(autouse=True)
+def _client_not_told_yet(monkeypatch):
+    """No earlier payment email: the pools here are doubles and cannot answer the check
+    (test_payment_mail_not_repeated_integration.py reads a real log)."""
+    monkeypatch.setattr(mod, "client_told_today", AsyncMock(return_value=False))
+
+
 ADDR = "gate.synthetic@example.invalid"
 
 
@@ -73,6 +81,25 @@ async def test_a_read_that_never_returns_ends_at_the_budget_and_the_next_change_
         _case(listener)
         await asyncio.wait_for(listener._handle_notification(_payment(41)), 2)
     assert listener._send_logged.await_count == 2  # client and team emails of the second change
+
+
+@pytest.mark.asyncio
+async def test_the_check_of_an_earlier_email_that_hangs_ends_at_the_budget_too(caplog):
+    listener = _listener()
+    _case(listener)
+    listener._send_logged = AsyncMock()
+
+    async def never(*_a):
+        await asyncio.Event().wait()
+
+    with (
+        patch.object(mod, "_READ_BUDGET_S", 0.05),
+        patch.object(mod, "client_told_today", never),
+        caplog.at_level(logging.ERROR),
+    ):
+        await asyncio.wait_for(listener._handle_notification(_payment(43)), 2)
+    listener._send_logged.assert_not_awaited()
+    assert "practice=43" in caplog.text and "checked by hand" in caplog.text
 
 
 @pytest.mark.asyncio

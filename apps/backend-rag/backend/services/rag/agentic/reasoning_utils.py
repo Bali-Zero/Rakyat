@@ -329,13 +329,29 @@ _SHORT_IDENTIFIERS: frozenset[str] = frozenset(
         "sk",
         # Tax
         "pph", "ppn", "spt", "pbb", "pkp",
-        # Immigration — the permit codes a client actually types
+        # Immigration — every visa code of three characters or fewer in the public list. Without its code
+        # here "how much is the D12" had no subject left, and scored under the gate in front of the D12 row.
+        # A longer code ("e28a") is kept by its length.
         "voa", "imk", "tka", "wna", "wni",
-        "b1", "c1", "c2", "c7", "d1", "d2", "e23", "e28", "e31", "e32", "e33",
+        "a1", "a4", "a36", "a37",
+        "b1", "b4",
+        "c1", "c2", "c3", "c4", "c5", "c5a", "c6", "c7", "c7a", "c7b", "c7c", "c8", "c8a", "c8b",
+        "c9", "c9a", "c9b", "c10", "c11", "c12", "c13", "c14", "c15", "c16", "c17", "c18", "c19",
+        "c20", "c21", "c22",
+        "d1", "d2", "d3", "d4", "d7", "d7a", "d7b", "d8", "d8a", "d8b", "d12", "d14", "d17",
+        "e23", "e25", "e26", "e27", "e28", "e29", "e30", "e31", "e32", "e33", "e34", "e35",
+        "f1", "f4",
         # Property
         "hgb", "shm", "imb", "pbg", "slf", "ajb", "hak",
     }
 )
+
+
+# The visas of the public list that have kinds with a letter, like C22A or E28B. "D2C", "C3W" and "B1A" are no visas.
+_VISAS_WITH_KINDS = frozenset("c5 c7 c8 c9 c10 c11 c22 d7 d8 e23 e25 e28 e30 e31 e32 e33 e35".split())
+_VISA_KIND = re.compile(r"[a-f]\d{1,2}[a-z]")
+# How the price list writes C7B, C7C, C8B and C22B: "C7A,B,C — Music/Art", "C8A,B Sports Events", "C22A&B Internship".
+_KINDS_IN_A_ROW = re.compile(r"\b([A-F]\d{1,2})[A-Z]((?:[,&/][A-Z]\b)+)")
 
 
 # Signs at the edge of a word that are not part of it: punctuation, the curly quotes and long dashes of a phone, and the
@@ -651,11 +667,20 @@ def calculate_evidence_score(
     def _context_tokens() -> set[str]:
         nonlocal _context_tokens_cache
         if _context_tokens_cache is None:
-            _context_tokens_cache = set(re.findall(r"[a-z0-9]+", context_text))
+            words = set(re.findall(r"[a-z0-9]+", context_text))
+            # A visa with a letter is a kind of the visa without it, and the price list often names only the
+            # kinds ("C22A&B Internship", "E30A Student KITAS"): a source on C22A is a source on C22.
+            for visa, kinds in _KINDS_IN_A_ROW.findall(" ".join(context_gathered)):
+                words |= {f"{visa}{kind}".lower() for kind in kinds if kind.isalpha()}
+            _context_tokens_cache = words | {
+                w[:-1] for w in words if _VISA_KIND.fullmatch(w) and w[:-1] in _VISAS_WITH_KINDS
+            }
         return _context_tokens_cache
 
     def _hits(kw: str) -> bool:
-        return kw in _context_tokens() if kw in _SHORT_IDENTIFIERS else kw in context_text
+        if kw in _SHORT_IDENTIFIERS:
+            return kw in _context_tokens()
+        return kw in context_text or (bool(_VISA_KIND.fullmatch(kw)) and kw in _context_tokens())
 
     keyword_hits = sum(1 for kw in query_keywords if _hits(kw))
 
@@ -681,16 +706,18 @@ def calculate_evidence_score(
     # vocabulary existed: adding an identifier can raise a score and can never
     # lower one.
     #
-    # ONE DECLARED EXCEPTION, and it is deliberate: the legacy ratio reuses
+    # TWO DECLARED EXCEPTIONS. The first is deliberate: the legacy ratio reuses
     # `_hits`, so it inherits the old TOKEN SET but not the old MATCHING. The
     # old length rule was applied to the RAW token, so a three-letter
     # identifier written with punctuation behind it — `OSS?` is four
     # characters — passed it, and was then matched as a substring. Measured:
     # "Apa itu OSS?" against a chunk about a quarterly net LOSS scores 0.600
-    # on origin/main and 0.000 here. That is the only direction in which this
-    # function may now return less than it used to, it is a precision gain on
-    # a safety gate, and it is pinned by a test rather than left to be
-    # rediscovered as a regression.
+    # on origin/main and 0.000 here. It is a precision gain on a safety gate, and
+    # it is pinned by a test rather than left to be rediscovered as a regression.
+    #
+    # The second: a visa code with a sign behind it ("harga visa A36?") was in the
+    # old token set and is now in both. In front of a source without that code the
+    # ratio loses the word it used to ignore (0.8 -> 0.6 there).
     legacy_seen: set[str] = set()
     legacy_keywords: list[str] = []
     for w in query_lower.split():
