@@ -339,7 +339,7 @@ async def create_document(
                 ),
             )
         except Exception as e:
-            logger.error("Portal notification for doc upload failed: %s", e)
+            logger.error("Portal notification for doc upload failed: %s", error_word(e))
 
         await invalidate_cache("zantara:crm_clients_stats:*")
         return {
@@ -753,7 +753,9 @@ async def _record_visibility_timeline_event(
                 f"role={(actor.get('role') or 'unknown')}",
             )
     except Exception as e:
-        logger.warning("Could not record visibility timeline event for doc %s: %s", doc_id, e)
+        logger.warning(
+            "Could not record visibility timeline event for doc %s: %s", doc_id, error_word(e)
+        )
 
 
 @router.delete("/clients/{client_id}/documents/{doc_id}")
@@ -2079,10 +2081,13 @@ async def _upload_company_document_impl(
                 )
                 root_folder_id = ensure_res["root_folder_id"]
             except Exception as exc:
-                logger.error("Failed to create company root folder: %s", exc)
+                logger.error(
+                    "Failed to create root folder for company %s: %s",
+                    id_fact(company_id),
+                    error_word(exc),
+                )
                 raise HTTPException(
-                    status_code=500,
-                    detail=f"Failed to create company root folder: {exc}",
+                    status_code=500, detail="Failed to create company root folder"
                 ) from exc
 
         folder_name = folder_for_category(category, "company")
@@ -2101,9 +2106,12 @@ async def _upload_company_document_impl(
                 mime_type=data.mime_type,
             )
         except Exception as exc:
-            raise HTTPException(
-                status_code=500, detail=f"Failed to upload to drive: {exc}"
-            ) from exc
+            logger.error(
+                "Failed to upload to drive for company %s: %s",
+                id_fact(company_id),
+                error_word(exc),
+            )
+            raise HTTPException(status_code=500, detail="Failed to upload to drive") from exc
 
         size_raw = upload_result.get("size")
         file_size_kb = None
