@@ -16,6 +16,7 @@ import {
   notifySessionChanged,
 } from "@/lib/auth/session-signal";
 import { logger } from "@/lib/logger";
+import { pathOnlyUrl } from "@/lib/sentry-url-scrub";
 import { isGlobalAdmin } from "@/lib/auth/owner";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
 import { ApiError } from "./error-handler";
@@ -461,13 +462,15 @@ export class ApiClientBase implements IApiClient {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+    // Debug entries reach both the console and the in-memory history. Keep
+    // search text, echoed status text and response headers out of both.
+    const logEndpoint = pathOnlyUrl(endpoint);
     logger.debug("HTTP request starting", {
       component: "ApiClient",
       action: "request",
       metadata: {
         method,
-        endpoint,
-        fullUrl: `${this.baseUrl}${endpoint}`,
+        endpoint: logEndpoint,
         hasToken: !!currentToken,
         hasCsrf: !!(this.csrfToken || this.getCsrfFromCookie()),
         credentials: "include",
@@ -492,14 +495,9 @@ export class ApiClientBase implements IApiClient {
         action: "response",
         metadata: {
           method,
-          endpoint,
+          endpoint: logEndpoint,
           status: response.status,
           ok: response.ok,
-          statusText: response.statusText,
-          headers: {
-            contentType: response.headers.get("content-type"),
-            setCookie: response.headers.get("set-cookie"),
-          },
         },
       });
 
@@ -548,7 +546,10 @@ export class ApiClientBase implements IApiClient {
             const context = {
               component: "ApiClient",
               action: "auth_redirect",
-              metadata: { currentPath, target: loginPath },
+              metadata: {
+                currentPath: pathOnlyUrl(currentPath),
+                target: loginPath,
+              },
             };
             if (hadSession) {
               logger.warn(
