@@ -21,6 +21,67 @@ class FamilyInvoice(BaseModel):
     page_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+def _invoice_lines(page):
+    """Keep the description of a single, physically separate four-cell price row."""
+    cells = []
+
+    def record(text, cm, tm, _font, _size):
+        if text.strip():
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            cells.append((normalize(text), x, y))
+
+    text = page.extract_text(visitor_text=record) or ""
+    lines = [normalize(line) for line in text.splitlines() if line.strip()]
+    # Only the printed columns can authorize removing numbers. A suffix in
+    # free text, even one that looks like a price, remains part of the name.
+    header = None
+    priced = None
+    for i in range(len(cells) - 3):
+        first = cells[i][0]
+        if first != "DESCRIPTION" and not first.startswith(("APPLICATION ", "- ")):
+            continue
+        values, xs, ys = zip(*cells[i : i + 4], strict=True)
+        if max(ys) - min(ys) > 1 or not xs[0] < xs[1] < xs[2] < xs[3]:
+            continue
+        if values == ("DESCRIPTION", "QTY", "UNIT PRICE", "TOTAL"):
+            header = (xs, ys[0])
+            continue
+        if not header:
+            continue
+        # Right-aligned prices can start a little left of their labels.
+        # Each value must still sit under its own column, below the header.
+        (left, quantity, price, amount), top = header
+        _, qty, unit, total = values
+        if (
+            priced
+            or ys[0] >= top
+            or abs(xs[0] - left) > 1
+            or not quantity <= xs[1] < (quantity + price) / 2 < xs[2] < (price + amount) / 2 < xs[3]
+            or qty != "1"
+            or unit != total
+            or not re.fullmatch(r"IDR [0-9]{1,3}(?:,[0-9]{3})*", unit)
+        ):
+            return []
+        priced = values
+    if priced:
+        # pypdf may split all four cells or join them on the same line.
+        # Match the entire row uniquely before retaining its leftmost cell.
+        row = " ".join(priced)
+        matches = [
+            (i, end)
+            for i, line in enumerate(lines)
+            if line.startswith(priced[0])
+            for end in range(i + 1, min(i + 4, len(lines)) + 1)
+            if " ".join(lines[i:end]) == row
+        ]
+        if len(matches) != 1:
+            return []
+        start, end = matches[0]
+        lines[start:end] = [priced[0]]
+    return lines
+
+
 def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa_type: str) -> bool:
     """Both complete names must be separate beneficiaries of the same typed service."""
     from io import BytesIO
@@ -32,9 +93,7 @@ def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa
         pdf = PdfReader(BytesIO(data))
         if pdf.is_encrypted or len(pdf.pages) != 1:
             return False
-        lines = [
-            normalize(s) for s in (pdf.pages[0].extract_text() or "").splitlines() if s.strip()
-        ]
+        lines = _invoice_lines(pdf.pages[0])
     except (ValueError, PdfReadError):
         return False
     # pypdf 7.2+ may print adjacent cells on the same line. Accept only the
