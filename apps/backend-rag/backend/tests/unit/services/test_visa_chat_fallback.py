@@ -1,0 +1,152 @@
+"""The visa chat's second door: what leaves for the bridge and what may come back."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from contextlib import asynccontextmanager
+from typing import Any
+
+import pytest
+
+from backend.app.core.config import settings
+from backend.services.integrations import wa_broker
+from backend.services.integrations.wa_codex_daemon import _can_draft
+from backend.services.integrations.wa_completion_envelope import encode_completion
+from backend.services.rag.agentic._support_signal import SupportVerdict, support_inputs_from_wire
+from backend.services.visa_oracle import chat_fallback
+from backend.services.visa_oracle.chat_fallback import FallbackOutcome, answer_through_broker
+
+KEY = "k" * 40
+QUESTION = "I am on +62 812 3456 7890, how long can I stay on a C1?"
+ASK: dict[str, Any] = {
+    "instructions": "Answer in English.",
+    "wizard_context": "The visitor wrote from +62 812 3456 7890.\n",
+    "question": QUESTION,
+    "history": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}],
+    "chunks": ["C1 is the tourist visa: 60 days."],
+    "elapsed_s": 1.0,
+}
+
+
+class _Pool:
+    @asynccontextmanager
+    async def acquire(self):
+        yield object()
+
+
+class _Bridge:
+    """Plays the broker and the daemon: seals what a real daemon would."""
+
+    def __init__(self) -> None:
+        self.offers: list[dict[str, Any]] = []
+        self.outcome = wa_broker.OfferOutcome.OFFERED
+        self.wait = wa_broker.WaitResult(wa_broker.WaitOutcome.COMPLETED)
+        self.verdict = SupportVerdict.SUPPORTED
+        self.answer: str | None = "Up to 60 days."
+        self.key = KEY
+
+    async def offer(self, _conn: Any, **job: Any) -> wa_broker.OfferResult:
+        self.offers.append(job)
+        offered = self.outcome is wa_broker.OfferOutcome.OFFERED
+        return wa_broker.OfferResult(self.outcome, job_id=uuid.uuid4() if offered else None)
+
+    async def wait_for(self, _pool: Any, _job_id: uuid.UUID) -> wa_broker.WaitResult:
+        return self.wait
+
+    async def consume(self, _conn: Any, _job_id: uuid.UUID) -> str:
+        return encode_completion(
+            key=self.key,
+            package_hash=self.offers[-1]["package_hash"],
+            verdict=self.verdict,
+            votes=(self.verdict,) * 3,
+            judge="codex:gpt-5.6-terra",
+            answer=self.answer if self.verdict is SupportVerdict.SUPPORTED else None,
+        )
+
+
+@pytest.fixture
+def bridge(monkeypatch: pytest.MonkeyPatch) -> _Bridge:
+    fake = _Bridge()
+    monkeypatch.setattr(settings, "wa_broker_key", KEY)
+    monkeypatch.setattr(settings, "visa_chat_broker_fallback", True)
+    monkeypatch.setattr(wa_broker, "offer_web_job", fake.offer)
+    monkeypatch.setattr(wa_broker, "wait_for_job", fake.wait_for)
+    monkeypatch.setattr(wa_broker, "consume_result", fake.consume)
+    return fake
+
+
+async def test_answer_comes_back_and_the_daemon_can_read_the_wire(bridge: _Bridge) -> None:
+    result = await answer_through_broker(_Pool(), **ASK)
+    assert (result.outcome, result.text) == (FallbackOutcome.ANSWERED, "Up to 60 days.")
+    job = bridge.offers[0]
+    assert hashlib.sha256(job["package"].encode()).hexdigest() == job["package_hash"]
+    query, context = support_inputs_from_wire(job["package"])
+    assert "how long can I stay on a C1?" in query
+    assert context == "C1 is the tourist visa: 60 days."
+    assert _can_draft(job["package"])
+    assert json.loads(job["package"])["persona_digest"].endswith("Answer in English.")
+
+
+async def test_personal_data_stays_home_and_returns_only_in_the_answer(bridge: _Bridge) -> None:
+    placeholder = chat_fallback.build_package(
+        **{k: v for k, v in ASK.items() if k != "elapsed_s"}
+    ).reversal_map
+    (token,) = placeholder
+    bridge.answer = f"We will write to {token}."
+    result = await answer_through_broker(_Pool(), **ASK)
+    assert "3456" not in bridge.offers[0]["package"]
+    assert "3456 7890" in result.text
+
+
+@pytest.mark.parametrize("verdict", [SupportVerdict.NOT_SUPPORTED, SupportVerdict.UNKNOWN])
+async def test_evidence_that_carries_no_answer_is_unsupported(
+    bridge: _Bridge, verdict: SupportVerdict
+) -> None:
+    bridge.verdict = verdict
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNSUPPORTED
+
+
+async def test_text_sealed_with_another_key_is_never_released(bridge: _Bridge) -> None:
+    bridge.key = "z" * 40
+    result = await answer_through_broker(_Pool(), **ASK)
+    assert (result.outcome, result.text) == (FallbackOutcome.UNAVAILABLE, "")
+
+
+async def test_refused_failed_or_broken_bridge_is_unavailable(
+    bridge: _Bridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge.outcome = wa_broker.OfferOutcome.WEB_CAP
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+    bridge.outcome = wa_broker.OfferOutcome.OFFERED
+    bridge.wait = wa_broker.WaitResult(wa_broker.WaitOutcome.DEADLINE)
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+
+    async def _boom(*_a: Any, **_kw: Any) -> None:
+        raise RuntimeError(QUESTION)
+
+    monkeypatch.setattr(wa_broker, "offer_web_job", _boom)
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("visa_chat_broker_fallback", False), ("wa_broker_key", None)]
+)
+async def test_closed_door_offers_nothing(
+    bridge: _Bridge, monkeypatch: pytest.MonkeyPatch, name: str, value: Any
+) -> None:
+    monkeypatch.setattr(settings, name, value)
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+    assert bridge.offers == []
+
+
+async def test_both_doors_share_one_budget(bridge: _Bridge) -> None:
+    await answer_through_broker(_Pool(), **ASK)
+    assert bridge.offers[0]["deadline_s"] == chat_fallback.MAX_DEADLINE_S
+    await answer_through_broker(_Pool(), **{**ASK, "elapsed_s": 30.0})
+    assert bridge.offers[1]["deadline_s"] == chat_fallback.TOTAL_BUDGET_S - 30.0
+    late = {**ASK, "elapsed_s": chat_fallback.TOTAL_BUDGET_S - chat_fallback.MIN_DEADLINE_S + 1}
+    assert (await answer_through_broker(_Pool(), **late)).outcome is FallbackOutcome.UNAVAILABLE
+    assert len(bridge.offers) == 2
+    assert wa_broker.WEB_SPACING_S > chat_fallback.MAX_DEADLINE_S

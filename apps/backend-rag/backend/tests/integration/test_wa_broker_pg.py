@@ -58,6 +58,7 @@ _BROKER_MIGRATIONS = (
     _MIGRATIONS_DIR / "273_wa_broker_completion_digest.sql",
     _MIGRATIONS_DIR / "274_wa_broker_completed_at_check.sql",
     _MIGRATIONS_DIR / "296_wa_broker_jobs_live_only_unique.sql",
+    _MIGRATIONS_DIR / "500_broker_jobs_web_mode.sql",
 )
 
 _SCHEMA = "wa_broker_it"
@@ -1581,3 +1582,148 @@ async def test_completed_pending_consume_requires_completed_at(pool) -> None:
             outbox_id,
             thread_id,
         )
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# Website jobs (mode 'web', migration 500)
+# ──────────────────────────────────────────────────────────────────────────
+
+
+async def _offer_web(conn: asyncpg.Connection, deadline_s: float = 40.0) -> wa_broker.OfferResult:
+    return await wa_broker.offer_web_job(
+        conn,
+        package='{"history": [], "chunks": []}',
+        evidence_inputs='{"dlp": true}',
+        package_hash="deadbeef",
+        deadline_s=deadline_s,
+    )
+
+
+async def _breaker(conn: asyncpg.Connection) -> tuple[str, int]:
+    row = await conn.fetchrow(
+        "SELECT breaker_state, consecutive_failures FROM wa_broker_gauge WHERE id = 1"
+    )
+    return row["breaker_state"], row["consecutive_failures"]
+
+
+async def test_web_job_runs_the_whole_protocol(
+    conn: asyncpg.Connection, pool: asyncpg.Pool
+) -> None:
+    await _seed_alive_gauge(conn)
+    offer = await _offer_web(conn)
+    assert offer.outcome is OfferOutcome.OFFERED
+    leased = await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+    assert leased["job_id"] == offer.job_id
+    status = await wa_broker.complete_job(
+        conn,
+        job_id=offer.job_id,
+        fence_token=leased["fence_token"],
+        completion_key="web-key-0001",
+        result_text="sealed",
+        error_class=None,
+        exec_ms=5,
+    )
+    assert status is CompleteStatus.ACCEPTED
+    assert (await wa_broker.wait_for_job(pool, offer.job_id)).outcome is WaitOutcome.COMPLETED
+    assert await wa_broker.consume_result(conn, offer.job_id) == "sealed"
+    row = await conn.fetchrow("SELECT * FROM broker_jobs WHERE job_id = $1", offer.job_id)
+    assert (row["state"], row["package"], row["result_text"]) == ("consumed", None, None)
+
+
+async def test_web_failures_and_expiries_never_touch_the_whatsapp_breaker(
+    conn: asyncpg.Connection, pool: asyncpg.Pool
+) -> None:
+    await _seed_alive_gauge(conn)
+    for _ in range(wa_broker.BREAKER_TRIP_AFTER + 1):
+        offer = await _offer_web(conn)
+        leased = await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+        await wa_broker.complete_job(
+            conn,
+            job_id=offer.job_id,
+            fence_token=leased["fence_token"],
+            completion_key="web-key-0002",
+            result_text=None,
+            error_class="cli_failure",
+            exec_ms=5,
+        )
+        await conn.execute("UPDATE broker_jobs SET created_at = now() - INTERVAL '5 minutes'")
+    assert await _breaker(conn) == ("closed", 0)
+
+    waited = await _offer_web(conn, deadline_s=0.05)
+    assert (await wa_broker.wait_for_job(pool, waited.job_id)).outcome is WaitOutcome.DEADLINE
+    await conn.execute("UPDATE broker_jobs SET created_at = now() - INTERVAL '5 minutes'")
+
+    await _offer_web(conn)
+    await conn.execute("UPDATE broker_jobs SET expires_at = now() WHERE state = 'offered'")
+    reaped = await wa_broker.expire_stale_jobs(pool)
+    assert (reaped.web_expired, reaped.serve_expired, reaped.total) == (1, 0, 1)
+    assert await _breaker(conn) == ("closed", 0)
+
+
+async def test_web_job_is_refused_while_the_breaker_is_not_closed(
+    conn: asyncpg.Connection,
+) -> None:
+    await _seed_alive_gauge(conn)
+    await conn.execute(
+        "UPDATE wa_broker_gauge SET breaker_state = 'open',"
+        " breaker_opened_at = now() - INTERVAL '1 hour' WHERE id = 1"
+    )
+    assert (await _offer_web(conn)).outcome is OfferOutcome.BREAKER_OPEN
+    assert (await _breaker(conn))[0] == "open"  # the canary is left to WhatsApp
+
+
+async def test_web_job_waits_for_whatsapp_and_for_a_live_bridge(conn: asyncpg.Connection) -> None:
+    assert (await _offer_web(conn)).outcome is OfferOutcome.BROKER_ABSENT
+    await _seed_alive_gauge(conn)
+    outbox_id, thread_id, claim = await _outbox_row(conn)
+    assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.OFFERED
+    assert (await _offer_web(conn)).outcome is OfferOutcome.QUEUE_FULL
+
+
+async def test_website_share_is_capped(conn: asyncpg.Connection) -> None:
+    await _seed_alive_gauge(conn)
+    offer = await _offer_web(conn)
+    await conn.execute(
+        "UPDATE broker_jobs SET state = 'expired', package = NULL, evidence_inputs = NULL"
+    )
+    assert (await _offer_web(conn)).outcome is OfferOutcome.WEB_CAP
+    # WhatsApp is not held by the website's cap.
+    outbox_id, thread_id, claim = await _outbox_row(conn)
+    whatsapp = await _offer(conn, outbox_id, thread_id, claim)
+    assert whatsapp.outcome is OfferOutcome.OFFERED
+    await conn.execute("DELETE FROM broker_jobs WHERE job_id = $1", whatsapp.job_id)
+
+    await conn.execute(
+        "UPDATE broker_jobs SET created_at = now() - INTERVAL '5 minutes' WHERE job_id = $1",
+        offer.job_id,
+    )
+    await conn.execute(
+        "INSERT INTO broker_jobs (mode, state, package_hash, thread_epoch, deadline_at,"
+        " expires_at, created_at) SELECT 'web', 'expired', 'x', 0, now(), now(),"
+        " now() - INTERVAL '10 minutes' FROM generate_series(2, $1::int)",
+        wa_broker.WEB_JOBS_PER_HOUR,
+    )
+    assert (await _offer_web(conn)).outcome is OfferOutcome.WEB_CAP
+
+
+@pytest.mark.parametrize("mode", ["serve", "shadow"])
+async def test_only_a_web_job_may_live_without_a_whatsapp_message(
+    conn: asyncpg.Connection, mode: str
+) -> None:
+    with pytest.raises(asyncpg.CheckViolationError):
+        await conn.execute(
+            "INSERT INTO broker_jobs (mode, package_hash, thread_epoch, deadline_at, expires_at)"
+            " VALUES ($1, 'x', 0, now(), now())",
+            mode,
+        )
+
+
+async def test_migration_500_rolls_back_on_a_table_that_holds_web_jobs(
+    conn: asyncpg.Connection,
+) -> None:
+    await _seed_alive_gauge(conn)
+    await _offer_web(conn)
+    forward, rollback = split_migration_sql(_BROKER_MIGRATIONS[-1].read_text(encoding="utf-8"))
+    await conn.execute(rollback)
+    assert await conn.fetchval("SELECT count(*) FROM broker_jobs") == 0
+    await conn.execute(forward)
