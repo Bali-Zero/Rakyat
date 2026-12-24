@@ -4,7 +4,7 @@ The amount rule and the receipt writer run on the isolated schema of the deliver
 on the database where `apply-all` has run (`db_tx`). Synthetic data only.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -20,14 +20,14 @@ pytestmark = pytest.mark.integration
 FILE_498 = Path(__file__).resolve().parents[2] / "db/migrations_v2/498_tax_bonus_rules_2027.sql"
 FORWARD, ROLLBACK = split_migration_sql(FILE_498.read_text(encoding="utf-8"))
 WITA = ZoneInfo("Asia/Makassar")
-DECEMBER, JANUARY = "2026-12-31", "2027-01-01"
+DECEMBER, JANUARY = date(2026, 12, 31), date(2027, 1, 1)
 MONTHLY = "tax_monthly_bundled_350_400"  # 850,000 in the agreed table
 OLD_CLIENT, NEW_CLIENT = 501, 502
 
 
 async def amount(conn, practice_id, code, table_amount, on):
     return await conn.fetchval(
-        "SELECT hr_bonus_amount($1, $2, $3, $4::date)", practice_id, code, table_amount, on
+        "SELECT hr_bonus_amount($1, $2, $3, $4)", practice_id, code, table_amount, on
     )
 
 
