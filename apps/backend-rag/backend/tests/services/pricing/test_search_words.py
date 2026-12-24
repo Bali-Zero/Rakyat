@@ -63,7 +63,7 @@ NOT_ASKED = (
     "berapa denda kalau tutup PT?", "severance cost if I close my company", "penalty to close my company",
     "berapa biaya SPT tahunan karyawan?", "biaya SPT tahunan suami istri", "biaya SPT tahunan badan",
     "biaya pajak tahunan mobil", "biaya pajak kendaraan", "biaya surat domisili perusahaan", "biaya mutasi alamat STNK",
-    "biaya pembuatan SIM internasional", "harga paspor elektronik", "harga paspor Amerika", "renew my passport price",
+    "biaya pembuatan SIM internasional", "harga paspor Amerika", "renew my passport price",
     "how much is a police clearance", "how much is a police clearance from Australia?", "berapa biaya pasang AC?",
     "harga kitas istri", "harga visa anak", "biaya visa anak untuk liburan", "harga perpanjang visa", "harga visa bisnis",
     "harga KITAS investor", "harga PT PMA", "company", "PT", "tutup", "",

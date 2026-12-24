@@ -16,6 +16,10 @@ The opening of a PT PMA counts only when the WHOLE question, word for word, is o
 words beside a phrase was beaten: "di AS" is the United States, "fee" is a commission, "asing bisa berapa %" is the
 foreign share. "berapa" alone is not a frame: a "%" sign after it never reaches us. Nor are "start a company" (it may ask
 for the capital) and "a foreign company" (it may be one that exists abroad).
+
+The Indonesian electronic passport is read the same way, and without a number of years it gets both rows. English counts
+only with "indonesian", because a foreigner who writes "passport" may mean their own. "perpanjang" (a renewal) and
+"paspor" alone (which passport?) are not in the set.
 """
 
 from __future__ import annotations
@@ -43,7 +47,7 @@ _KINDS = {
     "Dissolving Company": ("pmdn", "lokal", "local"),
     "Close PMA Company": ("pma", "asing", "foreign"),
 }
-# frame x phrase x kind of company x place: {the whole question, words joined by one space: our phrase}
+# The opening of a PT PMA: frame x phrase x kind of company x place, words joined by one space
 _PLACES = "bali indonesia jakarta lombok denpasar canggu ubud sanur kuta seminyak".split()
 # (the frames, the phrases, the kinds, the word before a place)
 _OPENINGS = (
@@ -70,21 +74,47 @@ _OPENINGS = (
         "in",
     ),
 )  # fmt: skip
+# The electronic passport: (the frames, the phrases, the word after a number of years). A question comes without hyphens;
+# our phrase keeps its own, because the judge of the sources looks for "e-paspor" as the client writes it.
+_PASSPORTS = (
+    (
+        ("harga {}", "biaya {}", "berapa harga {}", "berapa biaya {}", "harga bikin {}", "biaya bikin {}",
+         "berapa biaya bikin {}", "biaya pembuatan {}", "berapa biaya pembuatan {}", "{} berapa harganya",
+         "{} berapa biayanya"),
+        ("paspor elektronik", "e-paspor", "epaspor"),
+        "tahun",
+    ),
+    (
+        ("{} price", "{} cost", "price of {}", "cost of {}", "how much is {}", "price of an {}", "cost of an {}",
+         "how much is an {}"),
+        ("indonesian electronic passport", "indonesian e-passport"),
+        "years",
+    ),
+)  # fmt: skip
+# {the whole question: {key of the row: our phrase}}
 _WHOLE_QUESTIONS = {
-    frame.format(f"{phrase}{kind}{place}"): phrase
+    frame.format(f"{phrase}{kind}{place}"): {"New Company (PT PMA)": phrase}
     for frames, phrases, kinds, at in _OPENINGS
     for frame in frames
     for phrase in phrases
     for kind in kinds
     for place in ("", *(f" {at} {name}" for name in _PLACES))
+} | {
+    frame.format(f"{phrase}{duration}").replace("-", " "): {
+        f"Electronic Passport {n} Years": phrase for n in rows
+    }
+    for frames, phrases, unit in _PASSPORTS
+    for frame in frames
+    for phrase in phrases
+    for duration, rows in (("", (5, 10)), (f" 5 {unit}", (5,)), (f" 10 {unit}", (10,)))
 }
 
 
 def asked_for(question: Sequence[str]) -> dict[str, str]:
     """The rows that the words of a question ask for by a phrase of ours: {key of the row: the phrase}."""
-    opening = _WHOLE_QUESTIONS.get(" ".join(question))
-    if opening:
-        return {"New Company (PT PMA)": opening}
+    whole = _WHOLE_QUESTIONS.get(" ".join(question))
+    if whole:
+        return dict(whole)
     if any(word.startswith(_SOMETHING_ELSE) for word in question):
         return {}
     text = f" {' '.join(question)} "
