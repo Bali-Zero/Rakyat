@@ -416,6 +416,24 @@ def _process_steps(legacy: object) -> list[str] | None:
     return [t for t in legacy if isinstance(t, str) and not _states_a_fee(t)]
 
 
+# Sheet sentences that grant more than the decree: each is served, in its place, as the decree's
+# own ban. D7: the official sheet lets the holder receive pay or facilities; the rights of D7 in the
+# decree (Keputusan Menteri Imigrasi dan Pemasyarakatan M.IP-08.GR.01.01 of 2 May 2025, annex,
+# pages 32-33) give none, and its ban 4 (page 33) is "Bekerja dalam hubungan kerja dengan
+# perorangan atau korporasi di Indonesia". The row stops granting the pay and keeps the ban; it
+# never says the pay is banned, because the decree does not. Keyed on the code and the whole
+# sentence: a new sheet text is served as written until someone reads it against the decree.
+_SHEET_WIDER_THAN_DECREE: dict[str, dict[str, str]] = {
+    "D7": {
+        _norm(
+            "Orang Asing dengan izin tinggal dari Visa D7 diperkenankan menerima imbalan atau "
+            "fasilitas atas atas aktivitasnya. Namun dilarang bekerja dalam hubungan kerja dengan "
+            "perorangan atau korporasi di Indonesia"
+        ): "Dilarang bekerja dalam hubungan kerja dengan perorangan atau korporasi di Indonesia",
+    },
+}
+
+
 def _law_overrides(row) -> dict:
     """Response fields taken from the official sheet instead of the stored columns."""
     card = _law_card(row)
@@ -428,6 +446,8 @@ def _law_overrides(row) -> dict:
         out["requirements"] = _requirement_texts(card)
     # When the sheet yields no prohibition, the stored restrictions stay.
     if "restrictions" in fields and (restrictions := _restriction_texts(card)):
+        wider = _SHEET_WIDER_THAN_DECREE.get(code, {})
+        restrictions = [wider.get(_norm(t), t) for t in restrictions]
         out["restrictions"] = [*restrictions, *_DECREE_RESTRICTIONS.get(code, ())]
     if code in _SHEET_RESTRICTIONS_ADD:
         stored = _row_get(row, "restrictions")
