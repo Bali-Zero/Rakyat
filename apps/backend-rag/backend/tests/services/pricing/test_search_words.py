@@ -197,6 +197,13 @@ def test_each_word_for_something_else_switches_the_phrases_off(service, word):
         assert _same_as_without_the_table(service, question), question
 
 
+@pytest.mark.parametrize("word", ["mereka", "bankrupt"])
+def test_a_word_that_only_looks_alike_is_let_through_whole(word):
+    assert list(asked_for(["tutup", "pt", word])) == [DISSOLVE, CLOSE_PMA]
+    for ending in ("a", "s", "ed", "cy", "cies", "lah", "nya", "2"):
+        assert asked_for(["tutup", "pt", word + ending]) == {}, ending
+
+
 @pytest.mark.parametrize(("key", "word"), [(k, w) for k, words in KINDS.items() for w in words])
 def test_each_word_for_the_kind_of_company_keeps_its_row_only_right_after_the_phrase(key, word):
     """Anywhere else it may belong to something else: "PT non PMA" is a local company (found by a reviewer)."""
