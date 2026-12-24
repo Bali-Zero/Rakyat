@@ -11,11 +11,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, ValidationError
 
 from backend.app.setup.log_redaction import _sanitize
-from backend.middleware.error_monitoring import (
-    TRACE_FRAMES,
-    ErrorMonitoringMiddleware,
-    exception_place,
-)
+from backend.app.utils.exception_place import TRACE_FRAMES, exception_place
+from backend.middleware.error_monitoring import ErrorMonitoringMiddleware
 
 ROW_TEXT = "Key (reference)=(MARK-0000) already exists."
 
