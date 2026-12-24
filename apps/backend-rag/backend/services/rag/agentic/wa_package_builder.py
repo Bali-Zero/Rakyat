@@ -993,6 +993,10 @@ def seal_evidence(
         pricing_search_query = (
             pricing_block.get("search_query") if pricing_block is not None else None
         )
+        if written != user_query:
+            # The search ran on a text made from the clean question, which the redaction would not read as the client wrote
+            # it: that text does not leave. Its form as written is read here, only to know if something is covered in it.
+            pricing_search_query = catalogue_query(written)
         try:
             dlp_result = redact_package_fields(payload_history, chunks, pricing_search_query)
         except Exception as exc:
@@ -1007,8 +1011,7 @@ def seal_evidence(
         if pricing_block is not None:
             echo = dlp_result.search_query
             if written != user_query:
-                # The search ran on a text made from the clean question: the redaction never read it as the client wrote
-                # it, so it does not leave. The echo repeats the question, or is empty if the redaction covered anything.
+                # The echo repeats the redacted question, or is empty if the redaction covered anything.
                 echo = "" if dlp_result.hits else payload_history[-1]["content"]
             pricing_block = {**pricing_block, "search_query": echo}
 

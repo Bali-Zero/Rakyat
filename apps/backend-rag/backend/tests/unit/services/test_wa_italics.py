@@ -217,6 +217,32 @@ def test_no_text_made_from_the_question_shows_a_covered_number(question, currenc
     assert package.pricing_block["search_query"] == ""
 
 
+@pytest.mark.parametrize(
+    ("question", "number"),
+    [
+        (
+            "quanto chiede Bali Zero per il visa _come_ capitale, costo 1234509876"
+            + " Bali Zero" * 5
+            + " rekening",
+            "1234509876",
+        ),
+        (
+            "quanto chiede Bali Zero per il visa _di_ capitale, costo passport"
+            + " Bali Zero" * 3
+            + " no7654321",
+            "no7654321",
+        ),
+    ],
+)
+def test_the_echo_is_empty_when_only_the_cut_of_the_search_is_covered(question, number):
+    """The search takes "Bali Zero" away, so a number comes near the word that makes the redaction cover it."""
+    package = _package(question)
+    assert package.pricing_block["search_query"] == ""
+    assert package.wire_text().count(number) == sum(
+        t["content"].count(number) for t in package.history
+    )
+
+
 def test_the_echo_of_the_search_repeats_a_question_without_personal_data():
     """An answer may repeat an amount that the client wrote: the check of its prices reads the echo."""
     package = _package("how much is the _D12_, is 9.000.000 IDR right?")
