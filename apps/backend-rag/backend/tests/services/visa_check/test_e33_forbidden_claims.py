@@ -428,11 +428,11 @@ class TestMouthContentSecondHomeDuration:
                 id="golden-visa-faq-fr",
             ),
             pytest.param(
-                "articles/business/kbli-2025-location-restrictions-bali.fr.mdx",
-                '**Important :** Les "droits acquis" ne signifient pas "pour toujours" '
-                "– certaines réglementations imposent une élimination progressive sur 5 à "
-                "10 ans.",
-                id="regulatory-phase-out-fr",
+                "articles/immigration/lombok-rising-why-indonesias-second-island-is-"
+                "rewriting-the-expat-playbook.fr.mdx",
+                "Pour les investisseurs ayant un horizon de cinq à dix ans et un appétit "
+                "pour la complexité des marchés pionniers",
+                id="investment-horizon-fr",
             ),
         ],
     )

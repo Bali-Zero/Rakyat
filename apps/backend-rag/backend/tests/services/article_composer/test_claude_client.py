@@ -21,8 +21,8 @@ def test_get_anthropic_client_fails_loudly() -> None:
 
 
 def test_default_model_is_claude_sonnet_5() -> None:
-    assert ARTICLE_COMPOSER_MODEL == "claude-sonnet-5"
-    assert inspect.signature(call_claude_with_retry).parameters["model"].default == "claude-sonnet-5"
+    assert ARTICLE_COMPOSER_MODEL == "claude-sonnet-5-6"
+    assert inspect.signature(call_claude_with_retry).parameters["model"].default == "claude-sonnet-5-6"
 
 
 def test_article_composer_no_longer_uses_deepseek_client() -> None:
@@ -51,7 +51,7 @@ async def test_call_claude_with_retry_returns_backward_compatible_message(monkey
 
     complete_async.assert_awaited_once_with(
         "compose article",
-        model="claude-sonnet-5",
+        model="claude-sonnet-5-6",
         endpoint="article_composer",
         timeout_s=55,
         total_timeout_s=110,
@@ -60,7 +60,7 @@ async def test_call_claude_with_retry_returns_backward_compatible_message(monkey
     assert message.input_text == '{"ok": true}'
     assert message.usage.input_tokens >= 1
     assert message.usage.output_tokens >= 1
-    assert message.model == "claude-sonnet-5"
+    assert message.model == "claude-sonnet-5-6"
     assert message.token_label == "token_1"
 
 

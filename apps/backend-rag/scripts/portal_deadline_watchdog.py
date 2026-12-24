@@ -15,6 +15,13 @@ Env vars required:
     META_WA_TOKEN          — WhatsApp Cloud API token (via WhatsAppService)
     META_WA_PHONE_NUMBER_ID
 
+Switch (off by default):
+    CLIENT_DEADLINE_WHATSAPP_ENABLED — read at run time; only the word `true`
+        (any case) turns the sends on. Absent, empty or any other value is off.
+        Off and not `--dry-run`: the WhatsApp service is not imported, nothing
+        is sent, nothing is written to `notification_log`, and one info line
+        says the sends are held back. `--dry-run` behaves the same either way.
+
 Graceful degradation:
     - Missing `notification_prefs` / `notification_log` → logs warning, exits 0.
     - WA send failure for one recipient → logged, other recipients continue.
@@ -32,6 +39,13 @@ from typing import Any
 import asyncpg
 
 logger = logging.getLogger("portal_deadline_watchdog")
+
+DEADLINE_WHATSAPP_ENV = "CLIENT_DEADLINE_WHATSAPP_ENABLED"
+
+
+def deadline_whatsapp_enabled() -> bool:
+    """Read the switch at call time: only the word true (any case) is on."""
+    return os.getenv(DEADLINE_WHATSAPP_ENV, "").strip().lower() == "true"
 
 
 # ── Query selects users with WA opt-in who have a deadline within 30 days
@@ -169,6 +183,12 @@ async def run(dry_run: bool = False) -> int:
                     r["label"],
                     r["due_date"],
                 )
+            return 0
+
+        if not deadline_whatsapp_enabled():
+            logger.info(
+                "watchdog: %d reminders held back, the WhatsApp switch is off", len(rows)
+            )
             return 0
 
         # Lazy import keeps the script importable in test envs without Meta creds.

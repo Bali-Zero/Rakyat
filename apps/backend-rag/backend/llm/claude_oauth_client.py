@@ -291,15 +291,15 @@ DEFAULT_HEADLESS_CONFIG_DIR: Final[str] = "~/.claude-oauth-headless"
 # smuggling via the model field). All current call-site slugs pass:
 # ``claude-sonnet-4-6``, ``claude-haiku-4-5``, ``claude-haiku-4-5-20251001``.
 _ALLOWED_MODEL_RE: Final[re.Pattern[str]] = re.compile(r"^claude-[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
-# The model a call runs on when its caller names none (2026-11-03, the owner's
-# pick: Claude Sonnet 5.5, $2/$10 per MTok). Unpinned, the CLI answers on its
+# The model a call runs on when its caller names none (2026-12-24, the owner's
+# pick: Claude Sonnet 5.6, $2/$10 per MTok; Sonnet 5.5 from 2026-11-03). Unpinned, the CLI answers on its
 # own default — claude-fable-5-1 at $10/$50 on CLI 2.1.316, claude-fable-5 plus
 # a Haiku side call on the Fly pin 2.1.236 (measured on a Console seat). The
 # variable overrides it per host (an A/B, a rollback) without a deploy of code;
 # the restated copies in scripts/auto_verifier.py and verified_generator.py
 # read the same variable.
 DEFAULT_MODEL_ENV: Final[str] = "NUZANTARA_CLAUDE_DEFAULT_MODEL"
-DEFAULT_MODEL: Final[str] = "claude-sonnet-5-5"
+DEFAULT_MODEL: Final[str] = "claude-sonnet-5-6"
 # Pure text-completion never needs tools. Block the destructive/exfil ones
 # defense-in-depth so an untrusted prompt (e.g. a raw user query routed
 # through ``surface_router``) can never reach a tool — replaces the unsafe
@@ -1582,9 +1582,9 @@ def _price_attempt(usage: CliUsage, model: str) -> float:
         and abs(cost - cli_cost) > max(1e-4, 0.05 * cli_cost)
         and model not in _audit_warned
     ):
-        # Either table can be the stale one: the Fly pin (CLI 2.1.236) predates
-        # Claude Sonnet 5.5 and estimates it at $3/$15 against the official
-        # $2/$10 (measured 2026-11-03). The ledger keeps pricing.py's figure;
+        # Either table can be the stale one: a CLI that predates the
+        # model guesses its price (2.1.236 put Claude Sonnet 5.5 at $3/$15
+        # against the official $2/$10, measured 2026-11-03). The ledger keeps pricing.py's figure;
         # the disagreement is said once per model per process, not per call.
         _audit_warned.add(model)
         logger.warning(

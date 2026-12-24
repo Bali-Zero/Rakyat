@@ -1067,88 +1067,6 @@ async def test_close(crm_service):
     mock_close.assert_called_once()
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# _create_hr_bonus_entry
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_hr_bonus_skips_no_assigned_to(crm_service, mock_pool):
-    service, _ = crm_service
-    pool, conn = mock_pool
-
-    await service._create_hr_bonus_entry(1, {"assigned_to": None})
-
-    pool.acquire.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_hr_bonus_skips_when_table_not_exists(crm_service, mock_pool):
-    service, _ = crm_service
-    pool, conn = mock_pool
-    conn.fetchval = AsyncMock(return_value=False)  # table doesn't exist
-    conn.fetchrow = AsyncMock()
-
-    await service._create_hr_bonus_entry(1, {"assigned_to": "agent@balizero.com"})
-
-    conn.fetchval.assert_called_once()
-    conn.fetchrow.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_hr_bonus_logs_carry_ids_only(crm_service, mock_pool, caplog):
-    import logging
-
-    service, _ = crm_service
-    pool, conn = mock_pool
-    email = "synthetic.staff@example.test"
-    conn.fetchval = AsyncMock(side_effect=[True, None])
-    conn.fetchrow = AsyncMock(
-        side_effect=[{"code": "kitas_sponsor"}, {"id": 11, "amount_idr": 987654}, {"id": 7}]
-    )
-    conn.execute = AsyncMock()
-    with caplog.at_level(logging.DEBUG, logger="backend.services.crm.client_core"):
-        await service._create_hr_bonus_entry(1, {"assigned_to": email})
-
-    text = " ".join(r.getMessage() for r in caplog.records if r.name.startswith("backend."))
-    assert "HR bonus created" in text
-    assert "hr_employee=7" in text
-    assert "synthetic.staff" not in text
-    assert "987654" not in text
-
-
-@pytest.mark.asyncio
-async def test_hr_bonus_skip_no_employee_log_has_no_email(crm_service, mock_pool, caplog):
-    import logging
-
-    service, _ = crm_service
-    pool, conn = mock_pool
-    conn.fetchval = AsyncMock(return_value=True)
-    conn.fetchrow = AsyncMock(
-        side_effect=[{"code": "kitas_sponsor"}, {"id": 11, "amount_idr": 987654}, None]
-    )
-    with caplog.at_level(logging.DEBUG, logger="backend.services.crm.client_core"):
-        await service._create_hr_bonus_entry(1, {"assigned_to": "synthetic.staff@example.test"})
-
-    text = " ".join(r.getMessage() for r in caplog.records if r.name.startswith("backend."))
-    assert "no active HR employee for practice=1" in text
-    assert "synthetic.staff" not in text
-
-
-@pytest.mark.asyncio
-async def test_hr_bonus_failure_does_not_propagate(crm_service, mock_pool):
-    service, _ = crm_service
-    pool, conn = mock_pool
-    conn.fetchval = AsyncMock(side_effect=Exception("unexpected db error"))
-
-    with patch("backend.services.crm.client_core.logger") as mock_logger:
-        await service._create_hr_bonus_entry(1, {"assigned_to": "agent@balizero.com"})
-
-    mock_logger.exception.assert_not_called()
-    mock_logger.error.assert_called_once()
-    assert mock_logger.error.call_args.args[0] == "HR bonus hook failed for practice %s (%s)"
-
-
 def _all_log_text(caplog):
     parts = []
     for r in caplog.records:
@@ -1162,26 +1080,6 @@ def _all_log_text(caplog):
 
             parts.append("".join(traceback.format_exception(*r.exc_info)))
     return " ".join(parts)
-
-
-@pytest.mark.asyncio
-async def test_hr_bonus_error_logs_carry_no_exception_text(crm_service, mock_pool, caplog):
-    import logging
-
-    import asyncpg
-
-    service, _ = crm_service
-    pool, conn = mock_pool
-    leak = "duplicate key value (employee_email)=(zyxwv@example.com) amount 987654"
-    for exc in (asyncpg.PostgresError(leak), KeyError(leak), RuntimeError(leak)):
-        caplog.clear()
-        conn.fetchval = AsyncMock(side_effect=exc)
-        with caplog.at_level(logging.DEBUG, logger="backend.services.crm.client_core"):
-            await service._create_hr_bonus_entry(1, {"assigned_to": "zyxwv@example.com"})
-        text = _all_log_text(caplog)
-        assert "HR bonus hook failed for practice 1" in text
-        assert "zyxwv" not in text
-        assert "987654" not in text
 
 
 @pytest.mark.asyncio

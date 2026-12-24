@@ -215,18 +215,43 @@ async def test_total_is_the_number_of_rows_the_list_can_reach(conn) -> None:
 async def test_filters_combine(conn) -> None:
     a = await _client(conn, "Combo Alpha", "combo-a@example.com")
     b = await _client(conn, "Combo Beta", "combo-b@example.com")
+    now = datetime.now(timezone.utc)
     hit = await _alert(conn, a, status="failed", alert_type="visa_critical")
-    await _alert(conn, a, status="sent", alert_type="visa_warning")
+    # Each decoy fails only one condition. Use different dates for the same
+    # client and type to respect the daily uniqueness constraint.
+    await _alert(
+        conn, a, status="sent", alert_type="visa_critical", created=now - timedelta(days=2)
+    )
     await _alert(conn, a, status="failed", alert_type="passport_warning")
     await _alert(conn, b, status="failed", alert_type="visa_critical")
-    old = datetime.now(timezone.utc) - timedelta(days=60)
-    await _alert(conn, a, status="failed", alert_type="birthday", created=old)
+    earlier = await _alert(
+        conn, a, status="failed", alert_type="visa_critical", created=now - timedelta(days=3)
+    )
+    await _alert(
+        conn, a, status="failed", alert_type="visa_critical", created=now - timedelta(days=8)
+    )
 
-    body = await _list(conn, search="combo alpha", status="failed", alert_type="visa_critical")
+    filters = {
+        "status": "failed",
+        "alert_type": "visa_critical",
+        "client_id": a,
+        "days": 7,
+        "limit": 1,
+    }
+    first = await _list(conn, search="combo", **filters)
+    second = await _list(conn, search="combo", offset=1, **filters)
+    assert _ids(first) == [hit]
+    assert _ids(second) == [earlier]
+    assert first["total"] == second["total"] == 2
+    assert first["has_more"] is True
+    assert second["has_more"] is False
+    assert (await _list(conn, search="beta", **filters))["total"] == 0
 
-    assert _ids(body) == [hit]
-    assert body["total"] == 1
-    assert body["has_more"] is False
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_id", [0, -1])
+async def test_invalid_client_id_never_broadens_the_list(conn, client_id: int) -> None:
+    assert (await _get(conn, client_id=client_id)).status_code == 422
 
 
 @pytest.mark.asyncio

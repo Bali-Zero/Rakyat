@@ -244,7 +244,7 @@ async def get_dashboard(
 async def list_alerts(
     status: str | None = Query(None, description="Filter by status"),
     alert_type: str | None = Query(None, description="Filter by type"),
-    client_id: int | None = Query(None, description="Filter by client"),
+    client_id: int | None = Query(None, ge=1, description="Filter by client"),
     search: str | None = Query(
         None,
         description=(
@@ -294,7 +294,7 @@ async def list_alerts(
         params.append(alert_type)
         param_idx += 1
 
-    if client_id:
+    if client_id is not None:
         where_clauses.append(f"na.client_id = ${param_idx}")
         params.append(client_id)
         param_idx += 1

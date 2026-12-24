@@ -226,10 +226,10 @@ interface AlertsPage {
   has_more: boolean;
 }
 
-function alertsUrl(
+async function readAlertsPage(
   offset: number,
   filters: { status: string; type: string; search: string },
-): string {
+): Promise<AlertsPage> {
   const query = new URLSearchParams({
     limit: String(PAGE_SIZE),
     days: String(LOOK_BACK_DAYS),
@@ -238,14 +238,49 @@ function alertsUrl(
   if (filters.status) query.set("status", filters.status);
   if (filters.type) query.set("alert_type", filters.type);
   if (filters.search) query.set("search", filters.search);
-  return `${ALERTS_PATH}?${query.toString()}`;
+  // ApiClient resolves a 204 or a non-JSON success to {}. Validate the rows
+  // and the server's paging rule before replacing data or advancing the offset.
+  const page = await api.crm.request<AlertsPage>(
+    `${ALERTS_PATH}?${query.toString()}`,
+  );
+  if (
+    !page ||
+    !Array.isArray(page.alerts) ||
+    !Number.isSafeInteger(page.total) ||
+    page.total < 0 ||
+    page.has_more !== offset + page.alerts.length < page.total ||
+    (page.has_more && page.alerts.length === 0) ||
+    page.alerts.some(
+      (row) =>
+        !row ||
+        !Number.isSafeInteger(row.id) ||
+        !Number.isSafeInteger(row.client_id) ||
+        typeof row.client_name !== "string" ||
+        typeof row.alert_type !== "string" ||
+        typeof row.status !== "string" ||
+        typeof row.created_at !== "string" ||
+        [
+          row.client_email,
+          row.email_subject,
+          row.sent_at,
+          row.error_message,
+        ].some((field) => field !== null && typeof field !== "string"),
+    )
+  ) {
+    throw new Error("Invalid notification list");
+  }
+  return page;
 }
 
 const TYPE_FILTERS: Array<{ value: string; label: string }> = [
   { value: "", label: "All types" },
   { value: "passport_warning", label: "Passport warning" },
   { value: "passport_critical", label: "Passport critical" },
+  { value: "passport_expired", label: "Passport expired" },
+  { value: "visa_warning", label: "Visa warning" },
   { value: "visa_critical", label: "Visa critical" },
+  { value: "visa_emergency", label: "Visa emergency" },
+  { value: "visa_expired", label: "Visa expired" },
   { value: "birthday", label: "Birthday" },
 ];
 
@@ -416,19 +451,18 @@ export default function NotificationsDashboardPage() {
       setHasMore(false);
     }
     try {
-      const page = await api.crm.request<AlertsPage>(
-        alertsUrl(0, filtersRef.current),
-      );
+      const page = await readAlertsPage(0, filtersRef.current);
       if (seq !== listSeq.current) return;
       setAlerts(page.alerts);
       readCount.current = page.alerts.length;
       shownIds.current = new Set(page.alerts.map((row) => row.id));
       setTotal(page.total);
       setHasMore(page.has_more);
-    } catch (err) {
+    } catch {
       if (seq !== listSeq.current) return;
       setListFailed(true);
-      logger.error("Failed to load notification alerts", {}, err as Error);
+      // Transport errors can contain the search text, including client data.
+      logger.error("Failed to load notification alerts");
     } finally {
       if (seq === listSeq.current) setListLoading(false);
     }
@@ -445,23 +479,27 @@ export default function NotificationsDashboardPage() {
       // time, until a new row arrives or the list ends. Each read moves the
       // offset, so the loop ends.
       for (;;) {
-        const page = await api.crm.request<AlertsPage>(
-          alertsUrl(readCount.current, filtersRef.current),
+        const page = await readAlertsPage(
+          readCount.current,
+          filtersRef.current,
         );
         if (seq !== listSeq.current) return;
         readCount.current += page.alerts.length;
-        const fresh = page.alerts.filter((row) => !shownIds.current.has(row.id));
+        const fresh = page.alerts.filter(
+          (row) => !shownIds.current.has(row.id),
+        );
         fresh.forEach((row) => shownIds.current.add(row.id));
         if (fresh.length > 0) setAlerts((rows) => [...rows, ...fresh]);
         setTotal(page.total);
         setHasMore(page.has_more);
-        if (!page.has_more || page.alerts.length === 0 || fresh.length > 0) break;
+        if (!page.has_more || page.alerts.length === 0 || fresh.length > 0)
+          break;
       }
-    } catch (err) {
+    } catch {
       if (seq !== listSeq.current) return;
       // The rows already on screen stay.
       setMoreFailed(true);
-      logger.error("Failed to load more notification alerts", {}, err as Error);
+      logger.error("Failed to load more notification alerts");
     } finally {
       if (seq === listSeq.current) setLoadingMore(false);
     }
@@ -580,7 +618,7 @@ export default function NotificationsDashboardPage() {
     );
   }
 
-  const filtersActive = Boolean(searchQuery || filterStatus || filterType);
+  const filtersActive = Boolean(search || filterStatus || filterType);
   const clearFilters = () => {
     setSearchQuery("");
     setSearch("");
@@ -709,7 +747,9 @@ export default function NotificationsDashboardPage() {
         count={total ?? "–"}
         countLabel={
           total === null
-            ? "Alerts: counting"
+            ? listFailed
+              ? "Alerts: count unavailable"
+              : "Alerts: counting"
             : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days`
         }
         filters={
@@ -1028,7 +1068,7 @@ export default function NotificationsDashboardPage() {
 
       {listFailed && filteredAlerts.length > 0 && (
         <DeskNotice tone="warn" role="alert" className="mt-3">
-          The notifications could not be refreshed; the rows below may be out of
+          The notifications could not be refreshed. The rows above may be out of
           date.{" "}
           <button
             type="button"
@@ -1045,7 +1085,7 @@ export default function NotificationsDashboardPage() {
           <button
             type="button"
             onClick={loadMore}
-            disabled={loadingMore}
+            disabled={loadingMore || listLoading}
             aria-busy={loadingMore}
             className={cn(
               "inline-flex min-h-11 items-center gap-2 border border-[var(--line-control)] bg-transparent px-3.5 text-[12px] font-[650] text-[var(--tx-pure)] hover:bg-[var(--bz-card-hover)]",

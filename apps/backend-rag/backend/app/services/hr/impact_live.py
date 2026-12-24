@@ -6,6 +6,7 @@ import asyncio
 import json
 from collections import Counter
 from datetime import date, datetime
+from fractions import Fraction
 from typing import Any
 
 import asyncpg
@@ -97,7 +98,12 @@ def assess(
         return "empty"
     if sample.counted != sample.expected:
         return "incomplete"
-    if key in BASELINE and sample.facts.get("base_n", sample.baseline_count) < study.minimum:
+    # Once a target is agreed the earlier sample was judged then and is not checked again.
+    if (
+        key in BASELINE
+        and key not in TARGETS
+        and sample.facts.get("base_n", sample.baseline_count) < study.minimum
+    ):
         return "baseline"
     too_few = sample.facts.get("n", sample.counted) < study.minimum
     if too_few and key != "usage":
@@ -154,6 +160,20 @@ def amounts(
     return calculate(key, reading["values"], who.unit, who.targets.get(month, {}).get(key))
 
 
+def drift(target: tuple[int, ...] | None, key: str, values: dict[str, int]) -> str:
+    """Both figures when the recount of the earlier period no longer reads the agreed baseline."""
+    base_n = values.get("base_n", 0)
+    if key not in TARGETS or not target or not base_n or "before" not in values:
+        return ""
+    now = round(Fraction(values["before"] * 10000, base_n))
+    if now == target[0]:
+        return ""
+    return (
+        f" The earlier period now counts {values['before']} of {base_n} ({now / 100:g}%); the agreed "
+        f"baseline of {target[0] / 100:g}% stays fixed and the result is compared with the goal only."
+    )
+
+
 def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[str, Any]:
     visible = {
         k: reading[k]
@@ -174,9 +194,12 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
         waiting = reading["expected"] - reading["counted"]
         if waiting > 0:
             visible["detail"] = (
-                f"{waiting} passport(s) are not decided yet. A passport still not read correctly "
-                "when the period closes counts as not read."
+                f"{waiting} client(s) have no passport read correctly yet. A client still without "
+                "one when the period closes counts as not read."
             )
+    note = drift(who.targets.get(month, {}).get(key), key, reading["values"])
+    if note:
+        visible["baseline_note"] = note.strip()
     if key == "speed" and reading["status"] == "incomplete":
         visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible

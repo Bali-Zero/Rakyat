@@ -180,16 +180,17 @@ RULES = {
         "Passports read correctly",
         ((1, 5), (2, 10)),
         {
-            "base_n": "Passports before",
-            "n": "Passports now",
-            "before": "Read correctly before",
-            "after": "Read correctly now",
+            "base_n": "Clients before",
+            "n": "Clients now",
+            "before": "Passport read correctly before",
+            "after": "Passport read correctly now",
         },
-        "Increase the share of passports uploaded in the period that are read and match the client card.",
-        "Each uploaded passport of an active client counts once. It succeeds when its reading is complete "
-        "and the number, name, birth date and expiry equal the card. A passport not yet read, or whose "
-        "reading carries no dates, waits until the period closes and then counts as not read.",
-        "A passport uploaded today and read correctly tomorrow counts. A reading that cannot be checked does not.",
+        "Increase the share of clients who uploaded a passport in the period whose passport is read and matches their card.",
+        "Each active client who uploaded a passport counts once, however many they sent. It succeeds when "
+        "any of them was read completely and its number, name, birth date and expiry equal the card. A "
+        "client with no such reading yet, or whose readings carry no dates, waits until the period "
+        "closes and then counts as not read.",
+        "A blurred photo replaced by a clear one that is read correctly counts. A reading that cannot be checked does not.",
     ),
     "completion": Rule(
         "experience",
@@ -312,12 +313,14 @@ def measured(key: str, v: dict[str, int], target: tuple[int, ...] | None) -> Fra
     if key in TARGETS:
         _require(target is not None, "Agree a baseline and target before submitting.")
         assert target is not None
-        base, *goals = target
+        _base, *goals = target
         _require(
             len(goals) == (2 if key in TIERED else 1),
             "Agree a baseline and target before submitting.",
         )
-        _require(round(before * 10000) == base, "The baseline differs from the agreed rate.")
+        # The baseline of the agreement is a fixed number that its confirmation binds. The live recount
+        # of the earlier period still moves (a case is cancelled, a row corrected): it is shown, never
+        # compared, so it can neither stop a measure nor change its amount.
         if key in TIERED:
             return Fraction(sum(after * 10000 >= goal for goal in goals))
         goal = goals[0]
