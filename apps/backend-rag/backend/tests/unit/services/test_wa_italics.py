@@ -202,6 +202,15 @@ def test_two_values_never_share_a_placeholder():
     assert result.search_query == result.history[0]["content"]
 
 
+def test_the_count_of_the_redaction_is_logged_without_a_value(caplog):
+    caplog.set_level("INFO")
+    for text in ("X1234567 and 4111 1111 1111 1111", "_X1234567_ and _4111 1111 1111 1111_"):
+        redact_twice([{"role": "user", "content": text}], [])
+    plain, italic = [r.getMessage() for r in caplog.records if "wa_dlp: redacted" in r.getMessage()]
+    assert plain == italic
+    assert "4111" not in italic and "X1234567" not in italic
+
+
 def test_without_italics_it_is_the_redaction_of_today():
     history = [
         {"role": "user", "content": "my_file X1234567"},

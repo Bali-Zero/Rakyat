@@ -11,10 +11,14 @@ answers. The redaction reads both forms, see ``redact_twice``.
 
 from __future__ import annotations
 
+import logging
 import re
+from collections import Counter
 from typing import Any
 
 from backend.services.rag.agentic import wa_dlp
+
+logger = logging.getLogger(__name__)
 
 # A pair around a text on one line, with no space just inside; a "_" between two letters is part of the text. Links and
 # e-mail addresses are skipped whole. "file_name", "_first_name", "____" and "5_000_000" stay as they are.
@@ -50,7 +54,7 @@ def redact_twice(
     def redact(text: str) -> str:
         return wa_dlp._redact_one(without_italics(wa_dlp._redact_one(text, state)), state)
 
-    return wa_dlp.DlpResult(
+    result = wa_dlp.DlpResult(
         history=[{**turn, "content": redact(str(turn.get("content", "")))} for turn in history],
         chunks=[
             {**chunk, "text": wa_dlp._redact_one(str(chunk.get("text", "")), state)}
@@ -60,3 +64,6 @@ def redact_twice(
         reversal_map=state.reversal_map,
         hits=state.hits,
     )
+    if result.hits:  # The same line as `wa_dlp`: categories and counts, never a value.
+        logger.info("wa_dlp: redacted %s", dict(Counter(hit.category for hit in result.hits)))
+    return result
