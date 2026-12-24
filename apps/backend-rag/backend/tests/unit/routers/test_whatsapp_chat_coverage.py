@@ -42,8 +42,17 @@ def client(app):
     ``test_meta_webhook_require_signature.py``). Patching the real settings
     singleton's attribute (not a reassigned mock) means every module that
     imported ``settings`` sees the same override.
+
+    Every message is stored: one that is not is answered 503
+    (``test_whatsapp_ack_first.py``).
     """
-    with patch.object(real_settings, "meta_webhook_require_signature", False):
+    app.state.db_pool, _ = _r4_pool()
+    repo = "backend.services.channels.inbound_webhook_repo"
+    with (
+        patch.object(real_settings, "meta_webhook_require_signature", False),
+        patch(f"{repo}.persist", new=AsyncMock(return_value=(1, True))),
+        patch(f"{repo}.mark_processed", new=AsyncMock()),
+    ):
         yield TestClient(app)
 
 
@@ -848,7 +857,7 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
             assert tasks.tasks[0].func is wa._close_retired_legacy_rows
             assert tasks.tasks[0].args[1] == [_R4_PRIVATE]
         expected = {
-            "persist": "persist failed",
+            "persist": "message cannot be stored",
             "duplicate": "closing with reason",
             "object": "Webhook received",
             "field": "Ignoring non-message change",
