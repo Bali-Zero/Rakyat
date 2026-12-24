@@ -16,6 +16,7 @@ def invoice_pdf(
     extra=(),
     heading="DESCRIPTION",
     before_number=(),
+    after_number=(),
     number="FIXTURE-INV-1",
 ):
     output = BytesIO()
@@ -25,6 +26,7 @@ def invoice_pdf(
         "INVOICE",
         *before_number,
         number,
+        *after_number,
         "BILL TO",
         bill_to,
         heading,
@@ -56,6 +58,11 @@ def invoice_pdf(
         ({"heading": "DESCRIPTION EXTRA QTY UNIT PRICE TOTAL"}, False),
         ({"heading": "DESCRIPTION QTY UNIT PRICE TOTAL OTHER"}, False),
         ({"extra": ["DESCRIPTION QTY UNIT PRICE TOTAL"]}, False),
+        ({"before_number": ["PAYMENT REFERENCE"]}, False),
+        ({"before_number": ["OTHER", "BANK REFERENCE"]}, False),
+        ({"before_number": ["INVOICE"]}, False),
+        ({"after_number": ["UNRELATED"]}, False),
+        ({"extra": ["INVOICE"]}, False),
         ({"before_number": ["INVOICE NO. DIFFERENT"]}, False),
         ({"before_number": ["INVOICE NO: DIFFERENT"]}, False),
         ({"before_number": ["INVOICE NUMBER DIFFERENT"]}, False),

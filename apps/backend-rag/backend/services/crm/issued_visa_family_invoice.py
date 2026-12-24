@@ -50,10 +50,14 @@ def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa
             lines[i] = expected
         elif lines[i] != "INVOICE NO." or lines[i + 1 : i + 2] != [expected]:
             return False
+    elif lines[1:3] != [expected, "BILL TO"]:
+        # A legacy bare number is valid only between the title and billing block.
+        return False
     lines = ["DESCRIPTION" if s == "DESCRIPTION QTY UNIT PRICE TOTAL" else s for s in lines]
     if (
         not lines
         or lines[0] != "INVOICE"
+        or lines.count("INVOICE") != 1
         or lines.count(expected) != 1
         or lines.count("BILL TO") != 1
         or lines.count("DESCRIPTION") != 1
