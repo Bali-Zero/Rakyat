@@ -9,11 +9,17 @@ import logging
 import math
 from typing import Any
 
-import asyncpg
 from fastapi import HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from backend.app.utils.error_handlers import (
+    CONNECTION_LOST_DETAIL,
+    CONNECTION_LOST_HEADERS,
+    is_lost_connection,
+    renew_connections,
+)
+from backend.app.utils.exception_place import exception_kind
 from backend.app.utils.logging_utils import sanitize_log_path
 
 logger = logging.getLogger("zantara.backend")
@@ -218,26 +224,21 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
     error_module = getattr(type(exc), "__module__", "unknown")
     log_path = sanitize_log_path(request.url.path)
 
-    # asyncpg.InterfaceError = stale connection after Fly.io cold start.
-    # Expire pool connections so the next request gets a fresh one, then return 503.
-    if isinstance(exc, asyncpg.InterfaceError):
+    # A stale connection after a Fly.io cold start, or a database that went away. An
+    # exception of a route gets the same answer from ErrorMonitoringMiddleware.
+    if is_lost_connection(exc):
         logger.warning(
-            f"[{correlation_id}] Stale DB connection on {request.method} {log_path}: {exc}. "
-            "Expiring pool connections.",
+            "[%s] Database connection lost on %s %s: %s. Renewing the pool.",
+            correlation_id,
+            request.method,
+            log_path,
+            exception_kind(exc),
         )
-        try:
-            db_pool = getattr(request.app.state, "db_pool", None)
-            if db_pool is not None:
-                await db_pool.expire_connections()
-        except Exception as pool_err:
-            logger.warning("[%s] Pool expire failed: %s", correlation_id, pool_err)
+        await renew_connections(request.app)
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content={
-                "detail": "Database connection temporarily unavailable. Please retry.",
-                "correlation_id": correlation_id,
-            },
-            headers={"X-Correlation-ID": correlation_id, "Retry-After": "3"},
+            content={"detail": CONNECTION_LOST_DETAIL, "correlation_id": correlation_id},
+            headers={"X-Correlation-ID": correlation_id, **CONNECTION_LOST_HEADERS},
         )
 
     logger.critical(

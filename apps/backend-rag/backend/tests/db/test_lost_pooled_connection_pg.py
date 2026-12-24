@@ -12,7 +12,7 @@ import os
 import asyncpg
 import pytest
 
-from backend.app.utils.error_handlers import handle_database_error
+from backend.app.utils.error_handlers import handle_database_error, is_lost_connection
 
 DB_URL = os.environ.get("TEST_DATABASE_URL", "postgresql://nuzantara@localhost:5432/nuzantara_test")
 
@@ -62,3 +62,4 @@ async def test_a_connection_dropped_under_a_route_is_503(route) -> None:
             await route(conn, drop)
 
         assert handle_database_error(lost.value).status_code == 503
+        assert is_lost_connection(lost.value)  # the rule of the middleware

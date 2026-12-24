@@ -33,6 +33,31 @@ _LOST = re.compile(r"\b(connection|pool) is clos(ed|ing)\b")
 # route: the pool takes it back at once. A route that uses it after giving it back gets
 # the same words, so this one is a 503 and still an error line, with its place.
 _TAKEN_BACK = "connection has been released back to the pool"
+# Connection errors, and a server that stops, crashed or is starting.
+_LOST_STATE = ("08", "57P01", "57P02", "57P03")
+
+CONNECTION_LOST_DETAIL = "Database connection temporarily unavailable. Please retry."
+CONNECTION_LOST_HEADERS = {"Retry-After": "3"}
+
+
+def is_lost_connection(exc: BaseException) -> bool:
+    """The database went away, or this connection to it: the next request may well pass."""
+    if isinstance(exc, asyncpg.PostgresError):
+        return (exc.sqlstate or "").startswith(_LOST_STATE)
+    if not isinstance(exc, asyncpg.InterfaceError):
+        return False
+    return _TAKEN_BACK in str(exc) or bool(_LOST.search(str(exc)))
+
+
+async def renew_connections(app: Any) -> None:
+    """Have the pool replace its connections, so that the next request gets a fresh one."""
+    pool = getattr(app.state, "db_pool", None)
+    if pool is None:
+        return
+    try:
+        await pool.expire_connections()
+    except Exception as exc:
+        logger.warning("Pool expire failed: %s", exception_kind(exc))
 
 
 def api_error(
@@ -97,16 +122,15 @@ def handle_database_error(e: Exception) -> HTTPException:
 
     # Happens on the first request after a Fly.io cold start: a stale pool connection.
     # 503 so that the client tries again; the next request gets a fresh connection.
-    taken_back = isinstance(e, asyncpg.InterfaceError) and _TAKEN_BACK in str(e)
-    if taken_back or (isinstance(e, asyncpg.InterfaceError) and _LOST.search(str(e))):
-        if taken_back:
+    if isinstance(e, asyncpg.InterfaceError) and is_lost_connection(e):
+        if _TAKEN_BACK in str(e):
             logger.error(f"DB connection lost, or used after its release: {exception_place(e)}")
         else:
             logger.warning("Stale DB connection (likely cold start): %s", exception_kind(e))
         return HTTPException(
             status_code=503,
-            detail="Database connection temporarily unavailable. Please retry.",
-            headers={"Retry-After": "3"},
+            detail=CONNECTION_LOST_DETAIL,
+            headers=dict(CONNECTION_LOST_HEADERS),
         )
 
     # A defect: a missing column, a misused connection, any other exception. A 500 sends
