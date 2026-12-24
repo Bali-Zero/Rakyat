@@ -59,7 +59,7 @@ print("=" * 60)
 print("KG EXTRACTION - 500 CHUNKS")
 print("=" * 60)
 
-qdrant_url = os.environ.get("QDRANT_URL", "http://nuzantara-qdrant.flycast:6333")
+qdrant_url = os.environ["QDRANT_URL"]
 print(f"Connecting to: {qdrant_url}")
 qdrant = QdrantClient(url=qdrant_url, timeout=120)
 
