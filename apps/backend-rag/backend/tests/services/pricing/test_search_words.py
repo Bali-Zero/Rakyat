@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -49,6 +50,16 @@ ASKED = {
     "biaya tutup PT dengan karyawan asing": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT lalu buka PT PMA baru": (DISSOLVE, CLOSE_PMA),
     "we have local staff, how much to close our company?": (DISSOLVE, CLOSE_PMA),
+    # "mereka" begins like "merek" and "bankrupt" like "bank": neither is about that thing
+    "berapa biaya tutup PT mereka": (DISSOLVE, CLOSE_PMA),
+    "biaya penutupan perusahaan mereka": (DISSOLVE, CLOSE_PMA),
+    "mereka mau bubarkan perusahaan, harganya berapa?": (DISSOLVE, CLOSE_PMA),
+    "berapa biaya tutup PT PMA mereka?": (CLOSE_PMA,),
+    "biaya tutup PT PMDN mereka": (DISSOLVE,),
+    "my company is bankrupt, how much to close my company?": (DISSOLVE, CLOSE_PMA),
+    "we are bankrupt, what is the cost to close our company": (DISSOLVE, CLOSE_PMA),
+    "bankrupt: company liquidation price": (DISSOLVE, CLOSE_PMA),
+    "we are bankrupt, how much to close my PT PMA": (CLOSE_PMA,),
 }
 # no phrase of ours, or a word that switches the phrases off. Most of them are questions that the reviews of the wider
 # table found: they share a word with the closing of a company, or with another service that we sell
@@ -67,6 +78,12 @@ NOT_ASKED = (
     "how much is a police clearance", "how much is a police clearance from Australia?", "berapa biaya pasang AC?",
     "harga kitas istri", "harga visa anak", "biaya visa anak untuk liburan", "harga perpanjang visa", "harga visa bisnis",
     "harga KITAS investor", "harga PT PMA", "company", "PT", "tutup", "",
+    # only the two whole words are let through, and another word beside them still switches the phrases off
+    "biaya tutup PT merek", "biaya tutup PT mereknya", "biaya tutup PT merekanya", "biaya tutup PT bank",
+    "biaya tutup PT banknya", "how much to close my company in bankruptcy",
+    "mereka tanya biaya tutup PT dan daftar merek",
+    "biaya tutup PT merekalah", "the company was bankrupted, how much to close my company",
+    "how much to set up a PT not PMA", "how much to set up a PT without capital",
 )  # fmt: skip
 
 # written here too, so that a word that leaves the table is seen
@@ -140,6 +157,19 @@ def test_a_phrase_only_adds(service, question):
     assert {key for key, _entry in bare} - {key for key, _entry in before} <= {DISSOLVE, CLOSE_PMA}
 
 
+@pytest.mark.parametrize("question", ASKED)
+def test_a_row_of_a_phrase_has_the_price_of_the_official_list(service, question):
+    """Read from the file itself, not from the service that answered."""
+    path = Path(pricing.__file__).parents[2] / "data" / pricing._PRICING_FILENAME
+    listed = json.loads(path.read_text(encoding="utf-8"))["services"]
+    official = {key: entry for _c, key, entry in pricing._iter_service_entries(listed)}
+    added = [(key, entry) for key, entry in _rows(service, question) if "asked_as" in entry]
+    assert added
+    for key, entry in added:
+        for field in ("price", "tier_range"):
+            assert entry.get(field) == official[key].get(field), (key, field)
+
+
 @pytest.mark.parametrize("question", NOT_ASKED)
 def test_any_other_question_gets_the_same_answer_as_before(service, question):
     assert _same_as_without_the_table(service, question)
@@ -165,6 +195,13 @@ def test_each_word_for_something_else_switches_the_phrases_off(service, word):
     ):
         assert asked_for(pricing._words(question)) == {}, question
         assert _same_as_without_the_table(service, question), question
+
+
+@pytest.mark.parametrize("word", ["mereka", "bankrupt"])
+def test_a_word_that_only_looks_alike_is_let_through_whole(word):
+    assert list(asked_for(["tutup", "pt", word])) == [DISSOLVE, CLOSE_PMA]
+    for ending in ("a", "s", "ed", "cy", "cies", "lah", "nya", "2"):
+        assert asked_for(["tutup", "pt", word + ending]) == {}, ending
 
 
 @pytest.mark.parametrize(("key", "word"), [(k, w) for k, words in KINDS.items() for w in words])
@@ -204,6 +241,7 @@ def test_each_word_for_the_kind_of_company_keeps_its_row_only_right_after_the_ph
 def test_the_table_holds_no_other_word():
     assert sorted(search_words._SOMETHING_ELSE) == sorted(OTHER_THINGS)
     assert {key: list(kind) for key, kind in search_words._KINDS.items()} == KINDS
+    assert search_words._ONLY_LOOK_ALIKE == ("mereka", "bankrupt")
 
 
 @pytest.mark.parametrize("phrase", search_words._CLOSE_A_COMPANY)

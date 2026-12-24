@@ -8,7 +8,8 @@ Rules of this table, learned from a wider one that three reviews refused:
 - a word that says the question is about something else switches the phrases off, also with an ending ("perorangannya");
 - the two rows have different prices. The kind of company keeps one of them only where it stands right after the phrase
   ("tutup PT PMA") and the question names no other kind. "PT non PMA", "a PT with foreign staff", "close this PT and open
-  a PMA" get both rows, and each row carries what the list says about it;
+  a PMA" get both rows, and each row carries what the list says about it. A word names a kind only when it begins like
+  one of six (pmdn, lokal, local, pma, asing, foreign): "domestic" names none, and both rows stay;
 - a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
   it got before.
 
@@ -42,6 +43,8 @@ _SOMETHING_ELSE = (
     "perorangan", "perseorangan", "cv", "yayasan", "koperasi", "firma",
     "spt", "pesangon", "severance", "denda", "penalt",
 )  # fmt: skip
+# Whole words that only begin like one of those: "mereka" is they or their, not a "merek"; "bankrupt" is not a "bank".
+_ONLY_LOOK_ALIKE = ("mereka", "bankrupt")
 # key of the row: the words for its kind of company
 _KINDS = {
     "Dissolving Company": ("pmdn", "lokal", "local"),
@@ -121,7 +124,7 @@ def asked_for(question: Sequence[str]) -> dict[str, str]:
     whole = _WHOLE_QUESTIONS.get(" ".join(question))
     if whole:
         return dict(whole)
-    if any(word.startswith(_SOMETHING_ELSE) for word in question):
+    if any(word.startswith(_SOMETHING_ELSE) and word not in _ONLY_LOOK_ALIKE for word in question):
         return {}
     text = f" {' '.join(question)} "
     # (the phrase, what follows it) for each place where the question holds one
