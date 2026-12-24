@@ -5,6 +5,7 @@ Captures 4xx/5xx HTTP errors and sends alerts
 
 import logging
 import time
+import traceback
 import uuid
 from collections.abc import Callable
 from typing import Any
@@ -23,6 +24,49 @@ logger = logging.getLogger(__name__)
 
 # Cooldown period for latency alerts (seconds) — one alert per path per period
 LATENCY_ALERT_COOLDOWN_SECONDS = 300  # 5 min per path (digest hourly gestisce throttling)
+
+TRACE_FRAMES = 15
+TRACE_CAUSES = 3
+
+
+def exception_kind(exc: BaseException) -> str:
+    """The class of an exception, with the SQLSTATE of a database error."""
+    sqlstate = getattr(exc, "sqlstate", None)
+    name = f"{type(exc).__module__}.{type(exc).__qualname__}"
+    return f"{name} (SQLSTATE {sqlstate})" if isinstance(sqlstate, str) else name
+
+
+def _own_frames(exc: BaseException) -> str:
+    """The frames outside the installed libraries and the one that raised, innermost last."""
+    frames = traceback.extract_tb(exc.__traceback__)
+    kept = [
+        frame for frame in frames if frame is frames[-1] or "site-packages" not in frame.filename
+    ]
+    return "".join(traceback.format_list(kept[-TRACE_FRAMES:]))
+
+
+def exception_place(exc: BaseException) -> str:
+    """Where an exception and what caused it come from, the first cause last.
+
+    Frames only: the exception's text is left out because it can carry row values.
+    """
+    parts: list[str] = []
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen and len(parts) < TRACE_CAUSES:
+        seen.add(id(current))
+        members = current.exceptions if isinstance(current, BaseExceptionGroup) else ()  # noqa: F821
+        # The server puts a route's exception in a group and takes it out again: that
+        # group shows up as the context of its own member and says nothing.
+        if not any(id(member) in seen for member in members):
+            parts.append(f"{exception_kind(current)}\n{_own_frames(current)}")
+            if members:
+                current = members[0]
+                continue
+        current = current.__cause__ or (
+            None if current.__suppress_context__ else current.__context__
+        )
+    return "caused by ".join(parts)
 
 
 class ErrorMonitoringMiddleware(BaseHTTPMiddleware):
@@ -138,7 +182,12 @@ class ErrorMonitoringMiddleware(BaseHTTPMiddleware):
             if private_evaluation:
                 logger.error("Visa Oracle evaluation raised an unhandled exception")
             else:
-                logger.error("Unhandled exception in request %s: %s", request_id, exc)
+                # In the message, not as arguments: Sentry groups by the template, and one
+                # template would make a single issue of every unexpected error.
+                logger.error(
+                    f"Unhandled exception in request {request_id} "
+                    f"({request.method} {log_path}): {exception_place(exc)}",
+                )
 
             # Calculate duration
             duration_ms = (time.time() - start_time) * 1000
@@ -152,7 +201,9 @@ class ErrorMonitoringMiddleware(BaseHTTPMiddleware):
                         method=request.method,
                         path=log_path,
                         error_detail=(
-                            "Visa Oracle evaluation failed" if private_evaluation else str(exc)
+                            "Visa Oracle evaluation failed"
+                            if private_evaluation
+                            else exception_kind(exc)
                         ),
                         request_id=request_id,
                         user_agent=(
