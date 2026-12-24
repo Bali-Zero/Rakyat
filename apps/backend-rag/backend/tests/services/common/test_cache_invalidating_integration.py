@@ -111,7 +111,6 @@ async def test_update_practice_status_invalidates_per_practice(
     svc.db_pool = MagicMock()
     svc.auditor = MagicMock()
     svc.auditor.log_practice_status_change = AsyncMock()
-    svc._create_hr_bonus_entry = AsyncMock()
 
     fake_conn = MagicMock()
     fake_conn.fetchrow = AsyncMock(
