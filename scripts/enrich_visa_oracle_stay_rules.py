@@ -13,7 +13,7 @@ Permenkumham 11/2024 Pasal 95(3)).
 
 Run from repo root:
     cd apps/backend-rag && source .venv/bin/activate
-    PYTHONPATH=. python ../../scripts/enrich_visa_oracle_stay_rules.py
+    QDRANT_URL=... PYTHONPATH=. python ../../scripts/enrich_visa_oracle_stay_rules.py
 """
 
 from __future__ import annotations
@@ -46,10 +46,7 @@ def _keys_module() -> Any:
 
 
 # --- Config ---
-QDRANT_URL = os.environ.get(
-    "QDRANT_URL",
-    "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333",
-)
+QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
 # name -> Secret, filled by main(): importing this module (fix_visa_oracle_stay_points.py does, for RULES) reads no key
 KEYS: dict[str, Any] = {}
 COLLECTION = "visa_oracle"
@@ -1368,6 +1365,8 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
 
 
 async def main() -> int:
+    if not QDRANT_URL:
+        raise SystemExit("QDRANT_URL is not set: there is no fallback address.")
     keys = _keys_module()
     KEYS.update(keys.load_keys(("QDRANT_API_KEY", "OPENAI_API_KEY")))
     lacking = keys.missing(KEYS)
