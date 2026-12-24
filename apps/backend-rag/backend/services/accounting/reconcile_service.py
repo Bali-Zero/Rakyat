@@ -698,6 +698,33 @@ async def linked_with_emails(
     )
 
 
+async def client_told_today(
+    pool: asyncpg.Pool, practice_id: int, to_email: str, subject: str
+) -> bool:
+    """Whether this same 'payment received' email (practice, address, subject) went out to the
+    client, or may have, in the last 24 hours.
+
+    A payment recorded, undone and recorded again is one payment for the client. Another address or
+    another service name makes another email, and after a day a new payment is told again.
+    """
+    return bool(
+        await pool.fetchval(
+            f"""
+            SELECT EXISTS (
+                SELECT 1 FROM email_send_log
+                WHERE practice_id = $1 AND email_type = 'payment_client'
+                  AND lower(to_email) = lower($2) AND subject = $3
+                  AND created_at > now() - interval '24 hours'
+                  AND {_TOLD_SQL}
+            )
+            """,
+            practice_id,
+            to_email,
+            subject[:500],
+        )
+    )
+
+
 # ── Actions that record no payment: link to a recorded payment, ignore, reopen ───────────
 #
 # Each one is one transaction that locks the bank transaction row FIRST (as confirm_payment
@@ -829,14 +856,15 @@ _PPH_EXPECTED_SQL = (
 # 'superseded' original whose origin was a definite failure (its retry row speaks for it), and
 # 'skipped_idempotent'. Nobody was told by those, and a Yes link may tell. email_send_log has no
 # column linking a retry to its original: the text is the only trace.
-_PAYMENT_EMAILED_SQL = """
+_TOLD_SQL = """(status IN ('sent', 'sending', 'retry_scheduled')
+               OR (status = 'failed' AND retry_after IS NOT NULL)
+               OR (status IN ('failed', 'escalated', 'superseded')
+                   AND starts_with(error_message, 'stale_sending:')))"""
+_PAYMENT_EMAILED_SQL = f"""
     SELECT EXISTS (
         SELECT 1 FROM email_send_log
         WHERE practice_id = $1 AND email_type IN ('payment_client', 'payment_team')
-          AND (status IN ('sent', 'sending', 'retry_scheduled')
-               OR (status = 'failed' AND retry_after IS NOT NULL)
-               OR (status IN ('failed', 'escalated', 'superseded')
-                   AND starts_with(error_message, 'stale_sending:')))
+          AND {_TOLD_SQL}
     )
 """
 

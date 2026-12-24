@@ -15,6 +15,17 @@ import pytest
 from backend.services.crm import automation
 from backend.services.crm import practice_status_listener as mod
 
+
+@pytest.fixture(autouse=True)
+def _client_not_told_yet(monkeypatch):
+    """No earlier payment email: the pools here are doubles and cannot answer the check
+    (test_payment_mail_not_repeated_integration.py reads a real log)."""
+    monkeypatch.setattr(
+        "backend.services.crm.practice_status_listener.client_told_today",
+        AsyncMock(return_value=False),
+    )
+
+
 ADDR = "gate.synthetic@example.invalid"
 
 
