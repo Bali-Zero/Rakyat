@@ -152,6 +152,7 @@ async def record_delivery_bonus(
                 "An issued Electronic Visa needs its actual issue date, up to today in Bali"
             )
     created_at = await conn.fetchval("SELECT created_at FROM practices WHERE id = $1", practice_id)
+    awarded = payroll_award_date(earned, created_at)
     # Existing payroll records win across upgrades, including already paid/reversed bonuses.
     # Resolve the email against all identities before evaluating the payroll set.
     # A missing HR card may leave the predicate NULL; an explicit exclusion is FALSE.
@@ -167,7 +168,8 @@ async def record_delivery_bonus(
                CASE WHEN old.id IS NOT NULL THEN old.amount_idr
                     WHEN employee.ineligible THEN NULL
                     WHEN settled.practice_id IS NOT NULL THEN 0
-                    WHEN rate.forfeit_below_idr IS NULL OR paid.below IS FALSE THEN rate.amount_idr END,
+                    WHEN rate.forfeit_below_idr IS NULL OR paid.below IS FALSE
+                        THEN hr_bonus_amount($1, $2, rate.amount_idr, $10) END,
                old.id, $9, $8, CASE WHEN old.id IS NULL THEN employee.member_id END,
                old.id IS NULL AND employee.ineligible,
                old.id IS NULL AND NOT employee.ineligible AND settled.practice_id IS NULL
@@ -191,10 +193,12 @@ async def record_delivery_bonus(
         assigned_to,
         event_kind,
         earned,
-        payroll_award_date(earned, created_at),
+        awarded,
         earned.astimezone(WITA).date(),
         issued_on,
         recorded,
+        # The amount follows the rules of the bonus month the receipt is booked in (migration 498).
+        awarded.astimezone(WITA).date(),
     )
     if (
         event
@@ -392,7 +396,8 @@ async def delivery_desk(conn: asyncpg.Connection, member_id: str) -> dict:
         emp_id,
     )
     next_case = await conn.fetchrow(
-        """SELECT p.id AS practice_id, pt.name AS service, rate.amount_idr,
+        """SELECT p.id AS practice_id, pt.name AS service,
+                  hr_bonus_amount(p.id, pt.code, rate.amount_idr, $2) AS amount_idr,
                   event.practice_id IS NOT NULL AS already_earned, s.practice_id IS NOT NULL AS settled,
                   COALESCE(hr_practice_paid_below(p.id, rate.forfeit_below_idr), FALSE) AS forfeits
            FROM practices p JOIN practice_types pt ON pt.id=p.practice_type_id

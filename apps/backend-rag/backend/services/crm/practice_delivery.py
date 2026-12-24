@@ -376,10 +376,12 @@ async def state(conn: Any, p: dict, user: dict | None = None) -> dict:
             else None
         ),
         "bonus_rate": await conn.fetchval(
-            """SELECT amount_idr FROM hr_bonus_rates WHERE practice_type_code=$1 AND is_active
+            """SELECT hr_bonus_amount($3, practice_type_code, amount_idr, $2) FROM hr_bonus_rates
+               WHERE practice_type_code=$1 AND is_active
                AND effective_from<=$2 AND (effective_to IS NULL OR effective_to>=$2)""",
             p["code"],
             business_today(),
+            p["id"],
         ),
     }
     view["proof_ready"] = proof_kind(view) is not None
