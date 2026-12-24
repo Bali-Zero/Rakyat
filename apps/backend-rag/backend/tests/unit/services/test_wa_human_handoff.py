@@ -19,6 +19,7 @@ import pytest
 from backend.app.routers.crm_notifications import BELL_ALERT_TYPES
 from backend.services.integrations import human_escalation_notifier, wa_human_handoff
 from backend.services.integrations.wa_human_handoff import (
+    _HUMAN_REQUEST_PHRASES,
     ALERT_TYPE,
     HumanRequestTurn,
     _resolve_assignee,
@@ -97,6 +98,29 @@ class TestGuilt:
         assert isinstance(result, HumanRequestTurn)
         assert result.text
 
+    @pytest.mark.parametrize("phrase", _HUMAN_REQUEST_PHRASES)
+    def test_whatsapp_italics_do_not_hide_the_request(self, phrase: str) -> None:
+        """"_" is a letter for a regular expression, and the mark of italics in WhatsApp."""
+        plain = match_human_request(phrase)
+        assert plain is not None
+        first, *middle, last = phrase.split()
+        for written in (
+            f"_{phrase}_",
+            f"_{phrase}_, please",
+            f"*_{phrase}_*",
+            f"_{first}_ {' '.join(middle)} _{last}_",
+            f"{first} {' '.join(middle)} _{last}_?",
+            f"_ok {phrase} ok_",
+            f"____ {phrase} ____",
+        ):
+            assert match_human_request(written) == plain, written
+
+    def test_the_marks_never_hide_a_request_that_was_found(self) -> None:
+        """60 words is the limit: a name with "_" inside is still one word."""
+        name = "a_b_c_d_e_f_g_h.pdf"
+        text = " ".join(["ok"] * 54) + f" talk to a human {name}"
+        assert match_human_request(text) is not None
+
 
 class TestInnocence:
     """A message that does NOT ask to reach a human must fall through."""
@@ -115,6 +139,13 @@ class TestInnocence:
             "quanto costa una PT PMA?",
             "berapa harga KITAS?",
             "what documents do I need for NPWP?",
+            # Italics around a message that asks for nobody.
+            "_sei un umano?_",
+            "_quanto costa una PT PMA?_",
+            "la _persona_ che parla",
+            # A "_" inside a name belongs to the name.
+            "talk_to_a_human.pdf",
+            "____",
             "",
             None,
         ],

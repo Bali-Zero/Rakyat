@@ -1296,6 +1296,16 @@ class TestGeneralFallbackNeverReroutesRealQuestions:
         assert divergences > 0, "fixture never exercises the disagreement path — dead test"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["talk to a human", "_talk to a human_"])
+async def test_a_request_for_a_person_makes_no_package(query: str) -> None:
+    """The leg answers it from the script. In italics too, or the two would disagree."""
+    with pytest.raises(PackageUnbuildable, match="human_handoff_domain"):
+        await build_context_package(
+            query=query, history=[], thread_epoch=0, retriever=FakeRetriever()
+        )
+
+
 def test_wire_text_is_exactly_the_bytes_package_hash_covers() -> None:
     """Codex S2 re-verdict r5, finding 1 (GUILT): the hash domain and the
     wire bytes must be the SAME function's output. Before wire_text()

@@ -1039,15 +1039,18 @@ async def test_a_case_question_that_carries_an_identity_phrase_takes_the_normal_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query", ["voglio parlare con una persona", "_voglio parlare con una persona_"]
+)
 async def test_a_human_handoff_request_is_served_from_the_script_before_any_io(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, query: str
 ) -> None:
     """A client who asks to speak to a person is the highest-intent message
     the bot ever receives. Same shape as the greeting/identity short-circuit
     tests above: the assertions that matter are the NEGATIVE ones — no
     build request, no broker offer — plus the POSITIVE one that a human was
     actually notified, not just told a client-facing lie."""
-    stubs = _wire_stubs(monkeypatch, query="voglio parlare con una persona")
+    stubs = _wire_stubs(monkeypatch, query=query)
     notify = AsyncMock(return_value=True)
     monkeypatch.setattr(wa_codex_leg, "notify_human_handoff", notify)
 
