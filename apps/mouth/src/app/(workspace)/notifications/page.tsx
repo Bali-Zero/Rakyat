@@ -522,9 +522,9 @@ export default function NotificationsDashboardPage() {
       setSystemStatus(
         typeof data.system_status === "string" ? data.system_status : "unknown",
       );
-    } catch (err) {
+    } catch {
       error("Failed to load dashboard", "Please try again");
-      logger.error("Failed to load notifications dashboard", {}, err as Error);
+      logger.error("Failed to load notifications dashboard");
     } finally {
       setIsLoading(false);
     }

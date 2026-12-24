@@ -553,6 +553,21 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("reports a dashboard failure without logging the transport error", async () => {
+    serve([row(1)], (url) =>
+      url === DASHBOARD_URL
+        ? Promise.reject(new Error("private-fixture"))
+        : undefined,
+    );
+    render(<NotificationsDashboardPage />);
+    await screen.findByRole("button", {
+      name: "Notification for Fixture Client 1",
+    });
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      "Failed to load notifications dashboard",
+    );
+  });
+
   it("keeps the rows on screen when Load more fails, and says so", async () => {
     const user = userEvent.setup();
     serve([], (url) => {
@@ -562,7 +577,7 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
       );
       return offset === 0
         ? Promise.resolve({ alerts: [row(1)], total: 2, has_more: true })
-        : Promise.reject(new Error("boom"));
+        : Promise.reject(new Error(`${url}&search=private-fixture`));
     });
     render(<NotificationsDashboardPage />);
     await screen.findByRole("button", {
@@ -578,6 +593,9 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
       screen.getByRole("button", { name: "Notification for Fixture Client 1" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      "Failed to load more notification alerts",
+    );
   });
 
   it("drops an answer that arrives after a newer request", async () => {
@@ -906,7 +924,7 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
 
     expect(screen.queryByText(/Counting the alerts/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Alerts: counting")).not.toBeInTheDocument();
-    expect(logger.error).toHaveBeenCalledWith(
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
       "Failed to load notification alerts",
     );
   });
