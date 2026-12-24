@@ -876,7 +876,7 @@ async def wait_for_job(
     while True:
         row = await pool.fetchrow(
             """
-            SELECT state, error_class, deadline_at <= now() AS deadline_passed
+            SELECT state, mode, error_class, deadline_at <= now() AS deadline_passed
             FROM broker_jobs WHERE job_id = $1
             """,
             job_id,
@@ -889,6 +889,11 @@ async def wait_for_job(
             return WaitResult(WaitOutcome.FAILED, error_class=row["error_class"])
         if row["state"] in _TERMINAL_STATES:
             # consumed/expired under us (reaper won a race) — nothing to use.
+            return WaitResult(WaitOutcome.DEADLINE)
+        if row["deadline_passed"] and row.get("mode") == "web":
+            # The waiter gives up; the daemon may not have. Same rule as every
+            # other cleanup: a leased row stays leased until the next poll.
+            await close_web_jobs(pool, job_id)
             return WaitResult(WaitOutcome.DEADLINE)
         if row["deadline_passed"]:
             # CAS to expired ourselves so a late /complete gets 410 (spec 2).

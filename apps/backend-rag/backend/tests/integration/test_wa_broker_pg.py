@@ -1747,25 +1747,48 @@ async def test_whatsapp_sees_a_live_web_job_and_ignores_one_nobody_took(
     assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.OFFERED
 
 
-async def test_overdue_web_job_holds_the_bridge_until_the_daemon_asks_for_work(
-    conn: asyncpg.Connection,
+@pytest.mark.parametrize("path", ["waiter", "caller", "cleanup", "reaper", "late_result"])
+async def test_only_the_daemons_next_poll_frees_a_bridge_that_took_a_web_job(
+    conn: asyncpg.Connection, pool: asyncpg.Pool, path: str
 ) -> None:
     await _seed_alive_gauge(conn)
-    await _offer_web(conn)
-    await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
-    await conn.execute("UPDATE broker_jobs SET deadline_at = now() - INTERVAL '1 minute'")
-    # The daemon has not polled since: it may still be executing or posting the result.
-    assert (await _offer_web(conn)).outcome is OfferOutcome.QUEUE_FULL
+    job_id = (await _offer_web(conn)).job_id
+    leased = await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+    await conn.execute("UPDATE broker_jobs SET deadline_at = now() - INTERVAL '1 hour'")
     outbox_id, thread_id, claim = await _outbox_row(conn)
-    assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.QUEUE_FULL
-    # Whoever cleans up without being the daemon erases the question and frees nothing.
-    await wa_broker.close_web_jobs(conn)
+
+    # The daemon has not polled since: it may still be executing or posting the result.
+    if path == "waiter":
+        assert (await wa_broker.wait_for_job(pool, job_id)).outcome is WaitOutcome.DEADLINE
+    elif path == "caller":
+        await wa_broker.close_web_jobs(conn, job_id)
+    elif path == "cleanup":
+        await wa_broker.close_web_jobs(conn)
+    elif path == "reaper":
+        assert (await wa_broker.expire_stale_jobs(pool)).total == 0
+    else:
+        late = await wa_broker.complete_job(
+            conn,
+            job_id=job_id,
+            fence_token=leased["fence_token"],
+            completion_key="web-key-0003",
+            result_text="sealed",
+            error_class=None,
+            exec_ms=5,
+        )
+        assert late is CompleteStatus.GONE
     left = await conn.fetchrow("SELECT state, package, evidence_inputs FROM broker_jobs")
-    assert tuple(left) == ("leased", None, None)
+    assert left["state"] == "leased"
+    if path in ("waiter", "caller", "cleanup"):  # whoever gives up erases the question
+        assert (left["package"], left["evidence_inputs"]) == (None, None)
     assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.QUEUE_FULL
-    # Its next poll says that it is free.
+    await conn.execute("UPDATE wa_outbox SET status = 'done'")
+    assert (await _offer_web(conn)).outcome is OfferOutcome.QUEUE_FULL
+
+    await conn.execute("UPDATE wa_outbox SET status = 'generating'")
     await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
     assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.OFFERED
+    assert await _breaker(conn) == ("closed", 0)
 
 
 @pytest.mark.parametrize("state", ["offered", "leased", "completed_pending_consume"])
