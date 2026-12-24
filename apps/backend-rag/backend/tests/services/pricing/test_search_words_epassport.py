@@ -77,7 +77,9 @@ harga paspor elektronik 3 tahun
 harga paspor elektronik WNA
 biaya buat paspor elektronik
 Halo kak, berapa harga paspor elektronik?
-Mutation Passport""".splitlines()
+Mutation Passport
+harga paspor elektronik bukan Singapura
+Indonesian e-passport renewal price""".splitlines()
 EXTRA_WORDS = "my an saya kak anak hilang ganti rusak perpanjang buat berapa singapura 5".split()
 
 

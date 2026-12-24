@@ -91,9 +91,15 @@ _PASSPORTS = (
         "years",
     ),
 )  # fmt: skip
-# {the whole question: {key of the row: our phrase}}
+# {the whole question: {key of the row: what it was asked as}}: our phrase, but for "set up a pt" without "pma" our
+# whole question without the place, because the judge of the sources counts words of four letters or more (and a few
+# short names), and that phrase has none.
 _WHOLE_QUESTIONS = {
-    frame.format(f"{phrase}{kind}{place}"): {"New Company (PT PMA)": phrase}
+    frame.format(f"{phrase}{kind}{place}"): {
+        "New Company (PT PMA)": frame.format(phrase)
+        if (phrase, kind) == ("set up a pt", "")
+        else phrase
+    }
     for frames, phrases, kinds, at in _OPENINGS
     for frame in frames
     for phrase in phrases
@@ -111,7 +117,7 @@ _WHOLE_QUESTIONS = {
 
 
 def asked_for(question: Sequence[str]) -> dict[str, str]:
-    """The rows that the words of a question ask for by a phrase of ours: {key of the row: the phrase}."""
+    """The rows that the words of a question ask for: {key of the row: what it was asked as, in words of ours}."""
     whole = _WHOLE_QUESTIONS.get(" ".join(question))
     if whole:
         return dict(whole)

@@ -46,16 +46,21 @@ TABLES = (
     (VERB_FRAMES, VERB_PHRASES, ("", " pma"), "in"),
     (NOUN_FRAMES, NOUN_PHRASES, ("", " pma"), "in"),
 )
-# (frame, what goes in it, our phrase) for every question of the set
+# (frame, what goes in it, what the row says it was asked as) for every question of the set
 PARTS = [
-    (frame, f"{phrase}{kind}{place}", phrase)
+    (
+        frame,
+        f"{phrase}{kind}{place}",
+        # "set up a pt" has no word that the judge of the sources counts: our question without the place
+        frame.format(phrase) if phrase == "set up a pt" and not kind else phrase,
+    )
     for frames, phrases, kinds, at in TABLES
     for frame in frames
     for phrase in phrases
     for kind in kinds
     for place in ["", *(f" {at} {name}" for name in PLACES)]
 ]
-QUESTIONS = {frame.format(inside): phrase for frame, inside, phrase in PARTS}
+QUESTIONS = {frame.format(inside): asked for frame, inside, asked in PARTS}
 
 OPEN = {
     "berapa harga pendirian perusahaan asing": "pendirian perusahaan",
@@ -68,6 +73,10 @@ OPEN = {
     "How much does it cost to set up a company in Bali?": "set up a company",
     "how much to register a PT PMA in Indonesia": "register a pt",
     "company formation price": "company formation",
+    "How much to set up a PT?": "how much to set up a pt",
+    "cost to set up a PT in Canggu": "cost to set up a pt",
+    "how much does it cost to set up a PT in Jakarta": "how much does it cost to set up a pt",
+    "price to set up a PT in Bali": "price to set up a pt",
 }
 UNCHANGED = (
     *"""Berapa biaya mendirikan perusahaan di AS?
@@ -97,10 +106,15 @@ harga pembuatan perusahaan bukan di Bali, di Singapura
 biaya pendirian perusahaan Singapura
 harga pendirian PT 100%
 pendirian PT
-PT""".splitlines(),
+PT
+how much to set up a PT in Singapore
+how much to set up a PT account
+cost to set up a PT studio
+how much is a PT
+how much to set up a PT session""".splitlines(),
     "",
 )
-EXTRA_WORDS = "as my it an us kak bisa berapa fee bank".split()
+EXTRA_WORDS = "as my it an us kak bisa berapa fee bank please hi".split()
 
 
 @pytest.fixture(scope="module")
@@ -166,12 +180,15 @@ def test_the_set_is_the_one_written_here():
     assert [(tuple(f), tuple(p), k, at) for f, p, k, at in search_words._OPENINGS] == list(TABLES)
     assert len(PARTS) == len(QUESTIONS) == 5764  # no question is written twice
     ours = {q: rows for q, rows in search_words._WHOLE_QUESTIONS.items() if NEW_PMA in rows}
-    assert ours == {question: {NEW_PMA: phrase} for question, phrase in QUESTIONS.items()}
+    assert ours == {question: {NEW_PMA: asked} for question, asked in QUESTIONS.items()}
+    phrases = {*ID_PHRASES, *VERB_PHRASES, *NOUN_PHRASES}
+    whole = [question for question, asked in QUESTIONS.items() if asked not in phrases]
+    assert (len(whole), len(QUESTIONS) - len(whole)) == (55, 5709)
 
 
 def test_every_question_of_the_set_asks_for_that_row_alone():
-    for question, phrase in QUESTIONS.items():
-        assert asked_for(pricing._words(question)) == {NEW_PMA: phrase}, question
+    for question, asked in QUESTIONS.items():
+        assert asked_for(pricing._words(question)) == {NEW_PMA: asked}, question
         words = question.split()
         assert "buat" not in words and words[-1] != "berapa", question
         assert not any(
@@ -179,10 +196,24 @@ def test_every_question_of_the_set_asks_for_that_row_alone():
         )
 
 
+def _score(question: str) -> float:
+    text = _sealed(question)
+    source = {"collection": "pricing", "text": text, "score": 1.0}
+    return calculate_evidence_score([source], [text], question)
+
+
+def test_the_sources_back_every_question_of_the_set():
+    assert [q for q in QUESTIONS if _score(q) <= 0.15] == []
+    own = [q for q in QUESTIONS if q.split(" in ")[0].endswith("set up a pt")]
+    assert len(own) == 55
+    for question in own:
+        assert _score(question.replace("a pt", "a PT") + "?") >= 0.3, question
+
+
 def test_one_more_word_gets_the_answer_of_the_module_without_the_set():
     sample = PARTS[::23]
     assert len(sample) > 250
-    for frame, inside, _phrase in sample:
+    for frame, inside, _asked in sample:
         before, after = frame.split("{}")
         for word in EXTRA_WORDS:
             middle = f"{before}{word} {inside}{after}" if before else f"{inside} {word}{after}"
