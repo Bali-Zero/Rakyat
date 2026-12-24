@@ -38,7 +38,6 @@ from pydantic import (
     model_validator,
 )
 
-from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_practices_user_filter
 from backend.app.deps.process_access import (
@@ -53,7 +52,6 @@ from backend.app.deps.process_access import (
 )
 from backend.app.routers.crm_enhanced_documents import DocumentUploadBase64, upload_document_base64
 from backend.app.routers.documents_proxy import _DRIVE_FILE_ID_RE
-from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import COMPANY_CREATE_ROLES, is_crm_admin, verify_client_access
 from backend.app.utils.error_handlers import handle_database_error
@@ -423,167 +421,6 @@ async def _practice_locked_for_write(
         conn, practice_id, current_user, session_user, denial_message
     ) as (practice, _owners):
         yield practice
-
-
-async def _create_hr_bonus_on_completed(
-    db_pool: asyncpg.Pool,
-    practice_id: int,
-    assigned_to: str | None,
-) -> None:
-    """Auto-create HR bonus ledger entry when a practice is completed via UI.
-
-    Non-blocking: logs warning on failure, never crashes the status update.
-    Guards: table existence, active rate, employee record, duplicate check.
-    """
-    try:
-        if not assigned_to:
-            return
-
-        async with db_pool.acquire() as conn:
-            table_exists = await conn.fetchval(
-                "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
-                "WHERE table_name = 'hr_bonus_rates')"
-            )
-            if not table_exists:
-                return
-
-            pt = await conn.fetchrow(
-                """
-                SELECT pt.code, pt.name FROM practice_types pt
-                JOIN practices p ON p.practice_type_id = pt.id
-                WHERE p.id = $1
-                """,
-                practice_id,
-            )
-            if not pt:
-                return
-
-            practice_type_code = pt["code"]
-            practice_type_name = pt["name"]
-
-            rate = await conn.fetchrow(
-                """
-                SELECT id, amount_idr FROM hr_bonus_rates
-                WHERE practice_type_code = $1
-                  AND is_active = TRUE
-                  AND effective_from <= CURRENT_DATE
-                  AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
-                """,
-                practice_type_code,
-            )
-            if not rate:
-                return
-
-            emp = await conn.fetchrow(
-                """
-                SELECT e.id FROM hr_employees e
-                JOIN team_members tm ON tm.id = e.team_member_id
-                WHERE tm.email = $1 AND e.is_active = TRUE
-                """,
-                assigned_to,
-            )
-            if not emp:
-                return
-
-            existing = await conn.fetchval(
-                "SELECT id FROM hr_bonus_ledger WHERE practice_id = $1 AND employee_id = $2",
-                practice_id,
-                emp["id"],
-            )
-            if existing:
-                return
-
-            # Cutoff rule: completed after 28th → bonus counts for next month
-            today = date.today()
-            if today.day > 28:
-                if today.month == 12:
-                    awarded_date = datetime(today.year + 1, 1, 1, tzinfo=timezone.utc)
-                else:
-                    awarded_date = datetime(today.year, today.month + 1, 1, tzinfo=timezone.utc)
-            else:
-                awarded_date = datetime.now(tz=timezone.utc)
-
-            await conn.execute(
-                """
-                INSERT INTO hr_bonus_ledger (
-                    practice_id, employee_id, bonus_rate_id,
-                    practice_type_code, amount_idr, status, awarded_at
-                ) VALUES ($1, $2, $3, $4, $5, 'pending', $6)
-                """,
-                practice_id,
-                emp["id"],
-                rate["id"],
-                practice_type_code,
-                rate["amount_idr"],
-                awarded_date,
-            )
-            logger.info(
-                "HR bonus created: practice=%s, hr_employee=%s, rate_id=%s",
-                practice_id,
-                emp["id"],
-                rate["id"],
-            )
-
-            # Notify HR admin (Asya) via email
-            await _notify_hr_bonus_pending(
-                db_pool,
-                assigned_to,
-                practice_type_name,
-                rate["amount_idr"],
-                practice_id,
-            )
-    except Exception as e:
-        logger.warning("HR bonus hook failed for practice %s (%s)", practice_id, type(e).__name__)
-
-
-def hr_bonus_service_label(practice_type_name: str | None) -> str:
-    """Service display name for the HR bonus mail; never the raw service code.
-
-    A missing or blank ``practice_types.name`` falls back to a neutral label; the mail body
-    already shows the practice id next to it.
-    """
-    name = " ".join((practice_type_name or "").split())
-    return name or "Unnamed service"
-
-
-async def _notify_hr_bonus_pending(
-    db_pool: asyncpg.Pool,
-    employee_email: str,
-    practice_type_name: str | None,
-    amount_idr: int,
-    practice_id: int,
-) -> None:
-    """Send email to HR admin (Asya) when a bonus needs approval.
-
-    Audited via ``email_send_log``; failures page the owner (hr_bonus is a
-    critical email type in ``email_audit.CRITICAL_EMAIL_TYPES``).
-    """
-    from html import escape
-
-    amount_fmt = f"Rp {amount_idr:,}".replace(",", ".")
-    practice_label = hr_bonus_service_label(practice_type_name)
-
-    safe_email = escape(employee_email)
-    safe_label = escape(practice_label)
-
-    html_body = (
-        f"<p>A new bonus entry needs your approval.</p>"
-        f"<p><strong>Employee:</strong> {safe_email}<br>"
-        f"<strong>Practice:</strong> {safe_label} (#{practice_id})<br>"
-        f"<strong>Amount:</strong> {amount_fmt}</p>"
-        f'<p><a href="https://kita.balizero.com/hr/bonuses">'
-        f"Approve in HR Dashboard</a></p>"
-    )
-
-    await send_internal_email(
-        to=settings.hr_notification_email,
-        subject=f"HR Bonus Pending: {practice_label} — {amount_fmt}",
-        body=html_body,
-        log_context=f"crm bonus practice={practice_id}",
-        email_type="hr_bonus",
-        pool=db_pool,
-        practice_id=practice_id,
-    )
 
 
 DEFAULT_LIMIT = 50

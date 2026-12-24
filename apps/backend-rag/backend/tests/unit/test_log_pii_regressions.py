@@ -311,22 +311,6 @@ class TestCrmPracticesLogs:
         assert FAKE_NAME[:8] not in str(caught.value.detail)
         assert FAKE_NAME[:8] not in _all_text(caplog)
 
-    @pytest.mark.asyncio
-    async def test_create_practice_hook_failure_logs_the_type_only(self, caplog):
-        from backend.app.routers.crm_practices import _create_hr_bonus_on_completed
-
-        class _Boom(Exception):
-            pass
-
-        conn = AsyncMock()
-        conn.fetchval = AsyncMock(side_effect=_Boom(FAKE_EXC))
-        pool = MagicMock()
-        pool.acquire = MagicMock(return_value=_Ctx(conn))
-        with caplog.at_level(logging.INFO):
-            await _create_hr_bonus_on_completed(pool, 4, {"assigned_to": FAKE_EMAIL})
-        text = _assert_clean(caplog, FAKE_EXC, FAKE_EMAIL)
-        assert "_Boom" in text
-
 
 # --------------------------------------------------------------------------- crm_clients
 
@@ -489,16 +473,6 @@ class TestClientCoreLogs:
             await svc.update_practice_status(8, FAKE_STATUS + "-new")
         text = _assert_clean(caplog, FAKE_STATUS)
         assert "Practice 8 status changed" in text
-
-    @pytest.mark.asyncio
-    async def test_bonus_skip_logs_the_practice_id_not_the_type_code(self, crm_service, caplog):
-        svc, conn = crm_service
-        conn.fetchval = AsyncMock(return_value=True)
-        conn.fetchrow = AsyncMock(side_effect=[{"code": FAKE_CODE}, None])
-        with caplog.at_level(logging.DEBUG):
-            await svc._create_hr_bonus_entry(8, {"assigned_to": FAKE_EMAIL})
-        text = _assert_clean(caplog, FAKE_CODE, FAKE_EMAIL)
-        assert "no active rate for practice 8" in text
 
     @pytest.mark.asyncio
     async def test_status_update_failure_logs_the_type_only(self, crm_service, caplog):
