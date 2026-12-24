@@ -1655,11 +1655,23 @@ async def test_web_failures_and_expiries_never_touch_the_whatsapp_breaker(
     assert (await wa_broker.wait_for_job(pool, waited.job_id)).outcome is WaitOutcome.DEADLINE
     await conn.execute("UPDATE broker_jobs SET created_at = now() - INTERVAL '5 minutes'")
 
-    await _offer_web(conn)
-    await conn.execute("UPDATE broker_jobs SET expires_at = now() WHERE state = 'offered'")
-    reaped = await wa_broker.expire_stale_jobs(pool)
-    assert (reaped.web_expired, reaped.serve_expired, reaped.total) == (1, 0, 1)
+    await conn.execute("UPDATE broker_jobs SET deadline_at = now() - INTERVAL '1 hour'")
+    assert (await wa_broker.expire_stale_jobs(pool)).total == 0  # the poll closes web jobs
+    await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+    assert await conn.fetchval("SELECT count(*) FROM broker_jobs WHERE state = 'expired'") == 1
     assert await _breaker(conn) == ("closed", 0)
+
+
+@pytest.mark.parametrize("deadline_s", [float("inf"), float("nan"), 0.0, -1.0, 40.1])
+async def test_web_deadline_must_be_finite_and_short(
+    conn: asyncpg.Connection, deadline_s: float
+) -> None:
+    await _seed_alive_gauge(conn)
+    with pytest.raises(ValueError):
+        await _offer_web(conn, deadline_s=deadline_s)
+    assert await conn.fetchval("SELECT count(*) FROM broker_jobs") == 0
+    # A daemon at work on the longest web job is not taken for absent.
+    assert wa_broker.WEB_DEADLINE_MAX_S < wa_broker.DEFAULT_ABSENT_AFTER_S
 
 
 async def test_web_job_is_refused_while_the_breaker_is_not_closed(
@@ -1724,7 +1736,7 @@ async def test_website_share_is_capped(conn: asyncpg.Connection) -> None:
     assert whatsapp.outcome is OfferOutcome.OFFERED
 
 
-async def test_whatsapp_sees_a_live_web_job_and_ignores_an_overdue_one(
+async def test_whatsapp_sees_a_live_web_job_and_ignores_one_nobody_took(
     conn: asyncpg.Connection,
 ) -> None:
     await _seed_alive_gauge(conn)
@@ -1732,6 +1744,27 @@ async def test_whatsapp_sees_a_live_web_job_and_ignores_an_overdue_one(
     outbox_id, thread_id, claim = await _outbox_row(conn)
     assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.QUEUE_FULL
     await conn.execute("UPDATE broker_jobs SET deadline_at = now() WHERE mode = 'web'")
+    assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.OFFERED
+
+
+async def test_overdue_web_job_holds_the_bridge_until_the_daemon_asks_for_work(
+    conn: asyncpg.Connection,
+) -> None:
+    await _seed_alive_gauge(conn)
+    await _offer_web(conn)
+    await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
+    await conn.execute("UPDATE broker_jobs SET deadline_at = now() - INTERVAL '1 minute'")
+    # The daemon has not polled since: it may still be executing or posting the result.
+    assert (await _offer_web(conn)).outcome is OfferOutcome.QUEUE_FULL
+    outbox_id, thread_id, claim = await _outbox_row(conn)
+    assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.QUEUE_FULL
+    # Whoever cleans up without being the daemon erases the question and frees nothing.
+    await wa_broker.close_web_jobs(conn)
+    left = await conn.fetchrow("SELECT state, package, evidence_inputs FROM broker_jobs")
+    assert tuple(left) == ("leased", None, None)
+    assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.QUEUE_FULL
+    # Its next poll says that it is free.
+    await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
     assert (await _offer(conn, outbox_id, thread_id, claim)).outcome is OfferOutcome.OFFERED
 
 

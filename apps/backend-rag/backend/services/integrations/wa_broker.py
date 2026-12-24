@@ -99,6 +99,9 @@ MAX_DEPTH = 1
 # door for ever. The daily cap bounds what the public can spend of the plan.
 WEB_YIELD_WINDOW_MIN = 15
 WEB_JOBS_PER_DAY = 100
+# Longest web deadline: under DEFAULT_ABSENT_AFTER_S, because the daemon does not
+# poll while it works and WhatsApp must not take it for absent.
+WEB_DEADLINE_MAX_S = 40.0
 # How long past its deadline a web job may still be consumed by its own waiter.
 WEB_CLOSE_GRACE_S = 5
 
@@ -529,13 +532,14 @@ async def offer_job(
         # (unscoped) never exceeds MAX_DEPTH=1 at any committed state —
         # if THIS row already holds the one live slot, no OTHER row can
         # hold one too, so excluding self can never hide a real conflict.
-        # A web job has no outbox_id, hence IS DISTINCT FROM; one past its
-        # deadline no longer occupies the daemon and must not hold WhatsApp.
+        # A web job has no outbox_id, hence IS DISTINCT FROM. One nobody took
+        # before its deadline never will be (claim_job) and holds nothing; a
+        # leased one holds the daemon until its next poll closes the row.
         depth = await conn.fetchval(
             """
             SELECT count(*) FROM broker_jobs
             WHERE state IN ('offered', 'leased') AND outbox_id IS DISTINCT FROM $1
-              AND (mode <> 'web' OR deadline_at > now())
+              AND NOT (mode = 'web' AND state = 'offered' AND deadline_at <= now())
             """,
             outbox_id,
         )
@@ -754,6 +758,9 @@ async def offer_web_job(
     breaker is ``closed``, so it never spends the half-open canary, and none
     of its outcomes folds into the breaker (every fold is ``serve`` only).
     """
+    # NaN fails the comparison; infinity would make a row that never expires.
+    if not 0 < deadline_s <= WEB_DEADLINE_MAX_S:
+        raise ValueError(f"web deadline must be within {WEB_DEADLINE_MAX_S:.0f} s")
     async with conn.transaction():
         await conn.execute(_ADMISSION_LOCK_SQL)
         gauge = await conn.fetchrow(
@@ -773,7 +780,7 @@ async def offer_web_job(
             """
             SELECT count(*) FROM broker_jobs
             WHERE state IN ('offered', 'leased')
-              AND (mode <> 'web' OR deadline_at > now())
+              AND NOT (mode = 'web' AND state = 'offered' AND deadline_at <= now())
             """
         )
         if int(depth or 0) >= MAX_DEPTH:
@@ -818,37 +825,37 @@ async def offer_web_job(
 
 
 async def close_web_jobs(
-    conn: asyncpg.Connection | asyncpg.Pool, job_id: uuid.UUID | None = None
+    conn: asyncpg.Connection | asyncpg.Pool,
+    job_id: uuid.UUID | None = None,
+    *,
+    daemon_idle: bool = False,
 ) -> None:
     """Expire web jobs nobody waits for and erase their payload.
 
-    Without ``job_id``: every live web job past its deadline plus the grace.
-    ``claim_job`` runs it on each poll, so a job whose visitor or worker
-    vanished is closed within seconds and needs no scheduled reaper.
-    With ``job_id``: that job too. One the daemon is executing loses its
-    payload now but stays ``leased`` until its deadline, because the daemon
-    really is busy until then and WhatsApp's depth check has to see it.
+    Closes every live web job past its deadline plus the grace, and the named
+    one at once. A leased job loses its payload but stays ``leased``: the
+    single-flight daemon may still be busy with it, whatever the clock says,
+    and WhatsApp's depth check has to see that. Only ``claim_job`` knows
+    better: a daemon that asks for work is executing none, so its poll passes
+    ``daemon_idle`` and closes leased rows too. That is why no scheduled
+    reaper is needed; a daemon that never polls again is absent for WhatsApp.
     """
-    if job_id is not None:
-        await conn.execute(
-            """
-            UPDATE broker_jobs SET package = NULL, evidence_inputs = NULL
-            WHERE job_id = $1 AND mode = 'web' AND state = 'leased'
-            """,
-            job_id,
-        )
     await conn.execute(
         """
         UPDATE broker_jobs
-        SET state = 'expired', package = NULL, evidence_inputs = NULL,
-            result_text = NULL, outcome = 'expired_web'
+        SET package = NULL, evidence_inputs = NULL, result_text = NULL,
+            state = CASE WHEN state = 'leased' AND NOT $3::boolean
+                         THEN state ELSE 'expired' END,
+            outcome = CASE WHEN state = 'leased' AND NOT $3::boolean
+                           THEN outcome ELSE 'expired_web' END
         WHERE mode = 'web'
-          AND ((state IN ('offered', 'leased', 'completed_pending_consume')
-                AND deadline_at <= now() - ($2 * INTERVAL '1 second'))
-            OR (state IN ('offered', 'completed_pending_consume') AND job_id = $1::uuid))
+          AND state IN ('offered', 'leased', 'completed_pending_consume')
+          AND (job_id = $1::uuid
+               OR deadline_at <= now() - ($2 * INTERVAL '1 second'))
         """,
         job_id,
         WEB_CLOSE_GRACE_S,
+        daemon_idle,
     )
 
 
@@ -989,7 +996,7 @@ async def claim_job(
         in_flight,
         last_exec_ms,
     )
-    await close_web_jobs(conn)
+    await close_web_jobs(conn, daemon_idle=True)
 
     fence_token = uuid.uuid4()
     # package is a TEXT column (migration 272, Codex re-verdict r4): the
@@ -1194,21 +1201,15 @@ class ReapResult:
     """Per-cause expiry counts (S2 cross-family review, finding 4): the
     aggregate mixed serve expiry, dead-consumer cleanup and shadow expiry,
     so no caller could reconstruct the breaker signal. Only ``serve_expired``
-    is a codex-leg failure; the others are housekeeping."""
+    is a codex-leg failure; the other two are housekeeping."""
 
     serve_expired: int = 0
     consumer_expired: int = 0
     shadow_expired: int = 0
-    web_expired: int = 0
 
     @property
     def total(self) -> int:
-        return (
-            self.serve_expired
-            + self.consumer_expired
-            + self.shadow_expired
-            + self.web_expired
-        )
+        return self.serve_expired + self.consumer_expired + self.shadow_expired
 
 
 async def expire_stale_jobs(pool: asyncpg.Pool) -> ReapResult:
@@ -1250,7 +1251,7 @@ async def expire_stale_jobs(pool: asyncpg.Pool) -> ReapResult:
                OR (state = 'completed_pending_consume'
                      AND COALESCE(completed_at, created_at)
                          <= now() - ($1 * INTERVAL '1 second'))
-               OR (mode IN ('shadow', 'web') AND state IN ('offered', 'leased')
+               OR (mode = 'shadow' AND state IN ('offered', 'leased')
                      AND expires_at IS NOT NULL AND expires_at <= now())
             RETURNING mode, outcome
             """,
@@ -1262,8 +1263,6 @@ async def expire_stale_jobs(pool: asyncpg.Pool) -> ReapResult:
                 result.consumer_expired += 1
             elif row["mode"] == "shadow":
                 result.shadow_expired += 1
-            elif row["mode"] == "web":
-                result.web_expired += 1
             else:
                 result.serve_expired += 1
         if result.serve_expired:
@@ -1272,12 +1271,11 @@ async def expire_stale_jobs(pool: asyncpg.Pool) -> ReapResult:
             )
     if result.total:
         logger.info(
-            "wa_broker: reaper expired %d stale job(s) (serve=%d consumer=%d shadow=%d web=%d)",
+            "wa_broker: reaper expired %d stale job(s) (serve=%d consumer=%d shadow=%d)",
             result.total,
             result.serve_expired,
             result.consumer_expired,
             result.shadow_expired,
-            result.web_expired,
         )
     return result
 
