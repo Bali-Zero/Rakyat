@@ -69,7 +69,9 @@ _PARENT_STUBS = """
 CREATE TABLE wa_outbox (
     id BIGSERIAL PRIMARY KEY,
     claim_token UUID,
-    status TEXT NOT NULL DEFAULT 'generating'
+    status TEXT NOT NULL DEFAULT 'generating',
+    needs_generation BOOLEAN NOT NULL DEFAULT true,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE meta_inbox_threads (
     thread_id BIGSERIAL PRIMARY KEY
@@ -1680,9 +1682,38 @@ async def test_web_job_waits_for_whatsapp_and_for_a_live_bridge(conn: asyncpg.Co
     assert (await _offer_web(conn)).outcome is OfferOutcome.QUEUE_FULL
 
 
+@pytest.mark.parametrize("status", ["pending", "claimed", "generating"])
+async def test_website_yields_to_a_whatsapp_message_between_two_retries(
+    conn: asyncpg.Connection, status: str
+) -> None:
+    await _seed_alive_gauge(conn)
+    outbox_id, _thread_id, _claim = await _outbox_row(conn)
+    await conn.execute("UPDATE wa_outbox SET status = $1", status)
+    assert (await _offer_web(conn)).outcome is OfferOutcome.QUEUE_FULL
+    # An answered message, a staff message and a row stuck for long hold nothing.
+    for release in (
+        "UPDATE wa_outbox SET status = 'done'",
+        "UPDATE wa_outbox SET status = 'pending', needs_generation = false",
+        "UPDATE wa_outbox SET needs_generation = true, created_at = now() - INTERVAL '16 minutes'",
+    ):
+        await conn.execute(release)
+        assert (await _offer_web(conn)).outcome is OfferOutcome.OFFERED
+        await conn.execute("DELETE FROM broker_jobs")
+    assert outbox_id
+
+
 async def test_website_share_is_capped(conn: asyncpg.Connection) -> None:
     await _seed_alive_gauge(conn)
-    offer = await _offer_web(conn)
+    await conn.execute(
+        "INSERT INTO broker_jobs (mode, state, package_hash, thread_epoch, deadline_at,"
+        " expires_at, created_at) SELECT 'web', 'expired', 'x', 0, now(), now(),"
+        " now() - INTERVAL '10 minutes' FROM generate_series(2, $1::int)",
+        wa_broker.WEB_JOBS_PER_DAY,
+    )
+    # The last one of the day passes, and so does a second question right after the first.
+    assert (await _offer_web(conn)).outcome is OfferOutcome.OFFERED
+    await conn.execute("DELETE FROM broker_jobs WHERE state = 'offered'")
+    assert (await _offer_web(conn)).outcome is OfferOutcome.OFFERED
     await conn.execute(
         "UPDATE broker_jobs SET state = 'expired', package = NULL, evidence_inputs = NULL"
     )
@@ -1691,19 +1722,6 @@ async def test_website_share_is_capped(conn: asyncpg.Connection) -> None:
     outbox_id, thread_id, claim = await _outbox_row(conn)
     whatsapp = await _offer(conn, outbox_id, thread_id, claim)
     assert whatsapp.outcome is OfferOutcome.OFFERED
-    await conn.execute("DELETE FROM broker_jobs WHERE job_id = $1", whatsapp.job_id)
-
-    await conn.execute(
-        "UPDATE broker_jobs SET created_at = now() - INTERVAL '5 minutes' WHERE job_id = $1",
-        offer.job_id,
-    )
-    await conn.execute(
-        "INSERT INTO broker_jobs (mode, state, package_hash, thread_epoch, deadline_at,"
-        " expires_at, created_at) SELECT 'web', 'expired', 'x', 0, now(), now(),"
-        " now() - INTERVAL '10 minutes' FROM generate_series(2, $1::int)",
-        wa_broker.WEB_JOBS_PER_DAY,
-    )
-    assert (await _offer_web(conn)).outcome is OfferOutcome.WEB_CAP
 
 
 async def test_whatsapp_sees_a_live_web_job_and_ignores_an_overdue_one(
@@ -1744,7 +1762,10 @@ async def test_closing_one_web_job_spares_the_running_one_and_whatsapp(
     await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
     await wa_broker.close_web_jobs(conn, offer.job_id)
     state = "SELECT state FROM broker_jobs WHERE job_id = $1"
-    assert await conn.fetchval(state, offer.job_id) == "leased"  # the daemon is still busy with it
+    # The daemon is still busy with it: the row stays, the visitor's question does not.
+    assert await conn.fetchval(state, offer.job_id) == "leased"
+    left = await conn.fetchrow("SELECT package, evidence_inputs, result_text FROM broker_jobs")
+    assert tuple(left) == (None, None, None)
     await conn.execute("UPDATE broker_jobs SET state = 'offered'")
     await wa_broker.close_web_jobs(conn, offer.job_id)
     assert await conn.fetchval(state, offer.job_id) == "expired"

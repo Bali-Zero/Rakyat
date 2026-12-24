@@ -93,12 +93,11 @@ LEASE_TTL_MARGIN_S = 5
 MAX_DEPTH = 1
 
 # The website's share of the bridge. The visa chat is public and the bridge runs
-# one job at a time, so without a cap a visitor who repeats the question would
-# keep WhatsApp on its retry ladder. One job may start every WEB_SPACING_S,
-# longer than the longest web deadline (chat_fallback.MAX_DEADLINE_S), so the
-# bridge is free between two of them; the daily cap bounds what the public can
-# spend of the ChatGPT plan.
-WEB_SPACING_S = 60
+# one job at a time, so a web job is refused while any recent WhatsApp message
+# still waits for its answer: a message that met a busy bridge finds it free on
+# its next retry. The window keeps a stuck outbox row from closing the website's
+# door for ever. The daily cap bounds what the public can spend of the plan.
+WEB_YIELD_WINDOW_MIN = 15
 WEB_JOBS_PER_DAY = 100
 # How long past its deadline a web job may still be consumed by its own waiter.
 WEB_CLOSE_GRACE_S = 5
@@ -779,18 +778,25 @@ async def offer_web_job(
         )
         if int(depth or 0) >= MAX_DEPTH:
             return OfferResult(OfferOutcome.QUEUE_FULL)
-        used = await conn.fetchrow(
+        whatsapp_waits = await conn.fetchval(
             """
-            SELECT count(*) AS last_day,
-                   count(*) FILTER (
-                       WHERE created_at > now() - ($1 * INTERVAL '1 second')
-                   ) AS just_now
-            FROM broker_jobs
-            WHERE mode = 'web' AND created_at > now() - INTERVAL '1 day'
+            SELECT EXISTS (
+                SELECT 1 FROM wa_outbox
+                WHERE needs_generation = true
+                  AND status IN ('pending', 'claimed', 'generating')
+                  AND created_at > now() - ($1 * INTERVAL '1 minute'))
             """,
-            WEB_SPACING_S,
+            WEB_YIELD_WINDOW_MIN,
         )
-        if used["just_now"] or used["last_day"] >= WEB_JOBS_PER_DAY:
+        if whatsapp_waits:
+            return OfferResult(OfferOutcome.QUEUE_FULL)
+        last_day = await conn.fetchval(
+            """
+            SELECT count(*) FROM broker_jobs
+            WHERE mode = 'web' AND created_at > now() - INTERVAL '1 day'
+            """
+        )
+        if int(last_day or 0) >= WEB_JOBS_PER_DAY:
             return OfferResult(OfferOutcome.WEB_CAP)
         job_id = await conn.fetchval(
             """
@@ -819,10 +825,18 @@ async def close_web_jobs(
     Without ``job_id``: every live web job past its deadline plus the grace.
     ``claim_job`` runs it on each poll, so a job whose visitor or worker
     vanished is closed within seconds and needs no scheduled reaper.
-    With ``job_id``: that job too, unless the daemon is executing it. A leased
-    job stays visible to WhatsApp's depth check until its deadline, because
-    the daemon really is busy until then.
+    With ``job_id``: that job too. One the daemon is executing loses its
+    payload now but stays ``leased`` until its deadline, because the daemon
+    really is busy until then and WhatsApp's depth check has to see it.
     """
+    if job_id is not None:
+        await conn.execute(
+            """
+            UPDATE broker_jobs SET package = NULL, evidence_inputs = NULL
+            WHERE job_id = $1 AND mode = 'web' AND state = 'leased'
+            """,
+            job_id,
+        )
     await conn.execute(
         """
         UPDATE broker_jobs

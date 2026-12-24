@@ -19,6 +19,7 @@ import json
 import logging
 import math
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -45,8 +46,9 @@ MIN_DEADLINE_S = 15.0
 # room around it for a busy connection pool or admission lock.
 HARD_MARGIN_S = 4.0
 
-# A placeholder the model bent (other case, lost bracket) is one restore_text cannot recognise.
-_BENT_PLACEHOLDER_RE = re.compile(r"PII-[A-Z_]+-\d", re.IGNORECASE)
+# What is left of a placeholder after restore_text is one the model bent: other case, lost bracket,
+# spaces. No visa answer has a reason to say "PII", so the word alone is enough to refuse the text.
+_BENT_PLACEHOLDER_RE = re.compile(r"(?<![^\W_])(?:PII|P\s*I\s*I\s*[-_])", re.IGNORECASE)
 
 
 class FallbackOutcome(str, enum.Enum):
@@ -134,41 +136,58 @@ async def answer_through_broker(
 async def _ask(
     pool: asyncpg.Pool, *, package: ContextPackage, broker_key: str, deadline_s: float
 ) -> FallbackAnswer:
-    async with pool.acquire() as conn:
-        offer = await wa_broker.offer_web_job(
-            conn,
-            package=package.wire_text(),
-            evidence_inputs=json.dumps(package.evidence_inputs),
-            package_hash=package.package_hash,
-            deadline_s=deadline_s,
-        )
-    if offer.job_id is None:
-        logger.warning("visa chat fallback: not offered (%s)", offer.outcome.value)
-        return _UNAVAILABLE
-    sealed: str | None = None
+    job_id: uuid.UUID | None = None
+    left_open = True
     try:
-        wait = await wa_broker.wait_for_job(pool, offer.job_id)
+        async with pool.acquire() as conn:
+            offer = await wa_broker.offer_web_job(
+                conn,
+                package=package.wire_text(),
+                evidence_inputs=json.dumps(package.evidence_inputs),
+                package_hash=package.package_hash,
+                deadline_s=deadline_s,
+            )
+        job_id = offer.job_id
+        if job_id is None:
+            left_open = False
+            logger.warning("visa chat fallback: not offered (%s)", offer.outcome.value)
+            return _UNAVAILABLE
+        wait = await wa_broker.wait_for_job(pool, job_id)
         if wait.outcome is not wa_broker.WaitOutcome.COMPLETED:
             logger.warning(
                 "visa chat fallback: job %s ended %s (%s)",
-                offer.job_id,
+                job_id,
                 wait.outcome.value,
                 wait.error_class,
             )
             return _UNAVAILABLE
         async with pool.acquire() as conn:
-            sealed = await wa_broker.consume_result(conn, offer.job_id)
+            sealed = await wa_broker.consume_result(conn, job_id)
+        left_open = sealed is None
     finally:
-        if sealed is None:
-            # The visitor left, the time ran out or the read failed. A task of its own, because this
-            # one may be under cancellation; claim_job closes whatever this misses.
-            spawn(_close(pool, offer.job_id), name="visa-chat-fallback-close")
-    return _release(sealed, package=package, broker_key=broker_key, job_id=offer.job_id)
+        if left_open:
+            # The visitor left, the time ran out or a call failed. A task of its own, because this
+            # one may be under cancellation.
+            spawn(_close(pool, job_id, deadline_s), name="visa-chat-fallback-close")
+    return _release(sealed, package=package, broker_key=broker_key, job_id=job_id)
 
 
-async def _close(pool: asyncpg.Pool, job_id: uuid.UUID) -> None:
+async def _close(pool: asyncpg.Pool, job_id: uuid.UUID | None, deadline_s: float) -> None:
+    """Erase the abandoned question now, and close its row once the deadline has passed.
+
+    ``claim_job`` closes it too, on the daemon's next poll: the second pass here is for a daemon that
+    died with the job in hand. ``job_id`` is ``None`` when the offer itself was cut short, so only
+    the second pass can find the row.
+    """
+    if job_id is not None:
+        try:
+            async with pool.acquire() as conn:
+                await wa_broker.close_web_jobs(conn, job_id)
+        except Exception as exc:
+            logger.warning("visa chat fallback: job %s not closed yet: %s", job_id, type(exc).__name__)
+    await asyncio.sleep(deadline_s + wa_broker.WEB_CLOSE_GRACE_S + 1)
     async with pool.acquire() as conn:
-        await wa_broker.close_web_jobs(conn, job_id)
+        await wa_broker.close_web_jobs(conn)
 
 
 def _release(
@@ -183,7 +202,10 @@ def _release(
         logger.info("visa chat fallback: job %s %s", job_id, completion.verdict.value)
         return FallbackAnswer(FallbackOutcome.UNSUPPORTED)
     text = restore_text(completion.answer or "", package.reversal_map).strip()
-    if not text or _BENT_PLACEHOLDER_RE.search(text):
+    plain = "".join(
+        char for char in unicodedata.normalize("NFKC", text) if unicodedata.category(char) != "Cf"
+    )
+    if not text or _BENT_PLACEHOLDER_RE.search(plain):
         logger.warning("visa chat fallback: job %s answer not usable", job_id)
         return _UNAVAILABLE
     logger.info("visa chat fallback: job %s answered", job_id)

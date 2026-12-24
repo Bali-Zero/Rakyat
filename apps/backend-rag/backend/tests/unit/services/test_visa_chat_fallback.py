@@ -143,6 +143,18 @@ async def test_visitor_who_leaves_and_a_read_that_fails_close_the_job(
     await asyncio.sleep(0)
     assert bridge.closed == []  # consumed: nothing left to close
 
+    pauses: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def _instant(seconds: float) -> None:
+        pauses.append(seconds)
+        await real_sleep(0)
+
+    async def _settle() -> None:
+        for _ in range(5):
+            await real_sleep(0)
+
+    monkeypatch.setattr(chat_fallback.asyncio, "sleep", _instant)
     waiting = asyncio.Event()
 
     async def _never(*_a: Any) -> None:
@@ -155,8 +167,12 @@ async def test_visitor_who_leaves_and_a_read_that_fails_close_the_job(
     visitor.cancel()
     with pytest.raises(asyncio.CancelledError):
         await visitor
-    await asyncio.sleep(0)
-    assert len(bridge.closed) == 1
+    await _settle()
+    # Now this job; then, past its deadline and the grace, whatever a dead daemon left behind.
+    assert len(bridge.closed) == 2
+    assert bridge.closed[0] is not None
+    assert bridge.closed[1] is None
+    assert pauses[0] > bridge.offers[-1]["deadline_s"] + wa_broker.WEB_CLOSE_GRACE_S
 
     async def _boom(*_a: Any) -> None:
         raise RuntimeError(QUESTION)
@@ -164,8 +180,35 @@ async def test_visitor_who_leaves_and_a_read_that_fails_close_the_job(
     monkeypatch.setattr(wa_broker, "wait_for_job", bridge.wait_for)
     monkeypatch.setattr(wa_broker, "consume_result", _boom)
     assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
-    await asyncio.sleep(0)
-    assert len(bridge.closed) == 2
+    await _settle()
+    assert len(bridge.closed) == 4
+
+    # The offer itself was cut short: the row may exist, but nobody knows its id.
+    monkeypatch.setattr(wa_broker, "offer_web_job", _boom_offer)
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+    await _settle()
+    assert bridge.closed[4:] == [None]
+
+    # A first pass that fails does not cancel the second.
+    async def _first_pass_fails(_conn: Any, job_id: uuid.UUID | None = None) -> None:
+        if job_id is not None:
+            raise RuntimeError("database is away")
+        bridge.closed.append(job_id)
+
+    monkeypatch.setattr(wa_broker, "offer_web_job", bridge.offer)
+    monkeypatch.setattr(wa_broker, "close_web_jobs", _first_pass_fails)
+    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
+    await _settle()
+    assert bridge.closed[5:] == [None]
+
+
+async def _boom_offer(*_a: Any, **_kw: Any) -> None:
+    raise TimeoutError
+
+
+async def test_words_that_only_look_like_a_placeholder_are_shown(bridge: _Bridge) -> None:
+    bridge.answer = "The VIP II lounge follows PP II and PT PI Indonesia, shipping included."
+    assert (await answer_through_broker(_Pool(), **ASK)).text == bridge.answer
 
 
 async def test_a_blocked_pool_cannot_hold_the_visitor(
@@ -185,7 +228,20 @@ async def test_a_blocked_pool_cannot_hold_the_visitor(
     assert result.outcome is FallbackOutcome.UNAVAILABLE
 
 
-@pytest.mark.parametrize("bent", ["[pii-phone-1]", "[PII-PHONE-1", "Pii-Phone-1"])
+@pytest.mark.parametrize(
+    "bent",
+    [
+        "[pii-phone-1]",
+        "[PII-PHONE-1",
+        "Pii-Phone-1",
+        "[PII-PHONE- 1]",
+        "[PII -PHONE-1]",
+        "[P II-PHONE-1]",
+        "[PII_PHONE_1]",
+        "PIIPHONE1",
+        "[P\u200bII-PHONE-1]",
+    ],
+)
 async def test_a_bent_placeholder_is_never_shown(bridge: _Bridge, bent: str) -> None:
     bridge.answer = f"We will write to {bent}."
     assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
@@ -210,4 +266,3 @@ async def test_both_doors_share_one_budget(bridge: _Bridge) -> None:
     late = {**ASK, "elapsed_s": chat_fallback.TOTAL_BUDGET_S - chat_fallback.MIN_DEADLINE_S + 1}
     assert (await answer_through_broker(_Pool(), **late)).outcome is FallbackOutcome.UNAVAILABLE
     assert len(bridge.offers) == 2
-    assert wa_broker.WEB_SPACING_S > chat_fallback.MAX_DEADLINE_S
