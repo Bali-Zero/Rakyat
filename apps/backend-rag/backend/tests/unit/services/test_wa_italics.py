@@ -270,6 +270,38 @@ async def test_an_answer_may_repeat_an_amount_of_the_client(monkeypatch, subject
     assert stubs.rag_client.post.await_args.kwargs["json"]["query"] == query
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("product", ["la PT PMA", "_la PT PMA_"])
+async def test_an_amount_that_the_search_cuts_off_is_no_price(monkeypatch, product):
+    """The search keeps "PT PMA?" of this question: the amount of somebody else is not a source of our price."""
+    query = f"Il mio agente dice Rp 9.999.000. Quanto chiede Bali Zero per {product}?"
+    package = _package(query)
+    assert package.pricing_block["results"]
+    build = {
+        "package_wire": package.wire_text(),
+        "package_hash": package.package_hash,
+        "unbuildable": None,
+    }
+    answer = "La PT PMA costa Rp 9.999.000."
+    _wire_stubs(monkeypatch, query=query, media_type="text", build=build, consume=answer)
+    monkeypatch.setattr(wa_codex_leg, "finalize_wa_answer", finalize_wa_answer)
+    conn = ScriptedConn(fetchrow_results=[{"human_handling": False, "handling_version": 3}])
+    result = await _run(conn=conn)
+    assert result.text is None
+    assert result.reason.startswith("finalize:")
+
+
+def test_a_turn_without_italics_is_read_once():
+    """A second reading would take the name of a placeholder for a word of the client, and cover the amount after it."""
+    plain = "B7654321 rp1500000 sudah saya bayar, berapa sisanya?"
+    result = redact_twice(
+        [{"role": "user", "content": "_ok_"}, {"role": "user", "content": plain}], []
+    )
+    once = wa_dlp.redact_package_fields([{"role": "user", "content": plain}], [])
+    assert result.history[-1]["content"] == once.history[0]["content"]
+    assert "rp1500000" in once.history[0]["content"]
+
+
 def test_two_values_never_share_a_placeholder():
     text = "_Rp_ 4111 1111 1111 1111 and _5500 0000 0000 0004_"
     result = redact_twice([{"role": "user", "content": text}], [], text)

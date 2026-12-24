@@ -52,7 +52,9 @@ def redact_twice(
     state = wa_dlp._RedactionState()
 
     def redact(text: str) -> str:
-        return wa_dlp._redact_one(without_italics(wa_dlp._redact_one(text, state)), state)
+        covered = wa_dlp._redact_one(text, state)
+        clean = without_italics(covered)
+        return clean if clean == covered else wa_dlp._redact_one(clean, state)
 
     result = wa_dlp.DlpResult(
         history=[{**turn, "content": redact(str(turn.get("content", "")))} for turn in history],

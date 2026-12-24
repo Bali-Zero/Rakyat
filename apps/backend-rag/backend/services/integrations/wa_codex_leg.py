@@ -154,6 +154,7 @@ from backend.services.integrations.wa_inbox_bot import (
     _tell_a_human,
     is_bot_autoreply_enabled,
 )
+from backend.services.misc.pricing_intent import catalogue_query
 from backend.services.rag.agentic._support_signal import (
     SupportVerdict,
     has_visible_character,
@@ -1529,9 +1530,9 @@ async def _attempt(
             json.dumps(parsed_wire["pricing_block"], ensure_ascii=False, sort_keys=True)
         )
         if written != query:
-            # The block echoes the question, and an answer may repeat an amount of the client ("no, not 9.000.000"). With
-            # italics the echo is empty, see `seal_evidence`: the question is read here, and goes nowhere.
-            price_sources.append(question)
+            # The block echoes the search, so an answer may repeat an amount of the client ("no, not 9.000.000"). With
+            # italics the echo is empty, see `seal_evidence`: the same text is made again here, and goes nowhere.
+            price_sources.append(catalogue_query(question) or "")
 
     # `phone` and `_tell` are defined once, above, right after `evidence_inputs`
     # is parsed — reused here unchanged (moved up in B2.1 so the support-
