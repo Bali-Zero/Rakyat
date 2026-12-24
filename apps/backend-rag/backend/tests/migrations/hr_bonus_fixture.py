@@ -40,6 +40,10 @@ async def install_delivery_payroll_migrations(conn, *, forfeit_rule: bool = True
         ALTER TABLE hr_bonus_rates ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
         CREATE UNIQUE INDEX IF NOT EXISTS hr_bonus_rates_code_key ON hr_bonus_rates(practice_type_code);
     """)
+    # The January 2027 amount rule every rate reader calls (it needs the columns above).
+    await conn.execute(
+        split_migration_sql((dir_path / "498_tax_bonus_rules_2027.sql").read_text())[0]
+    )
     if forfeit_rule:
         await apply_forfeit_migration(conn)
 
