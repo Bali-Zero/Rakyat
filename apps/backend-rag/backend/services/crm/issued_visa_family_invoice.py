@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import re
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from googleapiclient.errors import HttpError
@@ -11,6 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.services.crm.issued_visa_fields import normalized as normalize
 from backend.services.crm.related_registry_read import identified_household_passport
+
+if TYPE_CHECKING:
+    from pypdf import PageObject
 
 
 class FamilyInvoice(BaseModel):
@@ -21,11 +25,11 @@ class FamilyInvoice(BaseModel):
     page_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
-def _invoice_lines(page):
+def _invoice_lines(page: "PageObject") -> list[str]:
     """Keep the description of a single, physically separate four-cell price row."""
-    cells = []
+    cells: list[tuple[str, float, float]] = []
 
-    def record(text, cm, tm, _font, _size):
+    def record(text: str, cm: list[float], tm: list[float], _font: object, _size: float) -> None:
         if text.strip():
             x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
             y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
