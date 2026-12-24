@@ -37,12 +37,28 @@ def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa
         ]
     except (ValueError, PdfReadError):
         return False
+    # pypdf 7.2+ may print adjacent cells on the same line. Accept only the
+    # complete known header and number field. Never search for a substring
+    # or let an unrelated payment reference override a different number.
+    expected = normalize(number)
+    labels = [i for i, line in enumerate(lines) if re.match(r"^INVOICE (?:NO\b|NUMBER\b|#)", line)]
+    if len(labels) > 1 or not expected:
+        return False
+    if labels:
+        i = labels[0]
+        if lines[i] == f"INVOICE NO. {expected}":
+            lines[i] = expected
+        elif lines[i] != "INVOICE NO." or lines[i + 1 : i + 2] != [expected]:
+            return False
+    lines = ["DESCRIPTION" if s == "DESCRIPTION QTY UNIT PRICE TOTAL" else s for s in lines]
     if (
         not lines
         or lines[0] != "INVOICE"
-        or lines.count(normalize(number)) != 1
+        or lines.count(expected) != 1
         or lines.count("BILL TO") != 1
         or lines.count("DESCRIPTION") != 1
+        or lines.index("BILL TO") >= lines.index("DESCRIPTION")
+        or lines.index(expected) >= lines.index("DESCRIPTION")
         or not principal
         or not member
         or principal == member
