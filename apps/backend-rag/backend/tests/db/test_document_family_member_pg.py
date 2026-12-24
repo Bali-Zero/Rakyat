@@ -38,21 +38,24 @@ async def test_patch_family_member_roundtrip_and_foreign_member_409(db_tx):
     client_id = await db_tx.fetchval(
         "INSERT INTO clients (full_name) VALUES ('zz belongs-to client') RETURNING id"
     )
-    # The test database has no client_family_members table; created inside the
-    # rolled-back transaction (IF NOT EXISTS: a fuller dev schema works too).
+    # The hosted schema has this table (ci_bootstrap_schema.py). A partial local
+    # one may not: created here, rolled back, with the same NOT NULL columns.
     await db_tx.execute(
         "CREATE TABLE IF NOT EXISTS client_family_members "
-        "(id bigserial PRIMARY KEY, client_id integer, full_name text)"
+        "(id serial PRIMARY KEY, client_id integer NOT NULL, "
+        "full_name varchar(255) NOT NULL, relationship varchar(50) NOT NULL)"
     )
     member_id = await db_tx.fetchval(
-        "INSERT INTO client_family_members (client_id, full_name) VALUES ($1, 'zz member') RETURNING id",
+        "INSERT INTO client_family_members (client_id, full_name, relationship) "
+        "VALUES ($1, 'zz member', 'child') RETURNING id",
         client_id,
     )
     other_client_id = await db_tx.fetchval(
         "INSERT INTO clients (full_name) VALUES ('zz other client') RETURNING id"
     )
     other_member_id = await db_tx.fetchval(
-        "INSERT INTO client_family_members (client_id, full_name) VALUES ($1, 'zz stranger') RETURNING id",
+        "INSERT INTO client_family_members (client_id, full_name, relationship) "
+        "VALUES ($1, 'zz stranger', 'child') RETURNING id",
         other_client_id,
     )
     doc_id = await db_tx.fetchval(
@@ -110,7 +113,5 @@ async def test_patch_family_member_roundtrip_and_foreign_member_409(db_tx):
         assert exc_info.value.status_code == 409
         assert exc_info.value.detail == "family_member_identity_unresolved"
 
-    unchanged = await db_tx.fetchval(
-        "SELECT family_member_id FROM documents WHERE id = $1", doc_id
-    )
+    unchanged = await db_tx.fetchval("SELECT family_member_id FROM documents WHERE id = $1", doc_id)
     assert unchanged == member_id
