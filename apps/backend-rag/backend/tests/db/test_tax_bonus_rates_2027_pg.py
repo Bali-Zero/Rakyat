@@ -55,7 +55,9 @@ async def test_the_postcondition_refuses_a_rate_that_is_not_as_ruled(db_tx) -> N
 
 
 @pytest.mark.asyncio
-async def test_the_rollback_restores_december_s_table_and_a_second_forward_the_ruled_one(db_tx) -> None:
+async def test_the_rollback_restores_december_s_table_and_a_second_forward_the_ruled_one(
+    db_tx,
+) -> None:
     await db_tx.execute(ROLLBACK)
     assert await rates(db_tx) == DECEMBER
     await db_tx.execute(FORWARD)
@@ -66,7 +68,9 @@ async def test_the_rollback_restores_december_s_table_and_a_second_forward_the_r
 async def test_a_december_proof_keeps_december_s_amount_on_the_new_table(pool) -> None:  # noqa: F811
     """The receipt writer on the isolated delivery schema, with the table already at the January amounts."""
     async with pool.acquire() as conn:
-        await seed(conn)  # tax_npwp_closing at 1,000,000; practice 40 is a closing opened on 1 December
+        await seed(
+            conn
+        )  # tax_npwp_closing at 1,000,000; practice 40 is a closing opened on 1 December
         await conn.execute(
             """INSERT INTO practice_types VALUES (12, 'tax_lkpm_yearly', 'LKPM yearly', 'tax');
                INSERT INTO hr_bonus_rates(practice_type_code, is_active, effective_from, amount_idr)
