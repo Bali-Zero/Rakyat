@@ -330,7 +330,7 @@ _SHORT_IDENTIFIERS: frozenset[str] = frozenset(
         # Tax
         "pph", "ppn", "spt", "pbb", "pkp",
         # Immigration — every visa code of three characters or fewer in the public list. Without its code
-        # here "How much is the D12?" had no subject left, and scored under the gate in front of the D12 row.
+        # here "how much is the D12" had no subject left, and scored under the gate in front of the D12 row.
         # A longer code ("e28a") is kept by its length.
         "voa", "imk", "tka", "wna", "wni",
         "a1", "a4", "a36", "a37",
@@ -345,6 +345,10 @@ _SHORT_IDENTIFIERS: frozenset[str] = frozenset(
         "hgb", "shm", "imb", "pbg", "slf", "ajb", "hak",
     }
 )
+
+
+# "c22a", "e28a": a visa code that ends with a letter.
+_VISA_KIND = re.compile(r"[a-f]\d{1,2}[a-z]")
 
 
 # Signs at the edge of a word that are not part of it: punctuation, the curly quotes and long dashes of a phone, and the
@@ -660,7 +664,10 @@ def calculate_evidence_score(
     def _context_tokens() -> set[str]:
         nonlocal _context_tokens_cache
         if _context_tokens_cache is None:
-            _context_tokens_cache = set(re.findall(r"[a-z0-9]+", context_text))
+            words = set(re.findall(r"[a-z0-9]+", context_text))
+            # A visa with a letter is a kind of the visa without it, and the price list often names only the
+            # kinds ("C22A&B Internship", "E30A Student KITAS"): a source on C22A is a source on C22.
+            _context_tokens_cache = words | {w[:-1] for w in words if _VISA_KIND.fullmatch(w)}
         return _context_tokens_cache
 
     def _hits(kw: str) -> bool:
@@ -700,6 +707,10 @@ def calculate_evidence_score(
     # function may now return less than it used to, it is a precision gain on
     # a safety gate, and it is pinned by a test rather than left to be
     # rediscovered as a regression.
+    #
+    # A visa code with a sign behind it ("harga visa A36?") was in the old token
+    # set and is now in both: in front of a source without that code the ratio
+    # loses the word it used to ignore (0.8 -> 0.6 there).
     legacy_seen: set[str] = set()
     legacy_keywords: list[str] = []
     for w in query_lower.split():

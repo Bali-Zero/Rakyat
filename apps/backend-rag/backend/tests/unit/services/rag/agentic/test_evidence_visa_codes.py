@@ -20,13 +20,16 @@ GATE = 0.15
 BACKEND = Path(__file__).resolve().parents[6] / "backend"
 SHEETS = BACKEND / "services/visa_engine/families/law"
 SEED = BACKEND / "migrations/scripts/seed_visa_types_complete_2026.py"
+FROM_MIGRATIONS = {"D7A", "D7B", "D8A", "D8B"}  # in the public list, in neither of the two above
+INTERNSHIP = "C22A&B Internship (60 Days): 4.800.000 IDR"  # rows of the official price list
+STUDENT = "E30A Education Visa (1 Year): 9.000.000 IDR"
 
 
 def _codes():
     sheets = {p.stem for p in SHEETS.glob("*/*.json")}
     seed = set(re.findall(r'"code":\s*"([A-F]\d{1,2}[A-Z]?)"', SEED.read_text(encoding="utf-8")))
     assert len(sheets) > 50 and len(seed) > 50, "the visa codes are not where this test looks"
-    return sorted(c for c in sheets | seed if len(c) <= 3)
+    return sorted(c for c in sheets | seed | FROM_MIGRATIONS if len(c) <= 3)
 
 
 def _score(question, text):
@@ -46,12 +49,38 @@ def test_a_question_that_names_only_the_code_finds_its_row(question):
 
 
 @pytest.mark.parametrize(
+    "form", ["how much is the {}", "how much is the {}?", "Berapa harga {}?", "quanto costa il {}"]
+)
+@pytest.mark.parametrize(
+    ("code", "row"),
+    [
+        ("C22", INTERNSHIP),
+        ("E30", STUDENT),
+        ("C8", "C8A,B Sports Events: 4.000.000 IDR"),
+        ("E28", "E28A visa"),
+    ],
+)
+def test_the_kinds_of_a_visa_are_evidence_for_it(form, code, row):
+    """C22 and E30 are in the price list only as their kinds: "C22?" was answered before the codes were listed."""
+    assert _score(form.format(code), row) >= GATE
+
+
+@pytest.mark.parametrize(
     ("question", "text"),
     [
         ("how much is the D12", "C18 visa: 5.000.000 IDR."),
-        ("how much is the C10?", "C10A - Religious Speaker."),
         ("how much is the C6", "Order ABC61 was shipped."),
+        ("how much is the C1", "C10 Speaker Visa: 3.500.000 IDR"),
+        ("how much is the C2", INTERNSHIP),
+        ("how much is the C8", "Order ABC8A was shipped."),
+        ("how much is the C7B", "C7A visa: 4.500.000 IDR."),
+        ("how much is the C7A", "C7 visa: 4.500.000 IDR."),
+        ("how much is the C7A", "C7AB was shipped."),
     ],
 )
 def test_the_row_of_another_code_is_not_evidence(question, text):
     assert _score(question, text) < GATE
+
+
+def test_only_a_visa_code_loses_its_last_letter():
+    assert _score("what is the OSS", "The osso is a bone, ossa are bones.") < GATE
