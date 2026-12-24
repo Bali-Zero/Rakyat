@@ -57,7 +57,7 @@ NOT_ASKED = (
     "close the company bank account price", "how much to close my company bank account", "tutup rekening perusahaan biaya",
     "biaya tutup PT perorangan", "harga tutup PT perseorangan", "biaya tutup CV", "biaya pembubaran yayasan",
     "biaya penutupan kantor cabang perusahaan", "likuidasi aset harga", "harga jual perusahaan", "jam tutup kantor",
-    "berapa biaya pendirian PT?", "berapa biaya pendirian PT PMA?", "biaya pendirian PT perorangan", "harga buka PT baru",
+    "biaya pendirian PT perorangan", "harga buka PT baru",
     "how much to open a company bank account?", "how much to register a company trademark?", "harga merek perusahaan",
     "biaya SPT tahunan sebelum tutup perusahaan", "berapa pesangon karyawan kalau tutup PT?",
     "berapa denda kalau tutup PT?", "severance cost if I close my company", "penalty to close my company",
