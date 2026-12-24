@@ -1,38 +1,32 @@
-"""A message written in WhatsApp italics is read like the plain one, by every reader of the turn.
+"""A message written in WhatsApp italics is read like the plain one, by every reader of the turn, and redacted like both.
 
 "_" is a letter for a regular expression. "_how much is the D12_" was not a price question, "_D12_" found no price row, and
-a passport number between two "_" was not redacted. The marks go away once, where the leg has just read the thread: when
-only the package builder removed them, it refused "_ciao_" as a greeting that the leg had not seen, and nobody answered.
+a passport number between two "_" was not redacted. Every reader takes the marks away with one function: when only the
+package builder did, it refused "_ciao_" as a greeting that the leg had not seen, and nobody answered. The redaction reads
+the text as written and then without the marks, so nothing that it covered before is left uncovered.
 """
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from unittest.mock import AsyncMock
 
 import pytest
 
 from backend.services.integrations import wa_codex_leg
-from backend.services.integrations.wa_inbox_bot import BoundThreadContext
-from backend.services.integrations.wa_italics import read_plain, without_italics
+from backend.services.rag.agentic import wa_dlp, wa_tool_planner
 from backend.services.rag.agentic import wa_package_builder as builder
+from backend.services.rag.agentic.query_planner import QueryPlanner
+from backend.services.rag.agentic.wa_italics import plain_turns, redact_twice, without_italics
 from backend.tests.unit.services.test_wa_codex_leg import _run, _wire_stubs
 
 
-def _bound(text: str) -> BoundThreadContext:
-    return BoundThreadContext(
-        inbound_message_id=830,
-        query=text,
-        history=[{"role": "user", "content": text}, {"role": "assistant", "content": text}],
-        media_type="text",
-    )
-
-
 def _package(text: str) -> builder.ContextPackage:
-    bound = read_plain(_bound(text))
     return builder.seal_evidence(
         builder.PublicEvidence(builder.QueryDomain.GENERAL, [], False),
-        user_query=bound.query,
-        history=bound.history,
+        user_query=text,
+        history=[{"role": "user", "content": text}, {"role": "assistant", "content": text}],
         thread_epoch=0,
         dlp=True,
         conversation_style=None,
@@ -86,8 +80,11 @@ def test_any_other_underscore_stays(text):
 
 
 def test_every_turn_is_read_plain_and_nothing_else_changes():
-    bound, plain = read_plain(_bound("_KITAS_")), _bound("KITAS")
-    assert bound == plain
+    turn = {"role": "assistant", "content": "the _KITAS_", "n": 1}
+    assert plain_turns([turn, {"role": "user"}]) == [
+        {**turn, "content": "the KITAS"},
+        {"role": "user", "content": ""},
+    ]
 
 
 @pytest.mark.asyncio
@@ -115,17 +112,32 @@ async def test_a_scripted_turn_in_italics_is_answered(monkeypatch, form, query, 
 
 
 @pytest.mark.asyncio
-async def test_the_package_is_asked_with_the_plain_text(monkeypatch):
+async def test_the_package_is_asked_with_the_text_as_written(monkeypatch):
+    """The redaction of the builder needs it: "_Rp_" and "Rp" before a card number are not the same to it."""
+    history = [{"role": "user", "content": "about the _D12_"}]
     stubs = _wire_stubs(
-        monkeypatch,
-        query="_how much is the D12_",
-        history=[{"role": "user", "content": "about the _D12_"}],
-        media_type="text",
+        monkeypatch, query="_how much is the D12_", history=history, media_type="text"
     )
     await _run()
     sent = stubs.rag_client.post.await_args.kwargs["json"]
-    assert sent["query"] == "how much is the D12"
-    assert sent["history"] == [{"role": "user", "content": "about the D12"}]
+    assert (sent["query"], sent["history"]) == ("_how much is the D12_", history)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("form", ["{}", "_{}_"])
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [
+        ("ciao", "greeting_domain"),
+        ("voglio parlare con una persona", "human_handoff_domain"),
+        ("who are you", "identity_domain"),
+    ],
+)
+async def test_the_builder_sees_the_same_scripted_turns_as_the_leg(form, query, reason):
+    with pytest.raises(builder.PackageUnbuildable, match=reason):
+        await builder.build_context_package(
+            query=form.format(query), history=[], thread_epoch=0, retriever=None, dlp=True
+        )
 
 
 @pytest.mark.parametrize(
@@ -138,7 +150,90 @@ def test_an_italic_question_gets_the_same_package(question, subject):
     assert package.package_hash == plain.package_hash
 
 
-@pytest.mark.parametrize("number", ["X1234567", "01.234.567.8-901.000", "4111 1111 1111 1111"])
+PERSONAL = [
+    "X1234567",
+    "3171234567890123",
+    "3171 2345 6789 0123",
+    "01.234.567.8-901.000",
+    "4111 1111 1111 1111",
+    "+62 812 3456 7890",
+    "081234567890",
+    "someone@example.com",
+]
+
+
+@pytest.mark.parametrize("number", PERSONAL)
 def test_a_number_in_italics_is_redacted(number):
-    package = _package(f"my passport or card is _{number}_ please")
-    assert package.history and number not in str(package.history)
+    wire = _package(f"my passport or card is _{number}_ please").wire_text()
+    assert number not in wire
+
+
+@pytest.mark.parametrize("number", PERSONAL)
+@pytest.mark.parametrize(
+    "form",
+    [
+        "_Rp_ {}",
+        "_harga_ Rp {}",
+        "_{}_ {}",
+        "_+62 812 3456 7890_ {}",
+        "_passport_ {}",
+        "_NIK {}",
+        "{} _ok_",
+        "_Rp {}_",
+    ],
+)
+def test_nothing_that_was_redacted_as_written_is_left_uncovered(form, number):
+    text = f"how much is the D12, {form.replace('{}', number)}"
+    before = wa_dlp.redact_package_fields([{"role": "user", "content": text}], [])
+    package = _package(text)
+    for value in before.reversal_map.values():
+        assert value in text and value.strip("_") not in package.wire_text()
+    left = Counter(re.sub(r"\[PII-[A-Z_]+-\d+\]", "", before.history[0]["content"]))
+    assert Counter(re.sub(r"\[PII-[A-Z_]+-\d+\]", "", package.history[-1]["content"])) <= left
+
+
+def test_two_values_never_share_a_placeholder():
+    text = "_Rp_ 4111 1111 1111 1111 and _5500 0000 0000 0004_"
+    result = redact_twice([{"role": "user", "content": text}], [], text)
+    assert set(result.reversal_map.values()) == {"4111 1111 1111 1111", "5500 0000 0000 0004"}
+    assert wa_dlp.restore_text(
+        result.history[0]["content"], result.reversal_map
+    ) == without_italics(text)
+    assert result.search_query == result.history[0]["content"]
+
+
+def test_without_italics_it_is_the_redaction_of_today():
+    history = [
+        {"role": "user", "content": "my_file X1234567"},
+        {"role": "assistant", "content": "081234567890"},
+    ]
+    chunks = [{"text": "call _me_ at someone@example.com", "score": 1}]
+    assert redact_twice(history, chunks, "X1234567") == wa_dlp.redact_package_fields(
+        history, chunks, "X1234567"
+    )
+    marked = redact_twice([*history, {"role": "user", "content": "_ok_"}], chunks, "X1234567")
+    assert marked.chunks == wa_dlp.redact_package_fields([], chunks).chunks
+
+
+def test_the_planner_gets_no_turn_with_personal_data(monkeypatch):
+    """It leaves the turn alone when the redaction finds something, in either form of the text."""
+    monkeypatch.setenv("WA_MODEL_TOOLS_ENABLED", "true")
+    history = [
+        {"role": "user", "content": "I want to open a PT PMA company"},
+        {"role": "assistant", "content": "A PT PMA needs a NIB."},
+    ]
+    query = "what documents does my spouse need for a visa {}"
+
+    def planned(end):
+        text = query.format(end)
+        return wa_tool_planner.planning_input(
+            text, history, QueryPlanner().plan(without_italics(text))
+        )
+
+    for scripted in ("what can you do", "_what can you do_"):
+        plan = QueryPlanner().plan(without_italics(scripted))
+        assert wa_tool_planner.planning_input(scripted, history, plan) is None
+    assert planned("_please_") == planned("please")
+    assert planned("please") is not None
+    assert planned("_X1234567_") is None
+    assert planned("_Rp_ 4111 1111 1111 1111") is None

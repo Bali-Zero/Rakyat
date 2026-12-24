@@ -38,6 +38,7 @@ from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
 from backend.services.rag.agentic import wa_tool_planner
 from backend.services.rag.agentic.query_planner import QueryPlanner
+from backend.services.rag.agentic.wa_italics import plain_turns, without_italics
 from backend.services.rag.agentic.wa_package_builder import (
     PackageUnbuildable,
     build_context_package,
@@ -147,7 +148,8 @@ async def build_wa_package(
 ) -> WaPackageBuildResponse:
     """Build the deterministic context package for one WA codex-route turn."""
     optional_deadline = asyncio.get_running_loop().time() + wa_tool_planner.TOTAL_BUDGET
-    history = [{"role": m.role, "content": m.content} for m in request.history]
+    written = [{"role": m.role, "content": m.content} for m in request.history]
+    query, history = without_italics(request.query), plain_turns(written)
     style = request.conversation_style if verified_bot is True and request.dlp else None
     if request.confirmed_choice and not style:
         raise HTTPException(status_code=403, detail="A verified channel is required")
@@ -157,7 +159,7 @@ async def build_wa_package(
     # call here (rather than threading a precomputed plan through
     # `build_context_package`) keeps the domain metadata used below owned
     # by the same heuristic the builder itself runs.
-    lookup = retrieval_query(request.query, history)
+    lookup = retrieval_query(query, history)
     plan = QueryPlanner().plan(lookup)
 
     # Cost guard, not a routing decision (S2 cross-family review, finding
@@ -198,29 +200,25 @@ async def build_wa_package(
     inputs = None
     if (
         not request.confirmed_choice
-        and match_greeting(request.query) is None
-        and match_human_request(request.query) is None
-        and match_identity_question(request.query) is None
+        and match_greeting(query) is None
+        and match_human_request(query) is None
+        and match_identity_question(query) is None
     ):
         domain = effective_domain(lookup, plan).value
         vetted = partial(orchestrator.core.curated_qa_grounding_block, lookup, {"domain": domain})
         # The general gate is local. For a verified specialist query start
         # the vetted lookup alongside the indexes and any optional plan.
         curated_qa_block = vetted if style and domain != "general" else await vetted()
-        if (
-            style
-            and lookup == request.query
-            and callable(getattr(planner_client, "chat_async", None))
-        ):
+        if style and lookup == query and callable(getattr(planner_client, "chat_async", None)):
             try:
-                inputs = wa_tool_planner.planning_input(request.query, history, plan)
+                inputs = wa_tool_planner.planning_input(request.query, written, plan)
             except Exception:
                 logger.info("wa_agent: skipping optional routing")
 
     try:
         kwargs = {
             "query": request.query,
-            "history": history,
+            "history": written,
             "thread_epoch": request.thread_epoch,
             "retriever": orchestrator.core.retriever,
             "curated_qa_block": curated_qa_block,

@@ -18,7 +18,8 @@ from backend.services.misc.pricing_intent import has_pricing_intent
 from backend.services.rag.agentic import wa_package_builder as builder
 from backend.services.rag.agentic.query_plan import QueryPlan
 from backend.services.rag.agentic.query_planner import QueryPlanner
-from backend.services.rag.agentic.wa_dlp import redact_package_fields
+from backend.services.rag.agentic.wa_italics import plain_turns, without_italics
+from backend.services.rag.agentic.wa_italics import redact_twice as redact_package_fields
 from backend.services.rag.agentic.wa_sources import requested_code
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,8 @@ _INSTRUCTIONS = (
 def planning_input(
     query: str, history: list[dict[str, str]], plan: QueryPlan
 ) -> dict[str, Any] | None:
+    written, as_written = query, history
+    query, history = without_italics(query), plain_turns(history)
     domain = builder.effective_domain(query, plan)
     if (
         os.getenv("WA_MODEL_TOOLS_ENABLED", "true").strip().lower() not in {"true", "1", "on"}
@@ -101,8 +104,8 @@ def planning_input(
         start -= 2
     if start == len(history):
         return None
-    dialogue = [{"role": t["role"], "content": t["content"]} for t in history[start:]]
-    checked = redact_package_fields([*dialogue, {"role": "user", "content": query}], [])
+    dialogue = [{"role": t["role"], "content": t["content"]} for t in as_written[start:]]
+    checked = redact_package_fields([*dialogue, {"role": "user", "content": written}], [])
     if checked.hits:
         return None
     subjects = {}

@@ -109,7 +109,7 @@ import logging
 import math
 import os
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -154,12 +154,12 @@ from backend.services.integrations.wa_inbox_bot import (
     _tell_a_human,
     is_bot_autoreply_enabled,
 )
-from backend.services.integrations.wa_italics import read_plain
 from backend.services.rag.agentic._support_signal import (
     SupportVerdict,
     has_visible_character,
 )
 from backend.services.rag.agentic.wa_dlp import restore_text
+from backend.services.rag.agentic.wa_italics import plain_turns, without_italics
 
 logger = logging.getLogger(__name__)
 
@@ -819,7 +819,9 @@ async def _attempt(
         _load_bound_thread_context(pool, thread_id=thread_id, outbox_id=outbox_id),
         sender_style(thread["counterpart_phone"], pool),
     )
-    bound = read_plain(bound)
+    # Every reader here sees the text without the marks of italics; the package gets it as written, see `redact_twice`.
+    written, as_written = bound.query, bound.history
+    bound = replace(bound, query=without_italics(written), history=plain_turns(as_written))
     query, history = bound.query, bound.history
     # B2.5 (ruling a/b): log WHICH inbound this attempt is bound to — an
     # integer id only, never the body — so a retry's context can be told
@@ -1019,7 +1021,7 @@ async def _attempt(
     question = turn.question
     if turn.receipt:
         # Only the delivered menu and explicit choice belong in this quote.
-        history = history[-2:]
+        history, as_written = history[-2:], as_written[-2:]
 
     try:
         client = await _get_rag_client()
@@ -1030,8 +1032,8 @@ async def _attempt(
             # customer text to an external generator — the DLP gate applies
             # here and only here, never on the Gemini leg.
             json={
-                "query": question,
-                "history": history,
+                "query": written if question == query else question,
+                "history": as_written,
                 "thread_epoch": epoch,
                 "dlp": True,
                 "conversation_style": style,

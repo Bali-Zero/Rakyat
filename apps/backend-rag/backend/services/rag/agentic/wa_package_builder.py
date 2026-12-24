@@ -74,7 +74,8 @@ from backend.services.rag.agentic._support_signal import SupportVerdict
 from backend.services.rag.agentic.query_plan import QueryDomain, QueryPlan
 from backend.services.rag.agentic.query_planner import _DOMAIN_COLLECTIONS, QueryPlanner
 from backend.services.rag.agentic.reasoning_utils import calculate_evidence_score
-from backend.services.rag.agentic.wa_dlp import redact_package_fields
+from backend.services.rag.agentic.wa_italics import plain_turns, without_italics
+from backend.services.rag.agentic.wa_italics import redact_twice as redact_package_fields
 
 logger = logging.getLogger(__name__)
 
@@ -773,6 +774,7 @@ async def collect_evidence(
     conversation_style: str | None,
 ) -> PublicEvidence:
     """Collect the original sources independently of any channel-level tool plan."""
+    query, history = without_italics(query), plain_turns(history)
     if match_greeting(query) is not None:
         raise PackageUnbuildable(reason="greeting_domain")
     if match_human_request(query) is not None:
@@ -925,6 +927,8 @@ def seal_evidence(
     confirmed_choice: str | None = None,
 ) -> ContextPackage:
     """Keep primary results first. All evidence must go through the same DLP, scoring and hash."""
+    written, as_written = user_query, history
+    user_query, history = without_italics(user_query), plain_turns(history)
     chunks = list(sources.chunks)
     if (
         additional
@@ -961,7 +965,10 @@ def seal_evidence(
         label = stage_label(history, confirmed_choice) if confirmed_choice and pricing_block else ""
         _append_pricing_evidence_chunk(chunks, pricing_block, label=label)
 
-    payload_history = _sanitize_history(history, user_query)
+    # As written: the redaction below reads it so first, and returns it without the marks of italics.
+    payload_history = (
+        _sanitize_history(as_written, written) if dlp else _sanitize_history(history, user_query)
+    )
 
     # G-P3 DLP gate — runs AFTER chunks are capped and history sanitized,
     # BEFORE evidence_inputs/package_hash are computed: everything hashed
@@ -986,6 +993,11 @@ def seal_evidence(
         pricing_search_query = (
             pricing_block.get("search_query") if pricing_block is not None else None
         )
+        # The search ran on the text without italics; the redaction must read its echo as the client wrote it too.
+        for form in (written, catalogue_query(written)):
+            if form and without_italics(form) == pricing_search_query:
+                pricing_search_query = form
+                break
         try:
             dlp_result = redact_package_fields(payload_history, chunks, pricing_search_query)
         except Exception as exc:
