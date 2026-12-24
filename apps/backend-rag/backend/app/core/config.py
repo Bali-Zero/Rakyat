@@ -150,7 +150,7 @@ class Settings(BaseSettings):
     # ========================================
     # ZANTARA AI CONFIGURATION (PRIMARY)
     # ========================================
-    zantara_ai_model: str = "claude-sonnet-5-5"  # Set via ZANTARA_AI_MODEL
+    zantara_ai_model: str = "claude-sonnet-5-6"  # Set via ZANTARA_AI_MODEL
     zantara_ai_cost_input: float = 0.00
     zantara_ai_cost_output: float = 0.00
     fast_answer_enabled: bool = Field(
@@ -158,7 +158,7 @@ class Settings(BaseSettings):
         description="Enable the single-search Claude answer path",
     )
     fast_answer_model: str = Field(
-        default="claude-sonnet-5-5",
+        default="claude-sonnet-5-6",
         description="Claude model used by the fast answer path",
     )
 

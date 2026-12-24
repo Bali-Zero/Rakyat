@@ -86,7 +86,7 @@ async def test_stream_query_core_fast_answer_streams_and_logs_once(monkeypatch) 
     result = CoreResult(
         answer="Synthetic fast answer",
         sources=[{"collection": "legal_test", "title": "Synthetic source"}],
-        model_used="claude-sonnet-5-5",
+        model_used="claude-sonnet-5-6",
         route_used="fast_answer",
         timings={"total": 0.25},
     )
@@ -135,7 +135,7 @@ async def test_stream_query_core_fast_answer_streams_and_logs_once(monkeypatch) 
     ]
     repository.log_query.assert_awaited_once()
     analytics = repository.log_query.await_args.kwargs
-    assert analytics["model_used"] == "claude-sonnet-5-5"
+    assert analytics["model_used"] == "claude-sonnet-5-6"
     assert analytics["stage_timings"] == {"total": 0.25}
 
 

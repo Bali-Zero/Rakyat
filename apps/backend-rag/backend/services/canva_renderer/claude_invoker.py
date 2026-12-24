@@ -39,7 +39,7 @@ DEFAULT_CLAUDE_BIN = "claude"  # resolved from PATH
 # following a fixed runbook) — no architectural or brand judgment is made
 # here (that already happened upstream in wr2-design-architect/critic), so
 # sonnet is the minimum-sufficient tier, not opus/fable.
-DEFAULT_CLAUDE_MODEL = "claude-sonnet-5"
+DEFAULT_CLAUDE_MODEL = "claude-sonnet-5-6"
 # 2026-05-07: APPLICA_WAR_ROOM.md was at apps/war-room/ but that directory was
 # removed in PR #171 (WR1 decommission). The authoritative runbook is now the
 # userspace skill ~/.claude/skills/canva-apply.md (the ADAPTIVE skill that

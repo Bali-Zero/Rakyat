@@ -58,6 +58,13 @@ PKG="@anthropic-ai/claude-code"
 # ── THE PIN ─────────────────────────────────────────────────────────────────
 # Single source of truth for all three call sites. Bump DELIBERATELY, in a PR,
 # after verifying the install flow in a real build. Never set to "latest".
+# 2.1.357 (bumped 2026-12-24, for Claude Sonnet 5.6 and Opus 5.6): linux-x64,
+# linux-x64-musl and darwin-arm64 all published; this script ran for real in a
+# linux/amd64 and a linux/arm64 node:22-slim container (`claude --version` 2.1.357,
+# exit 0). 2.1.317 does not know the 5.6 models: against a local mock, with the
+# backend's own argv, it sent Sonnet 5.6 at effort `high`, where 2.1.357 sends
+# `medium`, the effort Sonnet 5.5 had. Since a version between 2.1.317 and 2.1.352
+# the launcher's postinstall refuses two copies of the platform package: see below.
 # 2.1.317 (bumped 2026-11-03): linux-x64, linux-x64-musl and darwin-arm64 all
 # published; this script ran for real in a linux/amd64 container (installed the
 # linux-x64 platform package, `claude --version` 2.1.317, --bare/--tools present).
@@ -66,7 +73,7 @@ PKG="@anthropic-ai/claude-code"
 # 2.1.317 ~0.6-1.8 s; 2.1.236 also predates Claude Sonnet 5.5 and mis-estimates
 # its price. History: 2.1.236 (2026-08-18) was the pin after 2.1.237 shipped
 # without a linux-x64 build.
-PINNED_VERSION="${CLAUDE_CODE_PIN:-2.1.317}"
+PINNED_VERSION="${CLAUDE_CODE_PIN:-2.1.357}"
 
 # ── Which platform build does THIS machine need? ────────────────────────────
 # Derived from the interpreter that will run the CLI, never hardcoded: this same
@@ -113,11 +120,30 @@ if ! printf '%s\n' "${PLATFORM_VERSIONS}" | grep -Fxq "${PINNED_VERSION}"; then
     exit 1
 fi
 
-# ── Install the pin ─────────────────────────────────────────────────────────
-echo "claude-code: installing ${PKG}@${PINNED_VERSION}"
-npm install -g "${PKG}@${PINNED_VERSION}"
+# ── Install the pin, with a bounded retry ───────────────────────────────────
+# One transient fetch failure must not cost a deploy (2026-10-08, below). Since
+# 2.1.357 the launcher's own postinstall exits 1 when the platform package did not
+# arrive, so npm fails HERE and not at the explicit install: both are retried.
+RETRY_SLEEP="${CLAUDE_CODE_RETRY_SLEEP:-5}"
+install_with_retry() {
+    _attempt=1
+    until npm install -g "$1"; do
+        if [ "${_attempt}" -ge 2 ]; then
+            echo "FATAL: could not install $1 after ${_attempt} attempts." >&2
+            echo "       The CLI would not run without it." >&2
+            echo "       Re-run the build — the registry normally serves it: npm view $1 version" >&2
+            exit 1
+        fi
+        echo "claude-code: retry — fetch of $1 failed (attempt ${_attempt}); trying again in ${RETRY_SLEEP}s"
+        _attempt=$((_attempt + 1))
+        sleep "${RETRY_SLEEP}"
+    done
+}
 
-# ── Install the platform-native package EXPLICITLY, with a bounded retry ────
+echo "claude-code: installing ${PKG}@${PINNED_VERSION}"
+install_with_retry "${PKG}@${PINNED_VERSION}"
+
+# ── Make sure the platform-native package is there ──────────────────────────
 # 2026-10-08 (Fly deploy job 113192043911): the registry served ${PLATFORM_PKG}
 # throughout, yet the line above printed `added 1 package` — only the JS launcher —
 # because npm TOLERATES a failed fetch of an OPTIONAL dependency and exits 0. The
@@ -125,24 +151,22 @@ npm install -g "${PKG}@${PINNED_VERSION}"
 # A direct install is not optional: if the fetch fails, npm fails, here.
 # The wrapper's postinstall (install.cjs) ran BEFORE this package existed, so it is
 # re-run afterwards to place the binary over the launcher's bin/claude.exe stub.
-RETRY_SLEEP="${CLAUDE_CODE_RETRY_SLEEP:-5}"
-_attempt=1
-until npm install -g "${PLATFORM_PKG}@${PINNED_VERSION}"; do
-    if [ "${_attempt}" -ge 2 ]; then
-        echo "FATAL: could not install ${PLATFORM_PKG}@${PINNED_VERSION} after ${_attempt} attempts." >&2
-        echo "       npm tolerated this fetch failing as an optional dependency; the CLI would not run." >&2
-        echo "       Re-run the build — the registry normally serves it: npm view ${PLATFORM_PKG}@${PINNED_VERSION} version" >&2
-        exit 1
-    fi
-    echo "claude-code: retry — fetch of ${PLATFORM_PKG}@${PINNED_VERSION} failed (attempt ${_attempt}); trying again in ${RETRY_SLEEP}s"
-    _attempt=$((_attempt + 1))
-    sleep "${RETRY_SLEEP}"
-done
-echo "claude-code: platform package ${PLATFORM_PKG}@${PINNED_VERSION} installed explicitly"
+#
+# Only when it is MISSING (2026-12-24): the ordinary install already nests the
+# platform package under the launcher, and the postinstall of 2.1.352 and 2.1.357
+# exits 1 on "Two copies of the native package" when a second one is installed
+# beside it (measured in linux containers; 2.1.317 accepted the two).
+GLOBAL_ROOT="$(npm root -g 2>/dev/null || true)"
+if [ -d "${GLOBAL_ROOT}/${PKG}/node_modules/${PLATFORM_PKG}" ]; then
+    echo "claude-code: platform package ${PLATFORM_PKG}@${PINNED_VERSION} came with the launcher"
+else
+    install_with_retry "${PLATFORM_PKG}@${PINNED_VERSION}"
+    echo "claude-code: platform package ${PLATFORM_PKG}@${PINNED_VERSION} installed explicitly"
 
-_installer="$(npm root -g 2>/dev/null || true)/${PKG}/install.cjs"
-if [ -f "${_installer}" ]; then
-    node "${_installer}"
+    _installer="${GLOBAL_ROOT}/${PKG}/install.cjs"
+    if [ -f "${_installer}" ]; then
+        node "${_installer}"
+    fi
 fi
 
 # ── Prove it RUNS. A file named `claude` is not evidence. ───────────────────
