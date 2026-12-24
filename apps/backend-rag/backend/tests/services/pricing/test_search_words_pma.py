@@ -54,6 +54,10 @@ NOT_ASKED = (
     "harga PT PMA", "harga visa turis", "biaya KITAS istri", "biaya buat kitas investor", "biaya buat paspor",
     "biaya pembuatan SIM", "how much to start a business", "harga paspor elektronik", "harga perpanjang visa",
     "biaya SPT tahunan", "berapa biaya daftar PT PMA", "pendaftaran PT", "company", "PT", "buat", "pendirian", "",
+    "Berapa biaya mendirikan perusahaan di AS?", "berapa harga buka perusahaan di AS?", "Jasa pendirian perusahaan di AS berapa?",
+    "Kalau saya mau buka perusahaan di AS, berapa biayanya?", "biaya bikin perusahaan AS berapa?", "harga bikin PT di AS",
+    "Mau bikin perusahaan asing di Bali, min berapa kak?",
+    "Halo kak selamat pagi saya mau tanya info kisaran biaya pendirian perusahaan asing di Bali untuk pembukuan",
 )  # fmt: skip
 # a phrase of ours beside another service, another kind of company or a company that exists: not an opening
 ANOTHER_THING = (
@@ -97,13 +101,13 @@ PHRASES = (
     "pt incorporation", "pt setup",
 )  # fmt: skip
 BESIDE = (
-    "a admin afternoon akan aku an apakah are as asing bali bantu bapak berapa biaya biayanya bisa boleh brp bu "
-    "can canggu charge company cost costs could denpasar di do does dong estimasi evening fee for foreign "
-    "foreigner foreigners hai halo harga harganya hello help here hi how i ibu if in indonesia info ingin is it "
-    "jakarta jasa jika kak kalau kalo kami kasih kisaran kita know kuta langsung like lombok malam mas mau mbak "
-    "me min minta mo morning much my new nih of ongkos owned pagi pak pengen pengin perusahaan pingin please pma "
-    "price prices pricing pt rencana s sanur saya selamat seminyak siang sih sore tahu tanya tarif tau terima "
-    "thank thanks the to tolong total ubud untuk want we what will would ya you your"
+    "a admin afternoon akan aku an apakah are asing bali bantu bapak berapa biaya biayanya bisa boleh brp bu can "
+    "canggu charge company cost costs could denpasar di do does dong estimasi evening fee for foreign foreigner "
+    "foreigners hai halo harga harganya hello help here hi how i ibu if in indonesia info ingin is it jakarta "
+    "jasa jika kak kalau kalo kami kasih kisaran kita know kuta langsung like lombok malam mas mau mbak me minta "
+    "mo morning much my new nih of ongkos owned pagi pak pengen pengin perusahaan pingin please pma price prices "
+    "pricing pt rencana s sanur saya selamat seminyak siang sih sore tahu tanya tarif tau terima thank thanks the "
+    "to tolong total ubud untuk want we what will would ya you your"
 ).split()
 # questions with a phrase for the closing: the closing answers, whatever else they ask
 CLOSING_AND_OPENING = (
@@ -116,7 +120,7 @@ OFF = (
     "tutup close pmdn lokal local domestic cv perorangan yayasan koperasi non bukan tanpa tidak not without no bank account "
     "rekening trademark merek website cabang branch office kantor virtual spt pajak tax denda ubah perubahan ganti change "
     "direktur director alamat address izin license alkohol halal pembukuan bookkeeping payroll kitas visa setelah after "
-    "wni negeri lalu dan and or atau kecil modal capital need butuh lama us orang buat cara proses baru mereka good xyz"
+    "wni negeri lalu dan and or atau kecil modal capital need butuh lama us orang buat cara proses baru mereka good as min xyz"
 ).split()
 
 
@@ -213,6 +217,31 @@ def test_a_word_that_is_not_harmless_switches_the_opening_off(word):
         f"berapa biaya bikin PT {word} asing",
     ):
         assert NEW_PMA not in asked_for(pricing._words(question)), question
+
+
+def test_as_counts_only_as_the_english_as_a_or_as_an():
+    """In Indonesian "AS" is the United States: only "as a" and "as an" leave the opening on."""
+    for question in (
+        "how much to set up a company in Bali as a foreigner",
+        "As a foreigner, berapa biaya pendirian PT?",
+        "how much is it as a foreigner to set up a company",
+    ):
+        assert list(asked_for(pricing._words(question))) == [NEW_PMA], question
+    for question in (
+        "Berapa biaya mendirikan perusahaan di AS?",
+        "biaya bikin perusahaan AS berapa?",
+        "harga bikin PT di AS",
+        "berapa biaya pendirian PT as",
+        "as biaya pendirian PT",
+        "how much to set up a company as",
+    ):
+        assert asked_for(pricing._words(question)) == {}, question
+    assert search_words._beside(["as", "an", "pt"], 2, 3) and search_words._beside(
+        ["as", "a", "pt"], 2, 3
+    )
+    assert not search_words._beside(["as", "pt"], 1, 2) and not search_words._beside(
+        ["pt", "as"], 0, 1
+    )
 
 
 @pytest.mark.parametrize("word", BESIDE)

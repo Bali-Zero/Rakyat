@@ -60,15 +60,17 @@ _OPEN_A_PT = (
 )  # fmt: skip
 # The words that may stand beside an opening phrase. Any other word switches it off. "modal" (capital) and "need" are not
 # here: "berapa modal pendirian perusahaan?" and "how much do I need" ask for the money to put in, not for our price; nor
-# "baru" ("saya baru buka PT", I have just opened one), "mereka" (their price) or "good" ("is it a good price").
+# "baru" ("saya baru buka PT", I have just opened one), "mereka" (their price) or "good" ("is it a good price"); nor "min",
+# which is "admin" and also "minimum" ("min berapa"). "as" is not here: in Indonesian "AS" is the United States ("perusahaan
+# di AS"); it counts only as the English "as a" or "as an" ("as a foreigner"), see _beside.
 _BESIDE_AN_OPENING = frozenset(
     # the price
     "harga harganya biaya biayanya berapa brp ongkos tarif total jasa fee estimasi kisaran price prices pricing "
-    "cost costs much how what s is are the a an for of to in it does do as "
+    "cost costs much how what s is are the a an for of to in it does do "
     # the person and the wish
     "saya aku kami kita i we you your my me mau ingin pengen pengin pingin mo minta tolong bantu bisa apakah boleh tanya "
     "info tahu tau kalau kalo jika untuk akan rencana langsung want would like can could will charge please help know if "
-    "halo hai hi hello selamat pagi siang sore malam kak min admin pak bapak bu ibu mas mbak dong ya sih nih terima kasih "
+    "halo hai hi hello selamat pagi siang sore malam kak admin pak bapak bu ibu mas mbak dong ya sih nih terima kasih "
     "thanks thank morning afternoon evening "
     # the kind of company of the row, and the place
     "pt pma perusahaan company asing foreign foreigner foreigners owned new "
@@ -80,6 +82,17 @@ _PRICE = frozenset(
 )
 
 
+def _beside(words: list[str], start: int, end: int) -> bool:
+    """Every word outside words[start:end] may stand beside an opening: a harmless word, or "as" right before "a"/"an"."""
+    for j, word in enumerate(words):
+        if start <= j < end or word in _BESIDE_AN_OPENING:
+            continue
+        if word == "as" and words[j + 1 : j + 2] in (["a"], ["an"]):
+            continue
+        return False
+    return True
+
+
 def _opening(question: Sequence[str]) -> dict[str, str]:
     words = list(question)
     if _PRICE.isdisjoint(words):
@@ -89,8 +102,7 @@ def _opening(question: Sequence[str]) -> dict[str, str]:
         for i in range(len(words) - size + 1):
             if words[i : i + size] != parts:
                 continue
-            before, after = words[:i], words[i + size :]
-            if _BESIDE_AN_OPENING.issuperset(before + after):
+            if _beside(words, i, i + size):
                 return {_NEW_PMA: phrase}
     return {}
 
