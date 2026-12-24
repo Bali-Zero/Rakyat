@@ -1,4 +1,4 @@
-"""Fly-side client of the Pro Mac OCR service for a permit, a tax card (NPWP) or a NIB.
+"""Fly-side client of the Pro Mac OCR service for a passport, a permit, a tax card (NPWP) or a NIB.
 
 Uses the same PASSPORT_OCR_URL / PASSPORT_OCR_TOKEN as the passport scan. A value read from the
 page is never logged: only the kind and the exception type.
@@ -16,6 +16,9 @@ import httpx
 logger = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 25.0  # the kita request budget is 30 s
+# Same as the Scan button: Pro worst case is 20 s Apple Vision + 70 s Qwen. Stays under the
+# passport OCR job lease (LEASE_SECONDS - 10 = 290 s).
+_PASSPORT_TIMEOUT_SECONDS = 100.0
 
 
 class ProOcrUnavailable(RuntimeError):
@@ -28,28 +31,45 @@ class ProOcrUnreadable(RuntimeError):
 
 async def read_document(kind: str, data: bytes, mime_type: str) -> dict[str, Any]:
     """The fields of a page of this kind ("visa", "npwp", "nib"); raises ProOcrUnreadable / ProOcrUnavailable."""
+    return await _post(
+        "/v1/document-ocr",
+        {"image_base64": base64.b64encode(data).decode(), "mime_type": mime_type, "kind": kind},
+        timeout=_TIMEOUT_SECONDS,
+        label=f"document_ocr kind={kind}",
+    )
+
+
+async def read_passport(data: bytes, mime_type: str) -> dict[str, Any]:
+    """The fields of a passport biodata page; raises ProOcrUnreadable / ProOcrUnavailable."""
+    return await _post(
+        "/v1/passport-ocr",
+        {"image_base64": base64.b64encode(data).decode(), "mime_type": mime_type},
+        timeout=_PASSPORT_TIMEOUT_SECONDS,
+        label="passport_ocr",
+    )
+
+
+async def _post(
+    path: str, payload: dict[str, Any], *, timeout: float, label: str
+) -> dict[str, Any]:
     url = os.environ.get("PASSPORT_OCR_URL", "")
     token = os.environ.get("PASSPORT_OCR_TOKEN", "")
     if not (url and token):
         raise ProOcrUnavailable("not_configured")
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as http:
+        async with httpx.AsyncClient(timeout=timeout) as http:
             response = await http.post(
-                f"{url.rstrip('/')}/v1/document-ocr",
-                json={
-                    "image_base64": base64.b64encode(data).decode(),
-                    "mime_type": mime_type,
-                    "kind": kind,
-                },
+                f"{url.rstrip('/')}{path}",
+                json=payload,
                 headers={"Authorization": f"Bearer {token}"},
             )
     except Exception as exc:
-        logger.warning("document_ocr kind=%s via Pro unreachable (%s)", kind, type(exc).__name__)
+        logger.warning("%s via Pro unreachable (%s)", label, type(exc).__name__)
         raise ProOcrUnavailable(type(exc).__name__) from exc
     if response.status_code == 422:
-        raise ProOcrUnreadable(kind)
+        raise ProOcrUnreadable(label)
     if response.status_code != 200:
-        logger.warning("document_ocr kind=%s via Pro failed: HTTP %s", kind, response.status_code)
+        logger.warning("%s via Pro failed: HTTP %s", label, response.status_code)
         raise ProOcrUnavailable(f"http {response.status_code}")
     try:
         body = response.json()

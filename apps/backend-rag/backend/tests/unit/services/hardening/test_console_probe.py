@@ -90,7 +90,7 @@ async def test_a_turn_makes_one_small_call_in_the_listed_lane_and_writes_it(call
     assert calls == [
         {
             "prompt": "Reply with exactly: PONG",
-            "model": "claude-sonnet-5-5",
+            "model": "claude-sonnet-5-6",
             "endpoint": "hardening.credit_sentinel",
             "max_output_tokens": 16,
             "timeout_s": 15.0,
@@ -200,7 +200,7 @@ def test_an_answer_every_hour_stays_under_the_approved_limit():
 async def test_the_configured_model_does_not_change_the_price_of_the_probe(monkeypatch, calls):
     monkeypatch.setenv(client.DEFAULT_MODEL_ENV, "claude-opus-5")
     await cp.probe()
-    assert calls[0]["model"] == "claude-sonnet-5-5"
+    assert calls[0]["model"] == "claude-sonnet-5-6"
 
 
 @pytest.mark.parametrize("value", ["false", "0", "no", "off", " False "])

@@ -48,7 +48,7 @@ class TestCallModelCostLedger:
             ) as gateway_row,
         ):
             text, _response, usage = await gateway._call_model(
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 with_tools=False,
                 chat=chat,
                 message="hi",
@@ -58,7 +58,7 @@ class TestCallModelCostLedger:
         assert text == "Hello from Claude"
         call.assert_awaited_once()
         assert call.call_args.kwargs["endpoint"] == "rag.gateway.chat"
-        assert call.call_args.kwargs["model"] == "claude-sonnet-5-5"
+        assert call.call_args.kwargs["model"] == "claude-sonnet-5-6"
         gateway_row.assert_not_awaited()  # one row per call: the client's, not a second one
         assert usage.prompt_tokens >= 1
         assert usage.completion_tokens >= 1
@@ -69,7 +69,7 @@ class TestCallModelCostLedger:
 
         with patch(f"{_MODULE}.complete_async", new=AsyncMock(return_value=_answer())):
             await gateway._call_model(
-                "claude-sonnet-5-5", with_tools=False, chat=chat, message="hi", images=None
+                "claude-sonnet-5-6", with_tools=False, chat=chat, message="hi", images=None
             )
 
         assert chat.history == [
@@ -84,7 +84,7 @@ class TestCallModelCostLedger:
         with patch(f"{_MODULE}.complete_async", new=AsyncMock(side_effect=boom)):
             with pytest.raises(RuntimeError) as exc_info:
                 await gateway._call_model(
-                    "claude-sonnet-5-5", with_tools=False, chat=None, message="hi", images=None
+                    "claude-sonnet-5-6", with_tools=False, chat=None, message="hi", images=None
                 )
 
         assert exc_info.value is boom

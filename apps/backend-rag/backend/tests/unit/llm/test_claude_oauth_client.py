@@ -2593,7 +2593,7 @@ async def test_a_call_that_names_no_model_runs_on_the_default_pin(
     clear_oauth_env: None,
 ) -> None:
     """GUILT: with no --model the CLI answered on claude-fable-5-1 ($10/$50,
-    measured); a call that names none now runs on claude-sonnet-5-5 ($2/$10)."""
+    measured); a call that names none now runs on claude-sonnet-5-6 ($2/$10)."""
     from backend.llm import claude_oauth_client as mod
 
     _seat(monkeypatch, 1, "tok1")
@@ -2607,7 +2607,7 @@ async def test_a_call_that_names_no_model_runs_on_the_default_pin(
     _ledger_spy(monkeypatch)
     await mod.complete_async("ping")
     cmd = captured["cmd"]
-    assert cmd[cmd.index("--model") + 1] == "claude-sonnet-5-5" == mod.DEFAULT_MODEL
+    assert cmd[cmd.index("--model") + 1] == "claude-sonnet-5-6" == mod.DEFAULT_MODEL
     assert cmd.index("--model") < cmd.index("--")
 
 
@@ -2616,9 +2616,9 @@ async def test_a_call_that_names_no_model_runs_on_the_default_pin(
     [
         ("claude-haiku-4-5", "claude-haiku-4-5"),
         ("  claude-opus-5-5  ", "claude-opus-5-5"),
-        ("--evil-flag", "claude-sonnet-5-5"),
-        ("gpt-6", "claude-sonnet-5-5"),
-        ("", "claude-sonnet-5-5"),
+        ("--evil-flag", "claude-sonnet-5-6"),
+        ("gpt-6", "claude-sonnet-5-6"),
+        ("", "claude-sonnet-5-6"),
     ],
 )
 def test_the_default_model_variable_takes_only_a_claude_slug(
@@ -2643,7 +2643,7 @@ def test_the_scripts_restate_the_same_pin_and_variable(monkeypatch: pytest.Monke
     monkeypatch.setenv(mod.DEFAULT_MODEL_ENV, "claude-haiku-4-5")
     assert av._verifier_model() == vg._gen_model() == mod.default_model() == "claude-haiku-4-5"
     monkeypatch.setenv(mod.DEFAULT_MODEL_ENV, "--evil-flag")
-    assert av._verifier_model() == vg._gen_model() == mod.default_model() == "claude-sonnet-5-5"
+    assert av._verifier_model() == vg._gen_model() == mod.default_model() == "claude-sonnet-5-6"
 
 
 @pytest.mark.asyncio

@@ -535,6 +535,7 @@ _CALENDAR = (
     rf"{_DAY}(?: of)? {_MONTH} {_YEAR}|{_MONTH} {_DAY} {_YEAR}|"
     rf"{_MONTH} ?[0-9]{{1,4}})"
 )
+_FILE_EXTENSION = re.compile(r"\.(?:pdf|jpe?g|png)$", re.IGNORECASE)
 _FILE_DATE = re.compile(rf" (?:{_CALENDAR}|(?:issue|reference) ?[0-9]{{1,4}})$")
 _LEADING_DATE = re.compile(rf"^{_CALENDAR} ")
 _FILE_SEQUENCE = re.compile(r" (?:page|file|halaman) ?[0-9]{1,4}(?: (?:of|dari) [0-9]{1,4})?$")
@@ -558,8 +559,10 @@ _VISIT_FORM = re.compile(
 # Presentation, renewal and card wording are independent of the product.
 # Remove only complete words. The remaining stem still has to pass the
 # complete title tests, including all reference and paperwork checks.
+_RENEWAL_NUMBER = rf"(?:(?:ke|no) )?(?!{_DURATION}){_ORDINAL}"
 _RENEWAL_TERM = re.compile(
-    rf"(?<!\S)(?:{_ORDINAL} {_RENEWAL}|{_RENEWAL}(?: of| (?:ke )?(?!{_DURATION}){_ORDINAL})?)(?!\S)"
+    rf"(?<!\S)(?:{_ORDINAL} {_RENEWAL}|{_RENEWAL} {_RENEWAL_NUMBER}|"
+    rf"(?P<plain>{_RENEWAL}(?: of)?))(?!\S)"
 )
 _CARD_WORD = re.compile(r"(?<!\S)(?:card|stamp|stempel)(?!\S)")
 _COPY_WORD = r"(?:photo|foto|copy|scan|scanned|photocopy|fotokopi|salinan)"
@@ -625,15 +628,19 @@ def _card_title(title: str, *, presentation_only: bool = False) -> tuple[str, bo
                 text = text[: edge.start()] + text[edge.end() :]
                 continue
             break
+        if "card" not in seen and (card := _CARD_WORD.search(text)):
+            seen.add("card")
+            text = (text[: card.start()].rstrip() + " " + text[card.end() :].lstrip()).strip()
+            continue
         # A slot may say "Perpanjangan ITK D12" or put an ordinal
         # after the card. Never consume an index as an ordinal.
         if "renewal" not in seen and (renewal := _RENEWAL_TERM.search(text)):
             seen.add("renewal")
             text = (text[: renewal.start()].rstrip() + " " + text[renewal.end() :].lstrip()).strip()
-            continue
-        if "card" not in seen and (card := _CARD_WORD.search(text)):
-            seen.add("card")
-            text = (text[: card.start()].rstrip() + " " + text[card.end() :].lstrip()).strip()
+            # Perpanjangan ITK D12 ke-2 puts the ordinal after the form.
+            # Leave a complete reference (including B 211) intact.
+            if renewal["plain"] and not _FORM_TITLE.fullmatch(text):
+                text = re.sub(rf" {_RENEWAL_NUMBER}$", "", text)
             continue
         break
     return text + duration, page
@@ -692,7 +699,7 @@ def _legacy_title(
 # the same name so only a separate index can identify a product.
 _HISTORICAL_TITLES = frozenset(
     _title_words(name) for names in HISTORICAL_NAMES.values() for name in names
-)
+) | frozenset(_title_words(_family_label(family)) for family in _FAMILY_LABEL)
 _SHORT_NAMES = {
     "C1": {"tourism", "tourist"},
     "D12": {"pre investment", "pre investment multiple entry"},
@@ -882,13 +889,15 @@ def resolve_permit_evidence(
     if document_type is not None and not isinstance(document_type, str):
         return PermitEvidence(attachment=True)
     original = _reader_text(document_type)
-    dt = re.sub(r"\.(?:pdf|jpe?g|png)$", "", original, flags=re.IGNORECASE).strip()
+    dt = _FILE_EXTENSION.sub("", original).strip()
     cat = catalogue or {}
     # A verified surname or issuer can itself contain a paperwork word.
     # Check for supporting material on the authenticated stem below.
     dt = _legacy_title(dt, ocr_extracted_data, fields, cat)
     legacy_title = dt if dt != original else ""
     neutral = neutral_permit_title(dt)
+    if neutral:
+        caption = _FILE_EXTENSION.sub("", caption).strip()
     source = caption if neutral else dt
 
     # A note about an exit must neither terminate a stay nor inherit an
@@ -920,6 +929,25 @@ def resolve_permit_evidence(
     if re.search(rf"\b{_EXIT_WORD}\b", _title_words(source)):
         return PermitEvidence(attachment=True)
 
+    # In a generic slot the caption is the only title. A word about a
+    # permit cannot supersede a dated card, even with cached reader fields.
+    if neutral and caption and not (service or named):
+        words, _ = _card_title(caption)
+        if not (
+            _reader_form(caption)
+            or _STAMP.fullmatch(words)
+            or words in _HISTORICAL_TITLES
+            or re.fullmatch(_REFERENCE, words)
+            or _selected_product(caption, _extract_index(caption, cat), cat)
+        ):
+            # Legacy OCR can append an unrecognised numeric stamp to a
+            # complete card family. Keep the family alone in that case.
+            card = re.fullmatch(rf"({_CARD}) (?:vtt )?[0-9]{{1,4}}[a-z]?(?:xx)?", words)
+            if not card:
+                return PermitEvidence(attachment=True)
+            caption = card[1]
+            fields = {}
+
     dt_family = _classify(dt)
     candidate = _reader_text(fields.get("permit_kind")).lower()
     selected = False
@@ -942,7 +970,8 @@ def resolve_permit_evidence(
             and re.fullmatch(_REFERENCE, words)
             and (catalogue_index(words, cat) == listed or words.upper() == listed[1])
         )
-        form = _reader_form(dt) or bool(_STAMP.fullmatch(words))
+        form_match = _form_match(dt)
+        form = bool(form_match or _STAMP.fullmatch(words))
         historic = not (form or reference or selected) and words in _HISTORICAL_TITLES
         if not (selected or form or reference or historic):
             resembles = dt_family or index or permit_upload_bucket(dt, filename=True)
@@ -959,6 +988,10 @@ def resolve_permit_evidence(
         # absent and unreadable tokens differently even when both fail parsing.
         if index and not (scan_description and listed):
             recorded = listed or _extract_index(caption, cat)
+            # A base-only print cannot settle a disagreement between two
+            # full stay references for that product.
+            if index[1] and listed == (index[0], None):
+                recorded = _extract_index(caption, cat) or listed
             block_fallback = listed is None and not _absent(fields.get("visa_index"))
             # Two complete stay references for one product still
             # identify different readings. A base alone is only partial.
@@ -981,9 +1014,16 @@ def resolve_permit_evidence(
                     and index[0].lower() in words.split()
                 ):
                     block_fallback = False
-        elif not index and not selected and _visit_conflict(words, fields, caption, candidate, cat):
-            fields = {}
-            candidate = caption = ""
+        elif not index and not selected:
+            # A form can name just the stay suffix (ITK 2B15).
+            suffix = next(filter(None, form_match.groups()), "") if form_match else ""
+            conflict = re.fullmatch(_STAY_SUFFIX, suffix) and any(
+                ref and ref[1] and ref[1] != suffix.upper()
+                for ref in (listed, _extract_index(caption, cat))
+            )
+            if conflict or _visit_conflict(words, fields, caption, candidate, cat):
+                fields = {}
+                candidate = caption = ""
         retain_details = selected or bool(form and index)
         if historic:
             # Matching typed products already qualified as selections.
@@ -1023,9 +1063,9 @@ def resolve_permit_evidence(
         index = (service, None)
     else:
         index = _extract_index(caption, cat) or title_index
-        if title_index and index == (title_index[0], None):
-            # A caption repeating the product cannot erase its stay suffix.
-            index = title_index
+    if title_index and index == (title_index[0], None):
+        # A partial print or caption cannot erase the complete title.
+        index = title_index
     if family is None and index is None:
         return PermitEvidence(visa_type=caption, printed_index=printed, legacy_title=legacy_title)
 

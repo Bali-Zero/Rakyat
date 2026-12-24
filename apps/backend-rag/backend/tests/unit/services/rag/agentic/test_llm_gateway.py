@@ -355,7 +355,7 @@ class TestSendMessageTelemetry:
         mock_usage.prompt_tokens = 42
         mock_usage.completion_tokens = 7
         gateway._send_with_fallback = AsyncMock(
-            return_value=("response text", "claude-sonnet-5-5", MagicMock(), mock_usage),
+            return_value=("response text", "claude-sonnet-5-6", MagicMock(), mock_usage),
         )
 
         with caplog.at_level("INFO"):
@@ -364,7 +364,7 @@ class TestSendMessageTelemetry:
         records = [r for r in caplog.records if r.message == "LLM gateway call"]
         assert len(records) == 1
         assert records[0].latency_ms >= 0
-        assert records[0].model == "claude-sonnet-5-5"
+        assert records[0].model == "claude-sonnet-5-6"
         assert records[0].provider == "claude_console"
         assert records[0].prompt_tokens == 42
         assert records[0].completion_tokens == 7
@@ -376,7 +376,7 @@ class TestSendMessageTelemetry:
         mock_usage.prompt_tokens = 10
         mock_usage.completion_tokens = 5
         gateway._send_with_fallback = AsyncMock(
-            return_value=("response text", "claude-sonnet-5-5", None, mock_usage),
+            return_value=("response text", "claude-sonnet-5-6", None, mock_usage),
         )
 
         with patch(f"{_MODULE}.emit_llm_metric", new_callable=AsyncMock) as mock_emit:
@@ -384,7 +384,7 @@ class TestSendMessageTelemetry:
 
         mock_emit.assert_awaited_once()
         assert mock_emit.call_args.kwargs["provider"] == "claude_console"
-        assert mock_emit.call_args.kwargs["model"] == "claude-sonnet-5-5"
+        assert mock_emit.call_args.kwargs["model"] == "claude-sonnet-5-6"
         assert mock_emit.call_args.kwargs["prompt_tokens"] == 10
         assert mock_emit.call_args.kwargs["completion_tokens"] == 5
         assert mock_emit.call_args.kwargs["latency_ms"] >= 0

@@ -78,6 +78,7 @@ async def pool(monkeypatch):
                 "388_bonus_rates_forfeit.sql",
                 "393_bonus_run_month_lock.sql",
                 "460_hr_practice_bonus_settlements.sql",
+                "498_tax_bonus_rules_2027.sql",
             ):
                 await conn.execute((folder / filename).read_text().split("-- === ROLLBACK ===")[0])
             await conn.execute("""

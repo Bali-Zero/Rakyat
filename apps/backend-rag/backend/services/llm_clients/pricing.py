@@ -161,9 +161,9 @@ LLM_PRICING: dict[str, dict[str, float]] = {
     #
     # Substring discipline (resolve_pricing takes the LONGEST key inside the
     # slug): every key that is a prefix of a pricier or cheaper sibling ships
-    # WITH that sibling — ``claude-opus-5`` with ``claude-opus-5-5``,
-    # ``claude-sonnet-5`` with ``claude-sonnet-5-5``, ``claude-fable-5`` with
-    # ``claude-fable-5-1`` — or the sibling would be billed at the prefix's
+    # WITH that sibling — ``claude-opus-5`` with ``claude-opus-5-5`` and
+    # ``claude-opus-5-6``, ``claude-sonnet-5`` with ``claude-sonnet-5-5`` and
+    # ``claude-sonnet-5-6``, ``claude-fable-5`` with ``claude-fable-5-1`` — or the sibling would be billed at the prefix's
     # rate. ``claude-opus-4`` (Opus 4, $15/$75) is deliberately ABSENT: it
     # would capture the unlisted ``claude-opus-4-*`` slugs at 3x their rate.
     # Unlisted Claude slugs (Opus 4, Haiku 5.5 with its length-tiered price)
@@ -182,6 +182,13 @@ LLM_PRICING: dict[str, dict[str, float]] = {
         "cached_input": 1.00,
         "cache_write": 12.50,
         "cache_write_1h": 20.00,
+    },
+    "claude-opus-5-6": {
+        "input": 4.00,
+        "output": 20.00,
+        "cached_input": 0.20,
+        "cache_write": 5.00,
+        "cache_write_1h": 8.00,
     },
     "claude-opus-5-5": {
         "input": 4.00,
@@ -224,6 +231,13 @@ LLM_PRICING: dict[str, dict[str, float]] = {
         "cached_input": 0.50,
         "cache_write": 6.25,
         "cache_write_1h": 10.00,
+    },
+    "claude-sonnet-5-6": {
+        "input": 2.00,
+        "output": 10.00,
+        "cached_input": 0.10,
+        "cache_write": 2.50,
+        "cache_write_1h": 4.00,
     },
     "claude-sonnet-5-5": {
         "input": 2.00,

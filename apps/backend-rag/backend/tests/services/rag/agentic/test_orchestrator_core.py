@@ -71,7 +71,7 @@ async def test_process_query_core_fast_answer_logs_once_and_skips_react() -> Non
     fast_result = CoreResult(
         answer="Synthetic fast answer",
         sources=[{"collection": "legal_test", "title": "Synthetic source"}],
-        model_used="claude-sonnet-5-5",
+        model_used="claude-sonnet-5-6",
         route_used="fast_answer",
         context_used=80,
         timings={"total": 0.2},

@@ -13,7 +13,7 @@ History:
   pinned to its workspace, ``ANTHROPIC_CONSOLE_KEY_<n>`` +
   ``ANTHROPIC_CONSOLE_WORKSPACE_<n>`` — and never on a plan's OAuth credential
   (RULED 2026-11-01). Nothing here touches the credential: the seats and the
-  child's environment are the client's. Model default ``claude-sonnet-5``,
+  child's environment are the client's. Model default ``claude-sonnet-5-6``,
   override with env ``ARTICLE_COMPOSER_MODEL``. ``max_tokens`` is accepted
   for signature compatibility but the CLI door has no output cap; usage is
   estimated (``len(text) // 4``) because the text path reports no counters.
@@ -53,7 +53,7 @@ from backend.llm.claude_oauth_client import (
     complete_async,
 )
 
-ARTICLE_COMPOSER_MODEL: str = os.getenv("ARTICLE_COMPOSER_MODEL", "").strip() or "claude-sonnet-5"
+ARTICLE_COMPOSER_MODEL: str = os.getenv("ARTICLE_COMPOSER_MODEL", "").strip() or "claude-sonnet-5-6"
 # frontend aborts at 120 s (apps/mouth articles.api.ts); the whole call incl. retries must finish before that
 ARTICLE_COMPOSER_SEAT_TIMEOUT_S: int = int(os.getenv("ARTICLE_COMPOSER_SEAT_TIMEOUT_S", "55"))
 ARTICLE_COMPOSER_TOTAL_BUDGET_S: int = int(os.getenv("ARTICLE_COMPOSER_TOTAL_BUDGET_S", "110"))

@@ -498,6 +498,37 @@ def test_free_text_cannot_displace_a_dated_permit(title, holder):
         assert _alert_docs(kept, adverse) == _alert_docs(adverse, kept) == control
 
 
+@pytest.mark.parametrize("holder", [None, 5])
+def test_neutral_bucket_does_not_promote_a_mention_in_a_caption(holder):
+    kept = {
+        "id": 1,
+        "document_type": "KITAS E28A",
+        "expiry_date": "2026-12-22",
+        "family_member_id": holder,
+    }
+    baseline = _alert_docs(kept)
+    assert baseline[0]["days"] == 5
+    for bucket in NEUTRAL:
+        later = dict(kept, id=2, document_type=bucket, expiry_date="2027-12-31")
+        for caption in ("Office KITAS", "C1 Visa status dashboard", "KITAS E28A attachment"):
+            for fields in ({}, {"permit_kind": "itas", "visa_index": "E28A", "visa_number": "N"}):
+                raw = dict(fields, visa_type=caption)
+                item = decision(bucket, **raw)
+                assert item.attachment and not item.label and not item.settled_kind
+                paper = dict(later, ocr_extracted_data={"raw_response": raw})
+                assert _alert_docs(kept, paper) == _alert_docs(paper, kept) == baseline
+        renewal = dict(later, ocr_extracted_data={"raw_response": {"visa_type": "KITAS E28A"}})
+        assert not _alert_docs(kept, renewal)
+
+
+@pytest.mark.parametrize("kind", ["KITAS", "KITAP"])
+def test_generated_card_label_remains_a_complete_caption(kind):
+    family = decision(kind).label["permit_family_label"]
+    for caption in (family, family + ".pdf", kind + " E28A.JPG"):
+        assert classify_immigration("visa", caption, CAT)[:2] == ("stay", kind)
+        assert classify_immigration("visa", "Office " + caption, CAT) is None
+
+
 @pytest.mark.parametrize(
     ("code", "suffix", "kind", "form"),
     [
@@ -1016,6 +1047,24 @@ def test_an_explicit_stay_reference_does_not_take_fields_from_another_suffix():
         assert not item.settled_kind and not item.printed_index
 
 
+def test_partial_print_cannot_erase_a_stay_reference_or_mask_a_conflict():
+    raw = {"visa_index": "D12", "permit_kind": "itk", "visa_number": "N", "sponsor": "S"}
+    for title in ("ITK D12/2B15", "D12 ITK 2B15", "ITK D122B15"):
+        for caption in ("D12", "ITK D12 2B15", None):
+            own = decision(title, visa_type=caption, **raw)
+            assert own.label["permit_stay_index"] == "2B15" and own.label["permit_number"] == "N"
+        other = decision(title, visa_type="ITK D12 2B14", **raw)
+        assert other.label["permit_stay_index"] == "2B15"
+        assert not other.label["permit_number"] and not other.label["permit_sponsor"]
+        assert not other.settled_kind and not other.printed_index
+    for title in ("ITK 2B15", "2B15 ITK", "ITK 2B15 Extension"):
+        match = decision(title, **dict(raw, visa_index="D122B15"))
+        assert match.label["permit_number"] == "N" and match.label["permit_stay_index"] == "2B15"
+        other = decision(title, **dict(raw, visa_index="D122B14"))
+        assert not other.label["permit_number"] and not other.label["permit_sponsor"]
+        assert not other.settled_kind and not other.printed_index
+
+
 def test_a_file_extension_or_duration_preserves_the_complete_registered_product():
     for title, code in [
         ("D12 Pre-Investment (Multiple Entry) 2 years.pdf", "D12"),
@@ -1234,6 +1283,15 @@ def test_the_reference_can_precede_follow_or_divide_an_extension(holder):
         "ITK extension 2 D12",
         "D12 ITK 2nd extension",
         "ITK D12 Perpanjangan 2",
+        "Perpanjangan ITK D12 ke-2",
+        "Perpanjangan ITK D12 ke-2 card",
+        "perpanjangan_itk_d12_ke_2",
+        "Perpanjangan ITK ke-2",
+        "Perpanjangan Izin Tinggal Kunjungan ke-2",
+        "ITK D12 Extension No. 2",
+        "Perpanjangan ITK D12 2",
+        "Perpanjangan ITK D12 2B15",
+        "Perpanjangan ITK D12 2 bulan",
     ):
         payload = {
             "raw_response": {
@@ -1257,7 +1315,7 @@ def test_the_reference_can_precede_follow_or_divide_an_extension(holder):
         for rows in ((visit, stamp), (stamp, visit)):
             (alert,) = _alert_docs(*rows)
             assert (alert["document_id"], alert["days"], alert["state"]) == (2, 5, "urgent")
-        for suffix in (" fee", " letter"):
+        for suffix in (" fee", " letter", " kwitansi", " invoice"):
             paper = dict(stamp, document_type=title + suffix)
             assert _alert_docs(visit, paper) == _alert_docs(paper, visit) == _alert_docs(visit)
 

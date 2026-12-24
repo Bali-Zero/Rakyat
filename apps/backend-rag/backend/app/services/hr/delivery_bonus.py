@@ -54,6 +54,23 @@ def payroll_award_date(earned_at: datetime, created_at: datetime | None = None) 
     return local
 
 
+async def announced_amount(
+    conn: asyncpg.Connection,
+    practice_id: int,
+    service_code: str,
+    table_amount: int | None,
+    created_at: datetime | None,
+    now: datetime | None = None,
+) -> int | None:
+    """What a proof uploaded now would earn: the amount of the bonus month it would be booked in."""
+    if not table_amount:
+        return table_amount
+    on = payroll_award_date(now or datetime.now(WITA), created_at).astimezone(WITA).date()
+    return await conn.fetchval(
+        "SELECT hr_bonus_amount($1, $2, $3, $4)", practice_id, service_code, table_amount, on
+    )
+
+
 def employee_lateral_sql(email_sql: str) -> str:
     """`LEFT JOIN LATERAL ... employee`: the one way an assignee email becomes an employee.
 
@@ -152,6 +169,7 @@ async def record_delivery_bonus(
                 "An issued Electronic Visa needs its actual issue date, up to today in Bali"
             )
     created_at = await conn.fetchval("SELECT created_at FROM practices WHERE id = $1", practice_id)
+    awarded = payroll_award_date(earned, created_at)
     # Existing payroll records win across upgrades, including already paid/reversed bonuses.
     # Resolve the email against all identities before evaluating the payroll set.
     # A missing HR card may leave the predicate NULL; an explicit exclusion is FALSE.
@@ -167,7 +185,8 @@ async def record_delivery_bonus(
                CASE WHEN old.id IS NOT NULL THEN old.amount_idr
                     WHEN employee.ineligible THEN NULL
                     WHEN settled.practice_id IS NOT NULL THEN 0
-                    WHEN rate.forfeit_below_idr IS NULL OR paid.below IS FALSE THEN rate.amount_idr END,
+                    WHEN rate.forfeit_below_idr IS NULL OR paid.below IS FALSE
+                        THEN hr_bonus_amount($1, $2, rate.amount_idr, $10) END,
                old.id, $9, $8, CASE WHEN old.id IS NULL THEN employee.member_id END,
                old.id IS NULL AND employee.ineligible,
                old.id IS NULL AND NOT employee.ineligible AND settled.practice_id IS NULL
@@ -191,10 +210,12 @@ async def record_delivery_bonus(
         assigned_to,
         event_kind,
         earned,
-        payroll_award_date(earned, created_at),
+        awarded,
         earned.astimezone(WITA).date(),
         issued_on,
         recorded,
+        # The amount follows the rules of the bonus month the receipt is booked in (migration 498).
+        awarded.astimezone(WITA).date(),
     )
     if (
         event
@@ -392,7 +413,7 @@ async def delivery_desk(conn: asyncpg.Connection, member_id: str) -> dict:
         emp_id,
     )
     next_case = await conn.fetchrow(
-        """SELECT p.id AS practice_id, pt.name AS service, rate.amount_idr,
+        """SELECT p.id AS practice_id, pt.name AS service, rate.amount_idr, pt.code, p.created_at,
                   event.practice_id IS NOT NULL AS already_earned, s.practice_id IS NOT NULL AS settled,
                   COALESCE(hr_practice_paid_below(p.id, rate.forfeit_below_idr), FALSE) AS forfeits
            FROM practices p JOIN practice_types pt ON pt.id=p.practice_type_id
@@ -406,6 +427,12 @@ async def delivery_desk(conn: asyncpg.Connection, member_id: str) -> dict:
         employee["email"],
         today,
     )
+    if next_case:
+        next_case = dict(next_case)
+        code, created_at = next_case.pop("code"), next_case.pop("created_at")
+        next_case["amount_idr"] = await announced_amount(
+            conn, next_case["practice_id"], code, next_case["amount_idr"], created_at
+        )
     holds = await conn.fetch(
         """SELECT o.practice_id, o.service_code, COALESCE(pt.name,o.service_code) AS service, o.slot_key,
                   o.due_on, COALESCE(o.bound_month,o.payout_from_month) AS payout_from_month, o.email_state,
@@ -441,5 +468,5 @@ async def delivery_desk(conn: asyncpg.Connection, member_id: str) -> dict:
         "milestones": milestones,
         "target": target,
         "recent": [dict(r) for r in recent],
-        "next_case": dict(next_case) if next_case else None,
+        "next_case": next_case,
     }
