@@ -433,6 +433,70 @@ class TestGetClientProfile:
         assert "ocr_extracted_data" not in doc
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("holder", [None, 5])
+    async def test_profile_and_reminders_ignore_incompatible_reader_fields(
+        self,
+        mock_db_pool: MagicMock,
+        mock_db_conn: AsyncMock,
+        admin_user: dict,
+        client_row: dict,
+        holder: int | None,
+    ) -> None:
+        from backend.app.routers.crm_enhanced import get_client_profile
+
+        old = {
+            "id": 1,
+            "document_type": "KITAS E28A",
+            "family_member_id": holder,
+            "expiry_date": "2026-12-22",
+        }
+        raw = {
+            "visa_type": "Visit Visa (C1)",
+            "permit_kind": "itas",
+            "visa_number": "STALE",
+            "sponsor": "STALE",
+        }
+        new = {
+            **old,
+            "id": 2,
+            "document_type": "visa",
+            "expiry_date": "2027-05-01",
+            "ocr_extracted_data": json.dumps({"raw_response": raw}),
+        }
+
+        async def fetch(query: str, *_args: Any) -> list[dict[str, Any]]:
+            if "FROM documents d" in query:
+                return [new, old]
+            if "FROM client_family_members" in query:
+                return [{"id": 5}]
+            if "FROM visa_types" in query:
+                return [{"code": "C1", "name": "Example"}]
+            return []
+
+        mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
+        mock_db_conn.fetch = AsyncMock(side_effect=fetch)
+        with (
+            patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+            patch("backend.app.routers.crm_enhanced.today_wita", return_value=date(2026, 12, 17)),
+        ):
+            result = await get_client_profile(
+                client_id=42, pool=mock_db_pool, current_user=admin_user
+            )
+        doc = result["documents"][0]
+        assert (doc["permit_family"], doc["permit_code"]) == ("itk", "C1")
+        assert not {"ocr_extracted_data", "permit_number", "permit_sponsor"}.intersection(doc)
+        assert result["attention_error"] is None
+        assert result["attention_stats"]["upcoming"] == 1
+        (alert,) = [item for item in result["attention"] if item["kind"] == "permit"]
+        assert (
+            alert["subject_id"],
+            alert["document_id"],
+            alert["code"],
+            alert["days"],
+            alert["note"],
+        ) == (holder, 2, "C1", 135, "itk_missing")
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("reading", ["Visa Tinggal Terbatas (E23)", "E23 EITAS 2 years"])
     async def test_profile_documents_use_catalogue_for_index_primary_label(
         self,

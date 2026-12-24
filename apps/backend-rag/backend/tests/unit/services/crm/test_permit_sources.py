@@ -1,0 +1,486 @@
+"""Public CRM consumers must agree on each permit and its admissible enrichment."""
+
+from datetime import date
+from itertools import permutations
+
+import pytest
+
+from backend.services.crm.client_attention import build_client_attention, classify_immigration
+from backend.services.crm.permit_label import resolve_permit_evidence, resolve_permit_label
+
+CAT = {
+    code: f"{code} - Example"
+    for code in (
+        "D12",
+        "E28A",
+        "E28B",
+        "E28D",
+        "E28F",
+        "E31A",
+        "E33G",
+        "E33D",
+        "E23",
+        "C1",
+        "C2",
+        "C22A",
+        "BRIDGING",
+        "KITAP-INV",
+        "KITAP-DEP",
+        "KITAP-RET",
+    )
+}
+NEUTRAL = (
+    "",
+    "visa",
+    "visa kunjungan",
+    "immigration document",
+    "other",
+    "misc document",
+    "document",
+    "unknown",
+    "misc",
+    "uncategorized",
+    "profile document",
+    "family document",
+)
+FAMILIES = {"itk": "itk", "itas": "kitas", "itap": "kitap", "imk": "merp", "evisa": "evisa"}
+FIELDS = {"visa_number": " SAMPLE ", "sponsor": " TEST "}
+
+
+def document(title, holder=None, slot=None, **fields):
+    if slot is not None:
+        fields["visa_type"] = title
+        title = slot
+    return {
+        "id": 2,
+        "document_type": title,
+        "family_member_id": holder,
+        "issue_date": "2026-12-10",
+        "expiry_date": "2027-05-01",
+        "ocr_extracted_data": {"raw_response": fields},
+    }
+
+
+def current(holder):
+    return dict(
+        document("KITAS E28A", holder), id=1, issue_date="2026-09-10", expiry_date="2026-12-22"
+    )
+
+
+def evidence(doc, cat=CAT):
+    args = doc["document_type"], doc["ocr_extracted_data"], cat
+    result = resolve_permit_evidence(*args)
+    assert result.label == resolve_permit_label(*args)
+    return result
+
+
+def attention(*docs, cat=CAT):
+    return build_client_attention(
+        client={"id": 42},
+        family_members=[{"id": 5}],
+        documents=docs,
+        company_links=[],
+        lkpm_reports=[],
+        today=date(2026, 12, 17),
+        catalogue=cat,
+    )
+
+
+def snapshot(result):
+    return {
+        (r["subject_id"], r["document_id"], r["days"], r["state"], r["code"], r["note"])
+        for r in result["attention"]
+    }
+
+
+def assert_details(item):
+    assert (item.label["permit_number"], item.label["permit_sponsor"]) == ("SAMPLE", "TEST")
+
+
+def assert_no_details(item):
+    assert not item.settled_kind and not item.printed_index
+    if item.label:
+        assert not item.label["permit_number"] and not item.label["permit_sponsor"]
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+@pytest.mark.parametrize("slot", [None, *NEUTRAL])
+@pytest.mark.parametrize("cat", [CAT, None], ids=["catalogue", "offline"])
+@pytest.mark.parametrize(
+    ("title", "code", "allowed", "role"),
+    [
+        ("Visit Visa (C1)", "C1", {"itk", "evisa"}, "visit"),
+        ("ITK D12 extension No. 2", "D12", {"itk"}, "itk"),
+        ("KITAS E28A", "E28A", {"itas"}, "stay"),
+        ("KITAP E28A", "E28A", {"itap"}, "stay"),
+        ("MERP D12", "D12", {"imk"}, None),
+        ("E-Visa C1", "C1", {"evisa"}, "visit"),
+        ("VOA", None, {"itk", "evisa"}, "visit"),
+        ("B211A", None, {"itk", "evisa"}, "visit"),
+    ],
+)
+def test_family_compatibility_is_independent_of_slot_print_and_order(
+    title, code, allowed, role, cat, slot, holder
+):
+    old = current(holder)
+    clean = document(title, holder, slot)
+    identity = evidence(clean, cat)
+    baseline = attention(old, clean, cat=cat)
+    assert attention(clean, old, cat=cat) == baseline
+    classification = classify_immigration(
+        clean["document_type"], title if slot is not None else None, cat
+    )
+    assert (classification[0] if classification else None) == role
+    if role == "visit":
+        assert snapshot(baseline) == {(holder, 2, 135, "upcoming", code, "itk_missing")}
+    elif role == "stay":
+        assert not baseline["attention"]
+    else:
+        assert snapshot(baseline) == {(holder, 1, 5, "urgent", "E28A", None)}
+
+    for kind, family in FAMILIES.items():
+        for print_fields in ({}, {"visa_index": code}) if code else ({},):
+            doc = document(title, holder, slot, permit_kind=kind, **print_fields, **FIELDS)
+            item = evidence(doc, cat)
+            if kind in allowed:
+                assert item.settled_kind == kind
+                assert item.printed_index == print_fields.get("visa_index", "")
+                assert item.label["permit_family"] == family
+                if code:
+                    assert item.label["permit_code"] == code
+                assert_details(item)
+            else:
+                assert item == identity
+                assert_no_details(item)
+            assert attention(old, doc, cat=cat) == attention(doc, old, cat=cat) == baseline
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+@pytest.mark.parametrize("slot", [None, "visa", "family_document"])
+@pytest.mark.parametrize("cat", [CAT, None])
+def test_simultaneous_holders_keep_independent_dates_and_real_replacements(holder, slot, cat):
+    other = None if holder else 5
+    separate = dict(current(other), id=11, expiry_date="2026-12-24")
+    retained = (other, 11, 7, "urgent", "E28A", None)
+    old = current(holder)
+    visit = dict(old, document_type="Visa D12", expiry_date="2027-07-05")
+    title = "ITK D12 extension No. 2"
+    for kind in ("itas", "itk"):
+        extension = dict(
+            document(title, holder, slot, permit_kind=kind, **FIELDS), expiry_date="2026-12-22"
+        )
+        fee = dict(
+            document(title + " fee", holder, slot, permit_kind=kind, **FIELDS),
+            id=4,
+            expiry_date="2027-12-01",
+        )
+        item = evidence(extension, cat)
+        assert item.label["permit_family"] == "itk"
+        if kind == "itas":
+            assert_no_details(item)
+        else:
+            assert_details(item)
+        for rows in permutations((separate, visit, extension, fee)):
+            assert snapshot(attention(*rows, cat=cat)) == {
+                retained,
+                (holder, 2, 5, "urgent", "D12", None),
+            }
+    baseline = attention(separate, old, cat=cat)
+    for paper in ("Invoice E28A", "EPO filing", "Work Permit Letter", "BRIDGING", "IMK E28A"):
+        doc = document(paper, holder, slot, permit_kind="itas", visa_index="E28A", **FIELDS)
+        for rows in permutations((separate, old, doc)):
+            assert attention(*rows, cat=cat) == baseline
+    for replacement in ("EPO", "KITAS E28A", "E28A KITAS + MERP"):
+        for rows in permutations((separate, old, document(replacement, holder, slot))):
+            assert snapshot(attention(*rows, cat=cat)) == {retained}
+
+
+@pytest.mark.parametrize("slot", [None, "visa", "immigration_document"])
+@pytest.mark.parametrize(
+    "card,kind,base,stay",
+    [
+        ("ITK", "itk", "D12", "2B15"),
+        ("KITAS", "itas", "E28A", "2C11"),
+        ("KITAP", "itap", "E28A", "2C11"),
+        ("IMK", "imk", "E28A", "2C11"),
+    ],
+)
+def test_full_reference_survives_partial_print_and_vetoes_another_suffix(
+    slot, card, kind, base, stay
+):
+    for title in (f"{card} {base}/{stay}", f"{base} {card} {stay}", f"{card} {base}{stay} Page 1"):
+        clean = evidence(document(title, slot=slot))
+        for index in (base, base + stay):
+            good = evidence(
+                document(title, slot=slot, permit_kind=kind, visa_index=index, **FIELDS)
+            )
+            assert_details(good)
+            assert (good.label["permit_code"], good.label["permit_stay_index"]) == (base, stay)
+        for index in ("C1", base + "2B14"):
+            wrong = evidence(
+                document(title, slot=slot, permit_kind=kind, visa_index=index, **FIELDS)
+            )
+            assert wrong == clean
+    for title in (f"{card} {stay}", f"{stay} {card}"):
+        matching = evidence(
+            document(title, slot=slot, permit_kind=kind, visa_index=base + stay, **FIELDS)
+        )
+        assert_details(matching)
+        conflict = evidence(
+            document(title, slot=slot, permit_kind=kind, visa_index=base + "2B14", **FIELDS)
+        )
+        assert_no_details(conflict)
+
+
+@pytest.mark.parametrize(
+    ("title", "caption", "token", "kind"),
+    [
+        ("ITK D12/2B15", "ITK D12/2B14", "D122B15", "itk"),
+        ("ITK D12/2B15", "ITK D12/2B14", "D12", "itk"),
+        ("ITK D12", "ITK D122B15", "D122B14", "itk"),
+        ("ITK D12 Page 1", "KITAS D12", "D12", None),
+        ("ITK D12 Page 1", "ITK C1", "D12", "itk"),
+        ("KITAS E28A", "ITK E28A", "E28A", "itas"),
+        ("KITAS E28A", "ITK C1", "E28A", "itas"),
+        ("KITAP E28A", "KITAS E28A", None, None),
+        ("MERP D12", "KITAS D12", "D12", "itas"),
+        ("Visit Visa (C1)", "KITAS C1", None, None),
+        ("Visitor Visa", "KITAS E28A", "E28A", "itk"),
+        ("B211A", "C1", "C1", "evisa"),
+        ("ITK D12", "EPO", None, None),
+        ("KITAS E28A", "Invoice E28A", "E28A", "itas"),
+        ("Student KITAS (Higher Education)", "ITK", None, None),
+    ],
+)
+def test_matching_pair_cannot_authorize_conflicting_fields(title, caption, token, kind):
+    raw = dict(visa_type=caption, visa_index=token, permit_kind=kind, **FIELDS)
+    for cat in (CAT, None):
+        assert evidence(document(title, **raw), cat) == evidence(document(title), cat)
+
+
+@pytest.mark.parametrize(
+    "title", ["ITK", "MERP", "E-Visa", "E28AIMK", "IMKE28A", "E28ARe-entry Permit"]
+)
+def test_a_complete_form_cannot_be_replaced_by_a_different_reader_family(title):
+    from backend.services.crm.permit_authority import document_agrees
+
+    raw = dict(visa_type="E28A", visa_index="E28A", permit_kind="itas", **FIELDS)
+    assert not document_agrees(title, "itas", ("E28A", None), CAT)
+    assert evidence(document(title, **raw)) == evidence(document(title))
+    if "IMK" in title or "MERP" in title or "Re-entry" in title:
+        assert classify_immigration(title, None, CAT) is None
+
+
+def test_fused_and_separated_form_names_preserve_roles():
+    for form, kind, role in (
+        ("D12Ijin Tinggal Kunjungan", "itk", "itk"),
+        ("D12E-VOA", "itk", "visit"),
+        ("D12E-visa", "evisa", "visit"),
+        ("Tourist Visa D12", "itk", "visit"),
+    ):
+        for slot in (None, "visa"):
+            doc = document(form, slot=slot, permit_kind=kind, visa_index="D12", **FIELDS)
+            item = evidence(doc)
+            assert_details(item)
+            assert item.label["permit_code"] == "D12"
+            assert classify_immigration("visa", form, CAT)[0] == role
+            assert attention(current(None), doc) == attention(
+                current(None), document(form, slot=slot)
+            )
+    assert evidence(document("E28E Visa"), dict(CAT, E28E="Example")).label["permit_code"] == "E28E"
+
+
+def test_print_is_authoritative_on_scan_and_unqualified_slot_only():
+    for kind, family in FAMILIES.items():
+        data = dict(permit_kind=" " + kind.upper() + " ", visa_index="D122B15", **FIELDS)
+        for slot in NEUTRAL:
+            item = evidence(document("C1", slot=slot.replace(" ", "—"), **data))
+            assert item.label["permit_family"] == family
+            assert (item.label["permit_code"], item.label["permit_stay_index"]) == ("D12", "2B15")
+            assert_details(item)
+        assert_no_details(evidence(document("C1", **data)))
+    for title in (
+        "eVisa C1",
+        "Telex D12",
+        "Visa D12 File2",
+        "KITAS D12 Page 1",
+        "ITK D12 Halaman 3",
+    ):
+        item = evidence(document(title, visa_type="Visit Visa C1", visa_index="E28A2C11", **FIELDS))
+        assert item.label["permit_code"] == "E28A"
+        assert_details(item)
+    for service in ("BRIDGING", "KITAP-INV", "KITAP-DEP", "KITAP-RET"):
+        for slot, code in ((None, service), ("document", "C1")):
+            item = evidence(
+                document(service, slot=slot, permit_kind="itas", visa_index="C1", **FIELDS)
+            )
+            assert item.label["permit_code"] == code
+            assert_no_details(item)
+
+
+@pytest.mark.parametrize("token", ["C22A", "E99Z", "C1 and D12", ["C1"], {"code": "C1"}, False])
+def test_bad_print_has_no_fallback_to_a_different_product(token):
+    bad = evidence(
+        document("ITK D12", visa_type="C1", permit_kind="itas", visa_index=token, **FIELDS)
+    )
+    assert bad.label["permit_code"] == "ITK"
+    assert_no_details(bad)
+    exact = evidence(document("C22A", visa_type="C22A", visa_index="C22A", **FIELDS))
+    assert exact.label["permit_code"] == "C22A"
+    assert_no_details(exact)
+
+
+def test_nontext_and_unknown_reader_values_never_supply_roles_or_private_fields():
+    for value in (["E28A"], {"private": "Visit Visa (C1)"}, 42, False):
+        item = evidence(document("visa", visa_type=value, sponsor=value, visa_number=value))
+        assert not item.label and not item.visa_type
+        assert evidence(document(value, visa_type="KITAS E28A")).attachment
+        assert attention(current(None), document("visa", visa_type=value)) == attention(
+            current(None)
+        )
+    for value in ("unknown", "e-visa", "Kitap", "itk1", 1, ["itk"]):
+        for title in ("Visit Visa (C1)", "KITAS", "IMK", "misc_document"):
+            assert evidence(document(title, permit_kind=value)) == evidence(document(title))
+
+
+@pytest.mark.parametrize("slot", ["visa", "family_document", "immigration document"])
+def test_isolated_kind_and_structured_caption_cannot_replace_a_card(slot):
+    baseline = attention(current(None))
+    for fields in (
+        {"permit_kind": "itas"},
+        {"permit_kind": "itas", "visa_index": "E28A", "visa_type": {"key": "E28A"}},
+    ):
+        doc = document(slot, **fields, **FIELDS)
+        assert evidence(doc) == evidence(document(slot))
+        assert attention(current(None), doc) == baseline
+    valid = document(slot, permit_kind="itas", visa_index="E28A", **FIELDS)
+    assert_details(evidence(valid))
+    assert not attention(current(None), valid)["attention"]
+
+
+def test_renewal_orders_keep_the_short_stamp_but_never_its_service_fee():
+    from backend.services.crm.document_requests import derive_document_type
+
+    visit = dict(current(None), document_type="Visa D12", expiry_date="2027-07-05")
+    for title in (
+        "ITK D12 extension 1",
+        "ITK card",
+        "ITK extension 2 D12",
+        "D12 ITK 2nd extension",
+        "ITK D12 Perpanjangan 2",
+        "Perpanjangan ITK D12 ke-2 card",
+        "Perpanjangan Izin Tinggal Kunjungan ke-2",
+        "ITK D12 Extension No. 2",
+        "Perpanjangan ITK D12 2B15",
+        "Perpanjangan ITK D12 2 bulan",
+        "ITK Work Permit D12",
+        "ITK D12 12 Desember 2026",
+        "Stamp ITK 180 Days",
+        "ITK 180 Extension",
+    ):
+        for value in (title, derive_document_type(title)):
+            stamp = dict(
+                document(value, visa_index="D122B15", permit_kind="itk", **FIELDS),
+                expiry_date="2026-12-22",
+            )
+            item = evidence(stamp)
+            assert item.label["permit_stay_index"] == "2B15"
+            assert_details(item)
+            assert snapshot(attention(visit, stamp)) == {(None, 2, 5, "urgent", "D12", None)}
+            for suffix in (" fee", " letter", " kwitansi", " invoice"):
+                assert attention(visit, dict(stamp, document_type=value + suffix)) == attention(
+                    visit
+                )
+
+
+@pytest.mark.parametrize("slot", [None, "profile_document"])
+def test_only_complete_cards_visits_and_exits_can_displace_a_dated_permit(slot):
+    old = current(None)
+    baseline = attention(old)
+    for paper in (
+        "C1 fee summary",
+        "Office KITAS",
+        "Visa rejection notice",
+        "ITK Work permit letter D12",
+        "Visa price breakdown",
+        "KITAS E28A attachment",
+        "EPO payment",
+        "Office EPO",
+        "IMTA D12",
+        "RPTKA KITAS",
+        "Bupot A1",
+        "Travel itinerary E28A",
+        "Visa Kunjungan ditolak",
+        "Family card KITAS E31A",
+        "Visit Visa miscellaneous text",
+        "Visa D12 dashboard",
+        "Passport E28A",
+        "E28A photo",
+        "Sticker E28A application",
+        "E-Visa onboarding summary",
+    ):
+        doc = document(paper, slot=slot, visa_index="E28A", permit_kind="itas", **FIELDS)
+        if slot is None:
+            doc["ocr_extracted_data"]["raw_response"]["visa_type"] = "E28A"
+        item = evidence(doc)
+        assert item.attachment and not item.label and not item.exit_permit
+        assert attention(old, doc) == attention(doc, old) == baseline
+    for exit_title in ("EPO", "Exit Permit Only (EPO)", "EPO KITAS E28A", "EPO Page 1"):
+        doc = document(exit_title, slot=slot, visa_index="E28A", permit_kind="itas", **FIELDS)
+        assert evidence(doc).exit_permit
+        assert not attention(old, doc)["attention"]
+    for form in ("KITAS E28A", "VOA", "Student KITAS (Higher Education)", "Visitor Visa", "B211A"):
+        for pattern in ("Scan copy of {}", "{} 12 Maret 2026", "Foto {} 13 Agustus 2026 Page 1"):
+            title = pattern.format(form)
+            new = dict(document(title, slot=slot), expiry_date="2027-01-11")
+            (item,) = attention(old, new)["attention"]
+            assert (item["document_id"], item["days"]) == (2, 25)
+
+
+def test_old_filename_requires_the_original_receipt_and_complete_issuer_and_holder():
+    raw = {
+        "full_name": "Sample Holder",
+        "sponsor": "Example Flight",
+        "visa_number": "N",
+        "visa_type": "D12",
+    }
+    saved = {"raw_response": raw, "auto_triggered": True, "extracted_at": "2026-09-10"}
+    title = "eVisa D12 Multiple Pre-Investment 1 year Example Flight Sample Holder.pdf"
+    item = resolve_permit_evidence(title, saved, CAT)
+    assert item.label["permit_number"] == "N" and "Sample Holder" not in repr(item)
+    for wrong in (
+        {"raw_response": raw},
+        {**saved, "raw_response": dict(raw, full_name="Other Holder")},
+        {**saved, "raw_response": dict(raw, permit_kind="unknown")},
+        {**saved, "raw_response": dict(raw, visa_index=[])},
+    ):
+        assert not resolve_permit_label(title, wrong, CAT)
+    assert not resolve_permit_label("Invoice " + title, saved, CAT)
+
+
+def test_registered_names_are_exact_and_do_not_lend_another_card_their_kind():
+    from backend.services.crm.permit_names import HISTORICAL_NAMES
+
+    for code, names in HISTORICAL_NAMES.items():
+        for name in names:
+            for title in (f"{code} {name} extra", f"Invoice {name} {code}"):
+                item = evidence(
+                    document(title, visa_index=code, permit_kind="itas", **FIELDS), {code: name}
+                )
+                assert not item.label and not item.settled_kind
+    for code, name in (
+        ("E33A", "Second Home Visa Tenaga Ahli Government Invitation"),
+        ("E33C", "Second Home Visa World Figure Government Invitation"),
+        ("E28D", "Visa Investor Pendirian Cabang atau Anak Perusahaan"),
+        ("E23", "Impresariat KITAS"),
+        ("E31E", "Family Visa Child of ITAS/ITAP Holder"),
+    ):
+        for title in (name, f"{code} {name}", f"Foto {name} {code} Page 1"):
+            item = evidence(
+                document(title, visa_index=code, permit_kind="itas", **FIELDS), {code: name}
+            )
+            assert item.settled_kind == "itas" and item.label["permit_code"] == code
+            assert_details(item)
+            assert evidence(
+                document("Letter " + title, visa_index=code, **FIELDS), {code: name}
+            ).attachment
