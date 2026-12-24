@@ -24,6 +24,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
+from starlette.requests import ClientDisconnect
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.database import get_database_pool as get_database_pool_dep
@@ -281,7 +282,14 @@ class BoundedBodyRoute(_LeadRoute):
         handler = super().get_route_handler()
 
         async def bounded(request: Request) -> Response:
-            if len(await request.body()) > self.max_body_bytes:
+            try:
+                body = await request.body()
+            except ClientDisconnect:
+                # The caller left before the body was complete: FastAPI's own answer to that.
+                raise HTTPException(
+                    status_code=400, detail="There was an error parsing the body"
+                ) from None
+            if len(body) > self.max_body_bytes:
                 raise HTTPException(status_code=413, detail=self.too_large_detail)
             return await handler(request)
 

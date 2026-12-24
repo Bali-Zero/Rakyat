@@ -114,9 +114,15 @@ class LeadCaptureRequest(BaseModel):
         if v is None:
             return v
 
-        if len(json.dumps(v, allow_nan=False)) > 8192:
+        try:
+            size = len(json.dumps(v, allow_nan=False))
+            unstorable = _contains_nul(v)
+        except RecursionError:
+            # A few hundred levels fit in 8 KB: refuse them, a public body must not end in a 500.
+            raise ValueError("context/utm is nested too deep") from None
+        if size > 8192:
             raise ValueError("context/utm too large (>8KB)")
-        if _contains_nul(v):
+        if unstorable:
             raise ValueError("context/utm must not contain NUL or unpaired surrogate characters")
         return v
 
