@@ -400,12 +400,12 @@ _CHILD_ENV_ALLOW_EXACT = frozenset(
 _CHILD_ENV_ALLOW_PREFIXES = ("LC_",)
 
 
-# The model this script runs on (2026-11-03, the owner's pick: Claude Sonnet 5.5,
+# The model this script runs on (2026-12-24, the owner's pick: Claude Sonnet 5.6,
 # $2/$10 per MTok). Unpinned, the CLI's default answered on claude-fable-5-1 at
 # $10/$50. Restates backend.llm.claude_oauth_client.DEFAULT_MODEL /
 # DEFAULT_MODEL_ENV (this script runs without the backend package); a unit test
 # pins the two copies together.
-_DEFAULT_MODEL = "claude-sonnet-5-5"
+_DEFAULT_MODEL = "claude-sonnet-5-6"
 _DEFAULT_MODEL_ENV = "NUZANTARA_CLAUDE_DEFAULT_MODEL"
 _MODEL_SLUG_RE = re.compile(r"^claude-[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
 

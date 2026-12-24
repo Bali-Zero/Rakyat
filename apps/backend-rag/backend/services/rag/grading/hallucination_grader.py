@@ -170,7 +170,7 @@ async def llm_verify_grounding(
     try:
         response = await llm_gateway.generate(
             messages=[{"role": "user", "content": prompt}],
-            model_override="claude-sonnet-5-5",
+            model_override="claude-sonnet-5-6",
             max_tokens=256,
         )
 

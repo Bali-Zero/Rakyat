@@ -25,7 +25,7 @@ def _vector(*, sources=None, content="Synthetic document") -> SimpleNamespace:
 @pytest.fixture(autouse=True)
 def _fast_answer_state(monkeypatch):
     monkeypatch.setattr(fast_answer.settings, "fast_answer_enabled", True)
-    monkeypatch.setattr(fast_answer.settings, "fast_answer_model", "claude-sonnet-5-5")
+    monkeypatch.setattr(fast_answer.settings, "fast_answer_model", "claude-sonnet-5-6")
     monkeypatch.setattr(fast_answer, "_backoff_until", 0.0)
     monkeypatch.setattr(fast_answer, "_CONCURRENCY", asyncio.Semaphore(4))
 
@@ -52,7 +52,7 @@ async def test_fast_answer_happy_path_builds_grounded_prompt(monkeypatch) -> Non
     assert result is not None
     assert result.answer == "Synthetic answer [1]."
     assert result.route_used == "fast_answer"
-    assert result.model_used == "claude-sonnet-5-5"
+    assert result.model_used == "claude-sonnet-5-6"
     assert result.sources == [{"collection": "legal_test"}]
     assert set(result.timings) == {
         "total",

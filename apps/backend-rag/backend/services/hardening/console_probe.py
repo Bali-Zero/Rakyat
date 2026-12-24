@@ -38,7 +38,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 LANE = "hardening.credit_sentinel"
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-sonnet-5-6"
 MAX_ANSWER_TOKENS = 16
 MAX_PROMPT_TOKENS = 100
 TOO_DEAR = "too_dear"

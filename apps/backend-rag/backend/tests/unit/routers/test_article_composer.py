@@ -193,7 +193,7 @@ def _make_llm_message(payload: dict) -> ClaudeOAuthMessage:
     return ClaudeOAuthMessage(
         content=[_TextBlock(text=json.dumps(payload))],
         usage=_Usage(input_tokens=1000, output_tokens=1500),
-        model="claude-sonnet-5",
+        model="claude-sonnet-5-6",
         token_label="token_1",
     )
 
@@ -259,7 +259,7 @@ def test_compose_article_success(
     assert data["api_cost_cents"] >= 0
     assert "image_prompt" not in data["article"]
     mock_call.assert_called_once()
-    assert mock_call.call_args.kwargs.get("model") == "claude-sonnet-5"
+    assert mock_call.call_args.kwargs.get("model") == "claude-sonnet-5-6"
 
 
 @patch.dict("os.environ", {"ANTHROPIC_CONSOLE_KEY_1": "test-key", "ANTHROPIC_CONSOLE_WORKSPACE_1": "wrkspc_test1"})
@@ -385,7 +385,7 @@ def test_compose_article_json_parse_error(
     mock_call.return_value = ClaudeOAuthMessage(
         content=[_TextBlock(text="Invalid JSON {{{")],
         usage=_Usage(input_tokens=500, output_tokens=100),
-        model="claude-sonnet-5",
+        model="claude-sonnet-5-6",
         token_label="token_1",
     )
 
@@ -428,7 +428,7 @@ def test_compose_status_configured(test_client):
         data = response.json()
         assert data["configured"] is True
         assert data["api_key_set"] is True
-        assert data["model"] == "claude-sonnet-5"
+        assert data["model"] == "claude-sonnet-5-6"
         assert data["provider"] == "claude_console"
         assert {"breaker_state", "last_error", "last_success_at"} <= set(data)
 
