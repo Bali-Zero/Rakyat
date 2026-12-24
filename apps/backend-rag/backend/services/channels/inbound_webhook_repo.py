@@ -36,11 +36,10 @@ async def persist(
 ) -> tuple[int | None, bool]:
     """Persist a verified inbound webhook payload.
 
-    Atomic flow inside a single transaction:
-
     1. INSERT INTO inbound_webhooks (channel, payload, dedup_key)
        ON CONFLICT (channel, dedup_key) DO NOTHING — idempotent on
-       Meta/Twitter retries that arrive before the original ack.
+       Meta/Twitter retries that arrive before the original ack. Committed
+       alone: any return means the row is in the table, any failure raises.
     2. If the row was inserted, publish to the Outbox channel
        ``inbound_webhook_queued`` so the WebhookProcessor wakes up
        immediately via PG LISTEN. The payload includes the new row id
@@ -78,91 +77,85 @@ async def persist(
     recovery_delay = max(0, int(recovery_after_seconds))
 
     async with pool.acquire() as conn:
-        async with conn.transaction():
-            row = await conn.fetchrow(
-                """
-                INSERT INTO inbound_webhooks (
-                    channel,
-                    payload,
-                    dedup_key,
-                    next_retry_at
-                )
-                VALUES (
-                    $1,
-                    $2::text::jsonb,
-                    $3,
-                    CASE
-                        WHEN $4::integer > 0
-                        THEN NOW() + ($4::integer * INTERVAL '1 second')
-                        ELSE NULL
-                    END
-                )
-                ON CONFLICT (channel, dedup_key) DO NOTHING
-                RETURNING id
-                """,
+        # One statement outside any transaction: it returns a row only once the
+        # server has committed it, so "stored" can never be said of a row that
+        # is not there. Nothing may be added to it that could undo it.
+        row = await conn.fetchrow(
+            """
+            INSERT INTO inbound_webhooks (
                 channel,
-                payload_json,
+                payload,
                 dedup_key,
-                recovery_delay,
+                next_retry_at
             )
+            VALUES (
+                $1,
+                $2::text::jsonb,
+                $3,
+                CASE
+                    WHEN $4::integer > 0
+                    THEN NOW() + ($4::integer * INTERVAL '1 second')
+                    ELSE NULL
+                END
+            )
+            ON CONFLICT (channel, dedup_key) DO NOTHING
+            RETURNING id
+            """,
+            channel,
+            payload_json,
+            dedup_key,
+            recovery_delay,
+        )
 
-            if row is None:
-                # Duplicate was deduped at ON CONFLICT — nothing to wake up.
-                logger.debug(
-                    "inbound_webhooks: duplicate dedup_key=%s on channel=%s (silently dropped)",
-                    dedup_key,
-                    channel,
-                )
-                return (None, False)
-
-            new_id = int(row["id"])
-
-            # Wake up the WebhookProcessor via the existing Outbox helper.
-            # The PG NOTIFY is volatile, but the inbound_webhooks row is durable
-            # — the processor's poll-fallback (5s) catches the row anyway if the
-            # listener is disconnected. publish() stays INSIDE the transaction so
-            # the wake-up row + NOTIFY are atomic with the INSERT (roll back
-            # together if the INSERT is undone), in a savepoint of its own: without
-            # it a failed statement aborts the whole transaction, the COMMIT becomes
-            # a silent ROLLBACK, and the webhook is reported stored when it is not.
-            outbox_id: int | None = None
-            try:
-                async with conn.transaction():
-                    outbox_id = await events_outbox.publish(
-                        conn,
-                        channel=NOTIFY_CHANNEL,
-                        payload={
-                            "channel": channel,
-                            "dedup_key": dedup_key,
-                            "inbound_webhook_id": new_id,
-                        },
-                    )
-            except Exception as exc:
-                # Outbox publish failure must not break the ack-first contract —
-                # the row is in inbound_webhooks and the processor's 5s poll
-                # picks it up. Swallow so the INSERT still commits.
-                logger.warning(
-                    "inbound_webhooks: outbox notify failed for id=%d channel=%s: %s",
-                    new_id,
-                    channel,
-                    exc,
-                )
-
+        if row is None:
+            # Duplicate was deduped at ON CONFLICT — nothing to wake up.
             logger.debug(
-                "inbound_webhooks: persisted id=%d channel=%s dedup_key=%s",
+                "inbound_webhooks: duplicate dedup_key=%s on channel=%s (silently dropped)",
+                dedup_key,
+                channel,
+            )
+            return (None, False)
+
+        new_id = int(row["id"])
+
+        # Wake up the WebhookProcessor via the existing Outbox helper, in a
+        # transaction of its own (outbox row + NOTIFY together). It is only a
+        # hint: if it fails, or the process stops before it, the row is already
+        # stored and the processor's poll-fallback (5s) picks it up.
+        outbox_id: int | None = None
+        try:
+            async with conn.transaction():
+                outbox_id = await events_outbox.publish(
+                    conn,
+                    channel=NOTIFY_CHANNEL,
+                    payload={
+                        "channel": channel,
+                        "dedup_key": dedup_key,
+                        "inbound_webhook_id": new_id,
+                    },
+                )
+        except Exception as exc:
+            outbox_id = None
+            logger.warning(
+                "inbound_webhooks: outbox notify failed for id=%d channel=%s: %s",
                 new_id,
                 channel,
-                dedup_key,
+                exc,
             )
 
-        # ── transaction committed ──
-        # Best-effort ack of the wake-up row, OUTSIDE the transaction so a failed
-        # ack can NEVER roll back the just-committed inbound_webhooks row. Nothing
-        # else acks the `inbound_webhook_queued` channel, so without this
-        # events_outbox grows unbounded (188+ orphans as of 2026-06-05;
-        # replay_unconsumed's 60-min window never reclaims them, prune_consumed
-        # only touches consumed rows). The durable truth is the inbound_webhooks
-        # row (drained by the WebhookProcessor 5s poll regardless), so
+        logger.debug(
+            "inbound_webhooks: persisted id=%d channel=%s dedup_key=%s",
+            new_id,
+            channel,
+            dedup_key,
+        )
+
+        # Best-effort ack of the wake-up row. Nothing else acks the
+        # `inbound_webhook_queued` channel, so without this events_outbox grows
+        # unbounded (188+ orphans as of 2026-06-05; replay_unconsumed's
+        # 60-min window never reclaims them, prune_consumed only touches
+        # consumed rows). The durable truth is the inbound_webhooks row (drained
+        # by the WebhookProcessor 5s poll regardless), so
         # pre-consuming the outbox row only forfeits replay — which is redundant
         # with the poll for this channel. consumer_id is per-channel for a
         # readable events_outbox audit trail.

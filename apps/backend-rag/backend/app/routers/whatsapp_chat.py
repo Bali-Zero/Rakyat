@@ -20,7 +20,6 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-import asyncpg
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -969,18 +968,20 @@ def _verify_whatsapp_signature(body: bytes, signature_header: str | None) -> boo
     return True
 
 
-# A value refused for its content is refused again at every delivery. Every other
-# error of the database or of the way to it can pass: a dropped connection, a full
-# disk, a deadlock, a taken row id.
-_REFUSED_FOR_EVER = (
-    asyncpg.DataError,  # said by the server, or by the driver before it sends the value
-    asyncpg.ProgramLimitExceededError,  # a value too long for its index
-)
-_DATABASE_FAILED = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError)
+# The only errors that are final: a content the database can never take, which
+# would come back at every delivery for seven days. Anything not in this list,
+# unknown errors included, may pass, so the message is asked for again.
+_CONTENT_REFUSED = {
+    "22000": "the driver cannot write the text (half an emoji)",
+    "22021": "a zero byte in the message id",
+    "22P05": "a zero byte in the payload",
+    "22P02": "a payload that is not JSON for Postgres (NaN, Infinity)",
+    "54000": "a message id too long for its index",
+}
 
 
-def _may_be_stored_later(exc: Exception) -> bool:
-    return isinstance(exc, _DATABASE_FAILED) and not isinstance(exc, _REFUSED_FOR_EVER)
+def _refused_for_ever(exc: Exception) -> bool:
+    return getattr(exc, "sqlstate", None) in _CONTENT_REFUSED
 
 
 def _not_stored(message_id: str, reason: str) -> HTTPException:
@@ -1016,9 +1017,9 @@ async def whatsapp_webhook(
     The WebhookProcessor (services/channels/webhook_processor.py) drains
     any rows that the fast path missed (Fly machine crash mid-handler,
     handler exception, etc.), 30 seconds after they were stored. A message that
-    could not be stored because the database failed is not acknowledged: 503,
-    and Meta sends the whole delivery again (for up to 7 days). What was
-    stored of it is recognised by its message_id.
+    could not be stored gets 503, and Meta sends the whole delivery again (for
+    up to 7 days); what was stored of it is recognised by its message_id. Only
+    a content the database can never take is acknowledged all the same.
     """
     # HMAC-SHA256 signature verification
     body = await request.body()
@@ -1067,7 +1068,7 @@ async def whatsapp_webhook(
                     )
                     persisted_message_inserted[msg_id] = inserted
                 except Exception as exc:
-                    if _may_be_stored_later(exc):
+                    if not _refused_for_ever(exc):
                         raise _not_stored(msg_id, type(exc).__name__) from None
                     # Sending it again would not help: the background task is
                     # the one chance left.

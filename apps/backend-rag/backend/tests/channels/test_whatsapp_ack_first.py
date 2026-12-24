@@ -295,6 +295,9 @@ def _delivery(**persist):
         asyncpg.TooManyConnectionsError("full"),
         asyncpg.UndefinedColumnError("a defect of ours"),
         asyncpg.UniqueViolationError("a taken row id"),
+        asyncpg.SequenceGeneratorLimitExceededError("a class 22 error that is not the content's"),
+        asyncpg.StatementTooComplexError("a class 54 error that is not the content's"),
+        RuntimeError("unknown"),
     ],
     ids=lambda error: type(error).__name__,
 )
@@ -337,17 +340,10 @@ def test_without_a_pool_a_message_is_not_acknowledged_and_a_receipt_is(client: T
         assert client.post("/webhook/whatsapp", json=receipt).status_code == 200
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
-        asyncpg.UntranslatableCharacterError("MARK-1"),
-        asyncpg.ProgramLimitExceededError("MARK-1"),
-        RuntimeError("MARK-1"),
-    ],
-    ids=lambda error: type(error).__name__,
-)
-def test_what_would_fail_at_every_delivery_is_not_asked_again(client: TestClient, caplog, error):
-    """It would come back for seven days: the background task is the only chance left."""
+def test_a_content_that_can_never_be_stored_is_not_asked_again(client: TestClient, caplog):
+    """It would come back for seven days: the background task is the only chance left.
+    Every such error is raised by a real Postgres in ``test_whatsapp_delivered_again_pg.py``."""
+    error = asyncpg.UntranslatableCharacterError("MARK-1")
     with _delivery(side_effect=error) as work:
         resp = client.post("/webhook/whatsapp", json=_meta_inbox_payload("wamid.NUL"))
 

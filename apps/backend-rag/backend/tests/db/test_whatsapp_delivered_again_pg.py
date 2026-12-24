@@ -14,7 +14,7 @@ import asyncio
 import json
 import os
 from contextlib import contextmanager
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import asyncpg
@@ -180,10 +180,11 @@ async def test_meta_and_the_recovery_come_at_the_same_moment(delivery):
         return await claim(*args)
 
     with patch.object(wa, "_claim_wamid_reply", claim_together):
-        async with asyncio.timeout(20):
-            answer, _ = await asyncio.gather(delivery.send(), delivery.recover())
+        async with asyncio.timeout(10), asyncio.TaskGroup() as group:  # one fails, both end
+            meta = group.create_task(delivery.send())
+            group.create_task(delivery.recover())
     assert met == [delivery.ids[0]] * 2
-    assert answer == 200
+    assert meta.result() == 200
     assert await delivery.found() == ONCE
 
 
@@ -196,33 +197,57 @@ async def test_a_message_stored_but_said_to_have_failed_is_answered_once(deliver
 
 
 @pytest.mark.parametrize(
-    ("sqlstate", "answer"),
+    "sqlstate",
     [
-        ("40P01", 503),  # deadlock
-        ("40001", 503),  # serialization failure
-        ("53100", 503),  # disk full
-        ("53300", 503),  # too many connections
-        ("57014", 503),  # statement cancelled
-        ("23505", 503),  # unique violation: only of the row id, the message id cannot raise it
-        ("42P01", 503),  # a missing table: a defect of ours, cured by a deploy
-        ("22P05", 200),  # a character the encoding does not have
-        ("54000", 200),  # a value too long for its index
+        "40P01",  # deadlock
+        "40001",  # serialization failure
+        "53100",  # disk full
+        "53300",  # too many connections
+        "57014",  # statement cancelled
+        "23505",  # unique violation: only of the row id, the message id cannot raise it
+        "2200H",  # sequence exhausted: same family as a refused content, but it can be cured
+        "54001",  # statement too complex: the same
+        "42P01",  # a missing table: a defect of ours, cured by a deploy
+        "P0001",  # an error nobody foresaw
     ],
 )
-async def test_only_a_refused_content_is_final(delivery, sqlstate, answer):
-    assert await delivery.send_and_fail(sqlstate) == answer
+async def test_any_other_error_is_asked_again(delivery, sqlstate):
+    assert await delivery.send_and_fail(sqlstate) == 503
 
 
-@pytest.mark.parametrize("text", ["a\x00b", "half an emoji \ud83d"], ids=["server", "driver"])
-async def test_a_text_that_can_never_be_stored_is_not_asked_again(delivery, text):
-    delivery.messages[0]["text"]["body"] = text
-    assert await delivery.send() == 200
-    assert (await delivery.found())["stored"] == 0
+def _text(body: object):
+    return lambda message: message["text"].update(body=body)
 
 
-async def test_a_message_id_too_long_for_the_index_is_not_asked_again(delivery):
-    delivery.messages[0]["id"] = "".join(uuid4().hex for _ in range(400))
-    assert await delivery.send() == 200
+REFUSED = {
+    "22P05": _text("a zero byte \x00"),
+    "22000": _text("half an emoji \ud83d"),
+    "22P02": _text(float("nan")),
+    "22021": lambda message: message.update(id=f"{message['id']}\x00"),
+    "54000": lambda message: message.update(id="".join(uuid4().hex for _ in range(400))),
+}
+
+
+def test_every_final_error_has_a_payload_that_raises_it():
+    assert set(REFUSED) == set(wa._CONTENT_REFUSED)
+
+
+@pytest.mark.parametrize("sqlstate", REFUSED)
+async def test_a_content_that_can_never_be_stored_is_not_asked_again(delivery, sqlstate):
+    """The payload itself makes the server, or the driver, refuse it."""
+    REFUSED[sqlstate](delivery.messages[0])
+    store, seen = inbound_webhook_repo.persist, []
+
+    async def persist(pool, **row):
+        try:
+            return await store(pool, **row)
+        except asyncpg.PostgresError as exc:
+            seen.append(exc.sqlstate)
+            raise
+
+    with patch.object(inbound_webhook_repo, "persist", persist):
+        assert await delivery.send() == 200
+    assert seen[0] == sqlstate
 
 
 async def test_a_taken_row_id_passes_at_the_next_delivery(delivery):
@@ -242,32 +267,62 @@ async def test_a_taken_row_id_passes_at_the_next_delivery(delivery):
 
 
 @contextmanager
-def _wake_up_that_runs(sql: str):
-    async def publish(conn, **_event):
-        await conn.execute(sql)
+def _wake_up(instead):
+    """Replace the wake-up of a stored message; a photo handed over still leaves."""
+    real = inbound_webhook_repo.events_outbox.publish
+
+    async def publish(conn, channel, payload):
+        if channel == inbound_webhook_repo.NOTIFY_CHANNEL:
+            return await instead(conn)
+        return await real(conn, channel, payload)
 
     with patch.object(inbound_webhook_repo.events_outbox, "publish", publish):
         yield
 
 
-async def test_a_failed_wake_up_does_not_undo_the_stored_message(delivery):
-    """Without a savepoint the COMMIT is a silent ROLLBACK, and the message is lost with a 200."""
-    delivery.messages.pop()
-    with _wake_up_that_runs("SELECT 1/0"):
+@pytest.mark.parametrize(
+    "sql",
+    ["SELECT 1/0", "ROLLBACK", "SELECT pg_terminate_backend(pg_backend_pid())"],
+    ids=["fails", "ends its transaction", "loses the connection"],
+)
+async def test_a_failed_wake_up_does_not_undo_the_stored_message(delivery, sql):
+    """The message is committed before it: whatever the wake-up does, 200 is true."""
+    with _wake_up(lambda conn: conn.execute(sql)):
         assert await delivery.send() == 200
-    assert await delivery.found() == {
-        **ONCE,
-        "stored": 1,
-        "in the inbox": 1,
-        "replies": 1,
-        "media": 0,
-    }
+    assert await delivery.found() == ONCE
 
 
-async def test_a_connection_lost_before_the_commit_is_not_acknowledged(delivery):
-    with _wake_up_that_runs("SELECT pg_terminate_backend(pg_backend_pid())"):
-        assert await delivery.send() == 503
-    assert (await delivery.found())["stored"] == 0
+async def test_a_wake_up_that_is_rolled_back_is_not_acknowledged(delivery):
+    async def written_then_lost(conn) -> int:
+        conn.terminate()
+        return 777
+
+    acknowledge = AsyncMock()
+    with (
+        _wake_up(written_then_lost),
+        patch.object(inbound_webhook_repo.events_outbox, "acknowledge", acknowledge),
+    ):
+        assert await delivery.send() == 200
+    acknowledge.assert_not_awaited()
+    assert await delivery.found() == ONCE
+
+
+async def test_a_stop_between_the_message_and_its_wake_up_is_recovered(delivery):
+    """No answer to Meta, no background task, no wake-up: the row alone is enough."""
+    stored = asyncio.Event()
+
+    async def never_ends(_conn) -> None:
+        stored.set()
+        await asyncio.Event().wait()
+
+    with _wake_up(never_ends):
+        async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+            call = group.create_task(delivery.send())
+            await stored.wait()
+            call.cancel()
+    assert await delivery.found() == HALF
+    await delivery.recover()
+    assert await delivery.found() == {**ONCE, "stored": 1, "media": 0}
 
 
 async def test_two_workers_do_not_take_the_same_row(delivery):
@@ -290,7 +345,7 @@ async def test_two_workers_do_not_take_the_same_row(delivery):
             second_looked.set()
 
     workers = [WebhookProcessor(delivery.pool, {"whatsapp": handler}) for _ in range(2)]
-    async with asyncio.timeout(20), asyncio.TaskGroup() as both:  # a failed worker ends the test
+    async with asyncio.timeout(10), asyncio.TaskGroup() as both:  # a failed worker ends the test
         both.create_task(workers[0].drain_pending())
         both.create_task(second())
     assert taken.count(delivery.ids[0]) == 1
