@@ -11,6 +11,11 @@ Rules of this table, learned from a wider one that three reviews refused:
   a PMA" get both rows, and each row carries what the list says about it;
 - a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
   it got before.
+
+The opening of a PT PMA counts only when the WHOLE question, word for word, is one that we wrote. Each list of harmless
+words beside a phrase was beaten: "di AS" is the United States, "fee" is a commission, "asing bisa berapa %" is the
+foreign share. "berapa" alone is not a frame: a "%" sign after it never reaches us. Nor are "start a company" (it may ask
+for the capital) and "a foreign company" (it may be one that exists abroad).
 """
 
 from __future__ import annotations
@@ -38,10 +43,48 @@ _KINDS = {
     "Dissolving Company": ("pmdn", "lokal", "local"),
     "Close PMA Company": ("pma", "asing", "foreign"),
 }
+# frame x phrase x kind of company x place: {the whole question, words joined by one space: our phrase}
+_PLACES = "bali indonesia jakarta lombok denpasar canggu ubud sanur kuta seminyak".split()
+# (the frames, the phrases, the kinds, the word before a place)
+_OPENINGS = (
+    (
+        ("harga {}", "biaya {}", "berapa harga {}", "berapa biaya {}", "harga jasa {}", "biaya jasa {}",
+         "{} berapa harganya", "{} berapa biayanya"),
+        [f"{verb} {what}"
+         for verb in "pendirian mendirikan dirikan membuat bikin pembuatan buka membuka".split()
+         for what in ("pt", "perusahaan")],
+        ("", " pma", " asing"),
+        "di",
+    ),
+    (
+        ("how much to {}", "how much is it to {}", "how much does it cost to {}", "cost to {}", "price to {}"),
+        [f"{verb} {what}"
+         for verb in ("set up", "open", "register", "incorporate") for what in ("a pt", "a company")],
+        ("", " pma"),
+        "in",
+    ),
+    (
+        ("{} price", "{} cost", "price of {}", "cost of {}", "how much is {}"),
+        [f"{what} {noun}" for what in ("company", "pt") for noun in ("formation", "incorporation", "setup")],
+        ("", " pma"),
+        "in",
+    ),
+)  # fmt: skip
+_WHOLE_QUESTIONS = {
+    frame.format(f"{phrase}{kind}{place}"): phrase
+    for frames, phrases, kinds, at in _OPENINGS
+    for frame in frames
+    for phrase in phrases
+    for kind in kinds
+    for place in ("", *(f" {at} {name}" for name in _PLACES))
+}
 
 
 def asked_for(question: Sequence[str]) -> dict[str, str]:
     """The rows that the words of a question ask for by a phrase of ours: {key of the row: the phrase}."""
+    opening = _WHOLE_QUESTIONS.get(" ".join(question))
+    if opening:
+        return {"New Company (PT PMA)": opening}
     if any(word.startswith(_SOMETHING_ELSE) for word in question):
         return {}
     text = f" {' '.join(question)} "
