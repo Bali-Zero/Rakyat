@@ -900,8 +900,12 @@ export class CrmApi {
           client_visible: boolean;
         }
       >,
-      "expiry_date"
-    > & { expiry_date?: string | null },
+      "expiry_date" | "family_member_id"
+    > & {
+      expiry_date?: string | null;
+      // null files the document under the client in person (be-crm-h43b).
+      family_member_id?: number | null;
+    },
   ): Promise<{ success: boolean }> {
     return this.client.request<{ success: boolean }>(
       `/api/crm/clients/${clientId}/documents/${docId}`,
