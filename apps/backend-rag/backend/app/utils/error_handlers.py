@@ -88,7 +88,7 @@ def handle_database_error(e: Exception) -> HTTPException:
             logger.warning("Value refused by the database: %s", exception_place(e))
             return HTTPException(status_code=400, detail="Invalid data provided")
         if not state or state.startswith(_PASSING):
-            logger.error("Database error: %s", exception_kind(e))
+            logger.error(f"Database error: {exception_kind(e)}")
             return HTTPException(status_code=503, detail="Database service temporarily unavailable")
 
     # Happens on the first request after a Fly.io cold start: a stale pool connection.
@@ -102,6 +102,7 @@ def handle_database_error(e: Exception) -> HTTPException:
         )
 
     # A defect: a missing column, a misused connection, any other exception. A 500 sends
-    # an alert, a 503 does not.
-    logger.error("Unexpected error: %s", exception_place(e))
+    # an alert, a 503 does not. The place is in the message, not an argument: Sentry
+    # groups by the template, and one template would be one issue for every defect.
+    logger.error(f"Unexpected error: {exception_place(e)}")
     return HTTPException(status_code=500, detail="Internal server error")

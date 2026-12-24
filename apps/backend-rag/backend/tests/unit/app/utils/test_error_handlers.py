@@ -200,3 +200,14 @@ class TestWhatTheCallerIsTold:
         assert type(error).__name__ in caplog.text
         assert "in raised" in caplog.text
         assert ROW_TEXT not in caplog.text
+
+    def test_two_defects_stay_two_issues_in_sentry(self, caplog):
+        # Sentry groups by the template of the record, not by the finished text.
+        for error in (KeyError("MARK-1"), asyncpg.UndefinedColumnError("MARK-2")):
+            handle_database_error(raised(error))
+        handle_database_error(asyncpg.TooManyConnectionsError("MARK-3"))
+        defect, column, full = (r for r in caplog.records if r.levelname == "ERROR")
+        assert defect.msg.startswith("Unexpected error: builtins.KeyError\n")
+        assert "UndefinedColumnError (SQLSTATE 42703)" in column.msg
+        assert "TooManyConnectionsError (SQLSTATE 53300)" in full.msg
+        assert "in raised" in defect.msg and "MARK-" not in caplog.text
