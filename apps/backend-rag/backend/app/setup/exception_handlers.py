@@ -245,21 +245,12 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
         f"Request={request.method} {log_path}",
     )
 
-    # Sanitize error message
-    try:
-        error_msg = str(exc)
-        # Remove any Pool references
-        if "Pool" in error_msg or "asyncpg" in error_msg.lower():
-            error_msg = "Database connection error"
-        elif len(error_msg) > 200:
-            error_msg = f"{error_type}: {error_msg[:200]}..."
-    except Exception:
-        error_msg = f"{error_type} error"
-
+    # The exception's own text never leaves: a database error quotes the row's values, a parser
+    # error quotes what it read. correlation_id leads from the answer to the log line above.
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
-            "detail": f"Internal server error: {error_msg}",
+            "detail": "Internal server error",
             "correlation_id": correlation_id,
             "error_type": error_type,
         },

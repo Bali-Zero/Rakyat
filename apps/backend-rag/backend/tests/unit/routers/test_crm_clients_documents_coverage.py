@@ -566,6 +566,7 @@ async def test_delete_document_exception(mock_db_pool, mock_current_user):
             current_user=mock_current_user,
         )
     assert exc_info.value.status_code == 500
+    assert exc_info.value.detail == "Deletion failed"
 
 
 # ============================================================
@@ -704,6 +705,7 @@ async def test_get_client_required_documents_exception(mock_db_pool, mock_curren
             db_pool=mock_db_pool,
         )
     assert exc_info.value.status_code == 500
+    assert exc_info.value.detail == "Failed to get documents"
 
 
 # ============================================================
