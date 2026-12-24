@@ -761,6 +761,14 @@ def _is_exit_permit(title: str) -> bool:
 _Index = tuple[str, str | None]
 
 
+def _unambiguous_index(token: str, catalogue: Mapping[str, str]) -> _Index | None:
+    """A missing catalogue cannot break a tie between two complete readings."""
+    if catalogue:
+        return catalogue_index(token, catalogue)
+    readings = _parse_index_token(_join_index(token))
+    return readings[0] if len(readings) == 1 else None
+
+
 @dataclass(frozen=True)
 class PermitEvidence:
     """One admitted reading. Only an authenticated title is available to reminders."""
@@ -789,6 +797,34 @@ class _Form:
     @property
     def bare_code(self) -> bool:
         return bool(self.index and not self.index[1] and self.words.upper() == self.index[0])
+
+    def independent_index(self, catalogue: Mapping[str, str], *, neutral: bool) -> _Index | None:
+        """Recover only a reference established independently of an unreadable print."""
+        if not self.index:
+            return None
+        code, stay = self.index
+        if _unambiguous_index(code + (stay or ""), catalogue) == self.index:
+            return self.index
+        # A stored selection can say C22A explicitly. Joining C2 + 2A
+        # cannot establish that selection. A bare OCR token cannot either.
+        if stay or code not in catalogue or code.lower() not in self.words.split():
+            return None
+        if not neutral:
+            return self.index
+        # A complete registered name can distinguish the competing products.
+        if not self.description or _FORM_TITLE.fullmatch(self.description):
+            return None
+        named = {
+            key
+            for key, _ in _parse_index_token(code)
+            if key in catalogue
+            for name in (
+                _strip_catalogue_prefix(catalogue[key] or "", key),
+                *HISTORICAL_NAMES.get(key, ()),
+            )
+            if self.description == _title_words(name)
+        }
+        return self.index if named == {code} else None
 
     @property
     def kinds(self) -> frozenset[str]:
@@ -960,11 +996,7 @@ def resolve_permit_evidence(
 
     token = fields.get("visa_index")
     printed_text = _reader_text(token).upper()
-    printed = (
-        catalogue_index(printed_text, cat)
-        if cat
-        else _best_candidate(_parse_index_token(_join_index(printed_text)), cat)
-    )
+    printed = _unambiguous_index(printed_text, cat)
     if not text and not printed:
         # A cached kind by itself has no document to describe.
         return PermitEvidence(title=title)
@@ -1005,18 +1037,7 @@ def resolve_permit_evidence(
         )
 
     if not _absent(token) and not printed:
-        # An unreadable print prevents substitution. A separate exact
-        # catalogue selection survives an ambiguous spelling of its own key.
-        index = source.index
-        exact = (
-            not neutral
-            and index
-            and not index[1]
-            and printed_text == index[0]
-            and index[0] in cat
-            and index[0].lower() in source.words.split()
-        )
-        return decision(index if exact else None)
+        return decision(source.independent_index(cat, neutral=neutral))
 
     kind = _reader_text(fields.get("permit_kind")).lower()
     kind = kind if kind in _READER_FAMILY else None

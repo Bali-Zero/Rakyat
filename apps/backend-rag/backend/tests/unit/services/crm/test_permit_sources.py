@@ -319,15 +319,101 @@ def test_print_is_authoritative_on_scan_and_unqualified_slot_only():
 
 
 @pytest.mark.parametrize("token", ["C22A", "E99Z", "C1 and D12", ["C1"], {"code": "C1"}, False])
-def test_bad_print_has_no_fallback_to_a_different_product(token):
-    bad = evidence(
-        document("ITK D12", visa_type="C1", permit_kind="itas", visa_index=token, **FIELDS)
-    )
-    assert bad.label["permit_code"] == "ITK"
-    assert_no_details(bad)
-    exact = evidence(document("C22A", visa_type="C22A", visa_index="C22A", **FIELDS))
-    assert exact.label["permit_code"] == "C22A"
-    assert_no_details(exact)
+@pytest.mark.parametrize("kind", [None, "itas"])
+def test_bad_print_keeps_only_the_reference_proven_by_the_title(token, kind):
+    for title, code, stay in (
+        ("ITK", "ITK", None),
+        ("ITK D12", "D12", None),
+        ("ITK D12/2B15", "D12", "2B15"),
+    ):
+        for printed in ("C1", token):
+            item = evidence(
+                document(title, visa_type="C1", permit_kind=kind, visa_index=printed, **FIELDS)
+            )
+            if title == "ITK" and printed == "C1" and kind is None:
+                # The matching print and caption can refine an unindexed stamp.
+                assert item.label["permit_code"] == "C1"
+                assert_details(item)
+                continue
+            assert item == evidence(document(title))
+            assert (item.label["permit_code"], item.label["permit_stay_index"]) == (code, stay)
+            assert_no_details(item)
+
+
+@pytest.mark.parametrize("holder", [None, 5])
+@pytest.mark.parametrize("slot", [None, "visa", "family_document"])
+@pytest.mark.parametrize("cat", [CAT, None])
+def test_unreadable_print_preserves_the_actual_reminder_and_stay_suffix(holder, slot, cat):
+    old = current(holder)
+    long = dict(old, expiry_date="2027-04-04")
+    for title, previous, expiry, expected in (
+        ("Visa D12", long, "2027-05-01", {(holder, 2, 135, "upcoming", "D12", "itk_missing")}),
+        ("Visit Visa (C1)", old, "2027-05-01", {(holder, 2, 135, "upcoming", "C1", "itk_missing")}),
+        ("E28A", old, "2027-05-01", set()),
+        ("e-Visa E28A", old, "2027-05-01", set()),
+        ("KITAS E28A/2C11", old, "2027-01-11", {(holder, 2, 25, "urgent", "E28A", None)}),
+    ):
+        clean = dict(document(title, holder, slot), expiry_date=expiry)
+        baseline = attention(previous, clean, cat=cat)
+        assert snapshot(baseline) == expected
+        for token in ("unreadable", ["C1"], "C22A"):
+            new = document(title, holder, slot, visa_index=token, permit_kind="itas", **FIELDS)
+            new["expiry_date"] = expiry
+            item = evidence(new, cat)
+            assert item == evidence(clean, cat)
+            if "2C11" in title:
+                assert item.label["permit_stay_index"] == "2C11"
+            assert_no_details(item)
+            assert (
+                attention(previous, new, cat=cat) == attention(new, previous, cat=cat) == baseline
+            )
+
+
+@pytest.mark.parametrize("key", ["C22A", "C22B"])
+def test_bad_print_cannot_settle_an_ambiguous_code_or_reconstruct_an_unlisted_key(key):
+    cat = {**CAT, key: "Example"}
+    for token in (key, "unreadable"):
+        raw = dict(visa_type=key, visa_index=token, permit_kind="evisa", **FIELDS)
+        for title in (key, "Visa " + key, "eVisa " + key + " 2025"):
+            item = evidence(document(title, **raw), cat)
+            assert item.label["permit_code"] == key
+            assert_no_details(item)
+        for title in ("visa", "Visa C2 2" + key[-1], "Visa C22 " + key[-1] + " 2025"):
+            for catalogue in (cat, None):
+                item = evidence(document(title, **raw), catalogue)
+                assert not item.label or item.label["permit_code"] not in ("C2", key)
+                assert_no_details(item)
+    unlisted = document("C31", visa_index="C31", permit_kind="itk", **FIELDS)
+    assert not evidence(unlisted).label
+
+
+@pytest.mark.parametrize("key", ["C22A", "C22B"])
+def test_bad_print_can_retain_a_caption_key_only_with_an_independent_complete_name(key):
+    from backend.services.crm.permit_names import HISTORICAL_NAMES
+
+    cat = {**CAT, key: "Example"}
+    for name in HISTORICAL_NAMES[key]:
+        for title in (f"{key} {name}", f"Copy of {name} {key}"):
+            bad = document(title, slot="visa", visa_index="unreadable", **FIELDS)
+            item = evidence(bad, cat)
+            assert item == evidence(document(title, slot="visa"), cat)
+            assert item.label["permit_code"] == key
+            assert_no_details(item)
+    # C2 and the longer key have the same generic catalogue name.
+    shared = document(key + " Example", slot="visa", visa_index="unreadable", **FIELDS)
+    assert not evidence(shared, cat).label
+
+
+def test_bad_print_cannot_turn_a_historical_description_into_a_selected_product():
+    from backend.services.crm.permit_names import HISTORICAL_NAMES
+
+    note = HISTORICAL_NAMES["E28G"][0]
+    cat = {**CAT, "E28G": note}
+    for title in (note, "Student KITAS (Higher Education)", "Copy of " + note + " E28G"):
+        bad = document(title, visa_type="C1", visa_index="unreadable", **FIELDS)
+        assert evidence(bad, cat) == evidence(document(title), cat)
+    assert not evidence(document(note), cat).label
+    assert evidence(document("Copy of " + note + " E28G"), cat).label["permit_code"] == "E28G"
 
 
 def test_nontext_and_unknown_reader_values_never_supply_roles_or_private_fields():
