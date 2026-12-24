@@ -93,6 +93,10 @@ cara buka PT
 can I open a company in Bali?
 biaya tutup PT PMA
 biaya tutup PT lalu buka PT PMA baru
+harga pembuatan perusahaan bukan di Bali, di Singapura
+biaya pendirian perusahaan Singapura
+harga pendirian PT 100%
+pendirian PT
 PT""".splitlines(),
     "",
 )
@@ -161,7 +165,8 @@ def test_the_set_is_the_one_written_here():
     assert search_words._PLACES == PLACES
     assert [(tuple(f), tuple(p), k, at) for f, p, k, at in search_words._OPENINGS] == list(TABLES)
     assert len(PARTS) == len(QUESTIONS) == 5764  # no question is written twice
-    assert search_words._WHOLE_QUESTIONS == QUESTIONS
+    ours = {q: rows for q, rows in search_words._WHOLE_QUESTIONS.items() if NEW_PMA in rows}
+    assert ours == {question: {NEW_PMA: phrase} for question, phrase in QUESTIONS.items()}
 
 
 def test_every_question_of_the_set_asks_for_that_row_alone():
