@@ -91,14 +91,40 @@ def test_the_alert_says_the_class_and_not_the_text():
     TestClient(_app(alerts)).get("/plain")
 
     detail = alerts.send_http_error_alert.await_args.kwargs["error_detail"]
-    assert detail.endswith("UniqueViolationError (SQLSTATE 23505)")
+    assert detail == "asyncpg.exceptions.UniqueViolationError (SQLSTATE 23505)"
+
+
+def test_two_kinds_of_error_stay_two_issues_in_sentry(caplog):
+    # Sentry groups by the template of the record, not by the finished text.
+    with caplog.at_level(logging.ERROR):
+        for path in ("/plain", "/wrapped"):
+            TestClient(_app()).get(path)
+
+    plain, wrapped = (r for r in caplog.records if "Unhandled exception" in r.getMessage())
+    assert "(GET /plain): asyncpg.exceptions.UniqueViolationError" in plain.msg
+    assert "(GET /wrapped): builtins.RuntimeError" in wrapped.msg
+
+
+def test_a_token_in_the_path_stays_out(caplog):
+    app = _app()
+
+    @app.get("/api/auth/verify-magic/{token}")
+    async def verify(token: str):
+        _save_row()
+
+    with caplog.at_level(logging.ERROR):
+        TestClient(app).get("/api/auth/verify-magic/MARK-1111")
+
+    assert "[REDACTED]" in _error_line(caplog)
+    assert "MARK-1111" not in caplog.text
 
 
 def test_the_private_evaluation_keeps_its_fixed_words(caplog):
     with caplog.at_level(logging.ERROR):
         TestClient(_app()).post("/api/visa-oracle/evaluate")
 
-    assert "Visa Oracle evaluation raised an unhandled exception" in caplog.text
+    ours = [r.getMessage() for r in caplog.records if r.name.endswith("error_monitoring")]
+    assert ours[0] == "Visa Oracle evaluation raised an unhandled exception"
     assert "Unhandled exception in request" not in caplog.text
     assert "MARK-0000" not in caplog.text
 
@@ -153,8 +179,9 @@ def test_a_group_leads_to_its_first_member():
     except asyncpg.PostgresError as e:
         member = e
 
-    place = exception_place(ExceptionGroup("tasks", [member]))  # noqa: F821
+    place = exception_place(ExceptionGroup("MARK-2222", [member]))  # noqa: F821
     assert place.index("ExceptionGroup") < place.index("UniqueViolationError")
+    assert "MARK-2222" not in place
     assert "in _save_row" in place
 
 
@@ -178,3 +205,13 @@ def test_from_none_hides_the_context():
             raise ValueError("clean") from None
     except ValueError as e:
         assert "UniqueViolationError" not in exception_place(e)
+
+
+def test_a_long_chain_stops_at_three():
+    chain = [RuntimeError(), KeyError(), ValueError(), TypeError(), OSError()]
+    for error, cause in zip(chain, chain[1:], strict=False):
+        error.__cause__ = cause
+
+    place = exception_place(chain[0])
+    assert place.count("caused by ") == 2
+    assert "ValueError" in place and "TypeError" not in place

@@ -182,12 +182,11 @@ class ErrorMonitoringMiddleware(BaseHTTPMiddleware):
             if private_evaluation:
                 logger.error("Visa Oracle evaluation raised an unhandled exception")
             else:
+                # In the message, not as arguments: Sentry groups by the template, and one
+                # template would make a single issue of every unexpected error.
                 logger.error(
-                    "Unhandled exception in request %s (%s %s): %s",
-                    request_id,
-                    request.method,
-                    log_path,
-                    exception_place(exc),
+                    f"Unhandled exception in request {request_id} "
+                    f"({request.method} {log_path}): {exception_place(exc)}",
                 )
 
             # Calculate duration
