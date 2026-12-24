@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 import asyncpg
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
@@ -727,6 +728,12 @@ async def _send_via_brevo(
         raise
     except Exception as e:
         logger.error("Brevo transport failed: %s", type(e).__name__)
+        # A connect failure or a pool timeout left nothing (the rule the practice-status
+        # listener states for its own POST): a sure failure, so the caller may retry.
+        if idempotency_key and isinstance(
+            e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+        ):
+            return False
         if idempotency_key:
             raise EmailDeliveryUncertain("provider_transport_error") from None
         return False
