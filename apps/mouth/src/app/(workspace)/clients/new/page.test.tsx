@@ -465,10 +465,11 @@ describe("NewClientPage — 'Create anyway' confirms a shared phone", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    createClient.mockReset(); // an unused ...Once answer must not reach the next test
     getProfile.mockResolvedValue({ email: "staff@example.test" });
   });
 
-  /** Type name + phone (whatsapp syncs to phone) and submit from the CRM tab. */
+  /** Type name + phone and submit from the CRM tab. */
   async function fillPhoneAndSubmit(phone: string): Promise<void> {
     await openManualForm();
     await userEvent.type(input("full_name"), "Test Client");
@@ -613,25 +614,85 @@ describe("NewClientPage — 'Create anyway' confirms a shared phone", () => {
     expect(createClient).toHaveBeenCalledTimes(2);
   });
 
-  it("a phone changed while the request was in flight is not confirmed by 'Create anyway'", async () => {
-    let refuseFirst!: (error: unknown) => void;
+  it("one consent creates one client: a second submit after the success carries no flag", async () => {
     createClient
-      .mockImplementationOnce(
-        () =>
-          new Promise((_, reject) => {
-            refuseFirst = reject;
-          }),
-      )
-      .mockResolvedValueOnce({ id: 4242 });
+      .mockRejectedValueOnce(phone409())
+      .mockResolvedValueOnce({ id: 4242 })
+      .mockRejectedValueOnce(phone409());
     await fillPhoneAndSubmit("081200000001");
-    await clickTab(/basic info/i);
-    await userEvent.type(input("phone"), "9");
-    refuseFirst(phone409());
-
     await userEvent.click(await createAnyway());
-    await waitFor(() => expect(createClient).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/clients/4242"));
+
+    // The page is still up until the navigation ends: no button to confirm again.
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /create anyway/i }),
+      ).toBeNull(),
+    );
+    await clickCreate();
+    await waitFor(() => expect(createClient).toHaveBeenCalledTimes(3));
     expect(createPayload()).not.toHaveProperty("allow_duplicate_phone");
   });
+
+  it("a lost answer ends the consent: the next submit carries no flag", async () => {
+    createClient
+      .mockRejectedValueOnce(phone409())
+      .mockRejectedValueOnce(new Error("Request timeout"))
+      .mockRejectedValueOnce(phone409());
+    await fillPhoneAndSubmit("081200000001");
+    await userEvent.click(await createAnyway());
+    await screen.findByText(/request timeout/i);
+    expect(createPayload().allow_duplicate_phone).toBe(true);
+
+    await clickCreate();
+    await waitFor(() => expect(createClient).toHaveBeenCalledTimes(3));
+    expect(createPayload()).not.toHaveProperty("allow_duplicate_phone");
+  });
+
+  it.each(["phone", "whatsapp"])(
+    "a consent already given ends when the %s changes",
+    async (field) => {
+      createClient
+        .mockRejectedValueOnce(phone409())
+        .mockRejectedValueOnce(apiError("conflict", 409, companyBody))
+        .mockResolvedValueOnce({ id: 4242 });
+      await fillPhoneAndSubmit("081200000001");
+      await userEvent.click(await createAnyway());
+      // The company-name warning is the one answer the consent outlives.
+      await screen.findByText(/same name already exists/i);
+      expect(createPayload().allow_duplicate_phone).toBe(true);
+
+      await clickTab(/basic info/i);
+      await userEvent.type(input(field), "9");
+      await clickTab(/crm settings/i);
+      await clickCreate();
+      await waitFor(() => expect(createClient).toHaveBeenCalledTimes(3));
+      expect(createPayload()).not.toHaveProperty("allow_duplicate_phone");
+    },
+  );
+
+  it.each(["phone", "whatsapp"])(
+    "a %s changed while the request was in flight is not confirmed by 'Create anyway'",
+    async (field) => {
+      let refuseFirst!: (error: unknown) => void;
+      createClient
+        .mockImplementationOnce(
+          () =>
+            new Promise((_, reject) => {
+              refuseFirst = reject;
+            }),
+        )
+        .mockResolvedValueOnce({ id: 4242 });
+      await fillPhoneAndSubmit("081200000001");
+      await clickTab(/basic info/i);
+      await userEvent.type(input(field), "9");
+      refuseFirst(phone409());
+
+      await userEvent.click(await createAnyway());
+      await waitFor(() => expect(createClient).toHaveBeenCalledTimes(2));
+      expect(createPayload()).not.toHaveProperty("allow_duplicate_phone");
+    },
+  );
 
   it("INNOCENCE: a company-name warning stays readable when the phone changes", async () => {
     createClient.mockRejectedValue(apiError("conflict", 409, companyBody));

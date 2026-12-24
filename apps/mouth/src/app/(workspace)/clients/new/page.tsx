@@ -70,8 +70,10 @@ export default function NewClientPage() {
     phone: string;
     whatsapp: string;
   } | null>(null);
-  // The pair staff confirmed with "Create anyway": kept so a later submit
-  // (e.g. after the company-name warning) still carries the flag.
+  // The pair staff confirmed with "Create anyway". It outlives one answer only,
+  // the company-name warning, where nothing was created. Any other answer ends
+  // it: kept longer, the next request would skip the phone check that stops a
+  // second copy of the client just created.
   const [confirmedPhone, setConfirmedPhone] = useState<{
     phone: string;
     whatsapp: string;
@@ -198,6 +200,12 @@ export default function NewClientPage() {
         ...(allowDuplicatePhone ? { allow_duplicate_phone: true } : {}),
       };
       const newClient = await api.crm.createClient(cleanData, user.email);
+      // Created: the consent is spent and its notice goes, although the page
+      // stays up until the uploads and the navigation are over.
+      setConfirmedPhone(null);
+      setRefusedPhone(null);
+      setExistingClient(null);
+      setFieldErrors({});
 
       // Upload the avatar now that the client has an id. A failure here must not
       // lose the client that was just created — warn and carry on, the photo can
@@ -239,6 +247,8 @@ export default function NewClientPage() {
         setExistingClient(null);
         return;
       }
+      // The client may have been saved although the answer was lost.
+      setConfirmedPhone(null);
       logger.error(
         "Failed to create client",
         { component: "NewClientPage", action: "createClient" },
