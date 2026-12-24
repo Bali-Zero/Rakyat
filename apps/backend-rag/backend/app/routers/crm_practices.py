@@ -2009,7 +2009,6 @@ async def update_practice(
             practice_created_by: str | None = None
             practice_assigned_to: str | None = None
             old_discount_amount: Decimal | None = None
-            old_metadata: dict | None = None
             old_quoted_price: Decimal | None = None
             old_practice_type_code: str | None = None
             try:
@@ -2017,7 +2016,7 @@ async def update_practice(
                     f"""
                     SELECT p.status, p.client_id, p.client_visible, p.created_by,
                            p.assigned_to, p.start_date, p.completion_date,
-                           p.discount_amount, p.discount_reason, p.metadata, p.quoted_price,
+                           p.discount_amount, p.discount_reason, p.quoted_price,
                            p.actual_price, p.payment_status,
                            c.assigned_to AS client_lead,
                            pt.code AS practice_type_code
@@ -2039,14 +2038,6 @@ async def update_practice(
                     practice_created_by = old_row.get("created_by", "")
                     practice_assigned_to = old_row.get("assigned_to", "")
                     old_discount_amount = old_row.get("discount_amount")
-                    raw_meta = old_row.get("metadata")
-                    if isinstance(raw_meta, str):
-                        try:
-                            old_metadata = json.loads(raw_meta)
-                        except Exception:
-                            old_metadata = {}
-                    else:
-                        old_metadata = raw_meta or {}
                     old_quoted_price = old_row.get("quoted_price")
                     old_practice_type_code = old_row.get("practice_type_code")
             except Exception as e:
@@ -2306,29 +2297,15 @@ async def update_practice(
                 param_index += 1
 
             # K127: PPh lives in metadata.pph (no column); every change appends to
-            # metadata.pph_log. Written in the same UPDATE as the other fields.
-            pph_metadata: dict | None = None
+            # metadata.pph_log. Written in the same UPDATE as the other fields. The
+            # value is decided inside the transaction on the LOCKED metadata (below),
+            # like invoice_company_id: a PATCH that commits between the early read
+            # above and the lock must not have its log rows overwritten.
+            pph_metadata_pos: int | None = None
             if pph_touched:
-                pph_metadata = dict(old_metadata or {})
-                old_pph = pph_metadata.get("pph")
-                new_pph = updates.pph.to_withholding().as_metadata() if updates.pph else None
-                if new_pph is None:
-                    pph_metadata.pop("pph", None)
-                else:
-                    pph_metadata["pph"] = new_pph
-                if new_pph != old_pph:
-                    pph_log = pph_metadata.get("pph_log")
-                    pph_metadata["pph_log"] = [
-                        *(pph_log if isinstance(pph_log, list) else []),
-                        _pph_log_entry(
-                            old_pph,
-                            new_pph,
-                            (current_user.get("email") or "system").lower(),
-                            "update" if new_pph else "clear",
-                        ),
-                    ]
                 update_fields.append(f"metadata = ${param_index}::jsonb")
-                params.append(pph_metadata)
+                params.append(None)  # filled from the LOCKED row inside the transaction
+                pph_metadata_pos = len(params) - 1
                 param_index += 1
 
             if not update_fields:
@@ -2392,6 +2369,48 @@ async def update_practice(
 
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                locked_metadata: dict[str, Any] = {}
+                locked_discount_amount: Decimal | None = None
+                if pph_touched or {"discount_amount", "discount_reason"} & updates.model_fields_set:
+                    # Lock the practice row first (the company link below comes
+                    # later) and read what the column holds NOW: the PPh write and
+                    # the discount append build on this, so a PATCH committed
+                    # between the early read and this lock is not overwritten.
+                    locked_meta = await conn.fetchrow(
+                        "SELECT metadata, discount_amount FROM practices WHERE id = $1 FOR UPDATE",
+                        practice_id,
+                    )
+                    raw_locked = locked_meta["metadata"] if locked_meta else None
+                    if isinstance(raw_locked, str):
+                        try:
+                            raw_locked = json.loads(raw_locked)
+                        except ValueError:
+                            raw_locked = None
+                    locked_metadata = raw_locked if isinstance(raw_locked, dict) else {}
+                    locked_discount_amount = locked_meta["discount_amount"] if locked_meta else None
+                if pph_metadata_pos is not None:
+                    # old_pph, the pph_log entry and every other key come from the
+                    # LOCKED metadata. No entry when the locked pph already equals
+                    # the new one.
+                    pph_metadata = dict(locked_metadata)
+                    old_pph = pph_metadata.get("pph")
+                    new_pph = updates.pph.to_withholding().as_metadata() if updates.pph else None
+                    if new_pph is None:
+                        pph_metadata.pop("pph", None)
+                    else:
+                        pph_metadata["pph"] = new_pph
+                    if new_pph != old_pph:
+                        pph_log = pph_metadata.get("pph_log")
+                        pph_metadata["pph_log"] = [
+                            *(pph_log if isinstance(pph_log, list) else []),
+                            _pph_log_entry(
+                                old_pph,
+                                new_pph,
+                                (current_user.get("email") or "system").lower(),
+                                "update" if new_pph else "clear",
+                            ),
+                        ]
+                    params[pph_metadata_pos] = pph_metadata
                 if "documents" in updates.model_fields_set:
                     # A PATCH must not replace the invoice object with a list: decide on the
                     # LOCKED row, the early read above is not this transaction's.
@@ -2533,11 +2552,15 @@ async def update_practice(
                 # Discount audit log (owner decision Q3=c, 2026-05-06): append an
                 # entry to metadata.discount_log every time discount_amount is
                 # touched, even when only the reason changes. Idempotent — we
-                # ignore the case where the new value equals the old one.
+                # ignore the case where the new value equals the old one. Appended
+                # in SQL on what the column holds NOW (like price_log below);
+                # the amounts come from the LOCKED row read at the top of this
+                # transaction, so a PATCH committed between the early read and
+                # the lock keeps its log rows.
                 try:
                     discount_changed = updates.discount_amount is not None and (
-                        old_discount_amount is None
-                        or Decimal(updates.discount_amount) != Decimal(old_discount_amount)
+                        locked_discount_amount is None
+                        or Decimal(updates.discount_amount) != Decimal(locked_discount_amount)
                     )
                     reason_changed = (
                         updates.discount_reason is not None
@@ -2553,37 +2576,38 @@ async def update_practice(
                             "amount": str(updates.discount_amount)
                             if updates.discount_amount is not None
                             else (
-                                str(old_discount_amount)
-                                if old_discount_amount is not None
+                                str(locked_discount_amount)
+                                if locked_discount_amount is not None
                                 else None
                             ),
                             "reason": (updates.discount_reason or "").strip() or None,
                             "applied_by": user_email,
                             "applied_at": datetime.now(tz=timezone.utc).isoformat(),
                             "event": "update",
-                            "previous_amount": str(old_discount_amount)
-                            if old_discount_amount is not None
+                            "previous_amount": str(locked_discount_amount)
+                            if locked_discount_amount is not None
                             else None,
                         }
-                        new_meta = dict(
-                            pph_metadata if pph_metadata is not None else (old_metadata or {})
-                        )
-                        log = new_meta.get("discount_log") or []
-                        if not isinstance(log, list):
-                            log = []
-                        log.append(audit_entry)
-                        new_meta["discount_log"] = log
-                        # Pass dict directly — pool's jsonb codec encodes once.
-                        # See create_practice() comment around the metadata
-                        # insert for the symptom of double-encoding.
+                        # Pass the list directly — the pool's jsonb codec encodes
+                        # once; json.dumps here would store a JSONB string scalar.
                         async with conn.transaction():
-                            await conn.execute(
-                                "UPDATE practices SET metadata = $1 WHERE id = $2",
-                                new_meta,
+                            logged_discount = await conn.fetchrow(
+                                """
+                                UPDATE practices SET metadata = jsonb_set(
+                                    CASE WHEN jsonb_typeof(metadata) = 'object'
+                                        THEN metadata ELSE '{}'::jsonb END,
+                                    '{discount_log}',
+                                    CASE WHEN jsonb_typeof(metadata->'discount_log') = 'array'
+                                        THEN metadata->'discount_log' ELSE '[]'::jsonb END
+                                    || $1::jsonb)
+                                WHERE id = $2 RETURNING metadata
+                                """,
+                                [audit_entry],
                                 practice_id,
                             )
-                        updated_practice["metadata"] = new_meta
-                        response_practice["metadata"] = new_meta
+                        if logged_discount is not None:
+                            updated_practice["metadata"] = logged_discount["metadata"]
+                            response_practice["metadata"] = logged_discount["metadata"]
                 except Exception as audit_exc:
                     # Audit failure must NOT roll back the user-visible discount
                     # update — the business write already succeeded. Log + move on.
