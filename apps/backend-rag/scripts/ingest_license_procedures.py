@@ -43,7 +43,7 @@ FILES_TO_INGEST = [
 ]
 
 COLLECTION_NAME = "training_conversations_hybrid"
-QDRANT_URL = os.getenv("QDRANT_URL")
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 
 

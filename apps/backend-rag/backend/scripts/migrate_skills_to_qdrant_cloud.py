@@ -43,10 +43,7 @@ EMBED_MODEL = "text-embedding-3-small"
 EMBED_BATCH_SIZE = 50
 UPSERT_BATCH_SIZE = 50
 
-QDRANT_URL = os.environ.get(
-    "QDRANT_URL",
-    "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333",
-)
+QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
 QDRANT_API_KEY = os.environ.get("QDRANT_API_KEY", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
 
@@ -303,6 +300,8 @@ def main() -> None:
     if not args.dry_run and not args.apply:
         parser.print_help()
         sys.exit(1)
+    if not args.dry_run and not QDRANT_URL:
+        raise SystemExit("QDRANT_URL is not set: there is no fallback address.")
 
     asyncio.run(
         run_migration(
