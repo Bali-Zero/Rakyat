@@ -29,6 +29,16 @@ async def test_missing_capability_stops_before_purge(executor):
 
 
 @pytest.mark.asyncio
+async def test_full_dedup_only_batch_keeps_the_cycle_draining(executor):
+    executor.fetchrow.side_effect = [
+        {"deleted_dedup": referral_retention.BATCH_SIZE, "deleted_buckets": 0},
+        {"deleted_dedup": 0, "deleted_buckets": 0},
+    ]
+    assert await referral_retention.run_cycle(executor, apply=True) == 0
+    assert executor.fetchrow.await_count == 2
+
+
+@pytest.mark.asyncio
 async def test_drains_each_table_and_signals_remaining_work(executor, monkeypatch):
     full = {"deleted_dedup": 0, "deleted_buckets": 1000}
     executor.fetchrow.side_effect = [full, {"deleted_dedup": 3, "deleted_buckets": 1}]
