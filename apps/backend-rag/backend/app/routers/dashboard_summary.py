@@ -202,7 +202,7 @@ async def _get_revenue_stats(db_pool: asyncpg.Pool) -> dict:
     """
     Get revenue statistics (total, paid, outstanding).
 
-    Returns revenue from all practices with actual_price set.
+    Returns revenue from the practices with actual_price set; a cancelled one is not money.
     """
     try:
         async with db_pool.acquire() as conn:
@@ -213,7 +213,7 @@ async def _get_revenue_stats(db_pool: asyncpg.Pool) -> dict:
                     COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN actual_price ELSE 0 END), 0) as paid_revenue,
                     COALESCE(SUM(CASE WHEN payment_status IN ('unpaid', 'partial') THEN actual_price - COALESCE(paid_amount, 0) ELSE 0 END), 0) as outstanding_revenue
                 FROM practices
-                WHERE actual_price IS NOT NULL
+                WHERE actual_price IS NOT NULL AND status IS DISTINCT FROM 'cancelled'
                 """,
             )
 
@@ -745,7 +745,9 @@ async def get_role_metrics(
             )
             overdue_invoices = (
                 await conn.fetchval(
-                    "SELECT COUNT(*) FROM practices WHERE payment_status = 'unpaid' AND actual_price IS NOT NULL",
+                    """SELECT COUNT(*) FROM practices
+                   WHERE payment_status = 'unpaid' AND actual_price IS NOT NULL
+                   AND status IS DISTINCT FROM 'cancelled'""",
                 )
                 or 0
             )
@@ -841,7 +843,8 @@ async def get_role_metrics(
                 overdue_total = (
                     await conn.fetchval(
                         """SELECT COALESCE(SUM(actual_price - COALESCE(paid_amount, 0)), 0)
-                       FROM practices WHERE payment_status = 'unpaid' AND actual_price IS NOT NULL""",
+                       FROM practices WHERE payment_status = 'unpaid' AND actual_price IS NOT NULL
+                       AND status IS DISTINCT FROM 'cancelled'""",
                     )
                     or 0
                 )

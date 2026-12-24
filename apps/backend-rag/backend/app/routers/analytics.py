@@ -436,9 +436,14 @@ async def get_analytics_dashboard(
             rev_row = await conn.fetchrow(
                 """
                 SELECT
-                    COALESCE(SUM(quoted_price), 0) as quoted,
-                    COALESCE(SUM(actual_price), 0) as actual,
-                    COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN actual_price ELSE 0 END), 0) as paid,
+                    COALESCE(SUM(quoted_price) FILTER (WHERE status IS DISTINCT FROM 'cancelled'), 0) as quoted,
+                    COALESCE(SUM(actual_price) FILTER (
+                        WHERE payment_status = 'paid' AND status IS DISTINCT FROM 'cancelled'
+                    ), 0) as paid,
+                    COALESCE(SUM(actual_price - COALESCE(paid_amount, 0)) FILTER (
+                        WHERE payment_status IN ('unpaid', 'partial')
+                        AND status IS DISTINCT FROM 'cancelled'
+                    ), 0) as outstanding,
                     COUNT(*) as total_practices,
                     COUNT(*) FILTER (WHERE status = 'completed') as completed,
                     COUNT(*) FILTER (WHERE status NOT IN ('completed', 'cancelled')) as active
@@ -454,7 +459,7 @@ async def get_analytics_dashboard(
                 "practices_completed": rev_row["completed"] or 0,
                 "revenue_quoted": float(rev_row["quoted"] or 0),
                 "revenue_paid": float(rev_row["paid"] or 0),
-                "revenue_outstanding": float((rev_row["actual"] or 0) - (rev_row["paid"] or 0)),
+                "revenue_outstanding": float(rev_row["outstanding"] or 0),
             }
 
             # --- Conversations per channel ---
