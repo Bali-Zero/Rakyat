@@ -380,21 +380,24 @@ async def state(conn: Any, p: dict, user: dict | None = None) -> dict:
             if legacy and not bonus
             else None
         ),
-        "bonus_rate": await announced_amount(
-            conn,
-            p["id"],
-            p["code"],
-            await conn.fetchval(
-                """SELECT amount_idr FROM hr_bonus_rates WHERE practice_type_code=$1 AND is_active
-                   AND effective_from<=$2 AND (effective_to IS NULL OR effective_to>=$2)""",
-                p["code"],
-                business_today(),
-            ),
-            await conn.fetchval("SELECT created_at FROM practices WHERE id=$1", p["id"]),
-        ),
+        "bonus_rate": await announced_rate(conn, p),
     }
     view["proof_ready"] = proof_kind(view) is not None
     return view
+
+
+async def announced_rate(conn, p) -> int | None:
+    """The bonus the card announces: the table rate, as a proof uploaded now would book it."""
+    rate = await conn.fetchval(
+        """SELECT amount_idr FROM hr_bonus_rates WHERE practice_type_code=$1 AND is_active
+           AND effective_from<=$2 AND (effective_to IS NULL OR effective_to>=$2)""",
+        p["code"],
+        business_today(),
+    )
+    if not rate:
+        return rate
+    created_at = await conn.fetchval("SELECT created_at FROM practices WHERE id=$1", p["id"])
+    return await announced_amount(conn, p["id"], p["code"], rate, created_at)
 
 
 def proof_kind(view: dict) -> str | None:

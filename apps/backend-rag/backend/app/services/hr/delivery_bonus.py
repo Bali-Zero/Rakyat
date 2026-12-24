@@ -63,6 +63,8 @@ async def announced_amount(
     now: datetime | None = None,
 ) -> int | None:
     """What a proof uploaded now would earn: the amount of the bonus month it would be booked in."""
+    if not table_amount:
+        return table_amount
     on = payroll_award_date(now or datetime.now(WITA), created_at).astimezone(WITA).date()
     return await conn.fetchval(
         "SELECT hr_bonus_amount($1, $2, $3, $4)", practice_id, service_code, table_amount, on
