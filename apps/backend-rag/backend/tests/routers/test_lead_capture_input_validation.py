@@ -128,6 +128,23 @@ def test_no_nesting_depth_ends_in_a_server_error(
     assert repository.insert.await_count == len(seen[201])
 
 
+@pytest.mark.parametrize("depth", [0, 400], ids=["flat", "deep"])
+def test_an_oversized_value_is_refused_for_its_size_without_walking_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, depth: int
+) -> None:
+    walked: list[object] = []
+    monkeypatch.setattr(lead_capture, "_contains_nul", lambda v: bool(walked.append(v)))
+    nested = "[" * depth + '"' + "x" * 9000 + '"' + "]" * depth
+    response = client.post(
+        "/api/lead/capture",
+        content=f'{{"source":"garuda_voa","context":{{"a":{nested}}}}}',
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert "too large" in response.json()["detail"][0]["msg"]
+    assert walked == []
+
+
 def test_a_refusal_never_echoes_the_submitted_value(client: TestClient) -> None:
     body = '{"source":"garuda_voa","context":{"note":"synthetic-marker\\u0000"}}'
 

@@ -116,7 +116,8 @@ class LeadCaptureRequest(BaseModel):
 
         try:
             size = len(json.dumps(v, allow_nan=False))
-            unstorable = _contains_nul(v)
+            # The walk reads every character in Python: never on a value refused for its size.
+            unstorable = size <= 8192 and _contains_nul(v)
         except RecursionError:
             # A few hundred levels fit in 8 KB: refuse them, a public body must not end in a 500.
             raise ValueError("context/utm is nested too deep") from None

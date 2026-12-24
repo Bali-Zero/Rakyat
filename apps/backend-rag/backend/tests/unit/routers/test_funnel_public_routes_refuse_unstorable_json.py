@@ -322,18 +322,16 @@ async def test_a_touch_body_of_exactly_the_limit_is_read() -> None:
     assert len(pool._cm._conn.calls) == 1
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("path", [EVENT, TOUCH])
-async def test_a_caller_that_leaves_while_sending_is_answered_400(path: str) -> None:
-    app, pool = _app()
-    incoming = [
-        {"type": "http.request", "body": b'{"session_id": "', "more_body": True},
-        {"type": "http.disconnect"},
-    ]
+async def _send_half_a_body(app: FastAPI, path: str, then: Any) -> list[int]:
+    """Send the start of a body, then ``then`` (a message, or an error to raise); the statuses."""
+    incoming = [{"type": "http.request", "body": b'{"session_id": "', "more_body": True}, then]
     sent: list[dict[str, Any]] = []
 
     async def receive() -> dict[str, Any]:
-        return incoming.pop(0) if incoming else {"type": "http.disconnect"}
+        message = incoming.pop(0) if incoming else {"type": "http.disconnect"}
+        if isinstance(message, Exception):
+            raise message
+        return message
 
     async def send(message: Any) -> None:
         sent.append(message)
@@ -352,9 +350,25 @@ async def test_a_caller_that_leaves_while_sending_is_answered_400(path: str) -> 
         "client": ("203.0.113.1", 1),
         "server": ("test", 80),
     }
-    await app(scope, receive, send)  # an unhandled ClientDisconnect would be raised here
-    assert [m["status"] for m in sent if m["type"] == "http.response.start"] == [400]
+    await app(scope, receive, send)
+    return [m["status"] for m in sent if m["type"] == "http.response.start"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [EVENT, TOUCH])
+async def test_a_caller_that_leaves_while_sending_is_answered_400(path: str) -> None:
+    app, pool = _app()
+    # an unhandled ClientDisconnect would be raised here
+    assert await _send_half_a_body(app, path, {"type": "http.disconnect"}) == [400]
     assert pool._cm._conn.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [EVENT, TOUCH])
+async def test_any_other_error_while_reading_is_not_hidden(path: str) -> None:
+    app, _ = _app()
+    with pytest.raises(RuntimeError, match="not a disconnect"):
+        await _send_half_a_body(app, path, RuntimeError("not a disconnect"))
 
 
 @pytest.mark.asyncio
