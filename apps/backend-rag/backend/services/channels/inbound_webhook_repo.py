@@ -122,18 +122,21 @@ async def persist(
             # — the processor's poll-fallback (5s) catches the row anyway if the
             # listener is disconnected. publish() stays INSIDE the transaction so
             # the wake-up row + NOTIFY are atomic with the INSERT (roll back
-            # together if the INSERT is undone).
+            # together if the INSERT is undone), in a savepoint of its own: without
+            # it a failed statement aborts the whole transaction, the COMMIT becomes
+            # a silent ROLLBACK, and the webhook is reported stored when it is not.
             outbox_id: int | None = None
             try:
-                outbox_id = await events_outbox.publish(
-                    conn,
-                    channel=NOTIFY_CHANNEL,
-                    payload={
-                        "channel": channel,
-                        "dedup_key": dedup_key,
-                        "inbound_webhook_id": new_id,
-                    },
-                )
+                async with conn.transaction():
+                    outbox_id = await events_outbox.publish(
+                        conn,
+                        channel=NOTIFY_CHANNEL,
+                        payload={
+                            "channel": channel,
+                            "dedup_key": dedup_key,
+                            "inbound_webhook_id": new_id,
+                        },
+                    )
             except Exception as exc:
                 # Outbox publish failure must not break the ack-first contract —
                 # the row is in inbound_webhooks and the processor's 5s poll

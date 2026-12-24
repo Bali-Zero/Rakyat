@@ -294,6 +294,7 @@ def _delivery(**persist):
         asyncpg.InterfaceError("pool is closing"),
         asyncpg.TooManyConnectionsError("full"),
         asyncpg.UndefinedColumnError("a defect of ours"),
+        asyncpg.UniqueViolationError("a taken row id"),
     ],
     ids=lambda error: type(error).__name__,
 )
@@ -340,9 +341,7 @@ def test_without_a_pool_a_message_is_not_acknowledged_and_a_receipt_is(client: T
     "error",
     [
         asyncpg.UntranslatableCharacterError("MARK-1"),
-        asyncpg.CheckViolationError("MARK-1"),
         asyncpg.ProgramLimitExceededError("MARK-1"),
-        type("DriverRefusal", (asyncpg.InterfaceError, ValueError), {})("MARK-1"),
         RuntimeError("MARK-1"),
     ],
     ids=lambda error: type(error).__name__,

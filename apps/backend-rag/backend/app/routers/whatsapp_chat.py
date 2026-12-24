@@ -969,13 +969,12 @@ def _verify_whatsapp_signature(body: bytes, signature_header: str | None) -> boo
     return True
 
 
-# A value the database refuses is refused again at every delivery. Every other
-# error of the database or of the way to it can pass, a dropped connection included.
+# A value refused for its content is refused again at every delivery. Every other
+# error of the database or of the way to it can pass: a dropped connection, a full
+# disk, a deadlock, a taken row id.
 _REFUSED_FOR_EVER = (
-    asyncpg.DataError,
-    asyncpg.IntegrityConstraintViolationError,
-    asyncpg.ProgramLimitExceededError,
-    ValueError,  # the driver's own refusal of a value, before it reaches the server
+    asyncpg.DataError,  # said by the server, or by the driver before it sends the value
+    asyncpg.ProgramLimitExceededError,  # a value too long for its index
 )
 _DATABASE_FAILED = (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError)
 
