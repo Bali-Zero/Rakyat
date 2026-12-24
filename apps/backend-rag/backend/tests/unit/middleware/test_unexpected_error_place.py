@@ -17,7 +17,7 @@ from backend.middleware.error_monitoring import (
     exception_place,
 )
 
-SECRET = "Key (reference)=(MARK-0000) already exists."
+ROW_TEXT = "Key (reference)=(MARK-0000) already exists."
 
 
 class _Row(BaseModel):
@@ -25,7 +25,7 @@ class _Row(BaseModel):
 
 
 def _save_row():
-    raise asyncpg.UniqueViolationError(SECRET)
+    raise asyncpg.UniqueViolationError(ROW_TEXT)
 
 
 def _app(alerts=None) -> FastAPI:
