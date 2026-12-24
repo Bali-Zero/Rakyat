@@ -25,11 +25,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from functools import partial
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from backend.app.dependencies import get_orchestrator
 from backend.services.integrations.wa_agent import Style
@@ -64,16 +65,28 @@ def require_internal_caller(request: Request) -> None:
         raise HTTPException(status_code=403, detail="internal callers only")
 
 
+# The WhatsApp mark for italics. "_" is a letter for a regular expression, so in "_KITAS_" or "_how much is the D12_"
+# nobody below found the word: not the price search, not the domain, not the redaction of a passport number. The other
+# marks (* ~ `) are not letters. A pair around text only: "file_name", "a_b_c" and "____" stay as they are.
+_ITALIC = re.compile(r"(?<![\w@/.])_(?=[^\s_])([^_\n]*(?<!\s))_(?![\w@])")
+
+
+def _without_italics(text: str) -> str:
+    return _ITALIC.sub(r"\1", text)
+
+
 class WaPackageHistoryMessage(BaseModel):
     # Bounded at the transport (S2 cross-family review, finding 8): an
     # annotation caps nothing — 24 unbounded contents would be parsed,
     # hashed and re-serialized in full. 4096 matches the WA message ceiling.
     role: str = Field(..., max_length=32)
-    content: str = Field(..., max_length=4096)
+    content: Annotated[str, AfterValidator(_without_italics)] = Field(..., max_length=4096)
 
 
 class WaPackageBuildRequest(BaseModel):
-    query: str = Field(..., min_length=1, max_length=4096)
+    query: Annotated[str, AfterValidator(_without_italics)] = Field(
+        ..., min_length=1, max_length=4096
+    )
     history: list[WaPackageHistoryMessage] = Field(default_factory=list, max_length=24)
     thread_epoch: int
     # Non-authorizing style only. Neither user ids nor contact fields cross this boundary.
