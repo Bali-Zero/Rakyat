@@ -49,18 +49,11 @@ async def test_deadlines_merges_visa_and_practices_sorted() -> None:
     future_practice = datetime.now(timezone.utc) + timedelta(days=5)
 
     mock_conn.fetchrow.return_value = {
-        "id": 42,
-        "visa_expiry": future_visa,
+        "visa_expiry_date": future_visa,
         "passport_expiry": future_passport,
     }
-    mock_conn.fetch.return_value = [
-        {
-            "id": 7,
-            "label": "Tax report",
-            "expiry_date": future_practice,
-            "kind": "tax",
-        },
-    ]
+    practice = {"id": 7, "label": "Tax report", "expiry_date": future_practice, "kind": "tax"}
+    mock_conn.fetch.side_effect = lambda sql, *_: [practice] if "practice_types" in sql else []
     deadlines = await _fetch_deadlines(mock_conn, 42)
     assert len(deadlines) == 3
     # Practice is soonest (5 days) then visa (10) then passport (20)
@@ -72,7 +65,7 @@ async def test_deadlines_merges_visa_and_practices_sorted() -> None:
 @pytest.mark.asyncio
 async def test_deadlines_graceful_on_missing_column() -> None:
     mock_conn = AsyncMock()
-    mock_conn.fetchrow.side_effect = Exception("column 'visa_expiry' does not exist")
+    mock_conn.fetchrow.side_effect = Exception("column 'visa_expiry_date' does not exist")
     mock_conn.fetch.side_effect = Exception("relation 'practices' does not exist")
     assert await _fetch_deadlines(mock_conn, 42) == []
 
@@ -96,7 +89,7 @@ def _live_client_fetchrow_side_effect(sql: str, *args: object) -> dict[str, Any]
     Route a shared AsyncMock's `.fetchrow` by query shape so the top-level
     liveness gate (`SELECT id FROM clients WHERE id = $1 AND deleted_at IS
     NULL`) sees a row while `_fetch_deadlines`'s own unrelated
-    `SELECT id, visa_expiry, passport_expiry FROM clients WHERE id = $1`
+    `SELECT visa_expiry_date, passport_expiry FROM clients WHERE id = $1`
     still exercises its own (independently tested) None branch.
     """
     if "deleted_at IS NULL" in sql:
