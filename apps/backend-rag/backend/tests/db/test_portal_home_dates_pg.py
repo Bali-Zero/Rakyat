@@ -8,12 +8,14 @@ a column fails here. Invented rows only.
 from __future__ import annotations
 
 import json
+import sys
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 
 from backend.app.routers import portal_dashboard as home
+from backend.services.crm import client_attention
 from backend.services.crm.client_attention import build_client_attention, today_wita
 
 # days from today, and "now": the clock is read when the row is written, not at collection
@@ -25,6 +27,14 @@ STAMP = {"ocr_extracted_data": '{"raw_response": {"visa_type": "VISIT STAY PERMI
 RE_ENTRY = {"ocr_extracted_data": '{"raw_response": {"visa_type": "RE-ENTRY PERMIT"}}'}
 UNPLACED = {"ocr_extracted_data": '{"raw_response": {"visa_type": "MULTIPLE ENTRY"}}'}
 HIDDEN = {"client_visible": False}
+
+
+@pytest.fixture(autouse=True)
+def one_day(monkeypatch) -> None:
+    """One day in Bali for the rows and for the code, also when a test runs over midnight."""
+    day = client_attention.today_wita()
+    for module in (client_attention, sys.modules[__name__]):
+        monkeypatch.setattr(module, "today_wita", lambda: day)
 
 
 def _in(days: int | None) -> date | None:
