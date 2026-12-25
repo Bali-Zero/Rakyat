@@ -492,8 +492,9 @@ _SHORT_M_RE = re.compile(
     r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m[ \t]*idr\b(?![ \t]*\d)",
     re.IGNORECASE,
 )
-# "KITAS 17m + PT PMA 25m = Rp 42m": the addends of a total often stand without the currency
-_BARE_SHORT_M_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m\b", re.IGNORECASE)
+# "KITAS 17m + PT PMA 25m = Rp 42m": the addends of a total often stand without the currency. "A boat of 15 m" and
+# "for 12 m" are a length and a time: with a space the number is no addend, and only the name of a fee is looked for there.
+_BARE_SHORT_M_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)([ \t]*)m\b", re.IGNORECASE)
 
 
 def _short_m_amounts(text: str) -> list[tuple[re.Match[str], _Amount, _Amount]]:
@@ -625,7 +626,9 @@ def catalogue_price_rows(price_list: Any) -> list[_PriceRow]:
 _BARE_AMOUNT_RE = re.compile(rf"(?<![\w.,])(\d(?:[\d.,]*\d)?)(?:\s*({_MULT_PATTERN})\b)?", re.IGNORECASE)
 
 
-def _stated_amounts(text: str, millions: Container[_Amount] = ()) -> list[tuple[tuple[str, _Amount], bool]]:
+def _stated_amounts(
+    text: str, millions: Container[_Amount] = (), spaced: bool = False
+) -> list[tuple[tuple[str, _Amount], bool]]:
     """The amounts of ``text`` in order, each with whether the words beside it call it a State fee.
 
     An addend may stand without its currency, as in "17.000.000 + 850.000 = Rp 17.850.000": it is read as rupiah. So is
@@ -638,7 +641,7 @@ def _stated_amounts(text: str, millions: Container[_Amount] = ()) -> list[tuple[
     marked = {at for start, end, _ in found for at in range(start, end)}
     bare = [(m, _canonical_value(m[1], m[2])) for m in _BARE_AMOUNT_RE.finditer(text)]
     short_m = ((m, _canonical_value(m[1], "million")) for m in _BARE_SHORT_M_RE.finditer(text))
-    bare += [(m, value) for m, value in short_m if value in millions]
+    bare += [(m, value) for m, value in short_m if value in millions and (spaced or not m[2])]
     for m, value in bare:
         if value is not None and value >= _VETO_FLOORS["IDR"] and marked.isdisjoint(range(m.start(), m.end())):
             found.append((m.start(), m.end(), ("IDR", value)))
@@ -744,8 +747,10 @@ def price_tokens_outside_sources(
     if unsourced:
         known = source_values | said
         stated = _stated_amounts(text, known)
-        # a length ("15 m") may cut the name of the fee from its amount, so the fees are read without it too
-        fees = {amount for amount, is_fee in (*stated, *_stated_amounts(text)) if is_fee}
+        # a length or a time ("9.5m for 12 m PNBP") may cut the name of the fee from its amount, and the fee itself may be
+        # written "PNBP 9.5 m": the fees are read with the bare "15 m" too, and with no bare amount in millions
+        readings = (stated, _stated_amounts(text, known, spaced=True), _stated_amounts(text))
+        fees = {amount for reading in readings for amount, is_fee in reading if is_fee}
         # an addend without its currency is not among the amounts looked for above: it needs a source here
         shown = Counter(amount for amount, _ in stated if amount not in fees and amount[1] in known)
         unsourced = [total for total in unsourced if not _is_shown_total(total, shown, price_rows)]
