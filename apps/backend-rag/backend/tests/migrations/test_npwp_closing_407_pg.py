@@ -593,6 +593,7 @@ async def test_19_a_stage_that_commits_after_the_move_is_refused_and_the_retry_n
 ) -> None:
     """Interleaving (b): the snapshot predates the move, the staged row lands after it.
 
+    The tax closing keeps its proof in box 3, which the new type does not have: the upload is refused there (400).
     Measured here: the retry of the same file is REFUSED (409, the stray row has the old type's slot key in
     its marker, so the retry stages a new row and the uploader sees the same content), writes nothing, and
     passes once the stray row is archived the way the product's own route does.
@@ -609,8 +610,8 @@ async def test_19_a_stage_that_commits_after_the_move_is_refused_and_the_retry_n
     monkeypatch.setattr(service, "stage", move_then_stage)
     with pytest.raises(HTTPException) as crossed:
         await _proof(pool, row)
-    assert crossed.value.status_code == 409
-    assert "Practice changed during upload" in crossed.value.detail
+    assert crossed.value.status_code == 400
+    assert crossed.value.detail == "This slot is not part of the practice's delivery"
     monkeypatch.setattr(service, "stage", real_stage)
 
     async def nothing_written(conn) -> None:
