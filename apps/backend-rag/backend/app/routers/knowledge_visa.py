@@ -468,6 +468,11 @@ def _law_overrides(row) -> dict:
     return out
 
 
+# A second copy of our prices, left in `metadata` by the first seeds. Nothing reads it and nothing keeps it equal to the
+# price list, so the public answer leaves it out: `cost_visa` is the price of the card.
+_STORED_PRICE_KEYS = frozenset({"bali_zero_prices", "bali_zero_price"})
+
+
 def _to_response(row, project_law: bool = False) -> VisaTypeResponse:
     """The one place a visa_types row becomes a response. Read routes pass project_law=True; PUT and
     POST return what was stored, so an admin sees what was written."""
@@ -501,6 +506,8 @@ def _to_response(row, project_law: bool = False) -> VisaTypeResponse:
     }
     if project_law:
         fields.update(_law_overrides(row))
+        if metadata := _as_dict(fields["metadata"]):
+            fields["metadata"] = {k: v for k, v in metadata.items() if k not in _STORED_PRICE_KEYS}
         # The decree's common bans do not depend on the sheet: any row but a retired one.
         if not _is_retired(row["metadata"]):
             code = str(row["code"] or "").upper()

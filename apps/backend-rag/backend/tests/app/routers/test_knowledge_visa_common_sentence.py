@@ -226,3 +226,15 @@ def test_the_other_fields_do_not_change() -> None:
     stored.pop("restrictions")
     served.pop("metadata"), stored.pop("metadata")
     assert served == stored
+
+
+@pytest.mark.parametrize("card", [None, {"status": "VERIFIED_FROM_SOURCE"}])
+@pytest.mark.parametrize("retired", [{}, {"retired": True}])
+def test_the_public_answer_holds_one_price_and_the_rest_of_the_metadata(card, retired) -> None:
+    old = {"bali_zero_prices": {"onshore": "1.000.000 IDR"}, "bali_zero_price": "2.000.000 IDR"}
+    kept = {"series": "E", "bali_zero_service": True, **retired}
+    row = _row("E33E", law_card=card, metadata={**kept, **old}, cost_visa="3.000.000 IDR")
+    served = _served(row)
+    assert (served["metadata"], served["cost_visa"]) == (kept, "3.000.000 IDR")
+    # an admin who writes still sees what is stored
+    assert knowledge_visa._to_response(row).metadata == row["metadata"] == {**kept, **old}
