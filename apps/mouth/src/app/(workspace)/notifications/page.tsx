@@ -645,6 +645,9 @@ export default function NotificationsDashboardPage() {
   }
 
   const filtersActive = Boolean(search || filterStatus || filterType);
+  const countText = total === 1 ? "1 alert" : `${total} alerts`;
+  const matchText = filtersActive ? (total === 1 ? " matches" : " match") : "";
+  const summary = `${countText}${matchText} in the last ${LOOK_BACK_DAYS} days`;
   const clearFilters = () => {
     setSearchQuery("");
     setSearch("");
@@ -685,7 +688,7 @@ export default function NotificationsDashboardPage() {
     }));
 
   return (
-    <div className="p-4 md:p-6">
+    <div className="@container p-4 md:p-6">
       <Masthead
         eyebrow="Ops"
         title="Notifications"
@@ -769,37 +772,48 @@ export default function NotificationsDashboardPage() {
         </div>
       )}
 
+      {/* The available desk width also depends on the workspace sidebar.
+          Put search and type on their own row before they crowd out status. */}
       <DeskStrip
+        className="@max-3xl:static @max-3xl:grid @max-3xl:h-auto @max-3xl:grid-cols-[auto_auto_minmax(0,1fr)] @max-3xl:py-2 @max-3xl:[&>div:last-child]:col-span-full @max-3xl:[&>div:last-child]:w-full"
         count={total ?? "–"}
         countLabel={
           total === null
             ? listFailed
               ? "Alerts: count unavailable"
               : "Alerts: counting"
-            : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days`
+            : summary
         }
         filters={
-          // DeskStrip clips its filter group with overflow-hidden and lets
-          // `right` keep its width, so at 390 the render showed NONE of these
-          // four — the group collapsed to zero and they were unreachable,
-          // with no way to scroll to them. The primitive is not this window's
-          // to edit, so the scroller is page-local, inside the slot the
-          // primitive hands us. Same finding and same cure as /review.
-          <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {STATUS_FILTERS.map((f) => (
-              <StatePill
-                key={f.value || "all"}
-                tone="wait"
-                label={f.label}
-                pressed={filterStatus === f.value}
-                onClick={() => setFilterStatus(f.value)}
-              />
-            ))}
-          </div>
+          <>
+            <select
+              aria-label="Filter by status"
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value)}
+              className="h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @3xl:hidden"
+            >
+              {STATUS_FILTERS.map((f) => (
+                <option key={f.value || "all"} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+            <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto @3xl:flex">
+              {STATUS_FILTERS.map((f) => (
+                <StatePill
+                  key={f.value || "all"}
+                  tone="wait"
+                  label={f.label}
+                  pressed={filterStatus === f.value}
+                  onClick={() => setFilterStatus(f.value)}
+                />
+              ))}
+            </div>
+          </>
         }
         right={
           <>
-            <div className="relative">
+            <div className="relative min-w-0 flex-1">
               <Search
                 className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--tx-secondary)]"
                 aria-hidden="true"
@@ -812,10 +826,7 @@ export default function NotificationsDashboardPage() {
                 maxLength={100}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className={cn(
-                  // Narrower on a phone: at w-48 the search plus the type
-                  // select pushed the strip 64px past a 390 viewport, because
-                  // DeskStrip gives its `right` slot shrink-0.
-                  "h-9 w-28 border border-[var(--line-control)] bg-transparent pl-8 pr-2 text-[12px] text-[var(--tx-pure)] placeholder:text-[var(--tx-secondary)] md:w-48",
+                  "h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent pl-8 pr-2 text-base text-[var(--tx-pure)] placeholder:text-[var(--tx-secondary)] @3xl:h-9 @3xl:w-48 @3xl:text-[12px]",
                   "focus:border-[var(--bz-copper)] focus:outline-none",
                 )}
               />
@@ -825,7 +836,7 @@ export default function NotificationsDashboardPage() {
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
               className={cn(
-                "h-9 max-w-[96px] border border-[var(--line-control)] bg-transparent px-2 text-[12px] text-[var(--tx-pure)] md:max-w-none",
+                "h-11 min-w-0 max-w-[42%] border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @3xl:h-9 @3xl:max-w-none @3xl:text-[12px]",
                 "focus:border-[var(--bz-copper)] focus:outline-none",
               )}
             >
@@ -846,25 +857,21 @@ export default function NotificationsDashboardPage() {
             : `Counting the alerts of the last ${LOOK_BACK_DAYS} days…`
           : listChanged
             ? `Alerts changed. Showing ${filteredAlerts.length}. Refresh to update the list.`
-            : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days. Showing ${filteredAlerts.length}.`}
+            : `${summary}. Showing ${filteredAlerts.length}.`}
       </p>
 
-      {/* Below 768px the Type, Status, Subject and Time columns LEAVE the
-          grid and their values move onto the row's secondary line — moved,
-          not hidden. Measured before this cure: the six tracks summed past
-          the viewport and /notifications scrolled sideways at 390
-          (scrollWidth 728, clientWidth 390) on a dev server. Same idiom and
-          same reason as /review. */}
+      {/* HairlineGrid sets --cols inline. Supply a responsive value so the
+          visible columns and the grid always change together. */}
       <HairlineGrid
-        cols="minmax(170px,1.8fr) minmax(130px,1fr) 150px minmax(130px,1.3fr) 88px 44px"
-        className="max-md:[--cols:minmax(0,1fr)_44px]"
+        cols="var(--alert-columns, minmax(0,1fr) 44px)"
+        className="@3xl:[--alert-columns:minmax(170px,1.8fr)_minmax(130px,1fr)_150px_minmax(130px,1.3fr)_88px_44px]"
       >
         <HairlineHead>
           <span>Client</span>
-          <span className="max-md:hidden">Type</span>
-          <span className="max-md:hidden">Status</span>
-          <span className="max-md:hidden">Subject</span>
-          <span className="max-md:hidden">Time</span>
+          <span className="@max-3xl:hidden">Type</span>
+          <span className="@max-3xl:hidden">Status</span>
+          <span className="@max-3xl:hidden">Subject</span>
+          <span className="@max-3xl:hidden">Time</span>
           <span className="sr-only">Actions</span>
         </HairlineHead>
         <HairlineBody>
@@ -942,7 +949,10 @@ export default function NotificationsDashboardPage() {
                         setExpandedAlert(isOpen ? null : alert.id);
                       }
                     }}
-                    className={cn("cursor-pointer", FOCUS)}
+                    className={cn(
+                      "cursor-pointer [@media(hover:none)]:pr-0",
+                      FOCUS,
+                    )}
                     touchAction={
                       <button
                         type="button"
@@ -991,7 +1001,7 @@ export default function NotificationsDashboardPage() {
                       {/* The dropped columns, relocated for a phone. Exactly
                           one copy of each value is in the accessibility tree
                           at any width. */}
-                      <span className="mt-1 flex flex-wrap items-center gap-2 md:hidden">
+                      <span className="mt-1 flex flex-wrap items-center gap-2 @3xl:hidden">
                         <StatusPill
                           status={alert.status}
                           held={isHeldByEmailSwitch(alert)}
@@ -1012,7 +1022,7 @@ export default function NotificationsDashboardPage() {
                         </span>
                       </span>
                     </div>
-                    <span className="max-md:hidden">
+                    <span className="@max-3xl:hidden">
                       <CellStack
                         primary={humanizeType(alert.alert_type)}
                         secondary={
@@ -1022,20 +1032,20 @@ export default function NotificationsDashboardPage() {
                         }
                       />
                     </span>
-                    <span className="max-md:hidden">
+                    <span className="@max-3xl:hidden">
                       <StatusPill
                         status={alert.status}
                         held={isHeldByEmailSwitch(alert)}
                       />
                     </span>
                     <span
-                      className="truncate text-[12px] text-[var(--tx-pure)] max-md:hidden"
+                      className="truncate text-[12px] text-[var(--tx-pure)] @max-3xl:hidden"
                       title={alert.email_subject ?? undefined}
                     >
                       {alert.email_subject}
                     </span>
                     <span
-                      className="truncate text-[11px] text-[var(--tx-secondary)] max-md:hidden"
+                      className="truncate text-[11px] text-[var(--tx-secondary)] @max-3xl:hidden"
                       style={TABULAR}
                     >
                       {dateLabel}

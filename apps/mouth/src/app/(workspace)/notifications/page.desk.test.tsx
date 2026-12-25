@@ -140,6 +140,27 @@ describe("NotificationsDashboardPage — desk status and refresh", () => {
     expect(container.querySelector("svg.animate-spin")).toBeInTheDocument();
   });
 
+  it("keeps the compact status picker and the wide filter buttons in sync", async () => {
+    serve([alert(1, "birthday")]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByText("1 alert in the last 30 days. Showing 1.");
+    const picker = screen.getByRole("combobox", { name: "Filter by status" });
+    const pending = screen.getByRole("button", { name: "Pending" });
+    const all = screen.getByRole("button", { name: "All" });
+    expect(picker).toHaveValue("");
+    fireEvent.change(picker, { target: { value: "pending" } });
+    await screen.findByText("1 alert matches in the last 30 days. Showing 1.");
+    expect(pending).toHaveAttribute("aria-pressed", "true");
+    expect(requestMock.mock.lastCall?.[0]).toContain("status=pending");
+    fireEvent.click(all);
+    await screen.findByText("1 alert in the last 30 days. Showing 1.");
+    expect(picker).toHaveValue("");
+    expect(requestMock.mock.lastCall?.[0]).not.toContain("status=");
+    fireEvent.change(picker, { target: { value: "suppressed" } });
+    await screen.findByText("1 alert matches in the last 30 days. Showing 1.");
+    expect(requestMock.mock.lastCall?.[0]).toContain("status=suppressed");
+  });
+
   it("refreshes a poll without unmounting the focused search box", async () => {
     vi.useFakeTimers();
     let failPoll!: (reason: Error) => void;
