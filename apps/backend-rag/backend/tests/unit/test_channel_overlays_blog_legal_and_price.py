@@ -52,11 +52,27 @@ def test_the_new_rules_stay_on_the_blog_channel() -> None:
 def test_the_messaging_channels_are_told_that_our_price_is_one(told: str) -> None:
     """Five answers of August and September 2026 wrote "PNBP Rp 9.500.000" beside our price of the Investor KITAS."""
     lowered = told.lower()
-    assert "the immigration fee (pnbp) is already inside" in lowered
-    assert "never write a government fee beside a bali zero price" in lowered
-    assert "never add the two" in lowered
+    assert "never split it into a fee and a service" in lowered
+    assert "for a visa or a stay permit the immigration fee (pnbp) is already inside" in lowered
+    assert "never write that fee beside the price and never add the two" in lowered
     # the fee by itself is a question of law, and it keeps its answer
-    assert "if the client asks how much the government fee itself is, answer from the sources" in lowered
+    assert "asks how much the immigration fee itself is, answer from the sources" in lowered
+
+
+@pytest.mark.parametrize(
+    "told",
+    [build_channel_context("whatsapp"), build_channel_context("instagram"), _build_persona_digest()],
+    ids=["whatsapp", "instagram", "codex_package"],
+)
+def test_only_the_immigration_fee_of_a_visa_is_said_to_be_inside_the_price(told: str) -> None:
+    """Whether another State cost is inside our price is not settled: the bot tells it and does not judge."""
+    lowered = told.lower()
+    assert "government fee" not in lowered
+    assert lowered.count("already inside") == 1
+    assert "any other state charge or tax that the sources name is a cost the client must hear about" in lowered
+    assert "do not say whether our price contains it unless the price list says so" in lowered
+    # the levy for foreign workers is an open question: it is not named as inside or outside
+    assert "dkp" not in lowered and "levy" not in lowered
 
 
 def test_the_website_and_the_voice_keep_their_text() -> None:
