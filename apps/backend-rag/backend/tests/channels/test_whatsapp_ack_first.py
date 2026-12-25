@@ -295,6 +295,8 @@ def _delivery(**persist):
         asyncpg.TooManyConnectionsError("full"),
         asyncpg.AdminShutdownError("stopping"),
         asyncpg.CannotConnectNowError("starting"),
+        asyncpg.QueryCanceledError("statement timeout"),
+        asyncpg.LockNotAvailableError("lock timeout"),
     ],
     ids=lambda error: type(error).__name__,
 )
@@ -330,6 +332,8 @@ def test_with_the_real_driver_and_no_server_nothing_is_acknowledged(app: FastAPI
 def test_without_a_pool_a_message_is_not_acknowledged_and_a_receipt_is(client: TestClient):
     receipt = _meta_inbox_payload("wamid.X")
     receipt["entry"][0]["changes"][0]["value"].pop("messages")
+    other = _meta_inbox_payload("wamid.X")
+    other["entry"][0]["changes"][0]["field"] = "account_update"
     with (
         _delivery(return_value=(1, True)),
         patch("backend.app.routers.whatsapp_chat._get_db_pool", return_value=None),
@@ -337,6 +341,30 @@ def test_without_a_pool_a_message_is_not_acknowledged_and_a_receipt_is(client: T
         message = client.post("/webhook/whatsapp", json=_meta_inbox_payload("wamid.X"))
         assert message.status_code == 503
         assert client.post("/webhook/whatsapp", json=receipt).status_code == 200
+        assert client.post("/webhook/whatsapp", json=other).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        *(None, "x", 7, {}, {"id": "x"}, []),
+        *([None], ["x"], [7], [["id"]], [{}], [{"id": None}], [{"id": 7}], [{"id": ["x"]}]),
+    ],
+    ids=repr,
+)
+def test_without_a_pool_only_a_message_is_asked_again(client: TestClient, messages):
+    """What is not a message can never be stored: 503 would bring it back for days."""
+    payload = _meta_inbox_payload("wamid.X")
+    value = payload["entry"][0]["changes"][0]["value"]
+    (message,) = value["messages"]
+    with (
+        _delivery(return_value=(1, True)),
+        patch("backend.app.routers.whatsapp_chat._get_db_pool", return_value=None),
+    ):
+        value["messages"] = messages
+        assert client.post("/webhook/whatsapp", json=payload).status_code == 200
+        value["messages"] = [*(messages if isinstance(messages, list) else []), message]
+        assert client.post("/webhook/whatsapp", json=payload).status_code == 503
 
 
 @pytest.mark.parametrize(

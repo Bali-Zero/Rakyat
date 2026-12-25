@@ -121,7 +121,7 @@ class Delivery:
 @pytest_asyncio.fixture
 async def delivery():
     try:
-        pool = await asyncpg.create_pool(DB_URL, min_size=1, max_size=5)
+        pool = await asyncpg.create_pool(DB_URL, min_size=1, max_size=5, command_timeout=10)
     except (OSError, asyncpg.PostgresError) as exc:
         pytest.skip(f"no test database ({type(exc).__name__})")
     sent = Delivery(pool)
@@ -191,7 +191,7 @@ async def test_meta_and_the_recovery_come_at_the_same_moment(delivery):
 
 
 async def test_a_message_stored_but_said_to_have_failed_is_answered_once(delivery):
-    """The answer of the database is lost after the commit."""
+    """Simulated: the write is committed, then an error is raised in place of its answer."""
     assert await delivery.send_and_fail(stored=True) == 503
     assert await delivery.found() == {**HALF, "stored": 2, "failed or open": 2}
     assert await delivery.send() == 200
@@ -206,6 +206,8 @@ async def test_a_message_stored_but_said_to_have_failed_is_answered_once(deliver
         ("57P01", 503),  # the server is stopping
         ("57P02", 503),  # it crashed
         ("57P03", 503),  # it is starting
+        ("57014", 503),  # its time limit for a statement
+        ("55P03", 503),  # its time limit for a lock
         ("22P05", 200),  # a character the database cannot take: as before
     ],
 )
@@ -213,8 +215,10 @@ async def test_only_a_database_that_is_away_is_asked_again(delivery, sqlstate, a
     assert await delivery.send_and_fail(sqlstate) == answer
 
 
-async def test_a_connection_lost_while_the_message_is_written_is_asked_again(delivery):
-    """The write waits for another one of the same message; then its connection ends."""
+@pytest.mark.parametrize("stop", ["pg_terminate_backend", "pg_cancel_backend"])
+async def test_a_write_stopped_by_the_server_is_asked_again(delivery, stop):
+    """The write waits for another one of the same message; then the server ends its
+    connection, or only the statement, as a time limit does."""
     waiting = (
         "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
         "AND query LIKE '%INSERT INTO inbound_webhooks%' AND $1 = ANY(pg_blocking_pids(pid))"
@@ -231,7 +235,7 @@ async def test_a_connection_lost_while_the_message_is_written_is_asked_again(del
             call = group.create_task(delivery.send())
             while not (pid := await delivery.pool.fetchval(waiting, other.get_server_pid())):
                 await asyncio.sleep(0.01)
-            await delivery.pool.execute("SELECT pg_terminate_backend($1)", pid)
+            await delivery.pool.execute(f"SELECT {stop}($1)", pid)
         await write.rollback()
     assert call.result() == 503
     assert (await delivery.found())["stored"] == 0

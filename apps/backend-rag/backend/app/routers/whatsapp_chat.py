@@ -969,8 +969,8 @@ def _verify_whatsapp_signature(body: bytes, signature_header: str | None) -> boo
     return True
 
 
-# The database is away or cannot be reached: the message is not stored now, and it
-# can be when Meta sends it again.
+# The database is away, cannot be reached or is out of time: the message is not stored
+# now, and it can be when Meta sends it again.
 _DATABASE_AWAY = (
     OSError,  # refused, reset, unreachable, out of time
     asyncpg.InterfaceError,  # connection or pool closed
@@ -979,7 +979,21 @@ _DATABASE_AWAY = (
     asyncpg.AdminShutdownError,
     asyncpg.CrashShutdownError,
     asyncpg.CannotConnectNowError,
+    asyncpg.QueryCanceledError,  # the time limit of the server, not of the driver
+    asyncpg.LockNotAvailableError,
 )
+
+
+def _message_ids(webhook: WhatsAppWebhook) -> list[str]:
+    """The ids of the messages of a delivery; whatever is not a message is skipped."""
+    return [
+        msg["id"]
+        for entry in webhook.entry
+        for change in entry.changes
+        if change.field == "messages" and isinstance(change.value.get("messages"), list)
+        for msg in change.value["messages"]
+        if isinstance(msg, dict) and isinstance(msg.get("id"), str) and msg["id"]
+    ]
 
 
 def _not_stored(message_id: str, reason: str) -> HTTPException:
@@ -1044,35 +1058,37 @@ async def whatsapp_webhook(
     # the webhook before our 200 OK lands).
     db_pool = _get_db_pool(request)
     persisted_message_inserted: dict[str, bool] = {}
-    for entry in webhook.entry:
-        for change in entry.changes:
-            if change.field != "messages":
-                continue
-            for msg in change.value.get("messages", []):
-                msg_id = msg.get("id")
-                if not msg_id:
+    if db_pool is None:
+        if message_ids := _message_ids(webhook):
+            raise _not_stored(message_ids[0], "no database pool")
+    else:
+        for entry in webhook.entry:
+            for change in entry.changes:
+                if change.field != "messages":
                     continue
-                if db_pool is None:
-                    raise _not_stored(msg_id, "no database pool")
-                try:
-                    from backend.services.channels import inbound_webhook_repo
+                for msg in change.value.get("messages", []):
+                    msg_id = msg.get("id")
+                    if not msg_id:
+                        continue
+                    try:
+                        from backend.services.channels import inbound_webhook_repo
 
-                    _, inserted = await inbound_webhook_repo.persist(
-                        db_pool,
-                        channel="whatsapp",
-                        dedup_key=msg_id,
-                        payload=raw_payload,
-                        recovery_after_seconds=WHATSAPP_FAST_PATH_RECOVERY_DELAY_SECONDS,
-                    )
-                    persisted_message_inserted[msg_id] = inserted
-                except _DATABASE_AWAY as exc:
-                    raise _not_stored(msg_id, type(exc).__name__) from None
-                except Exception as exc:
-                    logger.warning(
-                        "WhatsApp webhook: persist failed (message_id=%s): %s; falling back to BackgroundTasks-only path",
-                        redact_identifier_for_log(msg_id),
-                        type(exc).__name__,
-                    )
+                        _, inserted = await inbound_webhook_repo.persist(
+                            db_pool,
+                            channel="whatsapp",
+                            dedup_key=msg_id,
+                            payload=raw_payload,
+                            recovery_after_seconds=WHATSAPP_FAST_PATH_RECOVERY_DELAY_SECONDS,
+                        )
+                        persisted_message_inserted[msg_id] = inserted
+                    except _DATABASE_AWAY as exc:
+                        raise _not_stored(msg_id, type(exc).__name__) from None
+                    except Exception as exc:
+                        logger.warning(
+                            "WhatsApp webhook: persist failed (message_id=%s): %s; falling back to BackgroundTasks-only path",
+                            redact_identifier_for_log(msg_id),
+                            type(exc).__name__,
+                        )
 
     # WA Meta Inbox: if any change targets the dedicated Business number, run
     # its ledger persistence in a single background task (after ACK, so the
