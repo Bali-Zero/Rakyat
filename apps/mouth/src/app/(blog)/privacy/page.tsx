@@ -212,6 +212,12 @@ export default function PrivacyPolicyPage() {
               <strong>Document scans:</strong> 5 years after visa/permit expiry
             </li>
             <li>
+              In the systems we use, the data of your visa check, your chat
+              session and our record of your visit are deleted at the latest
+              after 90 days. A reminder you saved stays until your visa date.
+              Daily totals, which name no person, are kept for 365 days.
+            </li>
+            <li>
               <strong>Cache data:</strong> 5 minutes (automatically deleted)
             </li>
             <li>

@@ -21,6 +21,15 @@ describe("privacy pages", () => {
       expect(body).toContain(name);
   });
 
+  it.each([
+    ["/visa/privacy", <PrivacyPage key="visa" />],
+    ["/privacy", <PrivacyPolicyPage key="site" />],
+  ])("%s gives the same limit to what the site keeps", (_path, page) => {
+    expect(text(page)).toContain(
+      "In the systems we use, the data of your visa check, your chat session and our record of your visit are deleted at the latest after 90 days. A reminder you saved stays until your visa date. Daily totals, which name no person, are kept for 365 days.",
+    );
+  });
+
   it("/privacy keeps communications for five years and names the other AI providers", () => {
     const body = text(<PrivacyPolicyPage />);
     expect(body).toContain(

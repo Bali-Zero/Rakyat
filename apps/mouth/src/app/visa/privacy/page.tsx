@@ -88,8 +88,10 @@ export default function PrivacyPage() {
           style={{ color: "var(--tx-secondary)" }}
         >
           <li>
-            Session data is stored server-side for 90 days, then automatically
-            deleted.
+            In the systems we use, the data of your visa check, your chat
+            session and our record of your visit are deleted at the latest after
+            90 days. A reminder you saved stays until your visa date. Daily
+            totals, which name no person, are kept for 365 days.
           </li>
           <li>IP addresses are stored exclusively as SHA-256 hashes.</li>
           <li>
