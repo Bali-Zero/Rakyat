@@ -80,17 +80,21 @@ def test_each_file_touches_its_rows_only_and_the_way_back_mirrors_it(number: int
         assert there["table"] == back["table"] == table
         assert set(there["set"]) == set(there["guard"])
         assert (back["set"], back["guard"]) == (there["guard"], there["set"])
+        row = f"code = '{code}'"
         if table == "service_card_documents":
-            for one in (there, back):
-                assert "document_type = 'passport' AND active AND practice_type_id = " in one["where"]
+            row = f"document_type = 'passport' AND active AND practice_type_id = (SELECT id FROM practice_types WHERE {row})"
+        for one in (there, back):
+            assert one["where"].startswith(f"{row}\n      AND ")
 
 
 @pytest.mark.parametrize("number", sorted(FILES))
 def test_no_other_statement_hides_in_a_file(number: int) -> None:
     for section, mode in zip(sections(number), ("forward", "rollback"), strict=True):
         code, rows = _code_of(section), len(ROWS[number][1])
-        assert code.count("UPDATE ") == rows and code.count("DO $$") == 1
-        assert not re.search(r"\b(DELETE|DROP|TRUNCATE|INSERT|ALTER|CREATE|GRANT|EXCEPTION|EXECUTE)\b", code)
+        assert len(re.findall(r"\bUPDATE\b", code, re.IGNORECASE)) == rows and code.count("DO $$") == 1
+        banned = r"\b(DELETE|DROP|TRUNCATE|INSERT|MERGE|ALTER|CREATE|GRANT|EXCEPTION|EXECUTE|PERFORM|CALL)\b"
+        assert not re.search(banned, code, re.IGNORECASE)
+        assert mode == "rollback" or "SET lock_timeout = '5s';\nSET statement_timeout = '60s';\n" in code
         assert code.count("GET DIAGNOSTICS n = ROW_COUNT;") == code.count("total := total + n;") == rows
         assert f"RAISE NOTICE '{number} {mode}: % of {rows} rows changed', total;" in code
 
