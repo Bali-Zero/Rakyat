@@ -38,20 +38,22 @@ def pool_with(conn):
 
 
 @pytest.mark.parametrize(
-    ("error_type", "status", "retry"),
+    ("error_type", "status", "retry", "text"),
     [
-        (asyncpg.UniqueViolationError, 400, None),
-        (asyncpg.ForeignKeyViolationError, 400, None),
-        (asyncpg.CheckViolationError, 400, None),
-        (asyncpg.PostgresError, 503, None),
-        (asyncpg.InterfaceError, 503, "3"),
-        (RuntimeError, 500, None),
+        (asyncpg.UniqueViolationError, 400, None, ""),
+        (asyncpg.ForeignKeyViolationError, 400, None, ""),
+        (asyncpg.CheckViolationError, 400, None, ""),
+        (asyncpg.DataError, 400, None, ""),
+        (asyncpg.PostgresError, 503, None, ""),
+        (asyncpg.InterfaceError, 503, "3", "connection is closed: "),
+        (asyncpg.InterfaceError, 500, None, ""),
+        (RuntimeError, 500, None, ""),
     ],
 )
-def test_database_faults_preserve_http_contract(error_type, status, retry, caplog):
+def test_database_faults_preserve_http_contract(error_type, status, retry, text, caplog):
     from backend.app.utils.error_handlers import handle_database_error
 
-    response = handle_database_error(error_type(FAULT))
+    response = handle_database_error(error_type(text + FAULT))
     assert response.status_code == status
     assert (response.headers or {}).get("Retry-After") == retry
     assert FAULT not in response.detail
