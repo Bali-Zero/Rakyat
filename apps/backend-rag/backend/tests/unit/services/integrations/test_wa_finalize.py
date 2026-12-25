@@ -905,6 +905,26 @@ def test_an_addend_without_its_currency_needs_a_source() -> None:
     assert price_tokens_outside_sources(text.replace("45.000.000", "Rp 45m"), [page, "KITAS IDR 45m"], rows) == []
 
 
+@pytest.mark.parametrize(
+    ("text", "stopped"),
+    [
+        ("A boat of 15 m, KITAS Rp 17.000.000: Rp 32.000.000", ["IDR:32000000"]),
+        ("KITAS Rp 17.000.000 for 12 m. Total Rp 29.000.000", ["IDR:29000000"]),
+        ("KITAS 17m + PNBP 25 m 9.5m: Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + PNBP 25m 9.5m: Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + 9.5m per 12 m PNBP: Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + 9.5m per 12m PNBP: Rp 26.500.000", ["IDR:26500000"]),
+        ("PNBP included KITAS 17m LKPM 12m and PNBP 9.5m: Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + PT PMA 25m: Rp 42.000.000", []),
+        ("KITAS 17m, LKPM 12m = Rp 29m", []),
+    ],
+)
+def test_a_length_or_a_time_that_equals_a_price_is_no_addend(text: str, stopped: list[str]) -> None:
+    prices = (9_500_000, 12_000_000, 15_000_000, 17_000_000, 25_000_000)
+    page = " ".join(f"Rp {price}." for price in prices)
+    assert price_tokens_outside_sources(text, [page], [{("IDR", price)} for price in prices]) == stopped
+
+
 def test_the_fee_is_read_at_the_end_of_the_answer_and_before_a_dash() -> None:
     assert _stopped("Rp 26.500.000: KITAS Rp 17.000.000 + Rp 9.500.000 PNBP") == ["IDR:26500000"]
     assert _stopped("KITAS Rp 17.000.000 + Rp 9.500.000 PNBP – Rp 26.500.000") == ["IDR:26500000"]
@@ -938,7 +958,7 @@ def test_without_the_price_list_no_total_passes() -> None:
         ("KITAS 17 mesi + PT PMA Rp 25.000.000 = Rp 42.000.000", ["IDR:42000000"]),
         ("KITAS 17m + PT PMA 25m = Rp 42m", []),
         ("KITAS 17m + PNBP 9.5m = Rp 26.5m", ["IDR:26500000"]),
-        ("KITAS Rp 17.000.000 + PNBP for a boat of 25 m Rp 9.500.000 = Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS Rp 17.000.000 + PNBP for a boat of 25m Rp 9.500.000 = Rp 26.500.000", ["IDR:26500000"]),
         ("KITAS Rp 17m + PT PMA Rp 25m = Rp 42m", []),
         ("KITAS Rp 17m + PNBP Rp 9.5m = Rp 26.5m", ["IDR:26500000"]),
         ("KITAS Rp 17m + Rp 9.5m PNBP: Rp 26.5m", ["IDR:26500000"]),

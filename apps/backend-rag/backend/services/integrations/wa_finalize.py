@@ -492,8 +492,9 @@ _SHORT_M_RE = re.compile(
     r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m[ \t]*idr\b(?![ \t]*\d)",
     re.IGNORECASE,
 )
-# "KITAS 17m + PT PMA 25m = Rp 42m": the addends of a total often stand without the currency
-_BARE_SHORT_M_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m\b", re.IGNORECASE)
+# "KITAS 17m + PT PMA 25m = Rp 42m": the addends of a total often stand without the currency. Only with the "m" attached:
+# "a boat of 15 m" and "for 12 m" are a length and a time.
+_BARE_SHORT_M_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)m\b", re.IGNORECASE)
 
 
 def _short_m_amounts(text: str) -> list[tuple[re.Match[str], _Amount, _Amount]]:
@@ -744,8 +745,11 @@ def price_tokens_outside_sources(
     if unsourced:
         known = source_values | said
         stated = _stated_amounts(text, known)
-        # a length ("15 m") may cut the name of the fee from its amount, so the fees are read without it too
-        fees = {amount for amount, is_fee in (*stated, *_stated_amounts(text)) if is_fee}
+        # a time or a length ("9.5m for 12m, PNBP") may cut the name of the fee from its amount, so the fees are also read
+        # with no bare "17m" and with one of them at a time
+        alone = {_canonical_value(m[1], "million") for m in _BARE_SHORT_M_RE.finditer(text)} & known
+        readings = [stated, _stated_amounts(text), *(_stated_amounts(text, {value}) for value in alone)]
+        fees = {amount for reading in readings for amount, is_fee in reading if is_fee}
         # an addend without its currency is not among the amounts looked for above: it needs a source here
         shown = Counter(amount for amount, _ in stated if amount not in fees and amount[1] in known)
         unsourced = [total for total in unsourced if not _is_shown_total(total, shown, price_rows)]
