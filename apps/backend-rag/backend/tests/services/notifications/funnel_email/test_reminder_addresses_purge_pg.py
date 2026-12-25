@@ -22,6 +22,7 @@ from backend.app import main_api
 from backend.services.notifications.funnel_email import repository
 from backend.services.notifications.funnel_email.repository import (
     REMINDER_MAX_AGE_DAYS,
+    EmailSubscriptionRepository,
     purge_old_reminders,
 )
 
@@ -63,12 +64,13 @@ async def _row(
     app: str = "visa_clock",
     payload: str | None = "{}",
     opted_out: bool = False,
+    who: str | None = None,
 ) -> None:
     await pool.execute(
         """
         INSERT INTO email_subscriptions
             (email, app, context_hash, trigger_type, unsubscribed, unsubscribe_token, payload, created_at)
-        VALUES ($1 || '@example.test', $2, $1, 'visa_clock_d7', $3, $1, $4::text::jsonb,
+        VALUES (COALESCE($6, $1) || '@example.test', $2, $1, 'visa_clock_d7', $3, $1, $4::text::jsonb,
                 NOW() - make_interval(days => $5))
         """,
         name,
@@ -76,6 +78,7 @@ async def _row(
         opted_out,
         payload,
         age,
+        who,
     )
 
 
@@ -139,6 +142,28 @@ async def test_without_a_date_the_ninety_days_alone_decide(pool: asyncpg.Pool) -
 
     assert await purge_old_reminders(pool) == 3
     assert await _left(pool) == {"no_date_young"}
+
+
+async def test_an_old_unsubscribe_link_still_stops_the_reminder_that_is_left(
+    pool: asyncpg.Pool,
+) -> None:
+    past = json.dumps({"expiry_date": await _day(pool, -1)})
+    ahead = json.dumps({"expiry_date": await _day(pool, 30)})
+    await _row(pool, "old_visa_0123456789", age=_OLD, payload=past, who="two")
+    await _row(pool, "new_visa_0123456789", age=5, payload=ahead, who="two")
+    await _row(pool, "same_person_trip", age=_OLD, app="visa_match", payload=past, who="two")
+    await _row(pool, "alone", age=_OLD, payload=past)
+
+    assert await purge_old_reminders(pool) == 2  # the other app and the other person
+    assert await _left(pool) == {"old_visa_0123456789", "new_visa_0123456789"}
+
+    assert await EmailSubscriptionRepository(pool).unsubscribe_by_token("old_visa_0123456789") == 2
+
+    await pool.execute(
+        "UPDATE email_subscriptions SET payload = $1::text::jsonb", past
+    )  # the last visa is over as well: the rows go, each at its age
+    assert await purge_old_reminders(pool) == 1
+    assert await _left(pool) == {"new_visa_0123456789"}
 
 
 async def test_rows_of_another_app_are_not_touched(pool: asyncpg.Pool) -> None:
