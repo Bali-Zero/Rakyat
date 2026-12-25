@@ -89,14 +89,14 @@ STATUS_MAP: dict[str, str] = {
 # Required documents per practice type
 PRACTICE_REQUIRED_DOCS: dict[str, list[dict[str, str]]] = {
     "kitas": [
-        {"type": "passport_copy", "label": "Passport Copy (valid >18 months)"},
+        {"type": "passport_copy", "label": "Passport Copy (valid for at least 6 more months)"},
         {"type": "passport_photo", "label": "Passport-size Photo (4x6, white background)"},
         {"type": "sponsor_letter", "label": "Sponsor/Company Letter"},
         {"type": "cv", "label": "Curriculum Vitae"},
         {"type": "diploma", "label": "Degree/Diploma Certificate"},
     ],
     "kitas_application": [
-        {"type": "passport_copy", "label": "Passport Copy (valid >18 months)"},
+        {"type": "passport_copy", "label": "Passport Copy (valid for at least 6 more months)"},
         {"type": "passport_photo", "label": "Passport-size Photo (4x6, white background)"},
         {"type": "sponsor_letter", "label": "Sponsor/Company Letter"},
         {"type": "cv", "label": "Curriculum Vitae"},
