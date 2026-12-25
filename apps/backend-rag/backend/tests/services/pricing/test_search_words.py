@@ -254,6 +254,25 @@ def test_every_phrase_names_a_company_and_finds_both_rows(service, phrase):
     assert asked_for(f"x{phrase}".split()) == asked_for(f"{phrase}x".split()) == {}
 
 
+@pytest.mark.parametrize(
+    "question",
+    ["price for a local guide", "local staff payroll price", "harga PT PMA", "harga PT PMDN", "open a PT PMA price",
+     "PMDN", "company price", "how much is the notary deed for my company?", "price of a window for my company"],
+)  # fmt: skip
+def test_the_company_process_answers_no_question_without_a_word_of_closing(service, question):
+    assert DISSOLVE not in dict(_rows(service, question))
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["tutup PT PMA berapa", "tutup PT lokal", "how much to close my PT PMA", "quanto costa chiudere una PT PMA",
+     "chiusura società PT PMA prezzo", "scioglimento PT prezzo", "wind up my company price", "company is closed, price?",
+     "biaya melikuidasi PT", "PT saya sudah ditutup, biayanya?", "fermeture PT PMA prix", "закрыть PT PMA цена"],
+)  # fmt: skip
+def test_a_word_of_closing_in_any_form_still_finds_the_company_process(service, question):
+    assert DISSOLVE in dict(_rows(service, question))
+
+
 def test_the_row_carries_our_phrase_and_never_the_text_of_the_client(service):
     question = "Someone Private, +62 811 000 000, berapa harga tutup perusahaan?"
     carried = [entry["asked_as"] for _key, entry in _rows(service, question) if "asked_as" in entry]

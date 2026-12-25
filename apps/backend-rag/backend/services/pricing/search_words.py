@@ -10,7 +10,9 @@ Rules of this table, learned from a wider one that three reviews refused:
   gets both, and each row carries what the list says about it. Only a local company gets the first alone: "pmdn", "lokal"
   or "local" must stand right after the phrase ("tutup PT lokal"), and no word of the question may name a foreign one;
 - a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
-  it got before.
+  it got before;
+- "Dissolving Company" answers only a question with a word of closing, in any form: its text shares "PT PMA", "local" and
+  "company" with questions that are not about it ("harga PT PMA", "price for a local guide").
 
 The opening of a PT PMA counts only when the WHOLE question, word for word, is one that we wrote. Each list of harmless
 words beside a phrase was beaten: "di AS" is the United States, "fee" is a commission, "asing bisa berapa %" is the
@@ -24,6 +26,7 @@ only with "indonesian", because a foreigner who writes "passport" may mean their
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 _CLOSE_A_COMPANY = (
@@ -45,6 +48,10 @@ _SOMETHING_ELSE = (
 # Whole words that only begin like one of those: "mereka" is they or their, not a "merek"; "bankrupt" is not a "bank".
 _ONLY_LOOK_ALIKE = ("mereka", "bankrupt")
 _COMPANY_PROCESS, _TAX_CLOSURE = "Dissolving Company", "Close PMA Company"
+_CLOSING_WORD = re.compile(
+    r"^(?:clos|shut|wind(?:ing)?$|chiu[ds]|scio(?:gl|lt)|ferme[rt]|dissou|закры|ликвид)"
+    r"|[tn]utup|bubar|li[kq]u?id|diss?ol|deregist"
+)
 _LOCAL, _FOREIGN = ("pmdn", "lokal", "local"), ("pma", "asing", "foreign")
 # The opening of a PT PMA: frame x phrase x kind of company x place, words joined by one space
 _PLACES = "bali indonesia jakarta lombok denpasar canggu ubud sanur kuta seminyak".split()
@@ -113,6 +120,11 @@ _WHOLE_QUESTIONS = {
     for phrase in phrases
     for duration, rows in (("", (5, 10)), (f" 5 {unit}", (5,)), (f" 10 {unit}", (10,)))
 }
+
+
+def may_answer(row: str, question: Sequence[str]) -> bool:
+    """False for the company process when no word of the question speaks of closing."""
+    return row != _COMPANY_PROCESS or any(_CLOSING_WORD.search(word) for word in question)
 
 
 def asked_for(question: Sequence[str]) -> dict[str, str]:
