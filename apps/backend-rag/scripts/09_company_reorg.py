@@ -1,6 +1,7 @@
 """
 09 Company Reorg — Drive Folder Organizer
 ==========================================
+Mostra che cosa sposterebbe e non sposta nulla: --apply è rifiutato (vedi APPLY_OFF).
 Per ogni company folder in Company_CRM:
   1. Lista file nella cartella
   2. Crea sottocartelle standard se mancanti: 00_AKTA, 01_NIB, 02_NPWP, 03_Profile_Perseroan, 99_Misc
@@ -11,7 +12,7 @@ Per ogni company folder in Company_CRM:
 Run:
     cd apps/backend-rag
     source venv/bin/activate
-    python3 scripts/09_company_reorg.py [--dry-run] [--limit N] [--start-idx N]
+    python3 scripts/09_company_reorg.py [--limit N] [--start-idx N]
 """
 
 import argparse
@@ -28,6 +29,11 @@ from googleapiclient.errors import HttpError
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
+
+APPLY_OFF = (
+    "REFUSED: --apply is off by order of the owner (2026-12-25). Nothing was moved or created in Drive.\n"
+    "Without it the script shows what it would move. It comes back only with a reviewed change of this file."
+)
 
 # --- Config ---
 COMPANY_CRM_ID = "1rLlr2G7TdNUmmvQ_xN9pZQLbPrDFjUsW"
@@ -170,53 +176,6 @@ def match_nonstandard_folder(folder_name: str) -> str | None:
     return None
 
 
-def create_folder(service: Any, name: str, parent_id: str, dry_run: bool) -> str | None:
-    """Create a folder in Drive. Returns folder ID or None in dry-run."""
-    if dry_run:
-        logger.info(f"    [DRY] Would create folder: {name}")
-        return f"DRY_{name}"
-
-    try:
-        metadata = {
-            "name": name,
-            "mimeType": FOLDER_MIME,
-            "parents": [parent_id],
-        }
-        folder = (
-            service.files()
-            .create(
-                body=metadata,
-                fields="id",
-                supportsAllDrives=True,
-            )
-            .execute()
-        )
-        time.sleep(0.3)  # Rate limit
-        return folder["id"]
-    except HttpError as e:
-        logger.error(f"    Failed to create folder {name}: {e}")
-        return None
-
-
-def move_file(service: Any, file_id: str, old_parent: str, new_parent: str, dry_run: bool) -> bool:
-    """Move a file from one folder to another."""
-    if dry_run:
-        return True
-
-    try:
-        service.files().update(
-            fileId=file_id,
-            addParents=new_parent,
-            removeParents=old_parent,
-            supportsAllDrives=True,
-        ).execute()
-        time.sleep(0.2)  # Rate limit
-        return True
-    except HttpError as e:
-        logger.error(f"    Failed to move file {file_id}: {e}")
-        return False
-
-
 def load_state() -> dict:
     """Load resume state from JSON file."""
     if os.path.exists(STATE_FILE):
@@ -236,9 +195,8 @@ def process_company(
     service: Any,
     company_folder: dict,
     idx: int,
-    dry_run: bool,
 ) -> dict:
-    """Process a single company folder: classify files and move to standard subfolders."""
+    """What a single company folder would need: missing subfolders, files to move. Writes nothing."""
     company_id = company_folder["id"]
     company_name = company_folder["name"]
     result = {
@@ -256,36 +214,27 @@ def process_company(
     folders = {f["name"]: f for f in items if f["mimeType"] == FOLDER_MIME}
     files = [f for f in items if f["mimeType"] != FOLDER_MIME]
 
-    # 1. Create missing standard subfolders
+    # 1. Missing standard subfolders
     standard_ids: dict[str, str] = {}
     for std_name in STANDARD_FOLDERS:
         if std_name in folders:
             standard_ids[std_name] = folders[std_name]["id"]
         else:
-            folder_id = create_folder(service, std_name, company_id, dry_run)
-            if folder_id:
-                standard_ids[std_name] = folder_id
-                result["created_folders"] += 1
-                logger.info(f"    + Created: {std_name}")
+            standard_ids[std_name] = f"DRY_{std_name}"
+            result["created_folders"] += 1
+            logger.info(f"    [DRY] Would create folder: {std_name}")
 
-    # 2. Classify and move loose files
+    # 2. Classify the loose files
     for f in files:
         target = classify_file(f["name"])
         target_id = standard_ids.get(target)
         if not target_id:
             continue
 
-        if dry_run:
-            logger.info(f"    [DRY] Move '{f['name']}' → {target}")
-        else:
-            logger.info(f"    → Move '{f['name']}' → {target}")
+        logger.info(f"    [DRY] Move '{f['name']}' → {target}")
+        result["moved_files"] += 1
 
-        if move_file(service, f["id"], company_id, target_id, dry_run):
-            result["moved_files"] += 1
-        else:
-            result["errors"] += 1
-
-    # 3. Merge non-standard subfolders into standard ones
+    # 3. Non-standard subfolders that belong in a standard one
     for folder_name, folder_info in folders.items():
         target_std = match_nonstandard_folder(folder_name)
         if target_std is None:
@@ -302,20 +251,15 @@ def process_company(
         if not sub_files:
             continue
 
-        logger.info(f"    🔀 Merging '{folder_name}' ({len(sub_files)} files) → {target_std}")
+        logger.info(f"    [DRY] Merge '{folder_name}' ({len(sub_files)} files) → {target_std}")
         result["merged_folders"] += 1
-
-        for sf in sub_files:
-            if move_file(service, sf["id"], folder_info["id"], target_id, dry_run):
-                result["moved_files"] += 1
-            else:
-                result["errors"] += 1
+        result["moved_files"] += len(sub_files)
 
     return result
 
 
-def main(dry_run: bool, limit: int, start_idx: int) -> None:
-    logger.info(f"{'DRY RUN — ' if dry_run else ''}Starting company reorg")
+def main(limit: int, start_idx: int) -> None:
+    logger.info("DRY RUN — Starting company reorg")
     logger.info(f"Company_CRM folder: {COMPANY_CRM_ID}")
     logger.info(f"Start index: {start_idx}, Limit: {limit}")
 
@@ -350,7 +294,7 @@ def main(dry_run: bool, limit: int, start_idx: int) -> None:
         logger.info(f"\n[{idx}/{total}] {company['name']}")
 
         try:
-            result = process_company(service, company, idx, dry_run)
+            result = process_company(service, company, idx)
             stats["processed"] += 1
             stats["created_folders"] += result["created_folders"]
             stats["moved_files"] += result["moved_files"]
@@ -402,15 +346,15 @@ def main(dry_run: bool, limit: int, start_idx: int) -> None:
     logger.info(f"  Folders merged      : {stats['merged_folders']}")
     logger.info(f"  Errors              : {stats['errors']}")
     logger.info(f"  State saved to      : {STATE_FILE}")
-    if dry_run:
-        logger.info("  (DRY RUN — no changes made)")
+    logger.info("  (DRY RUN — no changes made)")
 
 
-if __name__ == "__main__":
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Reorganize company Drive folders into standard structure"
     )
-    parser.add_argument("--dry-run", action="store_true", help="Preview only, no Drive changes")
+    parser.add_argument("--apply", action="store_true", help="REFUSED: off by order of the owner")
+    parser.add_argument("--dry-run", action="store_true", help="the only mode, on by itself")
     parser.add_argument(
         "--limit", type=int, default=100, help="Max companies to process (default 100)"
     )
@@ -420,6 +364,12 @@ if __name__ == "__main__":
         default=0,
         help="Start from this index (default 0, use 1000 to resume)",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.apply:
+        raise SystemExit(APPLY_OFF)
+    return args
 
-    main(dry_run=args.dry_run, limit=args.limit, start_idx=args.start_idx)
+
+if __name__ == "__main__":
+    _args = parse_args()
+    main(limit=_args.limit, start_idx=_args.start_idx)
