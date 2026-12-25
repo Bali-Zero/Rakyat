@@ -16,14 +16,18 @@ import pytest
 from backend.app.routers import portal_dashboard as home
 from backend.services.crm.client_attention import build_client_attention, today_wita
 
-TODAY = today_wita()
-NOW = datetime.now(timezone.utc)
-ISSUED = {"issue_date": TODAY - timedelta(days=5)}
-ISSUED_BEFORE = {"issue_date": TODAY - timedelta(days=50)}
+# days from today, and "now": the clock is read when the row is written, not at collection
+ISSUED = {"issue_date": -5}
+ISSUED_BEFORE = {"issue_date": -50}
+DELETED = {"deleted_at": "now"}
 # a stamp filed under a generic type: only the reading of the document says what it is
 STAMP = {"ocr_extracted_data": '{"raw_response": {"visa_type": "VISIT STAY PERMIT"}}'}
 RE_ENTRY = {"ocr_extracted_data": '{"raw_response": {"visa_type": "MULTIPLE ENTRY"}}'}
 HIDDEN = {"client_visible": False}
+
+
+def _in(days: int | None) -> date | None:
+    return None if days is None else today_wita() + timedelta(days=days)
 
 
 async def _client(db_tx, visa: int | None = None, passport: int | None = None) -> int:
@@ -34,7 +38,8 @@ async def _client(db_tx, visa: int | None = None, passport: int | None = None) -
     return await db_tx.fetchval(
         "INSERT INTO clients (full_name, visa_expiry_date, passport_expiry)"
         " VALUES ('Person One', $1, $2) RETURNING id",
-        *(None if days is None else TODAY + timedelta(days=days) for days in (visa, passport)),
+        _in(visa),
+        _in(passport),
     )
 
 
@@ -42,9 +47,11 @@ async def _document(db_tx, client: int, kind: str, ends: int, **columns: Any) ->
     row = {
         "client_id": client,
         "document_type": kind,
-        "expiry_date": TODAY + timedelta(days=ends),
+        "expiry_date": _in(ends),
         "client_visible": True,
         **columns,
+        "issue_date": _in(columns.get("issue_date")),
+        "deleted_at": datetime.now(timezone.utc) if "deleted_at" in columns else None,
     }
     await db_tx.execute(
         f"INSERT INTO documents ({', '.join(row)})"
@@ -57,7 +64,7 @@ async def _told(db_tx, client: int) -> list[tuple[str, int]]:
     # not through `_fetch_deadlines`: a refused reading must fail the test, not read as "none"
     told = await home._fetch_client_deadlines(db_tx, client)
     assert len({d["id"] for d in told}) == len(told)
-    days = [(d["label"], (date.fromisoformat(d["due_date"]) - TODAY).days) for d in told]
+    days = [(d["label"], (date.fromisoformat(d["due_date"]) - today_wita()).days) for d in told]
     return sorted(days, key=lambda d: d[1])
 
 
@@ -104,7 +111,7 @@ async def test_the_dates_of_the_card_within_30_days(db_tx, visa, passport, told)
         # but not one that is deleted, archived, rejected or of a family member
         (9, [("kitas", 200, {"status": "rejected"})], [("Visa expiry", 9)]),
         (9, [("kitas", 200, {"is_archived": True})], [("Visa expiry", 9)]),
-        (9, [("kitas", 200, {"deleted_at": NOW})], [("Visa expiry", 9)]),
+        (9, [("kitas", 200, DELETED)], [("Visa expiry", 9)]),
         (9, [("kitas", 200, {"family_member_id": 1})], [("Visa expiry", 9)]),
         # the stamp of the stay sets the end of a visit, before the visa's own
         (9, [("visit visa", 300, {}), ("itk", 12, {})], [("End of stay", 12)]),
