@@ -522,11 +522,9 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
     const user = userEvent.setup();
     serve([], (url) => {
       if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
-      const offset = Number(
-        new URL(url, "http://x").searchParams.get("offset"),
-      );
+      const before = new URL(url, "http://x").searchParams.get("before_id");
       return Promise.resolve(
-        offset === 0
+        before === null
           ? { alerts: [row(1), row(2)], total: 3, has_more: true }
           : { alerts: [row(3)], total: 3, has_more: false },
       );
@@ -544,7 +542,9 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
     await screen.findByRole("button", {
       name: "Notification for Fixture Client 3",
     });
-    expect(lastAlertsQuery().get("offset")).toBe("2");
+    expect(lastAlertsQuery().get("before_id")).toBe("2");
+    expect(lastAlertsQuery().get("before_created_at")).toBe(ALERT.created_at);
+    expect(lastAlertsQuery().has("offset")).toBe(false);
     expect(
       screen.getByRole("button", { name: "Notification for Fixture Client 1" }),
     ).toBeInTheDocument();
@@ -572,10 +572,8 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
     const user = userEvent.setup();
     serve([], (url) => {
       if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
-      const offset = Number(
-        new URL(url, "http://x").searchParams.get("offset"),
-      );
-      return offset === 0
+      const before = new URL(url, "http://x").searchParams.get("before_id");
+      return before === null
         ? Promise.resolve({ alerts: [row(1)], total: 2, has_more: true })
         : Promise.reject(new Error(`${url}&search=private-fixture`));
     });
@@ -724,22 +722,23 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
   /** Newest first, ids 1..n; `grow` puts `k` newer rows on top, as the server does. */
   function liveList(n: number) {
     let rows: Row[] = Array.from({ length: n }, (_, i) => row(n - i));
-    const offsets: number[] = [];
+    const boundaries: (string | null)[] = [];
     serve([], (url) => {
       if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
-      const offset = Number(
-        new URL(url, "http://x").searchParams.get("offset"),
+      const before = new URL(url, "http://x").searchParams.get("before_id");
+      boundaries.push(before);
+      const remaining = rows.filter(
+        (item) => before === null || item.id < Number(before),
       );
-      offsets.push(offset);
-      const page = rows.slice(offset, offset + 100);
+      const page = remaining.slice(0, 100);
       return Promise.resolve({
         alerts: page,
         total: rows.length,
-        has_more: offset + page.length < rows.length,
+        has_more: page.length < remaining.length,
       });
     });
     return {
-      offsets,
+      boundaries,
       grow(k: number) {
         const top = rows[0].id;
         rows = [
@@ -767,7 +766,7 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
   });
 
   it.each([233, 99, 200])(
-    "reaches every old alert when %i alerts arrive between two pages, and never asks for an offset twice",
+    "reaches every old alert when %i alerts arrive between two pages, without re-reading a boundary",
     async (added) => {
       const user = userEvent.setup();
       const list = liveList(450);
@@ -779,14 +778,10 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
 
       // Rows newer than the first page sit above what was read and are not
       // reached by paging (Refresh shows them); every old row is, once.
-      const shown = 450 + Math.max(0, added - 100);
       expect(
-        await screen.findByText(
-          new RegExp(
-            `${450 + added} alerts in the last 30 days\\. Showing ${shown}\\.`,
-          ),
-        ),
+        await screen.findByText(/Showing 450\. Refresh to update/),
       ).toBeInTheDocument();
+      expect(screen.queryByText("Fixture Client 451")).not.toBeInTheDocument();
       for (const id of [1, 225, 450]) {
         expect(
           screen.getByRole("button", {
@@ -797,23 +792,65 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
       expect(
         screen.queryByRole("button", { name: "Load more" }),
       ).not.toBeInTheDocument();
-      expect(new Set(list.offsets).size).toBe(list.offsets.length);
+      expect(new Set(list.boundaries).size).toBe(list.boundaries.length);
     },
   );
 
-  it("does not look dead when a whole page holds only rows already shown", async () => {
+  it("passes a burst of new alerts with one request per click", async () => {
     const user = userEvent.setup();
     const list = liveList(450);
     render(<NotificationsDashboardPage />);
     await screen.findByText(/Showing 100\./);
     list.grow(200); // the first page now sits at positions 200 to 299
 
-    await user.click(screen.getByRole("button", { name: "Load more" })); // 100: new rows
+    await user.click(screen.getByRole("button", { name: "Load more" }));
     await screen.findByText(/Showing 200\./);
-    await user.click(screen.getByRole("button", { name: "Load more" })); // 200: all shown, so it reads on
+    await user.click(screen.getByRole("button", { name: "Load more" }));
 
     expect(await screen.findByText(/Showing 300\./)).toBeInTheDocument();
-    expect(list.offsets).toEqual([0, 100, 200, 300]);
+    expect(list.boundaries).toEqual([null, "351", "251"]);
+  });
+
+  it("continues past the last row when pending alerts leave the filter", async () => {
+    const user = userEvent.setup();
+    const stamp = "2026-09-01T10:00:00.123456+00:00";
+    const rows = [5, 4, 3, 2, 1].map((id) => row(id, { created_at: stamp }));
+    const reads: URLSearchParams[] = [];
+    serve([], (url) => {
+      if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+      const q = new URL(url, "http://x").searchParams;
+      const status = q.get("status");
+      if (status) reads.push(q);
+      const matches = rows.filter((item) => !status || item.status === status);
+      const remaining = matches
+        .filter(
+          (item) => !q.has("before_id") || item.id < Number(q.get("before_id")),
+        )
+        .slice(Number(q.get("offset")));
+      return Promise.resolve({
+        alerts: remaining.slice(0, 2),
+        total: matches.length,
+        has_more: remaining.length > 2,
+      });
+    });
+    render(<NotificationsDashboardPage />);
+    await user.click(await screen.findByRole("button", { name: "Pending" }));
+    await screen.findByText(/5 alerts match .*Showing 2\./);
+    // Both rows, including the boundary itself, have now been delivered.
+    rows[0] = row(5, { status: "sent" });
+    rows[1] = row(4, { status: "sent" });
+    await clickToTheEnd(user);
+    for (const id of [3, 2, 1]) {
+      expect(screen.getByText(`Fixture Client ${id}`)).toBeInTheDocument();
+    }
+    expect(reads.map((q) => q.get("before_id"))).toEqual([null, "4", "2"]);
+    expect(reads[1].get("before_created_at")).toBe(stamp);
+    expect(reads[1].has("offset")).toBe(false);
+    expect(screen.getByText(/Refresh to update/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Refresh/ }));
+    await screen.findByText(/3 alerts match .*Showing 2\./);
+    expect(reads[reads.length - 1].has("before_id")).toBe(false);
+    expect(screen.queryByText("Fixture Client 4")).not.toBeInTheDocument();
   });
 
   it("drops a Load more answer that arrives after the filter changed", async () => {
@@ -822,7 +859,7 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
     serve([], (url) => {
       if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
       const q = new URL(url, "http://x").searchParams;
-      if (q.get("offset") === "1") {
+      if (q.get("before_id") === "1") {
         return new Promise((resolve) => {
           late = resolve;
         });
@@ -862,11 +899,9 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
     const user = userEvent.setup();
     serve([], (url) => {
       if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
-      const offset = Number(
-        new URL(url, "http://x").searchParams.get("offset"),
-      );
+      const before = new URL(url, "http://x").searchParams.get("before_id");
       return Promise.resolve(
-        offset === 0
+        before === null
           ? { alerts: [row(1), row(2)], total: 3, has_more: true }
           : { alerts: [row(2), row(3)], total: 3, has_more: false },
       );
@@ -936,6 +971,7 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
     { alerts: [], total: 1, has_more: true },
     { alerts: [row(1)], total: 1, has_more: true },
     { alerts: [row(1)], total: 2, has_more: false },
+    { alerts: [row(1), row(1)], total: 2, has_more: false },
   ])("offers retry for an invalid first page %#", async (page) => {
     serve([], (url) =>
       url.startsWith(`${ALERTS_URL}?`) ? Promise.resolve(page) : undefined,
@@ -947,18 +983,34 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
     expect(screen.queryByText(/No notifications/)).not.toBeInTheDocument();
   });
 
-  it("keeps the previous page and offset when the next page is malformed", async () => {
+  it("keeps its position when an old server ignores the boundary", async () => {
     const user = userEvent.setup();
-    const offsets: number[] = [];
+    serve([], (url) =>
+      url.startsWith(`${ALERTS_URL}?`)
+        ? Promise.resolve({ alerts: [row(1)], total: 2, has_more: true })
+        : undefined,
+    );
+    render(<NotificationsDashboardPage />);
+    await user.click(await screen.findByRole("button", { name: "Load more" }));
+    await screen.findByText(/next alerts could not be loaded/);
+    expect(screen.getByText(/Showing 1\./)).toBeInTheDocument();
+    expect(callsTo(`${ALERTS_URL}?`)).toHaveLength(2);
+  });
+
+  it("keeps the previous page and boundary when the next page is malformed", async () => {
+    const user = userEvent.setup();
+    const boundaries: (string | null)[] = [];
     serve([], (url) => {
       if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
-      offsets.push(Number(new URL(url, "http://x").searchParams.get("offset")));
-      if (offsets.length === 1) {
+      boundaries.push(new URL(url, "http://x").searchParams.get("before_id"));
+      if (boundaries.length === 1) {
         return Promise.resolve({ alerts: [row(1)], total: 2, has_more: true });
       }
       return Promise.resolve({
         alerts:
-          offsets.length === 2 ? [{ ...row(2), alert_type: null }] : [row(2)],
+          boundaries.length === 2
+            ? [{ ...row(2), alert_type: null }]
+            : [row(2)],
         total: 2,
         has_more: false,
       });
@@ -969,7 +1021,7 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
     expect(screen.getByText(/Showing 1\./)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Load more" }));
     await screen.findByText(/Showing 2\./);
-    expect(offsets).toEqual([0, 1, 1]);
+    expect(boundaries).toEqual([null, "1", "1"]);
   });
 
   it("limits the search box to the 100 characters the server accepts", async () => {

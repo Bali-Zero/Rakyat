@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -100,17 +101,36 @@ def test_dashboard_answers_null_for_missing_subject_and_email() -> None:
 
 def test_alert_list_keeps_rows_with_missing_subject_and_email() -> None:
     conn = AsyncMock()
-    conn.fetchval.return_value = 3
-    conn.fetch.return_value = _ROWS
+    conn.fetch.return_value = [dict(r, full_count=3) for r in _ROWS]
 
     resp = _client(conn).get("/api/admin/notifications/alerts")
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["total"] == 3
+    assert all("full_count" not in item for item in body["alerts"])
     assert [a["email_subject"] for a in body["alerts"]] == ["Hello", None, "Hi"]
     assert [a["client_email"] for a in body["alerts"]] == [
         "one@example.test",
         "two@example.test",
         None,
     ]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"before_id": 1},
+        {"before_created_at": _NOW.isoformat()},
+        {"before_id": 1, "before_created_at": "2026-12-01T00:00:00"},
+        {"before_id": 0, "before_created_at": _NOW.isoformat()},
+        {"before_id": 2**63, "before_created_at": _NOW.isoformat()},
+        {"before_id": 1, "before_created_at": _NOW.isoformat(), "offset": 1},
+    ],
+)
+def test_invalid_alert_boundary_never_restarts_the_list(params: dict) -> None:
+    conn = AsyncMock()
+    response = _client(conn).get("/api/admin/notifications/alerts", params=params)
+    assert response.status_code == 422
+    conn.fetch.assert_not_awaited()
+    conn.fetchval.assert_not_awaited()

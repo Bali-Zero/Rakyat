@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.modules.notifications.models import SENDABLE_ALERT_TYPES
@@ -256,6 +256,8 @@ async def list_alerts(
     days: int = Query(30, ge=1, le=365, description="Days to look back"),
     limit: int = Query(100, ge=1, le=1000),
     offset: int = Query(0, ge=0),
+    before_created_at: AwareDatetime | None = Query(None, description="Last alert timestamp"),
+    before_id: int | None = Query(None, ge=1, le=2**63 - 1, description="Last alert id"),
     current_user: dict = Depends(get_current_user),
     pool: asyncpg.Pool = Depends(get_database_pool),
 ):
@@ -263,12 +265,15 @@ async def list_alerts(
     List alerts with filtering and pagination.
     Admin only.
 
-    Newest first, with the id as the second key: rows written by the same burst
-    can share a time, and paging on the time alone could then lose and repeat
-    rows between two pages; the id makes the order certain. `total` counts the same joined rows the list pages
-    through.
+    Newest first. Pass the last row's exact created_at and id together for a
+    stable continuation when alerts enter or leave a filter. Legacy callers
+    can still use offset. The total counts the complete matching set.
     """
     require_admin(current_user)
+    if (before_created_at is None) != (before_id is None) or (before_id is not None and offset):
+        raise HTTPException(
+            status_code=422, detail="Supply both before_created_at and before_id without offset"
+        )
     search_text = (search or "").strip()
     if len(search_text) > _SEARCH_MAX_LEN:
         raise HTTPException(
@@ -309,45 +314,48 @@ async def list_alerts(
 
     where_sql = " AND ".join(where_clauses)
 
-    async with pool.acquire() as conn:
-        # Get total count (joined to clients exactly as the list is)
-        count_sql = f"""
-            SELECT COUNT(*)
-            FROM notification_alerts na
-            JOIN clients c ON c.id = na.client_id
-            WHERE {where_sql}
-        """
-        total = await conn.fetchval(count_sql, *params)
+    boundary = ""
+    if before_created_at is not None:
+        # Compare values, without looking up the boundary row. It may now
+        # have a different status or no longer exist.
+        boundary = f"WHERE (created_at, id) < (${param_idx}::timestamptz, ${param_idx + 1}::bigint)"
+        params.extend([before_created_at, before_id])
+        param_idx += 2
 
-        # Get alerts
-        query_sql = f"""
-            SELECT
-                na.id,
-                na.client_id,
-                c.full_name as client_name,
-                c.email as client_email,
-                na.alert_type,
-                na.status,
-                na.email_subject,
-                na.created_at,
-                na.sent_at,
-                na.error_message
+    # One snapshot for the count and rows. The left join preserves the
+    # count on an empty page. Read one extra row to decide has_more even
+    # when the number of earlier matches has changed.
+    query_sql = f"""
+        WITH matches AS NOT MATERIALIZED (
+            SELECT na.id, na.client_id, c.full_name AS client_name, c.email AS client_email,
+                   na.alert_type, na.status, na.email_subject, na.created_at, na.sent_at,
+                   na.error_message
             FROM notification_alerts na
             JOIN clients c ON c.id = na.client_id
             WHERE {where_sql}
-            ORDER BY na.created_at DESC, na.id DESC
+        )
+        SELECT counts.full_count, page.*
+        FROM (SELECT COUNT(*) AS full_count FROM matches) counts
+        LEFT JOIN (
+            SELECT * FROM matches
+            {boundary}
+            ORDER BY created_at DESC, id DESC
             LIMIT ${param_idx} OFFSET ${param_idx + 1}
-        """
-        params.extend([limit, offset])
+        ) page ON TRUE
+        ORDER BY page.created_at DESC, page.id DESC
+    """
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(query_sql, *params, limit + 1, offset)
 
-        rows = await conn.fetch(query_sql, *params)
-
+    alerts = [dict(row) for row in rows[:limit] if row["id"] is not None]
+    for alert in alerts:
+        del alert["full_count"]
     return {
-        "alerts": [dict(row) for row in rows],
-        "total": total,
+        "alerts": alerts,
+        "total": rows[0]["full_count"],
         "limit": limit,
         "offset": offset,
-        "has_more": offset + len(rows) < total,
+        "has_more": len(rows) > limit,
     }
 
 

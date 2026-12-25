@@ -227,19 +227,26 @@ interface AlertsPage {
 }
 
 async function readAlertsPage(
-  offset: number,
+  before: Pick<Alert, "created_at" | "id"> | null,
   filters: { status: string; type: string; search: string },
 ): Promise<AlertsPage> {
   const query = new URLSearchParams({
     limit: String(PAGE_SIZE),
     days: String(LOOK_BACK_DAYS),
-    offset: String(offset),
   });
+  if (before) {
+    // Keep the database's microseconds. A Date conversion would round to
+    // milliseconds and could skip alerts in the same burst.
+    query.set("before_created_at", before.created_at);
+    query.set("before_id", String(before.id));
+  } else {
+    query.set("offset", "0");
+  }
   if (filters.status) query.set("status", filters.status);
   if (filters.type) query.set("alert_type", filters.type);
   if (filters.search) query.set("search", filters.search);
   // ApiClient resolves a 204 or a non-JSON success to {}. Validate the rows
-  // and the server's paging rule before replacing data or advancing the offset.
+  // and the server's paging rule before replacing data or advancing the boundary.
   const page = await api.crm.request<AlertsPage>(
     `${ALERTS_PATH}?${query.toString()}`,
   );
@@ -247,25 +254,31 @@ async function readAlertsPage(
     !page ||
     !Array.isArray(page.alerts) ||
     !Number.isSafeInteger(page.total) ||
-    page.total < 0 ||
-    page.has_more !== offset + page.alerts.length < page.total ||
-    (page.has_more && page.alerts.length === 0) ||
+    page.total < page.alerts.length ||
+    page.alerts.length > PAGE_SIZE ||
+    typeof page.has_more !== "boolean" ||
+    (page.has_more &&
+      (!page.alerts.length || page.alerts.length === page.total)) ||
+    (!before && !page.has_more && page.alerts.length !== page.total) ||
     page.alerts.some(
       (row) =>
         !row ||
         !Number.isSafeInteger(row.id) ||
+        row.id < 1 ||
         !Number.isSafeInteger(row.client_id) ||
         typeof row.client_name !== "string" ||
         typeof row.alert_type !== "string" ||
         typeof row.status !== "string" ||
         typeof row.created_at !== "string" ||
+        !row.created_at ||
         [
           row.client_email,
           row.email_subject,
           row.sent_at,
           row.error_message,
         ].some((field) => field !== null && typeof field !== "string"),
-    )
+    ) ||
+    new Set(page.alerts.map((row) => row.id)).size !== page.alerts.length
   ) {
     throw new Error("Invalid notification list");
   }
@@ -407,6 +420,7 @@ export default function NotificationsDashboardPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [listChanged, setListChanged] = useState(false);
   // The list has its own loading and failure, apart from the tiles: a list
   // that failed is never shown as "no notifications".
   const [listLoading, setListLoading] = useState(true);
@@ -431,12 +445,6 @@ export default function NotificationsDashboardPage() {
   const listSeq = useRef(0);
   const filtersRef = useRef({ status: "", type: "", search: "" });
   filtersRef.current = { status: filterStatus, type: filterType, search };
-  // How many positions of the server's list have been read, NOT how many rows
-  // are on screen: rows added on the server between two pages push the old ones
-  // down, so a page can repeat rows already shown, and counting rows on screen
-  // would ask for the same page again and again.
-  const readCount = useRef(0);
-  const shownIds = useRef(new Set<number>());
 
   /** The first page for the filters in force; `clear` empties the rows first. */
   const loadFirstPage = async (clear: boolean) => {
@@ -449,13 +457,13 @@ export default function NotificationsDashboardPage() {
       setAlerts([]);
       setTotal(null);
       setHasMore(false);
+      setListChanged(false);
     }
     try {
-      const page = await readAlertsPage(0, filtersRef.current);
+      const page = await readAlertsPage(null, filtersRef.current);
       if (seq !== listSeq.current) return;
       setAlerts(page.alerts);
-      readCount.current = page.alerts.length;
-      shownIds.current = new Set(page.alerts.map((row) => row.id));
+      setListChanged(false);
       setTotal(page.total);
       setHasMore(page.has_more);
     } catch {
@@ -469,32 +477,26 @@ export default function NotificationsDashboardPage() {
   };
 
   const loadMore = async () => {
-    if (loadingMore || listLoading) return;
+    const last = alerts[alerts.length - 1];
+    if (loadingMore || listLoading || !last || !hasMore) return;
     const seq = ++listSeq.current;
     setLoadingMore(true);
     setMoreFailed(false);
     try {
-      // A page that brings only rows already shown (alerts were added on the
-      // server since) would look like a dead button: read on, a page at a
-      // time, until a new row arrives or the list ends. Each read moves the
-      // offset, so the loop ends.
-      for (;;) {
-        const page = await readAlertsPage(
-          readCount.current,
-          filtersRef.current,
-        );
-        if (seq !== listSeq.current) return;
-        readCount.current += page.alerts.length;
-        const fresh = page.alerts.filter(
-          (row) => !shownIds.current.has(row.id),
-        );
-        fresh.forEach((row) => shownIds.current.add(row.id));
-        if (fresh.length > 0) setAlerts((rows) => [...rows, ...fresh]);
-        setTotal(page.total);
-        setHasMore(page.has_more);
-        if (!page.has_more || page.alerts.length === 0 || fresh.length > 0)
-          break;
+      const page = await readAlertsPage(last, filtersRef.current);
+      if (seq !== listSeq.current) return;
+      const shown = new Set(alerts.map((row) => row.id));
+      const fresh = page.alerts.filter((row) => !shown.has(row.id));
+      if (page.alerts.length > 0 && !fresh.length) {
+        throw new Error("The notification list did not advance");
       }
+      const expectedMore = alerts.length + fresh.length < page.total;
+      if (page.total !== total || page.has_more !== expectedMore) {
+        setListChanged(true);
+      }
+      setAlerts((rows) => [...rows, ...fresh]);
+      setTotal(page.total);
+      setHasMore(page.has_more);
     } catch {
       if (seq !== listSeq.current) return;
       // The rows already on screen stay.
@@ -818,7 +820,9 @@ export default function NotificationsDashboardPage() {
           ? listFailed
             ? null
             : `Counting the alerts of the last ${LOOK_BACK_DAYS} days…`
-          : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days. Showing ${filteredAlerts.length}.`}
+          : listChanged
+            ? `Alerts changed. Showing ${filteredAlerts.length}. Refresh to update the list.`
+            : `${total} ${filtersActive ? "alerts match" : "alerts"} in the last ${LOOK_BACK_DAYS} days. Showing ${filteredAlerts.length}.`}
       </p>
 
       {/* Below 768px the Type, Status, Subject and Time columns LEAVE the

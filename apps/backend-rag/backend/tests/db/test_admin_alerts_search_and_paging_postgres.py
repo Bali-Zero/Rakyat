@@ -196,6 +196,53 @@ async def test_150_rows_with_the_same_time_page_without_loss_or_repeat(conn) -> 
 
 
 @pytest.mark.asyncio
+async def test_page_boundary_survives_delivery_deletion_and_insertions(conn) -> None:
+    same = datetime.now(timezone.utc).replace(microsecond=123456) - timedelta(hours=1)
+    ids = []
+    for i in range(5):
+        cid = await _client(conn, f"Seek Fixture {i}", None)
+        ids.append(await _alert(conn, cid, created=same, status="pending"))
+    # Higher id, but older by one microsecond. Both parts of the key matter.
+    older = await _alert(
+        conn,
+        await _client(conn, "Seek Fixture Old", None),
+        created=same - timedelta(microseconds=1),
+        status="pending",
+    )
+    filters = {"limit": 2, "search": "seek fixture", "status": "pending"}
+    first = await _list(conn, **filters)
+    assert _ids(first) == [ids[4], ids[3]]
+    assert first["total"] == 6 and first["has_more"]
+    await conn.execute("UPDATE notification_alerts SET status='sent' WHERE id=$1", ids[4])
+    await conn.execute("DELETE FROM notification_alerts WHERE id=$1", ids[3])
+    newer = await _alert(
+        conn, await _client(conn, "Seek Fixture New", None), created=same, status="pending"
+    )
+    await _alert(
+        conn,
+        await _client(conn, "Different Filter", None),
+        created=same - timedelta(microseconds=1),
+        status="pending",
+    )
+
+    async def after(body: dict) -> dict:
+        end = body["alerts"][-1]
+        return await _list(
+            conn, before_created_at=end["created_at"], before_id=end["id"], **filters
+        )
+
+    second = await after(first)
+    assert _ids(second) == [ids[2], ids[1]]
+    assert second["total"] == 5 and second["has_more"]
+    last = await after(second)
+    assert _ids(last) == [ids[0], older]
+    assert last["total"] == 5 and not last["has_more"]
+    empty = await after(last)
+    assert _ids(empty) == [] and empty["total"] == 5 and not empty["has_more"]
+    assert _ids(await _list(conn, **filters)) == [newer, ids[2]]
+
+
+@pytest.mark.asyncio
 async def test_total_is_the_number_of_rows_the_list_can_reach(conn) -> None:
     ok = await _client(conn, "Reach Client", "reach@example.com")
     await _alert(conn, ok)
