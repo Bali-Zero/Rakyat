@@ -28,16 +28,18 @@ USER = {"client_id": CLIENT, "email": "person.one@example.test"}
 HIDDEN, VISIBLE, UNSET, ORPHAN = 1, 2, 3, 99
 
 TABLES = """
-CREATE TEMP TABLE clients (id int PRIMARY KEY, full_name text, email text, deleted_at timestamptz);
+CREATE TEMP TABLE clients (id int PRIMARY KEY, full_name text, email text, deleted_at timestamptz,
+    visa_expiry_date date, passport_expiry date);
 CREATE TEMP TABLE practice_types (id int PRIMARY KEY, code text, name text, category text);
 CREATE TEMP TABLE practices (
     id int PRIMARY KEY, client_id int, client_visible boolean, status text, start_date date,
-    completion_date date, expiry_date timestamptz, notes text, missing_documents text,
+    completion_date date, notes text, missing_documents text,
     practice_type_id int, practice_type_code text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
 CREATE TEMP TABLE practice_subject_company (practice_id int, company_id int);
 CREATE TEMP TABLE practice_delivery_slots (practice_id int, document_id int);
 CREATE TEMP TABLE documents (
-    id int PRIMARY KEY, client_id int, practice_id int, document_type text, document_purpose text,
+    id int PRIMARY KEY, client_id int, family_member_id int, practice_id int, document_type text,
+    document_purpose text,
     file_name text, file_id text, file_url text, file_size_kb int, mime_type text,
     storage_type text, status text, expiry_date date, issue_date date,
     ocr_extracted_data jsonb, client_visible boolean NOT NULL DEFAULT true, is_archived boolean,
