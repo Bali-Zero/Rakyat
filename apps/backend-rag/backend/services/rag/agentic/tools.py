@@ -71,7 +71,6 @@ AVAILABLE_COLLECTIONS = [
     "kbli_2025_final",  # KBLI 2025 - 1,559 canonical BPS codes + gold editorial
     "tax_genius",
     "bali_zero_pricing_hybrid",
-    "training_conversations_hybrid",  # Migrated to hybrid format Dec 2025
     "immigration_circulars",  # Kemnaker/Imigrasi circulars
     "balizero_news",  # BaliZero intel articles: immigration, tax, bali news, business regulations
 ]
@@ -111,7 +110,6 @@ class VectorSearchTool(BaseTool):
             "- kbli_2025_final: Business classification codes (KBLI 2025, BPS 7/2025 + PP28/2025), 1,559 codes with licensing detail, PMA status\n"
             "- tax_genius: Taxes, PPh, PPN, NPWP, fiscal matters\n"
             "- bali_zero_pricing_hybrid: Official Bali Zero service pricing and costs\n"
-            "- training_conversations_hybrid: Procedures, practical examples, FAQs\n"
             "- immigration_circulars: Circulars, SE, and policy-update announcements on immigration "
             "(NOT the statutory text itself - for the laws/regulations, use legal_unified)\n"
             "- balizero_news: Latest news, intel articles, regulation updates, business news from BaliZero\n\n"
