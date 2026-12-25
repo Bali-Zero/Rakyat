@@ -16,7 +16,6 @@ import {
 import { useRouter } from "next/navigation";
 import { v4 as uuidv4 } from "uuid";
 import { api, ApiError } from "@/lib/api";
-import { toast as sonnerToast } from "sonner";
 import { logger } from "@/lib/logger";
 import { chatMetrics } from "@/lib/metrics";
 import { trackEvent } from "@/lib/analytics";
@@ -96,7 +95,6 @@ export interface UseChatPageReturn {
   handleStop: () => void;
   handleNewChat: () => void;
   handleConversationClick: (id: number) => Promise<void>;
-  handleDeleteConversation: (id: number, e: React.MouseEvent) => void;
   handleAvatarChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   handleImageGenSubmit: () => void;
   toggleClock: () => Promise<void>;
@@ -546,42 +544,6 @@ export function useChatPage(): UseChatPageReturn {
     [conversations, sidebar],
   );
 
-  // Handle delete conversation
-  const handleDeleteConversation = useCallback(
-    (id: number, e: React.MouseEvent) => {
-      e.stopPropagation();
-      sonnerToast("Delete this conversation?", {
-        action: {
-          label: "Delete",
-          onClick: async () => {
-            try {
-              await conversations.deleteConversation(id);
-              const userProfile = api.getUserProfile();
-              trackEvent(
-                "chat_conversation_deleted",
-                { conversationId: id },
-                userProfile?.email,
-              );
-              if (conversations.currentConversationId === id) handleNewChat();
-            } catch (error) {
-              logger.error(
-                "Failed to delete conversation",
-                {
-                  component: "useChatPage",
-                  action: "handleDeleteConversation",
-                  metadata: { conversationId: id },
-                },
-                error instanceof Error ? error : new Error(String(error)),
-              );
-            }
-          },
-        },
-        cancel: { label: "Cancel", onClick: () => sonnerToast.dismiss() },
-      });
-    },
-    [conversations, handleNewChat],
-  );
-
   // Handle clock toggle
   const toggleClock = useCallback(async () => {
     try {
@@ -648,7 +610,6 @@ export function useChatPage(): UseChatPageReturn {
     handleStop,
     handleNewChat,
     handleConversationClick,
-    handleDeleteConversation,
     handleAvatarChange,
     handleImageGenSubmit,
     toggleClock,

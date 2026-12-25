@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { ChatSidebar, ChatSidebarProps } from "./ChatSidebar";
 
 // Mock next/navigation
@@ -20,7 +20,6 @@ describe("ChatSidebar", () => {
     onClose: vi.fn(),
     onNewChat: vi.fn(),
     onConversationClick: vi.fn(),
-    onDeleteConversation: vi.fn(),
     onSearchDocsOpen: vi.fn(),
     conversations: mockConversations,
     currentConversationId: null,
@@ -33,26 +32,17 @@ describe("ChatSidebar", () => {
     expect(screen.getByText("Untitled")).toBeInTheDocument();
   });
 
-  it("has descriptive aria-labels and titles for delete buttons", () => {
+  it("offers no way to delete a conversation: they are kept", () => {
     render(<ChatSidebar {...defaultProps} />);
-
-    const deleteButton1 = screen.getByLabelText(
-      "Delete conversation: Test Conversation",
-    );
-    const deleteButton2 = screen.getByLabelText(
-      "Delete conversation: Untitled",
-    );
-
-    expect(deleteButton1).toBeInTheDocument();
-    expect(deleteButton1).toHaveAttribute(
-      "title",
-      "Delete conversation: Test Conversation",
-    );
-    expect(deleteButton2).toBeInTheDocument();
-    expect(deleteButton2).toHaveAttribute(
-      "title",
-      "Delete conversation: Untitled",
-    );
+    const list = screen.getByRole("list", { name: "Recent Chats" });
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Test Conversation", "Untitled"]);
+    expect(
+      screen.queryByRole("button", { name: /delete|clear|remove/i }),
+    ).toBeNull();
   });
 
   it("has a close button with a matching title attribute", () => {
