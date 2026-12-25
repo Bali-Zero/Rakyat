@@ -40,6 +40,7 @@ from backend.services.invoicing.invoice_service import (
 )
 from backend.services.invoicing.unpaid_invoice_notifier import _build_digest
 from backend.services.portal.portal_service import PortalService
+from backend.tests.services.invoicing.pdf_rows import assert_amount_rows
 
 ISSUER = ENTITIES["permata_bali_nol_konsultan"]
 ROUTED_AT = datetime(2026, 11, 19, 7, 0, tzinfo=timezone.utc)
@@ -171,9 +172,9 @@ async def test_guard_pph_invoice_stores_gross_amount_and_pph_expected():
 
     assert issued["row"]["amount_idr"] == 2_500_000
     assert issued["row"].get("pph_expected_idr", 0) == 50_000
-    assert "Subtotal before tax\n IDR 2,500,000" in issued["text"]
-    assert "Tax PPh 23 2%\n − IDR 50,000" in issued["text"]
-    assert "TOTAL DUE\n IDR 2,450,000" in issued["text"]
+    assert_amount_rows(issued["text"], "Subtotal before tax IDR 2,500,000")
+    assert_amount_rows(issued["text"], "Tax PPh 23 2% − IDR 50,000")
+    assert_amount_rows(issued["text"], "TOTAL DUE IDR 2,450,000")
 
 
 @pytest.mark.asyncio
@@ -287,7 +288,7 @@ async def test_no_pph_keeps_amount_pph_expected_and_pdf_text(discount):
     assert never["row"]["discount_amount_idr"] == (discount or 0)
     assert "PPh" not in never["text"]
     assert "before tax" not in never["text"]
-    assert f"TOTAL DUE\n IDR {expected_amount:,}" in never["text"]
+    assert_amount_rows(never["text"], f"TOTAL DUE IDR {expected_amount:,}")
 
     # A process whose PPh was cleared again issues the same invoice as one that never had it.
     cleared = await _issue(

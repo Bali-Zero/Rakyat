@@ -1257,6 +1257,10 @@ class Settings(BaseSettings):
     # Rotate via `fly secrets set WA_BROKER_KEY=...`.
     wa_broker_key: str | None = None
 
+    # The public visa chat answers through the same broker when every Console seat fails
+    # (owner order 2026-12-24). VISA_CHAT_BROKER_FALLBACK=false closes that door alone.
+    visa_chat_broker_fallback: bool = True
+
     # Scoped key of the measuring scripts that publish automatic My Impact observations
     # (POST /api/hr/impact/feed/publish, header X-Impact-Feed-Key). It opens that one route and
     # nothing else. Unset: the route answers 503 to everyone (surface OFF, not open).

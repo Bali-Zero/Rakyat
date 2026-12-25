@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import re
 from datetime import date, datetime
+from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from googleapiclient.errors import HttpError
@@ -12,6 +13,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.services.crm.issued_visa_fields import normalized as normalize
 from backend.services.crm.related_registry_read import identified_household_passport
 
+if TYPE_CHECKING:
+    from pypdf import PageObject
+
 
 class FamilyInvoice(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -19,6 +23,67 @@ class FamilyInvoice(BaseModel):
     subject_id: int = Field(gt=0)
     invoice_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     page_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def _invoice_lines(page: "PageObject") -> list[str]:
+    """Keep the description of a single, physically separate four-cell price row."""
+    cells: list[tuple[str, float, float]] = []
+
+    def record(text: str, cm: list[float], tm: list[float], _font: object, _size: float) -> None:
+        if text.strip():
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            cells.append((normalize(text), x, y))
+
+    text = page.extract_text(visitor_text=record) or ""
+    lines = [normalize(line) for line in text.splitlines() if line.strip()]
+    # Only the printed columns can authorize removing numbers. A suffix in
+    # free text, even one that looks like a price, remains part of the name.
+    header = None
+    priced = None
+    for i in range(len(cells) - 3):
+        first = cells[i][0]
+        if first != "DESCRIPTION" and not first.startswith(("APPLICATION ", "- ")):
+            continue
+        values, xs, ys = zip(*cells[i : i + 4], strict=True)
+        if max(ys) - min(ys) > 1 or not xs[0] < xs[1] < xs[2] < xs[3]:
+            continue
+        if values == ("DESCRIPTION", "QTY", "UNIT PRICE", "TOTAL"):
+            header = (xs, ys[0])
+            continue
+        if not header:
+            continue
+        # Right-aligned prices can start a little left of their labels.
+        # Each value must still sit under its own column, below the header.
+        (left, quantity, price, amount), top = header
+        _, qty, unit, total = values
+        if (
+            priced
+            or ys[0] >= top
+            or abs(xs[0] - left) > 1
+            or not quantity <= xs[1] < (quantity + price) / 2 < xs[2] < (price + amount) / 2 < xs[3]
+            or qty != "1"
+            or unit != total
+            or not re.fullmatch(r"IDR [0-9]{1,3}(?:,[0-9]{3})*", unit)
+        ):
+            return []
+        priced = values
+    if priced:
+        # pypdf may split all four cells or join them on the same line.
+        # Match the entire row uniquely before retaining its leftmost cell.
+        row = " ".join(priced)
+        matches = [
+            (i, end)
+            for i, line in enumerate(lines)
+            if line.startswith(priced[0])
+            for end in range(i + 1, min(i + 4, len(lines)) + 1)
+            if " ".join(lines[i:end]) == row
+        ]
+        if len(matches) != 1:
+            return []
+        start, end = matches[0]
+        lines[start:end] = [priced[0]]
+    return lines
 
 
 def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa_type: str) -> bool:
@@ -32,17 +97,35 @@ def names_on_invoice(data: bytes, number: str, principal: str, member: str, visa
         pdf = PdfReader(BytesIO(data))
         if pdf.is_encrypted or len(pdf.pages) != 1:
             return False
-        lines = [
-            normalize(s) for s in (pdf.pages[0].extract_text() or "").splitlines() if s.strip()
-        ]
+        lines = _invoice_lines(pdf.pages[0])
     except (ValueError, PdfReadError):
         return False
+    # pypdf 7.2+ may print adjacent cells on the same line. Accept only the
+    # complete known header and number field. Never search for a substring
+    # or let an unrelated payment reference override a different number.
+    expected = normalize(number)
+    labels = [i for i, line in enumerate(lines) if re.match(r"^INVOICE (?:NO\b|NUMBER\b|#)", line)]
+    if len(labels) > 1 or not expected:
+        return False
+    if labels:
+        i = labels[0]
+        if lines[i] == f"INVOICE NO. {expected}":
+            lines[i] = expected
+        elif lines[i] != "INVOICE NO." or lines[i + 1 : i + 2] != [expected]:
+            return False
+    elif lines[1:3] != [expected, "BILL TO"]:
+        # A legacy bare number is valid only between the title and billing block.
+        return False
+    lines = ["DESCRIPTION" if s == "DESCRIPTION QTY UNIT PRICE TOTAL" else s for s in lines]
     if (
         not lines
         or lines[0] != "INVOICE"
-        or lines.count(normalize(number)) != 1
+        or lines.count("INVOICE") != 1
+        or lines.count(expected) != 1
         or lines.count("BILL TO") != 1
         or lines.count("DESCRIPTION") != 1
+        or lines.index("BILL TO") >= lines.index("DESCRIPTION")
+        or lines.index(expected) >= lines.index("DESCRIPTION")
         or not principal
         or not member
         or principal == member
