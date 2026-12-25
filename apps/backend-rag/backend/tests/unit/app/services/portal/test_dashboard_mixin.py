@@ -6,8 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from backend.services.portal._client_dates import Stay
 from backend.services.portal._mixins import dashboard as dashboard_module
 from backend.services.portal.portal_service import PortalService
+
+# The day of the test: the code asks for the day in Bali, which is not the day in UTC until 08:00.
+TODAY = date(2026, 12, 10)
 
 
 class _AsyncCtx:
@@ -31,6 +35,26 @@ def _service_with_conn() -> tuple[PortalService, AsyncMock]:
     pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
 
     return PortalService(pool), conn
+
+
+@pytest.fixture(autouse=True)
+def papers(monkeypatch):
+    """What the documents say of the stay; nothing by default. The readings are tested on
+    Postgres (`test_portal_visa_card_pg.py`), here the two answers are given."""
+
+    def say(document: dict[str, Any] | None = None) -> None:
+        if document is not None:
+            document = {"visa_type": None, "ocr_visa_number": None, "ocr_sponsor": None} | document
+        end = document and document["expiry_date"]
+        stay = Stay(end, end < TODAY, document) if end else Stay(None, False, None)
+        monkeypatch.setattr(dashboard_module, "today_wita", lambda: TODAY)
+        monkeypatch.setattr(dashboard_module, "fetch_stay", AsyncMock(return_value=stay))
+        monkeypatch.setattr(
+            PortalService, "_get_latest_visible_visa_document", AsyncMock(return_value=document)
+        )
+
+    say()
+    return say
 
 
 def _ctx(client_id: int = 1) -> dict[str, Any]:
@@ -85,7 +109,7 @@ async def test_get_dashboard_handles_optional_query_failures() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_falls_back_to_visa_document_when_no_practice() -> None:
+async def test_get_dashboard_falls_back_to_visa_document_when_no_practice(papers) -> None:
     """741 measured clients have a client-visible visa-family document and
     no matching completed visa practice (2026-09-21) — the dashboard tile
     must derive from the document instead of defaulting to 'none'."""
@@ -96,15 +120,16 @@ async def test_get_dashboard_falls_back_to_visa_document_when_no_practice() -> N
         None,  # no visa practice
         None,  # doc_counts (optional)
     ]
+    papers(
+        {
+            "id": 55,
+            "document_type": "e_visa",
+            "expiry_date": TODAY + timedelta(days=120),
+            "issue_date": None,
+            "created_at": now,
+        }
+    )
     conn.fetch.side_effect = [
-        [
-            {
-                "id": 55,
-                "document_type": "e_visa",
-                "expiry_date": (now + timedelta(days=120)).date(),
-                "created_at": now,
-            },
-        ],
         [],  # companies
         [],  # action_items
     ]
@@ -118,33 +143,34 @@ async def test_get_dashboard_falls_back_to_visa_document_when_no_practice() -> N
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_practice_present_does_not_query_document_fallback() -> None:
-    """A client this already worked for must see NO change — the
-    documents-fallback query never even runs when a practice was found."""
+async def test_get_dashboard_names_the_practice_but_not_its_date() -> None:
+    """`practices.expiry_date` is a calculated day: with no document and no date
+    on the client card the tile says "active" without a date."""
     service, conn = _service_with_conn()
-    now = datetime.now(timezone.utc)
+    datetime.now(timezone.utc)
     conn.fetchrow.side_effect = [
         {"id": 1, "full_name": "Client One", "email": "client@example.com"},
         {
             "id": 7,
             "status": "completed",
-            "expiry_date": (now + timedelta(days=200)).date(),
+            "completion_date": None,
+            "expiry_date": TODAY + timedelta(days=60),
             "code": "E33",
-            "name": "KITAS",
+            "type_name": "KITAS",
         },
         None,  # doc_counts
     ]
-    conn.fetch.side_effect = [
-        [],  # companies (fallback-doc query must NOT consume this slot)
-        [],  # action_items
-    ]
+    conn.fetch.side_effect = [[], []]  # companies, action_items
     conn.fetchval.side_effect = [False, 0]
 
     result = await service.get_dashboard(1, current_user=_ctx())
 
-    assert result["visa"]["status"] == "active"
-    assert result["visa"]["type"] == "E33 - KITAS"
-    assert conn.fetch.await_count == 2  # only companies + action_items
+    assert result["visa"] == {
+        "status": "active",
+        "type": "E33 - KITAS",
+        "expiryDate": None,
+        "daysRemaining": None,
+    }
 
 
 def test_build_visa_dashboard_data_accepts_a_real_date_not_only_datetime() -> None:
@@ -161,7 +187,6 @@ def test_build_visa_dashboard_data_accepts_a_real_date_not_only_datetime() -> No
         {
             "status": "completed",
             "expiry_date": date(2026, 12, 1),
-            "code": None,
             "name": "KITAS",
         }
     )
@@ -177,7 +202,6 @@ def test_build_visa_dashboard_data_completed_without_expiry_is_active() -> None:
         {
             "status": "completed",
             "expiry_date": None,
-            "code": None,
             "name": "KITAS",
         }
     )
@@ -195,7 +219,6 @@ def test_build_visa_dashboard_data_unknown_status_is_pending() -> None:
         {
             "status": "blocked",
             "expiry_date": datetime.now(timezone.utc) + timedelta(days=200),
-            "code": "E33",
             "name": "KITAS",
         }
     )
@@ -284,7 +307,7 @@ async def test_get_visa_status_shapes_current_history_and_documents() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_visa_status_falls_back_to_visa_document_when_no_practice() -> None:
+async def test_get_visa_status_falls_back_to_visa_document_when_no_practice(papers) -> None:
     """Same 741-vs-95 gap as the dashboard tile, but for the detailed
     /api/portal/visa 'current' shape — this is the exact endpoint whose
     empty state renders "No active visa information" in the client
@@ -298,16 +321,16 @@ async def test_get_visa_status_falls_back_to_visa_document_when_no_practice() ->
     conn.fetch.side_effect = [
         [],  # visa_history
         [],  # documents (whitelist list)
-        [
-            {
-                "id": 77,
-                "document_type": "kitas",
-                "expiry_date": (now + timedelta(days=90)).date(),
-                "issue_date": None,
-                "created_at": now,
-            },
-        ],
     ]
+    papers(
+        {
+            "id": 77,
+            "document_type": "kitas",
+            "expiry_date": TODAY + timedelta(days=90),
+            "issue_date": None,
+            "created_at": now,
+        }
+    )
 
     result = await service.get_visa_status(1, current_user=_ctx())
 
@@ -320,25 +343,22 @@ async def test_get_visa_status_falls_back_to_visa_document_when_no_practice() ->
 
 
 @pytest.mark.asyncio
-async def test_get_visa_status_document_fallback_reads_permit_and_sponsor_from_ocr() -> None:
+async def test_get_visa_status_document_fallback_reads_permit_and_sponsor_from_ocr(papers) -> None:
     service, conn = _service_with_conn()
     now = datetime.now(timezone.utc)
     conn.fetchrow.side_effect = [{"id": 1}, None]
-    conn.fetch.side_effect = [
-        [],
-        [],
-        [
-            {
-                "id": 78,
-                "document_type": "visa",
-                "expiry_date": (now + timedelta(days=90)).date(),
-                "issue_date": None,
-                "created_at": now,
-                "ocr_visa_number": "TEST-PERMIT-0001",
-                "ocr_sponsor": "PT Example Sponsor",
-            },
-        ],
-    ]
+    conn.fetch.side_effect = [[], []]
+    papers(
+        {
+            "id": 78,
+            "document_type": "visa",
+            "expiry_date": TODAY + timedelta(days=90),
+            "issue_date": None,
+            "created_at": now,
+            "ocr_visa_number": "TEST-PERMIT-0001",
+            "ocr_sponsor": "PT Example Sponsor",
+        }
+    )
 
     result = await service.get_visa_status(1, current_user=_ctx())
 
@@ -347,26 +367,25 @@ async def test_get_visa_status_document_fallback_reads_permit_and_sponsor_from_o
 
 
 @pytest.mark.asyncio
-async def test_get_visa_status_document_in_grace_window_reports_real_days_since_expiry() -> None:
+async def test_get_visa_status_document_in_grace_window_reports_real_days_since_expiry(
+    papers,
+) -> None:
     """A document that lapsed 12 days ago is still picked (30-day grace, as
     kita). The page must say "Expired 12d ago" like the tile, not a clamped
     "Expired 0d ago" — 30 live clients in this state (measured 2026-09-21)."""
     service, conn = _service_with_conn()
     now = datetime.now(timezone.utc)
     conn.fetchrow.side_effect = [{"id": 1}, None]
-    conn.fetch.side_effect = [
-        [],
-        [],
-        [
-            {
-                "id": 80,
-                "document_type": "kitas",
-                "expiry_date": (now - timedelta(days=12)).date(),
-                "issue_date": None,
-                "created_at": now,
-            },
-        ],
-    ]
+    conn.fetch.side_effect = [[], []]
+    papers(
+        {
+            "id": 80,
+            "document_type": "kitas",
+            "expiry_date": TODAY - timedelta(days=12),
+            "issue_date": None,
+            "created_at": now,
+        }
+    )
 
     result = await service.get_visa_status(1, current_user=_ctx())
 
@@ -375,7 +394,7 @@ async def test_get_visa_status_document_in_grace_window_reports_real_days_since_
 
 
 @pytest.mark.asyncio
-async def test_get_visa_status_document_without_expiry_is_active_not_expired() -> None:
+async def test_get_visa_status_document_without_expiry_is_active_not_expired(papers) -> None:
     """407 of the 691 fallback clients (measured 2026-09-21) have a visa
     document with no expiry_date and no OCR. The dashboard tile already
     reads that as "active" with no countdown (and kita as "Valid"); the visa
@@ -383,19 +402,16 @@ async def test_get_visa_status_document_without_expiry_is_active_not_expired() -
     service, conn = _service_with_conn()
     now = datetime.now(timezone.utc)
     conn.fetchrow.side_effect = [{"id": 1}, None]
-    conn.fetch.side_effect = [
-        [],
-        [],
-        [
-            {
-                "id": 79,
-                "document_type": "visa",
-                "expiry_date": None,
-                "issue_date": None,
-                "created_at": now,
-            },
-        ],
-    ]
+    conn.fetch.side_effect = [[], []]
+    papers(
+        {
+            "id": 79,
+            "document_type": "visa",
+            "expiry_date": None,
+            "issue_date": None,
+            "created_at": now,
+        }
+    )
 
     result = await service.get_visa_status(1, current_user=_ctx())
 
@@ -429,31 +445,6 @@ async def test_get_visa_status_completed_practice_without_expiry_is_active() -> 
 
     assert result["current"]["status"] == "active"
     assert result["current"]["daysRemaining"] is None
-
-
-@pytest.mark.asyncio
-async def test_get_visa_status_practice_present_does_not_query_document_fallback() -> None:
-    service, conn = _service_with_conn()
-    now = datetime.now(timezone.utc)
-    conn.fetchrow.side_effect = [
-        {"id": 1},
-        {
-            "id": 7,
-            "status": "completed",
-            "start_date": now,
-            "completion_date": now,
-            "expiry_date": (now + timedelta(days=200)).date(),
-            "notes": None,
-            "code": "E33",
-            "type_name": "Investor KITAS",
-        },
-    ]
-    conn.fetch.side_effect = [[], []]  # visa_history, documents — no 3rd call
-
-    result = await service.get_visa_status(1, current_user=_ctx())
-
-    assert result["current"]["type"] == "E33 - Investor KITAS"
-    assert conn.fetch.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -527,7 +518,8 @@ async def test_get_visa_status_raises_on_unexpected_history_query_error() -> Non
 @pytest.mark.parametrize(
     ("status", "expiry_delta", "expected_status"),
     [
-        ("completed", -1, "expired"),
+        ("completed", -1, "active"),
+        ("completed", 60, "active"),
         ("in_progress", 60, "pending"),
     ],
 )
@@ -555,7 +547,9 @@ async def test_get_visa_status_current_status_edges(
 
     result = await service.get_visa_status(1, current_user=_ctx())
 
+    # the date of the practice is not told, whatever it is
     assert result["current"]["status"] == expected_status
+    assert (result["current"]["expiryDate"], result["current"]["daysRemaining"]) == ("-", None)
 
 
 @pytest.mark.asyncio
@@ -616,7 +610,7 @@ async def test_get_company_detail_shapes_payload() -> None:
     assert result["name"] == "PT Test"
     assert result["tax_office"] == "KPP"
     assert result["ownership"] == {"role": "director", "is_primary": True, "pct": 75.0}
-    assert result["licenses"][0]["expiry_date"] == expiry.isoformat()
+    assert result["licenses"][0]["expiry_date"] is None  # the date of a matter is not told
     assert result["licenses"][0]["tied_to_company"] is True
     practices_call, documents_call = conn.fetch.await_args_list[0], conn.fetch.await_args_list[1]
     for call in (practices_call, documents_call):

@@ -17,6 +17,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.common.cache import cache_invalidating
 from backend.services.crm.duty_reads import today_wita
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
+from backend.services.portal._client_dates import fetch_stay, gives_no_stay
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     message_visible_clause,
@@ -50,6 +51,9 @@ _OFFICER_ROLES = frozenset({"director", "commissioner", "president_director"})
 # Visa History lists only these: an application still in progress or one that
 # was cancelled/rejected is not part of the client's permit history.
 _VISA_HISTORY_OBTAINED_STATUSES = ["completed", "expiring_soon", "pending_renewal", "expired"]
+
+# A document that ended this recently is still told, as "Expired Nd ago".
+_EXPIRED_GRACE = timedelta(days=30)
 
 
 def _link_role(link: Any) -> str:
@@ -100,24 +104,20 @@ class PortalDashboardMixin:
     # They are not re-declared here to avoid shadowing the real implementation.
 
     async def _get_latest_visible_visa_document(self, conn, client_id: int):
-        """Best client-visible visa-family `documents` row for a client,
-        used as the fallback "current immigration permit" source when no
-        `practices` row exists — 691 of 741 measured clients with a
-        client-visible visa-family document (2026-09-21).
-
-        Selection mirrors kita's `actualVisa` (ImmigrationTab.tsx:187-192):
-        newest by expiry_date (null-expiry docs sort last, never preferred
-        over a dated one), picking the first whose expiry is null or still
-        within a 30-day grace window — an expired-91+-days-ago document is
-        NOT "current", but one that lapsed last week still is.
+        """The latest client-visible visa-family `documents` row WITHOUT a date. It names the
+        permit of a client with no visa practice when nothing says when the stay ends.
         """
         rows = await conn.fetch(
             f"""
-            SELECT d.id, d.document_type, d.expiry_date, d.issue_date, d.created_at,
+            SELECT d.id, d.document_type, d.status, d.issue_date, d.deleted_at, d.is_archived,
+                   d.expiry_date,
+                   d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
                    d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                    d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor
             FROM documents d
             WHERE d.client_id = $1
+            AND d.family_member_id IS NULL
+            AND d.expiry_date IS NULL
             AND {document_visibility_clause("d")}
             AND {practice_visible_clause("d")}
             AND (
@@ -126,18 +126,68 @@ class PortalDashboardMixin:
                 OR LOWER(d.document_type) LIKE '%visa%'
                 OR LOWER(d.document_type) LIKE '%voa%'
             )
-            ORDER BY (d.expiry_date IS NULL) ASC, d.expiry_date DESC, d.created_at DESC
+            ORDER BY d.created_at DESC NULLS LAST, d.id DESC
             """,
             client_id,
         )
-        grace_cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).date()
         for row in rows:
-            if not _is_visa_family_document_type(row["document_type"]):
-                continue
-            expiry = row["expiry_date"]
-            if expiry is None or expiry > grace_cutoff:
+            if _is_visa_family_document_type(row["document_type"]) and not gives_no_stay(row):
                 return row
         return None
+
+    async def _current_permit(self, conn, client_id: int, practice) -> dict[str, Any] | None:
+        """The permit the client is told about.
+
+        The day comes from the papers of the client, else from the client card (`fetch_stay`),
+        never from the practice: `practices.expiry_date` is a calculated day (creation + 365).
+        Name, number and sponsor go with that day only when they stand on the very paper that
+        says it, filed as a visa; a stamp filed as a stamp and the client card get a generic
+        name. After an end that the papers know nothing is told as current. Without a day the
+        practice is named, else a paper without a date.
+        """
+        today = today_wita()
+        end, over, paper = await fetch_stay(conn, client_id, today)
+        is_visa_paper = paper is not None and _is_visa_family_document_type(paper["document_type"])
+        if over and not (is_visa_paper and end > today - _EXPIRED_GRACE):
+            end = paper = None  # else it is told as "Expired Nd ago"
+        if paper is None:
+            is_open = practice is not None and practice["status"] != "completed"
+            if over and not is_open:
+                return None
+            if practice is not None and (is_open or end is None):
+                code, name = practice["code"], practice["type_name"]
+                return {
+                    "status": practice["status"],
+                    "name": f"{code} - {name}" if code else name,
+                    "expiry_date": None,
+                    "issue_date": practice["completion_date"],
+                    "permit_number": f"KITAS-{practice['id']:06d}",  # Generated permit number
+                    "sponsor": "Bali Zero Indonesia",
+                }
+        document = paper
+        if end is None:
+            document = await self._get_latest_visible_visa_document(conn, client_id)
+            if document is None:
+                return None
+        elif not is_visa_paper:
+            return {
+                "status": "completed",
+                "name": "Stay permit",
+                "expiry_date": end,
+                "issue_date": None,
+                "permit_number": "-",
+                "sponsor": "-",
+            }
+        return {
+            "status": "completed",
+            "name": (document["document_type"] or "").replace("_", " ") or "Immigration Document",
+            "expiry_date": end,
+            "issue_date": document["issue_date"],
+            # Only what OCR read off the permit itself; "-" otherwise,
+            # never a made-up identifier or a default sponsor.
+            "permit_number": document["ocr_visa_number"] or "-",
+            "sponsor": document["ocr_sponsor"] or "-",
+        }
 
     # ================================================
     # DASHBOARD
@@ -170,46 +220,27 @@ class PortalDashboardMixin:
             if not client:
                 raise ValueError(f"Client {client_id} not found")
 
-            # Get visa status (most recent KITAS/KITAP practice)
-            # Use try-except to handle missing tables gracefully
-            visa_practice = None
+            # Get the current permit; a missing table degrades to no permit
+            permit = None
             try:
                 visa_practice = await conn.fetchrow(
                     """
-                    SELECT p.id, p.status, p.expiry_date, pt.code, pt.name
+                    SELECT p.id, p.status, p.completion_date, pt.code, pt.name AS type_name
                     FROM practices p
                     JOIN practice_types pt ON pt.id = p.practice_type_id
                     WHERE p.client_id = $1
                     AND pt.category = 'visa'
                     AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
                     AND p.status NOT IN ('cancelled', 'rejected')
-                    ORDER BY p.expiry_date DESC NULLS LAST
+                    ORDER BY p.created_at DESC, p.id DESC
                     LIMIT 1
                     """,
                     client_id,
                 )
+                permit = await self._current_permit(conn, client_id, visa_practice)
             except Exception as e:
-                logger.warning("Could not fetch visa practice: %s", e)
-
-            # Fallback: no practice-based visa, but the client may still
-            # have a client-visible visa-family document (see PR body for
-            # the 691/741 measurement). Never runs when a practice was
-            # already found — practices ALWAYS take precedence, so a client
-            # this already worked for sees no change.
-            if visa_practice is None:
-                try:
-                    visa_document = await self._get_latest_visible_visa_document(conn, client_id)
-                except Exception as e:
-                    logger.warning("Could not fetch fallback visa document: %s", e)
-                    visa_document = None
-                if visa_document is not None:
-                    visa_practice = {
-                        "status": "completed",
-                        "expiry_date": visa_document["expiry_date"],
-                        "code": None,
-                        "name": (visa_document["document_type"] or "").replace("_", " ")
-                        or "Immigration Document",
-                    }
+                # The type only: the text can echo a date of the client.
+                logger.warning("Could not fetch the current permit: %s", type(e).__name__)
 
             # Get companies
             companies = []
@@ -296,7 +327,7 @@ class PortalDashboardMixin:
                 logger.warning("Could not fetch document counts: %s", e)
 
             # Build visa response
-            visa_data = self._build_visa_dashboard_data(visa_practice)
+            visa_data = self._build_visa_dashboard_data(permit)
 
             # Build company response
             company_data = {
@@ -329,9 +360,9 @@ class PortalDashboardMixin:
                 "actions": actions,
             }
 
-    def _build_visa_dashboard_data(self, visa_practice) -> dict[str, Any]:
+    def _build_visa_dashboard_data(self, permit) -> dict[str, Any]:
         """Build visa data in frontend expected format."""
-        if not visa_practice:
+        if not permit:
             return {
                 "status": "none",
                 "type": None,
@@ -339,85 +370,59 @@ class PortalDashboardMixin:
                 "daysRemaining": None,
             }
 
-        today = datetime.now(timezone.utc).date()
-        expiry = _as_date(visa_practice["expiry_date"]) if visa_practice["expiry_date"] else None
-        days_left = (expiry - today).days if expiry else None
+        expiry = _as_date(permit["expiry_date"])
+        days_left = (expiry - today_wita()).days if expiry else None
 
-        # Determine status based on practice status and expiry
-        if visa_practice["status"] == "completed":
-            if days_left is not None:
-                if days_left <= 0:
-                    status = "expired"
-                elif days_left <= 90:
-                    status = "warning"
-                else:
-                    status = "active"
-            else:
-                status = "active"
-        elif visa_practice["status"] in ("inquiry", "in_progress", "waiting_documents"):
+        if permit["status"] != "completed":
             status = "pending"
+        elif days_left is None or days_left > 90:
+            status = "active"
         else:
-            status = "pending"
+            status = "warning" if days_left > 0 else "expired"
 
         return {
             "status": status,
-            "type": f"{visa_practice['code']} - {visa_practice['name']}"
-            if visa_practice["code"]
-            else visa_practice["name"],
-            "expiryDate": visa_practice["expiry_date"].isoformat()[:10]
-            if visa_practice["expiry_date"]
-            else None,
+            "type": permit["name"],
+            "expiryDate": expiry.isoformat() if expiry else None,
             "daysRemaining": days_left,
         }
 
-    def _build_visa_current(
-        self,
-        *,
-        status_is_completed: bool,
-        completion_date,
-        expiry_date,
-        visa_type: str,
-        permit_number: str,
-        sponsor: str = "Bali Zero Indonesia",
-    ) -> dict[str, Any]:
-        """Build `VisaInfo.current` (get_visa_status's detailed shape) from
-        EITHER a practice or a document — one implementation so the two
-        sources can't drift apart the way `_build_visa_dashboard_data`
-        already guards against for the dashboard tile.
+    def _build_visa_current(self, permit) -> dict[str, Any] | None:
+        """Build `VisaInfo.current` (get_visa_status's detailed shape) from the
+        same permit as the dashboard tile, so the two can't drift apart.
 
         A permit with NO expiry_date is "active" (completed) with no
         countdown — the same reading `_build_visa_dashboard_data` gives the
         tile and kita gives the operator ("Valid"). It used to read
         `days_left = 0` -> "expired", so the visa page said "Expired 0d ago"
-        to a client the dashboard called active (34 of 97 completed visa
-        practices and 407 of the 691 document-fallback clients have no
-        expiry_date, measured 2026-09-21).
+        to a client the dashboard called active.
 
         `daysRemaining` is not clamped at 0: a document picked inside the
         30-day grace window reads "Expired 12d ago" on the page, as on the
         tile, not "Expired 0d ago".
         """
-        today = datetime.now(timezone.utc).date()
-        expiry = _as_date(expiry_date) if expiry_date else None
-        days_left = (expiry - today).days if expiry else None
+        if not permit:
+            return None
+        expiry = _as_date(permit["expiry_date"])
+        days_left = (expiry - today_wita()).days if expiry else None
 
         if days_left is not None and days_left <= 0:
             status = "expired"
-        elif status_is_completed:
+        elif permit["status"] == "completed":
             status = "active"
         else:
             status = "pending"
 
-        issue = _as_date(completion_date) if completion_date else None
+        issue = _as_date(permit["issue_date"])
 
         return {
-            "type": visa_type,
+            "type": permit["name"],
             "status": status,
             "issueDate": issue.strftime("%d %b %Y") if issue else "-",
             "expiryDate": expiry.strftime("%d %b %Y") if expiry else "-",
             "daysRemaining": days_left,
-            "permitNumber": permit_number,
-            "sponsor": sponsor,
+            "permitNumber": permit["permit_number"],
+            "sponsor": permit["sponsor"],
         }
 
     def _get_tax_status(self, next_deadline) -> str:
@@ -526,20 +531,18 @@ class PortalDashboardMixin:
             # The documents below follow their practice's visibility, unless the visibility
             # column is missing (the two practice fallbacks below), then there is nothing to read.
             document_practice_filter = practice_visible_clause("d")
-            # Get current visa practice (completed, not expired)
+            # Get current visa practice (completed)
             try:
                 current_visa = await conn.fetchrow(
                     """
-                    SELECT p.id, p.status, p.start_date, p.completion_date, p.expiry_date,
-                           p.notes, pt.code, pt.name as type_name
+                    SELECT p.id, p.status, p.completion_date, pt.code, pt.name AS type_name
                     FROM practices p
                     JOIN practice_types pt ON pt.id = p.practice_type_id
                     WHERE p.client_id = $1
                     AND pt.category = 'visa'
                     AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
                     AND p.status = 'completed'
-                    AND (p.expiry_date IS NULL OR p.expiry_date > NOW())
-                    ORDER BY p.expiry_date DESC NULLS LAST
+                    ORDER BY p.created_at DESC, p.id DESC
                     LIMIT 1
                     """,
                     client_id,
@@ -549,15 +552,13 @@ class PortalDashboardMixin:
                     document_practice_filter = "TRUE"
                     current_visa = await conn.fetchrow(
                         """
-                        SELECT p.id, p.status, p.start_date, p.completion_date, p.expiry_date,
-                               p.notes, pt.code, pt.name as type_name
+                        SELECT p.id, p.status, p.completion_date, pt.code, pt.name AS type_name
                         FROM practices p
                         JOIN practice_types pt ON pt.id = p.practice_type_id
                         WHERE p.client_id = $1
                         AND pt.category = 'visa'
                         AND p.status = 'completed'
-                        AND (p.expiry_date IS NULL OR p.expiry_date > NOW())
-                        ORDER BY p.expiry_date DESC NULLS LAST
+                        ORDER BY p.created_at DESC, p.id DESC
                         LIMIT 1
                         """,
                         client_id,
@@ -569,8 +570,7 @@ class PortalDashboardMixin:
             try:
                 visa_history = await conn.fetch(
                     """
-                    SELECT p.id, pt.code, pt.name, p.start_date, p.completion_date,
-                           p.expiry_date, p.status
+                    SELECT p.id, pt.code, pt.name, p.start_date, p.completion_date, p.status
                     FROM practices p
                     JOIN practice_types pt ON pt.id = p.practice_type_id
                     WHERE p.client_id = $1
@@ -587,8 +587,7 @@ class PortalDashboardMixin:
                     document_practice_filter = "TRUE"
                     visa_history = await conn.fetch(
                         """
-                        SELECT p.id, pt.code, pt.name, p.start_date, p.completion_date,
-                               p.expiry_date, p.status
+                        SELECT p.id, pt.code, pt.name, p.start_date, p.completion_date, p.status
                         FROM practices p
                         JOIN practice_types pt ON pt.id = p.practice_type_id
                         WHERE p.client_id = $1
@@ -623,60 +622,17 @@ class PortalDashboardMixin:
                 client_id,
             )
 
-            # Fallback: no completed, unexpired visa PRACTICE, but the
-            # client may still have a client-visible visa-family document
-            # (see PR body — 691/741 measured clients). Practices ALWAYS
-            # take precedence when present, so a client this already
-            # worked for sees no change.
-            visa_document = None
-            if current_visa is None:
-                try:
-                    visa_document = await self._get_latest_visible_visa_document(conn, client_id)
-                except Exception as e:
-                    logger.warning("Could not fetch fallback visa document: %s", e)
-                    visa_document = None
-
-            # Build current visa response (matching frontend VisaInfo.current)
-            if current_visa:
-                visa_type = (
-                    f"{current_visa['code']} - {current_visa['type_name']}"
-                    if current_visa["code"]
-                    else current_visa["type_name"]
-                )
-                current = self._build_visa_current(
-                    status_is_completed=current_visa["status"] == "completed",
-                    completion_date=current_visa["completion_date"],
-                    expiry_date=current_visa["expiry_date"],
-                    visa_type=visa_type,
-                    permit_number=f"KITAS-{current_visa['id']:06d}",  # Generated permit number
-                )
-            elif visa_document is not None:
-                current = self._build_visa_current(
-                    status_is_completed=True,
-                    completion_date=visa_document["issue_date"],
-                    expiry_date=visa_document["expiry_date"],
-                    visa_type=(visa_document["document_type"] or "").replace("_", " ")
-                    or "Immigration Document",
-                    # Only what OCR read off the permit itself; "-" otherwise,
-                    # never a made-up identifier or a default sponsor.
-                    permit_number=visa_document.get("ocr_visa_number") or "-",
-                    sponsor=visa_document.get("ocr_sponsor") or "-",
-                )
-            else:
-                current = None
+            # Not degraded to "no visa" when the reading fails: the page has
+            # its own "could not load" state for that.
+            permit = await self._current_permit(conn, client_id, current_visa)
+            current = self._build_visa_current(permit)
 
             # Build history response (matching frontend VisaHistoryItem)
             history = []
             for v in visa_history:
                 # Determine period string
                 start = v["start_date"].strftime("%b %Y") if v["start_date"] else ""
-                end = (
-                    v["expiry_date"].strftime("%b %Y")
-                    if v["expiry_date"]
-                    else v["completion_date"].strftime("%b %Y")
-                    if v["completion_date"]
-                    else ""
-                )
+                end = v["completion_date"].strftime("%b %Y") if v["completion_date"] else ""
                 period = f"{start} - {end}" if start and end else start or end or "-"
 
                 # Map status to frontend expected values
@@ -833,7 +789,7 @@ class PortalDashboardMixin:
             try:
                 practices = await conn.fetch(
                     f"""
-                    SELECT p.id, pt.code, pt.name, p.status, p.expiry_date,
+                    SELECT p.id, pt.code, pt.name, p.status,
                            p.completion_date, (psc.company_id IS NOT NULL) AS tied_to_company
                     FROM practices p
                     JOIN practice_types pt ON pt.id = p.practice_type_id
@@ -843,7 +799,7 @@ class PortalDashboardMixin:
                     AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
                     AND {_COMPANY_SCOPE_WHERE}
                     AND {_COMPANY_LIVE_PRACTICE_WHERE}
-                    ORDER BY p.expiry_date ASC NULLS LAST
+                    ORDER BY p.created_at DESC, p.id DESC
                     """,
                     client_id,
                     company_id,
@@ -854,7 +810,7 @@ class PortalDashboardMixin:
                     hidden_practice_filter = "TRUE"
                     practices = await conn.fetch(
                         f"""
-                        SELECT p.id, pt.code, pt.name, p.status, p.expiry_date,
+                        SELECT p.id, pt.code, pt.name, p.status,
                                p.completion_date, (psc.company_id IS NOT NULL) AS tied_to_company
                         FROM practices p
                         JOIN practice_types pt ON pt.id = p.practice_type_id
@@ -863,7 +819,7 @@ class PortalDashboardMixin:
                         AND pt.category = 'company'
                         AND {_COMPANY_SCOPE_WHERE}
                         AND {_COMPANY_LIVE_PRACTICE_WHERE}
-                        ORDER BY p.expiry_date ASC NULLS LAST
+                        ORDER BY p.created_at DESC, p.id DESC
                         """,
                         client_id,
                         company_id,
@@ -947,7 +903,8 @@ class PortalDashboardMixin:
                         "code": p["code"],
                         "name": p["name"],
                         "status": p["status"],
-                        "expiry_date": p["expiry_date"].isoformat() if p["expiry_date"] else None,
+                        # A matter has no date read off a document to tell.
+                        "expiry_date": None,
                         "tied_to_company": p["tied_to_company"],
                     }
                     for p in practices
@@ -1047,13 +1004,13 @@ class PortalDashboardMixin:
             try:
                 tax_practices = await conn.fetch(
                     """
-                    SELECT p.id, pt.code, pt.name, p.status, p.expiry_date, p.created_at
+                    SELECT p.id, pt.code, pt.name, p.status, p.created_at
                     FROM practices p
                     JOIN practice_types pt ON pt.id = p.practice_type_id
                     WHERE p.client_id = $1
                     AND pt.category = 'tax'
                     AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-                    ORDER BY p.expiry_date ASC NULLS LAST
+                    ORDER BY p.created_at DESC, p.id DESC
                     """,
                     client_id,
                 )

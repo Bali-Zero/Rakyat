@@ -109,7 +109,7 @@ async def _build_timeline(
         practice = await conn.fetchrow(
             """
             SELECT p.id, p.client_id, p.status, p.start_date, p.completion_date,
-                   p.expiry_date, p.notes, pt.name as practice_name,
+                   p.notes, pt.name as practice_name,
                    pt.category as practice_category
             FROM practices p
             JOIN practice_types pt ON pt.id = p.practice_type_id
@@ -235,7 +235,8 @@ async def _build_timeline(
             "completion_date": str(practice["completion_date"])
             if practice["completion_date"]
             else None,
-            "expiry_date": str(practice["expiry_date"]) if practice["expiry_date"] else None,
+            # `practices.expiry_date` is a calculated day, not one read off a document.
+            "expiry_date": None,
             "steps": steps,
         }
 

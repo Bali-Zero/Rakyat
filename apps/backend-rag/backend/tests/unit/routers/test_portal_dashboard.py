@@ -42,10 +42,10 @@ async def test_open_actions_graceful_on_missing_table() -> None:
 
 
 @pytest.mark.asyncio
-async def test_deadlines_merges_visa_and_practices_sorted() -> None:
+async def test_deadlines_are_the_clients_own_sorted_and_no_matters() -> None:
     mock_conn = AsyncMock()
-    future_visa = date.today() + timedelta(days=10)
-    future_passport = date.today() + timedelta(days=20)
+    future_visa = date.today() + timedelta(days=20)
+    future_passport = date.today() + timedelta(days=25)
     future_practice = datetime.now(timezone.utc) + timedelta(days=5)
 
     mock_conn.fetchrow.return_value = {
@@ -55,11 +55,8 @@ async def test_deadlines_merges_visa_and_practices_sorted() -> None:
     practice = {"id": 7, "label": "Tax report", "expiry_date": future_practice, "kind": "tax"}
     mock_conn.fetch.side_effect = lambda sql, *_: [practice] if "practice_types" in sql else []
     deadlines = await _fetch_deadlines(mock_conn, 42)
-    assert len(deadlines) == 3
-    # Practice is soonest (5 days) then visa (10) then passport (20)
-    assert deadlines[0]["kind"] == "tax"
-    assert deadlines[1]["kind"] == "visa"
-    assert deadlines[2]["kind"] == "passport"
+    # by date, not by urgency as kita does; the matter ends sooner (5 days) and is not told
+    assert [d["kind"] for d in deadlines] == ["visa", "passport"]
 
 
 @pytest.mark.asyncio

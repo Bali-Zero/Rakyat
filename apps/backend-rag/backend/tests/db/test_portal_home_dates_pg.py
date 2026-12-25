@@ -22,7 +22,8 @@ ISSUED_BEFORE = {"issue_date": -50}
 DELETED = {"deleted_at": "now"}
 # a stamp filed under a generic type: only the reading of the document says what it is
 STAMP = {"ocr_extracted_data": '{"raw_response": {"visa_type": "VISIT STAY PERMIT"}}'}
-RE_ENTRY = {"ocr_extracted_data": '{"raw_response": {"visa_type": "MULTIPLE ENTRY"}}'}
+RE_ENTRY = {"ocr_extracted_data": '{"raw_response": {"visa_type": "RE-ENTRY PERMIT"}}'}
+UNPLACED = {"ocr_extracted_data": '{"raw_response": {"visa_type": "MULTIPLE ENTRY"}}'}
 HIDDEN = {"client_visible": False}
 
 
@@ -125,13 +126,19 @@ async def test_the_dates_of_the_card_within_30_days(db_tx, visa, passport, told)
         (9, [("visa", 300, {})], []),
         (9, [("visa", 300, {}), ("document", 12, STAMP)], [("End of stay", 12)]),
         (9, [("kitas", 5, {}), ("visa", 300, {})], [("End of stay", 5)]),
+        (90, [("visa", 5, {})], [("Visa expiry", 5)]),
         (9, [("visa", 300, RE_ENTRY)], [("Visa expiry", 9)]),
+        # and so is one read with words that kita cannot place
+        (25, [("visa", 5, UNPLACED)], [("Visa expiry", 5)]),
         # a document the client may not see gives no date, unless another one says the same
         (9, [("kitas", 20, HIDDEN)], []),
         (9, [("kitas", 20, HIDDEN), ("kitas", 5, {})], []),
         (9, [("kitas", 20, HIDDEN), ("kitas", 20, {})], [("End of stay", 20)]),
         (9, [("kitas", 20, {}), ("kitas", 20, HIDDEN)], [("End of stay", 20)]),
         (9, [("kitas", 20, HIDDEN), ("kitas", 20, {"is_archived": True})], []),
+        (9, [("itk", 20, HIDDEN)], []),
+        (9, [("visa", 20, HIDDEN)], []),
+        (9, [("kitas", 20, HIDDEN), ("passport", 20, {})], [("Passport expiry", 20)]),
     ],
     ids=str,
 )
