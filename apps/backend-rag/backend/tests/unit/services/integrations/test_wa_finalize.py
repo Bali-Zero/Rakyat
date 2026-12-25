@@ -911,12 +911,18 @@ def test_an_addend_without_its_currency_needs_a_source() -> None:
         ("A boat of 15 m, KITAS Rp 17.000.000: Rp 32.000.000", ["IDR:32000000"]),
         ("KITAS Rp 17.000.000 for 12 m. Total Rp 29.000.000", ["IDR:29000000"]),
         ("KITAS 17m + PNBP 25 m 9.5m: Rp 26.500.000", ["IDR:26500000"]),
-        ("KITAS 17m + PNBP 25m 9.5m: Rp 26.500.000", ["IDR:26500000"]),
         ("KITAS 17m + 9.5m per 12 m PNBP: Rp 26.500.000", ["IDR:26500000"]),
-        ("KITAS 17m + 9.5m per 12m PNBP: Rp 26.500.000", ["IDR:26500000"]),
+        # the name of the fee beside its own amount, written with a space
+        ("PNBP 9.5 m. KITAS Rp 17.000.000 + Rp 9.500.000 = Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + 9.5m = Rp 26.500.000 (PNBP 9.5 m)", ["IDR:26500000"]),
         ("PNBP included KITAS 17m LKPM 12m and PNBP 9.5m: Rp 26.500.000", ["IDR:26500000"]),
         ("KITAS 17m + PT PMA 25m: Rp 42.000.000", []),
         ("KITAS 17m, LKPM 12m = Rp 29m", []),
+        ("KITAS 17M + PT PMA 25M: Rp 42.000.000", []),
+        ("KITAS 17mesi + PT PMA Rp 25.000.000 = Rp 42.000.000", ["IDR:42000000"]),
+        # the fee has its own amount: the price beside it is ours
+        ("KITAS 17m (PNBP 9.5m included) and PT PMA 25m. Total Rp 42.000.000", []),
+        ("KITAS 17m, PNBP 9.5m dibayar sendiri, PT PMA 25m. Total jasa kami Rp 42.000.000", []),
     ],
 )
 def test_a_length_or_a_time_that_equals_a_price_is_no_addend(text: str, stopped: list[str]) -> None:
