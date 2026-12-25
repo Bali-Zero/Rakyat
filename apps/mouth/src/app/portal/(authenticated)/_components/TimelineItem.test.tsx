@@ -3,6 +3,10 @@ import { render, screen } from "@testing-library/react";
 import React from "react";
 import { TimelineItem } from "./TimelineItem";
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
+import {
+  BROWSER_ZONES,
+  asBrowserIn,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 
 let mockLang = "en";
 vi.mock("@/hooks/useLanguage", () => ({
@@ -301,5 +305,40 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
       expect(container.textContent).not.toContain("Upcoming");
       expect(container.textContent).toContain("5d ago");
     });
+  });
+});
+
+describe("a due day and an hour", () => {
+  const midnight = "2027-01-01T00:00:00+00:00";
+  const heading = (entry: TimelineEntry, tz: string) =>
+    asBrowserIn(
+      tz,
+      () => render(<TimelineItem entry={entry} isLast />).container,
+    ).querySelector("[title]");
+
+  it.each(BROWSER_ZONES)("writes the due day of a tax in %s", (tz) => {
+    const line = heading(
+      {
+        ...baseEntry,
+        id: "deadline-1",
+        type: "deadline",
+        occurredAt: midnight,
+      },
+      tz,
+    );
+    expect(line).toHaveTextContent(/^Jan 1(?!\d)/);
+    expect(line).toHaveAttribute("title", "Friday, January 1, 2027");
+  });
+
+  it("writes a message of the same midnight at the reader's hour", () => {
+    const message = { ...baseEntry, occurredAt: midnight };
+    expect(heading(message, "America/Los_Angeles")).toHaveAttribute(
+      "title",
+      "Thursday, December 31, 2026",
+    );
+    expect(heading(message, "Asia/Makassar")).toHaveAttribute(
+      "title",
+      "Friday, January 1, 2027",
+    );
   });
 });

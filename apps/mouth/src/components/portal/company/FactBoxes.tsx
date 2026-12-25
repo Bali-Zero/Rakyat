@@ -1,3 +1,4 @@
+import { wholeDayZone } from "@/lib/format/date";
 import { glassCard, computeAge } from "./editorial-tokens";
 
 interface FactBoxesProps {
@@ -24,6 +25,7 @@ export function FactBoxes({
       month: "long",
       day: "numeric",
       year: "numeric",
+      ...wholeDayZone(d),
     });
   };
 
@@ -49,7 +51,7 @@ export function FactBoxes({
           <span className="text-[11px] text-[var(--kbli-text-muted)]">
             Post-Akta #{aktaPerubahanNo}
             {aktaPerubahanDate &&
-              `, ${new Date(aktaPerubahanDate).getFullYear()}`}
+              `, ${new Date(aktaPerubahanDate).toLocaleDateString("en-US", { year: "numeric", ...wholeDayZone(aktaPerubahanDate) })}`}
           </span>
         )}
       </div>
