@@ -12,9 +12,14 @@ Red-team 2026-11-20 against the live `/api/blog/ask`:
    and a 600$ commission, the answer said the team would consider preparing an
    invoice split that way. Clients get one all-inclusive price (ruling
    2026-07-17); the bot does not offer, confirm or entertain a split.
+
+The second ruling holds for every client. Since 2026-12-25 WhatsApp and Instagram are told it too.
 """
 
+import pytest
+
 from backend.prompts.channel_overlays import build_channel_context
+from backend.services.rag.agentic.wa_package_builder import _build_persona_digest
 
 
 def test_blog_overlay_states_that_a_nominee_arrangement_is_void() -> None:
@@ -37,3 +42,23 @@ def test_the_new_rules_stay_on_the_blog_channel() -> None:
         lowered = build_channel_context(channel).lower()
         assert "25/2007" not in lowered
         assert "all-inclusive" not in lowered
+
+
+@pytest.mark.parametrize(
+    "told",
+    [build_channel_context("whatsapp"), build_channel_context("instagram"), _build_persona_digest()],
+    ids=["whatsapp", "instagram", "codex_package"],
+)
+def test_the_messaging_channels_are_told_that_our_price_is_one(told: str) -> None:
+    """Five answers of August and September 2026 wrote "PNBP Rp 9.500.000" beside our price of the Investor KITAS."""
+    lowered = told.lower()
+    assert "the immigration fee (pnbp) is already inside" in lowered
+    assert "never write a government fee beside a bali zero price" in lowered
+    assert "never add the two" in lowered
+    # the fee by itself is a question of law, and it keeps its answer
+    assert "if the client asks how much the government fee itself is, answer from the sources" in lowered
+
+
+def test_the_website_and_the_voice_keep_their_text() -> None:
+    for channel in ("website", "voice", "webapp"):
+        assert "immigration fee" not in build_channel_context(channel).lower()
