@@ -73,8 +73,8 @@ async def conn(monkeypatch):
                 f"visa-{client}",
             )
         await connection.execute(
-            "INSERT INTO companies (id, company_name, google_drive_folder_id)"
-            " VALUES (1, 'Placeholder', 'company-1')"
+            "INSERT INTO companies (id, company_name, google_drive_folder_id, tax_dept_folder_id)"
+            " VALUES (1, 'Placeholder', 'company-1', 'company-tax')"
         )
         yield connection
     finally:
@@ -187,6 +187,22 @@ async def test_a_file_put_by_hand_would_be_placed(conn, drive):
     assert "passport.pdf" not in json.dumps(record)
 
 
+@pytest.mark.parametrize(
+    ("name", "visible"), [("passport.pdf", True), ("passport.txt", False), ("passport.MD", False)]
+)
+async def test_it_says_whether_the_client_would_see_the_file(conn, drive, name, visible):
+    record = await _look(conn, drive, [drive.put(name, lastModifyingUser={"me": True})])
+    kept = record["files"]["f1"]
+    assert (kept["outcome"], kept["visible"], kept["own_account"]) == ("place", visible, True)
+
+
+async def test_a_file_in_two_folders_is_nobodys(conn, drive):
+    change = drive.put()
+    change["file"]["parents"] = [f"visa-{ONE}", f"visa-{TWO}"]
+    record = await _look(conn, drive, [change])
+    assert list(record["days"].values()) == [{"changes": 1, "outside": 1}]
+
+
 async def test_it_writes_its_own_row_and_nothing_else(conn, drive):
     async def rows() -> dict:
         tables = [*COPIED[:-1], "client_drive_subfolders", "invoices"]
@@ -211,6 +227,14 @@ async def test_it_writes_its_own_row_and_nothing_else(conn, drive):
         ("passport.pdf", f"root-{ONE}", "client_root", ONE),
         ("passport.pdf", "new-folder", "folder_not_known", ONE),
         ("passport.pdf", "company-1", "company_folder", None),
+        ("passport.pdf", "company-tax", "company_folder", None),
+        ("passport.pdf", "nobody", "no_client_for_folder", None),
+        ("passport.pdf", "nobody-visa", "no_client_for_folder", None),
+        ("passport.pdf", "nobody-company", "no_client_for_folder", None),
+        ("passport.pdf", "zz-individuals", "no_client_for_folder", None),
+        ("passport.pdf", "zz-companies", "no_client_for_folder", None),
+        ("passport.pdf", "name-of-50", "place", ONE),
+        ("passport.pdf", "name-of-another", "place", ONE),
         ("passport.pdf", "outsider", "outside", None),
         ("passport.pdf", "not-shared", "outside", None),
         ("passport.pdf", "gone", "outside", None),
@@ -225,10 +249,20 @@ async def test_the_folder_says_whose_file_it_is(conn, drive, name, parent, outco
         "not-shared": _refused(403),
         "gone": _refused(404, "notFound"),
         "visa-company": {"name": "Other things", "parents": [f"visa-{ONE}"]},
+        "nobody": {"name": "Placeholder", "parents": ["zz-individuals"]},
+        "nobody-visa": {"name": FOLDER, "parents": ["nobody"]},
+        "nobody-company": {"name": "Placeholder", "parents": ["zz-companies"]},
+        "name-of-50": {"name": "x" * 50, "parents": [f"visa-{ONE}"]},
+        "name-of-another": {"name": "Of client 12", "parents": [f"visa-{ONE}"]},
         "long-name": {"name": "x" * 51, "parents": [f"visa-{ONE}"]},
         "same-name": {"name": FOLDER, "parents": [f"visa-{ONE}"]},
     }
     drive.files |= {f"down-{n}": {"name": "x", "parents": [f"down-{n + 1}"]} for n in range(30)}
+    await conn.execute(
+        "INSERT INTO client_drive_subfolders (id, client_id, subfolder_name, subfolder_id)"
+        " VALUES (99, $1, 'Of client 12', 'other-of-12')",
+        TWO,
+    )
     record = await _look(conn, drive, [drive.put(name, parent)])
     if outcome == "outside":
         assert record["files"] == {} and list(record["days"].values()) == [
@@ -408,6 +442,12 @@ async def test_the_record_has_an_end(conn, drive, monkeypatch):
     record = await _look(conn, drive, [drive.put(), drive.put(file_id="f2")])
     assert list(record["files"]) == ["f1"]
     assert list(record["days"].values()) == [{"changes": 2, "not_kept": 1}]
+
+
+async def test_a_full_record_still_learns_about_the_files_it_holds(conn, drive, monkeypatch):
+    monkeypatch.setattr(mod, "_MAX_FILES", 1)
+    record = await _look(conn, drive, [drive.put(parent=f"root-{ONE}")], [drive.put()])
+    assert record["files"]["f1"]["outcome"] == "place"
 
 
 async def test_a_look_that_runs_out_of_time_says_so_and_goes_on_later(conn, drive, monkeypatch):

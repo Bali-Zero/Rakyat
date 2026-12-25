@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo
 import asyncpg
 from googleapiclient.errors import HttpError
 
+from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 from backend.services.crm.drive_poll_ownership import (
@@ -63,6 +64,10 @@ class _Folders:
         # and kept, it is not somebody else's business.
         self.known = {f["subfolder_id"] for f in subfolders} | self.company
         self.known |= {c[k] for c in clients for k in ("google_drive_folder_id", "drive_folder_id")}
+        # The two folders that hold all the clients': what is in there and stops at nobody's folder
+        # was put for somebody the CRM does not know by that folder.
+        self.of_all = {settings.gdrive_individuals_folder_id, settings.gdrive_companies_folder_id}
+        self.known |= self.of_all
         self.known.discard(None)
         self.id_of = {(f["client_id"], f["subfolder_name"]): f["subfolder_id"] for f in subfolders}
         self._met: dict[str, dict] = {}
@@ -117,6 +122,8 @@ async def decide(conn: Any, drive: Any, folders: _Folders, change: dict) -> tupl
         return "already_registered", {}
     if await is_billing_file(conn, file_id):
         return "invoice", {}
+    if top in folders.of_all:
+        return "no_client_for_folder", {}
     if top in folders.company:
         return "company_folder", {}
     if top in folders.roots:
