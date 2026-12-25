@@ -7,7 +7,7 @@ branch ``backend-rag-e33-fact-registry`` pending merge): facts whose notes
 say FORBIDDEN (BSI sharia equivalence, split deposits, ITAP-after-3-years)
 plus the legacy error list (``USD 1,500/month`` superseded figure, ``IDR
 2,000,000`` 1000x fee error, "LPS fully covers the deposit", "approval
-guaranteed", "automatic KITAP", "E33 permits local work", any-bank
+guaranteed", "automatic KITAP", "E33 permits work" without its condition, any-bank
 placement, ``5-10 years`` first-grant phrasing).
 
 Wiring: ``guard_e33_answer_detailed`` (and the legacy ``guard_e33_answer``
@@ -177,7 +177,7 @@ E33_FORBIDDEN_PATTERNS: tuple[ForbiddenPattern, ...] = (
         rf"|{_E33_NAME}[^.\n]{{0,60}}\b{_NEG}(?:permett\w+|consent\w+|autorizz\w+|abilit\w+)\b[^.\n]{{0,40}}\b(?:lavor\w+|impiego|occupazione)\b"
         # ID: "E33 memungkinkan/mengizinkan/membolehkan ... bekerja/kerja"
         rf"|{_E33_NAME}[^.\n]{{0,60}}\b{_NEG}(?:memungkinkan|mengizinkan|membolehkan|memperbolehkan)\b[^.\n]{{0,40}}\b(?:bekerja|kerja|pekerjaan)\b",
-        "Base E33 is a pure residence permit — it does NOT authorize local employment",
+        "E33 work claim without Immigration's condition: report it to the office that issued the permit",
         "e33_not_work_visa",
         ctx=False,
     ),
@@ -388,6 +388,67 @@ _PERMISSION_VERB_RE = re.compile(
     re.IGNORECASE,
 )
 _WORK_ID = "e33_permits_local_work"
+_WORK = (
+    r"(?:work|be\s+employed|take\s+(?:up\s+)?a\s+job|bekerja|kerja|lavorare)\b"
+    # "work with us on your E33 file", "work out which route": nobody's job.
+    r"(?!\s+(?:with\s+(?:us|you|our|(?:an?|the)\s+(?:E2|work))|together|out\b|as\s+your|con\s+(?:noi|voi|te)\b|insieme"
+    r"|sama\b|dengan\s+(?:kami|KITAS)|on\s+(?:your|the|our)\s+(?:E33\s+)?(?:file|documents?|application|paper\w*|forms?|case)))"
+)
+_CAN = (
+    r"(?:(?:can|may|could|will)(?:\s+(?:also|then|still|just|\w+ly))?|(?:free|able|allowed|permitted|entitled|(?<!no\s)right)"
+    r"\s+to(?:\s+\w+ly)?|lets?\s+(?:you|holders)|(?:puoi|pu(?:ò|o')|potete|possono|potrai|potrà|potrete)(?:\s+(?:anche|pure"
+    r"|\w+mente))?|(?<!nessun\s)diritto\s+(?:di|a)|(?:bisa|dapat|boleh|berhak|diperbolehkan|diizinkan)(?:\s+(?:juga|langsung))?)"
+)
+#: "You can work on the E33": the claim without a permission verb, which the `_p` entry does not read.
+#: It stays out of the entries because the site's test reads those without the condition below.
+_CAN_WORK_RE = re.compile(
+    rf"{_E33_NAME}[^.\n]{{0,60}}\b{_CAN}\s+{_WORK}"
+    rf"|{_E33_NAME}[^.\n]{{0,40}}\b(?:includes?|comes?\s+with|gives?|grants?)\s+(?:work\s+rights|permission\s+to\s+work)\b"
+    rf"|\b{_CAN}\s+{_WORK}[^.\n]{{0,40}}\b(?:on|with|under|con|dengan)\s+[^.\n]{{0,20}}{_E33_NAME}"
+    rf"|\bwork\s+is\s+(?:permitted|allowed)\s+(?:on|with|under)\s+[^.\n]{{0,20}}{_E33_NAME}",
+    re.IGNORECASE,
+)
+#: Immigration lets the holder of an E33 or an E33E work, study or do something else "dengan melakukan pelaporan rangkap
+#: kegiatan ke kantor imigrasi yang menerbitkan izin tinggal" (imigrasi.go.id, read on 2026-12-25; the pages of the E33F and
+#: the E33G do not say it). A work claim is let through only when its own sentence carries that report, and nothing more.
+_REPORT_RE = re.compile(
+    r"\b(?:report(?:s|ed|ing)?|segnal\w+|(?:me)?lapor\w*|pelaporan)\b", re.IGNORECASE
+)
+_OFFICE_RE = re.compile(
+    r"\bimmigration\s+office\s+(?:that|which)\s+(?:issued|granted)\b|\bissuing\s+immigration\s+office\b"
+    r"|\bufficio\s+(?:immigrazione|dell['’]immigrazione)\s+che\s+(?:\w+\s+)?ha\s+(?:rilasciato|emesso)\b"
+    r"|\bkantor\s+imigrasi\s+yang\s+(?:menerbitkan|mengeluarkan)\b",
+    re.IGNORECASE,
+)
+#: What the page does not say, or what makes the report optional: an employer, a work permit, "you can report it later".
+_BEYOND_REPORT_RE = re.compile(
+    r"\b(?:employ\w*|compan\w+|firms?|business\w*|clients?|customers?|jobs?|hired|director|teacher|hotel|staff|freelanc\w*"
+    r"|salar\w+|PT|RPTKA|IMTA|work(?:ing)?\s+(?:permits?|KITAS)|any(?!\s+(?:additional|other)\s+activit)|unless|even|optional\w*"
+    r"|(?:without|senza|tanpa)\s+(?:\w+\s+)?(?:report|segnal|(?:me|pe)?lapor)\w*"
+    r"|later|afterwards|(?:can|may|could|should|might)\s+(?:\w+\s+)?report"
+    r"|datore|datori|aziend\w+|societ\w+|impres\w+|clienti|dipendent\w+|direttore|assunt\w+|permesso\s+di\s+lavoro|qualsiasi"
+    r"|qualunque|anche\s+se|(?:puoi|potete)\s+(?:\w+\s+)?segnalar\w+"
+    r"|perusahaan|majikan|pemberi\s+kerja|usaha|klien|karyawan|pegawai|direktur|izin\s+kerja|KITAS\s+kerja|apa\s+pun|apa\s+saja"
+    r"|nanti|(?:bisa|boleh)\s+(?:(?!bekerja)\w+\s+)?(?:me)?lapor\w*|(?:1|one|un|uno|satu)[\s-]+(?:year|anno|tahun))\b",
+    re.IGNORECASE,
+)
+#: The same, said right after: the next sentence takes the condition back or gives it to the two permits that do not have it.
+_TAKEN_BACK_RE = re.compile(
+    r"\b(?:(?:no|without\s+an?)\s+(?:separate\s+|other\s+)?work\s+permit|work\s+permit\s+is\s+(?:not|never|replaced)"
+    r"|(?:senza|non\s+(?:serve|occorre))\s+(?:(?:il|un|alcun)\s+)?permesso\s+di\s+lavoro"
+    r"|(?:tanpa|tidak\s+(?:perlu|memerlukan|butuh))\s+izin\s+kerja"
+    r"|any\s+(?:Indonesian\s+|local\s+)?(?:employer|company)|qualsiasi\s+(?:datore|azienda)|perusahaan\s+mana\s+pun"
+    r"|(?:also\s+applies|same\s+(?:goes|applies)|vale\s+anche|stesso\s+vale|berlaku\s+juga|juga\s+berlaku)[^.\n]{0,40}\bE33[FG])\b",
+    re.IGNORECASE,
+)
+_A_NO_RE = re.compile(rf"{_NEGATOR_RE.pattern}|\bno\b", re.IGNORECASE)
+_E33_CODE_RE = re.compile(r"\bE33([A-Z]?)\b", re.IGNORECASE)
+#: The E33G is for work done for an employer abroad: an Indonesian employer, or the report that its page does not name, makes
+#: its "you can work" a claim to stop.
+_LOCAL_EMPLOYER_RE = re.compile(
+    r"\b(?:indonesian[aeio]?|local[ei]?|lokal|(?:perusahaan|klien|pemberi\s+kerja)\s+(?:di\s+)?Indonesia)\b",
+    re.IGNORECASE,
+)
 #: The first-grant range is read by ONE rule shared with the article guard
 #: (``e33_article_guard``): the `_p` regex above stays the English fast path, and
 #: ``check_e33_claims`` adds every other wording of 5-10 years (en, it, id, fr, ru)
@@ -532,6 +593,48 @@ def _is_negated(
     return False
 
 
+def _sentence(text: str, start: int, end: int) -> tuple[int, int]:
+    """Bounds of the sentence around a claim, at most ``_CLAUSE_SPAN`` away on each side."""
+    first = max(0, start - _CLAUSE_SPAN)
+    for boundary in _SENTENCE_BOUNDARY_RE.finditer(text, first, start):
+        first = boundary.end()
+    after = _SENTENCE_BOUNDARY_RE.search(text, end, end + _CLAUSE_SPAN)
+    return first, after.start() if after else min(len(text), end + _CLAUSE_SPAN)
+
+
+def _e33_letters(text: str, first: int, last: int) -> set[str]:
+    """Letters of the E33 codes the sentence is about; without one, the last code named before it, unless in a denial."""
+    letters = {code.upper() for code in _E33_CODE_RE.findall(text, first, last)}
+    if letters or not (before := list(_E33_CODE_RE.finditer(text, 0, first))):
+        return letters
+    if _A_NO_RE.search(text, *_sentence(text, *before[-1].span())):
+        return set()
+    return {before[-1].group(1).upper()}
+
+
+def _is_remote_work(text: str, start: int, end: int) -> bool:
+    """True if a bare "you can work" speaks of the E33G alone, of no Indonesian employer and of no report."""
+    first, last = _sentence(text, start, end)
+    local = _LOCAL_EMPLOYER_RE.search(text, first, last) and not _NEGATOR_RE.search(
+        text, first, last
+    )
+    if local or _OFFICE_RE.search(text, first, last):
+        return False
+    return _e33_letters(text, first, last) == {"G"}
+
+
+def _carries_the_report(text: str, start: int, end: int) -> bool:
+    """True if the sentence around a work claim is the one Immigration writes for the E33 and the E33E."""
+    first, last = _sentence(text, start, end)
+    if _e33_letters(text, first, last) - {"", "E"}:
+        return False
+    if _NEGATOR_RE.search(text, first, last) or _BEYOND_REPORT_RE.search(text, first, last):
+        return False
+    if _TAKEN_BACK_RE.search(text, first, last + _CLAUSE_SPAN):
+        return False
+    return bool(_REPORT_RE.search(text, first, last) and _OFFICE_RE.search(text, first, last))
+
+
 #: The money patterns match a figure's prefix: "USD 1,500,000" is not "USD 1,500".
 _FIGURE_IDS = frozenset({"e33f_superseded_income_usd1500", "idr_2m_fee_error"})
 #: The number goes on: a digit, or a separator and a digit; ".00" ends it ("USD 1,500.00").
@@ -556,7 +659,19 @@ def check_e33_claims(text: str) -> list[ClaimViolation]:
     for pattern in E33_FORBIDDEN_PATTERNS:
         if pattern.requires_e33_context and not has_context:
             continue
-        for match in pattern.regex.finditer(text):
+        matches = list(pattern.regex.finditer(text))
+        if pattern.pattern_id == _WORK_ID:
+            matches += [
+                bare
+                for bare in _CAN_WORK_RE.finditer(plain)
+                if all(bare.end() <= m.start() or m.end() <= bare.start() for m in matches)
+                and not _is_remote_work(plain, bare.start(), bare.end())
+            ]
+        for match in matches:
+            if pattern.pattern_id == _WORK_ID and _carries_the_report(
+                plain, match.start(), match.end()
+            ):
+                continue
             if (
                 pattern.pattern_id == _FIRST_GRANT_ID
                 and deciding_name(text, match.start(), match.end(), keep_old="any") == "cleared"
