@@ -174,6 +174,48 @@ async def log_email_attempt(
         return None
 
 
+async def claim_email_once(
+    pool: asyncpg.Pool,
+    *,
+    email_type: str,
+    to_email: str,
+    subject: str,
+    practice_id: int,
+    client_id: int | None,
+    since: float | None,
+) -> int | None:
+    """Insert the 'sending' row of an email unless the practice already has one of that type.
+
+    ``since`` (epoch seconds) looks only at the rows written after it; None looks at all of them,
+    whatever their status: an email whose fate is unknown counts as sent. The lock makes two
+    machines that handle the same change take turns, so the second one finds the first one's row.
+    Returns the row id, or None when there is a row already. A failure raises.
+    """
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext($1), $2)", email_type, practice_id
+        )
+        return await conn.fetchval(
+            """
+            INSERT INTO email_send_log
+                (email_type, practice_id, client_id, to_email, subject, status)
+            SELECT $1::varchar, $2::int, $3::int, $4, $5, 'sending'
+            WHERE NOT EXISTS (
+                SELECT 1 FROM email_send_log
+                WHERE email_type = $1 AND practice_id = $2
+                  AND ($6::float8 IS NULL OR created_at > to_timestamp($6::float8))
+            )
+            RETURNING id
+            """,
+            email_type,
+            practice_id,
+            client_id,
+            to_email,
+            subject[:500],
+            since,
+        )
+
+
 async def record_email_result(
     pool: asyncpg.Pool,
     row_id: int | None,
