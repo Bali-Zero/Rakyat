@@ -1,7 +1,8 @@
 """Migration 511: the card of the E33 says about work, study and length of stay what Immigration says, in both directions.
 
 The first half reads the file; the second runs it on a real Postgres, inside ``db_tx``, which rolls back, on a temporary table
-that hides the real one. The old values are the ones of production of 2026-12-25 (the guards of the file).
+that hides the real one. The values are written here by hand: the old ones as production held them on 2026-12-25, the new ones
+as they were decided. None is read from the file.
 """
 
 from __future__ import annotations
@@ -35,6 +36,33 @@ def _items(array: str) -> list[str]:
 
 
 CHANGES = _changes(FORWARD)
+_DEPOSIT = (
+    "Second Home tanpa penjamin, dengan Jaminan Keimigrasian: komitmen menyimpan dana paling sedikit US$130.000 atau setara "
+    "pada rekening atas nama sendiri di bank milik negara, atau membeli properti berupa rumah susun atau apartemen di "
+    "Indonesia senilai paling sedikit US$1.000.000 atau setara"
+)
+_NO_SALES = (
+    "Dilarang menjual barang atau jasa; pengecualian hanya setelah kasusnya diperiksa bersama kami"
+)
+#: column -> (what production held, what the card says now)
+EXPECTED = {
+    "restrictions": (
+        ["Dilarang bekerja tanpa izin", _NO_SALES],
+        [
+            "Bekerja, menempuh pendidikan atau kegiatan tambahan lainnya hanya setelah melakukan pelaporan rangkap kegiatan "
+            "ke kantor imigrasi yang menerbitkan izin tinggal",
+            "Sebelum kegiatan berbayar, kasusnya diperiksa bersama kami",
+            _NO_SALES,
+        ],
+    ),
+    "allowed_activities": (
+        [_DEPOSIT, "Tinggal 5-10 tahun"],
+        [
+            _DEPOSIT,
+            "Izin tinggal pertama paling lama 5 tahun, dapat diperpanjang; keseluruhan izin tinggal tidak lebih dari 10 tahun",
+        ],
+    ),
+}
 
 
 def test_two_columns_of_the_e33_and_nothing_else() -> None:
@@ -48,22 +76,10 @@ def test_two_columns_of_the_e33_and_nothing_else() -> None:
         )
 
 
-def test_the_card_carries_the_condition_and_the_length_that_immigration_writes() -> None:
-    (old_no, new_no), (old_yes, new_yes) = (
-        map(_items, CHANGES[c]) for c in ("restrictions", "allowed_activities")
-    )
-    assert (
-        "hanya setelah melakukan pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal"
-        in new_no[0]
-    )
-    assert new_no[1] == "Sebelum kegiatan berbayar, kasusnya diperiksa bersama kami"
-    assert (old_no[0], new_no[2:]) == ("Dilarang bekerja tanpa izin", old_no[1:])
-    assert (old_yes[1], new_yes[0]) == ("Tinggal 5-10 tahun", old_yes[0])
-    assert (
-        new_yes[1]
-        == "Izin tinggal pertama paling lama 5 tahun, dapat diperpanjang; keseluruhan izin tinggal tidak lebih dari 10 tahun"
-    )
-    assert check_e33_claims("E33 Second Home. " + ". ".join(new_no + new_yes)) == []
+def test_each_text_is_the_one_read_in_production_and_the_one_decided() -> None:
+    assert {column: tuple(map(_items, pair)) for column, pair in CHANGES.items()} == EXPECTED
+    for _old, new in EXPECTED.values():
+        assert check_e33_claims("E33 Second Home. " + ". ".join(new)) == []
 
 
 async def _seed(conn, edited: str | None = None) -> list[str]:
@@ -73,12 +89,13 @@ async def _seed(conn, edited: str | None = None) -> list[str]:
         "CREATE TEMP TABLE visa_types (code varchar, restrictions text[], allowed_activities text[],"
         " last_updated timestamptz DEFAULT '2020-01-01') ON COMMIT DROP"
     )
-    old = {
-        column: "ARRAY['by hand']" if column == edited else CHANGES[column][0] for column in CHANGES
-    }
+    old = {column: ["by hand"] if column == edited else EXPECTED[column][0] for column in EXPECTED}
     for code in ("E33", "E33E", "E33F"):
         await conn.execute(
-            f"INSERT INTO visa_types (code, {', '.join(old)}) VALUES ('{code}', {', '.join(old.values())})"
+            "INSERT INTO visa_types (code, restrictions, allowed_activities) VALUES ($1, $2, $3)",
+            code,
+            old["restrictions"],
+            old["allowed_activities"],
         )
     return notices
 
@@ -96,7 +113,7 @@ async def test_apply_twice_and_roll_back(db_tx) -> None:
     before = await _state(db_tx)
     await db_tx.execute(FORWARD)
     after = await _state(db_tx)
-    assert after == before | {"E33": {column: _items(new) for column, (_, new) in CHANGES.items()}}
+    assert after == before | {"E33": {column: new for column, (_, new) in EXPECTED.items()}}
     await db_tx.execute(FORWARD)
     assert await _state(db_tx) == after
     await db_tx.execute(ROLLBACK)

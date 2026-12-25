@@ -22,6 +22,7 @@ from backend.services.visa_check.e33_claim_guard import (
     E33_ABSTAIN_REASON,
     E33_FORBIDDEN_PATTERNS,
     E33_SAFE_FALLBACK_NOTE,
+    E33_WORK_NOTE,
     LEGACY_ERROR_REF,
     GuardOutcome,
     apply_guard_enforcement,
@@ -176,7 +177,8 @@ class TestGuardE33AnswerDetailed:
         assert outcome.has_violation
         assert pattern_id in {v.pattern_id for v in outcome.violations}
         assert outcome.answer.startswith(text.rstrip())
-        assert E33_SAFE_FALLBACK_NOTE in outcome.answer
+        note = E33_WORK_NOTE if pattern_id == "e33_permits_local_work" else E33_SAFE_FALLBACK_NOTE
+        assert outcome.answer.endswith(note)
 
     @pytest.mark.parametrize("text", NEGATIVE_CASES)
     def test_innocence_case_reports_no_violation(self, text: str) -> None:
@@ -737,131 +739,86 @@ class TestTheWorkClaimKnowsTheProductsOwnName:
         )
 
 
-# --- 2026-12-25: work on an E33 or an E33E is true with Immigration's condition, and only with it ---
+class TestTheWorkNote:
+    """Every work claim is caught, right or wrong, and what is added is Immigration's own rule: never false advice."""
 
-_REPORT_EN = "the additional activity to the immigration office that issued your stay permit"
-_REPORT_IT = (
-    "l'attività aggiuntiva all'ufficio immigrazione che ha rilasciato il tuo permesso di soggiorno"
-)
-_REPORT_ID = "pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal"
+    _OFFICE = (
+        "reporting the additional activity to the immigration office that issued your stay permit"
+    )
 
-WITH_THE_CONDITION = [
-    f"With the E33 and the E33E you can also work, study or do other activities by reporting {_REPORT_EN}.",
-    f"The E33 allows you to work, study or do other activities only after reporting {_REPORT_EN}.",
-    f"The Second Home visa allows you to work once you have reported {_REPORT_EN}.",
-    "The E33 Second Home KITAS allows you to work after reporting any additional activity to the immigration office that issued it.",
-    f"**E33E**: you can **work** after reporting {_REPORT_EN}.",
-    f"Con l'E33 e l'E33E puoi anche lavorare, studiare o svolgere altre attività segnalando {_REPORT_IT}.",
-    f"Il visto Second Home permette di lavorare dopo aver segnalato {_REPORT_IT}.",
-    f"Dengan E33 dan E33E Anda juga dapat bekerja, menempuh pendidikan atau melakukan kegiatan lain dengan melakukan {_REPORT_ID}.",
-    f"Visa Rumah Kedua memungkinkan Anda bekerja setelah melakukan {_REPORT_ID}.",
-    f"Con l'E33 puoi lavorare segnalando {_REPORT_IT}. Parlane con noi prima di accettare un lavoro.",
-    # the same condition in other words
-    "With the E33 you can work, provided you report the additional activity to the issuing immigration office.",
-    f"With the E33 you can work, but you must first report {_REPORT_EN}.",
-    f"Con l'E33 puoi lavorare, a condizione di segnalare {_REPORT_IT}.",
-    "Con l'E33 puoi lavorare, ma devi prima segnalarlo all'ufficio immigrazione che ha rilasciato il permesso.",
-    "Dengan E33 Anda bisa bekerja, asalkan melaporkan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal.",
-    # the no said of the E33F does not fall on the next sentence
-    f"The E33F gives no right to work. With the Second Home visa you can work by reporting {_REPORT_EN}.",
-    f"With the E33 you can work by reporting {_REPORT_EN}. The E33F gives no right to work. Talk to us first.",
-]
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "The E33 allows you to work in Indonesia.",
+            f"The E33 allows you to work by {_OFFICE}.",  # right already: the note repeats it
+            # what no list of words can tell apart from the sentence above (a reviewer found them)
+            f"The E33 allows you to work before {_OFFICE}.",
+            "The E33 allows you to work after reporting your address to the immigration office that issued your stay permit.",
+            f"The E33 allows you to work by {_OFFICE}. No reporting is required.",
+            f"The E33 allows you to work by {_OFFICE}. You may work for an Indonesian employer.",
+            f"The E33 allows you to work after {_OFFICE.replace('immigration office', 'tax office')}.",
+            "L'E33 permette di lavorare prima di segnalare l'attività aggiuntiva all'ufficio immigrazione.",
+            "E33 memungkinkan Anda bekerja sebelum melakukan pelaporan rangkap kegiatan ke kantor imigrasi.",
+            "The Second Home visa allows you to work in Indonesia.",
+            "The E33F permits you to work in Indonesia.",
+        ],
+    )
+    def test_every_work_claim_gets_the_rule_and_nothing_else(self, text: str) -> None:
+        outcome = guard_e33_answer_detailed(text)
+        assert {v.pattern_id for v in outcome.violations} == {"e33_permits_local_work"}
+        assert outcome.answer == f"{text}\n\n{E33_WORK_NOTE}"
 
-NO_WORK_CLAIM = [
-    "The E33F gives no right to work.",
-    "You cannot work in Indonesia with the E33.",
-    "Con l'E33 non puoi lavorare in Indonesia.",
-    "Dengan E33 Anda tidak bisa bekerja di Indonesia.",
-    "With the E33G you can work remotely.",
-    "With the E33G you can work for a company outside Indonesia.",
-    "With the E33G you can legally work online from Indonesia, but not for Indonesian clients.",
-    "Con l'E33G puoi lavorare da Bali.",
-    "Dengan E33G Anda bisa bekerja dari Bali.",
-    # nobody's job, or another visa
-    "You can work with us to prepare your E33 file.",
-    "For the E33 we can work together on the documents.",
-    "You can work on your E33 documents while we open the bank account.",
-    "With the E33 we can work out which route fits you.",
-    "If you need to work for an Indonesian company, the E33 is not the right route; you can work with an E23 KITAS.",
-]
+    def test_the_note_is_the_rule_of_the_official_pages(self) -> None:
+        assert E33_WORK_NOTE == (
+            "Note: on work, this is Immigration's own rule. The holder of an E33 Second Home or of an E33E can work, study "
+            "or do other activities by reporting the additional activity to the immigration office that issued the stay "
+            "permit. The E33F gives no right to work. The E33G is for remote work for a company outside Indonesia. Please "
+            "talk to the Bali Zero team before accepting any paid work."
+        )
+        assert check_e33_claims(E33_WORK_NOTE) == []
 
-WITHOUT_THE_CONDITION = [
-    # a bare "you can work", with or without a permission verb
-    "With the E33 you can work in Indonesia.",
-    "You can work in Indonesia with the Second Home visa.",
-    "With the **E33** you can **work** in Indonesia.",
-    "The Second Home E33 lets you work here.",
-    "Holders of the Second Home visa are allowed to work.",
-    "Con il visto Second Home puoi lavorare in Indonesia.",
-    "Dengan visa E33 Anda bisa bekerja di Indonesia.",
-    "Dengan visa E33 Anda dapat bekerja di Indonesia.",
-    "With the E33 you are able to work in Indonesia.",
-    "With the E33 you can definitely work in Bali.",
-    "The E33 comes with work rights.",
-    "Work is permitted under the E33.",
-    "Con l'E33 hai il diritto di lavorare.",
-    "Con l'E33 potrai lavorare a Bali.",
-    "Dengan E33 Anda berhak bekerja di Indonesia.",
-    "Dengan E33 Anda boleh kerja di Bali.",
-    # "remotely" and "foreign" do not hide the rest
-    "With the E33 you can work remotely or for a local Indonesian company.",
-    "With the E33 you can work for foreign and Indonesian companies.",
-    "Dengan E33 Anda bisa bekerja di luar Jakarta.",
-    # the condition is in another sentence, is half said, or is denied
-    f"The E33 allows you to work. You can do it after reporting {_REPORT_EN}.",
-    "The E33 allows you to work after reporting it to us.",
-    "The E33 allows you to work after reporting to the immigration office.",
-    "With the E33 you can work, says the immigration office that issued your stay permit.",
-    f"With the E33 you can work and you do not have to report {_REPORT_EN}.",
-    f"The E33 allows you to work without reporting {_REPORT_EN}.",
-    f"The E33 allows you to work even before reporting {_REPORT_EN}.",
-    "E33 memungkinkan Anda bekerja tanpa " + _REPORT_ID + ".",
-    # more than the page says: an employer, a work permit
-    f"The E33 allows you to work for an Indonesian employer after reporting {_REPORT_EN}.",
-    f"The E33 allows you to work for any company by reporting {_REPORT_EN}.",
-    f"After reporting {_REPORT_EN}, the E33 allows you to work and no work permit is needed.",
-    f"L'E33 permette di lavorare per un'azienda indonesiana dopo aver segnalato {_REPORT_IT}.",
-    f"E33 memungkinkan Anda bekerja di perusahaan Indonesia setelah melakukan {_REPORT_ID}.",
-    f"With the E33 you can work for a PT PMA as its director by reporting {_REPORT_EN}.",
-    f"Con l'E33 puoi lavorare come dipendente segnalando {_REPORT_IT}.",
-    f"Dengan E33 Anda bisa bekerja sebagai karyawan dengan melakukan {_REPORT_ID}.",
-    f"With the E33 you can work by reporting {_REPORT_EN}, in place of a work permit.",
-    f"Con l'E33 puoi lavorare segnalando {_REPORT_IT}, che sostituisce il permesso di lavoro.",
-    f"Dengan E33 Anda bisa bekerja dengan {_REPORT_ID}, pengganti izin kerja.",
-    f"With the E33 you can work and you can report {_REPORT_EN}.",
-    "Con l'E33 puoi lavorare e puoi segnalarlo all'ufficio immigrazione che ha rilasciato il permesso.",
-    # the next sentence takes the condition back
-    f"With the E33 you can work by reporting {_REPORT_EN}. No work permit is needed.",
-    f"With the E33 you can work by reporting {_REPORT_EN}; a work permit is not required.",
-    f"Con l'E33 puoi lavorare segnalando {_REPORT_IT}. Non serve il permesso di lavoro.",
-    f"Dengan E33 Anda bisa bekerja dengan {_REPORT_ID}. Tidak perlu izin kerja.",
-    f"With the E33 you can work by reporting {_REPORT_EN}. You may join any Indonesian company.",
-]
+    def test_a_work_claim_and_another_one_get_both_notes(self) -> None:
+        text = (
+            "The E33 allows you to work in Indonesia. The deposit may sit at any Indonesian bank."
+        )
+        assert guard_e33_answer(text) == f"{text}\n\n{E33_WORK_NOTE}\n\n{E33_SAFE_FALLBACK_NOTE}"
 
-#: The pages of the E33F and the E33G do not carry the sentence: for them the answer stays no.
-NOT_FOR_THESE_PERMITS = [
-    f"The E33F allows you to work after reporting {_REPORT_EN}.",
-    f"With the E33F and the E33E you can work after reporting {_REPORT_EN}.",
-    f"With the E33G you can work in Indonesia after reporting {_REPORT_EN}.",
-    f"The E33F is for older applicants. The Second Home visa allows you to work after reporting {_REPORT_EN}.",
-    f"The one-year Second Home visa allows you to work after reporting {_REPORT_EN}.",
-    f"L'E33F permette di lavorare dopo aver segnalato {_REPORT_IT}.",
-    f"E33F memungkinkan Anda bekerja setelah melakukan {_REPORT_ID}.",
-    f"With the E33 you can work by reporting {_REPORT_EN}. This also applies to the E33F.",
-    f"Con l'E33 puoi lavorare segnalando {_REPORT_IT}. Lo stesso vale per la E33G.",
-    "With the E33G you can work for an Indonesian company.",
-    "Dengan E33G Anda bisa bekerja untuk perusahaan Indonesia.",
-]
+    def test_our_own_pages_never_need_the_note(self) -> None:
+        """The Second Home pages in five languages, the FAQ and the comparison of countries."""
+        site = Path(__file__).resolve().parents[5] / "mouth" / "src"
+        texts = [
+            json.loads((site / f"i18n/locales/{x}.json").read_text("utf-8"))["secondHome"]
+            for x in _SITE
+        ]
+        ours = [text for page in texts for text in _strings(page)]
+        for name in ("lib/seo/faq-data.ts", "lib/secondhome-studio/country-comparator.ts"):
+            ours += (site / name).read_text("utf-8").splitlines()
+        assert sum(office in text for text in ours for office in _SITE.values()) >= 18
+        assert [text for text in ours if check_e33_claims(text)] == []
+
+    def test_many_work_claims_are_read_in_linear_time(self) -> None:
+        def claims(size: int) -> str:
+            return "Second Home allows you to work. " * (size // 32)
+
+        assert_linear(guard_e33_answer, claims, 20_000, 100_000)
+        assert len(check_e33_claims(claims(6_400))) == 200
 
 
-class TestWorkNeedsTheReport:
-    @pytest.mark.parametrize("text", WITH_THE_CONDITION + NO_WORK_CLAIM)
-    def test_the_sentence_of_immigration_and_a_true_no_pass(self, text: str) -> None:
-        assert check_e33_claims(text) == []
+#: The office of the report, as each language of the site names it.
+_SITE = {
+    "en": "immigration office that issued your stay permit",
+    "it": "ufficio immigrazione che ha rilasciato il tuo permesso di soggiorno",
+    "id": "kantor imigrasi yang menerbitkan izin tinggal Anda",
+    "fr": "bureau de l'immigration qui a délivré votre permis de séjour",
+    "ru": "иммиграционный офис, который выдал ваш вид на жительство",
+}
 
-    @pytest.mark.parametrize("text", WITHOUT_THE_CONDITION + NOT_FOR_THESE_PERMITS)
-    def test_anything_wider_is_stopped(self, text: str) -> None:
-        assert [v.pattern_id for v in check_e33_claims(text)] == ["e33_permits_local_work"]
+
+def _strings(node: object) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else ()
+    return [text for child in children for text in _strings(child)]
 
 
 # --- be-visa-64: a negation silences only the claim it governs; figures are whole ---
