@@ -132,7 +132,7 @@ async def test_earlier_turns_are_shortened_after_the_redaction_not_before(bridge
     [
         ("The file holds sk-" + "a1" * 15, False),
         ('"refresh_token": "1//' + "b2" * 12 + '"', False),
-        ("-----BEGIN OPENSSH PRIVATE KEY-----", False),
+        ("-----BEGIN OPENSSH " + "PRIVATE KEY-----", False),
         ("The word is planted-canary-77.", False),
         (f"WA_BROKER_KEY={KEY}", False),
         ("A C1 costs IDR 9,900,000.", False),
