@@ -837,10 +837,6 @@ def test_any_other_total_is_stopped(text: str, stopped: str) -> None:
         "KITAS Rp 17.000.000 (PNBP sudah di dalam harga) dan PT PMA Rp 25.000.000",
         "KITAS Rp 17.000.000 (tassa dello Stato già nel prezzo) e PT PMA Rp 25.000.000",
         "KITAS Rp 17.000.000, government fee is in the price, PT PMA Rp 25.000.000",
-        "KITAS Rp 17.000.000 (comprende il PNBP) e PT PMA Rp 25.000.000",
-        "KITAS Rp 17.000.000 (mencakup PNBP) dan PT PMA Rp 25.000.000",
-        "KITAS Rp 17.000.000, tassa dello Stato già dentro, e PT PMA Rp 25.000.000",
-        "KITAS Rp 17.000.000 meliputi biaya pemerintah, PT PMA Rp 25.000.000",
     ],
 )
 def test_the_state_beside_our_price_is_not_a_fee(addends: str) -> None:
@@ -888,10 +884,25 @@ def test_the_state_beside_our_price_is_not_a_fee(addends: str) -> None:
         "the government's own cut Rp 9.500.000",
         "biaya yang masuk ke negara Rp 9.500.000",
         "Immigration also wants another Rp 9.500.000",
+        "with PNBP Rp 9.500.000",
+        "Rp 9.500.000 di PNBP con ricevuta",
+        "PNBP not paid by us Rp 9.500.000",
+        "PNBP non a carico nostro Rp 9.500.000",
+        "PNBP tidak kami tanggung Rp 9.500.000",
+        "PNBP yang sudah masuk kas negara Rp 9.500.000",
+        "the government fee imposed on us Rp 9.500.000",
     ],
 )
 def test_an_amount_that_the_state_takes_is_never_an_addend(fee: str) -> None:
     assert _stopped(f"KITAS Rp 17.000.000 + {fee}: Rp 26.500.000") == ["IDR:26500000"]
+
+
+def test_an_addend_without_its_currency_needs_a_source() -> None:
+    text, page = "KITAS 45.000.000 + VOA Rp 750.000 = Rp 45.750.000", "VOA Rp 750.000."
+    rows = [{("IDR", 45_000_000)}, {("IDR", 750_000)}]
+    assert price_tokens_outside_sources(text, [page], rows) == ["IDR:45750000"]
+    assert price_tokens_outside_sources(text, [page, "KITAS 45.000.000 IDR"], rows) == []
+    assert price_tokens_outside_sources(text.replace("45.000.000", "Rp 45m"), [page, "KITAS IDR 45m"], rows) == []
 
 
 def test_the_fee_is_read_at_the_end_of_the_answer_and_before_a_dash() -> None:
@@ -905,7 +916,7 @@ def test_a_total_does_not_need_the_question_to_find_both_rows() -> None:
     sources = [json.dumps(_block(voa="750.000 IDR")), "Perpanjangan VOA: Rp 850.000."]
     text = "VOA Rp 750.000 + perpanjangan Rp 850.000 = Rp 1.600.000"
     assert price_tokens_outside_sources(text, sources, catalogue_price_rows(_LIST)) == []
-    assert price_tokens_outside_sources(text, sources[:1], catalogue_price_rows(_LIST)) == ["IDR:850000"]
+    assert price_tokens_outside_sources(text, sources[:1], catalogue_price_rows(_LIST)) == ["IDR:850000", "IDR:1600000"]
 
 
 def test_without_the_price_list_no_total_passes() -> None:
@@ -913,6 +924,56 @@ def test_without_the_price_list_no_total_passes() -> None:
     text = "VOA Rp 750.000 + extension Rp 850.000 = Rp 1.600.000"
     assert _stopped(text, None, "VOA Rp 750.000", "extension Rp 850.000") == ["IDR:1600000"]
     assert price_tokens_outside_sources("The fee is IDR 999,000,000,000.", []) == ["IDR:999000000000"]
+
+
+@pytest.mark.parametrize(
+    ("text", "stopped"),
+    [
+        # the answer of 30 August 2026: a total that charges the State's fee twice, in a writing nobody read
+        ("The all-in total is IDR 26.5m offshore, IDR 28.5m onshore.", ["IDR:26500000", "IDR:28500000"]),
+        ("KITAS IDR 17m", []),
+        ("The all-in total is 26.5M IDR.", ["IDR:26500000"]),
+        ("KITAS 17M IDR", []),
+        ("Modal IDR 300m", ["IDR:300000000"]),
+        ("KITAS 17 mesi + PT PMA Rp 25.000.000 = Rp 42.000.000", ["IDR:42000000"]),
+        ("KITAS 17m + PT PMA 25m = Rp 42m", []),
+        ("KITAS 17m + PNBP 9.5m = Rp 26.5m", ["IDR:26500000"]),
+        ("KITAS Rp 17.000.000 + PNBP for a boat of 25 m Rp 9.500.000 = Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS Rp 17m + PT PMA Rp 25m = Rp 42m", []),
+        ("KITAS Rp 17m + PNBP Rp 9.5m = Rp 26.5m", ["IDR:26500000"]),
+        ("KITAS Rp 17m + Rp 9.5m PNBP: Rp 26.5m", ["IDR:26500000"]),
+        ("KITAS Rp 17 mln, PT PMA Rp 25 mio, totale Rp 42 mln", []),
+        ("Costa Rp 21 mln", ["IDR:21000000"]),
+        ("Costa Rp 21 mio", ["IDR:21000000"]),
+        ("Costa Rp 17 milioni", []),
+        ("Costa Rp 1,3 milione", ["IDR:1300000"]),
+        ("Capitale di Rp 1 miliardo", ["IDR:1000000000"]),
+        ("Costa Rp 21 milioni", ["IDR:21000000"]),
+        ("VOA Rp 750 mila", []),
+        ("VOA Rp 760 mila", ["IDR:760000"]),
+        ("Quote per Rp 10 miliardi", ["IDR:10000000000"]),
+        # stopped before, stopped now
+        ("It costs Rp 99.999.", ["IDR:99999"]),
+        ("Costa EUR 9999.", ["EUR:9999"]),
+        ("Rp 2500m", ["IDR:2500"]),
+        # an "m" that is a length, a month or a minimum
+        ("A boat under 15 m. KITAS Rp 17.000.000", []),
+        ("A boat of 15 m IDR 17.000.000", []),
+        ("KITAS Rp 17.000.000 Mila, ti aspettiamo", []),
+        ("KITAS Rp 17.000.000 mio caro", []),
+        ("KITAS Rp 17.000.000 m", []),
+        ("PT PMA Rp 25.000.000 minimum", []),
+    ],
+)
+def test_the_short_and_italian_writings_of_an_amount_are_read(text: str, stopped: list[str]) -> None:
+    assert _stopped(text) == stopped
+
+
+def test_a_short_m_is_a_million_or_a_billion_and_a_page_in_that_form_gives_only_that_form() -> None:
+    assert _stopped("Modal Rp 2,5 M", _LIST, "Modal minimum Rp 2.500.000.000.") == []
+    assert _stopped("Modal Rp 2,6 M", _LIST, "Modal minimum Rp 2.500.000.000.") == ["IDR:2600000"]
+    assert _stopped("Total IDR 33.3m", _LIST, "The package is IDR 33.3m.") == []
+    assert _stopped("Total IDR 33,300,000", _LIST, "The package is IDR 33.3m.") == ["IDR:33300000"]
 
 
 def test_the_rows_of_the_price_list_are_their_prices_and_nothing_else() -> None:

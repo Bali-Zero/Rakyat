@@ -53,7 +53,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Container, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
@@ -325,16 +325,23 @@ _AMOUNT_MULTIPLIERS: dict[str, float] = {
     "ribu": 1e3,
     "thousand": 1e3,
     "thousands": 1e3,
+    "mila": 1e3,
     "jt": 1e6,
     "juta": 1e6,
     "mn": 1e6,
     "million": 1e6,
     "millions": 1e6,
+    "mio": 1e6,
+    "mln": 1e6,
+    "milione": 1e6,
+    "milioni": 1e6,
     "miliar": 1e9,
     "milyar": 1e9,
     "bn": 1e9,
     "billion": 1e9,
     "billions": 1e9,
+    "miliardo": 1e9,
+    "miliardi": 1e9,
     "triliun": 1e12,
     "trillion": 1e12,
     "trillions": 1e12,
@@ -470,9 +477,30 @@ def _canonical_value(amount: str, multiplier: str | None) -> _Amount | None:
     digits = re.sub(r"[.,]", "", s)
     if not digits.isdecimal():
         return None
+    if multiplier and multiplier.lower() in ("mila", "mio") and int(digits) >= 100_000:
+        multiplier = None  # "Rp 17.000.000 Mila, ti aspettiamo": a name, or "my" in Italian
     scale = int(_AMOUNT_MULTIPLIERS[multiplier.lower()]) if multiplier else 1
     units, cents = divmod((int(digits) * 100 + fraction) * scale, 100)
     return Fraction(units * 100 + cents, 100) if cents else units
+
+
+# "Rp 26.5m" and "26.5M IDR" are a million in English and a billion ("miliar") in Indonesian, and the text does not say
+# which. They are read both ways: the amount is stopped when neither reading stands in a source. Only beside Rp or IDR,
+# where an "m" is not a length. Four digits ("Rp 2500m") are left to the reading of the plain number, which stops them.
+_SHORT_M_RE = re.compile(
+    r"\b(?:rp\.?|idr)[ \t]*(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m\b|"
+    r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m[ \t]*idr\b(?![ \t]*\d)",
+    re.IGNORECASE,
+)
+# "KITAS 17m + PT PMA 25m = Rp 42m": the addends of a total often stand without the currency
+_BARE_SHORT_M_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m\b", re.IGNORECASE)
+
+
+def _short_m_amounts(text: str) -> list[tuple[re.Match[str], _Amount, _Amount]]:
+    """Each "Rp <n>m" of ``text``, with the million and the billion that it may mean."""
+    said = ((m, m[1] or m[2]) for m in _SHORT_M_RE.finditer(text))
+    read = ((m, _canonical_value(n, "million"), _canonical_value(n, "billion")) for m, n in said)
+    return [(m, small, large) for m, small, large in read if small is not None and large is not None]
 
 
 def _display_value(value: _Amount) -> str:
@@ -597,15 +625,21 @@ def catalogue_price_rows(price_list: Any) -> list[_PriceRow]:
 _BARE_AMOUNT_RE = re.compile(rf"(?<![\w.,])(\d(?:[\d.,]*\d)?)(?:\s*({_MULT_PATTERN})\b)?", re.IGNORECASE)
 
 
-def _stated_amounts(text: str) -> list[tuple[tuple[str, _Amount], bool]]:
+def _stated_amounts(text: str, millions: Container[_Amount] = ()) -> list[tuple[tuple[str, _Amount], bool]]:
     """The amounts of ``text`` in order, each with whether the words beside it call it a State fee.
 
-    An addend may stand without its currency, as in "17.000.000 + 850.000 = Rp 17.850.000": it is read as rupiah.
+    An addend may stand without its currency, as in "17.000.000 + 850.000 = Rp 17.850.000": it is read as rupiah. So is
+    "17m", which can also be a length, when it is one of ``millions``, the amounts of the sources.
     """
-    found = [(m.start(), m.end(), a) for m in _CURRENCY_AMOUNT_RE.finditer(text) for a in _currency_amounts(m[0])]
+    found = [(m.start(), m.end(), ("IDR", small)) for m, small, _ in _short_m_amounts(text)]
+    short = {start for start, _, _ in found}
+    for m in _CURRENCY_AMOUNT_RE.finditer(text):
+        found += [(m.start(), m.end(), amount) for amount in _currency_amounts(m[0]) if m.start() not in short]
     marked = {at for start, end, _ in found for at in range(start, end)}
-    for m in _BARE_AMOUNT_RE.finditer(text):
-        value = _canonical_value(m[1], m[2])
+    bare = [(m, _canonical_value(m[1], m[2])) for m in _BARE_AMOUNT_RE.finditer(text)]
+    short_m = ((m, _canonical_value(m[1], "million")) for m in _BARE_SHORT_M_RE.finditer(text))
+    bare += [(m, value) for m, value in short_m if value in millions]
+    for m, value in bare:
         if value is not None and value >= _VETO_FLOORS["IDR"] and marked.isdisjoint(range(m.start(), m.end())):
             found.append((m.start(), m.end(), ("IDR", value)))
     found.sort(key=lambda one: one[0])
@@ -700,10 +734,20 @@ def price_tokens_outside_sources(
         for cur, value in _currency_amounts(text)
         if value >= _VETO_FLOORS[cur] and value not in source_values
     ]
+    # a page that writes "IDR 26.5m" authorizes the same writing, not the figure in full
+    said = {small for src in price_sources for _, small, _ in _short_m_amounts(src)}
+    unsourced += [
+        ("IDR", small)
+        for _, small, large in _short_m_amounts(text)
+        if source_values.isdisjoint((small, large)) and small not in said
+    ]
     if unsourced:
-        stated = _stated_amounts(text)
-        fees = {amount for amount, is_fee in stated if is_fee}
-        shown = Counter(amount for amount, _ in stated if amount not in fees)
+        known = source_values | said
+        stated = _stated_amounts(text, known)
+        # a length ("15 m") may cut the name of the fee from its amount, so the fees are read without it too
+        fees = {amount for amount, is_fee in (*stated, *_stated_amounts(text)) if is_fee}
+        # an addend without its currency is not among the amounts looked for above: it needs a source here
+        shown = Counter(amount for amount, _ in stated if amount not in fees and amount[1] in known)
         unsourced = [total for total in unsourced if not _is_shown_total(total, shown, price_rows)]
     return [f"{cur}:{_display_value(value)}" for cur, value in unsourced]
 
