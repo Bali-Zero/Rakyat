@@ -736,7 +736,7 @@ async def process_meta_inbox_payload(
                             continue
                         try:
                             await inbound_webhook_repo.mark_processed(
-                                pool,
+                                conn,
                                 channel="whatsapp",
                                 dedup_key=wamid,
                             )

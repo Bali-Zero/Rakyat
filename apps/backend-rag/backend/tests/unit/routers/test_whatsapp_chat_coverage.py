@@ -758,7 +758,7 @@ async def test_r4_meta_payload_fallbacks_keep_ack_and_recovery(branch, monkeypat
         )
         if branch == "mark":
             handle.assert_awaited_once()
-            mark.assert_awaited_once_with(pool, channel="whatsapp", dedup_key=_R4_PRIVATE)
+            mark.assert_awaited_once_with(conn, channel="whatsapp", dedup_key=_R4_PRIVATE)
         else:
             handle.assert_not_awaited()
             mark.assert_not_awaited()
