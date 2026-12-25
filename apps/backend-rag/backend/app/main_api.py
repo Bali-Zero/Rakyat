@@ -1049,7 +1049,7 @@ _LEAD_INTENTS_PURGE_GRACE = timedelta(days=62)
 
 
 async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
-    """Hourly in-process TTL purge for `lead_intents`.
+    """Hourly in-process TTL purge for `lead_intents` and for the visits in `funnel_sessions`.
 
     `/api/lead/capture` is a public writer into `lead_intents` and
     `LeadIntentRepository.purge_expired` had no caller, so the table grew
@@ -1064,6 +1064,7 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
 
     import random
 
+    from backend.services.lead_capture.attribution import purge_old_sessions
     from backend.services.lead_capture.repository import LeadIntentRepository
 
     pool = app.state.db_pool
@@ -1079,23 +1080,28 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
     )
     await asyncio.sleep(initial_delay)
     repo = LeadIntentRepository(pool)
+    purges = {
+        "lead-intents": lambda limit: repo.purge_expired(
+            limit=limit, grace=_LEAD_INTENTS_PURGE_GRACE
+        ),
+        "funnel-sessions": lambda limit: purge_old_sessions(pool, limit=limit),
+    }
     while True:
-        try:
-            total = 0
-            for _ in range(_LEAD_INTENTS_PURGE_MAX_LOOPS):
-                deleted = await repo.purge_expired(
-                    limit=_LEAD_INTENTS_PURGE_LIMIT, grace=_LEAD_INTENTS_PURGE_GRACE
-                )
-                total += deleted
-                if deleted < _LEAD_INTENTS_PURGE_LIMIT:
-                    break
-            if total:
-                logger.info("lead-intents purge removed %d expired rows", total)
-        except asyncio.CancelledError:
-            logger.info("🛑 lead-intents purge scheduler cancelled")
-            raise
-        except Exception as exc:
-            logger.warning("lead-intents purge tick failed: %s", type(exc).__name__)
+        for name, purge in purges.items():
+            try:
+                total = 0
+                for _ in range(_LEAD_INTENTS_PURGE_MAX_LOOPS):
+                    deleted = await purge(_LEAD_INTENTS_PURGE_LIMIT)
+                    total += deleted
+                    if deleted < _LEAD_INTENTS_PURGE_LIMIT:
+                        break
+                if total:
+                    logger.info("%s purge removed %d expired rows", name, total)
+            except asyncio.CancelledError:
+                logger.info("🛑 %s purge scheduler cancelled", name)
+                raise
+            except Exception as exc:
+                logger.warning("%s purge tick failed: %s", name, type(exc).__name__)
         jitter = random.uniform(
             -_LEAD_INTENTS_PURGE_JITTER_SECONDS,
             _LEAD_INTENTS_PURGE_JITTER_SECONDS,

@@ -56,6 +56,8 @@ async def funnel_view(
                 """
                 SELECT first_funnel AS funnel, COUNT(*) AS n
                 FROM funnel_attributions
+                -- the visits live 90 days: the two numbers cover the same days
+                WHERE first_touch_at > NOW() - INTERVAL '90 days'
                 GROUP BY first_funnel
                 ORDER BY n DESC
                 """
