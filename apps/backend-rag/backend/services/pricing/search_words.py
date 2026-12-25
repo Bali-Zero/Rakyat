@@ -11,8 +11,9 @@ Rules of this table, learned from a wider one that three reviews refused:
   or "local" must stand right after the phrase ("tutup PT lokal"), and no word of the question may name a foreign one;
 - a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
   it got before;
-- "Dissolving Company" answers only a question with a word of closing, in any form: its text shares "PT PMA", "local" and
-  "company" with questions that are not about it ("harga PT PMA", "price for a local guide").
+- "Dissolving Company" shares "PT PMA", "local" and "company" with questions that are not about it ("harga PT PMA",
+  "price for a local guide"). Without a word of closing that we know, it is read after the rows found with it. It is
+  never dropped: a word missing from our list costs a place in the order, not the answer.
 
 The opening of a PT PMA counts only when the WHOLE question, word for word, is one that we wrote. Each list of harmless
 words beside a phrase was beaten: "di AS" is the United States, "fee" is a commission, "asing bisa berapa %" is the
@@ -28,6 +29,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from typing import Any
 
 _CLOSE_A_COMPANY = (
     "tutup pt", "tutup perusahaan", "nutup pt", "nutup perusahaan", "menutup pt", "menutup perusahaan",
@@ -49,8 +51,8 @@ _SOMETHING_ELSE = (
 _ONLY_LOOK_ALIKE = ("mereka", "bankrupt")
 _COMPANY_PROCESS, _TAX_CLOSURE = "Dissolving Company", "Close PMA Company"
 _CLOSING_WORD = re.compile(
-    r"^(?:clos|shut|wind(?:ing)?$|chiu[ds]|scio(?:gl|lt)|ferme[rt]|dissou|закры|ликвид)"
-    r"|[tn]utup|bubar|li[kq]u?id|diss?ol|deregist"
+    r"^(?:clos|shut|w(?:ind(?:ing)?|ound)$|terminat|str(?:ik|uck)|cess|chiu[ds]|scio(?:gl|lt)|ferm[eé]|dissou"
+    r"|закр|ликвид|прекра)|[tn]utup|bubar|henti|li[kq]u?id|diss?ol|deregist"
 )
 _LOCAL, _FOREIGN = ("pmdn", "lokal", "local"), ("pma", "asing", "foreign")
 # The opening of a PT PMA: frame x phrase x kind of company x place, words joined by one space
@@ -122,9 +124,16 @@ _WHOLE_QUESTIONS = {
 }
 
 
-def may_answer(row: str, question: Sequence[str]) -> bool:
-    """False for the company process when no word of the question speaks of closing."""
-    return row != _COMPANY_PROCESS or any(_CLOSING_WORD.search(word) for word in question)
+def put_closing_last(results: dict[str, Any], question: Sequence[str]) -> None:
+    """Without a word of closing in the question, the company process goes last in its category, and a category that
+    holds only that row goes after the others."""
+    if any(_CLOSING_WORD.search(word) for word in question):
+        return
+    for category, rows in list(results.items()):
+        if isinstance(rows, dict) and _COMPANY_PROCESS in rows:
+            rows[_COMPANY_PROCESS] = rows.pop(_COMPANY_PROCESS)
+            if len(rows) == 1:
+                results[category] = results.pop(category)
 
 
 def asked_for(question: Sequence[str]) -> dict[str, str]:

@@ -26,7 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from backend.services.pricing.search_words import asked_for, may_answer
+from backend.services.pricing.search_words import asked_for, put_closing_last
 
 logger = logging.getLogger(__name__)
 
@@ -903,8 +903,6 @@ class PricingService:
             match_count = _score_row(prepared, profile, keywords)
             if match_count <= 0 and (is_list_row or service_name not in asked):
                 continue
-            if not may_answer(service_name, question):
-                continue
             if is_list_row:
                 results.setdefault(category_name, []).append((match_count, payload))
             else:
@@ -926,6 +924,7 @@ class PricingService:
                 (_qualified_key(name, payload) if names.count(name) > 1 else name): payload
                 for name, payload in rows
             }
+        put_closing_last(results, question)
 
         # For list results, sort by match_count descending, keep top results
         filtered_results: dict[str, Any] = {}
