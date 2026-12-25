@@ -463,7 +463,7 @@ VISAS = [
         "cost_visa": "IDR 7,500,000 (1Y) / IDR 10,000,000 (2Y)",
         "cost_details": {"price_1y": "7500000", "price_2y": "10000000"},
         "requirements": [
-            "Passport valid for at least 6 more months",
+            "National passport valid for at least 6 more months (any other travel document: 12 months)",
             "Photo 4x6 red background",
             "CV / Resume (business focus)",
             "Bank statement (min USD 2,000)",
@@ -522,7 +522,7 @@ VISAS = [
         },
         "requirements": [
             "Age 55+ years old",
-            "Passport valid min 6 years (or until visa expires)",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "Bank deposit USD 50,000 at Indonesian state bank",
             "Proof of monthly income USD 3,000+",
