@@ -13,7 +13,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from unittest.mock import patch
+from contextlib import contextmanager
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import asyncpg
@@ -125,17 +126,20 @@ async def delivery():
         pytest.skip(f"no test database ({type(exc).__name__})")
     sent = Delivery(pool)
     yield sent
-    for table, where, value in (
-        ("wa_outbox", THREAD, sent.phone),
-        ("meta_inbox_messages", THREAD, sent.phone),
-        ("meta_inbox_threads", "counterpart_phone = $1", sent.phone),
-        ("wa_reply_claims", "wamid = ANY($1)", sent.ids),
-        ("events_outbox", MEDIA, sent.phone),
-        ("events_outbox", "payload->>'dedup_key' = ANY($1)", sent.ids),
-        ("inbound_webhooks", "dedup_key = ANY($1)", sent.ids),
-    ):
-        await pool.execute(f"DELETE FROM {table} WHERE {where}", value)
-    await pool.close()
+    try:
+        async with asyncio.timeout(10):
+            for table, where, value in (
+                ("wa_outbox", THREAD, sent.phone),
+                ("meta_inbox_messages", THREAD, sent.phone),
+                ("meta_inbox_threads", "counterpart_phone = $1", sent.phone),
+                ("wa_reply_claims", "wamid = ANY($1)", sent.ids),
+                ("events_outbox", MEDIA, sent.phone),
+                ("events_outbox", "payload->>'dedup_key' = ANY($1)", sent.ids),
+                ("inbound_webhooks", "dedup_key = ANY($1)", sent.ids),
+            ):
+                await pool.execute(f"DELETE FROM {table} WHERE {where}", value)
+    finally:
+        pool.terminate()  # at once, whatever a failed test left open
 
 
 ONCE = {"stored": 2, "failed or open": 0, "in the inbox": 2, "replies": 2, "media": 1}
@@ -209,13 +213,94 @@ async def test_only_a_database_that_is_away_is_asked_again(delivery, sqlstate, a
     assert await delivery.send_and_fail(sqlstate) == answer
 
 
-async def test_a_connection_lost_before_the_commit_is_not_acknowledged(delivery):
-    async def publish(conn, **_event):
-        await conn.execute("SELECT pg_terminate_backend(pg_backend_pid())")
+async def test_a_connection_lost_while_the_message_is_written_is_asked_again(delivery):
+    """The write waits for another one of the same message; then its connection ends."""
+    waiting = (
+        "SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+        "AND query LIKE '%INSERT INTO inbound_webhooks%' AND $1 = ANY(pg_blocking_pids(pid))"
+    )
+    async with asyncio.timeout(10), delivery.pool.acquire() as other:
+        write = other.transaction()
+        await write.start()
+        await other.execute(
+            "INSERT INTO inbound_webhooks (channel, payload, dedup_key) "
+            "VALUES ('whatsapp', '{}', $1)",
+            delivery.ids[0],
+        )
+        async with asyncio.TaskGroup() as group:
+            call = group.create_task(delivery.send())
+            while not (pid := await delivery.pool.fetchval(waiting, other.get_server_pid())):
+                await asyncio.sleep(0.01)
+            await delivery.pool.execute("SELECT pg_terminate_backend($1)", pid)
+        await write.rollback()
+    assert call.result() == 503
+    assert (await delivery.found())["stored"] == 0
+    assert await delivery.send() == 200
+    assert await delivery.found() == ONCE
+
+
+@contextmanager
+def _wake_up(instead):
+    """Replace the wake-up of a stored message; a photo handed over still leaves."""
+    real = inbound_webhook_repo.events_outbox.publish
+
+    async def publish(conn, channel, payload):
+        if channel == inbound_webhook_repo.NOTIFY_CHANNEL:
+            return await instead(conn)
+        return await real(conn, channel, payload)
 
     with patch.object(inbound_webhook_repo.events_outbox, "publish", publish):
-        assert await delivery.send() == 503
-    assert (await delivery.found())["stored"] == 0
+        yield
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT 1/0",
+        "ROLLBACK",
+        "SELECT pg_terminate_backend(pg_backend_pid())",
+        "SELECT pg_sleep(9)",
+    ],
+    ids=["fails", "ends its transaction", "loses the connection", "runs out of time"],
+)
+async def test_a_failed_wake_up_does_not_undo_the_stored_message(delivery, sql):
+    """The message is committed before it: whatever the wake-up does, 200 is true."""
+    with _wake_up(lambda conn: conn.execute(sql, timeout=0.2)):
+        assert await delivery.send() == 200
+    assert await delivery.found() == ONCE
+
+
+async def test_a_wake_up_that_is_rolled_back_is_not_acknowledged(delivery):
+    async def written_then_lost(conn) -> int:
+        conn.terminate()
+        return 777
+
+    acknowledge = AsyncMock()
+    with (
+        _wake_up(written_then_lost),
+        patch.object(inbound_webhook_repo.events_outbox, "acknowledge", acknowledge),
+    ):
+        assert await delivery.send() == 200
+    acknowledge.assert_not_awaited()
+    assert await delivery.found() == ONCE
+
+
+async def test_a_stop_between_the_message_and_its_wake_up_is_recovered(delivery):
+    """No answer to Meta, no background task, no wake-up: the row alone is enough."""
+    stored = asyncio.Event()
+
+    async def never_ends(_conn) -> None:
+        stored.set()
+        await asyncio.Event().wait()
+
+    with _wake_up(never_ends):
+        async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+            call = group.create_task(delivery.send())
+            await stored.wait()
+            call.cancel()
+    assert await delivery.found() == HALF
+    await delivery.recover()
+    assert await delivery.found() == {**ONCE, "stored": 1, "media": 0}
 
 
 async def test_two_workers_do_not_take_the_same_row(delivery):
