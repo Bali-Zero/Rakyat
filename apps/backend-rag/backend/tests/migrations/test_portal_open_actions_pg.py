@@ -137,7 +137,7 @@ async def test_waiting_documents_with_json_null_is_listed_with_an_empty_list(
 
 
 @pytest.mark.asyncio
-async def test_recap_says_nothing_to_do_when_only_empty_lists_exist(pool: asyncpg.Pool) -> None:
+async def test_no_recap_when_only_empty_lists_exist(pool: asyncpg.Pool) -> None:
     await _practice(pool, "inquiry", None)
     await _practice(pool, "in_progress", "null")
     async with pool.acquire() as conn:
@@ -147,7 +147,7 @@ async def test_recap_says_nothing_to_do_when_only_empty_lists_exist(pool: asyncp
     recap = await build_recap(
         open_actions=actions, upcoming_deadlines=[], unread_messages=0, polish=False
     )
-    assert "Nothing needs your attention" in str(recap)
+    assert recap is None
 
 
 @pytest.mark.asyncio
