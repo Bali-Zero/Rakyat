@@ -532,6 +532,34 @@ describe("PortalHomePage", () => {
     },
   );
 
+  it.each([true, false])(
+    "says where a deadline comes from and whom to write to, only beside one: %s",
+    async (some) => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+      const due_date = new Date(Date.now() + 5 * 86_400_000).toISOString();
+      mockGetDashboardSummary.mockResolvedValue({
+        open_actions: [],
+        upcoming_deadlines: some
+          ? [{ id: "visa-1", label: "End of stay", due_date, kind: "visa" }]
+          : [],
+        unread_messages: 1,
+      });
+      renderWithQueryClient(<PortalHomePage />);
+
+      await screen.findByText("unread from your team");
+      expect(screen.queryAllByText("End of stay")).toHaveLength(some ? 1 : 0);
+      expect(
+        screen.queryAllByText(/These dates come from our records/),
+      ).toHaveLength(some ? 1 : 0);
+      if (some) {
+        expect(
+          screen.getByRole("link", { name: "write to your Bali Zero team" }),
+        ).toHaveAttribute("href", "/portal/messages");
+      }
+    },
+  );
+
   it("an empty status card says what will show up and offers one next step", async () => {
     mockGetDashboard.mockResolvedValue(createEmptyDashboard());
     mockGetTimeline.mockResolvedValue({ entries: [] });

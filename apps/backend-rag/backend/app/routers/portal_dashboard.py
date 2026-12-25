@@ -13,7 +13,6 @@ degrades to an empty list / zero instead of 500-ing the whole dashboard.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
 from typing import Any
 
 import asyncpg
@@ -22,8 +21,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
-from backend.services.crm.issued_visa_fields import business_today
-from backend.services.portal._document_visibility import message_visible_clause
+from backend.services.crm.client_attention import build_client_attention
+from backend.services.portal._document_visibility import (
+    document_visibility_clause,
+    message_visible_clause,
+    practice_visible_clause,
+)
 from backend.services.portal.recap_service import build_recap
 
 logger = get_logger(__name__)
@@ -82,33 +85,64 @@ async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[
     ]
 
 
+async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
+    """Permit and passport of the client within 30 days, by the rule of the kita client card.
+
+    The latest live document wins and an ITK sets the end of a visit, so a client card left
+    behind after a renewal tells nothing. The visa date on the card counts as one more document.
+    """
+    card = await conn.fetchrow(
+        "SELECT visa_expiry_date, passport_expiry FROM clients WHERE id = $1", client_id
+    )
+    rows = await conn.fetch(
+        f"""
+        SELECT d.id, d.document_type, d.status, d.expiry_date, d.issue_date, d.created_at,
+               d.deleted_at, d.is_archived,
+               d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
+               ({document_visibility_clause("d")} AND {practice_visible_clause("d")}) AS shown
+        FROM documents d
+        WHERE d.client_id = $1 AND d.family_member_id IS NULL AND d.expiry_date IS NOT NULL
+        """,
+        client_id,
+    )
+    documents = [
+        {**d, "ocr_extracted_data": {"raw_response": {"visa_type": d["visa_type"]}}} for d in rows
+    ]
+    documents.append({"document_type": "visit visa", "expiry_date": card["visa_expiry_date"]})
+    items = build_client_attention(
+        client={"passport_expiry": card["passport_expiry"]},
+        family_members=[],
+        documents=documents,
+        company_links=[],
+        lkpm_reports=[],
+    )["attention"]
+
+    hidden = {d["id"] for d in rows if not d["shown"]}
+    deadlines = []
+    for item in items:
+        if not 0 <= item["days"] <= 30 or item["document_id"] in hidden:
+            continue
+        if item["kind"] == "passport":
+            kind, label = "passport", "Passport expiry"
+        elif item["label"] == "Visit visa" and item["note"] is None:
+            kind, label = "visa", "End of stay"  # the date is the ITK's
+        else:
+            kind, label = "visa", "Visa expiry"
+        deadlines.append(
+            {"id": f"{kind}-{client_id}", "label": label, "due_date": item["date"], "kind": kind}
+        )
+    return deadlines
+
+
 async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
-    """Visa and passport of the client + practice expiry_date, all within 30 days."""
+    """Permit and passport of the client + practice expiry_date, all within 30 days."""
     deadlines: list[dict[str, Any]] = []
 
-    # Client-level visa and passport expiry (next 30 days)
     try:
-        row = await conn.fetchrow(
-            """
-            SELECT id, visa_expiry_date, passport_expiry
-            FROM clients WHERE id = $1
-            """,
-            client_id,
-        )
-        today = business_today()
-        for kind, column in (("visa", "visa_expiry_date"), ("passport", "passport_expiry")):
-            due = row and row[column]
-            if due and today <= due <= today + timedelta(days=30):
-                deadlines.append(
-                    {
-                        "id": f"{kind}-{row['id']}",
-                        "label": f"{kind.capitalize()} expiry",
-                        "due_date": due.isoformat(),
-                        "kind": kind,
-                    }
-                )
+        deadlines += await _fetch_client_deadlines(conn, client_id)
     except Exception as e:
-        logger.warning("client expiry fetch failed: %s", e)
+        # The type only: the text can echo a date of the client.
+        logger.warning("client expiry fetch failed: %s", type(e).__name__)
 
     # Practice-level expiry (next 30 days)
     try:

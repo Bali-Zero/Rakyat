@@ -1000,6 +1000,20 @@ function HeroCards({
               </span>
             </li>
           ))}
+          <li className="text-xs text-[var(--tx-secondary)]">
+            These dates come from our records. If one is not right, or you have
+            already renewed,{" "}
+            <a
+              href="/portal/messages"
+              className={cn(
+                "rounded-sm font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
+                FOCUS,
+              )}
+            >
+              write to your Bali Zero team
+            </a>
+            .
+          </li>
         </ul>
       )}
 
