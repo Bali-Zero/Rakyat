@@ -2164,6 +2164,8 @@ async def test_finalize_receives_codex_provider_and_the_frozen_evidence(
     assert kwargs["provider"] == "codex"
     assert kwargs["secret_scan"] is True
     assert "KITAS costs Rp 12.000.000" in kwargs["price_sources"]
+    # the whole price list, though this question finds no row: VOA and its extension
+    assert {("IDR", 750_000)} in kwargs["price_rows"] and {("IDR", 850_000)} in kwargs["price_rows"]
     assert callable(kwargs["tell_a_human"])
     assert kwargs["query"] == "what is a KITAS?"
     assert kwargs["data"]["answer"] == "the broker reply"
