@@ -78,6 +78,7 @@ def test_visitor_gets_the_bridge_answer(chat) -> None:
     assert sent["history"] == [{"role": "user", "content": "Hi"}]
     assert sent["chunks"] == ["C1 is the tourist visa."]
     assert "Respond in English" in sent["instructions"]
+    assert "at least 6 months" in sent["instructions"]  # the passport rule of today
     assert persisted.call_count == 2
 
 
@@ -121,6 +122,8 @@ def test_both_doors_down_keep_todays_message(chat) -> None:
 def test_bridge_is_not_asked_while_claude_answers(chat) -> None:
     bridge = AsyncMock()
     ok = ClaudeOAuthResponse(text="60 days.", token_label="console_1", elapsed_s=0.1, attempts=1)
-    body, _ = chat(claude=AsyncMock(return_value=ok), bridge=bridge)
+    claude = AsyncMock(return_value=ok)
+    body, _ = chat(claude=claude, bridge=bridge)
     assert body["answer"] == "60 days."
+    assert "at least 6 months" in claude.await_args.args[0]
     bridge.assert_not_awaited()

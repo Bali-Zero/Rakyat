@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.dependencies import get_database_pool
 from backend.services.common.background import spawn
+from backend.services.misc.passport_validity import passport_validity_guidance
 from backend.services.visa_oracle.visa_oracle_service import (
     DURATION_THRESHOLDS,
     PURPOSE_CATEGORY_MAP,
@@ -1263,7 +1264,7 @@ async def chat(
             if r.get("source") or r.get("metadata", {}).get("source")
         ]
 
-        system = system_prompt_prefix + SYSTEM_PROMPT
+        system = system_prompt_prefix + SYSTEM_PROMPT + passport_validity_guidance()
         if confidence == CONFIDENCE_CAUTIOUS:
             system += (
                 "\n\nIMPORTANT: Add a brief disclaimer that the user should verify "
