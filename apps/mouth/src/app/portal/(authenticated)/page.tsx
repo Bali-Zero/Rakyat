@@ -57,6 +57,7 @@ import {
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
 import type {
   DashboardSummary,
+  DashboardSummaryAction,
   LKPMDraftSummary,
 } from "@/lib/api/portal/portal.types";
 import { DeadlineBadge } from "@balizero/core";
@@ -156,9 +157,17 @@ function SectionHead({
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
+/** The documents a matter waits for, as words; "" when none is named. */
+function stillNeeded(action: DashboardSummaryAction): string {
+  return action.pending_from_client
+    .map((name) => name.replace(/_+/g, " ").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** practice status codes (inquiry / in_progress / waiting_documents) as words */
-function matterState(status: string | null, pending: string | null) {
-  if (pending || status === "waiting_documents")
+function matterState(status: string | null, needed: string) {
+  if (needed || status === "waiting_documents")
     return {
       tone: "you" as PillTone,
       label: "Needs you",
@@ -889,13 +898,13 @@ function HeroCards({
               {lead.title}
             </h2>
             <p className="mt-2.5 max-w-[56ch] text-[var(--tx-secondary)]">
-              {matterState(lead.status, lead.pending_from_client).sentence}
-              {lead.pending_from_client ? (
+              {matterState(lead.status, stillNeeded(lead)).sentence}
+              {stillNeeded(lead) ? (
                 <>
                   {" "}
                   Still needed from you:{" "}
                   <b className="font-semibold text-[var(--bz-copper-text)]">
-                    {lead.pending_from_client}
+                    {stillNeeded(lead)}
                   </b>
                   .
                 </>
@@ -930,7 +939,8 @@ function HeroCards({
       {rest.length > 0 && (
         <ol className="border-t border-[var(--bz-border)]">
           {rest.map((a, i) => {
-            const state = matterState(a.status, a.pending_from_client);
+            const needed = stillNeeded(a);
+            const state = matterState(a.status, needed);
             return (
               <li key={a.id}>
                 <button
@@ -952,7 +962,7 @@ function HeroCards({
                       {a.title}
                     </span>
                     <span className="block truncate text-[13px] text-[var(--tx-secondary)]">
-                      {a.pending_from_client || state.sentence}
+                      {needed || state.sentence}
                     </span>
                   </span>
                   <span className="col-start-2 flex items-center justify-between gap-3.5 md:col-start-3 md:justify-end">

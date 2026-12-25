@@ -32,7 +32,7 @@ const dashboardSummary = {
       id: 501,
       title: "Upload passport renewal scan",
       type: "visa",
-      pending_from_client: "Passport renewal scan",
+      pending_from_client: ["Passport renewal scan"],
       status: "waiting_documents",
     },
   ],
