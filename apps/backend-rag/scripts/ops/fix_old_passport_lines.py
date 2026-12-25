@@ -10,9 +10,10 @@ and for the opening of a company no source gives a number, so the number goes aw
     python scripts/ops/fix_old_passport_lines.py --undo          dry run of the way back
     python scripts/ops/fix_old_passport_lines.py --undo --apply  the way back
 
-No backup file is needed: in its document every new line stands for one old line, and a mark says what it replaced.
-A line that is not found word by word is not touched, and it is named. A second run finds nothing to do. It embeds
-nothing and calls no model: only the stored text changes, the vectors stay.
+Everything is read before the first write. A line is changed only when it stands whole and once, and its counterpart is
+not there: so the way back needs no saved file. It changes the lines that are still as this script wrote them; a line
+changed by hand in the meantime stays as it is, and it is named. Whatever still carries the old rule at the end is named
+and counted under LEFT. It embeds nothing and calls no model: only the stored text changes, the vectors stay.
 
 Environment: QDRANT_URL, QDRANT_API_KEY, DATABASE_URL (never printed).
 """
@@ -29,44 +30,46 @@ from typing import Any
 
 import httpx
 
+# The names in Qdrant, not the logical ones: this script does not go through the collection registry.
 EXAMPLES = "training_conversations_hybrid"
-LAW = "legal_unified_hybrid"
+LAW = "legal_unified_hybrid_hybrid"
+# Copies of the law: the circulars are filled from LAW. A copy that is not there is named and skipped.
+LAW_COPIES = ("immigration_circulars", "legal_unified_2026")
 
-# parent_documents.document_id -> (line of today, right line). The official page of each code was read on 2026-12-25.
+ID_6 = "- Paspor kebangsaan berlaku minimal 6 bulan"
+EN_6 = "- National passport valid for at least 6 months"
+ID_PHOTO, EN_PHOTO = "1. Scan paspor (halaman foto)", "1. Passport scan (photo page)"
+
+# parent_documents.document_id -> (line of today, right line). 6 months: PP 40/2023 and the
+# official page of each code, read on 2026-12-25 (D2: the copy saved on 2026-12-15).
 LINES: dict[str, list[tuple[str, str]]] = {
     "training_d2_business_visa_conversation_20251210": [
-        ("- Scan Paspor (min. 18 bulan)", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        (
-            "- Passport scan (valid min. 18 months)",
-            "- National passport valid for at least 6 months",
-        ),
+        ("- Scan Paspor (min. 18 bulan)", ID_6),
+        ("- Passport scan (valid min. 18 months)", EN_6),
     ],
     "training_e26_spouse_kitas_conversation_20251210": [
-        ("- Paspor valid min 18 bulan", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        ("- Valid passport min 18 months", "- National passport valid for at least 6 months"),
+        ("- Paspor valid min 18 bulan", ID_6),
+        ("- Valid passport min 18 months", EN_6),
     ],
     "training_e31a_spouse_mixed_marriage_conversation": [
-        ("- Paspor (valid 18+ bulan)", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        ("- Passport (18+ months validity)", "- National passport valid for at least 6 months"),
+        ("- Paspor (valid 18+ bulan)", ID_6),
+        ("- Passport (18+ months validity)", EN_6),
     ],
     "training_e33g_digital_nomad_conversation": [
-        ("- Paspor valid min 18 bulan", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        (
-            "- Valid passport (18+ months remaining)",
-            "- National passport valid for at least 6 months",
-        ),
+        ("- Paspor valid min 18 bulan", ID_6),
+        ("- Valid passport (18+ months remaining)", EN_6),
     ],
     "training_kbli_it_consulting_conversation_20251210": [
-        ("1. Scan paspor (min 18 bulan)", "1. Scan paspor (halaman foto)"),
-        ("1. Passport scan (min 18 months)", "1. Passport scan (photo page)"),
+        ("1. Scan paspor (min 18 bulan)", ID_PHOTO),
+        ("1. Passport scan (min 18 months)", EN_PHOTO),
     ],
     "training_kbli_restaurant_conversation_20251210": [
-        ("1. Scan paspor (min 18 bulan valid)", "1. Scan paspor (halaman foto)"),
-        ("1. Passport scan (min 18 months valid)", "1. Passport scan (photo page)"),
+        ("1. Scan paspor (min 18 bulan valid)", ID_PHOTO),
+        ("1. Passport scan (min 18 months valid)", EN_PHOTO),
     ],
     "training_kbli_villa_conversation_20251210": [
-        ("1. Scan paspor (min 18 bulan)", "1. Scan paspor (halaman foto)"),
-        ("1. Passport scan (min 18 months)", "1. Passport scan (photo page)"),
+        ("1. Scan paspor (min 18 bulan)", ID_PHOTO),
+        ("1. Passport scan (min 18 months)", EN_PHOTO),
     ],
     "training_percakapan-dependent-kitas-3bahasa 2": [
         (
@@ -86,20 +89,20 @@ LINES: dict[str, list[tuple[str, str]]] = {
         ("- Valid passport (minimum 18 months)", "- Passport scan (photo page)"),
     ],
     "training_spouse_mixed_marriage_conversation": [
-        ("- Paspor valid min 18 bulan", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        ("- Valid passport min 18 months", "- National passport valid for at least 6 months"),
+        ("- Paspor valid min 18 bulan", ID_6),
+        ("- Valid passport min 18 months", EN_6),
     ],
     "training_visa_001_e33g_digital_nomad_basic": [
-        ("- Paspor valid min 18 bulan", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        ("- Valid passport (min 18 months)", "- National passport valid for at least 6 months"),
+        ("- Paspor valid min 18 bulan", ID_6),
+        ("- Valid passport (min 18 months)", EN_6),
     ],
     "training_visa_003_e28a_investor_kitas": [
-        ("- Paspor valid min 18 bulan", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        ("- Valid passport (min 18 months)", "- National passport valid for at least 6 months"),
+        ("- Paspor valid min 18 bulan", ID_6),
+        ("- Valid passport (min 18 months)", EN_6),
     ],
     "training_visa_004_d1_tourism_multiple_entry": [
-        ("- Paspor valid min 18 bulan", "- Paspor kebangsaan berlaku minimal 6 bulan"),
-        ("- Passport valid min 18 months", "- National passport valid for at least 6 months"),
+        ("- Paspor valid min 18 bulan", ID_6),
+        ("- Passport valid min 18 months", EN_6),
     ],
     "training_visa_005_d12_business_investigation": [
         (
@@ -118,8 +121,8 @@ LINES: dict[str, list[tuple[str, str]]] = {
 }
 
 OLD_ARTICLE = re.compile(
-    r"paling\s+singkat\s+(?:18\s*\(delapan\s+belas\)|30\s*\(tiga\s+puluh\))\s+bulan\s+bagi\s+yang\s+akan\s+"
-    r"(?:melakukan\s+pekerjaan|tinggal)",
+    r"paling\s+singkat\s+(?:12\s*\(dua\s+belas\)|18\s*\(delapan\s+belas\)|30\s*\(tiga\s+puluh\))\s+bulan\s+bagi\s+"
+    r"yang\s+akan\s+(?:melakukan\s+pekerjaan|tinggal)",
     re.IGNORECASE,
 )
 ARTICLE_HEADING = re.compile(r"^\W*Pasal\s+(\d+\w?)\b", re.IGNORECASE | re.MULTILINE)
@@ -127,23 +130,54 @@ STILL_ASKS = re.compile(
     r"(?:paspor|passport|passaporto)[^\n]{0,80}?\b(?:18|30)\+?\s*(?:bulan|months?|mesi)\b",
     re.IGNORECASE,
 )
-MARK = {
-    "retrieval_scope": "historical_only",
-    "retrieval_scope_note": "article 103 replaced by PP 40/2023",
-}
+HISTORY = "historical_only"
+NOTE = "article 103 replaced by PP 40/2023"
+# On a passage of law: why it is history, and the scope it had.
+NOTE_KEY, BEFORE_KEY = "retrieval_scope_note", "retrieval_scope_before"
+LINES_KEY = "passport_lines_fixed"  # on an example: the numbers of the lines that were changed
 
 
-def swap(document: str, text: str, undo: bool) -> tuple[str, int]:
-    """The text with the known lines of ``document`` changed, and how many. A line counts only when it is whole."""
-    changed = 0
+# One passage to write: collection, id, values to set, keys to take away.
+Write = tuple[str, Any, dict[str, Any], list[str]]
+
+
+class Report:
+    """What one run found, printed as it is found."""
+
+    def __init__(self) -> None:
+        self.changes = 0
+        self.left: set[str] = set()
+
+    def change(self, where: str, today: str, right: str) -> None:
+        self.changes += 1
+        print(f"  {where}\n    today: {today}\n    right: {right}")
+
+    def leave(self, where: str, why: str) -> None:
+        self.left.add(where)
+        print(f"  LEFT {where}: {why}")
+
+
+def swap(
+    document: str, text: str, undo: bool, where: str, report: Report, only: list[int] | None = None
+) -> tuple[str, list[int], list[int]]:
+    """(new text, numbers of the lines changed, numbers of the lines that are not there). ``only``: which to look at."""
     lines = text.split("\n")
-    table = {new: old for old, new in LINES[document]} if undo else dict(LINES[document])
-    for index, line in enumerate(lines):
-        body = line.strip()
-        if body in table:
-            lines[index] = line.replace(body, table[body])
-            changed += 1
-    return "\n".join(lines), changed
+    bodies = [line.strip() for line in lines]
+    done, absent = [], []
+    for number, (old, new) in enumerate(LINES[document]):
+        today, right = (new, old) if undo else (old, new)
+        if only is not None and number not in only:
+            continue
+        if bodies.count(today) == 1 and right not in bodies:
+            at = bodies.index(today)
+            lines[at] = lines[at].replace(today, right)
+            done.append(number)
+            report.change(where, today, right)
+        elif today in bodies:
+            report.leave(where, f"more than once, or beside its counterpart: {today!r}")
+        elif right not in bodies:
+            absent.append(number)
+    return "\n".join(lines), done, absent
 
 
 def document_of(payload: dict[str, Any]) -> str | None:
@@ -160,35 +194,97 @@ def document_of(payload: dict[str, Any]) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
-def plan_example(point: dict[str, Any], undo: bool) -> tuple[dict[str, Any] | None, str | None]:
-    """(payload to set, remark) for one passage of the example conversations."""
-    payload = point.get("payload") or {}
-    text = payload.get("text")
-    if not isinstance(text, str):
-        return None, None
-    document = document_of(payload)
-    new, changed = swap(document, text, undo) if document else (text, 0)
-    left = not undo and STILL_ASKS.search(new)
-    remark = f"still asks for the old validity, not touched there: {left[0]!r}" if left else None
-    return ({"text": new} if changed else None), remark
+def still_asks(document: str, text: str) -> str | None:
+    """What still asks for the old validity: a phrase, or one of our lines cut by the edge of the passage."""
+    if match := STILL_ASKS.search(text):
+        return match[0]
+    bodies = [line.strip() for line in text.split("\n") if line.strip()]
+    for edge in bodies[:1] + bodies[-1:]:
+        if "18" in edge and any(
+            old.startswith(edge) or old.endswith(edge) for old, _ in LINES[document]
+        ):
+            return edge
+    return None
 
 
-def plan_law(point: dict[str, Any], undo: bool) -> tuple[dict[str, Any] | None, str | None]:
-    """(payload to set, remark) for one passage of law. An empty payload means: take the mark away."""
-    payload = point.get("payload") or {}
-    text = payload.get("text")
-    if not isinstance(text, str) or not OLD_ARTICLE.search(text):
-        return None, None
-    if undo:
-        return (
-            {} if payload.get("retrieval_scope_note") == MARK["retrieval_scope_note"] else None
-        ), None
-    if payload.get("retrieval_scope") is not None:
-        return None, f"already has a scope: {payload['retrieval_scope']!r}"
-    others = sorted(set(ARTICLE_HEADING.findall(text)) - {"103"})
-    if others:
-        return None, f"not marked, it also holds articles {', '.join(others)}"
-    return dict(MARK), None
+def plan_examples(points: Iterator[dict[str, Any]], undo: bool, report: Report) -> Iterator[Write]:
+    never = {(document, number) for document in LINES for number in range(len(LINES[document]))}
+    for point in points:
+        payload = point.get("payload") or {}
+        text, marked = payload.get("text"), payload.get(LINES_KEY)
+        if not isinstance(text, str) or (undo and not marked):
+            continue
+        document = document_of(payload)
+        where = f"{EXAMPLES} {point['id']} ({document or 'not one of the 15 conversations'})"
+        if document is None:
+            if match := STILL_ASKS.search(text):
+                report.leave(where, f"it asks {match[0]!r}")
+            continue
+        new, done, absent = swap(document, text, undo, where, report, marked if undo else None)
+        if undo:
+            for number in absent:
+                report.leave(where, f"changed by hand, it stays: {LINES[document][number][1]!r}")
+            yield EXAMPLES, point["id"], {"text": new} if done else {}, [LINES_KEY]
+            continue
+        never -= {(document, n) for n in range(len(LINES[document])) if n not in absent}
+        if asks := still_asks(document, new):
+            report.leave(where, f"it still asks {asks!r}")
+        if done:
+            numbers = sorted({*(marked or []), *done})
+            yield EXAMPLES, point["id"], {"text": new, LINES_KEY: numbers}, []
+    for document, number in sorted(never) if not undo else []:
+        print(f"  in no passage, old or right: {document}: {LINES[document][number][0]!r}")
+
+
+def plan_law(
+    collection: str, points: Iterator[dict[str, Any]], undo: bool, report: Report
+) -> Iterator[Write]:
+    for point in points:
+        payload = point.get("payload") or {}
+        text, scope, before = (payload.get(k) for k in ("text", "retrieval_scope", BEFORE_KEY))
+        where = f"{collection} {point['id']}"
+        if undo and payload.get(NOTE_KEY) == NOTE:
+            if scope == HISTORY:
+                report.change(where, f"scope {scope}", f"scope {before or 'none'}")
+                values = {"retrieval_scope": before} if before else {}
+                gone = [] if before else ["retrieval_scope"]
+                yield collection, point["id"], values, [*gone, NOTE_KEY, BEFORE_KEY]
+            elif scope == before:  # it stopped between the two calls of this passage
+                yield collection, point["id"], {}, [NOTE_KEY, BEFORE_KEY]
+            else:
+                report.leave(where, f"its scope was changed by hand, it stays: {scope!r}")
+        if undo or scope == HISTORY or not isinstance(text, str) or not OLD_ARTICLE.search(text):
+            continue
+        if others := sorted(set(ARTICLE_HEADING.findall(text)) - {"103"}):
+            report.leave(where, f"it also holds articles {', '.join(others)}")
+        elif scope not in (None, "current"):
+            report.leave(where, f"its scope is {scope!r}")
+        else:
+            report.change(
+                where, f"article 103 of 2013, scope {scope or 'none'}", f"scope {HISTORY}"
+            )
+            values = {"retrieval_scope": HISTORY, NOTE_KEY: NOTE}
+            yield collection, point["id"], values | ({BEFORE_KEY: scope} if scope else {}), []
+
+
+def plan_table(rows: list[Any], undo: bool, report: Report) -> list[tuple[str, str, str]]:
+    """(id, text of today, right text) for each row of parent_documents that changes."""
+    planned = []
+    found = {row["document_id"]: row for row in rows}
+    for document, pairs in LINES.items():
+        where = f"parent_documents {document}"
+        if document not in found:
+            report.leave(where, "not in the table")
+            continue
+        text = found[document]["full_text"]
+        new, done, absent = swap(document, text, undo, where, report)
+        for number in absent:
+            report.leave(where, f"changed by hand, it stays: {pairs[number][undo]!r}")
+        if not undo and (match := STILL_ASKS.search(new)):
+            report.leave(where, f"it still asks {match[0]!r}")
+        if done:
+            planned.append((found[document]["id"], text, new))
+    return planned
 
 
 def scroll(client: httpx.Client, collection: str) -> Iterator[dict[str, Any]]:
@@ -199,6 +295,11 @@ def scroll(client: httpx.Client, collection: str) -> Iterator[dict[str, Any]]:
             f"/collections/{collection}/points/scroll",
             json=body | ({"offset": offset} if offset is not None else {}),
         )
+        if answer.status_code == 404:
+            if collection not in LAW_COPIES:
+                raise RuntimeError(f"the collection {collection} is not there")
+            print(f"  {collection}: not there, skipped")
+            return
         answer.raise_for_status()
         result = answer.json()["result"]
         yield from result["points"]
@@ -207,108 +308,74 @@ def scroll(client: httpx.Client, collection: str) -> Iterator[dict[str, Any]]:
             return
 
 
-def write_point(
-    client: httpx.Client, collection: str, point_id: Any, payload: dict[str, Any]
-) -> None:
+def write_point(client: httpx.Client, write: Write) -> None:
+    collection, point_id, values, drop = write
     path = f"/collections/{collection}/points/payload"
-    if payload:
-        answer = client.post(
-            path, params={"wait": "true"}, json={"payload": payload, "points": [point_id]}
-        )
-    else:
-        answer = client.post(
-            f"{path}/delete",
-            params={"wait": "true"},
-            json={"keys": list(MARK), "points": [point_id]},
-        )
-    answer.raise_for_status()
+    for url, body in ((path, {"payload": values}), (f"{path}/delete", {"keys": drop})):
+        if any(body.values()):
+            body["points"] = [point_id]
+            client.post(url, params={"wait": "true"}, json=body).raise_for_status()
 
 
-def search(client: httpx.Client, *, undo: bool, apply: bool) -> int:
-    total = 0
-    for collection, plan in ((EXAMPLES, plan_example), (LAW, plan_law)):
-        planned = []
-        for point in scroll(client, collection):
-            payload, remark = plan(point, undo)
-            if remark:
-                print(f"  {collection} {point['id']}: {remark}")
-            if payload is not None:
-                planned.append((point["id"], payload))
-        for point_id, payload in planned:
-            what = (
-                "text"
-                if "text" in payload
-                else "mark as history"
-                if payload
-                else "take the mark away"
-            )
-            print(f"  {collection} {point_id}: {what}")
-            if apply:
-                write_point(client, collection, point_id, payload)
-        print(f"{collection}: {len(planned)} passages {'changed' if apply else 'to change'}")
-        total += len(planned)
-    return total
-
-
-async def table(connection: Any, *, undo: bool, apply: bool) -> int:
-    """parent_documents, in one transaction: a text that changed since it was read stops everything."""
-    total = 0
+async def write_table(connection: Any, planned: list[tuple[str, str, str]]) -> None:
+    """One transaction: a text that changed since it was read stops everything."""
     async with connection.transaction():
-        rows = await connection.fetch(
-            "SELECT id, document_id, full_text FROM parent_documents WHERE document_id = ANY($1::text[]) ORDER BY 2",
-            list(LINES),
-        )
-        for row in rows:
-            new, changed = swap(row["document_id"], row["full_text"], undo)
-            expected = len(LINES[row["document_id"]])
-            print(f"  {row['document_id']}: {changed} of {expected} lines")
-            total += changed
-            if apply and changed:
-                done = await connection.execute(
-                    "UPDATE parent_documents SET full_text = $1, char_count = $2 WHERE id = $3 AND full_text = $4",
-                    new,
-                    len(new),
-                    row["id"],
-                    row["full_text"],
+        for row_id, today, right in planned:
+            done = await connection.execute(
+                "UPDATE parent_documents SET full_text = $1, char_count = $2 WHERE id = $3 AND full_text = $4",
+                right,
+                len(right),
+                row_id,
+                today,
+            )
+            if done != "UPDATE 1":
+                raise RuntimeError(
+                    f"row {row_id} changed while it was read, the table is as before"
                 )
-                if done != "UPDATE 1":
-                    raise RuntimeError(f"{row['document_id']}: the row changed while it was read")
-        for missing in sorted(set(LINES) - {row["document_id"] for row in rows}):
-            print(f"  {missing}: not in the table")
-    print(f"parent_documents: {total} lines {'changed' if apply else 'to change'}")
-    return total
 
 
 async def run(undo: bool, apply: bool) -> int:
     import asyncpg
 
+    names = ("QDRANT_URL", "QDRANT_API_KEY", "DATABASE_URL")
+    if missing := [name for name in names if not os.environ.get(name)]:
+        print(f"Not set: {', '.join(missing)}. Nothing was read or written.", file=sys.stderr)
+        return 2
     print(f"{'UNDO' if undo else 'FIX'}, {'WRITES' if apply else 'dry run, nothing is written'}")
+    report, started = Report(), False
     try:
-        with httpx.Client(
-            base_url=os.environ["QDRANT_URL"].rstrip("/"),
-            headers={"api-key": os.environ["QDRANT_API_KEY"]},
-            timeout=60,
-        ) as client:
-            search(client, undo=undo, apply=apply)
         connection = await asyncpg.connect(os.environ["DATABASE_URL"])
         try:
-            await table(connection, undo=undo, apply=apply)
+            with httpx.Client(
+                base_url=os.environ["QDRANT_URL"].rstrip("/"),
+                headers={"api-key": os.environ["QDRANT_API_KEY"]},
+                timeout=60,
+            ) as client:
+                writes = list(plan_examples(scroll(client, EXAMPLES), undo, report))
+                for law in (LAW, *LAW_COPIES):
+                    writes += plan_law(law, scroll(client, law), undo, report)
+                rows = await connection.fetch(
+                    "SELECT id, document_id, full_text FROM parent_documents WHERE document_id = ANY($1::text[])",
+                    list(LINES),
+                )
+                planned = plan_table(rows, undo, report)
+                if apply:
+                    started = bool(writes or planned)
+                    for write in writes:
+                        write_point(client, write)
+                    await write_table(connection, planned)
         finally:
             await connection.close()
-    except (
-        Exception
-    ) as error:  # the message of a driver can carry an address: only the kind of error is printed
-        detail = (
-            str(error)
-            if isinstance(error, RuntimeError)
-            else getattr(getattr(error, "response", None), "status_code", "")
-        )
+    except Exception as error:
+        # the message of a driver can carry an address: only the kind of error is printed
+        status = getattr(getattr(error, "response", None), "status_code", "")
+        detail = str(error) if isinstance(error, RuntimeError) else status
         print(f"STOPPED: {type(error).__name__} {detail}", file=sys.stderr)
-        print(
-            "Run it again: it goes on from where it stopped. The way back is --undo --apply.",
-            file=sys.stderr,
-        )
+        after = "Run it again: it goes on from where it stopped. The way back is --undo --apply."
+        print(after if started else "Nothing was written.", file=sys.stderr)
         return 1
+    print(f"{'CHANGED' if apply else 'TO CHANGE'}: {report.changes} lines and passages of law")
+    print(f"LEFT: {len(report.left)} texts, each named above with its reason")
     return 0
 
 
