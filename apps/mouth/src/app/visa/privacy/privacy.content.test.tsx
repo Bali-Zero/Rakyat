@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 import PrivacyPage from "./page";
 import PrivacyPolicyPage from "../../(blog)/privacy/page";
+import TermsPage from "../../(blog)/terms/page";
 
 // What the two pages promise has to be what the code does (December 2026): Claude writes the chat answers
 // (services/visa_oracle/), ChatGPT when Claude is not there (chat_fallback.py), OpenAI turns the question into the
@@ -18,6 +19,20 @@ describe("privacy pages", () => {
     expect(body).not.toMatch(/Telegram|Gemini/);
     for (const name of ["Claude", "Anthropic", "ChatGPT", "OpenAI"])
       expect(body).toContain(name);
+  });
+
+  it("/privacy keeps communications for five years and names the other AI providers", () => {
+    const body = text(<PrivacyPolicyPage />);
+    expect(body).toContain(
+      "Communication history: 5 years after last interaction",
+    );
+    expect(body).toContain("We also use other AI providers for internal work.");
+  });
+
+  it("/terms names only the channels in use", () => {
+    const body = text(<TermsPage />);
+    expect(body).toContain("via your chosen channel (WhatsApp or email).");
+    expect(body).not.toContain("Telegram");
   });
 
   it("/visa/privacy says what the Visa on Arrival form asks for", () => {

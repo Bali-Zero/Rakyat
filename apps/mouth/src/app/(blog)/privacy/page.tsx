@@ -185,6 +185,9 @@ export default function PrivacyPolicyPage() {
             </li>
           </ul>
           <p className="text-sm mt-2">
+            We also use other AI providers for internal work.
+          </p>
+          <p className="text-sm mt-2">
             Cross-border transfers are protected by standard contractual clauses
             and data processing agreements with each provider, in compliance
             with Art. 56 of UU PDP.
@@ -202,7 +205,7 @@ export default function PrivacyPolicyPage() {
               requirement)
             </li>
             <li>
-              <strong>Communication history:</strong> 2 years after last
+              <strong>Communication history:</strong> 5 years after last
               interaction
             </li>
             <li>
