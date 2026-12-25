@@ -115,6 +115,10 @@ def assert_no_details(item):
         ("KITAP E28A", "E28A", {"itap"}, "stay"),
         ("MERP D12", "D12", {"imk"}, None),
         ("E-Visa C1", "C1", {"evisa"}, "visit"),
+        ("e-Visa on Arrival", None, {"itk", "evisa"}, "visit"),
+        ("Electronic Visa on Arrival", None, {"itk", "evisa"}, "visit"),
+        ("Electronic Residence Permit", None, {"itas"}, "stay"),
+        ("Electronic Re-entry Permit", None, {"imk"}, None),
         ("VOA", None, {"itk", "evisa"}, "visit"),
         ("B211A", None, {"itk", "evisa"}, "visit"),
     ],
@@ -238,6 +242,9 @@ def test_full_reference_survives_partial_print_and_vetoes_another_suffix(
         ("ITK D12/2B15", "ITK D12/2B14", "D122B15", "itk"),
         ("ITK D12/2B15", "ITK D12/2B14", "D12", "itk"),
         ("ITK D12", "ITK D122B15", "D122B14", "itk"),
+        ("ITK C2 2A", "ITK C22A", "C2", "itk"),
+        ("ITK C2 2A", "ITK C2 2B", "C2", "itk"),
+        ("ITK C2 2A", "ITK D12", "C2", "itk"),
         ("ITK D12 Page 1", "KITAS D12", "D12", None),
         ("ITK D12 Page 1", "ITK C1", "D12", "itk"),
         ("KITAS E28A", "ITK E28A", "E28A", "itas"),
@@ -369,6 +376,43 @@ def test_unreadable_print_preserves_the_actual_reminder_and_stay_suffix(holder, 
             )
 
 
+@pytest.mark.parametrize("slot", [None, "visa", "family_document"])
+@pytest.mark.parametrize("base,stay", [("C2", "2A"), ("C2", "2B"), ("C1", "2B")])
+def test_explicit_split_survives_a_competing_catalogue_key(base, stay, slot):
+    key = base + stay
+    cat = {**CAT, key: "Different product"}
+    for template in (
+        "Visa {} {}",
+        "ITK {} {}",
+        "{} ITK {}",
+        "Visa {}/{}",
+        "{} {} ITK",
+        "{}ITK{}",
+        "ITK {}-{} Page 1",
+        "{} {}",
+    ):
+        title = template.format(base, stay)
+        clean = evidence(document(title, slot=slot), cat)
+        assert (clean.label["permit_code"], clean.label["permit_stay_index"]) == (base, stay)
+        for token in (base, f"{base} {stay}"):
+            good = document(title, slot=slot, permit_kind="itk", visa_index=token, **FIELDS)
+            item = evidence(good, cat)
+            assert (item.label["permit_code"], item.label["permit_stay_index"]) == (base, stay)
+            assert item.settled_kind == "itk" and item.printed_index == token
+            assert_details(item)
+        for token in (key, "bad", "D12", base + "2B15"):
+            bad = document(title, slot=slot, permit_kind="itk", visa_index=token, **FIELDS)
+            assert evidence(bad, cat) == clean
+    for title in (f"ITK {key}", f"{key} ITK", f"ITK {key} {stay}"):
+        bad = document(title, slot=slot, permit_kind="itk", visa_index=base, **FIELDS)
+        item = evidence(bad, cat)
+        assert item.label["permit_code"] == key
+        assert item.label["permit_stay_index"] == (stay if title.endswith(" " + stay) else None)
+        assert_no_details(item)
+    unlisted = document("ITK", slot=slot, permit_kind="itk", visa_index=f"{base} {stay}", **FIELDS)
+    assert_no_details(evidence(unlisted, {key: "Different product"}))
+
+
 @pytest.mark.parametrize("key", ["C22A", "C22B"])
 def test_bad_print_cannot_settle_an_ambiguous_code_or_reconstruct_an_unlisted_key(key):
     cat = {**CAT, key: "Example"}
@@ -378,13 +422,32 @@ def test_bad_print_cannot_settle_an_ambiguous_code_or_reconstruct_an_unlisted_ke
             item = evidence(document(title, **raw), cat)
             assert item.label["permit_code"] == key
             assert_no_details(item)
-        for title in ("visa", "Visa C2 2" + key[-1], "Visa C22 " + key[-1] + " 2025"):
-            for catalogue in (cat, None):
+        for catalogue in (cat, None):
+            separate = evidence(document("Visa C2 " + key[2:], **raw), catalogue)
+            assert (separate.label["permit_code"], separate.label["permit_stay_index"]) == (
+                "C2",
+                key[2:],
+            )
+            assert_no_details(separate)
+            for title in ("visa", "Visa C22 " + key[-1] + " 2025"):
                 item = evidence(document(title, **raw), catalogue)
                 assert not item.label or item.label["permit_code"] not in ("C2", key)
                 assert_no_details(item)
     unlisted = document("C31", visa_index="C31", permit_kind="itk", **FIELDS)
     assert not evidence(unlisted).label
+
+
+@pytest.mark.parametrize("slot", [None, "visa"])
+def test_split_product_reference_must_agree_with_the_complete_name(slot):
+    for template in ("C2 2A {}", "{} C2/2A"):
+        good = document(
+            template.format("Visit Visa Business"), slot=slot, visa_index="C2", **FIELDS
+        )
+        item = evidence(good)
+        assert (item.label["permit_code"], item.label["permit_stay_index"]) == ("C2", "2A")
+        assert_details(item)
+        wrong_name = template.format("Visit Visa Internship Akademik")
+        assert evidence(document(wrong_name, slot=slot, visa_index="C2", **FIELDS)).attachment
 
 
 @pytest.mark.parametrize("key", ["C22A", "C22B"])
@@ -479,6 +542,37 @@ def test_renewal_orders_keep_the_short_stamp_but_never_its_service_fee():
                 )
 
 
+@pytest.mark.parametrize("holder", [None, 5])
+@pytest.mark.parametrize("slot", [None, "visa", "family_document"])
+def test_complete_electronic_titles_keep_their_family_and_the_visit_stamp(holder, slot):
+    old = current(holder)
+    for title, family in (
+        ("e-Visa on Arrival", "evisa"),
+        ("Electronic Visa on Arrival", "evisa"),
+        ("eVisa on Arrival 30 Days", "evisa"),
+        ("Electronic Visa Kunjungan", "evisa"),
+        ("Electronic Residence Permit", "kitas"),
+        ("e-Residence Permit", "kitas"),
+        ("e-Limited Stay Permit", "kitas"),
+        ("e-Permanent Stay Permit", "kitap"),
+        ("e-Visit Stay Permit", "itk"),
+        ("Electronic Re-entry Permit", "merp"),
+        ("e-Reentry Permit", "merp"),
+        ("Electronic Multiple Exit Re-entry Permit", "merp"),
+    ):
+        doc = document(title, holder, slot)
+        assert evidence(doc).label["permit_family"] == family
+        if family == "evisa":
+            stamp = dict(document("ITK C2 2A", holder, slot), id=3, expiry_date="2026-12-22")
+            for rows in permutations((old, doc, stamp)):
+                assert snapshot(attention(*rows)) == {(holder, 3, 5, "urgent", None, None)}
+        elif family in ("kitas", "kitap"):
+            soon = dict(doc, expiry_date="2027-01-11")
+            assert snapshot(attention(old, soon)) == {(holder, 2, 25, "urgent", None, None)}
+        else:
+            assert attention(old, doc) == attention(old)
+
+
 @pytest.mark.parametrize("slot", [None, "profile_document"])
 def test_only_complete_cards_visits_and_exits_can_displace_a_dated_permit(slot):
     old = current(None)
@@ -504,6 +598,16 @@ def test_only_complete_cards_visits_and_exits_can_displace_a_dated_permit(slot):
         "E28A photo",
         "Sticker E28A application",
         "E-Visa onboarding summary",
+        "e-Visa on",
+        "Electronic Visa on Arrival questionnaire",
+        "Electronic Residence Permit requirements",
+        "Electronic Residence",
+        "Electronic Re-entry",
+        "Electronic Re-entry Permit invoice",
+        "ElectronicReentryPermit",
+        "Electronic ResidencePermit",
+        "ElectronicVisaOnArrival",
+        "Electronic Document E28A",
     ):
         doc = document(paper, slot=slot, visa_index="E28A", permit_kind="itas", **FIELDS)
         if slot is None:

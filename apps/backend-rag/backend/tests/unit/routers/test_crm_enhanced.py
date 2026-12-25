@@ -434,33 +434,50 @@ class TestGetClientProfile:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("holder", [None, 5])
-    async def test_profile_and_reminders_ignore_incompatible_reader_fields(
+    @pytest.mark.parametrize(
+        "title,family,code,alert_code",
+        [
+            ("Visit Visa (C1)", "itk", "C1", "C1"),
+            ("e-Visa on Arrival", "evisa", "e-Visa", None),
+            ("Electronic Visa on Arrival", "evisa", "e-Visa", None),
+            ("ITK C2 2A", "itk", "C2", "C2"),
+        ],
+    )
+    async def test_profile_and_reminders_share_permit_evidence(
         self,
         mock_db_pool: MagicMock,
         mock_db_conn: AsyncMock,
         admin_user: dict,
         client_row: dict,
         holder: int | None,
+        title: str,
+        family: str,
+        code: str,
+        alert_code: str | None,
     ) -> None:
         from backend.app.routers.crm_enhanced import get_client_profile
 
+        stamp = code == "C2"
         old = {
             "id": 1,
-            "document_type": "KITAS E28A",
+            "document_type": "Visa C2" if stamp else "KITAS E28A",
             "family_member_id": holder,
-            "expiry_date": "2026-12-22",
+            "issue_date": "2026-09-10",
+            "expiry_date": "2027-05-01" if stamp else "2026-12-22",
         }
         raw = {
-            "visa_type": "Visit Visa (C1)",
-            "permit_kind": "itas",
-            "visa_number": "STALE",
-            "sponsor": "STALE",
+            "visa_type": title,
+            "permit_kind": "itk" if stamp else "itas",
+            "visa_index": "C2" if stamp else None,
+            "visa_number": "SAMPLE",
+            "sponsor": "TEST",
         }
         new = {
             **old,
             "id": 2,
             "document_type": "visa",
-            "expiry_date": "2027-05-01",
+            "issue_date": "2026-12-10",
+            "expiry_date": "2026-12-22" if stamp else "2027-05-01",
             "ocr_extracted_data": json.dumps({"raw_response": raw}),
         }
 
@@ -470,7 +487,7 @@ class TestGetClientProfile:
             if "FROM client_family_members" in query:
                 return [{"id": 5}]
             if "FROM visa_types" in query:
-                return [{"code": "C1", "name": "Example"}]
+                return [{"code": key, "name": "Example"} for key in ("C1", "C2", "C22A")]
             return []
 
         mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
@@ -483,10 +500,15 @@ class TestGetClientProfile:
                 client_id=42, pool=mock_db_pool, current_user=admin_user
             )
         doc = result["documents"][0]
-        assert (doc["permit_family"], doc["permit_code"]) == ("itk", "C1")
-        assert not {"ocr_extracted_data", "permit_number", "permit_sponsor"}.intersection(doc)
+        assert (doc["permit_family"], doc["permit_code"]) == (family, code)
+        assert "ocr_extracted_data" not in doc
+        if stamp:
+            assert doc["permit_stay_index"] == "2A"
+            assert (doc["permit_number"], doc["permit_sponsor"]) == ("SAMPLE", "TEST")
+        else:
+            assert not {"permit_number", "permit_sponsor"}.intersection(doc)
         assert result["attention_error"] is None
-        assert result["attention_stats"]["upcoming"] == 1
+        assert result["attention_stats"]["urgent" if stamp else "upcoming"] == 1
         (alert,) = [item for item in result["attention"] if item["kind"] == "permit"]
         assert (
             alert["subject_id"],
@@ -494,7 +516,7 @@ class TestGetClientProfile:
             alert["code"],
             alert["days"],
             alert["note"],
-        ) == (holder, 2, "C1", 135, "itk_missing")
+        ) == (holder, 2, alert_code, 5 if stamp else 135, None if stamp else "itk_missing")
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("reading", ["Visa Tinggal Terbatas (E23)", "E23 EITAS 2 years"])

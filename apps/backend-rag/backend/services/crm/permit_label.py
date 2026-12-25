@@ -4,8 +4,9 @@ Select a complete stored title first. In a generic slot the verified OCR
 caption is the title. Supporting papers never qualify. Treat a printed
 reference, kind, number and sponsor as one enrichment. Admit it only if
 the explicit forms, products and complete stay suffixes agree. A partial
-reference can fill a gap. It cannot replace a complete one. A valid print
-can identify a scan or refine an unqualified code.
+reference can fill a gap. A visible boundary between product and suffix
+is binding even if their concatenation is another catalogue key. A valid
+print can identify a scan or refine an unqualified code.
 
 On conflict both consumers see the clean title. Neither consumer reopens
 the rejected fields. A visit stays distinct from a stamp, an IMK alone
@@ -107,12 +108,15 @@ def normalize_permit_title(text: str) -> str:
 
 _CARD_PREFIX = r"(?:(?:working|investor) ?)?(?:e ?)?"
 _STAY_FORM = r"(?:electronic ?)?stay ?permit"
+_REENTRY = r"(?:multiple ?(?:exit ?)?)?re ?entry"
 _CARD_FORMS = (
     rf"{_CARD_PREFIX}k?itap|(?:electronic ?)?permanent ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?tetap|"
     rf"{_CARD_PREFIX}k?itas|(?:electronic ?)?limited ?stay ?permit|(?:kartu ?)?(?:i[zj]in|visa) ?tinggal ?terbatas|residence ?permit|"
     rf"{_CARD_PREFIX}itk|(?:electronic ?)?visit ?stay ?permit|i[zj]in ?tinggal ?kunjungan|"
-    rf"{_CARD_PREFIX}(?:imk|merp)|(?:multiple ?(?:exit ?)?)?re ?entry(?: ?permit)?|i[zj]in ?masuk ?kembali|"
+    rf"{_CARD_PREFIX}(?:imk|merp)|{_REENTRY}(?: ?permit)?|i[zj]in ?masuk ?kembali|"
+    rf"(?:e|electronic) (?:residence|{_REENTRY}) permit|e (?:permanent|limited|visit) stay permit|"
     r"(?:(?:e|electronic|tourist|telex|family|investor|working|repatriation|visit) ?)?visa|"
+    r"(?:e|electronic) ?visa (?:kunjungan|on arrival)|"
     rf"visa ?(?:kunjungan|on ?arrival)|(?:e ?)?voa|telex|{_STAY_FORM}"
 )
 _NEUTRAL_TITLES = {
@@ -263,7 +267,8 @@ def permit_families(text: str) -> frozenset[str]:
 # alone) are resolved by preferring the split whose CODE is in the supplied
 # catalogue; among those, the longest CODE; with no catalogue match at all,
 # the longest-CODE split still wins (never invent which one is "real").
-_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
+_TOKEN_RE = re.compile(r"[A-Z0-9]+(?: 2[A-Z][0-9]{0,2}\b)?")
+_SPLIT_INDEX = re.compile(r"([A-E][0-9]{1,2}[A-Z]?|F[14]) (2[A-Z][0-9]{0,2})")
 # The recap reads tokens in the alphabet the index grammar itself accepts (`\d` and `isdigit` are
 # Unicode-aware), so a full-width or Arabic-Indic digit cannot hide a code-shaped token. The
 # display resolver above keeps the ASCII alphabet.
@@ -314,9 +319,11 @@ def code_shaped_tokens(text: str) -> list[list[tuple[str, str | None]]]:
     return [parses for parses in parsed if parses]
 
 
-def _best_candidate(
-    candidates: list[tuple[str, str | None]], catalogue: Mapping[str, str]
-) -> tuple[str, str | None] | None:
+def _title_index(token: str, catalogue: Mapping[str, str]) -> tuple[str, str | None] | None:
+    # Only a single, fused token needs a tie-breaker.
+    if split := _SPLIT_INDEX.fullmatch(token):
+        return split[1], split[2]
+    candidates = _parse_index_token(token)
     if not candidates:
         return None
     in_catalogue = [c for c in candidates if c[0] in catalogue]
@@ -361,9 +368,9 @@ def _extract_index(
             form = _FORM_TITLE.fullmatch(separated) or form
         ref = form["before"] or form["after"] or form["inner"] or form["purpose"]
         if form["base"]:
-            ref = form["base"] + form["stay"]
+            ref = f"{form['base']} {form['stay']}"
         if ref:
-            return _best_candidate(_parse_index_token(_join_index(ref)), catalogue)
+            return _title_index(ref.upper(), catalogue)
     words, _ = _card_title(text, presentation_only=True)
     if len(code_shaped_tokens(words)) > 1:
         # A notice can cite replacement products before its own key.
@@ -372,14 +379,8 @@ def _extract_index(
         name, _, end = words.rpartition(" ")
         if end.upper() in HISTORICAL_NAMES and _matches_name(name, end.upper(), catalogue):
             return end.upper(), None
-    plain = words.upper()
-    joined = re.sub(
-        r"(?<![A-Z0-9])([A-E][0-9]{1,2}[A-Z]?|F[14]) (2[A-Z][0-9]{0,2})(?![A-Z0-9])",
-        r"\1\2",
-        plain,
-    )
-    for token in _TOKEN_RE.findall(joined):
-        best = _best_candidate(_parse_index_token(token), catalogue)
+    for token in _TOKEN_RE.findall(words.upper()):
+        best = _title_index(token, catalogue)
         if best:
             return best
     return None
@@ -667,18 +668,19 @@ def _selected_product(
     # A duration can belong to the registered name, e.g. 1 Tahun.
     if not _matches_name(words, code, catalogue):
         words = re.sub(rf" {_DURATION}$", "", words)
-    head, _, tail = words.partition(" ")
-    if stay and head.upper() == code and tail.split(" ", 1)[0].upper() == stay:
-        head += stay.lower()
-        tail = tail.partition(" ")[2]
-    reference = (code + (stay or "")).lower()
-    if head != reference:
-        # The product can be printed after the description, or the
-        # official catalogue spelling itself can include the code.
-        if not words.endswith(" " + reference):
-            return _matches_name(words, code, catalogue)
-        head, tail = reference, words.removesuffix(" " + reference)
-    if catalogue and head.upper() not in catalogue and catalogue_index(head, catalogue) != index:
+    # Match either order against the resolved product. Never look up
+    # the concatenation of a separately printed code and suffix.
+    for token in (code + stay, f"{code} {stay}") if stay else (code,):
+        reference = token.lower()
+        if words == reference or words.startswith(reference + " "):
+            tail = words[len(reference) :].strip()
+            break
+        if words.endswith(" " + reference):
+            tail = words.removesuffix(" " + reference)
+            break
+    else:
+        return _matches_name(words, code, catalogue)
+    if catalogue and code not in catalogue:
         # A recorded standalone key can outlive its catalogue listing.
         # No such fallback applies to a print, free text or an unbound suffix.
         return not stay and words == reference
@@ -763,6 +765,8 @@ _Index = tuple[str, str | None]
 
 def _unambiguous_index(token: str, catalogue: Mapping[str, str]) -> _Index | None:
     """A missing catalogue cannot break a tie between two complete readings."""
+    if split := _SPLIT_INDEX.fullmatch(token):
+        return (split[1], split[2]) if not catalogue or split[1] in catalogue else None
     if catalogue:
         return catalogue_index(token, catalogue)
     readings = _parse_index_token(_join_index(token))
@@ -803,7 +807,7 @@ class _Form:
         if not self.index:
             return None
         code, stay = self.index
-        if _unambiguous_index(code + (stay or ""), catalogue) == self.index:
+        if _unambiguous_index(f"{code} {stay}" if stay else code, catalogue) == self.index:
             return self.index
         # A stored selection can say C22A explicitly. Joining C2 + 2A
         # cannot establish that selection. A bare OCR token cannot either.
