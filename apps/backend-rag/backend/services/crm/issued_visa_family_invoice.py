@@ -35,6 +35,18 @@ def _invoice_lines(page: "PageObject") -> list[str]:
             y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
             cells.append((normalize(text), x, y))
 
+    def visible(xs: tuple[float, ...], ys: tuple[float, ...]) -> bool:
+        # Text origins and both boxes share page coordinates, even on offset pages.
+        try:
+            boxes = (page.mediabox, page.cropbox)
+        except TypeError:  # Missing or malformed page bounds.
+            return False
+        return all(
+            box.left <= x < box.right and box.bottom <= y < box.top
+            for box in boxes
+            for x, y in zip(xs, ys, strict=True)
+        )
+
     text = page.extract_text(visitor_text=record) or ""
     lines = [normalize(line) for line in text.splitlines() if line.strip()]
     # Only the printed columns can authorize removing numbers. A suffix in
@@ -49,19 +61,24 @@ def _invoice_lines(page: "PageObject") -> list[str]:
         if max(ys) - min(ys) > 1 or not xs[0] < xs[1] < xs[2] < xs[3]:
             continue
         if values == ("DESCRIPTION", "QTY", "UNIT PRICE", "TOTAL"):
+            if not visible(xs, ys):
+                return []
             header = (xs, ys[0])
             continue
         if not header:
             continue
         # Right-aligned prices can start a little left of their labels.
         # Each value must still sit under its own column, below the header.
+        # The last column ends half a header gap to the right of TOTAL.
         (left, quantity, price, amount), top = header
         _, qty, unit, total = values
         if (
             priced
+            or not visible(xs, ys)
             or ys[0] >= top
             or abs(xs[0] - left) > 1
             or not quantity <= xs[1] < (quantity + price) / 2 < xs[2] < (price + amount) / 2 < xs[3]
+            or xs[3] >= amount + (amount - price) / 2
             or qty != "1"
             or unit != total
             or not re.fullmatch(r"IDR [0-9]{1,3}(?:,[0-9]{3})*", unit)
