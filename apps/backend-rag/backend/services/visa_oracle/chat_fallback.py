@@ -37,6 +37,7 @@ from backend.services.integrations import wa_broker
 from backend.services.integrations.wa_codex_leg import _canary_tokens
 from backend.services.integrations.wa_completion_envelope import decode_completion
 from backend.services.integrations.wa_finalize import _codex_egress_veto
+from backend.services.misc.passport_validity import asks_old_passport_validity
 from backend.services.rag.agentic._support_signal import SupportVerdict
 from backend.services.rag.agentic.wa_dlp import _PLACEHOLDER_RE, redact_package_fields
 from backend.services.rag.agentic.wa_package_builder import ContextPackage, _canonical_wire
@@ -240,12 +241,16 @@ def _release(
     veto = _codex_egress_veto(
         text,
         price_sources=[*(chunk["text"] for chunk in package.chunks), package.persona_digest],
+        price_rows=(),  # no total passes: a sum that no source states is withheld
         secret_scan=True,
         canary_tokens=(*_canary_tokens(), broker_key),  # the daemon's user holds that key too
         thread_id=f"web job {job_id}",
     )
-    if veto is not None:
-        logger.error("visa chat fallback: job %s answer withheld (%s)", job_id, veto[0])
+    reason = veto[0] if veto else None
+    if reason is None and asks_old_passport_validity(text):
+        reason = "superseded_passport_validity"  # 18 or 30 months: the rule before August 2023
+    if reason is not None:
+        logger.error("visa chat fallback: job %s answer withheld (%s)", job_id, reason)
         return _UNAVAILABLE
     logger.info("visa chat fallback: job %s answered", job_id)
     return FallbackAnswer(FallbackOutcome.ANSWERED, text)
