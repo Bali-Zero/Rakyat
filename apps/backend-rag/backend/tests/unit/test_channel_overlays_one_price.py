@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.prompts import few_shot_examples, whatsapp_persona
 from backend.prompts.channel_overlays import ONE_PRICE, build_channel_context
 from backend.services.rag.agentic import fast_answer
 from backend.services.rag.agentic.wa_package_builder import _build_persona_digest
@@ -68,6 +69,21 @@ def test_no_price_is_left_to_a_colleague() -> None:
     """The owner closed the stand-alone RPTKA on 2026-12-25: its price is complete too."""
     assert "colleague" not in ONE_PRICE
     assert ONE_PRICE.count("RPTKA") == 1
+
+
+@pytest.mark.parametrize(
+    "examples",
+    [
+        whatsapp_persona.FEW_SHOT_EXAMPLES,
+        few_shot_examples.WHATSAPP_FEW_SHOT_EXAMPLES,
+        few_shot_examples.GENERAL_FEW_SHOT_EXAMPLES,
+    ],
+    ids=["whatsapp_persona", "whatsapp", "general"],
+)
+def test_no_example_chat_asks_for_the_levy_beside_the_price(examples: list[dict]) -> None:
+    said = " ".join(turn["content"] for turn in examples if turn["role"] == "assistant")
+    assert len(said) > 500
+    assert not re.search(r"\b(?:DPKK|DKP-?TKA)\b|\$ ?1[.,]?200", said, re.IGNORECASE)
 
 
 def test_what_the_client_owes_is_never_said_to_be_inside() -> None:
