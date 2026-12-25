@@ -13,6 +13,7 @@ degrades to an empty list / zero instead of 500-ing the whole dashboard.
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Any
 
 import asyncpg
@@ -21,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
+from backend.services.crm.issued_visa_fields import business_today
 from backend.services.portal._document_visibility import message_visible_clause
 from backend.services.portal.recap_service import build_recap
 
@@ -81,35 +83,28 @@ async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[
 
 
 async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
-    """Union visa expiry (from clients.visa_expiry) + practice expiry_date within 30 days."""
+    """Visa and passport of the client + practice expiry_date, all within 30 days."""
     deadlines: list[dict[str, Any]] = []
 
-    # Client-level visa expiry
+    # Client-level visa and passport expiry (next 30 days)
     try:
         row = await conn.fetchrow(
             """
-            SELECT id, visa_expiry, passport_expiry
+            SELECT id, visa_expiry_date, passport_expiry
             FROM clients WHERE id = $1
             """,
             client_id,
         )
-        if row:
-            if row["visa_expiry"]:
+        today = business_today()
+        for kind, column in (("visa", "visa_expiry_date"), ("passport", "passport_expiry")):
+            due = row and row[column]
+            if due and today <= due <= today + timedelta(days=30):
                 deadlines.append(
                     {
-                        "id": f"visa-{row['id']}",
-                        "label": "Visa expiry",
-                        "due_date": row["visa_expiry"].isoformat(),
-                        "kind": "visa",
-                    }
-                )
-            if row["passport_expiry"]:
-                deadlines.append(
-                    {
-                        "id": f"passport-{row['id']}",
-                        "label": "Passport expiry",
-                        "due_date": row["passport_expiry"].isoformat(),
-                        "kind": "passport",
+                        "id": f"{kind}-{row['id']}",
+                        "label": f"{kind.capitalize()} expiry",
+                        "due_date": due.isoformat(),
+                        "kind": kind,
                     }
                 )
     except Exception as e:
