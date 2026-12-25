@@ -45,7 +45,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -113,10 +113,15 @@ def _wa_payload() -> dict:
 
 
 @pytest.fixture
-def wa_client() -> TestClient:
+def wa_client(monkeypatch) -> TestClient:
     from backend.app.routers.whatsapp_chat import router
+    from backend.services.channels import inbound_webhook_repo
 
+    # Every message is stored: one that is not is answered 503, whatever its signature.
+    monkeypatch.setattr(inbound_webhook_repo, "persist", AsyncMock(return_value=(1, True)))
+    monkeypatch.setattr(inbound_webhook_repo, "mark_processed", AsyncMock())
     app = FastAPI()
+    app.state.db_pool = MagicMock()
     app.include_router(router)
     return TestClient(app, raise_server_exceptions=False)
 

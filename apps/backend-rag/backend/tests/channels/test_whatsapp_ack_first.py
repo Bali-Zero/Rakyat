@@ -13,8 +13,10 @@ event tick — i.e. without `await`-ing on heavy services like
 from __future__ import annotations
 
 import time
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncpg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -268,3 +270,126 @@ def test_invalid_signature_returns_401_without_persist(client: TestClient, mock_
 
     assert resp.status_code == 401
     mock_persist.assert_not_awaited()
+
+
+@contextmanager
+def _delivery(**persist):
+    """One delivery to the official number; yields its background work, faked."""
+    chat = "backend.app.routers.whatsapp_chat"
+    with (
+        patch(f"{chat}._verify_whatsapp_signature", return_value=True),
+        patch("backend.services.channels.inbound_webhook_repo.persist", new=AsyncMock(**persist)),
+        patch(f"{chat}._ingest_meta_inbox_media", new=AsyncMock()),
+        patch(f"{chat}.process_meta_inbox_payload", new=AsyncMock()) as work,
+    ):
+        yield work
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionRefusedError("down"),
+        TimeoutError(),
+        asyncpg.ConnectionDoesNotExistError("gone"),
+        asyncpg.InterfaceError("pool is closing"),
+        asyncpg.TooManyConnectionsError("full"),
+        asyncpg.AdminShutdownError("stopping"),
+        asyncpg.CannotConnectNowError("starting"),
+        asyncpg.QueryCanceledError("statement timeout"),
+        asyncpg.LockNotAvailableError("lock timeout"),
+    ],
+    ids=lambda error: type(error).__name__,
+)
+def test_a_message_is_not_acknowledged_while_the_database_is_away(
+    client: TestClient, caplog, error
+):
+    """Meta sends again only what was not answered 200: a 200 here loses the message."""
+    with _delivery(side_effect=error) as work:
+        resp = client.post("/webhook/whatsapp", json=_meta_inbox_payload("wamid.LOST"))
+
+    assert resp.status_code == 503
+    work.assert_not_awaited()
+    (said,) = [r for r in caplog.records if "message not stored" in r.getMessage()]
+    assert said.levelname == "ERROR"
+    assert type(error).__name__ in said.getMessage()
+    for private in ("wamid.LOST", "6284000220000", "Hello", "Test User"):
+        assert private not in caplog.text
+
+
+def test_with_the_real_driver_and_no_server_nothing_is_acknowledged(app: FastAPI):
+    @app.middleware("http")
+    async def lend_a_pool(request, call_next):
+        dsn = "postgresql://nobody@127.0.0.1:1/none"
+        app.state.db_pool = await asyncpg.create_pool(dsn, min_size=0)
+        return await call_next(request)
+
+    with patch("backend.app.routers.whatsapp_chat._verify_whatsapp_signature", return_value=True):
+        resp = TestClient(app).post("/webhook/whatsapp", json=_meta_inbox_payload("wamid.DOWN"))
+
+    assert resp.status_code == 503
+
+
+def test_without_a_pool_a_message_is_not_acknowledged_and_a_receipt_is(client: TestClient):
+    receipt = _meta_inbox_payload("wamid.X")
+    receipt["entry"][0]["changes"][0]["value"].pop("messages")
+    other = _meta_inbox_payload("wamid.X")
+    other["entry"][0]["changes"][0]["field"] = "account_update"
+    with (
+        _delivery(return_value=(1, True)),
+        patch("backend.app.routers.whatsapp_chat._get_db_pool", return_value=None),
+    ):
+        message = client.post("/webhook/whatsapp", json=_meta_inbox_payload("wamid.X"))
+        assert message.status_code == 503
+        assert client.post("/webhook/whatsapp", json=receipt).status_code == 200
+        assert client.post("/webhook/whatsapp", json=other).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "messages",
+    [
+        *(None, "x", 7, {}, {"id": "x"}, []),
+        *([None], ["x"], [7], [["id"]], [{}], [{"id": None}], [{"id": 7}], [{"id": ["x"]}]),
+    ],
+    ids=repr,
+)
+def test_without_a_pool_only_a_message_is_asked_again(client: TestClient, messages):
+    """What is not a message can never be stored: 503 would bring it back for days."""
+    payload = _meta_inbox_payload("wamid.X")
+    value = payload["entry"][0]["changes"][0]["value"]
+    (message,) = value["messages"]
+    with (
+        _delivery(return_value=(1, True)),
+        patch("backend.app.routers.whatsapp_chat._get_db_pool", return_value=None),
+    ):
+        value["messages"] = messages
+        assert client.post("/webhook/whatsapp", json=payload).status_code == 200
+        value["messages"] = [*(messages if isinstance(messages, list) else []), message]
+        assert client.post("/webhook/whatsapp", json=payload).status_code == 503
+
+
+@pytest.mark.parametrize(
+    "error",
+    [asyncpg.UntranslatableCharacterError("MARK-1"), RuntimeError("MARK-1")],
+    ids=lambda error: type(error).__name__,
+)
+def test_any_other_error_is_answered_as_before(client: TestClient, caplog, error):
+    """A text the database can never take would come back for seven days."""
+    with _delivery(side_effect=error) as work:
+        resp = client.post("/webhook/whatsapp", json=_meta_inbox_payload("wamid.NUL"))
+
+    assert resp.status_code == 200
+    work.assert_awaited_once()
+    assert "persist failed" in caplog.text
+    assert "MARK-1" not in caplog.text and "wamid.NUL" not in caplog.text
+
+
+def test_the_second_delivery_completes_a_half_stored_one(client: TestClient):
+    payload = _meta_inbox_payload("wamid.ONE")
+    messages = payload["entry"][0]["changes"][0]["value"]["messages"]
+    messages.append({**messages[0], "id": "wamid.TWO"})
+    answers = [(1, True), TimeoutError(), (None, False), (2, True)]
+    with _delivery(side_effect=answers) as work:
+        assert client.post("/webhook/whatsapp", json=payload).status_code == 503
+        work.assert_not_awaited()
+        assert client.post("/webhook/whatsapp", json=payload).status_code == 200
+        work.assert_awaited_once()
