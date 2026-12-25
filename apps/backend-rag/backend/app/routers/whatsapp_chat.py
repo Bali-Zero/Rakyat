@@ -1021,9 +1021,8 @@ def _storable(body: bytes) -> Any:
     while todo:
         node = todo.pop()
         if isinstance(node, dict):
-            pairs = [(_storable_text(key), value) for key, value in node.items()]
-            node.clear()
-            node.update(pairs)
+            for key in [key for key in node if _storable_text(key) != key]:
+                node.setdefault(_storable_text(key), node.pop(key))  # never over a right key
         elif not isinstance(node, list):
             continue
         for key, value in list(node.items() if isinstance(node, dict) else enumerate(node)):

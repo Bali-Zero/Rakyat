@@ -415,6 +415,15 @@ def test_the_signature_is_read_on_the_body_as_it_came(client: TestClient, monkey
     cleaned = json.dumps(payload).encode()
     signature = "sha256=" + hmac.new(b"invented", came, hashlib.sha256).hexdigest()
     repo = "backend.services.channels.inbound_webhook_repo.persist"
+    steps = []
+    for step in ("_verify_whatsapp_signature", "_storable"):
+        real = getattr(whatsapp_chat, step)
+
+        def seen(*args, _step=step, _real=real):
+            steps.append(_step)
+            return _real(*args)
+
+        monkeypatch.setattr(whatsapp_chat, step, seen)
     with (
         patch(repo, new_callable=AsyncMock, return_value=(1, True)) as persist,
         patch.object(whatsapp_chat, "process_meta_inbox_payload", new_callable=AsyncMock) as work,
@@ -423,8 +432,11 @@ def test_the_signature_is_read_on_the_body_as_it_came(client: TestClient, monkey
         headers = {"X-Hub-Signature-256": signature}
         send = partial(client.post, "/webhook/whatsapp", headers=headers)
         assert send(content=cleaned).status_code == 401
+        assert steps == ["_verify_whatsapp_signature"]  # nothing is read of an unsigned body
         persist.assert_not_awaited()
+        steps.clear()
         assert send(content=came).status_code == 200
+        assert steps == ["_verify_whatsapp_signature", "_storable"]
     assert persist.await_args.kwargs["payload"] == payload
     assert work.await_args.kwargs["raw_payload"] == payload
 

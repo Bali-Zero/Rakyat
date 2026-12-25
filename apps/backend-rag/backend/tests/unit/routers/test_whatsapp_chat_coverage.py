@@ -833,6 +833,7 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
     pool, _ = _r4_pool()
     monkeypatch.setattr(wa, "_get_db_pool", lambda _: pool)
     monkeypatch.setattr(wa, "_verify_whatsapp_signature", lambda *_: branch != "peer")
+    monkeypatch.setattr(wa, "_TOLD", {})
     monkeypatch.setattr(wa, "_change_belongs_to_meta_inbox", lambda _: False)
     monkeypatch.setattr(wa, "_change_belongs_to_team_bot_ingress", lambda _: False)
     persist = AsyncMock(return_value=(1, branch != "duplicate"))
