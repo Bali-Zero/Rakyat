@@ -13,6 +13,7 @@ degrades to an empty list / zero instead of 500-ing the whole dashboard.
 from __future__ import annotations
 
 import json
+from datetime import date
 from typing import Any
 
 import asyncpg
@@ -21,7 +22,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
-from backend.services.crm.client_attention import build_client_attention
+from backend.services.crm.client_attention import (
+    EPO,
+    ITK,
+    STAY,
+    VISIT,
+    _usable,
+    build_client_attention,
+    classify_immigration,
+)
+from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MIN
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     message_visible_clause,
@@ -85,11 +95,34 @@ async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[
     ]
 
 
+def _says(document: dict[str, Any]) -> tuple[str, Any]:
+    """What a document says: the kind of paper and the date on it."""
+    read = classify_immigration(document["document_type"], document["visa_type"])
+    return (read[0] if read else document["document_type"].lower(), document["expiry_date"])
+
+
+def _with_a_permit(documents: list[dict[str, Any]], card_date: date | None) -> list[dict[str, Any]]:
+    """The documents for the rule of kita, which starts from a permit it can read.
+
+    With no such permit kita says nothing. The client is then told, in this order: a "visa" file
+    that nobody has read, a stamp of the stay (ITK) alone, the visa date on the client card. The
+    card speaks last: its date can be older than a renewal, or later than the end of the stay.
+    """
+    kinds = {_says(d)[0] for d in documents}
+    if kinds & {STAY, VISIT, EPO}:
+        return documents
+    unread = [d for d in documents if d["document_type"].lower() == "visa" and not d["visa_type"]]
+    if unread:
+        return [{**d, "document_type": "visit visa"} if d in unread else d for d in documents]
+    end = CLIENT_DOCUMENT_DATE_MIN if ITK in kinds else card_date
+    return [*documents, {"document_type": "visit visa", "expiry_date": end}]
+
+
 async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
     """Permit and passport of the client within 30 days, by the rule of the kita client card.
 
-    The latest live document wins and an ITK sets the end of a visit, so a client card left
-    behind after a renewal tells nothing. The visa date on the card counts as one more document.
+    The latest live document wins and an ITK sets the end of a visit. A date is told when a
+    document that the client may see says it.
     """
     card = await conn.fetchrow(
         "SELECT visa_expiry_date, passport_expiry FROM clients WHERE id = $1", client_id
@@ -102,32 +135,34 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
                ({document_visibility_clause("d")} AND {practice_visible_clause("d")}) AS shown
         FROM documents d
         WHERE d.client_id = $1 AND d.family_member_id IS NULL AND d.expiry_date IS NOT NULL
+        ORDER BY d.id
         """,
         client_id,
     )
     documents = [
-        {**d, "ocr_extracted_data": {"raw_response": {"visa_type": d["visa_type"]}}} for d in rows
+        {**d, "ocr_extracted_data": {"raw_response": {"visa_type": d["visa_type"]}}}
+        for d in rows
+        if _usable(d)
     ]
-    documents.append({"document_type": "visit visa", "expiry_date": card["visa_expiry_date"]})
     items = build_client_attention(
         client={"passport_expiry": card["passport_expiry"]},
         family_members=[],
-        documents=documents,
+        documents=_with_a_permit(documents, card["visa_expiry_date"]),
         company_links=[],
         lkpm_reports=[],
     )["attention"]
 
-    hidden = {d["id"] for d in rows if not d["shown"]}
+    said = {_says(d) for d in documents if d["shown"]}
+    hidden = {d["id"] for d in documents if _says(d) not in said}
     deadlines = []
     for item in items:
         if not 0 <= item["days"] <= 30 or item["document_id"] in hidden:
             continue
         if item["kind"] == "passport":
             kind, label = "passport", "Passport expiry"
-        elif item["label"] == "Visit visa" and item["note"] is None:
-            kind, label = "visa", "End of stay"  # the date is the ITK's
         else:
-            kind, label = "visa", "Visa expiry"
+            kind = "visa"
+            label = "Visa expiry" if item["note"] == "itk_missing" else "End of stay"
         deadlines.append(
             {"id": f"{kind}-{client_id}", "label": label, "due_date": item["date"], "kind": kind}
         )
