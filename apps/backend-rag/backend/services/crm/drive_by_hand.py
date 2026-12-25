@@ -6,7 +6,8 @@ rules of a file loaded from kita would do with it: place it, or refuse it and wh
 row of system_settings and nothing else: no document, no folder, no summary, no message.
 
 It runs in the Drive worker; `drive_by_hand_mode` = 'off' in system_settings stops it. The record
-holds ids and reasons, never a file's or a client's name.
+holds ids and reasons, never a file's or a client's name: in `files` each file put by hand, once,
+with the last answer about it; in `days` the changes read that day and those that are no such file.
 """
 
 from __future__ import annotations
@@ -22,8 +23,10 @@ import asyncpg
 from googleapiclient.errors import HttpError
 
 from backend.app.utils.logging_utils import get_logger
+from backend.services.crm.admin_document_visibility import admin_document_not_deleted_clause
 from backend.services.crm.drive_poll_ownership import (
     FOLDER_MIME,
+    drive_error_text,
     is_billing_file,
     ownership_maps,
     permanent_forbidden_reason,
@@ -42,7 +45,8 @@ _LOOK_BUDGET_S = 480  # no new page after this; what is left waits for the next 
 _LOOK_TIMEOUT_S = 840
 _EVERY_S = 300
 _MAX_FILES = 2000
-_MAX_DEPTH = 8
+_MAX_DEPTH = 20
+_MAX_FOLDER_NAME = 50  # client_drive_subfolders.subfolder_name
 _FILE_FIELDS = "id, md5Checksum, createdTime, lastModifyingUser(me)"
 # Only counted: these are not files that somebody put in a client's folder.
 _NOT_BY_HAND = frozenset({"removed", "folder", "outside", "invoice", "already_registered"})
@@ -55,11 +59,17 @@ class _Folders:
         self.eligible, self.roots = ownership_maps(subfolders, clients)
         self.root_of = {client_id: root for root, client_id in self.roots.items()}
         self.company = {c[k] for c in companies for k in c.keys() if c[k]}
-        self.known = {f["subfolder_id"] for f in subfolders} | self.roots.keys() | self.company
+        # Every client's folders, the archived and the disputed ones too: a file in there is refused
+        # and kept, it is not somebody else's business.
+        self.known = {f["subfolder_id"] for f in subfolders} | self.company
+        self.known |= {c[k] for c in clients for k in ("google_drive_folder_id", "drive_folder_id")}
+        self.known.discard(None)
+        self.id_of = {(f["client_id"], f["subfolder_name"]): f["subfolder_id"] for f in subfolders}
         self._met: dict[str, dict] = {}
 
     async def climb(self, drive: Any, folder: str | None) -> tuple[list[dict], str | None]:
-        """The unknown folders from here up to the first known one, and that one (or None)."""
+        """The unknown folders from here up to the first known one, and that one; None at the top
+        of the Drive, the folder where it stopped when it is too far down."""
         path: list[dict] = []
         while folder and folder not in self.known and len(path) < _MAX_DEPTH:
             if folder not in self._met:
@@ -67,7 +77,7 @@ class _Folders:
             path.append(self._met[folder])
             parents = self._met[folder].get("parents") or []
             folder = parents[0] if len(parents) == 1 else None
-        return path, folder if folder in self.known else None
+        return path, folder
 
 
 async def read_folders(conn: Any) -> _Folders:
@@ -99,6 +109,8 @@ async def decide(conn: Any, drive: Any, folders: _Folders, change: dict) -> tupl
         return "outside", {}  # a folder that is not shared with us is no client's folder
     if top is None:
         return "outside", {}
+    if top not in folders.known:
+        return "too_deep", {}
 
     file_id, name = file["id"], file.get("name", "")
     if await conn.fetchval("SELECT EXISTS (SELECT 1 FROM documents WHERE file_id = $1)", file_id):
@@ -116,7 +128,10 @@ async def decide(conn: Any, drive: Any, folders: _Folders, change: dict) -> tupl
     if len(path) > 1:
         return "too_deep", facts
     if path:
-        folder_name = path[0].get("name", "")
+        folder_name = path[0]["name"]
+        registered = folders.id_of.get((client_id, folder_name), parents[0])
+        if len(folder_name) > _MAX_FOLDER_NAME or registered != parents[0]:
+            return "folder_not_storable", facts  # its row cannot be written, or is another folder's
 
     request = drive.service.files().get(fileId=file_id, fields=_FILE_FIELDS, supportsAllDrives=True)
     meta = await asyncio.to_thread(request.execute)
@@ -126,12 +141,13 @@ async def decide(conn: Any, drive: Any, folders: _Folders, change: dict) -> tupl
         "visible": drive_default_client_visible(name),
         "created": meta.get("createdTime"),
         "content": meta.get("md5Checksum"),
-        "by_app": bool((meta.get("lastModifyingUser") or {}).get("me")),
+        # The account the application writes with: its own files, or somebody who uses that account.
+        "own_account": bool((meta.get("lastModifyingUser") or {}).get("me")),
         "google_file": str(file.get("mimeType")).startswith("application/vnd.google-apps."),
     }
     if meta.get("md5Checksum") and await conn.fetchval(
         "SELECT EXISTS (SELECT 1 FROM documents WHERE client_id = $1 AND content_hash = $2"
-        " AND deleted_at IS NULL AND is_archived IS NOT TRUE)",
+        f" AND is_archived IS NOT TRUE AND {admin_document_not_deleted_clause()})",
         client_id,
         meta["md5Checksum"],
     ):
@@ -162,26 +178,27 @@ async def _outcome(conn: Any, drive: Any, folders: _Folders, change: dict) -> tu
 
 
 def _add(record: dict, change: dict, outcome: str, facts: dict) -> None:
-    day = datetime.now(ZoneInfo("Asia/Makassar")).date().isoformat()
-    counts = record["days"].setdefault(day, {})
-    counts[outcome] = counts.get(outcome, 0) + 1  # changes, not files: a file can change ten times
+    now = datetime.now(ZoneInfo("Asia/Makassar"))
+    day = record["days"].setdefault(now.date().isoformat(), {"changes": 0})
+    day["changes"] += 1
     file_id = change.get("fileId") or (change.get("file") or {}).get("id")
-    seen = record["files"].get(file_id)
-    # The reader registers a file once: what comes after "place" does not change it.
-    if outcome in _NOT_BY_HAND or not file_id or (seen and seen["outcome"] == "place"):
+    if outcome in _NOT_BY_HAND or not file_id:
+        day[outcome] = day.get(outcome, 0) + 1
         return
-    if outcome == "place" and facts.get("content"):
+    files = record["files"]
+    seen = files.get(file_id)
+    if seen and seen["outcome"] == "place":
+        return  # the reader registers a file once: what comes after does not change it
+    if outcome == "place" and facts["content"]:
         # The reader would find the first of two equal files among the documents: here it is only
         # in this record.
-        same = ("place", facts["client"], facts["content"])
-        if same in {
-            (f["outcome"], f.get("client"), f.get("content")) for f in record["files"].values()
-        }:
+        placed = {(f["client"], f["content"]) for f in files.values() if f["outcome"] == "place"}
+        if (facts["client"], facts["content"]) in placed:
             outcome = "duplicate"
-    if seen is None and len(record["files"]) >= _MAX_FILES:
-        record["not_kept"] = record.get("not_kept", 0) + 1
+    if seen is None and len(files) >= _MAX_FILES:
+        day["not_kept"] = day.get("not_kept", 0) + 1
         return
-    record["files"][file_id] = {"day": day, "outcome": outcome, **facts}
+    files[file_id] = {"day": now.date().isoformat(), "outcome": outcome, **facts}
 
 
 async def _save(conn: Any, record: dict) -> None:
@@ -214,6 +231,7 @@ async def look_once(conn: Any, drive: Any) -> int:
         for change in page["changes"]:
             _add(record, change, *await _outcome(conn, drive, folders, change))
         record["token"], more = page["new_page_token"], page["more_pages"]
+        record["more"] = more  # left true by a look that ran out of time: it does not keep up
         await _save(conn, record)
         read += len(page["changes"])
     return read
@@ -231,7 +249,8 @@ async def run_dry_loop(database_url: str, stop_event: asyncio.Event) -> None:
             async with asyncio.timeout(_LOOK_TIMEOUT_S):
                 await _look(database_url)
         except Exception as exc:
-            logger.warning("Drive files put by hand, dry run: look failed (%s)", type(exc).__name__)
+            why = drive_error_text(exc) if isinstance(exc, HttpError) else type(exc).__name__
+            logger.warning("Drive files put by hand, dry run: look failed (%s)", why)
 
 
 async def _look(database_url: str) -> None:
@@ -239,9 +258,11 @@ async def _look(database_url: str) -> None:
         ServiceAccountDriveService,
     )
 
+    # Built in a thread: it reads its credentials, and the worker's other tasks go on meanwhile.
+    drive = await asyncio.to_thread(ServiceAccountDriveService, validate_folders=False)
     conn = await asyncpg.connect(database_url, timeout=30, command_timeout=60)
     try:
-        read = await look_once(conn, ServiceAccountDriveService())
+        read = await look_once(conn, drive)
     finally:
-        await conn.close(timeout=10)
+        await conn.close(timeout=10)  # and with it the lock
     logger.info("Drive files put by hand, dry run: %s change(s) read", read)
