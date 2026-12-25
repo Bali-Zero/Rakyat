@@ -154,6 +154,7 @@ _qdrant_metrics = {
     "upsert_documents_total": 0,
     "retry_count": 0,
     "errors": 0,
+    "refused_passages": 0,  # left behind because they come from a refused example
 }
 
 
@@ -494,7 +495,9 @@ class QdrantClient:
         """The best `limit` passages, without those of the refused examples."""
         if not self._spare_passages():
             return points
-        return [p for p in points if not is_refused_example(p.get("payload") or {})][:limit]
+        kept = [p for p in points if not is_refused_example(p.get("payload") or {})]
+        _qdrant_metrics["refused_passages"] += len(points) - len(kept)
+        return kept[:limit]
 
     async def search(
         self,

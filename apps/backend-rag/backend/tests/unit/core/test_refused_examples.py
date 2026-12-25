@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from backend.core.qdrant_db import QdrantClient
+from backend.core.qdrant_db import QdrantClient, get_qdrant_metrics
 from backend.core.refused_examples import REFUSED_EXAMPLES, SPARE_PASSAGES, is_refused_example
 
 EXAMPLES = "training_conversations_hybrid"
@@ -138,7 +138,9 @@ def test_the_words_of_a_passage_never_decide() -> None:
 @pytest.mark.parametrize("name", sorted(THE_SIXTEEN))
 async def test_no_search_hands_out_a_refused_example(name: str, read) -> None:
     client, _ = _client([*_shapes(name), *(_flat(kept) for kept in KEPT)])
+    before = get_qdrant_metrics()["refused_passages"]
     result = await read(client, 3)
+    assert get_qdrant_metrics()["refused_passages"] == before + 4
     assert [m["filename"] for m in result["metadatas"]] == [f"{kept}.md" for kept in KEPT[:3]]
     assert result["ids"] == ["4", "5", "6"]
     assert result["total_found"] == 3
