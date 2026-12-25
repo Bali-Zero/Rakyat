@@ -48,15 +48,20 @@ class ChannelConfig:
 
 
 # Clients get one price (ruling 2026-07-17). In August and September 2026 the bot wrote our price of the Investor KITAS and
-# "government PNBP Rp 9.500.000" side by side, as if the client paid both: the price already contains that fee. This is
-# settled for the immigration fee of a visa or a stay permit and for nothing else, so any other State cost must still be told.
-_ONE_PRICE = (
-    " A Bali Zero price is ONE figure: never split it into a fee and a service. For a visa or a stay permit the immigration "
-    "fee (PNBP) is already inside that figure: never write that fee beside the price and never add the two. If the client "
-    "asks how much the immigration fee itself is, answer from the sources, with no Bali Zero price in that answer. Any "
-    "OTHER State charge or tax that the sources name is a cost the client must hear about: state it as the sources do, and "
-    "do not say whether our price contains it unless the price list says so. If the client asks that, say that a "
-    "colleague can confirm it."
+# "government PNBP Rp 9.500.000" side by side, as if the client paid both. On 2026-12-25 the owner settled the rest: our
+# price holds the government fees of the service, the USD 100 a month of a working KITAS included, except in the five
+# compliance services, whose rows say "government fees excluded". The stand-alone RPTKA is not settled: the DKP-TKA of
+# twelve months alone is about three times its price. What the client owes to the State is not a fee of ours.
+ONE_PRICE = (
+    "A Bali Zero price is ONE figure: never split it into a government fee and a service. The government fees of the "
+    "service (PNBP, and for a working KITAS also the DKP-TKA of USD 100 a month) are already inside it: never write "
+    "such a fee beside the price and never add the two. Exception: Compliance Takeover, Compliance Core Retainer, "
+    "Compliance Employer Retainer, PSE Registration and PMSE VAT Assessment, where government fees are extra: say so "
+    "whenever you give one of these five prices. Whenever you give the price of the stand-alone RPTKA, name the "
+    "DKP-TKA too and say that a colleague confirms whether it is inside. Taxes (income tax, VAT, BPHTB and the like), "
+    "fines, deposits and company capital are never inside our price: never say that they are, and mention them when "
+    "the sources do. If the client asks how much a government fee itself is, answer from the sources, with no Bali "
+    "Zero price in that answer."
 )
 
 CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
@@ -110,7 +115,8 @@ CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
             "If the full picture does not fit, give the essentials and offer to go "
             "deeper on one point — that is better than an answer cut mid-word."
         )
-        + _ONE_PRICE,
+        + " "
+        + ONE_PRICE,
     ),
     "instagram": ChannelConfig(
         name="instagram",
@@ -125,7 +131,8 @@ CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
             "loses your closing line and source. Prefer fewer, tighter points over "
             "completeness. Be short, direct, and end with one clear next step."
         )
-        + _ONE_PRICE,
+        + " "
+        + ONE_PRICE,
     ),
     "voice": ChannelConfig(
         name="voice",
@@ -172,10 +179,9 @@ CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
             "Article 26(2). Say so plainly, "
             "NEVER give a tip on how to set one up or keep it quiet, and point to the "
             "legal routes (a PT PMA where the business line allows foreign ownership, "
-            "Hak Pakai or HGB). Bali Zero quotes ONE all-inclusive price: never split it "
-            "into a government fee and a Bali Zero fee, never say an invoice can be "
-            "split that way or that the team will consider it, and never put a "
-            "government fee figure beside the price. "
+            "Hak Pakai or HGB). "
+            f"{ONE_PRICE} Never say that an invoice can be split into a government fee and a "
+            "Bali Zero fee, or that the team will consider it. "
             "NO markdown: plain text only."
         ),
     ),

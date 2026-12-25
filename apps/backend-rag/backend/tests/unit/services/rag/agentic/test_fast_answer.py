@@ -269,15 +269,14 @@ async def test_every_prompt_carries_the_all_inclusive_price_rule(monkeypatch, qu
 
     assert result is not None
     rules = complete.await_args.args[0].split("DOCUMENTS:\n")[0]
-    assert "Bali Zero quotes ONE all-inclusive price." in rules
-    assert "never state, list or cite a government fee, PNBP, levy or retribusi figure" in rules
-    assert "never split the price into a government part and a Bali Zero part" in rules
+    assert fast_answer.ONE_PRICE in rules  # what it says: test_channel_overlays_one_price.py
+    assert "{" not in rules
     assert "in place of a price the PRICING block does not list" in rules
 
 
 def test_the_price_rule_leaves_a_government_tariff_question_a_legal_one() -> None:
-    rules = fast_answer._RULES.format(today="2026-01-01")
-    price_rule = next(line for line in rules.splitlines() if "ONE all-inclusive price" in line)
+    rules = fast_answer._RULES.format(today="2026-01-01", one_price=fast_answer.ONE_PRICE)
+    price_rule = next(line for line in rules.splitlines() if fast_answer.ONE_PRICE in line)
     tariff_rule = next(line for line in rules.splitlines() if "government tariff itself" in line)
 
     assert price_rule.startswith("- ") and tariff_rule.startswith("- ")
