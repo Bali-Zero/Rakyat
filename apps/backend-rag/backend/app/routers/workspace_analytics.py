@@ -44,6 +44,9 @@ async def funnel_view(
                 """
                 SELECT COALESCE(step_state->>'first_funnel', funnel::text) AS funnel, COUNT(*) AS n
                   FROM funnel_sessions
+                 -- the hourly purge takes a visit at 89 days: both numbers cover those days,
+                 -- also when a turn is late
+                 WHERE first_touched_at > NOW() - INTERVAL '89 days'
                  GROUP BY 1 ORDER BY n DESC
                 """
             )
@@ -56,8 +59,7 @@ async def funnel_view(
                 """
                 SELECT first_funnel AS funnel, COUNT(*) AS n
                 FROM funnel_attributions
-                -- the visits live 90 days: the two numbers cover the same days
-                WHERE first_touch_at > NOW() - INTERVAL '90 days'
+                WHERE first_touch_at > NOW() - INTERVAL '89 days'
                 GROUP BY first_funnel
                 ORDER BY n DESC
                 """

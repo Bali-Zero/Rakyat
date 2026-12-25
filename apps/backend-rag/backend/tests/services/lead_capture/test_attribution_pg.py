@@ -177,19 +177,21 @@ async def test_the_link_with_a_client_outlives_the_visit_and_counts_once(pool):
 
 
 async def test_the_screen_counts_visits_and_conversions_of_the_same_days(pool):
-    recent, old = await _visit(pool, 10), await _visit(pool, 95)
+    recent, late, old = [await _visit(pool, days) for days in (10, 89.5, 95)]
     client = await pool.fetchval("SELECT uuid FROM clients WHERE id=1")
-    for sid, days in ((recent, 10), (old, 95)):
+    for sid, days in ((recent, 10), (late, 89.5), (old, 95)):
         await pool.execute(
             """INSERT INTO funnel_attributions(session_id, client_id, first_funnel, first_touch_at)
-               VALUES ($1, $2, 'visa', now() - $3::int * interval '1 day')""",
+               VALUES ($1, $2, 'visa', now() - $3::float8 * interval '1 day')""",
             sid,
             client,
-            days,
+            float(days),
         )
-    assert await purge_old_sessions(pool) == 1
-    view = await workspace_analytics.funnel_view(user={"role": "admin"}, pool=pool)
-    assert view["sessions"] == view["conversions"] == [{"funnel": "visa", "count": 1}]
+    # before the purge of the hour and after it
+    for gone in (2, 0):
+        view = await workspace_analytics.funnel_view(user={"role": "admin"}, pool=pool)
+        assert view["sessions"] == view["conversions"] == [{"funnel": "visa", "count": 1}]
+        assert await purge_old_sessions(pool) == gone
 
 
 async def test_the_hourly_turn_deletes_old_visits_even_when_the_other_purge_fails(
