@@ -1,7 +1,8 @@
 """Persistence for the visa_checks table.
 
 Append-only semantics for result rows. Edits happen only to
-`view_count` and `share_count`.
+`view_count` and `share_count`. Rows older than `VISA_DATA_MAX_AGE_DAYS` are
+deleted by the hourly purge in `main_api.py`.
 """
 
 from __future__ import annotations
@@ -19,6 +20,10 @@ from backend.services.visa_check.catalogue import VisaType
 logger = logging.getLogger(__name__)
 
 _HASH_ALPHABET = string.ascii_lowercase + string.digits
+
+# The privacy pages promise 90 days at the latest. The purge runs about once an hour and may miss a few turns during a
+# release, so it deletes a day earlier.
+VISA_DATA_MAX_AGE_DAYS = 89
 
 
 def new_visa_hash(length: int = 16) -> str:
@@ -226,3 +231,33 @@ class VisaCheckRepository:
                 "UPDATE visa_checks SET view_count = view_count + 1 WHERE hash = $1",
                 hash_,
             )
+
+
+async def purge_old_visa_checks(pool: Any, *, limit: int = 500) -> int:
+    """Delete the saved visa checks older than `VISA_DATA_MAX_AGE_DAYS`, at most `limit` at a time. Returns how many.
+
+    A shared result link and a saved visa clock stop working with their row. No client record points here. A database
+    error is logged by its class name and never raised: the next turn tries again.
+    """
+    try:
+        async with pool.acquire() as conn:
+            result = await conn.execute(
+                """
+                DELETE FROM visa_checks
+                 WHERE hash IN (
+                    SELECT hash FROM visa_checks
+                     WHERE created_at < NOW() - make_interval(days => $2)
+                     LIMIT $1
+                 )
+                """,
+                limit,
+                VISA_DATA_MAX_AGE_DAYS,
+            )
+    except Exception as exc:
+        logger.warning("visa checks purge failed: %s", type(exc).__name__)
+        return 0
+    count = str(result).split()[-1:]
+    deleted = int(count[0]) if count and count[0].isdigit() else 0
+    if deleted:
+        logger.info("visa checks purge: deleted=%d", deleted)
+    return deleted

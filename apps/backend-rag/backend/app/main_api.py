@@ -902,8 +902,8 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
 
     MULTIPLE `api` MACHINES RUNNING THIS LOOP AT ONCE IS FINE (scar #10,
     active-active split-brain, considered and dismissed). The DELETE this
-    calls is idempotent — it removes rows matching
-    `expires_at < NOW() AND NOT COALESCE(handoff_triggered, false)`, and a
+    calls is idempotent — it removes the sessions past their TTL and the
+    saved visa checks past `VISA_DATA_MAX_AGE_DAYS`, and a
     second machine's identical DELETE issued a moment later simply matches
     zero rows. There is no shared counter, no lease and no leader election
     to get wrong, unlike a true singleton job. Same bet the GARUDA outbox
@@ -926,6 +926,7 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     import random
 
     from backend.app.routers.visa_oracle import _purge_expired_sessions
+    from backend.services.visa_check.repository import purge_old_visa_checks
 
     pool = app.state.db_pool
     initial_delay = random.uniform(
@@ -942,6 +943,7 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     while True:
         try:
             await _purge_expired_sessions(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
+            await purge_old_visa_checks(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
         except asyncio.CancelledError:
             logger.info("🛑 visa-oracle session purge scheduler cancelled")
             raise
