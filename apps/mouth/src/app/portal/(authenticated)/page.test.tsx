@@ -460,14 +460,14 @@ describe("PortalHomePage", () => {
           id: 142,
           title: "Second Home Visa renewal",
           type: "visa_e33",
-          pending_from_client: "bank statement, last three months",
+          pending_from_client: ["bank statement, last three months"],
           status: "waiting_documents",
         },
         {
           id: 98,
           title: "LKPM Q3 report",
           type: "lkpm",
-          pending_from_client: null,
+          pending_from_client: [],
           status: "in_progress",
         },
       ],
@@ -491,6 +491,46 @@ describe("PortalHomePage", () => {
       expect(mockPush).toHaveBeenCalledWith("/portal/matters/142");
     });
   });
+
+  it.each([
+    { names: [], said: null },
+    { names: ["", " "], said: null },
+    { names: ["passport_scan"], said: "passport scan" },
+    { names: ["passport", "bank statement"], said: "passport, bank statement" },
+  ])(
+    "says which documents a matter waits for, and nothing when none is named: $names",
+    async ({ names, said }) => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+      const waiting = {
+        type: "visa",
+        pending_from_client: names,
+        status: "waiting_documents",
+      };
+      mockGetDashboardSummary.mockResolvedValue({
+        open_actions: [
+          { ...waiting, id: 1, title: "First matter" },
+          { ...waiting, id: 2, title: "Second matter" },
+        ],
+        upcoming_deadlines: [],
+        unread_messages: 0,
+      });
+
+      renderWithQueryClient(<PortalHomePage />);
+
+      const lead = (await screen.findByText("First matter")).closest("article");
+      const row = screen.getByText("Second matter").closest("button");
+      expect(lead).toHaveTextContent("Waiting for documents from you.");
+      if (said) {
+        expect(lead).toHaveTextContent(`Still needed from you: ${said}.`);
+        expect(row).toHaveTextContent(said);
+      } else {
+        expect(lead).not.toHaveTextContent("Still needed");
+        // the row is not left blank
+        expect(row).toHaveTextContent("Waiting for documents from you.");
+      }
+    },
+  );
 
   it("an empty status card says what will show up and offers one next step", async () => {
     mockGetDashboard.mockResolvedValue(createEmptyDashboard());

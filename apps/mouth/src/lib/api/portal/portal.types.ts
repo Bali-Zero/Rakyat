@@ -624,7 +624,8 @@ export interface DashboardSummaryAction {
   id: number | string;
   title: string;
   type: string | null;
-  pending_from_client: string | null;
+  /** The names of the documents we wait for; empty when none is written down. */
+  pending_from_client: string[];
   status: string | null;
 }
 
