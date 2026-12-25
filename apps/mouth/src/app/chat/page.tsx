@@ -41,7 +41,6 @@ export default function ChatPage() {
     handleSend,
     handleNewChat,
     handleConversationClick,
-    handleDeleteConversation,
     handleImageGenSubmit,
     handleAvatarChange,
     toggleClock,
@@ -71,7 +70,6 @@ export default function ChatPage() {
         isLoading={conversations.isLoading}
         onConversationClick={handleConversationClick}
         onNewChat={handleNewChat}
-        onDeleteConversation={handleDeleteConversation}
         onSearchDocsOpen={sidebar.openSearchDocs}
       />
 
