@@ -158,10 +158,10 @@ async def test_no_session_outlives_the_promise_handed_off_or_not(
 
 
 @pytest.mark.asyncio
-async def test_old_visa_checks_go_in_bounded_turns_and_recent_ones_stay(
+async def test_old_visa_checks_go_in_bounded_turns_and_a_live_reminder_stays_until_its_date(
     db_tx: asyncpg.Connection,
 ) -> None:
-    """A clock whose visa has not expired yet goes too: the promise counts from the day of the check."""
+    """A reminder goes the day after its visa date, never on it; without a date it has the 90 days of every check."""
     from backend.services.visa_check.repository import purge_old_visa_checks
 
     await db_tx.execute(
@@ -170,22 +170,40 @@ async def test_old_visa_checks_go_in_bounded_turns_and_recent_ones_stay(
     await db_tx.executemany(
         """
         INSERT INTO visa_checks (hash, branch, created_at, expiry_date)
-        VALUES ($1, $2, NOW() - make_interval(days => $3), CURRENT_DATE + 30)
+        VALUES ($1, $2, NOW() - make_interval(days => $3), CURRENT_DATE + $4::int)
         """,
         [
-            ("test-match-day-90", "match", 90),
-            ("test-clock-day-90", "clock", 90),
-            ("test-match-day-88", "match", 88),
-            ("test-clock-day-0", "clock", 0),
+            ("test-match-day-90", "match", 90, None),
+            ("test-match-day-88", "match", 88, None),
+            ("test-no-date-day-90", "clock", 90, None),
+            ("test-no-date-day-88", "clock", 88, None),
+            ("test-ended-yesterday", "clock", 90, -1),
+            ("test-ends-today", "clock", 90, 0),
+            ("test-ends-tomorrow", "clock", 90, 1),
+            ("test-ends-in-a-year", "clock", 400, 365),
+            ("test-ended-recent", "clock", 10, -5),
         ],
     )
     pool = _SingleConnectionPool(db_tx)
 
     assert await purge_old_visa_checks(pool, limit=1) == 1
-    assert await purge_old_visa_checks(pool) == 1
+    assert await purge_old_visa_checks(pool) == 2
     assert await purge_old_visa_checks(pool) == 0
     rows = await db_tx.fetch("SELECT hash FROM visa_checks")
-    assert {row["hash"] for row in rows} == {"test-match-day-88", "test-clock-day-0"}
+    assert {row["hash"] for row in rows} == {
+        "test-match-day-88",
+        "test-no-date-day-88",
+        "test-ends-today",
+        "test-ends-tomorrow",
+        "test-ends-in-a-year",
+        "test-ended-recent",
+    }
+
+    # the visa of the first one is over: it goes with the next turn
+    await db_tx.execute(
+        "UPDATE visa_checks SET expiry_date = CURRENT_DATE - 1 WHERE hash = 'test-ends-today'"
+    )
+    assert await purge_old_visa_checks(pool) == 1
 
 
 @pytest.mark.asyncio

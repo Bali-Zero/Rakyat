@@ -2,7 +2,7 @@
 
 Append-only semantics for result rows. Edits happen only to
 `view_count` and `share_count`. Rows older than `VISA_DATA_MAX_AGE_DAYS` are
-deleted by the hourly purge in `main_api.py`.
+deleted by the hourly purge in `main_api.py`; a reminder stays until its visa date.
 """
 
 from __future__ import annotations
@@ -236,8 +236,10 @@ class VisaCheckRepository:
 async def purge_old_visa_checks(pool: Any, *, limit: int = 500) -> int:
     """Delete the saved visa checks older than `VISA_DATA_MAX_AGE_DAYS`, at most `limit` at a time. Returns how many.
 
-    A shared result link and a saved visa clock stop working with their row. No client record points here. A database
-    error is logged by its class name and never raised: the next turn tries again.
+    A saved reminder (visa clock) whose visa has not expired stays until that date, the day included, because it is the
+    service the person asked for (owner's order, 2026-12-25). Only a reminder has an `expiry_date`. A shared result link
+    stops working with its row. No client record points here. A database error is logged by its class name and never
+    raised: the next turn tries again.
     """
     try:
         async with pool.acquire() as conn:
@@ -247,6 +249,7 @@ async def purge_old_visa_checks(pool: Any, *, limit: int = 500) -> int:
                  WHERE hash IN (
                     SELECT hash FROM visa_checks
                      WHERE created_at < NOW() - make_interval(days => $2)
+                       AND (expiry_date IS NULL OR expiry_date < CURRENT_DATE)
                      LIMIT $1
                  )
                 """,
