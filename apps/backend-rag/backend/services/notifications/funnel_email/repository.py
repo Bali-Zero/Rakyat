@@ -21,6 +21,9 @@ PENDING_KEY = "pending_fire_at"
 CONFIRMATION_SENT_KEY = "confirmation_sent_at"
 # The time a reminder should have gone out when it was retired as too late (ISO, UTC).
 MISSED_KEY = "missed_fire_at"
+# The privacy pages promise 90 days at the latest. The purge runs about once an hour and may miss a few turns during a
+# release, so it deletes a day earlier.
+REMINDER_MAX_AGE_DAYS = 89
 
 
 def new_unsubscribe_token(length: int = 28) -> str:
@@ -395,3 +398,48 @@ class EmailSubscriptionRepository:
             created_at=row["created_at"],
             updated_at=row["updated_at"],
         )
+
+
+async def purge_old_reminders(pool: Any, *, limit: int = 500) -> int:
+    """Delete the visa reminder rows (e-mail address included) older than `REMINDER_MAX_AGE_DAYS`, at most `limit` at a
+    time. Returns how many.
+
+    A row whose visa has not expired (for the pre-arrival nudge: whose arrival has not come) stays until that date, the
+    day included, because the reminder is the service the person asked for (owner's order, 2026-12-25). Every reminder
+    fires before that date, so no row goes before its mail. No date: the 90 days alone. An opted-out row follows the
+    same rule, and the opt-out is forgotten with it. Rows written before 2026-12-16 hold the payload as a JSON string:
+    it is unwrapped to read the date. The dates are ISO text and compared as text, so a bad one cannot stop the purge.
+    Rows of any other app are not touched. A database error is logged by its class name and never raised: the next turn
+    tries again.
+    """
+    try:
+        async with pool.acquire() as conn:
+            result = await conn.execute(
+                """
+                DELETE FROM email_subscriptions
+                 WHERE id IN (
+                    SELECT id
+                      FROM (SELECT id,
+                                   CASE jsonb_typeof(payload)
+                                        WHEN 'string' THEN (payload #>> '{}')::jsonb
+                                        ELSE payload
+                                   END AS p
+                              FROM email_subscriptions
+                             WHERE app IN ('visa_clock', 'visa_match')
+                               AND created_at < NOW() - make_interval(days => $2)) old
+                     WHERE COALESCE(p->>'expiry_date', p->>'arrival_date', '')
+                           < to_char(CURRENT_DATE, 'YYYY-MM-DD')
+                     LIMIT $1
+                 )
+                """,
+                limit,
+                REMINDER_MAX_AGE_DAYS,
+            )
+    except Exception as exc:
+        logger.warning("visa reminders purge failed: %s", type(exc).__name__)
+        return 0
+    count = str(result).split()[-1:]
+    deleted = int(count[0]) if count and count[0].isdigit() else 0
+    if deleted:
+        logger.info("visa reminders purge: deleted=%d", deleted)
+    return deleted
