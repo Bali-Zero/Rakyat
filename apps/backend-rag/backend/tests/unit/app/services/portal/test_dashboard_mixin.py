@@ -6,8 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from backend.services.portal._client_dates import Stay
 from backend.services.portal._mixins import dashboard as dashboard_module
 from backend.services.portal.portal_service import PortalService
+
+# The day of the test: the code asks for the day in Bali, which is not the day in UTC until 08:00.
+TODAY = date(2026, 12, 10)
 
 
 class _AsyncCtx:
@@ -40,8 +44,10 @@ def papers(monkeypatch):
 
     def say(document: dict[str, Any] | None = None) -> None:
         end = document and document["expiry_date"]
-        stay = (end, document["id"]) if end else None
-        monkeypatch.setattr(dashboard_module, "fetch_stay_end", AsyncMock(return_value=stay))
+        ended = end if end and end < TODAY else None
+        stay = Stay(end, ended, document["id"], None) if end else Stay(None, None, None, None)
+        monkeypatch.setattr(dashboard_module, "today_wita", lambda: TODAY)
+        monkeypatch.setattr(dashboard_module, "fetch_stay", AsyncMock(return_value=stay))
         monkeypatch.setattr(
             PortalService, "_get_latest_visible_visa_document", AsyncMock(return_value=document)
         )
@@ -117,7 +123,7 @@ async def test_get_dashboard_falls_back_to_visa_document_when_no_practice(papers
         {
             "id": 55,
             "document_type": "e_visa",
-            "expiry_date": (now + timedelta(days=120)).date(),
+            "expiry_date": TODAY + timedelta(days=120),
             "issue_date": None,
             "created_at": now,
         }
@@ -140,14 +146,14 @@ async def test_get_dashboard_names_the_practice_but_not_its_date() -> None:
     """`practices.expiry_date` is a calculated day: with no document and no date
     on the client card the tile says "active" without a date."""
     service, conn = _service_with_conn()
-    now = datetime.now(timezone.utc)
+    datetime.now(timezone.utc)
     conn.fetchrow.side_effect = [
         {"id": 1, "full_name": "Client One", "email": "client@example.com"},
         {
             "id": 7,
             "status": "completed",
             "completion_date": None,
-            "expiry_date": (now + timedelta(days=60)).date(),
+            "expiry_date": TODAY + timedelta(days=60),
             "code": "E33",
             "type_name": "KITAS",
         },
@@ -319,7 +325,7 @@ async def test_get_visa_status_falls_back_to_visa_document_when_no_practice(pape
         {
             "id": 77,
             "document_type": "kitas",
-            "expiry_date": (now + timedelta(days=90)).date(),
+            "expiry_date": TODAY + timedelta(days=90),
             "issue_date": None,
             "created_at": now,
         }
@@ -345,7 +351,7 @@ async def test_get_visa_status_document_fallback_reads_permit_and_sponsor_from_o
         {
             "id": 78,
             "document_type": "visa",
-            "expiry_date": (now + timedelta(days=90)).date(),
+            "expiry_date": TODAY + timedelta(days=90),
             "issue_date": None,
             "created_at": now,
             "ocr_visa_number": "TEST-PERMIT-0001",
@@ -374,7 +380,7 @@ async def test_get_visa_status_document_in_grace_window_reports_real_days_since_
         {
             "id": 80,
             "document_type": "kitas",
-            "expiry_date": (now - timedelta(days=12)).date(),
+            "expiry_date": TODAY - timedelta(days=12),
             "issue_date": None,
             "created_at": now,
         }

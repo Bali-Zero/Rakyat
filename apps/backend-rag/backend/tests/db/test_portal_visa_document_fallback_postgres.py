@@ -216,7 +216,7 @@ async def test_fallback_query_reads_permit_number_and_sponsor_from_ocr(
 
 
 @pytest.mark.asyncio
-async def test_fallback_query_applies_30_day_grace_and_prefers_dated_over_undated(
+async def test_fallback_query_leaves_out_what_has_ended_and_prefers_dated_over_undated(
     db_tx: asyncpg.Connection,
 ) -> None:
     service = PortalService(_SingleConnectionPool(db_tx))  # type: ignore[arg-type]
@@ -224,20 +224,19 @@ async def test_fallback_query_applies_30_day_grace_and_prefers_dated_over_undate
     client_id = await _make_client(db_tx)
     today = date.today()
 
-    # Expired 45 days ago -> outside the 30-day grace window, must lose.
+    # Expired 10 days ago -> told only as the paper that says the day of the stay
+    # (`test_portal_visa_card_pg.py`), never as a permit that is current.
     await _make_document(
         db_tx,
         client_id=client_id,
         document_type="e_visa",
-        expiry_date=today - timedelta(days=45),
+        expiry_date=today - timedelta(days=10),
     )
-    # Expired 10 days ago -> inside the grace window, should win over both
-    # the too-old dated doc AND the undated one below.
     winner_id = await _make_document(
         db_tx,
         client_id=client_id,
         document_type="e_visa",
-        expiry_date=today - timedelta(days=10),
+        expiry_date=today + timedelta(days=10),
     )
     # No expiry at all -> only a fallback of last resort.
     await _make_document(

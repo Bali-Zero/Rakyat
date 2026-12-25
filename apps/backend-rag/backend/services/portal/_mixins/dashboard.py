@@ -17,7 +17,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.common.cache import cache_invalidating
 from backend.services.crm.duty_reads import today_wita
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
-from backend.services.portal._client_dates import fetch_stay_end
+from backend.services.portal._client_dates import fetch_stay, names_a_permit
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     message_visible_clause,
@@ -104,22 +104,25 @@ class PortalDashboardMixin:
     # They are not re-declared here to avoid shadowing the real implementation.
 
     async def _get_latest_visible_visa_document(
-        self, conn, client_id: int, document_id: int | None = None, *, undated: bool = False
+        self,
+        conn,
+        client_id: int,
+        papers: tuple[int, ...] = (),
+        *,
+        uploaded_after: date | None = None,
     ):
-        """Best client-visible visa-family `documents` row of a client: the
-        paper that names the permit — 691 of 741 measured clients have one
-        (2026-09-21). `document_id` comes first when the client may see it;
-        `undated` leaves out every document that has an expiry date.
+        """The client-visible visa-family `documents` row that names the permit: 691 of 741
+        measured clients have one (2026-09-21).
 
-        Selection mirrors kita's `actualVisa` (ImmigrationTab.tsx:187-192):
-        newest by expiry_date (null-expiry docs sort last, never preferred
-        over a dated one), picking the first whose expiry is null or still
-        within a 30-day grace window — an expired-91+-days-ago document is
-        NOT "current", but one that lapsed last week still is.
+        `papers` are the ones that give the stay, the first first: one of them or none, since
+        another paper has another number and another sponsor. Without them, the latest permit
+        that has not ended, papers without a date last. When the stay is over
+        (`uploaded_after`) only a paper without a date that was filed later can be a new permit.
         """
         rows = await conn.fetch(
             f"""
             SELECT d.id, d.document_type, d.expiry_date, d.issue_date, d.created_at,
+                   d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
                    d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                    d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor
             FROM documents d
@@ -137,15 +140,21 @@ class PortalDashboardMixin:
             """,
             client_id,
         )
-        for row in rows:
-            if document_id is not None and row["id"] == document_id:
-                return row
-        grace_cutoff = today_wita() - _EXPIRED_GRACE
-        for row in rows:
-            if not _is_visa_family_document_type(row["document_type"]):
-                continue
-            expiry = row["expiry_date"]
-            if expiry is None or (not undated and expiry > grace_cutoff):
+        permits = [
+            r
+            for r in rows
+            if _is_visa_family_document_type(r["document_type"]) and names_a_permit(r)
+        ]
+        if papers:
+            named = {row["id"]: row for row in permits}
+            return next((named[paper] for paper in papers if paper in named), None)
+        today = today_wita()
+        for row in permits:
+            if uploaded_after is not None:
+                current = row["expiry_date"] is None and row["created_at"].date() > uploaded_after
+            else:
+                current = row["expiry_date"] is None or row["expiry_date"] >= today
+            if current:
                 return row
         return None
 
@@ -157,26 +166,24 @@ class PortalDashboardMixin:
         Never from the practice: `practices.expiry_date` is a calculated day
         (creation + 365), it is not read off a document.
         """
-        end, document_id = await fetch_stay_end(conn, client_id) or (None, None)
-        document = await self._get_latest_visible_visa_document(conn, client_id, document_id)
         today = today_wita()
-        if document_id is None:
-            if end is not None and end < today:
-                end = None  # a card that was left behind says nothing about today
-            if practice is not None:
-                document = None
-        elif end < today and (
-            document is None or document["id"] != document_id or end <= today - _EXPIRED_GRACE
-        ):
-            # The stay is over: the matter that gave it and the dated papers are, too. Only the
-            # permit's own paper is told as "Expired Nd ago", and for 30 days.
-            end = document = None
-            if practice is not None and practice["status"] == "completed":
-                practice = None
-            if practice is None:
-                document = await self._get_latest_visible_visa_document(
-                    conn, client_id, undated=True
-                )
+        stay = await fetch_stay(conn, client_id, today)
+        papers = tuple(p for p in (stay.paper_id, stay.visa_id) if p is not None)
+        document = await self._get_latest_visible_visa_document(conn, client_id, papers)
+        end = stay.end
+        if stay.ended is not None:
+            own = document is not None and document["id"] == stay.paper_id
+            if not own or stay.ended <= today - _EXPIRED_GRACE:
+                # Only the paper that says the day is told as "Expired Nd ago", and for 30 days.
+                # After that the stay is current again only through a later paper.
+                document = end = None
+                if practice is None or practice["status"] == "completed":
+                    practice = None
+                    document = await self._get_latest_visible_visa_document(
+                        conn, client_id, uploaded_after=stay.ended
+                    )
+        elif practice is not None and stay.paper_id is None:
+            document = None
         if document is not None:
             return {
                 "status": "completed",
