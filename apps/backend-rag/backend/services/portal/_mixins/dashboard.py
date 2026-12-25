@@ -222,7 +222,7 @@ class PortalDashboardMixin:
 
             # A reading that fails leaves its box empty and its name here, so that
             # the page does not tell it as "nothing tracked".
-            not_read: list[str] = []
+            not_read: set[str] = set()
 
             # Get the current permit; a missing table degrades to no permit
             permit = None
@@ -245,7 +245,7 @@ class PortalDashboardMixin:
             except Exception as e:
                 # The type only: the text can echo a date of the client.
                 logger.warning("Could not fetch the current permit: %s", type(e).__name__)
-                not_read.append("visa")
+                not_read.add("visa")
 
             # Get companies
             companies = []
@@ -263,7 +263,7 @@ class PortalDashboardMixin:
                 )
             except Exception as e:
                 logger.warning("Could not fetch companies: %s", e)
-                not_read.append("company")
+                not_read.add("company")
 
             # Get primary company name
             primary_company = next(
@@ -364,7 +364,7 @@ class PortalDashboardMixin:
                     "unread": unread_count,
                 },
                 "actions": actions,
-                "not_read": not_read,
+                "not_read": sorted(not_read),
             }
 
     def _build_visa_dashboard_data(self, permit) -> dict[str, Any]:
@@ -1313,7 +1313,9 @@ class PortalDashboardMixin:
     # HELPER METHODS
     # ================================================
 
-    async def _has_tax_footprint(self, conn, client_id: int) -> bool:
+    async def _has_tax_footprint(
+        self, conn, client_id: int, not_read: set[str] | None = None
+    ) -> bool:
         """Does this client have anything that makes a tax calendar theirs?
 
         Shown unconditionally, a brand-new client with no company, no tax
@@ -1327,7 +1329,8 @@ class PortalDashboardMixin:
         FAILS OPEN on a query error (returns True, i.e. keep showing the
         calendar): hiding a real deadline from a real taxpayer is the worse
         of the two errors, and every other query in this mixin degrades the
-        same way rather than blanking the page.
+        same way rather than blanking the page. It leaves "taxes" in
+        `not_read`, so that no date is not told as nothing due.
         """
         try:
             return bool(
@@ -1356,25 +1359,28 @@ class PortalDashboardMixin:
             )
         except Exception as e:
             logger.warning("Could not determine tax footprint for client %s: %s", client_id, e)
+            if not_read is not None:
+                not_read.add("taxes")
             return True
 
     async def _tax_deadlines(
-        self, conn, client_id: int, today: date, not_read: list[str] | None = None
+        self, conn, client_id: int, today: date, not_read: set[str] | None = None
     ) -> list[dict[str, Any]]:
         """The law's dates for this client's companies, soonest first (rule 5.12).
 
-        A reading that fails gives no date and leaves "taxes" in `not_read`.
+        A reading that fails leaves "taxes" in `not_read`, in part too: a duty that cannot
+        be dated is left out and the dates of the others stay.
         """
-        if not await self._has_tax_footprint(conn, client_id):
+        if not await self._has_tax_footprint(conn, client_id, not_read):
             return []
         try:
-            return await portal_tax_dates(conn, client_id, today)
+            return await portal_tax_dates(conn, client_id, today, not_read)
         except (
             Exception
         ) as e:  # the date read degrades to [], the footprint above already failed open
             logger.warning("Could not read tax dates for client %s: %s", client_id, e)
             if not_read is not None:
-                not_read.append("taxes")
+                not_read.add("taxes")
             return []
 
 

@@ -13,6 +13,7 @@ from backend.app.routers.portal_dashboard import (
     _fetch_open_actions,
     _fetch_unread_count,
 )
+from backend.services.crm.client_attention import today_wita
 
 
 @pytest.mark.asyncio
@@ -105,8 +106,8 @@ async def test_unread_count_graceful_on_missing_table() -> None:
     ],
 )
 async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) -> None:
-    """A LIVE client gets 200 with the three sections, the names of the ones that
-    failed, and no recap sentence when one did."""
+    """Each section has something to say. The one that fails is named and empty, the
+    others are given as they are, and there is no recap sentence."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -117,19 +118,29 @@ async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) ->
     app = FastAPI()
     app.include_router(router)
 
+    matter = {
+        "id": 7,
+        "title": "KITAS Extension",
+        "type": "kitas_ext",
+        "pending_from_client": ["passport_scan"],
+        "status": "waiting_documents",
+        "updated_at": None,
+    }
+    passport = today_wita() + timedelta(days=20)
+
     def answer(value: Any):
         async def read(sql: str, *_: object) -> Any:
             if "SELECT id FROM clients" in sql:
                 return {"id": 42}
             if fails and fails in sql:
                 raise RuntimeError("the database refused this reading")
-            return value
+            return [matter] if "missing_documents" in sql else value
 
         return read
 
     mock_conn = AsyncMock()
     mock_conn.fetch.side_effect = answer([])
-    mock_conn.fetchrow.side_effect = answer({"visa_expiry_date": None, "passport_expiry": None})
+    mock_conn.fetchrow.side_effect = answer({"visa_expiry_date": None, "passport_expiry": passport})
     mock_conn.fetchval.side_effect = answer(2)
 
     class _Pool:
@@ -150,10 +161,23 @@ async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) ->
     body = r.json()
     recap = body.pop("recap")
     assert (recap is None) == bool(not_read)
+    whole = {
+        "open_actions": [
+            {k: v for k, v in matter.items() if k != "updated_at"},
+        ],
+        "upcoming_deadlines": [
+            {
+                "id": "passport-42",
+                "label": "Passport expiry",
+                "due_date": passport.isoformat(),
+                "kind": "passport",
+            },
+        ],
+        "unread_messages": 2,
+    }
+    empty = {"open_actions": [], "upcoming_deadlines": [], "unread_messages": 0}
     assert body == {
-        "open_actions": [],
-        "upcoming_deadlines": [],
-        "unread_messages": 0 if "unread_messages" in not_read else 2,
+        **{name: (empty if name in not_read else whole)[name] for name in whole},
         "not_read": not_read,
     }
 

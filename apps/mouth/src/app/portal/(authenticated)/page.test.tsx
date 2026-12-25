@@ -587,6 +587,7 @@ describe("PortalHomePage", () => {
       ["upcoming_deadlines", "We could not check your deadlines."],
       ["open_actions", "We could not check what we need from you."],
       ["unread_messages", "We could not check your messages."],
+      ["a_reading_of_tomorrow", "We could not check this right now."],
     ])("%s: says so, and Try again reads again", async (name, sentence) => {
       mockGetDashboardSummary.mockResolvedValueOnce({
         ...nothing,

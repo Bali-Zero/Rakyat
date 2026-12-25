@@ -86,13 +86,20 @@ function renderPage(
   );
 }
 
+// One day for the whole file: what is late depends on it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("dashboard summary — overdue items", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getUserProfile.mockReturnValue({ id: "acct-a" });
     mocks.getPortalImpersonation.mockReturnValue(null);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(NOW);
     mocks.getDashboard.mockResolvedValue({
       visa: {
         status: "none",
@@ -113,10 +120,6 @@ describe("dashboard summary — overdue items", () => {
       unread_messages: 0,
       not_read: [],
     });
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   it("1 overdue LKPM + 0 upcoming is NOT 'All caught up'", async () => {
@@ -332,8 +335,6 @@ describe("LKPM history unreadable is never an all-clear", () => {
     vi.clearAllMocks();
     mocks.getUserProfile.mockReturnValue({ id: "acct-a" });
     mocks.getPortalImpersonation.mockReturnValue(null);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(NOW);
     mocks.getDashboard.mockResolvedValue({
       visa: {
         status: "none",
@@ -354,9 +355,6 @@ describe("LKPM history unreadable is never an all-clear", () => {
       unread_messages: 0,
       not_read: [],
     });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
   });
 
   it("a failed load renders the error state, not 'All caught up'", async () => {

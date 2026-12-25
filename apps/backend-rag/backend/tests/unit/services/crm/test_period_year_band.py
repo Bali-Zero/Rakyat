@@ -291,6 +291,7 @@ def test_a_poisoned_duty_is_skipped_and_the_clients_other_duties_render(caplog) 
         _claim_row(11, 7, 101, "monthly_tax", "9999-12", company_name="Zz Test Company B"),
         _claim_row(12, 7, 102, "annual_company_tax", "FY2026", company_name="Zz Test Company B"),
     ]
+    not_read: set[str] = set()
     with caplog.at_level(logging.WARNING, logger="backend.services.portal.tax_calendar"):
         rows = tax_calendar._rows_for_company(
             company,
@@ -300,7 +301,9 @@ def test_a_poisoned_duty_is_skipped_and_the_clients_other_duties_render(caplog) 
             {101, 102},
             1,
             TODAY,
+            not_read,
         )
+    assert not_read == {"taxes"}  # the dates of the others stay, and it is said
     assert rows and all(r["rule_id"] == "spt_tahunan_badan" for r in rows)
     assert all(r["period_key"] == "FY2026" for r in rows)
     warnings = [r for r in caplog.records if r.name == "backend.services.portal.tax_calendar"]
