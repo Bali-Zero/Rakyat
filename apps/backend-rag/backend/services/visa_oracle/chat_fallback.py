@@ -59,6 +59,8 @@ SECOND_PASS_MIN_S = 1.0
 HISTORY_CHARS = 200
 # How much of it the redaction reads first: as long as a question may be, not megabytes.
 REDACTED_CHARS = 4000
+# The end of a turn cut there may be half a number, which the redaction does not recognise: dropped.
+CUT_TAIL_CHARS = 100
 
 # What the model reads in place of each kind of personal data wa_dlp finds.
 _PLAIN_WORDS = {
@@ -106,6 +108,13 @@ def build_package(
     ``history`` comes whole and is shortened here, after the redaction: a number cut in half is one
     the redaction no longer recognises.
     """
+
+    def _shortened(turn: dict[str, str], whole: dict[str, str]) -> dict[str, str]:
+        text = _in_plain_words(turn["content"])
+        if len(whole["content"]) > REDACTED_CHARS:
+            text = text[:-CUT_TAIL_CHARS]
+        return {**turn, "content": text[:HISTORY_CHARS]}
+
     redacted = redact_package_fields(
         [
             *({**turn, "content": turn["content"][:REDACTED_CHARS]} for turn in history),
@@ -116,8 +125,8 @@ def build_package(
     )
     fields: dict[str, Any] = {
         "history": [
-            {**turn, "content": _in_plain_words(turn["content"])[:HISTORY_CHARS]}
-            for turn in redacted.history[:-1]
+            _shortened(turn, whole)
+            for turn, whole in zip(redacted.history[:-1], history, strict=True)
         ]
         + [{**turn, "content": _in_plain_words(turn["content"])} for turn in redacted.history[-1:]],
         "chunks": [{"text": text} for text in chunks],
@@ -151,20 +160,42 @@ async def answer_through_broker(
         or deadline_s < MIN_DEADLINE_S
     ):
         return _UNAVAILABLE
+    # A task of its own, left behind when the time is over: a cancelled call on a connection that went
+    # silent ends only at the pool's command timeout (30 s), and the visitor is not held for it.
+    asking = spawn(
+        _ask_quietly(
+            pool,
+            broker_key=broker_key,
+            deadline_s=deadline_s,
+            instructions=instructions,
+            wizard_context=wizard_context,
+            question=question,
+            history=history,
+            chunks=chunks,
+        ),
+        name="visa-chat-fallback-ask",
+    )
     try:
-        async with asyncio.timeout(deadline_s + HARD_MARGIN_S):
-            return await _ask(
-                pool,
-                broker_key=broker_key,
-                deadline_s=deadline_s,
-                package=build_package(
-                    instructions=instructions,
-                    wizard_context=wizard_context,
-                    question=question,
-                    history=history,
-                    chunks=chunks,
-                ),
-            )
+        await asyncio.wait({asking}, timeout=deadline_s + HARD_MARGIN_S)
+    finally:
+        asking.cancel()
+    if asking.done() and not asking.cancelled():
+        return asking.result()
+    logger.error("visa chat fallback failed: out of time")
+    return _UNAVAILABLE
+
+
+async def _ask_quietly(
+    pool: asyncpg.Pool, *, broker_key: str, deadline_s: float, instructions: str, **asked: Any
+) -> FallbackAnswer:
+    try:
+        return await _ask(
+            pool,
+            package=build_package(instructions=instructions, **asked),
+            instructions=instructions,
+            broker_key=broker_key,
+            deadline_s=deadline_s,
+        )
     except Exception as exc:
         # The TYPE only: the text may carry the visitor's question.
         logger.error("visa chat fallback failed: %s", type(exc).__name__)
@@ -172,7 +203,12 @@ async def answer_through_broker(
 
 
 async def _ask(
-    pool: asyncpg.Pool, *, package: ContextPackage, broker_key: str, deadline_s: float
+    pool: asyncpg.Pool,
+    *,
+    package: ContextPackage,
+    instructions: str,
+    broker_key: str,
+    deadline_s: float,
 ) -> FallbackAnswer:
     job_id = uuid.uuid4()
     overdue_at = time.monotonic() + deadline_s + wa_broker.WEB_CLOSE_GRACE_S
@@ -208,7 +244,9 @@ async def _ask(
             # The visitor left, the time ran out or a call failed. A task of its own, because this
             # one may be under cancellation.
             spawn(_close(pool, job_id, overdue_at), name="visa-chat-fallback-close")
-    return _release(sealed, package, broker_key=broker_key, job_id=job_id)
+    # Our own instructions are no source of a price: their 60 and 180 are days.
+    told = package.persona_digest.removesuffix(instructions)
+    return _release(sealed, package, told=told, broker_key=broker_key, job_id=job_id)
 
 
 async def _close(pool: asyncpg.Pool, job_id: uuid.UUID, overdue_at: float) -> None:
@@ -227,7 +265,7 @@ async def _close(pool: asyncpg.Pool, job_id: uuid.UUID, overdue_at: float) -> No
 
 
 def _release(
-    sealed: str | None, package: ContextPackage, *, broker_key: str, job_id: uuid.UUID
+    sealed: str | None, package: ContextPackage, *, told: str, broker_key: str, job_id: uuid.UUID
 ) -> FallbackAnswer:
     """Only an authentic, supported and clean answer becomes text for the visitor."""
     completion = decode_completion(sealed, key=broker_key, package_hash=package.package_hash)
@@ -240,7 +278,7 @@ def _release(
     text = (completion.answer or "").strip()
     veto = _codex_egress_veto(
         text,
-        price_sources=[*(chunk["text"] for chunk in package.chunks), package.persona_digest],
+        price_sources=[*(chunk["text"] for chunk in package.chunks), told],
         price_rows=(),  # no total passes: a sum that no source states is withheld
         secret_scan=True,
         canary_tokens=(*_canary_tokens(), broker_key),  # the daemon's user holds that key too

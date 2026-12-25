@@ -127,6 +127,17 @@ async def test_earlier_turns_are_shortened_after_the_redaction_not_before(bridge
     assert question["content"] == "y" * 300
 
 
+async def test_a_number_across_the_cut_before_the_redaction_does_not_leave(bridge: _Bridge) -> None:
+    said = " and " + "so on " * 22 + "3171012345678901"  # the cut keeps half of this identity number
+    address = "x" * (chat_fallback.REDACTED_CHARS - len(said) + 8 - 12) + "@example.com"
+    turn = address + said
+    assert turn[: chat_fallback.REDACTED_CHARS].endswith(" 31710123")
+    await answer_through_broker(_Pool(), **{**ASK, "history": [{"role": "user", "content": turn}]})
+    first, _question = json.loads(bridge.offers[0]["package"])["history"]
+    assert first["content"].startswith("(an email address) ")
+    assert "317" not in first["content"]
+
+
 @pytest.mark.parametrize(
     ("answer", "shown"),
     [
@@ -136,6 +147,7 @@ async def test_earlier_turns_are_shortened_after_the_redaction_not_before(bridge
         ("The word is planted-canary-77.", False),
         (f"WA_BROKER_KEY={KEY}", False),
         ("A C1 costs IDR 9,900,000.", False),
+        ("A C1 costs USD 180.", False),  # the 180 of the instructions are days
         ("IDR 2,300,000 plus IDR 1,000,000 makes IDR 3,300,000.", False),
         ("Your passport must be valid for at least 18 months.", False),
         ("Your passport must be valid for at least 6 months.", True),
@@ -157,6 +169,7 @@ async def test_secrets_and_invented_prices_never_reach_the_visitor(
         **ASK,
         "chunks": ["C1: 60 days. Overstay is IDR 1.000.000 per day."],
         "wizard_context": "Quoted price: IDR 2,300,000.\n",
+        "instructions": "A C1 allows 180 days at most.",
     }
     result = await answer_through_broker(_Pool(), **ask)
     if shown:
@@ -290,6 +303,35 @@ async def test_a_blocked_pool_cannot_hold_the_visitor(
     async with asyncio.timeout(2):
         result = await answer_through_broker(_Exhausted(), **ASK)
     assert result.outcome is FallbackOutcome.UNAVAILABLE
+
+
+async def test_a_silent_connection_cannot_hold_the_visitor(
+    bridge: _Bridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """asyncpg ends a cancelled call only when the server answers or its command timeout is over."""
+    freed: list[float] = []
+
+    async def _silent(_conn: Any, **job: Any) -> None:
+        bridge.offers.append(job)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(0.6)
+            freed.append(time.monotonic())
+
+    monkeypatch.setattr(chat_fallback, "MAX_DEADLINE_S", 0.02)
+    monkeypatch.setattr(chat_fallback, "MIN_DEADLINE_S", 0.01)
+    monkeypatch.setattr(chat_fallback, "HARD_MARGIN_S", 0.02)
+    monkeypatch.setattr(wa_broker, "offer_web_job", _silent)
+    started = time.monotonic()
+    result = await answer_through_broker(_Pool(), **ASK)
+    assert result.outcome is FallbackOutcome.UNAVAILABLE
+    assert time.monotonic() - started < 0.4
+    assert freed == []
+    async with asyncio.timeout(5):
+        while not bridge.closed:  # the question is still erased once the connection is back
+            await asyncio.sleep(0.01)
+    assert bridge.closed[0] == bridge.offers[0]["job_id"]
 
 
 @pytest.mark.parametrize(
