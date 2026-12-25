@@ -7,6 +7,7 @@ pool that answers with the closed rows; the query itself is tested on Postgres i
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -16,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from backend.app.core.config import settings
 from backend.app.modules.notifications import router as route
+from backend.services.notifications import closed_mailboxes as lookup
 
 OWNER = "owner@balizero.com"
 CLOSED = "closed.one@balizero.com"
@@ -38,7 +40,7 @@ class FakePool:
     async def acquire(self):
         yield self
 
-    async def fetch(self, _sql: str, wanted: list[str]) -> list[dict]:
+    async def fetch(self, _sql: str, wanted: list[str], *_roles) -> list[dict]:
         if self.error:
             raise self.error
         self.asked += wanted
@@ -107,6 +109,15 @@ async def test_closed_copies_are_dropped_and_the_mail_leaves(sent) -> None:
 
 
 @pytest.mark.asyncio
+async def test_a_closed_hidden_copy_and_capital_letters(sent) -> None:
+    await _post(FakePool(CLOSED), to=OPEN, bcc=f"{CLOSED.upper()}, {ASYA}")
+    await _post(FakePool(CLOSED), to=f" {CLOSED.upper()} ")
+
+    assert (sent[0]["to"], sent[0]["bcc"]) == (OPEN, [ASYA])
+    assert (sent[1]["to"], sent[1]["subject"]) == (OWNER, PREFIX + "Subject")
+
+
+@pytest.mark.asyncio
 async def test_closed_in_to_and_in_copy(sent) -> None:
     await _post(FakePool(CLOSED), to=CLOSED, cc=f"{CLOSED}, {OPEN}", bcc=OWNER)
 
@@ -145,7 +156,7 @@ async def test_several_in_to_lose_only_the_closed_one_and_all_closed_go_to_the_o
 
     assert [m["to"] for m in sent] == [OPEN, OWNER]
     assert sent[0]["subject"] == "Subject"
-    assert sent[1]["subject"].startswith("[CLOSED ACCOUNT ")
+    assert sent[1]["subject"] == f"[CLOSED ACCOUNT {NAME}, {NAME}] Subject"
 
 
 @pytest.mark.asyncio
@@ -156,6 +167,38 @@ async def test_a_credential_for_a_closed_account_is_handed_to_nobody(sent, email
     assert sent == []
     assert (answer.success, answer.delivery_uncertain) == (False, False)
     assert answer.message == "Account closed: credential mail not sent"
+
+
+@pytest.mark.asyncio
+async def test_a_login_link_gets_no_copy_when_the_accounting_mailbox_is_closed(sent) -> None:
+    await _post(FakePool(ASYA), to=CLIENT, email_type="portal_login_link")
+
+    [mail] = sent
+    assert (mail["to"], mail["cc"], mail["bcc"]) == (CLIENT, [], [])
+
+
+@pytest.mark.asyncio
+async def test_a_mute_database_holds_the_mail_no_longer_than_the_deadline(
+    sent, monkeypatch
+) -> None:
+    """The cancelled reading does not end either: a server that no longer answers holds it."""
+    monkeypatch.setattr(lookup, "_LOOKUP_TIMEOUT_SECONDS", 0.05)
+    over = asyncio.Event()
+
+    class Mute(FakePool):
+        async def fetch(self, *_args) -> list[dict]:
+            while not over.is_set():
+                try:
+                    await over.wait()
+                except asyncio.CancelledError:
+                    continue
+            return []
+
+    async with asyncio.timeout(2):
+        await _post(Mute(CLOSED), to=CLOSED)
+    over.set()
+
+    assert [m["to"] for m in sent] == [CLOSED]
 
 
 @pytest.mark.asyncio
@@ -188,7 +231,7 @@ async def test_keyed_delivery_is_rewritten_under_the_same_key(sent) -> None:
 @pytest.mark.asyncio
 async def test_a_client_address_is_never_looked_up(sent) -> None:
     pool = FakePool()
-    await _post(pool, to=CLIENT, cc="other@example.test", assigned_to=OPEN)
+    await _post(pool, to=CLIENT, cc="other@notbalizero.com", assigned_to=OPEN)
 
     assert pool.asked and all(a.endswith("@balizero.com") for a in pool.asked)
 

@@ -20,6 +20,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.notifications.closed_mailboxes import closed_mailboxes
 from backend.services.notifications.email_audit import raise_if_not_delivered
 from backend.services.notifications.practice_contact import company_mailboxes
+from backend.services.notifications.recipient_redirects import redirect_address
 
 logger = get_logger(__name__)
 
@@ -92,10 +93,15 @@ class StalePracticeNotifier:
             extra={"context": {"count": len(stale), "stale_days": STALE_DAYS}},
         )
 
-        closed = await closed_mailboxes(
-            self.db_pool,
-            [a for p in stale for a in company_mailboxes(p.get("assigned_to"))],
-        )
+        # An address that is read by a colleague under another one is judged by that one, as the
+        # mail door does.
+        read_at = {
+            a.lower(): str(redirect_address(a)).lower()
+            for p in stale
+            for a in company_mailboxes(p.get("assigned_to"))
+        }
+        found = await closed_mailboxes(self.db_pool, read_at.values())
+        closed = {a for a, mailbox in read_at.items() if mailbox in found}
 
         # Send summary to admin
         try:
@@ -179,7 +185,7 @@ class StalePracticeNotifier:
     # ------------------------------------------------------------------
 
     async def _send_zero_summary(
-        self, stale: list[dict[str, Any]], closed: dict[str, str] | None = None
+        self, stale: list[dict[str, Any]], closed: set[str] | None = None
     ) -> None:
         """
         Send an HTML summary email to zero@ listing ALL stale practices,
@@ -200,7 +206,7 @@ class StalePracticeNotifier:
         rows_html = ""
         for leader, practices in sorted(by_leader.items()):
             title = ", ".join(
-                f"{a} (closed account)" if a.lower() in (closed or {}) else a
+                f"{a} (closed account)" if a.lower() in (closed or ()) else a
                 for a in (part.strip() for part in leader.split(","))
             )
             rows_html += (

@@ -27,14 +27,17 @@ class _OneConnection:
         yield self.conn
 
 
-async def _member(conn, email: str, active: bool | None, full_name: str = "Some One") -> None:
+async def _member(
+    conn, email: str, active: bool | None, full_name: str = "Some One", role: str = "member"
+) -> None:
     await conn.execute(
-        "INSERT INTO team_members (id, email, full_name, active, pin_hash) "
-        "VALUES ($1, $2, $3, $4, 'x')",
+        "INSERT INTO team_members (id, email, full_name, active, role, pin_hash) "
+        "VALUES ($1, $2, $3, $4, $5, 'x')",
         str(uuid4()),
         email,
         full_name,
         active,
+        role,
     )
 
 
@@ -53,19 +56,21 @@ def _address(stem: str) -> str:
 
 
 async def test_closed_means_an_inactive_row_and_no_active_one(db_tx) -> None:
-    closed, reopened, unset, opened, nameless, shared = (
-        _address(s) for s in ("closed", "reopened", "unset", "open", "nameless", "shared")
+    closed, reopened, unset, opened, nameless, shared, group = (
+        _address(s) for s in ("closed", "reopened", "unset", "open", "nameless", "shared", "group")
     )
-    await _member(db_tx, closed.upper(), False, "Closed One")
+    await _member(db_tx, closed.upper(), False, "Closed\r\nOne")
     await _member(db_tx, reopened, False)
     await _member(db_tx, reopened.upper(), True)
     await _member(db_tx, unset, None)
     await _member(db_tx, opened, True)
     await _member(db_tx, nameless, False, "")
+    # The card of a group company's staff is inactive from its first day: nobody left.
+    await _member(db_tx, group, False, "Group Staff", role="group_staff")
 
     found = await closed_mailboxes(
         _OneConnection(db_tx),
-        [f" {closed.title()} ", reopened, unset, opened, nameless, shared, None],
+        [f" {closed.title()} ", reopened, unset, opened, nameless, shared, group, None],
     )
 
     assert found == {closed: "Closed One", nameless: nameless.partition("@")[0]}

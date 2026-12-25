@@ -14,6 +14,8 @@ from backend.services.crm import stale_practice_notifier as stale_mod
 
 CLOSED = "closed.one@balizero.com"
 OPEN = "open.one@balizero.com"
+#: a closed account whose mail an open colleague reads (recipient_redirects.py)
+REDIRECTED = "tax@balizero.com"
 
 
 class _Pool:
@@ -21,8 +23,9 @@ class _Pool:
     async def acquire(self):
         yield self
 
-    async def fetch(self, _sql: str, wanted: list[str]) -> list[dict]:
-        return [{"email": a, "full_name": "Closed One"} for a in wanted if a == CLOSED]
+    async def fetch(self, _sql: str, wanted: list[str], *_roles) -> list[dict]:
+        closed = (CLOSED, REDIRECTED)
+        return [{"email": a, "full_name": "Closed One"} for a in wanted if a in closed]
 
 
 @pytest.mark.asyncio
@@ -51,14 +54,16 @@ async def test_closed_leader_gets_no_mail_and_is_named_in_the_owner_summary(monk
     notifier._get_stale_practices = AsyncMock(
         return_value=[
             {**practice, "assigned_to": CLOSED.title()},
-            {**practice, "id": 2, "assigned_to": OPEN},
+            {**practice, "id": 2, "assigned_to": f"{OPEN}, {CLOSED}"},
+            {**practice, "id": 3, "assigned_to": REDIRECTED},
         ]
     )
 
     result = await notifier.check_and_notify()
 
-    assert [m["to"] for m in mails] == [settings.admin_notification_email, OPEN]
-    assert (result["leaders_notified"], result["errors"]) == (1, [])
+    assert [m["to"] for m in mails] == [settings.admin_notification_email, OPEN, REDIRECTED]
+    assert (result["leaders_notified"], result["errors"]) == (2, [])
     summary = mails[0]["body"]
     assert f"Team Leader: {CLOSED.title()} (closed account)<" in summary
-    assert f"Team Leader: {OPEN}<" in summary
+    assert f"Team Leader: {OPEN}, {CLOSED} (closed account)<" in summary
+    assert f"Team Leader: {REDIRECTED}<" in summary
