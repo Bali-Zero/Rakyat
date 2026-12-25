@@ -497,15 +497,20 @@ describe("PortalHomePage", () => {
     { names: ["", " "], said: null },
     { names: ["passport_scan"], said: "passport scan" },
     { names: ["passport", "bank statement"], said: "passport, bank statement" },
+    {
+      names: ["proof_of_address"],
+      said: "proof of address",
+      status: "in_progress",
+    },
   ])(
     "says which documents a matter waits for, and nothing when none is named: $names",
-    async ({ names, said }) => {
+    async ({ names, said, status = "waiting_documents" }) => {
       mockGetDashboard.mockResolvedValue(createEmptyDashboard());
       mockGetTimeline.mockResolvedValue({ entries: [] });
       const waiting = {
         type: "visa",
         pending_from_client: names,
-        status: "waiting_documents",
+        status,
       };
       mockGetDashboardSummary.mockResolvedValue({
         open_actions: [
@@ -521,6 +526,7 @@ describe("PortalHomePage", () => {
       const lead = (await screen.findByText("First matter")).closest("article");
       const row = screen.getByText("Second matter").closest("button");
       expect(lead).toHaveTextContent("Waiting for documents from you.");
+      expect(row).toHaveTextContent("Needs you");
       if (said) {
         expect(lead).toHaveTextContent(`Still needed from you: ${said}.`);
         expect(row).toHaveTextContent(said);
@@ -559,6 +565,68 @@ describe("PortalHomePage", () => {
       }
     },
   );
+
+  describe("a reading that failed is never told as nothing there", () => {
+    const nothing = {
+      open_actions: [],
+      upcoming_deadlines: [],
+      unread_messages: 0,
+    };
+    beforeEach(() => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+    });
+
+    it.each([
+      ["upcoming_deadlines", "We could not check your deadlines."],
+      ["open_actions", "We could not check what we need from you."],
+      ["unread_messages", "We could not check your messages."],
+    ])("%s: says so, and Try again reads again", async (name, sentence) => {
+      mockGetDashboardSummary.mockResolvedValueOnce({
+        ...nothing,
+        not_read: [name],
+      });
+      renderWithQueryClient(<PortalHomePage />);
+
+      const notice = await screen.findByRole("alert");
+      expect(notice).toHaveTextContent(sentence);
+      expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nothing overdue/)).not.toBeInTheDocument();
+      // one notice, not an empty list of matters under it
+      expect(screen.queryByText(/next 30 days/)).not.toBeInTheDocument();
+
+      let answer: (summary: unknown) => void = () => {};
+      mockGetDashboardSummary.mockReturnValueOnce(
+        new Promise((resolve) => (answer = resolve)),
+      );
+      const again = within(notice).getByRole("button", { name: "Try again" });
+      fireEvent.click(again);
+      await waitFor(() => expect(again).toBeDisabled());
+      answer({ ...nothing, not_read: [] });
+      expect(await screen.findByText("All caught up")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      { not_read: ["upcoming_deadlines"], read: false },
+      { not_read: ["open_actions"], read: true },
+    ])("beside other content, $not_read", async ({ not_read, read }) => {
+      mockGetDashboardSummary.mockResolvedValue({
+        ...nothing,
+        unread_messages: 2,
+        not_read,
+      });
+      renderWithQueryClient(<PortalHomePage />);
+
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.getByText("unread from your team")).toBeInTheDocument();
+      // no empty list and no calendar file for deadlines we could not read
+      expect(screen.queryAllByText("No upcoming deadlines.")).toHaveLength(
+        read ? 1 : 0,
+      );
+      expect(screen.queryAllByText("Export iCal")).toHaveLength(read ? 1 : 0);
+    });
+  });
 
   it("an empty status card says what will show up and offers one next step", async () => {
     mockGetDashboard.mockResolvedValue(createEmptyDashboard());

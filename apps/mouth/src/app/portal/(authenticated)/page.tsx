@@ -370,6 +370,8 @@ export default function PortalHomePage() {
             void lkpmQuery.refetch();
           },
         }}
+        retry={() => void summaryQuery.refetch()}
+        retrying={summaryQuery.isFetching}
         onOpenMatter={(id) => router.push(`/portal/matters/${id}`)}
       />
 
@@ -804,10 +806,14 @@ interface LkpmReadState {
 function HeroCards({
   summary,
   lkpm,
+  retry,
+  retrying,
   onOpenMatter,
 }: {
   summary: DashboardSummary | undefined;
   lkpm: LkpmReadState;
+  retry: () => void;
+  retrying: boolean;
   onOpenMatter: (id: number | string) => void;
 }) {
   if (!summary) return null;
@@ -819,11 +825,14 @@ function HeroCards({
     now,
   });
   const upcoming = stillUpcoming(summary.upcoming_deadlines, now);
+  const notRead = summary.not_read ?? [];
+  const deadlinesRead = !notRead.includes("upcoming_deadlines");
 
-  // "All caught up" only when nothing is late AND nothing is coming up AND the
-  // filing history was actually read: unknown is not the same as clear.
+  // "All caught up" only when nothing is late AND nothing is coming up AND
+  // everything was actually read: unknown is not the same as clear.
   const empty =
     lkpm.status === "ready" &&
+    notRead.length === 0 &&
     overdue.length === 0 &&
     summary.open_actions.length === 0 &&
     upcoming.length === 0 &&
@@ -835,13 +844,20 @@ function HeroCards({
     upcoming.length === 0 &&
     (summary.unread_messages ?? 0) === 0;
 
-  if (nothingElse && lkpm.status !== "ready") {
+  const notReadNotice = notRead.length > 0 && (
+    <NotReadNotice notRead={notRead} retry={retry} retrying={retrying} />
+  );
+
+  if (nothingElse && !empty) {
     return (
       <section
-        className={cn(CARD, "px-6 py-8 text-center")}
+        className={cn(CARD, "space-y-4 px-6 py-8 text-center")}
         aria-label="Your matters"
       >
-        <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} />
+        {notReadNotice}
+        {lkpm.status !== "ready" && (
+          <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} />
+        )}
       </section>
     );
   }
@@ -870,6 +886,7 @@ function HeroCards({
 
   return (
     <section className="space-y-5" aria-label="Your matters">
+      {notReadNotice}
       {lkpm.status === "checking" && (
         <LkpmUnknownNotice status="checking" retry={lkpm.retry} />
       )}
@@ -978,17 +995,21 @@ function HeroCards({
 
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <span className={EYEBROW}>Deadlines · next 30 days</span>
-        <a
-          href="/api/portal/deadlines/ical"
-          download
-          className="text-xs font-semibold text-[var(--bz-copper-text)] hover:text-[var(--tx-pure)] transition-colors"
-        >
-          Export iCal
-        </a>
+        {deadlinesRead && (
+          <a
+            href="/api/portal/deadlines/ical"
+            download
+            className="text-xs font-semibold text-[var(--bz-copper-text)] hover:text-[var(--tx-pure)] transition-colors"
+          >
+            Export iCal
+          </a>
+        )}
       </div>
       {upcoming.length === 0 ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">
-          No upcoming deadlines.
+          {deadlinesRead
+            ? "No upcoming deadlines."
+            : NOT_READ.upcoming_deadlines}
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -1038,6 +1059,42 @@ function HeroCards({
         </button>
       )}
     </section>
+  );
+}
+
+const NOT_READ = {
+  upcoming_deadlines: "We could not check your deadlines.",
+  open_actions: "We could not check what we need from you.",
+  unread_messages: "We could not check your messages.",
+};
+
+/** A reading that failed is said, never shown as "nothing there". */
+function NotReadNotice({
+  notRead,
+  retry,
+  retrying,
+}: {
+  notRead: NonNullable<DashboardSummary["not_read"]>;
+  retry: () => void;
+  retrying: boolean;
+}) {
+  return (
+    <div role="alert" className="text-sm text-[var(--tx-primary)]">
+      {notRead.map((name) => (
+        <p key={name}>{NOT_READ[name]}</p>
+      ))}
+      <button
+        type="button"
+        onClick={retry}
+        disabled={retrying}
+        className={cn(
+          "mt-2 font-semibold text-[var(--bz-copper-text)] underline disabled:opacity-60",
+          FOCUS,
+        )}
+      >
+        Try again
+      </button>
+    </div>
   );
 }
 

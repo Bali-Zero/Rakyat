@@ -43,6 +43,7 @@ class TestDeterministicRecap:
             unread_messages=0,
         )
         assert "KITAS expiry" in text
+        assert "Nothing needs your attention" not in text
         assert "12 day" in text
 
     def test_deadline_today_is_singular_phrase(self):

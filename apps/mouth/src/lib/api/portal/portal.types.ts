@@ -649,6 +649,8 @@ export interface DashboardSummary {
   open_actions: DashboardSummaryAction[];
   upcoming_deadlines: DashboardSummaryDeadline[];
   unread_messages: number;
+  /** What the server could not read: empty above does not mean "nothing there". */
+  not_read?: ("open_actions" | "upcoming_deadlines" | "unread_messages")[];
   /** FASE 3 client recap — null if recap generation failed (additive, non-blocking) */
   recap?: DashboardRecap | null;
 }

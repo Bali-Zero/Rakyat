@@ -7,7 +7,8 @@ V2 matter-first dashboard: 3 hero sections returned in a single call.
 - `unread_messages`: count from portal_messages (team_to_client, read_at IS NULL)
 
 Each data source is wrapped in try/except so a single missing table or column
-degrades to an empty list / zero instead of 500-ing the whole dashboard.
+degrades to an empty list / zero instead of 500-ing the whole dashboard. Its name
+goes in `not_read`: an empty list that could not be read is not "nothing there".
 """
 
 from __future__ import annotations
@@ -22,6 +23,7 @@ from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
 from backend.services.crm.client_attention import build_client_attention
+from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MIN
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     message_visible_clause,
@@ -50,7 +52,9 @@ def _pending_documents(raw: Any) -> list[str]:
     return [item for item in raw if isinstance(item, str)]
 
 
-async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
+async def _fetch_open_actions(
+    conn: asyncpg.Connection, client_id: int, not_read: set[str]
+) -> list[dict[str, Any]]:
     try:
         rows = await conn.fetch(
             """
@@ -72,6 +76,7 @@ async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[
         )
     except Exception as e:
         logger.warning("open_actions fetch failed: %s", e)
+        not_read.add("open_actions")
         return []
     return [
         {
@@ -90,6 +95,8 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
 
     The latest live document wins and an ITK sets the end of a visit, so a client card left
     behind after a renewal tells nothing. The visa date on the card counts as one more document.
+    Kita has no item for an ITK alone, nor for a "visa" that nobody has read; the client is told
+    of both: a visit with no known end stands behind the first, the second is taken for a visit.
     """
     card = await conn.fetchrow(
         "SELECT visa_expiry_date, passport_expiry FROM clients WHERE id = $1", client_id
@@ -98,7 +105,9 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
         f"""
         SELECT d.id, d.document_type, d.status, d.expiry_date, d.issue_date, d.created_at,
                d.deleted_at, d.is_archived,
-               d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
+               COALESCE(d.ocr_extracted_data->'raw_response'->>'visa_type',
+                        CASE WHEN lower(d.document_type) = 'visa' THEN 'visit visa' END)
+                   AS visa_type,
                ({document_visibility_clause("d")} AND {practice_visible_clause("d")}) AS shown
         FROM documents d
         WHERE d.client_id = $1 AND d.family_member_id IS NULL AND d.expiry_date IS NOT NULL
@@ -108,7 +117,8 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
     documents = [
         {**d, "ocr_extracted_data": {"raw_response": {"visa_type": d["visa_type"]}}} for d in rows
     ]
-    documents.append({"document_type": "visit visa", "expiry_date": card["visa_expiry_date"]})
+    visit_ends = card["visa_expiry_date"] or CLIENT_DOCUMENT_DATE_MIN
+    documents.append({"document_type": "visit visa", "expiry_date": visit_ends})
     items = build_client_attention(
         client={"passport_expiry": card["passport_expiry"]},
         family_members=[],
@@ -134,7 +144,9 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
     return deadlines
 
 
-async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
+async def _fetch_deadlines(
+    conn: asyncpg.Connection, client_id: int, not_read: set[str]
+) -> list[dict[str, Any]]:
     """Permit and passport of the client + practice expiry_date, all within 30 days."""
     deadlines: list[dict[str, Any]] = []
 
@@ -143,6 +155,7 @@ async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dic
     except Exception as e:
         # The type only: the text can echo a date of the client.
         logger.warning("client expiry fetch failed: %s", type(e).__name__)
+        not_read.add("upcoming_deadlines")
 
     # Practice-level expiry (next 30 days)
     try:
@@ -172,12 +185,13 @@ async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dic
             )
     except Exception as e:
         logger.warning("practice expiry fetch failed: %s", e)
+        not_read.add("upcoming_deadlines")
 
     deadlines.sort(key=lambda d: d["due_date"] or "9999")
     return deadlines[:10]
 
 
-async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int) -> int:
+async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int, not_read: set[str]) -> int:
     try:
         n = await conn.fetchval(
             f"""
@@ -192,6 +206,7 @@ async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int) -> int:
         return int(n or 0)
     except Exception as e:
         logger.warning("unread count fetch failed: %s", e)
+        not_read.add("unread_messages")
         return 0
 
 
@@ -220,23 +235,26 @@ async def summary(
         if not client_row:
             raise HTTPException(status_code=404, detail="Client not found")
 
-        open_actions = await _fetch_open_actions(conn, client_id)
-        deadlines = await _fetch_deadlines(conn, client_id)
-        unread = await _fetch_unread_count(conn, client_id)
+        not_read: set[str] = set()
+        open_actions = await _fetch_open_actions(conn, client_id, not_read)
+        deadlines = await _fetch_deadlines(conn, client_id, not_read)
+        unread = await _fetch_unread_count(conn, client_id, not_read)
 
     # The client recap is facts-locked and deterministic from the audited
     # fields above. Local-Ollama polish is intentionally not part of this
     # request path: an optional style pass must never delay the dashboard.
     # Never 500 the dashboard if the recap fails — degrade to no recap.
+    # None either when something was not read: it would say "Nothing needs your attention".
     recap: dict[str, Any] | None = None
     try:
-        recap = await build_recap(
-            open_actions=open_actions,
-            upcoming_deadlines=deadlines,
-            unread_messages=unread,
-            client_name=client.get("name"),
-            polish=False,
-        )
+        if not not_read:
+            recap = await build_recap(
+                open_actions=open_actions,
+                upcoming_deadlines=deadlines,
+                unread_messages=unread,
+                client_name=client.get("name"),
+                polish=False,
+            )
     except Exception as e:  # defensive: recap is additive, never load-bearing
         logger.warning("recap build failed: %s", e)
 
@@ -244,5 +262,6 @@ async def summary(
         "open_actions": open_actions,
         "upcoming_deadlines": deadlines,
         "unread_messages": unread,
+        "not_read": sorted(not_read),
         "recap": recap,
     }

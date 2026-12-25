@@ -10,6 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 import type {
   DashboardSummary,
   LKPMDraftSummary,
@@ -22,25 +23,12 @@ export interface OverdueItem {
   href: string;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Calendar date (YYYY-MM-DD) of an ISO string, ignoring the time part. */
-function dayOf(iso: string): number {
-  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
-  return Date.UTC(y, m - 1, d);
-}
-
-function localDay(now: Date): number {
-  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
 /**
- * Whole calendar days between the due date and today. 15 Oct → 10 Nov is 26.
- * Not `Math.floor` of a timestamp difference: that turns "26 days and a few
- * hours" into 27 once the value is negative.
+ * Whole calendar days between the due date and today in Bali, wherever the
+ * browser is: the last day is not late yet. 15 Oct → 10 Nov is 26.
  */
 export function daysLate(dueIso: string, now: Date): number {
-  return Math.round((localDay(now) - dayOf(dueIso)) / DAY_MS);
+  return 0 - (deadlineDays(dueIso.slice(0, 10), now) ?? NaN);
 }
 
 /** An LKPM report counts as done once it is filed in OSS. */

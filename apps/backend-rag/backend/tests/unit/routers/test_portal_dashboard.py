@@ -28,7 +28,7 @@ async def test_open_actions_returns_formatted_list() -> None:
             "updated_at": datetime.now(timezone.utc),
         },
     ]
-    actions = await _fetch_open_actions(mock_conn, 42)
+    actions = await _fetch_open_actions(mock_conn, 42, set())
     assert len(actions) == 1
     assert actions[0]["id"] == 1
     assert actions[0]["pending_from_client"] == ["passport_scan"]
@@ -38,7 +38,9 @@ async def test_open_actions_returns_formatted_list() -> None:
 async def test_open_actions_graceful_on_missing_table() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetch.side_effect = Exception("relation 'practices' does not exist")
-    assert await _fetch_open_actions(mock_conn, 42) == []
+    not_read: set[str] = set()
+    assert await _fetch_open_actions(mock_conn, 42, not_read) == []
+    assert not_read == {"open_actions"}
 
 
 @pytest.mark.asyncio
@@ -54,7 +56,9 @@ async def test_deadlines_merges_visa_and_practices_sorted() -> None:
     }
     practice = {"id": 7, "label": "Tax report", "expiry_date": future_practice, "kind": "tax"}
     mock_conn.fetch.side_effect = lambda sql, *_: [practice] if "practice_types" in sql else []
-    deadlines = await _fetch_deadlines(mock_conn, 42)
+    not_read: set[str] = set()
+    deadlines = await _fetch_deadlines(mock_conn, 42, not_read)
+    assert not_read == set()
     assert len(deadlines) == 3
     # Practice is soonest (5 days) then visa (10) then passport (20)
     assert deadlines[0]["kind"] == "tax"
@@ -67,21 +71,25 @@ async def test_deadlines_graceful_on_missing_column() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchrow.side_effect = Exception("column 'visa_expiry_date' does not exist")
     mock_conn.fetch.side_effect = Exception("relation 'practices' does not exist")
-    assert await _fetch_deadlines(mock_conn, 42) == []
+    not_read: set[str] = set()
+    assert await _fetch_deadlines(mock_conn, 42, not_read) == []
+    assert not_read == {"upcoming_deadlines"}
 
 
 @pytest.mark.asyncio
 async def test_unread_count_returns_int() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchval.return_value = 3
-    assert await _fetch_unread_count(mock_conn, 42) == 3
+    assert await _fetch_unread_count(mock_conn, 42, set()) == 3
 
 
 @pytest.mark.asyncio
 async def test_unread_count_graceful_on_missing_table() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchval.side_effect = Exception("no portal_messages table")
-    assert await _fetch_unread_count(mock_conn, 42) == 0
+    not_read: set[str] = set()
+    assert await _fetch_unread_count(mock_conn, 42, not_read) == 0
+    assert not_read == {"unread_messages"}
 
 
 def _live_client_fetchrow_side_effect(sql: str, *args: object) -> dict[str, Any] | None:
@@ -139,6 +147,79 @@ async def test_dashboard_summary_has_three_sections(monkeypatch) -> None:
     assert isinstance(body["open_actions"], list)
     assert isinstance(body["upcoming_deadlines"], list)
     assert isinstance(body["unread_messages"], int)
+
+
+@pytest.mark.parametrize(
+    ("broken", "not_read"),
+    [
+        (None, []),
+        ("missing_documents", ["open_actions"]),
+        ("passport_expiry", ["upcoming_deadlines"]),
+        ("FROM documents", ["upcoming_deadlines"]),
+        ("p.expiry_date", ["upcoming_deadlines"]),
+        ("portal_messages", ["unread_messages"]),
+    ],
+)
+def test_summary_names_what_it_could_not_read(broken: str | None, not_read: list[str]) -> None:
+    """One reading fails, the others are given, and no recap says that all is well."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.app.dependencies import get_database_pool
+    from backend.app.routers.portal import get_current_client
+    from backend.app.routers.portal_dashboard import router
+
+    soon = date.today() + timedelta(days=5)
+
+    class _Conn:
+        def _read(self, sql: str, answer: Any) -> Any:
+            if broken and broken in sql:
+                raise TimeoutError
+            return answer
+
+        async def fetchrow(self, sql: str, *_: Any) -> Any:
+            card = {"id": 42, "visa_expiry_date": soon, "passport_expiry": None}
+            return self._read(sql, card)
+
+        async def fetch(self, sql: str, *_: Any) -> Any:
+            if "missing_documents" in sql:
+                action = {"id": 1, "title": "A", "type": "a", "status": "waiting_documents"}
+                return self._read(sql, [{**action, "pending_from_client": ["passport"]}])
+            if "FROM documents" in sql:
+                return self._read(sql, [])
+            return self._read(sql, [{"id": 7, "label": "B", "expiry_date": soon, "kind": "tax"}])
+
+        async def fetchval(self, sql: str, *_: Any) -> Any:
+            return self._read(sql, 3)
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_: Any) -> bool:
+            return False
+
+    class _Pool:
+        def acquire(self) -> _Conn:
+            return _Conn()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
+    app.dependency_overrides[get_database_pool] = _Pool
+    body = TestClient(app).get("/api/portal/dashboard/summary").json()
+
+    assert body["not_read"] == not_read
+    assert (body["recap"] is None) == bool(not_read)
+    assert len(body["open_actions"]) == (0 if broken == "missing_documents" else 1)
+    assert [d["id"] for d in body["upcoming_deadlines"]] == [
+        d
+        for d, needs in (
+            ("visa-42", ("passport_expiry", "FROM documents")),
+            ("practice-7", ("p.expiry_date",)),
+        )
+        if broken not in needs
+    ]
+    assert body["unread_messages"] == (0 if broken == "portal_messages" else 3)
 
 
 @pytest.mark.asyncio

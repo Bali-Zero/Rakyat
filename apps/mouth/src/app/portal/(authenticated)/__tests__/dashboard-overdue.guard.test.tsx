@@ -228,6 +228,12 @@ describe("dashboard summary — overdue items", () => {
     expect(daysLate("2026-10-15T00:00:00+00:00", NOW)).toBe(26);
     expect(daysLate("2026-11-10", NOW)).toBe(0);
   });
+
+  it("the day is Bali's, not the browser's: 11 Nov begins at 16:00 UTC", () => {
+    const due = "2026-11-10";
+    expect(daysLate(due, new Date("2026-11-10T15:59:00Z"))).toBe(0);
+    expect(daysLate(due, new Date("2026-11-10T16:00:00Z"))).toBe(1);
+  });
 });
 
 const COMPANY_A = { company_id: 101, company_name: "Synthetic Co A" };

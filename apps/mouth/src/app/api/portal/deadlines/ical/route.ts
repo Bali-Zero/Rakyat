@@ -51,7 +51,15 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
   const data = (await upstream.json()) as {
     upcoming_deadlines?: SummaryDeadline[];
+    not_read?: string[];
   };
+  // The client keeps this file: one without the deadlines we could not read is worse than none.
+  if (data.not_read?.includes("upcoming_deadlines")) {
+    return NextResponse.json(
+      { error: "deadlines_not_read" },
+      { status: 503, headers: { "Cache-Control": "no-store, private" } },
+    );
+  }
   const deadlines = data.upcoming_deadlines ?? [];
 
   const ics = toIcalString(

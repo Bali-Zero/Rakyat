@@ -395,7 +395,7 @@ async def test_the_dashboard_router_unread_count_leaves_out_the_hidden_automatic
     await db_tx.execute(_practices(1))
     await _messages(db_tx)
 
-    assert await _fetch_unread_count(db_tx, CLIENT) == UNREAD
+    assert await _fetch_unread_count(db_tx, CLIENT, set()) == UNREAD
 
 
 @pytest.mark.asyncio

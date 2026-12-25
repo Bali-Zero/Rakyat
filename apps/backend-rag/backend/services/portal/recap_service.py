@@ -50,7 +50,9 @@ def build_deterministic_recap(
     parts: list[str] = []
 
     n_actions = len(open_actions)
-    if n_actions == 0:
+    if n_actions == 0 and upcoming_deadlines:
+        pass  # a date that runs out may need the client: the next sentence tells it
+    elif n_actions == 0:
         parts.append("Nothing needs your attention right now — we're on it.")
     elif n_actions == 1:
         label = open_actions[0].get("title") or open_actions[0].get("label") or "one item"
