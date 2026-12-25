@@ -106,6 +106,8 @@ async def test_get_dashboard_handles_optional_query_failures() -> None:
     assert result["documents"] == {"total": 0, "pending": 0}
     assert result["messages"] == {"unread": 0}
     assert result["actions"] == []
+    # "none" above is not "nothing there": the page says these could not be checked
+    assert result["not_read"] == ["visa", "company", "taxes"]
 
 
 @pytest.mark.asyncio
@@ -296,7 +298,7 @@ async def test_get_visa_status_shapes_current_history_and_documents() -> None:
 
     assert result["current"]["type"] == "E33 - Investor KITAS"
     assert result["current"]["status"] in {"active", "expired"}
-    assert result["current"]["permitNumber"] == "KITAS-000007"
+    assert result["current"]["permitNumber"] == "-"
     assert result["history"][0]["status"] == "completed"
     assert result["history"][1]["type"] == "Old Visa"
     assert result["documents"][0]["category"] == "Identity"

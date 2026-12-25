@@ -7,7 +7,8 @@ V2 matter-first dashboard: 3 hero sections returned in a single call.
 - `unread_messages`: count from portal_messages (team_to_client, read_at IS NULL)
 
 Each data source is wrapped in try/except so a single missing table or column
-degrades to an empty list / zero instead of 500-ing the whole dashboard.
+degrades to an empty list / zero instead of 500-ing the whole dashboard. Its name
+goes in `not_read`: an empty list that could not be read is not "nothing there".
 """
 
 from __future__ import annotations
@@ -46,7 +47,9 @@ def _pending_documents(raw: Any) -> list[str]:
     return [item for item in raw if isinstance(item, str)]
 
 
-async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
+async def _fetch_open_actions(
+    conn: asyncpg.Connection, client_id: int, not_read: set[str]
+) -> list[dict[str, Any]]:
     try:
         rows = await conn.fetch(
             """
@@ -68,6 +71,7 @@ async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[
         )
     except Exception as e:
         logger.warning("open_actions fetch failed: %s", e)
+        not_read.add("open_actions")
         return []
     return [
         {
@@ -98,7 +102,9 @@ async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> l
     return deadlines
 
 
-async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
+async def _fetch_deadlines(
+    conn: asyncpg.Connection, client_id: int, not_read: set[str]
+) -> list[dict[str, Any]]:
     """Permit and passport of the client within 30 days, the first to come on top.
 
     The date of a matter is not a deadline: `practices.expiry_date` is not read off a document.
@@ -109,10 +115,11 @@ async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dic
     except Exception as e:
         # The type only: the text can echo a date of the client.
         logger.warning("client expiry fetch failed: %s", type(e).__name__)
+        not_read.add("upcoming_deadlines")
     return sorted(deadlines, key=lambda d: d["due_date"])
 
 
-async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int) -> int:
+async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int, not_read: set[str]) -> int:
     try:
         n = await conn.fetchval(
             f"""
@@ -127,6 +134,7 @@ async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int) -> int:
         return int(n or 0)
     except Exception as e:
         logger.warning("unread count fetch failed: %s", e)
+        not_read.add("unread_messages")
         return 0
 
 
@@ -155,23 +163,26 @@ async def summary(
         if not client_row:
             raise HTTPException(status_code=404, detail="Client not found")
 
-        open_actions = await _fetch_open_actions(conn, client_id)
-        deadlines = await _fetch_deadlines(conn, client_id)
-        unread = await _fetch_unread_count(conn, client_id)
+        not_read: set[str] = set()
+        open_actions = await _fetch_open_actions(conn, client_id, not_read)
+        deadlines = await _fetch_deadlines(conn, client_id, not_read)
+        unread = await _fetch_unread_count(conn, client_id, not_read)
 
     # The client recap is facts-locked and deterministic from the audited
     # fields above. Local-Ollama polish is intentionally not part of this
     # request path: an optional style pass must never delay the dashboard.
     # Never 500 the dashboard if the recap fails — degrade to no recap.
+    # None either when something was not read: it would say "Nothing needs your attention".
     recap: dict[str, Any] | None = None
     try:
-        recap = await build_recap(
-            open_actions=open_actions,
-            upcoming_deadlines=deadlines,
-            unread_messages=unread,
-            client_name=client.get("name"),
-            polish=False,
-        )
+        if not not_read:
+            recap = await build_recap(
+                open_actions=open_actions,
+                upcoming_deadlines=deadlines,
+                unread_messages=unread,
+                client_name=client.get("name"),
+                polish=False,
+            )
     except Exception as e:  # defensive: recap is additive, never load-bearing
         logger.warning("recap build failed: %s", e)
 
@@ -179,5 +190,6 @@ async def summary(
         "open_actions": open_actions,
         "upcoming_deadlines": deadlines,
         "unread_messages": unread,
+        "not_read": sorted(not_read),
         "recap": recap,
     }

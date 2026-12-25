@@ -24,6 +24,7 @@ import {
   collectOverdue,
   daysLate,
   lkpmReadState,
+  stillUpcoming,
   usePortalLkpmHistory,
 } from "../_lib/overdue";
 
@@ -54,7 +55,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 // 10 Nov 2026, 14:00 WITA
-const NOW = new Date(2026, 10, 10, 14, 0, 0);
+const NOW = new Date("2026-11-10T06:00:00Z");
 
 const Q2_FILED = {
   id: 1,
@@ -110,6 +111,7 @@ describe("dashboard summary — overdue items", () => {
       open_actions: [],
       upcoming_deadlines: [],
       unread_messages: 0,
+      not_read: [],
     });
   });
 
@@ -195,7 +197,7 @@ describe("dashboard summary — overdue items", () => {
     const items = collectOverdue({
       summaryDeadlines: [],
       lkpmHistory: [Q2_FILED],
-      now: new Date(2026, 11, 20, 9, 0, 0),
+      now: new Date("2026-12-20T01:00:00Z"),
     });
     expect(items).toEqual([
       {
@@ -227,6 +229,32 @@ describe("dashboard summary — overdue items", () => {
   it("counts calendar days: 15 Oct → 10 Nov is 26, not 27", () => {
     expect(daysLate("2026-10-15T00:00:00+00:00", NOW)).toBe(26);
     expect(daysLate("2026-11-10", NOW)).toBe(0);
+  });
+
+  it("a date with an hour is the day it is in Bali", () => {
+    const due = "2026-11-10T23:30:00Z"; // 07:30 of the 11th
+    expect(daysLate(due, new Date("2026-11-10T16:00:00Z"))).toBe(0);
+    expect(daysLate(due, new Date("2026-11-11T16:00:00Z"))).toBe(1);
+  });
+
+  it("a date that cannot be read is not late, and is not dropped", () => {
+    const odd = {
+      id: "x",
+      label: "Odd",
+      due_date: "soon",
+      kind: "visa" as const,
+    };
+    expect(daysLate("soon", NOW)).toBeNull();
+    expect(
+      collectOverdue({ summaryDeadlines: [odd], lkpmHistory: [], now: NOW }),
+    ).toEqual([]);
+    expect(stillUpcoming([odd], NOW)).toEqual([odd]);
+  });
+
+  it("the day is Bali's, not the browser's: 11 Nov begins at 16:00 UTC", () => {
+    const due = "2026-11-10";
+    expect(daysLate(due, new Date("2026-11-10T15:59:00Z"))).toBe(0);
+    expect(daysLate(due, new Date("2026-11-10T16:00:00Z"))).toBe(1);
   });
 });
 
@@ -324,6 +352,7 @@ describe("LKPM history unreadable is never an all-clear", () => {
       open_actions: [],
       upcoming_deadlines: [],
       unread_messages: 0,
+      not_read: [],
     });
   });
   afterEach(() => {
@@ -411,6 +440,7 @@ describe("LKPM history unreadable is never an all-clear", () => {
         { id: "x", label: "Upcoming", due_date: "2026-11-20", kind: null },
       ],
       unread_messages: 0,
+      not_read: [],
     });
     renderPage();
     expect(await screen.findByRole("alert")).toBeInTheDocument();
@@ -449,6 +479,7 @@ describe("LKPM read state transitions", () => {
       open_actions: [],
       upcoming_deadlines: [],
       unread_messages: 0,
+      not_read: [],
     });
   });
 
@@ -463,20 +494,10 @@ describe("LKPM read state transitions", () => {
     ["error idle", undefined, true, false, "error"],
     ["error fetching", undefined, true, true, "checking"],
     ["success", history, false, false, "ready"],
-    ["error retained", history, true, false, "ready"],
-    ["error fetching retained", history, true, true, "ready"],
+    ["error retained", history, true, false, "error"],
+    ["error fetching retained", history, true, true, "checking"],
   ])("lkpmReadState: %s", (_case, data, isError, isFetching, expected) => {
     expect(lkpmReadState({ data, isError, isFetching })).toBe(expected);
-  });
-
-  it("background failure keeps a retained history ready", () => {
-    expect(
-      lkpmReadState({
-        data: history,
-        isError: true,
-        isFetching: false,
-      }),
-    ).toBe("ready");
   });
 
   it("checking with other content shows that content and a status line", async () => {
@@ -492,6 +513,7 @@ describe("LKPM read state transitions", () => {
         },
       ],
       unread_messages: 0,
+      not_read: [],
     });
     renderPage();
     expect(await screen.findByRole("status")).toHaveTextContent(
@@ -551,6 +573,7 @@ describe("LKPM read state transitions", () => {
       open_actions: [],
       upcoming_deadlines: [],
       unread_messages: 0,
+      not_read: [],
     });
     client.setQueryData(["portal", "timeline", 20], { entries: [] });
     onlineManager.setOnline(false);
@@ -593,34 +616,45 @@ describe("LKPM read state transitions", () => {
     expect(await screen.findByText("All caught up")).toBeInTheDocument();
   });
 
-  it("a failed background refetch retains history through a further pending refetch", async () => {
-    mocks.get.mockResolvedValueOnce({ success: true, items: history });
+  it.each([
+    ["the late filing stays, and the failure is said", history],
+    ["nothing late before is not nothing late now", []],
+  ])("a failed background refetch: %s", async (_case, items) => {
+    const lkpmHistory = ["portal", "dashboard", "lkpm-history"];
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+    const stays = () =>
+      expect(
+        screen.queryAllByRole("heading", { name: /LKPM Q3/ }),
+      ).toHaveLength(items.length);
+    mocks.get.mockResolvedValueOnce({ success: true, items });
     renderPage(client);
     expect(
-      await screen.findByRole("heading", { name: /LKPM Q3 2026/ }),
+      await screen.findByRole("heading", {
+        name: items.length ? /LKPM Q3/ : "All caught up",
+      }),
     ).toBeInTheDocument();
+
     mocks.get.mockRejectedValueOnce(new Error("background"));
     await act(async () => {
-      await client.refetchQueries({
-        queryKey: ["portal", "dashboard", "lkpm-history"],
-      });
+      await client.refetchQueries({ queryKey: lkpmHistory });
     });
-    expect(
-      screen.getByRole("heading", { name: /LKPM Q3 2026/ }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not check your LKPM filings",
+    );
+    expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+    stays();
+
     mocks.get.mockReturnValueOnce(new Promise(() => {}));
     act(() => {
-      void client.refetchQueries({
-        queryKey: ["portal", "dashboard", "lkpm-history"],
-      });
+      void client.refetchQueries({ queryKey: lkpmHistory });
     });
-    expect(
-      screen.getByRole("heading", { name: /LKPM Q3 2026/ }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Checking your filings",
+    );
+    expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+    stays();
   });
 
   it("an uncached key shows checking, while returning to cached A restores only A", async () => {

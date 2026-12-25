@@ -28,7 +28,9 @@ async def test_open_actions_returns_formatted_list() -> None:
             "updated_at": datetime.now(timezone.utc),
         },
     ]
-    actions = await _fetch_open_actions(mock_conn, 42)
+    not_read: set[str] = set()
+    actions = await _fetch_open_actions(mock_conn, 42, not_read)
+    assert not_read == set()
     assert len(actions) == 1
     assert actions[0]["id"] == 1
     assert actions[0]["pending_from_client"] == ["passport_scan"]
@@ -38,7 +40,9 @@ async def test_open_actions_returns_formatted_list() -> None:
 async def test_open_actions_graceful_on_missing_table() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetch.side_effect = Exception("relation 'practices' does not exist")
-    assert await _fetch_open_actions(mock_conn, 42) == []
+    not_read: set[str] = set()
+    assert await _fetch_open_actions(mock_conn, 42, not_read) == []
+    assert not_read == {"open_actions"}
 
 
 @pytest.mark.asyncio
@@ -54,7 +58,9 @@ async def test_deadlines_are_the_clients_own_sorted_and_no_matters() -> None:
     }
     practice = {"id": 7, "label": "Tax report", "expiry_date": future_practice, "kind": "tax"}
     mock_conn.fetch.side_effect = lambda sql, *_: [practice] if "practice_types" in sql else []
-    deadlines = await _fetch_deadlines(mock_conn, 42)
+    not_read: set[str] = set()
+    deadlines = await _fetch_deadlines(mock_conn, 42, not_read)
+    assert not_read == set()
     # by date, not by urgency as kita does; the matter ends sooner (5 days) and is not told
     assert [d["kind"] for d in deadlines] == ["visa", "passport"]
 
@@ -64,39 +70,43 @@ async def test_deadlines_graceful_on_missing_column() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchrow.side_effect = Exception("column 'visa_expiry_date' does not exist")
     mock_conn.fetch.side_effect = Exception("relation 'practices' does not exist")
-    assert await _fetch_deadlines(mock_conn, 42) == []
+    not_read: set[str] = set()
+    assert await _fetch_deadlines(mock_conn, 42, not_read) == []
+    assert not_read == {"upcoming_deadlines"}
 
 
 @pytest.mark.asyncio
 async def test_unread_count_returns_int() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchval.return_value = 3
-    assert await _fetch_unread_count(mock_conn, 42) == 3
+    not_read: set[str] = set()
+    assert await _fetch_unread_count(mock_conn, 42, not_read) == 3
+    assert not_read == set()
 
 
 @pytest.mark.asyncio
 async def test_unread_count_graceful_on_missing_table() -> None:
     mock_conn = AsyncMock()
     mock_conn.fetchval.side_effect = Exception("no portal_messages table")
-    assert await _fetch_unread_count(mock_conn, 42) == 0
-
-
-def _live_client_fetchrow_side_effect(sql: str, *args: object) -> dict[str, Any] | None:
-    """
-    Route a shared AsyncMock's `.fetchrow` by query shape so the top-level
-    liveness gate (`SELECT id FROM clients WHERE id = $1 AND deleted_at IS
-    NULL`) sees a row while `_fetch_deadlines`'s own unrelated
-    `SELECT visa_expiry_date, passport_expiry FROM clients WHERE id = $1`
-    still exercises its own (independently tested) None branch.
-    """
-    if "deleted_at IS NULL" in sql:
-        return {"id": 42}
-    return None
+    not_read: set[str] = set()
+    assert await _fetch_unread_count(mock_conn, 42, not_read) == 0
+    assert not_read == {"unread_messages"}
 
 
 @pytest.mark.asyncio
-async def test_dashboard_summary_has_three_sections(monkeypatch) -> None:
-    """Integration-ish: a LIVE client gets 200 with the 3 required keys."""
+@pytest.mark.parametrize(
+    ("fails", "not_read"),
+    [
+        (None, []),
+        ("missing_documents", ["open_actions"]),
+        ("visa_expiry_date", ["upcoming_deadlines"]),
+        ("portal_messages", ["unread_messages"]),
+        ("FROM ", ["open_actions", "unread_messages", "upcoming_deadlines"]),
+    ],
+)
+async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) -> None:
+    """A LIVE client gets 200 with the three sections, the names of the ones that
+    failed, and no recap sentence when one did."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -107,35 +117,45 @@ async def test_dashboard_summary_has_three_sections(monkeypatch) -> None:
     app = FastAPI()
     app.include_router(router)
 
-    mock_conn = AsyncMock()
-    mock_conn.fetch.return_value = []
-    mock_conn.fetchrow.side_effect = _live_client_fetchrow_side_effect
-    mock_conn.fetchval.return_value = 0
+    def answer(value: Any):
+        async def read(sql: str, *_: object) -> Any:
+            if "SELECT id FROM clients" in sql:
+                return {"id": 42}
+            if fails and fails in sql:
+                raise RuntimeError("the database refused this reading")
+            return value
 
-    class _PoolCtx:
+        return read
+
+    mock_conn = AsyncMock()
+    mock_conn.fetch.side_effect = answer([])
+    mock_conn.fetchrow.side_effect = answer({"visa_expiry_date": None, "passport_expiry": None})
+    mock_conn.fetchval.side_effect = answer(0)
+
+    class _Pool:
+        def acquire(self):
+            return self
+
         async def __aenter__(self):
             return mock_conn
 
         async def __aexit__(self, *a):
             return False
 
-    class _Pool:
-        def acquire(self):
-            return _PoolCtx()
-
     app.dependency_overrides[get_current_client] = lambda: {"client_id": 42}
     app.dependency_overrides[get_database_pool] = lambda: _Pool()
 
-    client = TestClient(app)
-    r = client.get("/api/portal/dashboard/summary")
+    r = TestClient(app).get("/api/portal/dashboard/summary")
     assert r.status_code == 200
     body = r.json()
-    assert "open_actions" in body
-    assert "upcoming_deadlines" in body
-    assert "unread_messages" in body
-    assert isinstance(body["open_actions"], list)
-    assert isinstance(body["upcoming_deadlines"], list)
-    assert isinstance(body["unread_messages"], int)
+    recap = body.pop("recap")
+    assert (recap is None) == bool(not_read)
+    assert body == {
+        "open_actions": [],
+        "upcoming_deadlines": [],
+        "unread_messages": 0,
+        "not_read": not_read,
+    }
 
 
 @pytest.mark.asyncio

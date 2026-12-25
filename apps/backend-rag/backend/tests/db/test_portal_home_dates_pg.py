@@ -172,13 +172,15 @@ async def test_a_newer_passport_wins_over_the_card(db_tx) -> None:
 @pytest.mark.asyncio
 async def test_the_database_accepts_every_reading_of_the_home(db_tx, monkeypatch) -> None:
     refused: list[Any] = []
+    not_read: set[str] = set()
     monkeypatch.setattr(home.logger, "warning", lambda *why: refused.append(why))
     client = await _client(db_tx)
-    await home._fetch_open_actions(db_tx, client)
-    await home._fetch_deadlines(db_tx, client)
-    await home._fetch_unread_count(db_tx, client)
-    assert refused == []
+    await home._fetch_open_actions(db_tx, client, not_read)
+    await home._fetch_deadlines(db_tx, client, not_read)
+    await home._fetch_unread_count(db_tx, client, not_read)
+    assert (refused, not_read) == ([], set())
 
     await db_tx.execute("ALTER TABLE clients DROP COLUMN visa_expiry_date")
-    await home._fetch_deadlines(db_tx, client)
+    await home._fetch_deadlines(db_tx, client, not_read)
     assert refused[0] == ("client expiry fetch failed: %s", "UndefinedColumnError")
+    assert not_read == {"upcoming_deadlines"}

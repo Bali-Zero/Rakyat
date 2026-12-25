@@ -161,8 +161,8 @@ class PortalDashboardMixin:
                     "name": f"{code} - {name}" if code else name,
                     "expiry_date": None,
                     "issue_date": practice["completion_date"],
-                    "permit_number": f"KITAS-{practice['id']:06d}",  # Generated permit number
-                    "sponsor": "Bali Zero Indonesia",
+                    "permit_number": "-",  # no document says them
+                    "sponsor": "-",
                 }
         document = paper
         if end is None:
@@ -220,6 +220,10 @@ class PortalDashboardMixin:
             if not client:
                 raise ValueError(f"Client {client_id} not found")
 
+            # A reading that fails leaves its box empty and its name here, so that
+            # the page does not tell it as "nothing tracked".
+            not_read: list[str] = []
+
             # Get the current permit; a missing table degrades to no permit
             permit = None
             try:
@@ -241,6 +245,7 @@ class PortalDashboardMixin:
             except Exception as e:
                 # The type only: the text can echo a date of the client.
                 logger.warning("Could not fetch the current permit: %s", type(e).__name__)
+                not_read.append("visa")
 
             # Get companies
             companies = []
@@ -258,6 +263,7 @@ class PortalDashboardMixin:
                 )
             except Exception as e:
                 logger.warning("Could not fetch companies: %s", e)
+                not_read.append("company")
 
             # Get primary company name
             primary_company = next(
@@ -267,7 +273,7 @@ class PortalDashboardMixin:
 
             # Get upcoming tax deadlines (next 30 days) — only for a client
             # the system knows has tax obligations at all (F-05).
-            tax_deadlines = await self._tax_deadlines(conn, client_id, today_wita())
+            tax_deadlines = await self._tax_deadlines(conn, client_id, today_wita(), not_read)
             next_deadline = tax_deadlines[0] if tax_deadlines else None
 
             # Get action items (practices with required documents)
@@ -358,6 +364,7 @@ class PortalDashboardMixin:
                     "unread": unread_count,
                 },
                 "actions": actions,
+                "not_read": not_read,
             }
 
     def _build_visa_dashboard_data(self, permit) -> dict[str, Any]:
@@ -1351,8 +1358,13 @@ class PortalDashboardMixin:
             logger.warning("Could not determine tax footprint for client %s: %s", client_id, e)
             return True
 
-    async def _tax_deadlines(self, conn, client_id: int, today: date) -> list[dict[str, Any]]:
-        """The law's dates for this client's companies, soonest first (rule 5.12)."""
+    async def _tax_deadlines(
+        self, conn, client_id: int, today: date, not_read: list[str] | None = None
+    ) -> list[dict[str, Any]]:
+        """The law's dates for this client's companies, soonest first (rule 5.12).
+
+        A reading that fails gives no date and leaves "taxes" in `not_read`.
+        """
         if not await self._has_tax_footprint(conn, client_id):
             return []
         try:
@@ -1361,6 +1373,8 @@ class PortalDashboardMixin:
             Exception
         ) as e:  # the date read degrades to [], the footprint above already failed open
             logger.warning("Could not read tax dates for client %s: %s", client_id, e)
+            if not_read is not None:
+                not_read.append("taxes")
             return []
 
 

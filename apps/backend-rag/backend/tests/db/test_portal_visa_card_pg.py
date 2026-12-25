@@ -198,6 +198,8 @@ async def test_the_card_and_the_page_tell_the_same(
     status, name, days = told
     assert (tile["status"], tile["type"], tile["daysRemaining"]) == told
     assert tile["expiryDate"] == (None if days is None else _in(days).isoformat())
+    if name in (MATTER, "Stay permit"):  # nothing on paper: no number and no sponsor is made up
+        assert (page["current"]["permitNumber"], page["current"]["sponsor"]) == ("-", "-")
     if status == "none":
         assert page["current"] is None
     else:
@@ -313,7 +315,7 @@ async def test_no_page_of_the_portal_asks_for_the_date_of_a_matter(
     service = PortalService(pool)
     who = {"client_id": client, "email": "person.one@example.test"}
 
-    assert await home._fetch_deadlines(db_tx, client) == []
+    assert await home._fetch_deadlines(db_tx, client, set()) == []
     await service.get_tax_overview(client, current_user=who)
     listed = await portal_matters.list_matters(client=who, pool=pool)
     assert [m["next_deadline"] for m in listed["matters"]] == [None]
