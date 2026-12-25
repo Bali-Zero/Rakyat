@@ -80,6 +80,10 @@ def _digest(doc: dict) -> str:
     npwp["description_en"] = (
         "Personal Indonesian tax ID (NPWP) issuance with activation on the Coretax platform."
     )
+    # The two "RPTKA only" prices were swapped on 2026-12-25 (the digest reads the old ones); pinned by test_practice_type_rptka_only.py.
+    other = doc["services"]["other_process"]
+    other["Process IMTA & RPTKA Only (12 Months)"]["price"] = "3.500.000 IDR"
+    other["Process IMTA & RPTKA Only (6 Months or Less)"]["price"] = "6.000.000 IDR"
     blob = json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -92,7 +96,7 @@ def test_changed_rows_carry_the_ruled_price_and_attestation() -> None:
     assert dissolving["price"] == "13.000.000 IDR"
     assert onshore["verified_on"] == "2026-11-18"
     assert dissolving["verified_on"] == "2026-11-18"
-    assert doc["metadata"]["last_updated"] == "2026-11-28"
+    assert doc["metadata"]["last_updated"] == "2026-12-25"
 
 
 def test_the_new_row_is_exactly_the_ruled_row() -> None:

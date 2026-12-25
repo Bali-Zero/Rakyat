@@ -23,7 +23,7 @@ import importlib.util
 import logging
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -335,7 +335,14 @@ RULES: dict[str, StayRule] = {
         notes="Multi-entry business. Each stay extendable.",
     ),
     "D3": _d_standard("D3", "Multi-entry medical treatment. Each stay NON-extendable per entry."),
-    "D7": _d_standard("D7", "Multi-entry art/culture. Each stay NON-extendable."),
+    # 30 days, not the 60 of the other D visas: "izin tinggal maksimal 30 hari setiap kedatangan" (official page of D7).
+    "D7": replace(
+        _d_standard("D7", "Multi-entry art/culture. Each stay NON-extendable."),
+        initial_days=30,
+        max_total_days=30,
+        legal_basis="Official Imigrasi page of D7, read 2026-12-25",
+        validated_by="Imigrasi official page 2026-12-25",
+    ),
     # There is no D7A, D7B, D8A or D8B entry: they are not current visas (migration 503).
     "D12": StayRule(
         code="D12", visa_family="visit_multi",
