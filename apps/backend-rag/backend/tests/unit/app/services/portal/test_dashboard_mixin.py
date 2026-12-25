@@ -106,6 +106,67 @@ async def test_get_dashboard_handles_optional_query_failures() -> None:
     assert result["documents"] == {"total": 0, "pending": 0}
     assert result["messages"] == {"unread": 0}
     assert result["actions"] == []
+    # "none" above is not "nothing there": the page says these could not be checked
+    assert result["not_read"] == ["company", "taxes", "visa"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fails", "not_read"),
+    [
+        (None, []),
+        ("pt.category = 'visa'", ["visa"]),
+        ("client_company_links ccl", ["company"]),
+        ("the dates", ["taxes"]),
+        ("btrim(npwp)", ["taxes"]),
+    ],
+)
+async def test_a_box_that_was_not_read_is_named_and_the_others_stay(
+    papers, monkeypatch, fails, not_read
+) -> None:
+    """Each box has something to say. The one that fails is named, the others stay."""
+    service, conn = _service_with_conn()
+    papers(
+        {
+            "id": 9,
+            "document_type": "KITAS",
+            "issue_date": None,
+            "expiry_date": TODAY + timedelta(days=200),
+        }
+    )
+
+    def answer(by_text: dict[str, Any], otherwise: Any):
+        async def read(sql: str, *_: object) -> Any:
+            if fails and fails in sql:
+                raise RuntimeError("the database refused this reading")
+            return next((v for text, v in by_text.items() if text in sql), otherwise)
+
+        return read
+
+    company = {"id": 1, "role": "Director", "is_primary": True}
+    company |= {"company_name": "Zz Test Company", "company_type": "PT PMA"}
+    who = {"id": 1, "full_name": "Client One", "email": "client@example.com"}
+    conn.fetchrow.side_effect = answer({"SELECT id, full_name": who}, None)
+    conn.fetch.side_effect = answer({"client_company_links ccl": [company]}, [])
+    conn.fetchval.side_effect = answer({"btrim(npwp)": True}, 0)
+    # With the footprint refused the dates are read anyway, and here there are none.
+    rows = [] if fails == "btrim(npwp)" else [_tax_row(days=6)]
+    refused = RuntimeError("no dates") if fails == "the dates" else None
+    monkeypatch.setattr(
+        dashboard_module, "portal_tax_dates", AsyncMock(return_value=rows, side_effect=refused)
+    )
+
+    result = await service.get_dashboard(1, current_user=_ctx())
+
+    assert result["not_read"] == not_read
+    said = {name: result[name]["status"] for name in ("visa", "company", "taxes")}
+    whole = {
+        "visa": "active",
+        "company": "active",
+        "taxes": service._get_tax_status(_tax_row(days=6)),
+    }
+    assert "none" not in whole.values()
+    assert said == {name: "none" if name in not_read else whole[name] for name in whole}
 
 
 @pytest.mark.asyncio
@@ -296,7 +357,7 @@ async def test_get_visa_status_shapes_current_history_and_documents() -> None:
 
     assert result["current"]["type"] == "E33 - Investor KITAS"
     assert result["current"]["status"] in {"active", "expired"}
-    assert result["current"]["permitNumber"] == "KITAS-000007"
+    assert result["current"]["permitNumber"] == "-"
     assert result["history"][0]["status"] == "completed"
     assert result["history"][1]["type"] == "Old Visa"
     assert result["documents"][0]["category"] == "Identity"

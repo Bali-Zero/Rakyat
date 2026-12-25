@@ -198,6 +198,8 @@ async def test_the_card_and_the_page_tell_the_same(
     status, name, days = told
     assert (tile["status"], tile["type"], tile["daysRemaining"]) == told
     assert tile["expiryDate"] == (None if days is None else _in(days).isoformat())
+    if name in (MATTER, "Stay permit"):  # nothing on paper: no number and no sponsor is made up
+        assert (page["current"]["permitNumber"], page["current"]["sponsor"]) == ("-", "-")
     if status == "none":
         assert page["current"] is None
     else:
@@ -248,6 +250,7 @@ async def test_an_open_matter_is_named_on_the_card_and_not_on_the_page(
     [
         (None, [("visa", 300, "A", {}), ("visa", 40, "B", {})], "A"),
         (None, [("visa", 40, "B", {}), ("visa", 40, "A", HIDDEN)], "B"),  # filed twice
+        (None, [("visa", 40, "A", {}), ("visa", 40, "B", {"issue_date": -90})], "A"),
         (None, [("visa", 300, "A", {}), ("re-entry visa", 400, "B", {})], "A"),
         (None, [("visa", 60, "A", {}), ("visa", 40, "B", STAMP)], "B"),
         (None, [("visa", None, "A", {})], "A"),
@@ -286,6 +289,37 @@ async def test_number_sponsor_and_issue_date_are_of_the_paper_that_says_the_day(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "left_out",
+    [{"client_visible": False}, {"status": "cancelled"}, {"status": "rejected"}],
+    ids=str,
+)
+async def test_the_matter_that_is_named_is_the_latest_one_the_client_can_see(
+    db_tx, refused, left_out
+) -> None:
+    client = await _client(db_tx)
+    await _matter(db_tx, client, "completed")
+    for n, columns in ((2, {}), (3, left_out)):
+        kind = await db_tx.fetchval(
+            "INSERT INTO practice_types (code, name, category) VALUES ($1, 'Zz visa', 'visa')"
+            " RETURNING id",
+            f"ZZ{n}",
+        )
+        row = {"client_id": client, "practice_type_id": kind, "status": "completed", **columns}
+        await db_tx.execute(
+            f"INSERT INTO practices ({', '.join(row)}, created_at)"
+            f" VALUES ({', '.join(f'${i}' for i in range(1, len(row) + 1))},"
+            f" now() + interval '{n} hours')",
+            *row.values(),
+        )
+
+    tile, page = await _tile_and_page(db_tx, client)
+
+    assert tile["type"] == page["current"]["type"] == "ZZ2 - Zz visa"
+    assert refused == []
+
+
+@pytest.mark.asyncio
 async def test_a_failed_reading_of_the_documents_is_no_visa_status(db_tx, refused) -> None:
     client = await _client(db_tx, visa=40)
     await db_tx.execute("ALTER TABLE documents RENAME COLUMN issue_date TO issue_date_zz")
@@ -313,7 +347,7 @@ async def test_no_page_of_the_portal_asks_for_the_date_of_a_matter(
     service = PortalService(pool)
     who = {"client_id": client, "email": "person.one@example.test"}
 
-    assert await home._fetch_deadlines(db_tx, client) == []
+    assert await home._fetch_deadlines(db_tx, client, set()) == []
     await service.get_tax_overview(client, current_user=who)
     listed = await portal_matters.list_matters(client=who, pool=pool)
     assert [m["next_deadline"] for m in listed["matters"]] == [None]

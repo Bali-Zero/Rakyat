@@ -32,6 +32,7 @@ describe("RT-10: GET /api/portal/deadlines/ical private cache control", () => {
               kind: "visa",
             },
           ],
+          not_read: [],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       ),
@@ -44,5 +45,26 @@ describe("RT-10: GET /api/portal/deadlines/ical private cache control", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store, private");
     expect(res.headers.get("content-type")).toContain("text/calendar");
+  });
+
+  it.each([
+    [["upcoming_deadlines"], 503],
+    [undefined, 503], // an answer that does not say what it read
+    [["open_actions", "unread_messages"], 200],
+    [[], 200],
+  ])("not read %j: %i", async (not_read, status) => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ upcoming_deadlines: [], not_read }),
+      );
+    const res = await GET(
+      new NextRequest("http://localhost/api/portal/deadlines/ical", {
+        headers: { Cookie: "nz_access_token=jwt-token-123" },
+      }),
+    );
+    expect(res.status).toBe(status);
+    expect(res.headers.get("cache-control")).toBe("no-store, private");
+    expect(res.headers.has("content-disposition")).toBe(status === 200);
   });
 });

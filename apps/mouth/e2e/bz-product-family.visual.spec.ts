@@ -288,6 +288,7 @@ async function seedSyntheticReviewData(page: Page): Promise<void> {
         open_actions: [],
         upcoming_deadlines: [],
         unread_messages: 3,
+        not_read: [],
       };
     } else if (pathname === "/api/portal/timeline") {
       body = { data: { entries: [], total: 0 } };
