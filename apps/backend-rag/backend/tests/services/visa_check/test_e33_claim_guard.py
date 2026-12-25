@@ -22,6 +22,7 @@ from backend.services.visa_check.e33_claim_guard import (
     E33_ABSTAIN_REASON,
     E33_FORBIDDEN_PATTERNS,
     E33_SAFE_FALLBACK_NOTE,
+    E33_WORK_NOTE,
     LEGACY_ERROR_REF,
     GuardOutcome,
     apply_guard_enforcement,
@@ -176,7 +177,8 @@ class TestGuardE33AnswerDetailed:
         assert outcome.has_violation
         assert pattern_id in {v.pattern_id for v in outcome.violations}
         assert outcome.answer.startswith(text.rstrip())
-        assert E33_SAFE_FALLBACK_NOTE in outcome.answer
+        note = E33_WORK_NOTE if pattern_id == "e33_permits_local_work" else E33_SAFE_FALLBACK_NOTE
+        assert outcome.answer.endswith(note)
 
     @pytest.mark.parametrize("text", NEGATIVE_CASES)
     def test_innocence_case_reports_no_violation(self, text: str) -> None:
@@ -735,6 +737,88 @@ class TestTheWorkClaimKnowsTheProductsOwnName:
         assert "second[- ]home" in work.regex.pattern, (
             "the work pattern no longer carries the shared name vocabulary"
         )
+
+
+class TestTheWorkNote:
+    """Every work claim is caught, right or wrong, and what is added is Immigration's own rule: never false advice."""
+
+    _OFFICE = (
+        "reporting the additional activity to the immigration office that issued your stay permit"
+    )
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "The E33 allows you to work in Indonesia.",
+            f"The E33 allows you to work by {_OFFICE}.",  # right already: the note repeats it
+            # what no list of words can tell apart from the sentence above (a reviewer found them)
+            f"The E33 allows you to work before {_OFFICE}.",
+            "The E33 allows you to work after reporting your address to the immigration office that issued your stay permit.",
+            f"The E33 allows you to work by {_OFFICE}. No reporting is required.",
+            f"The E33 allows you to work by {_OFFICE}. You may work for an Indonesian employer.",
+            f"The E33 allows you to work after {_OFFICE.replace('immigration office', 'tax office')}.",
+            "L'E33 permette di lavorare prima di segnalare l'attività aggiuntiva all'ufficio immigrazione.",
+            "E33 memungkinkan Anda bekerja sebelum melakukan pelaporan rangkap kegiatan ke kantor imigrasi.",
+            "The Second Home visa allows you to work in Indonesia.",
+            "The E33F permits you to work in Indonesia.",
+        ],
+    )
+    def test_every_work_claim_gets_the_rule_and_nothing_else(self, text: str) -> None:
+        outcome = guard_e33_answer_detailed(text)
+        assert {v.pattern_id for v in outcome.violations} == {"e33_permits_local_work"}
+        assert outcome.answer == f"{text}\n\n{E33_WORK_NOTE}"
+
+    def test_the_note_is_the_rule_of_the_official_pages(self) -> None:
+        assert E33_WORK_NOTE == (
+            "Note: on work, this is Immigration's own rule. The holder of an E33 Second Home or of an E33E can work, study "
+            "or do other activities by reporting the additional activity to the immigration office that issued the stay "
+            "permit. The E33F gives no right to work. The E33G is for remote work for a company outside Indonesia. Please "
+            "talk to the Bali Zero team before accepting any paid work."
+        )
+        assert check_e33_claims(E33_WORK_NOTE) == []
+
+    def test_a_work_claim_and_another_one_get_both_notes(self) -> None:
+        text = (
+            "The E33 allows you to work in Indonesia. The deposit may sit at any Indonesian bank."
+        )
+        assert guard_e33_answer(text) == f"{text}\n\n{E33_WORK_NOTE}\n\n{E33_SAFE_FALLBACK_NOTE}"
+
+    def test_our_own_pages_never_need_the_note(self) -> None:
+        """The Second Home pages in five languages, the FAQ and the comparison of countries."""
+        site = Path(__file__).resolve().parents[5] / "mouth" / "src"
+        texts = [
+            json.loads((site / f"i18n/locales/{x}.json").read_text("utf-8"))["secondHome"]
+            for x in _SITE
+        ]
+        ours = [text for page in texts for text in _strings(page)]
+        for name in ("lib/seo/faq-data.ts", "lib/secondhome-studio/country-comparator.ts"):
+            ours += (site / name).read_text("utf-8").splitlines()
+        assert sum(office in text for text in ours for office in _SITE.values()) >= 18
+        assert [text for text in ours if check_e33_claims(text)] == []
+
+    def test_many_work_claims_are_read_in_linear_time(self) -> None:
+        def claims(size: int) -> str:
+            return "Second Home allows you to work. " * (size // 32)
+
+        assert_linear(guard_e33_answer, claims, 20_000, 100_000)
+        assert len(check_e33_claims(claims(6_400))) == 200
+
+
+#: The office of the report, as each language of the site names it.
+_SITE = {
+    "en": "immigration office that issued your stay permit",
+    "it": "ufficio immigrazione che ha rilasciato il tuo permesso di soggiorno",
+    "id": "kantor imigrasi yang menerbitkan izin tinggal Anda",
+    "fr": "bureau de l'immigration qui a délivré votre permis de séjour",
+    "ru": "иммиграционный офис, который выдал ваш вид на жительство",
+}
+
+
+def _strings(node: object) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else ()
+    return [text for child in children for text in _strings(child)]
 
 
 # --- be-visa-64: a negation silences only the claim it governs; figures are whole ---

@@ -30,9 +30,9 @@
     },
     {
       "id": "e33_not_work_visa",
-      "value": "Base E33 (deposit/property route) is a pure residence permit — it does NOT authorize employment; paid work needs a separate work permit/KITAS",
+      "value": "Base E33 and E33E: work, study or other activities only after reporting the additional activity to the immigration office that issued the permit; E33F and E33G: the official page does not say it, so the answer stays no",
       "status": "confirmed",
-      "notes": "Work appears only on government-sponsored E33A/E33C variants with dual-activity reporting."
+      "notes": "imigrasi.go.id, pages of the E33 and the E33E, read 2026-12-25: \"anda juga dapat melakukan kegiatan bekerja, menempuh pendidikan atau kegiatan lainnya dengan melakukan pelaporan rangkap kegiatan ke kantor imigrasi yang menerbitkan izin tinggal\". The page is silent on an Indonesian employer. The guard catches every work claim, right or wrong, and its note states this rule."
     },
     {
       "id": "e33e_requirements",

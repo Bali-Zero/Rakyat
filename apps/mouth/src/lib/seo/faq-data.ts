@@ -62,7 +62,7 @@ export const HOMEPAGE_FAQS: FAQItem[] = [
   {
     question: "Can I work on a retirement visa in Indonesia?",
     answer:
-      "NO. Retirement visas (E33F and E33E) strictly prohibit any employment or business activity in Indonesia. If you want to work legally, you need a work-related KITAS (C312 Director, C313 Investor, or C314 Employee). Violation can result in deportation and visa ban.",
+      "It depends on the permit. The E33F gives no right to work or to run a business in Indonesia: for that you need a work-related KITAS. With the E33E you can work, study or do other activities by reporting the additional activity to the immigration office that issued your stay permit. Talk to us before you accept paid work. Working outside your permit can result in deportation and a visa ban.",
     category: "visas",
   },
   {
@@ -127,7 +127,7 @@ export const SECOND_HOME_FAQS: FAQItem[] = [
   {
     question: "What is the E33 Second Home Visa for Indonesia?",
     answer:
-      "The E33 Second Home Visa is a long-term residence permit for financially established applicants. The first grant is up to 5 years and it is renewable, with a 10-year cumulative cap. It is a pure residence permit and does not authorize employment in Indonesia.",
+      "The E33 Second Home Visa is a long-term residence permit for financially established applicants. The first grant is up to 5 years and it is renewable, with a 10-year cumulative cap. You can also work, study or do other activities by reporting the additional activity to the immigration office that issued your stay permit.",
     category: "visas",
   },
   {
@@ -139,7 +139,7 @@ export const SECOND_HOME_FAQS: FAQItem[] = [
   {
     question: "Can I work in Indonesia on a Second Home Visa?",
     answer:
-      "No. The E33 is a residence permit only — it does not authorize employment. Paid work in Indonesia requires a separate work permit/KITAS.",
+      "Yes, on one condition. With the E33 and the E33E you can work, study or do other activities by reporting the additional activity to the immigration office that issued your stay permit. The E33F gives no right to work. Talk to us before you accept paid work: we check what your case needs.",
     category: "visas",
   },
   {
