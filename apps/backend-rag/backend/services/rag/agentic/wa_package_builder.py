@@ -264,7 +264,7 @@ def _build_persona_digest(channel: str = "whatsapp") -> str:
 
 
 def _excluded_evidence(hit: dict[str, Any], collection: str) -> bool:
-    """Use explicit scope and verified document identity, never a text classifier."""
+    """Use explicit scope and verified document identity; the words of a text only for one superseded article."""
     for fields in (hit, hit.get("metadata")):
         if not isinstance(fields, dict):
             continue

@@ -60,15 +60,24 @@ _UNIT = r" ?(?:\([a-z ]{3,20}\) ?)?(?P<plus>\+)? ?-?(?:bulan|bln|months?|mesi)\b
 _OLD = re.compile(
     r"(?<![\w.,])(?:18|30|eighteen|thirty|delapan belas|tiga puluh|diciotto|trenta)" + _UNIT
 )
-_SIX = re.compile(r"(?<![\w.,])(?:6\b|(?:six|enam|sei)(?= ))(?:" + _UNIT + ")?")
+# The figure of today, wherever it stands in the answer; without "months" only beside the old one: "the law asks for 6".
+_SIX = re.compile(r"(?<![\w.,])(?:6|six|enam|sei)" + _UNIT)
+_BARE_SIX = re.compile(r"(?<![\w.,])6\b(?![.,]?\d)(?!" + _UNIT.replace("?P<plus>", "") + ")")
+# The 6 months of something else: "the last 6 months", "a 6-month visa", "bank statement 6 months".
+_OTHER_SIX = re.compile(
+    r"\b(?:last|past|ultimi|scorsi|(?:kitas|itas|visas?|visto|izin tinggal|permit|permesso|stay|soggiorno|contract|kontrak|"
+    r"contratto|statements?|rekening koran|estratto conto)(?: (?:of|for|di|da|per|selama|untuk))?) ?$"
+)
+_OTHER_SIX_AFTER = re.compile(r"^ ?(?:terakhir|visa|kitas|stay|permit|contract|bank)\b")
 _PASSPORT = re.compile(r"\b(?:paspor(?:nya|mu)?|passports?|passaport[oi])\b")
 
 _VALIDITY = "valid validity validità valido valida validi berlaku berlakunya masa aktif active remaining left residua residuo sisa"
 _LEAST = (
     "minimum minimal minimo minima min least almeno setidaknya sekurang-kurangnya singkat sedikit"
 )
-_ASKED = "must should need needs required requires harus wajib perlu pastikan deve devono dovrebbe serve servono occorre valere"
+_ASKED = "must need needs required requires harus wajib perlu pastikan deve devono serve servono occorre valere"
 _SMALL = (
+    "should dovrebbe seharusnya "  # what one asks, and what one reads in a scan
     "a an the your our its all at for of with that which to be is are has have having still good and more than lebih dari oltre "
     "yang dan ya kak kakak anda kamu ibu bapak ini masih memiliki punya dengan untuk selama paling adalah semua "
     "il lo la le un una di del con che per da e è avere essere abbia sia tutte ancora "
@@ -79,9 +88,6 @@ _ALLOWED = frozenset(" ".join((_VALIDITY, _LEAST, _ASKED, _SMALL)).split()) | se
 _LIST = _ALLOWED | set(
     "you we documents document dokumen dokumennya syarat syaratnya documenti prepare siapkan kirim send please tolong mandaci "
     "inviaci kitas itas visa visto visit work investor".split()
-)
-_NOW = frozenset(
-    "today now only just enough it sekarang cukup hanya cuma oggi ora adesso ne basta bastano solo".split()
 )
 _AFTER_COMMA = frozenset((*_VALIDITY.split(), *_ASKED.split()))
 _VALID = re.compile(rf"\b(?:{'|'.join(_VALIDITY.split())})\b")
@@ -109,10 +115,18 @@ _NOT = re.compile(
     r"né|mai)\b|n['’]t\b"
 )
 _DENIED = re.compile(
-    r"\b(?:no longer|outdated|abolish\w*|used to|wrong|incorrect|a myth|not true|old (?:rule|info\w*|text)|websites?|"
-    r"(?:before|until|since) (?:\w+ )?20\d\d|aturan lama|info\w* lama|dihapus|tidak berlaku lagi|tidak benar|sudah tidak|salah|"
-    r"keliru|sebelum 20\d\d|vecchi[ao]|abolit\w+|superat\w+|sbagliat\w+|falso|non è vero|non più|fino al 20\d\d|una volta|"
-    r"siti)\b|^\W*(?:no\b|dulu)"
+    r"\b(?:no longer|outdated|abolish\w*|used to|wrong|incorrect|mistake|a myth|not true|old (?:rule|info\w*|text)|websites?|"
+    r"online|previous\w*|earlier|formerly|in the past|replaced|disregard|ignore|correction|"
+    r"(?:some|many|other) agen\w+|(?:before|until|since) (?:\w+ )?20\d\d|"
+    r"aturan lama|info\w* lama|dihapus|diganti|diubah|sebelumnya|tadi|koreksi|abaikan|beberapa agen|agen lain|"
+    r"tidak berlaku lagi|tidak benar|sudah tidak|salah|keliru|sebelum 20\d\d|"
+    r"vecchi[ao]|abolit\w+|superat\w+|sostituit\w+|cambiat\w+|precedent\w+|in precedenza|in passato|correggo|correzione|"
+    r"ignor\w+|sbagli\w+|falso|non è vero|non più|fino al 20\d\d|una volta|(?:alcune|molte|altre) agenzie|siti)\b|"
+    r"^\W*(?:no\b|dulu)"
+)
+# "This is not correct", "Itu tidak benar", "Non è così": a sentence that denies the one beside it.
+_DENIES = re.compile(
+    r"^\W*(?:\w+ ){0,2}(?:this|that|it|itu|ini|quest[oa]|quell[oa]|ciò|non|tidak|bukan)\b"
 )
 
 # One spelling for what has many: "no less than" is a minimum, "do not forget" denies nothing.
@@ -224,17 +238,16 @@ def _of_the_passport(segments: list[str], index: int, figure: re.Match[str]) -> 
 
 
 def _is_withdrawn(segments: list[str], index: int) -> bool:
-    """The sentence, or one beside it, denies the figure, or the answer gives the 6 months of the passport."""
-    if any(_DENIED.search(segment) for segment in segments[max(index - 1, 0) : index + 2]):
-        return True
+    """The answer gives the 6 months of today, or a sentence beside the old figure denies it or calls it past."""
     for near, segment in enumerate(segments):
+        beside = abs(near - index) <= 1
+        if beside and (_DENIED.search(segment) or _BARE_SIX.search(segment)):
+            return True
+        if beside and near != index and _DENIES.search(segment) and _NOT.search(segment):
+            return True
         for six in _SIX.finditer(segment):
-            before = segment[: six.start()]
-            named = list(_PASSPORT.finditer(before))
-            if named and _only(_ALLOWED, before[named[-1].end() :]):
-                return True
-            # "... today 6 months are enough" stands beside the sentence that it corrects.
-            if abs(near - index) <= 1 and _only(_ALLOWED | _NOW, before):
+            before, after = segment[: six.start()], segment[six.end() :]
+            if not _OTHER_SIX.search(before) and not _OTHER_SIX_AFTER.search(after):
                 return True
     return False
 
