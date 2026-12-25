@@ -204,6 +204,9 @@ describe("the days of a document in the vault", () => {
       render(<VaultFileGrid files={[file]} />);
       fireEvent.click(screen.getByRole("button", { name: /details/i }));
     });
+    expect(screen.getByTestId("vault-tile")).toHaveTextContent(
+      written("2026-04-18T00:00:00+00:00", tz),
+    );
     expect(screen.getByText("Expires").nextElementSibling).toHaveTextContent(
       written("2027-01-01", "UTC"),
     );
