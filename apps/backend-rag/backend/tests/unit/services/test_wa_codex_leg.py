@@ -2155,7 +2155,9 @@ async def test_finalize_receives_codex_provider_and_the_frozen_evidence(
     'codex', secret_scan armed, price sources from the SAME wire the
     executor answered from, and the abstain verdict inputs from the FROZEN
     evidence — never recomputed."""
-    stubs = _wire_stubs(monkeypatch)
+    block = '{"results":{"kitas":{"E33G":{"price":"13.000.000 IDR","notes":"was IDR 12.500.000"}}}}'
+    wire = _GOOD_WIRE.replace('"pricing_block":null', f'"pricing_block":{block}')
+    stubs = _wire_stubs(monkeypatch, build={**_GOOD_BUILD, "package_wire": wire})
     conn = ScriptedConn(
         fetchrow_results=[{"human_handling": False, "handling_version": 3}]
     )
@@ -2164,6 +2166,7 @@ async def test_finalize_receives_codex_provider_and_the_frozen_evidence(
     assert kwargs["provider"] == "codex"
     assert kwargs["secret_scan"] is True
     assert "KITAS costs Rp 12.000.000" in kwargs["price_sources"]
+    assert kwargs["price_rows"] == [{("IDR", 13_000_000)}]
     assert callable(kwargs["tell_a_human"])
     assert kwargs["query"] == "what is a KITAS?"
     assert kwargs["data"]["answer"] == "the broker reply"

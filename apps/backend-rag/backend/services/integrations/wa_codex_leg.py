@@ -124,6 +124,7 @@ from backend.services.integrations.wa_completion_envelope import decode_completi
 from backend.services.integrations.wa_dialogue import prices_for_stage
 from backend.services.integrations.wa_finalize import (
     FinalizeOutcome,
+    catalogue_price_rows,
     finalize_wa_answer,
 )
 from backend.services.integrations.wa_greeting import match_greeting
@@ -1547,6 +1548,7 @@ async def _attempt(
         tell_a_human=_tell,
         provider="codex",
         price_sources=price_sources,
+        price_rows=catalogue_price_rows(parsed_wire.get("pricing_block")),
         secret_scan=True,
         canary_tokens=_canary_tokens(),
     )
