@@ -148,6 +148,19 @@ ONCE = {"stored": 2, "failed or open": 0, "in the inbox": 2, "replies": 2, "medi
 HALF = {"stored": 1, "failed or open": 1, "in the inbox": 0, "replies": 0, "media": 0}
 
 
+async def test_a_delivery_needs_one_connection_at_a_time(delivery):
+    """One that asks for a second while it holds the first stops for good as soon as as many
+    deliveries as the pool has places come together."""
+    shared, delivery.pool = delivery.pool, await asyncpg.create_pool(DB_URL, min_size=1, max_size=1)
+    try:
+        async with asyncio.timeout(10):
+            assert await delivery.send() == 200
+    finally:
+        delivery.pool.terminate()
+        delivery.pool = shared
+    assert await delivery.found() == ONCE
+
+
 async def test_nothing_starts_until_the_whole_delivery_is_stored(delivery):
     assert await delivery.send_and_fail() == 503
     assert await delivery.found() == HALF
