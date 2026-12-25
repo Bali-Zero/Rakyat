@@ -845,15 +845,20 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
     refusals = {
         "peer": (401, "signature verification failed"),
         "parse": (400, "body parse error"),
-        "persist": (503, "message not stored"),
     }
-    if branch in refusals:
+    if branch == "persist":
+        answer = await wa.whatsapp_webhook(request=request, background_tasks=tasks)
+        assert (answer.status_code, answer.body) == (503, b'{"detail":"Message not stored"}')
+        assert tasks.tasks == []
+        persist.assert_awaited_once()
+        expected = "message not stored"
+    elif branch in refusals:
         status, expected = refusals[branch]
         with pytest.raises(HTTPException) as exc:
             await wa.whatsapp_webhook(request=request, background_tasks=tasks)
         assert exc.value.status_code == status
         assert tasks.tasks == []
-        assert persist.await_count == (1 if branch == "persist" else 0)
+        persist.assert_not_awaited()
     else:
         assert await wa.whatsapp_webhook(request=request, background_tasks=tasks) == {
             "status": "ok"
@@ -871,6 +876,29 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
             "type": "closing with reason",
         }[branch]
     _r4_assert_logs(caplog, expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [RuntimeError("any"), TimeoutError(), None], ids=repr)
+async def test_a_message_not_stored_is_answered_and_not_raised(failure, monkeypatch):
+    """The error tracker counts every raised 503, and the same message comes back for days."""
+    import json
+
+    from fastapi import BackgroundTasks
+
+    import backend.app.routers.whatsapp_chat as wa
+    from backend.services.channels import inbound_webhook_repo
+
+    monkeypatch.setattr(wa, "_verify_whatsapp_signature", lambda *_: True)
+    monkeypatch.setattr(wa, "_TOLD", {})
+    monkeypatch.setattr(wa, "_get_db_pool", lambda _: failure and object())  # None: no pool
+    monkeypatch.setattr(inbound_webhook_repo, "persist", AsyncMock(side_effect=failure))
+    request = MagicMock()
+    request.body = AsyncMock(
+        return_value=json.dumps(_make_webhook_payload(message_id="wamid.X")).encode()
+    )
+    answer = await wa.whatsapp_webhook(request=request, background_tasks=BackgroundTasks())
+    assert answer.status_code == 503
 
 
 @pytest.mark.asyncio
