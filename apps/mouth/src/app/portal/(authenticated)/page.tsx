@@ -1114,7 +1114,9 @@ function NotReadNotice({
     <div role="alert" className="text-sm text-[var(--tx-primary)]">
       {notRead.map((name) => (
         <p key={name}>
-          {NOT_READ[name] ?? "We could not check this right now."}
+          {ALL_READINGS.includes(name)
+            ? NOT_READ[name]
+            : "We could not check this right now."}
         </p>
       ))}
       <button

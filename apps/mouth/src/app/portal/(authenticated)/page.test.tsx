@@ -588,6 +588,7 @@ describe("PortalHomePage", () => {
       ["open_actions", "We could not check what we need from you."],
       ["unread_messages", "We could not check your messages."],
       ["a_reading_of_tomorrow", "We could not check this right now."],
+      ["constructor", "We could not check this right now."],
     ])("%s: says so, and Try again reads again", async (name, sentence) => {
       mockGetDashboardSummary.mockResolvedValueOnce({
         ...nothing,
@@ -762,6 +763,16 @@ describe("PortalHomePage", () => {
   );
 
   describe("Tax card sub-label (WITA day basis)", () => {
+    // One day for every test, a minute before midnight in Bali.
+    const NOW = new Date("2026-01-24T15:59:00Z");
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     const daysFromNow = (n: number) =>
       new Date(Date.now() + n * 86400000).toISOString();
 
