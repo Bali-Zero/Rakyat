@@ -57,6 +57,7 @@ import {
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
 import type {
   DashboardSummary,
+  DashboardSummaryAction,
   LKPMDraftSummary,
 } from "@/lib/api/portal/portal.types";
 import { DeadlineBadge } from "@balizero/core";
