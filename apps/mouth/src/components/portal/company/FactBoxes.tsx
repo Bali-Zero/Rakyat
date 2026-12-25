@@ -1,3 +1,4 @@
+import { wholeDayZone } from "@/lib/format/date";
 import { glassCard, computeAge } from "./editorial-tokens";
 
 interface FactBoxesProps {
@@ -24,6 +25,7 @@ export function FactBoxes({
       month: "long",
       day: "numeric",
       year: "numeric",
+      ...wholeDayZone(d),
     });
   };
 

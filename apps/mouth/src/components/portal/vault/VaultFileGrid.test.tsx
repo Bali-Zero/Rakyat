@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import {
+  BROWSER_ZONES,
+  asBrowserIn,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 import { VaultFileGrid } from "./VaultFileGrid";
 import type { VaultFile } from "@/lib/schemas/vault";
 
@@ -178,5 +182,32 @@ describe("VaultFileGrid — Drive-style tiles and info panel", () => {
     expect(screen.getByTestId("vault-info-panel")).toBeTruthy();
     rerender(<VaultFileGrid files={[b]} />);
     expect(screen.queryByTestId("vault-info-panel")).toBeNull();
+  });
+});
+
+describe("the days of a document in the vault", () => {
+  const written = (value: string, timeZone: string) =>
+    new Intl.DateTimeFormat(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone,
+    }).format(new Date(value));
+
+  it.each(BROWSER_ZONES)("expires on its own day in %s", (tz) => {
+    const file = makeFile({
+      expiry_date: "2027-01-01",
+      created_at: "2026-04-18T03:30:00+00:00",
+    });
+    asBrowserIn(tz, () => {
+      render(<VaultFileGrid files={[file]} />);
+      fireEvent.click(screen.getByRole("button", { name: /details/i }));
+    });
+    expect(screen.getByText("Expires").nextElementSibling).toHaveTextContent(
+      written("2027-01-01", "UTC"),
+    );
+    expect(screen.getByText("Uploaded").nextElementSibling).toHaveTextContent(
+      written("2026-04-18T03:30:00+00:00", tz),
+    );
   });
 });

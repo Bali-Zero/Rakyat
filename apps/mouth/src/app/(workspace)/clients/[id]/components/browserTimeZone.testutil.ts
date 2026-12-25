@@ -10,7 +10,17 @@ import { vi } from "vitest";
  * a real browser does, and honours a zone the caller names.
  */
 export function asBrowserIn<T>(tz: string, fn: () => T): T {
-  const spy = vi
+  const spy = moveBrowserTo(tz);
+  try {
+    return fn();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** The same browser until `mockRestore()`, for a page that loads in steps. */
+export function moveBrowserTo(tz: string) {
+  return vi
     .spyOn(Date.prototype, "toLocaleDateString")
     .mockImplementation(function (
       this: Date,
@@ -22,11 +32,6 @@ export function asBrowserIn<T>(tz: string, fn: () => T): T {
         ...options,
       }).format(this);
     });
-  try {
-    return fn();
-  } finally {
-    spy.mockRestore();
-  }
 }
 
 /** The two zones the spec names, plus one far east. */

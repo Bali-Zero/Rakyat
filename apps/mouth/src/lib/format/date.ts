@@ -38,6 +38,23 @@ function toValidDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** A day with no hour: `2027-01-15`, or the midnight UTC the API writes for it. */
+const WHOLE_DAY = /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:?00))?$/;
+
+/**
+ * The day printed on a document is the same day wherever it is read. JavaScript
+ * takes such a day as midnight UTC, so a browser west of Greenwich writes the
+ * day before: these options, spread LAST into the others, keep the day as it is.
+ * An instant (a message, an upload) has an hour and stays in the reader's zone.
+ */
+export function wholeDayZone(
+  value: string | Date | null | undefined,
+): Pick<Intl.DateTimeFormatOptions, "timeZone"> {
+  return typeof value === "string" && WHOLE_DAY.test(value)
+    ? { timeZone: "UTC" }
+    : {};
+}
+
 /**
  * Locale-aware wrapper over `Date#toLocaleDateString`.
  * Returns `""` for `null`/`undefined`/unparseable input instead of the
@@ -50,7 +67,10 @@ export function formatDate(
 ): string {
   const date = toValidDate(value);
   if (!date) return "";
-  return date.toLocaleDateString(localeTagFor(language), options);
+  return date.toLocaleDateString(localeTagFor(language), {
+    ...options,
+    ...wholeDayZone(value),
+  });
 }
 
 /**

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { VaultFile } from "@/lib/schemas/vault";
 import { documentTypeLabel } from "@/components/portal/DocumentTypePicker";
+import { wholeDayZone } from "@/lib/format/date";
 import { fileKind, type FileKind } from "@/lib/portal/fileMessage";
 
 /**
@@ -95,6 +96,7 @@ function formatDate(iso: string): string {
       day: "numeric",
       month: "short",
       year: "numeric",
+      ...wholeDayZone(iso),
     });
   } catch {
     return "—";

@@ -25,6 +25,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, User, Baby } from "lucide-react";
+import { wholeDayZone } from "@/lib/format/date";
 import {
   maskDateOfBirth,
   maskPassportNumber,
@@ -52,6 +53,10 @@ interface FamilyResponse {
 
 async function fetchFamily(): Promise<FamilyResponse> {
   return api.request<FamilyResponse>("/api/portal/family", { method: "GET" });
+}
+
+function formatExpiry(day: string): string {
+  return new Date(day).toLocaleDateString(undefined, wholeDayZone(day));
 }
 
 // Day member card (GARUDA Day concept .panel): white card on warm paper,
@@ -243,9 +248,7 @@ function AdultCard({ member }: { member: FamilyMember }) {
         )}
         {member.visa_type && <span>{member.visa_type}</span>}
         {member.visa_expiry && (
-          <span>
-            Visa exp {new Date(member.visa_expiry).toLocaleDateString()}
-          </span>
+          <span>Visa exp {formatExpiry(member.visa_expiry)}</span>
         )}
       </div>
     </article>
@@ -277,9 +280,7 @@ function MinorCard({ member }: { member: FamilyMember }) {
           <span>PP {maskPassportNumber(member.passport_number)}</span>
         )}
         {member.passport_expiry && (
-          <span>
-            PP exp {new Date(member.passport_expiry).toLocaleDateString()}
-          </span>
+          <span>PP exp {formatExpiry(member.passport_expiry)}</span>
         )}
       </div>
       <p className="text-[11px] text-[var(--tx-secondary)] italic">
