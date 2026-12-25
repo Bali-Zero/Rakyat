@@ -59,22 +59,23 @@ class Delivery:
         entry = {"id": "1", "changes": [{"field": "messages", "value": value}]}
         self.payload = {"object": "whatsapp_business_account", "entry": [entry]}
 
-    async def send(self) -> int:
+    async def send(self, body: bytes | None = None) -> int:
         app = FastAPI()
         app.include_router(wa.router)
         app.state.db_pool = self.pool
         transport = httpx.ASGITransport(app=app)
-        body = json.dumps(self.payload).encode()
-        with patch.object(wa, "_verify_whatsapp_signature", return_value=True):
-            async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
-                return (await http.post(wa.router.prefix, content=body)).status_code
+        body = body or json.dumps(self.payload).encode()
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+            return (await http.post(wa.router.prefix, content=body)).status_code
 
-    async def send_and_fail(self, sqlstate: str = "08006", *, stored: bool = False) -> int:
+    async def send_and_fail(
+        self, sqlstate: str = "08006", *, stored: bool = False, message: int = 1
+    ) -> int:
         """The first message is stored; the server answers the second with this error."""
         store = inbound_webhook_repo.persist
 
         async def persist(pool, **row):
-            if row["dedup_key"] == self.ids[1]:
+            if row["dedup_key"] == self.ids[message]:
                 if stored:
                     await store(pool, **row)
                 await pool.execute(
@@ -119,7 +120,9 @@ class Delivery:
 
 
 @pytest_asyncio.fixture
-async def delivery():
+async def delivery(monkeypatch):
+    monkeypatch.setattr(wa, "_verify_whatsapp_signature", lambda *_args: True)
+    monkeypatch.setattr(wa, "_TOLD", {})
     try:
         pool = await asyncpg.create_pool(DB_URL, min_size=1, max_size=5, command_timeout=10)
     except (OSError, asyncpg.PostgresError) as exc:
@@ -227,20 +230,114 @@ async def test_a_message_stored_but_said_to_have_failed_is_answered_once(deliver
 
 
 @pytest.mark.parametrize(
-    ("sqlstate", "answer"),
+    "sqlstate",
     [
-        ("08006", 503),  # connection failure
-        ("53300", 503),  # too many connections
-        ("57P01", 503),  # the server is stopping
-        ("57P02", 503),  # it crashed
-        ("57P03", 503),  # it is starting
-        ("57014", 503),  # its time limit for a statement
-        ("55P03", 503),  # its time limit for a lock
-        ("22P05", 200),  # a character the database cannot take: as before
+        "08006",  # connection failure
+        "53300",  # too many connections
+        "57P01",  # the server is stopping
+        "57P02",  # it crashed
+        "57P03",  # it is starting
+        "57014",  # its time limit for a statement
+        "55P03",  # its time limit for a lock
+        "53100",  # the disk is full
+        "40P01",  # a deadlock
+        "23505",  # the row's own number is taken
+        "54000",  # no transaction numbers left, or a text too long: the same code
+        "22P05",  # a character it cannot take
+        "XX000",  # something it did not expect
     ],
 )
-async def test_only_a_database_that_is_away_is_asked_again(delivery, sqlstate, answer):
-    assert await delivery.send_and_fail(sqlstate) == answer
+async def test_whatever_the_error_the_message_is_asked_again(delivery, sqlstate):
+    assert await delivery.send_and_fail(sqlstate) == 503
+    assert await delivery.found() == HALF
+    assert await delivery.send() == 200
+    assert await delivery.found() == ONCE
+
+
+@pytest.mark.parametrize(("sqlstate", "stored"), [("54000", 1), ("08006", 0)])
+async def test_the_others_of_the_delivery_are_stored_unless_the_database_is_away(
+    delivery, sqlstate, stored
+):
+    """The first message fails: the second does not wait for it, for up to seven days."""
+    assert await delivery.send_and_fail(sqlstate, message=0) == 503
+    assert await delivery.found() == {**HALF, "stored": stored, "failed or open": stored}
+
+
+async def test_the_same_delivery_again_is_no_error(delivery):
+    for _ in range(3):
+        assert await delivery.send() == 200
+    # As before, the photo is handed over each time.
+    assert await delivery.found() == {**ONCE, "media": 3}
+
+
+TEXTS = [
+    (r'"He\u0000llo"', "Hello"),
+    (r'"Hello \ud83d"', "Hello \ufffd"),
+    (r'"Hello \ude00\ud83d"', "Hello \ufffd\ufffd"),
+    (r'"Hello \ud83d\ude00"', "Hello \U0001f600"),
+    (r'"C:\\u0000"', r"C:\u0000"),
+]
+VALUES = [
+    ("NaN", None),
+    ("-Infinity", None),
+    ("1e999", None),
+    ("1.5", 1.5),
+    (r'[{"a\u0000b": ["\u0000"]}, 1e999]', [{"ab": [""]}, None]),
+]
+
+
+@pytest.mark.parametrize(
+    ("place", "json_text", "kept"),
+    [(place, *text) for place in ("text", "name") for text in TEXTS]
+    + [("beside", *value) for value in VALUES],
+)
+async def test_a_character_the_database_refuses_does_not_lose_the_delivery(
+    delivery, place, json_text, kept
+):
+    value = delivery.payload["entry"][0]["changes"][0]["value"]
+    if place == "text":
+        delivery.messages[0]["text"]["body"] = "MARK"
+    elif place == "name":
+        value["contacts"][0]["profile"]["name"] = "MARK"
+    else:
+        value["new_from_meta"] = "MARK"
+    body = json.dumps(delivery.payload).replace('"MARK"', json_text).encode()
+    assert await delivery.send(body) == 200
+    assert await delivery.found() == ONCE
+    row = json.loads(
+        await delivery.pool.fetchval(
+            "SELECT payload FROM inbound_webhooks WHERE dedup_key = $1", delivery.ids[0]
+        )
+    )["entry"][0]["changes"][0]["value"]
+    found = {
+        "text": row["messages"][0]["text"]["body"],
+        "name": row["contacts"][0]["profile"]["name"],
+        "beside": row.get("new_from_meta"),
+    }
+    assert found[place] == kept
+
+
+async def test_a_message_that_comes_back_for_days_does_not_stop_the_others(delivery, caplog):
+    """Its id is too long for the table's index: 503 each time. The pool has one connection."""
+    bad = Delivery(delivery.pool)
+    bad.messages[:] = [{**bad.messages[0], "id": "".join(uuid4().hex for _ in range(200))}]
+    bad.ids = [bad.messages[0]["id"]]
+    shared = delivery.pool
+    bad.pool = delivery.pool = await asyncpg.create_pool(DB_URL, min_size=1, max_size=1)
+    try:
+        async with asyncio.timeout(20), asyncio.TaskGroup() as group:
+            returns = [group.create_task(bad.send()) for _ in range(5)]
+            good = group.create_task(delivery.send())
+            returns += [group.create_task(bad.send()) for _ in range(5)]
+    finally:
+        delivery.pool.terminate()
+        bad.pool = delivery.pool = shared
+    assert good.result() == 200
+    assert await delivery.found() == ONCE
+    assert [task.result() for task in returns] == [503] * 10
+    assert (await bad.found())["stored"] == 0
+    said = [r.levelname for r in caplog.records if "message not stored" in r.getMessage()]
+    assert said == ["ERROR"] + ["WARNING"] * 9
 
 
 @pytest.mark.parametrize("stop", ["pg_terminate_backend", "pg_cancel_backend"])

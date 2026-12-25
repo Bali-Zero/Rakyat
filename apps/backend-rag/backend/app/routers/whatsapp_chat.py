@@ -15,6 +15,7 @@ Meta WhatsApp Cloud API webhook: signature check, ack-first persistence to
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 from datetime import datetime, timezone
@@ -969,8 +970,8 @@ def _verify_whatsapp_signature(body: bytes, signature_header: str | None) -> boo
     return True
 
 
-# The database is away, cannot be reached or is out of time: the message is not stored
-# now, and it can be when Meta sends it again.
+# The database is away, cannot be reached or is out of time: the other messages of the
+# delivery are not tried, each would wait as long.
 _DATABASE_AWAY = (
     OSError,  # refused, reset, unreachable, out of time
     asyncpg.InterfaceError,  # connection or pool closed
@@ -996,13 +997,61 @@ def _message_ids(webhook: WhatsAppWebhook) -> list[str]:
     ]
 
 
+_HALF_CHARACTER = re.compile("[\ud800-\udfff]")
+
+
+def _storable_text(text: str) -> str:
+    return _HALF_CHARACTER.sub("\ufffd", text.replace("\0", ""))
+
+
+def _finite(number: str) -> float | None:
+    value = float(number)
+    return value if math.isfinite(value) else None
+
+
+def _storable(body: bytes) -> Any:
+    """The parsed body without what jsonb refuses and JSON allows: a zero character goes, half
+    of an emoji becomes the replacement character, a number that is not finite becomes null.
+
+    Every row keeps the whole delivery: one such character, even in a name, would refuse all
+    its messages. No recursion: whatever the parser takes is cleaned.
+    """
+    payload = json.loads(body, parse_float=_finite, parse_constant=lambda _name: None)
+    todo = [payload]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, dict):
+            pairs = [(_storable_text(key), value) for key, value in node.items()]
+            node.clear()
+            node.update(pairs)
+        elif not isinstance(node, list):
+            continue
+        for key, value in list(node.items() if isinstance(node, dict) else enumerate(node)):
+            if isinstance(value, str):
+                node[key] = _storable_text(value)
+            else:
+                todo.append(value)
+    return payload
+
+
+# The messages whose failure was told as an error, in this process: Meta sends one again for
+# up to 7 days, and only the first time is an alarm.
+_TOLD: dict[int, None] = {}
+_TOLD_MAX = 1000
+
+
 def _not_stored(message_id: str, reason: str) -> HTTPException:
     """The answer that makes Meta send a message again: any status but 200."""
-    logger.error(
+    key = hash(message_id)
+    logger.log(
+        logging.WARNING if key in _TOLD else logging.ERROR,
         "WhatsApp webhook: message not stored, Meta is asked to send it again (message_id=%s): %s",
         redact_identifier_for_log(message_id),
         reason,
     )
+    _TOLD[key] = None
+    if len(_TOLD) > _TOLD_MAX:
+        del _TOLD[next(iter(_TOLD))]
     return HTTPException(status_code=503, detail="Message not stored")
 
 
@@ -1029,9 +1078,9 @@ async def whatsapp_webhook(
     The WebhookProcessor (services/channels/webhook_processor.py) drains
     any rows that the fast path missed (Fly machine crash mid-handler,
     handler exception, etc.), 30 seconds after they were stored. A message that
-    could not be stored because the database is away gets 503, and Meta sends
-    the whole delivery again (for up to 7 days); what was stored of it is
-    recognised by its message_id.
+    could not be stored, whatever the error, gets 503, and Meta sends the whole
+    delivery again (for up to 7 days); what was stored of it is recognised by
+    its message_id.
     """
     # HMAC-SHA256 signature verification
     body = await request.body()
@@ -1043,7 +1092,7 @@ async def whatsapp_webhook(
 
     # Parse body into webhook model
     try:
-        raw_payload = json.loads(body)
+        raw_payload = _storable(body)  # after the signature, which is on the body as it came
         webhook = WhatsAppWebhook(**raw_payload)
     except Exception as e:
         logger.error("WhatsApp webhook body parse error: %s", type(e).__name__)
@@ -1062,33 +1111,27 @@ async def whatsapp_webhook(
         if message_ids := _message_ids(webhook):
             raise _not_stored(message_ids[0], "no database pool")
     else:
-        for entry in webhook.entry:
-            for change in entry.changes:
-                if change.field != "messages":
-                    continue
-                for msg in change.value.get("messages", []):
-                    msg_id = msg.get("id")
-                    if not msg_id:
-                        continue
-                    try:
-                        from backend.services.channels import inbound_webhook_repo
+        from backend.services.channels import inbound_webhook_repo
 
-                        _, inserted = await inbound_webhook_repo.persist(
-                            db_pool,
-                            channel="whatsapp",
-                            dedup_key=msg_id,
-                            payload=raw_payload,
-                            recovery_after_seconds=WHATSAPP_FAST_PATH_RECOVERY_DELAY_SECONDS,
-                        )
-                        persisted_message_inserted[msg_id] = inserted
-                    except _DATABASE_AWAY as exc:
-                        raise _not_stored(msg_id, type(exc).__name__) from None
-                    except Exception as exc:
-                        logger.warning(
-                            "WhatsApp webhook: persist failed (message_id=%s): %s; falling back to BackgroundTasks-only path",
-                            redact_identifier_for_log(msg_id),
-                            type(exc).__name__,
-                        )
+        not_stored: HTTPException | None = None
+        for msg_id in _message_ids(webhook):
+            try:
+                _, inserted = await inbound_webhook_repo.persist(
+                    db_pool,
+                    channel="whatsapp",
+                    dedup_key=msg_id,
+                    payload=raw_payload,
+                    recovery_after_seconds=WHATSAPP_FAST_PATH_RECOVERY_DELAY_SECONDS,
+                )
+                persisted_message_inserted[msg_id] = inserted
+            except _DATABASE_AWAY as exc:
+                raise _not_stored(msg_id, type(exc).__name__) from None
+            except Exception as exc:
+                # An error does not say whether it will pass: the message is asked again
+                # whatever it is, and the others are stored meanwhile.
+                not_stored = _not_stored(msg_id, type(exc).__name__)
+        if not_stored:
+            raise not_stored
 
     # WA Meta Inbox: if any change targets the dedicated Business number, run
     # its ledger persistence in a single background task (after ACK, so the
