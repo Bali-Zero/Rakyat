@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -204,6 +204,38 @@ async def test_old_visa_checks_go_in_bounded_turns_and_a_live_reminder_stays_unt
         "UPDATE visa_checks SET expiry_date = CURRENT_DATE - 1 WHERE hash = 'test-ends-today'"
     )
     assert await purge_old_visa_checks(pool) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_reminder_stays_until_the_date_its_page_shows_for_every_visa(
+    db_tx: asyncpg.Connection,
+) -> None:
+    """The page counts the date again with the durations of today: the saved date, here always the wrong one, is silent."""
+    from backend.services.visa_check.catalogue import VisaType
+    from backend.services.visa_check.clock import clock_timeline
+    from backend.services.visa_check.repository import purge_old_visa_checks
+
+    await db_tx.execute(
+        "CREATE TEMP TABLE visa_checks (LIKE public.visa_checks INCLUDING ALL) ON COMMIT DROP"
+    )
+    today: date = await db_tx.fetchval("SELECT CURRENT_DATE")
+    for visa in VisaType:
+        length = clock_timeline(visa_type=visa, entry_date=today).expiry_date - today
+        for name, ends, saved in (("on", 0, -30), ("over", -1, 30)):
+            await db_tx.execute(
+                """
+                INSERT INTO visa_checks (hash, branch, created_at, visa_type, entry_date, expiry_date)
+                VALUES ($1, 'clock', NOW() - INTERVAL '90 days', $2, $3, CURRENT_DATE + $4::int)
+                """,
+                f"{name}-{visa.value}"[:20],
+                visa.value,
+                today - length + timedelta(days=ends),
+                saved,
+            )
+
+    assert await purge_old_visa_checks(_SingleConnectionPool(db_tx)) == len(VisaType)
+    rows = await db_tx.fetch("SELECT hash FROM visa_checks")
+    assert {row["hash"] for row in rows} == {f"on-{visa.value}"[:20] for visa in VisaType}
 
 
 @pytest.mark.asyncio

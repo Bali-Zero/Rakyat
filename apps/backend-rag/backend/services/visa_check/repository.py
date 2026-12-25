@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Any
 
-from backend.services.visa_check.catalogue import VisaType
+from backend.services.visa_check.catalogue import DEFAULT_DURATION_DAYS, VisaType
 
 logger = logging.getLogger(__name__)
 
@@ -237,8 +237,10 @@ async def purge_old_visa_checks(pool: Any, *, limit: int = 500) -> int:
     """Delete the saved visa checks older than `VISA_DATA_MAX_AGE_DAYS`, at most `limit` at a time. Returns how many.
 
     A saved reminder (visa clock) whose visa has not expired stays until that date, the day included, because it is the
-    service the person asked for (owner's order, 2026-12-25). Only a reminder has an `expiry_date`. A shared result link
-    stops working with its row. No client record points here. A database error is logged by its class name and never
+    service the person asked for (owner's order, 2026-12-25). The date is the one its page shows: `clock_timeline` counts
+    it again from the entry date with the durations of today, and the date saved in the row may come from an older
+    duration. The saved one decides only when that count is not possible. Only a reminder has these dates. A shared
+    result link stops working with its row. No client record points here. A database error is logged by its class name and never
     raised: the next turn tries again.
     """
     try:
@@ -247,14 +249,19 @@ async def purge_old_visa_checks(pool: Any, *, limit: int = 500) -> int:
                 """
                 DELETE FROM visa_checks
                  WHERE hash IN (
-                    SELECT hash FROM visa_checks
-                     WHERE created_at < NOW() - make_interval(days => $2)
-                       AND (expiry_date IS NULL OR expiry_date < CURRENT_DATE)
+                    SELECT v.hash
+                      FROM visa_checks v
+                      LEFT JOIN unnest($3::text[], $4::int[]) AS d(visa_type, days)
+                             ON d.visa_type = v.visa_type
+                     WHERE v.created_at < NOW() - make_interval(days => $2)
+                       AND COALESCE(v.entry_date + d.days - 1, v.expiry_date, '-infinity') < CURRENT_DATE
                      LIMIT $1
                  )
                 """,
                 limit,
                 VISA_DATA_MAX_AGE_DAYS,
+                [visa.value for visa in DEFAULT_DURATION_DAYS],
+                list(DEFAULT_DURATION_DAYS.values()),
             )
     except Exception as exc:
         logger.warning("visa checks purge failed: %s", type(exc).__name__)
