@@ -3,7 +3,13 @@ import {
   BROWSER_ZONES,
   asBrowserIn,
 } from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
-import { formatDate, formatDateTime, localeTagFor, wholeDayZone } from "./date";
+import {
+  formatDate,
+  formatDateTime,
+  formatDay,
+  localeTagFor,
+  wholeDayZone,
+} from "./date";
 
 describe("localeTagFor", () => {
   it("maps it to it-IT", () => {
@@ -85,20 +91,43 @@ describe("the day of a document", () => {
   it.each(BROWSER_ZONES.flatMap((tz) => DAYS.map((day) => [tz, day])))(
     "is the same day in %s for %s",
     (tz, day) => {
-      expect(asBrowserIn(tz, () => formatDate(day, "en", long))).toBe(
+      expect(asBrowserIn(tz, () => formatDay(day, "en", long))).toBe(
         "Jan 1, 2027",
       );
-      expect(asBrowserIn(tz, () => formatDate(day, "en"))).toBe("1/1/2027");
+      expect(asBrowserIn(tz, () => formatDay(day, "en"))).toBe("1/1/2027");
+    },
+  );
+
+  it.each(BROWSER_ZONES)(
+    "needs no word of the caller without an hour",
+    (tz) => {
+      expect(asBrowserIn(tz, () => formatDate("2027-01-01", "en", long))).toBe(
+        "Jan 1, 2027",
+      );
     },
   );
 
   it("keeps the day even when the caller names a zone", () => {
-    expect(
-      formatDate("2027-01-01", "en", {
-        ...long,
-        timeZone: "America/Los_Angeles",
-      }),
-    ).toBe("Jan 1, 2027");
+    const zone = { ...long, timeZone: "America/Los_Angeles" };
+    expect(formatDate("2027-01-01", "en", zone)).toBe("Jan 1, 2027");
+    expect(formatDay("2027-01-01T00:00:00+00:00", "en", zone)).toBe(
+      "Jan 1, 2027",
+    );
+  });
+
+  it("does not take a message of midnight UTC for a day", () => {
+    const read = (tz: string) =>
+      asBrowserIn(tz, () =>
+        formatDate("2027-01-01T00:00:00+00:00", "en", long),
+      );
+    expect(read("America/Los_Angeles")).toBe("Dec 31, 2026");
+    expect(read("Asia/Makassar")).toBe("Jan 1, 2027");
+  });
+
+  it("writes nothing for a day that is missing or cannot be read", () => {
+    expect(formatDay(null, "en", long)).toBe("");
+    expect(formatDay(undefined, "en", long)).toBe("");
+    expect(formatDay("-", "en", long)).toBe("");
   });
 
   it("leaves an instant in the zone of the reader", () => {

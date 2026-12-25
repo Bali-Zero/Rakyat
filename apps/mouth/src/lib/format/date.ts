@@ -38,25 +38,33 @@ function toValidDate(value: string | Date | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** A day with no hour: `2027-01-15`, or the midnight UTC the API writes for it. */
-const WHOLE_DAY = /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:?00))?$/;
+/** A day with no hour. An instant always comes with one. */
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The same day, or the midnight UTC the API writes for a due day. */
+const DAY_OR_ITS_MIDNIGHT =
+  /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|\+00:?00))?$/;
 
 /**
- * The day printed on a document is the same day wherever it is read. JavaScript
- * takes such a day as midnight UTC, so a browser west of Greenwich writes the
- * day before: these options, spread LAST into the others, keep the day as it is.
- * An instant (a message, an upload) has an hour and stays in the reader's zone.
+ * For a field that holds a DAY (an expiry, a due day, the day of a deed), never
+ * for an instant: a message can be sent at midnight UTC too.
+ *
+ * That day is the same wherever it is read. JavaScript takes it as midnight UTC,
+ * so a browser west of Greenwich writes the day before: these options, spread
+ * LAST into the others, keep the day as it is.
  */
 export function wholeDayZone(
   value: string | Date | null | undefined,
 ): Pick<Intl.DateTimeFormatOptions, "timeZone"> {
-  return typeof value === "string" && WHOLE_DAY.test(value)
+  return typeof value === "string" && DAY_OR_ITS_MIDNIGHT.test(value)
     ? { timeZone: "UTC" }
     : {};
 }
 
 /**
- * Locale-aware wrapper over `Date#toLocaleDateString`.
+ * Locale-aware wrapper over `Date#toLocaleDateString`. A day with no hour is
+ * written as that day, anything with an hour in the reader's zone: for a field
+ * that is a day even when the API gives it an hour, use `formatDay`.
  * Returns `""` for `null`/`undefined`/unparseable input instead of the
  * native `"Invalid Date"` string.
  */
@@ -69,8 +77,19 @@ export function formatDate(
   if (!date) return "";
   return date.toLocaleDateString(localeTagFor(language), {
     ...options,
-    ...wholeDayZone(value),
+    ...(typeof value === "string" && DAY.test(value)
+      ? { timeZone: "UTC" }
+      : {}),
   });
+}
+
+/** `formatDate` for a field that holds a day: see `wholeDayZone`. */
+export function formatDay(
+  value: string | null | undefined,
+  language: Language | null | undefined,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  return formatDate(value, language, { ...options, ...wholeDayZone(value) });
 }
 
 /**

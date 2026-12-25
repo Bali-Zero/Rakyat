@@ -197,7 +197,8 @@ describe("the days of a document in the vault", () => {
   it.each(BROWSER_ZONES)("expires on its own day in %s", (tz) => {
     const file = makeFile({
       expiry_date: "2027-01-01",
-      created_at: "2026-04-18T03:30:00+00:00",
+      // An upload of midnight UTC is still an instant.
+      created_at: "2026-04-18T00:00:00+00:00",
     });
     asBrowserIn(tz, () => {
       render(<VaultFileGrid files={[file]} />);
@@ -207,7 +208,7 @@ describe("the days of a document in the vault", () => {
       written("2027-01-01", "UTC"),
     );
     expect(screen.getByText("Uploaded").nextElementSibling).toHaveTextContent(
-      written("2026-04-18T03:30:00+00:00", tz),
+      written("2026-04-18T00:00:00+00:00", tz),
     );
   });
 });

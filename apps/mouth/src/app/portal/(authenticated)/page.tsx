@@ -215,7 +215,7 @@ function isClientConnectionError(error: unknown): boolean {
 
 export default function PortalHomePage() {
   const router = useRouter();
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
   const dashboardQuery = usePortalDashboard();
   const summaryQuery = usePortalDashboardSummary();
   const timelineQuery = usePortalTimeline(20);
@@ -426,7 +426,7 @@ export default function PortalHomePage() {
           status={defaultDashboard.taxes.status}
           label={
             defaultDashboard.taxes.nextDeadline
-              ? formatDate(defaultDashboard.taxes.nextDeadline, {
+              ? formatDay(defaultDashboard.taxes.nextDeadline, {
                   month: "short",
                   day: "numeric",
                 })
@@ -647,7 +647,7 @@ function StatusCard({
   // fix): forward it to the button so the card has an accessible name.
   "aria-label"?: string;
 }) {
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
 
   // One vocabulary for the whole portal: four words, four meanings, no fill.
   const getState = (s: string): { tone: PillTone; label: string } => {
@@ -675,7 +675,7 @@ function StatusCard({
   // step carries every "needs you" case — no red on this surface.
   const getExpiryInfo = () => {
     if (!expiry) return { text: subLabel || "", color: "" };
-    const formatted = formatDate(expiry, {
+    const formatted = formatDay(expiry, {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -805,7 +805,7 @@ function StatusCard({
         )}
         title={
           expiry
-            ? formatDate(expiry, {
+            ? formatDay(expiry, {
                 month: "long",
                 day: "numeric",
                 year: "numeric",

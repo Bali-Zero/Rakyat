@@ -32,6 +32,10 @@ vi.mock("@/lib/analytics", () => ({
 }));
 
 import TaxesPage from "./page";
+import {
+  BROWSER_ZONES,
+  moveBrowserTo,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 
 const TAX_DATA = {
   summary: {
@@ -133,6 +137,22 @@ describe("TaxesPage", () => {
     await screen.findByText("Not tracked");
     expect(screen.queryByText("Current Obligations")).toBeNull();
     expect(screen.queryByText("Pending")).toBeNull();
+  });
+
+  it.each(BROWSER_ZONES)("writes the due days in %s", async (tz) => {
+    const due = "2027-01-01T00:00:00+00:00";
+    mockGetTaxOverview.mockResolvedValue({
+      summary: { ...TAX_DATA.summary, nextDeadline: due },
+      obligations: [{ ...TAX_DATA.obligations[0], dueDate: due }],
+    });
+    const browser = moveBrowserTo(tz);
+    try {
+      render(<TaxesPage />);
+      expect(await screen.findByText("Jan 1, 2027")).toBeVisible();
+      expect(screen.getByText(/Due:/)).toHaveTextContent("Jan 1, 2027");
+    } finally {
+      browser.mockRestore();
+    }
   });
 
   it("maps obligation statuses to the semantic --state-* tokens", async () => {

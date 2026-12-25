@@ -72,11 +72,13 @@ export function TimelineItem({
   entry: TimelineEntry;
   isLast: boolean;
 }) {
-  const { formatDate } = usePortalDateFormat();
+  const { formatDate, formatDay } = usePortalDateFormat();
   // Only calendar tax deadlines (ids "deadline-...") are rebuilt from their date;
   // persisted events (ids "event-...", also typed "deadline") keep their own copy.
   const isTaxDeadline =
     entry.type === "deadline" && entry.id.startsWith("deadline-");
+  // A tax deadline is a day; everything else here happened at an hour.
+  const write = isTaxDeadline ? formatDay : formatDate;
   const isFuture = deadlineState(entry.occurredAt)?.kind === "future";
   const fromClient = isClientEvent(entry);
   const relative = isTaxDeadline ? null : relativeLabel(entry.occurredAt);
@@ -112,14 +114,14 @@ export function TimelineItem({
 
       <div
         className="text-[11px] font-semibold uppercase tracking-[0.12em] tabular-nums text-[var(--tx-secondary)]"
-        title={formatDate(entry.occurredAt, {
+        title={write(entry.occurredAt, {
           weekday: "long",
           month: "long",
           day: "numeric",
           year: "numeric",
         })}
       >
-        {formatDate(entry.occurredAt, { month: "short", day: "numeric" })}
+        {write(entry.occurredAt, { month: "short", day: "numeric" })}
         {relative ? ` · ${relative}` : ""}
         {isFuture && " · Upcoming"}
       </div>
