@@ -130,7 +130,7 @@ async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) ->
     mock_conn = AsyncMock()
     mock_conn.fetch.side_effect = answer([])
     mock_conn.fetchrow.side_effect = answer({"visa_expiry_date": None, "passport_expiry": None})
-    mock_conn.fetchval.side_effect = answer(0)
+    mock_conn.fetchval.side_effect = answer(2)
 
     class _Pool:
         def acquire(self):
@@ -153,7 +153,7 @@ async def test_dashboard_summary_says_what_it_could_not_read(fails, not_read) ->
     assert body == {
         "open_actions": [],
         "upcoming_deadlines": [],
-        "unread_messages": 0,
+        "unread_messages": 0 if "unread_messages" in not_read else 2,
         "not_read": not_read,
     }
 
