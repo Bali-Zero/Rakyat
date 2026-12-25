@@ -53,6 +53,19 @@ class TestDueQueryTargetsARealTable:
         )
 
 
+@pytest.mark.asyncio
+async def test_never_reads_the_date_of_a_matter() -> None:
+    conn = _RecordingConnection()
+
+    await _iter_due(conn)
+
+    sql = conn.statements[0].lower()
+    assert "practices" not in sql
+    assert "p.expiry_date" not in sql
+    assert "client-visa:" in sql
+    assert "client-passport:" in sql
+
+
 def test_format_message_mentions_label_and_date() -> None:
     due = date(2026, 6, 15)
     msg = _format_message("Visa expiry", due)
@@ -78,7 +91,7 @@ async def test_log_sent_tolerates_insert_failure() -> None:
     # hacking linter while this file was open for the sys.modules fix — the same
     # class of defect being cured elsewhere in this branch, so it gets its
     # assertion rather than a suppression.
-    await _log_sent(conn, "uuid", "practice:1")
+    await _log_sent(conn, "uuid", "client-passport:1")
 
     assert conn.execute.await_count == 1, "the insert must have been attempted"
 
@@ -92,8 +105,8 @@ async def test_run_dry_run_does_not_send(monkeypatch) -> None:
         {
             "user_id": "uuid-a",
             "wa_phone": "628400022000",
-            "ref": "practice:1",
-            "label": "KITAS renewal",
+            "ref": "client-passport:1",
+            "label": "Passport expiry",
             "due_date": datetime.now(timezone.utc) + timedelta(days=5),
         },
     ]
@@ -117,8 +130,8 @@ async def test_run_sends_and_logs(monkeypatch) -> None:
         {
             "user_id": "uuid-a",
             "wa_phone": "628400022000",
-            "ref": "practice:1",
-            "label": "KITAS renewal",
+            "ref": "client-passport:1",
+            "label": "Passport expiry",
             "due_date": datetime.now(timezone.utc) + timedelta(days=5),
         },
         {
@@ -166,8 +179,8 @@ async def test_run_sends_and_logs(monkeypatch) -> None:
 _ROW = {
     "user_id": "uuid-a",
     "wa_phone": "628400022000",
-    "ref": "practice:1",
-    "label": "KITAS renewal",
+    "ref": "client-passport:1",
+    "label": "Passport expiry",
     "due_date": datetime.now(timezone.utc) + timedelta(days=5),
 }
 
@@ -279,5 +292,5 @@ class TestDeadlineWhatsappSwitch:
         held = [r.getMessage() for r in caplog.records if "held back" in r.getMessage()]
         assert len(held) == 1
         assert "2" in held[0], "the line carries the number of candidates"
-        for private in ("uuid-a", "uuid-b", "628400022000", "practice:1", "client-visa:10", "KITAS"):
+        for private in ("uuid-a", "uuid-b", "628400022000", "client-passport:1", "client-visa:10", "Passport"):
             assert private not in held[0]
