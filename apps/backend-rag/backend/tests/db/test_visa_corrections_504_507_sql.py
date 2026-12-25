@@ -49,7 +49,11 @@ ROWS = {
     509: ("practice_types", ["company_dissolving", "tax_close_pma_company"]),
 }
 _UPDATE_RE = re.compile(r"    UPDATE (\w+) SET\n(.*?)\n    WHERE (.*?);\n", re.DOTALL)
-_STAMPS = ("last_updated = now()", "last_updated = CURRENT_TIMESTAMP", "updated_at = CURRENT_TIMESTAMP")
+_STAMPS = (
+    "last_updated = now()",
+    "last_updated = CURRENT_TIMESTAMP",
+    "updated_at = CURRENT_TIMESTAMP",
+)
 
 
 def sections(number: int) -> tuple[str, str]:
@@ -63,15 +67,33 @@ def updates(section: str) -> dict[str, dict]:
     for table, body, where in _UPDATE_RE.findall(section):
         lines = [line.strip().rstrip(",") for line in body.splitlines()]
         written = dict(line.split(" = ", 1) for line in lines if line not in _STAMPS)
-        guard = dict(re.findall(r"AND (\w+) IS NOT DISTINCT FROM (.*?)(?=\n      AND |\Z)", where, re.DOTALL))
+        guard = dict(
+            re.findall(r"AND (\w+) IS NOT DISTINCT FROM (.*?)(?=\n      AND |\Z)", where, re.DOTALL)
+        )
         [code] = re.findall(r"\bcode = '([^']+)'", where)
         assert code not in found
         found[code] = {"table": table, "set": written, "guard": guard, "where": where}
     return found
 
 
+#: What production held on 2026-12-25 (read-only), written here by hand: the guards of 508 and 509 are compared with it.
+E23_STEPS = [
+    "Perusahaan sponsor mengajukan RPTKA ke Kemenaker",
+    "Setelah RPTKA disetujui, ajukan IMTA",
+    "Apply visa E23 di evisa.imigrasi.go.id",
+    "Bayar PNBP dan DKP-TKA (US$100/bulan)",
+    "KITAS terbit setelah masuk Indonesia",
+]
+TAX_CLOSURE_TEXT = (
+    "Range Rp 6.000.000 – 7.500.000. Full closure and deregistration of an Indonesian PT PMA, including notarial deed, "
+    "BKPM and tax authority deregistration. Process up to 1 year."
+)
+
+
 def _code_of(section: str) -> str:
-    return "\n".join(x for x in section.splitlines() if x.strip() and not x.lstrip().startswith("--"))
+    return "\n".join(
+        x for x in section.splitlines() if x.strip() and not x.lstrip().startswith("--")
+    )
 
 
 @pytest.mark.parametrize("number", sorted(FILES))
@@ -88,20 +110,41 @@ def test_each_file_touches_its_rows_only_and_the_way_back_mirrors_it(number: int
         row = f"code = '{code}'"
         if table == "service_card_documents":
             row = f"document_type = 'passport' AND active AND practice_type_id = (SELECT id FROM practice_types WHERE {row})"
-        for one in (there, back):
-            assert one["where"].startswith(f"{row}\n      AND ")
+        for one in (
+            there,
+            back,
+        ):  # the row and its old values, and nothing else that could stop the UPDATE
+            old = "".join(
+                f"\n      AND {column} IS NOT DISTINCT FROM {value}"
+                for column, value in one["guard"].items()
+            )
+            assert one["where"] == row + old and not re.search(
+                r"\b(AND|OR)\b\s*(?i:false|true|null)\b", one["where"]
+            )
 
 
 @pytest.mark.parametrize("number", sorted(FILES))
 def test_no_other_statement_hides_in_a_file(number: int) -> None:
     for section, mode in zip(sections(number), ("forward", "rollback"), strict=True):
         code, rows = _code_of(section), len(ROWS[number][1])
-        assert len(re.findall(r"\bUPDATE\b", code, re.IGNORECASE)) == rows and code.count("DO $$") == 1
+        assert (
+            len(re.findall(r"\bUPDATE\b", code, re.IGNORECASE)) == rows and code.count("DO $$") == 1
+        )
         banned = r"\b(DELETE|DROP|TRUNCATE|INSERT|MERGE|ALTER|CREATE|GRANT|EXCEPTION|EXECUTE|PERFORM|CALL)\b"
         assert not re.search(banned, code, re.IGNORECASE)
-        assert mode == "rollback" or "SET lock_timeout = '5s';\nSET statement_timeout = '60s';\n" in code
-        assert code.count("GET DIAGNOSTICS n = ROW_COUNT;") == code.count("total := total + n;") == rows
+        assert (
+            mode == "rollback"
+            or "SET lock_timeout = '5s';\nSET statement_timeout = '60s';\n" in code
+        )
+        assert (
+            code.count("GET DIAGNOSTICS n = ROW_COUNT;")
+            == code.count("total := total + n;")
+            == rows
+        )
         assert f"RAISE NOTICE '{number} {mode}: % of {rows} rows changed', total;" in code
+        assert all(
+            f"RAISE NOTICE '{number} {mode}: row {one} (id " in code for one in ROWS[number][1]
+        )
 
 
 def test_a_stay_on_d7_is_30_days_and_no_60_is_left() -> None:
@@ -133,14 +176,19 @@ def test_no_card_tells_the_client_to_pay_the_state_and_the_other_steps_stay() ->
             continue
         old, new = (re.findall(r"'([^']*)'", row[k]["process_steps"]) for k in ("guard", "set"))
         changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
-        assert len(changed) == 1 and changed[0][0].startswith("Bayar ") and changed[0][1] == paid, code
+        assert len(changed) == 1 and changed[0][0].startswith("Bayar ") and changed[0][1] == paid, (
+            code
+        )
         assert not any(step.startswith("Bayar ") for step in new)
 
 
 def test_the_two_prices_of_506_are_the_ones_of_the_price_sheet() -> None:
     kitas = json.loads(_SHEET.read_text(encoding="utf-8"))["services"]["kitas_permits"]
     rows = updates(sections(506)[0])
-    assert rows["E33E"]["set"]["cost_visa"] == f"'{kitas['E33E Second Home Senior (5 Years)']['price']}'"
+    assert (
+        rows["E33E"]["set"]["cost_visa"]
+        == f"'{kitas['E33E Second Home Senior (5 Years)']['price']}'"
+    )
     assert rows["E33E"]["set"]["duration"] == "'5 years'"
     assert rows["E23"]["set"] == {
         "cost_visa": f"'25.800.000 - {kitas['Working KITAS (Altus/Onshore)']['price']}'"
@@ -163,6 +211,7 @@ def test_the_nine_passport_lines_say_six_months_and_promise_an_answer_for_other_
 def test_the_e23_card_says_that_both_state_charges_are_inside_and_its_other_steps_stay() -> None:
     row = updates(sections(508)[0])["E23"]
     old, new = (re.findall(r"'([^']*)'", row[k]["process_steps"]) for k in ("guard", "set"))
+    assert old == E23_STEPS
     assert [(a, b) for a, b in zip(old, new, strict=True) if a != b] == [
         (
             "Bayar PNBP dan DKP-TKA (US$100/bulan)",
@@ -175,8 +224,17 @@ def test_each_closing_says_what_the_price_sheet_says_and_that_the_other_is_separ
     services = json.loads(_SHEET.read_text(encoding="utf-8"))["services"].values()
     sheet = {name: row.get("description_en") for group in services for name, row in group.items()}
     rows = updates(sections(509)[0])
-    company, tax = (rows[code]["set"]["description"] for code in ("company_dissolving", "tax_close_pma_company"))
+    assert [rows[code]["guard"] for code in ("company_dissolving", "tax_close_pma_company")] == [
+        {"description": "NULL"},
+        {"description": f"'{TAX_CLOSURE_TEXT}'"},
+    ]
+    company, tax = (
+        rows[code]["set"]["description"] for code in ("company_dissolving", "tax_close_pma_company")
+    )
     assert company == f"'{sheet['Dissolving Company']}'"
-    assert tax == f"'Range Rp 6.000.000 – 7.500.000. {sheet['Close PMA Company']} Process up to 1 year.'"
+    assert (
+        tax
+        == f"'Range Rp 6.000.000 – 7.500.000. {sheet['Close PMA Company']} Process up to 1 year.'"
+    )
     assert company.endswith("The tax closure is a separate service.'")
     assert "The notarial deed and the closing of the licences are a separate service." in tax

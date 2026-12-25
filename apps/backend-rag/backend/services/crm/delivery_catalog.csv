@@ -70,7 +70,7 @@ tax_annual_pkg_d,Annual Basic Package D,service_delivered,,Annual financial repo
 tax_annual_reporting,Annual Tax Reporting,service_delivered,,Filed SPT Tahunan,Bukti Penerimaan Elektronik (BPE),,,,
 tax_bpjs_employee,BPJS Employee (Tenaga Kerja),service_delivered,,BPJS Ketenagakerjaan registration confirmation · per covered registration,,,,,
 tax_bpjs_insurance,BPJS Insurance (Kesehatan),service_delivered,,BPJS Kesehatan registration confirmation or membership card · per beneficiary,,,,,
-tax_close_pma_company,Close PMA Company,service_delivered,,Tax deregistration confirmation,,,,,
+tax_close_pma_company,Close PMA Company,service_delivered,,,,Tax deregistration confirmation,,,
 tax_coretax_activation_company,Coretax Activation — Company,service_delivered,,Coretax activation confirmation · redacted,,,,,
 tax_coretax_activation_personal,Coretax Activation — Personal,service_delivered,,Coretax activation confirmation · redacted,,,,,
 tax_efin_application,EFIN Application,service_delivered,,EFIN issuance confirmation · masked,,,,,

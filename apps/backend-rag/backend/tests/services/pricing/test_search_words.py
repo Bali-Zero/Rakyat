@@ -47,6 +47,7 @@ ASKED = {
     "how much to close my company? It isn't foreign": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT PMA atau PT lokal": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT PMA dan tutup PT biasa": (DISSOLVE, CLOSE_PMA),
+    "berapa biaya tutup PT pmdn dan tutup PT pma": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT dengan karyawan asing": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT lalu buka PT PMA baru": (DISSOLVE, CLOSE_PMA),
     "we have local staff, how much to close our company?": (DISSOLVE, CLOSE_PMA),
