@@ -62,6 +62,9 @@ def deadline_whatsapp_enabled() -> bool:
 # portal_access=true AND linked_client_id IS NOT NULL` — rather than the
 # email-matching shape used for staff lookups, which does not apply here:
 # this join is by FK (`linked_client_id`), not by email string.
+#
+# `practices.expiry_date` is not read: it is the day a matter was closed plus a
+# standard validity, not a date of a document, so no client is told it.
 _SELECT_DUE = """
 SELECT
     np.user_id,
@@ -99,24 +102,6 @@ JOIN (
        AND u.portal_access = TRUE
     WHERE c.passport_expiry IS NOT NULL
       AND c.passport_expiry BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days'
-
-    UNION ALL
-
-    SELECT u.id AS user_id,
-           'practice:' || p.id::text AS ref,
-           pt.name AS label,
-           p.expiry_date::date AS due_date
-    FROM practices p
-    JOIN practice_types pt ON pt.id = p.practice_type_id
-    JOIN team_members u
-        ON u.linked_client_id = p.client_id
-       AND u.role = 'client'
-       AND u.active = TRUE
-       AND u.portal_access = TRUE
-    WHERE p.expiry_date IS NOT NULL
-      AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-      AND p.status NOT IN ('cancelled', 'rejected')
-      AND p.expiry_date BETWEEN NOW() AND NOW() + INTERVAL '30 days'
 ) d ON d.user_id = np.user_id
 WHERE np.wa_enabled = TRUE
   AND np.wa_phone IS NOT NULL
