@@ -1,4 +1,4 @@
-"""Migrations 504-507 on a real Postgres: apply, second apply, one edited field, a missing row, an empty table, rollback.
+"""Migrations 504-509 on a real Postgres: apply, second apply, one edited field, a missing row, an empty table, rollback.
 
 Everything runs inside ``db_tx``, which rolls back, on temporary tables that hide the real ones: only the columns that the files
 read or write, one neighbour that must not move, and the stored values of production of 2026-12-25 (the guards of the files).
@@ -13,7 +13,7 @@ from backend.tests.db.test_visa_corrections_504_507_sql import FILES, ROWS, sect
 _TABLES = """
 CREATE TEMP TABLE visa_types (code varchar, duration varchar, benefits text[], process_steps text[], cost_visa varchar,
     last_updated timestamptz DEFAULT '2020-01-01') ON COMMIT DROP;
-CREATE TEMP TABLE practice_types (id serial, code varchar, base_price numeric(12, 2),
+CREATE TEMP TABLE practice_types (id serial, code varchar, base_price numeric(12, 2), description text,
     updated_at timestamp DEFAULT '2020-01-01') ON COMMIT DROP;
 CREATE TEMP TABLE service_card_documents (practice_type_id integer, document_type varchar, active boolean DEFAULT true,
     client_text text) ON COMMIT DROP;

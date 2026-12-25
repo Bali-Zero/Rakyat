@@ -1,4 +1,5 @@
-"""Migrations 504-507 (D7 stay, the two RPTKA prices, the fee steps of seven cards, the passport line of nine): text contract.
+"""Migrations 504-507 (D7 stay, the two RPTKA prices, the fee steps of seven cards, the passport line of nine), 508 (the State
+charges of the E23) and 509 (the two services that close a company): text contract.
 
 The Postgres half is ``test_visa_corrections_504_507_pg.py``, which imports the sections from here.
 """
@@ -19,6 +20,8 @@ FILES = {
     505: "505_practice_types_rptka_only_prices.sql",
     506: "506_visa_types_fee_steps_and_prices.sql",
     507: "507_service_cards_kitas_passport_six_months.sql",
+    508: "508_visa_types_e23_state_charges_included.sql",
+    509: "509_practice_types_two_closing_services.sql",
 }
 TEXTS = {number: (_FOLDER / name).read_text(encoding="utf-8") for number, name in FILES.items()}
 MARKER = "-- === ROLLBACK ==="
@@ -42,6 +45,8 @@ ROWS = {
             "kitas_dependent_2yr_offshore",
         ],
     ),
+    508: ("visa_types", ["E23"]),
+    509: ("practice_types", ["company_dissolving", "tax_close_pma_company"]),
 }
 _UPDATE_RE = re.compile(r"    UPDATE (\w+) SET\n(.*?)\n    WHERE (.*?);\n", re.DOTALL)
 _STAMPS = ("last_updated = now()", "last_updated = CURRENT_TIMESTAMP", "updated_at = CURRENT_TIMESTAMP")
@@ -153,3 +158,25 @@ def test_the_nine_passport_lines_say_six_months_and_promise_an_answer_for_other_
     )
     for code, row in updates(sections(507)[0]).items():
         assert (row["set"], row["guard"]) == ({"client_text": new}, {"client_text": old}), code
+
+
+def test_the_e23_card_says_that_both_state_charges_are_inside_and_its_other_steps_stay() -> None:
+    row = updates(sections(508)[0])["E23"]
+    old, new = (re.findall(r"'([^']*)'", row[k]["process_steps"]) for k in ("guard", "set"))
+    assert [(a, b) for a, b in zip(old, new, strict=True) if a != b] == [
+        (
+            "Bayar PNBP dan DKP-TKA (US$100/bulan)",
+            "Biaya pemerintah (PNBP dan DKP-TKA US$100/bulan) dibayar oleh Bali Zero dan sudah termasuk dalam harga",
+        )
+    ]
+
+
+def test_each_closing_says_what_the_price_sheet_says_and_that_the_other_is_separate() -> None:
+    services = json.loads(_SHEET.read_text(encoding="utf-8"))["services"].values()
+    sheet = {name: row.get("description_en") for group in services for name, row in group.items()}
+    rows = updates(sections(509)[0])
+    company, tax = (rows[code]["set"]["description"] for code in ("company_dissolving", "tax_close_pma_company"))
+    assert company == f"'{sheet['Dissolving Company']}'"
+    assert tax == f"'Range Rp 6.000.000 – 7.500.000. {sheet['Close PMA Company']} Process up to 1 year.'"
+    assert company.endswith("The tax closure is a separate service.'")
+    assert "The notarial deed and the closing of the licences are a separate service." in tax
