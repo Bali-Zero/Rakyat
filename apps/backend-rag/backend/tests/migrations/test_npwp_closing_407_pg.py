@@ -186,7 +186,10 @@ def test_2_the_head_readers_load_the_new_code_and_the_public_service_stays() -> 
     assert policy is not None and policy["bonus_trigger"] == "service_delivered"
     assert [s["label"] for s in policy["slots"]] == ["NPWP deregistration confirmation"]
     assert policy["followup_slot"] is None and policy["bonus_slot"] is None
-    assert len(delivery_policy("tax_close_pma_company")["slots"]) == 4  # the public service stays
+    # the public service stays, with its own proof
+    assert [slot["label"] for slot in delivery_policy("tax_close_pma_company")["slots"]] == [
+        "Tax deregistration confirmation"
+    ]
 
 
 def test_3_the_service_is_not_on_the_public_price_lists() -> None:

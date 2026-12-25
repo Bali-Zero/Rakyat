@@ -6,10 +6,9 @@ Rules of this table, learned from a wider one that three reviews refused:
 - a phrase names the service AND its object, side by side in the question as the client wrote it ("tutup PT", never
   "tutup");
 - a word that says the question is about something else switches the phrases off, also with an ending ("perorangannya");
-- the two rows have different prices. The kind of company keeps one of them only where it stands right after the phrase
-  ("tutup PT PMA") and the question names no other kind. "PT non PMA", "a PT with foreign staff", "close this PT and open
-  a PMA" get both rows, and each row carries what the list says about it. A word names a kind only when it begins like
-  one of six (pmdn, lokal, local, pma, asing, foreign): "domestic" names none, and both rows stay;
+- the two rows are two services: the company process, for every company, and the tax closure, for a PT PMA. A question
+  gets both, and each row carries what the list says about it. Only a local company gets the first alone: "pmdn", "lokal"
+  or "local" must stand right after the phrase ("tutup PT lokal"), and no word of the question may name a foreign one;
 - a phrase only adds its rows, where the list has them. Nothing moves, and a question without a phrase gets the answer
   it got before.
 
@@ -45,11 +44,8 @@ _SOMETHING_ELSE = (
 )  # fmt: skip
 # Whole words that only begin like one of those: "mereka" is they or their, not a "merek"; "bankrupt" is not a "bank".
 _ONLY_LOOK_ALIKE = ("mereka", "bankrupt")
-# key of the row: the words for its kind of company
-_KINDS = {
-    "Dissolving Company": ("pmdn", "lokal", "local"),
-    "Close PMA Company": ("pma", "asing", "foreign"),
-}
+_COMPANY_PROCESS, _TAX_CLOSURE = "Dissolving Company", "Close PMA Company"
+_LOCAL, _FOREIGN = ("pmdn", "lokal", "local"), ("pma", "asing", "foreign")
 # The opening of a PT PMA: frame x phrase x kind of company x place, words joined by one space
 _PLACES = "bali indonesia jakarta lombok denpasar canggu ubud sanur kuta seminyak".split()
 # (the frames, the phrases, the kinds, the word before a place)
@@ -131,11 +127,8 @@ def asked_for(question: Sequence[str]) -> dict[str, str]:
     places = [(p, after) for p in _CLOSE_A_COMPANY for after in text.split(f" {p} ")[1:]]
     if not places:
         return {}
-    keys = list(_KINDS)
-    for key, kind in _KINDS.items():
-        others = tuple(word for other, words in _KINDS.items() if other != key for word in words)
-        if all(after.startswith(kind) for _p, after in places) and not any(
-            w.startswith(others) for w in question
-        ):
-            keys = [key]
+    only_local = all(after.startswith(_LOCAL) for _p, after in places) and not any(
+        word.startswith(_FOREIGN) for word in question
+    )
+    keys = (_COMPANY_PROCESS,) if only_local else (_COMPANY_PROCESS, _TAX_CLOSURE)
     return dict.fromkeys(keys, places[0][0])

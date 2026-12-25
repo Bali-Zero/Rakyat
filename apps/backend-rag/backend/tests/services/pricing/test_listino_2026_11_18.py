@@ -46,9 +46,9 @@ _DISSOLVING_ROW = {
     "notes": "",
     "verified_on": "2026-11-18",
     "description_en": (
-        "Dissolution and liquidation of an existing Indonesian limited company, "
-        "including the notarial dissolution deed and deregistration with the tax "
-        "and licensing authorities."
+        "Dissolution and liquidation of an Indonesian limited company, local (PMDN) or "
+        "foreign-owned (PT PMA): the notarial dissolution deed and the closing of its "
+        "licences. The tax closure is a separate service."
     ),
     "icon_id": "company-close",
 }
@@ -84,6 +84,11 @@ def _digest(doc: dict) -> str:
     other = doc["services"]["other_process"]
     other["Process IMTA & RPTKA Only (12 Months)"]["price"] = "3.500.000 IDR"
     other["Process IMTA & RPTKA Only (6 Months or Less)"]["price"] = "6.000.000 IDR"
+    # Since 2026-12-25 this row is the tax closure only (the digest reads its old text); pinned by test_two_closings.py.
+    doc["services"]["consultant_services"]["Close PMA Company"]["description_en"] = (
+        "Full closure and deregistration of an Indonesian foreign-owned limited company "
+        "(PT PMA), including notarial deed, BKPM and tax authority deregistration."
+    )
     blob = json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
