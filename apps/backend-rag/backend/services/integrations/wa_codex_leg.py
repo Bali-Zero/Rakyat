@@ -155,6 +155,7 @@ from backend.services.integrations.wa_inbox_bot import (
     _tell_a_human,
     is_bot_autoreply_enabled,
 )
+from backend.services.pricing.pricing_service import get_pricing_service
 from backend.services.rag.agentic._support_signal import (
     SupportVerdict,
     has_visible_character,
@@ -1548,7 +1549,9 @@ async def _attempt(
         tell_a_human=_tell,
         provider="codex",
         price_sources=price_sources,
-        price_rows=catalogue_price_rows(parsed_wire.get("pricing_block")),
+        # the whole list, not the rows this question found: "VOA dan perpanjangan" finds the VOA only, and a page
+        # that states the other price makes the total right
+        price_rows=catalogue_price_rows(get_pricing_service().get_pricing_for_clients()),
         secret_scan=True,
         canary_tokens=_canary_tokens(),
     )

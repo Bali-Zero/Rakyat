@@ -27,6 +27,7 @@ from backend.services.integrations.wa_finalize import (
     _VETO_FLOORS,
     _WHATSAPP_HARD_SEND_LIMIT,
     FinalizeOutcome,
+    _currency_amounts,
     catalogue_price_rows,
     finalize_wa_answer,
     price_tokens_outside_sources,
@@ -805,6 +806,108 @@ def test_any_other_total_is_stopped(text: str, stopped: str) -> None:
     assert _stopped(text) == [stopped]
 
 
+@pytest.mark.parametrize(
+    "addends",
+    [
+        # the State is named as a place, an approval, an issuer or the reader of a report
+        "VOA: Rp 750.000\nVOA extension at the immigration office: Rp 850.000",
+        "Perpanjangan VOA di kantor imigrasi: Rp 850.000\nVOA: Rp 750.000",
+        "Proroga presso l'ufficio immigrazione di Denpasar: Rp 850.000, visto Rp 750.000",
+        "We handle the extension with Immigration for Rp 850.000. The VOA is Rp 750.000",
+        "PT PMA with Ministry of Law approval - Rp 25.000.000\nKITAS issued by Immigration - Rp 17.000.000",
+        "Pendirian PT PMA, termasuk pengesahan kementerian: Rp 25.000.000. KITAS: Rp 17.000.000",
+        "Audit registration with the tax authority Rp 9.500.000 and KITAS Rp 17.000.000",
+        "Rp 850.000 per la proroga con una visita all'immigrazione, visto Rp 750.000",
+        "The government fee is our job. KITAS Rp 17.000.000 + PT PMA Rp 25.000.000",
+        "La tassa dello Stato la gestiamo noi dal primo giorno fino alla consegna insieme al notaio di fiducia "
+        "Rp 25.000.000, KITAS Rp 17.000.000",
+        # the State does something that is not taking the money
+        "The extension at immigration costs Rp 850.000 and the VOA Rp 750.000",
+        "Immigration takes 3 days and the extension costs Rp 850.000, the VOA Rp 750.000",
+        "Extension Rp 850.000, which immigration takes about a week to approve, and VOA Rp 750.000",
+        "Per la proroga si va all'immigrazione una volta: Rp 850.000. Il VOA è Rp 750.000",
+        "PT PMA Rp 25.000.000: il Ministero prende circa una settimana. KITAS Rp 17.000.000",
+        "KITAS Rp 17.000.000, masuk ke imigrasi minggu depan, dan PT PMA Rp 25.000.000",
+        "PT PMA Rp 25.000.000 with the notary public fees, KITAS Rp 17.000.000",
+        "Our charge for the immigration visit is Rp 850.000, plus the VOA Rp 750.000",
+        "The immigration visa costs Rp 17.000.000 and the PT PMA Rp 25.000.000",
+        "Our official fee is Rp 850.000 for the extension and Rp 750.000 for the VOA",
+        "Tarif resmi kami: VOA Rp 750.000, perpanjangan Rp 850.000",
+        # the fee is inside the price
+        "KITAS Rp 17.000.000 (PNBP sudah di dalam harga) dan PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000 (tassa dello Stato già nel prezzo) e PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000, government fee is in the price, PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000 (comprende il PNBP) e PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000 (mencakup PNBP) dan PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000, tassa dello Stato già dentro, e PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000 meliputi biaya pemerintah, PT PMA Rp 25.000.000",
+    ],
+)
+def test_the_state_beside_our_price_is_not_a_fee(addends: str) -> None:
+    total = sum(value for _, value in _currency_amounts(addends))
+    assert _stopped(f"{addends}. Total Rp {total:,}.") == []
+
+
+@pytest.mark.parametrize(
+    "fee",
+    [
+        "Rp 9.500.000 di PNBP",
+        "Rp 9.500.000 PNBP",
+        "Rp 9.500.000 to Immigration",
+        "Rp 9.500.000 direttamente all'ufficio immigrazione",
+        "Rp 9.500.000 ke kantor imigrasi",
+        "Rp 9.500.000 allo Stato",
+        "Rp 9.500.000 in taxes",
+        "Rp 9.500.000 ke kas negara",
+        "Rp 9.500.000 that the Ministry collects",
+        "Rp 9.500.000 che trattiene il fisco",
+        "the authorities' cut Rp 9.500.000",
+        "diritti erariali Rp 9.500.000",
+        "contributo statale Rp 9.500.000",
+        "Treasury payment Rp 9.500.000",
+        "tax for the government Rp 9.500.000",
+        "official levy Rp 9.500.000",
+        "retribusi Rp 9.500.000",
+        "setoran negara Rp 9.500.000",
+        "pajak imigrasinya Rp 9.500.000",
+        "Negara mengambil Rp 9.500.000",
+        "il Tesoro prende Rp 9.500.000",
+        "soldi per la Repubblica Rp 9.500.000",
+        "casse pubbliche Rp 9.500.000",
+        "the public purse Rp 9.500.000",
+        "pungutan otoritas Rp 9.500.000",
+        "Kementerian menarik Rp 9.500.000",
+        "govt charges Rp 9.500.000",
+        "biaya pemerintah Rp 9.500.000",
+        "PNBP not included Rp 9.500.000",
+        "Rp 9.500.000 che incassa il governo per il permesso",
+        "Rp 9.500.000 which goes to the government",
+        "Rp 9.500.000 yang masuk ke negara",
+        "costi statali Rp 9.500.000",
+        "official charges Rp 9.500.000",
+        "the government's own cut Rp 9.500.000",
+        "biaya yang masuk ke negara Rp 9.500.000",
+        "Immigration also wants another Rp 9.500.000",
+    ],
+)
+def test_an_amount_that_the_state_takes_is_never_an_addend(fee: str) -> None:
+    assert _stopped(f"KITAS Rp 17.000.000 + {fee}: Rp 26.500.000") == ["IDR:26500000"]
+
+
+def test_the_fee_is_read_at_the_end_of_the_answer_and_before_a_dash() -> None:
+    assert _stopped("Rp 26.500.000: KITAS Rp 17.000.000 + Rp 9.500.000 PNBP") == ["IDR:26500000"]
+    assert _stopped("KITAS Rp 17.000.000 + Rp 9.500.000 PNBP – Rp 26.500.000") == ["IDR:26500000"]
+    assert _stopped("KITAS Rp 17.000.000 + Rp 9.500.000 PNBP jadi Rp 26.500.000") == ["IDR:26500000"]
+
+
+def test_a_total_does_not_need_the_question_to_find_both_rows() -> None:
+    """"VOA dan perpanjangan" finds the VOA only; a page states the other price and the whole list has both rows."""
+    sources = [json.dumps(_block(voa="750.000 IDR")), "Perpanjangan VOA: Rp 850.000."]
+    text = "VOA Rp 750.000 + perpanjangan Rp 850.000 = Rp 1.600.000"
+    assert price_tokens_outside_sources(text, sources, catalogue_price_rows(_LIST)) == []
+    assert price_tokens_outside_sources(text, sources[:1], catalogue_price_rows(_LIST)) == ["IDR:850000"]
+
+
 def test_without_the_price_list_no_total_passes() -> None:
     """The same two amounts in the chunks only, or no source at all: nothing can be summed."""
     text = "VOA Rp 750.000 + extension Rp 850.000 = Rp 1.600.000"
@@ -813,11 +916,17 @@ def test_without_the_price_list_no_total_passes() -> None:
 
 
 def test_the_rows_of_the_price_list_are_their_prices_and_nothing_else() -> None:
-    """Both shapes of the block, tiers in one row, and no amount from a note, a name or a description."""
+    """Rows at any depth, tiers in one row, and no amount from a note, a name or a description."""
     entry = {"price": "17.000.000 IDR", "notes": "PNBP 9.500.000 IDR", "about": "IDR 1.000.000", "name": "IDR 5.000"}
-    block = {"results": {"a": {"x": entry, "y": {"price": "Depend (Contact for quote)"}}, "b": [{"price": None, "tier_range": ["6.000.000 IDR", "7.500.000 IDR"]}]}}
-    assert catalogue_price_rows(block) == [{("IDR", 17_000_000)}, {("IDR", 6_000_000), ("IDR", 7_500_000)}]
-    for nothing in (None, {}, {"results": None}, {"results": {"a": None}}, {"results": {"a": ["x"]}}, "x"):
+    tiers = {"price": None, "tier_range": ["6.000.000 IDR", "7.500.000 IDR"]}
+    price_list = {"metadata": {"vat": "IDR 11"}, "services": {"a": {"x": entry, "y": {"price": "Depend"}}, "b": [tiers]}}
+    price_list["services"]["tax"] = {"monthly": {"small": {"price": "5.000.000 IDR"}}}
+    assert catalogue_price_rows(price_list) == [
+        {("IDR", 17_000_000)},
+        {("IDR", 6_000_000), ("IDR", 7_500_000)},
+        {("IDR", 5_000_000)},
+    ]
+    for nothing in (None, {}, {"error": "Official prices not loaded"}, {"services": None}, {"a": ["x"]}, "x"):
         assert catalogue_price_rows(nothing) == []
 
 

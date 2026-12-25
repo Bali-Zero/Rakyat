@@ -53,7 +53,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
@@ -505,7 +505,7 @@ def _currency_amounts(text: str) -> list[tuple[str, _Amount]]:
 # owner, 2026-12-25), so that sum charges the State's fee twice.
 #
 # THE RULE. A total passes only when the ANSWER shows its two addends, both
-# are prices of two different rows of the frozen price list, and the sum is
+# are prices of two different rows of our whole price list, and the sum is
 # right. The retrieved chunks authorize an amount they state, never a sum. An
 # amount that the answer calls PNBP or a State fee is never an addend: some are
 # also prices of ours (9,500,000 is).
@@ -516,42 +516,81 @@ def _currency_amounts(text: str) -> list[tuple[str, _Amount]]:
 # addends, two currencies.
 #
 # WHAT IT STILL ACCEPTS: two stages of one service (offshore and onshore) are
-# two rows, so their sum passes when the answer shows both; and a State fee
-# that equals a price of ours, when the answer adds it without a name or says
-# whose it is only in the next sentence.
+# two rows, so their sum passes when the answer shows both; one price shown
+# twice, when two rows have that price; and a State fee that equals a price of
+# ours, when the answer adds it without a name, with a name that is not read
+# ("tarif resmi"), or says whose it is only in the next sentence.
 _PriceRow = frozenset[tuple[str, _Amount]]
 
-# The State, as an answer names who takes the money: "PNBP", "government fee", "to Immigration", "setoran ke negara".
-_STATE_RE = re.compile(
-    r"\b(?:pnbp|gov|gov'?t|govern\w*|statal\w*|(?:al|del|di|da)?lo stato|di stato|the state|state's|state \w+|"
-    r"immigra\w*|imigrasi\w*|pemerintah\w*|negara|kementerian|minist\w*|autorit\w*|authorit\w*|otoritas|repub\w*|"
-    r"treasury|tesoro|erari\w*|fisco|pubblic\w*|public purse|diritti|duty|bea|retribusi|pungutan|"
-    r"(?:biaya|tarif) resmi|tass[ae] ufficial\w*|official (?:fee|charge|tax|tariff|levy)\w*)\b"
+# When does an answer call an amount a State fee? The State beside a price is not enough: "extension at the immigration
+# office", "with the approval of the Ministry", "the report for the Ministry" are said of our services. The State has to
+# TAKE the money: its name stands next to a word for a fee ("biaya pemerintah", "paid to Immigration"), or its verb
+# stands next to the amount ("lo Stato trattiene Rp 9.500.000", but not "Immigration takes 3 days and we charge ..."),
+# or its name follows the amount ("Rp 9.500.000 to the government"). Some names are a fee by themselves: PNBP,
+# retribusi, visa duty.
+_THE_STATE = (
+    r"(?:stat[oe]|statal\w*|gov'?t|govern\w*|treasury|tesoro|erari\w*|fisco|immigra\w*|imigrasi\w*|pemerintah\w*|"
+    r"negara\w*|kementerian|minist\w*|autorit\w*|authorit\w*|otoritas|repub\w*)"
+    r"(?!\W+(?:visit|visa|appointment|extension|process|step|paperwork|handling|photo|interview|approval|filing))"
 )
-# With one of these words the name speaks of our price: "Rp 17.000.000 (PNBP included)", "no other government fee".
+_A_FEE = (
+    r"(?:fees?|charges?|tax(?:es)?(?! authorit)|dut(?:y|ies)|lev(?:y|ies)|tariffs?|contributions?|cut|share|portion|"
+    r"money|revenue|paid|pay|payable|payments?|passed|tass[ae]|impost[ae]|tariff[ae]|quot[ae]|contribut[oi]|oneri|"
+    r"diritt[oi]|gabell[ae]|balzell[oi]|marca|soldi|cass[ae]|pagat[oaie]|pagare|versa\w+|dovut[oaie]|destinat[oi]|"
+    r"biaya\w*|tarif\w*|pajak\w*|bea|pungutan|kontribusi|uang|kas|jatah\w*|setoran|disetor\w*|dibayar\w*|bayar|"
+    r"diteruskan|diterima)"
+)
+_TAKES = (
+    r"(?:takes?|keeps?|collects?|wants?|charges?|levies|incassa|riscuote|trattiene|prende|pretende|vuole|mengambil|ambil|"
+    r"menarik|memungut)"
+)
+# the small words that may stand between the two, so that "the fee for the extension at the immigration office" does not
+_LINK = (
+    r"(?:\W+(?:the|of|by|to|for|from|in|its|their|s|own|also|still|another|national|straight|directly|di|del|della|"
+    r"delle|dello|dell|dei|d|per|il|la|le|lo|l|al|alla|alle|allo|all|a|che|si|sua|inoltre|ancora|direttamente|"
+    r"all\Wufficio|ke|ke kantor|kepada|untuk|dari|oleh|juga|masih|masuk|langsung|yang|resmi|ditjen|pusat|indonesian[aoe]?)"
+    r"){0,4}\W+"
+)
+_STATE_FEE_RE = re.compile(
+    rf"\b(?:pnbp|penerimaan negara|retribusi|visa duty|official (?:levy|duty|charges)|casse pubbliche|public purse|"
+    rf"costi (?:statali|governativi)|(?:government|state) costs|"
+    rf"{_A_FEE}{_LINK}{_THE_STATE}|{_THE_STATE}{_LINK}{_A_FEE})\b|"
+    # the verb right before the amount, with two words at most between them
+    rf"\b{_THE_STATE}{_LINK}{_TAKES}(?:\W+\w+){{0,2}}\W*$"
+)
+_TO_THE_STATE_RE = re.compile(
+    rf"(?:(?:in|di|of) (?:tax(?:es)?|tass[ae]|imposte)|(?:che|that|which|yang) {_TAKES}{_LINK}{_THE_STATE}|"
+    rf"(?:che|that|which|yang){_LINK}{_THE_STATE}{_LINK}{_TAKES}(?!\W+(?:\w+\W+)?(?:\d|an?\b|un[ao]?\b|se))|"
+    rf"(?:(?:che|that|which) )?(?:(?:goes|go|va|vanno|finisc\w+|yang masuk) )?"
+    rf"(?:(?:straight|directly|direttamente|langsung) )?"
+    rf"(?:to|for|a|al|alla|alle|allo|all|per|ke|kepada|untuk){_LINK}(?:kantor |ufficio )?{_THE_STATE})\b"
+)
+# With one of these words the fee is inside our price, or there is none: "PNBP included", "no other government fee".
 _INSIDE_RE = re.compile(
-    r"\b(?:incl|includ\w*|inclus\w*|termasuk|compres\w*|all[- ]in\w*|contien\w*|contain\w*|cover\w*|copr\w*|"
-    r"copert\w*|already|già|sudah|no|without|tanpa|senza|nessun\w*|tidak ada)\b"
+    r"\b(?:incl|includ\w*|inclus\w*|termasuk|mencakup|meliputi|compres\w*|comprend\w*|comprensiv\w*|all[- ]in\w*|"
+    r"contien\w*|contain\w*|cover\w*|copr\w*|copert\w*|dentro|nel prezzo|in the price|dalam harga|without|tanpa|senza|nessun\w*|niente|nulla|tidak ada|nothing|"
+    r"no (?:extra|other|further|additional|more|separate|hidden|pnbp|government|state)|"
+    r"we (?:pay|cover)|paghiamo|kami (?:bayar|urus))\b"
 )
 _OUTSIDE_RE = re.compile(
     r"\b(?:not|non|belum|tidak|isn't|aren't)\s(?:\w+\s)?(?:includ|inclus|termasuk|masuk|compres|cover|copert)|"
     r"\bexclu|\besclus"
 )
-_CLAUSE_END_RE = re.compile(r"[.;+=\n,)]|\s(?:e|ed|and|dan|più|plus|so|jadi|quindi|total\w*)\s")
+_CLAUSE_END_RE = re.compile(r"[.;:+=\n,)]|\s[–—-]\s|\s(?:e|ed|and|dan|più|plus|so|jadi|quindi|total\w*)\s")
 _FEE_REACH = 60  # characters between the name of the fee and its amount
 
 
-def catalogue_price_rows(pricing_block: Any) -> list[_PriceRow]:
-    """The prices of each row of the frozen ``pricing_block``: ``price`` and ``tier_range``, never notes or words."""
-    groups = pricing_block.get("results") if isinstance(pricing_block, dict) else None
+def catalogue_price_rows(price_list: Any) -> list[_PriceRow]:
+    """The prices of each row of the price list, however deep: ``price`` and ``tier_range``, never notes or words."""
+    if not isinstance(price_list, dict | list):
+        return []
     rows: list[_PriceRow] = []
-    for group in groups.values() if isinstance(groups, dict) else ():
-        entries = group.values() if isinstance(group, dict) else group
-        for entry in entries if isinstance(entries, Iterable) else ():
-            if isinstance(entry, dict):
-                tiers = entry.get("tier_range")
-                stated = [entry.get("price"), *(tiers if isinstance(tiers, list) else [])]
-                rows.append(frozenset(a for text in stated for a in _currency_amounts(str(text))))
+    if isinstance(price_list, dict) and ("price" in price_list or "tier_range" in price_list):
+        tiers = price_list.get("tier_range")
+        stated = [price_list.get("price"), *(tiers if isinstance(tiers, list) else [])]
+        rows.append(frozenset(amount for text in stated for amount in _currency_amounts(str(text))))
+    for inside in price_list.values() if isinstance(price_list, dict) else price_list:
+        rows += catalogue_price_rows(inside)
     return [row for row in rows if row]
 
 
@@ -571,8 +610,8 @@ def _stated_amounts(text: str) -> list[tuple[tuple[str, _Amount], bool]]:
             found.append((m.start(), m.end(), ("IDR", value)))
     found.sort(key=lambda one: one[0])
 
-    def is_fee(words: str) -> bool:
-        return bool(_STATE_RE.search(words)) and (not _INSIDE_RE.search(words) or bool(_OUTSIDE_RE.search(words)))
+    def is_fee(words: str, name: re.Match[str] | None) -> bool:
+        return bool(name) and (not _INSIDE_RE.search(words) or bool(_OUTSIDE_RE.search(words)))
 
     plain = text.lower()
     stated: list[tuple[tuple[str, _Amount], bool]] = []
@@ -584,9 +623,16 @@ def _stated_amounts(text: str) -> list[tuple[tuple[str, _Amount], bool]]:
         # unless a preposition ties it to this one ("Rp 9.500.000 di PNBP: Rp 26.500.000")
         after = plain[end : found[at + 1][0] if at + 1 < len(found) else len(plain)].lstrip(" ,:*_(–—-")
         cut = _CLAUSE_END_RE.search(after)
-        tied = at + 1 == len(found) or re.match(r"(?:di|of|in|for|as|to|ke|per|untuk|buat|come|allo) ", after)
+        tied = at + 1 == len(found) or re.match(r"(?:di|of|in|for|as|to|ke|per|untuk|buat|come|allo|che|that|which|yang) ", after)
         own = after[: cut.start()] if cut else after if tied else ""
-        stated.append((amount, is_fee(before[-_FEE_REACH:]) or is_fee(own[:_FEE_REACH])))
+        before, own = before[-_FEE_REACH:], own[:_FEE_REACH]
+        stated.append(
+            (
+                amount,
+                is_fee(before, _STATE_FEE_RE.search(before))
+                or is_fee(own, _STATE_FEE_RE.search(own) or _TO_THE_STATE_RE.match(own)),
+            )
+        )
     return stated
 
 
@@ -612,8 +658,8 @@ def price_tokens_outside_sources(
 ) -> list[str]:
     """Canonical amounts in ``text`` that no source contains, as "CUR:value" strings.
 
-    ``price_rows`` are the rows of the frozen price list (``catalogue_price_rows``): only they can make a total, see
-    TOTALS above. Without them no total passes.
+    ``price_rows`` are the rows of our price list (``catalogue_price_rows``): only they can make a total, see TOTALS
+    above. Each addend is still looked for in the sources like any other amount. Without rows no total passes.
 
     ``price_sources`` should be the serialized PricingTool block of the frozen
     package plus the retrieved chunk texts — an amount is legitimate if ANY of
