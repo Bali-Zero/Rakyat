@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
@@ -43,7 +44,7 @@ class _Bridge:
 
     def __init__(self) -> None:
         self.offers: list[dict[str, Any]] = []
-        self.closed: list[uuid.UUID | None] = []
+        self.closed: list[uuid.UUID] = []
         self.outcome = wa_broker.OfferOutcome.OFFERED
         self.wait = wa_broker.WaitResult(wa_broker.WaitOutcome.COMPLETED)
         self.verdict = SupportVerdict.SUPPORTED
@@ -53,12 +54,12 @@ class _Bridge:
     async def offer(self, _conn: Any, **job: Any) -> wa_broker.OfferResult:
         self.offers.append(job)
         offered = self.outcome is wa_broker.OfferOutcome.OFFERED
-        return wa_broker.OfferResult(self.outcome, job_id=uuid.uuid4() if offered else None)
+        return wa_broker.OfferResult(self.outcome, job_id=job["job_id"] if offered else None)
 
     async def wait_for(self, _pool: Any, _job_id: uuid.UUID) -> wa_broker.WaitResult:
         return self.wait
 
-    async def close(self, _conn: Any, job_id: uuid.UUID | None = None) -> None:
+    async def close(self, _conn: Any, job_id: uuid.UUID) -> None:
         self.closed.append(job_id)
 
     async def consume(self, _conn: Any, _job_id: uuid.UUID) -> str:
@@ -151,74 +152,77 @@ async def test_refused_failed_or_broken_bridge_is_unavailable(
     assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
 
 
-async def test_visitor_who_leaves_and_a_read_that_fails_close_the_job(
-    bridge: _Bridge, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "cut", ["visitor_leaves", "offer_answer_lost", "offer_still_running", "read_fails", "deadline"]
+)
+async def test_abandoned_question_is_erased_at_once_and_again_when_its_time_is_over(
+    bridge: _Bridge, monkeypatch: pytest.MonkeyPatch, cut: str
 ) -> None:
-    await answer_through_broker(_Pool(), **ASK)
-    await asyncio.sleep(0)
-    assert bridge.closed == []  # consumed: nothing left to close
+    """Whatever cuts the wait, both passes name the job and end within its deadline and grace."""
+    closed_at: list[tuple[uuid.UUID, float]] = []
+    offered: list[uuid.UUID] = []
 
-    pauses: list[float] = []
-    real_sleep = asyncio.sleep
+    async def _close(_conn: Any, job_id: uuid.UUID) -> None:
+        closed_at.append((job_id, time.monotonic()))
+        if len(closed_at) == 1:
+            raise RuntimeError("database is away")  # a failed first pass never cancels the second
 
-    async def _instant(seconds: float) -> None:
-        pauses.append(seconds)
-        await real_sleep(0)
-
-    async def _settle() -> None:
-        for _ in range(5):
-            await real_sleep(0)
-
-    monkeypatch.setattr(chat_fallback.asyncio, "sleep", _instant)
-    waiting = asyncio.Event()
-
-    async def _never(*_a: Any) -> None:
-        waiting.set()
+    async def _hang(*_a: Any) -> None:
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(wa_broker, "wait_for_job", _never)
-    visitor = asyncio.create_task(answer_through_broker(_Pool(), **ASK))
-    await waiting.wait()
-    visitor.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await visitor
-    await _settle()
-    # Now this job; then, past its deadline and the grace, whatever a dead daemon left behind.
-    assert len(bridge.closed) == 2
-    assert bridge.closed[0] is not None
-    assert bridge.closed[1] is None
-    assert pauses[0] > bridge.offers[-1]["deadline_s"] + wa_broker.WEB_CLOSE_GRACE_S
+    async def _written_then_cut(conn: Any, **job: Any) -> None:
+        offered.append(job["job_id"])
+        if cut == "offer_still_running":
+            await asyncio.Event().wait()
+        raise TimeoutError
 
     async def _boom(*_a: Any) -> None:
         raise RuntimeError(QUESTION)
 
-    monkeypatch.setattr(wa_broker, "wait_for_job", bridge.wait_for)
-    monkeypatch.setattr(wa_broker, "consume_result", _boom)
-    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
-    await _settle()
-    assert len(bridge.closed) == 4
+    deadline_s, grace_s, margin_s = 0.4, 0.2, 0.1
+    monkeypatch.setattr(chat_fallback, "MAX_DEADLINE_S", deadline_s)
+    monkeypatch.setattr(chat_fallback, "MIN_DEADLINE_S", 0.01)
+    monkeypatch.setattr(chat_fallback, "HARD_MARGIN_S", margin_s)
+    monkeypatch.setattr(chat_fallback, "SECOND_PASS_MIN_S", 0.02)
+    monkeypatch.setattr(wa_broker, "WEB_CLOSE_GRACE_S", grace_s)
+    monkeypatch.setattr(wa_broker, "close_web_jobs", _close)
+    if cut.startswith("offer"):
+        monkeypatch.setattr(wa_broker, "offer_web_job", _written_then_cut)
+    elif cut == "visitor_leaves":
+        monkeypatch.setattr(wa_broker, "wait_for_job", _hang)
+    elif cut == "read_fails":
+        monkeypatch.setattr(wa_broker, "consume_result", _boom)
+    else:
+        bridge.wait = wa_broker.WaitResult(wa_broker.WaitOutcome.DEADLINE)
 
-    # The offer itself was cut short: the row may exist, but nobody knows its id.
-    monkeypatch.setattr(wa_broker, "offer_web_job", _boom_offer)
-    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
-    await _settle()
-    assert bridge.closed[4:] == [None]
+    started = time.monotonic()
+    visitor = asyncio.create_task(answer_through_broker(_Pool(), **ASK))
+    if cut == "visitor_leaves":
+        await asyncio.sleep(0.02)
+        visitor.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await visitor
+    else:
+        assert (await visitor).outcome is FallbackOutcome.UNAVAILABLE
+    ended = time.monotonic()
+    async with asyncio.timeout(5):
+        while len(closed_at) < 2:
+            await asyncio.sleep(0.01)
 
-    # A first pass that fails does not cancel the second.
-    async def _first_pass_fails(_conn: Any, job_id: uuid.UUID | None = None) -> None:
-        if job_id is not None:
-            raise RuntimeError("database is away")
-        bridge.closed.append(job_id)
-
-    monkeypatch.setattr(wa_broker, "offer_web_job", bridge.offer)
-    monkeypatch.setattr(wa_broker, "close_web_jobs", _first_pass_fails)
-    assert (await answer_through_broker(_Pool(), **ASK)).outcome is FallbackOutcome.UNAVAILABLE
-    await _settle()
-    assert bridge.closed[5:] == [None]
+    job_id = offered[0] if offered else bridge.offers[-1]["job_id"]
+    assert [closed for closed, _ in closed_at] == [job_id, job_id]
+    assert closed_at[0][1] - ended < 0.4
+    assert closed_at[1][1] - started >= deadline_s + grace_s
+    # Counted from the offer: a count that restarts at the cut would end after 1.1 s.
+    assert closed_at[1][1] - started < 1.0
 
 
-async def _boom_offer(*_a: Any, **_kw: Any) -> None:
-    raise TimeoutError
+async def test_a_consumed_or_refused_job_is_not_closed(bridge: _Bridge) -> None:
+    await answer_through_broker(_Pool(), **ASK)
+    bridge.outcome = wa_broker.OfferOutcome.QUEUE_FULL
+    await answer_through_broker(_Pool(), **ASK)
+    await asyncio.sleep(0.01)
+    assert bridge.closed == []
 
 
 async def test_a_blocked_pool_cannot_hold_the_visitor(

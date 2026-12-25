@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import math
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -47,6 +48,8 @@ MIN_DEADLINE_S = 15.0
 # The job's deadline runs on the database clock from the moment it is offered. This is the wall-clock
 # room around it for a busy connection pool or admission lock.
 HARD_MARGIN_S = 4.0
+# Shortest pause before an abandoned job is closed a second time.
+SECOND_PASS_MIN_S = 1.0
 
 # What the model reads in place of each kind of personal data wa_dlp finds.
 _PLAIN_WORDS = {
@@ -153,19 +156,20 @@ async def answer_through_broker(
 async def _ask(
     pool: asyncpg.Pool, *, package: ContextPackage, broker_key: str, deadline_s: float
 ) -> FallbackAnswer:
-    job_id: uuid.UUID | None = None
+    job_id = uuid.uuid4()
+    overdue_at = time.monotonic() + deadline_s + wa_broker.WEB_CLOSE_GRACE_S
     left_open = True
     try:
         async with pool.acquire() as conn:
             offer = await wa_broker.offer_web_job(
                 conn,
+                job_id=job_id,
                 package=package.wire_text(),
                 evidence_inputs=json.dumps(package.evidence_inputs),
                 package_hash=package.package_hash,
                 deadline_s=deadline_s,
             )
-        job_id = offer.job_id
-        if job_id is None:
+        if offer.outcome is not wa_broker.OfferOutcome.OFFERED:
             left_open = False
             logger.warning("visa chat fallback: not offered (%s)", offer.outcome.value)
             return _UNAVAILABLE
@@ -185,26 +189,23 @@ async def _ask(
         if left_open:
             # The visitor left, the time ran out or a call failed. A task of its own, because this
             # one may be under cancellation.
-            spawn(_close(pool, job_id, deadline_s), name="visa-chat-fallback-close")
+            spawn(_close(pool, job_id, overdue_at), name="visa-chat-fallback-close")
     return _release(sealed, package.package_hash, broker_key=broker_key, job_id=job_id)
 
 
-async def _close(pool: asyncpg.Pool, job_id: uuid.UUID | None, deadline_s: float) -> None:
-    """Erase the abandoned question now, and once more after its deadline.
+async def _close(pool: asyncpg.Pool, job_id: uuid.UUID, overdue_at: float) -> None:
+    """Erase the abandoned question now, and once more when its time is over.
 
-    The daemon's next poll closes the row; the second pass here is for a daemon that died with the
-    job in hand. ``job_id`` is ``None`` when the offer itself was cut short, so only the second pass
-    can find the row.
+    The daemon's next poll closes the row. The second pass is for what the first one missed: a
+    database that was away, or an offer that was still being written when the visitor's time ended.
     """
-    if job_id is not None:
+    for wait_s in (0.0, max(SECOND_PASS_MIN_S, overdue_at - time.monotonic())):
+        await asyncio.sleep(wait_s)
         try:
             async with pool.acquire() as conn:
                 await wa_broker.close_web_jobs(conn, job_id)
         except Exception as exc:
-            logger.warning("visa chat fallback: job %s not closed yet: %s", job_id, type(exc).__name__)
-    await asyncio.sleep(deadline_s + wa_broker.WEB_CLOSE_GRACE_S + 1)
-    async with pool.acquire() as conn:
-        await wa_broker.close_web_jobs(conn)
+            logger.warning("visa chat fallback: job %s not closed: %s", job_id, type(exc).__name__)
 
 
 def _release(
