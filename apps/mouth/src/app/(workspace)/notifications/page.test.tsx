@@ -1081,6 +1081,114 @@ describe("NotificationsDashboardPage — Load more while alerts arrive", () => {
     expect(callsTo(`${ALERTS_URL}?`)).toHaveLength(2);
   });
 
+  it.each([
+    { created_at: "not-a-date" },
+    { sent_at: "also-not-a-date" },
+    { sent_at: "" },
+    { created_at: "2026-09-01" },
+    { created_at: "2026-09-01T10:00:00.123456" },
+    { sent_at: "2026-09-01T10:00:00" },
+    { created_at: "2026-02-29T10:00:00Z" },
+    { sent_at: "2024-02-30T00:01:00+08:00" },
+    { created_at: "2026-04-31T23:59:59-03:30" },
+    { created_at: "0000-01-01T00:00:00Z" },
+    { created_at: "2026-09-01T24:00:00Z" },
+    { sent_at: "2026-09-01T01:00:00+01:60" },
+  ])("rejects an invalid first-page timestamp and retries %#", async (bad) => {
+    const user = userEvent.setup();
+    serve([row(3, bad), row(2)]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByText("The notifications could not be loaded.");
+    expect(screen.queryByText(/Fixture Client|Invalid Date/)).toBeNull();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      "Failed to load notification alerts",
+    );
+
+    serve([row(1, { sent_at: "2026-09-01T10:00:00.000007Z" })]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Fixture Client 1");
+    expect(callsTo(`${ALERTS_URL}?`).map(([url]) => url)).toEqual([
+      expect.stringContaining("offset=0"),
+      expect.stringContaining("offset=0"),
+    ]);
+  });
+
+  it("keeps the previous rows on a bad refresh timestamp until retry succeeds", async () => {
+    const user = userEvent.setup();
+    serve([row(1)]);
+    render(<NotificationsDashboardPage />);
+    await screen.findByText("Fixture Client 1");
+    serve([row(2, { sent_at: "2026-09-31T12:00:00+00:00" })]);
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByText(/could not be refreshed/);
+    expect(screen.getByText("Fixture Client 1")).toBeInTheDocument();
+    expect(screen.queryByText("Fixture Client 2")).toBeNull();
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      "Failed to load notification alerts",
+    );
+
+    serve([row(2, { sent_at: "2026-09-30T12:00:00+00:00" })]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("Fixture Client 2");
+    expect(
+      screen.queryByText(/could not be refreshed|Fixture Client 1/),
+    ).toBeNull();
+  });
+
+  it.each([{ created_at: "not-a-date" }, { sent_at: "also-not-a-date" }])(
+    "keeps rows and the exact boundary after an invalid next-page timestamp %#",
+    async (bad) => {
+      const user = userEvent.setup();
+      const stamp = "2024-02-29T00:01:02.000007+08:00";
+      const boundaries: URLSearchParams[] = [];
+      serve([], (url) => {
+        if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+        boundaries.push(new URL(url, "http://x").searchParams);
+        const first = boundaries.length === 1;
+        return Promise.resolve({
+          alerts: first
+            ? [
+                row(3, {
+                  created_at: stamp,
+                  sent_at: "2024-02-29T23:59:59-03:30",
+                }),
+              ]
+            : [
+                row(2, { created_at: stamp }),
+                row(1, {
+                  created_at: stamp,
+                  ...(boundaries.length === 2 ? bad : {}),
+                }),
+              ],
+          total: 3,
+          has_more: first,
+        });
+      });
+      render(<NotificationsDashboardPage />);
+      await user.click(
+        await screen.findByRole("button", { name: "Load more" }),
+      );
+      await screen.findByText(/next alerts could not be loaded/);
+      expect(screen.getByText("Fixture Client 3")).toBeInTheDocument();
+      expect(screen.queryByText(/Fixture Client [12]|Invalid Date/)).toBeNull();
+      expect(screen.getByText(/Showing 1\./)).toBeInTheDocument();
+      expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+        "Failed to load more notification alerts",
+      );
+
+      await user.click(screen.getByRole("button", { name: "Load more" }));
+      await screen.findByText(/Showing 3\./);
+      expect(screen.queryByText(/next alerts could not be loaded/)).toBeNull();
+      expect(
+        boundaries.map((q) => [q.get("before_id"), q.get("before_created_at")]),
+      ).toEqual([
+        [null, null],
+        ["3", stamp],
+        ["3", stamp],
+      ]);
+    },
+  );
+
   it("keeps the previous page and boundary when the next page is malformed", async () => {
     const user = userEvent.setup();
     const boundaries: (string | null)[] = [];

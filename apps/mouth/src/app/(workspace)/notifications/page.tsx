@@ -226,6 +226,24 @@ interface AlertsPage {
   has_more: boolean;
 }
 
+// FastAPI emits zoned timestamps with up to six fractional digits.
+const ALERT_TIMESTAMP =
+  /^(?!0000)\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+function isAlertTimestamp(value: unknown): value is string {
+  if (
+    typeof value !== "string" ||
+    !ALERT_TIMESTAMP.test(value) ||
+    !Number.isFinite(Date.parse(value))
+  ) {
+    return false;
+  }
+  // Date.parse can roll February 30 into March. Check the calendar date
+  // separately so an offset crossing midnight cannot change the comparison.
+  const date = value.slice(0, 10);
+  return new Date(date).toISOString().slice(0, 10) === date;
+}
+
 async function readAlertsPage(
   before: Pick<Alert, "created_at" | "id"> | null,
   filters: { status: string; type: string; search: string },
@@ -269,14 +287,11 @@ async function readAlertsPage(
         typeof row.client_name !== "string" ||
         typeof row.alert_type !== "string" ||
         typeof row.status !== "string" ||
-        typeof row.created_at !== "string" ||
-        !row.created_at ||
-        [
-          row.client_email,
-          row.email_subject,
-          row.sent_at,
-          row.error_message,
-        ].some((field) => field !== null && typeof field !== "string"),
+        !isAlertTimestamp(row.created_at) ||
+        (row.sent_at !== null && !isAlertTimestamp(row.sent_at)) ||
+        [row.client_email, row.email_subject, row.error_message].some(
+          (field) => field !== null && typeof field !== "string",
+        ),
     ) ||
     new Set(page.alerts.map((row) => row.id)).size !== page.alerts.length
   ) {
