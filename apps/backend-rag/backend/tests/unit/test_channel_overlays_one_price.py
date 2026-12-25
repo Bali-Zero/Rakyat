@@ -47,7 +47,10 @@ def test_every_channel_that_gives_a_price_is_told_the_same(told: str) -> None:
 def test_the_government_fees_of_the_service_are_inside() -> None:
     assert "never split it into a government fee and a service" in _SENTENCES[0]
     inside = _sentence("already inside it")
-    assert "PNBP" in inside and "for a working KITAS also the DKP-TKA of USD 100 a month" in inside
+    assert "PNBP" in inside
+    assert (
+        "for a working KITAS or the stand-alone RPTKA also the DKP-TKA of USD 100 a month" in inside
+    )
     assert "never write such a fee beside the price and never add the two" in inside
 
 
@@ -61,12 +64,10 @@ def test_the_exceptions_are_the_rows_whose_text_excludes_government_fees() -> No
     assert sorted(names) == sorted(name.split(" (")[0] for name in excluded)
 
 
-def test_the_levy_of_the_stand_alone_rptka_is_not_promised() -> None:
-    """USD 100 a month for twelve months is about three times that price."""
-    assert _sentence("stand-alone RPTKA") == (
-        "Whenever you give the price of the stand-alone RPTKA, name the DKP-TKA too and say that a colleague confirms "
-        "whether it is inside."
-    )
+def test_no_price_is_left_to_a_colleague() -> None:
+    """The owner closed the stand-alone RPTKA on 2026-12-25: its price is complete too."""
+    assert "colleague" not in ONE_PRICE
+    assert ONE_PRICE.count("RPTKA") == 1
 
 
 def test_what_the_client_owes_is_never_said_to_be_inside() -> None:
