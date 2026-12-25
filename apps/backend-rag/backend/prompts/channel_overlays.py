@@ -47,6 +47,18 @@ class ChannelConfig:
     extra_instructions: str = ""
 
 
+# Clients get one price (ruling 2026-07-17). In August and September 2026 the bot wrote our price of the Investor KITAS and
+# "government PNBP Rp 9.500.000" side by side, as if the client paid both: the price already contains that fee. This is
+# settled for the immigration fee of a visa or a stay permit and for nothing else, so any other State cost must still be told.
+_ONE_PRICE = (
+    " A Bali Zero price is ONE figure: never split it into a fee and a service. For a visa or a stay permit the immigration "
+    "fee (PNBP) is already inside that figure: never write that fee beside the price and never add the two. If the client "
+    "asks how much the immigration fee itself is, answer from the sources, with no Bali Zero price in that answer. Any "
+    "OTHER State charge or tax that the sources name is a cost the client must hear about: state it as the sources do, and "
+    "do not say whether our price contains it unless the price list says so. If the client asks that, say that a "
+    "colleague can confirm it."
+)
+
 CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
     "webapp": ChannelConfig(
         name="webapp",
@@ -97,7 +109,8 @@ CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
             "background the client did not ask for. "
             "If the full picture does not fit, give the essentials and offer to go "
             "deeper on one point — that is better than an answer cut mid-word."
-        ),
+        )
+        + _ONE_PRICE,
     ),
     "instagram": ChannelConfig(
         name="instagram",
@@ -111,7 +124,8 @@ CHANNEL_CONFIGS: dict[str, ChannelConfig] = {
             "under 800 characters — Instagram truncates at 1000, so going over "
             "loses your closing line and source. Prefer fewer, tighter points over "
             "completeness. Be short, direct, and end with one clear next step."
-        ),
+        )
+        + _ONE_PRICE,
     ),
     "voice": ChannelConfig(
         name="voice",
