@@ -311,6 +311,9 @@ _FINALIZE_SUB_REASON_MAP: dict[str, str] = {
     "oversized_output": "finalize_oversized_output",
     "rag_abstain": "finalize_rag_abstain",
     "blank_send_text": "finalize_blank_send_text",
+    # The database has no value of its own for this one yet. Every other reason has, so on a known reason the generic
+    # value means this one; wa_finalize also logs it by name.
+    "superseded_passport_validity": "finalize_defect",
 }
 
 # The one sub-reason whose raw form carries a variable suffix.
