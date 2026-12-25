@@ -172,7 +172,7 @@ async def summary(
     # fields above. Local-Ollama polish is intentionally not part of this
     # request path: an optional style pass must never delay the dashboard.
     # Never 500 the dashboard if the recap fails — degrade to no recap.
-    # None either when something was not read: it would say "Nothing needs your attention".
+    # None either when something was not read: it would leave that out without a word.
     recap: dict[str, Any] | None = None
     try:
         if not not_read:
