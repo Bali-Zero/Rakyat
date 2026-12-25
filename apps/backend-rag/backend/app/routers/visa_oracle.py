@@ -1042,10 +1042,6 @@ async def chat(
         complete_async,
     )
     from backend.services.rag.hybrid_search import HybridSearchService
-    from backend.services.visa_oracle.chat_fallback import (
-        FallbackOutcome,
-        answer_through_broker,
-    )
 
     started = time.monotonic()
 
@@ -1311,7 +1307,13 @@ async def chat(
                 type(exc).__name__,
                 body.session_id[:12],
             )
-            # Second door: the ChatGPT bridge that writes the WhatsApp answers.
+            # Second door: the ChatGPT bridge that writes the WhatsApp answers. Imported
+            # here, so that nothing of it is on the path of an answer from Claude.
+            from backend.services.visa_oracle.chat_fallback import (
+                FallbackOutcome,
+                answer_through_broker,
+            )
+
             second = await answer_through_broker(
                 db_pool,
                 instructions=system.removeprefix(system_prompt_prefix),
