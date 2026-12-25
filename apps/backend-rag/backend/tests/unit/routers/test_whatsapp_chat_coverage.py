@@ -833,6 +833,7 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
     pool, _ = _r4_pool()
     monkeypatch.setattr(wa, "_get_db_pool", lambda _: pool)
     monkeypatch.setattr(wa, "_verify_whatsapp_signature", lambda *_: branch != "peer")
+    monkeypatch.setattr(wa, "_TOLD", {})
     monkeypatch.setattr(wa, "_change_belongs_to_meta_inbox", lambda _: False)
     monkeypatch.setattr(wa, "_change_belongs_to_team_bot_ingress", lambda _: False)
     persist = AsyncMock(return_value=(1, branch != "duplicate"))
@@ -841,23 +842,29 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
     monkeypatch.setattr(inbound_webhook_repo, "persist", persist)
     if branch == "parse":
         request.body.return_value = _R4_PRIVATE.encode()
-    if branch in {"parse", "peer"}:
+    refusals = {
+        "peer": (401, "signature verification failed"),
+        "parse": (400, "body parse error"),
+        "persist": (503, "message not stored"),
+    }
+    if branch in refusals:
+        status, expected = refusals[branch]
         with pytest.raises(HTTPException) as exc:
             await wa.whatsapp_webhook(request=request, background_tasks=tasks)
-        assert exc.value.status_code == (401 if branch == "peer" else 400)
+        assert exc.value.status_code == status
         assert tasks.tasks == []
-        persist.assert_not_awaited()
-        expected = "signature verification failed" if branch == "peer" else "body parse error"
+        assert persist.await_count == (1 if branch == "persist" else 0)
     else:
-        assert await wa.whatsapp_webhook(request=request, background_tasks=tasks) == {"status": "ok"}
+        assert await wa.whatsapp_webhook(request=request, background_tasks=tasks) == {
+            "status": "ok"
+        }
         # A persisted row for a number with no handler is closed with a reason;
-        # nothing persisted (persist failed) or no message change means no task.
-        assert len(tasks.tasks) == (0 if branch in {"persist", "field"} else 1)
+        # no message change means no task.
+        assert len(tasks.tasks) == (0 if branch == "field" else 1)
         if tasks.tasks:
             assert tasks.tasks[0].func is wa._close_retired_legacy_rows
             assert tasks.tasks[0].args[1] == [_R4_PRIVATE]
         expected = {
-            "persist": "persist failed",
             "duplicate": "closing with reason",
             "object": "Webhook received",
             "field": "Ignoring non-message change",
