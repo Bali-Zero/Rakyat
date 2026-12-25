@@ -178,7 +178,7 @@ describe("PortalHomePage", () => {
       unread_messages: 0,
       not_read: [],
       recap: {
-        text: "Welcome back. Nothing needs your attention right now.",
+        text: "Welcome back. You have 2 unread messages.",
         polished: false,
         disclaimer:
           "Summary of your Bali Zero records — not legal advice. Always confirm with your case officer.",
@@ -189,7 +189,7 @@ describe("PortalHomePage", () => {
 
     expect(await screen.findByText("Your update")).toBeInTheDocument();
     expect(
-      screen.getByText("Welcome back. Nothing needs your attention right now."),
+      screen.getByText("Welcome back. You have 2 unread messages."),
     ).toBeInTheDocument();
     expect(screen.getByText(/not legal advice/i)).toBeInTheDocument();
   });

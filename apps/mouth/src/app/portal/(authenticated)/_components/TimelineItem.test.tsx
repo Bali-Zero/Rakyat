@@ -105,7 +105,11 @@ describe("TimelineItem (SAETTA-R19P · concept-F spine)", () => {
 
   it("keeps the relative day as quiet text, not a coloured chip", () => {
     const today: TimelineEntry = { ...baseEntry, id: "t7" };
+    // The entry was made when the file loaded: read it at that same moment.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(today.occurredAt));
     const { container } = render(<TimelineItem entry={today} isLast={false} />);
+    vi.useRealTimers();
     expect(screen.getByText(/Today/)).toBeInTheDocument();
     expect(container.innerHTML).not.toContain("var(--state-success)");
     expect(container.innerHTML).not.toContain("text-amber-400");
@@ -330,15 +334,28 @@ describe("a due day and an hour", () => {
     expect(line).toHaveAttribute("title", "Friday, January 1, 2027");
   });
 
-  it("writes a message of the same midnight at the reader's hour", () => {
-    const message = { ...baseEntry, occurredAt: midnight };
-    expect(heading(message, "America/Los_Angeles")).toHaveAttribute(
-      "title",
-      "Thursday, December 31, 2026",
-    );
-    expect(heading(message, "Asia/Makassar")).toHaveAttribute(
-      "title",
-      "Friday, January 1, 2027",
-    );
-  });
+  it.each([
+    ["a message", { ...baseEntry, occurredAt: midnight }],
+    [
+      "a stored deadline event",
+      {
+        ...baseEntry,
+        id: "event-1",
+        type: "deadline" as const,
+        occurredAt: midnight,
+      },
+    ],
+  ])(
+    "writes %s of the same midnight at the reader's hour",
+    (_name, message) => {
+      expect(heading(message, "America/Los_Angeles")).toHaveAttribute(
+        "title",
+        "Thursday, December 31, 2026",
+      );
+      expect(heading(message, "Asia/Makassar")).toHaveAttribute(
+        "title",
+        "Friday, January 1, 2027",
+      );
+    },
+  );
 });

@@ -653,7 +653,7 @@ export interface DashboardSummary {
   unread_messages: number;
   /** What the server could not read: empty above does not mean "nothing there". */
   not_read?: ("open_actions" | "upcoming_deadlines" | "unread_messages")[];
-  /** FASE 3 client recap — null if recap generation failed (additive, non-blocking) */
+  /** The short update at the top: null when there is nothing to tell or something was not read. */
   recap?: DashboardRecap | null;
 }
 
