@@ -1,5 +1,6 @@
 """POST /api/v1/visa-oracle/chat when every Claude seat has failed."""
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -31,9 +32,18 @@ def chat(monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_database_pool] = lambda: MagicMock()
     client = TestClient(app, raise_server_exceptions=False)
 
-    def _ask(*, claude: Any, bridge: AsyncMock, score: float = 0.9) -> tuple[dict[str, Any], Any]:
+    def _ask(
+        *,
+        claude: Any,
+        bridge: AsyncMock,
+        score: float = 0.9,
+        message: str = "How long can I stay on a C1?",
+        earlier: str = "Hi",
+        search_s: float = 0.0,
+    ) -> tuple[dict[str, Any], Any]:
         class _Search:
             async def search_hybrid(self, **_kw: Any) -> dict[str, Any]:
+                await asyncio.sleep(search_s)
                 hit = {"content": "C1 is the tourist visa.", "score": score, "source": "imigrasi"}
                 return {"results": [hit]}
 
@@ -44,8 +54,8 @@ def chat(monkeypatch: pytest.MonkeyPatch):
             "/api/v1/visa-oracle/chat",
             json={
                 "session_id": "vo_1765700000000_ab12cd3",
-                "message": "How long can I stay on a C1?",
-                "conversation_history": [{"role": "user", "content": "Hi"}],
+                "message": message,
+                "conversation_history": [{"role": "user", "content": earlier}],
             },
         )
         assert response.status_code == 200
@@ -83,6 +93,23 @@ def test_unsupported_evidence_abstains(chat) -> None:
     assert body["answer"] == ABSTAIN_FALLBACK_BY_LANG["en"]
     assert (body["confidence"], body["sources"]) == ("ABSTAIN", [])
     assert persisted.call_count == 0
+
+
+def test_unsupported_evidence_still_explains_a_retired_code(chat) -> None:
+    bridge = AsyncMock(return_value=FallbackAnswer(FallbackOutcome.UNSUPPORTED))
+    body, _ = chat(claude=_down(), bridge=bridge, message="Can I extend my B211A?")
+    assert "B211A" in body["answer"]
+    assert body["answer"] != ABSTAIN_FALLBACK_BY_LANG["en"]
+    assert body["review_reasons"]
+    assert (body["confidence"], body["sources"]) == ("ABSTAIN", [])
+
+
+def test_the_bridge_gets_whole_turns_and_the_time_already_spent(chat) -> None:
+    bridge = AsyncMock(return_value=FallbackAnswer(FallbackOutcome.UNAVAILABLE))
+    chat(claude=_down(), bridge=bridge, earlier="z" * 300, search_s=0.2)
+    sent = bridge.await_args.kwargs
+    assert sent["history"] == [{"role": "user", "content": "z" * 300}]  # shortened once redacted
+    assert sent["elapsed_s"] >= 0.2  # the search counts too
 
 
 def test_both_doors_down_keep_todays_message(chat) -> None:

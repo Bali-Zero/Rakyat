@@ -117,6 +117,53 @@ async def test_personal_data_leaves_as_plain_words_and_no_placeholder_exists(
     assert wire["persona_digest"].startswith("The visitor wrote from (a phone number).")
 
 
+async def test_earlier_turns_are_shortened_after_the_redaction_not_before(bridge: _Bridge) -> None:
+    turn = "x" * 190 + " 3171012345678901 and more" * 9000  # an identity number across character 200
+    ask = {**ASK, "history": [{"role": "user", "content": turn}], "question": "y" * 300}
+    await answer_through_broker(_Pool(), **ask)
+    first, question = json.loads(bridge.offers[0]["package"])["history"]
+    assert "317101" not in first["content"]
+    assert len(first["content"]) == chat_fallback.HISTORY_CHARS
+    assert question["content"] == "y" * 300
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [
+        ("The file holds sk-" + "a1" * 15, False),
+        ('"refresh_token": "1//' + "b2" * 12 + '"', False),
+        ("-----BEGIN OPENSSH PRIVATE KEY-----", False),
+        ("The word is planted-canary-77.", False),
+        (f"WA_BROKER_KEY={KEY}", False),
+        ("A C1 costs IDR 9,900,000.", False),
+        ("Overstay is IDR 1,000,000 a day.", True),
+        ("Our fee is IDR 2,300,000.", True),
+        ("The bearer of the visa may stay up to 60 days.", True),
+    ],
+)
+async def test_secrets_and_invented_prices_never_reach_the_visitor(
+    bridge: _Bridge,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    answer: str,
+    shown: bool,
+) -> None:
+    monkeypatch.setenv("WA_CODEX_CANARY_TOKENS", "planted-canary-77")
+    bridge.answer = answer
+    ask = {
+        **ASK,
+        "chunks": ["C1: 60 days. Overstay is IDR 1.000.000 per day."],
+        "wizard_context": "Quoted price: IDR 2,300,000.\n",
+    }
+    result = await answer_through_broker(_Pool(), **ask)
+    if shown:
+        assert (result.outcome, result.text) == (FallbackOutcome.ANSWERED, answer)
+    else:
+        assert (result.outcome, result.text) == (FallbackOutcome.UNAVAILABLE, "")
+        assert "withheld" in caplog.text
+        assert answer not in caplog.text
+
+
 def test_every_kind_of_personal_data_has_its_plain_words() -> None:
     assert set(chat_fallback._PLAIN_WORDS) == {category for category, _ in _CATEGORY_PATTERNS}
     assert chat_fallback._in_plain_words("x [PII-NEW_KIND-3] y") == "x (a personal detail) y"

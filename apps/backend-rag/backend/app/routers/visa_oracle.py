@@ -1047,6 +1047,8 @@ async def chat(
         answer_through_broker,
     )
 
+    started = time.monotonic()
+
     # Resolve response language early so every fallback branch (no results,
     # ABSTAIN, timeout, CAUTIOUS hedging) uses the user's language, not the
     # wrong default.
@@ -1155,7 +1157,7 @@ async def chat(
                 content = msg.content
                 if role in ("user", "assistant") and content:
                     history_lines.append(f"{role}: {content[:200]}")
-                    recent_turns.append({"role": role, "content": content[:200]})
+                    recent_turns.append({"role": role, "content": content})
             if history_lines:
                 history_ctx = "[Previous conversation:\n" + "\n".join(history_lines) + "]\n\n"
 
@@ -1288,7 +1290,6 @@ async def chat(
         )
 
         # --- Generate answer via Claude, Console door of the linked orgs (30s) ---
-        started = time.monotonic()
         try:
             completion = await asyncio.wait_for(
                 complete_async(
@@ -1323,12 +1324,12 @@ async def chat(
             if second.outcome is FallbackOutcome.UNSUPPORTED:
                 return ChatResponse(
                     success=True,
-                    answer=ABSTAIN_FALLBACK_BY_LANG.get(
-                        response_lang, ABSTAIN_FALLBACK_BY_LANG["en"]
-                    ),
+                    answer=_obsolete_code_static_answer(obsolete_hits)
+                    or ABSTAIN_FALLBACK_BY_LANG.get(response_lang, ABSTAIN_FALLBACK_BY_LANG["en"]),
                     confidence=CONFIDENCE_ABSTAIN,
                     sources=[],
                     session_id=body.session_id,
+                    review_reasons=_obsolete_review_reasons(obsolete_hits),
                 )
             if second.outcome is not FallbackOutcome.ANSWERED:
                 return ChatResponse(

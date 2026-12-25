@@ -5,6 +5,8 @@
 WhatsApp answers through the owner's ChatGPT plan (owner order 2026-12-24). The daemon needs no
 change: the job is the same sealed wire, so its support judge still votes on whether the retrieved
 evidence carries the answer, and nothing is released without a positive, authenticated verdict.
+The two vetoes of the WhatsApp route apply here too: the model on Pro can read files, so an answer that
+holds a secret or a canary is dropped, and so is one with a price that was not in what it was given.
 
 Personal data the visitor wrote (question, history, wizard context) is replaced by plain words, such as
 "(a phone number)", before the wire is built, and nothing is put back. The WhatsApp route sends numbered
@@ -32,15 +34,17 @@ import asyncpg
 from backend.app.core.config import settings
 from backend.services.common.background import spawn
 from backend.services.integrations import wa_broker
+from backend.services.integrations.wa_codex_leg import _canary_tokens
 from backend.services.integrations.wa_completion_envelope import decode_completion
+from backend.services.integrations.wa_finalize import _codex_egress_veto
 from backend.services.rag.agentic._support_signal import SupportVerdict
 from backend.services.rag.agentic.wa_dlp import _PLACEHOLDER_RE, redact_package_fields
 from backend.services.rag.agentic.wa_package_builder import ContextPackage, _canonical_wire
 
 logger = logging.getLogger(__name__)
 
-# The visitor waits on an open request: Claude and this door share one budget, under the 60 s after
-# which an idle connection is dropped in front of the backend.
+# The visitor waits on an open request: the search, Claude and this door share one budget, under the
+# 60 s after which an idle connection is dropped in front of the backend.
 TOTAL_BUDGET_S = 50.0
 MAX_DEADLINE_S = wa_broker.WEB_DEADLINE_MAX_S
 # Below this a normal answer (about 13 s, judge included) has no time to arrive.
@@ -50,6 +54,10 @@ MIN_DEADLINE_S = 15.0
 HARD_MARGIN_S = 4.0
 # Shortest pause before an abandoned job is closed a second time.
 SECOND_PASS_MIN_S = 1.0
+# How much of each earlier turn the model reads, as at the Claude door.
+HISTORY_CHARS = 200
+# How much of it the redaction reads first: as long as a question may be, not megabytes.
+REDACTED_CHARS = 4000
 
 # What the model reads in place of each kind of personal data wa_dlp finds.
 _PLAIN_WORDS = {
@@ -92,16 +100,25 @@ def build_package(
     history: list[dict[str, str]],
     chunks: list[str],
 ) -> ContextPackage:
-    """Seal the question, without the visitor's personal data, and its evidence in the daemon's wire."""
+    """Seal the question, without the visitor's personal data, and its evidence in the daemon's wire.
+
+    ``history`` comes whole and is shortened here, after the redaction: a number cut in half is one
+    the redaction no longer recognises.
+    """
     redacted = redact_package_fields(
-        [*history, {"role": "user", "content": question}],
+        [
+            *({**turn, "content": turn["content"][:REDACTED_CHARS]} for turn in history),
+            {"role": "user", "content": question},
+        ],
         [],
         search_query=wizard_context,
     )
     fields: dict[str, Any] = {
         "history": [
-            {**turn, "content": _in_plain_words(turn["content"])} for turn in redacted.history
-        ],
+            {**turn, "content": _in_plain_words(turn["content"])[:HISTORY_CHARS]}
+            for turn in redacted.history[:-1]
+        ]
+        + [{**turn, "content": _in_plain_words(turn["content"])} for turn in redacted.history[-1:]],
         "chunks": [{"text": text} for text in chunks],
         "pricing_block": None,
         "persona_digest": f"{_in_plain_words(redacted.search_query or '')}{instructions}",
@@ -190,7 +207,7 @@ async def _ask(
             # The visitor left, the time ran out or a call failed. A task of its own, because this
             # one may be under cancellation.
             spawn(_close(pool, job_id, overdue_at), name="visa-chat-fallback-close")
-    return _release(sealed, package.package_hash, broker_key=broker_key, job_id=job_id)
+    return _release(sealed, package, broker_key=broker_key, job_id=job_id)
 
 
 async def _close(pool: asyncpg.Pool, job_id: uuid.UUID, overdue_at: float) -> None:
@@ -209,15 +226,26 @@ async def _close(pool: asyncpg.Pool, job_id: uuid.UUID, overdue_at: float) -> No
 
 
 def _release(
-    sealed: str | None, package_hash: str, *, broker_key: str, job_id: uuid.UUID
+    sealed: str | None, package: ContextPackage, *, broker_key: str, job_id: uuid.UUID
 ) -> FallbackAnswer:
-    """Only an authentic, supported verdict becomes text for the visitor."""
-    completion = decode_completion(sealed, key=broker_key, package_hash=package_hash)
+    """Only an authentic, supported and clean answer becomes text for the visitor."""
+    completion = decode_completion(sealed, key=broker_key, package_hash=package.package_hash)
     if completion is None:
         logger.error("visa chat fallback: job %s has no authentic verdict", job_id)
         return _UNAVAILABLE
     if completion.verdict is not SupportVerdict.SUPPORTED:
         logger.info("visa chat fallback: job %s %s", job_id, completion.verdict.value)
         return FallbackAnswer(FallbackOutcome.UNSUPPORTED)
+    text = (completion.answer or "").strip()
+    veto = _codex_egress_veto(
+        text,
+        price_sources=[*(chunk["text"] for chunk in package.chunks), package.persona_digest],
+        secret_scan=True,
+        canary_tokens=(*_canary_tokens(), broker_key),  # the daemon's user holds that key too
+        thread_id=f"web job {job_id}",
+    )
+    if veto is not None:
+        logger.error("visa chat fallback: job %s answer withheld (%s)", job_id, veto[0])
+        return _UNAVAILABLE
     logger.info("visa chat fallback: job %s answered", job_id)
-    return FallbackAnswer(FallbackOutcome.ANSWERED, (completion.answer or "").strip())
+    return FallbackAnswer(FallbackOutcome.ANSWERED, text)
