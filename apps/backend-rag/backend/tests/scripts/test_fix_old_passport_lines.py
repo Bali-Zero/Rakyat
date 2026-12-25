@@ -147,7 +147,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         fix.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(search), **kw)
     )
 
-    async def connect(_url: str) -> _Table:
+    async def connect(_url: str, *, statement_cache_size: int) -> _Table:
+        assert statement_cache_size == 0, "a pooler keeps the named statements of the last run"
         return table
 
     monkeypatch.setattr(asyncpg, "connect", connect)
@@ -224,7 +225,7 @@ def test_it_corrects_marks_names_what_is_left_and_goes_back(
     assert {k: law[k] for k in "bcd"} == {k: points[fix.LAW][k] for k in "bcd"}
     assert f"LEFT {fix.EXAMPLES} 3 (not one of the 15 conversations): it asks" in out
     assert f"LEFT {fix.EXAMPLES} 5 ({E33G}): it still asks 'valid min 18 bulan'" in out
-    assert f"LEFT {fix.LAW} b: it also holds articles 104" in out
+    assert f"LEFT {fix.LAW} b (None): it also holds articles 104" in out
     assert "CHANGED: 39 lines" in out and "LEFT: 3 texts" in out
     assert all(not fix.STILL_ASKS.search(row["full_text"]) for row in table.rows)
 
@@ -271,7 +272,7 @@ def test_the_way_back_keeps_what_was_changed_by_hand_and_names_it(
         f"LEFT {fix.EXAMPLES} 2 ({E33G}): changed by hand, it stays: {fix.EN_6!r}",
         f"LEFT parent_documents {E33G}: changed by hand, it stays: {fix.EN_6!r}",
         f"LEFT parent_documents {twice}: more than once",
-        f"LEFT {fix.LAW} e: its scope was changed by hand",
+        f"LEFT {fix.LAW} e (None): its scope was changed by hand",
         "LEFT: 4 texts",
     ):
         assert named in out
@@ -283,6 +284,53 @@ def test_the_way_back_keeps_what_was_changed_by_hand_and_names_it(
     assert {k: v for k, v in search.points[fix.EXAMPLES].items() if k != "2"} == {
         k: v for k, v in before[0][fix.EXAMPLES].items() if k != "2"
     }
+
+
+def test_a_line_of_ours_that_could_not_go_back_keeps_its_number(world: World) -> None:
+    search, _ = world
+    assert fix.main(["--apply"]) == 0
+    point = search.points[fix.EXAMPLES]["2"]
+    point["text"] += f"\n{fix.ID_6}"
+    assert fix.main(["--undo", "--apply"]) == 0
+    assert point[fix.LINES_KEY] == [0] and fix.LINES[E33G][1][0] in point["text"]
+    point["text"] = point["text"].removesuffix(f"\n{fix.ID_6}")
+    assert fix.main(["--undo", "--apply"]) == 0
+    assert point["text"] == _text(E33G) and fix.LINES_KEY not in point
+
+
+def test_a_second_correction_of_a_passage_adds_its_numbers(world: World) -> None:
+    search, _ = world
+    point = search.points[fix.EXAMPLES]["2"]
+    (old, new), (en_old, en_new) = fix.LINES[E33G]
+    point["text"] = f"{old}\n{old}\n{en_old}"
+    assert fix.main(["--apply"]) == 0 and point[fix.LINES_KEY] == [1]
+    point["text"] = f"{old}\n{en_new}"
+    assert fix.main(["--apply"]) == 0
+    assert point["text"] == f"{new}\n{en_new}" and point[fix.LINES_KEY] == [0, 1]
+
+
+def test_an_old_article_that_is_not_recognised_is_said(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    law = world[0].points[fix.LAW]
+    law.clear()
+    law["g"] = {"text": ARTICLE, "metadata": {"document_id": "PP_31_2013"}}
+    assert fix.main(["--apply"]) == 0
+    assert fix.main([]) == 0
+    out = capsys.readouterr().out
+    assert f"{fix.LAW} g (PP_31_2013)" in out
+    assert "no passage holds" not in out, "a passage already marked is recognised too"
+    law["g"] = {"text": ARTICLE.replace("pekerjaan", "p ekerjaan")}
+    assert fix.main([]) == 0
+    assert f"LEFT {fix.LAW}: no passage holds the words of the old article" in capsys.readouterr().out
+
+
+def test_a_conversation_that_is_not_in_the_table_is_said(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world[1].rows = [row for row in world[1].rows if row["document_id"] != D12]
+    assert fix.main([]) == 0
+    assert f"LEFT parent_documents {D12}: not in the table" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("way", [["--apply"], ["--undo", "--apply"]])

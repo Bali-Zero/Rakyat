@@ -224,7 +224,11 @@ def plan_examples(points: Iterator[dict[str, Any]], undo: bool, report: Report) 
         if undo:
             for number in absent:
                 report.leave(where, f"changed by hand, it stays: {LINES[document][number][1]!r}")
-            yield EXAMPLES, point["id"], {"text": new} if done else {}, [LINES_KEY]
+            # a line of ours that could not go back keeps its number, for the next run
+            now = {line.strip() for line in new.split("\n")}
+            rest = [n for n in marked if LINES[document][n][1] in now]
+            values = {**({"text": new} if done else {}), **({LINES_KEY: rest} if rest else {})}
+            yield EXAMPLES, point["id"], values, [] if rest else [LINES_KEY]
             continue
         never -= {(document, n) for n in range(len(LINES[document])) if n not in absent}
         if asks := still_asks(document, new):
@@ -239,10 +243,12 @@ def plan_examples(points: Iterator[dict[str, Any]], undo: bool, report: Report) 
 def plan_law(
     collection: str, points: Iterator[dict[str, Any]], undo: bool, report: Report
 ) -> Iterator[Write]:
+    recognised = undo or collection != LAW
     for point in points:
         payload = point.get("payload") or {}
         text, scope, before = (payload.get(k) for k in ("text", "retrieval_scope", BEFORE_KEY))
-        where = f"{collection} {point['id']}"
+        fields = payload | (payload.get("metadata") or {})
+        where = f"{collection} {point['id']} ({fields.get('document_id')})"
         if undo and payload.get(NOTE_KEY) == NOTE:
             if scope == HISTORY:
                 report.change(where, f"scope {scope}", f"scope {before or 'none'}")
@@ -253,7 +259,10 @@ def plan_law(
                 yield collection, point["id"], {}, [NOTE_KEY, BEFORE_KEY]
             else:
                 report.leave(where, f"its scope was changed by hand, it stays: {scope!r}")
-        if undo or scope == HISTORY or not isinstance(text, str) or not OLD_ARTICLE.search(text):
+        if undo or not isinstance(text, str) or not OLD_ARTICLE.search(text):
+            continue
+        recognised = True
+        if scope == HISTORY:
             continue
         if others := sorted(set(ARTICLE_HEADING.findall(text)) - {"103"}):
             report.leave(where, f"it also holds articles {', '.join(others)}")
@@ -265,6 +274,8 @@ def plan_law(
             )
             values = {"retrieval_scope": HISTORY, NOTE_KEY: NOTE}
             yield collection, point["id"], values | ({BEFORE_KEY: scope} if scope else {}), []
+    if not recognised:
+        report.leave(collection, "no passage holds the words of the old article: look before --apply")
 
 
 def plan_table(rows: list[Any], undo: bool, report: Report) -> list[tuple[str, str, str]]:
@@ -344,7 +355,8 @@ async def run(undo: bool, apply: bool) -> int:
     print(f"{'UNDO' if undo else 'FIX'}, {'WRITES' if apply else 'dry run, nothing is written'}")
     report, started = Report(), False
     try:
-        connection = await asyncpg.connect(os.environ["DATABASE_URL"])
+        # no prepared statement by name: a pooler can give the next run the same connection, with the old names on it
+        connection = await asyncpg.connect(os.environ["DATABASE_URL"], statement_cache_size=0)
         try:
             with httpx.Client(
                 base_url=os.environ["QDRANT_URL"].rstrip("/"),
