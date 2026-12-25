@@ -359,7 +359,7 @@ VISAS = [
         "cost_extension": "IDR 10,000,000",
         "cost_details": {"offshore": "13000000", "onshore": "14000000", "extension": "10000000"},
         "requirements": [
-            "Passport valid min 18 months",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "Proof of remote work (employment letter/contract)",
             "Proof of income min USD 5,000/month (USD 60,000/year)",
@@ -412,7 +412,7 @@ VISAS = [
         "cost_visa": "IDR 5,000,000 - 7,000,000",
         "cost_details": {"government_fee": "USD 100", "total_estimate": "5000000-7000000"},
         "requirements": [
-            "Passport valid min 18 months",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "National ID from home country",
             "Bank statement 3 months (min USD 5,000)",
@@ -463,7 +463,7 @@ VISAS = [
         "cost_visa": "IDR 7,500,000 (1Y) / IDR 10,000,000 (2Y)",
         "cost_details": {"price_1y": "7500000", "price_2y": "10000000"},
         "requirements": [
-            "Passport valid min 18 months",
+            "National passport valid for at least 6 more months (any other travel document: 12 months)",
             "Photo 4x6 red background",
             "CV / Resume (business focus)",
             "Bank statement (min USD 2,000)",
@@ -522,7 +522,7 @@ VISAS = [
         },
         "requirements": [
             "Age 55+ years old",
-            "Passport valid min 6 years (or until visa expires)",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "Bank deposit USD 50,000 at Indonesian state bank",
             "Proof of monthly income USD 3,000+",
@@ -586,7 +586,7 @@ VISAS = [
         },
         "requirements": [
             "Age 55+ years old",
-            "Passport valid min 18 months",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "Proof of monthly income/pension USD 3,000+",
             "Local sponsor required (visa agent)",
@@ -647,7 +647,7 @@ VISAS = [
         "cost_extension": "IDR 31,500,000",
         "cost_details": {"offshore": "34500000", "onshore": "36000000", "extension": "31500000"},
         "requirements": [
-            "Passport valid min 18 months",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "CV / Resume",
             "Degree certificate (legalized)",
@@ -708,7 +708,7 @@ VISAS = [
         "requirements": [
             "Marriage certificate (legalized)",
             "Spouse's KTP and Kartu Keluarga",
-            "Passport valid min 18 months",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "Sponsor letter from Indonesian spouse",
             "Proof of residence",
@@ -762,7 +762,7 @@ VISAS = [
             "onshore_2y": "18000000",
         },
         "requirements": [
-            "Passport valid min 18 months",
+            "Passport valid for at least 6 more months",
             "Photo 4x6 red background",
             "Marriage cert (spouse) or Birth cert (children)",
             "Sponsor's KITAS copy",
