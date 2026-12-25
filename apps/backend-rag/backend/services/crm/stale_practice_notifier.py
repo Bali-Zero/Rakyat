@@ -17,8 +17,10 @@ import asyncpg
 
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
+from backend.services.notifications.closed_mailboxes import closed_mailboxes
 from backend.services.notifications.email_audit import raise_if_not_delivered
 from backend.services.notifications.practice_contact import company_mailboxes
+from backend.services.notifications.recipient_redirects import redirect_address
 
 logger = get_logger(__name__)
 
@@ -91,9 +93,19 @@ class StalePracticeNotifier:
             extra={"context": {"count": len(stale), "stale_days": STALE_DAYS}},
         )
 
+        # An address that is read by a colleague under another one is judged by that one, as the
+        # mail door does.
+        read_at = {
+            a.lower(): str(redirect_address(a)).lower()
+            for p in stale
+            for a in company_mailboxes(p.get("assigned_to"))
+        }
+        found = await closed_mailboxes(self.db_pool, read_at.values())
+        closed = {a for a, mailbox in read_at.items() if mailbox in found}
+
         # Send summary to admin
         try:
-            await self._send_zero_summary(stale)
+            await self._send_zero_summary(stale, closed)
             result["admin_notified"] = True
         except Exception as exc:
             logger.error("Failed to send admin summary email", exc_info=True)
@@ -106,6 +118,9 @@ class StalePracticeNotifier:
                 by_leader.setdefault(leader_email, []).append(practice)
 
         for leader_email, practices in by_leader.items():
+            # Its practices are already in the owner's summary.
+            if leader_email.lower() in closed:
+                continue
             try:
                 await self._send_team_leader_alert(leader_email, practices)
                 result["leaders_notified"] += 1
@@ -169,7 +184,9 @@ class StalePracticeNotifier:
     # Private: Email senders
     # ------------------------------------------------------------------
 
-    async def _send_zero_summary(self, stale: list[dict[str, Any]]) -> None:
+    async def _send_zero_summary(
+        self, stale: list[dict[str, Any]], closed: set[str] | None = None
+    ) -> None:
         """
         Send an HTML summary email to zero@ listing ALL stale practices,
         grouped by team leader.
@@ -188,10 +205,14 @@ class StalePracticeNotifier:
         # Build HTML rows grouped by leader
         rows_html = ""
         for leader, practices in sorted(by_leader.items()):
+            title = ", ".join(
+                f"{a} (closed account)" if a.lower() in (closed or ()) else a
+                for a in (part.strip() for part in leader.split(","))
+            )
             rows_html += (
                 f'<tr><td colspan="6" style="background:#1e293b;color:#94a3b8;'
                 f'padding:6px 10px;font-size:12px;font-weight:600;">'
-                f"Team Leader: {leader}</td></tr>\n"
+                f"Team Leader: {title}</td></tr>\n"
             )
             for p in practices:
                 crm_url = CRM_PRACTICE_URL.format(id=p["id"])
