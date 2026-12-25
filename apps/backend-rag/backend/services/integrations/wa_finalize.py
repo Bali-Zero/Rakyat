@@ -60,6 +60,7 @@ from typing import Any
 
 from backend.channels.format import format_rich_text
 from backend.services.integrations.wa_dialogue import followup_language, next_step
+from backend.services.misc.passport_validity import asks_old_passport_validity
 from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
 from backend.services.rag.agentic.query_helpers import detect_query_language
 from backend.utils.message_chunker import chunk_message
@@ -780,6 +781,18 @@ def _codex_egress_veto(
     return None
 
 
+def _old_passport_validity(text: str, thread_id: Any) -> FinalizeResult | None:
+    """A defect when a codex answer asks for a passport valid 18 or 30 months: the rule before 4 August 2023."""
+    if not asks_old_passport_validity(text):
+        return None
+    logger.warning("wa-finalize: superseded passport validity in the answer for thread %s", thread_id)
+    return FinalizeResult(
+        outcome=FinalizeOutcome.DEFECT,
+        defect_reason="superseded_passport_validity",
+        defect_message=f"wa-finalize: answer for thread {thread_id} asks for a passport valid 18 or 30 months",
+    )
+
+
 async def finalize_wa_answer(
     *,
     data: dict[str, Any],
@@ -923,6 +936,9 @@ async def finalize_wa_answer(
                         defect_reason=veto[0],
                         defect_message=veto[1],
                     )
+                stale = _old_passport_validity(substantive, thread_id)
+                if stale is not None:
+                    return stale
             language = followup_language(query) or detect_query_language(query)
             note = get_localized_stub("low_confidence_note", language)
             text = substantive + note
@@ -1128,6 +1144,9 @@ async def finalize_wa_answer(
                 defect_reason=veto[0],
                 defect_message=veto[1],
             )
+        stale = _old_passport_validity(answer, thread_id)
+        if stale is not None:
+            return stale
 
     # Channel boundary: convert the orchestrator's generic markdown into
     # WhatsApp-safe formatting (*bold*, unicode bullets, no raw ##/**/[N]

@@ -2552,6 +2552,12 @@ def test_finalize_sub_reason_normalizes_distinctly(
     )
 
 
+def test_the_old_passport_validity_is_the_only_known_reason_with_the_generic_value() -> None:
+    """Until a migration gives it a value of its own, the generic one must keep meaning one known cause."""
+    generic = [k for k, v in wa_codex_leg._FINALIZE_SUB_REASON_MAP.items() if v == "finalize_defect"]
+    assert generic == ["superseded_passport_validity"]
+
+
 def test_finalize_unrecognized_sub_reason_falls_back_to_generic_bucket() -> None:
     """A future defect_reason nobody has taught this module yet must still
     land in a value that says "the finalize stage refused" — never in the
