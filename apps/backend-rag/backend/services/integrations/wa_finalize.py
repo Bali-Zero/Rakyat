@@ -325,16 +325,23 @@ _AMOUNT_MULTIPLIERS: dict[str, float] = {
     "ribu": 1e3,
     "thousand": 1e3,
     "thousands": 1e3,
+    "mila": 1e3,
     "jt": 1e6,
     "juta": 1e6,
     "mn": 1e6,
     "million": 1e6,
     "millions": 1e6,
+    "mio": 1e6,
+    "mln": 1e6,
+    "milione": 1e6,
+    "milioni": 1e6,
     "miliar": 1e9,
     "milyar": 1e9,
     "bn": 1e9,
     "billion": 1e9,
     "billions": 1e9,
+    "miliardo": 1e9,
+    "miliardi": 1e9,
     "triliun": 1e12,
     "trillion": 1e12,
     "trillions": 1e12,
@@ -475,6 +482,18 @@ def _canonical_value(amount: str, multiplier: str | None) -> _Amount | None:
     return Fraction(units * 100 + cents, 100) if cents else units
 
 
+# "Rp 26.5m" is a million in English and a billion ("miliar") in Indonesian, and the text does not say which. It is
+# read both ways: the amount is stopped when neither reading stands in a source. Only after Rp or IDR, where an "m"
+# is not a length.
+_SHORT_M_RE = re.compile(r"\b(?:rp\.?|idr)[ \t]*(\d{1,4}(?:[.,]\d{1,2})?)[ \t]*m\b", re.IGNORECASE)
+
+
+def _short_m_amounts(text: str) -> list[tuple[re.Match[str], _Amount, _Amount]]:
+    """Each "Rp <n>m" of ``text``, with the million and the billion that it may mean."""
+    read = ((m, _canonical_value(m[1], "million"), _canonical_value(m[1], "billion")) for m in _SHORT_M_RE.finditer(text))
+    return [(m, small, large) for m, small, large in read if small is not None and large is not None]
+
+
 def _display_value(value: _Amount) -> str:
     if isinstance(value, int):
         return str(value)
@@ -548,7 +567,7 @@ _TAKES = (
 _LINK = (
     r"(?:\W+(?:the|of|by|to|for|from|in|its|their|s|own|also|still|another|national|straight|directly|di|del|della|"
     r"delle|dello|dell|dei|d|per|il|la|le|lo|l|al|alla|alle|allo|all|a|che|si|sua|inoltre|ancora|direttamente|"
-    r"all\Wufficio|ke|ke kantor|kepada|untuk|dari|oleh|juga|masih|masuk|langsung|yang|resmi|ditjen|pusat|indonesian[aoe]?)"
+    r"all\Wufficio|ke|ke kantor|kepada|untuk|dari|oleh|juga|masih|sudah|masuk|langsung|yang|resmi|ditjen|pusat|indonesian[aoe]?)"
     r"){0,4}\W+"
 )
 _STATE_FEE_RE = re.compile(
@@ -570,8 +589,11 @@ _INSIDE_RE = re.compile(
     r"\b(?:incl|includ\w*|inclus\w*|termasuk|mencakup|meliputi|compres\w*|comprend\w*|comprensiv\w*|all[- ]in\w*|"
     r"contien\w*|contain\w*|cover\w*|copr\w*|copert\w*|dentro|nel prezzo|in the price|dalam harga|without|tanpa|senza|nessun\w*|niente|nulla|tidak ada|nothing|"
     r"no (?:extra|other|further|additional|more|separate|hidden|pnbp|government|state)|"
-    r"we (?:pay|cover)|paghiamo|kami (?:bayar|urus))\b"
+    r"we (?:pay|cover)|(?:paid|covered) by us|on us|paghiamo|pagat\w+ da noi|a (?:nostro carico|carico nostro)|"
+    r"kami (?:yang )?(?:bayar|urus|tanggung)|ditanggung (?:oleh )?kami|sudah masuk(?! ke))\b"
 )
+# "Rp 17.000.000 with PNBP": the amount holds the fee. Only after it: in "with PNBP Rp 9.500.000" the fee is the amount.
+_HOLDS_RE = re.compile(r"(?:with|con|dengan|beserta|berikut)\b")
 _OUTSIDE_RE = re.compile(
     r"\b(?:not|non|belum|tidak|isn't|aren't)\s(?:\w+\s)?(?:includ|inclus|termasuk|masuk|compres|cover|copert)|"
     r"\bexclu|\besclus"
@@ -602,7 +624,10 @@ def _stated_amounts(text: str) -> list[tuple[tuple[str, _Amount], bool]]:
 
     An addend may stand without its currency, as in "17.000.000 + 850.000 = Rp 17.850.000": it is read as rupiah.
     """
-    found = [(m.start(), m.end(), a) for m in _CURRENCY_AMOUNT_RE.finditer(text) for a in _currency_amounts(m[0])]
+    found = [(m.start(), m.end(), ("IDR", small)) for m, small, _ in _short_m_amounts(text)]
+    short = {start for start, _, _ in found}
+    for m in _CURRENCY_AMOUNT_RE.finditer(text):
+        found += [(m.start(), m.end(), amount) for amount in _currency_amounts(m[0]) if m.start() not in short]
     marked = {at for start, end, _ in found for at in range(start, end)}
     for m in _BARE_AMOUNT_RE.finditer(text):
         value = _canonical_value(m[1], m[2])
@@ -630,7 +655,10 @@ def _stated_amounts(text: str) -> list[tuple[tuple[str, _Amount], bool]]:
             (
                 amount,
                 is_fee(before, _STATE_FEE_RE.search(before))
-                or is_fee(own, _STATE_FEE_RE.search(own) or _TO_THE_STATE_RE.match(own)),
+                or (
+                    not _HOLDS_RE.match(own)
+                    and is_fee(own, _STATE_FEE_RE.search(own) or _TO_THE_STATE_RE.match(own))
+                ),
             )
         )
     return stated
@@ -700,10 +728,18 @@ def price_tokens_outside_sources(
         for cur, value in _currency_amounts(text)
         if value >= _VETO_FLOORS[cur] and value not in source_values
     ]
+    # a page that writes "IDR 26.5m" authorizes the same writing, not the figure in full
+    said = {small for src in price_sources for _, small, _ in _short_m_amounts(src)}
+    unsourced += [
+        ("IDR", small)
+        for _, small, large in _short_m_amounts(text)
+        if source_values.isdisjoint((small, large)) and small not in said
+    ]
     if unsourced:
         stated = _stated_amounts(text)
         fees = {amount for amount, is_fee in stated if is_fee}
-        shown = Counter(amount for amount, _ in stated if amount not in fees)
+        # an addend without its currency is not among the amounts looked for above: it needs a source here
+        shown = Counter(a for a, _ in stated if a not in fees and (a[1] in source_values or a[1] in said))
         unsourced = [total for total in unsourced if not _is_shown_total(total, shown, price_rows)]
     return [f"{cur}:{_display_value(value)}" for cur, value in unsourced]
 
