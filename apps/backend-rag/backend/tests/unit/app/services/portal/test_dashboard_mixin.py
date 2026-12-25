@@ -43,9 +43,10 @@ def papers(monkeypatch):
     Postgres (`test_portal_visa_card_pg.py`), here the two answers are given."""
 
     def say(document: dict[str, Any] | None = None) -> None:
+        if document is not None:
+            document = {"visa_type": None, "ocr_visa_number": None, "ocr_sponsor": None} | document
         end = document and document["expiry_date"]
-        ended = end if end and end < TODAY else None
-        stay = Stay(end, ended, document["id"], None) if end else Stay(None, None, None, None)
+        stay = Stay(end, end < TODAY, document) if end else Stay(None, False, None)
         monkeypatch.setattr(dashboard_module, "today_wita", lambda: TODAY)
         monkeypatch.setattr(dashboard_module, "fetch_stay", AsyncMock(return_value=stay))
         monkeypatch.setattr(

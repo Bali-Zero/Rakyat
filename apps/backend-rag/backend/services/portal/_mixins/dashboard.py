@@ -17,7 +17,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.common.cache import cache_invalidating
 from backend.services.crm.duty_reads import today_wita
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
-from backend.services.portal._client_dates import fetch_stay, names_a_permit
+from backend.services.portal._client_dates import fetch_stay, gives_no_stay
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     message_visible_clause,
@@ -103,31 +103,21 @@ class PortalDashboardMixin:
     # PortalService in portal_service.py and resolved via MRO at runtime.
     # They are not re-declared here to avoid shadowing the real implementation.
 
-    async def _get_latest_visible_visa_document(
-        self,
-        conn,
-        client_id: int,
-        papers: tuple[int, ...] = (),
-        *,
-        uploaded_after: date | None = None,
-    ):
-        """The client-visible visa-family `documents` row that names the permit: 691 of 741
-        measured clients have one (2026-09-21).
-
-        `papers` are the ones that give the stay, the first first: one of them or none, since
-        another paper has another number and another sponsor. Without them, the latest permit
-        that has not ended, papers without a date last. When the stay is over
-        (`uploaded_after`) only a paper without a date that was filed later can be a new permit.
+    async def _get_latest_visible_visa_document(self, conn, client_id: int):
+        """The latest client-visible visa-family `documents` row WITHOUT a date. It names the
+        permit of a client with no visa practice when nothing says when the stay ends.
         """
         rows = await conn.fetch(
             f"""
-            SELECT d.id, d.document_type, d.expiry_date, d.issue_date, d.created_at,
+            SELECT d.id, d.document_type, d.status, d.issue_date, d.deleted_at, d.is_archived,
+                   d.expiry_date,
                    d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
                    d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                    d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor
             FROM documents d
             WHERE d.client_id = $1
             AND d.family_member_id IS NULL
+            AND d.expiry_date IS NULL
             AND {document_visibility_clause("d")}
             AND {practice_visible_clause("d")}
             AND (
@@ -136,85 +126,67 @@ class PortalDashboardMixin:
                 OR LOWER(d.document_type) LIKE '%visa%'
                 OR LOWER(d.document_type) LIKE '%voa%'
             )
-            ORDER BY (d.expiry_date IS NULL) ASC, d.expiry_date DESC, d.created_at DESC
+            ORDER BY d.created_at DESC NULLS LAST, d.id DESC
             """,
             client_id,
         )
-        permits = [
-            r
-            for r in rows
-            if _is_visa_family_document_type(r["document_type"]) and names_a_permit(r)
-        ]
-        if papers:
-            named = {row["id"]: row for row in permits}
-            return next((named[paper] for paper in papers if paper in named), None)
-        today = today_wita()
-        for row in permits:
-            if uploaded_after is not None:
-                current = row["expiry_date"] is None and row["created_at"].date() > uploaded_after
-            else:
-                current = row["expiry_date"] is None or row["expiry_date"] >= today
-            if current:
+        for row in rows:
+            if _is_visa_family_document_type(row["document_type"]) and not gives_no_stay(row):
                 return row
         return None
 
     async def _current_permit(self, conn, client_id: int, practice) -> dict[str, Any] | None:
-        """The permit the client is told about: name and date from a document
-        that says when the stay ends, else the visa practice, else a document
-        without a date. Those two take their date from the client card.
+        """The permit the client is told about.
 
-        Never from the practice: `practices.expiry_date` is a calculated day
-        (creation + 365), it is not read off a document.
+        The day comes from the papers of the client, else from the client card (`fetch_stay`),
+        never from the practice: `practices.expiry_date` is a calculated day (creation + 365).
+        Name, number and sponsor go with that day only when they stand on the very paper that
+        says it, filed as a visa; a stamp filed as a stamp and the client card get a generic
+        name. After an end that the papers know nothing is told as current. Without a day the
+        practice is named, else a paper without a date.
         """
         today = today_wita()
-        stay = await fetch_stay(conn, client_id, today)
-        papers = tuple(p for p in (stay.paper_id, stay.visa_id) if p is not None)
-        document = await self._get_latest_visible_visa_document(conn, client_id, papers)
-        end = stay.end
-        if stay.ended is not None:
-            own = document is not None and document["id"] == stay.paper_id
-            if not own or stay.ended <= today - _EXPIRED_GRACE:
-                # Only the paper that says the day is told as "Expired Nd ago", and for 30 days.
-                # After that the stay is current again only through a later paper.
-                document = end = None
-                if practice is None or practice["status"] == "completed":
-                    practice = None
-                    document = await self._get_latest_visible_visa_document(
-                        conn, client_id, uploaded_after=stay.ended
-                    )
-        elif practice is not None and stay.paper_id is None:
-            document = None
-        if document is not None:
+        end, over, paper = await fetch_stay(conn, client_id, today)
+        is_visa_paper = paper is not None and _is_visa_family_document_type(paper["document_type"])
+        if over and not (is_visa_paper and end > today - _EXPIRED_GRACE):
+            end = paper = None  # else it is told as "Expired Nd ago"
+        if paper is None:
+            is_open = practice is not None and practice["status"] != "completed"
+            if over and not is_open:
+                return None
+            if practice is not None and (is_open or end is None):
+                code, name = practice["code"], practice["type_name"]
+                return {
+                    "status": practice["status"],
+                    "name": f"{code} - {name}" if code else name,
+                    "expiry_date": None,
+                    "issue_date": practice["completion_date"],
+                    "permit_number": f"KITAS-{practice['id']:06d}",  # Generated permit number
+                    "sponsor": "Bali Zero Indonesia",
+                }
+        document = paper
+        if end is None:
+            document = await self._get_latest_visible_visa_document(conn, client_id)
+            if document is None:
+                return None
+        elif not is_visa_paper:
             return {
                 "status": "completed",
-                "name": (document["document_type"] or "").replace("_", " ")
-                or "Immigration Document",
+                "name": "Stay permit",
                 "expiry_date": end,
-                "issue_date": document["issue_date"],
-                # Only what OCR read off the permit itself; "-" otherwise,
-                # never a made-up identifier or a default sponsor.
-                "permit_number": document.get("ocr_visa_number") or "-",
-                "sponsor": document.get("ocr_sponsor") or "-",
+                "issue_date": None,
+                "permit_number": "-",
+                "sponsor": "-",
             }
-        if practice is not None:
-            code, name = practice["code"], practice["type_name"]
-            return {
-                "status": practice["status"],
-                "name": f"{code} - {name}" if code else name,
-                "expiry_date": end if practice["status"] == "completed" else None,
-                "issue_date": practice["completion_date"],
-                "permit_number": f"KITAS-{practice['id']:06d}",  # Generated permit number
-                "sponsor": "Bali Zero Indonesia",
-            }
-        if end is None:
-            return None
         return {
             "status": "completed",
-            "name": "Stay permit",
+            "name": (document["document_type"] or "").replace("_", " ") or "Immigration Document",
             "expiry_date": end,
-            "issue_date": None,
-            "permit_number": "-",
-            "sponsor": "-",
+            "issue_date": document["issue_date"],
+            # Only what OCR read off the permit itself; "-" otherwise,
+            # never a made-up identifier or a default sponsor.
+            "permit_number": document["ocr_visa_number"] or "-",
+            "sponsor": document["ocr_sponsor"] or "-",
         }
 
     # ================================================

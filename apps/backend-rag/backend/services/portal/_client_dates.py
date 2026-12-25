@@ -7,7 +7,7 @@ the client card speaks only when no document can. The expiry date of a matter
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from typing import Any, NamedTuple
 
 import asyncpg
@@ -32,37 +32,26 @@ from backend.services.portal._document_visibility import (
 class Stay(NamedTuple):
     """What the portal knows of the stay of a client."""
 
-    end: date | None  # the day it ends, when the client may be told
-    ended: date | None  # the day it ended, if it is over; not to be told
-    paper_id: int | None  # the paper that says the day, when the client may see it
-    visa_id: int | None  # the permit under a stamp (ITK) that says the day, on the same terms
+    end: date | None  # the day it ends or ended, when the client may be told
+    over: bool  # the papers say that it is over, told or not
+    paper: dict[str, Any] | None  # the client's paper that says the day; None for the client card
 
 
 def _says(document: dict[str, Any]) -> tuple[str, Any]:
     """What a document says: the kind of paper and the date on it."""
-    kind = document["document_type"] or ""
-    read = classify_immigration(kind, document["visa_type"])
-    return (read[0] if read else kind.lower(), document["expiry_date"])
+    kind, text = (document["document_type"] or "").lower(), document["visa_type"]
+    read = classify_immigration(kind, text)
+    if read:
+        kind = read[0]
+    elif FAMILY_MERP in permit_families(f"{kind} {text or ''}"):
+        # It says how long one may come back, not how long one may stay.
+        kind = FAMILY_MERP
+    return kind, document["expiry_date"]
 
 
-def _gives_a_stay(document: dict[str, Any]) -> bool:
-    """The papers that `_with_a_permit` hands to the rule of kita as permits."""
-    return _says(document)[0] in {STAY, VISIT, "visa"} and not _is_reentry(document)
-
-
-def _latest(document: dict[str, Any]) -> tuple[date, date, datetime]:
-    """The order in which kita looks for the latest permit."""
-    return (document["expiry_date"], document["issue_date"] or date.min, document["created_at"])
-
-
-def _is_reentry(document: dict[str, Any]) -> bool:
-    """A re-entry permit says how long one may come back, not how long one may stay."""
-    return FAMILY_MERP in permit_families(document["visa_type"] or "")
-
-
-def names_a_permit(document: dict[str, Any]) -> bool:
-    """An exit permit (EPO) or a re-entry permit gives no stay."""
-    return _says(document)[0] != EPO and not _is_reentry(document)
+def gives_no_stay(document: dict[str, Any]) -> bool:
+    """An exit permit (EPO), a re-entry permit, or a paper that was rejected."""
+    return not _usable(document) or _says(document)[0] in {EPO, FAMILY_MERP}
 
 
 def _with_a_permit(documents: list[dict[str, Any]], card_date: date | None) -> list[dict[str, Any]]:
@@ -75,9 +64,10 @@ def _with_a_permit(documents: list[dict[str, Any]], card_date: date | None) -> l
     kinds = {_says(d)[0] for d in documents}
     if kinds & {STAY, VISIT, EPO}:
         return documents
-    unread = [d for d in documents if _says(d)[0] == "visa" and not _is_reentry(d)]
-    if unread:
-        return [{**d, "document_type": "visit visa"} if d in unread else d for d in documents]
+    if "visa" in kinds:
+        return [
+            {**d, "document_type": "visit visa"} if _says(d)[0] == "visa" else d for d in documents
+        ]
     end = CLIENT_DOCUMENT_DATE_MIN if ITK in kinds else card_date
     return [*documents, {"document_type": "visit visa", "expiry_date": end}]
 
@@ -94,6 +84,8 @@ async def _read(
         SELECT d.id, d.document_type, d.status, d.expiry_date, d.issue_date, d.created_at,
                d.deleted_at, d.is_archived,
                d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
+               d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
+               d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor,
                ({document_visibility_clause("d")} AND {practice_visible_clause("d")}) AS shown
         FROM documents d
         WHERE d.client_id = $1 AND d.family_member_id IS NULL AND d.expiry_date IS NOT NULL
@@ -132,7 +124,7 @@ async def fetch_client_dates(
 
 
 async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> Stay:
-    """When the stay of the client ends, however far, and which paper gives it.
+    """When the stay of the client ends, however far, and the paper that says it.
 
     kita keeps silent on a permit that is far from its end: asked on the last day there is, the
     same rule gives the date of every permit. It says nothing when an exit permit (EPO) is the
@@ -141,24 +133,13 @@ async def fetch_stay(conn: asyncpg.Connection, client_id: int, today: date) -> S
     documents, items = await _read(conn, client_id, CLIENT_DOCUMENT_DATE_MAX)
     item = next((i for i in items if i["kind"] == "permit"), None)
     if item is None:
-        closed = [d["expiry_date"] for d in documents if _says(d)[0] == EPO]
-        return Stay(None, max(closed, default=None), None, None)
+        return Stay(None, any(_says(d)[0] == EPO for d in documents), None)
     end = date.fromisoformat(item["date"])
     if item["document_id"] is None:
         # The client card. One that was left behind says nothing about today.
-        return Stay(end if end >= today else None, None, None, None)
-
-    def visible(document: dict[str, Any]) -> int | None:
-        """The paper, or another that says the same: it can be filed twice, once hidden."""
-        same = [d["id"] for d in documents if d["shown"] and _says(d) == _says(document)]
-        return document["id"] if document["id"] in same else max(same, default=None)
-
-    paper = next(d for d in documents if d["id"] == item["document_id"])
-    under = [d for d in documents if _gives_a_stay(d)] if _says(paper)[0] == ITK else []
-    shown = visible(paper)
-    return Stay(
-        end if shown else None,
-        end if end < today else None,
-        shown,
-        visible(max(under, key=_latest)) if shown and under else None,
-    )
+        return Stay(end if end >= today else None, False, None)
+    said = next(_says(d) for d in documents if d["id"] == item["document_id"])
+    # A paper can be filed twice, once hidden: the client is told by one that they can see.
+    shown = [d for d in documents if d["shown"] and _says(d) == said]
+    paper = max(shown, key=lambda d: (d["id"] == item["document_id"], d["id"]), default=None)
+    return Stay(end if paper else None, end < today, paper)

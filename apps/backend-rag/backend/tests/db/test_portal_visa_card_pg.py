@@ -8,7 +8,7 @@ so a reading that asks for it again fails. Invented rows only.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from typing import Any
 
 import asyncpg
@@ -32,8 +32,9 @@ from backend.tests.db.test_portal_home_dates_pg import (
 
 MATTER = "ZZ1 - Zz visa"
 RELATIVE = {"family_member_id": 1}
+EXIT = {"ocr_extracted_data": '{"raw_response": {"visa_type": "EXIT PERMIT ONLY"}}'}
 KITAS_TEXT = {"ocr_extracted_data": '{"raw_response": {"visa_type": "KITAS"}}'}
-LONG_AGO = {"created_at": datetime(2026, 1, 1, tzinfo=timezone.utc)}
+REJECTED = {"status": "rejected"}
 
 
 @pytest.fixture(autouse=True)
@@ -89,6 +90,10 @@ async def _papers(db_tx, client: int, documents: list[tuple[str, int | None, dic
         await _document(db_tx, client, kind, ends, **{**when, **columns})
 
 
+def _on_the_page(days: int | None) -> str:
+    return "-" if days is None else _in(days).strftime("%d %b %Y")
+
+
 async def _tile_and_page(db_tx, client: int) -> tuple[dict[str, Any], dict[str, Any]]:
     service = PortalService(_Pool(db_tx))
     who = {"client_id": client, "email": "person.one@example.test"}
@@ -109,10 +114,10 @@ def refused(monkeypatch) -> list[Any]:
 @pytest.mark.parametrize(
     ("matter", "card", "documents", "told"),
     [
-        # no document: the matter gives the name, the client card gives the date if it has one
+        # no document: the client card gives the date and no name, without a date the matter is named
         ("completed", None, [], ("active", MATTER, None)),
-        ("completed", 40, [], ("warning", MATTER, 40)),
-        ("completed", 0, [], ("expired", MATTER, 0)),
+        ("completed", 40, [], ("warning", "Stay permit", 40)),
+        ("completed", 0, [], ("expired", "Stay permit", 0)),
         ("completed", -1, [], ("active", MATTER, None)),
         (None, 40, [], ("warning", "Stay permit", 40)),
         (None, -1, [], ("none", None, None)),
@@ -121,10 +126,12 @@ def refused(monkeypatch) -> list[Any]:
         ("completed", 40, [("kitas", 200, {})], ("active", "kitas", 200)),
         ("completed", 9, [("visa", 40, UNPLACED)], ("warning", "visa", 40)),
         ("completed", 9, [("kitas", 40, {}), ("visa", 300, RE_ENTRY)], ("warning", "kitas", 40)),
-        # the stamp of the stay sets the day, not the longer validity of the visa
-        (None, 300, [("visa", 300, {}), ("itk", 40, {})], ("warning", "visa", 40)),
+        # the stamp of the stay sets the day, not the longer validity of the visa; it never takes
+        # the name of that visa, only its own when it was filed as a visa
+        (None, 300, [("visa", 300, {}), ("itk", 40, {})], ("warning", "Stay permit", 40)),
         (None, None, [("itk", 40, {})], ("warning", "Stay permit", 40)),
-        ("completed", None, [("itk", 40, {})], ("warning", MATTER, 40)),
+        ("completed", None, [("itk", 40, {})], ("warning", "Stay permit", 40)),
+        (None, None, [("visa", 40, STAMP)], ("warning", "visa", 40)),
         # a paper of a relative, or one the client may not see, says nothing
         ("completed", None, [("kitas", 40, RELATIVE)], ("active", MATTER, None)),
         ("completed", None, [("kitas", 40, HIDDEN)], ("active", MATTER, None)),
@@ -132,31 +139,41 @@ def refused(monkeypatch) -> list[Any]:
         # a permit that is over is told for 30 days, a stamp that is over is not
         ("completed", None, [("kitas", -29, {})], ("expired", "kitas", -29)),
         ("completed", None, [("kitas", -30, {})], ("none", None, None)),
-        ("completed", None, [("itk", 0, {})], ("expired", MATTER, 0)),
+        ("completed", None, [("itk", 0, {})], ("expired", "Stay permit", 0)),
         ("completed", None, [("itk", -1, {})], ("none", None, None)),
         (None, 300, [("visa", 300, {}), ("itk", -1, {})], ("none", None, None)),
-        (None, None, [("passport", 40, {})], ("none", None, None)),
-        # a document without a date gives the name only, and only when there is no matter
-        ("completed", 40, [("visa", None, {})], ("warning", MATTER, 40)),
-        (None, 40, [("visa", None, {})], ("warning", "visa", 40)),
-        (None, -40, [("visa", None, {})], ("active", "visa", None)),
-        (None, None, [], ("none", None, None)),
-        # a stamp filed as a visa is a paper of the client like the others: it names itself
-        (None, None, [("visa", 40, STAMP)], ("warning", "visa", 40)),
         ("completed", None, [("visa", -1, STAMP)], ("expired", "visa", -1)),
         ("completed", 9, [("visa", 300, {}), ("visa", -30, STAMP)], ("none", None, None)),
-        # what is over is current again only through a paper that was filed after its end
-        ("completed", None, [("kitas", -30, {}), ("visa", None, {})], ("active", "visa", None)),
-        ("completed", None, [("kitas", -30, {}), ("visa", None, LONG_AGO)], ("none", None, None)),
-        (None, None, [("itk", -1, {}), ("visa", 300, LONG_AGO)], ("none", None, None)),
+        (None, None, [("passport", 40, {})], ("none", None, None)),
+        # a document without a date gives a name only when there is no date and no matter
+        ("completed", 40, [("visa", None, {})], ("warning", "Stay permit", 40)),
+        ("completed", None, [("visa", None, {})], ("active", MATTER, None)),
+        (None, 40, [("visa", None, {})], ("warning", "Stay permit", 40)),
+        (None, -40, [("visa", None, {})], ("active", "visa", None)),
+        (None, None, [], ("none", None, None)),
+        # rejected, of a relative, a re-entry permit by its type, an exit permit: it names nothing
+        (None, None, [("visa", None, REJECTED)], ("none", None, None)),
+        (None, None, [("visa", None, RELATIVE)], ("none", None, None)),
+        (None, None, [("re-entry visa", None, {})], ("none", None, None)),
+        (None, None, [("visa", None, EXIT)], ("none", None, None)),
+        # what is over is never current again through a document without a date
+        ("completed", None, [("kitas", -30, {}), ("visa", None, {})], ("none", None, None)),
+        (None, None, [("kitas", -31, {}), ("visa", None, REJECTED)], ("none", None, None)),
+        (None, None, [("kitas", -1, {}), ("visa", None, {})], ("expired", "kitas", -1)),
+        (None, None, [("kitas", -1, HIDDEN), ("visa", None, {})], ("none", None, None)),
+        (None, None, [("itk", -1, {}), ("visa", None, {})], ("none", None, None)),
+        (None, None, [("epo", 20, {}), ("visa", None, {})], ("none", None, None)),
         # the same paper filed twice, the later one hidden: the client can see what it says
         (None, None, [("visa", 40, {}), ("visa", 40, HIDDEN)], ("warning", "visa", 40)),
         # the latest paper is hidden: no day is told, and an ended paper is not told as active
         (None, None, [("kitas", 20, HIDDEN), ("kitas", -1, {})], ("none", None, None)),
         ("completed", None, [("kitas", -1, HIDDEN), ("kitas", -20, {})], ("none", None, None)),
-        (None, None, [("visa", 60, {}), ("itk", 90, HIDDEN)], ("active", "visa", None)),
-        # a re-entry permit names nothing; an exit permit closes the stay
+        (None, None, [("visa", 60, {}), ("itk", 90, HIDDEN)], ("none", None, None)),
+        (None, None, [("kitas", 40, HIDDEN), ("visa", None, {})], ("active", "visa", None)),
+        # a re-entry permit says nothing of the stay; an exit permit closes it
         (None, 40, [("visa", 5, RE_ENTRY)], ("warning", "Stay permit", 40)),
+        (None, 40, [("re-entry visa", 5, {})], ("warning", "Stay permit", 40)),
+        (None, None, [("visa", 40, HIDDEN), ("visa", 40, RE_ENTRY)], ("none", None, None)),
         (None, None, [("itk", 40, {}), ("visa", 5, RE_ENTRY)], ("warning", "Stay permit", 40)),
         ("completed", 9, [("kitas", 10, {}), ("epo", 20, {})], ("none", None, None)),
         (
@@ -186,6 +203,7 @@ async def test_the_card_and_the_page_tell_the_same(
     else:
         assert (page["current"]["type"], page["current"]["daysRemaining"]) == (name, days)
         assert page["current"]["status"] == ("expired" if status == "expired" else "active")
+        assert page["current"]["expiryDate"] == _on_the_page(days)
     if matter == "completed":
         assert [h["period"] for h in page["history"]] == ["Jan 2026 - Mar 2026"]
     assert refused == []
@@ -200,6 +218,9 @@ async def test_the_card_and_the_page_tell_the_same(
         (None, [("kitas", 40, {})], ("warning", "kitas", 40), ("active", "kitas", 40)),
         (None, [("kitas", -1, {})], ("expired", "kitas", -1), ("expired", "kitas", -1)),
         (None, [("kitas", -30, {})], ("pending", MATTER, None), None),
+        (None, [("kitas", -30, {}), ("visa", None, {})], ("pending", MATTER, None), None),
+        (None, [("visa", None, {})], ("pending", MATTER, None), ("active", "visa", None)),
+        (None, [("itk", 40, {})], ("warning", "Stay permit", 40), ("active", "Stay permit", 40)),
         (None, [("kitas", 10, {}), ("epo", 20, {})], ("pending", MATTER, None), None),
     ],
     ids=str,
@@ -214,56 +235,53 @@ async def test_an_open_matter_is_named_on_the_card_and_not_on_the_page(
     tile, page = await _tile_and_page(db_tx, client)
 
     assert (tile["status"], tile["type"], tile["daysRemaining"]) == on_the_card
+    assert tile["expiryDate"] == (on_the_card[2] and _in(on_the_card[2]).isoformat())
     now = page["current"]
     assert (now and (now["status"], now["type"], now["daysRemaining"])) == on_the_page
+    assert (now and now["expiryDate"]) == (on_the_page and _on_the_page(on_the_page[2]))
     assert refused == []
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("documents", "number"),
+    ("card", "documents", "told"),
     [
-        ([("visa", 300, "A", True), ("itk", 40, "B", True)], "A"),  # the permit under the stamp
-        ([("visa", 300, "A", True), ("visa", 40, "B", True)], "A"),
-        ([("visa", 40, "B", True), ("visa", 40, "A", False)], "B"),  # filed twice, once hidden
-        ([("visa", 300, "A", True), ("visa", 400, "RE-ENTRY", True), ("itk", 40, "B", True)], "A"),
-        ([("visa", 60, "A", True), ("kitas", 200, "B", False)], "A"),  # no day: the visible one
-        ([("visa", 60, "A", True), ("other", 200, "B", True)], "-"),  # never of another paper
-        ([("visa", 300, "A", False), ("itk", 40, "B", True), ("visa", 60, "C", True)], "-"),
+        (None, [("visa", 300, "A", {}), ("visa", 40, "B", {})], "A"),
+        (None, [("visa", 40, "B", {}), ("visa", 40, "A", HIDDEN)], "B"),  # filed twice
+        (None, [("visa", 300, "A", {}), ("re-entry visa", 400, "B", {})], "A"),
+        (None, [("visa", 60, "A", {}), ("visa", 40, "B", STAMP)], "B"),
+        (None, [("visa", None, "A", {})], "A"),
+        (None, [("visa", None, "A", {}), ("visa", None, "B", REJECTED)], "A"),
+        # never of another paper than the one that says the day
+        (None, [("visa", 300, "A", {}), ("itk", 40, "B", {})], None),
+        (40, [("visa", None, "A", {})], None),
+        (40, [("re-entry visa", 5, "A", {})], None),
     ],
     ids=str,
 )
-async def test_the_number_is_the_one_of_the_paper_that_gives_the_stay(
-    db_tx, refused, documents, number
+async def test_number_sponsor_and_issue_date_are_of_the_paper_that_says_the_day(
+    db_tx, refused, card, documents, told
 ) -> None:
-    client = await _client(db_tx)
-    text = {"other": "KITAS", "RE-ENTRY": "RE-ENTRY PERMIT"}
-    await _papers(
-        db_tx,
-        client,
-        [
+    client = await _client(db_tx, visa=card)
+    issued = {"A": -60, "B": -30}
+    rows = []
+    for kind, ends, n, columns in documents:
+        read = json.loads(columns.get("ocr_extracted_data", '{"raw_response": {}}'))
+        read["raw_response"] |= {"visa_number": f"N-{n}", "sponsor": f"PT Zz {n}"}
+        rows.append(
             (
                 kind,
                 ends,
-                {
-                    "client_visible": shown,
-                    "ocr_extracted_data": json.dumps(
-                        {
-                            "raw_response": {
-                                "visa_number": n,
-                                "visa_type": text.get(kind) or text.get(n),
-                            }
-                        }
-                    ),
-                },
+                {"issue_date": issued[n], **columns, "ocr_extracted_data": json.dumps(read)},
             )
-            for kind, ends, n, shown in documents
-        ],
+        )
+    await _papers(db_tx, client, rows)
+
+    now = (await _tile_and_page(db_tx, client))[1]["current"]
+
+    assert (now["permitNumber"], now["sponsor"], now["issueDate"]) == (
+        (f"N-{told}", f"PT Zz {told}", _on_the_page(issued[told])) if told else ("-", "-", "-")
     )
-
-    _, page = await _tile_and_page(db_tx, client)
-
-    assert page["current"]["permitNumber"] == number
     assert refused == []
 
 

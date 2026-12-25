@@ -117,41 +117,15 @@ async def test_fallback_query_skips_hidden_deleted_and_archived_documents(
     service = PortalService(_SingleConnectionPool(db_tx))  # type: ignore[arg-type]
     await _ensure_schema_current(db_tx)
     client_id = await _make_client(db_tx)
-    today = date.today()
 
-    # A non-visible document with the LATEST expiry — must NOT win over the
-    # visible one below despite sorting first by date.
-    await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="kitas",
-        expiry_date=today + timedelta(days=300),
-        client_visible=False,
-    )
-    # A client-soft-deleted document, also with a later expiry than the
-    # winner.
-    await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="kitas",
-        expiry_date=today + timedelta(days=200),
-        deleted_at_now=True,
-    )
-    # A team-archived document.
-    await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="kitas",
-        expiry_date=today + timedelta(days=100),
-        is_archived=True,
-    )
-    # The only VISIBLE, non-deleted, non-archived visa-family document.
+    # The only VISIBLE, non-deleted, non-archived one is the first filed: any other would win.
     visible_id = await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="kitas",
-        expiry_date=today + timedelta(days=30),
+        db_tx, client_id=client_id, document_type="kitas", expiry_date=None
     )
+    for left_out in ({"client_visible": False}, {"deleted_at_now": True}, {"is_archived": True}):
+        await _make_document(
+            db_tx, client_id=client_id, document_type="kitas", expiry_date=None, **left_out
+        )
 
     result = await service._get_latest_visible_visa_document(db_tx, client_id)
 
@@ -171,7 +145,7 @@ async def test_fallback_query_ignores_non_visa_family_document_types(
         db_tx,
         client_id=client_id,
         document_type="passport",
-        expiry_date=date.today() + timedelta(days=365),
+        expiry_date=None,
     )
 
     result = await service._get_latest_visible_visa_document(db_tx, client_id)
@@ -192,7 +166,7 @@ async def test_fallback_query_reads_permit_number_and_sponsor_from_ocr(
         db_tx,
         client_id=with_ocr,
         document_type="visa",
-        expiry_date=date.today() + timedelta(days=90),
+        expiry_date=None,
         ocr_extracted_data=(
             '{"raw_response": {"visa_number": "TEST-PERMIT-0001", "sponsor": "PT Example Sponsor"}}'
         ),
@@ -202,7 +176,7 @@ async def test_fallback_query_reads_permit_number_and_sponsor_from_ocr(
         db_tx,
         client_id=scalar_ocr,
         document_type="visa",
-        expiry_date=date.today() + timedelta(days=90),
+        expiry_date=None,
         ocr_extracted_data='"unparsed"',
     )
 
@@ -216,68 +190,38 @@ async def test_fallback_query_reads_permit_number_and_sponsor_from_ocr(
 
 
 @pytest.mark.asyncio
-async def test_fallback_query_leaves_out_what_has_ended_and_prefers_dated_over_undated(
+async def test_fallback_query_reads_only_papers_without_a_date_the_latest_first(
     db_tx: asyncpg.Connection,
 ) -> None:
+    """A paper with a date speaks through the rule of the stay (`test_portal_visa_card_pg.py`)."""
     service = PortalService(_SingleConnectionPool(db_tx))  # type: ignore[arg-type]
     await _ensure_schema_current(db_tx)
     client_id = await _make_client(db_tx)
     today = date.today()
 
-    # Expired 10 days ago -> told only as the paper that says the day of the stay
-    # (`test_portal_visa_card_pg.py`), never as a permit that is current.
-    await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="e_visa",
-        expiry_date=today - timedelta(days=10),
+    for days in (-400, -10, 10):
+        await _make_document(
+            db_tx,
+            client_id=client_id,
+            document_type="e_visa",
+            expiry_date=today + timedelta(days=days),
+        )
+    assert await service._get_latest_visible_visa_document(db_tx, client_id) is None
+
+    newer_id = await _make_document(
+        db_tx, client_id=client_id, document_type="kitap", expiry_date=None
     )
-    winner_id = await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="e_visa",
-        expiry_date=today + timedelta(days=10),
+    older_id = await _make_document(
+        db_tx, client_id=client_id, document_type="voa", expiry_date=None
     )
-    # No expiry at all -> only a fallback of last resort.
-    await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="voa",
-        expiry_date=None,
+    await db_tx.execute(
+        "UPDATE documents SET created_at = created_at - interval '1 day' WHERE id = $1", older_id
     )
 
     result = await service._get_latest_visible_visa_document(db_tx, client_id)
 
     assert result is not None
-    assert result["id"] == winner_id
-
-
-@pytest.mark.asyncio
-async def test_fallback_query_falls_back_to_undated_document_when_all_dated_ones_expired(
-    db_tx: asyncpg.Connection,
-) -> None:
-    service = PortalService(_SingleConnectionPool(db_tx))  # type: ignore[arg-type]
-    await _ensure_schema_current(db_tx)
-    client_id = await _make_client(db_tx)
-    today = date.today()
-
-    await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="kitap",
-        expiry_date=today - timedelta(days=400),
-    )
-    undated_id = await _make_document(
-        db_tx,
-        client_id=client_id,
-        document_type="kitap",
-        expiry_date=None,
-    )
-
-    result = await service._get_latest_visible_visa_document(db_tx, client_id)
-
-    assert result is not None
-    assert result["id"] == undated_id
+    assert result["id"] == newer_id
 
 
 @pytest.mark.asyncio

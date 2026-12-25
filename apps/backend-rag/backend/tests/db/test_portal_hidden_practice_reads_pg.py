@@ -222,7 +222,7 @@ async def test_the_visa_tab_leaves_out_a_hidden_practices_document(service, db_t
 async def test_the_fallback_visa_document_is_never_a_hidden_practices(service, db_tx) -> None:
     await db_tx.execute(_practices(1))
     await db_tx.execute(_documents("kitas_card"))
-    await db_tx.execute("UPDATE documents SET expiry_date = '2030-01-01' WHERE id = 11")
+    await db_tx.execute("UPDATE documents SET created_at = now() + interval '1 day' WHERE id = 11")
 
     shown = await service._get_latest_visible_visa_document(db_tx, CLIENT)
     await db_tx.execute("DELETE FROM documents WHERE id IN (12, 13, 14, 15)")
