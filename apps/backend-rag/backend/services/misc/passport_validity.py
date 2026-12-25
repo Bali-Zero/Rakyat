@@ -12,7 +12,7 @@ import re
 
 # The old article 103, by its own words, in whatever collection and under whatever document id it is stored.
 _OLD_ARTICLE = re.compile(
-    r"paling\s+singkat\s+(?:18\s*\(delapan\s+belas\)|30\s*\(tiga\s+puluh\))\s+bulan\s+bagi\s+yang\s+akan\s+"
+    r"paling\s+singkat\s+(?:12\s*\(dua\s+belas\)|18\s*\(delapan\s+belas\)|30\s*\(tiga\s+puluh\))\s+bulan\s+bagi\s+yang\s+akan\s+"
     r"(?:melakukan\s+pekerjaan|tinggal)",
     re.IGNORECASE,
 )
@@ -50,32 +50,69 @@ def passport_validity_guidance() -> str:
 
 
 # --- The last check: does an answer ASK FOR a passport valid 18 or 30 months? ----------------------------------------
-# In Indonesian, English and Italian. Three things must be true together: the sentence asks for something (it does not
-# describe the passport the client has), what it asks for is the validity of the passport (not of a permit, a stay or a
-# contract), and the answer neither denies the figure nor gives the 6 months. In doubt the answer goes out: the old
-# article is already out of the sources and the right figure is in the instructions; this is the last net, not the cure.
+# A closed grammar in Indonesian, English and Italian, not a list of the things that are not a passport: that list has
+# no end. The figure belongs to the passport only when every word between the two is a word of validity from the small
+# vocabulary below. One other word (a certificate, the company, "received"), a negation, a question or the 6 months, and
+# the answer goes out. The old article is already out of the sources and the right figure is in the instructions: this
+# is the last net, and a net that stops a right answer costs the client more than one that lets an old figure through.
 
 _UNIT = r" ?(?:\([a-z ]{3,20}\) ?)?(?P<plus>\+)? ?-?(?:bulan|bln|months?|mesi)\b"
 _OLD = re.compile(
     r"(?<![\w.,])(?:18|30|eighteen|thirty|delapan belas|tiga puluh|diciotto|trenta)" + _UNIT
 )
-_SIX = re.compile(
-    r"(?<![\w.,])(?:6|six|enam|sei)"
-    + _UNIT
-    + r"|\b(?:only|just|enough|now|cukup|hanya|cuma|sekarang|basta(?:no)?|solo|ora) 6\b"
-)
+_SIX = re.compile(r"(?<![\w.,])(?:6\b|(?:six|enam|sei)(?= ))(?:" + _UNIT + ")?")
+_PASSPORT = re.compile(r"\b(?:paspor(?:nya|mu)?|passports?|passaport[oi])\b")
 
-_PASSPORT = r"(?:paspor(?:nya|mu)?|passports?|passaport[oi])"
-_OTHER = (
-    r"(?:permits?|kitas|itas|kitap|itap|vitas|visas?|stays?|residen\w+|contracts?|agreements?|leases?|insurance|policy|"
-    r"statements?|letters?|licen[cs]es?|experience|employment|rptka|izin|ijin|tinggal|kontrak|perjanjian|sewa|asuransi|"
-    r"rekening|surat|pengalaman|permess[oi]|vist[oi]|soggiorn[oi]|contratt[oi]|affitto|assicurazione|polizza|estratt[oi]|"
-    r"letter[ae]|licenz[ae]|esperienza)"
+_VALIDITY = "valid validity validità valido valida validi berlaku berlakunya masa aktif active remaining left residua residuo sisa"
+_LEAST = (
+    "minimum minimal minimo minima min least almeno setidaknya sekurang-kurangnya singkat sedikit"
 )
-_NOUN = re.compile(rf"\b(?:(?P<passport>{_PASSPORT})|(?P<other>{_OTHER}))\b")
-_VALIDITY = r"(?:validity|masa berlaku|validità)"
-_VALID = re.compile(
-    r"\b(?:valid\w*|valere|valga|berlaku\w*|aktif|active|good for|remaining|left|residu\w+|restant\w+|restare almeno|sisa)\b"
+_ASKED = "must should need needs required requires harus wajib perlu pastikan deve devono dovrebbe serve servono occorre valere"
+_SMALL = (
+    "a an the your our its all at for of with that which to be is are has have having still good and more than lebih dari oltre "
+    "yang dan ya kak kakak anda kamu ibu bapak ini masih memiliki punya dengan untuk selama paling adalah semua "
+    "il lo la le un una di del con che per da e è avere essere abbia sia tutte ancora "
+    "page pages halaman pagine scan copy asli original colour color warna national kebangsaan nazionale"
+)
+_ALLOWED = frozenset(" ".join((_VALIDITY, _LEAST, _ASKED, _SMALL)).split()) | set('()[]:-–>≥"')
+# Before the passport, in an entry of a list or a request.
+_LIST = _ALLOWED | set(
+    "you we documents document dokumen dokumennya syarat syaratnya documenti prepare siapkan kirim send please tolong mandaci "
+    "inviaci kitas itas visa visto visit work investor".split()
+)
+_NOW = frozenset(
+    "today now only just enough it sekarang cukup hanya cuma oggi ora adesso ne basta bastano solo".split()
+)
+_AFTER_COMMA = frozenset((*_VALIDITY.split(), *_ASKED.split()))
+_VALID = re.compile(rf"\b(?:{'|'.join(_VALIDITY.split())})\b")
+_TOKEN = re.compile(r"[\w'’-]*\w|[^\w\s]")
+
+_MUST = re.compile(
+    rf"\b(?:{'|'.join(_ASKED.split())}|has to|have to|make sure|ensure|assicurati|minimum (?:passport )?validity|validità minima|"
+    r"minimal masa berlaku)\b"
+)
+_MINIMUM = re.compile(rf"\b(?:{'|'.join(_LEAST.split())})\b|[>≥]")
+_LABEL = re.compile(
+    r"(?:\b(?:validity|masa berlaku|validità)\b.*|^ (?:validity|masa berlaku) ?): ?$"
+)
+# What the client already has: "your passport is ...", "paspornya masih ...", "se ha ...", "... ok".
+_HAS = re.compile(
+    r"\b(?:has|have|is|are|will|if|once|still|already|ha|hanno|è|sono|sarà|avrà|se|quando|ancora|masih|nanti|kalau|kalo|jika|"
+    r"bila|apabila|sudah)\b"
+)
+_FINE = re.compile(
+    r"\b(?:ok|oke|okay|fine|good|perfect|received|thanks|already|aman|bagus|diterima|lengkap|sudah|makasih|posto|perfetto|"
+    r"ottimo|bene|ricevut\w+|grazie|già)\b|[✅👍👌🙏🎉]"
+)
+_NOT = re.compile(
+    r"\b(?:no|not|non|never|cannot|without|instead|tidak|bukan\w*|tak|nggak|enggak|gak|ga|tanpa|belum|senza|invece|anziché|"
+    r"né|mai)\b|n['’]t\b"
+)
+_DENIED = re.compile(
+    r"\b(?:no longer|outdated|abolish\w*|used to|wrong|incorrect|a myth|not true|old (?:rule|info\w*|text)|websites?|"
+    r"(?:before|until|since) (?:\w+ )?20\d\d|aturan lama|info\w* lama|dihapus|tidak berlaku lagi|tidak benar|sudah tidak|salah|"
+    r"keliru|sebelum 20\d\d|vecchi[ao]|abolit\w+|superat\w+|sbagliat\w+|falso|non è vero|non più|fino al 20\d\d|una volta|"
+    r"siti)\b|^\W*(?:no\b|dulu)"
 )
 
 # One spelling for what has many: "no less than" is a minimum, "do not forget" denies nothing.
@@ -88,134 +125,116 @@ _SAME = [
     (re.compile(r"\b(?:don['’]t|do not|non|jangan) (?:forget|dimenticar\w+|lupa)\b"), ""),
     (
         re.compile(
-            r"\b(?:not?|tidak boleh|tidak|jangan sampai|non) (?:less than|kurang dari|meno di|inferiore a)\b"
+            r"\b(?:not?|tidak boleh|tidak|non) (?:less than|kurang dari|meno di|inferiore a)\b"
         ),
         "minimum",
     ),
+    (re.compile(r"\byang (?:sah dan )?masih berlaku\b"), "yang berlaku"),
+    (re.compile(r"\bnon deve scadere (?:prima di|entro)\b"), "deve valere"),
+    # The purpose is not the thing: "the passport for a one-year KITAS must ...", "la validità ... per il KITAS è ...".
     (
         re.compile(
-            r"\b(?:doesn['’]t|does not|must not|should not) expire (?:within|in|before)(?: the next)?\b"
+            r"(?<=[\w)]) (?:for|untuk|bagi|per) (?:[\w'’-]+ ){0,3}?(?:kitas|itas|visa|visto)"
+            r"(?= (?:must|should|needs?|has to|is|harus|wajib|adalah|min|deve|è)\b)"
         ),
-        "must be valid",
+        "",
     ),
-    (re.compile(r"\bnon deve scadere (?:prima di|entro)\b"), "deve valere"),
-    (re.compile(r"\byang (?:sah dan )?masih berlaku\b"), "berlaku"),
-    (re.compile(rf"(?m)^([^\w\n]*(?:for|untuk|per) (?:\w+ )?{_PASSPORT}),"), r"\1:"),
 ]
-_SEGMENT = re.compile(r"[\n;!?]+|\.(?=\s|$)")
-
-_MIN_WORDS = (
-    "at least|minimum|minimal|minimo|minima|min|almeno|setidaknya|sekurang-kurangnya|paling singkat|paling sedikit|"
-    "more than|lebih dari|oltre"
+_SEGMENT = re.compile(r"([\n;!?]|\.(?=\s|$))")
+# "a visa in the passport", "la copia del passaporto", "grazie del passaporto": the passport is not what is measured.
+_INSIDE = re.compile(
+    r"\b(?:in|on|of|to|with|di|pada|dalam|dengan|del|dei|sul|nel|al|col|con) (?:(?:your|the|il|tuo|suo) ){0,2}$"
 )
-_MIN = rf"(?:{_MIN_WORDS}|[>≥])"
-_MINIMUM = re.compile(rf"(?:^|[^\w]){_MIN}(?:[^\w,;][^,;]{{0,30}})?$")
-_OR_MORE = re.compile(
-    r"^\)? ?(?:or more|minimum|at least|o più|minimo|come minimo|atau lebih|minimal|ke depan)\b"
+_VALIDITY_OF = re.compile(
+    r"\b(?:validity|validità|masa berlaku)(?: \w+)? \w+ (?:(?:your|the|il|tuo|suo) ){0,2}$"
 )
-_LABEL = re.compile(rf"(?:{_VALIDITY} (?:\w+ )?{_PASSPORT}|{_PASSPORT} {_VALIDITY}) ?: ?$")
-_MUST = re.compile(
-    r"\b(?:must|should|needs?|has to|have to|required?|requires|make sure|ensure|harus|wajib|perlu|pastikan|deve|devono|"
-    r"dovrebbe|serve|servono|occorre|assicurati|minimum (?:passport )?validity|validità minima|minimal masa berlaku)\b[^,;:]*$"
-)
-_REQUIRED = re.compile(r"^[^,;:]*\b(?:required|requirement|wajib|syarat\w*|obbligatori\w+)\b")
-# The passport that the client has, or a condition on it: "your passport has ...", "paspornya masih ...", "se ha ...".
-_HAS = re.compile(
-    r"\b(?:has|have|had|is|are|will|if|once|still|already|ha|hanno|è|sono|sarà|avrà|se|quando|ancora|masih|nanti|kalau|kalo|"
-    r"jika|bila|apabila|sudah)\b"
-)
-_NOT = re.compile(
-    r"\b(?:no|not|non|never|cannot|tidak|bukan|bukannya|tak|nggak|gak|tanpa|without|senza|instead of|invece di|anziché)\b|n['’]t\b"
-)
-_DENIED = re.compile(
-    r"\b(?:no longer|outdated|abolish\w*|used to|old (?:rule|info\w*|text)|(?:before|until|since) (?:\w+ )?20\d\d|websites?|"
-    r"aturan lama|info\w* lama|dihapus|tidak berlaku lagi|sudah tidak|sebelum 20\d\d|vecchi[ao]|abolit\w+|"
-    r"superat\w+|non più|fino al 20\d\d|prima serviva\w*|una volta|siti)\b|^\W*dulu(?:nya)?\b"
-)
-_NOT_VALIDITY = re.compile(r"^ ?(?:before|prior|ago|earlier|sebelum|yang lalu|prima|fa)\b")
-
-_FOR = re.compile(r"\b(?:for|untuk|bagi|per) (?:\w+['’]? ?){0,3}$")
-_BARRIER = re.compile(r",|\b(?:and|dan|serta|e|ed|plus)\b|\+")
-_BARE = re.compile(
-    rf"(?:[ (:)–-]|\b(?:scan|copy|photo|foto|halaman|page|asli|original|kak|kakak|anda|kamu|ibu|bapak|must|be|harus|is|è|di|"
-    rf"adalah|should|needs?|to|have|deve|avere|punya|perlu|masih|{_MIN_WORDS})\b|[>≥])*"
-)
-_COPULA = re.compile(rf"[ (:–-]*(?:is |è (?:di )?|adalah )?(?:{_MIN})?[ :]*")
 _THEN_PASSPORT = re.compile(
-    rf"^ ?\)?(?:(?:of |di )?{_VALIDITY} )?(?:on|for|untuk|pada|sul|per il|del|of|di) (?:\w+ )?{_PASSPORT}\b"
+    r"^ ?(?:of |di )?(?:(?:passport|remaining|left|residui)? ?(?:validity|validità|masa berlaku|remaining|left|residui)) "
+    r"(?:(?:on|in|of|for|sul|del|nel|per|pada|untuk|di) (?:(?:your|the|il|tuo|suo|un) ){0,2}"
+    r"(?:paspor(?:nya)?|passports?|passaporto)|is|are)\b"
 )
-# "a visa in the passport", "il permesso legato al passaporto": the passport is where the other thing sits.
-_HOLDS = re.compile(
-    rf"\b{_OTHER}\b(?P<link>[^,;:]*)\b(?:in|on|to|into|with|di|pada|dalam|dengan|sul|nel|al|col|con il) (?:\w+ )?$"
+_ON_PASSPORT = re.compile(
+    r"^ (?:on|pada|sul) (?:(?:your|the|tuo|suo) )?(?:paspor(?:nya)?|passports?|passaporto)\b"
 )
 _HEADING = re.compile(
-    rf"\W*(?:(?:{_VALIDITY}|your|the|il|del|of|scan) )*{_PASSPORT}(?: (?:{_VALIDITY}|asli))?\W*"
+    r"\W*(?:your |the |il |scan )?(?:paspor(?:nya)?|passports?|passaporto)(?: validity)?\W*"
 )
 
 
 def _segments(text: str) -> list[str]:
+    """The sentences and lines of an answer. A question asks the client and requires nothing: it is left empty."""
     plain = text.lower()
     for pattern, same in _SAME:
         plain = pattern.sub(same, plain)
-    return [segment for segment in _SEGMENT.split(plain) if segment.strip()]
+    parts = _SEGMENT.split(plain)
+    ends = [*parts[1::2], ""]
+    return [
+        "" if end == "?" else part
+        for part, end in zip(parts[::2], ends, strict=True)
+        if part.strip()
+    ]
 
 
-def _is_required(before: str, after: str, plus: bool) -> bool:
-    """Does the sentence ask for the figure, and not describe what the client has?"""
-    if _MUST.search(before) or _REQUIRED.search(after):
-        return True
-    asked = plus or _MINIMUM.search(before) or _OR_MORE.search(after) or _LABEL.search(before)
-    return bool(asked) and not _HAS.search(before)
+def _only(words: frozenset[str] | set[str], text: str) -> bool:
+    tokens = _TOKEN.findall(text)
+    return all(
+        token in words
+        or (token == "," and tokens[at + 1 : at + 2] and tokens[at + 1] in _AFTER_COMMA)
+        for at, token in enumerate(tokens)
+    )
 
 
-def _is_the_passport(before: str, after: str) -> bool:
-    """Is the passport what the figure between ``before`` and ``after`` measures?"""
-    nouns = list(_NOUN.finditer(before))
-    while nouns and nouns[-1]["other"]:
-        # "the passport for a KITAS must be valid ...": the KITAS is the purpose, the validity comes after it.
-        rest = before[nouns[-1].end() :]
-        purpose = _FOR.search(before[: nouns[-1].start()])
-        if not (purpose and (_VALID.search(rest) or _COPULA.fullmatch(rest))):
-            return False
-        before = before[: purpose.start()] + rest
-        nouns = list(_NOUN.finditer(before))
-    if not nouns:
-        return _THEN_PASSPORT.search(after) is not None
-    holds = _HOLDS.search(before[: nouns[-1].start()])
-    if holds and not _VALID.search(holds["link"]):
+def _asks(lead: str, gap: str, figure: re.Match[str], tail: str) -> bool:
+    """``lead`` passport ``gap`` figure ``tail``: does the sentence ask for it, and not describe what the client has?"""
+    said = f"{lead} {gap}"
+    if _NOT.search(said) or _NOT.search(tail):
         return False
-    gap = before[nouns[-1].end() :]
-    if "(" not in gap or ")" in gap:
-        for barrier in _BARRIER.finditer(gap):
-            if not _VALID.search(gap, barrier.end()):
-                return False
-    return bool(_BARE.fullmatch(gap) or _VALID.search(gap) or _VALID.search(after[:25]))
+    if not _VALID.search(said) and not _VALID.search(tail[:20]):
+        # No word of validity: only an entry that says nothing else, "Passport: min 18 months", "your passport needs ...".
+        if not (_only(_LIST, lead) and _only(_LIST, re.split(r"[,:]", tail)[0])):
+            return False
+    if _MUST.search(said):
+        return True
+    asked = figure["plus"] or _MINIMUM.search(said) or _LABEL.search(f"{lead} passport{gap}")
+    return bool(asked) and not _HAS.search(said) and not _FINE.search(tail) and _only(_LIST, lead)
 
 
-def _named_above(segments: list[str], index: int) -> str:
-    """The words that stand for the passport in a sentence without a name: a heading, or the sentence just before."""
-    for back in range(index - 1, max(index - 4, -1), -1):
-        nouns = list(_NOUN.finditer(segments[back]))
-        if nouns:
-            if _HEADING.fullmatch(segments[back]):
-                return "passport "
-            if nouns[-1]["passport"] and back == index - 1 and _VALID.search(segments[index]):
-                return "passport "
-            return ""
-    return ""
+def _of_the_passport(segments: list[str], index: int, figure: re.Match[str]) -> bool:
+    segment = segments[index]
+    before, tail = segment[: figure.start()], segment[figure.end() :]
+    named = list(_PASSPORT.finditer(before))
+    if named:
+        lead = re.split(r"[,:(]", before[: named[-1].start()])[-1]
+        gap = before[named[-1].end() :]
+        if _INSIDE.search(lead) and not _VALIDITY_OF.search(lead):
+            return False
+        return _only(_ALLOWED, gap) and _asks(lead, gap, figure, tail)
+    lead = re.split(r"[,:(]", before)[-1]
+    if _THEN_PASSPORT.search(tail) or (_VALID.search(lead) and _ON_PASSPORT.search(tail)):
+        return _asks(lead, "", figure, tail)
+    # A heading "Passport" and its entries.
+    above = next(
+        (s for s in reversed(segments[max(index - 3, 0) : index]) if _PASSPORT.search(s)), ""
+    )
+    return (
+        bool(_HEADING.fullmatch(above))
+        and _only(_ALLOWED, before)
+        and _asks("", before, figure, tail)
+    )
 
 
 def _is_withdrawn(segments: list[str], index: int) -> bool:
-    """The sentence, or one beside it, denies the figure or gives the 6 months of the passport."""
+    """The sentence, or one beside it, denies the figure, or the answer gives the 6 months of the passport."""
+    if any(_DENIED.search(segment) for segment in segments[max(index - 1, 0) : index + 2]):
+        return True
     for near, segment in enumerate(segments):
-        if abs(near - index) <= 1 and _DENIED.search(segment):
-            return True
         for six in _SIX.finditer(segment):
-            nouns = [bool(m["passport"]) for m in _NOUN.finditer(segment, 0, six.start())]
-            if nouns[-1:] == [True]:
+            before = segment[: six.start()]
+            named = list(_PASSPORT.finditer(before))
+            if named and _only(_ALLOWED, before[named[-1].end() :]):
                 return True
-            # "... today 6 months are enough" names nothing and stands beside the sentence that it corrects.
-            if not _NOUN.search(segment) and abs(near - index) <= 1:
+            # "... today 6 months are enough" stands beside the sentence that it corrects.
+            if abs(near - index) <= 1 and _only(_ALLOWED | _NOW, before):
                 return True
     return False
 
@@ -223,16 +242,8 @@ def _is_withdrawn(segments: list[str], index: int) -> bool:
 def asks_old_passport_validity(text: str) -> bool:
     """True when the answer asks for a passport valid 18 or 30 months and does not withdraw it."""
     segments = _segments(text)
-    for index, segment in enumerate(segments):
-        for figure in _OLD.finditer(segment):
-            before, after = segment[: figure.start()], segment[figure.end() :]
-            if not _NOUN.search(segment):
-                before = _named_above(segments, index) + before
-            if _NOT.search(before.rpartition(",")[2]) or _NOT_VALIDITY.search(after):
-                continue
-            if _is_required(before, after, bool(figure["plus"])) and _is_the_passport(
-                before, after
-            ):
-                if not _is_withdrawn(segments, index):
-                    return True
-    return False
+    return any(
+        _of_the_passport(segments, index, figure) and not _is_withdrawn(segments, index)
+        for index, segment in enumerate(segments)
+        for figure in _OLD.finditer(segment)
+    )

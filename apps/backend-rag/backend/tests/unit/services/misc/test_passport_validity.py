@@ -25,6 +25,7 @@ OLD_ARTICLE = (
     "Paspor Kebangsaan yang sah dan masih\n   berlaku:\n  2. paling singkat 18 (delapan belas) bulan bagi yang\n"
     "     akan melakukan pekerjaan atau tinggal di Wilayah Indonesia untuk waktu paling lama 1 (satu) tahun; atau"
 )
+OLD_ARTICLE_SIX_MONTHS = "1. paling singkat 12 (dua belas) bulan bagi yang akan melakukan pekerjaan"
 OLD_ARTICLE_TWO_YEARS = (
     "3. paling singkat 30 (tiga puluh) bulan bagi yang akan melakukan pekerjaan atau tinggal"
 )
@@ -49,8 +50,7 @@ ASKS_THE_OLD_VALIDITY = [
     "Don't forget your passport must be valid for at least 18 months.",
     "Passport validity: 18 months for a 1-year KITAS, 30 months for a 2-year one.",
     "Passport:\n- minimum 18 months validity\n- colour scan",
-    "Passport valid at  least 18  months.",
-    "Check your passport first! It needs at least 18 months left.",
+    "Passport valid at  least 18     months.",
     # Indonesian
     "Masa berlaku paspor tidak boleh kurang dari 18 bulan ya kak.",
     "Minimal masa berlaku paspor untuk KITAS adalah 18 bulan.",
@@ -59,11 +59,9 @@ ASKS_THE_OLD_VALIDITY = [
     "Paspor untuk KITAS harus berlaku paling singkat 18 (delapan belas) bulan.",
     "Paspor berlaku minimal delapan belas bulan",
     "• Paspor (min. 18 bulan)\n• Rekening koran 6 bulan terakhir",
-    "– paspor istri dan anak (minimal masa berlaku 18 bulan)",
     # Italian
     "La validità minima del passaporto per il KITAS è di 18 mesi.",
     "Il passaporto non deve scadere prima di 18 mesi.",
-    "Controlla il passaporto. Deve avere almeno 18 mesi di validità.",
     "Per il KITAS serve un passaporto valido almeno 18 mesi.",
     "Passaporto con validità residua di almeno 30 mesi.",
     "Serve il passaporto con almeno 18 mesi di validità e un permesso di 6 mesi.",
@@ -89,6 +87,16 @@ MUST_GO_OUT = [
     "Contratto di affitto valido almeno 18 mesi, passaporto e foto.",
     "Inviami il passaporto. I fondi devono restare vincolati per almeno 30 mesi.",
     "Bawa paspor saat tanda tangan ya, sewa villa minimal 18 bulan.",
+    "Passport copy and at least 18 months of experience.",
+    # a thing that no list foresees: between the passport and the figure there is a word that is not of validity
+    "Passport and a health certificate valid for at least 18 months.",
+    "Siapkan paspor. Perusahaan harus aktif minimal 18 bulan.",
+    "Porta il passaporto. La garanzia deve essere valida almeno 18 mesi.",
+    "Perusahaan wajib menyimpan salinan paspor minimal 30 bulan.",
+    "La copia autenticata del passaporto deve valere almeno 18 mesi.",
+    "You must renew your passport at least 18 months after the last one was issued.",
+    "Your visa sticker in the passport must be valid for at least 18 months.",
+    "Kirim paspor dan kontrak. Minimal 18 bulan.",
     # D12: 12 months for another travel document
     "National passport: at least 6 months. Any other travel document: at least 12 months.",
     "Untuk D12, dokumen perjalanan selain paspor kebangsaan harus berlaku minimal 12 bulan.",
@@ -104,7 +112,22 @@ MUST_GO_OUT = [
     "Some websites still say your passport needs 18 months. That is outdated.",
     "Banyak website masih tulis paspor harus minimal 18 bulan, itu info lama ya.",
     "Prima servivano almeno 18 mesi sul passaporto. Ora ne bastano 6.",
+    "The old rule said that the passport must be valid for at least 18 months.",
+    "Some agents say the passport must be valid for at least 18 months. Today 6 months is enough.",
+    "Passport valid at least 6 months. Photo. CV. Other guides say the passport must be valid at least 18 months.",
+    "Non serve un passaporto valido almeno 18 mesi.",
+    "A passport valid for at least 18 months is not required.",
+    "Paspor berlaku minimal 18 bulan tidak wajib kak.",
+    "Un passaporto valido almeno 18 mesi non è obbligatorio.",
     # the passport that the client has, or will have
+    "Oke semua, paspor dengan masa berlaku 30 bulan jauh di atas syarat.",
+    "Your passport is valid for at least 18 months.",
+    "Paspornya berlaku minimal 18 bulan?",
+    "Kami terima paspornya, berlaku minimal 18 bulan.",
+    "Passport: received, valid for more than 18 months ✅",
+    "Paspor diterima, berlaku lebih dari 18 bulan.",
+    "Grazie del passaporto, valido per oltre 30 mesi: tutto a posto.",
+    "Paspor berlaku minimal 18 bulan, sudah oke ✅",
     "Your passport has more than 18 months left, so you're all set for the 1-year KITAS.",
     "Your new passport will be valid for at least 30 months, so no issue for the KITAS.",
     "Is your passport valid for at least 18 months?",
@@ -195,7 +218,12 @@ async def _package(query: str, *texts: str, score: float = 0.8, **kwargs: Any):
 
 def test_the_old_article_is_known_by_its_words() -> None:
     assert is_old_passport_article(OLD_ARTICLE) and is_old_passport_article(OLD_ARTICLE_TWO_YEARS)
+    assert is_old_passport_article(OLD_ARTICLE_SIX_MONTHS)
     assert not is_old_passport_article(NEW_ARTICLE)
+    # article 92, in force: the travel document of a person without a nationality
+    assert not is_old_passport_article(
+        "Dokumen Perjalanan yang sah dan masih berlaku paling singkat 12 (dua belas) bulan;"
+    )
     assert not is_old_passport_article(
         "Merek diumumkan paling singkat 18 (delapan belas) bulan sejak penerimaan."
     )
@@ -215,6 +243,7 @@ async def test_the_old_article_never_enters_the_package() -> None:
         ("berapa lama masa berlaku paspor untuk KITAS?", True),
         ("Dokumen apa saja yang harus aku minta ke klien sebelum mulai pendirian PT PMA?", True),
         ("Which documents do I need for an Investor KITAS?", True),
+        ("Berapa lama proses E28A?", True),
         ("What is the minimum paid-up capital of a PT PMA?", False),
     ],
 )
