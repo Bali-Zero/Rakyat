@@ -27,14 +27,14 @@ ASKED = {
     "how much does it cost to close down my company": (DISSOLVE, CLOSE_PMA),
     "company liquidation price": (DISSOLVE, CLOSE_PMA),
     "cost to dissolve a company": (DISSOLVE, CLOSE_PMA),
-    "berapa biaya tutup PT PMA?": (CLOSE_PMA,),
-    "biaya penutupan perusahaan asing": (CLOSE_PMA,),
-    "how much to close my PT PMA": (CLOSE_PMA,),
-    "biaya likuidasi PT PMA": (CLOSE_PMA,),
+    "berapa biaya tutup PT PMA?": (DISSOLVE, CLOSE_PMA),
+    "biaya penutupan perusahaan asing": (DISSOLVE, CLOSE_PMA),
+    "how much to close my PT PMA": (DISSOLVE, CLOSE_PMA),
+    "biaya likuidasi PT PMA": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT PMDN": (DISSOLVE,),
     "harga tutup PT lokal": (DISSOLVE,),
-    "biaya tutup PT PMA yang sudah tidak aktif": (CLOSE_PMA,),
-    # the kind of company is not right after the phrase, or both kinds are there: both rows, each with its description
+    "biaya tutup PT PMA yang sudah tidak aktif": (DISSOLVE, CLOSE_PMA),
+    # the kind of company is not right after the phrase, or both kinds are there: both rows too, each with its description
     # (a reviewer found the first seven)
     "biaya penutupan perusahaan non PMA": (DISSOLVE, CLOSE_PMA),
     "berapa biaya tutup PT non-PMA?": (DISSOLVE, CLOSE_PMA),
@@ -47,6 +47,7 @@ ASKED = {
     "how much to close my company? It isn't foreign": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT PMA atau PT lokal": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT PMA dan tutup PT biasa": (DISSOLVE, CLOSE_PMA),
+    "berapa biaya tutup PT pmdn dan tutup PT pma": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT dengan karyawan asing": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT lalu buka PT PMA baru": (DISSOLVE, CLOSE_PMA),
     "we have local staff, how much to close our company?": (DISSOLVE, CLOSE_PMA),
@@ -54,12 +55,12 @@ ASKED = {
     "berapa biaya tutup PT mereka": (DISSOLVE, CLOSE_PMA),
     "biaya penutupan perusahaan mereka": (DISSOLVE, CLOSE_PMA),
     "mereka mau bubarkan perusahaan, harganya berapa?": (DISSOLVE, CLOSE_PMA),
-    "berapa biaya tutup PT PMA mereka?": (CLOSE_PMA,),
+    "berapa biaya tutup PT PMA mereka?": (DISSOLVE, CLOSE_PMA),
     "biaya tutup PT PMDN mereka": (DISSOLVE,),
     "my company is bankrupt, how much to close my company?": (DISSOLVE, CLOSE_PMA),
     "we are bankrupt, what is the cost to close our company": (DISSOLVE, CLOSE_PMA),
     "bankrupt: company liquidation price": (DISSOLVE, CLOSE_PMA),
-    "we are bankrupt, how much to close my PT PMA": (CLOSE_PMA,),
+    "we are bankrupt, how much to close my PT PMA": (DISSOLVE, CLOSE_PMA),
 }
 # no phrase of ours, or a word that switches the phrases off. Most of them are questions that the reviews of the wider
 # table found: they share a word with the closing of a company, or with another service that we sell
@@ -91,7 +92,7 @@ OTHER_THINGS = (
     "bank account rekening trademark merek brand website cabang branch office perorangan perseorangan cv yayasan "
     "koperasi firma spt pesangon severance denda penalt"
 ).split()
-KINDS = {DISSOLVE: ["pmdn", "lokal", "local"], CLOSE_PMA: ["pma", "asing", "foreign"]}
+KINDS = {"local": ["pmdn", "lokal", "local"], "foreign": ["pma", "asing", "foreign"]}
 
 
 @pytest.fixture(scope="module")
@@ -204,16 +205,17 @@ def test_a_word_that_only_looks_alike_is_let_through_whole(word):
         assert asked_for(["tutup", "pt", word + ending]) == {}, ending
 
 
-@pytest.mark.parametrize(("key", "word"), [(k, w) for k, words in KINDS.items() for w in words])
-def test_each_word_for_the_kind_of_company_keeps_its_row_only_right_after_the_phrase(key, word):
-    """Anywhere else it may belong to something else: "PT non PMA" is a local company (found by a reviewer)."""
+@pytest.mark.parametrize(("kind", "word"), [(k, w) for k, words in KINDS.items() for w in words])
+def test_only_a_local_company_right_after_the_phrase_gets_one_row(kind, word):
+    """Anywhere else the word may belong to something else: "PT non lokal" is a PT PMA (found by a reviewer)."""
     both = [DISSOLVE, CLOSE_PMA]
     for question in (
         f"biaya tutup PT {word}",
         f"biaya tutup PT {word}nya",
         f"{word} x, menutup perusahaan {word}",
     ):
-        assert list(asked_for(pricing._words(question))) == [key], question
+        found = [DISSOLVE] if kind == "local" else both
+        assert list(asked_for(pricing._words(question))) == found, question
     for between in (
         "non",
         "non-",
@@ -233,14 +235,14 @@ def test_each_word_for_the_kind_of_company_keeps_its_row_only_right_after_the_ph
         f"tutup PT, tutup PT {word}",
     ):
         assert list(asked_for(pricing._words(question))) == both, question
-    for other in KINDS[both[key == DISSOLVE]]:
+    for other in KINDS["foreign" if kind == "local" else "local"]:
         for question in (f"tutup PT {word} atau {other}nya", f"{other}, tutup PT {word}"):
             assert list(asked_for(pricing._words(question))) == both, question
 
 
 def test_the_table_holds_no_other_word():
     assert sorted(search_words._SOMETHING_ELSE) == sorted(OTHER_THINGS)
-    assert {key: list(kind) for key, kind in search_words._KINDS.items()} == KINDS
+    assert {"local": [*search_words._LOCAL], "foreign": [*search_words._FOREIGN]} == KINDS
     assert search_words._ONLY_LOOK_ALIKE == ("mereka", "bankrupt")
 
 
@@ -261,7 +263,7 @@ def test_the_row_carries_our_phrase_and_never_the_text_of_the_client(service):
 
 
 def test_the_two_prices_can_be_told_apart(service):
-    """Each line says what the list says about the row: one is for a PT PMA (found by a reviewer)."""
+    """Two services, not two prices for one (owner, 2026-12-25): neither line says that it contains the other."""
     lines = _sealed("berapa harga tutup perusahaan?").splitlines()[1:]
     entries = {key: e for _c, key, e in pricing._iter_service_entries(service.prices["services"])}
     assert len(lines) == 2
@@ -269,19 +271,31 @@ def test_the_two_prices_can_be_told_apart(service):
         entry = entries[key]
         price = entry["price"] or " - ".join(entry["tier_range"])
         assert line == f"{key} (asked as: tutup perusahaan. {entry['description_en']}): {price}"
-    assert "an existing Indonesian limited company" in lines[0] and "foreign-owned" not in lines[0]
-    assert "foreign-owned limited company (PT PMA)" in lines[1]
+    process, tax = lines
+    assert (
+        "local (PMDN) or foreign-owned (PT PMA)" in process
+        and "notarial dissolution deed" in process
+    )
+    assert "The tax closure is a separate service" in process
+    assert (
+        "foreign-owned limited company (PT PMA)" in tax
+        and "deregistration with the tax authority" in tax
+    )
+    assert "The notarial deed and the closing of the licences are a separate service" in tax
 
 
 def test_only_a_row_that_a_phrase_found_carries_its_description(service):
     """The descriptions of the other rows would triple the text of the sources."""
-    for question, described in (("harga PT PMA", set()), ("harga tutup PT PMA", {CLOSE_PMA})):
+    for question, described in (
+        ("harga PT PMA", set()),
+        ("harga tutup PT PMA", {DISSOLVE, CLOSE_PMA}),
+    ):
         block = builder._sanitize_pricing_block(service.search_service(question))
         rows = {key: entry for items in block["results"].values() for key, entry in items.items()}
         assert len(rows) > 2 and CLOSE_PMA in rows
         assert {key for key, entry in rows.items() if "about" in entry} == described
         assert all("description_en" not in entry for entry in rows.values())
-        assert ("Full closure and deregistration" in json.dumps(block)) == bool(described)
+        assert ("Tax closure of an Indonesian" in json.dumps(block)) == bool(described)
 
 
 def test_the_question_was_refused_because_the_name_does_not_hold_its_words():
