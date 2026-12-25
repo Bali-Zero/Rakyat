@@ -20,7 +20,7 @@ export default function PrivacyPage() {
         Privacy Policy — Bali Zero — Visa
       </h1>
       <p className="text-sm mb-10" style={{ color: "var(--tx-secondary)" }}>
-        Last updated: April 2026
+        Last updated: December 2026
       </p>
 
       <section className="mb-8">
@@ -46,6 +46,11 @@ export default function PrivacyPage() {
             Your IP address, stored as a SHA-256 hash, used solely for rate
             limiting.
           </li>
+          <li>
+            If you apply for a Visa on Arrival on this site: your full name,
+            passport number, email address, phone number and a photo of your
+            passport page.
+          </li>
         </ul>
       </section>
 
@@ -57,7 +62,7 @@ export default function PrivacyPage() {
           2. What We Don&apos;t Collect
         </h2>
         <p style={{ color: "var(--tx-secondary)" }}>
-          We do not collect, and have no interest in collecting:
+          In the quiz and in the chat we do not ask for:
         </p>
         <ul
           className="list-disc list-inside mt-2 space-y-1"
@@ -103,8 +108,8 @@ export default function PrivacyPage() {
         </h2>
         <p style={{ color: "var(--tx-secondary)" }}>
           We comply with Indonesian Law No. 27/2022 on Personal Data Protection
-          (UU PDP). Since we collect no personally identifiable information, our
-          data footprint is minimal.
+          (UU PDP). In the quiz and in the chat we do not ask who you are, so
+          our data footprint there is minimal.
         </p>
       </section>
 
@@ -116,10 +121,14 @@ export default function PrivacyPage() {
           5. Third Parties
         </h2>
         <p style={{ color: "var(--tx-secondary)" }}>
-          We use Google Gemini for AI responses. Your questions are processed by
-          the AI but not stored by Google beyond the session. We send
-          conversation summaries to our team via Telegram for follow-up
-          purposes.
+          Our chat answers are written by Claude, an AI model made by Anthropic.
+          If Claude is not available, ChatGPT, made by OpenAI, writes them:
+          before that step, the phone numbers, email addresses and document
+          numbers that our system recognises are taken out of your text. To find
+          the right sources, your question is also sent to OpenAI. We do not
+          send summaries of your conversation to our team. If you press the
+          WhatsApp button, WhatsApp opens with a message that holds your quiz
+          answers and the suggested visa: our team reads it only if you send it.
         </p>
       </section>
 

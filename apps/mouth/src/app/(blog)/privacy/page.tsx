@@ -51,8 +51,8 @@ export default function PrivacyPolicyPage() {
             Bali Zero (&quot;we&quot;, &quot;us&quot;, &quot;our&quot;) provides
             immigration, business registration, tax, and property services for
             foreign nationals and companies in Indonesia. Our AI assistant
-            Zantara processes your inquiries across WhatsApp, Telegram, Web,
-            Instagram, and other channels.
+            Zantara processes your inquiries across WhatsApp, Web, Instagram,
+            and other channels.
           </p>
           <p>
             Under the Indonesian Personal Data Protection Law (UU PDP No.
@@ -162,7 +162,14 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>
               <strong>Google</strong> (global) — Google Drive for document
-              storage, Gemini for AI processing
+              storage
+            </li>
+            <li>
+              <strong>Anthropic</strong> (global) — Claude for AI processing
+            </li>
+            <li>
+              <strong>OpenAI</strong> (global) — ChatGPT for AI processing, and
+              the search of our sources
             </li>
             <li>
               <strong>Upstash</strong> (global) — Redis cache (temporary,
