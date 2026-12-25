@@ -52,7 +52,8 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections import Counter
+from collections.abc import Awaitable, Callable, Container, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from fractions import Fraction
@@ -60,6 +61,7 @@ from typing import Any
 
 from backend.channels.format import format_rich_text
 from backend.services.integrations.wa_dialogue import followup_language, next_step
+from backend.services.misc.passport_validity import asks_old_passport_validity
 from backend.services.rag.agentic._reasoning_stubs import get_localized_stub
 from backend.services.rag.agentic.query_helpers import detect_query_language
 from backend.utils.message_chunker import chunk_message
@@ -323,16 +325,23 @@ _AMOUNT_MULTIPLIERS: dict[str, float] = {
     "ribu": 1e3,
     "thousand": 1e3,
     "thousands": 1e3,
+    "mila": 1e3,
     "jt": 1e6,
     "juta": 1e6,
     "mn": 1e6,
     "million": 1e6,
     "millions": 1e6,
+    "mio": 1e6,
+    "mln": 1e6,
+    "milione": 1e6,
+    "milioni": 1e6,
     "miliar": 1e9,
     "milyar": 1e9,
     "bn": 1e9,
     "billion": 1e9,
     "billions": 1e9,
+    "miliardo": 1e9,
+    "miliardi": 1e9,
     "triliun": 1e12,
     "trillion": 1e12,
     "trillions": 1e12,
@@ -468,9 +477,31 @@ def _canonical_value(amount: str, multiplier: str | None) -> _Amount | None:
     digits = re.sub(r"[.,]", "", s)
     if not digits.isdecimal():
         return None
+    if multiplier and multiplier.lower() in ("mila", "mio") and int(digits) >= 100_000:
+        multiplier = None  # "Rp 17.000.000 Mila, ti aspettiamo": a name, or "my" in Italian
     scale = int(_AMOUNT_MULTIPLIERS[multiplier.lower()]) if multiplier else 1
     units, cents = divmod((int(digits) * 100 + fraction) * scale, 100)
     return Fraction(units * 100 + cents, 100) if cents else units
+
+
+# "Rp 26.5m" and "26.5M IDR" are a million in English and a billion ("miliar") in Indonesian, and the text does not say
+# which. They are read both ways: the amount is stopped when neither reading stands in a source. Only beside Rp or IDR,
+# where an "m" is not a length. Four digits ("Rp 2500m") are left to the reading of the plain number, which stops them.
+_SHORT_M_RE = re.compile(
+    r"\b(?:rp\.?|idr)[ \t]*(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m\b|"
+    r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m[ \t]*idr\b(?![ \t]*\d)",
+    re.IGNORECASE,
+)
+# "KITAS 17m + PT PMA 25m = Rp 42m": the addends of a total often stand without the currency. "A boat of 15 m" and
+# "for 12 m" are a length and a time: with a space the number is no addend, and only the name of a fee is looked for there.
+_BARE_SHORT_M_RE = re.compile(r"(?<![\w.,])(\d{1,3}(?:[.,]\d{1,2})?)([ \t]*)m\b", re.IGNORECASE)
+
+
+def _short_m_amounts(text: str) -> list[tuple[re.Match[str], _Amount, _Amount]]:
+    """Each "Rp <n>m" of ``text``, with the million and the billion that it may mean."""
+    said = ((m, m[1] or m[2]) for m in _SHORT_M_RE.finditer(text))
+    read = ((m, _canonical_value(n, "million"), _canonical_value(n, "billion")) for m, n in said)
+    return [(m, small, large) for m, small, large in read if small is not None and large is not None]
 
 
 def _display_value(value: _Amount) -> str:
@@ -494,136 +525,178 @@ def _currency_amounts(text: str) -> list[tuple[str, _Amount]]:
 
 
 # ---------------------------------------------------------------------------
-# TWO-COMPONENT TOTALS (added 2026-08-30)
+# TOTALS (2026-08-30, rewritten 2026-12-25)
 #
-# THE DEFECT that opened this, measured rather than argued: the ONE rule this
-# bot must obey was unshippable. Zero's 2026-07-17 ruling is a single
-# all-inclusive client-facing price, which for an Investor KITAS means
-# 17,000,000 + 9,500,000 = 26,500,000 — a figure that appears in no source.
-# Against the real package notation, before this change:
+# A figure that no source contains is a total of ours, or it is invented. The
+# first version accepted the sum of ANY two source amounts, because 17,000,000
+# + 9,500,000 = 26,500,000 was thought to be the price of an Investor KITAS.
+# It is not: the 17,000,000 of the price list already contain the PNBP (the
+# owner, 2026-12-25), so that sum charges the State's fee twice.
 #
-#     "Total all-in ... Rp26.500.000"        -> ['IDR:26500000']   VETOED
-#     "biaya layanan Rp17.000.000.
-#      PNBP pemerintah Rp9.500.000"          -> []                 passes
+# THE RULE. A total passes only when the ANSWER shows its two addends, both
+# are prices of two different rows of our whole price list, and the sum is
+# right. The retrieved chunks authorize an amount they state, never a sum. An
+# amount that the answer calls PNBP or a State fee is never an addend: some are
+# also prices of ours (9,500,000 is).
 #
-# So this veto was actively PUSHING the generator toward splitting the
-# government levy out of the client price: splitting is the only shape that
-# keeps every figure verbatim-anchored. The split-price defect guarded
-# separately by `price_split_offenders` was, in part, this veto's own output.
+# NOT ADMITTED, as before, each with its test: a multiple of a price (the code
+# cannot see the count, and with a Rp1,000,000/day source the first draft
+# admitted every whole million up to 366), one price charged twice, three
+# addends, two currencies.
 #
-# THE RULE: an amount is anchored if it is a source amount, or the sum of
-# exactly TWO DISTINCT source amounts that are each price-sized. Nothing else.
-# The generator may add up two things the sources state; it may not invent, and
-# it may not multiply.
-#
-# WHAT WAS TRIED AND REJECTED, kept because the wider shape is the tempting one
-# and this is the record of why it fails. The first version also admitted an
-# integer multiple of a source amount, on the reasoning that a per-day rate
-# times a day count is honest arithmetic. It is — but the code cannot see the
-# count. It divided the GENERATED figure by a source figure and accepted any
-# whole quotient. A cross-family adversarial reviewer returned BLOCK, and all
-# seven of its concrete cases reproduced verbatim against the code:
-#
-#     Rp250.000.000  passed (250x the daily rate; the client asked about 5 days)
-#     Rp88.000.000   passed (as did every whole million up to 366 million)
-#     Rp1.002.069    passed (1,000,000 + 2024 + 45 — a year and an article no.)
-#     Rp26.500.002   passed (the bare "2" from "2 years" used as an operand)
-#     Rp43.500.000   passed (one 17,000,000 service fee charged twice)
-#     Rp20.500.000   passed (KITAS fee + tax penalty + overstay fine, laundered)
-#     Rp3.000.000    passed (a USD source authorizing an IDR multiple)
-#
-# With one Rp1,000,000/day source the guard admitted the entire round-million
-# grid — precisely the numbers a generator emits. Divisibility is not
-# derivation. Each of those seven is now a test.
-#
-# WHAT THIS STILL COSTS, stated rather than buried:
-# * An honest multiplication is still vetoed. "5 hari x Rp1.000.000" is a
-#   correct answer to a real question, and `wa_outbox` row 387 — fired alone
-#   into a quiet thread — failed 5 of 5 attempts on exactly that and the client
-#   got an apology. Admitting it safely requires binding the multiplier to a
-#   count present in the CUSTOMER'S QUESTION, which this function never
-#   receives. That is a signature change; it will be specified, not guessed.
-# * Two REAL price amounts from unrelated chunks can still sum to a total no
-#   source authorizes, because `price_sources` is a flat sequence of strings
-#   carrying no provenance, no currency family and no semantic role. Closing
-#   that is a data-contract change, not a predicate change.
-def _summable_operands(price_sources: Sequence[str], cur: str) -> set[_Amount]:
-    """Source amounts eligible to be COMPONENTS of a two-part total.
+# WHAT IT STILL ACCEPTS: two stages of one service (offshore and onshore) are
+# two rows, so their sum passes when the answer shows both; one price shown
+# twice, when two rows have that price; and a State fee that equals a price of
+# ours, when the answer adds it without a name, with a name that is not read
+# ("tarif resmi"), or says whose it is only in the next sentence.
+_PriceRow = frozenset[tuple[str, _Amount]]
 
-    Deliberately much narrower than the membership set the veto uses. Two
-    restrictions, each of which a cross-family reviewer demonstrated is
-    load-bearing with a concrete case:
+# When does an answer call an amount a State fee? The State beside a price is not enough: "extension at the immigration
+# office", "with the approval of the Ministry", "the report for the Ministry" are said of our services. The State has to
+# TAKE the money: its name stands next to a word for a fee ("biaya pemerintah", "paid to Immigration"), or its verb
+# stands next to the amount ("lo Stato trattiene Rp 9.500.000", but not "Immigration takes 3 days and we charge ..."),
+# or its name follows the amount ("Rp 9.500.000 to the government"). Some names are a fee by themselves: PNBP,
+# retribusi, visa duty.
+_THE_STATE = (
+    r"(?:stat[oe]|statal\w*|gov'?t|govern\w*|treasury|tesoro|erari\w*|fisco|immigra\w*|imigrasi\w*|pemerintah\w*|"
+    r"negara\w*|kementerian|minist\w*|autorit\w*|authorit\w*|otoritas|repub\w*)"
+    r"(?!\W+(?:visit|visa|appointment|extension|process|step|paperwork|handling|photo|interview|approval|filing))"
+)
+_A_FEE = (
+    r"(?:fees?|charges?|tax(?:es)?(?! authorit)|dut(?:y|ies)|lev(?:y|ies)|tariffs?|contributions?|cut|share|portion|"
+    r"money|revenue|paid|pay|payable|payments?|passed|tass[ae]|impost[ae]|tariff[ae]|quot[ae]|contribut[oi]|oneri|"
+    r"diritt[oi]|gabell[ae]|balzell[oi]|marca|soldi|cass[ae]|pagat[oaie]|pagare|versa\w+|dovut[oaie]|destinat[oi]|"
+    r"biaya\w*|tarif\w*|pajak\w*|bea|pungutan|kontribusi|uang|kas|jatah\w*|setoran|disetor\w*|dibayar\w*|bayar|"
+    r"diteruskan|diterima)"
+)
+_TAKES = (
+    r"(?:takes?|keeps?|collects?|wants?|charges?|levies|incassa|riscuote|trattiene|prende|pretende|vuole|mengambil|ambil|"
+    r"menarik|memungut)"
+)
+# the small words that may stand between the two, so that "the fee for the extension at the immigration office" does not
+_LINK = (
+    r"(?:\W+(?:the|of|by|to|for|from|in|its|their|s|own|also|still|another|national|straight|directly|di|del|della|"
+    r"delle|dello|dell|dei|d|per|il|la|le|lo|l|al|alla|alle|allo|all|a|che|si|sua|inoltre|ancora|direttamente|"
+    r"all\Wufficio|ke|ke kantor|kepada|untuk|dari|oleh|juga|masih|masuk|langsung|yang|resmi|ditjen|pusat|indonesian[aoe]?)"
+    r"){0,4}\W+"
+)
+_STATE_FEE_RE = re.compile(
+    rf"\b(?:pnbp|penerimaan negara|retribusi|visa duty|official (?:levy|duty|charges)|casse pubbliche|public purse|"
+    rf"costi (?:statali|governativi)|(?:government|state) costs|"
+    rf"{_A_FEE}{_LINK}{_THE_STATE}|{_THE_STATE}{_LINK}{_A_FEE})\b|"
+    # the verb right before the amount, with two words at most between them
+    rf"\b{_THE_STATE}{_LINK}{_TAKES}(?:\W+\w+){{0,2}}\W*$"
+)
+_TO_THE_STATE_RE = re.compile(
+    rf"(?:(?:in|di|of) (?:tax(?:es)?|tass[ae]|imposte)|(?:che|that|which|yang) {_TAKES}{_LINK}{_THE_STATE}|"
+    rf"(?:che|that|which|yang){_LINK}{_THE_STATE}{_LINK}{_TAKES}(?!\W+(?:\w+\W+)?(?:\d|an?\b|un[ao]?\b|se))|"
+    rf"(?:(?:che|that|which) )?(?:(?:goes|go|va|vanno|finisc\w+|yang masuk) )?"
+    rf"(?:(?:straight|directly|direttamente|langsung) )?"
+    rf"(?:to|for|a|al|alla|alle|allo|all|per|ke|kepada|untuk){_LINK}(?:kantor |ufficio )?{_THE_STATE})\b"
+)
+# With one of these words the fee is inside our price, or there is none: "PNBP included", "no other government fee".
+_INSIDE_RE = re.compile(
+    r"\b(?:incl|includ\w*|inclus\w*|termasuk|mencakup|meliputi|compres\w*|comprend\w*|comprensiv\w*|all[- ]in\w*|"
+    r"contien\w*|contain\w*|cover\w*|copr\w*|copert\w*|dentro|nel prezzo|in the price|dalam harga|without|tanpa|senza|nessun\w*|niente|nulla|tidak ada|nothing|"
+    r"no (?:extra|other|further|additional|more|separate|hidden|pnbp|government|state)|"
+    r"we (?:pay|cover)|paghiamo|kami (?:bayar|urus))\b"
+)
+_OUTSIDE_RE = re.compile(
+    r"\b(?:not|non|belum|tidak|isn't|aren't)\s(?:\w+\s)?(?:includ|inclus|termasuk|masuk|compres|cover|copert)|"
+    r"\bexclu|\besclus"
+)
+_CLAUSE_END_RE = re.compile(r"[.;:+=\n,)]|\s[–—-]\s|\s(?:e|ed|and|dan|più|plus|so|jadi|quindi|total\w*)\s")
+_FEE_REACH = 60  # characters between the name of the fee and its amount
 
-    * CURRENCY-MARKED ONLY. The membership set is harvested from every numeric
-      token in every chunk, which is right for membership (a pricing block may
-      state an amount without repeating its marker) and catastrophic for
-      addition: years, article numbers, KBLI codes, quantities and even
-      statistics are not money. `USD 59` passed as `45 + 14` from "Pasal 45"
-      and "14 hari kerja"; `Rp7.275.000` passed as a tourist count plus a real
-      fee. An earlier draft tried to exclude those with a magnitude floor,
-      which is the wrong instrument -- a number's ROLE is not recoverable from
-      its size, and the floor was simultaneously too low for a 7-digit
-      non-money token and too high for a real Rp10.000 stamp duty.
-    * SAME CURRENCY FAMILY as the answer. The membership set is untyped, so a
-      USD figure could authorize an IDR one: `USD 100,000` (a capital minimum)
-      plus `Rp500.000` (notary) authorized `Rp600.000`. Family is available
-      here at no cost -- `_currency_amounts` already returns it -- so the pair
-      rule keeps it even though membership, by its own documented residual,
-      does not.
 
-    Dropping the magnitude floor is what lets a genuine small line item (stamp
-    duty, admin fee) still be a component; being currency-marked is the test
-    that does the work the floor was failing to do.
+def catalogue_price_rows(price_list: Any) -> list[_PriceRow]:
+    """The prices of each row of the price list, however deep: ``price`` and ``tier_range``, never notes or words."""
+    if not isinstance(price_list, dict | list):
+        return []
+    rows: list[_PriceRow] = []
+    if isinstance(price_list, dict) and ("price" in price_list or "tier_range" in price_list):
+        tiers = price_list.get("tier_range")
+        stated = [price_list.get("price"), *(tiers if isinstance(tiers, list) else [])]
+        rows.append(frozenset(amount for text in stated for amount in _currency_amounts(str(text))))
+    for inside in price_list.values() if isinstance(price_list, dict) else price_list:
+        rows += catalogue_price_rows(inside)
+    return [row for row in rows if row]
+
+
+_BARE_AMOUNT_RE = re.compile(rf"(?<![\w.,])(\d(?:[\d.,]*\d)?)(?:\s*({_MULT_PATTERN})\b)?", re.IGNORECASE)
+
+
+def _stated_amounts(
+    text: str, millions: Container[_Amount] = (), spaced: bool = False
+) -> list[tuple[tuple[str, _Amount], bool]]:
+    """The amounts of ``text`` in order, each with whether the words beside it call it a State fee.
+
+    An addend may stand without its currency, as in "17.000.000 + 850.000 = Rp 17.850.000": it is read as rupiah. So is
+    "17m", which can also be a length, when it is one of ``millions``, the amounts of the sources.
     """
-    operands: set[_Amount] = set()
-    for src in price_sources:
-        for family, value in _currency_amounts(src):
-            if family == cur and value > 0:
-                operands.add(value)
-    return operands
+    found = [(m.start(), m.end(), ("IDR", small)) for m, small, _ in _short_m_amounts(text)]
+    short = {start for start, _, _ in found}
+    for m in _CURRENCY_AMOUNT_RE.finditer(text):
+        found += [(m.start(), m.end(), amount) for amount in _currency_amounts(m[0]) if m.start() not in short]
+    marked = {at for start, end, _ in found for at in range(start, end)}
+    bare = [(m, _canonical_value(m[1], m[2])) for m in _BARE_AMOUNT_RE.finditer(text)]
+    short_m = ((m, _canonical_value(m[1], "million")) for m in _BARE_SHORT_M_RE.finditer(text))
+    bare += [(m, value) for m, value in short_m if value in millions and (spaced or not m[2])]
+    for m, value in bare:
+        if value is not None and value >= _VETO_FLOORS["IDR"] and marked.isdisjoint(range(m.start(), m.end())):
+            found.append((m.start(), m.end(), ("IDR", value)))
+    found.sort(key=lambda one: one[0])
+
+    def is_fee(words: str, name: re.Match[str] | None) -> bool:
+        return bool(name) and (not _INSIDE_RE.search(words) or bool(_OUTSIDE_RE.search(words)))
+
+    plain = text.lower()
+    stated: list[tuple[tuple[str, _Amount], bool]] = []
+    for at, (start, end, amount) in enumerate(found):
+        # before the amount: the last clause that has a word in it, a bracket counted with what it explains
+        clauses = re.split(r"[.;+=\n,]", plain[found[at - 1][1] if at else 0 : start])
+        before = next((clause for clause in reversed(clauses) if re.search(r"[a-z]", clause)), "")
+        # after it: the first clause. One that runs into the next amount names that one ("Rp 17 juta PNBP Rp 9,5 juta"),
+        # unless a preposition ties it to this one ("Rp 9.500.000 di PNBP: Rp 26.500.000")
+        after = plain[end : found[at + 1][0] if at + 1 < len(found) else len(plain)].lstrip(" ,:*_(–—-")
+        cut = _CLAUSE_END_RE.search(after)
+        tied = at + 1 == len(found) or re.match(r"(?:di|of|in|for|as|to|ke|per|untuk|buat|come|allo|che|that|which|yang) ", after)
+        own = after[: cut.start()] if cut else after if tied else ""
+        before, own = before[-_FEE_REACH:], own[:_FEE_REACH]
+        stated.append(
+            (
+                amount,
+                is_fee(before, _STATE_FEE_RE.search(before))
+                or is_fee(own, _STATE_FEE_RE.search(own) or _TO_THE_STATE_RE.match(own)),
+            )
+        )
+    return stated
 
 
-def _is_two_component_total(value: _Amount, operands: set[_Amount]) -> bool:
-    """True when ``value`` is the sum of two DISTINCT same-currency amounts.
-
-    Two terms, not three: three let unrelated chunks be laundered into a
-    plausible package total (a KITAS fee + a tax penalty + an overstay fine
-    summing to a "PT PMA setup price" no source states). Distinct VALUES, not
-    occurrences: with replacement, one 17,000,000 service fee authorized
-    43,500,000 by being charged twice.
-
-    NO MULTIPLES, and that exclusion is the important one. An earlier version
-    allowed an integer multiple of a source amount, reasoning that a per-day
-    rate times a day count is honest arithmetic. It is -- but this function
-    cannot see the count. It divided the GENERATED figure by a source figure
-    and accepted any whole quotient, so a single `IDR 1,000,000/day` source
-    authorized every whole million to 366 million, and `Rp250.000.000` passed
-    a five-day question. Divisibility is not derivation.
-
-    DECLARED FALSE POSITIVES, named so they are not mistaken for coverage.
-    Each costs a retry and then an apology to a client whose answer was right:
-    * an honest multiplication (5 days x Rp1.000.000) -- needs the multiplier
-      bound to a count in the customer's question, which this function never
-      receives;
-    * a percentage of a base (PPh final 5% of Rp100.000.000) -- same shape,
-      same missing input;
-    * a legitimate three-component total (PNBP + telex + service fee).
-    All three want the same thing: typed operands carrying a role, not a
-    predicate guessing arithmetic backwards. That is a data-contract change.
-
-    DECLARED FALSE NEGATIVE: two REAL same-currency amounts from UNRELATED
-    chunks still sum to a total no source authorizes, because `price_sources`
-    carries no provenance and no semantic role.
-    """
-    for a in operands:
-        b = value - a
-        if b > a and b in operands:
+def _is_shown_total(
+    total: tuple[str, _Amount], shown: Counter[tuple[str, _Amount]], rows: Sequence[_PriceRow]
+) -> bool:
+    """True when ``total`` is the sum of two amounts that the answer shows, prices of two different ``rows``."""
+    currency, value = total
+    for first in shown:
+        second = (currency, value - first[1])
+        if first[0] != currency or second not in shown:
+            continue
+        if first == second and shown[first] < 2:
+            continue
+        mine = [at for at, row in enumerate(rows) if first in row]
+        if any(second in row and mine != [at] for at, row in enumerate(rows) if mine):
             return True
     return False
 
 
-def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> list[str]:
+def price_tokens_outside_sources(
+    text: str, price_sources: Sequence[str], price_rows: Sequence[_PriceRow] = ()
+) -> list[str]:
     """Canonical amounts in ``text`` that no source contains, as "CUR:value" strings.
+
+    ``price_rows`` are the rows of our price list (``catalogue_price_rows``): only they can make a total, see TOTALS
+    above. Each addend is still looked for in the sources like any other amount. Without rows no total passes.
 
     ``price_sources`` should be the serialized PricingTool block of the frozen
     package plus the retrieved chunk texts — an amount is legitimate if ANY of
@@ -659,21 +732,29 @@ def price_tokens_outside_sources(text: str, price_sources: Sequence[str]) -> lis
             value = _canonical_value(token, None)
             if value is not None:
                 source_values.add(value)
-    offenders: list[str] = []
-    operands_by_family: dict[str, set[_Amount]] = {}
-    for cur, value in _currency_amounts(text):
-        if value < _VETO_FLOORS[cur]:
-            continue
-        if value in source_values:
-            continue
-        # Parsed once per CURRENCY FAMILY, not once per amount: an answer
-        # quoting four figures re-parsed every chunk four times, and the retry
-        # ladder repeated that up to five times per turn.
-        if cur not in operands_by_family:
-            operands_by_family[cur] = _summable_operands(price_sources, cur)
-        if not _is_two_component_total(value, operands_by_family[cur]):
-            offenders.append(f"{cur}:{_display_value(value)}")
-    return offenders
+    unsourced = [
+        (cur, value)
+        for cur, value in _currency_amounts(text)
+        if value >= _VETO_FLOORS[cur] and value not in source_values
+    ]
+    # a page that writes "IDR 26.5m" authorizes the same writing, not the figure in full
+    said = {small for src in price_sources for _, small, _ in _short_m_amounts(src)}
+    unsourced += [
+        ("IDR", small)
+        for _, small, large in _short_m_amounts(text)
+        if source_values.isdisjoint((small, large)) and small not in said
+    ]
+    if unsourced:
+        known = source_values | said
+        stated = _stated_amounts(text, known)
+        # a length or a time ("9.5m for 12 m PNBP") may cut the name of the fee from its amount, and the fee itself may be
+        # written "PNBP 9.5 m": the fees are read with the bare "15 m" too, and with no bare amount in millions
+        readings = (stated, _stated_amounts(text, known, spaced=True), _stated_amounts(text))
+        fees = {amount for reading in readings for amount, is_fee in reading if is_fee}
+        # an addend without its currency is not among the amounts looked for above: it needs a source here
+        shown = Counter(amount for amount, _ in stated if amount not in fees and amount[1] in known)
+        unsourced = [total for total in unsourced if not _is_shown_total(total, shown, price_rows)]
+    return [f"{cur}:{_display_value(value)}" for cur, value in unsourced]
 
 
 _SECRET_EGRESS_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -744,13 +825,14 @@ def _codex_egress_veto(
     text: str,
     *,
     price_sources: Sequence[str] | None,
+    price_rows: Sequence[_PriceRow],
     secret_scan: bool,
     canary_tokens: Sequence[str],
     thread_id: Any,
 ) -> tuple[str, str] | None:
     """(defect_reason, defect_message) if codex-leg text must not leave, else None."""
     if price_sources is not None:
-        offenders = price_tokens_outside_sources(text, price_sources)
+        offenders = price_tokens_outside_sources(text, price_sources, price_rows)
         if offenders:
             logger.warning(
                 "wa-finalize: pricing veto for thread %s — %d currency-marked "
@@ -780,6 +862,18 @@ def _codex_egress_veto(
     return None
 
 
+def _old_passport_validity(text: str, thread_id: Any) -> FinalizeResult | None:
+    """A defect when a codex answer asks for a passport valid 18 or 30 months: the rule before 4 August 2023."""
+    if not asks_old_passport_validity(text):
+        return None
+    logger.warning("wa-finalize: superseded passport validity in the answer for thread %s", thread_id)
+    return FinalizeResult(
+        outcome=FinalizeOutcome.DEFECT,
+        defect_reason="superseded_passport_validity",
+        defect_message=f"wa-finalize: answer for thread {thread_id} asks for a passport valid 18 or 30 months",
+    )
+
+
 async def finalize_wa_answer(
     *,
     data: dict[str, Any],
@@ -788,6 +882,7 @@ async def finalize_wa_answer(
     tell_a_human: Callable[[str], Awaitable[Any]],
     provider: str | FinalizeProvider = FinalizeProvider.GEMINI,
     price_sources: Sequence[str] | None = None,
+    price_rows: Sequence[_PriceRow] = (),
     secret_scan: bool = False,
     canary_tokens: Sequence[str] = (),
 ) -> FinalizeResult:
@@ -821,7 +916,8 @@ async def finalize_wa_answer(
             the codex provider ``price_sources`` and ``secret_scan=True`` are
             MANDATORY (``ValueError`` otherwise): the protections are part of
             the route, not options (review BLOCKER-2 — fail-closed, never
-            fail-open).
+            fail-open). ``price_rows`` (``catalogue_price_rows``) is what lets a
+            total through: without it none passes.
     """
     provider = FinalizeProvider(provider)
     if provider is FinalizeProvider.CODEX and (price_sources is None or not secret_scan):
@@ -913,6 +1009,7 @@ async def finalize_wa_answer(
                 veto = _codex_egress_veto(
                     substantive,
                     price_sources=price_sources,
+                    price_rows=price_rows,
                     secret_scan=secret_scan,
                     canary_tokens=canary_tokens,
                     thread_id=thread_id,
@@ -923,6 +1020,9 @@ async def finalize_wa_answer(
                         defect_reason=veto[0],
                         defect_message=veto[1],
                     )
+                stale = _old_passport_validity(substantive, thread_id)
+                if stale is not None:
+                    return stale
             language = followup_language(query) or detect_query_language(query)
             note = get_localized_stub("low_confidence_note", language)
             text = substantive + note
@@ -1118,6 +1218,7 @@ async def finalize_wa_answer(
         veto = _codex_egress_veto(
             answer,
             price_sources=price_sources,
+            price_rows=price_rows,
             secret_scan=secret_scan,
             canary_tokens=canary_tokens,
             thread_id=thread_id,
@@ -1128,6 +1229,9 @@ async def finalize_wa_answer(
                 defect_reason=veto[0],
                 defect_message=veto[1],
             )
+        stale = _old_passport_validity(answer, thread_id)
+        if stale is not None:
+            return stale
 
     # Channel boundary: convert the orchestrator's generic markdown into
     # WhatsApp-safe formatting (*bold*, unicode bullets, no raw ##/**/[N]

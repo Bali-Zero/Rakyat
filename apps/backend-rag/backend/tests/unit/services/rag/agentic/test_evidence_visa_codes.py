@@ -26,7 +26,7 @@ ONLY_IN_PRODUCTION = {
     "D7B",
     "D8A",
     "D8B",
-}  # rows of the public list that no file of the repository creates
+}  # rows of visa_types that no file creates: retired by migration 503, still readable by code
 INTERNSHIP = "C22A&B Internship (60 Days): 4.800.000 IDR"  # rows of the official price list
 STUDENT = "E30A Education Visa (1 Year): 9.000.000 IDR"
 MUSIC = "C7A,B,C — Music/Art: 4.500.000 IDR"

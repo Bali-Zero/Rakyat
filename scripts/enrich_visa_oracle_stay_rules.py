@@ -336,10 +336,7 @@ RULES: dict[str, StayRule] = {
     ),
     "D3": _d_standard("D3", "Multi-entry medical treatment. Each stay NON-extendable per entry."),
     "D7": _d_standard("D7", "Multi-entry art/culture. Each stay NON-extendable."),
-    "D7A": _d_standard("D7A", "Multi-entry music performance. Each stay NON-extendable (but 60d per entry vs C7A 30d)."),
-    "D7B": _d_standard("D7B", "Multi-entry music crew. Each stay NON-extendable."),
-    "D8A": _d_standard("D8A", "Multi-entry athletes."),
-    "D8B": _d_standard("D8B", "Multi-entry sports officials."),
+    # There is no D7A, D7B, D8A or D8B entry: they are not current visas (migration 503).
     "D12": StayRule(
         code="D12", visa_family="visit_multi",
         visa_validity="1 or 2 years",

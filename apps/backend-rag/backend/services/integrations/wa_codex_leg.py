@@ -124,6 +124,7 @@ from backend.services.integrations.wa_completion_envelope import decode_completi
 from backend.services.integrations.wa_dialogue import prices_for_stage
 from backend.services.integrations.wa_finalize import (
     FinalizeOutcome,
+    catalogue_price_rows,
     finalize_wa_answer,
 )
 from backend.services.integrations.wa_greeting import match_greeting
@@ -154,6 +155,7 @@ from backend.services.integrations.wa_inbox_bot import (
     _tell_a_human,
     is_bot_autoreply_enabled,
 )
+from backend.services.pricing.pricing_service import get_pricing_service
 from backend.services.rag.agentic._support_signal import (
     SupportVerdict,
     has_visible_character,
@@ -311,6 +313,9 @@ _FINALIZE_SUB_REASON_MAP: dict[str, str] = {
     "oversized_output": "finalize_oversized_output",
     "rag_abstain": "finalize_rag_abstain",
     "blank_send_text": "finalize_blank_send_text",
+    # The database has no value of its own for this one yet. Every other reason has, so on a known reason the generic
+    # value means this one; wa_finalize also logs it by name.
+    "superseded_passport_validity": "finalize_defect",
 }
 
 # The one sub-reason whose raw form carries a variable suffix.
@@ -1544,6 +1549,9 @@ async def _attempt(
         tell_a_human=_tell,
         provider="codex",
         price_sources=price_sources,
+        # the whole list, not the rows this question found: "VOA dan perpanjangan" finds the VOA only, and a page
+        # that states the other price makes the total right
+        price_rows=catalogue_price_rows(get_pricing_service().get_pricing_for_clients()),
         secret_scan=True,
         canary_tokens=_canary_tokens(),
     )

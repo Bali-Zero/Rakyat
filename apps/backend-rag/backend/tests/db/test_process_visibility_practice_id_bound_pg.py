@@ -14,7 +14,7 @@ async def test_asyncpg_rejects_an_int32_overflow_before_statement(db_tx) -> None
     """The driver refuses the value while encoding it, so the guard must run first.
 
     Measured on asyncpg 0.31.0: the class is the package's top-level ``DataError`` (a
-    ``PostgresError``, which the routes' error handler answers with 503), the server sees no
+    ``PostgresError``, which the routes' error handler answers with 400), the server sees no
     error and the transaction stays usable.
     """
     await db_tx.execute("CREATE TEMP TABLE practices(id int)")
