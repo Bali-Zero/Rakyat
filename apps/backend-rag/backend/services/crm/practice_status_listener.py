@@ -55,7 +55,6 @@ from backend.services.crm.delivery_progress import (
 from backend.services.invoicing.accounting import ACCOUNTING_EMAIL
 from backend.services.notifications.email_audit import (
     _bounded_scrub,
-    claim_email_once,
     format_send_error,
     log_email_attempt,
     notify_email_failure_critical,
@@ -102,10 +101,6 @@ HIDDEN_MILESTONE_TEAM_EMAIL_TYPE = "milestone_hidden_team"
 
 _PAYMENT_EMAIL_TYPES = frozenset({"payment_client", "payment_team"})
 
-# The client's mails: one for each change, whoever handles it, and the only ones a change made
-# while nobody listened still sends.
-_ONCE_EMAIL_TYPES = frozenset({"payment_client", *_MILESTONE_EMAIL_TYPES.values()})
-
 
 # The reads of one change (the two checks, the practice and the client, the completion wording) share
 # this budget. A send is never under it: it has its own waits (_AUDIT_WAIT_S, httpx's 30 s).
@@ -123,16 +118,10 @@ class _Reads:
     start: tuple[dict | None, dict | None] | None = None
     wording: str | None = None
     told: bool | None = None
-    ts: float | None = None  # when the change was made, by the database's clock
 
 
 _READS: contextvars.ContextVar[_Reads | None] = contextvars.ContextVar(
     "practice_reads", default=None
-)
-
-# True in the task that goes through the changes made while nobody listened.
-_CATCHING_UP: contextvars.ContextVar[bool] = contextvars.ContextVar(
-    "practice_catching_up", default=False
 )
 
 
@@ -225,10 +214,9 @@ _KEYED_EMAIL_TYPES = frozenset({"payment_client"})
 
 
 _RECONNECT_DELAY_S = 5  # seconds to wait before reconnecting after error
-_CATCH_UP_MINUTES = 60  # how far back a new connection looks for the changes nobody heard
 _CONNECT_TIMEOUT_S = 10  # asyncpg's own default is 60 s; a half-open connect is given up sooner
 # Seconds before the keep-alive ping is treated as a dead connection. Trade-off: a slow but
-# healthy DB (SELECT 1 > this) now forces a reconnect; the changes of that window are caught up.
+# healthy DB (SELECT 1 > this) now forces a reconnect, and NOTIFYs in that window are lost.
 _PING_TIMEOUT_S = 5
 _CLOSE_TIMEOUT_S = 3  # seconds a graceful close may take on stop() before the socket is dropped
 # Seconds stop() gives the changes already received to finish before it cancels the rest. The
@@ -276,6 +264,7 @@ class PracticeStatusListener:
         self._handler_tasks: set[asyncio.Task] = set()
         self._practice_turns: dict[Any, _PracticeTurn] = {}
         self._accepting = True
+        self._missed: asyncio.Task | None = None
         # Its waits for a connection (audit rows, activity log) are bounded too, 10 s each; what is left
         # unbounded there is statement time, which the pool's command_timeout (60 s) bounds.
         self._process_svc = ProcessAutomationService(_BoundedWaitPool(db_pool, sticky=False))
@@ -375,10 +364,10 @@ class PracticeStatusListener:
         self._conn = await asyncpg.connect(self._db_dsn, timeout=_CONNECT_TIMEOUT_S)
         await self._conn.add_listener("practice_changed", self._on_notification)
         logger.info("📡 Listening on PostgreSQL channel 'practice_changed'")
-        # After LISTEN, so that no change falls between the two.
-        task = asyncio.create_task(self._catch_up(), name="practice_changed: catch-up")
-        self._handler_tasks.add(task)
-        task.add_done_callback(self._handler_tasks.discard)
+        # imported here: it imports this one while it loads
+        from backend.services.crm.missed_client_mails import MissedClientMails
+
+        self._missed = asyncio.create_task(MissedClientMails(self._db_pool).run())
 
         # Keep the connection alive; the callback handles all work.
         while self._running:
@@ -389,36 +378,6 @@ class PracticeStatusListener:
             except Exception:
                 raise  # triggers reconnect in _run_loop
 
-    async def _catch_up(self) -> None:
-        """Send the client's mails of the changes made while nobody listened.
-
-        The trigger of the practices leaves a row of events_outbox beside each notification.
-        Most of what is found here was handled live, by this machine or by another one:
-        _send_logged sends only what email_send_log does not know.
-        """
-        _CATCHING_UP.set(True)
-        try:
-            async with _BoundedWaitPool(self._db_pool).acquire() as conn:
-                changes = await conn.fetch(
-                    "SELECT payload::text FROM events_outbox WHERE channel = 'practice_changed'"
-                    " AND created_at > now() - make_interval(mins => $1) ORDER BY id",
-                    _CATCH_UP_MINUTES,
-                )
-        except Exception as exc:
-            logger.error(
-                "practice_changed: the changes of the last %s minutes could not be read (%s): "
-                "a client mail missed while the listener was down stays missing",
-                _CATCH_UP_MINUTES,
-                _read_error_class(exc),
-            )
-            return
-        for done, change in enumerate(changes):
-            if not self._accepting:
-                logger.info("practice_changed: catch-up stopped at %s of %s", done, len(changes))
-                return
-            await self._handle_notification(change["payload"])
-        logger.info("practice_changed: caught up with %s change(s)", len(changes))
-
     async def _close_conn(self, graceful: bool = False) -> None:
         """Drop the dedicated connection.
 
@@ -427,6 +386,8 @@ class PracticeStatusListener:
         UNLISTEN or close() on a half-open socket would wait forever. ``stop()`` asks for a
         graceful close, bounded by ``_CLOSE_TIMEOUT_S`` with terminate() as the fallback.
         """
+        if self._missed is not None:
+            self._missed.cancel()
         conn, self._conn = self._conn, None
         if conn is None or conn.is_closed():
             return
@@ -525,8 +486,7 @@ class PracticeStatusListener:
 
     async def _dispatch(self, data: dict[str, Any], payload: str) -> None:
         """Run the handlers one notification asks for, in its practice's turn."""
-        deadline = asyncio.get_running_loop().time() + _READ_BUDGET_S
-        token = _READS.set(_Reads(deadline, ts=data.get("ts")))
+        token = _READS.set(_Reads(asyncio.get_running_loop().time() + _READ_BUDGET_S))
         try:
             await self._dispatch_reads_then_sends(data, payload)
         except _ReadsStalled:
@@ -559,8 +519,6 @@ class PracticeStatusListener:
 
         payment_in = old_payment != "paid" and new_payment == "paid"
         milestone = old_status != new_status and new_status in _CLIENT_NOTIFY_STATUSES
-        if new_status == "on_process" and _CATCHING_UP.get():
-            milestone = False  # the mails of a start have their own sender: not caught up
         if (payment_in or milestone) and await self._recorded_without_notifications(
             practice_id, payload
         ):
@@ -587,11 +545,6 @@ class PracticeStatusListener:
             # Every read of the change, for both handlers, before the first send: the sends then
             # cannot spend the reads' budget, and "no email was sent" is true when it runs out.
             await self._prefetch(practice_id, new_status, payment, milestone)
-        if (payment or milestone) and _CATCHING_UP.get():
-            # Only what is still true: a payment undone or a case moved on tells nothing now.
-            practice = (await self._case(practice_id))[0] or {}
-            payment = payment and practice.get("payment_status") == "paid"
-            milestone = milestone and practice.get("status") == new_status
         if payment:
             await self._on_payment_received(practice_id, data)
 
@@ -831,7 +784,7 @@ Zantara — Bali Zero Team
 📧 {ACCOUNTING_EMAIL} | 🌐 www.balizero.com | 📱 WhatsApp: {settings.CLIENT_CONTACT_WHATSAPP}
 """
             try:
-                sent = await self._send_logged(
+                await self._send_logged(
                     "payment_client",
                     practice_id,
                     practice_data.get("client_id"),
@@ -843,11 +796,10 @@ Zantara — Bali Zero Team
                     else None,
                     include_logo=True,
                 )
-                if sent:
-                    logger.info(
-                        "M4: payment confirmation sent to client %s",
-                        redact_identifier_for_log(client_email),
-                    )
+                logger.info(
+                    "M4: payment confirmation sent to client %s",
+                    redact_identifier_for_log(client_email),
+                )
             except Exception as exc:
                 logger.error(
                     "M4: failed to email client %s: %s",
@@ -856,8 +808,6 @@ Zantara — Bali Zero Team
                 )
 
         # ── Email 2: Team member — with Asya in CC ───────────────────────
-        if _CATCHING_UP.get():
-            return
         if team_member_email:
             subject = f"[PAYMENT IN] ✅ {client_name} — {practice_type} — Proceed Now"
             # the subject is plain text; everything else is HTML, so a name is escaped here
@@ -998,7 +948,7 @@ Zantara — Bali Zero Team
             )
             # The client mail carried a CC to the assigned member, so the team is told on its
             # own. Completed is told by CompletedProcessService (team_recipient), one mail.
-            if status != "completed" and not _CATCHING_UP.get():
+            if status != "completed":
                 await self._send_hidden_milestone_team_notice(
                     practice_id, status, practice_data, client_data
                 )
@@ -1020,7 +970,7 @@ Zantara — Bali Zero Team
         subject, body = _milestone_content(client_name, practice_type, practice_id, status, wording)
 
         try:
-            sent = await self._send_logged(
+            await self._send_logged(
                 _MILESTONE_EMAIL_TYPES.get(status, f"status_{status}_client"),
                 practice_id,
                 practice_data.get("client_id"),
@@ -1032,13 +982,12 @@ Zantara — Bali Zero Team
                 else None,
                 include_logo=True,
             )
-            if sent:
-                logger.info(
-                    "M5: milestone '%s' email sent to %s (practice %s)",
-                    status,
-                    redact_identifier_for_log(client_email),
-                    practice_id,
-                )
+            logger.info(
+                "M5: milestone '%s' email sent to %s (practice %s)",
+                status,
+                redact_identifier_for_log(client_email),
+                practice_id,
+            )
         except Exception as exc:
             logger.error(
                 "M5: milestone email failed for %s: %s",
@@ -1118,9 +1067,8 @@ Zantara — Bali Zero Team
         subject: str,
         body: str,
         **send_kwargs: Any,
-    ) -> bool:
-        """Send through the internal API and audit the attempt in ``email_send_log``. False when
-        the client already has this mail, or may have it: nothing is sent.
+    ) -> None:
+        """Send through the internal API and audit the attempt in ``email_send_log``.
 
         Same contract as the other CRM senders: a 'sending' row first, then 'sent' or
         'failed' (a failure shows in the rag log and in /api/admin/email-health; nobody is paged,
@@ -1129,49 +1077,14 @@ Zantara — Bali Zero Team
         except for the payment emails: with no audit row a payment email that went out could never
         be seen as told, so it is withheld and the accountant sends it by hand.
         """
-        mail = {
-            "email_type": email_type,
-            "to_email": to_email,
-            "subject": subject,
-            "practice_id": practice_id,
-            "client_id": client_id,
-        }
-        ts = getattr(_READS.get(), "ts", None)
-        catching_up = _CATCHING_UP.get()
-        row_id = None
-        if email_type in _ONCE_EMAIL_TYPES and (catching_up or ts):
-            try:
-                row_id = await claim_email_once(
-                    _BoundedWaitPool(self._db_pool),
-                    **mail,
-                    since=None if catching_up else float(ts),
-                )
-            except Exception as exc:
-                if catching_up:
-                    logger.error(
-                        "practice_changed: practice=%s the %s mail missed while the listener was "
-                        "down was NOT sent, could not tell whether the client has it: %s",
-                        practice_id,
-                        email_type,
-                        _read_error_class(exc),
-                    )
-                    return False
-                logger.warning(
-                    "practice_changed: practice=%s the %s mail goes out without its claim: %s",
-                    practice_id,
-                    email_type,
-                    _read_error_class(exc),
-                )
-            else:
-                if row_id is None:
-                    logger.info(
-                        "practice_changed: practice=%s the %s mail is on record already: not sent",
-                        practice_id,
-                        email_type,
-                    )
-                    return False
-        if row_id is None:
-            row_id = await log_email_attempt(_BoundedWaitPool(self._db_pool), **mail)
+        row_id = await log_email_attempt(
+            _BoundedWaitPool(self._db_pool),
+            email_type=email_type,
+            to_email=to_email,
+            subject=subject,
+            practice_id=practice_id,
+            client_id=client_id,
+        )
         if row_id is None and email_type in _PAYMENT_EMAIL_TYPES:
             logger.error(
                 "M4: the audit insert failed for practice %s: the %s payment email was NOT sent "
@@ -1229,14 +1142,6 @@ Zantara — Bali Zero Team
             status="sent",
             provider=provider if provider in _AUDIT_PROVIDERS else None,
         )
-        if catching_up:
-            logger.info(
-                "practice_changed: practice=%s the %s mail missed while the listener was down "
-                "went out now",
-                practice_id,
-                email_type,
-            )
-        return True
 
     async def _record_result(
         self, row_id: int | None, practice_id: int, email_type: str, **result: Any

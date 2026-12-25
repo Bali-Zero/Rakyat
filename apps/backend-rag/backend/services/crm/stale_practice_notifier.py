@@ -17,6 +17,7 @@ import asyncpg
 
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
+from backend.services.crm.missed_client_mails import client_mails_perhaps_not_sent
 from backend.services.notifications.closed_mailboxes import closed_mailboxes
 from backend.services.notifications.email_audit import raise_if_not_delivered
 from backend.services.notifications.practice_contact import company_mailboxes
@@ -83,8 +84,9 @@ class StalePracticeNotifier:
             return result
 
         result["stale_count"] = len(stale)
+        unsent = await client_mails_perhaps_not_sent(self.db_pool)
 
-        if not stale:
+        if not stale and not unsent:
             logger.info("No stale practices found — nothing to notify.")
             return result
 
@@ -105,7 +107,7 @@ class StalePracticeNotifier:
 
         # Send summary to admin
         try:
-            await self._send_zero_summary(stale, closed)
+            await self._send_zero_summary(stale, closed, unsent)
             result["admin_notified"] = True
         except Exception as exc:
             logger.error("Failed to send admin summary email", exc_info=True)
@@ -185,7 +187,7 @@ class StalePracticeNotifier:
     # ------------------------------------------------------------------
 
     async def _send_zero_summary(
-        self, stale: list[dict[str, Any]], closed: set[str] | None = None
+        self, stale: list[dict[str, Any]], closed: set[str] | None = None, unsent: str = ""
     ) -> None:
         """
         Send an HTML summary email to zero@ listing ALL stale practices,
@@ -201,6 +203,12 @@ class StalePracticeNotifier:
         for p in stale:
             leader: str = p.get("assigned_to") or "Non assegnata"
             by_leader.setdefault(leader, []).append(p)
+
+        if unsent:
+            unsent = (
+                '<p style="color:#f87171;">Mail to the client perhaps not sent (payment '
+                f"received or practice completed, last 24 hours): {unsent}</p>"
+            )
 
         # Build HTML rows grouped by leader
         rows_html = ""
@@ -240,6 +248,7 @@ class StalePracticeNotifier:
             <p style="color:#94a3b8;margin-top:0;">
               Report generated on {today} &mdash; {len(stale)} total practices
             </p>
+            {unsent}
             <table style="width:100%;border-collapse:collapse;margin-top:16px;">
               <thead>
                 <tr style="background:#1e3a5f;">
