@@ -23,7 +23,7 @@ from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.core.config import settings
@@ -1039,8 +1039,11 @@ _TOLD: dict[int, None] = {}
 _TOLD_MAX = 1000
 
 
-def _not_stored(message_id: str, reason: str) -> HTTPException:
-    """The answer that makes Meta send a message again: any status but 200."""
+def _not_stored(message_id: str, reason: str) -> Any:
+    """The answer that makes Meta send a message again: any status but 200.
+
+    To return, not to raise: the error tracker counts every raised 503, at each return too.
+    """
     key = hash(message_id)
     logger.log(
         logging.WARNING if key in _TOLD else logging.ERROR,
@@ -1051,7 +1054,7 @@ def _not_stored(message_id: str, reason: str) -> HTTPException:
     _TOLD[key] = None
     if len(_TOLD) > _TOLD_MAX:
         del _TOLD[next(iter(_TOLD))]
-    return HTTPException(status_code=503, detail="Message not stored")
+    return JSONResponse(status_code=503, content={"detail": "Message not stored"})
 
 
 @router.post("")
@@ -1108,11 +1111,11 @@ async def whatsapp_webhook(
     persisted_message_inserted: dict[str, bool] = {}
     if db_pool is None:
         if message_ids := _message_ids(webhook):
-            raise _not_stored(message_ids[0], "no database pool")
+            return _not_stored(message_ids[0], "no database pool")
     else:
         from backend.services.channels import inbound_webhook_repo
 
-        not_stored: HTTPException | None = None
+        not_stored = None
         for msg_id in _message_ids(webhook):
             try:
                 _, inserted = await inbound_webhook_repo.persist(
@@ -1124,13 +1127,13 @@ async def whatsapp_webhook(
                 )
                 persisted_message_inserted[msg_id] = inserted
             except _DATABASE_AWAY as exc:
-                raise _not_stored(msg_id, type(exc).__name__) from None
+                return _not_stored(msg_id, type(exc).__name__)
             except Exception as exc:
                 # An error does not say whether it will pass: the message is asked again
                 # whatever it is, and the others are stored meanwhile.
                 not_stored = _not_stored(msg_id, type(exc).__name__)
         if not_stored:
-            raise not_stored
+            return not_stored
 
     # WA Meta Inbox: if any change targets the dedicated Business number, run
     # its ledger persistence in a single background task (after ACK, so the
