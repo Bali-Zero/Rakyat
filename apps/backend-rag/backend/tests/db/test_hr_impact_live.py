@@ -5051,7 +5051,7 @@ async def far_buyers(db):
 
 @pytest.mark.asyncio
 async def test_a_deleted_visit_changes_nothing_in_the_period_before(live_db):
-    """A visit is deleted after 90 days, a comparison may look back 366: the link with the client is enough."""
+    """A visit may be gone after 90 days, a comparison may look back 366: the link with the client is enough."""
     from backend.app.services.hr import impact_attribution, impact_receipts
 
     cohort, window = await far_buyers(live_db)

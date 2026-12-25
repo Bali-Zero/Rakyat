@@ -14,8 +14,8 @@ from backend.app.services.hr.impact_native import ACTIVE_CLIENT, CLIENT_MARKERS,
 # Preserve unproven opportunities in both windows. Silently dropping them could
 # improve a comparison. The generated link only shows intent. The matching CRM
 # receipt records that the inbound message carried this exact code.
-# A visit is deleted after 90 days and a comparison may look back 366: the link with the
-# client stays and is enough. A visit that is still there must name the same client.
+# A visit expires after 90 days and its row may be gone, while a comparison may look back
+# 366: the link with the client stays and is enough. A visit still there must name the same client.
 # Currency, phone, session, invoice and client values never leave this query.
 MATCHED_HANDOFFS = f"""
 WITH links AS (
