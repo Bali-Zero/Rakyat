@@ -432,6 +432,218 @@ class TestGetClientProfile:
         assert doc["permit_sponsor"] == "Example Sponsor"
         assert "ocr_extracted_data" not in doc
 
+    @pytest.fixture
+    def permit_profile(self, mock_db_pool, mock_db_conn, admin_user, client_row):
+        from backend.app.routers.crm_enhanced import get_client_profile
+
+        async def profile(*rows):
+            async def fetch(query: str, *_args: Any) -> list[dict[str, Any]]:
+                if "FROM documents d" in query:
+                    return list(rows)
+                if "FROM client_family_members" in query:
+                    return [{"id": 5}]
+                if "FROM visa_types" in query:
+                    keys = ("C1", "C2", "C22A", "E28A", "E31A", "D12")
+                    return [{"code": key, "name": "Example"} for key in keys]
+                return []
+
+            mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
+            mock_db_conn.fetch = AsyncMock(side_effect=fetch)
+            with (
+                patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()),
+                patch(
+                    "backend.app.routers.crm_enhanced.today_wita", return_value=date(2026, 12, 17)
+                ),
+            ):
+                return await get_client_profile(
+                    client_id=42, pool=mock_db_pool, current_user=admin_user
+                )
+
+        return profile
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("holder", [None, 5])
+    @pytest.mark.parametrize(
+        "title,family,code,alert_code",
+        [
+            ("Visit Visa (C1)", "itk", "C1", "C1"),
+            ("e-Visa on Arrival", "evisa", "e-Visa", None),
+            ("Electronic Visa on Arrival", "evisa", "e-Visa", None),
+            ("ITK C2 2A", "itk", "C2", "C2"),
+        ],
+    )
+    async def test_profile_and_reminders_share_permit_evidence(
+        self,
+        permit_profile,
+        holder: int | None,
+        title: str,
+        family: str,
+        code: str,
+        alert_code: str | None,
+    ) -> None:
+        stamp = code == "C2"
+        old = {
+            "id": 1,
+            "document_type": "Visa C2" if stamp else "KITAS E28A",
+            "family_member_id": holder,
+            "issue_date": "2026-09-10",
+            "expiry_date": "2027-05-01" if stamp else "2026-12-22",
+        }
+        raw = {
+            "visa_type": title,
+            "permit_kind": "itk" if stamp else "itas",
+            "visa_index": "C2" if stamp else None,
+            "visa_number": "SAMPLE",
+            "sponsor": "TEST",
+        }
+        new = {
+            **old,
+            "id": 2,
+            "document_type": "visa",
+            "issue_date": "2026-12-10",
+            "expiry_date": "2026-12-22" if stamp else "2027-05-01",
+            "ocr_extracted_data": json.dumps({"raw_response": raw}),
+        }
+
+        result = await permit_profile(new, old)
+        doc = result["documents"][0]
+        assert (doc["permit_family"], doc["permit_code"]) == (family, code)
+        assert "ocr_extracted_data" not in doc
+        if stamp:
+            assert doc["permit_stay_index"] == "2A"
+            assert (doc["permit_number"], doc["permit_sponsor"]) == ("SAMPLE", "TEST")
+        else:
+            assert not {"permit_number", "permit_sponsor"}.intersection(doc)
+        assert result["attention_error"] is None
+        assert result["attention_stats"]["urgent" if stamp else "upcoming"] == 1
+        (alert,) = [item for item in result["attention"] if item["kind"] == "permit"]
+        assert (
+            alert["subject_id"],
+            alert["document_id"],
+            alert["code"],
+            alert["days"],
+            alert["note"],
+        ) == (holder, 2, alert_code, 5 if stamp else 135, None if stamp else "itk_missing")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("holder", [None, 5])
+    @pytest.mark.parametrize("slot", [None, "family_document"])
+    async def test_profile_dates_a_bilingual_stay_and_an_ordinal_stamp_independently(
+        self, permit_profile, holder, slot
+    ):
+        other = None if holder else 5
+        old = {
+            "id": 1,
+            "document_type": "KITAS E28A",
+            "family_member_id": holder,
+            "issue_date": "2026-09-10",
+            "expiry_date": "2026-12-22",
+        }
+        visa = dict(
+            old, id=2, document_type="Visa D12", family_member_id=other, expiry_date="2027-05-01"
+        )
+
+        def issued(previous, number, title, expiry, token):
+            raw = {
+                "permit_kind": "itas",
+                "visa_index": token,
+                "visa_number": "SAMPLE",
+                "sponsor": "TEST",
+            }
+            if slot:
+                raw["visa_type"] = title
+            return dict(
+                previous,
+                id=number,
+                document_type=slot or title,
+                expiry_date=expiry,
+                issue_date="2026-12-10",
+                ocr_extracted_data=json.dumps({"raw_response": raw}),
+            )
+
+        heading = "Izin Tinggal Terbatas Elektronik / Electronic Limited Stay Permit E28A 2C11"
+        stay = issued(old, 3, heading, "2027-01-11", "E28A")
+        stamp = issued(visa, 4, "itk_d12_ke_2", "2026-12-22", "D12")
+        result = await permit_profile(stamp, old, visa, stay)
+        docs = {doc["id"]: doc for doc in result["documents"]}
+        assert docs[3]["permit_family"] == "kitas" and docs[3]["permit_stay_index"] == "2C11"
+        assert (docs[3]["permit_number"], docs[3]["permit_sponsor"]) == ("SAMPLE", "TEST")
+        assert (docs[4]["permit_family"], docs[4]["permit_code"]) == ("itk", "D12")
+        assert not {"permit_number", "permit_sponsor", "ocr_extracted_data"}.intersection(docs[4])
+        assert result["attention_error"] is None
+        assert {
+            (row["subject_id"], row["document_id"], row["days"], row["code"], row["note"])
+            for row in result["attention"]
+            if row["kind"] == "permit"
+        } == {(holder, 3, 25, "E28A", None), (other, 4, 5, "D12", None)}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("holder", [None, 5])
+    @pytest.mark.parametrize("slot", [None, "visa"])
+    @pytest.mark.parametrize(
+        "heading,kind,product",
+        [
+            ("Izin Tinggal Terbatas Elektronik / Izin Masuk Kembali", "itas", "E28A"),
+            ("Electronic Limited Stay Permit / Electronic Re-entry Permit", "itas", "E28A"),
+            ("Electronic Limited Stay Permit E28A / Electronic Re-entry Permit", "itas", "E28A"),
+            ("Electronic Limited Stay Permit / Multiple Re-entry Permit", "itas", "E28A"),
+            ("Izin Tinggal Tetap Elektronik / Multiple Exit Re-entry Permit", "itap", "E31A"),
+        ],
+    )
+    async def test_profile_keeps_the_stay_when_the_upload_key_cuts_a_reentry_qualifier(
+        self, permit_profile, holder, slot, heading, kind, product
+    ):
+        from backend.services.crm.document_requests import derive_document_type
+
+        key = derive_document_type(heading)
+        assert len(key) == 50 and key != heading
+        old = {
+            "id": 1,
+            "document_type": "KITAS E28A",
+            "family_member_id": holder,
+            "issue_date": "2026-09-10",
+            "expiry_date": "2026-12-22",
+        }
+        other = dict(old, id=3, family_member_id=None if holder else 5, expiry_date="2026-12-24")
+        for value in (heading, key):
+            raw = {
+                "permit_kind": kind,
+                "visa_index": product + "2C11",
+                "visa_number": "SAMPLE",
+                "sponsor": "TEST",
+            }
+            if slot:
+                raw["visa_type"] = value
+            for expiry, days, state in (
+                ("2027-01-11", 25, "urgent"),
+                ("2026-12-10", -7, "expired"),
+                ("2027-05-01", 135, None),
+            ):
+                current = dict(
+                    old,
+                    id=2,
+                    document_type=slot or value,
+                    issue_date="2026-12-01",
+                    expiry_date=expiry,
+                    ocr_extracted_data=json.dumps({"raw_response": raw}),
+                )
+                previous = dict(old, expiry_date="2026-11-30") if days < 0 else dict(old)
+                result = await permit_profile(current, dict(other), previous)
+                card = result["documents"][0]
+                assert card["permit_family"] == ("kitas" if kind == "itas" else "kitap")
+                assert (card["permit_code"], card["permit_stay_index"]) == (product, "2C11")
+                assert (card["permit_number"], card["permit_sponsor"]) == ("SAMPLE", "TEST")
+                assert "ocr_extracted_data" not in card
+                assert result["attention_error"] is None
+                expected = {(other["family_member_id"], 3, 7, "urgent", "E28A")}
+                if state:
+                    expected.add((holder, 2, days, state, product))
+                assert {
+                    (row["subject_id"], row["document_id"], row["days"], row["state"], row["code"])
+                    for row in result["attention"]
+                    if row["kind"] == "permit"
+                } == expected
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("reading", ["Visa Tinggal Terbatas (E23)", "E23 EITAS 2 years"])
     async def test_profile_documents_use_catalogue_for_index_primary_label(
