@@ -33,7 +33,7 @@ openai>=2.53.0  # Upgraded for httpx 0.28+ (proxies parameter removed)
 anthropic>=1.2.0  # Upgraded for httpx 0.28+ compatibility
 # PyTorch - Explicitly specify compatible version to avoid RuntimeError with sentence-transformers
 # PyTorch 2.2.0+ required for transformers compatibility (register_pytree_node)
-torch>=2.14.1  # Security: RCE via torch.load fixed in 2.6.0 (CVE-2025-32434)
+torch>=2.16.0  # Security: RCE via torch.load fixed in 2.6.0 (CVE-2025-32434)
 sentence-transformers>=5.7.0  # Updated 2026-03-14: tested compatible, CrossEncoder API stable, sparse embeddings support
 transformers>=5.25.0  # Security: HIGH CVE-2026-145808 / GHSA-p9cj-vqc4-6qf6, fixed 5.25.0
 huggingface-hub>=2.4.0,<3.0  # transformers>=5.25.0 requires hub>=2.4.0,<3.0; sentence-transformers itself has no upper cap (verified via wheel METADATA)
