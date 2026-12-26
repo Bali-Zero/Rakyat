@@ -1,6 +1,7 @@
 """
 Individual_CRM Reorg
 ====================
+Shows what it would move, and moves nothing: --apply is refused (see APPLY_OFF).
 For each of 3,441 client folders in Individual_CRM:
 1. Move passport files → 00_Profile (keep only 1, newest by name, move dupes to 99_Misc)
 2. Move photo files → 00_Profile (keep only 1, move dupes to 99_Misc)
@@ -8,7 +9,7 @@ For each of 3,441 client folders in Individual_CRM:
 4. Move everything else → 99_Misc
 
 Run:
-    python3 scripts/individual_crm_reorg.py [--dry-run] [--limit N]
+    python3 scripts/individual_crm_reorg.py [--limit N]
 """
 
 import argparse
@@ -21,6 +22,11 @@ import httpx
 
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(message)s", datefmt="%H:%M:%S")
 logger = logging.getLogger(__name__)
+
+APPLY_OFF = (
+    "REFUSED: --apply is off by order of the owner (2026-12-25). Nothing was moved or created in Drive.\n"
+    "Without it the script shows what it would move. It comes back only with a reviewed change of this file."
+)
 
 # OAuth credentials from rclone gdrive remote (the owner's personal Gmail account)
 # These can access folders owned by all team members.
@@ -103,36 +109,6 @@ async def list_subfolders(client: httpx.AsyncClient, folder_id: str) -> dict[str
     return {f["name"]: f["id"] for f in r.json().get("files", [])}
 
 
-async def create_folder(client: httpx.AsyncClient, name: str, parent_id: str) -> str:
-    """Create a subfolder, return its ID."""
-    headers = {"Authorization": f"Bearer {await get_token(client)}"}
-    r = await client.post(
-        "https://www.googleapis.com/drive/v3/files",
-        headers=headers,
-        params={"supportsAllDrives": "true"},
-        json={
-            "name": name,
-            "mimeType": "application/vnd.google-apps.folder",
-            "parents": [parent_id],
-        },
-    )
-    r.raise_for_status()
-    return r.json()["id"]
-
-
-async def move_file(
-    client: httpx.AsyncClient, file_id: str, old_parent: str, new_parent: str
-) -> None:
-    """Move file from old_parent to new_parent."""
-    headers = {"Authorization": f"Bearer {await get_token(client)}"}
-    r = await client.patch(
-        f"https://www.googleapis.com/drive/v3/files/{file_id}",
-        headers=headers,
-        params={"addParents": new_parent, "removeParents": old_parent, "supportsAllDrives": "true"},
-    )
-    r.raise_for_status()
-
-
 def classify(name: str) -> str:
     """Classify file by name → passport, photo, kitas, evisa, other."""
     nl = name.lower()
@@ -151,8 +127,8 @@ def classify(name: str) -> str:
     return "other"
 
 
-async def process_folder(client: httpx.AsyncClient, folder: dict, dry_run: bool) -> dict:
-    """Process one client folder. Returns stats."""
+async def process_folder(client: httpx.AsyncClient, folder: dict) -> dict:
+    """What one client folder would need. Returns stats, writes nothing."""
     stats = {"moved": 0, "dedup": 0, "created_subs": 0}
     folder_id = folder["id"]
     folder["name"]
@@ -160,16 +136,11 @@ async def process_folder(client: httpx.AsyncClient, folder: dict, dry_run: bool)
     # Get subfolders
     subs = await list_subfolders(client, folder_id)
 
-    # Create standard subs if missing
+    # Standard subs that are missing
     for sub in STANDARD_SUBS:
         if sub not in subs:
-            if not dry_run:
-                sid = await create_folder(client, sub, folder_id)
-                subs[sub] = sid
-                stats["created_subs"] += 1
-            else:
-                subs[sub] = f"DRY-{sub}"
-                stats["created_subs"] += 1
+            subs[sub] = f"DRY-{sub}"
+            stats["created_subs"] += 1
 
     profile_id = subs.get("00_Profile", "")
     immigration_id = subs.get("01_Immigration", "")
@@ -231,32 +202,26 @@ async def process_folder(client: httpx.AsyncClient, folder: dict, dry_run: bool)
         # Sort by modifiedTime desc — keep newest
         passports.sort(key=lambda x: x[1].get("modifiedTime", ""), reverse=True)
         if existing_passport_count == 0:
-            # Move best one to 00_Profile
-            best_parent, best = passports[0]
+            # The best one goes to 00_Profile
+            best_parent, _ = passports[0]
             if best_parent != profile_id:
-                if not dry_run:
-                    await move_file(client, best["id"], best_parent, profile_id)
                 stats["moved"] += 1
             dupes = passports[1:]
         else:
             # Already have passport in profile — all are dupes
             dupes = passports
 
-        # Move dupes to 99_Misc
+        # The dupes go to 99_Misc
         for parent_id, f in dupes:
             if parent_id != misc_id:
-                if not dry_run:
-                    await move_file(client, f["id"], parent_id, misc_id)
                 stats["dedup"] += 1
 
     # PHOTO: keep 1, rest to 99_Misc
     if photos:
         photos.sort(key=lambda x: x[1].get("modifiedTime", ""), reverse=True)
         if existing_photo_count == 0:
-            best_parent, best = photos[0]
+            best_parent, _ = photos[0]
             if best_parent != profile_id:
-                if not dry_run:
-                    await move_file(client, best["id"], best_parent, profile_id)
                 stats["moved"] += 1
             dupes = photos[1:]
         else:
@@ -264,29 +229,23 @@ async def process_folder(client: httpx.AsyncClient, folder: dict, dry_run: bool)
 
         for parent_id, f in dupes:
             if parent_id != misc_id:
-                if not dry_run:
-                    await move_file(client, f["id"], parent_id, misc_id)
                 stats["dedup"] += 1
 
     # KITAS/E-VISA → 01_Immigration
     for parent_id, f in kitas_evisa:
         if parent_id != immigration_id:
-            if not dry_run:
-                await move_file(client, f["id"], parent_id, immigration_id)
             stats["moved"] += 1
 
     # OTHERS → 99_Misc
     for parent_id, f in others:
         if parent_id != misc_id:
-            if not dry_run:
-                await move_file(client, f["id"], parent_id, misc_id)
             stats["moved"] += 1
 
     return stats
 
 
-async def main(dry_run: bool, limit: int) -> None:
-    logger.info(f"{'DRY RUN — ' if dry_run else ''}Individual_CRM Reorg")
+async def main(limit: int) -> None:
+    logger.info("DRY RUN — Individual_CRM Reorg")
 
     async with httpx.AsyncClient(timeout=30) as client:
         await get_token(client)
@@ -325,7 +284,7 @@ async def main(dry_run: bool, limit: int) -> None:
         async def do_folder(i: int, folder: dict) -> None:
             async with sem:
                 try:
-                    stats = await process_folder(client, folder, dry_run)
+                    stats = await process_folder(client, folder)
                     totals["moved"] += stats["moved"]
                     totals["dedup"] += stats["dedup"]
                     totals["created_subs"] += stats["created_subs"]
@@ -350,7 +309,7 @@ async def main(dry_run: bool, limit: int) -> None:
             )
 
         logger.info(f"\n{'=' * 50}")
-        logger.info(f"Individual_CRM Reorg {'(DRY RUN)' if dry_run else 'COMPLETE'}")
+        logger.info("Individual_CRM Reorg (DRY RUN, nothing was moved)")
         logger.info(f"  Processed  : {totals['processed']}")
         logger.info(f"  Files moved: {totals['moved']}")
         logger.info(f"  Dedup      : {totals['dedup']}")
@@ -358,9 +317,16 @@ async def main(dry_run: bool, limit: int) -> None:
         logger.info(f"  Errors     : {totals['errors']}")
 
 
-if __name__ == "__main__":
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--apply", action="store_true", help="REFUSED: off by order of the owner")
+    parser.add_argument("--dry-run", action="store_true", help="the only mode, on by itself")
     parser.add_argument("--limit", type=int, default=5000)
-    args = parser.parse_args()
-    asyncio.run(main(dry_run=args.dry_run, limit=args.limit))
+    args = parser.parse_args(argv)
+    if args.apply:
+        raise SystemExit(APPLY_OFF)
+    return args
+
+
+if __name__ == "__main__":
+    asyncio.run(main(limit=parse_args().limit))
