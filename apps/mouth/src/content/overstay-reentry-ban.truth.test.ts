@@ -13,8 +13,10 @@ import { describe, expect, it } from "vitest";
 // - Re-entry ban (penangkalan): UU 6/2011 art. 102(1) as amended by UU 63/2024 (in force
 //   17 October 2024): at most 10 years, extendable by at most 10 years; for life for a
 //   foreigner considered capable of disturbing security and public order (art. 102(3)). The old
-//   "6 months renewable" is the 2011 text, and "1-5 years" or fixed tables of years by
-//   offence are not in any text.
+//   "6 months renewable" is the 2011 text, and "1-5 years" is in no text. The length for
+//   each ground is in Permen Imipas 13/2025 art. 18 (in force 16 December 2025): 5 years
+//   after a deportation or for an overstay fee not paid, 10 years or life for others.
+//   So "5 years" and "10 years" are true, a range or any other number is not.
 // - State fee to lift a ban: PP 45/2024 annex, VI.E, sets Rp 90,000,000 per application.
 //   PP 30/2026 partially revokes PP 45/2024 only for specified non-immigration services;
 //   the immigration section remains in force.
@@ -74,9 +76,9 @@ const wrongDuration =
   yearsW +
   "|\\b(?:six|6|enam|sei|шесть)\\s*" +
   monthsW +
-  "|\\b[1-5][ -]?" +
+  "|\\b[1-4][ -]?" +
   yearsW +
-  "[ -]?(?:ban|blacklist|entry ban)|\\b(?:[1-5]|10)[ -]year (?:ban|entry ban|blacklist)|\\b(?:ban|banned|blacklist|blacklisted) (?:for )?(?:[1-5]|7) " +
+  "[ -]?(?:ban|blacklist|entry ban)|\\b[1-4][ -]year (?:ban|entry ban|blacklist)|\\b(?:ban|banned|blacklist|blacklisted) (?:for )?(?:[1-4]|7) " +
   yearsW +
   ")";
 const prisonParen =
@@ -84,7 +86,7 @@ const prisonParen =
 const prisonRange =
   /(?:prison|penjara|carcere|imprisonment|тюремное заключение на)\s+(?:de\s+|di\s+|selama\s+)?(?:up to\s+|fino a\s+|hingga\s+)?\d+(?:\s*[-–]\s*\d+)?\s*\p{L}+/giu;
 const banWrong = new RegExp(
-  `${banEntity}[^\\n]{0,130}?${wrongDuration}|${wrongDuration}[^\\n]{0,80}?${banEntity}|\\b(?:banned|blacklisted) for [1-9] ${yearsW}`,
+  `${banEntity}[^\\n]{0,130}?${wrongDuration}|${wrongDuration}[^\\n]{0,80}?${banEntity}|\\b(?:banned|blacklisted) for [1-46-9] ${yearsW}`,
   "iu",
 );
 const permW =
@@ -301,7 +303,7 @@ describe("a re-entry ban is described by the art. 102 rule, not by fixed years",
     "Blacklist entry: minimum 5 years",
     "Ban from Indonesia (1-5 years)",
     "Deportation + 2-5 year entry ban",
-    "Deported and banned for 5 years.",
+    "Deported and banned for 3 years.",
     "Larangan masuk 1-5 tahun",
     "Espulso, lista nera da 6 mesi a 5 anni",
     "Interdiction d'entrée en Indonésie pendant 1 à 5 ans",
@@ -313,6 +315,10 @@ describe("a re-entry ban is described by the art. 102 rule, not by fixed years",
     "Larangan masuk kembali paling lama 10 tahun, dapat diperpanjang paling lama 10 tahun.",
     "Re-entry ban (max 10 years, extendable), possible criminal prosecution (prison 1-5 years + fine up to IDR 500 million).",
     "Interdiction de retour, poursuites pénales possibles (prison de 1-5 ans + amende de 500 millions IDR).",
+    "Deported and banned for 5 years.",
+    "The ban is 5 years after a deportation (Permen Imipas 13/2025 art. 18).",
+    "Other grounds bring a 10-year ban.",
+    "Larangan masuk berlaku 5 tahun setelah deportasi.",
     "Up to 5 years prison and IDR 500M fine for working without a permit.",
     "The STM exit-reentry permit is valid for 1-12 months.",
     "KITAS validity is 1-2 years, then you can extend.",
