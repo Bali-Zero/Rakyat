@@ -90,13 +90,20 @@ def _metadata_param(conn: MagicMock) -> dict[str, Any]:
     raise AssertionError("metadata was not written by the UPDATE")
 
 
+def _locked_row(old: dict[str, Any]) -> dict[str, Any]:
+    """The FOR UPDATE re-read inside the transaction (be-crm-3b): same state as
+    the early read here, no concurrent write in between."""
+    return {"metadata": old.get("metadata"), "discount_amount": old.get("discount_amount")}
+
+
 # ---------------------------------------------------------------------------
 # PATCH
 # ---------------------------------------------------------------------------
 
 
 def test_tax_lead_sets_pph23_2_percent(mock_db_pool, mock_db_conn):
-    mock_db_conn.fetchrow = AsyncMock(side_effect=[_old_row(TAX_LEAD["email"]), _updated_row()])
+    old = _old_row(TAX_LEAD["email"])
+    mock_db_conn.fetchrow = AsyncMock(side_effect=[old, _locked_row(old), _updated_row()])
     response = _patch(mock_db_pool, TAX_LEAD, {"pph": {"type": "PPH23", "rate_percent": 2}})
 
     assert response.status_code == 200, response.text
@@ -117,7 +124,11 @@ def test_change_keeps_other_metadata_and_logs_old_to_new(mock_db_pool, mock_db_c
         "pph_log": [{"previous": None, "value": {"type": "PPH23", "rate_percent": 2.0}}],
     }
     mock_db_conn.fetchrow = AsyncMock(
-        side_effect=[_old_row(TAX_LEAD["email"], metadata=old_meta), _updated_row()]
+        side_effect=[
+            _old_row(TAX_LEAD["email"], metadata=old_meta),
+            {"metadata": old_meta, "discount_amount": None},
+            _updated_row(),
+        ]
     )
     response = _patch(mock_db_pool, TAX_LEAD, {"pph": {"type": "PPH21", "rate_percent": "2.5"}})
 
@@ -133,7 +144,11 @@ def test_change_keeps_other_metadata_and_logs_old_to_new(mock_db_pool, mock_db_c
 def test_null_clears_pph_and_logs_it(mock_db_pool, mock_db_conn):
     old_meta = {"pph": {"type": "PPH23", "rate_percent": 2.0}, "discount_log": []}
     mock_db_conn.fetchrow = AsyncMock(
-        side_effect=[_old_row(TAX_LEAD["email"], metadata=old_meta), _updated_row()]
+        side_effect=[
+            _old_row(TAX_LEAD["email"], metadata=old_meta),
+            {"metadata": old_meta, "discount_amount": None},
+            _updated_row(),
+        ]
     )
     response = _patch(mock_db_pool, TAX_LEAD, {"pph": None})
 
@@ -178,7 +193,8 @@ def test_invalid_pph_is_422_before_any_db_access(mock_db_pool, mock_db_conn, pph
 
 def test_boundary_rates_are_accepted(mock_db_pool, mock_db_conn):
     for rate, stored in (("10", 10.0), ("0.01", 0.01)):
-        mock_db_conn.fetchrow = AsyncMock(side_effect=[_old_row(TAX_LEAD["email"]), _updated_row()])
+        old = _old_row(TAX_LEAD["email"])
+        mock_db_conn.fetchrow = AsyncMock(side_effect=[old, _locked_row(old), _updated_row()])
         response = _patch(mock_db_pool, TAX_LEAD, {"pph": {"type": "PPH4_2", "rate_percent": rate}})
         assert response.status_code == 200, response.text
         assert _metadata_param(mock_db_conn)["pph"] == {"type": "PPH4_2", "rate_percent": stored}

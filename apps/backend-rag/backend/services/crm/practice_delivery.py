@@ -11,7 +11,12 @@ from fastapi import BackgroundTasks, HTTPException
 
 from backend.app.deps.process_access import assignment_clause, process_assignees
 from backend.app.routers.crm_enhanced_documents import DocumentUploadBase64, upload_document_base64
-from backend.app.services.hr.delivery_bonus import WITA, get_delivery_bonus, record_delivery_bonus
+from backend.app.services.hr.delivery_bonus import (
+    WITA,
+    announced_amount,
+    get_delivery_bonus,
+    record_delivery_bonus,
+)
 from backend.app.services.hr.hr_service import business_today
 from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import is_crm_admin
@@ -375,15 +380,24 @@ async def state(conn: Any, p: dict, user: dict | None = None) -> dict:
             if legacy and not bonus
             else None
         ),
-        "bonus_rate": await conn.fetchval(
-            """SELECT amount_idr FROM hr_bonus_rates WHERE practice_type_code=$1 AND is_active
-               AND effective_from<=$2 AND (effective_to IS NULL OR effective_to>=$2)""",
-            p["code"],
-            business_today(),
-        ),
+        "bonus_rate": await announced_rate(conn, p),
     }
     view["proof_ready"] = proof_kind(view) is not None
     return view
+
+
+async def announced_rate(conn, p) -> int | None:
+    """The bonus the card announces: the table rate, as a proof uploaded now would book it."""
+    rate = await conn.fetchval(
+        """SELECT amount_idr FROM hr_bonus_rates WHERE practice_type_code=$1 AND is_active
+           AND effective_from<=$2 AND (effective_to IS NULL OR effective_to>=$2)""",
+        p["code"],
+        business_today(),
+    )
+    if not rate:
+        return rate
+    created_at = await conn.fetchval("SELECT created_at FROM practices WHERE id=$1", p["id"])
+    return await announced_amount(conn, p["id"], p["code"], rate, created_at)
 
 
 def proof_kind(view: dict) -> str | None:

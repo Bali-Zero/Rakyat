@@ -5,10 +5,13 @@ Target: >95% coverage
 
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import asyncpg
 import pytest
-from fastapi import HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.testclient import TestClient
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 backend_path = Path(__file__).parent.parent.parent.parent.parent / "backend"
@@ -133,42 +136,49 @@ class TestStarletteHTTPExceptionHandler:
         assert hasattr(response, "status_code")
 
 
+class Unprintable(Exception):
+    def __str__(self) -> str:
+        raise RuntimeError("MARK")
+
+
 class TestGeneralExceptionHandler:
     """Tests for general_exception_handler"""
 
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            ValueError("synthetic value 0000-MARK"),
+            Exception("Key (email)=(MARK@example.test) already exists"),
+            Exception("Pool MARK is closed"),
+            Exception("MARK" * 100),
+            asyncpg.UniqueViolationError("MARK"),
+            Unprintable(),
+        ],
+        ids=["short", "row value", "pool", "long", "database", "no text"],
+    )
+    def test_the_caller_reads_the_class_and_the_id_never_the_text(self, exc):
+        app = FastAPI()
+        app.add_exception_handler(Exception, general_exception_handler)
+
+        @app.get("/boom")
+        async def boom(request: Request):
+            request.state.correlation_id = "test-id"
+            raise exc
+
+        response = TestClient(app, raise_server_exceptions=False).get("/boom")
+
+        assert response.status_code == 500
+        assert response.headers["X-Correlation-ID"] == "test-id"
+        assert response.json() == {
+            "detail": "Internal server error",
+            "correlation_id": "test-id",
+            "error_type": type(exc).__name__,
+        }
+
     @pytest.mark.asyncio
-    async def test_general_exception_handler(self, mock_request):
-        """Test handling general exception"""
-        exc = ValueError("Test error")
-        mock_request.state.correlation_id = "test-id"
-
-        response = await general_exception_handler(mock_request, exc)
-
-        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-        assert hasattr(response, "status_code")
-
-    @pytest.mark.asyncio
-    async def test_general_exception_handler_with_pool_error(self, mock_request):
-        """Test handling exception with Pool reference"""
-
-        # Use a simple object instead of MagicMock to avoid serialization issues
-        class SimpleState:
-            correlation_id = None
-            request_id = None
-
-        mock_request.state = SimpleState()
-        exc = Exception("Pool connection error")
-
-        response = await general_exception_handler(mock_request, exc)
-
-        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
-
-    @pytest.mark.asyncio
-    async def test_general_exception_handler_long_message(self, mock_request):
-        """Test handling exception with long message"""
-        exc = Exception("A" * 300)  # Very long message
-        mock_request.state.correlation_id = "test-id"
-
-        response = await general_exception_handler(mock_request, exc)
-
-        assert response.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
+    async def test_without_an_id_the_answer_says_unknown(self, mock_request):
+        mock_request.state = SimpleNamespace()
+        response = await general_exception_handler(mock_request, ValueError("MARK"))
+        assert response.status_code == 500
+        assert response.headers["X-Correlation-ID"] == "unknown"
+        assert b"MARK" not in response.body

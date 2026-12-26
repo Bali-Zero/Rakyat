@@ -304,17 +304,28 @@ async def test_classifier_logs_only_known_labels(caplog: pytest.LogCaptureFixtur
     "provider_response, expected",
     [
         (
-            '{"full_name":"QQSENTINEL7731 Holder","passport_number":"QQSENTINEL7731-ID",'
-            '"expiry_date":"2030-01-01","date_of_birth":"1990-01-01","gender":"F",'
-            '"birthplace":"QQSENTINEL7731 Place","nationality":"QQSENTINEL7731 Nation",'
-            '"provider_trace":"provider-output-QQSENTINEL7731"}',
+            {
+                "full_name": "QQSENTINEL7731 Holder",
+                "passport_number": "QQSENTINEL7731-ID",
+                "expiry_date": "2030-01-01",
+                "date_of_birth": "1990-01-01",
+                "gender": "F",
+                "birthplace": "QQSENTINEL7731 Place",
+                "nationality": "QQSENTINEL7731 Nation",
+                "provider_trace": "provider-output-QQSENTINEL7731",
+            },
             {"success": True, "status": "completed"},
         ),
-        ("provider-output-QQSENTINEL7731", {"success": False, "status": "review"}),
+        (
+            ProOcrUnreadable("provider-output-QQSENTINEL7731"),
+            {"success": False, "status": "review"},
+        ),
     ],
 )
 async def test_passport_ocr_processing_never_logs_passport_or_provider_output(
-    caplog: pytest.LogCaptureFixture, provider_response: str, expected: dict[str, object]
+    caplog: pytest.LogCaptureFixture,
+    provider_response: dict[str, str] | ProOcrUnreadable,
+    expected: dict[str, object],
 ) -> None:
     """The processing worker must keep successful and rejected OCR payloads out of logs."""
     from backend.services.documents import passport_ocr_processing as processing
@@ -347,7 +358,15 @@ async def test_passport_ocr_processing_never_logs_passport_or_provider_output(
         ),
         patch.object(processing, "ServiceAccountDriveService", return_value=drive),
         patch.object(processing, "_image_for_vision", return_value=(b"image", "image/jpeg")),
-        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value=provider_response)),
+        patch.object(
+            processing,
+            "read_passport",
+            new=(
+                AsyncMock(side_effect=provider_response)
+                if isinstance(provider_response, BaseException)
+                else AsyncMock(return_value=provider_response)
+            ),
+        ),
         patch.object(
             processing.jobs,
             "finish",

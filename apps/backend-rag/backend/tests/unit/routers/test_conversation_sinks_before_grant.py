@@ -10,13 +10,11 @@ import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import FastAPI, Request
-from fastapi.testclient import TestClient
+from fastapi import Request
 
 from backend.app.core.config import Settings
 from backend.app.routers import agentic_rag as agentic
 from backend.app.routers.agentic_rag import AgenticQueryRequest
-from backend.app.routers.crm_interactions import router as crm_router
 
 CANARY_EMAIL = "canary.person@example.test"
 CANARY_USER = "canary-user-000000"
@@ -237,49 +235,6 @@ def test_context_manager_logs_no_identifier_name_or_facts(caplog) -> None:
     _assert_clean(caplog.text)
     assert "Found profile" in caplog.text
     assert "Memory loaded" in caplog.text
-
-
-def _crm_client(is_admin_user: dict, conn) -> TestClient:
-    from backend.app.dependencies import get_current_user, get_database_pool
-
-    app = FastAPI()
-    app.include_router(crm_router)
-    app.dependency_overrides[get_current_user] = lambda: is_admin_user
-    app.dependency_overrides[get_database_pool] = lambda: _pool(conn)
-    return TestClient(app)
-
-
-def test_crm_auto_created_prospect_logs_client_id_not_email(caplog) -> None:
-    conn = MagicMock()
-    conn.fetchrow = AsyncMock(
-        side_effect=[
-            {"messages": [{"role": "user", "content": "hi"}]},
-            None,
-            None,
-            {"id": 4242},
-            {"id": 99},
-        ]
-    )
-    conn.execute = AsyncMock(return_value=None)
-    user = {"id": "u1", "email": "staff.person@example.test", "role": "admin"}
-    with (
-        caplog.at_level(logging.DEBUG),
-        patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()),
-    ):
-        response = _crm_client(user, conn).post(
-            "/api/crm/interactions/from-conversation"
-            f"?conversation_id=1&client_email={CANARY_EMAIL}&team_member=staff.person@example.test"
-        )
-    assert response.status_code == 200
-    ours = [r for r in caplog.records if r.name.startswith("backend.")]
-    dump = caplog.text + repr([r.__dict__ for r in ours])
-    for canary in (*ALL_CANARIES, "staff.person@example.test"):
-        assert canary not in "\n".join(r.getMessage() for r in ours) + repr(
-            [r.__dict__.get("context") for r in ours]
-        ), canary
-    prospect = next(r for r in ours if r.getMessage() == "Auto-created prospect client")
-    assert prospect.context == {"client_id": 4242}
-    assert dump
 
 
 # --- Change 3: title generation ----------------------------------------------

@@ -7,7 +7,7 @@ branch ``backend-rag-e33-fact-registry`` pending merge): facts whose notes
 say FORBIDDEN (BSI sharia equivalence, split deposits, ITAP-after-3-years)
 plus the legacy error list (``USD 1,500/month`` superseded figure, ``IDR
 2,000,000`` 1000x fee error, "LPS fully covers the deposit", "approval
-guaranteed", "automatic KITAP", "E33 permits local work", any-bank
+guaranteed", "automatic KITAP", "E33 permits work", any-bank
 placement, ``5-10 years`` first-grant phrasing).
 
 Wiring: ``guard_e33_answer_detailed`` (and the legacy ``guard_e33_answer``
@@ -17,7 +17,8 @@ right before the final ``return result``) — the single finalization point of
 the non-streaming ReAct answer path — and in
 ``orchestrator_streaming_core.py`` (``stream_query_core``) once the ReAct stream
 has ended: streamed text cannot be rewritten, so there the note follows as one
-more ``token`` event and the outcome rides on a ``metadata`` event. The fallback-note append is unconditional
+more ``token`` event and the outcome rides on a ``metadata`` event. A work claim is not read for its condition: it is
+always caught, and its note states Immigration's own rule, which is never false advice. The note append is unconditional
 and non-blocking (never rewrites or removes the model's text). Whether a
 violation ALSO routes the answer into the abstain/HUMAN_REVIEW path is an
 enforcement decision made by the caller, gated by the
@@ -74,6 +75,16 @@ E33_SAFE_FALLBACK_NOTE = (
     "confirmation from the Indonesian immigration authority (Ditjen Imigrasi) "
     "and the state-owned banks. Please verify specific figures and conditions "
     "with the Bali Zero team before making any decision."
+)
+
+#: imigrasi.go.id, pages of the E33 and of the E33E, read on 2026-12-25: "anda juga dapat melakukan kegiatan bekerja,
+#: menempuh pendidikan atau kegiatan lainnya dengan melakukan pelaporan rangkap kegiatan ke kantor imigrasi yang
+#: menerbitkan izin tinggal". The pages of the E33F and of the E33G do not have that sentence.
+E33_WORK_NOTE = (
+    "Note: on work, this is Immigration's own rule. The holder of an E33 Second Home or of an E33E can work, study or do "
+    "other activities by reporting the additional activity to the immigration office that issued the stay permit. The "
+    "E33F gives no right to work. The E33G is for remote work for a company outside Indonesia. Please talk to the Bali "
+    "Zero team before accepting any paid work."
 )
 
 
@@ -177,7 +188,7 @@ E33_FORBIDDEN_PATTERNS: tuple[ForbiddenPattern, ...] = (
         rf"|{_E33_NAME}[^.\n]{{0,60}}\b{_NEG}(?:permett\w+|consent\w+|autorizz\w+|abilit\w+)\b[^.\n]{{0,40}}\b(?:lavor\w+|impiego|occupazione)\b"
         # ID: "E33 memungkinkan/mengizinkan/membolehkan ... bekerja/kerja"
         rf"|{_E33_NAME}[^.\n]{{0,60}}\b{_NEG}(?:memungkinkan|mengizinkan|membolehkan|memperbolehkan)\b[^.\n]{{0,40}}\b(?:bekerja|kerja|pekerjaan)\b",
-        "Base E33 is a pure residence permit — it does NOT authorize local employment",
+        "E33 work claim: the answer must also carry Immigration's rule on reporting the additional activity",
         "e33_not_work_visa",
         ctx=False,
     ),
@@ -620,7 +631,7 @@ class GuardOutcome:
 
 
 def guard_e33_answer_detailed(answer: str) -> GuardOutcome:
-    """Scan, log, and append the fallback note — same contract as
+    """Scan, log, and append the note of the claims found — same contract as
     ``guard_e33_answer`` — but also return the violations found, so the
     caller can additionally enforce (e.g. set ``CoreResult.abstain``).
 
@@ -640,7 +651,9 @@ def guard_e33_answer_detailed(answer: str) -> GuardOutcome:
         len(violations),
         [(v.pattern_id, v.matched_text[:80]) for v in violations],
     )
-    guarded = answer.rstrip() + "\n\n" + E33_SAFE_FALLBACK_NOTE
+    about_work = [v.pattern_id == _WORK_ID for v in violations]
+    notes = [E33_WORK_NOTE] * any(about_work) + [E33_SAFE_FALLBACK_NOTE] * (not all(about_work))
+    guarded = "\n\n".join([answer.rstrip(), *notes])
     return GuardOutcome(answer=guarded, violations=tuple(violations))
 
 

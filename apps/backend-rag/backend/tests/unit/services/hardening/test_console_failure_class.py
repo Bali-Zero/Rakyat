@@ -134,7 +134,7 @@ async def test_a_failed_recording_names_the_type_of_the_error_and_not_its_text(m
     monkeypatch.setattr(observability, "record_llm_call", broken)
     with caplog.at_level(logging.DEBUG):
         await client._record_claude_oauth_call(
-            model="claude-sonnet-5-5",
+            model="claude-sonnet-5-6",
             input_tokens=1,
             output_tokens=1,
             success=False,

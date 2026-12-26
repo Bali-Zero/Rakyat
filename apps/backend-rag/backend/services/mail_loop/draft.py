@@ -40,7 +40,7 @@ from backend.services.mail_loop.style import redact
 
 logger = logging.getLogger(__name__)
 
-CLAUDE_MODEL = "claude-sonnet-5"
+CLAUDE_MODEL = "claude-sonnet-5-6"
 TIMEOUT_SECONDS = 180
 MAX_BODY_CHARS = 6000
 

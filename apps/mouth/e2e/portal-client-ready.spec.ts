@@ -32,7 +32,7 @@ const dashboardSummary = {
       id: 501,
       title: "Upload passport renewal scan",
       type: "visa",
-      pending_from_client: "Passport renewal scan",
+      pending_from_client: ["Passport renewal scan"],
       status: "waiting_documents",
     },
   ],
@@ -45,6 +45,7 @@ const dashboardSummary = {
     },
   ],
   unread_messages: 2,
+  not_read: [],
   recap: {
     text: "Since your last visit: your KITAS renewal is waiting on one passport scan; tax status remains clear.",
     polished: false,

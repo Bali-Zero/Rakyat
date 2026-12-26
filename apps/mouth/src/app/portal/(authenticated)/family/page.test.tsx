@@ -14,6 +14,10 @@ vi.mock("@/lib/api", () => ({
   api: { request: vi.fn() },
 }));
 
+import {
+  BROWSER_ZONES,
+  asBrowserIn,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 import PortalFamilyPage from "./page";
 
 // Synthetic fixture only — no real client data.
@@ -154,5 +158,18 @@ describe("PortalFamilyPage", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
       "Family",
     );
+  });
+});
+
+describe("the days on a family card", () => {
+  it.each(BROWSER_ZONES)("are those of the document in %s", (tz) => {
+    mockLoaded();
+    asBrowserIn(tz, () => render(<PortalFamilyPage />));
+    const day = (value: string) =>
+      new Intl.DateTimeFormat(undefined, { timeZone: "UTC" }).format(
+        new Date(value),
+      );
+    expect(screen.getByText(`Visa exp ${day("2027-06-01")}`)).toBeVisible();
+    expect(screen.getByText(`PP exp ${day("2029-01-01")}`)).toBeVisible();
   });
 });

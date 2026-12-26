@@ -273,7 +273,7 @@ class TestGuilt:
         argv = pj.judge_argv(pj.JUDGE_MODEL)
         # Lean (2026-11-03): no hooks / CLAUDE.md, no tool schemas — a judge
         # reads its prompt (stdin) and answers.
-        assert argv[1:] == ["-p", "--bare", "--tools", "", "--model", "claude-sonnet-5-5"]
+        assert argv[1:] == ["-p", "--bare", "--tools", "", "--model", "claude-sonnet-5-6"]
         assert argv[0].endswith("claude")
 
     @pytest.mark.parametrize("model_arg", ["sonnet", None])

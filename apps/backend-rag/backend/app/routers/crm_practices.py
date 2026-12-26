@@ -38,7 +38,6 @@ from pydantic import (
     model_validator,
 )
 
-from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_practices_user_filter
 from backend.app.deps.process_access import (
@@ -53,7 +52,6 @@ from backend.app.deps.process_access import (
 )
 from backend.app.routers.crm_enhanced_documents import DocumentUploadBase64, upload_document_base64
 from backend.app.routers.documents_proxy import _DRIVE_FILE_ID_RE
-from backend.app.services.internal_email import send_internal_email
 from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import COMPANY_CREATE_ROLES, is_crm_admin, verify_client_access
 from backend.app.utils.error_handlers import handle_database_error
@@ -423,167 +421,6 @@ async def _practice_locked_for_write(
         conn, practice_id, current_user, session_user, denial_message
     ) as (practice, _owners):
         yield practice
-
-
-async def _create_hr_bonus_on_completed(
-    db_pool: asyncpg.Pool,
-    practice_id: int,
-    assigned_to: str | None,
-) -> None:
-    """Auto-create HR bonus ledger entry when a practice is completed via UI.
-
-    Non-blocking: logs warning on failure, never crashes the status update.
-    Guards: table existence, active rate, employee record, duplicate check.
-    """
-    try:
-        if not assigned_to:
-            return
-
-        async with db_pool.acquire() as conn:
-            table_exists = await conn.fetchval(
-                "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
-                "WHERE table_name = 'hr_bonus_rates')"
-            )
-            if not table_exists:
-                return
-
-            pt = await conn.fetchrow(
-                """
-                SELECT pt.code, pt.name FROM practice_types pt
-                JOIN practices p ON p.practice_type_id = pt.id
-                WHERE p.id = $1
-                """,
-                practice_id,
-            )
-            if not pt:
-                return
-
-            practice_type_code = pt["code"]
-            practice_type_name = pt["name"]
-
-            rate = await conn.fetchrow(
-                """
-                SELECT id, amount_idr FROM hr_bonus_rates
-                WHERE practice_type_code = $1
-                  AND is_active = TRUE
-                  AND effective_from <= CURRENT_DATE
-                  AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
-                """,
-                practice_type_code,
-            )
-            if not rate:
-                return
-
-            emp = await conn.fetchrow(
-                """
-                SELECT e.id FROM hr_employees e
-                JOIN team_members tm ON tm.id = e.team_member_id
-                WHERE tm.email = $1 AND e.is_active = TRUE
-                """,
-                assigned_to,
-            )
-            if not emp:
-                return
-
-            existing = await conn.fetchval(
-                "SELECT id FROM hr_bonus_ledger WHERE practice_id = $1 AND employee_id = $2",
-                practice_id,
-                emp["id"],
-            )
-            if existing:
-                return
-
-            # Cutoff rule: completed after 28th → bonus counts for next month
-            today = date.today()
-            if today.day > 28:
-                if today.month == 12:
-                    awarded_date = datetime(today.year + 1, 1, 1, tzinfo=timezone.utc)
-                else:
-                    awarded_date = datetime(today.year, today.month + 1, 1, tzinfo=timezone.utc)
-            else:
-                awarded_date = datetime.now(tz=timezone.utc)
-
-            await conn.execute(
-                """
-                INSERT INTO hr_bonus_ledger (
-                    practice_id, employee_id, bonus_rate_id,
-                    practice_type_code, amount_idr, status, awarded_at
-                ) VALUES ($1, $2, $3, $4, $5, 'pending', $6)
-                """,
-                practice_id,
-                emp["id"],
-                rate["id"],
-                practice_type_code,
-                rate["amount_idr"],
-                awarded_date,
-            )
-            logger.info(
-                "HR bonus created: practice=%s, hr_employee=%s, rate_id=%s",
-                practice_id,
-                emp["id"],
-                rate["id"],
-            )
-
-            # Notify HR admin (Asya) via email
-            await _notify_hr_bonus_pending(
-                db_pool,
-                assigned_to,
-                practice_type_name,
-                rate["amount_idr"],
-                practice_id,
-            )
-    except Exception as e:
-        logger.warning("HR bonus hook failed for practice %s (%s)", practice_id, type(e).__name__)
-
-
-def hr_bonus_service_label(practice_type_name: str | None) -> str:
-    """Service display name for the HR bonus mail; never the raw service code.
-
-    A missing or blank ``practice_types.name`` falls back to a neutral label; the mail body
-    already shows the practice id next to it.
-    """
-    name = " ".join((practice_type_name or "").split())
-    return name or "Unnamed service"
-
-
-async def _notify_hr_bonus_pending(
-    db_pool: asyncpg.Pool,
-    employee_email: str,
-    practice_type_name: str | None,
-    amount_idr: int,
-    practice_id: int,
-) -> None:
-    """Send email to HR admin (Asya) when a bonus needs approval.
-
-    Audited via ``email_send_log``; failures page the owner (hr_bonus is a
-    critical email type in ``email_audit.CRITICAL_EMAIL_TYPES``).
-    """
-    from html import escape
-
-    amount_fmt = f"Rp {amount_idr:,}".replace(",", ".")
-    practice_label = hr_bonus_service_label(practice_type_name)
-
-    safe_email = escape(employee_email)
-    safe_label = escape(practice_label)
-
-    html_body = (
-        f"<p>A new bonus entry needs your approval.</p>"
-        f"<p><strong>Employee:</strong> {safe_email}<br>"
-        f"<strong>Practice:</strong> {safe_label} (#{practice_id})<br>"
-        f"<strong>Amount:</strong> {amount_fmt}</p>"
-        f'<p><a href="https://kita.balizero.com/hr/bonuses">'
-        f"Approve in HR Dashboard</a></p>"
-    )
-
-    await send_internal_email(
-        to=settings.hr_notification_email,
-        subject=f"HR Bonus Pending: {practice_label} — {amount_fmt}",
-        body=html_body,
-        log_context=f"crm bonus practice={practice_id}",
-        email_type="hr_bonus",
-        pool=db_pool,
-        practice_id=practice_id,
-    )
 
 
 DEFAULT_LIMIT = 50
@@ -2172,7 +2009,6 @@ async def update_practice(
             practice_created_by: str | None = None
             practice_assigned_to: str | None = None
             old_discount_amount: Decimal | None = None
-            old_metadata: dict | None = None
             old_quoted_price: Decimal | None = None
             old_practice_type_code: str | None = None
             try:
@@ -2180,7 +2016,7 @@ async def update_practice(
                     f"""
                     SELECT p.status, p.client_id, p.client_visible, p.created_by,
                            p.assigned_to, p.start_date, p.completion_date,
-                           p.discount_amount, p.discount_reason, p.metadata, p.quoted_price,
+                           p.discount_amount, p.discount_reason, p.quoted_price,
                            p.actual_price, p.payment_status,
                            c.assigned_to AS client_lead,
                            pt.code AS practice_type_code
@@ -2202,14 +2038,6 @@ async def update_practice(
                     practice_created_by = old_row.get("created_by", "")
                     practice_assigned_to = old_row.get("assigned_to", "")
                     old_discount_amount = old_row.get("discount_amount")
-                    raw_meta = old_row.get("metadata")
-                    if isinstance(raw_meta, str):
-                        try:
-                            old_metadata = json.loads(raw_meta)
-                        except Exception:
-                            old_metadata = {}
-                    else:
-                        old_metadata = raw_meta or {}
                     old_quoted_price = old_row.get("quoted_price")
                     old_practice_type_code = old_row.get("practice_type_code")
             except Exception as e:
@@ -2469,29 +2297,15 @@ async def update_practice(
                 param_index += 1
 
             # K127: PPh lives in metadata.pph (no column); every change appends to
-            # metadata.pph_log. Written in the same UPDATE as the other fields.
-            pph_metadata: dict | None = None
+            # metadata.pph_log. Written in the same UPDATE as the other fields. The
+            # value is decided inside the transaction on the LOCKED metadata (below),
+            # like invoice_company_id: a PATCH that commits between the early read
+            # above and the lock must not have its log rows overwritten.
+            pph_metadata_pos: int | None = None
             if pph_touched:
-                pph_metadata = dict(old_metadata or {})
-                old_pph = pph_metadata.get("pph")
-                new_pph = updates.pph.to_withholding().as_metadata() if updates.pph else None
-                if new_pph is None:
-                    pph_metadata.pop("pph", None)
-                else:
-                    pph_metadata["pph"] = new_pph
-                if new_pph != old_pph:
-                    pph_log = pph_metadata.get("pph_log")
-                    pph_metadata["pph_log"] = [
-                        *(pph_log if isinstance(pph_log, list) else []),
-                        _pph_log_entry(
-                            old_pph,
-                            new_pph,
-                            (current_user.get("email") or "system").lower(),
-                            "update" if new_pph else "clear",
-                        ),
-                    ]
                 update_fields.append(f"metadata = ${param_index}::jsonb")
-                params.append(pph_metadata)
+                params.append(None)  # filled from the LOCKED row inside the transaction
+                pph_metadata_pos = len(params) - 1
                 param_index += 1
 
             if not update_fields:
@@ -2555,6 +2369,48 @@ async def update_practice(
 
             async with conn.transaction():
                 await _record_status_actor(conn, user_email)
+                locked_metadata: dict[str, Any] = {}
+                locked_discount_amount: Decimal | None = None
+                if pph_touched or {"discount_amount", "discount_reason"} & updates.model_fields_set:
+                    # Lock the practice row first (the company link below comes
+                    # later) and read what the column holds NOW: the PPh write and
+                    # the discount append build on this, so a PATCH committed
+                    # between the early read and this lock is not overwritten.
+                    locked_meta = await conn.fetchrow(
+                        "SELECT metadata, discount_amount FROM practices WHERE id = $1 FOR UPDATE",
+                        practice_id,
+                    )
+                    raw_locked = locked_meta["metadata"] if locked_meta else None
+                    if isinstance(raw_locked, str):
+                        try:
+                            raw_locked = json.loads(raw_locked)
+                        except ValueError:
+                            raw_locked = None
+                    locked_metadata = raw_locked if isinstance(raw_locked, dict) else {}
+                    locked_discount_amount = locked_meta["discount_amount"] if locked_meta else None
+                if pph_metadata_pos is not None:
+                    # old_pph, the pph_log entry and every other key come from the
+                    # LOCKED metadata. No entry when the locked pph already equals
+                    # the new one.
+                    pph_metadata = dict(locked_metadata)
+                    old_pph = pph_metadata.get("pph")
+                    new_pph = updates.pph.to_withholding().as_metadata() if updates.pph else None
+                    if new_pph is None:
+                        pph_metadata.pop("pph", None)
+                    else:
+                        pph_metadata["pph"] = new_pph
+                    if new_pph != old_pph:
+                        pph_log = pph_metadata.get("pph_log")
+                        pph_metadata["pph_log"] = [
+                            *(pph_log if isinstance(pph_log, list) else []),
+                            _pph_log_entry(
+                                old_pph,
+                                new_pph,
+                                (current_user.get("email") or "system").lower(),
+                                "update" if new_pph else "clear",
+                            ),
+                        ]
+                    params[pph_metadata_pos] = pph_metadata
                 if "documents" in updates.model_fields_set:
                     # A PATCH must not replace the invoice object with a list: decide on the
                     # LOCKED row, the early read above is not this transaction's.
@@ -2696,11 +2552,15 @@ async def update_practice(
                 # Discount audit log (owner decision Q3=c, 2026-05-06): append an
                 # entry to metadata.discount_log every time discount_amount is
                 # touched, even when only the reason changes. Idempotent — we
-                # ignore the case where the new value equals the old one.
+                # ignore the case where the new value equals the old one. Appended
+                # in SQL on what the column holds NOW (like price_log below);
+                # the amounts come from the LOCKED row read at the top of this
+                # transaction, so a PATCH committed between the early read and
+                # the lock keeps its log rows.
                 try:
                     discount_changed = updates.discount_amount is not None and (
-                        old_discount_amount is None
-                        or Decimal(updates.discount_amount) != Decimal(old_discount_amount)
+                        locked_discount_amount is None
+                        or Decimal(updates.discount_amount) != Decimal(locked_discount_amount)
                     )
                     reason_changed = (
                         updates.discount_reason is not None
@@ -2716,37 +2576,38 @@ async def update_practice(
                             "amount": str(updates.discount_amount)
                             if updates.discount_amount is not None
                             else (
-                                str(old_discount_amount)
-                                if old_discount_amount is not None
+                                str(locked_discount_amount)
+                                if locked_discount_amount is not None
                                 else None
                             ),
                             "reason": (updates.discount_reason or "").strip() or None,
                             "applied_by": user_email,
                             "applied_at": datetime.now(tz=timezone.utc).isoformat(),
                             "event": "update",
-                            "previous_amount": str(old_discount_amount)
-                            if old_discount_amount is not None
+                            "previous_amount": str(locked_discount_amount)
+                            if locked_discount_amount is not None
                             else None,
                         }
-                        new_meta = dict(
-                            pph_metadata if pph_metadata is not None else (old_metadata or {})
-                        )
-                        log = new_meta.get("discount_log") or []
-                        if not isinstance(log, list):
-                            log = []
-                        log.append(audit_entry)
-                        new_meta["discount_log"] = log
-                        # Pass dict directly — pool's jsonb codec encodes once.
-                        # See create_practice() comment around the metadata
-                        # insert for the symptom of double-encoding.
+                        # Pass the list directly — the pool's jsonb codec encodes
+                        # once; json.dumps here would store a JSONB string scalar.
                         async with conn.transaction():
-                            await conn.execute(
-                                "UPDATE practices SET metadata = $1 WHERE id = $2",
-                                new_meta,
+                            logged_discount = await conn.fetchrow(
+                                """
+                                UPDATE practices SET metadata = jsonb_set(
+                                    CASE WHEN jsonb_typeof(metadata) = 'object'
+                                        THEN metadata ELSE '{}'::jsonb END,
+                                    '{discount_log}',
+                                    CASE WHEN jsonb_typeof(metadata->'discount_log') = 'array'
+                                        THEN metadata->'discount_log' ELSE '[]'::jsonb END
+                                    || $1::jsonb)
+                                WHERE id = $2 RETURNING metadata
+                                """,
+                                [audit_entry],
                                 practice_id,
                             )
-                        updated_practice["metadata"] = new_meta
-                        response_practice["metadata"] = new_meta
+                        if logged_discount is not None:
+                            updated_practice["metadata"] = logged_discount["metadata"]
+                            response_practice["metadata"] = logged_discount["metadata"]
                 except Exception as audit_exc:
                     # Audit failure must NOT roll back the user-visible discount
                     # update — the business write already succeeded. Log + move on.
@@ -3638,7 +3499,7 @@ async def _seed_practice_required_documents(
 
 class RequiredDocumentCreate(BaseModel):
     # The widths of practice_required_documents (migration_054): a longer value is refused here
-    # with a 422 instead of reaching the table as a string-truncation error answered as a 503.
+    # with a 422 instead of reaching the table as a string-truncation error answered as a 400.
     document_type: str = Field(max_length=50)
     document_label: str = Field(max_length=100)
     description: str | None = None
@@ -3646,7 +3507,7 @@ class RequiredDocumentCreate(BaseModel):
 
 
 class RequiredDocumentUpdate(BaseModel):
-    # The four values of the table's CHECK (valid_status); anything else is a 422, not a 400/503.
+    # The four values of the table's CHECK (valid_status); anything else is a 422, not a 400.
     status: Literal["pending", "uploaded", "verified", "rejected"] | None = None
     team_member_notes: str | None = None
 

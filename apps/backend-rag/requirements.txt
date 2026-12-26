@@ -35,8 +35,8 @@ anthropic>=1.2.0  # Upgraded for httpx 0.28+ compatibility
 # PyTorch 2.2.0+ required for transformers compatibility (register_pytree_node)
 torch>=2.14.1  # Security: RCE via torch.load fixed in 2.6.0 (CVE-2025-32434)
 sentence-transformers>=5.7.0  # Updated 2026-03-14: tested compatible, CrossEncoder API stable, sparse embeddings support
-transformers>=5.15.0  # Security: HIGH GHSA-fgcw-684q-jj6r (<5.5.0) + GHSA-29pf-2h5f-8g72 (<5.3.0), fixed 5.5.0
-huggingface-hub>=1.27.0,<2.0  # transformers>=5.15.0 requires hub>=1.5.0,<2.0; sentence-transformers itself has no upper cap (verified via wheel METADATA)
+transformers>=5.25.0  # Security: HIGH CVE-2026-145808 / GHSA-p9cj-vqc4-6qf6, fixed 5.25.0
+huggingface-hub>=2.4.0,<3.0  # transformers>=5.25.0 requires hub>=2.4.0,<3.0; sentence-transformers itself has no upper cap (verified via wheel METADATA)
 tiktoken>=0.14.0  # For accurate token estimation (optional, has fallback)
 
 # Templates (compliance alerts and partner emails import jinja2 directly)
@@ -46,7 +46,7 @@ jinja2>=3.1.6
 openpyxl>=3.1.5  # CVE-2023-43515 fixed in 3.1.5
 email-validator>=2.3.0
 defusedxml>=0.7.1,<0.8  # Reject DTD/entity expansion in portal OOXML members across XML encodings
-pypdf>=6.21.4  # Security floor: pip-audit fixed release, 2026-10-31
+pypdf>=7.4.2  # Includes the CMap fix for CVE-2026-150312
 Pillow>=13.0.0  # 2026-10-20: eight image-parser CVEs fixed in 13.0.0 (pip-audit)
 EbookLib>=0.20
 beautifulsoup4>=4.15.0  # Security and stability updates
@@ -132,7 +132,7 @@ openinference-instrumentation-google-genai>=1.4.0  # Auto-trace google-genai SDK
 openinference-instrumentation-openai>=0.1.54  # Auto-trace OpenAI-compat (DeepSeek, Ollama)
 
 # Data Processing
-datasets>=5.0.1
+datasets>=5.2.0  # 5.0.1 caps huggingface-hub below 2.0
 pandas>=2.3.3
 numpy>=2.2.6,<3.0.0  # Updated for compatibility with scipy/sklearn
 opencv-python-headless>=5.0.0.93  # intake OCR preprocess deskew/denoise (preprocess.py:18 promised "already in venv" but was missing; graceful-fallback to raw page when absent, Mythos M4 2026-06-14)

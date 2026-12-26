@@ -2,7 +2,8 @@
 
 The IMTA is no longer a document: the approval of the RPTKA is the permission to employ. Only the
 shown name and its description move. The practice codes, the catalogue keys that
-/api/pricing/service looks up, the icons and the prices stay.
+/api/pricing/service looks up and the icons stay. The two prices were swapped on 2026-12-25 (the
+owner: 12 months cost 6,000,000, 6 months or less 3,500,000).
 """
 
 from __future__ import annotations
@@ -21,12 +22,12 @@ ROWS = {
     "other_imta_rptka_only_12mo": (
         "Process IMTA & RPTKA Only (12 Months)",
         "Process RPTKA Only (12 Months)",
-        "3.500.000 IDR",
+        "6.000.000 IDR",
     ),
     "other_imta_rptka_only_6mo_or_less": (
         "Process IMTA & RPTKA Only (6 Months or Less)",
         "Process RPTKA Only (6 Months or Less)",
-        "6.000.000 IDR",
+        "3.500.000 IDR",
     ),
 }
 

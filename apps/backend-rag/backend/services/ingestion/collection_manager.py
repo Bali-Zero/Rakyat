@@ -98,6 +98,7 @@ class CollectionManager:
                 "priority": "high",
                 "doc_count": 332,
             },  # Dec 2025: Migrated to hybrid
+            # Closed on 2026-12-25: no search reads it (core/refused_examples.py).
             "training_conversations_hybrid": {
                 "priority": "high",
                 "doc_count": 2898,

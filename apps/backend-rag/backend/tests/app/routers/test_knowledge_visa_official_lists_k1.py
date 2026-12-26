@@ -161,6 +161,13 @@ _DECREE = {
         "Dilarang menjual barang atau jasa",
     ],
 }
+# test_knowledge_visa_d7_pay.py: the pay sentence of the D7 sheet is served as the decree's ban 4.
+_D7_SHEET = (
+    "Orang Asing dengan izin tinggal dari Visa D7 diperkenankan menerima imbalan atau fasilitas atas "
+    "atas aktivitasnya. Namun dilarang bekerja dalam hubungan kerja dengan perorangan atau korporasi "
+    "di Indonesia"
+)
+_D7_BAN = "Dilarang bekerja dalam hubungan kerja dengan perorangan atau korporasi di Indonesia"
 _LEFT_OUT = [
     (c, f)
     for c in _STORED
@@ -290,6 +297,9 @@ def test_the_field_is_the_sheets_and_says_nothing_the_sheet_and_the_stored_text_
         own = len(out) - len(_DECREE[code])
         assert out[own:] == _DECREE[code]
         out = out[:own]
+    if field == "restrictions" and code == "D7":
+        assert out[0] == _D7_BAN
+        out = [_D7_SHEET, *out[1:]]
     assert out == _expected(row["law_card"], field)  # all of them, in order, once
     sheet = _sheet_items(row["law_card"], field)
     for item in out:

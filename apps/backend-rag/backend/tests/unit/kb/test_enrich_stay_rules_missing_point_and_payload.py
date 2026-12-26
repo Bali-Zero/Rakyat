@@ -184,3 +184,10 @@ async def test_a_key_the_enrichment_removes_is_still_removed(src):
     md = stack.upserts[0]["payload"]["metadata"]
     assert "kitap_eligible" not in md
     assert "kitap_years_required" not in md
+
+
+def test_d7_is_30_days_and_not_the_60_of_the_other_multiple_entry_visas(src) -> None:
+    text = src.build_stay_section(src.RULES["D7"])
+    assert (src.RULES["D7"].initial_days, src.RULES["D7"].max_total_days) == (30, 30)
+    assert "30 days" in text and "60" not in text
+    assert src.RULES["D3"].initial_days == 60

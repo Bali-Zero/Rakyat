@@ -382,7 +382,7 @@ BOOKS_KEYWORDS = [
     "literature",
 ]
 
-# Business setup & capital requirements keywords (for training_conversations_hybrid)
+# Business setup & capital requirements keywords (for legal_unified)
 BUSINESS_KEYWORDS = [
     "pt pma",
     "pt lokal",
@@ -497,7 +497,7 @@ class KeywordMatcherService:
             "team": TEAM_KEYWORDS + TEAM_ENUMERATION_KEYWORDS,
             "books": BOOKS_KEYWORDS,
             "circular": CIRCULAR_KEYWORDS,  # Kemnaker/Imigrasi circulars
-            "business": BUSINESS_KEYWORDS,  # Business setup & capital (training_conversations_hybrid)
+            "business": BUSINESS_KEYWORDS,  # Business setup & capital (legal_unified)
             "news": NEWS_KEYWORDS,  # Intel articles, news, updates (balizero_news)
         }
         self.modifier_keywords = {

@@ -348,7 +348,7 @@ async def compose_article(
 
     v5 (2026-10-22): the Token Plan gateway was cancelled, so the route is
     back on ``backend.llm.claude_oauth_client`` (MAX quota, never an API key).
-    Model: ``ARTICLE_COMPOSER_MODEL`` (default ``claude-sonnet-5``).
+    Model: ``ARTICLE_COMPOSER_MODEL`` (default ``claude-sonnet-5-6``).
     """
     start_time = time.time()
 

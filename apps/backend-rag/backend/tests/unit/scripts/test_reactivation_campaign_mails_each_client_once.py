@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -82,9 +84,9 @@ async def test_200_provider_refusal_is_an_error_not_a_sent_email(
     async def readers(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
         return [_client(900001)]
 
-    monkeypatch.setitem(campaign.SEGMENT_FNS, "urgent", readers)
+    monkeypatch.setitem(campaign.SEGMENT_FNS, "stale", readers)
 
-    result = await campaign.run_segment(_Connection(), "urgent", False, None, True)
+    result = await campaign.run_segment(_Connection(), "stale", False, None, True)
 
     assert len(posts) == 1
     assert result["sent"] == 0
@@ -100,9 +102,9 @@ async def test_200_non_json_response_is_an_error_not_a_sent_email(
     async def readers(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
         return [_client(900001)]
 
-    monkeypatch.setitem(campaign.SEGMENT_FNS, "urgent", readers)
+    monkeypatch.setitem(campaign.SEGMENT_FNS, "stale", readers)
 
-    result = await campaign.run_segment(_Connection(), "urgent", False, None, True)
+    result = await campaign.run_segment(_Connection(), "stale", False, None, True)
 
     assert len(posts) == 1
     assert result["sent"] == 0
@@ -115,7 +117,7 @@ async def test_all_segments_posts_an_overlapping_client_once(
 ) -> None:
     posts = _install_http(monkeypatch, {"success": True})
 
-    async def urgent(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
+    async def inactive(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
         return [_client(900001)]
 
     async def empty(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
@@ -131,7 +133,7 @@ async def test_all_segments_posts_an_overlapping_client_once(
     monkeypatch.setattr(
         campaign,
         "SEGMENT_FNS",
-        {"urgent": urgent, "inactive": empty, "prospect": empty, "stale": stale},
+        {"inactive": inactive, "prospect": empty, "stale": stale},
     )
 
     await campaign.main(False, "all", None, True)
@@ -146,9 +148,9 @@ async def test_zero_limit_posts_nothing(monkeypatch: pytest.MonkeyPatch) -> None
     async def readers(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
         return [_client(900001)]
 
-    monkeypatch.setitem(campaign.SEGMENT_FNS, "urgent", readers)
+    monkeypatch.setitem(campaign.SEGMENT_FNS, "stale", readers)
 
-    result = await campaign.run_segment(_Connection(), "urgent", False, 0, True)
+    result = await campaign.run_segment(_Connection(), "stale", False, 0, True)
 
     assert posts == []
     assert result == {"segment": 0, "sent": 0, "errors": 0}
@@ -161,9 +163,9 @@ async def test_successful_response_counts_as_sent(monkeypatch: pytest.MonkeyPatc
     async def readers(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
         return [_client(900001)]
 
-    monkeypatch.setitem(campaign.SEGMENT_FNS, "urgent", readers)
+    monkeypatch.setitem(campaign.SEGMENT_FNS, "stale", readers)
 
-    result = await campaign.run_segment(_Connection(), "urgent", False, None, True)
+    result = await campaign.run_segment(_Connection(), "stale", False, None, True)
 
     assert len(posts) == 1
     assert result["sent"] == 1
@@ -177,10 +179,10 @@ async def test_without_confirm_posts_nothing(monkeypatch: pytest.MonkeyPatch) ->
     async def readers(_: Any, *, limit: int | None) -> list[dict[str, Any]]:
         return [_client(900001)]
 
-    monkeypatch.setitem(campaign.SEGMENT_FNS, "urgent", readers)
+    monkeypatch.setitem(campaign.SEGMENT_FNS, "stale", readers)
     monkeypatch.setattr("builtins.input", lambda _: "n")
 
-    await campaign.run_segment(_Connection(), "urgent", False, None, False)
+    await campaign.run_segment(_Connection(), "stale", False, None, False)
 
     assert posts == []
 
@@ -193,9 +195,53 @@ async def test_limit_two_posts_two_clients(monkeypatch: pytest.MonkeyPatch) -> N
         assert limit == 2
         return [_client(900001), _client(900002)]
 
-    monkeypatch.setitem(campaign.SEGMENT_FNS, "urgent", readers)
+    monkeypatch.setitem(campaign.SEGMENT_FNS, "stale", readers)
 
-    result = await campaign.run_segment(_Connection(), "urgent", False, 2, True)
+    result = await campaign.run_segment(_Connection(), "stale", False, 2, True)
 
     assert len(posts) == 2
     assert result["sent"] == 2
+
+
+class _Reader:
+    """Answers every segment with one client whose matter carries a date."""
+
+    def __init__(self) -> None:
+        self.statements: list[str] = []
+
+    async def fetch(self, sql: str, *_: Any) -> list[dict[str, Any]]:
+        self.statements.append(sql)
+        return [_client(900001) | {"practice_type": "Synthetic", "expiry_date": date(2031, 5, 17)}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("segment", sorted(campaign.SEGMENT_FNS))
+async def test_no_segment_reads_or_tells_the_date_of_a_matter(segment: str) -> None:
+    conn = _Reader()
+
+    (client,) = await campaign.SEGMENT_FNS[segment](conn, limit=None)
+    email = campaign.build_email(segment, client)
+
+    assert len(conn.statements) == 1
+    assert "expiry_date" not in conn.statements[0]
+    text = email["subject"] + email["body"]
+    assert "2031" not in text
+    assert "scade" not in text
+    assert "{" not in text
+
+
+def test_every_segment_has_its_words_and_no_more() -> None:
+    assert set(campaign.TEMPLATES) == set(campaign.SEGMENT_FNS)
+
+
+def test_the_segment_must_be_named() -> None:
+    run = subprocess.run(
+        [sys.executable, str(_MODULE_PATH), "--dry-run"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "DATABASE_URL": "postgresql://synthetic.invalid/reactivation"},
+    )
+
+    assert run.returncode == 2
+    assert "--segment" in run.stderr

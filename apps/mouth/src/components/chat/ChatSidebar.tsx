@@ -10,7 +10,6 @@ import {
   Settings,
   HelpCircle,
   Home,
-  Trash2,
   Search,
   Loader2,
 } from "lucide-react";
@@ -28,7 +27,6 @@ export interface ChatSidebarProps {
   onClose: () => void;
   onNewChat: () => void;
   onConversationClick: (id: number) => void;
-  onDeleteConversation: (id: number, e: React.MouseEvent) => void;
   onSearchDocsOpen: () => void;
   conversations: Conversation[];
   currentConversationId: number | null;
@@ -43,7 +41,6 @@ export function ChatSidebar({
   onClose,
   onNewChat,
   onConversationClick,
-  onDeleteConversation,
   onSearchDocsOpen,
   conversations,
   currentConversationId,
@@ -134,7 +131,7 @@ export function ChatSidebar({
             ) : (
               <ul aria-labelledby={recentChatsId} className="space-y-1">
                 {conversations.slice(0, 10).map((conv) => (
-                  <li key={conv.id} className="group relative">
+                  <li key={conv.id}>
                     <button
                       type="button"
                       onClick={() => onConversationClick(conv.id)}
@@ -151,15 +148,6 @@ export function ChatSidebar({
                       <span className="text-sm text-gray-400 truncate flex-1">
                         {conv.title || "Untitled"}
                       </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => onDeleteConversation(conv.id, e)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-white/10 rounded opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity focus-ring"
-                      aria-label={`Delete conversation: ${conv.title || "Untitled"}`}
-                      title={`Delete conversation: ${conv.title || "Untitled"}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-gray-500 hover:text-red-400" />
                     </button>
                   </li>
                 ))}

@@ -29,6 +29,7 @@ from backend.app.routers.analytics import (
     scrub_pii,
     storable_text,
 )
+from backend.app.routers.lead_capture import _LeadRoute
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.services.lead_capture.attribution import claim_session
 
@@ -195,8 +196,9 @@ class ConvertRequest(BaseModel):
     session_id: str = Field(min_length=32, max_length=64)
     client_id: str
 
+    _text_must_be_storable = field_validator("session_id", "client_id")(storable_text)
 
-@router.post("/session/convert")
+
 async def convert_session(
     req: ConvertRequest,
     current_user: dict[str, Any] = Depends(require_convert_caller),
@@ -212,3 +214,12 @@ async def convert_session(
             )
 
     return await claim_session(pool, req.session_id, req.client_id.strip())
+
+
+# _LeadRoute: a refusal that sent back a lone surrogate could not be rendered, and became a 500.
+router.add_api_route(
+    "/session/convert",
+    convert_session,
+    methods=["POST"],
+    route_class_override=_LeadRoute,
+)

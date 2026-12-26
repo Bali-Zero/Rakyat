@@ -82,7 +82,7 @@ FILES_TO_REINGEST = [
 ]
 
 COLLECTION_NAME = "training_conversations_hybrid"
-QDRANT_URL = os.getenv("QDRANT_URL", "https://nuzantara-qdrant.fly.dev")
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 
 
@@ -291,6 +291,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         dry_run(args.files or FILES_TO_REINGEST)
     else:
+        if not QDRANT_URL:
+            raise SystemExit("QDRANT_URL is not set: there is no fallback address.")
         reingest_files()
     return 0
 

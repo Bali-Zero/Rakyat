@@ -123,6 +123,12 @@ export function EditClientModal({
       .join(", "),
     tags: (client.tags || []).join(", "),
   });
+  // The phone in the form now. A save holds the phone it sent, and the field
+  // stays editable while the request runs.
+  const currentPhoneRef = useRef(formData.phone);
+  useEffect(() => {
+    currentPhoneRef.current = formData.phone;
+  }, [formData.phone]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -248,7 +254,15 @@ export function EditClientModal({
       toast.success("Client updated");
     } catch (err) {
       const duplicate = duplicatePhoneDetail(err);
-      if (duplicate) {
+      if (duplicate && currentPhoneRef.current !== formData.phone) {
+        // The refusal is for a number no longer in the form: "Save anyway"
+        // would confirm the new one, which nobody has checked.
+        setDuplicatePhone(null);
+        toast.error("Client not saved", {
+          description:
+            "The phone number changed while saving. Press Save Changes again.",
+        });
+      } else if (duplicate) {
         setDuplicatePhone({
           message: duplicate.message || "This phone is already registered.",
           existing: duplicate.existing,
@@ -629,7 +643,7 @@ export function EditClientModal({
                 disabled={isSaving}
                 onClick={() => setDuplicatePhone(null)}
               >
-                Cancel
+                Keep editing
               </Button>
             </div>
           </DuplicatePhoneNotice>

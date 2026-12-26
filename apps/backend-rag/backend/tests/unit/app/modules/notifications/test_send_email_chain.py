@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import httpx
 import pytest
 
 from backend.app.modules.notifications.router import (
@@ -121,6 +122,68 @@ async def test_keyed_brevo_201_is_accepted(monkeypatch):
         result = await send_direct_email(request, _auth={})
     assert result.success is True
     assert result.delivery_uncertain is False
+
+
+_REQUEST = httpx.Request("POST", "https://api.brevo.com/v3/smtp/email")
+
+
+async def _keyed_send_raising(monkeypatch, error):
+    monkeypatch.setenv("SENDGRID_API_KEY", "xkeysib-synthetic-test-key")
+    client = MagicMock()
+    client.post = AsyncMock(side_effect=error)
+    request = SendEmailRequest(
+        to="recipient@example.test",
+        subject="Synthetic",
+        body="Body",
+        idempotency_key="12345678-1234-5678-1234-567812345678",
+    )
+    with patch(
+        "backend.app.modules.notifications.router.get_email_client",
+        new=AsyncMock(return_value=client),
+    ):
+        return await send_direct_email(request, _auth={})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_class", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout]
+)
+async def test_keyed_brevo_connect_failure_is_a_sure_failure(monkeypatch, error_class):
+    result = await _keyed_send_raising(monkeypatch, error_class("down", request=_REQUEST))
+    assert result.success is False
+    assert result.delivery_uncertain is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_class",
+    [httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.RemoteProtocolError],
+)
+async def test_keyed_brevo_other_transport_errors_stay_uncertain(monkeypatch, error_class):
+    result = await _keyed_send_raising(monkeypatch, error_class("lost", request=_REQUEST))
+    assert result.success is False
+    assert result.delivery_uncertain is True
+
+
+@pytest.mark.asyncio
+async def test_unkeyed_brevo_connect_failure_still_reaches_resend(monkeypatch, req_external):
+    monkeypatch.setenv("SENDGRID_API_KEY", "xkeysib-synthetic-test-key")
+    client = MagicMock()
+    client.post = AsyncMock(side_effect=httpx.ConnectError("down", request=_REQUEST))
+    with (
+        patch(
+            "backend.app.modules.notifications.router.get_email_client",
+            new=AsyncMock(return_value=client),
+        ),
+        patch(
+            "backend.app.modules.notifications.router._send_via_resend",
+            new=AsyncMock(return_value=True),
+        ) as resend,
+    ):
+        resp = await send_direct_email(req_external, _auth={})
+    assert resp.success is True
+    assert "resend" in resp.message
+    resend.assert_called_once()
 
 
 @pytest.mark.asyncio

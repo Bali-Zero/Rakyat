@@ -2,8 +2,6 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
-  const sonnerToast = Object.assign(vi.fn(), { dismiss: vi.fn() });
-
   return {
     router: { push: vi.fn() },
     api: {
@@ -22,7 +20,6 @@ const mocks = vi.hoisted(() => {
     // probe, not a local-token-only `api.isAuthenticated()`.
     sessionState: "authenticated" as
       "pending" | "authenticated" | "anonymous" | "unknown",
-    sonnerToast,
     logger: {
       debug: vi.fn(),
       info: vi.fn(),
@@ -54,7 +51,6 @@ const mocks = vi.hoisted(() => {
       currentConversationId: null as number | null,
       setCurrentConversationId: vi.fn(),
       loadConversationList: vi.fn(),
-      deleteConversation: vi.fn(),
     },
     teamStatus: {
       loadClockStatus: vi.fn(),
@@ -102,7 +98,6 @@ vi.mock("@/lib/api", async () => {
 vi.mock("./useSessionState", () => ({
   useSessionState: () => mocks.sessionState,
 }));
-vi.mock("sonner", () => ({ toast: mocks.sonnerToast }));
 vi.mock("@/lib/logger", () => ({ logger: mocks.logger }));
 vi.mock("@/lib/metrics", () => ({ chatMetrics: mocks.chatMetrics }));
 vi.mock("@/lib/analytics", () => ({ trackEvent: mocks.trackEvent }));
@@ -169,7 +164,6 @@ beforeEach(() => {
   mocks.api.getProfile.mockResolvedValue(null);
   mocks.api.getConversation.mockResolvedValue(null);
   mocks.conversations.loadConversationList.mockResolvedValue(undefined);
-  mocks.conversations.deleteConversation.mockResolvedValue(undefined);
   mocks.teamStatus.loadClockStatus.mockResolvedValue(undefined);
   mocks.teamStatus.toggleClock.mockResolvedValue(undefined);
   mocks.chatSend.sendMessage.mockResolvedValue(undefined);
@@ -533,63 +527,6 @@ describe("useChatPage", () => {
       failure,
     );
     expect(mocks.sidebar.closeSidebar).toHaveBeenCalledOnce();
-  });
-
-  it("deletes a selected conversation only after confirmation", async () => {
-    mocks.conversations.currentConversationId = 9;
-    const { result } = await renderChatPage();
-    const stopPropagation = vi.fn();
-
-    act(() => {
-      result.current.handleDeleteConversation(9, {
-        stopPropagation,
-      } as never);
-    });
-
-    expect(stopPropagation).toHaveBeenCalledOnce();
-    expect(mocks.conversations.deleteConversation).not.toHaveBeenCalled();
-    const options = mocks.sonnerToast.mock.calls[0][1] as {
-      action: { onClick: () => Promise<void> };
-    };
-    await act(async () => {
-      await options.action.onClick();
-    });
-
-    expect(mocks.conversations.deleteConversation).toHaveBeenCalledWith(9);
-    expect(mocks.trackEvent).toHaveBeenCalledWith(
-      "chat_conversation_deleted",
-      { conversationId: 9 },
-      "operator@example.test",
-    );
-    expect(mocks.persistence.setSessionId).toHaveBeenCalledWith(
-      "session_uuid-fixed",
-    );
-  });
-
-  it("contains deletion failures and leaves the current chat in place", async () => {
-    mocks.conversations.currentConversationId = 5;
-    const failure = new Error("delete failed");
-    mocks.conversations.deleteConversation.mockRejectedValue(failure);
-    const { result } = await renderChatPage();
-
-    act(() => {
-      result.current.handleDeleteConversation(5, {
-        stopPropagation: vi.fn(),
-      } as never);
-    });
-    const options = mocks.sonnerToast.mock.calls[0][1] as {
-      action: { onClick: () => Promise<void> };
-    };
-    await act(async () => {
-      await options.action.onClick();
-    });
-
-    expect(mocks.logger.error).toHaveBeenCalledWith(
-      "Failed to delete conversation",
-      expect.objectContaining({ metadata: { conversationId: 5 } }),
-      failure,
-    );
-    expect(mocks.persistence.setSessionId).not.toHaveBeenCalled();
   });
 
   it("marks the hook unmounted so late async callbacks can self-cancel", async () => {

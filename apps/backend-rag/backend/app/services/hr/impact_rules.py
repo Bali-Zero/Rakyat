@@ -313,12 +313,14 @@ def measured(key: str, v: dict[str, int], target: tuple[int, ...] | None) -> Fra
     if key in TARGETS:
         _require(target is not None, "Agree a baseline and target before submitting.")
         assert target is not None
-        base, *goals = target
+        _base, *goals = target
         _require(
             len(goals) == (2 if key in TIERED else 1),
             "Agree a baseline and target before submitting.",
         )
-        _require(round(before * 10000) == base, "The baseline differs from the agreed rate.")
+        # The baseline of the agreement is a fixed number that its confirmation binds. The live recount
+        # of the earlier period still moves (a case is cancelled, a row corrected): it is shown, never
+        # compared, so it can neither stop a measure nor change its amount.
         if key in TIERED:
             return Fraction(sum(after * 10000 >= goal for goal in goals))
         goal = goals[0]

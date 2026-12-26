@@ -21,7 +21,6 @@ CollectionName = Literal[
     "tax_knowledge",
     "legal_updates",
     "bali_zero_pricing_hybrid",
-    "training_conversations_hybrid",
     "balizero_news",
 ]
 
@@ -55,11 +54,6 @@ class FallbackManagerService:
         "tax_updates": ["tax_genius", "tax_knowledge", "legal_updates"],
         "legal_architect": ["legal_updates", "kbli_2025_final", "tax_genius"],
         "legal_updates": ["legal_architect", "tax_updates", "visa_oracle"],
-        "training_conversations_hybrid": [
-            "legal_architect",
-            "tax_genius",
-            "kbli_2025_final",
-        ],  # Business setup fallback to legal/tax/kbli
         "legal_unified": [
             "legal_architect",
             "kbli_2025_final",

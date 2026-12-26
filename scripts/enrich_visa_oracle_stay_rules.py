@@ -13,7 +13,7 @@ Permenkumham 11/2024 Pasal 95(3)).
 
 Run from repo root:
     cd apps/backend-rag && source .venv/bin/activate
-    PYTHONPATH=. python ../../scripts/enrich_visa_oracle_stay_rules.py
+    QDRANT_URL=... PYTHONPATH=. python ../../scripts/enrich_visa_oracle_stay_rules.py
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import importlib.util
 import logging
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -46,10 +46,7 @@ def _keys_module() -> Any:
 
 
 # --- Config ---
-QDRANT_URL = os.environ.get(
-    "QDRANT_URL",
-    "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333",
-)
+QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
 # name -> Secret, filled by main(): importing this module (fix_visa_oracle_stay_points.py does, for RULES) reads no key
 KEYS: dict[str, Any] = {}
 COLLECTION = "visa_oracle"
@@ -338,11 +335,15 @@ RULES: dict[str, StayRule] = {
         notes="Multi-entry business. Each stay extendable.",
     ),
     "D3": _d_standard("D3", "Multi-entry medical treatment. Each stay NON-extendable per entry."),
-    "D7": _d_standard("D7", "Multi-entry art/culture. Each stay NON-extendable."),
-    "D7A": _d_standard("D7A", "Multi-entry music performance. Each stay NON-extendable (but 60d per entry vs C7A 30d)."),
-    "D7B": _d_standard("D7B", "Multi-entry music crew. Each stay NON-extendable."),
-    "D8A": _d_standard("D8A", "Multi-entry athletes."),
-    "D8B": _d_standard("D8B", "Multi-entry sports officials."),
+    # 30 days, not the 60 of the other D visas: "izin tinggal maksimal 30 hari setiap kedatangan" (official page of D7).
+    "D7": replace(
+        _d_standard("D7", "Multi-entry art/culture. Each stay NON-extendable."),
+        initial_days=30,
+        max_total_days=30,
+        legal_basis="Official Imigrasi page of D7, read 2026-12-25",
+        validated_by="Imigrasi official page 2026-12-25",
+    ),
+    # There is no D7A, D7B, D8A or D8B entry: they are not current visas (migration 503).
     "D12": StayRule(
         code="D12", visa_family="visit_multi",
         visa_validity="1 or 2 years",
@@ -1368,6 +1369,8 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
 
 
 async def main() -> int:
+    if not QDRANT_URL:
+        raise SystemExit("QDRANT_URL is not set: there is no fallback address.")
     keys = _keys_module()
     KEYS.update(keys.load_keys(("QDRANT_API_KEY", "OPENAI_API_KEY")))
     lacking = keys.missing(KEYS)

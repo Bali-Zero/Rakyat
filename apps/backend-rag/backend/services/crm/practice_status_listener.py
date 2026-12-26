@@ -34,6 +34,7 @@ from backend.app.utils.log_safety import choice_for_log, error_location, id_for_
 from backend.app.utils.logging_utils import get_logger
 from backend.security.pii_log_identifier import redact_identifier_for_log
 from backend.services.accounting.reconcile_service import (
+    client_told_today,
     linked_with_emails,
     recorded_without_notifications,
 )
@@ -116,6 +117,7 @@ class _Reads:
     case: tuple[dict | None, dict | None] | None = None
     start: tuple[dict | None, dict | None] | None = None
     wording: str | None = None
+    told: bool | None = None
 
 
 _READS: contextvars.ContextVar[_Reads | None] = contextvars.ContextVar(
@@ -125,6 +127,17 @@ _READS: contextvars.ContextVar[_Reads | None] = contextvars.ContextVar(
 
 class _ReadsStalled(Exception):
     """The reads of a change outlasted the budget: nothing is sent for it."""
+
+
+def _practice_type_of(practice_data: dict) -> str:
+    return practice_data.get("practice_type_name") or "Immigration Service"
+
+
+def _payment_client_subject(practice_data: dict) -> str:
+    """The one subject of the client's payment email: client_told_today looks for it."""
+    return (
+        f"[CLIENT] ✅ Payment Received — Your {_practice_type_of(practice_data)} is Now in Motion!"
+    )
 
 
 def _read_error_class(exc: BaseException) -> str:
@@ -541,10 +554,27 @@ class PracticeStatusListener:
         on_process = milestone and new_status == "on_process"
         if payment or (milestone and not on_process):
             reads.case = await self._read(practice_id, self._fetch_case(practice_id))
+        if payment:
+            reads.told = await self._client_told(practice_id, *reads.case)
         if on_process:
             reads.start = await self._read(practice_id, self._fetch_start(practice_id))
         if milestone and new_status == "completed":
             reads.wording = await self._read(practice_id, self._completion_wording(practice_id))
+
+    async def _client_told(
+        self, practice_id: Any, practice_data: dict | None, client_data: dict | None
+    ) -> bool:
+        """Whether the client already got this payment email today: the payment was recorded,
+        undone and recorded again."""
+        email = (client_data or {}).get("email")
+        if not practice_data or not email or hidden_from_client(practice_data):
+            return False
+        return await self._read(
+            practice_id,
+            client_told_today(
+                self._db_pool, practice_id, email, _payment_client_subject(practice_data)
+            ),
+        )
 
     async def _fetch_start(self, practice_id: int) -> tuple[dict | None, dict | None]:
         return await _fetch_practice_with_client(
@@ -680,6 +710,14 @@ class PracticeStatusListener:
                 error_location(exc),
             )
 
+    async def _told_in_this_change(
+        self, practice_id: int, practice_data: dict, client_data: dict
+    ) -> bool:
+        reads = _READS.get()
+        if reads is not None and reads.told is not None:
+            return reads.told
+        return await self._client_told(practice_id, practice_data, client_data)
+
     async def _fetch_case(self, practice_id: int) -> tuple[dict | None, dict | None]:
         """The practice and its client: the reads of a change, none of its sends."""
         practice_data = await self._process_svc._fetch_practice_data(practice_id)
@@ -699,7 +737,7 @@ class PracticeStatusListener:
             return
 
         # the key is present with NULL for a practice with no type: fall back, never escape None
-        practice_type = practice_data.get("practice_type_name") or "Immigration Service"
+        practice_type = _practice_type_of(practice_data)
         client_name = client_data["full_name"]
         client_email = client_data.get("email")
         team_member_email = team_address(practice_data)
@@ -709,8 +747,16 @@ class PracticeStatusListener:
             # Hidden from the client (client_visible = false): nothing is sent or logged
             # as sent, and nothing is retried; the team mail below still goes.
             logger.info("M4: client payment email skipped for practice %s: hidden", practice_id)
+        elif client_email and await self._told_in_this_change(
+            practice_id, practice_data, client_data
+        ):
+            logger.info(
+                "M4: client payment email skipped for practice %s: the same email went out, or may "
+                "have, in the last 24 hours",
+                id_for_log(practice_id),
+            )
         elif client_email:
-            subject = f"[CLIENT] ✅ Payment Received — Your {practice_type} is Now in Motion!"
+            subject = _payment_client_subject(practice_data)
             body = f"""Hi {client_name},
 
 Great news — we've received your payment! 🎉

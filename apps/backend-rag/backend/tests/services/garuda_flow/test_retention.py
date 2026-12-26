@@ -10,6 +10,7 @@ stand up a GARUDA-capable Postgres for a test".
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import datetime, timedelta, timezone
 
 import asyncpg
@@ -22,6 +23,7 @@ from backend.tests.scripts.visa_engine.test_garuda_voa_retention import (
     _garuda_check_params,
     _insert_garuda_check_policy,
     _random_hash,
+    _resolve_migration,
     garuda_281_sandbox,  # noqa: F401 -- reused as a pytest fixture
 )
 
@@ -218,3 +220,70 @@ async def test_garuda_check_retention_evidence_is_aggregate_only(garuda_281_sand
         assert evidence.max_lag_seconds == 0.0
     finally:
         await connection.close()
+
+
+class _NoTouchPool:
+    """Fails the test if validation ever reaches for a connection."""
+
+    def acquire(self) -> None:
+        raise AssertionError("validation must refuse before touching the pool")
+
+
+class _RecordingPool:
+    """Pool stand-in that records the queries an accepted call would run."""
+
+    def __init__(self, result: object) -> None:
+        self.result = result
+        self.queries: list[str] = []
+
+    def acquire(self) -> _RecordingPool:
+        return self
+
+    async def __aenter__(self) -> _RecordingPool:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        return None
+
+    async def fetchval(self, query: str, *args: object) -> object:
+        self.queries.append(query)
+        return self.result
+
+
+_HOLD_KWARGS: dict[str, object] = {
+    "hash_": "abc123",
+    "legal_hold": True,
+    "requested_by": "svc-op@example.com",
+    "case_reference": "CASE-SVC-1",
+    "reason_code": "PENDING_REVIEW",
+    "approved_by": "svc-approver@example.com",
+    "review_due_at": datetime(2026, 9, 4, tzinfo=timezone.utc),
+}
+
+
+@pytest.mark.parametrize("field", ["case_reference", "reason_code"])
+async def test_set_garuda_check_legal_hold_rejects_at_sign_before_the_pool(field: str) -> None:
+    bad_value = f"garuda-{field}@example.com"
+
+    with pytest.raises(ValueError) as excinfo:
+        await retention.set_garuda_check_legal_hold(  # type: ignore[arg-type]
+            _NoTouchPool(),
+            **{**_HOLD_KWARGS, field: bad_value},
+        )
+    assert bad_value not in str(excinfo.value)
+
+
+async def test_set_garuda_check_legal_hold_accepts_at_sign_in_actor_fields() -> None:
+    pool = _RecordingPool(True)
+
+    assert await retention.set_garuda_check_legal_hold(pool, **_HOLD_KWARGS) is True  # type: ignore[arg-type]
+    assert len(pool.queries) == 1
+
+
+def test_reference_pattern_matches_migration_281() -> None:
+    sql = _resolve_migration(281).read_text(encoding="utf-8")
+
+    sql_patterns = set(re.findall(r"(?:case_reference|reason_code) !?~ '([^']+)'", sql))
+
+    assert sql_patterns == {retention._CASE_REFERENCE_RE.pattern}
+    assert "@" not in retention._CASE_REFERENCE_RE.pattern

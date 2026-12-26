@@ -304,6 +304,14 @@ jobs:
               --ignore-vuln PYSEC-2026-4406
             )
           fi
+          # pillow 13.0.0 (CVE-2026-137940 / GHSA-rr9w-vmjp-9cg9, 2026-12-22, no fixed release: ImageMath divide/modulo
+          # SIGFPE; nothing here calls ImageMath). Temporary, decided 2026-12-22, rationale in .pip-audit-ignore.md.
+          # The excuse ends by itself: from 2027-01-05 this step is red again.
+          if [[ "$(date -u +%F)" < "2027-01-05" ]]; then
+            IGNORES+=(
+              --ignore-vuln CVE-2026-137940
+            )
+          fi
           # The `if` suspends `bash -e` only for that pipeline, so the second lock is
           # still audited when the first fails; any failure turns the step red via RC.
           RC=0

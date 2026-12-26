@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { useLanguage } from "@/hooks/useLanguage";
-import { formatDate, formatDateTime } from "./date";
+import { formatDate, formatDay, formatDateTime } from "./date";
 
 /**
  * Binds `formatDate`/`formatDateTime` to the client's current portal
@@ -18,6 +18,10 @@ export function usePortalDateFormat() {
         value: string | Date | null | undefined,
         options?: Intl.DateTimeFormatOptions,
       ) => formatDate(value, language, options),
+      formatDay: (
+        value: string | null | undefined,
+        options?: Intl.DateTimeFormatOptions,
+      ) => formatDay(value, language, options),
       formatDateTime: (
         value: string | Date | null | undefined,
         options?: Intl.DateTimeFormatOptions,

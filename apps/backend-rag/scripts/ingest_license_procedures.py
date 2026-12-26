@@ -43,7 +43,7 @@ FILES_TO_INGEST = [
 ]
 
 COLLECTION_NAME = "training_conversations_hybrid"
-QDRANT_URL = os.getenv("QDRANT_URL", "https://nuzantara-qdrant.fly.dev")
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 
 
@@ -263,4 +263,6 @@ async def ingest_files():
 
 
 if __name__ == "__main__":
+    if not QDRANT_URL:
+        raise SystemExit("QDRANT_URL is not set: there is no fallback address.")
     asyncio.run(ingest_files())

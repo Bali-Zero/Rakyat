@@ -1,5 +1,6 @@
 "use client";
 
+import { wholeDayZone } from "@/lib/format/date";
 import { glassCard } from "./editorial-tokens";
 
 interface TimelineEntry {
@@ -43,8 +44,15 @@ export function LegalTimeline({
   const entries: TimelineEntry[] = [];
 
   const getMonth = (d: string) =>
-    new Date(d).toLocaleDateString("en-US", { month: "long" });
-  const getYear = (d: string) => new Date(d).getFullYear().toString();
+    new Date(d).toLocaleDateString("en-US", {
+      month: "long",
+      ...wholeDayZone(d),
+    });
+  const getYear = (d: string) =>
+    new Date(d).toLocaleDateString("en-US", {
+      year: "numeric",
+      ...wholeDayZone(d),
+    });
 
   // Amendment (most recent first)
   if (aktaPerubahanNo && aktaPerubahanDate) {

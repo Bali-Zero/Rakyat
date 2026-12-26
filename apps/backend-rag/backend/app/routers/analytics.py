@@ -24,6 +24,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, field_validator
+from starlette.requests import ClientDisconnect
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.database import get_database_pool as get_database_pool_dep
@@ -281,7 +282,14 @@ class BoundedBodyRoute(_LeadRoute):
         handler = super().get_route_handler()
 
         async def bounded(request: Request) -> Response:
-            if len(await request.body()) > self.max_body_bytes:
+            try:
+                body = await request.body()
+            except ClientDisconnect:
+                # The caller left before the body was complete: FastAPI's own answer to that.
+                raise HTTPException(
+                    status_code=400, detail="There was an error parsing the body"
+                ) from None
+            if len(body) > self.max_body_bytes:
                 raise HTTPException(status_code=413, detail=self.too_large_detail)
             return await handler(request)
 
@@ -436,9 +444,14 @@ async def get_analytics_dashboard(
             rev_row = await conn.fetchrow(
                 """
                 SELECT
-                    COALESCE(SUM(quoted_price), 0) as quoted,
-                    COALESCE(SUM(actual_price), 0) as actual,
-                    COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN actual_price ELSE 0 END), 0) as paid,
+                    COALESCE(SUM(quoted_price) FILTER (WHERE status IS DISTINCT FROM 'cancelled'), 0) as quoted,
+                    COALESCE(SUM(actual_price) FILTER (
+                        WHERE payment_status = 'paid' AND status IS DISTINCT FROM 'cancelled'
+                    ), 0) as paid,
+                    COALESCE(SUM(actual_price - COALESCE(paid_amount, 0)) FILTER (
+                        WHERE payment_status IN ('unpaid', 'partial')
+                        AND status IS DISTINCT FROM 'cancelled'
+                    ), 0) as outstanding,
                     COUNT(*) as total_practices,
                     COUNT(*) FILTER (WHERE status = 'completed') as completed,
                     COUNT(*) FILTER (WHERE status NOT IN ('completed', 'cancelled')) as active
@@ -454,7 +467,7 @@ async def get_analytics_dashboard(
                 "practices_completed": rev_row["completed"] or 0,
                 "revenue_quoted": float(rev_row["quoted"] or 0),
                 "revenue_paid": float(rev_row["paid"] or 0),
-                "revenue_outstanding": float((rev_row["actual"] or 0) - (rev_row["paid"] or 0)),
+                "revenue_outstanding": float(rev_row["outstanding"] or 0),
             }
 
             # --- Conversations per channel ---

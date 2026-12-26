@@ -608,7 +608,7 @@ def test_descriptive_extension_rules_omit_an_unknown_extension_count(src, code):
         assert md["stay_max_total_days"] == rule.max_total_days
 
 
-@pytest.mark.parametrize("code", ["A1", "C7A", "C18", "D3", "D7A"])
+@pytest.mark.parametrize("code", ["A1", "C7A", "C18", "D3", "D14"])
 def test_non_extendable_rules_keep_their_real_zero_values(src, code):
     """INNOCENCE: a genuinely non-extendable visa really allows 0 extensions for 0 days."""
     rule = src.RULES[code]

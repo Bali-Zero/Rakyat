@@ -1,8 +1,7 @@
 """
 Unit tests for crm_interactions router.
 Coverage target: POST /, GET /, GET /{id}, GET /client/{id}/timeline,
-GET /practice/{id}/history, GET /stats/overview, POST /from-conversation,
-DELETE /{id}.
+GET /practice/{id}/history, GET /stats/overview, DELETE /{id}.
 """
 
 from datetime import datetime, timezone
@@ -471,151 +470,22 @@ def test_get_interactions_stats_admin_by_team_member_unscoped(app, client, mock_
 
 
 # ============================================================
-# POST /api/crm/interactions/from-conversation
+# POST /api/crm/interactions/from-conversation (removed)
 # ============================================================
 
 
-def test_create_interaction_from_conversation_happy_path(client, mock_db_conn):
-    """Should create interaction from conversation."""
-    # client exists
-    client_row = MagicMock()
-    client_row.__getitem__ = lambda self, k: {"id": 42}[k]
-
-    # conversation exists
-    conv_row = MagicMock()
-    conv_row.get = lambda k, default=None: {
-        "messages": [{"role": "user", "content": "Buongiorno"}]
-    }.get(k, default)
-
-    # interaction created
-    interaction_row = MagicMock()
-    interaction_row.__getitem__ = lambda self, k: {"id": 99}[k]
-
-    # the conversation is read first, before any client get-or-create
-    mock_db_conn.fetchrow.side_effect = [conv_row, client_row, interaction_row]
-
-    with patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()):
-        response = client.post(
-            "/api/crm/interactions/from-conversation"
-            "?conversation_id=1&client_email=uxxxx6@dxx1.com&team_member=zero@balizero.com"
-        )
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["success"] is True
-    assert "interaction_id" in data
-
-
-def test_create_interaction_from_conversation_matches_normalized_live_client(client, mock_db_conn):
-    """A padded, mixed-case address must attach to the live client."""
-    mock_db_conn.fetchrow.side_effect = [
-        {"messages": []},
-        {"id": 42},
-        {"id": 99},
-    ]
-
-    with patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()):
-        response = client.post(
-            "/api/crm/interactions/from-conversation",
-            params={
-                "conversation_id": 1,
-                "client_email": "  Existing.Client@Example.Test  ",
-                "team_member": "admin@example.test",
-            },
-        )
-
-    assert response.status_code == 200
-    assert response.json()["was_new_client"] is False
-    client_lookup = mock_db_conn.fetchrow.call_args_list[1]
-    assert "lower(btrim(email)) = $1" in client_lookup.args[0].lower()
-    assert "deleted_at is null" in client_lookup.args[0].lower()
-    assert client_lookup.args[1] == "existing.client@example.test"
-    assert not any(
-        "INSERT INTO clients" in call.args[0] for call in mock_db_conn.fetchrow.call_args_list
-    )
-
-
-def test_create_interaction_from_conversation_creates_normalized_client(client, mock_db_conn):
-    """A new prospect must be stored with the normalized email address."""
-    mock_db_conn.fetchrow.side_effect = [
-        {"messages": []},
-        None,
-        None,
-        {"id": 43},
-        {"id": 99},
-    ]
-
-    with patch("backend.app.routers.crm_interactions.invalidate_cache", new=AsyncMock()):
-        response = client.post(
-            "/api/crm/interactions/from-conversation",
-            params={
-                "conversation_id": 1,
-                "client_email": "  New.Client@Example.Test  ",
-                "team_member": "admin@example.test",
-            },
-        )
-
-    assert response.status_code == 200
-    assert response.json()["was_new_client"] is True
-    insert_call = next(
-        call
-        for call in mock_db_conn.fetchrow.call_args_list
-        if "INSERT INTO clients" in call.args[0]
-    )
-    assert insert_call.args[2] == "new.client@example.test"
-
-
-def test_create_interaction_from_conversation_refuses_deleted_client_email(client, mock_db_conn):
-    """A deleted client email must not be reattached or inserted again."""
-    mock_db_conn.fetchrow.side_effect = [
-        {"messages": []},
-        None,
-        {"id": 81},
-    ]
-
+def test_from_conversation_is_gone(client, mock_db_conn):
+    """It could not write on the real table, and left an empty prospect behind each failure."""
     response = client.post(
         "/api/crm/interactions/from-conversation",
         params={
             "conversation_id": 1,
-            "client_email": "archived.client@example.test",
-            "team_member": "admin@example.test",
+            "client_email": "new.person@example.test",
+            "team_member": "zero@balizero.com",
         },
     )
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == "client_identity_unresolved"
-    assert not any(
-        "INSERT INTO clients" in call.args[0] for call in mock_db_conn.fetchrow.call_args_list
-    )
-
-
-def test_create_interaction_from_conversation_unauthorized(client, mock_db_conn, mock_current_user):
-    """Should return 403 when non-admin creates for another team member."""
-    # Override to non-admin user
-    from backend.app.dependencies import get_current_user
-
-    non_admin_user = {
-        "id": "user-456",
-        "email": "member@balizero.com",
-        "role": "member",
-        "full_name": "Team Member",
-    }
-
-    from fastapi import FastAPI as _FastAPI
-
-    from backend.app.dependencies import get_database_pool
-
-    _app = _FastAPI()
-    _app.include_router(router)
-    _app.dependency_overrides[get_current_user] = lambda: non_admin_user
-    _app.dependency_overrides[get_database_pool] = lambda: mock_db_conn
-
-    test_client = TestClient(_app)
-    response = test_client.post(
-        "/api/crm/interactions/from-conversation"
-        "?conversation_id=1&client_email=m@dxx1.com&team_member=someone_else@balizero.com"
-    )
-    assert response.status_code == 403
+    assert response.status_code == 405
+    mock_db_conn.fetchrow.assert_not_called()
 
 
 # ============================================================

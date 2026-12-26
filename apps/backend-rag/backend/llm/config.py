@@ -11,9 +11,9 @@ Updated: Wave 2 Stage 3 (Claude Console & Local Ollama)
 class ModelName:
     """Claude Console model names — single source of truth."""
 
-    PRIMARY = "claude-sonnet-5-5"
-    FALLBACK = "claude-sonnet-5-5"
-    CHANNEL = "claude-sonnet-5-5"
+    PRIMARY = "claude-sonnet-5-6"
+    FALLBACK = "claude-sonnet-5-6"
+    CHANNEL = "claude-sonnet-5-6"
 
 
 class OllamaModel:

@@ -414,13 +414,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         "/api/crm/clients": (100, 60),  # 100 per minute
         "/api/crm/practices": (100, 60),  # 100 per minute
         "/api/crm/interactions": (150, 60),  # 150 per minute (more frequent)
-        "/api/crm/shared-memory": (60, 60),  # 60 per minute (expensive queries)
         # CRM stats endpoints - stricter limits (cached but still protect)
         "/api/crm/clients/stats": (30, 60),  # 30 per minute
         "/api/crm/practices/stats": (30, 60),  # 30 per minute
         "/api/crm/interactions/stats": (30, 60),  # 30 per minute
-        "/api/crm/shared-memory/team-overview": (20, 60),  # 20 per minute
-        "/api/crm/shared-memory/upcoming-renewals": (20, 60),  # 20 per minute
         # Moderate limits for read operations
         "/api/agents/journey/": (60, 60),  # 60 per minute
         "/api/agents/compliance/": (60, 60),  # 60 per minute

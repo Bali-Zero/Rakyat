@@ -259,7 +259,7 @@ export const getPassportValidityColor = (
 
   const monthsUntilExpiry = daysLeft / 30;
 
-  if (daysLeft <= 0) {
+  if (daysLeft < 0) {
     // A passport expiry is a DATE: urgency, never ownership, never danger.
     return {
       color: "warning",

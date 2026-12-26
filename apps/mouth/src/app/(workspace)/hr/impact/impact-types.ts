@@ -16,6 +16,7 @@ export type Reading = {
   origin: string;
   token: string;
   detail: string;
+  baseline_note?: string;
   status: string;
   observed_at: string | null;
   through: string | null;

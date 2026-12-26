@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 
+from backend.core.refused_examples import EXAMPLES_COLLECTION
+
 if TYPE_CHECKING:
     from backend.app.core.config import Settings
 
@@ -152,6 +154,7 @@ _qdrant_metrics = {
     "upsert_documents_total": 0,
     "retry_count": 0,
     "errors": 0,
+    "refused_searches": 0,  # of the old examples, which no search reads
 }
 
 
@@ -483,6 +486,19 @@ class QdrantClient:
         """Return True for collections that may contain top-level metadata fields."""
         return canonicalize_collection_name(self.collection_name) in self._FLAT_PAYLOAD_COLLECTIONS
 
+    def _holds_old_examples(self) -> bool:
+        """True for the collection that no search reads; the call is counted."""
+        if canonicalize_collection_name(self.collection_name) != EXAMPLES_COLLECTION:
+            return False
+        _qdrant_metrics["refused_searches"] += 1
+        return True
+
+    @staticmethod
+    def _no_passages() -> dict[str, Any]:
+        """The result of a search that found nothing."""
+        lists = ("ids", "documents", "metadatas", "distances", "scores")
+        return {**{key: [] for key in lists}, "total_found": 0}
+
     async def search(
         self,
         query_embedding: list[float],
@@ -512,6 +528,9 @@ class QdrantClient:
             raise ValueError("query_embedding cannot be empty")
         if not isinstance(query_embedding[0], (int, float)):
             raise TypeError("query_embedding must be list of numbers")
+
+        if self._holds_old_examples():
+            return self._no_passages()
 
         # A refusal the store answered (4xx) is not retried; with raise_on_error it is
         # kept here and raised once the retry helper returns.
@@ -1330,6 +1349,9 @@ class QdrantClient:
         # If no sparse vector provided, fall back to dense-only search
         if not query_sparse or not query_sparse.get("indices"):
             return await self.search(query_embedding, filter=filter, limit=limit)
+
+        if self._holds_old_examples():
+            return {**self._no_passages(), "search_type": "hybrid_rrf"}
 
         async def _do_hybrid_search() -> dict[str, Any]:
             client = await self._get_client()

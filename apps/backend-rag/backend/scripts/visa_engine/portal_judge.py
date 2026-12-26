@@ -45,7 +45,7 @@ from backend.scripts.visa_engine.portal_read_receipt import fingerprint, portal_
 JUDGE_TIMEOUT_SECONDS = 120
 VERDICTS = frozenset({"none", "changed", "unsure"})
 # This measurement expires; bumping the model is a deliberate PR.
-JUDGE_MODEL: Final = "claude-sonnet-5-5"
+JUDGE_MODEL: Final = "claude-sonnet-5-6"
 OUTPUT_CONTRACT: Final = (
     "The FIRST character of your answer must be `{` and the LAST character must be `}`; "
     "no prose before or after, no markdown fence, no preamble, no explanation outside the JSON."

@@ -724,7 +724,7 @@ async def delete_client_document(
         raise
     except Exception as e:
         logger.error("Document deletion failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Deletion failed: {e!s}") from e
+        raise HTTPException(status_code=500, detail="Deletion failed") from e
 
 
 # ================================================
@@ -866,4 +866,4 @@ async def get_client_required_documents(
         raise
     except Exception as e:
         logger.error("Failed to get client required documents: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to get documents: {e!s}") from e
+        raise HTTPException(status_code=500, detail="Failed to get documents") from e

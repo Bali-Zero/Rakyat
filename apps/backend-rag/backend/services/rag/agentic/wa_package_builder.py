@@ -66,6 +66,11 @@ from backend.services.integrations.wa_dialogue import (
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
+from backend.services.misc.passport_validity import (
+    asks_about_documents,
+    is_old_passport_article,
+    passport_validity_guidance,
+)
 from backend.services.misc.pricing_intent import catalogue_query
 from backend.services.pricing.pricing_service import get_pricing_service, searchable_name
 from backend.services.rag.agentic import wa_sources
@@ -259,7 +264,7 @@ def _build_persona_digest(channel: str = "whatsapp") -> str:
 
 
 def _excluded_evidence(hit: dict[str, Any], collection: str) -> bool:
-    """Use explicit scope and verified document identity, never a text classifier."""
+    """Use explicit scope and verified document identity; the words of a text only for one superseded article."""
     for fields in (hit, hit.get("metadata")):
         if not isinstance(fields, dict):
             continue
@@ -282,7 +287,9 @@ def _excluded_evidence(hit: dict[str, Any], collection: str) -> bool:
             and " ".join(title.casefold().split()) == "visa dan izin tinggal"
         ):
             return True
-    return False
+    # One superseded article of law, known by its own words: the document that holds it is still in force.
+    text = hit.get("text")
+    return isinstance(text, str) and is_old_passport_article(text)
 
 
 async def _search_collection_chunks(
@@ -1007,6 +1014,8 @@ def seal_evidence(
         persona_digest += guidance
         if guidance and dlp and individual_registration_online(user_query, history):
             persona_digest += registration_guidance()
+    if sources.domain is QueryDomain.VISA or asks_about_documents(user_query):
+        persona_digest += passport_validity_guidance()
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a

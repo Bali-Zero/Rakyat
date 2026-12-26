@@ -13,6 +13,13 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
+from backend.app.utils.error_handlers import (
+    CONNECTION_LOST_DETAIL,
+    CONNECTION_LOST_HEADERS,
+    is_lost_connection,
+    renew_connections,
+)
+from backend.app.utils.exception_place import exception_kind, exception_place
 from backend.app.utils.logging_utils import sanitize_log_path
 from backend.middleware.visa_oracle_privacy import (
     get_or_create_private_request_id,
@@ -138,21 +145,33 @@ class ErrorMonitoringMiddleware(BaseHTTPMiddleware):
             if private_evaluation:
                 logger.error("Visa Oracle evaluation raised an unhandled exception")
             else:
-                logger.error("Unhandled exception in request %s: %s", request_id, exc)
+                # In the message, not as arguments: Sentry groups by the template, and one
+                # template would make a single issue of every unexpected error.
+                logger.error(
+                    f"Unhandled exception in request {request_id} "
+                    f"({request.method} {log_path}): {exception_place(exc)}",
+                )
 
             # Calculate duration
             duration_ms = (time.time() - start_time) * 1000
 
-            # Send alert for server error
+            lost_connection = not private_evaluation and is_lost_connection(exc)
+            if lost_connection:
+                await renew_connections(request.app)
+
+            # Send alert for server error. The 503 of a lost connection too: a database
+            # that is down must not be silent.
             alert_service = self._resolve_alert_service(request)
             if alert_service is not None:
                 try:
                     await alert_service.send_http_error_alert(
-                        status_code=500,
+                        status_code=503 if lost_connection else 500,
                         method=request.method,
                         path=log_path,
                         error_detail=(
-                            "Visa Oracle evaluation failed" if private_evaluation else str(exc)
+                            "Visa Oracle evaluation failed"
+                            if private_evaluation
+                            else exception_kind(exc)
                         ),
                         request_id=request_id,
                         user_agent=(
@@ -161,6 +180,13 @@ class ErrorMonitoringMiddleware(BaseHTTPMiddleware):
                     )
                 except Exception as alert_exc:
                     logger.error("Failed to send alert for exception: %s", alert_exc)
+
+            if lost_connection:
+                return JSONResponse(
+                    status_code=503,
+                    content={"detail": CONNECTION_LOST_DETAIL, "request_id": request_id},
+                    headers={"X-Request-ID": request_id, **CONNECTION_LOST_HEADERS},
+                )
 
             # Return error response
             return JSONResponse(

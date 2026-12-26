@@ -154,9 +154,11 @@ class HumanRequestTurn:
 
 
 def _normalize(text: str) -> str:
-    """Lowercase, strip punctuation/emoji, collapse whitespace. NFKC first."""
+    """Lowercase, strip punctuation/emoji and italics, collapse whitespace. NFKC first."""
     folded = unicodedata.normalize("NFKC", text).casefold()
-    stripped = _PUNCT_RE.sub(" ", folded)
+    # "_" is a letter for `\w`, and the mark of italics in WhatsApp: "_voglio parlare con una persona_" found no phrase.
+    # It leaves no space, so a name with "_" inside stays one word and no message counts more words than before.
+    stripped = _PUNCT_RE.sub(" ", folded).replace("_", "")
     return _WS_RE.sub(" ", stripped).strip()
 
 

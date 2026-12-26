@@ -1,8 +1,9 @@
-"""Run one document-bound passport extraction through the CRM's configured OCR provider."""
+"""Run one document-bound passport extraction through the Pro OCR service, as Scan does."""
 
 import asyncio
 import hashlib
 import io
+import json
 import re
 import unicodedata
 from datetime import date, datetime
@@ -22,11 +23,10 @@ from backend.services.garuda_documents.byte_validation import (
     is_readable_image,
 )
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
-
-_PROMPT = (
-    "Read the passport biodata page. Return a single JSON object containing passport_number, "
-    "full_name, expiry_date, date_of_birth, gender, birthplace and nationality. "
-    "Use ISO dates and null for unreadable or absent fields. Do not guess."
+from backend.services.passport_scan.pro_client import (
+    ProOcrUnavailable,
+    ProOcrUnreadable,
+    read_passport,
 )
 
 
@@ -96,8 +96,6 @@ def _image_for_vision(data: bytes, mime: str) -> tuple[bytes, str]:
 
 
 async def extract(job: dict[str, Any]) -> dict[str, str]:
-    from backend.app.routers.crm_enhanced import _gemini_ocr
-
     drive = await asyncio.to_thread(ServiceAccountDriveService)
     metadata = await drive.get_file_metadata(job["file_id"])
     if metadata.get("id") != job["file_id"] or metadata.get("trashed") is not False:
@@ -124,8 +122,13 @@ async def extract(job: dict[str, Any]) -> dict[str, str]:
         if digest != expected_hash.lower():
             raise NeedsReview("drive_file_changed")
     data, mime = await asyncio.to_thread(_image_for_vision, data, mime)
-    response = await _gemini_ocr(data, mime, _PROMPT)
-    fields = verified_fields(response, job["full_name"])
+    try:
+        pro_fields = await read_passport(data, mime)
+    except ProOcrUnreadable as exc:
+        raise NeedsReview("unreadable_passport") from exc
+    except ProOcrUnavailable as exc:
+        raise RuntimeError("provider_unavailable") from exc
+    fields = verified_fields(json.dumps(pro_fields), job["full_name"])
     current = await drive.get_file_metadata(job["file_id"])
     if current.get("trashed") is not False or any(
         current.get(key) != metadata.get(key) for key in ("id", "modifiedTime", "parents")

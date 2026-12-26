@@ -24,6 +24,7 @@ import { useParams } from "next/navigation";
 import { Building2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/ui/toast";
+import { wholeDayZone } from "@/lib/format/date";
 import { logger } from "@/lib/logger";
 import type {
   CompanyLicense,
@@ -85,6 +86,7 @@ function formatDate(d: string): string {
       year: "numeric",
       month: "short",
       day: "numeric",
+      ...wholeDayZone(d),
     });
   } catch {
     return d;
@@ -139,7 +141,12 @@ function deriveFoundingYear(aktaDate?: string | null): number | null {
   if (!aktaDate) return null;
   const d = new Date(aktaDate);
   if (Number.isNaN(d.getTime())) return null;
-  return d.getFullYear();
+  return Number(
+    d.toLocaleDateString("en-US", {
+      year: "numeric",
+      ...wholeDayZone(aktaDate),
+    }),
+  );
 }
 
 function extractCity(address?: string): string | undefined {

@@ -28,8 +28,9 @@
  * Hard rules baked into every string here (spec §0/§6 + copy-deck deltas):
  *  - Always "state-owned (BUMN) Indonesian bank" — never "any bank".
  *  - Always "in your own name" / "your own name" for the deposit.
- *  - "non-working residency" is the only way we describe the permit's work
- *    status — never "work locally" / "work in Indonesia" in any order.
+ *  - Work is named only with Immigration's condition (report the additional
+ *    activity to the office that issued the permit; E33 and E33E, never E33F)
+ *    — never a bare "work locally" / "work in Indonesia" in any order.
  *  - "the final decision rests with Imigrasi" appears verbatim in every
  *    verdict band body.
  *  - Never "assessment" / "certificate" / "eligibility score" — always

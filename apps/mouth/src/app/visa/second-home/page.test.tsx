@@ -138,13 +138,21 @@ describe("SecondHomeLanding", () => {
     });
   });
 
-  it("covers the senior tracks, no-work-rights, and the 90-day duty", () => {
+  it("covers the senior tracks, the condition on work, and the 90-day duty", () => {
     renderLanding();
 
     expect(screen.getByText(/E33E — Senior, 5 years/)).toBeInTheDocument();
     expect(screen.getByText(/E33F — Senior, 1 year/)).toBeInTheDocument();
+    // Every text that says "work" says the condition, and that the E33F is out.
+    const work = screen.getAllByText(/you can (also )?work/i);
+    expect(work.length).toBeGreaterThan(1);
+    for (const node of work) {
+      expect(node).toHaveTextContent(
+        /by reporting the additional activity to the immigration office that issued your stay permit/,
+      );
+    }
     expect(
-      screen.getAllByText(/does not authorize employment/i).length,
+      screen.getAllByText(/The E33F gives no right to work/).length,
     ).toBeGreaterThan(0);
     expect(
       screen.getByRole("heading", { name: /90-day evidence duty/i }),

@@ -58,7 +58,7 @@ ENRICHED_DATA = {
 
 
 async def fuse_intelligence():
-    qdr_url = os.environ.get("QDRANT_URL", "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333")
+    qdr_url = os.environ["QDRANT_URL"]
     qdr_api_key = os.environ.get("QDRANT_API_KEY")
     if not qdr_api_key:
         raise ValueError("Missing QDRANT_API_KEY in environment")

@@ -78,7 +78,7 @@ export function PassportCard({
     client.passport_expiry,
     day,
   );
-  const expiry = dateValidity(client.passport_expiry, day);
+  const expiry = dateValidity(client.passport_expiry, day, "passport");
   const voidPassports = countVoidPassports(documents);
   // The scan is only ever FETCHED on demand (Download, Extract) — the card
   // never renders it, so opening the Overview loads no document bytes.
@@ -602,7 +602,7 @@ export function PassportCard({
             {expiry.expiry ? (
               <span className="flex flex-wrap items-baseline gap-x-2">
                 <span>{formatDate(expiry.expiry)}</span>
-                <ExpiryText days={expiryDays} />
+                <ExpiryText days={expiryDays} state={expiry.state} />
               </span>
             ) : (
               NOT_RECORDED

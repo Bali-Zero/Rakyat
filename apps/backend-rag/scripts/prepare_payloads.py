@@ -277,9 +277,9 @@ def main():
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
         json.dump(output_data, f, indent=2, ensure_ascii=False)
 
-    print(f"\n✅ Success! Prepared {len(points)} points ready for curl upload")
+    print(f"\n✅ Success! Prepared {len(points)} points")
     print(f"📄 Output file: {OUTPUT_PATH}")
-    print("\nNext step: Run force_upload.sh to upload to Qdrant")
+    print("\nThis script only writes the file: nothing is uploaded to Qdrant")
 
 
 if __name__ == "__main__":

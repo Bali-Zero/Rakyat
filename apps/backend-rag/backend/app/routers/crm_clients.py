@@ -69,6 +69,7 @@ from backend.services.crm.client_service import ClientService
 from backend.services.crm.company_duplicates import find_same_name, same_name_message
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender
+from backend.services.notifications.closed_mailboxes import closed_mailboxes
 
 logger = get_logger(__name__)
 
@@ -1556,6 +1557,11 @@ async def upsert_client_by_phone(
     Auth: scoped `X-CRM-Write-Key` + `WA_MIRROR_CRM_WRITE_ENABLED` flag.
     """
     phone = payload.phone_normalized
+    # A new contact is never given to a closed account: it stays unassigned, where it is seen.
+    # Read here, before this request holds its own connection.
+    new_assignee = (
+        None if await closed_mailboxes(db_pool, [payload.assigned_to]) else payload.assigned_to
+    )
     async with db_pool.acquire() as conn:
         async with conn.transaction():
             # Serialize concurrent upserts for THIS phone (insert-race proof without a
@@ -1725,7 +1731,7 @@ async def upsert_client_by_phone(
                     payload.full_name.strip(),
                     phone,
                     payload.lead_source,
-                    payload.assigned_to,
+                    new_assignee,
                     actor,
                     payload.notes_append,
                     payload.strategic_recap,
