@@ -58,7 +58,9 @@ class _Wire:
         with contextlib.suppress(OSError, asyncio.CancelledError):
             there, back = await asyncio.open_connection(database.hostname, database.port or 5432)
             await asyncio.gather(
-                self._pipe(reader, back, flowing), self._pipe(there, writer, flowing)
+                self._pipe(reader, back, flowing),
+                self._pipe(there, writer, flowing),
+                return_exceptions=True,  # one that fails does not leave the other alone
             )
         writer.close()
 
@@ -89,8 +91,8 @@ class _Wire:
 async def test_a_silent_network_under_one_change_does_not_hold_the_next(  # noqa: F811
     case, monkeypatch, silent_under, payment, what, command_timeout
 ):
-    """The server answers and the answer is lost: only a limit on giving the connection back ends
-    the first change."""
+    """The connection stays open and no byte passes any more, either way: only a limit on giving
+    it back ends the first change."""
     practice = await case.practice(payment=payment)
     lost, next_one = await case.change(practice, what), await case.change(practice, DONE)
     real, stopped_by = getattr(mod, silent_under), []
