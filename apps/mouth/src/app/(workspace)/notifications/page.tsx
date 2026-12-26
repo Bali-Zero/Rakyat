@@ -438,7 +438,8 @@ export default function NotificationsDashboardPage() {
   const [listChanged, setListChanged] = useState(false);
   // The list has its own loading and failure, apart from the tiles: a list
   // that failed is never shown as "no notifications".
-  const [listLoading, setListLoading] = useState(true);
+  const [settledListSeq, setSettledListSeq] = useState<number | null>(null);
+  const listLoading = settledListSeq === null;
   const [listFailed, setListFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
@@ -470,7 +471,7 @@ export default function NotificationsDashboardPage() {
     setLoadingMore(false);
     setMoreFailed(false);
     setListFailed(false);
-    setListLoading(true);
+    setSettledListSeq(null);
     if (clear) {
       setAlerts([]);
       setTotal(null);
@@ -490,13 +491,15 @@ export default function NotificationsDashboardPage() {
       // Transport errors can contain the search text, including client data.
       logger.error("Failed to load notification alerts");
     } finally {
-      if (seq === listSeq.current) setListLoading(false);
+      if (seq === listSeq.current) setSettledListSeq(seq);
     }
   };
 
   const loadMore = async () => {
     const last = alerts[alerts.length - 1];
-    if (loadingMore || listLoading || !last || !hasMore) return;
+    // A refresh advances listSeq before React can disable the old button.
+    // Only the render that settled the latest request may use its cursor.
+    if (settledListSeq !== listSeq.current || !last || !hasMore) return;
     const seq = ++listSeq.current;
     setLoadingMore(true);
     setMoreFailed(false);
@@ -521,7 +524,10 @@ export default function NotificationsDashboardPage() {
       setMoreFailed(true);
       logger.error("Failed to load more notification alerts");
     } finally {
-      if (seq === listSeq.current) setLoadingMore(false);
+      if (seq === listSeq.current) {
+        setSettledListSeq(seq);
+        setLoadingMore(false);
+      }
     }
   };
 
@@ -775,7 +781,7 @@ export default function NotificationsDashboardPage() {
       {/* The available desk width also depends on the workspace sidebar.
           Put search and type on their own row before they crowd out status. */}
       <DeskStrip
-        className="@max-3xl:static @max-3xl:grid @max-3xl:h-auto @max-3xl:grid-cols-[auto_auto_minmax(0,1fr)] @max-3xl:py-2 @max-3xl:[&>div:last-child]:col-span-full @max-3xl:[&>div:last-child]:w-full"
+        className="@max-5xl:static @max-5xl:grid @max-5xl:h-auto @max-5xl:grid-cols-[auto_auto_minmax(0,1fr)] @max-5xl:py-2 @max-5xl:[&>div:last-child]:col-span-full @max-5xl:[&>div:last-child]:w-full"
         count={total ?? "–"}
         countLabel={
           total === null
@@ -790,7 +796,7 @@ export default function NotificationsDashboardPage() {
               aria-label="Filter by status"
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @3xl:hidden"
+              className="h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @5xl:hidden"
             >
               {STATUS_FILTERS.map((f) => (
                 <option key={f.value || "all"} value={f.value}>
@@ -798,7 +804,7 @@ export default function NotificationsDashboardPage() {
                 </option>
               ))}
             </select>
-            <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto @3xl:flex">
+            <div className="hidden min-w-0 items-center gap-1.5 overflow-x-auto @5xl:flex">
               {STATUS_FILTERS.map((f) => (
                 <StatePill
                   key={f.value || "all"}
@@ -826,7 +832,7 @@ export default function NotificationsDashboardPage() {
                 maxLength={100}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className={cn(
-                  "h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent pl-8 pr-2 text-base text-[var(--tx-pure)] placeholder:text-[var(--tx-secondary)] @3xl:h-9 @3xl:w-48 @3xl:text-[12px]",
+                  "h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent pl-8 pr-2 text-base text-[var(--tx-pure)] placeholder:text-[var(--tx-secondary)] @5xl:h-9 @5xl:w-48 @5xl:text-[12px]",
                   "focus:border-[var(--bz-copper)] focus:outline-none",
                 )}
               />
@@ -836,7 +842,7 @@ export default function NotificationsDashboardPage() {
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
               className={cn(
-                "h-11 min-w-0 max-w-[42%] border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @3xl:h-9 @3xl:max-w-none @3xl:text-[12px]",
+                "h-11 min-w-0 max-w-[42%] border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @5xl:h-9 @5xl:max-w-none @5xl:text-[12px]",
                 "focus:border-[var(--bz-copper)] focus:outline-none",
               )}
             >
