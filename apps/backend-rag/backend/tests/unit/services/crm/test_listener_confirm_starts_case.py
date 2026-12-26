@@ -8,7 +8,7 @@ whose start emails the automation skips for a paid case.
 
 import asyncio
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, patch
 
 import pytest
 
@@ -161,7 +161,7 @@ async def test_already_paid_start_keeps_activity_and_no_start_email_after_undo(
         listener._on_payment_received.assert_not_awaited()
     listener._process_svc.trigger_on_process_start.assert_not_awaited()
     log.assert_awaited_once_with(
-        listener._db_pool,
+        ANY,  # the pool with a limit: test_listener_silent_network_pg.py
         7,
         "system",
         "process_started",
