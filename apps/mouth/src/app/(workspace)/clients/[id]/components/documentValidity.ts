@@ -25,6 +25,7 @@ export type AlertLevel = "green" | "yellow" | "red" | "expired";
  * as live. `ClientDocument` is assignable to it.
  */
 export interface DocumentValidityInput {
+  document_type?: string | null;
   deleted_at?: string | null;
   is_archived?: boolean | null;
   status?: string | null;
@@ -97,18 +98,35 @@ export function daysBetween(value: unknown, day: string): number | null {
   return dayNumber(key) - dayNumber(today);
 }
 
-const stateOf = (daysLeft: number | null): DateValidity["state"] => {
+/** A passport, by the type it was filed under. */
+export const isPassportDocument = (
+  doc: Pick<DocumentValidityInput, "document_type">,
+): boolean => Boolean(doc.document_type?.toLowerCase().includes("passport"));
+
+/**
+ * Day 0: a passport is still valid on its last day (2026-12-26, as the client
+ * portal says it); every other paper is expired (owner, 2026-11-03).
+ */
+const stateOf = (
+  daysLeft: number | null,
+  paper?: "passport",
+): DateValidity["state"] => {
   if (daysLeft === null) return "undated";
-  if (daysLeft <= 0) return "expired";
+  if (daysLeft < 0 || (daysLeft === 0 && paper !== "passport"))
+    return "expired";
   if (daysLeft <= EXPIRY_WARNING_DAYS) return "expiring";
   return "valid";
 };
 
 /** The state table applied to a bare value. It has no liveness. */
-export function dateValidity(value: unknown, day: string): DateValidity {
+export function dateValidity(
+  value: unknown,
+  day: string,
+  paper?: "passport",
+): DateValidity {
   const daysLeft = daysBetween(value, day);
   return {
-    state: stateOf(daysLeft),
+    state: stateOf(daysLeft, paper),
     expiry: daysLeft === null ? null : parseCalendarDate(value),
     daysLeft,
   };
@@ -146,7 +164,11 @@ export function documentValidity(
   day: string,
 ): DocumentValidity {
   const reason = voidReasonOf(doc);
-  const dated = dateValidity(doc.expiry_date, day);
+  const dated = dateValidity(
+    doc.expiry_date,
+    day,
+    isPassportDocument(doc) ? "passport" : undefined,
+  );
   return {
     live: reason === null,
     state: reason === null ? dated.state : "void",
@@ -168,19 +190,21 @@ export const VOID_LABEL: Record<VoidReason, string> = {
 
 /**
  * The one wording ladder. `short` is the documents form ("Expired 3d ago",
- * "⏰ 62d left"); `long` is the permit-card form ("62 days left"). The
- * classification is the same in both: day 0 is expired.
+ * "⏰ 62d left"); `long` is the permit-card form ("62 days left"). Day 0 reads
+ * the state of the model: "Expired today", or "Expires today" for a passport.
  */
 export function expiryWording(
   daysLeft: number,
   form: "short" | "long" = "short",
+  state?: ValidityState,
 ): string {
   if (daysLeft < 0) {
     return form === "short"
       ? `Expired ${-daysLeft}d ago`
       : `Expired ${-daysLeft} ${daysLeft === -1 ? "day" : "days"} ago`;
   }
-  if (daysLeft === 0) return "Expired today";
+  if (daysLeft === 0)
+    return state === "expiring" ? "Expires today" : "Expired today";
   if (daysLeft <= 365) {
     return form === "short"
       ? `⏰ ${daysLeft}d left`

@@ -97,7 +97,7 @@ export function fullDate(date: string | null): string | null {
 
 /**
  * The one sentence of a ledger row, per kind x state:
- *   permit / passport  expires <date> · N days | expired <date> · N days ago
+ *   permit / passport  expires <date> · N days | expires today | expired <date> · N days ago
  *   lkpm               opens <date> · in N days | window closes <date> | filed | overdue since <date>
  *   spt_*              due <date> · N days | filed | overdue since <date>
  * A permit's label is `permitDisplay(code, label)` ("E28A · Investor KITAS").
@@ -140,6 +140,8 @@ export function attentionText(item: AttentionItem, now: number): string {
       `${label} expired ${date ?? ""}${n === null ? "" : ` · ${plural(n, "day")} ago`}`
         .replace(/\s+/g, " ")
         .trim();
+  } else if (days === 0) {
+    text = `${label} expires today`;
   } else {
     text = `${label} expires ${date ?? "soon"}${days !== null && days >= 0 ? away : ""}`;
   }
@@ -317,7 +319,8 @@ export function buildLedger(
   }
 
   // Up to MAX_VISIBLE rows are shown, but severity wins over area: every
-  // expired or overdue row is always visible (even past MAX_VISIBLE), and the
+  // expired or overdue row is always visible (even past MAX_VISIBLE), so is a
+  // passport on its last day (still valid, never one to find late), and the
   // free slots go to the worst remaining rows, a headline row beating an
   // equally severe other one. A "done" item that is not a headline never takes
   // a slot. Whatever is not shown waits behind "Show N more".
@@ -334,8 +337,12 @@ export function buildLedger(
       })),
   ];
   const severity = (r: LedgerRow) => SEVERITY[r.tone];
+  const endsToday = (i: number) =>
+    items[i]?.kind === "passport" && items[i].days === 0;
   const visible = new Set(
-    candidates.filter((c) => severity(c.row) === 0).map((c) => c.pos),
+    candidates
+      .filter((c) => severity(c.row) === 0 || endsToday(c.i))
+      .map((c) => c.pos),
   );
   [...candidates]
     .filter(

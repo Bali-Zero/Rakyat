@@ -174,18 +174,23 @@ no row carries `status = 'expired'` today.
 | Condition | State |
 |---|---|
 | `expiry` null | `undated` |
-| `daysLeft <= 0` | `expired`. Day 0 is expired, as in the backend ledger. |
+| `daysLeft <= 0` | `expired`. Day 0 is expired, as in the backend ledger. **Not for a passport**, see below. |
 | `1 <= daysLeft <= 60` (`EXPIRY_WARNING_DAYS`) | `expiring` |
 | otherwise | `valid` |
 
 `dateValidity` applies the same table to a bare value. It has no liveness.
+
+**A passport on its last day (decided 2026-12-26).** A passport is still valid on day 0: its
+state is `expiring` and it reads "Expires today", as on the client portal. It is `expired`
+from the day after. On day 0 its row in the attention list is always visible, like an
+expired one. Permits and every other document keep the table above (owner, 2026-11-03).
 
 **Wording ladder.** One shared function:
 
 | Input | Wording |
 |---|---|
 | `daysLeft < 0` | "Expired N d ago" |
-| `daysLeft === 0` | "Expired today". The classification is fixed; the exact day-0 wording is with the owner, and a change re-earns the gate. |
+| `daysLeft === 0` | "Expired today"; "Expires today" for a passport. The classification is fixed; the exact day-0 wording is with the owner, and a change re-earns the gate. |
 | `1..365` | "⏰ N d left" |
 | `> 365` | "Ny Nmo left" |
 | undated | no countdown |

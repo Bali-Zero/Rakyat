@@ -347,4 +347,53 @@ describe("buildLedger — area labels and severity over area", () => {
     expect(ledger.rows).toHaveLength(4);
     expect(ledger.more).toHaveLength(0);
   });
+
+  it.each([
+    [0, ["Visa", "Company", "Passport"]],
+    [1, ["Visa", "Company", "Tax"]],
+  ])(
+    "a passport with %i days left among three equally severe rows: %j are visible",
+    (days, areas) => {
+      const ledger = buildLedger(
+        [
+          item({ state: "urgent", days: 20, date: "2026-11-23" }),
+          item({
+            kind: "lkpm",
+            subject: "company",
+            label: "LKPM",
+            state: "open",
+            date: "2026-11-10",
+          }),
+          item({
+            kind: "spt_personal",
+            label: "SPT",
+            state: "urgent",
+            days: 5,
+            date: "2026-11-08",
+          }),
+          item({
+            kind: "passport",
+            label: "Passport",
+            state: "urgent",
+            days,
+            date: "2026-11-03",
+          }),
+        ],
+        [],
+        NOW,
+      );
+      expect(ledger.rows.map((r) => r.area)).toEqual(areas);
+    },
+  );
+
+  it("a passport on its last day expires today", () => {
+    const last = item({
+      kind: "passport",
+      label: "Passport",
+      state: "urgent",
+      days: 0,
+      date: "2026-11-03",
+    });
+    expect(attentionText(last, NOW)).toBe("Passport expires today");
+  });
 });
