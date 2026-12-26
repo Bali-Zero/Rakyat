@@ -220,6 +220,58 @@ class TestNotificationService:
         assert call_kwargs.get("cc") is None
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("leader", "closed", "bcc"),
+        [
+            ("Closed.One@balizero.com", ["closed.one@balizero.com"], None),
+            ("open.one@balizero.com", ["closed.one@balizero.com"], ["open.one@balizero.com"]),
+            ("info@balizero.com", ["closed.one@balizero.com"], ["info@balizero.com"]),
+            ("tax@balizero.com", ["angel.tax@balizero.com"], None),
+            (
+                "closed.one@balizero.com, open.one@balizero.com",
+                ["closed.one@balizero.com"],
+                ["open.one@balizero.com"],
+            ),
+            ("zainal@balizero.com", [], None),
+            ("zainal@balizero.com", OSError("down"), None),
+            ("open.one@balizero.com", OSError("down"), ["open.one@balizero.com"]),
+        ],
+    )
+    async def test_the_hidden_copy_never_starts_towards_a_closed_mailbox(
+        self, service, mock_db_pool, caplog, leader, closed, bcc
+    ):
+        """The client's own mail leaves the same either way."""
+        conn = mock_db_pool.acquire.return_value.__aenter__.return_value
+        conn.fetchrow.return_value = {"email": leader}
+
+        async def fetch(_sql, wanted, *_roles):
+            if isinstance(closed, Exception):
+                raise closed
+            return [{"email": a, "full_name": "Some One"} for a in wanted if a in closed]
+
+        conn.fetch = fetch
+        alert = ClientAlert(
+            id=1,
+            client_id=123,
+            alert_type=AlertType.VISA_CRITICAL,
+            status=AlertStatus.PENDING,
+            message="Critical alert",
+            email_subject="URGENT",
+            email_body="<p>Test</p>",
+            created_at=datetime.now(tz=timezone.utc),
+        )
+
+        result = await service.process_alert(alert, "client@example.test")
+
+        assert result.success is True
+        service.email_provider.send_email.assert_called_once_with(
+            to_email="client@example.test", subject="URGENT", html_body="<p>Test</p>", bcc=bcc
+        )
+        dropped = "closed.one" in leader.lower() or bcc is None
+        assert ("without its copy" in caplog.text) is dropped
+        assert "@" not in caplog.text
+
+    @pytest.mark.asyncio
     async def test_process_alert_birthday_no_team_leader(self, service, mock_db_pool):
         """Birthday alerts should not BCC team leader."""
         alert = ClientAlert(
