@@ -36,20 +36,20 @@ describe("/v Video Briefings Hub", () => {
     }
   });
 
-  it("renders all 57 briefing watch links, CollectionPage JSON-LD, and zero <video> tags", () => {
+  it("renders all 69 briefing watch links, CollectionPage JSON-LD, and zero <video> tags", () => {
     const { container } = render(<VideoBriefingsHubPage />);
 
     const ldScript = container.querySelector('script[type="application/ld+json"]');
     expect(ldScript?.textContent).toContain('"@type":"CollectionPage"');
     expect(ldScript?.textContent).toContain('"@type":"ItemList"');
-    expect(ldScript?.textContent).toContain('"numberOfItems":57');
+    expect(ldScript?.textContent).toContain('"numberOfItems":69');
 
     const watchLinks = screen
       .getAllByRole("link")
       .filter((link) => link.getAttribute("href")?.startsWith("/v/"));
-    expect(watchLinks).toHaveLength(57);
+    expect(watchLinks).toHaveLength(69);
 
-    // Hub stays poster-first for CWV/LCP — never embeds 57 <video> elements.
+    // Hub stays poster-first for CWV/LCP — never embeds 69 <video> elements.
     expect(container.querySelectorAll("video")).toHaveLength(0);
   });
 });

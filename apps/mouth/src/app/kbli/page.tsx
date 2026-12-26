@@ -8,6 +8,7 @@ import { KBLISectorBrowser } from "@/components/kbli/KBLISectorBrowser";
 import { ZantaraChat } from "@/components/kbli/ZantaraChat";
 import { KBLIPersonaDoors } from "@/components/kbli/KBLIPersonaDoors";
 import { KBLIBreadcrumbJsonLd } from "@/components/kbli/KBLIStructuredData";
+import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { FunnelFrame } from "@balizero/core";
 import { GOOGLE_RATING, GOOGLE_REVIEW_COUNT } from "@/lib/trust-figures";
 
@@ -278,6 +279,19 @@ export default async function KBLIHomePage({
             ]}
           />
         </section>
+
+        {/* ── VIDEO BRIEFINGS ── */}
+        <ServiceVideoBriefings
+          variant="inline"
+          slugs={[
+            "activity-code-trap",
+            "cold-truth-kbli-55203-closed",
+            "kbli-56303-bali-blocked",
+            "virtual-office-vs-physical-zoning",
+            "pt-pma-capital-myth",
+            "boutique-villas-kbli-55204-pink-zone",
+          ]}
+        />
 
         {/* ── DECODER & BUILDER LINKS ── */}
         <p className="text-xs mt-4" style={{ color: "var(--text-secondary)" }}>
