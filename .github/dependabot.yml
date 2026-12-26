@@ -220,6 +220,10 @@ updates:
       # add per-package ignores here to paper over a lock desync — fix the lock.
       - dependency-name: "lucide-react"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "framer-motion"
+        update-types: ["version-update:semver-major"] # 14 changes how elements leave the page; 58 files use it, no security gain
+      - dependency-name: "jsdom"
+        update-types: ["version-update:semver-major"] # tests only; 31 computes styles differently and breaks style assertions
     groups:
       minor-and-patch:
         update-types:
