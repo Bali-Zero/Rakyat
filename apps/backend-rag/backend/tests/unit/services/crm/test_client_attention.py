@@ -279,7 +279,22 @@ def test_passport_240_day_boundary_and_expired() -> None:
     cl = lambda n: {"id": 1, "full_name": "Client A", "passport_expiry": d(n)}  # noqa: E731
     assert run(client=cl(240))["attention"][0]["state"] == "urgent"
     assert run(client=cl(241))["attention"] == []
-    assert run(client=cl(0))["attention"][0]["state"] == "expired"
+    assert run(client=cl(-1))["attention"][0]["state"] == "expired"
+
+
+def test_a_passport_is_still_valid_on_its_last_day_and_stays_in_the_list() -> None:
+    client = {"id": 1, "full_name": "Client A", "passport_expiry": d(0)}
+    result = run(client=client)
+    (item,) = result["attention"]
+    assert (item["kind"], item["state"], item["days"]) == ("passport", "urgent", 0)
+    assert result["attention_stats"]["urgent"] == 1
+    assert result["attention_stats"]["expired"] == 0
+
+
+def test_a_stay_permit_is_still_expired_on_its_last_day() -> None:
+    """The owner's rule of 2026-11-03 for KITAS and KITAP: ``expired`` at <= 0."""
+    (item,) = run([doc(1, "kitas", d(0))])["attention"]
+    assert (item["kind"], item["state"], item["days"]) == ("permit", "expired", 0)
 
 
 def test_year_one_document_dates_are_ignored_like_null() -> None:
