@@ -181,10 +181,10 @@ class _BoundedWaitPool:
 
 
 class _ReadPool:
-    """The pool as the checks of a change see it. asyncpg gives a connection back within the time
-    acquire() was given: without one, a read cancelled after its network went silent waits for the
-    server's answer for ever, and the practice's next changes with it (command_timeout does not
-    bound that wait)."""
+    """The pool as the checks of a change see it. On its ordinary return path asyncpg gives a
+    connection back within the time acquire() was given: without one, a read cancelled after its
+    network went silent waits for the server's answer with no limit, and the practice's next
+    changes with it (command_timeout does not bound that wait)."""
 
     def __init__(self, pool: Any) -> None:
         self._pool = pool
