@@ -1,12 +1,9 @@
-"""Which company mailboxes no mail may start towards: those of the closed accounts, and those
-declared here because nobody can read them although the account is open.
+"""Which company mailboxes are closed for mail: those of the closed accounts, and those declared
+here because nobody can read them although the account is open.
 
 Closed account = at least one ``team_members`` row for the address is inactive and none is active.
 An address that is not in the table (a shared mailbox) is not closed. Neither is the HR card of
 a group company's staff: it is created inactive and says nothing about whether the person left.
-
-A closed mailbox is closed for everybody: a client's mail changes only when the client's own
-address is one of them.
 """
 
 from __future__ import annotations

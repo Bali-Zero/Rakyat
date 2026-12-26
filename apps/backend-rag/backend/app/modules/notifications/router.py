@@ -562,6 +562,9 @@ async def send_direct_email(
     - @balizero.com recipients → Zoho SMTP (avoids intra-domain spoofing rejection)
     - External recipients → Brevo HTTP API (better deliverability + tracking)
 
+    A company mailbox found closed gets nothing through here, whoever holds it. The passport and visa
+    alerts, the Zoho fallback of the birthday mail and the LKPM pack write to a client directly.
+
     Auth: X-API-Key header.
     Sender is always zantara@balizero.com (alias of zero@balizero.com).
     """
