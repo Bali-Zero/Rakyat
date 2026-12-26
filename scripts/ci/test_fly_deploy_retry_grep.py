@@ -7,10 +7,12 @@ Samples and where they come from:
 - RELEASE_FAILURE_LOG: lines from run 47534054404 (a release-command failure, built through Depot), machine id invented.
 - HEALTHY_LOG: lines from run 47944012982 (a successful Depot build).
 - BROKEN_DOCKERFILE: synthetic, modelled on BuildKit's "failed to solve" text.
+- PUSH_502 and PUSH_502_RECOVERED: verbatim from run 51926048643, attempt 1, with the digests and ids shortened.
 
 This test checks the pin and the grep against those stored lines. It cannot see a flyctl rewording: when bumping the
 pin, read the producer at the new tag (in v0.5.28: internal/build/imgsrc/depot.go, errors.Wrap(buildErr,
 "connecting to Depot builder")) and update PINNED here."""
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -38,6 +40,17 @@ RELEASE_FAILURE_LOG = "\n".join(
     [HEALTHY_LOG, "Starting init (commit: 66451545)...", "apply-all failed: MigrationError reason=duplicate_migration_numbers",
      "Failed: machine e8207e3b37e758 exited with non-zero status of 1",
      "Error: release command failed - aborting deployment. machine e8207e3b37e758 exited with non-zero status of 1"]
+)
+
+PUSH_URL = "http://_api.internal:5000/v2/nuzantara-rag/blobs/uploads/4670e9af?digest=sha256%3A6faf1d1b&ns=registry.fly.io"
+PUSH_502_RECOVERED = (
+    f'#40 80.60 error: failed commit on ref "layer-sha256:6faf1d1b": unexpected status from PUT request to {PUSH_URL}: '
+    "502 Bad Gateway\n#40 80.60 retrying in 1s"
+)
+PUSH_502 = (
+    "Error: failed to fetch an image or build from source: error building: failed to solve: failed to push "
+    'registry.fly.io/nuzantara-rag:deployment-01MART1M: failed commit on ref "layer-sha256:6faf1d1b": '
+    f"unexpected status from PUT request to {PUSH_URL}: 502 Bad Gateway"
 )
 
 
@@ -73,3 +86,48 @@ def test_retry_grep_is_silent_on_the_routine_banner_and_non_depot_failures():
     for text in (BANNER, "==> Building image with Depot", HEALTHY_LOG, RELEASE_FAILURE_LOG,
                  HEALTHY_LOG + "\n" + BROKEN_DOCKERFILE):
         assert not grep_matches(pattern, text), text
+
+
+def run_deploy_step(tmp_path: Path, *logs: str) -> tuple[int, list[str], list[str]]:
+    """Run the real step with a flyctl that fails once with each text of `logs` and then succeeds."""
+    step = next(s for s in workflow()["jobs"]["deploy"]["steps"] if str(s.get("name", "")).startswith("Deploy (rolling"))
+    for i, text in enumerate(logs, 1):
+        (tmp_path / f"log{i}").write_text(text + "\n")
+    stubs = {
+        "flyctl": 'echo "$*" >> calls; n=$(wc -l < calls | tr -d " "); [ -f "log$n" ] || exit 0; cat "log$n"; exit 1',
+        "sleep": 'echo "$1" >> sleeps',
+    }
+    for name, body in stubs.items():
+        (tmp_path / name).write_text(f"#!/bin/bash\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    script = step["run"].replace("${{ github.sha }}", "0" * 40)
+    done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False,
+                          env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}, timeout=30)
+    slept = (tmp_path / "sleeps").read_text().split() if (tmp_path / "sleeps").exists() else []
+    return done.returncode, (tmp_path / "calls").read_text().splitlines(), slept
+
+
+def test_a_502_on_the_image_push_is_tried_again_with_the_same_builder(tmp_path):
+    code, calls, slept = run_deploy_step(tmp_path, HEALTHY_LOG + "\n" + PUSH_502_RECOVERED + "\n" + PUSH_502)
+    assert (code, len(calls), slept) == (0, 2, ["60"])
+    assert "--depot=false" not in calls[1]
+
+
+def test_a_502_that_never_ends_stops_at_the_third_attempt(tmp_path):
+    code, calls, slept = run_deploy_step(tmp_path, *[PUSH_502] * 3)
+    assert (code, len(calls), slept) == (1, 3, ["60", "60"])
+
+
+def test_other_failures_still_end_at_the_first_attempt(tmp_path):
+    refused = PUSH_502.replace("502 Bad Gateway", "401 Unauthorized")
+    for i, text in enumerate((HEALTHY_LOG + "\n" + BROKEN_DOCKERFILE, RELEASE_FAILURE_LOG + "\n" + PUSH_502_RECOVERED,
+                              PUSH_502_RECOVERED + "\n" + refused)):
+        (tmp_path / str(i)).mkdir()
+        code, calls, slept = run_deploy_step(tmp_path / str(i), text)
+        assert (code, len(calls), slept) == (1, 1, []), text
+
+
+def test_a_depot_failure_still_moves_to_the_other_builder(tmp_path):
+    code, calls, slept = run_deploy_step(tmp_path, DEPOT_HANDSHAKE)
+    assert (code, len(calls), slept) == (0, 2, [])
+    assert "--depot=false" in calls[1]
