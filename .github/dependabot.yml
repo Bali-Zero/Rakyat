@@ -129,6 +129,8 @@ updates:
       # requirements.lock.txt and requirements-prod.lock.txt resolve.
       - dependency-name: "websockets"
         versions: [">=16.0.0"] # langgraph-sdk (latest 0.4.2) pins websockets<16
+      - dependency-name: "google-genai"
+        update-types: ["version-update:semver-major"] # no production path calls Gemini through it; 3.x moves the default API to v1
       - dependency-name: "pdfplumber"
         # 0.11.10 exact-pins pdfminer.six==20260107, but pdfminer's date
         # versioning reads as semver-major so it can never join this
