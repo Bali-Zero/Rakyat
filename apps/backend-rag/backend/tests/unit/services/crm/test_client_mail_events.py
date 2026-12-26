@@ -11,12 +11,12 @@ from backend.services.crm import client_mail_events as events
 from backend.services.crm.client_mail_events import (
     COMPLETION,
     PAYMENT,
-    audit_tag,
     audited,
     change_in_hand,
     mail_request,
     mails_asked_by,
     silent,
+    tagged,
 )
 
 MAIL = ("client@example.test", "Subject", "Hello\nyou")
@@ -55,26 +55,28 @@ def test_the_mails_a_change_is_about(statuses, payments, mails):
 
 
 def test_only_the_three_mails_carry_the_event_and_only_while_a_change_is_in_hand():
-    assert audit_tag(PAYMENT, *MAIL) is None
+    assert tagged(PAYMENT, *MAIL) == (None, None)
     with change_in_hand(_change()):
         for kind in (PAYMENT, COMPLETION, "payment_team"):
-            assert audit_tag(kind, *MAIL)["event_id"] == 7
+            assert tagged(kind, *MAIL)[1]["event_id"] == 7
         for kind in ("completion_team", "milestone_hidden_team", "status_approved_client"):
-            assert audit_tag(kind, *MAIL) is None
-    assert audit_tag(PAYMENT, *MAIL) is None
+            assert tagged(kind, *MAIL) == (None, None)
+    assert tagged(PAYMENT, *MAIL) == (None, None)
 
 
 @pytest.mark.parametrize("wrong", [None, "7", 7.0, True])
 def test_a_number_that_is_not_one_is_not_kept(wrong):
     with change_in_hand(_change(event=wrong)):
-        assert audit_tag(PAYMENT, *MAIL) is None
+        assert tagged(PAYMENT, *MAIL) == (None, None)
 
 
 def test_the_hash_changes_with_every_part_the_reader_gets():
     def digest(*mail, **options):
-        return audit_tag(PAYMENT, *mail, **options)["request_sha256"]
+        return tagged(PAYMENT, *mail, **options)[1]["request_sha256"]
 
     with change_in_hand(_change()):
+        request, _ = tagged(PAYMENT, *MAIL, cc="t@example.test")
+        assert request == mail_request(*MAIL, cc="t@example.test")
         one = digest(*MAIL)
         assert len(one) == 64 and one == digest(*MAIL)
         others = [

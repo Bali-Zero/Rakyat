@@ -48,11 +48,11 @@ from backend.services.crm.automation import (
 from backend.services.crm.client_mail_events import (
     COMPLETION,
     PAYMENT,
-    audit_tag,
     audited,
     change_in_hand,
     mail_request,
     silent,
+    tagged,
 )
 from backend.services.crm.delivery_progress import (
     LEGACY,
@@ -1094,6 +1094,9 @@ Zantara — Bali Zero Team
         except for the payment emails: with no audit row a payment email that went out could never
         be seen as told, so it is withheld and the accountant sends it by hand.
         """
+        request, tag = tagged(email_type, to_email, subject, body, **send_kwargs)
+        if request is not None:
+            send_kwargs["request"] = request  # the one that was hashed is the one that leaves
         row_id = await log_email_attempt(
             _BoundedWaitPool(self._db_pool),
             email_type=email_type,
@@ -1101,7 +1104,7 @@ Zantara — Bali Zero Team
             subject=subject,
             practice_id=practice_id,
             client_id=client_id,
-            payload_cache=audit_tag(email_type, to_email, subject, body, **send_kwargs),
+            payload_cache=tag,
         )
         if row_id is None:
             silent("audit_failed", email_type)
@@ -1195,6 +1198,7 @@ Zantara — Bali Zero Team
         include_logo: bool = False,
         prebuilt_html: bool = False,
         idempotency_key: str | None = None,
+        request: dict[str, Any] | None = None,
     ) -> str | None:
         """
         Send email via the internal /api/notifications/send-email endpoint.
@@ -1207,7 +1211,9 @@ Zantara — Bali Zero Team
         This endpoint handles Zoho SMTP vs Brevo routing automatically
         (intra-domain @balizero.com → Zoho, external → Brevo) and supports CC/BCC.
         """
-        payload = mail_request(to_email, subject, body, cc, bcc, include_logo, prebuilt_html)
+        payload = dict(
+            request or mail_request(to_email, subject, body, cc, bcc, include_logo, prebuilt_html)
+        )
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
 

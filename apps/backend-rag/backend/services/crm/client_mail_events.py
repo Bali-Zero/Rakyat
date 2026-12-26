@@ -2,9 +2,13 @@
 
 "Payment received" and "practice completed" are sent by practice_status_listener. A register will
 send them one day; before that, its decisions are compared with what the listener did, event by
-event (the event is the change's row in events_outbox). So each mail an event asks for ends in one
-of two ways: its audit row carries the event's number and the hash of the request (``audit_tag``),
-or one log line says why none is known (``change_in_hand``).
+event (the event is the change's row in events_outbox). So their audit rows carry the event's number
+and the hash of the request (``tagged``). A mail an event asks for and that gets no audit row leaves
+a log line with the reason (``change_in_hand``): a help for a person, best effort. A missing line
+proves nothing.
+
+payload_cache holds the tag as a JSON string where the pool has the application's codec and as an
+object where it has none: ``(payload_cache #>> '{}')::jsonb`` reads both.
 
 Nothing here waits, reads or writes, and nothing here decides whether a mail is sent.
 """
@@ -125,22 +129,26 @@ def mail_request(
     return request
 
 
-def audit_tag(email_type: str, *mail: Any, **options: Any) -> dict[str, Any] | None:
-    """What the audit row of a mail keeps in payload_cache: the event's number and the hash of the
-    request (``mail`` and ``options`` as mail_request takes them). None for any other mail and
-    whenever something is wrong here: the audit row is then the one it always was."""
+def tagged(
+    email_type: str, *mail: Any, **options: Any
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The request of a mail (``mail`` and ``options`` as mail_request takes them) and what its audit
+    row keeps in payload_cache: the event's number and the request's hash. None and None for a mail
+    that is not one of the three. A request that cannot be prepared here is None and has no hash: the
+    audit row is written all the same, and the sending prepares it again and fails where it always
+    did."""
     change = _CHANGE.get()
     if email_type not in _TAGGED or change is None or change.event_id is None:
-        return None
+        return None, None
     try:
-        request = json.dumps(mail_request(*mail, **options), sort_keys=True)
-        digest = hashlib.sha256(request.encode()).hexdigest()
+        request = mail_request(*mail, **options)
+        digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     except Exception as exc:
         logger.warning(
-            "practice_changed: event=%s its %s audit row goes without the event's number: %s",
+            "practice_changed: event=%s the request of its %s mail was not prepared: %s",
             change.event_id,
             email_type,
             type(exc).__name__,
         )
-        return None
-    return {"event_id": change.event_id, "request_sha256": digest}
+        return None, {"event_id": change.event_id}
+    return request, {"event_id": change.event_id, "request_sha256": digest}

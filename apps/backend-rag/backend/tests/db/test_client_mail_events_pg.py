@@ -289,22 +289,46 @@ async def test_a_start_a_link_asked_mails_for_carries_its_own_event(case):
 
 
 @pytest.mark.asyncio
-async def test_a_tag_that_cannot_be_made_leaves_the_audit_and_the_mail_as_they_were(
-    case, monkeypatch, caplog
+async def test_the_request_that_was_hashed_is_the_one_that_leaves(case, monkeypatch):
+    """Prepared once: a second one could differ from the hash, and nobody would know."""
+    real, made = events.mail_request, []
+
+    def counted(*args, **options):
+        made.append(real(*args, **options))
+        made[-1]["body"] += f"<!-- {len(made)} -->"
+        return made[-1]
+
+    for module in (events, mod):
+        monkeypatch.setattr(module, "mail_request", counted)
+    await case.handle(await case.change(await case.practice(), PAID))
+    assert len(made) == len(case.sent) == 2
+    assert [audit[2] for audit in await case.audits()] == [_hash(mail) for mail in case.sent]
+    assert "idempotency_key" in case.sent[0] and "idempotency_key" not in made[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("for_good", [False, True])
+async def test_a_request_that_cannot_be_prepared_changes_neither_the_audit_nor_the_send(
+    case, for_good, monkeypatch, caplog
 ):
+    """It fails before the audit row, where only the hash is lost, and again at the send if it is
+    broken for good: there the audit row is 'failed', as it was when only the send prepared it."""
+
     def broken(*_args, **_options):
         raise ValueError("a text that must not be logged")
 
-    monkeypatch.setattr(events, "mail_request", broken)  # the listener's own is untouched
+    monkeypatch.setattr(events, "mail_request", broken)
+    if for_good:
+        monkeypatch.setattr(mod, "mail_request", broken)
     change = await case.change(await case.practice(), f"{PAID}, {DONE}")
     await case.handle(change)
-    assert await case.audits() == [
-        ("payment_client", None, None),
-        ("payment_team", None, None),
-        ("completion_client", None, None),
+    kinds = ["payment_client", "payment_team", "completion_client"]
+    assert await case.audits() == [(kind, _event(change), None) for kind in kinds]
+    assert await case.admin.fetch("SELECT DISTINCT status FROM email_send_log") == [
+        ("failed" if for_good else "sent",)
     ]
-    assert len(case.sent) == 3 and case.said() == []
-    assert caplog.text.count(f"event={_event(change)} its ") == 3
+    assert len(case.sent) == (0 if for_good else 3) and case.said() == []
+    assert caplog.text.count(f"event={_event(change)} the request of its") == 3
     assert "a text that must not be logged" not in caplog.text
 
 
