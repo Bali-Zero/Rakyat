@@ -28,7 +28,7 @@ member):
   Every linked company of a tax client owes its window, with or without a
   report on kita; a client-level report counts for the only linked company.
 
-The permit taxonomy is NOT redefined here: ``permit_label.resolve_permit_label``
+The permit taxonomy is NOT redefined here: ``permit_label.resolve_permit_evidence``
 supplies the family / index, this module only maps that onto the owner's five
 buckets (stay / visit / itk / epo / other) and adds the few keywords the
 taxonomy has no family for (VOA, B211, EPO).
@@ -51,9 +51,10 @@ from backend.services.crm.permit_label import (
     FAMILY_KITAP,
     FAMILY_KITAS,
     FAMILY_MERP,
+    PermitEvidence,
     normalize_permit_title,
     permit_families,
-    resolve_permit_label,
+    resolve_permit_evidence,
 )
 
 WITA = ZoneInfo("Asia/Makassar")
@@ -85,10 +86,7 @@ _STATE_ORDER = {
     "done": 5,
 }
 
-_GENERIC_TYPES = {"visa", "misc_document", "other", "document", "immigration_document"}
-
 _ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
-_EPO_RE = re.compile(r"\bepo\b|exit permit only")
 _VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
 _VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^[A-E]\d")
@@ -134,21 +132,24 @@ def classify_immigration(
     (family members). It is only consulted when ``document_type`` is generic or
     itself classifies, so an RPTKA that quotes a KITAS number stays "other".
     """
-    dt = str(document_type or "").strip().lower()
-    dt_probe = dt.replace("_", " ")
-    text = str(visa_text or "").strip().lower()
-    trust_text = dt in _GENERIC_TYPES or not dt
-    probe = normalize_permit_title(f"{dt_probe} {text}" if trust_text else dt_probe)
-
-    # Only the OCR-text path needs a synthetic raw_response for the taxonomy.
     ocr = {"raw_response": {"visa_type": visa_text}} if visa_text else None
-    permit = resolve_permit_label(dt or "visa", ocr, catalogue=catalogue)
+    return _permit_role(resolve_permit_evidence(document_type, ocr, catalogue))
+
+
+def _permit_role(evidence: PermitEvidence) -> tuple[str, str, str | None] | None:
+    """Map the resolver's admitted evidence onto the existing reminder buckets."""
+    if evidence.attachment or evidence.service == "BRIDGING":
+        return None
+    if evidence.exit_permit:
+        return EPO, "EPO", None
+    if evidence.service:
+        return STAY, "KITAP", None
+    probe = normalize_permit_title(evidence.title or evidence.visa_type).strip()
+    permit = evidence.label
     family = permit["permit_family"] if permit else None
     code = permit["permit_code"] if permit else None
     code = code if code and _INDEX_RE.match(code) else None
 
-    if _EPO_RE.search(probe):
-        return EPO, "EPO", None
     if family == FAMILY_MERP:
         # A re-entry index alone supplies no stay date. A combined title
         # still carries the explicit stay or visit, even when MERP displays first.
@@ -161,13 +162,14 @@ def classify_immigration(
         )
     # The taxonomy files "visit visa" under ITK; the owner's VISIT bucket wins
     # unless the text names the stay stamp itself.
-    if _ITK_RE.search(probe) or (family == FAMILY_ITK and not _VISIT_RE.search(probe)):
+    visit = _VISIT_RE.search(probe) or (code and re.search(r"\btourist ?visa\b", probe))
+    if _ITK_RE.search(probe) or (family == FAMILY_ITK and not visit):
         return ITK, "ITK", code
     if family == FAMILY_KITAP:
         return STAY, "KITAP", code
     if family == FAMILY_KITAS:
         return STAY, "KITAS", code
-    if _VISIT_RE.search(probe):
+    if visit:
         return VISIT, "Visit visa", code
     if permit is None:
         return None
@@ -234,13 +236,13 @@ def _usable(doc: Mapping[str, Any]) -> bool:
     )
 
 
-def _visa_text(doc: Mapping[str, Any]) -> str | None:
-    ocr = doc.get("ocr_extracted_data")
-    if isinstance(ocr, dict):
-        raw = ocr.get("raw_response")
-        if isinstance(raw, dict) and raw.get("visa_type"):
-            return str(raw["visa_type"])
-    return None
+def _recorded_role(
+    doc: Mapping[str, Any], catalogue: Mapping[str, str] | None
+) -> tuple[str, str, str | None] | None:
+    """Pass the historical receipt to the same resolver used on the profile."""
+    title = doc.get("document_type")
+    data = doc.get("ocr_extracted_data")
+    return _permit_role(resolve_permit_evidence(title, data, catalogue))
 
 
 def _person_permit_items(
@@ -537,7 +539,7 @@ def build_client_attention(
             exp = _as_date(d.get("expiry_date"))
             if exp is None:
                 continue
-            cls = classify_immigration(d.get("document_type"), _visa_text(d), catalogue)
+            cls = _recorded_role(d, catalogue)
             if cls is None:
                 continue
             bucket, label, code = cls
