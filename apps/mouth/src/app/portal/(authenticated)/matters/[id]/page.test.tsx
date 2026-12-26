@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockUseParams, mockUsePortalMatter } = vi.hoisted(() => ({
   mockUseParams: vi.fn(),
@@ -21,6 +21,10 @@ vi.mock("@/components/portal", () => ({
 }));
 
 import PortalMatterDetailPage from "./page";
+import {
+  BROWSER_ZONES,
+  moveBrowserTo,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 
 describe("PortalMatterDetailPage", () => {
   it("renders approved client-safe intelligence without raw source details", () => {
@@ -209,5 +213,69 @@ describe("PortalMatterDetailPage", () => {
 
     // Drain guard: no hardcoded hex colors anywhere in the page output.
     expect(container.innerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+  });
+});
+
+describe("the next deadline of a matter", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function deadline(next_deadline: string) {
+    mockUseParams.mockReturnValue({ id: "9" });
+    mockUsePortalMatter.mockReturnValue({
+      data: {
+        id: 9,
+        title: "Company Setup",
+        type: "company",
+        progress: 60,
+        pending_docs: [],
+        next_deadline,
+        next_step: null,
+        status_label: "In progress",
+        description: "We are working on this now.",
+        approved_intelligence: {
+          available: false,
+          status: "pending",
+          facts: [],
+          missing_items: [],
+          next_steps: [],
+        },
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    });
+    const view = render(<PortalMatterDetailPage />);
+    const box = screen.getByText("Next deadline").nextElementSibling;
+    const text = [...(box?.children ?? [])].map((el) => el.textContent);
+    view.unmount();
+    return text;
+  }
+
+  it.each([
+    ["the first minute of the day before", "2026-12-30T16:00:00Z", "Tomorrow"],
+    ["the last minute of the day before", "2026-12-31T15:59:00Z", "Tomorrow"],
+    ["the first minute of the day", "2026-12-31T16:00:00Z", "Today"],
+    ["the last minute of the day", "2027-01-01T15:59:00Z", "Today"],
+    ["the first minute after it", "2027-01-01T16:00:00Z", "Overdue"],
+    ["two days before", "2026-12-30T04:00:00Z", "2 days"],
+  ])("counts the days of Bali: %s", (_when, now, word) => {
+    vi.setSystemTime(new Date(now));
+    expect(deadline("2027-01-01")[1]).toBe(word);
+    expect(deadline("2027-01-01T00:00:00+00:00")[1]).toBe(word);
+  });
+
+  it.each(BROWSER_ZONES)("writes its day in %s", (tz) => {
+    vi.setSystemTime(new Date("2026-12-30T04:00:00Z"));
+    const browser = moveBrowserTo(tz);
+    try {
+      expect(deadline("2027-01-01T00:00:00+00:00")[0]).toBe("Jan 1, 2027");
+    } finally {
+      browser.mockRestore();
+    }
   });
 });

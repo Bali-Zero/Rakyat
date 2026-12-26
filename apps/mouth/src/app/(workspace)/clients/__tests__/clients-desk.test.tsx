@@ -30,6 +30,7 @@ import type { Client } from "@/lib/api/crm/crm.types";
 import {
   clientStatusTone,
   passportDaysLeft,
+  passportLabel,
   passportTone,
   viewerIsNext,
 } from "../client-row-model";
@@ -373,6 +374,25 @@ describe("row model", () => {
         VIEWER_EMAIL,
       ),
     ).toBe(false);
+  });
+
+  // The last valid day is 1 Jan 2027 in Bali: from 31 Dec 16:00Z to 1 Jan 16:00Z.
+  it.each([
+    ["2026-12-31T15:59:00Z", 1, "1d"],
+    ["2026-12-31T16:00:00Z", 0, "expires today"],
+    ["2027-01-01T09:00:00Z", 0, "expires today"],
+    ["2027-01-01T15:59:00Z", 0, "expires today"],
+    ["2027-01-01T16:00:00Z", -1, "exp 1d ago"],
+  ])("the table's passport at %s: %i days, %s", (now, days, label) => {
+    const left = passportDaysLeft("2027-01-01", Date.parse(now));
+    expect(left).toBe(days);
+    expect(passportLabel(left)).toBe(label);
+  });
+
+  it("a passport with no date or an unreadable one has no days", () => {
+    expect(passportDaysLeft(undefined, NOW)).toBeNull();
+    expect(passportDaysLeft("", NOW)).toBeNull();
+    expect(passportDaysLeft("next spring", NOW)).toBeNull();
   });
 
   it("passportTone returns warning for an expired and a 30-day passport, never copper", () => {

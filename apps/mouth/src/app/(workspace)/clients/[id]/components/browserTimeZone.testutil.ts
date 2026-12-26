@@ -7,10 +7,31 @@ import { vi } from "vitest";
  * worker's `Date` formats in, so a formatter that forgets its own `timeZone`
  * would still pass. This replaces `Date.prototype.toLocaleDateString` with
  * one that defaults to `tz` whenever the caller names no zone, which is what
- * a real browser does, and honours a zone the caller names.
+ * a real browser does, and honours a zone the caller names. `getFullYear`
+ * answers in `tz` too: the other getters do not.
  */
 export function asBrowserIn<T>(tz: string, fn: () => T): T {
-  const spy = vi
+  const spy = moveBrowserTo(tz);
+  try {
+    return fn();
+  } finally {
+    spy.mockRestore();
+  }
+}
+
+/** The same browser until `mockRestore()`, for a page that loads in steps. */
+export function moveBrowserTo(tz: string) {
+  const year = vi
+    .spyOn(Date.prototype, "getFullYear")
+    .mockImplementation(function (this: Date) {
+      return Number(
+        new Intl.DateTimeFormat("en-US", {
+          timeZone: tz,
+          year: "numeric",
+        }).format(this),
+      );
+    });
+  const day = vi
     .spyOn(Date.prototype, "toLocaleDateString")
     .mockImplementation(function (
       this: Date,
@@ -22,11 +43,12 @@ export function asBrowserIn<T>(tz: string, fn: () => T): T {
         ...options,
       }).format(this);
     });
-  try {
-    return fn();
-  } finally {
-    spy.mockRestore();
-  }
+  return {
+    mockRestore() {
+      year.mockRestore();
+      day.mockRestore();
+    },
+  };
 }
 
 /** The two zones the spec names, plus one far east. */

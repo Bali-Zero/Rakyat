@@ -186,7 +186,10 @@ def test_2_the_head_readers_load_the_new_code_and_the_public_service_stays() -> 
     assert policy is not None and policy["bonus_trigger"] == "service_delivered"
     assert [s["label"] for s in policy["slots"]] == ["NPWP deregistration confirmation"]
     assert policy["followup_slot"] is None and policy["bonus_slot"] is None
-    assert len(delivery_policy("tax_close_pma_company")["slots"]) == 4  # the public service stays
+    # the public service stays, with its own proof
+    assert [slot["label"] for slot in delivery_policy("tax_close_pma_company")["slots"]] == [
+        "Tax deregistration confirmation"
+    ]
 
 
 def test_3_the_service_is_not_on_the_public_price_lists() -> None:
@@ -590,6 +593,7 @@ async def test_19_a_stage_that_commits_after_the_move_is_refused_and_the_retry_n
 ) -> None:
     """Interleaving (b): the snapshot predates the move, the staged row lands after it.
 
+    The tax closing keeps its proof in box 3, which the new type does not have: the upload is refused there (400).
     Measured here: the retry of the same file is REFUSED (409, the stray row has the old type's slot key in
     its marker, so the retry stages a new row and the uploader sees the same content), writes nothing, and
     passes once the stray row is archived the way the product's own route does.
@@ -606,8 +610,8 @@ async def test_19_a_stage_that_commits_after_the_move_is_refused_and_the_retry_n
     monkeypatch.setattr(service, "stage", move_then_stage)
     with pytest.raises(HTTPException) as crossed:
         await _proof(pool, row)
-    assert crossed.value.status_code == 409
-    assert "Practice changed during upload" in crossed.value.detail
+    assert crossed.value.status_code == 400
+    assert crossed.value.detail == "This slot is not part of the practice's delivery"
     monkeypatch.setattr(service, "stage", real_stage)
 
     async def nothing_written(conn) -> None:

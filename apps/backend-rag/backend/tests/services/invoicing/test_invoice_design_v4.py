@@ -19,9 +19,28 @@ from backend.services.invoicing.invoice_generator import (
     amount_in_words,
     group_npwp,
 )
+from backend.tests.services.invoicing.pdf_rows import assert_amount_rows
 
 ADDRESS = "Jalan Raya Anyar No. 2, Kerobokan, Kuta Utara, Kab. Badung, Bali"
 LONG_NAME = "PT SYNTHETIC LONG CLIENT NAME FOR WRAPPING TESTS INTERNATIONAL TRADING AND SERVICES"
+
+
+@pytest.mark.parametrize("separator", [" ", "\n "])
+def test_amount_cells_keep_currency_sign_and_order(separator):
+    rows = ("Discount − IDR 500,000", "TOTAL DUE IDR 2,500,000")
+    text = f"Discount{separator}− IDR 500,000\nTOTAL DUE{separator}IDR 2,500,000"
+    assert_amount_rows(text, *rows)
+    for altered in (
+        text.replace("− ", ""),
+        text.replace("IDR", "USD"),
+        text + "0",
+        text.replace("\nTOTAL DUE", "\nOther charge\nTOTAL DUE"),
+        "Other " + text,
+    ):
+        with pytest.raises(AssertionError):
+            assert_amount_rows(altered, *rows)
+    with pytest.raises(AssertionError):
+        assert_amount_rows(text, *reversed(rows))
 
 
 @pytest.fixture(scope="module")
@@ -66,7 +85,7 @@ def test_each_issuer_renders_the_v4_content_on_one_page(generator, key):
     number = re.search(r"INV-\d{6}-04242", text)
     assert number, "today's invoice numbering"
     assert f"Reference: {number.group(0)}" in text, "bank reference carries the invoice number"
-    assert "TOTAL DUE\n IDR 5,000,000" in text
+    assert_amount_rows(text, "TOTAL DUE IDR 5,000,000")
     assert "Amount in words: Five million Rupiah" in text
     assert "Synthetic Service Name" in text
     assert "BILL TO\nSYNTHETIC CLIENT\nclient@example.test" in text
@@ -99,7 +118,7 @@ def test_discount_rows_print_only_when_there_is_a_discount(generator):
         make_pdf(generator, entity, discount_amount=500_000, discount_reason="Synthetic promo")
     )
     assert "Subtotal" in text and "Discount (Synthetic promo)" in text
-    assert "TOTAL DUE\n IDR 4,500,000" in text
+    assert_amount_rows(text, "TOTAL DUE IDR 4,500,000")
     assert "Four million five hundred thousand Rupiah" in text
     _, none = read(make_pdf(generator, entity, discount_amount=0))
     assert "Discount" not in none

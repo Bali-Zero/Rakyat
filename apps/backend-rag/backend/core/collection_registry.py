@@ -12,6 +12,8 @@ CANONICAL_LOGICAL_COLLECTIONS: Final[tuple[str, ...]] = (
     "kbli_2025_final",
     "tax_genius",
     "legal_unified",
+    # Closed on 2026-12-25: no search reads it (core/refused_examples.py). It stays listed
+    # because the passages are still in the store.
     "training_conversations_hybrid",
     "immigration_circulars",
     "balizero_news",

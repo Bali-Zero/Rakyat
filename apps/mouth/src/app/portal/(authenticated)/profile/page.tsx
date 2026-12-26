@@ -45,59 +45,14 @@ import type {
 
 type PassportAlertLevel = "ok" | "warning" | "critical" | "expired";
 
-interface PassportValidityInfo {
-  color: string;
-  label: string;
-  alertLevel: PassportAlertLevel;
-  monthsUntil: number;
-}
-
-const getPassportValidityColor = (
-  expiryDate: string | undefined,
-): PassportValidityInfo => {
-  if (!expiryDate) {
-    return {
-      color: "gray",
-      label: "No expiry",
-      alertLevel: "ok",
-      monthsUntil: 999,
-    };
-  }
-
-  const now = new Date();
-  const expiry = new Date(expiryDate);
-  const monthsUntilExpiry =
-    (expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24 * 30);
-
-  if (monthsUntilExpiry <= 0) {
-    return {
-      color: "red",
-      label: "EXPIRED",
-      alertLevel: "expired",
-      monthsUntil: monthsUntilExpiry,
-    };
-  } else if (monthsUntilExpiry < 9) {
-    return {
-      color: "red",
-      label: `${Math.floor(monthsUntilExpiry)} months`,
-      alertLevel: "critical",
-      monthsUntil: monthsUntilExpiry,
-    };
-  } else if (monthsUntilExpiry < 14) {
-    return {
-      color: "yellow",
-      label: `${Math.floor(monthsUntilExpiry)} months`,
-      alertLevel: "warning",
-      monthsUntil: monthsUntilExpiry,
-    };
-  } else {
-    return {
-      color: "green",
-      label: `${Math.floor(monthsUntilExpiry)} months`,
-      alertLevel: "ok",
-      monthsUntil: monthsUntilExpiry,
-    };
-  }
+// Counted in calendar days (30 to a month), like the chip beside the date: on
+// its last day a passport is still valid.
+const passportAlertLevel = (daysLeft: number | null): PassportAlertLevel => {
+  if (daysLeft === null) return "ok";
+  if (daysLeft < 0) return "expired";
+  if (daysLeft < 9 * 30) return "critical";
+  if (daysLeft < 14 * 30) return "warning";
+  return "ok";
 };
 
 const isBirthdayToday = (dateOfBirth: string | undefined): boolean => {
@@ -110,6 +65,7 @@ const isBirthdayToday = (dateOfBirth: string | undefined): boolean => {
 };
 
 import { formatDate, formatLongSpan } from "@/lib/utils/format-date";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
 import {
   maskDateOfBirth,
@@ -435,9 +391,9 @@ export default function ProfilePage() {
   }
 
   // Calculate alerts
-  const passportValidity = getPassportValidityColor(profile.passportExpiry);
-  const passportTone =
-    STATE_TONE_STYLES[toneForAlertLevel(passportValidity.alertLevel)];
+  const passportDays = deadlineDays(profile.passportExpiry);
+  const passportLevel = passportAlertLevel(passportDays);
+  const passportTone = STATE_TONE_STYLES[toneForAlertLevel(passportLevel)];
   const isBirthday = profile.identityMasked
     ? Boolean(profile.birthdayToday)
     : isBirthdayToday(profile.dateOfBirth);
@@ -650,7 +606,7 @@ export default function ProfilePage() {
             <div
               className={cn(
                 "flex items-start gap-3 p-3 rounded-lg border",
-                passportValidity.alertLevel === "critical" && "animate-pulse",
+                passportLevel === "critical" && "animate-pulse",
               )}
               style={{
                 background: passportTone.bg,
@@ -661,7 +617,7 @@ export default function ProfilePage() {
                 className="p-2 rounded-md"
                 style={{ background: passportTone.well }}
               >
-                {passportValidity.alertLevel === "ok" ? (
+                {passportLevel === "ok" ? (
                   <Calendar
                     className="w-4 h-4"
                     style={{ color: passportTone.token }}
@@ -686,11 +642,8 @@ export default function ProfilePage() {
                 >
                   {formatDate(profile.passportExpiry)}
                   {(() => {
-                    const days = Math.ceil(
-                      (new Date(profile.passportExpiry).getTime() -
-                        Date.now()) /
-                        86400000,
-                    );
+                    const days = passportDays;
+                    if (days === null) return null;
                     const chipTone: StateTone =
                       days <= 0
                         ? "danger"
@@ -719,7 +672,7 @@ export default function ProfilePage() {
                   })()}
                 </p>
                 {/* Alert Messages */}
-                {passportValidity.alertLevel === "warning" && (
+                {passportLevel === "warning" && (
                   <p
                     className="mt-1 text-xs"
                     style={{ color: "var(--state-warning)" }}
@@ -729,7 +682,7 @@ export default function ProfilePage() {
                     embassy to begin renewal process.
                   </p>
                 )}
-                {passportValidity.alertLevel === "critical" && (
+                {passportLevel === "critical" && (
                   <p
                     className="mt-1 text-xs font-medium"
                     style={{ color: "var(--state-danger)" }}
@@ -740,7 +693,7 @@ export default function ProfilePage() {
                     immediately!
                   </p>
                 )}
-                {passportValidity.alertLevel === "expired" && (
+                {passportLevel === "expired" && (
                   <p
                     className="mt-1 text-xs font-bold"
                     style={{ color: "var(--state-danger)" }}

@@ -32,20 +32,69 @@ def asks_about_documents(query: str) -> bool:
     return _ASKS.search(query) is not None
 
 
-def passport_validity_guidance() -> str:
-    """The official requirement, for the instructions and never for the evidence.
+PASSPORT_VALIDITY_SOURCE = "Official Immigration rules on passport validity"
 
-    The support judge and the evidence score read the chunks alone. A line placed there could make a question
-    answerable that the sources do not answer; here it can only correct an answer that was going out anyway.
+# What the official texts ask, by what the person is doing. Applying, and which stay can be converted: the page of every
+# visa code (mirror of 2026-12-24). Extending a KITAS and converting: "Saat berada di Indonesia" on imigrasi.go.id.
+# Extending a visa on arrival: the Ngurah Rai office. The last two were read on 2026-12-26.
+_REQUIREMENT = (
+    "Passport validity, the official requirement. "
+    "To apply for a visa (the B1 visa on arrival, a C or D visit visa such as the C1 tourist visa, an E visa for a "
+    "KITAS), a national passport must be valid for at least 6 months (Government Regulation 40/2023, articles 90 and "
+    "103, and the official page of each visa). An emergency or temporary passport must be valid for 12 months for B1, "
+    "B4, the C visas, D7, D12, D14, E31C and E31D. "
+    "To extend a visa on arrival (B1, B4), the passport must be valid for more than 6 months (Ngurah Rai immigration "
+    "office). For the extension of any other visit stay the official pages state no figure. "
+    "To extend a KITAS, or to convert the stay of a C visa into a KITAS inside Indonesia, no new visa is applied for "
+    "and the 6 months do not apply: the passport must still be valid, with no minimum number of months. With less "
+    "than 6 months left it is accepted, once expired it is not. "
+    "But the stay of a D visa, of a C7, C7A, C7B or C7C visa or of a visa-free entry cannot be converted: its holder "
+    "applies for a new E visa, which asks for the 6 months. The stay of a visa on arrival is converted only through a "
+    "bridging stay permit, for which they state no figure. On the stay of crew (C13) the official pages do not agree."
+)
+
+# "Passport" and a word of validity, in the languages the public visa chat answers. A month alone is not one: "how many
+# months can I stay with an Indian passport" is another question.
+_NAMES_PASSPORT = re.compile(
+    r"\bpas+a?port|\bpaspor|\bpasaporte|\bpasseport|\breisepass|\b(?:mein|der|den|dem|ein)(?:em|en)? pass\b|"
+    r"паспорт|护照|護照|パスポート|旅券|여권",
+    re.IGNORECASE,
+)
+_NAMES_VALIDITY = re.compile(
+    r"\b(?:in)?v[aá]lid|\bexpir|\bruns? out\b|\b(?:6|six)[ -]months? (?:on\b|passport)|\bremaining\b|\b(?:months?|time|days?|years?|be) left\b|"
+    r"\bberlaku|\bmasa aktif|\bhabis\b|\bk[ae]d[ae]lu?warsa|\bscad|\bvaler|\bvenc|\bcaduc|\bvigen|\bvalable|\bpérim|"
+    r"\bgültig|\babläuft|\bablaufen|\bläuft\b.{0,40}\bab\b|действ|срок|истек|годен|просроч|"
+    r"有效|到期|过期|過期|效期|半年|有効|残存|期限|유효|만료",
+    re.IGNORECASE,
+)
+
+
+def asks_passport_validity(question: str) -> bool:
+    """True when the question names the passport and its validity."""
+    return bool(_NAMES_PASSPORT.search(question) and _NAMES_VALIDITY.search(question))
+
+
+def passport_validity_evidence() -> str:
+    """The requirement as a source, only for a question that ``asks_passport_validity``.
+
+    The public visa chat refused these questions: the passages it found did not state the figure (2026-12-25).
+    The support judge still decides, and on any other question this text is not in front of it.
+    """
+    return _REQUIREMENT
+
+
+def passport_validity_guidance() -> str:
+    """The official requirement for the instructions, on every answer.
+
+    It is not evidence there: the support judge and the evidence score read the chunks alone, and a line added to
+    them on every question could make one answerable that the sources do not answer. In the instructions it can only
+    correct an answer that was going out anyway.
     """
     return (
-        "\n\nPassport validity, the official requirement: to apply for a KITAS or a visit visa, a national passport "
-        "must be valid for at least 6 months (Government Regulation 40/2023, articles 90 and 103; official "
-        "Immigration pages read on 2026-12-25). This prevails over every other text. A text that asks for a national "
-        "passport valid 12, 18 or 30 months is the rule before 4 August 2023: do not use it. The pages of D12, E31C "
-        "and E31D ask 12 months of a travel document that is not a national passport. No minimum is set for an "
-        "extension. For any other service, give a minimum passport validity only if a source in this package states "
-        "it for that service. This paragraph is not evidence for any other point."
+        f"\n\n{_REQUIREMENT} This prevails over every other text. A text that asks for a national passport valid 12, "
+        "18 or 30 months is the rule before 4 August 2023: do not use it. For any other service, give a minimum "
+        "passport validity only if a source in this package states it for that service. This paragraph is not "
+        "evidence for any other point."
     )
 
 

@@ -5,6 +5,9 @@ Detects practices with no activity for 7+ days and alerts:
 - zero@balizero.com (summary of ALL stale practices, grouped by team leader)
 - Each unique team leader (individual list of their stale practices), at a company mailbox only
 
+The summary also names the practices whose client perhaps did not get a mail. Nothing here writes
+to a client: somebody checks and writes by hand.
+
 Active statuses checked: inquiry, waiting_documents, sending_invoice, on_process
 Runs as a scheduled task (daily recommended).
 """
@@ -17,8 +20,11 @@ import asyncpg
 
 from backend.app.core.config import settings
 from backend.app.utils.logging_utils import get_logger
+from backend.services.accounting.reconcile_service import recorded_without_notifications
+from backend.services.notifications.closed_mailboxes import closed_mailboxes
 from backend.services.notifications.email_audit import raise_if_not_delivered
 from backend.services.notifications.practice_contact import company_mailboxes
+from backend.services.notifications.recipient_redirects import redirect_address
 
 logger = get_logger(__name__)
 
@@ -36,6 +42,38 @@ ACTIVE_STATUSES = ("inquiry", "waiting_documents", "sending_invoice", "on_proces
 
 # CRM base URL for individual practice links
 CRM_PRACTICE_URL = "https://kita.balizero.com/process/{id}"
+
+# The two mails the practice listener owes a client, each judged by the LAST change that asks for it
+# and by what the practice says now: what was undone, done again in silence or recorded as historical
+# is not named. A payment told in the day before is not told again, as the listener does. 26 hours, so
+# that a night run up to an hour and a half late leaves no gap; a change of the last 20 minutes may
+# still be in the listener's hands, and the next night looks at it.
+_MAILS_PERHAPS_NOT_SENT_SQL = """
+    WITH due AS (
+        SELECT DISTINCT ON (mail, e.payload->>'practice_id') mail, e.payload, e.created_at
+        FROM events_outbox e
+        CROSS JOIN LATERAL (VALUES
+            ('payment_client', e.payload->>'new_payment' = 'paid'
+                AND e.payload->>'old_payment' IS DISTINCT FROM 'paid'),
+            ('completion_client', e.payload->>'new_status' = 'completed'
+                AND e.payload->>'old_status' IS DISTINCT FROM 'completed')) AS asks(mail, asked)
+        WHERE e.channel = 'practice_changed' AND asked
+          AND e.created_at > now() - interval '26 hours'
+        ORDER BY mail, e.payload->>'practice_id', e.id DESC)
+    SELECT p.id, mail, due.payload->>'ts' AS ts, due.payload->>'old_payment' AS payment_before
+    FROM due
+    JOIN practices p ON p.id = (due.payload->>'practice_id')::int
+    JOIN clients c ON c.id = p.client_id
+    WHERE due.created_at < now() - interval '20 minutes'
+      AND p.client_visible IS NOT FALSE AND btrim(coalesce(c.email, '')) <> ''
+      AND CASE mail WHEN 'payment_client' THEN p.payment_status = 'paid' AND p.status <> 'cancelled'
+          ELSE p.status = 'completed' AND NOT due.payload ? 'issued_visa_silent' END
+      AND NOT EXISTS (
+          SELECT 1 FROM email_send_log s
+          WHERE s.practice_id = p.id AND s.email_type = mail AND s.status = 'sent'
+            AND s.created_at >= due.created_at
+                - CASE mail WHEN 'payment_client' THEN interval '24 hours' ELSE '0' END)
+    ORDER BY p.id"""
 
 
 class StalePracticeNotifier:
@@ -58,7 +96,8 @@ class StalePracticeNotifier:
            exists in the last 7 days.
 
         Sends:
-        - One summary email to zero@ with ALL stale practices (HTML table).
+        - One summary email to zero@ with ALL stale practices (HTML table) and the practices whose
+          client perhaps did not get a mail. It goes also when one of the two could not be read.
         - One email per unique team leader listing only their stale practices. The assignee is
           free text: only the company mailboxes in it are written to, so a practice whose assignee
           is an outside address, the client's own included, is only in the summary.
@@ -73,27 +112,40 @@ class StalePracticeNotifier:
             "errors": [],
         }
 
+        unsent = await self._client_mails_perhaps_not_sent()
+        stale: list[dict[str, Any]] | None = None
         try:
             stale = await self._get_stale_practices()
         except Exception as exc:
             logger.error("Failed to query stale practices", exc_info=True)
             result["errors"].append(f"DB query failed: {exc}")
-            return result
 
-        result["stale_count"] = len(stale)
-
-        if not stale:
+        if stale == [] and not unsent:
             logger.info("No stale practices found — nothing to notify.")
             return result
+
+        unread = stale is None
+        stale = stale or []
+        result["stale_count"] = len(stale)
 
         logger.info(
             "Stale practices found",
             extra={"context": {"count": len(stale), "stale_days": STALE_DAYS}},
         )
 
+        # An address that is read by a colleague under another one is judged by that one, as the
+        # mail door does.
+        read_at = {
+            a.lower(): str(redirect_address(a)).lower()
+            for p in stale
+            for a in company_mailboxes(p.get("assigned_to"))
+        }
+        found = await closed_mailboxes(self.db_pool, read_at.values())
+        closed = {a for a, mailbox in read_at.items() if mailbox in found}
+
         # Send summary to admin
         try:
-            await self._send_zero_summary(stale)
+            await self._send_zero_summary(stale, closed, unsent, unread)
             result["admin_notified"] = True
         except Exception as exc:
             logger.error("Failed to send admin summary email", exc_info=True)
@@ -106,6 +158,9 @@ class StalePracticeNotifier:
                 by_leader.setdefault(leader_email, []).append(practice)
 
         for leader_email, practices in by_leader.items():
+            # Its practices are already in the owner's summary.
+            if leader_email.lower() in closed:
+                continue
             try:
                 await self._send_team_leader_alert(leader_email, practices)
                 result["leaders_notified"] += 1
@@ -165,11 +220,36 @@ class StalePracticeNotifier:
             rows = await conn.fetch(query, list(ACTIVE_STATUSES))
             return [dict(row) for row in rows]
 
+    async def _client_mails_perhaps_not_sent(self) -> str:
+        """The practices whose client was due a mail in the last day and has none marked as sent,
+        as the summary shows them; "" when there is none."""
+        found: dict[str, list[str]] = {"payment_client": [], "completion_client": []}
+        try:
+            for row in await self.db_pool.fetch(_MAILS_PERHAPS_NOT_SENT_SQL):
+                number, mail = row["id"], row["mail"]
+                if mail == "payment_client" and await recorded_without_notifications(
+                    self.db_pool, number, row["ts"], row["payment_before"], "paid"
+                ):
+                    continue
+                url = CRM_PRACTICE_URL.format(id=number)
+                found[mail].append(f'<a href="{url}" style="color:#60a5fa;">#{number}</a>')
+        except Exception as exc:
+            logger.error("Client mails perhaps not sent: lookup failed (%s)", type(exc).__name__)
+            return "could not be checked tonight"
+        names = {"payment_client": "payment received", "completion_client": "practice completed"}
+        return "; ".join(f"{names[m]} {', '.join(links)}" for m, links in found.items() if links)
+
     # ------------------------------------------------------------------
     # Private: Email senders
     # ------------------------------------------------------------------
 
-    async def _send_zero_summary(self, stale: list[dict[str, Any]]) -> None:
+    async def _send_zero_summary(
+        self,
+        stale: list[dict[str, Any]],
+        closed: set[str] | None = None,
+        unsent: str = "",
+        unread: bool = False,
+    ) -> None:
         """
         Send an HTML summary email to zero@ listing ALL stale practices,
         grouped by team leader.
@@ -177,7 +257,13 @@ class StalePracticeNotifier:
         import httpx
 
         today: str = datetime.now(tz=timezone.utc).date().isoformat()
-        subject = f"[STALE] ⏰ {len(stale)} practices stalled for {STALE_DAYS}+ days — {today}"
+        stalled = f"{len(stale)} practices stalled for {STALE_DAYS}+ days"
+        if unread:
+            stalled = "Stalled practices could not be checked tonight"
+        to_check = ", client mails to check" if unsent else ""
+        subject = f"[STALE] ⏰ {stalled}{to_check} — {today}"
+        if unsent:
+            unsent = f'<p style="color:#f87171;">Mail to the client perhaps not sent: {unsent}</p>'
 
         # Group by leader for the table
         by_leader: dict[str, list[dict[str, Any]]] = {}
@@ -188,10 +274,14 @@ class StalePracticeNotifier:
         # Build HTML rows grouped by leader
         rows_html = ""
         for leader, practices in sorted(by_leader.items()):
+            title = ", ".join(
+                f"{a} (closed account)" if a.lower() in (closed or ()) else a
+                for a in (part.strip() for part in leader.split(","))
+            )
             rows_html += (
                 f'<tr><td colspan="6" style="background:#1e293b;color:#94a3b8;'
                 f'padding:6px 10px;font-size:12px;font-weight:600;">'
-                f"Team Leader: {leader}</td></tr>\n"
+                f"Team Leader: {title}</td></tr>\n"
             )
             for p in practices:
                 crm_url = CRM_PRACTICE_URL.format(id=p["id"])
@@ -217,8 +307,9 @@ class StalePracticeNotifier:
               \u23f0 Practices stalled for {STALE_DAYS}+ days
             </h2>
             <p style="color:#94a3b8;margin-top:0;">
-              Report generated on {today} &mdash; {len(stale)} total practices
+              Report generated on {today} &mdash; {stalled if unread else f"{len(stale)} total practices"}
             </p>
+            {unsent}
             <table style="width:100%;border-collapse:collapse;margin-top:16px;">
               <thead>
                 <tr style="background:#1e3a5f;">

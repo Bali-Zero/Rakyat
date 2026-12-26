@@ -745,6 +745,7 @@ async def offer_job(
 async def offer_web_job(
     conn: asyncpg.Connection,
     *,
+    job_id: uuid.UUID,
     package: str,
     evidence_inputs: str,
     package_hash: str,
@@ -757,6 +758,9 @@ async def offer_web_job(
     request. WhatsApp stays first. A web job is admitted only while the
     breaker is ``closed``, so it never spends the half-open canary, and none
     of its outcomes folds into the breaker (every fold is ``serve`` only).
+
+    The caller picks ``job_id``, so that it can close the job even when this
+    call is cut short after the row was written.
     """
     # NaN fails the comparison; infinity would make a row that never expires.
     if not 0 < deadline_s <= WEB_DEADLINE_MAX_S:
@@ -805,16 +809,16 @@ async def offer_web_job(
         )
         if int(last_day or 0) >= WEB_JOBS_PER_DAY:
             return OfferResult(OfferOutcome.WEB_CAP)
-        job_id = await conn.fetchval(
+        await conn.execute(
             """
             INSERT INTO broker_jobs
-                (mode, package, evidence_inputs, package_hash, thread_epoch,
-                 deadline_at, expires_at)
-            VALUES ('web', $1::text, $2::text::jsonb, $3, 0,
-                    now() + ($4::float8 * INTERVAL '1 second'),
-                    now() + ($4::float8 * INTERVAL '1 second'))
-            RETURNING job_id
+                (job_id, mode, package, evidence_inputs, package_hash,
+                 thread_epoch, deadline_at, expires_at)
+            VALUES ($1, 'web', $2::text, $3::text::jsonb, $4, 0,
+                    now() + ($5::float8 * INTERVAL '1 second'),
+                    now() + ($5::float8 * INTERVAL '1 second'))
             """,
+            job_id,
             package,
             evidence_inputs,
             package_hash,

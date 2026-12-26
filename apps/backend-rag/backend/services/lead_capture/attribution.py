@@ -51,7 +51,13 @@ async def claim_session(pool: asyncpg.Pool, sid: str, client: str) -> dict[str, 
     async with pool.acquire() as conn, conn.transaction():
         row = await conn.fetchrow(
             """
-            SELECT s.converted_to_client_id, c.uuid AS target
+            SELECT c.uuid AS target,
+                   -- A visit is deleted at 90 days and a returning browser opens a new
+                   -- one with the same id. Its earlier link still counts, once.
+                   COALESCE(s.converted_to_client_id, (
+                       SELECT a.client_id FROM funnel_attributions a
+                        WHERE a.session_id = s.session_id LIMIT 1
+                   )) AS converted_to_client_id
               FROM funnel_sessions s
               JOIN clients c ON (c.id = $2::integer OR c.uuid = $3::uuid)
              WHERE s.session_id = $1 AND s.expires_at > now()
@@ -88,6 +94,26 @@ async def claim_session(pool: asyncpg.Pool, sid: str, client: str) -> dict[str, 
             row["target"],
         )
         return {"ok": True, "already_linked": False}
+
+
+async def purge_old_sessions(pool: asyncpg.Pool, *, limit: int = 500) -> int:
+    """Delete at most `limit` visits at the end of their 90 days (`expires_at`, set at the first touch).
+
+    A day early: the privacy pages promise 90 days at the latest and a turn may be late.
+    The link with a client, when there is one, stays in `funnel_attributions`.
+    """
+    result = await pool.execute(
+        """
+        DELETE FROM funnel_sessions
+         WHERE session_id IN (
+               SELECT session_id FROM funnel_sessions
+                WHERE expires_at < NOW() + INTERVAL '1 day'
+                LIMIT $1
+         )
+        """,
+        limit,
+    )
+    return int(result.split()[-1])
 
 
 async def _record(pool: asyncpg.Pool, sid: str, client: str) -> None:

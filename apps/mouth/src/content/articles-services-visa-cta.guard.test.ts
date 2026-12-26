@@ -187,7 +187,7 @@ const ENTRY_GUIDES: [file: string, topic: string][] = [
   ["immigration/visa-overstay-penalties-indonesia-guide.mdx", "detention"],
   ["immigration/kitas-upgrade-downgrade-conversion.mdx", "downgrade"],
   ["immigration/kitas-transfer-change-sponsor.mdx", "IMTA"],
-  ["immigration/immigration-fines-penalties-complete.mdx", "Appeals"],
+  ["immigration/immigration-fines-penalties-complete.mdx", "deportation"],
   // Five long overstay, agent-or-DIY, photo, lost-passport and student-visa
   // guides (14 Dec 2026). A topic word the card itself does not contain. No
   // test names these files, so only the English files change.

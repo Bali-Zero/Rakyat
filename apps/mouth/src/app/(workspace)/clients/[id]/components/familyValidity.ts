@@ -3,6 +3,7 @@ import {
   dateValidity,
   isEnumUrgent,
   isLive,
+  isPassportDocument,
   parseCalendarDate,
   worseLevel,
   type AlertLevel,
@@ -30,9 +31,6 @@ export interface FamilyDate {
 
 /** Days under which a passport is urgent when no enum can be read. */
 export const PASSPORT_FALLBACK_WINDOW_DAYS = 180;
-
-const isPassportDocument = (doc: ClientDocument): boolean =>
-  Boolean(doc.document_type?.toLowerCase().includes("passport"));
 
 /** The newest live passport document of a member (upload time, then id). */
 export function pickMemberPassport(
@@ -100,7 +98,7 @@ export function familyPassport(
   if (!expiry) {
     return { expiry, source, validity: null, level: null, urgent: false };
   }
-  const validity = dateValidity(expiry, day);
+  const validity = dateValidity(expiry, day, "passport");
   const alert = source === "field" ? (member.passport_alert ?? null) : null;
   const dated =
     validity.daysLeft !== null &&

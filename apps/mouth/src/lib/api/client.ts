@@ -16,6 +16,7 @@ import {
   notifySessionChanged,
 } from "@/lib/auth/session-signal";
 import { logger } from "@/lib/logger";
+import { pathOnlyUrl } from "@/lib/sentry-url-scrub";
 import { isGlobalAdmin } from "@/lib/auth/owner";
 import { isWorkspaceAdminRole } from "@/lib/auth/workspace-admin";
 import { ApiError } from "./error-handler";
@@ -461,13 +462,21 @@ export class ApiClientBase implements IApiClient {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
+    // Debug entries reach both the console and the in-memory history. Keep
+    // search text, echoed status text and response headers out of both.
+    const logEndpoint = pathOnlyUrl(endpoint);
+    // The notifications desk logs caught errors, including the stack. It
+    // consumes the status, never a response detail or a transport message.
+    const notificationRequest = /^\/api\/admin\/notifications(?:[/?#]|$)/.test(
+      endpoint,
+    );
+    let notificationFailure: ApiError | undefined;
     logger.debug("HTTP request starting", {
       component: "ApiClient",
       action: "request",
       metadata: {
         method,
-        endpoint,
-        fullUrl: `${this.baseUrl}${endpoint}`,
+        endpoint: logEndpoint,
         hasToken: !!currentToken,
         hasCsrf: !!(this.csrfToken || this.getCsrfFromCookie()),
         credentials: "include",
@@ -492,14 +501,9 @@ export class ApiClientBase implements IApiClient {
         action: "response",
         metadata: {
           method,
-          endpoint,
+          endpoint: logEndpoint,
           status: response.status,
           ok: response.ok,
-          statusText: response.statusText,
-          headers: {
-            contentType: response.headers.get("content-type"),
-            setCookie: response.headers.get("set-cookie"),
-          },
         },
       });
 
@@ -548,7 +552,10 @@ export class ApiClientBase implements IApiClient {
             const context = {
               component: "ApiClient",
               action: "auth_redirect",
-              metadata: { currentPath, target: loginPath },
+              metadata: {
+                currentPath: pathOnlyUrl(currentPath),
+                target: loginPath,
+              },
             };
             if (hadSession) {
               logger.warn(
@@ -575,7 +582,20 @@ export class ApiClientBase implements IApiClient {
             window.location.replace(`${loginPath}?${loginParams.toString()}`);
           }
         }
+      }
 
+      // Run the usual 401 cleanup first. Avoid parsing echoed request data
+      // into an Error (including ApiError.data) that can reach a log sink.
+      if (notificationRequest && !response.ok && response.status !== 204) {
+        const status = response.status;
+        notificationFailure = new ApiError(
+          status === 405 ? "INVALID_METHOD" : `HTTP ${status}`,
+          status,
+        );
+        throw notificationFailure;
+      }
+
+      if (response.status === 401) {
         const error = await response
           .json()
           .catch(() => ({ detail: "Authentication required" }));
@@ -647,6 +667,10 @@ export class ApiClientBase implements IApiClient {
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") {
         throw new Error("Request timeout");
+      }
+      if (notificationRequest) {
+        // A fetch rejection can quote the URL. A JSON error can quote the body.
+        throw notificationFailure ?? new Error("Notification request failed");
       }
       throw error;
     } finally {

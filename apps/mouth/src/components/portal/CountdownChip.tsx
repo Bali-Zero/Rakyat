@@ -36,7 +36,7 @@ export function CountdownChip({
   mode = "countdown",
   className,
 }: CountdownChipProps) {
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
   const diffDays = deadlineDays(date, new Date(Date.now())) ?? NaN;
 
   if (mode === "age") {
@@ -91,7 +91,7 @@ export function CountdownChip({
       suppressHydrationWarning
       className={`text-[11px] px-1.5 py-0.5 rounded-full font-semibold ${className ?? ""}`}
       style={chipStyle}
-      title={formatDate(date, {
+      title={formatDay(date, {
         month: "long",
         day: "numeric",
         year: "numeric",

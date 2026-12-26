@@ -46,17 +46,13 @@ def test_purge_enabled_defaults_on_when_unset(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize("value", ["false", "FALSE", "False", "0", "  false  ", "  0  "])
-def test_purge_enabled_false_variants_disable(
-    monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
+def test_purge_enabled_false_variants_disable(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("VISA_ORACLE_SESSIONS_PURGE_ENABLED", value)
     assert main_api._visa_oracle_sessions_purge_enabled() is False
 
 
 @pytest.mark.parametrize("value", ["true", "1", "TRUE", "True"])
-def test_purge_enabled_true_variants_enable(
-    monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
+def test_purge_enabled_true_variants_enable(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("VISA_ORACLE_SESSIONS_PURGE_ENABLED", value)
     assert main_api._visa_oracle_sessions_purge_enabled() is True
 
@@ -72,9 +68,7 @@ def test_purge_enabled_unrecognized_value_fails_toward_enabled_and_warns(
     monkeypatch.setenv("VISA_ORACLE_SESSIONS_PURGE_ENABLED", "flase")
     with caplog.at_level(logging.WARNING, logger="zantara.backend"):
         assert main_api._visa_oracle_sessions_purge_enabled() is True
-    assert any(
-        "VISA_ORACLE_SESSIONS_PURGE_ENABLED" in record.message for record in caplog.records
-    )
+    assert any("VISA_ORACLE_SESSIONS_PURGE_ENABLED" in record.message for record in caplog.records)
 
 
 # --------------------------------------------------------------------------
@@ -279,8 +273,13 @@ async def _drive(
     async def fake_sleep(seconds: float) -> None:
         slept.append(seconds)
 
+    async def fake_checks_purge(pool: object, *, limit: int) -> int:
+        calls[-1]["checks_limit"] = limit
+        return 0
+
+    monkeypatch.setattr("backend.app.routers.visa_oracle._purge_expired_sessions", fake_purge)
     monkeypatch.setattr(
-        "backend.app.routers.visa_oracle._purge_expired_sessions", fake_purge
+        "backend.services.visa_check.repository.purge_old_visa_checks", fake_checks_purge
     )
     monkeypatch.setattr(main_api.asyncio, "sleep", fake_sleep)
     with pytest.raises(asyncio.CancelledError):
@@ -294,6 +293,13 @@ async def test_each_tick_calls_purge_with_the_bounded_limit(
     _, calls = await _drive(monkeypatch, [0])
     assert calls, "the purge was never called"
     assert calls[0]["limit"] == main_api._VISA_ORACLE_PURGE_LIMIT == 500
+
+
+async def test_each_tick_also_deletes_the_old_visa_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, calls = await _drive(monkeypatch, [0, 0])
+    assert [call.get("checks_limit") for call in calls] == [500, 500, None]
 
 
 async def test_first_tick_waits_a_randomized_short_delay(
@@ -315,14 +321,8 @@ async def test_steady_state_ticks_are_about_an_hour_apart_with_jitter(
     slept, _ = await _drive(monkeypatch, [0, 0])
     assert len(slept) >= 2
     steady = slept[1]
-    lo = (
-        main_api._VISA_ORACLE_PURGE_INTERVAL_SECONDS
-        - main_api._VISA_ORACLE_PURGE_JITTER_SECONDS
-    )
-    hi = (
-        main_api._VISA_ORACLE_PURGE_INTERVAL_SECONDS
-        + main_api._VISA_ORACLE_PURGE_JITTER_SECONDS
-    )
+    lo = main_api._VISA_ORACLE_PURGE_INTERVAL_SECONDS - main_api._VISA_ORACLE_PURGE_JITTER_SECONDS
+    hi = main_api._VISA_ORACLE_PURGE_INTERVAL_SECONDS + main_api._VISA_ORACLE_PURGE_JITTER_SECONDS
     assert lo <= steady <= hi
 
 

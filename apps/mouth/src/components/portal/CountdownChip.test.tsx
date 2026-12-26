@@ -8,6 +8,10 @@ vi.mock("@/hooks/useLanguage", () => ({
 }));
 
 import { CountdownChip } from "./CountdownChip";
+import {
+  BROWSER_ZONES,
+  asBrowserIn,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 
 // 2026-12-10 12:00 WITA
 const NOW = "2026-12-10T04:00:00Z";
@@ -27,6 +31,11 @@ describe("CountdownChip day basis (WITA)", () => {
   it("reads a past date as N d overdue with no minus sign", () => {
     expect(chip("2026-12-07T00:00:00+00:00").textContent).toBe("3d overdue");
     expect(chip("2026-12-09T00:00:00+00:00").textContent).toBe("1d overdue");
+  });
+
+  it.each(BROWSER_ZONES)("names the due day under the pointer in %s", (tz) => {
+    const shown = asBrowserIn(tz, () => chip("2027-01-01T00:00:00+00:00"));
+    expect(shown.firstChild).toHaveAttribute("title", "January 1, 2027");
   });
 
   it("reads today, tomorrow and a future date", () => {

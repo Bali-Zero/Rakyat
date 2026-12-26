@@ -28,6 +28,7 @@ from backend.services.invoicing.invoice_service import (
     InvoiceAutomationService,
     InvoiceIssuerDecision,
 )
+from backend.tests.services.invoicing.pdf_rows import assert_amount_rows
 
 ISSUER = ENTITIES["permata_bali_nol_konsultan"]
 ROUTED_AT = datetime(2026, 11, 19, 7, 0, tzinfo=timezone.utc)
@@ -198,9 +199,9 @@ async def test_guard_tax_lead_pph23_2_percent_on_2_5_million():
     issued = await _issue_invoice(quoted=2_500_000, metadata=metadata)
     text = issued["text"]
 
-    assert "Subtotal before tax\n IDR 2,500,000" in text
-    assert "Tax PPh 23 2%\n − IDR 50,000" in text
-    assert "TOTAL DUE\n IDR 2,450,000" in text
+    assert_amount_rows(text, "Subtotal before tax IDR 2,500,000")
+    assert_amount_rows(text, "Tax PPh 23 2% − IDR 50,000")
+    assert_amount_rows(text, "TOTAL DUE IDR 2,450,000")
     assert "Amount in words: Two million four hundred fifty thousand Rupiah" in text
     assert issued["amount_idr"] == 2_500_000
     assert issued["client_email_amount"] == issued["accounting_amount"] == 2_450_000
@@ -218,10 +219,10 @@ async def test_discount_and_pph_use_the_post_discount_base():
     issued = await _issue_invoice(quoted=3_000_000, discount=500_000, metadata=metadata)
     text = issued["text"]
 
-    assert "Subtotal\n IDR 3,000,000\nDiscount\n − IDR 500,000" in text
-    assert "Subtotal before tax\n IDR 2,500,000\nTax PPh 23 2%\n − IDR 50,000" in text
+    assert_amount_rows(text, "Subtotal IDR 3,000,000", "Discount − IDR 500,000")
+    assert_amount_rows(text, "Subtotal before tax IDR 2,500,000", "Tax PPh 23 2% − IDR 50,000")
     assert "60,000" not in text, "PPh must not be computed on the pre-discount price"
-    assert "TOTAL DUE\n IDR 2,450,000" in text
+    assert_amount_rows(text, "TOTAL DUE IDR 2,450,000")
     assert issued["amount_idr"] == 2_500_000
     assert issued["discount_amount_idr"] == 500_000
 
@@ -232,14 +233,14 @@ async def test_pph_rounds_half_up_to_the_rupiah():
     issued = await _issue_invoice(
         quoted=1_234_567, metadata={"pph": {"type": "PPH23", "rate_percent": 2}}
     )
-    assert "Tax PPh 23 2%\n − IDR 24,691" in issued["text"]
-    assert "TOTAL DUE\n IDR 1,209,876" in issued["text"]
+    assert_amount_rows(issued["text"], "Tax PPh 23 2% − IDR 24,691")
+    assert_amount_rows(issued["text"], "TOTAL DUE IDR 1,209,876")
     assert issued["amount_idr"] == 1_234_567
 
     issued = await _issue_invoice(
         quoted=1_000_025, metadata={"pph": {"type": "PPH23", "rate_percent": 2}}
     )
-    assert "Tax PPh 23 2%\n − IDR 20,001" in issued["text"]
+    assert_amount_rows(issued["text"], "Tax PPh 23 2% − IDR 20,001")
     assert issued["amount_idr"] == 1_000_025
 
 
@@ -271,7 +272,7 @@ async def test_no_pph_issues_the_same_invoice_as_before(metadata):
 
     for absent in ("PPh", "Tax", "before tax", "Subtotal", "Discount"):
         assert absent not in text, absent
-    assert "TOTAL DUE\n IDR 2,500,000" in text
+    assert_amount_rows(text, "TOTAL DUE IDR 2,500,000")
     assert "Amount in words: Two million five hundred thousand Rupiah" in text
     assert issued["amount_idr"] == 2_500_000
     assert issued["client_email_amount"] == 2_500_000
@@ -283,9 +284,9 @@ async def test_discount_without_pph_is_unchanged():
     issued = await _issue_invoice(quoted=3_000_000, discount=500_000)
     text = issued["text"]
 
-    assert "Subtotal\n IDR 3,000,000\nDiscount\n − IDR 500,000" in text
+    assert_amount_rows(text, "Subtotal IDR 3,000,000", "Discount − IDR 500,000")
     assert "before tax" not in text
     assert "PPh" not in text
-    assert "TOTAL DUE\n IDR 2,500,000" in text
+    assert_amount_rows(text, "TOTAL DUE IDR 2,500,000")
     assert issued["amount_idr"] == 2_500_000
     assert issued["discount_amount_idr"] == 500_000

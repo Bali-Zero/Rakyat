@@ -4,7 +4,7 @@ Regression guard for the loop-repair 2026-06-04 finding: nothing ever acked
 the ``inbound_webhook_queued`` channel, so ``events_outbox`` accumulated
 unconsumed orphan rows indefinitely (188+ by 2026-06-05). The durable truth is
 the ``inbound_webhooks`` row (drained by SELECT FOR UPDATE SKIP LOCKED), so the
-wake-up NOTIFY is self-acked in the same transaction inside ``persist``.
+wake-up NOTIFY is self-acked inside ``persist``.
 """
 
 from __future__ import annotations

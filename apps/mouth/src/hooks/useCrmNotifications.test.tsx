@@ -301,3 +301,128 @@ describe("useCrmNotifications expiry order", () => {
     );
   });
 });
+
+describe("useCrmNotifications on a paper's last day", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedRequest.mockResolvedValue([] as never);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // The last day is 1 Jan 2027 in Bali: from 31 Dec 16:00Z to 1 Jan 16:00Z. The
+  // server counts in UTC, so its days and colour change eight hours later.
+  it.each([
+    [
+      "passport",
+      "client",
+      "2026-12-31T15:59:00Z",
+      1,
+      "red",
+      "Expires in 1 days",
+      "high",
+    ],
+    [
+      "passport",
+      "client",
+      "2026-12-31T16:00:00Z",
+      1,
+      "red",
+      "Expires today",
+      "high",
+    ],
+    [
+      "passport",
+      "client",
+      "2027-01-01T09:00:00Z",
+      0,
+      "expired",
+      "Expires today",
+      "high",
+    ],
+    [
+      "passport",
+      "family_member",
+      "2027-01-01T09:00:00Z",
+      0,
+      "expired",
+      "Expires today",
+      "high",
+    ],
+    [
+      "passport",
+      "document",
+      "2027-01-01T15:59:00Z",
+      0,
+      "expired",
+      "Expires today",
+      "high",
+    ],
+    [
+      "passport",
+      "client",
+      "2027-01-01T16:00:00Z",
+      0,
+      "expired",
+      "Expired on 2027-01-01",
+      "critical",
+    ],
+    [
+      "passport",
+      "client",
+      "2027-01-02T09:00:00Z",
+      -1,
+      "expired",
+      "Expired on 2027-01-01",
+      "critical",
+    ],
+    [
+      "kitas",
+      "document",
+      "2027-01-01T09:00:00Z",
+      0,
+      "expired",
+      "Expired on 2027-01-01",
+      "critical",
+    ],
+    [
+      "visa",
+      "family_member",
+      "2027-01-01T09:00:00Z",
+      0,
+      "expired",
+      "Expired on 2027-01-01",
+      "critical",
+    ],
+    [
+      "visa",
+      "family_member",
+      "2026-12-31T16:00:00Z",
+      1,
+      "red",
+      "Expires in 1 days",
+      "high",
+    ],
+  ])(
+    "a %s (%s) at %s, server %i/%s: %s, %s",
+    async (type, entity, now, days, color, message, severity) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+      mockedExpiry.mockResolvedValue([
+        {
+          ...expiry(1, type, entity),
+          days_until_expiry: days,
+          alert_color: color,
+        },
+      ] as never);
+      const { hook } = setup();
+      await waitFor(() =>
+        expect(hook.result.current.notifications).toHaveLength(1),
+      );
+      expect(hook.result.current.notifications[0]).toMatchObject({
+        message,
+        severity,
+      });
+    },
+  );
+});

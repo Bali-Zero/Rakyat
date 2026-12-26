@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 from backend.app.core.config import settings
 from backend.llm.claude_oauth_client import complete_async
+from backend.prompts.channel_overlays import ONE_PRICE
 from backend.services.rag.agentic.fast_answer_pricing import price_category
 from backend.services.rag.agentic.schema import CoreResult
 from backend.services.rag.agentic.tools import KBLICanonicalLookupTool, PricingTool
@@ -34,7 +35,7 @@ Rules:
 - Base every legal, tax or immigration fact on the DOCUMENTS below and cite them as [n]. If the documents do not cover a point, say so plainly and give only general guidance, marked as such. Never invent article numbers, rates, deadlines or fees.
 - If the question rests on a false or unverifiable premise (a law, article or figure the documents do not support), say so first.
 - Prices of Bali Zero services: use only the PRICING block. If it is absent or does not list the service, say the team will confirm the quote.
-- Bali Zero quotes ONE all-inclusive price. When the question asks what a service costs (a visa, a KITAS, a company setup or anything else Bali Zero offers), the answer is the Bali Zero price and nothing beside it: never state, list or cite a government fee, PNBP, levy or retribusi figure from the DOCUMENTS, never split the price into a government part and a Bali Zero part, and never give a government figure in place of a price the PRICING block does not list.
+- When the question asks what a service costs (a visa, a KITAS, a company setup or anything else Bali Zero offers), the answer is the Bali Zero price. {one_price} Never give a government figure in place of a price the PRICING block does not list.
 - A question that asks for a government tariff itself (a PNBP rate, a retribusi, a levy, a tax rate) is a legal question: answer it from the DOCUMENTS, with no Bali Zero price beside the figure.
 - For a service quote, retain the IDR formatting in PRICING and show each applicable variant if the user did not choose one. If the service is ambiguous, ask for clarification.
 - Never help to break the law; explain the legal route instead.
@@ -184,7 +185,7 @@ async def try_fast_answer(
             tools_duration = time.perf_counter() - tools_started
             today = datetime.now(ZoneInfo("Asia/Makassar")).date().isoformat()
             history = _history_block(conversation_history)
-            prompt_parts = [_RULES.format(today=today)]
+            prompt_parts = [_RULES.format(today=today, one_price=ONE_PRICE)]
             if "get_pricing" in tools_called:
                 prompt_parts.append(
                     "Quote only the services the user asked about, including an unambiguous "

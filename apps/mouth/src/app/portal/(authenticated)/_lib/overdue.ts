@@ -10,6 +10,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 import type {
   DashboardSummary,
   LKPMDraftSummary,
@@ -22,25 +23,14 @@ export interface OverdueItem {
   href: string;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Calendar date (YYYY-MM-DD) of an ISO string, ignoring the time part. */
-function dayOf(iso: string): number {
-  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
-  return Date.UTC(y, m - 1, d);
-}
-
-function localDay(now: Date): number {
-  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
 /**
- * Whole calendar days between the due date and today. 15 Oct → 10 Nov is 26.
- * Not `Math.floor` of a timestamp difference: that turns "26 days and a few
- * hours" into 27 once the value is negative.
+ * Whole calendar days between the due date and today in Bali, wherever the
+ * browser is: the last day is not late yet. 15 Oct → 10 Nov is 26. Null for a
+ * date that cannot be read: it is neither late nor gone.
  */
-export function daysLate(dueIso: string, now: Date): number {
-  return Math.round((localDay(now) - dayOf(dueIso)) / DAY_MS);
+export function daysLate(dueIso: string, now: Date): number | null {
+  const days = deadlineDays(dueIso, now);
+  return days === null ? null : 0 - days;
 }
 
 /** An LKPM report counts as done once it is filed in OSS. */
@@ -114,7 +104,7 @@ function lkpmOverdue(history: LKPMDraftSummary[], now: Date): OverdueItem[] {
       const year = Math.floor(i / 4);
       const q = (i % 4) + 1;
       const late = daysLate(lkpmDeadlineIso(q, year), now);
-      if (late <= 0) continue;
+      if (late === null || late <= 0) continue;
       const filed = reports.some((r) => quarterIndex(r) === i && lkpmFiled(r));
       if (filed) continue;
       items.push({
@@ -150,7 +140,7 @@ export function collectOverdue({
   for (const d of summaryDeadlines) {
     if (!d.due_date) continue;
     const late = daysLate(d.due_date, now);
-    if (late <= 0) continue;
+    if (late === null || late <= 0) continue;
     items.push({
       id: d.id,
       label: d.label,
@@ -170,7 +160,9 @@ export function stillUpcoming(
   deadlines: DashboardSummary["upcoming_deadlines"],
   now: Date,
 ): DashboardSummary["upcoming_deadlines"] {
-  return deadlines.filter((d) => !d.due_date || daysLate(d.due_date, now) <= 0);
+  return deadlines.filter(
+    (d) => !d.due_date || (daysLate(d.due_date, now) ?? 0) <= 0,
+  );
 }
 
 /**
@@ -212,8 +204,9 @@ export function usePortalLkpmHistory() {
 }
 
 /**
- * The dashboard can only say filings are clear after it has a valid history.
- * Retained data remains usable during and after a background refetch failure.
+ * The dashboard can only say filings are clear after the last reading of the
+ * history succeeded. After a failed refresh the rows we still have are shown,
+ * but they no longer prove that nothing is late.
  */
 export function lkpmReadState({
   data,
@@ -224,7 +217,6 @@ export function lkpmReadState({
   isError: boolean;
   isFetching: boolean;
 }): "ready" | "error" | "checking" {
-  if (data !== undefined) return "ready";
-  if (isError && !isFetching) return "error";
-  return "checking";
+  if (isError) return isFetching ? "checking" : "error";
+  return data !== undefined ? "ready" : "checking";
 }

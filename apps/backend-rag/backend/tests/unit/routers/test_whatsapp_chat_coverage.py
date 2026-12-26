@@ -42,8 +42,17 @@ def client(app):
     ``test_meta_webhook_require_signature.py``). Patching the real settings
     singleton's attribute (not a reassigned mock) means every module that
     imported ``settings`` sees the same override.
+
+    Every message is stored: one that is not is answered 503
+    (``test_whatsapp_ack_first.py``).
     """
-    with patch.object(real_settings, "meta_webhook_require_signature", False):
+    app.state.db_pool, _ = _r4_pool()
+    repo = "backend.services.channels.inbound_webhook_repo"
+    with (
+        patch.object(real_settings, "meta_webhook_require_signature", False),
+        patch(f"{repo}.persist", new=AsyncMock(return_value=(1, True))),
+        patch(f"{repo}.mark_processed", new=AsyncMock()),
+    ):
         yield TestClient(app)
 
 
@@ -749,7 +758,7 @@ async def test_r4_meta_payload_fallbacks_keep_ack_and_recovery(branch, monkeypat
         )
         if branch == "mark":
             handle.assert_awaited_once()
-            mark.assert_awaited_once_with(pool, channel="whatsapp", dedup_key=_R4_PRIVATE)
+            mark.assert_awaited_once_with(conn, channel="whatsapp", dedup_key=_R4_PRIVATE)
         else:
             handle.assert_not_awaited()
             mark.assert_not_awaited()
@@ -824,6 +833,7 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
     pool, _ = _r4_pool()
     monkeypatch.setattr(wa, "_get_db_pool", lambda _: pool)
     monkeypatch.setattr(wa, "_verify_whatsapp_signature", lambda *_: branch != "peer")
+    monkeypatch.setattr(wa, "_TOLD", {})
     monkeypatch.setattr(wa, "_change_belongs_to_meta_inbox", lambda _: False)
     monkeypatch.setattr(wa, "_change_belongs_to_team_bot_ingress", lambda _: False)
     persist = AsyncMock(return_value=(1, branch != "duplicate"))
@@ -832,29 +842,63 @@ async def test_r4_webhook_diagnostics_preserve_response_and_scheduling(branch, m
     monkeypatch.setattr(inbound_webhook_repo, "persist", persist)
     if branch == "parse":
         request.body.return_value = _R4_PRIVATE.encode()
-    if branch in {"parse", "peer"}:
+    refusals = {
+        "peer": (401, "signature verification failed"),
+        "parse": (400, "body parse error"),
+    }
+    if branch == "persist":
+        answer = await wa.whatsapp_webhook(request=request, background_tasks=tasks)
+        assert (answer.status_code, answer.body) == (503, b'{"detail":"Message not stored"}')
+        assert tasks.tasks == []
+        persist.assert_awaited_once()
+        expected = "message not stored"
+    elif branch in refusals:
+        status, expected = refusals[branch]
         with pytest.raises(HTTPException) as exc:
             await wa.whatsapp_webhook(request=request, background_tasks=tasks)
-        assert exc.value.status_code == (401 if branch == "peer" else 400)
+        assert exc.value.status_code == status
         assert tasks.tasks == []
         persist.assert_not_awaited()
-        expected = "signature verification failed" if branch == "peer" else "body parse error"
     else:
-        assert await wa.whatsapp_webhook(request=request, background_tasks=tasks) == {"status": "ok"}
+        assert await wa.whatsapp_webhook(request=request, background_tasks=tasks) == {
+            "status": "ok"
+        }
         # A persisted row for a number with no handler is closed with a reason;
-        # nothing persisted (persist failed) or no message change means no task.
-        assert len(tasks.tasks) == (0 if branch in {"persist", "field"} else 1)
+        # no message change means no task.
+        assert len(tasks.tasks) == (0 if branch == "field" else 1)
         if tasks.tasks:
             assert tasks.tasks[0].func is wa._close_retired_legacy_rows
             assert tasks.tasks[0].args[1] == [_R4_PRIVATE]
         expected = {
-            "persist": "persist failed",
             "duplicate": "closing with reason",
             "object": "Webhook received",
             "field": "Ignoring non-message change",
             "type": "closing with reason",
         }[branch]
     _r4_assert_logs(caplog, expected)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [RuntimeError("any"), TimeoutError(), None], ids=repr)
+async def test_a_message_not_stored_is_answered_and_not_raised(failure, monkeypatch):
+    """The error tracker counts every raised 503, and the same message comes back for days."""
+    import json
+
+    from fastapi import BackgroundTasks
+
+    import backend.app.routers.whatsapp_chat as wa
+    from backend.services.channels import inbound_webhook_repo
+
+    monkeypatch.setattr(wa, "_verify_whatsapp_signature", lambda *_: True)
+    monkeypatch.setattr(wa, "_TOLD", {})
+    monkeypatch.setattr(wa, "_get_db_pool", lambda _: failure and object())  # None: no pool
+    monkeypatch.setattr(inbound_webhook_repo, "persist", AsyncMock(side_effect=failure))
+    request = MagicMock()
+    request.body = AsyncMock(
+        return_value=json.dumps(_make_webhook_payload(message_id="wamid.X")).encode()
+    )
+    answer = await wa.whatsapp_webhook(request=request, background_tasks=BackgroundTasks())
+    assert answer.status_code == 503
 
 
 @pytest.mark.asyncio

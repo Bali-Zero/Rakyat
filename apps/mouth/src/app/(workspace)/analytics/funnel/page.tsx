@@ -80,9 +80,9 @@ export default function FunnelAnalyticsPage() {
             color: "var(--bz-text-2)",
           }}
         >
-          Each conversion counts one session linked to a signed-in client. New
-          sessions use the entry funnel. Older sessions may show the last funnel
-          visited.
+          Visits of the last 89 days: older ones are deleted. Each conversion
+          counts one session linked to a signed-in client. New sessions use the
+          entry funnel. Older sessions may show the last funnel visited.
         </p>
       </header>
 

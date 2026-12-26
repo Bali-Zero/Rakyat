@@ -17,6 +17,7 @@ import os
 import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -29,6 +30,7 @@ import pytest_asyncio
 import backend.app.deps.crm_access as crm_access
 import backend.app.utils.client_pools as client_pools
 import backend.app.utils.crm_utils as crm_utils
+import backend.services.rag.agentic.tools as agentic_tools
 from backend.app.deps.crm_access import get_crm_user_filter, get_practices_user_filter
 from backend.services.rag.agentic._crm_precall import (
     CLIENT_COUNTS,
@@ -136,9 +138,9 @@ _EXPIRY_VIEW = _MIGRATION[
     )
 ]
 
-# Days from today. In the default 30 days: 10, 12, 15, 20, 25. Left out: the passport of
-# an inactive client (the view's rule), a deleted client, today, yesterday, a rejected and
-# an archived document, and 45 days out (inside 60).
+# Days from today. In the default 30 days: 0, 10, 12, 15, 20, 25. Left out: the passport of
+# an inactive client (the view's rule), a deleted client, yesterday, a rejected and an
+# archived document, and 45 days out (inside 60).
 _EXPIRIES = """
 UPDATE clients SET passport_expiry = CURRENT_DATE + 10 WHERE id = 1;
 UPDATE clients SET passport_expiry = CURRENT_DATE + 3 WHERE id = 4;
@@ -207,6 +209,9 @@ async def pool(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[asyncpg.Pool, 
             await c.execute(_TABLES)
             await c.execute(_EXPIRY_VIEW)
             await c.execute(_EXPIRIES)
+            today: date = await c.fetchval("SELECT CURRENT_DATE")
+        # The rows above are dated from the database's day: the tool is given the same one.
+        monkeypatch.setattr(agentic_tools, "today_wita", lambda: today)
         yield created
     finally:
         await created.close()
@@ -449,6 +454,7 @@ def _expiring(rows: list[dict[str, Any]]) -> list[tuple[int, str, str, int]]:
 
 
 _EVERYONE_IN_30_DAYS = [
+    (1, "document", "Visa", 0),
     (1, "client", "passport", 10),
     (9, "document", "KITAS", 12),
     (3, "document", "KITAS", 15),
@@ -465,19 +471,40 @@ async def test_expiring_documents_are_the_expiry_dates_of_record_inside_the_wind
     rows = await _ask(tool, "expiring_documents", admin)
     assert _expiring(rows) == _EVERYONE_IN_30_DAYS
     assert {frozenset(row) for row in rows} == {ROW_FIELDS["expiring_documents"]}
-    assert rows[2]["client_name"] == "Client Three"
-    assert rows[3]["entity_name"] == "Family Of Four"
+    assert rows[3]["client_name"] == "Client Three"
+    assert rows[4]["entity_name"] == "Family Of Four"
 
     wider = _expiring(await _ask(tool, "expiring_documents", admin, days_ahead=60))
     assert wider == [*_EVERYONE_IN_30_DAYS, (1, "document", "KITAS", 45)]
     assert (
         _expiring(await _ask(tool, "expiring_documents", admin, days_ahead=12))
-        == (_EVERYONE_IN_30_DAYS[:2])
+        == (_EVERYONE_IN_30_DAYS[:3])
     )
     assert (
         _expiring(await _ask(tool, "expiring_documents", admin, limit=2))
         == (_EVERYONE_IN_30_DAYS[:2])
     )
+
+
+async def test_the_days_are_counted_from_the_day_in_bali_not_from_the_database_s(
+    tool: CRMTool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From midnight to 8 in the morning Bali is one day ahead of the database (UTC)."""
+    in_bali = agentic_tools.today_wita() + timedelta(days=1)
+    monkeypatch.setattr(agentic_tools, "today_wita", lambda: in_bali)
+    admin = _desk(BOSS, "ceo")
+
+    # The visa of the database's day ended yesterday in Bali; everything else is one day nearer.
+    assert _expiring(await _ask(tool, "expiring_documents", admin)) == [
+        (client, kind, document, days - 1)
+        for client, kind, document, days in _EVERYONE_IN_30_DAYS[1:]
+    ]
+    # The last day in Bali: a passport 10 days from the database's day, asked nine days later.
+    on_the_day = in_bali + timedelta(days=9)
+    monkeypatch.setattr(agentic_tools, "today_wita", lambda: on_the_day)
+    assert _expiring(await _ask(tool, "expiring_documents", admin, limit=1)) == [
+        (1, "client", "passport", 0)
+    ]
 
 
 async def test_expiring_documents_follow_the_scope_and_leave_deleted_clients_out(
@@ -487,6 +514,7 @@ async def test_expiring_documents_follow_the_scope_and_leave_deleted_clients_out
     # member's pool (the member and the peer), exactly as stored.
     assert get_practices_user_filter({"email": MEMBER, "role": "team"}) == [MEMBER, PEER]
     assert _expiring(await _ask(tool, "expiring_documents", _desk(MEMBER))) == [
+        (1, "document", "Visa", 0),
         (1, "client", "passport", 10),
         (2, "document", "NPWP", 25),
     ]
@@ -496,6 +524,7 @@ async def test_expiring_documents_follow_the_scope_and_leave_deleted_clients_out
     ]
     # WhatsApp: the sender's own address, in any letter case, as its client rule.
     assert _expiring(await _ask(tool, "expiring_documents", _whatsapp("team", MEMBER))) == [
+        (1, "document", "Visa", 0),
         (1, "client", "passport", 10),
         (9, "document", "KITAS", 12),
     ]

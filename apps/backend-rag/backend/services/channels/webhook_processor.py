@@ -7,7 +7,7 @@ during a listener disconnect.
 
 Lifecycle: started from ``app_factory.lifespan()`` as an asyncio task.
 A single processor per machine is sufficient — concurrency safety is via
-``FOR UPDATE SKIP LOCKED`` so multiple machines could each run their own
+``FOR NO KEY UPDATE SKIP LOCKED`` so multiple machines could each run their own
 processor without double-processing.
 
 Retry policy: 5 attempts with linear backoff (5min × attempt number).
@@ -84,7 +84,7 @@ class WebhookProcessor:
 
     Concurrency model:
       - Single asyncio task per machine.
-      - Selects pending rows with ``FOR UPDATE SKIP LOCKED`` so multiple
+      - Selects pending rows with ``FOR NO KEY UPDATE SKIP LOCKED`` so multiple
         machines could each run their own processor without double-work.
       - Each row is processed inside its own short transaction; the dispatch
         itself runs OUTSIDE the transaction so a long-running handler does
@@ -216,10 +216,12 @@ class WebhookProcessor:
     async def drain_pending(self) -> int:
         """Process all eligible pending rows. Returns count processed.
 
-        SELECT FOR UPDATE SKIP LOCKED ensures multiple processors do not
-        contend; SKIP LOCKED also makes the SELECT non-blocking so a
-        long-running handler on machine A does not delay the drain on
-        machine B.
+        SELECT FOR NO KEY UPDATE SKIP LOCKED ensures multiple processors do not
+        contend. NO KEY is needed: a handler writes, on another connection,
+        rows that reference this one (``meta_inbox_messages.webhook_id``), and
+        a plain FOR UPDATE makes it wait for this very transaction. SKIP LOCKED
+        also makes the SELECT non-blocking so a long-running handler on machine
+        A does not delay the drain on machine B.
         """
         async with self._pool.acquire() as conn:
             async with conn.transaction():
@@ -231,7 +233,7 @@ class WebhookProcessor:
                       AND (next_retry_at IS NULL OR next_retry_at <= NOW())
                     ORDER BY received_at
                     LIMIT $1
-                    FOR UPDATE SKIP LOCKED
+                    FOR NO KEY UPDATE SKIP LOCKED
                     """,
                     _DRAIN_BATCH_SIZE,
                 )

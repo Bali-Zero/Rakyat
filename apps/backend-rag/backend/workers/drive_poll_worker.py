@@ -24,6 +24,7 @@ from typing import Any
 import asyncpg
 from googleapiclient.errors import HttpError
 
+from backend.services.crm.drive_by_hand import run_dry_loop
 from backend.services.crm.drive_poll_backlog import run_backlog_loop
 from backend.services.crm.drive_poll_ownership import drive_error_text
 from backend.services.crm.drive_poll_service import poll_drive_changes
@@ -223,6 +224,7 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
     passport_task: asyncio.Task[None] | None = None
     visa_task: asyncio.Task[None] | None = None
     backlog_task: asyncio.Task[None] | None = None
+    by_hand_task: asyncio.Task[None] | None = None
     if not config.once:
         # CRM KG maintenance belongs to the long-running worker, not --once. It runs in
         # its own task and the poll loop never awaits it, so a stuck maintenance call
@@ -246,6 +248,11 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
             run_backlog_loop(config.database_url, stop_event), name="crm-drive-backlog"
         )
         backlog_task.add_done_callback(_log_maintenance_task_end)
+        # Says what it would do with the files put by hand from now on; registers nothing.
+        by_hand_task = asyncio.create_task(
+            run_dry_loop(config.database_url, stop_event), name="crm-drive-by-hand"
+        )
+        by_hand_task.add_done_callback(_log_maintenance_task_end)
 
     try:
         while not stop_event.is_set():
@@ -263,7 +270,9 @@ async def run_forever(config: DrivePollWorkerConfig) -> int:
     finally:
         stop_event.set()
         pending = {
-            task for task in (kg_task, passport_task, backlog_task) if task and not task.done()
+            task
+            for task in (kg_task, passport_task, backlog_task, by_hand_task)
+            if task and not task.done()
         }
         if visa_task and not visa_task.done():
             pending.add(visa_task)

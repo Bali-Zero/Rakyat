@@ -490,10 +490,13 @@ class TestPortalServiceDashboard:
         # Doc counts
         doc_counts = {"total": 5, "pending": 1}
 
-        # fetchrow returns: client, visa, doc_counts
-        conn.fetchrow = AsyncMock(side_effect=[client_row, visa_row, doc_counts])
-        # fetch returns: companies, action_items
-        conn.fetch = AsyncMock(side_effect=[companies, action_items])
+        # The dates of the client card
+        card = {"visa_expiry_date": None, "passport_expiry": None}
+
+        # fetchrow returns: client, visa, card, doc_counts
+        conn.fetchrow = AsyncMock(side_effect=[client_row, visa_row, card, doc_counts])
+        # fetch returns: dated documents, visa documents, companies, action_items
+        conn.fetch = AsyncMock(side_effect=[[], [], companies, action_items])
         # fetchval returns: unread
         conn.fetchval = AsyncMock(return_value=unread)
 

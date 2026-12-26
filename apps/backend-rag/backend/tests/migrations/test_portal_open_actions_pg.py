@@ -86,7 +86,9 @@ async def _practice(pool: asyncpg.Pool, status: str, missing: str | None) -> int
 
 async def _actions(pool: asyncpg.Pool) -> dict[int, list[str]]:
     async with pool.acquire() as conn:
-        rows = await _fetch_open_actions(conn, CLIENT)
+        not_read: set[str] = set()
+        rows = await _fetch_open_actions(conn, CLIENT, not_read)
+        assert not_read == set()
     return {r["id"]: r["pending_from_client"] for r in rows}
 
 
@@ -135,15 +137,17 @@ async def test_waiting_documents_with_json_null_is_listed_with_an_empty_list(
 
 
 @pytest.mark.asyncio
-async def test_recap_says_nothing_to_do_when_only_empty_lists_exist(pool: asyncpg.Pool) -> None:
+async def test_no_recap_when_only_empty_lists_exist(pool: asyncpg.Pool) -> None:
     await _practice(pool, "inquiry", None)
     await _practice(pool, "in_progress", "null")
     async with pool.acquire() as conn:
-        actions = await _fetch_open_actions(conn, CLIENT)
+        not_read: set[str] = set()
+        actions = await _fetch_open_actions(conn, CLIENT, not_read)
+        assert not_read == set()
     recap = await build_recap(
         open_actions=actions, upcoming_deadlines=[], unread_messages=0, polish=False
     )
-    assert "Nothing needs your attention" in str(recap)
+    assert recap is None
 
 
 @pytest.mark.asyncio
@@ -151,7 +155,9 @@ async def test_recap_still_counts_a_real_action(pool: asyncpg.Pool) -> None:
     await _practice(pool, "inquiry", None)
     await _practice(pool, "in_progress", '["passport"]')
     async with pool.acquire() as conn:
-        actions = await _fetch_open_actions(conn, CLIENT)
+        not_read: set[str] = set()
+        actions = await _fetch_open_actions(conn, CLIENT, not_read)
+        assert not_read == set()
     assert len(actions) == 1
     recap = await build_recap(
         open_actions=actions, upcoming_deadlines=[], unread_messages=0, polish=False

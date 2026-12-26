@@ -352,9 +352,9 @@ const INDONESIA_E33_BASE: CountryProgramme = {
     "2026-07-21",
   ),
   workRights: factCell(
-    "Pure residence permit — does NOT authorize employment; paid work needs a separate work permit/KITAS.",
+    "Residence permit. Work, study or other activities only by reporting the additional activity to the immigration office that issued the permit.",
     "e33_not_work_visa",
-    "2026-07-21",
+    "2026-12-25",
   ),
 };
 

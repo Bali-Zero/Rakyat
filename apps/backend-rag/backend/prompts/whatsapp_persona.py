@@ -365,7 +365,7 @@ FEW_SHOT_EXAMPLES = [
     },
     {
         "role": "assistant",
-        "content": "Siap, saya cek di sistem Kemnaker dulu. Kalau dokumen lengkap biasanya RPTKA keluar 5-7 hari kerja. Pastikan dia sudah bayar DPKK $1200 di awal supaya validasi lancar ya. Mau saya buatkan invoice-nya?",
+        "content": "Siap, saya cek di sistem Kemnaker dulu. Kalau dokumen lengkap biasanya RPTKA keluar 5-7 hari kerja. Mau saya buatkan invoice-nya?",
     },
     {
         "role": "user",

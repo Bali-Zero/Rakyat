@@ -326,8 +326,9 @@ async def run_e33_guarantee_scan(request: Request) -> dict[str, Any]:
     Loads non-terminal E33 cases, builds per-case compliance forecasts
     (Day-90 guarantee gate with Day 30/60/75 escalation + annual maintenance
     recurrence) and feeds them to the existing AlertsEngine — same
-    persist/dedup/promote path as /compliance-forecast. Team dispatch only;
-    nothing client-facing (Legge 5).
+    persist/dedup/promote path as /compliance-forecast. Client dispatch requires
+    CLIENT_COMPLIANCE_ALERTS_ENABLED (off by default), a portal user, an eligible
+    severity and an enabled channel in the client's preferences (Legge 5).
 
     Kill switch: system_settings.e33_guarantee_scan_enabled must be "true"
     (blocked by default, same posture as visa_expiry_notifier_enabled).

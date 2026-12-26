@@ -104,6 +104,31 @@ describe("ProfilePage (WS3 day pass)", () => {
     expect(panel.style.borderColor).toContain("var(--state-danger)");
   });
 
+  // The last day is 1 Jan 2027 in Bali: from 31 Dec 16:00Z to 1 Jan 16:00Z.
+  it.each([
+    ["2026-12-31T15:59:00Z", "⏰ 1d left", /URGENT: Your passport expires/],
+    ["2026-12-31T16:01:00Z", "Expires today", /URGENT: Your passport expires/],
+    ["2027-01-01T15:59:00Z", "Expires today", /URGENT: Your passport expires/],
+    ["2027-01-01T16:01:00Z", "Expired 1d ago", /Your passport has EXPIRED/],
+  ])(
+    "counts the days of Bali beside the expiry, at %s",
+    async (now, chip, alert) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+      try {
+        await renderLoaded({ ...PROFILE, passportExpiry: "2027-01-01" });
+
+        expect(screen.getByText(chip)).toBeInTheDocument();
+        expect(
+          screen.getAllByText(
+            /URGENT: Your passport|Your passport has EXPIRED/,
+          ),
+        ).toEqual([screen.getByText(alert)]);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("marks muted fields with the AA text token + italic (not --bz-text-3)", async () => {
     await renderLoaded({ ...PROFILE, phone: undefined, whatsapp: undefined });
 

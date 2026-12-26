@@ -1591,9 +1591,12 @@ async def test_completed_pending_consume_requires_completed_at(pool) -> None:
 # ──────────────────────────────────────────────────────────────────────────
 
 
-async def _offer_web(conn: asyncpg.Connection, deadline_s: float = 40.0) -> wa_broker.OfferResult:
+async def _offer_web(
+    conn: asyncpg.Connection, deadline_s: float = 40.0, job_id: uuid.UUID | None = None
+) -> wa_broker.OfferResult:
     return await wa_broker.offer_web_job(
         conn,
+        job_id=job_id or uuid.uuid4(),
         package='{"history": [], "chunks": []}',
         evidence_inputs='{"dlp": true}',
         package_hash="deadbeef",
@@ -1612,8 +1615,9 @@ async def test_web_job_runs_the_whole_protocol(
     conn: asyncpg.Connection, pool: asyncpg.Pool
 ) -> None:
     await _seed_alive_gauge(conn)
-    offer = await _offer_web(conn)
-    assert offer.outcome is OfferOutcome.OFFERED
+    chosen = uuid.uuid4()
+    offer = await _offer_web(conn, job_id=chosen)
+    assert (offer.outcome, offer.job_id) == (OfferOutcome.OFFERED, chosen)
     leased = await wa_broker.claim_job(conn, in_flight=0, last_exec_ms=None)
     assert leased["job_id"] == offer.job_id
     status = await wa_broker.complete_job(

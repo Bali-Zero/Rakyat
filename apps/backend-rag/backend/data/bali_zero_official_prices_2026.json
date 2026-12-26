@@ -980,7 +980,7 @@
         "validity": "",
         "notes": "",
         "verified_on": "2026-11-18",
-        "description_en": "Dissolution and liquidation of an existing Indonesian limited company, including the notarial dissolution deed and deregistration with the tax and licensing authorities.",
+        "description_en": "Dissolution and liquidation of an Indonesian limited company, local (PMDN) or foreign-owned (PT PMA): the notarial dissolution deed and the closing of its licences. The tax closure is a separate service.",
         "icon_id": "company-close"
       },
       "Virtual Office": {
@@ -1158,7 +1158,7 @@
         "duration": "Process up to 1 year",
         "validity": "",
         "notes": "",
-        "description_en": "Full closure and deregistration of an Indonesian foreign-owned limited company (PT PMA), including notarial deed, BKPM and tax authority deregistration.",
+        "description_en": "Tax closure of an Indonesian foreign-owned limited company (PT PMA): its deregistration with the tax authority. The notarial deed and the closing of the licences are a separate service.",
         "icon_id": "company-close"
       },
       "NPWPD Registration": {

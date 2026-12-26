@@ -88,7 +88,7 @@ SURFACE_FORBIDDEN_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
             r"[^.\n]{0,40}\b(?:work|employment)\b",
             re.IGNORECASE,
         ),
-        "base E33 does NOT authorize local employment",
+        "a work claim needs Immigration's condition: report it to the office that issued the permit",
     ),
     (
         "e33_itap_kitap_automatic_promise",

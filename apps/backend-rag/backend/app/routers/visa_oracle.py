@@ -10,6 +10,7 @@ No authentication required (public product).
 import asyncio
 import json
 import logging
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,6 +18,14 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.dependencies import get_database_pool
 from backend.services.common.background import spawn
+from backend.services.misc.passport_validity import (
+    PASSPORT_VALIDITY_SOURCE,
+    asks_passport_validity,
+    is_old_passport_article,
+    passport_validity_evidence,
+    passport_validity_guidance,
+)
+from backend.services.visa_check.repository import VISA_DATA_MAX_AGE_DAYS
 from backend.services.visa_oracle.visa_oracle_service import (
     DURATION_THRESHOLDS,
     PURPOSE_CATEGORY_MAP,
@@ -625,6 +634,13 @@ def _detect_language(text: str) -> str:
         "tre",
         "meglio",
         "quale",
+        "quali",
+        "quanti",
+        "mesi",
+        "servono",
+        "requisiti",
+        "passaporto",
+        "validità",
     }
     if sum(1 for w in it_markers if f" {w} " in f" {lower} ") >= 2:
         return "it"
@@ -731,9 +747,11 @@ async def _purge_expired_sessions(db_pool: Any, *, limit: int = 500) -> int:
     Safe to run periodically. Non-fatal — failures are logged, not raised
     (same convention as the other session helpers above).
 
-    NEVER deletes a session with `handoff_triggered = TRUE` — that row is
-    the consultant's own follow-up record, excluded from the purge purely
-    by that marker (set by `_persist_session_handoff` below). CORRECTED
+    A session with `handoff_triggered = TRUE` outlives its 30 days: it is the
+    consultant's own follow-up record. It goes with every other session at
+    `VISA_DATA_MAX_AGE_DAYS`, because the privacy pages promise 90 days at the
+    latest and the owner made no exception (2026-12-25): the conversation with
+    a client lives in WhatsApp and in the CRM, not here. CORRECTED
     (council round 1, finding F7, Codex — PROVEN): an earlier version of
     this paragraph implied `_fetch_session_snapshot` reads/keys on
     `handoff_triggered`; it does not — its own SELECT names only
@@ -743,9 +761,7 @@ async def _purge_expired_sessions(db_pool: Any, *, limit: int = 500) -> int:
     `handoff_triggered`; grepped this file and `db/migrations_v2/*.sql`
     this turn — no FK/table references visa_oracle_sessions, so
     `handoff_triggered` is the only durable signal that a row still
-    matters. UU PDP data minimisation (migration 317)
-    only asks that the DECLARED default become 30 days; it does not ask to
-    shorten a handed-off case's own record.
+    matters after its 30 days (migration 317).
 
     Bounded via a `ctid` subquery + LIMIT — no existing purge in this repo
     happens to use that exact shape (`lead_capture.repository.purge_expired`
@@ -762,12 +778,14 @@ async def _purge_expired_sessions(db_pool: Any, *, limit: int = 500) -> int:
                 DELETE FROM visa_oracle_sessions
                  WHERE ctid IN (
                     SELECT ctid FROM visa_oracle_sessions
-                     WHERE expires_at < NOW()
-                       AND NOT COALESCE(handoff_triggered, false)
+                     WHERE (expires_at < NOW()
+                            AND NOT COALESCE(handoff_triggered, false))
+                        OR created_at < NOW() - make_interval(days => $2)
                      LIMIT $1
                  )
                 """,
                 limit,
+                VISA_DATA_MAX_AGE_DAYS,
             )
     except Exception as exc:
         # Council round 1, finding F8 (Codex, PROVEN): this used to log
@@ -1042,6 +1060,8 @@ async def chat(
     )
     from backend.services.rag.hybrid_search import HybridSearchService
 
+    started = time.monotonic()
+
     # Resolve response language early so every fallback branch (no results,
     # ABSTAIN, timeout, CAUTIOUS hedging) uses the user's language, not the
     # wrong default.
@@ -1141,6 +1161,7 @@ async def chat(
 
         # Include recent conversation history for context
         history_ctx = ""
+        recent_turns: list[dict[str, str]] = []
         if body.conversation_history:
             recent = body.conversation_history[-4:]  # Last 2 exchanges
             history_lines = []
@@ -1149,6 +1170,7 @@ async def chat(
                 content = msg.content
                 if role in ("user", "assistant") and content:
                     history_lines.append(f"{role}: {content[:200]}")
+                    recent_turns.append({"role": role, "content": content})
             if history_lines:
                 history_ctx = "[Previous conversation:\n" + "\n".join(history_lines) + "]\n\n"
 
@@ -1190,7 +1212,13 @@ async def chat(
         # drop those BEFORE computing top_score so an empty-but-high-scoring
         # hit can never push confidence past the ABSTAIN gate with nothing
         # for the LLM to ground on.
-        search_results = [r for r in search_results if _has_usable_content(r)]
+        # The superseded passport article (18 or 30 months) is no source either, as on WhatsApp.
+        search_results = [
+            r
+            for r in search_results
+            if _has_usable_content(r)
+            and not is_old_passport_article(str(r.get("content") or r.get("text") or ""))
+        ]
 
         if not search_results:
             logger.info("visa-oracle /chat: no results for session=%s", body.session_id[:12])
@@ -1251,14 +1279,18 @@ async def chat(
 
         # --- Build context for LLM ---
         context_chunks = [r.get("content", r.get("text", "")) for r in top_docs[:3]]
-        context_str = "\n\n---\n\n".join(filter(None, context_chunks))
         sources = [
             r.get("source", r.get("metadata", {}).get("source", ""))
             for r in top_docs[:3]
             if r.get("source") or r.get("metadata", {}).get("source")
         ]
 
-        system = system_prompt_prefix + SYSTEM_PROMPT
+        if asks_passport_validity(body.message):
+            context_chunks.insert(0, passport_validity_evidence())
+            sources.insert(0, PASSPORT_VALIDITY_SOURCE)
+        context_str = "\n\n---\n\n".join(filter(None, context_chunks))
+
+        system = system_prompt_prefix + SYSTEM_PROMPT + passport_validity_guidance()
         if confidence == CONFIDENCE_CAUTIOUS:
             system += (
                 "\n\nIMPORTANT: Add a brief disclaimer that the user should verify "
@@ -1302,13 +1334,43 @@ async def chat(
                 type(exc).__name__,
                 body.session_id[:12],
             )
-            return ChatResponse(
-                success=True,
-                answer=TIMEOUT_FALLBACK_BY_LANG.get(response_lang, TIMEOUT_FALLBACK_BY_LANG["en"]),
-                confidence=CONFIDENCE_CAUTIOUS,
-                sources=sources,
-                session_id=body.session_id,
+            # Second door: the ChatGPT bridge that writes the WhatsApp answers. Imported
+            # here, so that nothing of it is on the path of an answer from Claude.
+            from backend.services.visa_oracle.chat_fallback import (
+                FallbackOutcome,
+                answer_through_broker,
             )
+
+            second = await answer_through_broker(
+                db_pool,
+                instructions=system.removeprefix(system_prompt_prefix),
+                wizard_context=system_prompt_prefix,
+                question=body.message,
+                history=recent_turns,
+                chunks=[chunk for chunk in context_chunks if chunk],
+                elapsed_s=time.monotonic() - started,
+            )
+            if second.outcome is FallbackOutcome.UNSUPPORTED:
+                return ChatResponse(
+                    success=True,
+                    answer=_obsolete_code_static_answer(obsolete_hits)
+                    or ABSTAIN_FALLBACK_BY_LANG.get(response_lang, ABSTAIN_FALLBACK_BY_LANG["en"]),
+                    confidence=CONFIDENCE_ABSTAIN,
+                    sources=[],
+                    session_id=body.session_id,
+                    review_reasons=_obsolete_review_reasons(obsolete_hits),
+                )
+            if second.outcome is not FallbackOutcome.ANSWERED:
+                return ChatResponse(
+                    success=True,
+                    answer=TIMEOUT_FALLBACK_BY_LANG.get(
+                        response_lang, TIMEOUT_FALLBACK_BY_LANG["en"]
+                    ),
+                    confidence=CONFIDENCE_CAUTIOUS,
+                    sources=sources,
+                    session_id=body.session_id,
+                )
+            answer_text = second.text
 
         if confidence == CONFIDENCE_CAUTIOUS:
             answer_text = (

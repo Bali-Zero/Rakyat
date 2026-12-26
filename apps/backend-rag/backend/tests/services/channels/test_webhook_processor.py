@@ -194,7 +194,7 @@ async def test_drain_pending_marks_terminal_after_5_attempts():
 async def test_drain_pending_idempotent_on_replay():
     """Running drain_pending() twice with the same rows processes each only once.
 
-    Realised via FOR UPDATE SKIP LOCKED on the SELECT — second call sees
+    Realised via FOR NO KEY UPDATE SKIP LOCKED on the SELECT — second call sees
     no rows because the first call already locked them in its transaction.
     Here we verify the SQL contains the SKIP LOCKED clause.
     """
@@ -210,7 +210,7 @@ async def test_drain_pending_idempotent_on_replay():
         if "SELECT" in str(c.args[0]).upper() and "inbound_webhooks" in str(c.args[0])
     ]
     assert len(select_calls) >= 1
-    assert "FOR UPDATE SKIP LOCKED" in select_calls[0].args[0]
+    assert "FOR NO KEY UPDATE SKIP LOCKED" in select_calls[0].args[0]
 
 
 @pytest.mark.asyncio
