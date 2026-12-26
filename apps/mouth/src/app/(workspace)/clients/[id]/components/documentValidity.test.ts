@@ -184,6 +184,27 @@ describe("Rule D: the backend date grammar", () => {
     });
   });
 
+  it.each([
+    [-1, "expired"],
+    [0, "expiring"],
+    [1, "expiring"],
+  ] as const)("a passport with daysLeft %i is %s", (n, state) => {
+    expect(dateValidity(plus(n), DAY, "passport").state).toBe(state);
+    expect(
+      documentValidity(
+        { document_type: "Passport_Copy", expiry_date: plus(n) },
+        DAY,
+      ).state,
+    ).toBe(state);
+  });
+
+  it("only a passport is still valid on its last day", () => {
+    for (const document_type of ["kitas", "evisa", undefined, null])
+      expect(
+        documentValidity({ document_type, expiry_date: DAY }, DAY).state,
+      ).toBe("expired");
+  });
+
   it("an undated value has no daysLeft and no expiry", () => {
     expect(dateValidity(null, DAY)).toEqual({
       state: "undated",
@@ -214,6 +235,14 @@ describe("the wording ladder", () => {
   ])("short %i", (n, text) => {
     expect(expiryWording(n)).toBe(text);
   });
+
+  it.each(["short", "long"] as const)(
+    "day 0 follows the state of the model, %s",
+    (form) => {
+      expect(expiryWording(0, form, "expiring")).toBe("Expires today");
+      expect(expiryWording(0, form, "expired")).toBe("Expired today");
+    },
+  );
 
   it("goes to years and months past 365 days", () => {
     expect(expiryWording(366)).toMatch(/^1y .*left$/);

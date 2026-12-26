@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Client } from "@/lib/api/crm/crm.types";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 import { useRouter } from "next/navigation";
 
 interface ClientCardProps {
@@ -80,11 +81,7 @@ export const ClientCard = React.memo(
         : null;
 
     // Passport expiry alert
-    const passportDaysLeft = client.passport_expiry
-      ? Math.ceil(
-          (new Date(client.passport_expiry).getTime() - Date.now()) / 86400000,
-        )
-      : null;
+    const passportDaysLeft = deadlineDays(client.passport_expiry);
     const passportAlert =
       passportDaysLeft !== null
         ? passportDaysLeft < 0
@@ -238,9 +235,11 @@ export const ClientCard = React.memo(
                   <AlertCircle className="w-2.5 h-2.5" />
                   {passportDaysLeft !== null && passportDaysLeft < 0
                     ? `Passport exp ${Math.abs(passportDaysLeft)}d ago`
-                    : passportDaysLeft !== null
-                      ? `Passport ${passportDaysLeft}d left`
-                      : "Passport expiring"}
+                    : passportDaysLeft === 0
+                      ? "Passport expires today"
+                      : passportDaysLeft !== null
+                        ? `Passport ${passportDaysLeft}d left`
+                        : "Passport expiring"}
                 </div>
               )}
               {/* Silence badge — only shown client-side after isMounted */}
@@ -530,9 +529,11 @@ export const ClientCard = React.memo(
                 >
                   {passportDaysLeft !== null && passportDaysLeft < 0
                     ? `⚠ Expired ${Math.abs(passportDaysLeft)}d ago`
-                    : passportDaysLeft !== null
-                      ? `⚠ ${passportDaysLeft}d left`
-                      : "⚠ Expiring"}
+                    : passportDaysLeft === 0
+                      ? "⚠ Expires today"
+                      : passportDaysLeft !== null
+                        ? `⚠ ${passportDaysLeft}d left`
+                        : "⚠ Expiring"}
                 </span>
               </div>
             )}
