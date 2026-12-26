@@ -15,7 +15,7 @@ from backend.app.routers.visa_oracle import _detect_language
     [
         "Per un KITAS investitore quanti mesi di validità deve avere il passaporto?",
         "Quali requisiti servono per il C1?",
-        "Il passaporto deve valere sei mesi?",
+        "Il passaporto serve sei mesi prima?",
     ],
 )
 def test_italian_is_detected(text: str) -> None:
@@ -24,7 +24,7 @@ def test_italian_is_detected(text: str) -> None:
 
 @pytest.mark.parametrize(
     "word",
-    "quali quanti mesi deve devo servono requisiti passaporto validità".split(),
+    "quali quanti mesi servono requisiti passaporto validità".split(),
 )
 def test_each_new_word_counts(word: str) -> None:
     assert _detect_language(f"il {word} KITAS") == "it"
@@ -37,6 +37,9 @@ def test_each_new_word_counts(word: str) -> None:
         ("How many months must my passport be valid to apply for a C1 visa?", "en"),
         ("¿ cuánto tiempo y que meses necesito para el pasaporte ?", "es"),
         ("saya mau paspor untuk visa", "id"),
+        # Portuguese is not a language of the chat: English, never Italian.
+        ("Quanto tempo o passaporte deve ser válido?", "en"),
+        ("Devo pedir o visto antes de viajar?", "en"),
         ("Combien de mois mon passeport avec cette demande ?", "fr"),
     ],
 )

@@ -307,17 +307,29 @@ async def test_the_requirement_cannot_turn_a_silence_into_an_answer(
     "question",
     [
         "How many months must my passport be valid to apply for a C1 visa?",
-        "My passport expires in May, can I still apply?",
+        "My passport expires in 4 months, can I extend my visa on arrival?",
+        "I am in Bali on a C1 and my passport is valid 4 more months, can I convert to an investor KITAS?",
+        "My passport has 5 months left, can I still apply?",
+        "How much time must be left on my passport?",
         "Per un KITAS investitore quanti mesi di validità deve avere il passaporto?",
         "Il passaporto scade tra 5 mesi, posso chiedere il visto?",
+        "Quanto deve valere il passaporto?",
         "Berapa bulan minimal masa berlaku paspor untuk KITAS?",
-        "¿Cuántos meses de validez necesita el pasaporte?",
+        "Masa aktif paspor minimal berapa lama?",
+        "Paspor saya hampir habis, bisa ajukan visa?",
+        "¿Cuánto tiempo debe ser válido el pasaporte?",
+        "¿Mi pasaporte vence pronto, puedo pedir la visa?",
+        "¿Qué caducidad debe tener el pasaporte?",
         "Combien de mois mon passeport doit-il être valable ?",
-        "Wie lange muss mein Reisepass gültig sein?",
+        "Mon passeport est bientôt périmé, puis-je demander le visa ?",
+        "Wie lange muss mein Pass noch gültig sein?",
+        "Mein Reisepass läuft in 5 Monaten ab, geht das?",
         "Сколько месяцев должен действовать паспорт?",
+        "Сколько должен быть годен загранпаспорт?",
         "护照有效期需要几个月？",
-        "パスポートの有効期間は何か月必要ですか？",
-        "여권 유효기간은 몇 개월이어야 하나요?",
+        "护照快到期了，可以申请签证吗？",
+        "パスポートの残存期間はどのくらい必要ですか？",
+        "여권 만료일이 얼마나 남아야 하나요?",
     ],
 )
 def test_a_question_on_the_passport_validity_is_recognised(question: str) -> None:
@@ -329,7 +341,10 @@ def test_a_question_on_the_passport_validity_is_recognised(question: str) -> Non
     [
         "How long can I stay on a C1?",
         "How many months is the E33G valid?",
-        "Do I need to leave my passport at the office?",
+        "How many months can I stay on a C1 with an Indian passport?",
+        "My passport was stolen last month, what do I do?",
+        "I left my passport at the office, can you send it?",
+        "Ho il passaporto italiano, quanti mesi posso stare con il C1?",
         "Quali documenti servono per il KITAS?",
         "Dove consegno il passaporto?",
         "Berapa bulan masa berlaku KITAS?",
@@ -339,10 +354,26 @@ def test_any_other_question_keeps_its_own_sources(question: str) -> None:
     assert not asks_passport_validity(question)
 
 
-def test_the_source_states_the_requirement_and_gives_no_orders() -> None:
+@pytest.mark.parametrize("text", [passport_validity_evidence(), passport_validity_guidance()])
+@pytest.mark.parametrize(
+    "stated",
+    [
+        "To apply for a visa (",
+        "such as the C1 tourist visa",  # without it the support judge split on "a C1 visa"
+        "at least 6 months (Government Regulation 40/2023, articles 90 and 103",
+        # An extension is not one case: "no minimum" was once said of all of them.
+        "To extend a visa on arrival, the passport must be valid for more than 6 months",
+        "To extend a KITAS, or to convert a visit stay permit into a KITAS inside Indonesia, the passport must still "
+        "be valid, with no minimum number of months: an expired passport is not accepted",
+    ],
+)
+def test_the_source_and_the_instructions_state_the_same_requirement(text: str, stated: str) -> None:
+    assert stated in text
+    assert "No minimum is set for an extension" not in text
+
+
+def test_the_source_gives_no_orders_and_is_not_the_old_article() -> None:
     source = passport_validity_evidence()
-    assert "at least 6 months (Government Regulation 40/2023, articles 90 and 103" in source
-    assert "C1 tourist visa" in source  # without it the judge split on "a C1 visa"
     assert "do not use" not in source
     assert not asks_old_passport_validity(source)
     assert not is_old_passport_article(source)

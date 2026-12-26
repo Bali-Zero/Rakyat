@@ -636,8 +636,6 @@ def _detect_language(text: str) -> str:
         "quali",
         "quanti",
         "mesi",
-        "deve",
-        "devo",
         "servono",
         "requisiti",
         "passaporto",

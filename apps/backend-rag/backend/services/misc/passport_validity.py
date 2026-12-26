@@ -34,20 +34,39 @@ def asks_about_documents(query: str) -> bool:
 
 PASSPORT_VALIDITY_SOURCE = "Government Regulation 40/2023, articles 90 and 103"
 
-# "Passport" and a word of validity or of months, in the languages the public visa chat answers.
+# What the official texts ask, by what the person is doing. Applying: the page of every visa code. Extending a KITAS
+# and converting: "Saat berada di Indonesia" on imigrasi.go.id. Extending a visa on arrival: the Ngurah Rai office.
+# All read on 2026-12-26 (the visa pages in the mirror of 2026-12-24).
+_REQUIREMENT = (
+    "Passport validity, the official requirement. "
+    "To apply for a visa (the B1 visa on arrival, a C or D visit visa such as the C1 tourist visa, an E visa for a "
+    "KITAS), a national passport must be valid for at least 6 months (Government Regulation 40/2023, articles 90 and "
+    "103, and the official page of each visa). An emergency or temporary passport must be valid for 12 months for B1, "
+    "the C visas, D7, D12, D14, E31C and E31D. "
+    "To extend a visa on arrival, the passport must be valid for more than 6 months (Ngurah Rai immigration office). "
+    "To extend a KITAS, or to convert a visit stay permit into a KITAS inside Indonesia, the passport must still be "
+    "valid, with no minimum number of months: an expired passport is not accepted. A visa on arrival cannot be "
+    "converted directly. For the extension of any other visit stay the official pages state no figure."
+)
+
+# "Passport" and a word of validity, in the languages the public visa chat answers. A month alone is not one: "how many
+# months can I stay with an Indian passport" is another question.
 _NAMES_PASSPORT = re.compile(
-    r"\bpas+a?port|\bpaspor|\bpasaporte|\bpasseport|\breisepass|паспорт|护照|護照|パスポート|旅券|여권",
+    r"\bpas+a?port|\bpaspor|\bpasaporte|\bpasseport|\breisepass|\b(?:mein|der|den|dem|ein)(?:em|en)? pass\b|"
+    r"паспорт|护照|護照|パスポート|旅券|여권",
     re.IGNORECASE,
 )
 _NAMES_VALIDITY = re.compile(
-    r"\bvalid|\bvalable|\bexpir|\bmonths?\b|\bberlaku|\bbulan\b|\bscad|\bmes[ie]s?\b|\bvigen|\bmois\b|"
-    r"\bgültig|\bmonate?\b|действ|срок|месяц|有效|个月|個月|有効|[かヶカケ]月|유효|개월",
+    r"\b(?:in)?v[aá]lid|\bexpir|\bremaining\b|\b(?:months?|time|days?|years?|be) left\b|"
+    r"\bberlaku|\bmasa aktif|\bhabis\b|\bk[ae]d[ae]lu?warsa|\bscad|\bvaler|\bvenc|\bcaduc|\bvigen|\bvalable|\bpérim|"
+    r"\bgültig|\babläuft|\bablaufen|\bläuft\b.{0,40}\bab\b|действ|срок|истек|годен|просроч|"
+    r"有效|到期|过期|過期|效期|半年|有効|残存|期限|유효|만료",
     re.IGNORECASE,
 )
 
 
 def asks_passport_validity(question: str) -> bool:
-    """True when the question is about how long a passport must be valid."""
+    """True when the question names the passport and its validity."""
     return bool(_NAMES_PASSPORT.search(question) and _NAMES_VALIDITY.search(question))
 
 
@@ -55,34 +74,23 @@ def passport_validity_evidence() -> str:
     """The requirement as a source, only for a question that ``asks_passport_validity``.
 
     The public visa chat refused these questions: the passages it found did not state the figure (2026-12-25).
-    The support judge still decides, and on any other question this text is not in front of it. The figures are
-    those of the official page of each code, mirrored on 2026-12-24; the pages of D1, D2, D3 and D17 give none, and
-    for them the regulation speaks.
+    The support judge still decides, and on any other question this text is not in front of it.
     """
-    return (
-        "Passport validity, the official requirement. To apply for a visit visa (visa kunjungan: the B1 visa on "
-        "arrival, every C code, such as the C1 tourist visa, and every D code) or for a KITAS (every E code), a "
-        "national passport must be valid for at least 6 months (Government Regulation 40/2023, articles 90 and 103; "
-        "official Immigration pages read on 2026-12-24). A travel document that is not a national passport, such as "
-        "an emergency or temporary passport, must be valid for 12 months for B1, the C codes, D7, D12, D14, E31C and "
-        "E31D. No minimum is set for an extension."
-    )
+    return _REQUIREMENT
 
 
 def passport_validity_guidance() -> str:
-    """The official requirement, for the instructions and never for the evidence.
+    """The official requirement for the instructions, on every answer.
 
-    The support judge and the evidence score read the chunks alone. A line placed there could make a question
-    answerable that the sources do not answer; here it can only correct an answer that was going out anyway.
+    It is not evidence there: the support judge and the evidence score read the chunks alone, and a line added to
+    them on every question could make one answerable that the sources do not answer. In the instructions it can only
+    correct an answer that was going out anyway.
     """
     return (
-        "\n\nPassport validity, the official requirement: to apply for a KITAS or a visit visa, a national passport "
-        "must be valid for at least 6 months (Government Regulation 40/2023, articles 90 and 103; official "
-        "Immigration pages read on 2026-12-25). This prevails over every other text. A text that asks for a national "
-        "passport valid 12, 18 or 30 months is the rule before 4 August 2023: do not use it. The pages of D12, E31C "
-        "and E31D ask 12 months of a travel document that is not a national passport. No minimum is set for an "
-        "extension. For any other service, give a minimum passport validity only if a source in this package states "
-        "it for that service. This paragraph is not evidence for any other point."
+        f"\n\n{_REQUIREMENT} This prevails over every other text. A text that asks for a national passport valid 12, "
+        "18 or 30 months is the rule before 4 August 2023: do not use it. For any other service, give a minimum "
+        "passport validity only if a source in this package states it for that service. This paragraph is not "
+        "evidence for any other point."
     )
 
 
