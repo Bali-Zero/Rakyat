@@ -700,6 +700,60 @@ class TestGetClientProfile:
             } == {(holder, 2, 25, state, code, note)}
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("holder", [None, 5])
+    @pytest.mark.parametrize("slot", [None, "visa"])
+    @pytest.mark.parametrize(
+        "heading,token,suffix",
+        [
+            ("ITAS E28A/2C11 / IMK C1", "E28A2C11", "2C11"),
+            ("IMK C1/2B15 / ITAS", "E28A", None),
+            ("IMK C1/2B15 + ITAS E28A/2C11", "E28A", "2C11"),
+            ("ITAS E28A/2C11 + IMK", "E28A2C11", "2C11"),
+        ],
+    )
+    async def test_profile_keeps_each_slash_reference_with_its_own_form(
+        self, permit_profile, holder, slot, heading, token, suffix
+    ):
+        from backend.services.crm.document_requests import derive_document_type
+
+        old = {
+            "id": 1,
+            "document_type": "KITAS E31A",
+            "family_member_id": holder,
+            "issue_date": "2026-09-10",
+            "expiry_date": "2026-12-22",
+        }
+        for value in (heading, derive_document_type(heading)):
+            raw = {
+                "permit_kind": "itas",
+                "visa_index": token,
+                "visa_number": "SAMPLE",
+                "sponsor": "TEST",
+            }
+            if slot:
+                raw["visa_type"] = value
+            for expiry in ("2027-01-11", "2027-05-01"):
+                new = dict(
+                    old,
+                    id=2,
+                    issue_date="2026-12-10",
+                    expiry_date=expiry,
+                    document_type=slot or value,
+                    ocr_extracted_data={"raw_response": raw},
+                )
+                result = await permit_profile(new, dict(old))
+                card = result["documents"][0]
+                assert (card["permit_code"], card["permit_stay_index"]) == ("E28A", suffix)
+                assert (card["permit_number"], card["permit_sponsor"]) == ("SAMPLE", "TEST")
+                assert result["attention_error"] is None
+                expected = {(holder, 2, 25, "E28A")} if expiry == "2027-01-11" else set()
+                assert {
+                    (r["subject_id"], r["document_id"], r["days"], r["code"])
+                    for r in result["attention"]
+                    if r["kind"] == "permit"
+                } == expected
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("reading", ["Visa Tinggal Terbatas (E23)", "E23 EITAS 2 years"])
     async def test_profile_documents_use_catalogue_for_index_primary_label(
         self,

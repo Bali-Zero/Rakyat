@@ -9,10 +9,12 @@ is binding even if their concatenation is another catalogue key. A valid
 print can identify a scan or refine an unqualified code.
 
 A card owns its product and date. Its translation must agree. A re-entry
-qualifier has neither power, even with its own code. A visible separator
-binds each reference to its form. On a flattened upload key a reference
-between headings follows the first one. A 50-character key can retain a
-complete primary heading if the remaining words identify one allowed role.
+qualifier has neither power, even with its own code. The slash in a
+product/stay reference belongs to that reference. A visible separator
+between whole titles binds each reference to its form. On a flattened
+upload key a reference between headings follows the first one. A
+50-character key can retain a complete primary heading if the remaining
+words identify one allowed role.
 Never complete an index, partial acronym or free text.
 An Indonesian ordinal qualifies a visit stamp and supplies no index.
 
@@ -738,6 +740,8 @@ def _supporting(title: str, service: str | None, named_product: bool) -> bool:
     # Two older published Second Home names end in Government Invitation.
     if re.search(r"\binvitation\b", text):
         stem, _ = _card_title(title, presentation_only=True)
+        if pair := _return_pair(stem, stem, {}):
+            stem = pair[0]
         if not any(
             stem in {name, f"{code} {name}", f"{name} {code}"}
             for code, name in (
@@ -814,7 +818,18 @@ class _Reentry:
 
     @classmethod
     def read(cls, match: re.Match[str], cat: Mapping[str, str]) -> _Reentry | None:
-        token = " ".join(filter(None, match.groups()))
+        original = " ".join(filter(None, (match.groupdict().get("before"), match["after"])))
+        translated = match.groupdict().get("translated")
+        if original and translated:
+            # A translation can repeat the reference. Compare the parsed
+            # parts so a separate C2 / 2A never agrees with a product C22A.
+            first = cls._reference(original, cat)
+            if first and first == cls._reference(translated, cat):
+                return first
+        return cls._reference(" ".join(filter(None, (original, translated))), cat)
+
+    @classmethod
+    def _reference(cls, token: str, cat: Mapping[str, str]) -> _Reentry | None:
         if not token:
             return cls()
         if not re.fullmatch(_REFERENCE, token):
@@ -985,10 +1000,15 @@ _PRIMARY = re.compile(
     rf"(?:{_REFERENCE} ?)?(?P<heading>{_HEADINGS}|{_FORM})(?: ?{_REFERENCE})?"
     rf"(?: ke ?[1-9][0-9]{{0,2}})?"
 )
-_RETURN_TITLE = rf"(?:{_REENTRY_FORM})(?: ?(?P<after>{_REFERENCE}))?(?: ?{_DURATION})?"
-_RETURN_ONLY = re.compile(rf"(?:(?P<before>{_REFERENCE}) ?)?{_RETURN_TITLE}")
-_RETURN_LAST = re.compile(rf" {_RETURN_TITLE}$")
+_RETURN_NAME = rf"(?:{_REENTRY_FORM}|exit re ?entry permit)"
+_RETURN_TITLE = rf"{_RETURN_NAME}(?: ?(?P<after>{_REFERENCE}))?"
+_RETURN_ONLY = re.compile(
+    rf"(?:(?P<before>{_REFERENCE}) ?)?{_RETURN_TITLE}"
+    rf"(?: {_RETURN_NAME}(?: ?(?P<translated>{_REFERENCE}))?)?(?: ?{_DURATION})?"
+)
+_RETURN_LAST = re.compile(rf" {_RETURN_TITLE}(?: ?{_DURATION})?$")
 _RETURN_FIRST = re.compile(rf"^{_RETURN_ONLY.pattern} ")
+_REFERENCE_SLASH = re.compile(rf"({_BASE_CODE})\s*/\s*(?={_STAY_SUFFIX}(?![a-z0-9]))")
 
 
 def _heading_role(heading: str) -> str | None:
@@ -999,41 +1019,71 @@ def _heading_role(heading: str) -> str | None:
 def _is_primary(words: str, cat: Mapping[str, str]) -> bool:
     """A whole heading or an indexed form, never a bare reference or another return."""
     form = _STAMP_ORDINAL.sub("", words)
-    if _OLD_VISIT.fullmatch(form) or _RETURN_ONLY.fullmatch(form) or _is_merp(form):
+    if (
+        re.fullmatch(rf"{_REFERENCE}(?: ?{_DURATION})?", form)
+        or _OLD_VISIT.fullmatch(form)
+        or _RETURN_ONLY.fullmatch(form)
+        or _is_merp(form)
+    ):
         return False
     if _STAMP.fullmatch(form):
         return True
-    if not (match := _FORM_TITLE.fullmatch(form)):
-        return False
-    if _extract_index(form, cat, match):
+    match = _FORM_TITLE.fullmatch(form)
+    index = _extract_index(form, cat, match)
+    if not match:
+        return _selected_product(form, index, cat)
+    if index:
         return True
     stem = re.sub(rf" ?{_DURATION}$", "", form)
     heading = _PRIMARY.fullmatch(stem)
     return _heading_role(heading["heading"] if heading else stem) not in (None, FAMILY_MERP)
 
 
-def _return_pair(title: str, words: str) -> tuple[str, re.Match[str]] | None:
-    """Respect explicit boundaries before using word order on an upload key."""
-    if "/" in title or "+" in title:
-        left, right = (_card_title(part)[0] for part in re.split(r"[/+]", title, maxsplit=1))
-        if f"{left} {right}" == words:
-            if match := _RETURN_ONLY.fullmatch(right):
-                return left, match
-            if match := _RETURN_ONLY.fullmatch(left):
-                return right, match
-    if last := _RETURN_LAST.search(words):
-        return words[: last.start()], last
-    if first := _RETURN_FIRST.match(words):
-        return words[first.end() :], first
+def _whole_pair(left: str, right: str, cat: Mapping[str, str]) -> tuple[str, _Reentry] | None:
+    for primary, other in ((left, right), (right, left)):
+        if match := _RETURN_ONLY.fullmatch(other):
+            if (reentry := _Reentry.read(match, cat)) and _is_primary(primary, cat):
+                return primary, reentry
     return None
 
 
-def _principal_title(title: str, words: str, cat: Mapping[str, str]) -> tuple[str, _Reentry | None]:
+def _return_pair(
+    title: str, words: str, cat: Mapping[str, str]
+) -> tuple[str, _Reentry | None] | None:
+    """Keep single titles intact. Conflicting visible boundaries invalidate the reading."""
+    if _RETURN_ONLY.fullmatch(words) or not (
+        _RETURN_LAST.search(words) or _RETURN_FIRST.match(words)
+    ):
+        return words, None
+    text = _REFERENCE_SLASH.sub(r"\1 ", normalize_permit_title(title))
+    if "/" in text or "+" in text:
+        pairs = set()
+        for boundary in re.finditer(r"[/+]", text):
+            left = _card_title(text[: boundary.start()])[0]
+            right = _card_title(text[boundary.end() :])[0]
+            if pair := _whole_pair(left, right, cat):
+                pairs.add(pair)
+        # "ITAS / C1 / IMK" cannot say which form owns C1. Flattening
+        # this case again in the ordinary form parser would assign it.
+        if len(pairs) > 1:
+            return None
+        return pairs.pop() if pairs else (words, None)
+
+    # A flattened key keeps a complete middle reference with the first
+    # title. A second reference can still be the prefix of the next form.
+    for split in reversed(list(re.finditer(" ", words))):
+        if pair := _whole_pair(words[: split.start()], words[split.end() :], cat):
+            return pair
+    return words, None
+
+
+def _principal_title(
+    title: str, words: str, cat: Mapping[str, str]
+) -> tuple[str, _Reentry | None] | None:
     """An indexed form can identify a card even if its heading alone cannot."""
-    if pair := _return_pair(title, words):
-        primary, companion = pair
-        if _is_primary(primary, cat) and (reentry := _Reentry.read(companion, cat)):
-            return primary, reentry
+    pair = _return_pair(title, words, cat)
+    if pair is None or pair[1] is not None:
+        return pair
 
     if "__" in title or not re.fullmatch(r"[a-z][a-z0-9_]{49}", title):
         return words, None
@@ -1048,8 +1098,15 @@ def _principal_title(title: str, words: str, cat: Mapping[str, str]) -> tuple[st
         roles = {role for name, role in _SECONDARY_ROLES.items() if name.startswith(second)}
         if len(roles) != 1:
             continue
-        if roles == {FAMILY_MERP} and _is_primary(primary, cat):
-            return primary, _Reentry()
+        if roles == {FAMILY_MERP}:
+            if _is_primary(primary, cat):
+                return primary, _Reentry()
+            # The cut may be in the translation of a complete return.
+            # Keep its own reference out of the card's reader fields.
+            if first := _RETURN_LAST.search(primary):
+                card = primary[: first.start()]
+                if _is_primary(card, cat) and (reentry := _Reentry.read(first, cat)):
+                    return card, reentry
         if (match := _PRIMARY.fullmatch(primary)) and _heading_role(match["heading"]) in roles:
             return primary, None
     return words, None
@@ -1083,7 +1140,10 @@ def _consistent_headings(description: str) -> str | None:
 
 def _read_form(title: str, cat: Mapping[str, str], named: bool = False) -> _Form | None:
     words, page = _card_title(title)
-    principal, reentry = _principal_title(title, words, cat)
+    pair = _principal_title(title, words, cat)
+    if pair is None:
+        return None
+    principal, reentry = pair
     if principal != words:
         # A reference on the supplement is outside the card's evidence.
         title = words = principal

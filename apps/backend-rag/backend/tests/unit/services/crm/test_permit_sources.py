@@ -928,6 +928,211 @@ def test_return_keeps_a_visit_heading_with_a_duration_or_stay_suffix_only(slot):
 
 
 @pytest.mark.parametrize("slot", [None, "visa"])
+@pytest.mark.parametrize(
+    "primary,companion,token",
+    [
+        ("ITAS E28A/2C11", "IMK C1", "E28A2C11"),
+        ("ITAS E28A/2C11", "IMK", "E28A2C11"),
+        ("ITAS E28A", "IMK C1/2B15", "E28A"),
+        ("ITAS", "IMK C1/2B15", "E28A"),
+        ("ITAS E28A/2C11", "IMK C1/2B15", "E28A"),
+        ("ITAS E28A/2C11", "IMKC1/2B15", "E28A2C11"),
+        ("E28A/2C11 ITAS", "C1/2B15 IMK", "E28A2C11"),
+    ],
+)
+def test_internal_slash_binds_the_reference_on_its_own_side(primary, companion, token, slot):
+    from backend.services.crm.document_requests import derive_document_type
+
+    fields = dict(permit_kind="itas", visa_index=token, **FIELDS)
+    clean = evidence(document(primary, slot=slot))
+    own = evidence(document(primary, slot=slot, **fields))
+    assert_details(own)
+    assert own.label["permit_stay_index"] == ("2C11" if "/2C11" in primary else None)
+    for left, right in permutations((primary, companion)):
+        for separator in (" / ", " + "):
+            title = left + separator + right
+            for value in (title, derive_document_type(title)):
+                assert evidence(document(value, slot=slot)) == clean, value
+                assert evidence(document(value, slot=slot, **fields)) == own, value
+                stale = document(value, slot=slot, **dict(fields, visa_index="C12B15"))
+                assert evidence(stale) == clean, value
+
+
+@pytest.mark.parametrize("slot", [None, "family_document"])
+@pytest.mark.parametrize(
+    "primary,companion,code",
+    [
+        ("Visa Kunjungan Wisata C1", "IMK", "C1"),
+        ("Visit Visa Tourism B1", "IMK", "B1"),
+        ("B1 - Visa Kunjungan Wisata", "MERP", "B1"),
+        ("ITAS E28A", "Izin Masuk Kembali Elektronik / Electronic Re-entry Permit", "E28A"),
+        ("ITAS E28A", "Izin Masuk Kembali / Re-entry Permit", "E28A"),
+        ("KITAS E28A", "Exit Re-entry Permit", "E28A"),
+        ("ITAS E28A / Izin Tinggal Terbatas", "IMK C1/2B15", "E28A"),
+        ("ITAS E28A", "IMK C1/2B15 / Re-entry Permit", "E28A"),
+    ],
+)
+def test_each_side_can_be_a_complete_translation_or_indexed_name(primary, companion, code, slot):
+    from backend.services.crm.document_requests import derive_document_type
+
+    fields = dict(permit_kind="itas" if code == "E28A" else "evisa", visa_index=code, **FIELDS)
+    for catalog in ({**CAT, "B1": "B1 - Example"}, None):
+        baseline = document(primary, slot=slot, **fields)
+        expected = evidence(baseline, catalog)
+        assert_details(expected)
+        for left, right in permutations((primary, companion)):
+            for separator in (" / ", " + "):
+                title = left + separator + right
+                key = derive_document_type(title)
+                for value in (title, key) if len(key) < 50 else (title,):
+                    doc = document(value, slot=slot, **fields)
+                    assert evidence(doc, catalog) == expected, value
+                    assert attention(current(None), doc, cat=catalog) == attention(
+                        current(None), baseline, cat=catalog
+                    )
+
+
+@pytest.mark.parametrize("slot", [None, "visa"])
+def test_duration_after_a_reentry_code_is_not_an_indexed_primary_name(slot):
+    for heading in ("IMK", "EIMK", "MERP", "Izin Masuk Kembali", "Electronic Re-entry Permit"):
+        doc = document(f"{heading} E28A 30 days", slot=slot, permit_kind="itas", **FIELDS)
+        item = evidence(doc)
+        assert item.label["permit_family"] == "merp"
+        assert_no_details(item)
+        assert attention(current(None), doc) == attention(current(None))
+
+
+@pytest.mark.parametrize(
+    "code,name",
+    [
+        ("E33A", "Second Home Visa Tenaga Ahli Government Invitation"),
+        ("E33C", "Second Home Visa World Figure Government Invitation"),
+    ],
+)
+def test_only_the_two_published_invitation_names_can_carry_a_return(code, name):
+    cat = {**CAT, code: f"{code} - Example"}
+    for primary in (f"{name} {code}", f"{code} - {name}"):
+        expected = evidence(document(primary), cat)
+        assert expected.label["permit_code"] == code
+        for title in (f"IMK / {primary}", f"{primary} + MERP"):
+            assert evidence(document(title), cat) == expected
+            assert evidence(document(title.replace(code, "C1")), cat).attachment
+            assert evidence(document(title.replace(name, "Government Invitation")), cat).attachment
+
+
+@pytest.mark.parametrize("slot", [None, "visa"])
+def test_unique_truncated_return_translation_preserves_both_owners_of_the_references(slot):
+    from backend.services.crm.document_requests import derive_document_type
+
+    for primary, companion in (
+        ("ITAS E28A", "Izin Masuk Kembali / Electronic Re-entry Permit"),
+        ("ITAS", "Izin Masuk Kembali C1/2B15 / Electronic Re-entry Permit"),
+        ("ITAS", "Electronic Re-entry Permit C1/2B15 / Izin Masuk Kembali"),
+    ):
+        key = derive_document_type(f"{primary} / {companion}")
+        assert len(key) == 50
+        clean = evidence(document(primary, slot=slot))
+        assert evidence(document(key, slot=slot)) == clean, key
+        stale = document(key, slot=slot, permit_kind="itas", visa_index="C12B15", **FIELDS)
+        assert evidence(stale) == clean, key
+        own = evidence(document(key, slot=slot, permit_kind="itas", visa_index="E28A", **FIELDS))
+        assert_details(own)
+        assert own.label["permit_code"] == "E28A" and not own.label["permit_stay_index"]
+
+
+@pytest.mark.parametrize("slot", [None, "visa"])
+def test_two_possible_boundaries_cannot_assign_a_middle_reference_to_either_side(slot):
+    for left, right in permutations(("ITAS", "IMK")):
+        for token in ("C1", "C1/2B15", "2B15"):
+            for title in (f"{left} / {token} / {right}", f"{left} + {token} / {right}"):
+                doc = document(title, slot=slot, permit_kind="itas", visa_index="C1", **FIELDS)
+                assert evidence(doc).attachment, title
+                assert attention(current(None), doc) == attention(current(None))
+
+
+@pytest.mark.parametrize("slot", [None, "visa"])
+@pytest.mark.parametrize(
+    "companion",
+    [
+        "IMK C1 / MERP C1",
+        "C1 IMK / Re-entry Permit C1",
+        "IMK C1/2B15 / MERP C12B15",
+        "Izin Masuk Kembali C1 / Electronic Re-entry Permit C1",
+    ],
+)
+def test_translation_repeating_the_return_reference_cannot_suppress_or_enrich_the_card(
+    slot, companion
+):
+    from backend.services.crm.document_requests import derive_document_type
+
+    plain = evidence(document("ITAS", slot=slot))
+    for left, right in permutations(("ITAS", companion)):
+        title = f"{left} / {right}"
+        values = [title]
+        key = derive_document_type(title)
+        if right.startswith("C1 "):
+            # Flattening loses which side led with C1. The middle index
+            # then follows ITAS, as it does without a translation.
+            assert evidence(document(key, slot=slot)) == evidence(document("ITAS C1", slot=slot))
+        elif len(key) < 50:
+            values.append(key)
+        for value in values:
+            doc = document(value, slot=slot, permit_kind="itas", visa_index="C1", **FIELDS)
+            assert evidence(doc) == plain, value
+            assert attention(current(None), doc) == attention(document("ITAS"))
+
+
+@pytest.mark.parametrize("slot", [None, "visa"])
+def test_unresolved_sides_cannot_supply_a_stay_or_details(slot):
+    from backend.services.crm.document_requests import derive_document_type
+
+    stem = "ITAS E28A / Izin Masuk Kembali Elektronik / Electronic "
+    cut = derive_document_type(stem + "Re-entry Permit")
+    assert cut == derive_document_type(stem + "Residence Permit")
+    for title in (
+        cut,
+        "ITAS E28A/2C11 / IMK C1 / MERP E31A",
+        "ITAS E28A / IMK C2/2A / MERP C22A",
+        "ITAS E28A / IMK C1/2B15 / MERP C1/2C11",
+        "ITAS E28A/2C11 / IMK C1 / Flight itinerary",
+        "ITAS E28A / IMK C1/2B15 / Electronic Re",
+        "ITAS E28A / ITAP / IMK C1",
+        "IMK C1/2B15 / ITAS E28A / Permit application",
+        "IMK / Visit Visa Tourism E28A",
+        "Visa Kunjungan Wisata C1 / IMK reimbursement",
+        "KITAS E28A / Exit Re-entry Permit invoice",
+        "IMK C1 / ITAS E28A/2C11 / MERP",
+    ):
+        doc = document(title, slot=slot, permit_kind="itas", visa_index="E28A", **FIELDS)
+        assert evidence(doc).attachment, title
+        assert attention(current(None), doc) == attention(current(None))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("slot", [None, "visa"])
+async def test_portal_reads_the_visible_card_when_the_return_has_a_slash_in_its_index(slot):
+    from unittest.mock import AsyncMock
+
+    from backend.services.crm.document_requests import derive_document_type
+    from backend.services.portal._client_dates import fetch_client_dates, fetch_stay
+
+    today = date(2026, 12, 17)
+    conn = AsyncMock()
+    conn.fetchrow.return_value = {"visa_expiry_date": None, "passport_expiry": None}
+    old = dict(current(None), shown=True, visa_type=None)
+    title = "IMK C1/2B15 / ITAS E28A/2C11"
+    for value in (title, derive_document_type(title)):
+        card = dict(document(slot or value), visa_type=value if slot else None, shown=True)
+        for end in (date(2027, 1, 11), date(2027, 5, 1)):
+            conn.fetch.return_value = [old, dict(card, expiry_date=end)]
+            stay = await fetch_stay(conn, 42, today)
+            assert stay.end == end and stay.paper["id"] == 2
+            dates = await fetch_client_dates(conn, 42, today=today)
+            expected = {(2, "E28A")} if end.month == 1 else set()
+            assert {(r["document_id"], r["code"]) for r in dates} == expected
+
+
+@pytest.mark.parametrize("slot", [None, "visa"])
 def test_translated_reentry_titles_remain_reentry_only(slot):
     from backend.services.crm.document_requests import derive_document_type
 
