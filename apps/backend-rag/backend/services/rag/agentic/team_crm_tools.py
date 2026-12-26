@@ -17,7 +17,7 @@ Design (V2a, per the ruling — read this before changing scope):
   SQL statement with a fixed shape — the LLM chooses WHICH tool/params,
   never the WHERE clause.
 * **RBAC chain** identical to the REST CRM routers (CLAUDE.md §13 /
-  `backend/services/crm_shared_memory.py`): `LOWER(c.assigned_to) =
+  `backend/app/deps/crm_access.py`): `LOWER(c.assigned_to) =
   LOWER(<team member email>)` unless the caller is an admin (reuses
   `backend.app.utils.crm_utils.is_crm_admin` — the SAME allowlist the REST
   CRM endpoints use, not a second copy).
@@ -250,7 +250,7 @@ _IDENTITY_UNRESOLVED = json.dumps(
 
 
 # ---------------------------------------------------------------------------
-# Limits — mirrors backend/app/routers/crm_shared_memory.py constants.
+# Limits
 # ---------------------------------------------------------------------------
 
 DEFAULT_LIMIT = 10
