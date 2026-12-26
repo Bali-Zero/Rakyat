@@ -30,7 +30,7 @@ aiGenerated: true
 aiConfidenceScore: 0.90
 aiOptimization:
   primaryQuestion: "What licenses do I need for my KBLI code?"
-  answerSnippet: "Under KBLI 2025, low-risk codes need NIB only, medium-risk codes add a Standard Certificate, and high-risk codes require full permits. Sector-specific licenses include SLHS for F&B, NPBBKC for alcohol, SBU for construction, and AMDAL/UKL-UPL for environmental compliance."
+  answerSnippet: "Under KBLI 2025, low-risk codes need NIB only, medium-risk codes add a Standard Certificate, and high-risk codes require full permits. Sector-specific licenses include SLHS for F&B, NPBBKC for alcohol, SBU for construction. The environmental document (AMDAL, UKL-UPL or SPPL) depends on the activity, its size and its place."
   entityMentions:
     - type: "System"
       name: "OSS (Online Single Submission)"
@@ -117,7 +117,7 @@ High-risk KBLI codes require a full government-issued permit (Izin) in addition 
 - 21011 — Pharmaceutical Raw Material Manufacturing
 - 35101 — Electricity Generation
 
-High-risk licensing involves the most documentation, the longest timelines, and often requires environmental permits (AMDAL) as a prerequisite. For foreign investors, high-risk codes also tend to have the strictest PMA ownership caps.
+High-risk licensing involves the most documentation and the longest timelines. The risk level does not decide the environmental document: an AMDAL depends on the activity, its size and its place. For foreign investors, high-risk codes also tend to have the strictest PMA ownership caps.
 
 ---
 
@@ -181,8 +181,8 @@ Construction businesses face some of the heaviest licensing requirements in the 
 | Permit      | Full Name                                                  | Required For                      | Issuing Authority                              |
 | ----------- | ---------------------------------------------------------- | --------------------------------- | ---------------------------------------------- |
 | **SBU**     | Sertifikat Badan Usaha                                     | All construction businesses       | LPJK (Construction Services Development Board) |
-| **AMDAL**   | Analisis Mengenai Dampak Lingkungan                        | Large-scale construction projects | Ministry of Environment                        |
-| **UKL-UPL** | Upaya Pengelolaan Lingkungan - Upaya Pemantauan Lingkungan | Medium-scale construction         | Local environmental agency                     |
+| **AMDAL**   | Analisis Mengenai Dampak Lingkungan                        | Projects at the AMDAL size for their type | Ministry of Environment                        |
+| **UKL-UPL** | Upaya Pengelolaan Lingkungan - Upaya Pemantauan Lingkungan | Projects below that size, unless the SPPL is enough | Local environmental agency                     |
 | **PBG**     | Persetujuan Bangunan Gedung                                | All building construction         | Local government                               |
 
 The **SBU** is the gate-keeper license. Without it, your company cannot legally bid on or execute construction projects in Indonesia. It is issued by LPJK after verifying your company's technical capabilities, staffing qualifications, and financial capacity. The SBU is graded by qualification level, which determines the maximum project value your company can handle.
@@ -206,19 +206,19 @@ Under KBLI 2025, the Factoryless Goods Producer (FGP) classification allows cert
 
 ## Environmental Permits: AMDAL, UKL-UPL, and SPPL
 
-Environmental permits form a separate but mandatory layer for many businesses, determined by the scale and environmental impact of your operations rather than the KBLI code alone.
+Environmental permits form a separate but mandatory layer for many businesses, determined by your activity, its size and its place (Regulation 16/2026 of the Minister of Environment), not by the KBLI risk level.
 
 | Permit      | Scale                | Applies To                                                                | Process                                                                        |
 | ----------- | -------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| **AMDAL**   | Large impact         | Major construction, industrial facilities, large hospitality developments | Full environmental impact assessment, public consultation, expert panel review |
-| **UKL-UPL** | Medium impact        | Medium construction, manufacturing, hotels above threshold                | Environmental management and monitoring plan, government review                |
-| **SPPL**    | Small/minimal impact | Small businesses, offices, retail, most service businesses                | Self-declaration letter of environmental management commitment                 |
+| **AMDAL**   | Large impact         | Projects at the AMDAL size, some activities at any size, projects in or next to a protected area | Full environmental impact assessment, public consultation, expert panel review |
+| **UKL-UPL** | Medium impact        | Projects between the AMDAL and SPPL sizes, some activities at any size                | Environmental management and monitoring plan, government review                |
+| **SPPL**    | Small/minimal impact | Projects below the UKL-UPL size, many businesses that put up no building of their own                | Self-declaration letter of environmental management commitment                 |
 
 **AMDAL** is the most comprehensive and expensive environmental compliance requirement. It involves hiring certified environmental consultants, conducting baseline studies, holding public consultations, and submitting to an expert review panel. Timeline: government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects. If your project requires AMDAL, factor this into your business launch timeline before any other licensing.
 
-**UKL-UPL** is the middle tier — a structured environmental management and monitoring plan that requires government review but not the full AMDAL process. Most medium-scale hospitality and construction projects in Bali fall into this category.
+**UKL-UPL** is the middle tier — a structured environmental management and monitoring plan that requires government review but not the full AMDAL process. Under the general rule, a project that puts up its own building needs a UKL-UPL from 1 to under 10 hectares of built land and 5,000 to under 20,000 m² of buildings.
 
-**SPPL** (Surat Pernyataan Pengelolaan Lingkungan) is a self-declaration for small businesses with minimal environmental impact. Most consulting firms, IT companies, small retail operations, and service businesses only need an SPPL. The process is straightforward: you submit a letter declaring your commitment to basic environmental management practices.
+**SPPL** (Surat Pernyataan Kesanggupan Pengelolaan dan Pemantauan Lingkungan Hidup) is a self-declaration for activities below the UKL-UPL level. Consulting firms, IT companies, retail operations and service businesses that put up no building of their own usually need only an SPPL. The process is straightforward: you submit a letter declaring your commitment to basic environmental management practices.
 
 For environmental permit requirements in detail, see our [environmental permits guide](/business/environmental-permits).
 
@@ -259,14 +259,16 @@ The following table combines the base risk framework with sector-specific requir
 | Restaurant             | 56101        | Medium-Low (micro) / Medium-High (small and above) | NIB + Sertifikat Standar | HSP, SLHS                   | SPPL             |
 | Restaurant + Alcohol   | 56101        | Medium-Low (micro) / Medium-High (small and above) | NIB + Sertifikat Standar | HSP, SLHS, NPBBKC           | SPPL             |
 | Cafe                   | 56303        | Low        | NIB only                 | HSP, SLHS                   | SPPL             |
-| Nightclub        | 56302        | Medium-High        | NIB + Sertifikat Standar                 | HSP, SLHS, NPBBKC           | SPPL             |
+| Nightclub        | 56302        | Medium-High        | NIB + Sertifikat Standar                 | HSP, SLHS, NPBBKC           | UKL-UPL or AMDAL, never SPPL |
 | Food Stall / Food Truck (KBLI 2020: 56103/56104/56109) | 56102 | Confirm in OSS | Confirm in OSS | HSP; SLHS (Kecil, Kedai Makan) | SPPL             |
 | Event Catering         | 56210        | Medium     | NIB + Sertifikat Standar | HSP, SLHS, LSPr             | SPPL             |
-| Hotel (starred)        | 55111        | Medium     | NIB + Sertifikat Standar | Sertifikat Laik Sehat, LSPr | UKL-UPL          |
-| Villa Rental (managed) | 55194        | Medium     | NIB + Sertifikat Standar | Sertifikat Laik Sehat       | UKL-UPL or SPPL  |
-| Construction           | 41011        | High       | NIB + Izin               | SBU, PBG                    | AMDAL or UKL-UPL |
-| Food Manufacturing     | 10710        | High       | NIB + Izin               | Halal Certificate, PIRT     | UKL-UPL          |
+| Hotel (starred)        | 55111        | Medium     | NIB + Sertifikat Standar | Sertifikat Laik Sehat, LSPr | SPPL, UKL-UPL or AMDAL, by size |
+| Villa Rental (managed) | 55194        | Medium     | NIB + Sertifikat Standar | Sertifikat Laik Sehat       | SPPL, UKL-UPL or AMDAL, by size |
+| Construction           | 41011        | High       | NIB + Izin               | SBU, PBG                    | UKL-UPL or AMDAL (see note) |
+| Food Manufacturing     | 10710        | High       | NIB + Izin               | Halal Certificate, PIRT     | SPPL, UKL-UPL or AMDAL, by built land |
 | Import Trading         | 46100        | Medium     | NIB + Sertifikat Standar | API-U                       | SPPL             |
+
+About the Environmental column: "SPPL" is for a business that puts up no building of its own. If you build, the size of the project decides. For residential construction (41011), the project has its own row: UKL-UPL below 10 hectares of built land, AMDAL from there. A contractor who builds for someone else does not carry that document. A site inside or next to a protected area can need an AMDAL. See our [environmental permits guide](/business/kbli-2025-environmental-permits-amdal).
 
 ---
 
@@ -295,7 +297,7 @@ For company formation packages that include base licensing, NIB registration, an
 
 3. **258 Fiktif Positif codes have automatic approval safeguards.** If your code qualifies, bureaucratic delay cannot permanently block your license.
 
-4. **Environmental permits are a separate track.** AMDAL, UKL-UPL, or SPPL requirements are based on your operational scale, not just your KBLI code. Large projects need AMDAL before anything else.
+4. **Environmental permits are a separate track.** AMDAL, UKL-UPL, or SPPL requirements are based on your activity, its size and its place, not just your KBLI code. Large projects need AMDAL before anything else.
 
 5. **Verify live OSS handling before filing.** The June 2026 window has closed; treat unresolved legacy mappings as overdue and remediate through the current workflow.
 
