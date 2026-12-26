@@ -208,6 +208,21 @@ describe("Documents tab — pill, cell and holding count (rows 20-22)", () => {
     expect(screen.getByText("1 expiring soon")).toBeInTheDocument();
   });
 
+  it("day 0 of a passport reads 'Expires today', stays Valid and counts as expiring soon", () => {
+    renderDocs([
+      generalDoc({
+        id: 1,
+        document_type: "passport",
+        status: "verified",
+        expiry_date: DAY,
+      }),
+    ]);
+    expect(screen.getAllByText("Expires today").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Valid").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Expired/)).not.toBeInTheDocument();
+    expect(screen.getByText("1 expiring soon")).toBeInTheDocument();
+  });
+
   it("a status of expired with a future date is not shown as expired", () => {
     renderDocs([
       generalDoc({ id: 1, status: "expired", expiry_date: plus(200) }),
@@ -765,7 +780,7 @@ describe("Overview family rows (row 27) render the same result", () => {
     expect(familyRow(container).textContent).not.toContain("expires today");
   });
 
-  it("GUILT: a passport expiring on the card's day reads Expired today on the Overview row", () => {
+  it("GUILT: a passport expiring on the card's day reads Expires today on the Overview row", () => {
     const { container } = family(
       {
         ...MEMBER,
@@ -777,7 +792,7 @@ describe("Overview family rows (row 27) render the same result", () => {
       },
       [],
     );
-    expect(familyRow(container).textContent).toContain("Expired today");
+    expect(familyRow(container).textContent).toContain("Expires today");
   });
 
   it("GUILT: a passport at +180 days with no enum is warning on the Overview row, as on the Family tab", () => {
@@ -950,7 +965,7 @@ describe("Passport card (rows 4, 5)", () => {
 
   it.each([
     [-1, "expired"],
-    [0, "expired"],
+    [0, "critical"],
     [1, "critical"],
     [269, "critical"],
     [270, "warning"],
@@ -967,9 +982,12 @@ describe("Passport card (rows 4, 5)", () => {
     else expect(alert).toHaveTextContent("Inside the 13-month window");
   });
 
-  it("day 0 reads Expired today", () => {
+  it("day 0 reads Expires today, not in the tone of an expired one", () => {
     renderPassport(DAY);
-    expect(screen.getByText("Expired today")).toBeInTheDocument();
+    const text = screen.getByText("Expires today");
+    expect(text.className).toContain("font-semibold");
+    expect(text.className).not.toContain("font-bold");
+    expect(screen.queryByText(/expired/i)).not.toBeInTheDocument();
   });
 
   it("GUILT: a rejected passport scan is not the current one — no 'Scan on file', the signpost shows", () => {

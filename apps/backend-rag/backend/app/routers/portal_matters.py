@@ -100,7 +100,6 @@ _MATTER_FROM = """
            pt.category,
            p.status,
            p.missing_documents,
-           p.expiry_date,
            p.updated_at,
            f.filed_on AS filing_filed_on,
            f.expected_by AS filing_expected_by
@@ -242,7 +241,8 @@ def _shape_matter(row: asyncpg.Record) -> dict[str, Any]:
         "type": matter_type,
         "progress": _STATUS_TO_PROGRESS.get(status, 50),
         "pending_docs": pending,
-        "next_deadline": row["expiry_date"].isoformat() if row["expiry_date"] else None,
+        # `practices.expiry_date` is a calculated day, not one read off a document.
+        "next_deadline": None,
         "next_step": (
             _FILED_NEXT_STEP if filing else _NEXT_STEP_COPY.get(status, "Wait for the next update")
         ),

@@ -12,6 +12,7 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
+from backend.services.portal import tax_calendar
 from backend.services.portal._mixins import dashboard as dashboard_module
 from backend.services.portal.portal_service import PortalService
 from backend.services.portal.tax_calendar import TAX_CATEGORIES, portal_tax_dates
@@ -495,6 +496,29 @@ async def test_f7_a_failing_date_read_degrades_to_an_empty_list(world, monkeypat
     )
     out = await overview(world, a)
     assert out["obligations"] == [] and out["summary"]["status"] == "none"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("undated", [set(), {"month"}, {"month", "quarter", "year"}])
+async def test_f8_a_duty_that_cannot_be_dated_is_said(world, monkeypatch, undated):
+    """No date left is not "nothing due", and the dates that can be read stay."""
+    a = await client(world)
+    x = await company(world, "Zz Test Company X")
+    await link(world, a, x)
+    whole = await dates(world, a)
+    assert {r["unit"] for r in whole} == {"month", "quarter", "year"}
+    dated = tax_calendar.dates_for_period
+
+    def refuse(rule_ids, inputs, key, today):
+        if tax_calendar.unit_of(key) in undated:
+            raise ValueError("a period that cannot be dated")
+        return dated(rule_ids, inputs, key, today)
+
+    monkeypatch.setattr(tax_calendar, "dates_for_period", refuse)
+    not_read: set[str] = set()
+    left = await svc(world)._tax_deadlines(world, a, TODAY, not_read)
+    assert left == [r for r in whole if r["unit"] not in undated]
+    assert not_read == ({"taxes"} if undated else set())
 
 
 async def _uncarried_company(world, name="Zz Test Company Y"):

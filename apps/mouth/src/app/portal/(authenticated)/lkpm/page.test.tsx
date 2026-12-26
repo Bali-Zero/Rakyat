@@ -20,6 +20,10 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 import LKPMPage from "./page";
+import {
+  BROWSER_ZONES,
+  moveBrowserTo,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 
 const HISTORY = [
   {
@@ -103,6 +107,30 @@ async function renderLoaded() {
 }
 
 describe("LKPMPage (list)", () => {
+  it.each(BROWSER_ZONES)("writes the due day in %s", async (tz) => {
+    mockApiGet.mockImplementation((url: string) =>
+      Promise.resolve(
+        url === "/api/v1/lkpm/deadlines"
+          ? {
+              success: true,
+              deadlines: [
+                { ...DEADLINES[0], deadline: "2027-01-01T00:00:00+00:00" },
+              ],
+            }
+          : { success: true, items: [] },
+      ),
+    );
+    const browser = moveBrowserTo(tz);
+    try {
+      render(<LKPMPage />);
+      expect(await screen.findByText(/^Deadline:/)).toHaveTextContent(
+        "Deadline: January 1, 2027",
+      );
+    } finally {
+      browser.mockRestore();
+    }
+  });
+
   it("distinguishes a report outage from a truthful empty history and recovers", async () => {
     const user = userEvent.setup();
     let historyAttempts = 0;

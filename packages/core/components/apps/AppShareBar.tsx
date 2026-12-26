@@ -5,12 +5,19 @@ import { useEffect, useRef, useState, type FC } from "react";
 export interface AppShareBarProps {
   url: string;
   title: string;
+  labels?: { group: string; copy: string; copied: string; manual: string };
   onShare?: (channel: "copy" | "twitter" | "email") => void;
 }
 
 /** Minimal share bar: copy URL + 2 canonical channels. No third-party SDKs. */
-export const AppShareBar: FC<AppShareBarProps> = ({ url, title, onShare }) => {
+export const AppShareBar: FC<AppShareBarProps> = ({
+  url,
+  title,
+  labels,
+  onShare,
+}) => {
   const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState(false);
   const copiedTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
 
@@ -26,36 +33,36 @@ export const AppShareBar: FC<AppShareBarProps> = ({ url, title, onShare }) => {
   }, []);
 
   const copy = async () => {
+    let success = true;
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      onShare?.("copy");
-      if (
-        typeof navigator !== "undefined" &&
-        typeof navigator.vibrate === "function"
-      ) {
-        navigator.vibrate(4);
-      }
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current);
-      }
-      // Unmounted while the clipboard write was pending: schedule nothing.
-      if (!mountedRef.current) return;
-      copiedTimerRef.current = window.setTimeout(() => {
-        copiedTimerRef.current = null;
-        setCopied(false);
-      }, 1500);
     } catch {
-      /* user denied clipboard */
+      success = false;
     }
+    if (!mountedRef.current) return;
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+    setCopied(success);
+    setManual(!success);
+    if (!success) return;
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, 1500);
+    onShare?.("copy");
+    navigator.vibrate?.(4);
   };
   const twitter = `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`;
   const mailto = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(url)}`;
   return (
     <div
-      aria-label="Share"
+      role="group"
+      aria-label={labels?.group ?? "Share"}
       style={{
         display: "flex",
+        flexWrap: "wrap",
         gap: "var(--space-2)",
         fontSize: "var(--text-sm)",
       }}
@@ -63,6 +70,7 @@ export const AppShareBar: FC<AppShareBarProps> = ({ url, title, onShare }) => {
       <button
         type="button"
         onClick={copy}
+        aria-live="polite"
         style={{
           padding: "var(--space-2) var(--space-3)",
           borderRadius: 6,
@@ -72,7 +80,9 @@ export const AppShareBar: FC<AppShareBarProps> = ({ url, title, onShare }) => {
           color: "var(--color-text-primary)",
         }}
       >
-        {copied ? "Copied ✓" : "Copy link"}
+        {copied
+          ? (labels?.copied ?? "Copied ✓")
+          : (labels?.copy ?? "Copy link")}
       </button>
       <a
         href={twitter}
@@ -90,6 +100,25 @@ export const AppShareBar: FC<AppShareBarProps> = ({ url, title, onShare }) => {
       >
         Email
       </a>
+      {manual && (
+        <label style={{ width: "100%", minWidth: 0 }}>
+          <span role="status">
+            {labels?.manual ?? "Select the link below and copy it manually."}
+          </span>
+          <input
+            type="text"
+            readOnly
+            value={url}
+            onFocus={(event) => event.currentTarget.select()}
+            style={{
+              display: "block",
+              width: "100%",
+              boxSizing: "border-box",
+              padding: "var(--space-2)",
+            }}
+          />
+        </label>
+      )}
     </div>
   );
 };

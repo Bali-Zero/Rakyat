@@ -177,20 +177,6 @@ test.describe("CRM Flow", () => {
   });
 
   test("should handle CRM search functionality", async ({ page }) => {
-    // Mock API per ricerca clienti
-    await page.route("**/api/crm/shared-memory/search**", async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          clients: [
-            { id: 1, full_name: "John Doe", email: "john@example.com" },
-            { id: 2, full_name: "Jane Smith", email: "jane@example.com" },
-          ],
-        }),
-      });
-    });
-
     // Mock risposta chat per ricerca CRM
     await page.route("**/api/agentic-rag/stream**", async (route) => {
       await route.fulfill({

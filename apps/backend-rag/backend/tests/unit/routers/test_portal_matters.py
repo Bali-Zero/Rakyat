@@ -48,7 +48,7 @@ def test_shape_matter_maps_category_and_progress() -> None:
     assert matter["status"] == "in_progress"
     assert matter["progress"] == 60  # 'in_progress' → 60
     assert matter["pending_docs"] == ["passport_scan", "bank_statement"]
-    assert matter["next_deadline"].startswith("2026-12-31")
+    assert matter["next_deadline"] is None  # the date of a matter is not told
 
 
 def test_shape_matter_unknown_category_becomes_other() -> None:

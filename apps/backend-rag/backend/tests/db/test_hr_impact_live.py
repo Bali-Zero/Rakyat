@@ -5032,3 +5032,63 @@ async def _passports_scenario(db, http, clock):
     assert got["values"] == {"n": 15, "base_n": 5, "before": 1, "after": 11}
     assert got["reading"]["status"] == "ready"
     assert await db.fetchval("SELECT count(*) FROM hr_impact_proofs") == 0
+
+
+async def far_buyers(db):
+    """Two customers of six months ago, one still open from then, and one of this month."""
+    from backend.app.services.hr.impact_cohorts import Cohort, Window
+
+    await schemas(db)
+    long_ago = datetime(2026, 6, 20, 12, tzinfo=BALI)
+    for i, at in ((1, long_ago), (2, long_ago), (3, long_ago), (4, STAMP)):
+        await matched(db, i, at)
+        if i != 3:
+            await receipt(db, i, at + timedelta(hours=1))
+    # 200 days before the month
+    cohort = Cohort(**study("CUSTOMER0001", **{**ENTRY, "baseline": "2026-06-15"}))
+    return cohort, Window.of(START, date(2027, 2, 1), STAMP + timedelta(days=1), cohort)
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_visit_changes_nothing_in_the_period_before(live_db):
+    """A visit may be gone after 90 days, a comparison may look back 366: the link with the client is enough."""
+    from backend.app.services.hr import impact_attribution, impact_receipts
+
+    cohort, window = await far_buyers(live_db)
+
+    async def measured():
+        paid = await impact_receipts.payments(live_db, cohort, window, START)
+        return paid, await impact_attribution.qualified(live_db, cohort, window, window.now)
+
+    there = await measured()
+    assert there[0].issue == "" and len(there[1][0]) == 4
+    facts = there[0].facts
+    assert {k: facts[k] for k in ("base_n", "before", "n", "after")} == {
+        "base_n": 3,
+        "before": 2,
+        "n": 1,
+        "after": 1,
+    }
+    await live_db.execute("DELETE FROM funnel_sessions WHERE session_id<>'session-4'")
+    assert await measured() == there
+    await live_db.execute("DELETE FROM funnel_sessions")
+    assert await measured() == there
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "contradiction",
+    [
+        "UPDATE funnel_sessions SET converted_to_client_id=(SELECT uuid FROM clients WHERE id=4)"
+        " WHERE session_id='session-1'",
+        "UPDATE funnel_sessions SET converted_to_client_id=NULL WHERE session_id='session-1'",
+        "DELETE FROM funnel_attributions WHERE session_id='session-1'",
+    ],
+)
+async def test_a_visit_that_is_still_there_must_name_the_same_client(live_db, contradiction):
+    from backend.app.services.hr import impact_receipts
+
+    cohort, window = await far_buyers(live_db)
+    await live_db.execute(contradiction)
+    facts = (await impact_receipts.payments(live_db, cohort, window, START)).facts
+    assert (facts["base_n"], facts["before"]) == (2, 1)

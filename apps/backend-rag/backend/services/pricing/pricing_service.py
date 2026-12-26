@@ -26,7 +26,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from backend.services.pricing.search_words import asked_for
+from backend.services.pricing.search_words import asked_for, put_closing_last
 
 logger = logging.getLogger(__name__)
 
@@ -896,7 +896,8 @@ class PricingService:
         prepared = _PreparedQuery(clean_keywords, query_tokens, whole_query, vocabulary)
         # Every word of the question: query_tokens has lost the negated ones, and "close my
         # non-trading company" would read "close my company".
-        asked = asked_for(_words(query_lower))
+        question = _words(query_lower)
+        asked = asked_for(question)
         matched: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         for category_name, is_list_row, service_name, payload, profile, keywords in candidates:
             match_count = _score_row(prepared, profile, keywords)
@@ -923,6 +924,7 @@ class PricingService:
                 (_qualified_key(name, payload) if names.count(name) > 1 else name): payload
                 for name, payload in rows
             }
+        put_closing_last(results, question)
 
         # For list results, sort by match_count descending, keep top results
         filtered_results: dict[str, Any] = {}

@@ -16,6 +16,7 @@ from backend.app.core.config import settings
 from backend.services.integrations import wa_broker
 from backend.services.integrations.wa_codex_daemon import _can_draft
 from backend.services.integrations.wa_completion_envelope import encode_completion
+from backend.services.misc.passport_validity import passport_validity_evidence
 from backend.services.rag.agentic._support_signal import SupportVerdict, support_inputs_from_wire
 from backend.services.rag.agentic.wa_dlp import _CATEGORY_PATTERNS
 from backend.services.visa_oracle import chat_fallback
@@ -118,7 +119,9 @@ async def test_personal_data_leaves_as_plain_words_and_no_placeholder_exists(
 
 
 async def test_earlier_turns_are_shortened_after_the_redaction_not_before(bridge: _Bridge) -> None:
-    turn = "x" * 190 + " 3171012345678901 and more" * 9000  # an identity number across character 200
+    turn = (
+        "x" * 190 + " 3171012345678901 and more" * 9000
+    )  # an identity number across character 200
     ask = {**ASK, "history": [{"role": "user", "content": turn}], "question": "y" * 300}
     await answer_through_broker(_Pool(), **ask)
     first, question = json.loads(bridge.offers[0]["package"])["history"]
@@ -128,7 +131,9 @@ async def test_earlier_turns_are_shortened_after_the_redaction_not_before(bridge
 
 
 async def test_a_number_across_the_cut_before_the_redaction_does_not_leave(bridge: _Bridge) -> None:
-    said = " and " + "so on " * 22 + "3171012345678901"  # the cut keeps half of this identity number
+    said = (
+        " and " + "so on " * 22 + "3171012345678901"
+    )  # the cut keeps half of this identity number
     address = "x" * (chat_fallback.REDACTED_CHARS - len(said) + 8 - 12) + "@example.com"
     turn = address + said
     assert turn[: chat_fallback.REDACTED_CHARS].endswith(" 31710123")
@@ -148,6 +153,7 @@ async def test_a_number_across_the_cut_before_the_redaction_does_not_leave(bridg
         (f"WA_BROKER_KEY={KEY}", False),
         ("A C1 costs IDR 9,900,000.", False),
         ("A C1 costs USD 180.", False),  # the 180 of the instructions are days
+        ("A C1 costs USD 103.", False),  # nor is an article of the passport rule a price
         ("IDR 2,300,000 plus IDR 1,000,000 makes IDR 3,300,000.", False),
         ("Your passport must be valid for at least 18 months.", False),
         ("Your passport must be valid for at least 6 months.", True),
@@ -167,7 +173,7 @@ async def test_secrets_and_invented_prices_never_reach_the_visitor(
     bridge.answer = answer
     ask = {
         **ASK,
-        "chunks": ["C1: 60 days. Overstay is IDR 1.000.000 per day."],
+        "chunks": [passport_validity_evidence(), "C1: 60 days. Overstay is IDR 1.000.000 per day."],
         "wizard_context": "Quoted price: IDR 2,300,000.\n",
         "instructions": "A C1 allows 180 days at most.",
     }

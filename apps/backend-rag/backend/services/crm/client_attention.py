@@ -17,7 +17,8 @@ member):
 * Stay permit (KITAS/KITAP): ``urgent`` at <= 90 days, ``expired`` at <= 0.
 * Visit visa: always an item; its date is the expiry of the ITK stamp that
   extends it (else its own expiry with ``note: "itk_missing"``).
-* Passport: only the latest per person; ``urgent`` at <= 240 days.
+* Passport: only the latest per person; ``urgent`` at <= 240 days, its last valid day
+  included, ``expired`` from the day after (2026-12-26, as the client portal says it).
 * LKPM windows and SPT deadlines for tax clients. ``overdue`` is time-boxed
   (owner, no noise): only the 30 days after the LKPM window closes or the SPT
   deadline passes, then no item (LKPM: until the next countdown begins). LKPM
@@ -341,7 +342,7 @@ def _passport_item(
     # passport; the document (carries an id) wins the tie.
     exp, _, doc_id = max(cands, key=lambda c: (c[0], c[2] is not None, c[1]))
     days = _days(exp, today)
-    if days <= 0:
+    if days < 0:
         state = "expired"
     elif days <= PASSPORT_URGENT_DAYS:
         state = "urgent"

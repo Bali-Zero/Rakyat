@@ -150,7 +150,7 @@ class QueryRouterIntegration:
                     "tax": "tax_genius",
                     "legal": "legal_unified",
                     "property": "legal_unified",
-                    "business": "training_conversations_hybrid",
+                    "business": "legal_unified",
                     "circular": "immigration_circulars",
                     "books": "visa_oracle",
                     "news": "balizero_news",

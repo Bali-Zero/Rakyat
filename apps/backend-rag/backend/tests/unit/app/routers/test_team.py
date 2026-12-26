@@ -52,6 +52,16 @@ ALL_MEMBERS: list[dict[str, Any]] = [
         "active": True,
         "avatar": None,
     },
+    {
+        "id": "4",
+        "email": "closed@example.test",
+        "name": "Closed",
+        "full_name": "Closed Account",
+        "role": "Tax Care",
+        "department": "tax",
+        "active": False,
+        "avatar": None,
+    },
 ]
 
 
@@ -81,6 +91,9 @@ class FakeConn:
         self.member_query_calls.append((query, params))
         rows = list(ALL_MEMBERS)
 
+        if "active = TRUE" in query:
+            rows = [r for r in rows if r["active"]]
+
         if "role <> ALL(" in query:
             excluded = {r.lower() for r in params[-1]}
             rows = [r for r in rows if r["role"].lower() not in excluded]
@@ -105,6 +118,29 @@ def _pool_for(conn: FakeConn) -> Any:
             return _acquire()
 
     return _Pool()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("department", "rules"),
+    [
+        ("board", []),
+        ("tax", []),
+        ("tax", ["member-a@example.test", "closed@example.test"]),
+    ],
+    ids=["board", "department", "visibility-rules"],
+)
+async def test_a_closed_account_is_not_offered(department: str, rules: list[str]) -> None:
+    """The list feeds every choice of a colleague in the workspace."""
+    conn = FakeConn(
+        viewer={"department": department, "role": "Tax Care"},
+        visibility_rules=[{"visible_member_email": e} for e in rules],
+    )
+    result = await get_team_members(
+        current_user={"email": "viewer@example.test"}, pool=_pool_for(conn)
+    )
+
+    assert [m.email for m in result] == ["member-a@example.test"]
 
 
 @pytest.mark.asyncio

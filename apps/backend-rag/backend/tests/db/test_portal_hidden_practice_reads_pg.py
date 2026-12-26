@@ -28,16 +28,18 @@ USER = {"client_id": CLIENT, "email": "person.one@example.test"}
 HIDDEN, VISIBLE, UNSET, ORPHAN = 1, 2, 3, 99
 
 TABLES = """
-CREATE TEMP TABLE clients (id int PRIMARY KEY, full_name text, email text, deleted_at timestamptz);
+CREATE TEMP TABLE clients (id int PRIMARY KEY, full_name text, email text, deleted_at timestamptz,
+    visa_expiry_date date, passport_expiry date);
 CREATE TEMP TABLE practice_types (id int PRIMARY KEY, code text, name text, category text);
 CREATE TEMP TABLE practices (
     id int PRIMARY KEY, client_id int, client_visible boolean, status text, start_date date,
-    completion_date date, expiry_date timestamptz, notes text, missing_documents text,
+    completion_date date, notes text, missing_documents text,
     practice_type_id int, practice_type_code text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
 CREATE TEMP TABLE practice_subject_company (practice_id int, company_id int);
 CREATE TEMP TABLE practice_delivery_slots (practice_id int, document_id int);
 CREATE TEMP TABLE documents (
-    id int PRIMARY KEY, client_id int, practice_id int, document_type text, document_purpose text,
+    id int PRIMARY KEY, client_id int, family_member_id int, practice_id int, document_type text,
+    document_purpose text,
     file_name text, file_id text, file_url text, file_size_kb int, mime_type text,
     storage_type text, status text, expiry_date date, issue_date date,
     ocr_extracted_data jsonb, client_visible boolean NOT NULL DEFAULT true, is_archived boolean,
@@ -220,7 +222,7 @@ async def test_the_visa_tab_leaves_out_a_hidden_practices_document(service, db_t
 async def test_the_fallback_visa_document_is_never_a_hidden_practices(service, db_tx) -> None:
     await db_tx.execute(_practices(1))
     await db_tx.execute(_documents("kitas_card"))
-    await db_tx.execute("UPDATE documents SET expiry_date = '2030-01-01' WHERE id = 11")
+    await db_tx.execute("UPDATE documents SET created_at = now() + interval '1 day' WHERE id = 11")
 
     shown = await service._get_latest_visible_visa_document(db_tx, CLIENT)
     await db_tx.execute("DELETE FROM documents WHERE id IN (12, 13, 14, 15)")
@@ -395,7 +397,9 @@ async def test_the_dashboard_router_unread_count_leaves_out_the_hidden_automatic
     await db_tx.execute(_practices(1))
     await _messages(db_tx)
 
-    assert await _fetch_unread_count(db_tx, CLIENT) == UNREAD
+    not_read: set[str] = set()
+    assert await _fetch_unread_count(db_tx, CLIENT, not_read) == UNREAD
+    assert not_read == set()
 
 
 @pytest.mark.asyncio

@@ -942,6 +942,10 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     await asyncio.sleep(initial_delay)
     while True:
         try:
+            # The addresses of the visa reminders follow the same 90 days as the visa data.
+            from backend.services.notifications.funnel_email.repository import purge_old_reminders
+
+            await purge_old_reminders(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
             await _purge_expired_sessions(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
             await purge_old_visa_checks(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
         except asyncio.CancelledError:

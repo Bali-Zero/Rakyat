@@ -581,7 +581,12 @@ export function OverviewTab({
                       ) : null}
                       {passportDays !== null ? (
                         <span className="block">
-                          Passport · {expiryWording(passportDays)}
+                          Passport ·{" "}
+                          {expiryWording(
+                            passportDays,
+                            "short",
+                            passport.validity?.state,
+                          )}
                         </span>
                       ) : null}
                     </span>

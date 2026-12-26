@@ -92,7 +92,7 @@ describe("PortalFamilyPage identity masking (guard)", () => {
   it("keeps the passport expiry readable (not identity data)", () => {
     const { container } = renderLoaded();
     expect(container.innerHTML).toContain(
-      `PP exp ${new Date("2029-01-01").toLocaleDateString()}`,
+      `PP exp ${new Date("2029-01-01").toLocaleDateString(undefined, { timeZone: "UTC" })}`,
     );
   });
 });

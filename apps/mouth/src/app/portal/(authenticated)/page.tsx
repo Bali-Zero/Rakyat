@@ -57,6 +57,7 @@ import {
 import type { TimelineEntry } from "@/lib/api/types/timeline.types";
 import type {
   DashboardSummary,
+  DashboardSummaryAction,
   LKPMDraftSummary,
 } from "@/lib/api/portal/portal.types";
 import { DeadlineBadge } from "@balizero/core";
@@ -156,9 +157,17 @@ function SectionHead({
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
+/** The documents a matter waits for, as words; "" when none is named. */
+function stillNeeded(action: DashboardSummaryAction): string {
+  return action.pending_from_client
+    .map((name) => name.replace(/_+/g, " ").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** practice status codes (inquiry / in_progress / waiting_documents) as words */
-function matterState(status: string | null, pending: string | null) {
-  if (pending || status === "waiting_documents")
+function matterState(status: string | null, needed: string) {
+  if (needed || status === "waiting_documents")
     return {
       tone: "you" as PillTone,
       label: "Needs you",
@@ -206,7 +215,7 @@ function isClientConnectionError(error: unknown): boolean {
 
 export default function PortalHomePage() {
   const router = useRouter();
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
   const dashboardQuery = usePortalDashboard();
   const summaryQuery = usePortalDashboardSummary();
   const timelineQuery = usePortalTimeline(20);
@@ -321,6 +330,10 @@ export default function PortalHomePage() {
     );
   }
 
+  // An answer that does not say what it read proves nothing.
+  const boxNotRead = (box: "visa" | "company" | "taxes") =>
+    dashboard?.not_read?.includes(box) ?? true;
+
   // Default empty state
   const defaultDashboard = dashboard || {
     visa: {
@@ -361,6 +374,8 @@ export default function PortalHomePage() {
             void lkpmQuery.refetch();
           },
         }}
+        retry={() => void summaryQuery.refetch()}
+        retrying={summaryQuery.isFetching}
         onOpenMatter={(id) => router.push(`/portal/matters/${id}`)}
       />
 
@@ -381,6 +396,7 @@ export default function PortalHomePage() {
           label={defaultDashboard.visa.type || "No Visa"}
           expiry={defaultDashboard.visa.expiryDate}
           daysRemaining={defaultDashboard.visa.daysRemaining}
+          notRead={boxNotRead("visa")}
           emptyHint="When your team files a visa or KITAS for you, its status and expiry show here."
           emptyAction={{
             label: "Upload your passport",
@@ -395,6 +411,7 @@ export default function PortalHomePage() {
           status={defaultDashboard.company.status}
           label={defaultDashboard.company.primaryCompanyName || "No Company"}
           subLabel={`${defaultDashboard.company.totalCompanies} compan${defaultDashboard.company.totalCompanies !== 1 ? "ies" : "y"}`}
+          notRead={boxNotRead("company")}
           emptyHint="When a company is set up or linked for you, it shows here."
           emptyAction={{
             label: "Upload company documents",
@@ -409,7 +426,7 @@ export default function PortalHomePage() {
           status={defaultDashboard.taxes.status}
           label={
             defaultDashboard.taxes.nextDeadline
-              ? formatDate(defaultDashboard.taxes.nextDeadline, {
+              ? formatDay(defaultDashboard.taxes.nextDeadline, {
                   month: "short",
                   day: "numeric",
                 })
@@ -419,6 +436,7 @@ export default function PortalHomePage() {
             defaultDashboard.taxes.nextDeadline,
             defaultDashboard.taxes.daysToDeadline,
           )}
+          notRead={boxNotRead("taxes")}
           emptyHint="When your team tracks a tax deadline for you, the next one shows here."
           emptyAction={{
             label: "Upload your NPWP",
@@ -589,6 +607,7 @@ function StatusCard({
   subLabel,
   expiry,
   daysRemaining,
+  notRead,
   emptyHint,
   emptyAction,
   onClick,
@@ -608,6 +627,8 @@ function StatusCard({
   subLabel?: string;
   expiry?: string | null;
   daysRemaining?: number | null;
+  /** The reading behind this card may have failed: an empty card says so. */
+  notRead?: boolean;
   /** What fills this card, said while nothing is tracked yet. */
   emptyHint?: string;
   /**
@@ -626,7 +647,7 @@ function StatusCard({
   // fix): forward it to the button so the card has an accessible name.
   "aria-label"?: string;
 }) {
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
 
   // One vocabulary for the whole portal: four words, four meanings, no fill.
   const getState = (s: string): { tone: PillTone; label: string } => {
@@ -654,7 +675,7 @@ function StatusCard({
   // step carries every "needs you" case — no red on this surface.
   const getExpiryInfo = () => {
     if (!expiry) return { text: subLabel || "", color: "" };
-    const formatted = formatDate(expiry, {
+    const formatted = formatDay(expiry, {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -684,6 +705,25 @@ function StatusCard({
   // page that is empty too. It now says what will show up here and offers one
   // next step — a question to the team in Messages. Not a <button> then: a
   // link may not sit inside one.
+  if (isEmpty && notRead) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={ariaLabel}
+        className={cn(
+          "flex min-h-[150px] flex-col items-start gap-1.5 px-5 py-5 text-left md:px-6",
+          FOCUS,
+        )}
+      >
+        <span className={EYEBROW}>{title}</span>
+        <span className="mt-1 text-[13px] text-[var(--tx-primary)]">
+          We could not check this right now. Please try again later.
+        </span>
+      </button>
+    );
+  }
+
   if (isEmpty && emptyHint) {
     return (
       <div
@@ -765,7 +805,7 @@ function StatusCard({
         )}
         title={
           expiry
-            ? formatDate(expiry, {
+            ? formatDay(expiry, {
                 month: "long",
                 day: "numeric",
                 year: "numeric",
@@ -795,10 +835,14 @@ interface LkpmReadState {
 function HeroCards({
   summary,
   lkpm,
+  retry,
+  retrying,
   onOpenMatter,
 }: {
   summary: DashboardSummary | undefined;
   lkpm: LkpmReadState;
+  retry: () => void;
+  retrying: boolean;
   onOpenMatter: (id: number | string) => void;
 }) {
   if (!summary) return null;
@@ -806,15 +850,19 @@ function HeroCards({
   const now = new Date();
   const overdue = collectOverdue({
     summaryDeadlines: summary.upcoming_deadlines,
-    lkpmHistory: lkpm.status === "ready" ? (lkpm.history ?? []) : [],
+    lkpmHistory: lkpm.history ?? [],
     now,
   });
   const upcoming = stillUpcoming(summary.upcoming_deadlines, now);
+  // An answer that does not say what it read proves nothing.
+  const notRead = summary.not_read ?? ALL_READINGS;
+  const deadlinesRead = !notRead.includes("upcoming_deadlines");
 
-  // "All caught up" only when nothing is late AND nothing is coming up AND the
-  // filing history was actually read: unknown is not the same as clear.
+  // "All caught up" only when nothing is late AND nothing is coming up AND
+  // everything was actually read: unknown is not the same as clear.
   const empty =
     lkpm.status === "ready" &&
+    notRead.length === 0 &&
     overdue.length === 0 &&
     summary.open_actions.length === 0 &&
     upcoming.length === 0 &&
@@ -826,13 +874,20 @@ function HeroCards({
     upcoming.length === 0 &&
     (summary.unread_messages ?? 0) === 0;
 
-  if (nothingElse && lkpm.status !== "ready") {
+  const notReadNotice = notRead.length > 0 && (
+    <NotReadNotice notRead={notRead} retry={retry} retrying={retrying} />
+  );
+
+  if (nothingElse && !empty) {
     return (
       <section
-        className={cn(CARD, "px-6 py-8 text-center")}
+        className={cn(CARD, "space-y-4 px-6 py-8 text-center")}
         aria-label="Your matters"
       >
-        <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} />
+        {notReadNotice}
+        {lkpm.status !== "ready" && (
+          <LkpmUnknownNotice status={lkpm.status} retry={lkpm.retry} />
+        )}
       </section>
     );
   }
@@ -861,6 +916,7 @@ function HeroCards({
 
   return (
     <section className="space-y-5" aria-label="Your matters">
+      {notReadNotice}
       {lkpm.status === "checking" && (
         <LkpmUnknownNotice status="checking" retry={lkpm.retry} />
       )}
@@ -889,13 +945,13 @@ function HeroCards({
               {lead.title}
             </h2>
             <p className="mt-2.5 max-w-[56ch] text-[var(--tx-secondary)]">
-              {matterState(lead.status, lead.pending_from_client).sentence}
-              {lead.pending_from_client ? (
+              {matterState(lead.status, stillNeeded(lead)).sentence}
+              {stillNeeded(lead) ? (
                 <>
                   {" "}
                   Still needed from you:{" "}
                   <b className="font-semibold text-[var(--bz-copper-text)]">
-                    {lead.pending_from_client}
+                    {stillNeeded(lead)}
                   </b>
                   .
                 </>
@@ -930,7 +986,8 @@ function HeroCards({
       {rest.length > 0 && (
         <ol className="border-t border-[var(--bz-border)]">
           {rest.map((a, i) => {
-            const state = matterState(a.status, a.pending_from_client);
+            const needed = stillNeeded(a);
+            const state = matterState(a.status, needed);
             return (
               <li key={a.id}>
                 <button
@@ -952,7 +1009,7 @@ function HeroCards({
                       {a.title}
                     </span>
                     <span className="block truncate text-[13px] text-[var(--tx-secondary)]">
-                      {a.pending_from_client || state.sentence}
+                      {needed || state.sentence}
                     </span>
                   </span>
                   <span className="col-start-2 flex items-center justify-between gap-3.5 md:col-start-3 md:justify-end">
@@ -968,17 +1025,21 @@ function HeroCards({
 
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <span className={EYEBROW}>Deadlines · next 30 days</span>
-        <a
-          href="/api/portal/deadlines/ical"
-          download
-          className="text-xs font-semibold text-[var(--bz-copper-text)] hover:text-[var(--tx-pure)] transition-colors"
-        >
-          Export iCal
-        </a>
+        {deadlinesRead && (
+          <a
+            href="/api/portal/deadlines/ical"
+            download
+            className="text-xs font-semibold text-[var(--bz-copper-text)] hover:text-[var(--tx-pure)] transition-colors"
+          >
+            Export iCal
+          </a>
+        )}
       </div>
       {upcoming.length === 0 ? (
         <p className="text-[13px] text-[var(--tx-secondary)]">
-          No upcoming deadlines.
+          {deadlinesRead
+            ? "No upcoming deadlines."
+            : NOT_READ.upcoming_deadlines}
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -990,6 +1051,20 @@ function HeroCards({
               </span>
             </li>
           ))}
+          <li className="text-xs text-[var(--tx-secondary)]">
+            These dates come from our records. If one is not right, or you have
+            already renewed,{" "}
+            <a
+              href="/portal/messages"
+              className={cn(
+                "rounded-sm font-semibold text-[var(--bz-copper-text)] transition-colors hover:text-[var(--tx-pure)]",
+                FOCUS,
+              )}
+            >
+              write to your Bali Zero team
+            </a>
+            .
+          </li>
         </ul>
       )}
 
@@ -1014,6 +1089,48 @@ function HeroCards({
         </button>
       )}
     </section>
+  );
+}
+
+const NOT_READ = {
+  upcoming_deadlines: "We could not check your deadlines.",
+  open_actions: "We could not check what we need from you.",
+  unread_messages: "We could not check your messages.",
+};
+
+const ALL_READINGS = Object.keys(NOT_READ) as (keyof typeof NOT_READ)[];
+
+/** A reading that failed is said, never shown as "nothing there". */
+function NotReadNotice({
+  notRead,
+  retry,
+  retrying,
+}: {
+  notRead: NonNullable<DashboardSummary["not_read"]>;
+  retry: () => void;
+  retrying: boolean;
+}) {
+  return (
+    <div role="alert" className="text-sm text-[var(--tx-primary)]">
+      {notRead.map((name) => (
+        <p key={name}>
+          {ALL_READINGS.includes(name)
+            ? NOT_READ[name]
+            : "We could not check this right now."}
+        </p>
+      ))}
+      <button
+        type="button"
+        onClick={retry}
+        disabled={retrying}
+        className={cn(
+          "mt-2 font-semibold text-[var(--bz-copper-text)] underline disabled:opacity-60",
+          FOCUS,
+        )}
+      >
+        Try again
+      </button>
+    </div>
   );
 }
 

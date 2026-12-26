@@ -691,9 +691,8 @@ async def test_the_practice_carries_a_resolved_practice_type_id(pool):
     """A NULL `practice_type_id` makes the row invisible, not merely incomplete.
 
     The CRM joins `practice_types` on `p.practice_type_id = pt.id` with an INNER
-    join in its list, analytics, dashboard and shared-memory queries
-    (crm_practices, crm_clients, crm_analytics, crm_enhanced, crm_interactions,
-    crm_shared_memory). A practice with NULL there is silently dropped from all
+    join in its list, analytics and dashboard queries (crm_practices,
+    crm_clients, crm_analytics, crm_enhanced, crm_interactions). A practice with NULL there is silently dropped from all
     of them: the customer paid, the row exists, and no surface shows it.
 
     The first draft of this adapter wrote only `practice_type_code`. No test in
