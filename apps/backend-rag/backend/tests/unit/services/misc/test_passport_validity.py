@@ -311,6 +311,10 @@ async def test_the_requirement_cannot_turn_a_silence_into_an_answer(
         "I am in Bali on a C1 and my passport is valid 4 more months, can I convert to an investor KITAS?",
         "My passport has 5 months left, can I still apply?",
         "How much time must be left on my passport?",
+        "I am in Bali on a D2 multiple entry visa. My passport expires in 5 months. Is that enough to convert to a KITAS here?",
+        "Do I need 6 months on my passport for Bali?",
+        "What is the six-month passport rule?",
+        "My passport runs out in March, can I still apply?",
         "Per un KITAS investitore quanti mesi di validità deve avere il passaporto?",
         "Il passaporto scade tra 5 mesi, posso chiedere il visto?",
         "Quanto deve valere il passaporto?",
@@ -362,9 +366,15 @@ def test_any_other_question_keeps_its_own_sources(question: str) -> None:
         "such as the C1 tourist visa",  # without it the support judge split on "a C1 visa"
         "at least 6 months (Government Regulation 40/2023, articles 90 and 103",
         # An extension is not one case: "no minimum" was once said of all of them.
-        "To extend a visa on arrival, the passport must be valid for more than 6 months",
-        "To extend a KITAS, or to convert a visit stay permit into a KITAS inside Indonesia, the passport must still "
-        "be valid, with no minimum number of months: an expired passport is not accepted",
+        "To extend a visa on arrival (B1, B4), the passport must be valid for more than 6 months",
+        # Nor is a conversion: only the stay of a C visa has it, and not of every C visa.
+        # Said in full: with "still valid, no minimum" alone, the model told some C1 holders "no".
+        "To extend a KITAS, or to convert the stay of a C visa into a KITAS inside Indonesia, no new visa is applied "
+        "for and the 6 months do not apply: the passport must still be valid, with no minimum number of months. With "
+        "less than 6 months left it is accepted, once expired it is not",
+        "the stay of a D visa, of a C7, C7A, C7B or C7C visa or of a visa-free entry cannot be converted: its holder "
+        "applies for a new E visa, which asks for the 6 months",
+        "The stay of a visa on arrival is converted only through a bridging stay permit",
     ],
 )
 def test_the_source_and_the_instructions_state_the_same_requirement(text: str, stated: str) -> None:
