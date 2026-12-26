@@ -54,6 +54,7 @@ import asyncpg
 
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.logging_utils import get_logger
+from backend.services.crm.client_attention import today_wita
 from backend.services.tools.definitions import BaseTool
 
 logger = get_logger(__name__)
@@ -517,26 +518,30 @@ class TeamMyDeadlinesTool(BaseTool):
         days_ahead = _clamp_days(days_ahead)
         limit = _clamp_limit(limit)
 
+        # Today is the day in Bali and is part of the list. The days are counted from the
+        # date: the database's CURRENT_DATE is UTC, and `compliance_alerts.days_until` is the
+        # count of the day the alert was written or last raised in severity.
         expiry_sql = """
             SELECT client_name, document_type AS category, expiry_date AS deadline,
-                   days_until_expiry AS days_until
+                   expiry_date - $2::date AS days_until
             FROM client_expiry_alerts_view
             WHERE expiry_date IS NOT NULL
-              AND expiry_date > CURRENT_DATE
-              AND expiry_date <= CURRENT_DATE + make_interval(days => $1::int)
+              AND expiry_date >= $2::date
+              AND expiry_date <= $2::date + make_interval(days => $1::int)
         """
         alerts_sql = """
             SELECT c.full_name AS client_name, ca.category, ca.deadline,
-                   ca.days_until
+                   ca.deadline - $2::date AS days_until
             FROM compliance_alerts ca
             JOIN clients c ON c.id = ca.client_id
             WHERE ca.deadline IS NOT NULL
-              AND ca.deadline > CURRENT_DATE
-              AND ca.deadline <= CURRENT_DATE + make_interval(days => $1::int)
+              AND ca.deadline >= $2::date
+              AND ca.deadline <= $2::date + make_interval(days => $1::int)
               AND ca.status <> 'resolved'
         """
-        expiry_params: list[Any] = [days_ahead]
-        alerts_params: list[Any] = [days_ahead]
+        today = today_wita()
+        expiry_params: list[Any] = [days_ahead, today]
+        alerts_params: list[Any] = [days_ahead, today]
         if not scope.is_admin:
             peers = sorted(_scope_peers(scope))
             expiry_sql += f" AND LOWER(assigned_to) = ANY(${len(expiry_params) + 1}::text[])"
