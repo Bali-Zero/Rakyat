@@ -1,7 +1,7 @@
 """`_purge_expired_sessions` (migration 317's enforcement arm) — guilt/innocence
-pair for the one invariant that matters most: a session that was handed off
-to a consultant must NEVER be deleted, even once it is past its own
-`expires_at`. Uses the same fake-pool pattern as
+pair for the invariant that matters most: a session that was handed off
+to a consultant is not deleted at its own `expires_at`, only at the 90 days
+that the privacy pages promise for everyone. Uses the same fake-pool pattern as
 `test_visa_oracle_handoff.py` (`_AcquireCM` + `AsyncMock` on `conn.execute`,
 asserting the SQL text/params) — no real database needed.
 """
@@ -55,7 +55,8 @@ async def test_purge_sql_excludes_handoff_triggered_rows_and_expired_only() -> N
     assert "NOT COALESCE(handoff_triggered, false)" in sql_arg
     # Bounded, not a bare table-wide DELETE.
     assert "LIMIT $1" in sql_arg
-    assert conn.execute.await_args.args[1] == 500
+    assert "created_at < NOW() - make_interval(days => $2)" in sql_arg
+    assert conn.execute.await_args.args[1:] == (500, 89)
 
 
 @pytest.mark.asyncio
