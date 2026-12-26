@@ -511,6 +511,21 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
     expect(screen.getByText("Subject")).toHaveClass("@max-3xl:hidden");
   });
 
+  it("keeps the compact status focus outline inside the clipped filter group", async () => {
+    serve([row(1)]);
+    render(<NotificationsDashboardPage />);
+    const picker = await screen.findByRole("combobox", {
+      name: "Filter by status",
+    });
+    picker.focus();
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveClass(
+      "focus-visible:outline-2",
+      "focus-visible:outline-offset-[-3px]!",
+      "focus-visible:outline-[var(--bz-focus-ring)]",
+    );
+  });
+
   it("reads the list from the alerts route, 100 at a time over 30 days, and not from the dashboard", async () => {
     serve([row(1)]);
     render(<NotificationsDashboardPage />);

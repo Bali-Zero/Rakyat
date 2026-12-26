@@ -796,7 +796,11 @@ export default function NotificationsDashboardPage() {
               aria-label="Filter by status"
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @5xl:hidden"
+              className={cn(
+                "h-11 w-full min-w-0 border border-[var(--line-control)] bg-transparent px-2 text-sm text-[var(--tx-pure)] @5xl:hidden",
+                // DeskStrip clips outer outlines. Override the light theme's global offset.
+                "focus-visible:outline-2 focus-visible:outline-offset-[-3px]! focus-visible:outline-[var(--bz-focus-ring)]",
+              )}
             >
               {STATUS_FILTERS.map((f) => (
                 <option key={f.value || "all"} value={f.value}>
