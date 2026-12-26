@@ -17,7 +17,7 @@ from backend.app.utils.logging_utils import get_logger
 from backend.services.common.cache import cache_invalidating
 from backend.services.crm.duty_reads import today_wita
 from backend.services.crm.practice_subject_company import ACTIVE_LINK_SQL
-from backend.services.portal._client_dates import fetch_stay, gives_no_stay
+from backend.services.portal._client_dates import fetch_stay, gives_no_stay, permit_details
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     message_visible_clause,
@@ -112,6 +112,8 @@ class PortalDashboardMixin:
             SELECT d.id, d.document_type, d.status, d.issue_date, d.deleted_at, d.is_archived,
                    d.expiry_date,
                    d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
+                   d.ocr_extracted_data->'raw_response'->>'visa_index' AS ocr_visa_index,
+                   d.ocr_extracted_data->'raw_response'->>'permit_kind' AS ocr_permit_kind,
                    d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                    d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor
             FROM documents d
@@ -178,6 +180,7 @@ class PortalDashboardMixin:
                 "permit_number": "-",
                 "sponsor": "-",
             }
+        number, sponsor = permit_details(document)
         return {
             "status": "completed",
             "name": (document["document_type"] or "").replace("_", " ") or "Immigration Document",
@@ -185,8 +188,8 @@ class PortalDashboardMixin:
             "issue_date": document["issue_date"],
             # Only what OCR read off the permit itself; "-" otherwise,
             # never a made-up identifier or a default sponsor.
-            "permit_number": document["ocr_visa_number"] or "-",
-            "sponsor": document["ocr_sponsor"] or "-",
+            "permit_number": number or "-",
+            "sponsor": sponsor or "-",
         }
 
     # ================================================

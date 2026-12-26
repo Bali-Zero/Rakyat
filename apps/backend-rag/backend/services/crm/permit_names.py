@@ -1,0 +1,235 @@
+"""Historical title spellings for reading existing CRM documents.
+
+Frozen from VISA_TYPES in migrations/scripts/seed_visa_types_complete_2026.py
+(name and metadata.name_id), the official_name_id values in
+services/visa_engine/families/law and the corresponding published titles in
+db/migrations_v2/3*_visa_types_law_family_*.sql. Codes and names only.
+A historical spelling never creates an active product or a printed index.
+"""
+
+HISTORICAL_NAMES: dict[str, tuple[str, ...]] = {
+    "A1": ("Bebas Visa Wisata", "Visa Free Tourism"),
+    "A36": ("Bebas Visa Kru Kapal dan Pesawat", "Visa Free Ship and Aircraft Crew"),
+    "A37": (
+        "Bebas Visa Kru Kapal di Perairan Indonesia",
+        "Visa Free Ship Crew in Indonesian Waters",
+    ),
+    "A4": ("Bebas Visa Penugasan Pemerintah", "Visa Free Government Assignment"),
+    "B1": ("Visa Kunjungan Wisata", "Visit Visa Tourism"),
+    "B4": ("Visa Kunjungan Penugasan Pemerintahan", "Visit Visa Government Assignmentan"),
+    "C1": ("Visa Kunjungan Wisata", "Visit Visa Tourism"),
+    "C10": ("Visa Kunjungan Narasumber Kegiatan Bisnis", "Visit Visa Narasumber Kegiatan Business"),
+    "C10A": ("Visa Kunjungan Penceramah Agama", "Visit Visa Religious Lecturer"),
+    "C11": ("Visa Kunjungan Promosi Produk dan Jasa", "Visit Visa Promosi Produk dan Jasa"),
+    "C11A": ("Visa Kunjungan Promosi Produk dan Jasa", "Visit Visa Promosi Produk dan Jasa"),
+    "C12": ("Visa Kunjungan Pra-Investasi", "Visit Visa Pre-Investment"),
+    "C13": (
+        "Visa Kunjungan Awak Bergabung dengan Alat Angkut",
+        "Visit Visa Awak Bergabung dengan Alat Angkut",
+    ),
+    "C14": ("Visa Kunjungan Pembuatan dan Produksi Film", "Visit Visa Pembuatan dan Produksi Film"),
+    "C15": ("Visa Kunjungan Penanganan Keadaan Darurat", "Visit Visa Emergency Handling"),
+    "C16": (
+        "Visa Kunjungan Instruktur Pengembangan Industri",
+        "Visit Visa Industrial Development Instructor",
+    ),
+    "C17": (
+        "Visa Kunjungan Audit, Kendali Mutu, dan Inspeksi Perusahaan",
+        "Visit Visa Audit, Kendali Mutu, dan Inspeksi Perusahaan",
+    ),
+    "C18": (
+        "Visa Kunjungan Uji Kemampuan Tenaga Kerja Asing",
+        "Visit Visa Foreign Worker Competency Test",
+    ),
+    "C19": ("Visa Kunjungan Layanan Purna Jual", "Visit Visa After-Sales Service"),
+    "C2": ("Visa Kunjungan Bisnis", "Visit Visa Business"),
+    "C20": (
+        "Visa Kunjungan Pemasangan dan Perbaikan Mesin",
+        "Visit Visa Pemasangan dan Perbaikan Mesin",
+    ),
+    "C21": ("Visa Kunjungan Menghadiri Proses Peradilan", "Visit Visa Menghadiri Proses Peradilan"),
+    "C22": ("Visa Kunjungan Pemagangan", "Visit Visa Internship"),
+    "C22A": ("Visa Kunjungan Pemagangan Akademik", "Visit Visa Internship Akademik"),
+    "C22B": ("Visa Kunjungan Pemagangan Kompetensi", "Visit Visa Internship Kompetensi"),
+    "C3": ("Visa Kunjungan Perawatan Kesehatan", "Visit Visa Medical Treatment"),
+    "C4": ("Visa Kunjungan Penugasan Pemerintah", "Visit Visa Government Assignment"),
+    "C5": ("Visa Kunjungan Media dan Pers", "Visit Visa Media dan Pers"),
+    "C5A": ("Visa Kunjungan Konten Kreator", "Visit Visa Content Creator"),
+    "C6": ("Visa Kunjungan Kegiatan Sosial", "Visit Visa Social Activity"),
+    "C7": ("Visa Kunjungan Penampilan Seni dan Budaya", "Visit Visa Penampilan Seni dan Budaya"),
+    "C7A": ("Visa Kunjungan Penampilan Musik", "Visit Visa Music Performance"),
+    "C7B": ("Visa Kunjungan Kru Penampilan Musik", "Visit Visa Kru Music Performance"),
+    "C7C": ("Visa Kunjungan Penampilan Bakat dan Seni", "Visit Visa Penampilan Bakat dan Seni"),
+    "C8": ("Visa Kunjungan Kegiatan Olahraga", "Visit Visa Sports Activity"),
+    "C8A": ("Visa Kunjungan Atlet Olahraga", "Visit Visa Athlete"),
+    "C8B": ("Visa Kunjungan Ofisial Olahraga", "Visit Visa Sports Official"),
+    "C9": ("Visa Kunjungan Studi Singkat", "Visit Visa Short Study"),
+    "C9A": ("Visa Kunjungan Pelatihan Singkat Keagamaan", "Visit Visa Short Religious Training"),
+    "C9B": (
+        "Visa Kunjungan Pelatihan Singkat Bahasa Indonesia",
+        "Visit Visa Short Indonesian Language Training",
+    ),
+    "D1": ("Visa Kunjungan Wisata", "Visit Visa Tourism (Multiple Entry)"),
+    "D12": ("Visa Kunjungan Pra-Investasi", "Visit Visa Pre-Investment"),
+    "D14": ("Visa Kunjungan Pembuatan and Produksi Film", "Visit Visa Pembuatan and Produksi Film"),
+    "D17": (
+        "Visa Kunjungan Audit, Kendali Mutu, dan Inspeksi Perusahaan",
+        "Visit Visa Audit, Kendali Mutu, dan Inspeksi Perusahaan",
+    ),
+    "D2": ("Visa Kunjungan Bisnis", "Visit Visa Business"),
+    "D3": ("Visa Kunjungan Perawatan Kesehatan", "Visit Visa Medical Treatment"),
+    "D4": ("Visa Kunjungan Penugasan Pemerintah", "Visit Visa Government Assignment"),
+    "D7": ("Visa Kunjungan Penampilan Seni dan Budaya", "Visit Visa Penampilan Seni dan Budaya"),
+    "D8": ("Visa Kunjungan Kegiatan Olahraga", "Visit Visa Sports Activity"),
+    "E23": (
+        "Impresariat KITAS (E23, 180 days, impresario-sponsored)",
+        "KITAS Impresariat (E23, 180 hari, disponsori perusahaan impresariat)",
+        "Visa Kerja",
+        "Working Visa",
+    ),
+    "E23A": ("Visa Kerja Kawasan Ekonomi Khusus", "Working Visa Special Economic Zone"),
+    "E23U": (
+        "Visa Kerja Asisten Rumah Tangga Diplomat Asing",
+        "Working Visa Foreign Diplomat House Assistant",
+    ),
+    "E23V": ("Visa Kerja Kantor Dagang dan Ekonomi", "Working Visa Kantor Dagang dan Ekonomi"),
+    "E23X": (
+        "Visa Kerja Tenaga Ahli Pemerintah Indonesia",
+        "Working Visa Indonesian Government Expert",
+    ),
+    "E23Y": ("Visa Kerja Tenaga Ahli Bidang Digital", "Working Visa Digital Field Expert"),
+    "E25": (
+        "Visa Kerja Komisaris dan Eksekutif Perusahaan",
+        "Working Visa Komisaris dan Eksekutif Perusahaan",
+    ),
+    "E25A": ("Visa Kerja Komisaris Perusahaan", "Working Visa Company Commissioner"),
+    "E25B": ("Visa Kerja Direktur Perusahaan", "Working Visa Company Director"),
+    "E25C": ("Visa Kerja Wakil Direktur Perusahaan", "Working Visa Wakil Company Director"),
+    "E25D": ("Visa Kerja Manajer Umum Perusahaan", "Working Visa Company General Manager"),
+    "E25E": ("Visa Kerja Manajer Perusahaan", "Working Visa Company Manager"),
+    "E25F": ("Visa Kerja Supervisor Perusahaan", "Working Visa Company Supervisor"),
+    "E26": (
+        "Visa Kerja Awak Kapal, Alat Apung, dan Instalasi Lepas Pantai",
+        "Working Visa Awak Kapal, Alat Apung, dan Instalasi Lepas Pantai",
+    ),
+    "E27": ("Visa Kerja Rohaniwan", "Working Visa Cleric"),
+    "E28": ("Investor Visa", "Visa Investor"),
+    "E28A": ("Investor Visa", "Visa Investor"),
+    "E28B": (
+        "Investor Golden Visa (Company Establishment)",
+        "Visa Investor Pendirian Perusahaan",
+        "Visa Investor Pendirian Perusahaan Golden Visa",
+    ),
+    "E28C": (
+        "Investor Golden Visa (Capital Market)",
+        "Visa Investor Pasar Modal",
+        "Visa Investor Pasar Modal Golden Visa",
+    ),
+    "E28D": (
+        "Investor Visa Pendirian Cabang atau Anak Perusahaan Golden Visa",
+        "Visa Investor Pendirian Cabang atau Anak Perusahaan",
+        "Visa Investor Pendirian Cabang atau Anak Perusahaan Golden Visa",
+    ),
+    "E28E": ("Investor Visa Special Economic Zone", "Visa Investor Kawasan Ekonomi Khusus"),
+    "E28F": (
+        "Investor Visa Pendirian Cabang atau Anak Perusahaan di Indonesian New Capital (IKN)",
+        "Visa Investor Pendirian Cabang atau Anak Perusahaan di Ibu Kota Nusantara",
+    ),
+    "E28G": (
+        "Bukan visa yang berlaku (lihat E28A, E28B atau E28C)",
+        "Not a current visa (see E28A, E28B or E28C)",
+        "Visa Investor Perwakilan Perusahaan Induk",
+    ),
+    "E29": ("Visa Kerja Peneliti", "Working Visa Researcher"),
+    "E30": ("Education Visa", "Visa Pendidikan"),
+    "E30A": ("Student KITAS (Primary & Secondary Education)", "Visa Pendidikan Dasar dan Menengah"),
+    "E30B": ("Student KITAS (Higher Education)", "Visa Pendidikan Tinggi"),
+    "E30E": ("Education Visa Special Economic Zone", "Visa Pendidikan Kawasan Ekonomi Khusus"),
+    "E30F": ("Visa Pertukaran Pelajar", "Visa Student Exchange"),
+    "E31": ("Family Visa", "Visa Keluarga"),
+    "E31A": ("Family Visa Spouse of Indonesian Citizen", "Visa Keluarga Suami/Istri WNI"),
+    "E31B": (
+        "Family Visa Spouse of ITAS/ITAP Holder",
+        "Visa Keluarga Suami/Istri Pemegang ITAS/ITAP",
+    ),
+    "E31C": (
+        "Family Visa Child of Legal Mixed Marriage",
+        "Visa Keluarga Anak Hasil Perkawinan Sah WNA-WNI",
+    ),
+    "E31D": (
+        "Family Visa Stepchild of Foreigner in Legal Mixed Marriage",
+        "Visa Keluarga Anak Bawaan WNA Perkawinan Sah WNA-WNI",
+    ),
+    "E31E": ("Family Visa Child of ITAS/ITAP Holder", "Visa Keluarga Anak Pemegang ITAS/ITAP"),
+    "E31F": ("Family Visa Anak Dengan Orang Tua WNI", "Visa Keluarga Anak Dengan Orang Tua WNI"),
+    "E31G": ("Family Visa Parent of Indonesian Child", "Visa Keluarga Orang Tua dari Anak WNI"),
+    "E31H": (
+        "Family Visa Orang Tua dari Child of ITAS/ITAP Holder",
+        "Visa Keluarga Orang Tua dari Anak Pemegang ITAS/ITAP",
+    ),
+    "E31J": (
+        "Family Visa Anak yang Bergabung dengan Saudara Kandung Pemegang ITAS/ITAP",
+        "Visa Keluarga Anak yang Bergabung dengan Saudara Kandung Pemegang ITAS/ITAP",
+    ),
+    "E32": (
+        "Repatriation Visa dan Former Indonesian Citizen Descendant",
+        "Visa Repatriasi dan Keturunan EX-WNI",
+    ),
+    "E32A": ("Repatriation Visa 5 Tahun", "Visa Repatriasi 5 Tahun"),
+    "E32B": (
+        "Visa Former Indonesian Citizen Descendant 5 Atau 10 Tahun Golden Visa",
+        "Visa Keturunan EX-WNI 5 Atau 10 Tahun Golden Visa",
+    ),
+    "E32C": ("Repatriation Visa 2 Tahun", "Visa Repatriasi 2 Tahun"),
+    "E32D": ("Repatriation Visa 1 Tahun Golden Visa", "Visa Repatriasi 1 Tahun Golden Visa"),
+    "E32E": (
+        "Repatriation Visa Permanent Residence Global Citizen of Indonesia",
+        "Visa Repatriasi Tinggal Tetap Global Citizen of Indonesia",
+    ),
+    "E32F": (
+        "Repatriation Visa Special Expertise Global Citizen of Indonesia",
+        "Visa Repatriasi Keahlian Khusus Global Citizen of Indonesia",
+    ),
+    "E32G": (
+        "Visa Former Indonesian Citizen Descendant Permanent Residence Global Citizen of Indonesia",
+        "Visa Keturunan EX-WNI Tinggal Tetap Global Citizen of Indonesia",
+    ),
+    "E32H": (
+        "Visa Former Indonesian Citizen Descendant Special Expertise Global Citizen of Indonesia",
+        "Visa Keturunan EX-WNI Keahlian Khusus Global Citizen of Indonesia",
+    ),
+    "E33": ("Second Home Visa", "Visa Rumah Kedua"),
+    "E33A": (
+        "Second Home Visa Tenaga Ahli Government Invitation",
+        "Visa Rumah Kedua Tenaga Ahli Undangan Pemerintah",
+    ),
+    "E33B": (
+        "Second Home Visa Kolaborasi Special Expertise Golden Visa",
+        "Visa Rumah Kedua Kolaborasi Keahlian Khusus",
+        "Visa Rumah Kedua Kolaborasi Keahlian Khusus Golden Visa",
+    ),
+    "E33C": (
+        "Second Home Visa World Figure Government Invitation",
+        "Visa Rumah Kedua Tokoh Dunia Undangan Pemerintah",
+    ),
+    "E33D": (
+        "Second Home Visa World Figure Company Establishment",
+        "Visa Rumah Kedua Tokoh Dunia Pendirian Perusahaan",
+    ),
+    "E33E": (
+        "Second Home Visa Elderly for 5 Years Golden Visa",
+        "Visa Rumah Kedua Lansia Untuk 5 Tahun",
+        "Visa Rumah Kedua Lansia Untuk 5 Tahun Golden Visa",
+    ),
+    "E33F": ("Second Home Visa Elderly for 1 Year", "Visa Rumah Kedua Lansia Untuk 1 Tahun"),
+    "E33G": (
+        "Second Home Visa Remote Worker / Digital Nomad Golden Visa",
+        "Visa Rumah Kedua Pekerja Jarak Jauh",
+        "Visa Rumah Kedua Pekerja Jarak Jauh Golden Visa",
+    ),
+    "E34": ("Visa Medical Treatment", "Visa Perawatan Kesehatan"),
+    "E35": ("Visa Kemudahan Bekerja Saat Berlibur", "Working Holiday Visa"),
+    "E35A": ("Visa Kemudahan Bekerja Saat Berlibur Australia", "Working Holiday Visa Australia"),
+    "F1": ("Visa Kunjungan Wisata", "Visit Visa Tourism"),
+    "F4": ("Visa Kunjungan Penugasan Pemerintahan", "Visit Visa Government Assignmentan"),
+}

@@ -17,6 +17,8 @@ import pytest
 from backend.app.routers import portal_dashboard as home
 from backend.services.crm import client_attention
 from backend.services.crm.client_attention import build_client_attention, today_wita
+from backend.services.portal._client_dates import fetch_stay
+from backend.services.portal._mixins.dashboard import PortalDashboardMixin
 
 # days from today, and "now": the clock is read when the row is written, not at collection
 ISSUED = {"issue_date": -5}
@@ -160,6 +162,34 @@ async def test_the_documents_say_the_date_before_the_card(db_tx, card, documents
     assert await _told(db_tx, client) == told
     if kita := await _kita(db_tx, client):
         assert [days for _, days in told] in ([], kita)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"visa_type": "IzinMasukKembaliE28A"},
+        {"visa_type": "IMKC1/2B15"},
+        {"permit_kind": "imk", "visa_index": "E28A"},
+    ],
+)
+async def test_a_return_in_a_visa_slot_has_no_stay_date_or_fallback_details(db_tx, raw):
+    client = await _client(db_tx, visa=9)
+    reading = json.dumps({"raw_response": {**raw, "visa_number": "RETURN", "sponsor": "EXAMPLE"}})
+    await _document(db_tx, client, "visa", 715, ocr_extracted_data=reading, **ISSUED)
+    assert await _told(db_tx, client) == [("Visa expiry", 9)]
+    assert await fetch_stay(db_tx, client, today_wita()) == (_in(9), False, None)
+
+    await _document(db_tx, client, "kitas", 5, **ISSUED_BEFORE)
+    assert await _kita(db_tx, client) == [5]
+    assert await _told(db_tx, client) == [("End of stay", 5)]
+    assert (await fetch_stay(db_tx, client, today_wita())).end == _in(5)
+
+    await db_tx.execute(
+        "UPDATE documents SET expiry_date = NULL WHERE client_id = $1 AND document_type = 'visa'",
+        client,
+    )
+    assert await PortalDashboardMixin()._get_latest_visible_visa_document(db_tx, client) is None
 
 
 @pytest.mark.asyncio

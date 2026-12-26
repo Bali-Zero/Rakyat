@@ -17,16 +17,18 @@ from backend.services.crm.client_attention import (
     ITK,
     STAY,
     VISIT,
+    _permit_role,
     _usable,
     build_client_attention,
-    classify_immigration,
 )
 from backend.services.crm.documents import CLIENT_DOCUMENT_DATE_MAX, CLIENT_DOCUMENT_DATE_MIN
-from backend.services.crm.permit_label import FAMILY_MERP, permit_families
+from backend.services.crm.permit_label import FAMILY_MERP, resolve_permit_evidence
 from backend.services.portal._document_visibility import (
     document_visibility_clause,
     practice_visible_clause,
 )
+
+_EXCLUDED = "excluded"
 
 
 class Stay(NamedTuple):
@@ -37,21 +39,54 @@ class Stay(NamedTuple):
     paper: dict[str, Any] | None  # the client's paper that says the day; None for the client card
 
 
+def _reading(document: dict[str, Any]) -> dict[str, Any]:
+    """Give the date, visibility and details checks the same claims as the CRM profile."""
+    return {
+        "raw_response": {
+            "visa_type": document["visa_type"],
+            "visa_index": document.get("ocr_visa_index"),
+            "permit_kind": document.get("ocr_permit_kind"),
+            "visa_number": document.get("ocr_visa_number"),
+            "sponsor": document.get("ocr_sponsor"),
+        }
+    }
+
+
 def _says(document: dict[str, Any]) -> tuple[str, Any]:
     """What a document says: the kind of paper and the date on it."""
-    kind, text = (document["document_type"] or "").lower(), document["visa_type"]
-    read = classify_immigration(kind, text)
-    if read:
+    kind = (document["document_type"] or "").lower()
+    evidence = resolve_permit_evidence(kind, _reading(document))
+    if read := _permit_role(evidence):
         kind = read[0]
-    elif FAMILY_MERP in permit_families(f"{kind} {text or ''}"):
-        # It says how long one may come back, not how long one may stay.
+    elif evidence.reentry_only:
+        # A known return must never enter the fallback for an unread visa.
         kind = FAMILY_MERP
+    elif kind == "visa" and (evidence.service or (evidence.attachment and not evidence.unplaced)):
+        kind = _EXCLUDED
     return kind, document["expiry_date"]
+
+
+def permit_details(document: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Keep number and sponsor together with the admitted reading on this paper."""
+    evidence = resolve_permit_evidence(document["document_type"], _reading(document))
+    if evidence.reentry_only:
+        return None, None
+    if evidence.label:
+        return evidence.label["permit_number"], evidence.label["permit_sponsor"]
+    # A visit without a product label and an unread visa can both carry
+    # details. A rejected reading on an identified visit cannot.
+    if (
+        evidence.unplaced
+        or evidence.unlabelled_details
+        or (not document["visa_type"] and (document["document_type"] or "").lower() == "visa")
+    ):
+        return document["ocr_visa_number"], document["ocr_sponsor"]
+    return None, None
 
 
 def gives_no_stay(document: dict[str, Any]) -> bool:
     """An exit permit (EPO), a re-entry permit, or a paper that was rejected."""
-    return not _usable(document) or _says(document)[0] in {EPO, FAMILY_MERP}
+    return not _usable(document) or _says(document)[0] in {EPO, FAMILY_MERP, _EXCLUDED}
 
 
 def _with_a_permit(documents: list[dict[str, Any]], card_date: date | None) -> list[dict[str, Any]]:
@@ -84,6 +119,8 @@ async def _read(
         SELECT d.id, d.document_type, d.status, d.expiry_date, d.issue_date, d.created_at,
                d.deleted_at, d.is_archived,
                d.ocr_extracted_data->'raw_response'->>'visa_type' AS visa_type,
+               d.ocr_extracted_data->'raw_response'->>'visa_index' AS ocr_visa_index,
+               d.ocr_extracted_data->'raw_response'->>'permit_kind' AS ocr_permit_kind,
                d.ocr_extracted_data->'raw_response'->>'visa_number' AS ocr_visa_number,
                d.ocr_extracted_data->'raw_response'->>'sponsor' AS ocr_sponsor,
                ({document_visibility_clause("d")} AND {practice_visible_clause("d")}) AS shown
@@ -93,11 +130,7 @@ async def _read(
         """,
         client_id,
     )
-    documents = [
-        {**d, "ocr_extracted_data": {"raw_response": {"visa_type": d["visa_type"]}}}
-        for d in rows
-        if _usable(d)
-    ]
+    documents = [{**d, "ocr_extracted_data": _reading(d)} for d in rows if _usable(d)]
     items = build_client_attention(
         client={"passport_expiry": card["passport_expiry"]},
         family_members=[],
