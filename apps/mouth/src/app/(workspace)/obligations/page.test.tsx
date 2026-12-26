@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/error-handler";
 import type { components } from "@/lib/api/schema";
 import MemberObligationsPage from "./page";
@@ -69,6 +69,8 @@ beforeEach(() => {
   apiMock.get.mockResolvedValue(PERSONAL);
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe("Member obligations", () => {
   it("shows personal duties with links to the existing source records", async () => {
     render(<MemberObligationsPage />);
@@ -95,6 +97,25 @@ describe("Member obligations", () => {
     expect(
       screen.queryByRole("button", { name: /complete|done|record/i }),
     ).not.toBeInTheDocument();
+  });
+
+  // The last valid day is 1 Jan 2027 in Bali: from 31 Dec 16:00Z to 1 Jan 16:00Z.
+  // The server's days_left counts in UTC and changes eight hours later.
+  it.each([
+    ["2026-12-31T15:59:00Z", 1, "Expires in 1 days · 1 Jan 2027"],
+    ["2026-12-31T16:00:00Z", 1, "Expires today · 1 Jan 2027"],
+    ["2027-01-01T09:00:00Z", 0, "Expires today · 1 Jan 2027"],
+    ["2027-01-01T15:59:00Z", 0, "Expires today · 1 Jan 2027"],
+    ["2027-01-01T16:00:00Z", 0, "Expired 1 days ago · 1 Jan 2027"],
+    ["2027-01-02T09:00:00Z", -1, "Expired 1 days ago · 1 Jan 2027"],
+  ])("a passport at %s, server %i: %s", async (now, days_left, text) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(now) });
+    apiMock.get.mockResolvedValue({
+      ...PERSONAL,
+      items: [{ ...PASSPORT, passport_expiry: "2027-01-01", days_left }],
+    });
+    render(<MemberObligationsPage />);
+    expect(await screen.findByText(text)).toBeVisible();
   });
 
   it("does not get stuck loading when the selected scope is clicked again", async () => {
