@@ -158,6 +158,11 @@ const en = {
     "One all-inclusive price. Government fees, where they apply, are never billed separately from this figure.",
   "verdict.stamp.aria": "Eligible to apply — {price}",
   "verdict.share.title": "Bali Zero — Visa on Arrival",
+  "share.group": "Share the Visa on Arrival check",
+  "share.note": "The link opens a new check without your answers or result.",
+  "share.copy": "Copy link",
+  "share.copied": "Copied ✓",
+  "share.manual": "Select the link below and copy it manually.",
   "verdict.human.headline": "Have a question before you apply?",
   "verdict.human.description":
     "Talk through your dates and documents with our visa team.",
@@ -558,6 +563,12 @@ const id: Record<VoaCopyKey, string> = {
   // job is to say Immigration decides — so the stamp says "memenuhi syarat".
   "verdict.stamp.aria": "Memenuhi syarat — {price}",
   "verdict.share.title": "Bali Zero — Visa on Arrival",
+  "share.group": "Bagikan pengecekan Visa on Arrival",
+  "share.note":
+    "Tautan ini membuka pengecekan baru tanpa jawaban Anda atau hasil sebelumnya.",
+  "share.copy": "Salin tautan",
+  "share.copied": "Tersalin ✓",
+  "share.manual": "Pilih tautan di bawah ini lalu salin secara manual.",
   "verdict.human.headline": "Ada pertanyaan sebelum mengajukan permohonan?",
   "verdict.human.description":
     "Diskusikan tanggal perjalanan dan dokumen Anda dengan tim visa kami.",
