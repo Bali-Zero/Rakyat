@@ -43,6 +43,7 @@ from backend.app.modules.notifications.models import (
     NotificationResult,
 )
 from backend.app.utils.log_safety import describe_error, error_location, extension_for_log
+from backend.services.notifications.closed_mailboxes import closed_mailboxes
 from backend.services.notifications.recipient_redirects import redirect_recipients
 
 logger = logging.getLogger(__name__)
@@ -346,6 +347,11 @@ class NotificationService:
 
             # A team identity read elsewhere (tax@ -> angel.tax@) is delivered to that mailbox, still hidden.
             _, _, bcc_with_mirrors = redirect_recipients(client_email, None, bcc or None)
+            # As at the send-email door: no copy starts towards a closed mailbox. The client's mail leaves.
+            closed = await closed_mailboxes(self.db_pool, bcc_with_mirrors or [])
+            if closed:
+                logger.warning("Alert %s leaves without its copy: closed mailbox", alert.id)
+                bcc_with_mirrors = [a for a in bcc_with_mirrors if a.strip().lower() not in closed]
 
             # Send email
             success = await self.email_provider.send_email(

@@ -1,6 +1,7 @@
-"""Which company mailboxes belong to a closed account.
+"""Which company mailboxes no mail may start towards: those of the closed accounts, and those
+declared here because nobody can read them although the account is open.
 
-Closed = at least one ``team_members`` row for the address is inactive and none is active.
+Closed account = at least one ``team_members`` row for the address is inactive and none is active.
 An address that is not in the table (a shared mailbox) is not closed. Neither is the HR card of
 a group company's staff: it is created inactive and says nothing about whether the person left.
 """
@@ -21,6 +22,12 @@ logger = logging.getLogger(__name__)
 # before, because a bounce is better than a lost mail.
 _LOOKUP_TIMEOUT_SECONDS = 3.0
 
+# Address -> why it is closed although its account is open. For mail only: the account, its access
+# and its clients stay as they are. It is not read from the database, so it holds without one.
+UNREADABLE_MAILBOXES = {
+    "zainal@balizero.com": "the mailbox does not exist, every mail to it comes back (2026-12-26)",
+}
+
 _CLOSED_SQL = """
     SELECT lower(email) AS email,
            max(full_name) FILTER (WHERE active IS FALSE) AS full_name
@@ -32,14 +39,25 @@ _CLOSED_SQL = """
 """
 
 
+def _normalised(addresses: Iterable[object]) -> set[str]:
+    return {a.strip().lower() for a in addresses if isinstance(a, str)}
+
+
 async def closed_mailboxes(
     pool: asyncpg.Pool | None, addresses: Iterable[object]
 ) -> dict[str, str]:
+    """``{lower-case address: name}`` of the mailboxes among ``addresses`` that get no mail."""
+    normalised = _normalised(addresses)
+    declared = {a: a.partition("@")[0] for a in normalised if a in UNREADABLE_MAILBOXES}
+    return declared | await closed_accounts(pool, normalised)
+
+
+async def closed_accounts(pool: asyncpg.Pool | None, addresses: Iterable[object]) -> dict[str, str]:
     """``{lower-case address: name}`` of the closed accounts among ``addresses``.
 
     Only company addresses are looked up: a client's address never reaches the query.
     """
-    normalised = {a.strip().lower() for a in addresses if isinstance(a, str)}
+    normalised = _normalised(addresses)
     wanted = sorted(a for a in normalised if a.endswith("@balizero.com"))
     if pool is None or not wanted:
         return {}

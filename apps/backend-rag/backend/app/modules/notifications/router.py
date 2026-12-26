@@ -593,7 +593,7 @@ async def send_direct_email(
     closed.pop(settings.admin_notification_email.lower(), None)
     if any(a.strip().lower() in closed for a in recipients):
         logger.warning(
-            "send-email: closed account among the recipients of %s",
+            "send-email: closed mailbox among the recipients of %s",
             redact_identifier_for_log(to_addr),
         )
     if closed:
@@ -602,14 +602,14 @@ async def send_direct_email(
         )
         if to_addr is None:
             return SendEmailResponse(
-                success=False, message="Account closed: credential mail not sent"
+                success=False, message="Mailbox closed: credential mail not sent"
             )
         if held_for:
             names = ", ".join(held_for)
             rest = "Apart from the copies, nobody" if cc_list or bcc_list else "Nobody"
-            subject = f"[CLOSED ACCOUNT {names}] {subject}"
+            subject = f"[CLOSED MAILBOX {names}] {subject}"
             body = (
-                f"<p>This message was for {html.escape(names)}, whose account is closed, "
+                f"<p>This message was for {html.escape(names)}, whose mailbox is closed, "
                 f"so it came to you instead. {rest} else received it.</p>\n{body}"
             )
 

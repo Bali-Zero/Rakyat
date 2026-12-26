@@ -563,7 +563,6 @@ TEAM_AGENTS: dict[str, AgentRole] = {
     "krisna@balizero.com": ROLE_EXECUTIVE_CONSULTANT,
     "ari.firda@balizero.com": ROLE_EXECUTIVE_CONSULTANT,
     "surya@balizero.com": ROLE_EXECUTIVE_CONSULTANT,
-    "sahira@balizero.com": ROLE_EXECUTIVE_CONSULTANT,
     "vino@balizero.com": ROLE_EXECUTIVE_CONSULTANT,
     # Rio: Junior Consultant, setup department (owner order 2026-11-15).
     "rio@balizero.com": ROLE_EXECUTIVE_CONSULTANT,

@@ -64,6 +64,6 @@ async def test_closed_leader_gets_no_mail_and_is_named_in_the_owner_summary(monk
     assert [m["to"] for m in mails] == [settings.admin_notification_email, OPEN, REDIRECTED]
     assert (result["leaders_notified"], result["errors"]) == (2, [])
     summary = mails[0]["body"]
-    assert f"Team Leader: {CLOSED.title()} (closed account)<" in summary
-    assert f"Team Leader: {OPEN}, {CLOSED} (closed account)<" in summary
+    assert f"Team Leader: {CLOSED.title()} (closed mailbox)<" in summary
+    assert f"Team Leader: {OPEN}, {CLOSED} (closed mailbox)<" in summary
     assert f"Team Leader: {REDIRECTED}<" in summary

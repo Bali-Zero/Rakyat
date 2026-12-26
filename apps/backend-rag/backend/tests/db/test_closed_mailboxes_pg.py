@@ -11,7 +11,11 @@ import pytest
 import pytest_asyncio
 
 import backend.app.routers.crm_clients as crm_clients
-from backend.services.notifications.closed_mailboxes import closed_mailboxes
+from backend.services.notifications.closed_mailboxes import (
+    UNREADABLE_MAILBOXES,
+    closed_accounts,
+    closed_mailboxes,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -129,3 +133,31 @@ async def test_an_existing_contact_keeps_its_closed_assignee(clients_tx, monkeyp
 
     assert (result["client_id"], result["action"]) == (cid, "enriched")
     assert await db_tx.fetchval("SELECT assigned_to FROM clients WHERE id = $1", cid) == assignee
+
+
+async def test_an_unreadable_mailbox_is_closed_for_mail_and_its_account_stays_open(
+    clients_tx, monkeypatch
+) -> None:
+    """The person keeps the clients they are given: only the mail stops."""
+    db_tx = clients_tx
+    monkeypatch.setattr(crm_clients, "invalidate_cache", AsyncMock())
+    pool = _OneConnection(db_tx)
+    shared = _address("shared")
+    for address in UNREADABLE_MAILBOXES:
+        await db_tx.execute("DELETE FROM team_members WHERE lower(email) = $1", address)
+        await _member(db_tx, address, True)
+
+        assert await closed_mailboxes(pool, [address.upper(), shared]) == {
+            address: address.partition("@")[0]
+        }
+        assert await closed_accounts(pool, [address, shared]) == {}
+        payload = crm_clients.ClientUpsertByPhone(
+            phone_normalized=str(uuid4().int)[:13], full_name="New Contact", assigned_to=address
+        )
+        result = await crm_clients.upsert_client_by_phone(
+            payload, request=None, actor="test", db_pool=pool
+        )
+        stored = await db_tx.fetchval(
+            "SELECT assigned_to FROM clients WHERE id = $1", result["client_id"]
+        )
+        assert stored == address

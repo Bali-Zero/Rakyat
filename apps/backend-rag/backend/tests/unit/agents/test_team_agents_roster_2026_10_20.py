@@ -3,6 +3,8 @@ Direktur are department heads with the manager role); the finance & client servi
 
 Offboarding 2026-11-03: the person-level mapping for natalie@ is gone."""
 
+from pathlib import Path
+
 from backend.services.agents.team_agent_config import (
     ROLE_CRM_FULL,
     ROLE_EXECUTIVE_CONSULTANT,
@@ -48,6 +50,15 @@ class TestFinanceViewerRole:
         assert get_agent_role("natalie@balizero.com") is None
         assert "natalie@balizero.com" not in TEAM_AGENTS
         assert ROLE_FINANCE_VIEWER not in TEAM_AGENTS.values()
+
+    def test_a_person_who_left_gets_no_agent_role_and_no_client_from_the_scripts(self) -> None:
+        """Owner order 2026-12-26. The scripts are read, not imported: they ask for a database."""
+        scripts = Path(__file__).resolve().parents[4] / "scripts"
+        assert get_agent_role("sahira@balizero.com") is None
+        for name in ("assign_unassigned_clients.py", "crm_b1_data_quality.py"):
+            team = (scripts / name).read_text(encoding="utf-8").split("SETUP_TEAM = [")[1]
+            team = team.split("]")[0]
+            assert "surya@balizero.com" in team and "sahira@" not in team
 
     def test_role_definition_is_kept_for_reuse(self) -> None:
         assert ROLE_FINANCE_VIEWER.client_scope == "all"
