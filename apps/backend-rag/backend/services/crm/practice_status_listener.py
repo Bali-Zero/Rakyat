@@ -180,6 +180,20 @@ class _BoundedWaitPool:
             yield conn
 
 
+class _ReadPool:
+    """The pool as the checks of a change see it. asyncpg gives a connection back within the time
+    acquire() was given: without one, a read cancelled after its network went silent waits for the
+    server's answer for ever, and the practice's next changes with it (command_timeout does not
+    bound that wait)."""
+
+    def __init__(self, pool: Any) -> None:
+        self._pool = pool
+
+    async def fetchval(self, query: str, *args: Any) -> Any:
+        async with self._pool.acquire(timeout=_READ_BUDGET_S) as conn:
+            return await conn.fetchval(query, *args)
+
+
 class PaymentEmailNotAudited(RuntimeError):
     """A payment email was withheld because its audit row could not be written."""
 
@@ -587,7 +601,10 @@ class PracticeStatusListener:
         return await self._read(
             practice_id,
             client_told_today(
-                self._db_pool, practice_id, email, _payment_client_subject(practice_data)
+                _ReadPool(self._db_pool),
+                practice_id,
+                email,
+                _payment_client_subject(practice_data),
             ),
         )
 
@@ -659,7 +676,7 @@ class PracticeStatusListener:
         try:
             return await self._bounded(
                 recorded_without_notifications(
-                    self._db_pool,
+                    _ReadPool(self._db_pool),
                     practice_id,
                     change.get("ts"),
                     change.get("old_payment"),
@@ -688,7 +705,7 @@ class PracticeStatusListener:
         change = json.loads(payload, parse_float=str, parse_int=str)
         try:
             return await self._bounded(
-                linked_with_emails(self._db_pool, practice_id, change.get("ts"))
+                linked_with_emails(_ReadPool(self._db_pool), practice_id, change.get("ts"))
             )
         except Exception as exc:
             logger.error(
@@ -904,7 +921,7 @@ Zantara — Bali Zero Team
                     and data.get("old_payment") == data.get("new_payment") == "paid"
                 ):
                     await _log_activity(
-                        self._db_pool,
+                        _BoundedWaitPool(self._db_pool, sticky=False),
                         practice_id,
                         assigned_to,
                         "process_started",

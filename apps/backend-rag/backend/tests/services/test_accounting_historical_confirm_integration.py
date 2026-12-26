@@ -238,7 +238,8 @@ async def test_the_stamp_must_match_to_the_microsecond() -> None:
 async def test_when_the_mode_cannot_be_read_nothing_is_sent() -> None:
     """An email about an old payment cannot be taken back: an unreadable answer sends nothing."""
     pool = MagicMock()
-    pool.fetchval = AsyncMock(side_effect=OSError("database unreachable"))
+    connection = pool.acquire.return_value.__aenter__.return_value
+    connection.fetchval = AsyncMock(side_effect=OSError("database unreachable"))
     listener = _listener(pool)
     payload = json.dumps(
         {
@@ -252,7 +253,7 @@ async def test_when_the_mode_cannot_be_read_nothing_is_sent() -> None:
     )
     await listener._handle_notification(payload)
     listener._on_payment_received.assert_not_awaited()
-    pool.fetchval.assert_awaited_once()
+    connection.fetchval.assert_awaited_once()
 
 
 @pytest.mark.asyncio
