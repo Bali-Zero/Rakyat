@@ -72,7 +72,7 @@ async def _alert(
     body: str | None = "<p>b</p>",
 ) -> int:
     # One row per (client, type, UTC day): duplicates use different days.
-    created = datetime.now(timezone.utc) - timedelta(days=days_ago, minutes=1)
+    created = datetime.now(timezone.utc) - timedelta(days=days_ago)
     row = await conn.fetchrow(
         """
         INSERT INTO notification_alerts
