@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 import type {
   ExpiryAlert,
   Practice,
@@ -76,6 +77,32 @@ const BELL_TITLES: Record<string, string> = {
 /**
  * Hook per expiry alerts come notifiche
  */
+/**
+ * What the bell says of a paper that ends. A passport is still valid on its last
+ * day, counted in Bali days as on the client portal; every other paper is expired
+ * that day (owner, 2026-11-03) and keeps the server's count.
+ */
+function expiryWarning(
+  alert: ExpiryAlert,
+): Pick<Notification, "message" | "severity"> {
+  const isPassport = alert.document_type?.toLowerCase().includes("passport");
+  const passportDays = isPassport ? deadlineDays(alert.expiry_date) : null;
+  if (passportDays === 0) return { message: "Expires today", severity: "high" };
+  const days = passportDays ?? alert.days_until_expiry;
+  return {
+    message:
+      days <= 0 ? `Expired on ${alert.expiry_date}` : `Expires in ${days} days`,
+    severity:
+      alert.alert_color === "expired"
+        ? "critical"
+        : alert.alert_color === "red"
+          ? "high"
+          : alert.alert_color === "yellow"
+            ? "medium"
+            : "low",
+  };
+}
+
 export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
   const {
     unreadOnly = false,
@@ -121,18 +148,7 @@ export function useCrmNotifications(options: UseCrmNotificationsOptions = {}) {
           id: `expiry-${alert.entity_type}-${alert.entity_id}-${alert.document_type}`,
           type: "expiry",
           title: `${alert.entity_name} - ${alert.document_type}`,
-          message:
-            alert.days_until_expiry <= 0
-              ? `Expired on ${alert.expiry_date}`
-              : `Expires in ${alert.days_until_expiry} days`,
-          severity:
-            alert.alert_color === "expired"
-              ? "critical"
-              : alert.alert_color === "red"
-                ? "high"
-                : alert.alert_color === "yellow"
-                  ? "medium"
-                  : "low",
+          ...expiryWarning(alert),
           createdAt: stampedAt,
           read: false,
           actionUrl: `/clients/${alert.client_id}`,
