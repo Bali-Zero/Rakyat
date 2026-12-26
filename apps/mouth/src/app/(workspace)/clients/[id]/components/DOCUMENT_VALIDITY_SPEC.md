@@ -120,7 +120,7 @@ interface DocumentValidity {
 }
 
 documentValidity(doc, day: string): DocumentValidity
-dateValidity(value: unknown, day: string): Pick<DocumentValidity, "state" | "expiry" | "daysLeft">
+dateValidity(value: unknown, day: string, paper?: "passport"): Pick<DocumentValidity, "state" | "expiry" | "daysLeft">
 ```
 
 ### Rule L: liveness, identical to the backend `_usable` (`client_attention.py:214-219`)
@@ -255,7 +255,7 @@ urgent = live && (state === "expired" || state === "expiring" ||
 | Start Renewal | `daysLeft <= 90` (expired included) |
 | Documents "expiring soon" / urgency | `daysLeft <= 90` |
 | Immigration urgency | `daysLeft <= 90`, plus `alert_color` |
-| Passport | expired `<= 0`; critical `< 270`; warning `< 420`; label `Math.floor(daysLeft / 30)` months |
+| Passport | expired `< 0`; critical `0` to `269`; warning `< 420`; label `Math.floor(daysLeft / 30)` months |
 | Family passport, enum unreadable | urgent at `<= 180` |
 | Local ledger Visa row | "Expiring" at `1..60` |
 
@@ -318,7 +318,7 @@ precedence.
 | 1 | `pickCurrentPermitFor` / `pickCurrentVisa` (`pickCurrentVisa.ts:79-125`) | Filter on `deleted_at`, `is_archived` | The filter becomes `live`. **Comparator unchanged:** farthest stored `expiry_date`, ties to the higher id. An undated candidate (newest `created_at`, then id) wins only when uploaded after the dated winner. A non-stay winner yields to the live stay-permit document of the same permit, by issue date, then upload, then id. `pickCurrentVisa.guard.test.ts` passes unchanged. |
 | 2 | `pickCurrentPassport` (`utils.ts:294-311`) | Same filter; newest upload | Filter becomes `live`; comparator unchanged. |
 | 3 | VisaCard Expires, `ExpiryText`, runway, empty state | `spanValue` sign | Model state and ladder. No live permit: "No valid visa or KITAS on file" plus the signpost when a void permit exists, otherwise today's text. |
-| 4 | PassportCard Expires, colour, alert | 30-day months | `dateValidity(client.passport_expiry, day)` and the passport windows. The scan is the live pick. |
+| 4 | PassportCard Expires, colour, alert | 30-day months | `dateValidity(client.passport_expiry, day, "passport")` and the passport windows. The scan is the live pick. |
 | 5 | PassportCard void passports | Removed: hidden; rejected: may be current | Never picked. Signpost. |
 | 6 | overview-brief `permitFact` / `passportFact` | WITA browser day | Live picks, model state, the card's day. |
 | 7 | Local ledger Visa row (`attention.ts:239-276`) | `< 0` expired | Model state: expired at `<= 0` ("expired 0 days ago"), Expiring at 1..60. A void-only client has none. |

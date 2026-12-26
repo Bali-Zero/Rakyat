@@ -140,7 +140,7 @@ export function attentionText(item: AttentionItem, now: number): string {
       `${label} expired ${date ?? ""}${n === null ? "" : ` · ${plural(n, "day")} ago`}`
         .replace(/\s+/g, " ")
         .trim();
-  } else if (days === 0) {
+  } else if (kind === "passport" && days === 0) {
     text = `${label} expires today`;
   } else {
     text = `${label} expires ${date ?? "soon"}${days !== null && days >= 0 ? away : ""}`;

@@ -395,5 +395,9 @@ describe("buildLedger — area labels and severity over area", () => {
       date: "2026-11-03",
     });
     expect(attentionText(last, NOW)).toBe("Passport expires today");
+    // Only a passport is still valid on its last day.
+    expect(attentionText({ ...last, kind: "permit" }, NOW)).not.toContain(
+      "expires today",
+    );
   });
 });
