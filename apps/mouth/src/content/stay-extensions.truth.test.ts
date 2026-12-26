@@ -5,8 +5,9 @@ import { describe, expect, it } from "vitest";
 // When a stay can be extended and what an overstay costs.
 // Permenkumham 22/2023 arts. 97 and 116 (as amended by 11/2024): the ordinary
 // extension. Arts. 151 to 158: the permit for forced circumstances (ITKT), up to
-// 30 days. There is no paid "emergency extension". Law 6/2011 art. 78: up to 60
-// days a charge, after that deportation, nothing in between.
+// 30 days. There is no paid "emergency extension". Law 6/2011 art. 78 with
+// PP 45/2024 annex VI.A.1: up to 60 days a charge, after that deportation. The permit
+// to change to another stay permit (11/2024 arts. 86A, 94A) is not an extension.
 const articlesDir =
   process.env.ARTICLES_TEST_DIR ?? path.join(__dirname, "articles");
 const CUTOFF = "2026-12-16";
