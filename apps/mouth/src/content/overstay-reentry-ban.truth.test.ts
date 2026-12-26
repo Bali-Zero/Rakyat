@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 //   foreigner considered capable of disturbing security and public order (art. 102(3)). The old
 //   "6 months renewable" is the 2011 text, and "1-5 years" is in no text. The length for
 //   each ground is in Permen Imipas 13/2025 art. 18 (in force 16 December 2025): 5 years
-//   after a deportation or for an overstay fee not paid, 10 years for other grounds.
+//   after a deportation or for an overstay fee not paid, 10 years or life for others.
 //   So "5 years" and "10 years" are true, a range or any other number is not.
 // - State fee to lift a ban: PP 45/2024 annex, VI.E, sets Rp 90,000,000 per application.
 //   PP 30/2026 partially revokes PP 45/2024 only for specified non-immigration services;
