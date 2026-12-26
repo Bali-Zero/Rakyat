@@ -309,9 +309,9 @@ def main(limit: int, start_idx: int) -> None:
                 logger.info("    ✓ Already organized")
             else:
                 logger.info(
-                    f"    ✓ {result['created_folders']} folders created, "
-                    f"{result['moved_files']} files moved, "
-                    f"{result['merged_folders']} folders merged"
+                    f"    would create {result['created_folders']} folders, "
+                    f"move {result['moved_files']} files, "
+                    f"merge {result['merged_folders']} folders"
                 )
         except Exception as e:
             logger.error(f"    ERROR: {e}", exc_info=True)
@@ -341,9 +341,9 @@ def main(limit: int, start_idx: int) -> None:
 
     logger.info("\n=== REORG SUMMARY ===")
     logger.info(f"  Companies processed : {stats['processed']}")
-    logger.info(f"  Folders created     : {stats['created_folders']}")
-    logger.info(f"  Files moved         : {stats['moved_files']}")
-    logger.info(f"  Folders merged      : {stats['merged_folders']}")
+    logger.info(f"  Folders to create   : {stats['created_folders']}")
+    logger.info(f"  Files to move       : {stats['moved_files']}")
+    logger.info(f"  Folders to merge    : {stats['merged_folders']}")
     logger.info(f"  Errors              : {stats['errors']}")
     logger.info(f"  State saved to      : {STATE_FILE}")
     logger.info("  (DRY RUN — no changes made)")

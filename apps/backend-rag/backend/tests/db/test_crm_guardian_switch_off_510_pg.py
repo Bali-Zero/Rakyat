@@ -1,4 +1,4 @@
-"""Migration 510 (crm_guardian_enabled off) on a real Postgres: one row, twice, rolled back, already off, missing.
+"""Migration 510 (crm_guardian_enabled off) on a real Postgres: one row, twice, already off, edited, missing; going back switches nothing on.
 
 The table is a temporary one that hides the real one, inside ``db_tx``, which rolls back.
 """
@@ -37,7 +37,7 @@ async def _values(conn) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_the_switch_goes_off_once_and_comes_back(db_tx) -> None:
+async def test_the_switch_goes_off_once_and_going_back_leaves_it_off(db_tx) -> None:
     notices = await _seed(db_tx, "true")
     forward, rollback = _sections()
     await db_tx.execute(forward)
@@ -48,8 +48,8 @@ async def test_the_switch_goes_off_once_and_comes_back(db_tx) -> None:
     await db_tx.execute(forward)
     assert notices[-1] == "510 forward: 0 of 1 rows changed"
     await db_tx.execute(rollback)
-    assert await _values(db_tx) == {_KEY: "true", **_OTHERS}
-    assert notices[-1] == "510 rollback: 1 of 1 rows changed"
+    assert await _values(db_tx) == {_KEY: "false", **_OTHERS}
+    assert notices[-1] == "510 rollback: crm_guardian_enabled is left as it is"
 
 
 @pytest.mark.asyncio
@@ -57,6 +57,9 @@ async def test_the_switch_goes_off_once_and_comes_back(db_tx) -> None:
 async def test_a_row_already_off_edited_or_missing_does_not_stop_the_deploy(db_tx, value: str | None) -> None:
     notices = await _seed(db_tx, value)
     before = await _values(db_tx)
-    await db_tx.execute(_sections()[0])
+    forward, rollback = _sections()
+    await db_tx.execute(forward)
     assert await _values(db_tx) == before
     assert notices[-1] == "510 forward: 0 of 1 rows changed"
+    await db_tx.execute(rollback)
+    assert await _values(db_tx) == before

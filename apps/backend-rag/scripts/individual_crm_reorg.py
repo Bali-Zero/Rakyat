@@ -293,7 +293,7 @@ async def main(limit: int) -> None:
                     action_count = stats["moved"] + stats["dedup"]
                     if action_count > 0:
                         logger.info(
-                            f"  [{i + 1}/{total}] {folder['name'][:45]}: +{stats['moved']} moved, {stats['dedup']} dedup"
+                            f"  [{i + 1}/{total}] {folder['name'][:45]}: {stats['moved']} to move, {stats['dedup']} doubles"
                         )
                 except Exception as e:
                     totals["errors"] += 1
@@ -305,15 +305,15 @@ async def main(limit: int) -> None:
             batch = folders_to_process[batch_start : batch_start + 100]
             await asyncio.gather(*[do_folder(batch_start + j, f) for j, f in enumerate(batch)])
             logger.info(
-                f"\n--- {min(batch_start + 100, total)}/{total} | moved={totals['moved']} dedup={totals['dedup']} errors={totals['errors']} ---\n"
+                f"\n--- {min(batch_start + 100, total)}/{total} | to move={totals['moved']} doubles={totals['dedup']} errors={totals['errors']} ---\n"
             )
 
         logger.info(f"\n{'=' * 50}")
         logger.info("Individual_CRM Reorg (DRY RUN, nothing was moved)")
         logger.info(f"  Processed  : {totals['processed']}")
-        logger.info(f"  Files moved: {totals['moved']}")
-        logger.info(f"  Dedup      : {totals['dedup']}")
-        logger.info(f"  Subs created: {totals['created_subs']}")
+        logger.info(f"  Files to move: {totals['moved']}")
+        logger.info(f"  Doubles to file: {totals['dedup']}")
+        logger.info(f"  Folders to create: {totals['created_subs']}")
         logger.info(f"  Errors     : {totals['errors']}")
 
 
