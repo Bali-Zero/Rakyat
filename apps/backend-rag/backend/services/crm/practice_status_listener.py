@@ -45,6 +45,15 @@ from backend.services.crm.automation import (
     hidden_from_client,
     team_address,
 )
+from backend.services.crm.client_mail_events import (
+    COMPLETION,
+    PAYMENT,
+    audited,
+    change_in_hand,
+    mail_request,
+    silent,
+    tagged,
+)
 from backend.services.crm.delivery_progress import (
     LEGACY,
     NEUTRAL,
@@ -60,7 +69,7 @@ from backend.services.notifications.email_audit import (
     notify_email_failure_critical,
     record_email_result,
 )
-from backend.services.notifications.email_branding import logo_header_html, team_email_html
+from backend.services.notifications.email_branding import team_email_html
 from backend.services.notifications.practice_contact import team_contact
 
 logger = get_logger(__name__)
@@ -459,8 +468,9 @@ class PracticeStatusListener:
         current = asyncio.current_task()
         if current is not None:
             current.set_name(f"practice_changed: practice={practice_id}")
-        async with self._practice_turn(practice_id):
-            await self._dispatch(data, payload)
+        with change_in_hand(data):
+            async with self._practice_turn(practice_id):
+                await self._dispatch(data, payload)
 
     @contextlib.asynccontextmanager
     async def _practice_turn(self, practice_id: Any) -> AsyncIterator[None]:
@@ -483,6 +493,7 @@ class PracticeStatusListener:
         try:
             await self._dispatch_reads_then_sends(data, payload)
         except _ReadsStalled:
+            silent("reads_failed")
             return  # already told in the log; the case's later changes go on
         finally:
             _READS.reset(token)
@@ -508,6 +519,7 @@ class PracticeStatusListener:
             and new_status == "completed"
             and old_payment == new_payment
         ):
+            silent("issued_visa", COMPLETION)
             return
 
         payment_in = old_payment != "paid" and new_payment == "paid"
@@ -519,6 +531,7 @@ class PracticeStatusListener:
                 "practice_changed: practice=%s recorded without notifications (historical or undone)",
                 practice_id,
             )
+            silent("historical_or_undone")
             return
 
         # ── M4: payment_status → 'paid' ───────────────────────────────────
@@ -534,6 +547,8 @@ class PracticeStatusListener:
             and old_payment == new_payment == "paid"
             and await self._linked_with_emails(practice_id, payload)
         )
+        if not payment:
+            silent("start_already_paid", PAYMENT)
         if payment or milestone:
             # Every read of the change, for both handlers, before the first send: the sends then
             # cannot spend the reads' budget, and "no email was sent" is true when it runs out.
@@ -658,6 +673,7 @@ class PracticeStatusListener:
                 practice_id,
                 _read_error_class(exc),
             )
+            silent("reads_failed")
             return True
 
     async def _linked_with_emails(self, practice_id: int, payload: str) -> bool:
@@ -681,6 +697,7 @@ class PracticeStatusListener:
                 practice_id,
                 _read_error_class(exc),
             )
+            silent("reads_failed", PAYMENT)
             return False
 
     # ── M4 handler ────────────────────────────────────────────────────────
@@ -730,10 +747,12 @@ class PracticeStatusListener:
         practice_data, client_data = await self._case(practice_id)
         if not practice_data:
             logger.error("M4: practice %s not found", practice_id)
+            silent("practice_or_client_gone", PAYMENT)
             return
 
         if not client_data:
             logger.error(f"M4: client {practice_data['client_id']} not found")
+            silent("practice_or_client_gone", PAYMENT)
             return
 
         # the key is present with NULL for a practice with no type: fall back, never escape None
@@ -743,19 +762,21 @@ class PracticeStatusListener:
         team_member_email = team_address(practice_data)
 
         # ── Email 1: Client — payment received ──────────────────────────
-        if client_email and hidden_from_client(practice_data):
+        if not client_email:
+            silent("no_address", PAYMENT)
+        elif hidden_from_client(practice_data):
             # Hidden from the client (client_visible = false): nothing is sent or logged
             # as sent, and nothing is retried; the team mail below still goes.
             logger.info("M4: client payment email skipped for practice %s: hidden", practice_id)
-        elif client_email and await self._told_in_this_change(
-            practice_id, practice_data, client_data
-        ):
+            silent("hidden", PAYMENT)
+        elif await self._told_in_this_change(practice_id, practice_data, client_data):
             logger.info(
                 "M4: client payment email skipped for practice %s: the same email went out, or may "
                 "have, in the last 24 hours",
                 id_for_log(practice_id),
             )
-        elif client_email:
+            silent("told_today", PAYMENT)
+        else:
             subject = _payment_client_subject(practice_data)
             body = f"""Hi {client_name},
 
@@ -934,11 +955,14 @@ Zantara — Bali Zero Team
         """Send client-facing milestone update for submitted/approved/completed."""
         practice_data, client_data = await self._case(practice_id)
         if not practice_data or not client_data or not client_data.get("email"):
+            gone = not practice_data or not client_data
+            silent("practice_or_client_gone" if gone else "no_address", COMPLETION)
             return
         if hidden_from_client(practice_data):
             logger.info(
                 "M5: milestone '%s' email skipped for practice %s: hidden", status, practice_id
             )
+            silent("hidden", COMPLETION)
             # The client mail carried a CC to the assigned member, so the team is told on its
             # own. Completed is told by CompletedProcessService (team_recipient), one mail.
             if status != "completed":
@@ -1070,6 +1094,9 @@ Zantara — Bali Zero Team
         except for the payment emails: with no audit row a payment email that went out could never
         be seen as told, so it is withheld and the accountant sends it by hand.
         """
+        request, tag = tagged(email_type, to_email, subject, body, **send_kwargs)
+        if request is not None:
+            send_kwargs["request"] = request  # the one that was hashed is the one that leaves
         row_id = await log_email_attempt(
             _BoundedWaitPool(self._db_pool),
             email_type=email_type,
@@ -1077,7 +1104,12 @@ Zantara — Bali Zero Team
             subject=subject,
             practice_id=practice_id,
             client_id=client_id,
+            payload_cache=tag,
         )
+        if row_id is None:
+            silent("audit_failed", email_type)
+        else:
+            audited(email_type)
         if row_id is None and email_type in _PAYMENT_EMAIL_TYPES:
             logger.error(
                 "M4: the audit insert failed for practice %s: the %s payment email was NOT sent "
@@ -1166,6 +1198,7 @@ Zantara — Bali Zero Team
         include_logo: bool = False,
         prebuilt_html: bool = False,
         idempotency_key: str | None = None,
+        request: dict[str, Any] | None = None,
     ) -> str | None:
         """
         Send email via the internal /api/notifications/send-email endpoint.
@@ -1178,22 +1211,9 @@ Zantara — Bali Zero Team
         This endpoint handles Zoho SMTP vs Brevo routing automatically
         (intra-domain @balizero.com → Zoho, external → Brevo) and supports CC/BCC.
         """
-        if prebuilt_html:
-            html_body = body
-        else:
-            # the body is plain text with names in it: escape once, then turn newlines to <br>
-            html_body = html.escape(body, quote=False).replace("\n", "<br>")
-            if include_logo:
-                html_body = f"{logo_header_html()}{html_body}"
-        payload: dict[str, Any] = {
-            "to": to_email,
-            "subject": subject,
-            "body": html_body,
-        }
-        if cc:
-            payload["cc"] = cc
-        if bcc:
-            payload["bcc"] = bcc
+        payload = dict(
+            request or mail_request(to_email, subject, body, cc, bcc, include_logo, prebuilt_html)
+        )
         if idempotency_key:
             payload["idempotency_key"] = idempotency_key
 
