@@ -451,6 +451,15 @@ const lifeForDeportee = new RegExp(
     deportee,
   "iu",
 );
+// Art. 18 gives 5 years for the deportation itself: a line that cites the regulation and puts a
+// deportation or an overstay next to a life ban says so, whatever punctuation stands between them.
+const deporteeWord = new RegExp(deportee, "iu");
+const fiveYears = new RegExp(`(?<!\\d)5[\\s-]*${yearsW}`, "iu");
+const lifeWithoutTheFive = (line: string) =>
+  /13\/2025/u.test(line) &&
+  lifeStrict.test(line) &&
+  deporteeWord.test(line) &&
+  !fiveYears.test(line);
 const permanentClosureBlacklist =
   /(?:blacklist|daftar hitam)[^\n]{0,120}(?:closes? Indonesia[^\n]{0,40}permanently|menutup Indonesia[^\n]{0,40}permanen|chiudono l'Indonesia[^\n]{0,40}permanente)/iu;
 // A life ban exists only under art. 102(3), whose formula is "a foreigner considered
@@ -464,6 +473,7 @@ const lifeBanWrong = (line: string) =>
       !lifeSource.test(line) &&
       /102|63\/2024/u.test(line)) ||
     lifeForDeportee.test(line) ||
+    lifeWithoutTheFive(line) ||
     (lifeStrict.test(line) && narrowedLife.test(line)) ||
     permanentClosureBlacklist.test(line));
 
@@ -602,6 +612,13 @@ describe("what the law text does not say is not said: life ban, day 60, old fine
     "A deportation brings a life ban (Permen Imipas 13/2025 art. 18)",
     "Larangan seumur hidup setelah deportasi (Permen Imipas 13/2025 Pasal 18)",
     "Un divieto a vita dopo un'espulsione (Permen Imipas 13/2025 art. 18)",
+    "After a deportation, the ban is for life (Permen Imipas 13/2025 art. 18)",
+    "Overstay of more than 60 days: a life ban (Permen Imipas 13/2025 art. 18)",
+    "| Deportation | Life ban (Permen Imipas 13/2025 art. 18) |",
+    "Setelah deportasi, larangan berlaku seumur hidup (Permen Imipas 13/2025 Pasal 18)",
+    "Dopo un'espulsione, il divieto è a vita (Permen Imipas 13/2025 art. 18)",
+    "Après une expulsion, l'interdiction est à vie (Permen Imipas 13/2025 art. 18)",
+    "После депортации, запрет действует пожизненно (Permen Imipas 13/2025, ст. 18)",
     "Overstay: IDR 300,000 per day (old system)",
     "Denda overstay Rp 300.000 per hari",
     "After day 60 it is deportation, not a bigger fine",
