@@ -275,7 +275,7 @@ class StalePracticeNotifier:
         rows_html = ""
         for leader, practices in sorted(by_leader.items()):
             title = ", ".join(
-                f"{a} (closed account)" if a.lower() in (closed or ()) else a
+                f"{a} (closed mailbox)" if a.lower() in (closed or ()) else a
                 for a in (part.strip() for part in leader.split(","))
             )
             rows_html += (
