@@ -330,8 +330,10 @@ async def test_a_request_that_cannot_be_prepared_changes_neither_the_audit_nor_t
         ("failed" if for_good else "sent",)
     ]
     assert len(case.sent) == (0 if for_good else 3) and case.said() == []
-    said = [m for m in caplog.messages if f"event={_event(change)} the request of its" in m]
-    assert len(said) == 3 and all(m.endswith("was not prepared: ValueError") for m in said)
+    said = [r for r in caplog.records if "was not prepared" in r.msg]
+    assert len(said) == 3 and all(r.args[2] == "ValueError" and not r.exc_info for r in said)
+    ours = [r.getMessage() for r in caplog.records if r.name == events.logger.name]
+    assert "@" not in str(ours) and "a text that must not be logged" not in caplog.text
 
 
 @pytest.mark.asyncio

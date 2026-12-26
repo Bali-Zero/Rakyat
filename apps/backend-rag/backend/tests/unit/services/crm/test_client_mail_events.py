@@ -126,27 +126,31 @@ def test_the_first_reason_stays_and_an_audited_mail_has_no_line(caplog):
 
 
 class _BrokenHandler(logging.Handler):
+    def __init__(self, error: type[BaseException]) -> None:
+        super().__init__()
+        self.error = error
+
     def emit(self, record):
-        raise OSError("no log")
+        raise self.error("no log")
 
 
-@pytest.fixture
-def broken_log():
-    handler = _BrokenHandler()
+@pytest.fixture(params=[OSError, asyncio.CancelledError])
+def broken_log(request):
+    handler = _BrokenHandler(request.param)
     events.logger.addHandler(handler)
-    yield
+    yield request.param
     events.logger.removeHandler(handler)
 
 
 @pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
 def test_a_broken_log_takes_the_place_of_no_error_and_stops_nothing(broken_log, caplog, error):
     caplog.set_level(logging.INFO, logger=events.logger.name)
-    with pytest.raises(OSError):
+    with pytest.raises(broken_log):
         events.logger.info("the log is broken")
     with change_in_hand(_change()):
         assert tagged(PAYMENT, "client@example.test") == (None, {"event_id": 7})
-    with pytest.raises(error), change_in_hand(_change()):
-        raise error
+    with pytest.raises(error, match="the one that counts"), change_in_hand(_change()):
+        raise error("the one that counts")
 
 
 @pytest.mark.parametrize(
@@ -156,8 +160,9 @@ def test_a_broken_log_takes_the_place_of_no_error_and_stops_nothing(broken_log, 
 def test_an_error_or_a_stop_goes_on_and_the_line_is_written_all_the_same(error, reason, caplog):
     caplog.set_level(logging.INFO, logger=events.logger.name)
     with pytest.raises(error), change_in_hand(_change(payments=("paid", "paid"))):
-        raise error
+        raise error("a text that must not be logged")
     assert _lines(caplog) == [f"no completion_client audit row known: {reason}"]
+    assert "a text that must not be logged" not in caplog.text  # nor in a traceback
 
 
 def test_a_change_closed_from_another_context_raises_nothing():

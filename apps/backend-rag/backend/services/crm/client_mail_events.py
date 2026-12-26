@@ -10,8 +10,8 @@ proves nothing.
 payload_cache holds the tag as a JSON string where the pool has the application's codec and as an
 object where it has none: ``(payload_cache #>> '{}')::jsonb`` reads both.
 
-Nothing here waits, reads or writes, nothing here decides whether a mail is sent, and no error of
-its own leaves this module, a broken log handler's included: the mails go on as without it.
+Nothing here waits, reads or writes, and nothing here decides whether a mail is sent. An error raised
+by one of the two log calls stays here: the audit row and the mail go on as without it.
 """
 
 import asyncio
@@ -80,7 +80,7 @@ def change_in_hand(data: Mapping[str, Any]) -> Iterator[None]:
         with contextlib.suppress(ValueError):  # a loop that shuts down closes it from elsewhere
             _CHANGE.reset(token)
         for mail, reason in change.unaudited.items():
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(Exception, asyncio.CancelledError):  # the log's own
                 logger.info(
                     "practice_changed: event=%s practice=%s no %s audit row known: %s",
                     id_for_log(change.event_id),
@@ -147,7 +147,7 @@ def tagged(
         request = mail_request(*mail, **options)
         digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     except Exception as exc:
-        with contextlib.suppress(Exception):
+        with contextlib.suppress(Exception, asyncio.CancelledError):  # the log's own
             logger.warning(
                 "practice_changed: event=%s the request of its %s mail was not prepared: %s",
                 id_for_log(change.event_id),
