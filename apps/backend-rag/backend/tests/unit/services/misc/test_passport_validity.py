@@ -14,7 +14,9 @@ import pytest
 from backend.services.integrations.wa_finalize import FinalizeOutcome, finalize_wa_answer
 from backend.services.misc.passport_validity import (
     asks_old_passport_validity,
+    asks_passport_validity,
     is_old_passport_article,
+    passport_validity_evidence,
     passport_validity_guidance,
 )
 from backend.services.rag.agentic import wa_package_builder
@@ -299,3 +301,48 @@ async def test_the_requirement_cannot_turn_a_silence_into_an_answer(
     assert support_inputs_from_wire(with_line.wire_text()) == support_inputs_from_wire(
         without.wire_text()
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many months must my passport be valid to apply for a C1 visa?",
+        "My passport expires in May, can I still apply?",
+        "Per un KITAS investitore quanti mesi di validità deve avere il passaporto?",
+        "Il passaporto scade tra 5 mesi, posso chiedere il visto?",
+        "Berapa bulan minimal masa berlaku paspor untuk KITAS?",
+        "¿Cuántos meses de validez necesita el pasaporte?",
+        "Combien de mois mon passeport doit-il être valable ?",
+        "Wie lange muss mein Reisepass gültig sein?",
+        "Сколько месяцев должен действовать паспорт?",
+        "护照有效期需要几个月？",
+        "パスポートの有効期間は何か月必要ですか？",
+        "여권 유효기간은 몇 개월이어야 하나요?",
+    ],
+)
+def test_a_question_on_the_passport_validity_is_recognised(question: str) -> None:
+    assert asks_passport_validity(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How long can I stay on a C1?",
+        "How many months is the E33G valid?",
+        "Do I need to leave my passport at the office?",
+        "Quali documenti servono per il KITAS?",
+        "Dove consegno il passaporto?",
+        "Berapa bulan masa berlaku KITAS?",
+    ],
+)
+def test_any_other_question_keeps_its_own_sources(question: str) -> None:
+    assert not asks_passport_validity(question)
+
+
+def test_the_source_states_the_requirement_and_gives_no_orders() -> None:
+    source = passport_validity_evidence()
+    assert "at least 6 months (Government Regulation 40/2023, articles 90 and 103" in source
+    assert "C1 tourist visa" in source  # without it the judge split on "a C1 visa"
+    assert "do not use" not in source
+    assert not asks_old_passport_validity(source)
+    assert not is_old_passport_article(source)

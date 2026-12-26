@@ -32,6 +32,43 @@ def asks_about_documents(query: str) -> bool:
     return _ASKS.search(query) is not None
 
 
+PASSPORT_VALIDITY_SOURCE = "Government Regulation 40/2023, articles 90 and 103"
+
+# "Passport" and a word of validity or of months, in the languages the public visa chat answers.
+_NAMES_PASSPORT = re.compile(
+    r"\bpas+a?port|\bpaspor|\bpasaporte|\bpasseport|\breisepass|паспорт|护照|護照|パスポート|旅券|여권",
+    re.IGNORECASE,
+)
+_NAMES_VALIDITY = re.compile(
+    r"\bvalid|\bvalable|\bexpir|\bmonths?\b|\bberlaku|\bbulan\b|\bscad|\bmes[ie]s?\b|\bvigen|\bmois\b|"
+    r"\bgültig|\bmonate?\b|действ|срок|месяц|有效|个月|個月|有効|[かヶカケ]月|유효|개월",
+    re.IGNORECASE,
+)
+
+
+def asks_passport_validity(question: str) -> bool:
+    """True when the question is about how long a passport must be valid."""
+    return bool(_NAMES_PASSPORT.search(question) and _NAMES_VALIDITY.search(question))
+
+
+def passport_validity_evidence() -> str:
+    """The requirement as a source, only for a question that ``asks_passport_validity``.
+
+    The public visa chat refused these questions: the passages it found did not state the figure (2026-12-25).
+    The support judge still decides, and on any other question this text is not in front of it. The figures are
+    those of the official page of each code, mirrored on 2026-12-24; the pages of D1, D2, D3 and D17 give none, and
+    for them the regulation speaks.
+    """
+    return (
+        "Passport validity, the official requirement. To apply for a visit visa (visa kunjungan: the B1 visa on "
+        "arrival, every C code, such as the C1 tourist visa, and every D code) or for a KITAS (every E code), a "
+        "national passport must be valid for at least 6 months (Government Regulation 40/2023, articles 90 and 103; "
+        "official Immigration pages read on 2026-12-24). A travel document that is not a national passport, such as "
+        "an emergency or temporary passport, must be valid for 12 months for B1, the C codes, D7, D12, D14, E31C and "
+        "E31D. No minimum is set for an extension."
+    )
+
+
 def passport_validity_guidance() -> str:
     """The official requirement, for the instructions and never for the evidence.
 

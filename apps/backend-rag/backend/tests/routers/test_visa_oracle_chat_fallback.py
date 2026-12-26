@@ -16,6 +16,10 @@ from backend.app.routers.visa_oracle import (
     router,
 )
 from backend.llm.claude_oauth_client import ClaudeOAuthError, ClaudeOAuthResponse
+from backend.services.misc.passport_validity import (
+    PASSPORT_VALIDITY_SOURCE,
+    passport_validity_evidence,
+)
 from backend.services.visa_oracle.chat_fallback import FallbackAnswer, FallbackOutcome
 
 BRIDGE = "backend.services.visa_oracle.chat_fallback.answer_through_broker"
@@ -40,12 +44,16 @@ def chat(monkeypatch: pytest.MonkeyPatch):
         message: str = "How long can I stay on a C1?",
         earlier: str = "Hi",
         search_s: float = 0.0,
+        found: tuple[str, ...] = ("C1 is the tourist visa.",),
     ) -> tuple[dict[str, Any], Any]:
         class _Search:
             async def search_hybrid(self, **_kw: Any) -> dict[str, Any]:
                 await asyncio.sleep(search_s)
-                hit = {"content": "C1 is the tourist visa.", "score": score, "source": "imigrasi"}
-                return {"results": [hit]}
+                return {
+                    "results": [
+                        {"content": text, "score": score, "source": "imigrasi"} for text in found
+                    ]
+                }
 
         monkeypatch.setattr("backend.services.rag.hybrid_search.HybridSearchService", _Search)
         monkeypatch.setattr("backend.llm.claude_oauth_client.complete_async", claude)
@@ -126,4 +134,42 @@ def test_bridge_is_not_asked_while_claude_answers(chat) -> None:
     body, _ = chat(claude=claude, bridge=bridge)
     assert body["answer"] == "60 days."
     assert "at least 6 months" in claude.await_args.args[0]
+    bridge.assert_not_awaited()
+
+
+OLD_ARTICLE = "paling singkat 18 (delapan belas) bulan bagi yang akan tinggal di Indonesia"
+
+
+def test_a_question_on_the_passport_validity_gets_the_official_rule_as_a_source(chat) -> None:
+    bridge = AsyncMock(return_value=FallbackAnswer(FallbackOutcome.ANSWERED, "Sei mesi."))
+    body, _ = chat(
+        claude=_down(),
+        bridge=bridge,
+        message="Per un KITAS investitore quanti mesi di validità deve avere il passaporto?",
+    )
+    sent = bridge.await_args.kwargs
+    assert sent["chunks"] == [passport_validity_evidence(), "C1 is the tourist visa."]
+    assert body["sources"] == [PASSPORT_VALIDITY_SOURCE, "imigrasi"]
+    assert "Respond in Italian" in sent["instructions"]
+
+
+def test_claude_reads_the_rule_among_the_sources_too(chat) -> None:
+    ok = ClaudeOAuthResponse(text="6 months.", token_label="console_1", elapsed_s=0.1, attempts=1)
+    claude = AsyncMock(return_value=ok)
+    body, _ = chat(claude=claude, bridge=AsyncMock(), message="Is my passport valid enough?")
+    context = claude.await_args.args[0].split("=== CONTEXT ===")[1]
+    assert passport_validity_evidence() in context
+    assert body["sources"] == [PASSPORT_VALIDITY_SOURCE, "imigrasi"]
+
+
+def test_the_superseded_article_is_never_a_source(chat) -> None:
+    bridge = AsyncMock(return_value=FallbackAnswer(FallbackOutcome.UNSUPPORTED))
+    chat(claude=_down(), bridge=bridge, found=(OLD_ARTICLE, "C1 is the tourist visa."))
+    assert bridge.await_args.kwargs["chunks"] == ["C1 is the tourist visa."]
+
+
+def test_the_superseded_article_alone_is_no_evidence(chat) -> None:
+    bridge = AsyncMock()
+    body, _ = chat(claude=_down(), bridge=bridge, found=(OLD_ARTICLE,))
+    assert (body["answer"], body["confidence"]) == (ABSTAIN_FALLBACK_BY_LANG["en"], "ABSTAIN")
     bridge.assert_not_awaited()
