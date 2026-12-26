@@ -490,6 +490,27 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
     return new URL(String(calls[calls.length - 1][0]), "http://x").searchParams;
   }
 
+  it("keeps the compact filters until the desk can fit the Not sent button", async () => {
+    serve([row(1)]);
+    render(<NotificationsDashboardPage />);
+    const picker = await screen.findByRole("combobox", {
+      name: "Filter by status",
+    });
+    const last = screen.getByRole("button", { name: "Not sent" });
+    // jsdom cannot measure clipping. The controls must switch together at
+    // 64rem of available desk width, while the columns already fit at 48rem.
+    expect(picker).toHaveClass("@5xl:hidden");
+    expect(last.parentElement).toHaveClass("@5xl:flex");
+    expect(
+      screen.getByRole("group", { name: "Filter" }).parentElement,
+    ).toHaveClass("@max-5xl:grid");
+    expect(screen.getByRole("searchbox")).toHaveClass("@5xl:w-48");
+    expect(
+      screen.getByRole("combobox", { name: "Filter by type" }),
+    ).toHaveClass("@5xl:max-w-none");
+    expect(screen.getByText("Subject")).toHaveClass("@max-3xl:hidden");
+  });
+
   it("reads the list from the alerts route, 100 at a time over 30 days, and not from the dashboard", async () => {
     serve([row(1)]);
     render(<NotificationsDashboardPage />);
@@ -636,6 +657,68 @@ describe("NotificationsDashboardPage — the list reaches every alert", () => {
       screen.queryByRole("button", { name: "Load more" }),
     ).not.toBeInTheDocument();
   });
+
+  it.each(["pending", "resolved"])(
+    "keeps the Retry refresh ahead of Load more before React renders (%s)",
+    async (timing) => {
+      const retry = Promise.resolve({ message: "Fixture result" });
+      let finishRefresh!: (value: unknown) => void;
+      const refresh = new Promise((resolve) => {
+        finishRefresh = resolve;
+      });
+      const updated = { alerts: [row(3)], total: 2, has_more: true };
+      const boundaries: (string | null)[] = [];
+      serve([], (url) => {
+        if (url === DASHBOARD_URL) {
+          return Promise.resolve({
+            ...DASHBOARD_RESPONSE,
+            stats: { ...DASHBOARD_RESPONSE.stats, failed_count_24h: 1 },
+          });
+        }
+        if (url === "/api/admin/notifications/retry") return retry;
+        if (!url.startsWith(`${ALERTS_URL}?`)) return undefined;
+        const before = new URL(url, "http://x").searchParams.get("before_id");
+        boundaries.push(before);
+        if (boundaries.length === 1) {
+          return Promise.resolve({
+            alerts: [row(2)],
+            total: 2,
+            has_more: true,
+          });
+        }
+        if (!before) return refresh;
+        return Promise.resolve({ alerts: [row(1)], total: 2, has_more: false });
+      });
+      render(<NotificationsDashboardPage />);
+      const more = await screen.findByRole("button", { name: "Load more" });
+      await act(async () => {
+        screen.getByRole("button", { name: /Retry failed/ }).click();
+        await retry;
+        expect(boundaries).toEqual([null, null]);
+        if (timing === "resolved") {
+          finishRefresh(updated);
+          await refresh;
+          await Promise.resolve(); // let readAlertsPage return to loadFirstPage
+        }
+        // The old button still accepts clicks until React commits the update.
+        expect(more).toBeEnabled();
+        more.click();
+      });
+      expect(boundaries).toEqual([null, null]);
+      if (timing === "pending") {
+        expect(more).toBeDisabled();
+        await act(async () => finishRefresh(updated));
+      }
+      expect(screen.getByText("Fixture Client 3")).toBeInTheDocument();
+      expect(screen.queryByText("Fixture Client 2")).toBeNull();
+      await act(async () =>
+        screen.getByRole("button", { name: "Load more" }).click(),
+      );
+      expect(boundaries).toEqual([null, null, "3"]);
+      expect(screen.getByText("Fixture Client 1")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    },
+  );
 
   it("reports a dashboard failure without logging the transport error", async () => {
     serve([row(1)], (url) =>
