@@ -36,23 +36,25 @@ relatedArticles:
   - "manufacturing-business-guide"
 tableOfContents: true
 seoTitle: "Environmental Permits Indonesia 2026 | AMDAL Guide"
-seoDescription: "Environmental permits for Indonesia businesses: AMDAL, UKL-UPL, and SPPL explained. Which permit your business needs based on risk classification 2026."
+seoDescription: "Environmental permits for Indonesia businesses: AMDAL, UKL-UPL, and SPPL explained. Which one you need by the type, size and place of your project."
 aiOptimization:
   primaryQuestion: "What environmental permits does my business need in Indonesia?"
-  answerSnippet: "Environmental permits depend on business impact: AMDAL for major projects (factories, hotels 100+ rooms), UKL-UPL for medium impact businesses, SPPL for low impact. Your KBLI code risk level and project scale determine which applies. Processing for AMDAL: government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects."
+  answerSnippet: "Environmental permits depend on business impact: AMDAL for large projects, UKL-UPL for medium ones, SPPL for small ones. For most activities the size decides: built land from 10 hectares and buildings from 20,000 m² need an AMDAL (Regulation 16/2026 of the Minister of Environment). A protected area can require one at any size. Processing for AMDAL: government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects."
   entityMentions:
     - type: "GovernmentOrganization"
-      name: "KLHK (Ministry of Environment and Forestry)"
-      sameAs: "https://www.menlhk.go.id"
+      name: "Ministry of Environment (Kementerian Lingkungan Hidup)"
+    - type: "Regulation"
+      name: "Permen LH/BPLH 16/2026"
+      sameAs: "https://s.kemenlh.go.id/PermenLH-16-2026"
     - type: "Regulation"
       name: "PP 22/2021 on Environmental Protection"
     - type: "Product"
       name: "AMDAL (Environmental Impact Assessment)"
 faq:
   - question: "What is the difference between AMDAL, UKL-UPL, and SPPL?"
-    answer: "AMDAL is a full Environmental Impact Assessment for major projects (IDR 50-200M, government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects). UKL-UPL is a lighter environmental management plan for medium projects (cost by quote, according to the project; 1-2 months). SPPL is a simple environmental declaration for low-impact businesses (free, instant through OSS)."
+    answer: "AMDAL is a full Environmental Impact Assessment for major projects (IDR 50-200M, government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects). UKL-UPL is a lighter environmental management plan for medium projects (cost by quote, according to the project; 1-2 months, our estimate). SPPL is a simple environmental declaration for low-impact businesses (free, instant through OSS)."
   - question: "Does my restaurant need an environmental permit?"
-    answer: "Most restaurants need SPPL (low impact) or UKL-UPL (if producing significant waste). Large restaurants or food factories need full AMDAL. The requirement is determined by your OSS risk classification based on KBLI code and business scale."
+    answer: "A restaurant that puts up its own building follows the general size rule of Regulation 16/2026 of the Minister of Environment: AMDAL from 10 hectares of built land and 20,000 m² of buildings, SPPL below 1 hectare and 5,000 m², UKL-UPL in between. A restaurant that does not build its own building is listed with the SPPL at any size. A site inside or next to a protected area can need an AMDAL. Check OSS and ask the local Environmental Agency (DLH)."
   - question: "Can I start operations before getting environmental approval?"
     answer: "For SPPL businesses, yes — it's issued instantly through OSS. For UKL-UPL and AMDAL, you cannot begin construction or operations until the environmental document is approved. Operating without proper environmental clearance carries heavy penalties."
 contentStructure:
@@ -96,11 +98,11 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
   nodes={[
     {
       id: "start",
-      question: "What's your business activity?",
+      question: "How big is your project, for the list in Regulation 16/2026?",
       options: [
-        { label: "Large industry/significant impact", next: "amdal" },
-        { label: "Medium business/moderate impact", next: "ukl" },
-        { label: "Small business/low impact", next: "sppl" },
+        { label: "It reaches the AMDAL size", next: "amdal" },
+        { label: "It is between the two limits", next: "ukl" },
+        { label: "It is below the UKL-UPL size", next: "sppl" },
         { label: "Office/retail only", next: "minimal" },
       ],
     },
@@ -109,7 +111,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       result: {
         title: "AMDAL Required",
         description:
-          "Environmental Impact Assessment required. This is the most comprehensive process for high-impact activities like large manufacturing, mining, or major developments.",
+          "Environmental Impact Assessment required. Under the general rule it starts at 10 hectares of built land and 20,000 m² of buildings; mines, farms, housing and other activities have their own sizes. Protected areas can require it at any size.",
       },
     },
     {
@@ -117,7 +119,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       result: {
         title: "UKL-UPL Required",
         description:
-          "Environmental Management and Monitoring Efforts required. For medium-impact businesses like restaurants, small factories, or moderate construction.",
+          "Environmental Management and Monitoring Efforts required. Under the general rule it covers built land from 1 to under 10 hectares and buildings from 5,000 to under 20,000 m².",
       },
     },
     {
@@ -125,7 +127,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       result: {
         title: "SPPL Sufficient",
         description:
-          "Environmental Management Commitment Letter. Simplest form for low-impact businesses. Often just a declaration through OSS.",
+          "Environmental Management Commitment Letter, a declaration through OSS. Under the general rule it covers less than 1 hectare of built land and less than 5,000 m² of buildings.",
       },
     },
     {
@@ -133,7 +135,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       result: {
         title: "Minimal Requirements",
         description:
-          "Standard office or retail typically doesn't need separate environmental permits beyond basic compliance. Check through OSS for your specific KBLI.",
+          "A small office or shop normally needs the SPPL, the declaration through OSS. Check the tier in OSS for your KBLI.",
       },
     },
   ]}
@@ -154,7 +156,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
         For: "High impact activities",
         Process: "Full assessment + study",
         Time: "government review max 50 working days from the file being declared complete; our estimated typical total 3-6 months, 6-12 or more for large projects",
-        Cost: "IDR 100M-500M+",
+        Cost: "IDR 50M-200M+ (our estimate), according to the project",
       },
     },
     {
@@ -163,7 +165,7 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       values: {
         For: "Medium impact activities",
         Process: "Management plan",
-        Time: "2-4 months",
+        Time: "1-2 months, our estimate",
         Cost: "By quote, according to the project",
       },
       highlight: true,
@@ -174,8 +176,8 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
       values: {
         For: "Low impact activities",
         Process: "Declaration only",
-        Time: "1-2 weeks",
-        Cost: "IDR 1-5M",
+        Time: "Immediate, through OSS",
+        Cost: "Free",
       },
     },
   ]}
@@ -187,12 +189,12 @@ Environmental compliance is mandatory for most businesses in Indonesia. Here's w
 
 <InfoCard variant="warning" title="Major Projects Only">
 **AMDAL is required for:**
-- Large manufacturing facilities
-- Mining operations
-- Major infrastructure projects
-- Large-scale agriculture
-- Significant land development
-- Chemical/hazardous facilities
+- Built land of 10 hectares or more and buildings of 20,000 m² or more, under the general rule
+- Rock quarries with a permit area of 200 hectares or more, and other mines from the sizes the list sets
+- Some activities the list names at any size, for example a business that combines two or more kinds of hazardous waste (B3) handling
+- Projects inside a protected area or on its border, at any size, unless an exception in art. 14 applies
+
+The sizes are in Regulation 16/2026 of the Minister of Environment, [Permen LH/BPLH 16/2026](https://s.kemenlh.go.id/PermenLH-16-2026). [See the sizes by activity](/business/kbli-2025-environmental-permits-amdal).
 
 AMDAL involves public consultation and expert assessment.
 
@@ -202,12 +204,12 @@ AMDAL involves public consultation and expert assessment.
 
 | Stage               | Description                 | Duration   |
 | ------------------- | --------------------------- | ---------- |
-| Screening           | Determine if AMDAL needed   | 1-2 weeks  |
-| Scoping             | Define study scope          | 2-4 weeks  |
+| Screening           | Determine if AMDAL needed   | Depends on the project |
+| Scoping             | Define study scope          | Depends on the project |
 | EIA Study           | Environmental impact study  | Depends on the project |
-| Public consultation | Community input             | 1-2 months |
+| Public consultation | Community input             | Depends on the project |
 | Review              | Assessment by committee     | at most 50 working days from the file being declared complete, Art. 48 PP 22/2021 |
-| Approval            | Environmental permit issued | 2-4 weeks  |
+| Approval            | Environmental permit issued | After the review |
 
 ### AMDAL Components
 
@@ -224,13 +226,12 @@ AMDAL involves public consultation and expert assessment.
 
 ### When UKL-UPL Required
 
-Most medium businesses need UKL-UPL:
+For most activities the UKL-UPL covers the sizes between the SPPL and the AMDAL:
 
-- Restaurants and cafes
-- Small to medium manufacturing
-- Workshops and garages
-- Medium construction
-- Hotels (certain sizes)
+- Built land from 1 to under 10 hectares
+- Buildings from 5,000 to under 20,000 m²
+
+If your two measures point to different documents, ask the local Environmental Agency (DLH). Hotels follow this rule, as do restaurants, cafes and workshops that put up their own building. Those that build no building of their own can be listed with the SPPL at any size. Bars and night clubs have no SPPL tier. Residential building construction below 10 hectares of built land needs a UKL-UPL: its row has no SPPL tier either.
 
 ### UKL-UPL Requirements
 
@@ -316,7 +317,7 @@ Often generated automatically through OSS system based on your KBLI code.
 
 1. Register on OSS system
 2. Enter business details
-3. SPPL generated if risk is low
+3. SPPL generated if your project is below the UKL-UPL size
 4. Print and keep on record
 5. Comply with stated commitments
 
@@ -328,19 +329,18 @@ Often generated automatically through OSS system based on your KBLI code.
 
 The OSS system now uses **risk-based approach**:
 
-| Risk Level  | Environmental Requirement  |
-| ----------- | -------------------------- |
-| Low         | SPPL (automatic in OSS)    |
-| Medium-Low  | SPPL or simplified UKL-UPL |
-| Medium-High | UKL-UPL standard           |
-| High        | AMDAL full assessment      |
-
-Risk determined by:
+The risk level and the environmental document are two separate answers. The type, the size and the place of the project decide between SPPL, UKL-UPL and AMDAL ([Permen LH/BPLH 16/2026](https://s.kemenlh.go.id/PermenLH-16-2026)), not the risk level. OSS looks at:
 
 - KBLI business classification
 - Scale of operations
 - Location sensitivity
 - Potential environmental impact
+
+---
+
+## Applications and Approvals From Before the New List
+
+Regulation 16/2026 of the Minister of Environment took effect on 21 December 2026 and replaced Regulation 4/2021. An application already declared administratively complete under the old list keeps its screening result and is processed until approval. Any other application is screened under the new list (art. 16). If you already hold an approval, screening applies again when you plan a change (art. 8).
 
 ---
 
@@ -363,7 +363,7 @@ Risk determined by:
     {
       id: "reporting",
       label: "Periodic reporting",
-      description: "To environmental agency",
+      description: "To the environmental agency, as your UKL-UPL or AMDAL asks",
       required: true,
       category: "reporting",
     },
@@ -377,7 +377,7 @@ Risk determined by:
     {
       id: "permits-current",
       label: "Keep permits current",
-      description: "Renew before expiry",
+      description: "Ask for a change when the project changes",
       required: true,
       category: "admin",
     },
