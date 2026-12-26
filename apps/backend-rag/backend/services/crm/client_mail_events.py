@@ -10,7 +10,8 @@ proves nothing.
 payload_cache holds the tag as a JSON string where the pool has the application's codec and as an
 object where it has none: ``(payload_cache #>> '{}')::jsonb`` reads both.
 
-Nothing here waits, reads or writes, and nothing here decides whether a mail is sent.
+Nothing here waits, reads or writes, nothing here decides whether a mail is sent, and no error of
+its own leaves this module, a broken log handler's included: the mails go on as without it.
 """
 
 import asyncio
@@ -23,7 +24,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from backend.app.utils.log_safety import id_for_log
+from backend.app.utils.log_safety import describe_error, id_for_log
 from backend.app.utils.logging_utils import get_logger
 from backend.services.notifications.email_branding import logo_header_html
 
@@ -76,15 +77,17 @@ def change_in_hand(data: Mapping[str, Any]) -> Iterator[None]:
         unexplained = "interrupted"
         raise
     finally:
-        _CHANGE.reset(token)
+        with contextlib.suppress(ValueError):  # a loop that shuts down closes it from elsewhere
+            _CHANGE.reset(token)
         for mail, reason in change.unaudited.items():
-            logger.info(
-                "practice_changed: event=%s practice=%s no %s audit row known: %s",
-                change.event_id,
-                id_for_log(data.get("practice_id")),
-                mail,
-                reason or unexplained,
-            )
+            with contextlib.suppress(Exception):
+                logger.info(
+                    "practice_changed: event=%s practice=%s no %s audit row known: %s",
+                    id_for_log(change.event_id),
+                    id_for_log(data.get("practice_id")),
+                    mail,
+                    reason or unexplained,
+                )
 
 
 def silent(reason: str, *mails: str) -> None:
@@ -144,11 +147,12 @@ def tagged(
         request = mail_request(*mail, **options)
         digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     except Exception as exc:
-        logger.warning(
-            "practice_changed: event=%s the request of its %s mail was not prepared: %s",
-            change.event_id,
-            email_type,
-            type(exc).__name__,
-        )
+        with contextlib.suppress(Exception):
+            logger.warning(
+                "practice_changed: event=%s the request of its %s mail was not prepared: %s",
+                id_for_log(change.event_id),
+                email_type,
+                describe_error(exc),
+            )
         return None, {"event_id": change.event_id}
     return request, {"event_id": change.event_id, "request_sha256": digest}

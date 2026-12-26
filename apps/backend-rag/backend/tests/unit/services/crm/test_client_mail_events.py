@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 
 import pytest
@@ -124,6 +125,30 @@ def test_the_first_reason_stays_and_an_audited_mail_has_no_line(caplog):
     assert _lines(caplog) == ["no completion_client audit row known: handler_failed"]
 
 
+class _BrokenHandler(logging.Handler):
+    def emit(self, record):
+        raise OSError("no log")
+
+
+@pytest.fixture
+def broken_log():
+    handler = _BrokenHandler()
+    events.logger.addHandler(handler)
+    yield
+    events.logger.removeHandler(handler)
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+def test_a_broken_log_takes_the_place_of_no_error_and_stops_nothing(broken_log, caplog, error):
+    caplog.set_level(logging.INFO, logger=events.logger.name)
+    with pytest.raises(OSError):
+        events.logger.info("the log is broken")
+    with change_in_hand(_change()):
+        assert tagged(PAYMENT, "client@example.test") == (None, {"event_id": 7})
+    with pytest.raises(error), change_in_hand(_change()):
+        raise error
+
+
 @pytest.mark.parametrize(
     ("error", "reason"),
     [(RuntimeError, "handler_failed"), (asyncio.CancelledError, "interrupted")],
@@ -133,6 +158,20 @@ def test_an_error_or_a_stop_goes_on_and_the_line_is_written_all_the_same(error, 
     with pytest.raises(error), change_in_hand(_change(payments=("paid", "paid"))):
         raise error
     assert _lines(caplog) == [f"no completion_client audit row known: {reason}"]
+
+
+def test_a_change_closed_from_another_context_raises_nothing():
+    """As when a loop that shuts down leaves a waiting coroutine to be collected."""
+    change = change_in_hand(_change())
+    contextvars.copy_context().run(change.__enter__)
+    change.__exit__(None, None, None)
+
+
+def test_a_long_number_in_the_place_of_the_event_is_not_repeated_in_the_log(caplog):
+    caplog.set_level(logging.INFO, logger=events.logger.name)
+    with change_in_hand(_change(event=6281234567890123)):
+        tagged(PAYMENT)
+    assert len(caplog.messages) == 3 and "6281234567890123" not in caplog.text
 
 
 def test_outside_a_change_nothing_is_noted():

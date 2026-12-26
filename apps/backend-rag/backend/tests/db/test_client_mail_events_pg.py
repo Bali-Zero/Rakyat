@@ -120,7 +120,7 @@ class _Case:
     def said(self) -> list[tuple[int, str, str]]:
         """(event, mail, reason) of every line about a mail with no audit row."""
         return [
-            (record.args[0], record.args[2], record.args[3])
+            (int(record.args[0]), record.args[2], record.args[3])
             for record in self._lines.records
             if "audit row known" in record.msg
         ]
@@ -314,8 +314,10 @@ async def test_a_request_that_cannot_be_prepared_changes_neither_the_audit_nor_t
     """It fails before the audit row, where only the hash is lost, and again at the send if it is
     broken for good: there the audit row is 'failed', as it was when only the send prepared it."""
 
+    named_after_the_client = type("client@example.test", (ValueError,), {})
+
     def broken(*_args, **_options):
-        raise ValueError("a text that must not be logged")
+        raise named_after_the_client("a text that must not be logged")
 
     monkeypatch.setattr(events, "mail_request", broken)
     if for_good:
@@ -328,8 +330,8 @@ async def test_a_request_that_cannot_be_prepared_changes_neither_the_audit_nor_t
         ("failed" if for_good else "sent",)
     ]
     assert len(case.sent) == (0 if for_good else 3) and case.said() == []
-    assert caplog.text.count(f"event={_event(change)} the request of its") == 3
-    assert "a text that must not be logged" not in caplog.text
+    said = [m for m in caplog.messages if f"event={_event(change)} the request of its" in m]
+    assert len(said) == 3 and all(m.endswith("was not prepared: ValueError") for m in said)
 
 
 @pytest.mark.asyncio
