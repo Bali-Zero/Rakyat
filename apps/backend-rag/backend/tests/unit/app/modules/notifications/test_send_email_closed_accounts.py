@@ -287,6 +287,22 @@ async def test_an_unreadable_mailbox_gets_nothing_even_without_the_database(sent
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("address", [CLOSED, UNREADABLE])
+async def test_a_client_mail_changes_only_when_the_client_holds_a_closed_mailbox(
+    sent, address
+) -> None:
+    """A client's record can hold a company address: the owner reads the mail in its place."""
+    fields = {"email_type": "invoice_client", "assigned_to": OPEN}
+    await _post(FakePool(CLOSED), to=address, **fields)
+    await _post(FakePool(CLOSED), to=CLIENT, **fields)
+
+    held, client = sent
+    assert (held["to"], held["subject"].startswith("[CLOSED MAILBOX ")) == (OWNER, True)
+    assert held["body"].endswith("<p>Body</p>")
+    assert (client["to"], client["subject"], client["body"]) == (CLIENT, "Subject", "<p>Body</p>")
+
+
+@pytest.mark.asyncio
 async def test_without_the_database_a_shared_mailbox_and_an_open_account_get_their_mail(
     sent,
 ) -> None:
