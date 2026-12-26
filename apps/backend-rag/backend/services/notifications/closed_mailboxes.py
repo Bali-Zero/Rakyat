@@ -18,8 +18,8 @@ from backend.app.utils.service_accounts import GROUP_STAFF_ROLES
 
 logger = logging.getLogger(__name__)
 
-# A slow database never holds a mail: on any failure nothing is closed and the mail leaves as
-# before, because a bounce is better than a lost mail.
+# A slow database never holds a mail: on any failure no account counts as closed and the mail leaves
+# as before, because a bounce is better than a lost mail. The declared mailboxes stay closed.
 _LOOKUP_TIMEOUT_SECONDS = 3.0
 
 # Address -> why it is closed although its account is open. For mail only: the account, its access
@@ -55,7 +55,7 @@ async def closed_mailboxes(
 async def closed_accounts(pool: asyncpg.Pool | None, addresses: Iterable[object]) -> dict[str, str]:
     """``{lower-case address: name}`` of the closed accounts among ``addresses``.
 
-    Only company addresses are looked up: a client's address never reaches the query.
+    Only company addresses are looked up: any other address never reaches the query.
     """
     normalised = _normalised(addresses)
     wanted = sorted(a for a in normalised if a.endswith("@balizero.com"))
