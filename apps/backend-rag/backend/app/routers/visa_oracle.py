@@ -18,7 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.app.dependencies import get_database_pool
 from backend.services.common.background import spawn
-from backend.services.misc.passport_validity import passport_validity_guidance
+from backend.services.misc.passport_validity import (
+    PASSPORT_VALIDITY_SOURCE,
+    asks_passport_validity,
+    is_old_passport_article,
+    passport_validity_evidence,
+    passport_validity_guidance,
+)
 from backend.services.visa_oracle.visa_oracle_service import (
     DURATION_THRESHOLDS,
     PURPOSE_CATEGORY_MAP,
@@ -627,6 +633,13 @@ def _detect_language(text: str) -> str:
         "tre",
         "meglio",
         "quale",
+        "quali",
+        "quanti",
+        "mesi",
+        "servono",
+        "requisiti",
+        "passaporto",
+        "validità",
     }
     if sum(1 for w in it_markers if f" {w} " in f" {lower} ") >= 2:
         return "it"
@@ -1196,7 +1209,13 @@ async def chat(
         # drop those BEFORE computing top_score so an empty-but-high-scoring
         # hit can never push confidence past the ABSTAIN gate with nothing
         # for the LLM to ground on.
-        search_results = [r for r in search_results if _has_usable_content(r)]
+        # The superseded passport article (18 or 30 months) is no source either, as on WhatsApp.
+        search_results = [
+            r
+            for r in search_results
+            if _has_usable_content(r)
+            and not is_old_passport_article(str(r.get("content") or r.get("text") or ""))
+        ]
 
         if not search_results:
             logger.info("visa-oracle /chat: no results for session=%s", body.session_id[:12])
@@ -1257,12 +1276,16 @@ async def chat(
 
         # --- Build context for LLM ---
         context_chunks = [r.get("content", r.get("text", "")) for r in top_docs[:3]]
-        context_str = "\n\n---\n\n".join(filter(None, context_chunks))
         sources = [
             r.get("source", r.get("metadata", {}).get("source", ""))
             for r in top_docs[:3]
             if r.get("source") or r.get("metadata", {}).get("source")
         ]
+
+        if asks_passport_validity(body.message):
+            context_chunks.insert(0, passport_validity_evidence())
+            sources.insert(0, PASSPORT_VALIDITY_SOURCE)
+        context_str = "\n\n---\n\n".join(filter(None, context_chunks))
 
         system = system_prompt_prefix + SYSTEM_PROMPT + passport_validity_guidance()
         if confidence == CONFIDENCE_CAUTIOUS:
