@@ -391,9 +391,15 @@ _DISHONEST = {
 async def test_i5_i2_i1_a_changed_export_of_a_settled_period_is_refused_and_leaves_nothing(db, variant) -> None:
     conn, _ = db
     before = await _stored_everything(conn)
-    changed = _DISHONEST[variant](_full_ledger())
-    with pytest.raises(BankImportError, match="disagrees with rows already stored"):
-        await _import(conn, _stmt(changed))
+    query = "SELECT * FROM bank_transactions ORDER BY id"
+    original = await conn.fetch(query)
+    changed = _stmt(_DISHONEST[variant](_full_ledger()))
+    with pytest.raises(BankImportError) as preview:
+        await bank_import_service.preview_history(conn, changed)
+    with pytest.raises(BankImportError, match="disagrees with rows already stored") as saved:
+        await _import(conn, changed)
+    assert str(preview.value) == str(saved.value)
+    assert await conn.fetch(query) == original
     assert await _counts(conn) == before
 
 
@@ -418,6 +424,22 @@ async def test_i5b_alone_a_new_zero_amount_row_inside_a_stored_settled_period_is
     assert await _counts(conn) == before
 
 
+async def test_preview_counts_only_new_occurrences_and_import_rechecks_after_preview(db):
+    conn, _ = db
+    zero = (_MID, "MISCELLANEOUS CHARGES", "0.00", "0.00")
+    known = _stmt(_with(_full_ledger(), [zero]))
+    extra = _stmt(_with(_full_ledger(), [zero, zero, zero]))
+    assert (await bank_import_service.preview_history(conn, extra))["stored"]["rows"] == 0
+    await _import(conn, known)
+    before = await _counts(conn)
+    # The first zero matches. Two others share its timestamp, amounts and balance.
+    for call in (_import, bank_import_service.preview_history):
+        with pytest.raises(BankImportError, match="2 new row"):
+            await call(conn, extra)
+    assert await _counts(conn) == before
+    assert (await _import(conn, known)).nothing_new
+
+
 @pytest.mark.parametrize(
     ("seconds_before_end", "accepted"),
     [(1, True), (2, True), (3, False)],
@@ -434,9 +456,13 @@ async def test_i5_stated_limit_the_last_two_seconds_of_a_stored_period_are_not_j
     extra = [(end - timedelta(seconds=seconds_before_end), "MISCELLANEOUS CHARGES", "0.00", "0.00")]
     attempt = _stmt(_with(_full_ledger(), extra))
     if accepted:
+        preview = await bank_import_service.preview_history(conn, attempt)
+        assert preview["stored"]["rows"] == len(_full_ledger())
         result = await _import(conn, attempt)
         assert result.rows_inserted == 1 and result.statement_id is not None
     else:
+        with pytest.raises(BankImportError, match="1 new row"):
+            await bank_import_service.preview_history(conn, attempt)
         with pytest.raises(BankImportError):
             await _import(conn, attempt)
         assert await _counts(conn) == before
@@ -457,6 +483,8 @@ async def test_i5a_a_stored_row_exactly_two_seconds_before_the_end_is_not_judged
     end = _full_ledger()[-1][0]
     boundary = (end - timedelta(seconds=2), "MISCELLANEOUS CHARGES", "0.00", "0.00")
     await _import(conn, _stmt(_with(_full_ledger(), [boundary])))
+    preview = await bank_import_service.preview_history(conn, _stmt(_full_ledger()))
+    assert preview["stored"]["rows"] == len(_full_ledger())
     result = await _import(conn, _stmt(_full_ledger()))  # omits the boundary row: still agrees
     assert result.nothing_new is True
 
@@ -470,6 +498,8 @@ async def test_i5a_a_boundary_row_present_in_both_must_not_mask_a_missing_stored
     mid_zero = (_MID, "MISCELLANEOUS CHARGES", "0.00", "0.00")
     await _import(conn, _stmt(_with(_full_ledger(), [boundary, mid_zero])))
     before = await _counts(conn)
+    with pytest.raises(BankImportError, match="1 stored row"):
+        await bank_import_service.preview_history(conn, _stmt(_with(_full_ledger(), [boundary])))
     with pytest.raises(BankImportError, match=r"\(1 stored row\(s\) in its settled period"):
         await _import(conn, _stmt(_with(_full_ledger(), [boundary])))  # has the boundary row, lacks mid_zero
     assert await _counts(conn) == before
@@ -479,8 +509,11 @@ async def test_i5b_a_new_row_exactly_at_a_stored_periods_first_instant_is_inside
     conn, _ = db
     before = await _stored_everything(conn)
     first = _full_ledger()[0][0]
+    attempt = _stmt([(first, "MISCELLANEOUS CHARGES", "0.00", "0.00")] + _full_ledger())
+    with pytest.raises(BankImportError, match="1 new row"):
+        await bank_import_service.preview_history(conn, attempt)
     with pytest.raises(BankImportError, match="new row"):
-        await _import(conn, _stmt(_with([(first, "MISCELLANEOUS CHARGES", "0.00", "0.00")], []) + _full_ledger()))
+        await _import(conn, attempt)
     assert await _counts(conn) == before
 
 
@@ -1059,6 +1092,8 @@ async def test_permata_the_same_day_listed_in_another_order_is_refused_and_adds_
     swapped = _permata_statement([_day([_DB, _CR])], ("31-Dec-2025", "1,050.00"))
     await _import(conn, first, "a.pdf")
     with pytest.raises(BankImportError, match="different order"):
+        await bank_import_service.preview_history(conn, swapped)
+    with pytest.raises(BankImportError, match="different order"):
         await _import(conn, swapped, "b.pdf")
     assert await _counts(conn) == (1, 2)
 
@@ -1068,6 +1103,7 @@ async def test_permata_a_partial_day_then_the_full_day_adds_only_the_new_rows(db
     partial = _permata_statement([_day([_CR], debit="0.00")], ("03-Dec-2025", "1,100.00"))
     full = _permata_statement([_day([_CR, _DB])], ("03-Dec-2025", "1,050.00"))
     assert (await _import(conn, partial, "a.pdf")).rows_inserted == 1
+    assert (await bank_import_service.preview_history(conn, full))["stored"]["rows"] == 1
     result = await _import(conn, full, "b.pdf")
     assert (result.rows_inserted, result.rows_duplicate) == (1, 1)
     assert (await _counts(conn))[1] == 2

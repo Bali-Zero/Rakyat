@@ -144,6 +144,8 @@ export function companyCoverage(
   row: AccountingCompany,
   period: AccountingPeriod | undefined,
 ): string {
+  if (row.has_partial_export && row.data_through)
+    return `Partial export · latest ${ccDayDate(row.data_through)}`;
   if (row.data_through !== null)
     return `Data through ${ccDayDate(row.data_through)}`;
   return period ? "No statement in this period" : "No statement yet";

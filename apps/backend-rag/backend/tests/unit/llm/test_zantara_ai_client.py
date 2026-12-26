@@ -107,8 +107,8 @@ def test_legacy_non_claude_slugs_are_ignored(lane, monkeypatch):
     assert ZantaraAIClient(model=legacy).model == default
     monkeypatch.setenv("CHANNEL_MODEL_NAME", legacy)
     assert _resolve_model(None) == default
-    monkeypatch.setenv("CHANNEL_MODEL_NAME", "claude-sonnet-5-5")
-    assert _resolve_model(None) == "claude-sonnet-5-5"
+    monkeypatch.setenv("CHANNEL_MODEL_NAME", "claude-sonnet-5-6")
+    assert _resolve_model(None) == "claude-sonnet-5-6"
 
 
 # ============================================================================

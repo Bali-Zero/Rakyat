@@ -1129,13 +1129,15 @@ async def test_an_error_out_of_the_route_names_only_the_exception_type(
 ) -> None:
     w = await world(db_tx, monkeypatch)
 
+    row_text = "private value about a person"  # not in the raise: the log quotes that line
+
     async def explode(*_a: object, **_k: object) -> None:
-        raise asyncpg.DataError("secret value about a person")
+        raise asyncpg.DataError(row_text)
 
     monkeypatch.setattr(crm_practices, "create_practice_on", explode)
     with pytest.raises(HTTPException):
         await open_(db_tx, w)
-    assert "secret" not in caplog.text and "DataError" in caplog.text
+    assert row_text not in caplog.text and "DataError" in caplog.text
 
 
 @pytest.mark.asyncio

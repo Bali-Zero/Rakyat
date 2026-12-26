@@ -11,7 +11,6 @@ import asyncio
 import logging
 import socket
 import threading
-import time
 from collections.abc import Iterator
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -22,11 +21,12 @@ from backend.services.analytics.daily_checkin_notifier import DailyCheckinNotifi
 
 
 class _SilentServer:
-    """Accepts one connection, never sends the greeting, and hangs up after ``hold`` seconds."""
+    """Accepts one connection, never sends the greeting, and hangs up when freed or after ``hold``."""
 
     def __init__(self, hold: float) -> None:
         self._hold = hold
         self._released = threading.Event()
+        self.hung_up_by_itself = False
         self._listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._listener.bind(("127.0.0.1", 0))
         self._listener.listen(1)
@@ -40,8 +40,11 @@ class _SilentServer:
             connection, _ = self._listener.accept()
         except OSError:
             return
-        self._released.wait(self._hold)
+        self.hung_up_by_itself = not self._released.wait(self._hold)
         connection.close()
+
+    def free(self) -> None:
+        self._released.set()
 
     def close(self) -> None:
         self._released.set()
@@ -70,8 +73,11 @@ def _notifier_pointed_at(server: _SilentServer) -> tuple[DailyCheckinNotifier, M
     return notifier, settings
 
 
-async def _beats_while(work) -> tuple[int, float]:
-    """How many times a 20 ms heartbeat on the same loop ran while ``work`` ran, and for how long."""
+async def _beats_while(work, *, free_after: int | None = None, server=None) -> int:
+    """How many times a 20 ms heartbeat on the same loop ran while ``work`` ran.
+
+    With ``free_after`` the heartbeat itself frees the server after that many beats.
+    """
     beats = 0
     running = True
 
@@ -80,21 +86,21 @@ async def _beats_while(work) -> tuple[int, float]:
         while running:
             await asyncio.sleep(0.02)
             beats += 1
+            if beats == free_after:
+                server.free()
 
     task = asyncio.create_task(heart())
     await asyncio.sleep(0)  # let the heartbeat start before the work does
-    started = time.monotonic()
     try:
         await work()
     finally:
-        elapsed = time.monotonic() - started
         running = False
         await task
-    return beats, elapsed
+    return beats
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("silent_server", [1.0], indirect=True)
+@pytest.mark.parametrize("silent_server", [30.0], indirect=True)
 async def test_the_loop_keeps_running_while_the_mail_server_stays_silent(
     silent_server: _SilentServer, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -102,18 +108,17 @@ async def test_the_loop_keeps_running_while_the_mail_server_stays_silent(
     notifier, settings = _notifier_pointed_at(silent_server)
 
     with patch.object(notifier_module, "settings", settings):
-        beats, elapsed = await _beats_while(notifier._send_daily_report)
+        beats = await _beats_while(notifier._send_daily_report, free_after=5, server=silent_server)
 
-    # The server hangs up after one second: a free loop beats about fifty times
-    # in that second, a held loop does not beat at all.
-    assert elapsed >= 0.8
-    assert beats >= 15
+    # Only the heartbeat frees the server: a held loop never beats, so it never gets there.
+    assert beats >= 5
+    assert not silent_server.hung_up_by_itself
     assert "Failed to send daily email" in caplog.text
     assert "Daily check-in email sent" not in caplog.text
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("silent_server", [6.0], indirect=True)
+@pytest.mark.parametrize("silent_server", [30.0], indirect=True)
 async def test_a_silent_mail_server_is_given_up_on_after_the_timeout(
     silent_server: _SilentServer,
     caplog: pytest.LogCaptureFixture,
@@ -124,10 +129,10 @@ async def test_a_silent_mail_server_is_given_up_on_after_the_timeout(
     notifier, settings = _notifier_pointed_at(silent_server)
 
     with patch.object(notifier_module, "settings", settings):
-        _beats, elapsed = await _beats_while(notifier._send_daily_report)
+        await _beats_while(notifier._send_daily_report)
 
-    # The server would stay silent for six seconds; the report gives up after 0.3.
-    assert elapsed < 3.0
+    # The report ended while the server was still silent and connected: its own hold is not over.
+    assert not silent_server.hung_up_by_itself
     assert "Failed to send daily email" in caplog.text
 
 

@@ -40,6 +40,9 @@ async def _ensure_schema_current(conn: asyncpg.Connection) -> None:
     await conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS issue_date date")
     await conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS ocr_extracted_data jsonb")
     await conn.execute("ALTER TABLE practices ADD COLUMN IF NOT EXISTS client_visible boolean")
+    await conn.execute("ALTER TABLE documents ADD COLUMN IF NOT EXISTS family_member_id integer")
+    await conn.execute("ALTER TABLE clients ADD COLUMN IF NOT EXISTS visa_expiry_date date")
+    await conn.execute("ALTER TABLE clients ADD COLUMN IF NOT EXISTS passport_expiry date")
 
 
 async def _make_client(conn: asyncpg.Connection) -> int:

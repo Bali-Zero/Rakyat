@@ -291,15 +291,15 @@ DEFAULT_HEADLESS_CONFIG_DIR: Final[str] = "~/.claude-oauth-headless"
 # smuggling via the model field). All current call-site slugs pass:
 # ``claude-sonnet-4-6``, ``claude-haiku-4-5``, ``claude-haiku-4-5-20251001``.
 _ALLOWED_MODEL_RE: Final[re.Pattern[str]] = re.compile(r"^claude-[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
-# The model a call runs on when its caller names none (2026-11-03, the owner's
-# pick: Claude Sonnet 5.5, $2/$10 per MTok). Unpinned, the CLI answers on its
+# The model a call runs on when its caller names none (2026-12-24, the owner's
+# pick: Claude Sonnet 5.6, $2/$10 per MTok; Sonnet 5.5 from 2026-11-03). Unpinned, the CLI answers on its
 # own default — claude-fable-5-1 at $10/$50 on CLI 2.1.316, claude-fable-5 plus
 # a Haiku side call on the Fly pin 2.1.236 (measured on a Console seat). The
 # variable overrides it per host (an A/B, a rollback) without a deploy of code;
 # the restated copies in scripts/auto_verifier.py and verified_generator.py
 # read the same variable.
 DEFAULT_MODEL_ENV: Final[str] = "NUZANTARA_CLAUDE_DEFAULT_MODEL"
-DEFAULT_MODEL: Final[str] = "claude-sonnet-5-5"
+DEFAULT_MODEL: Final[str] = "claude-sonnet-5-6"
 # Pure text-completion never needs tools. Block the destructive/exfil ones
 # defense-in-depth so an untrusted prompt (e.g. a raw user query routed
 # through ``surface_router``) can never reach a tool — replaces the unsafe
@@ -340,6 +340,9 @@ class ClaudeOAuthResponse:
     # The API's share of the call (the envelope's ``duration_api_ms``), so
     # ``elapsed_s - api_s`` is the CLI's own overhead. None without an envelope.
     api_s: float | None = None
+    # The whole prompt as the API counted it, in tokens, cache included. None
+    # when the answer came without an envelope and the count is an estimate.
+    prompt_tokens: int | None = None
 
 
 @dataclass(frozen=True)
@@ -501,6 +504,68 @@ def _classify_cli_diagnostic(text: str) -> str | None:
     if _RATE_LIMIT_DIAGNOSTIC_PATTERN.search(compact):
         return "rate_limit"
     return None
+
+
+# The `subtype` values of a CLI envelope that may be named in a log. Anything
+# else is "other": a value of the CLI is not ours to copy.
+_ENVELOPE_SUBTYPES: Final[frozenset[str]] = frozenset(
+    {
+        "success",
+        "error_during_execution",
+        "error_max_turns",
+        "error_max_budget_usd",
+        "error_max_structured_output_retries",
+    }
+)
+_API_STATUS_RE: Final[re.Pattern[str]] = re.compile(r"\bapi error:?\s*([45]\d\d)\b", re.IGNORECASE)
+# Every way an attempt can end, as `last_error` writes it after the seat.
+_RECORDED_CLASSES: Final[frozenset[str]] = frozenset(
+    {
+        "global_deadline",
+        "launch_timeout",
+        "attempt_timeout",
+        "rate_limited",
+        "rate_limit",
+        "quota",
+        "authentication",
+        "model_access",
+        "structured_error",
+        "envelope_error",
+        "empty_output",
+    }
+)
+
+
+def _failure_shape(stdout: str, stderr: str, envelope: dict[str, Any] | None) -> str:
+    """What may be logged of an exit that no class explains: sizes, kind and status, never a text."""
+    parts = [f"stdout={len(stdout)}", f"stderr={len(stderr)}"]
+    if envelope is None:
+        parts.append("json=no")
+    else:
+        subtype = envelope.get("subtype")
+        known = isinstance(subtype, str) and subtype in _ENVELOPE_SUBTYPES
+        parts.append(f"json=yes subtype={subtype if known else 'other'}")
+        parts.append(f"is_error={envelope.get('is_error') is True}")
+    result = envelope.get("result") if envelope is not None else stdout
+    status = _API_STATUS_RE.search(f"{result if isinstance(result, str) else ''}\n{stderr}")
+    if status:
+        parts.append(f"api_status={status.group(1)}")
+    return " ".join(parts)
+
+
+def _recorded_class(last_error: str) -> str:
+    """The class of the last attempt for the cost ledger ("console_2: cli_exit_1" -> "cli_exit_1")."""
+    tail = last_error.rsplit(": ", 1)[-1].replace(" ", "_")
+    if tail in _RECORDED_CLASSES or re.fullmatch(r"cli_exit_-?\d{1,3}", tail):
+        return tail
+    return "unknown"
+
+
+def failure_class(exc: BaseException) -> str:
+    """What may be written of a failed call: a word of the closed list, never a part of its text."""
+    if isinstance(exc, ClaudeOAuthNotAvailable):
+        return "not_available"
+    return _recorded_class(str(exc)) if isinstance(exc, ClaudeOAuthError) else "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -979,6 +1044,7 @@ async def complete_async(
     request_id: str | None = None,
     json_schema: dict[str, Any] | None = None,
     max_output_tokens: int | None = None,
+    only_seat: int | None = None,
 ) -> ClaudeOAuthResponse:
     """Run ``claude -p`` across the Console seats and return the completion.
 
@@ -1011,6 +1077,9 @@ async def complete_async(
         request_id: HTTP correlation id if available.
         max_output_tokens: Optional per-request output cap (1..128000), passed
             to the CLI as ``CLAUDE_CODE_MAX_OUTPUT_TOKENS``; None leaves it unset.
+        only_seat: Ask one seat and no other: the one at this number, counted
+            over the configured seats and starting again after the last. It is
+            asked also while it rests, and no other seat answers for it.
 
     Returns:
         :class:`ClaudeOAuthResponse` with the completion text and the label
@@ -1046,7 +1115,7 @@ async def complete_async(
             f"for n in {CONSOLE_SEAT_SLOTS[0]}..{CONSOLE_SEAT_SLOTS[-1]} "
             "(no plan-OAuth or keychain fallback, RULED 2026-11-01)"
         )
-    seats = _drop_cooling_seats(seats)
+    seats = _drop_cooling_seats(seats) if only_seat is None else [seats[only_seat % len(seats)]]
     start = time.monotonic()
     # One span for all attempts. Keep its context in the calling task,
     # including cancellation during the schema probe, launch or communication.
@@ -1372,7 +1441,12 @@ async def _complete_on_seats(
                 )
                 continue
             last_error = f"{label}: cli_exit_{exit_code}"
-            logger.warning("%s: CLI failed (exit=%d), trying next", label, exit_code)
+            logger.warning(
+                "%s: CLI failed (exit=%d, %s), trying next",
+                label,
+                exit_code,
+                _failure_shape(output, stderr, envelope),
+            )
             continue
 
         elapsed = time.monotonic() - start
@@ -1422,6 +1496,7 @@ async def _complete_on_seats(
                 api_s=parsed_api_s,
                 attempts=attempt,
                 structured=parsed_structured,
+                prompt_tokens=_recorder_input_tokens if parsed_usage is not None else None,
             )
         finally:
             await _record_claude_oauth_call(
@@ -1441,7 +1516,7 @@ async def _complete_on_seats(
         f"Claude Console seats failed after {attempts_made} attempt(s). "
         f"Last error class: {last_error or 'unknown'}",
     )
-    _recorder_error_class = type(err).__name__
+    _recorder_error_class = _recorded_class(last_error)
     if _span_set is not None:
         try:
             from opentelemetry.trace import Status, StatusCode
@@ -1507,9 +1582,9 @@ def _price_attempt(usage: CliUsage, model: str) -> float:
         and abs(cost - cli_cost) > max(1e-4, 0.05 * cli_cost)
         and model not in _audit_warned
     ):
-        # Either table can be the stale one: the Fly pin (CLI 2.1.236) predates
-        # Claude Sonnet 5.5 and estimates it at $3/$15 against the official
-        # $2/$10 (measured 2026-11-03). The ledger keeps pricing.py's figure;
+        # Either table can be the stale one: a CLI that predates the
+        # model guesses its price (2.1.236 put Claude Sonnet 5.5 at $3/$15
+        # against the official $2/$10, measured 2026-11-03). The ledger keeps pricing.py's figure;
         # the disagreement is said once per model per process, not per call.
         _audit_warned.add(model)
         logger.warning(
@@ -1591,7 +1666,7 @@ async def _record_claude_oauth_call(
             cache_hit_tokens=cache_hit_tokens,
         )
     except Exception as exc:
-        logger.warning("llm_cost recorder failed for %s: %s", LEDGER_PROVIDER, exc)
+        logger.warning("llm_cost recorder failed for %s: %s", LEDGER_PROVIDER, type(exc).__name__)
 
 
 def complete(

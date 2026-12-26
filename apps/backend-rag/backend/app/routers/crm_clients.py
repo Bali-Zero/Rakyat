@@ -5,6 +5,7 @@ Endpoints for managing client data (anagrafica clienti)
 Refactored: Migrated to asyncpg with connection pooling (2025-12-07)
 """
 
+import asyncio
 import base64
 import binascii
 import json
@@ -68,6 +69,7 @@ from backend.services.crm.client_service import ClientService
 from backend.services.crm.company_duplicates import find_same_name, same_name_message
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender
+from backend.services.notifications.closed_mailboxes import closed_mailboxes
 
 logger = get_logger(__name__)
 
@@ -1223,6 +1225,20 @@ _AVATAR_CONTENT_TYPES = {
 }
 
 
+def _put_avatar_object(key: str, data: bytes, content_type: str) -> None:
+    """Blocking object-store write; the handler runs it in a worker thread."""
+    from backend.services.canva_renderer_v2 import _tigris
+
+    s3 = _tigris.get_s3_client()
+    s3.put_object(
+        Bucket=_tigris.BUCKET,
+        Key=key,
+        Body=data,
+        ContentType=content_type,
+        ACL="public-read",
+    )
+
+
 @router.post("/{client_id}/avatar", response_model=dict)
 async def upload_client_avatar(
     client_id: int = Path(..., gt=0),
@@ -1267,14 +1283,8 @@ async def upload_client_avatar(
     sha8 = _hl.sha256(data).hexdigest()[:8]
     key = f"client-avatar/{client_id}/{sha8}.{ext}"
     try:
-        s3 = _tigris.get_s3_client()
-        s3.put_object(
-            Bucket=_tigris.BUCKET,
-            Key=key,
-            Body=data,
-            ContentType=content_type,
-            ACL="public-read",
-        )
+        # Off the event loop: a slow object store must not stall the other requests.
+        await asyncio.to_thread(_put_avatar_object, key, data, content_type)
     except Exception as e:
         logger.error(
             "Avatar upload to Tigris failed for client %s: %s", client_id, type(e).__name__
@@ -1547,6 +1557,11 @@ async def upsert_client_by_phone(
     Auth: scoped `X-CRM-Write-Key` + `WA_MIRROR_CRM_WRITE_ENABLED` flag.
     """
     phone = payload.phone_normalized
+    # A new contact is never given to a closed account: it stays unassigned, where it is seen.
+    # Read here, before this request holds its own connection.
+    new_assignee = (
+        None if await closed_mailboxes(db_pool, [payload.assigned_to]) else payload.assigned_to
+    )
     async with db_pool.acquire() as conn:
         async with conn.transaction():
             # Serialize concurrent upserts for THIS phone (insert-race proof without a
@@ -1716,7 +1731,7 @@ async def upsert_client_by_phone(
                     payload.full_name.strip(),
                     phone,
                     payload.lead_source,
-                    payload.assigned_to,
+                    new_assignee,
                     actor,
                     payload.notes_append,
                     payload.strategic_recap,

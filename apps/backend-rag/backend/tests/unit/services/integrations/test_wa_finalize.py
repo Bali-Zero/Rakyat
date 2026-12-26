@@ -13,6 +13,7 @@ innocence cases, per cicatrix family #3.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -26,6 +27,8 @@ from backend.services.integrations.wa_finalize import (
     _VETO_FLOORS,
     _WHATSAPP_HARD_SEND_LIMIT,
     FinalizeOutcome,
+    _currency_amounts,
+    catalogue_price_rows,
     finalize_wa_answer,
     price_tokens_outside_sources,
     scan_text_for_secret_egress,
@@ -690,207 +693,341 @@ async def test_gemini_escalate_marker_is_stripped_and_a_human_is_told() -> None:
 
 
 # ---------------------------------------------------------------------------
-# TWO-COMPONENT TOTALS (2026-08-30)
+# TOTALS (2026-08-30, rewritten 2026-12-25)
 #
-# Source strings use the notation MEASURED on the production package-build
-# endpoint for these very queries (`IDR 1,000,000`, `IDR 17,000,000`), not a
-# convenient invention: an earlier probe in this lane was misled for an hour by
-# a fixture written in a notation the live KB does not use.
-#
-# The guilt cases below are not hypotheticals. Every one of them was produced
-# by a cross-family adversarial reviewer against the FIRST version of this
-# allowance -- which also admitted integer multiples and three-term sums -- and
-# every one reproduced verbatim before the design was narrowed. They are kept
-# as tests precisely so the wider shape cannot come back by accident.
+# A total that no source contains passes only when the answer shows its two
+# addends and both are prices of two different rows of the frozen price list.
+# The first version summed any two source amounts, to let 17,000,000 +
+# 9,500,000 through. The 17,000,000 already contain the State's fee.
 # ---------------------------------------------------------------------------
 
-_SRC_OVERSTAY = ["Overstay fine: IDR 1,000,000 per day per person. PP 45/2024."]
-_SRC_KITAS = [
-    "Investor KITAS 2 years - offshore IDR 17,000,000; onshore/transfer of "
-    "status IDR 19,000,000; extension IDR 18,000,000.",
-    "PNBP Investor KITAS 2 tahun IDR 9,500,000.",
-]
-_SRC_UNRELATED = [
-    "Investor KITAS service IDR 17,000,000.",
-    "Late tax penalty IDR 2,500,000.",
-    "Overstay fine IDR 1,000,000 per day.",
-]
+
+def _block(**prices: str) -> dict[str, Any]:
+    """A frozen pricing block: one row per name, a price or tiers split by "|"."""
+    rows = {
+        name: {"tier_range": price.split("|")} if "|" in price else {"price": price}
+        for name, price in prices.items()
+    }
+    return {"search_query": "x", "results": {"services": rows}}
 
 
-def test_pricing_veto_allows_the_all_inclusive_total_the_ruling_requires() -> None:
-    """17,000,000 + 9,500,000. Zero's 2026-07-17 ruling asks for exactly this
-    one all-in client-facing figure. Before this allowance the veto rejected
-    it, which left splitting the levy out of the price as the only shape that
-    could pass -- the veto was manufacturing the split-price defect."""
-    text = "Total all-in KITAS Investor 2 tahun Rp26.500.000, sudah termasuk PNBP."
-    assert price_tokens_outside_sources(text, _SRC_KITAS) == []
+# Prices of 2026-12-25, but the EPO: here it costs what the extension does, to have two rows with one price.
+_LIST = _block(
+    kitas="17.000.000 IDR",
+    kitas_onshore="19.000.000 IDR",
+    pt_pma="25.000.000 IDR",
+    voa="750.000 IDR",
+    voa_extension="850.000 IDR",
+    epo="850.000 IDR",
+    takeover="9.500.000 IDR",
+    close_pma="6.000.000 IDR|7.500.000 IDR",
+    audit="100 USD",
+    course="60.25 USD",
+    book="39.25 USD",
+)
+_CHUNK = "Overstay fine IDR 1,000,000 per day. PP 45/2024."
 
 
-def test_pricing_veto_allows_the_same_total_in_english_magnitude_words() -> None:
-    assert price_tokens_outside_sources(
-        "The all-in total is IDR 26.5 million, government fee included.", _SRC_KITAS
-    ) == []
+def _stopped(text: str, block: dict[str, Any] | None = _LIST, *chunks: str) -> list[str]:
+    sources = [*(chunks or (_CHUNK,)), json.dumps(block)]
+    return price_tokens_outside_sources(text, sources, catalogue_price_rows(block))
 
 
-def test_pricing_veto_allows_a_second_all_inclusive_variant() -> None:
-    """19,000,000 + 9,500,000 -- the onshore row. One passing pair is a
-    coincidence; the point is that the RULE passes, not one example."""
-    assert price_tokens_outside_sources(
-        "Onshore all-in Rp28.500.000.", _SRC_KITAS
-    ) == []
+@pytest.mark.parametrize(
+    "text",
+    [
+        "VOA Rp 750.000 + perpanjangan Rp 850.000 = Rp 1.600.000",
+        "Il visto costa 750.000 e la proroga 850.000: in tutto Rp 1.600.000.",
+        "Total IDR 42 million: PT PMA IDR 25 million + KITAS IDR 17 million.",
+        "Jasa PT PMA 25 juta dan KITAS 17 juta, total Rp 42 juta.",
+        "Two people: Rp 850.000 for the extension and Rp 850.000 for the EPO, Rp 1.700.000 in total.",
+        "Chiusura Rp 7.500.000 e KITAS Rp 17.000.000: Rp 24.500.000.",
+        "Course USD 60.25, book USD 39.25, total USD 99.50.",
+        # the State's fee is named to say that it is inside our price
+        "PT PMA: Rp25.000.000 (PNBP included)\nKITAS: Rp17.000.000 (already includes government fees)\nTotal: Rp42.000.000",
+        "PMA Rp25.000.000 (sudah termasuk PNBP) dan KITAS Rp17.000.000 (sudah termasuk PNBP). Total Rp42.000.000",
+        "PT PMA Rp 25.000.000, tasse statali comprese, KITAS Rp 17.000.000. Totale Rp 42.000.000",
+        "The price has no separate government fee: Rp 25.000.000 + Rp 17.000.000 = Rp 42.000.000",
+        "PMA Rp 25.000.000\nKITAS Rp 17.000.000\nPNBP: sudah termasuk\nTotal Rp 42.000.000",
+        "Kami urus PNBP. KITAS Rp 17.000.000 + PMA Rp 25.000.000 = Rp 42.000.000",
+        "KITAS Rp 17.000.000 (PNBP Rp 9.500.000 included) + PMA Rp 25.000.000 = Rp 42.000.000",
+        "Kami urus di imigrasi dari awal sampai selesai untuk paket lengkap Investor KITAS seharga Rp 17.000.000 "
+        "dan PT PMA Rp 25.000.000, total Rp 42.000.000",
+        # declared: two stages of one service are two rows
+        "KITAS offshore Rp17.000.000, onshore Rp19.000.000, total Rp36.000.000",
+    ],
+)
+def test_a_total_of_two_prices_of_ours_that_the_answer_shows_goes_out(text: str) -> None:
+    assert _stopped(text) == []
 
 
-def test_pricing_veto_rejects_a_multiple_of_a_source_amount() -> None:
-    """Divisibility is not derivation. The client asked about FIVE days; this
-    answer states 250 times the daily rate. The first version of this allowance
-    accepted it, because it divided the GENERATED figure by a source figure and
-    took any whole quotient -- it never saw the count."""
-    assert price_tokens_outside_sources(
-        "Totalnya Rp250.000.000.", _SRC_OVERSTAY
-    ) == ["IDR:250000000"]
+@pytest.mark.parametrize(
+    ("text", "stopped"),
+    [
+        # the addends are not in the answer, or only one of them is
+        ("In tutto Rp 1.600.000.", "IDR:1600000"),
+        ("Total Rp 42.000.000, KITAS Rp 17.000.000 included.", "IDR:42000000"),
+        # a price of ours plus the State's fee, which is also a price of ours in another row
+        ("KITAS Rp17.000.000 + PNBP Rp9.500.000 = Rp26.500.000", "IDR:26500000"),
+        ("Service Rp17.000.000\nGovernment fee: Rp9.500.000\nTotal Rp26.500.000", "IDR:26500000"),
+        ("KITAS IDR 17,000,000 and IDR 9,500,000 (government fee). Total IDR 26,500,000", "IDR:26500000"),
+        ("KITAS Rp 17.000.000, più Rp 9.500.000 di PNBP: totale Rp 26.500.000", "IDR:26500000"),
+        ("KITAS Rp 17.000.000 PNBP Rp 9.500.000 totale Rp 26.500.000", "IDR:26500000"),
+        ("Jasa 17 juta, biaya pemerintah 9,5 juta: total Rp 26,5 juta", "IDR:26500000"),
+        ("Selain Rp 17 juta, ada Rp 9,5 juta yang dibayarkan ke Imigrasi, jadi Rp 26,5 juta.", "IDR:26500000"),
+        ("Rp 17,000,000 to us and Rp 9,500,000 that goes to the state so Rp 26,500,000", "IDR:26500000"),
+        ("KITAS Rp 17 juta, PNBP belum termasuk Rp 9,5 juta, total Rp 26,5 juta", "IDR:26500000"),
+        ("KITAS Rp 17.000.000. Government fee, Rp 9.500.000. Total Rp 26.500.000", "IDR:26500000"),
+        ("KITAS Rp 17.000.000 + Rp 9.500.000 PNBP: totale Rp 26.500.000", "IDR:26500000"),
+        ("Rp 9.500.000 (da versare all'Erario) + Rp 17.000.000 = Rp 26.500.000", "IDR:26500000"),
+        ("Il KITAS costa 17.000.000, più 9.500.000 di diritti statali: Rp 26.500.000", "IDR:26500000"),
+        ("Total all-in KITAS Rp26.500.000, sudah termasuk PNBP.", "IDR:26500000"),
+        ("Onshore all-in Rp28.500.000.", "IDR:28500000"),
+        # one price charged twice, three addends, a wrong sum
+        ("KITAS Rp 17.000.000, for two Rp 34.000.000", "IDR:34000000"),
+        ("KITAS Rp17.000.000 now and Rp17.000.000 later, total Rp34.000.000", "IDR:34000000"),
+        ("Extension Rp 850.000, for two Rp 1.700.000", "IDR:1700000"),
+        ("KITAS Rp17.000.000, PMA Rp25.000.000, VOA Rp750.000: Rp42.750.000", "IDR:42750000"),
+        ("KITAS Rp17.000.000 e PMA Rp25.000.000: totale Rp43.000.000", "IDR:43000000"),
+        # two ends of one range are one row
+        ("From Rp6.000.000 to Rp7.500.000, total Rp13.500.000", "IDR:13500000"),
+        # an amount of a chunk is never an addend; a multiple is not a sum
+        ("KITAS Rp17.000.000 + fine Rp1.000.000 = Rp18.000.000", "IDR:18000000"),
+        ("Denda Rp1.000.000 per hari. Untuk 5 hari totalnya Rp5.000.000.", "IDR:5000000"),
+        ("Biayanya Rp250.000.000.", "IDR:250000000"),
+        # numbers that are not money, and two currencies
+        ("KITAS Rp17.000.000 for 2 years. Total Rp17.000.002.", "IDR:17000002"),
+        ("PP 45/2024: Rp1.000.000. Biayanya Rp1.002.024.", "IDR:1002024"),
+        ("Audit USD 100, VOA Rp 750.000, total Rp 750.100", "IDR:750100"),
+        ("One course USD 60.25, total USD 120.50", "USD:120.50"),
+    ],
+)
+def test_any_other_total_is_stopped(text: str, stopped: str) -> None:
+    assert _stopped(text) == [stopped]
 
 
-def test_pricing_veto_does_not_authorize_the_whole_round_million_grid() -> None:
-    """With one Rp1,000,000/day source, the multiple branch admitted EVERY
-    whole million to 366 million -- precisely the numbers a generator emits.
-    A guard that passes the entire round-price grid is not a guard."""
-    assert price_tokens_outside_sources(
-        "Biayanya Rp88.000.000.", _SRC_OVERSTAY
-    ) == ["IDR:88000000"]
+@pytest.mark.parametrize(
+    "addends",
+    [
+        # the State is named as a place, an approval, an issuer or the reader of a report
+        "VOA: Rp 750.000\nVOA extension at the immigration office: Rp 850.000",
+        "Perpanjangan VOA di kantor imigrasi: Rp 850.000\nVOA: Rp 750.000",
+        "Proroga presso l'ufficio immigrazione di Denpasar: Rp 850.000, visto Rp 750.000",
+        "We handle the extension with Immigration for Rp 850.000. The VOA is Rp 750.000",
+        "PT PMA with Ministry of Law approval - Rp 25.000.000\nKITAS issued by Immigration - Rp 17.000.000",
+        "Pendirian PT PMA, termasuk pengesahan kementerian: Rp 25.000.000. KITAS: Rp 17.000.000",
+        "Audit registration with the tax authority Rp 9.500.000 and KITAS Rp 17.000.000",
+        "Rp 850.000 per la proroga con una visita all'immigrazione, visto Rp 750.000",
+        "The government fee is our job. KITAS Rp 17.000.000 + PT PMA Rp 25.000.000",
+        "La tassa dello Stato la gestiamo noi dal primo giorno fino alla consegna insieme al notaio di fiducia "
+        "Rp 25.000.000, KITAS Rp 17.000.000",
+        # the State does something that is not taking the money
+        "The extension at immigration costs Rp 850.000 and the VOA Rp 750.000",
+        "Immigration takes 3 days and the extension costs Rp 850.000, the VOA Rp 750.000",
+        "Extension Rp 850.000, which immigration takes about a week to approve, and VOA Rp 750.000",
+        "Per la proroga si va all'immigrazione una volta: Rp 850.000. Il VOA è Rp 750.000",
+        "PT PMA Rp 25.000.000: il Ministero prende circa una settimana. KITAS Rp 17.000.000",
+        "KITAS Rp 17.000.000, masuk ke imigrasi minggu depan, dan PT PMA Rp 25.000.000",
+        "PT PMA Rp 25.000.000 with the notary public fees, KITAS Rp 17.000.000",
+        "Our charge for the immigration visit is Rp 850.000, plus the VOA Rp 750.000",
+        "The immigration visa costs Rp 17.000.000 and the PT PMA Rp 25.000.000",
+        "Our official fee is Rp 850.000 for the extension and Rp 750.000 for the VOA",
+        "Tarif resmi kami: VOA Rp 750.000, perpanjangan Rp 850.000",
+        # the fee is inside the price
+        "KITAS Rp 17.000.000 (PNBP sudah di dalam harga) dan PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000 (tassa dello Stato già nel prezzo) e PT PMA Rp 25.000.000",
+        "KITAS Rp 17.000.000, government fee is in the price, PT PMA Rp 25.000.000",
+    ],
+)
+def test_the_state_beside_our_price_is_not_a_fee(addends: str) -> None:
+    total = sum(value for _, value in _currency_amounts(addends))
+    assert _stopped(f"{addends}. Total Rp {total:,}.") == []
 
 
-def test_pricing_veto_never_sums_a_year_or_an_article_number_into_a_price() -> None:
-    """`source_values` is harvested from every numeric token in every chunk, so
-    "PP 45/2024" contributes 45 and 2024. Summed, they produced a price:
-    1,000,000 + 2024 + 45 = 1,002,069. The answer-side floor cannot catch this
-    -- it filters the final amount, never the operands -- which is why the
-    operand floor exists as a separate table."""
-    assert price_tokens_outside_sources(
-        "Biayanya Rp1.002.069.", _SRC_OVERSTAY
-    ) == ["IDR:1002069"]
+@pytest.mark.parametrize(
+    "fee",
+    [
+        "Rp 9.500.000 di PNBP",
+        "Rp 9.500.000 PNBP",
+        "Rp 9.500.000 to Immigration",
+        "Rp 9.500.000 direttamente all'ufficio immigrazione",
+        "Rp 9.500.000 ke kantor imigrasi",
+        "Rp 9.500.000 allo Stato",
+        "Rp 9.500.000 in taxes",
+        "Rp 9.500.000 ke kas negara",
+        "Rp 9.500.000 that the Ministry collects",
+        "Rp 9.500.000 che trattiene il fisco",
+        "the authorities' cut Rp 9.500.000",
+        "diritti erariali Rp 9.500.000",
+        "contributo statale Rp 9.500.000",
+        "Treasury payment Rp 9.500.000",
+        "tax for the government Rp 9.500.000",
+        "official levy Rp 9.500.000",
+        "retribusi Rp 9.500.000",
+        "setoran negara Rp 9.500.000",
+        "pajak imigrasinya Rp 9.500.000",
+        "Negara mengambil Rp 9.500.000",
+        "il Tesoro prende Rp 9.500.000",
+        "soldi per la Repubblica Rp 9.500.000",
+        "casse pubbliche Rp 9.500.000",
+        "the public purse Rp 9.500.000",
+        "pungutan otoritas Rp 9.500.000",
+        "Kementerian menarik Rp 9.500.000",
+        "govt charges Rp 9.500.000",
+        "biaya pemerintah Rp 9.500.000",
+        "PNBP not included Rp 9.500.000",
+        "Rp 9.500.000 che incassa il governo per il permesso",
+        "Rp 9.500.000 which goes to the government",
+        "Rp 9.500.000 yang masuk ke negara",
+        "costi statali Rp 9.500.000",
+        "official charges Rp 9.500.000",
+        "the government's own cut Rp 9.500.000",
+        "biaya yang masuk ke negara Rp 9.500.000",
+        "Immigration also wants another Rp 9.500.000",
+        "with PNBP Rp 9.500.000",
+        "Rp 9.500.000 di PNBP con ricevuta",
+        "PNBP not paid by us Rp 9.500.000",
+        "PNBP non a carico nostro Rp 9.500.000",
+        "PNBP tidak kami tanggung Rp 9.500.000",
+        "PNBP yang sudah masuk kas negara Rp 9.500.000",
+        "the government fee imposed on us Rp 9.500.000",
+    ],
+)
+def test_an_amount_that_the_state_takes_is_never_an_addend(fee: str) -> None:
+    assert _stopped(f"KITAS Rp 17.000.000 + {fee}: Rp 26.500.000") == ["IDR:26500000"]
 
 
-def test_pricing_veto_rejects_a_bare_quantity_token_as_an_operand() -> None:
-    """The "2" in "Investor KITAS 2 years" authorized Rp26.500.002."""
-    assert price_tokens_outside_sources(
-        "Total Rp26.500.002.", _SRC_KITAS
-    ) == ["IDR:26500002"]
+def test_an_addend_without_its_currency_needs_a_source() -> None:
+    text, page = "KITAS 45.000.000 + VOA Rp 750.000 = Rp 45.750.000", "VOA Rp 750.000."
+    rows = [{("IDR", 45_000_000)}, {("IDR", 750_000)}]
+    assert price_tokens_outside_sources(text, [page], rows) == ["IDR:45750000"]
+    assert price_tokens_outside_sources(text, [page, "KITAS 45.000.000 IDR"], rows) == []
+    assert price_tokens_outside_sources(text.replace("45.000.000", "Rp 45m"), [page, "KITAS IDR 45m"], rows) == []
 
 
-def test_pricing_veto_charges_each_source_amount_at_most_once() -> None:
-    """17,000,000 occurs once, as one service fee. Summing with replacement
-    charged it twice and authorized 43,500,000."""
-    assert price_tokens_outside_sources(
-        "Total all-in Rp43.500.000.", _SRC_KITAS
-    ) == ["IDR:43500000"]
+@pytest.mark.parametrize(
+    ("text", "stopped"),
+    [
+        ("A boat of 15 m, KITAS Rp 17.000.000: Rp 32.000.000", ["IDR:32000000"]),
+        ("KITAS Rp 17.000.000 for 12 m. Total Rp 29.000.000", ["IDR:29000000"]),
+        ("KITAS 17m + PNBP 25 m 9.5m: Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + 9.5m per 12 m PNBP: Rp 26.500.000", ["IDR:26500000"]),
+        # the name of the fee beside its own amount, written with a space
+        ("PNBP 9.5 m. KITAS Rp 17.000.000 + Rp 9.500.000 = Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + 9.5m = Rp 26.500.000 (PNBP 9.5 m)", ["IDR:26500000"]),
+        ("PNBP included KITAS 17m LKPM 12m and PNBP 9.5m: Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS 17m + PT PMA 25m: Rp 42.000.000", []),
+        ("KITAS 17m, LKPM 12m = Rp 29m", []),
+        ("KITAS 17M + PT PMA 25M: Rp 42.000.000", []),
+        ("KITAS 17mesi + PT PMA Rp 25.000.000 = Rp 42.000.000", ["IDR:42000000"]),
+        # the fee has its own amount: the price beside it is ours
+        ("KITAS 17m (PNBP 9.5m included) and PT PMA 25m. Total Rp 42.000.000", []),
+        ("KITAS 17m, PNBP 9.5m dibayar sendiri, PT PMA 25m. Total jasa kami Rp 42.000.000", []),
+    ],
+)
+def test_a_length_or_a_time_that_equals_a_price_is_no_addend(text: str, stopped: list[str]) -> None:
+    prices = (9_500_000, 12_000_000, 15_000_000, 17_000_000, 25_000_000)
+    page = " ".join(f"Rp {price}." for price in prices)
+    assert price_tokens_outside_sources(text, [page], [{("IDR", price)} for price in prices]) == stopped
 
 
-def test_pricing_veto_rejects_a_three_chunk_laundered_total() -> None:
-    """A KITAS fee, a tax penalty and an overstay fine from three unrelated
-    chunks sum to a "PT PMA setup price" no source states. Two terms is the
-    cap; three was enough to assemble a plausible package out of parts."""
-    assert price_tokens_outside_sources(
-        "PT PMA setup costs Rp20.500.000.", _SRC_UNRELATED
-    ) == ["IDR:20500000"]
+def test_the_fee_is_read_at_the_end_of_the_answer_and_before_a_dash() -> None:
+    assert _stopped("Rp 26.500.000: KITAS Rp 17.000.000 + Rp 9.500.000 PNBP") == ["IDR:26500000"]
+    assert _stopped("KITAS Rp 17.000.000 + Rp 9.500.000 PNBP – Rp 26.500.000") == ["IDR:26500000"]
+    assert _stopped("KITAS Rp 17.000.000 + Rp 9.500.000 PNBP jadi Rp 26.500.000") == ["IDR:26500000"]
 
 
-def test_pricing_veto_still_catches_a_wholly_invented_total() -> None:
-    assert price_tokens_outside_sources(
-        "Total all-in Rp31.000.000.", _SRC_KITAS
-    ) == ["IDR:31000000"]
+def test_a_total_does_not_need_the_question_to_find_both_rows() -> None:
+    """"VOA dan perpanjangan" finds the VOA only; a page states the other price and the whole list has both rows."""
+    sources = [json.dumps(_block(voa="750.000 IDR")), "Perpanjangan VOA: Rp 850.000."]
+    text = "VOA Rp 750.000 + perpanjangan Rp 850.000 = Rp 1.600.000"
+    assert price_tokens_outside_sources(text, sources, catalogue_price_rows(_LIST)) == []
+    assert price_tokens_outside_sources(text, sources[:1], catalogue_price_rows(_LIST)) == ["IDR:850000", "IDR:1600000"]
 
 
-def test_pricing_veto_allowance_cannot_ground_an_answer_with_no_sources() -> None:
-    """The file's own 999-billion control, re-run against the allowance: an
-    empty source set offers nothing to sum, so the widening can never turn a
-    groundless answer into a grounded one."""
-    assert price_tokens_outside_sources(
-        "The fee is IDR 999,000,000,000.", []
-    ) == ["IDR:999000000000"]
+def test_without_the_price_list_no_total_passes() -> None:
+    """The same two amounts in the chunks only, or no source at all: nothing can be summed."""
+    text = "VOA Rp 750.000 + extension Rp 850.000 = Rp 1.600.000"
+    assert _stopped(text, None, "VOA Rp 750.000", "extension Rp 850.000") == ["IDR:1600000"]
+    assert price_tokens_outside_sources("The fee is IDR 999,000,000,000.", []) == ["IDR:999000000000"]
 
 
-def test_pricing_veto_still_rejects_an_honest_multiplication_declared_gap() -> None:
-    """DECLARED GAP, asserted so it is visible rather than forgotten.
-
-    "5 days x Rp1,000,000" is a correct answer to a real question and is still
-    vetoed here -- `wa_outbox` row 387 failed 5/5 on exactly this and the
-    client got an apology. Admitting it safely requires binding the multiplier
-    to a count present in the CUSTOMER'S QUESTION, which this function does not
-    receive. That is a signature change, specified separately; guessing a
-    multiplier from the generated figure is what this test's siblings above
-    exist to forbid."""
-    assert price_tokens_outside_sources(
-        "Denda Rp1.000.000 per hari. Untuk 5 hari totalnya Rp5.000.000.",
-        _SRC_OVERSTAY,
-    ) == ["IDR:5000000"]
-
-
-# --- operand typing: the second refuter seat's cases (Kimi K3, cross-family) ---
-#
-# The first narrowing kept a magnitude FLOOR on operands (IDR 100,000). A second
-# adversarial seat broke it three ways with values, and its diagnosis was
-# sharper than the fix: a number's ROLE is not recoverable from its size. The
-# floor was simultaneously too low (7-digit non-money tokens sailed over it) and
-# too high (a real Rp10.000 stamp duty could not be a component). Operands are
-# now typed by being CURRENCY-MARKED and same-family, and the floor is gone.
-
-_SRC_LEGAL_PROSE = [
-    "Berdasarkan Pasal 45 PP No 28, proses memakan waktu 14 hari kerja. "
-    "UU No 6 Tahun 2011."
-]
-_SRC_TWO_CURRENCIES = [
-    "Paid-up capital minimum USD 100,000.",
-    "Biaya notaris Rp500.000.",
-]
-_SRC_WITH_STATISTIC = [
-    "Bali menerima 6.275.000 wisatawan pada 2024.",
-    "PNBP Rp1.000.000 per hari.",
-]
-_SRC_SMALL_LINE_ITEMS = ["Jasa notaris Rp2.500.000.", "Bea meterai Rp10.000."]
-
-
-def test_pricing_veto_never_sums_article_numbers_into_a_foreign_currency_fee() -> None:
-    """`USD 59 = 45 + 14` -- "Pasal 45" and "14 hari kerja". Under a magnitude
-    floor of 10 for foreign currencies the pair rule was vacuous: legal prose
-    is full of small integers, so almost any invented USD amount decomposed."""
-    assert price_tokens_outside_sources(
-        "The fee is USD 59.", _SRC_LEGAL_PROSE
-    ) == ["USD:59"]
+@pytest.mark.parametrize(
+    ("text", "stopped"),
+    [
+        # the answer of 30 August 2026: a total that charges the State's fee twice, in a writing nobody read
+        ("The all-in total is IDR 26.5m offshore, IDR 28.5m onshore.", ["IDR:26500000", "IDR:28500000"]),
+        ("KITAS IDR 17m", []),
+        ("The all-in total is 26.5M IDR.", ["IDR:26500000"]),
+        ("KITAS 17M IDR", []),
+        ("Modal IDR 300m", ["IDR:300000000"]),
+        ("KITAS 17 mesi + PT PMA Rp 25.000.000 = Rp 42.000.000", ["IDR:42000000"]),
+        ("KITAS 17m + PT PMA 25m = Rp 42m", []),
+        ("KITAS 17m + PNBP 9.5m = Rp 26.5m", ["IDR:26500000"]),
+        ("KITAS Rp 17.000.000 + PNBP for a boat of 25m Rp 9.500.000 = Rp 26.500.000", ["IDR:26500000"]),
+        ("KITAS Rp 17m + PT PMA Rp 25m = Rp 42m", []),
+        ("KITAS Rp 17m + PNBP Rp 9.5m = Rp 26.5m", ["IDR:26500000"]),
+        ("KITAS Rp 17m + Rp 9.5m PNBP: Rp 26.5m", ["IDR:26500000"]),
+        ("KITAS Rp 17 mln, PT PMA Rp 25 mio, totale Rp 42 mln", []),
+        ("Costa Rp 21 mln", ["IDR:21000000"]),
+        ("Costa Rp 21 mio", ["IDR:21000000"]),
+        ("Costa Rp 17 milioni", []),
+        ("Costa Rp 1,3 milione", ["IDR:1300000"]),
+        ("Capitale di Rp 1 miliardo", ["IDR:1000000000"]),
+        ("Costa Rp 21 milioni", ["IDR:21000000"]),
+        ("VOA Rp 750 mila", []),
+        ("VOA Rp 760 mila", ["IDR:760000"]),
+        ("Quote per Rp 10 miliardi", ["IDR:10000000000"]),
+        # stopped before, stopped now
+        ("It costs Rp 99.999.", ["IDR:99999"]),
+        ("Costa EUR 9999.", ["EUR:9999"]),
+        ("Rp 2500m", ["IDR:2500"]),
+        # an "m" that is a length, a month or a minimum
+        ("A boat under 15 m. KITAS Rp 17.000.000", []),
+        ("A boat of 15 m IDR 17.000.000", []),
+        ("KITAS Rp 17.000.000 Mila, ti aspettiamo", []),
+        ("KITAS Rp 17.000.000 mio caro", []),
+        ("KITAS Rp 17.000.000 m", []),
+        ("PT PMA Rp 25.000.000 minimum", []),
+    ],
+)
+def test_the_short_and_italian_writings_of_an_amount_are_read(text: str, stopped: list[str]) -> None:
+    assert _stopped(text) == stopped
 
 
-def test_pricing_veto_never_sums_a_year_into_a_foreign_currency_fee() -> None:
-    """`USD 2025 = 2011 + 14`."""
-    assert price_tokens_outside_sources(
-        "The fee is USD 2025.", _SRC_LEGAL_PROSE
-    ) == ["USD:2025"]
+def test_a_short_m_is_a_million_or_a_billion_and_a_page_in_that_form_gives_only_that_form() -> None:
+    assert _stopped("Modal Rp 2,5 M", _LIST, "Modal minimum Rp 2.500.000.000.") == []
+    assert _stopped("Modal Rp 2,6 M", _LIST, "Modal minimum Rp 2.500.000.000.") == ["IDR:2600000"]
+    assert _stopped("Total IDR 33.3m", _LIST, "The package is IDR 33.3m.") == []
+    assert _stopped("Total IDR 33,300,000", _LIST, "The package is IDR 33.3m.") == ["IDR:33300000"]
 
 
-def test_pricing_veto_does_not_sum_across_currency_families() -> None:
-    """A USD capital minimum plus an IDR notary fee authorized an IDR total:
-    `Rp600.000 = 100,000 (USD!) + 500,000`. The membership set is untyped by
-    documented design; the PAIR rule is not, because `_currency_amounts`
-    already returns the family and keeping it costs nothing."""
-    assert price_tokens_outside_sources(
-        "Total Rp600.000.", _SRC_TWO_CURRENCIES
-    ) == ["IDR:600000"]
+def test_the_rows_of_the_price_list_are_their_prices_and_nothing_else() -> None:
+    """Rows at any depth, tiers in one row, and no amount from a note, a name or a description."""
+    entry = {"price": "17.000.000 IDR", "notes": "PNBP 9.500.000 IDR", "about": "IDR 1.000.000", "name": "IDR 5.000"}
+    tiers = {"price": None, "tier_range": ["6.000.000 IDR", "7.500.000 IDR"]}
+    price_list = {"metadata": {"vat": "IDR 11"}, "services": {"a": {"x": entry, "y": {"price": "Depend"}}, "b": [tiers]}}
+    price_list["services"]["tax"] = {"monthly": {"small": {"price": "5.000.000 IDR"}}}
+    assert catalogue_price_rows(price_list) == [
+        {("IDR", 17_000_000)},
+        {("IDR", 6_000_000), ("IDR", 7_500_000)},
+        {("IDR", 5_000_000)},
+    ]
+    for nothing in (None, {}, {"error": "Official prices not loaded"}, {"services": None}, {"a": ["x"]}, "x"):
+        assert catalogue_price_rows(nothing) == []
 
 
-def test_pricing_veto_does_not_use_a_statistic_as_a_price_component() -> None:
-    """`Rp7.275.000 = 6.275.000 tourists + Rp1.000.000`. A magnitude floor
-    cannot catch this -- the non-money token is LARGER than the floor. Being
-    currency-marked can."""
-    assert price_tokens_outside_sources(
-        "Biayanya Rp7.275.000.", _SRC_WITH_STATISTIC
-    ) == ["IDR:7275000"]
-
-
-def test_pricing_veto_allows_a_small_but_real_line_item_as_a_component() -> None:
-    """`Rp2.510.000 = Rp2.500.000 notary + Rp10.000 stamp duty`. The floor
-    vetoed this correct total; typing admits it. Stamp duty is a real line on
-    a real invoice, and vetoing it costs a client an apology."""
-    assert price_tokens_outside_sources(
-        "Total Rp2.510.000.", _SRC_SMALL_LINE_ITEMS
-    ) == []
+@pytest.mark.asyncio
+@pytest.mark.parametrize("abstain", [False, True])
+async def test_finalize_reads_the_rows_on_both_roads(abstain: bool) -> None:
+    data = _payload("PT PMA Rp 25.000.000 + KITAS Rp 17.000.000 = Rp 42.000.000. " + _REAL_ANSWER, abstain=abstain)
+    sources = [json.dumps(_LIST)]
+    result = await _run(data, provider="codex", tell=_Tell(), price_sources=sources)
+    assert result.defect_reason == "pricing_outside_package"
+    result = await _run(
+        data, provider="codex", tell=_Tell(), price_sources=sources, price_rows=catalogue_price_rows(_LIST)
+    )
+    assert "Rp 42.000.000" in result.text
 
 
 @pytest.mark.parametrize(
@@ -911,7 +1048,7 @@ def test_pricing_veto_allows_a_small_but_real_line_item_as_a_component() -> None
         ("Rp 1.500.000", "IDR 1.500.000,00", []),
         ("Rp 2,5 juta", "IDR 2.500.000,00", []),
         ("USD 19.9", "Amount: 19.90", []),
-        ("USD 99.50", "USD 60.25 plus USD 39.25", []),
+        ("USD 99.50", "USD 60.25 plus USD 39.25", ["USD:99.50"]),
         ("USD 9950", "USD 60.25 plus USD 39.25", ["USD:9950"]),
         ("USD 99.50", "USD 49.75 plus USD 49.75", ["USD:99.50"]),
         ("EUR 99.50", "USD 60.25 plus EUR 39.25", ["EUR:99.50"]),

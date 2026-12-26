@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
 import type { components } from "@/lib/api/schema";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 import { cn } from "@/lib/utils";
 import {
   EmptyState,
@@ -40,7 +41,9 @@ function dutyDescription(duty: Duty): string {
     month: "short",
     year: "numeric",
   });
-  return `${passportTiming(duty.days_left ?? 0)} · ${expiry}`;
+  // Bali days, as on the client portal: the server's `days_left` counts in UTC.
+  const days = deadlineDays(duty.passport_expiry) ?? duty.days_left ?? 0;
+  return `${passportTiming(days)} · ${expiry}`;
 }
 
 export default function MemberObligationsPage() {

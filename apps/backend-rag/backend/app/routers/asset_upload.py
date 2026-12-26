@@ -19,6 +19,7 @@ Panel reference: research/operations/2026-05-26-wr2-canva-ig-4llm-panel-synthesi
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import os
@@ -81,6 +82,18 @@ def _validate_content_type(content_type: str | None) -> None:
         )
 
 
+def _put_asset_object(key: str, body: bytes, content_type: str) -> None:
+    """Blocking object-store write; the handler runs it in a worker thread."""
+    s3 = _tigris.get_s3_client()
+    s3.put_object(
+        Bucket=_tigris.BUCKET,
+        Key=key,
+        Body=body,
+        ContentType=content_type,
+        ACL="public-read",
+    )
+
+
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload_asset(
     file: Annotated[UploadFile, File(description="Binary file to upload to Tigris")],
@@ -128,14 +141,10 @@ async def upload_asset(
     safe_name = os.path.basename(file.filename or "asset")
     tigris_key = f"{prefix}/{session_id}/{sha8}-{safe_name}"
 
-    s3 = _tigris.get_s3_client()
     try:
-        s3.put_object(
-            Bucket=_tigris.BUCKET,
-            Key=tigris_key,
-            Body=body,
-            ContentType=file.content_type or "application/octet-stream",
-            ACL="public-read",
+        # Off the event loop: this process also answers the webhooks and the health check.
+        await asyncio.to_thread(
+            _put_asset_object, tigris_key, body, file.content_type or "application/octet-stream"
         )
     except Exception as e:
         logger.exception("Tigris put_object failed for key=%s: %s", tigris_key, e)

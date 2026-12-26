@@ -43,7 +43,7 @@ seoTitle: "PPh 23 Withholding Tax Indonesia 2026: Rates & Filing"
 seoDescription: "PPh 23 withholding tax in Indonesia explained. 2% service rates, 15% interest rates, e-Bupot filing, and monthly SPT Masa deadlines."
 aiOptimization:
   primaryQuestion: "What is PPh 23 withholding tax and when does it apply in Indonesia?"
-  answerSnippet: "PPh 23 is income tax withheld on payments between Indonesian domestic parties for services, interest, royalties, and certain other income. The withholding party deducts 2% for services or 15% for interest from payments, remits to DJP, and reports monthly via e-Bupot. Deadline..."
+  answerSnippet: "PPh 23 is income tax withheld on payments between Indonesian domestic parties for services, interest, royalties, and certain other income. The withholding party deducts 2% for services or 15% for interest from payments, remits to DJP, and reports monthly in Coretax. Deadline..."
   entityMentions:
     - type: "GovernmentOrganization"
       name: "Direktorat Jenderal Pajak"
@@ -57,7 +57,7 @@ faq:
   - question: "Who is responsible for withholding and remitting PPh 23?"
     answer: "The party making the payment (payer) is responsible for withholding PPh 23, remitting it to DJP, and issuing a withholding certificate (bukti potong) to the recipient. Both individuals and companies designated as withholding agents must comply, but most commonly this applies to PT companies."
   - question: "When is the deadline for PPh 23 reporting and payment?"
-    answer: "PPh 23 must be withheld at the time of payment or invoice booking. The withheld amount must be remitted to DJP by the 15th of the following month via e-Billing. Monthly SPT Masa PPh 23 report must be filed via e-Bupot by the 20th of the following month. Late payment incurs monthly interest at a variable rate set by the Minister of Finance (KMK) (max 24 months), late reporting incurs IDR 100,000 penalty."
+    answer: "PPh 23 must be withheld at the time of payment or invoice booking. The withheld amount must be remitted to DJP by the 15th of the following month with a billing code. Monthly SPT Masa PPh 23 report must be filed in Coretax by the 20th of the following month. Late payment incurs monthly interest at a variable rate set by the Minister of Finance (KMK) (max 24 months), late reporting incurs IDR 100,000 penalty."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -307,7 +307,7 @@ For quick reference when processing payments:
 
 ## E-Bupot: Electronic Withholding Tax System
 
-Since 2020, Indonesia requires electronic reporting of withholding tax through the e-Bupot (Bukti Pemotongan elektronik) system. This replaces paper-based withholding certificates and manual reporting.
+Since 2020, Indonesia requires electronic reporting of withholding tax through the e-Bupot (Bukti Pemotongan elektronik) system. This replaces paper-based withholding certificates and manual reporting. Since 1 January 2025 you work in Coretax, where the slips are made in the **eBupot** menu. DJP Online remains only for tax year 2024 and before.
 
 ### E-Bupot Features and Benefits
 
@@ -316,7 +316,6 @@ Since 2020, Indonesia requires electronic reporting of withholding tax through t
 - Automated calculation and reporting
 - Direct integration with DJP database
 - Real-time validation of recipient NPWP
-- Bulk processing for multiple transactions
 - Electronic withholding certificate generation
 - Reduced administrative burden
 
@@ -329,22 +328,13 @@ Since 2020, Indonesia requires electronic reporting of withholding tax through t
 
 ### Accessing E-Bupot
 
-**Step 1: Login to DJP Online**
-Navigate to https://djponline.pajak.go.id or https://coretaxdjp.pajak.go.id (newer system) and login with your company NPWP credentials.
+**Step 1: Log in to Coretax**
+Go to https://coretaxdjp.pajak.go.id. The person in charge logs in with their own account, then selects the company's NPWP in the dropdown list.
 
-**Step 2: Navigate to e-Bupot Menu**
+**Step 2: Open the eBupot Menu**
 
-- Select "e-Bupot 21/26" or "e-Bupot 23/26" from main menu
-- Choose PPh 23/26 module
-- System displays current period (month)
-
-**Step 3: Input Taxpayer Data**
-For first-time use, register recipients:
-
-- Enter recipient NPWP
-- System auto-populates name and address from DJP database
-- Verify information accuracy
-- Save to recipient master data
+- Open "eBupot" in Coretax
+- Choose the type of withholding slip
 
 ### Creating PPh 23 Withholding Certificates
 
@@ -382,46 +372,12 @@ Withholding Amount: IDR 500,000
 - System generates withholding certificate number
 - Certificate is recorded in the system
 
-**Step 4: Generate Bukti Potong**
+**Step 4: Issue the Bukti Potong**
 
-- Select saved certificates
-- Click "Posting" to finalize
-- System generates PDF bukti potong
-- Download and send to recipient
+- Issue the saved slip in eBupot
+- Send it to the recipient
 
-Posted certificates cannot be edited. If errors occur, you must create a correction certificate or "pembetulan."
-
-### Bulk Upload for Multiple Transactions
-
-For companies with many transactions, e-Bupot supports CSV upload:
-
-**Step 1: Download Template**
-
-- In e-Bupot, select "Impor Data"
-- Download CSV template for PPh 23
-- Template includes required columns and format
-
-**Step 2: Prepare Data**
-Complete CSV with transaction data:
-
-- One row per transaction
-- NPWP format: XX.XXX.XXX.X-XXX.XXX
-- Amounts without currency symbols or thousand separators
-- Dates in YYYY-MM-DD format
-
-**Step 3: Upload and Validate**
-
-- Upload completed CSV
-- System validates each row
-- Error report shows issues (invalid NPWP, incorrect format, etc.)
-- Fix errors and re-upload
-
-**Step 4: Review and Post**
-
-- Review imported transactions
-- Verify totals match expectations
-- Post all certificates
-- Download bukti potong PDFs (bulk download available)
+Issued certificates cannot be edited. If errors occur, you must create a correction certificate or "pembetulan."
 
 ## Monthly SPT Masa PPh 23 Filing
 
@@ -437,14 +393,12 @@ After withholding PPh 23 during the month, you must file a monthly tax report (S
 
 ### Payment Process
 
-**Step 1: Generate e-Billing Code**
+**Step 1: Get the Billing Code**
 
-- Login to DJP Online
-- Select "e-Billing" menu
-- Choose PPh 23 payment type
-- Enter payment amount (total withholdings for the month)
-- System generates billing code (15 digits)
-- Code valid for 7 days
+- Coretax creates the billing code when you click "Bayar dan Lapor" (Pay and File) on the monthly return, as described below
+- You do not need to make a separate code
+- The code has 15 digits
+- It is valid for 336 hours (14 days) from issue; after that you make a new one
 
 **Step 2: Make Payment**
 Pay via any of these channels:
@@ -461,40 +415,38 @@ Monthly interest at a variable rate set by KMK (max 24 months) on the unpaid amo
 
 ### SPT Masa Reporting
 
-**Step 1: Access e-Bupot Reporting**
+**Step 1: Create the Draft Return**
 
-- Login to DJP Online
-- Navigate to e-Bupot PPh 23/26
-- Select reporting period (month and year)
+- Log in to Coretax
+- Open "Surat Pemberitahuan (SPT) > Surat Pemberitahuan (SPT)" and click "Buat Konsep SPT"
+- Choose the return type, the period and the tax year
+- Choose the model "Normal", or "Pembetulan" for a correction
 
-**Step 2: Verify Posted Certificates**
+**Step 2: Post and Verify the Slips**
 
-- System displays all bukti potong posted during the period
+- Click "Posting": the system fills in the draft
 - Verify completeness - all withholding transactions included
-- Check totals match payment made
+- Check the totals
 
-**Step 3: Complete SPT Masa Form**
-The form summarizes:
+**Step 3: Check the Return**
+The return summarizes:
 
 - Total number of bukti potong issued
 - Total gross payments
 - Total PPh 23 withheld
-- NTPN from payment
 
-**Step 4: Attach Payment Proof**
-Upload scanned/downloaded NTPN receipt showing:
+**Step 4: Pay and Sign**
 
-- Payment amount
-- Payment date
-- Billing code
-- Bank/channel used
+- Click "Bayar dan Lapor"
+- Pay from your tax deposit or with the billing code the system creates
+- Sign with an electronic certificate from a registered provider (PSrE) or with a DJP authorization code (kode otorisasi DJP)
+- Enter the passphrase, click "Simpan", then "Konfirmasi Tanda Tangan"
 
-**Step 5: Sign and Submit**
+**Step 5: Keep the Proof of Filing**
 
-- Apply e-Signature (digital certificate or temporary OTP)
-- Submit SPT Masa
-- Receive confirmation NTPS (SPT receipt number)
-- Download SPT Masa confirmation
+- If you pay with a billing code, the return stays in "Menunggu Pembayaran" (awaiting payment) until it is paid
+- Once filed, its status is "Dilaporkan"
+- The electronic receipt (Bukti Penerimaan Elektronik, BPE) comes by e-mail
 
 **Late Filing Penalty:**
 IDR 100,000 per late SPT Masa, assessed automatically when filing after the 20th deadline.
@@ -503,11 +455,11 @@ IDR 100,000 per late SPT Masa, assessed automatically when filing after the 20th
 
 If your company had no PPh 23 withholding transactions during the month, you must still file "Nil" SPT Masa:
 
-- Login to e-Bupot
-- Select reporting period
-- Submit form showing zero transactions
+- Log in to Coretax and create the draft return
+- Select the reporting period
+- Submit the return showing zero transactions
 - No payment needed (obviously)
-- Receive confirmation
+- Receive the electronic receipt (BPE) by e-mail
 
 Failure to file Nil reports creates compliance gaps and may trigger DJP inquiries.
 
@@ -644,7 +596,7 @@ Maintain comprehensive records for audit defense:
 **Monthly Records:**
 
 - Complete set of all bukti potong for the month
-- e-Billing payment confirmation
+- Coretax payment confirmation
 - SPT Masa PPh 23 submission confirmation
 - Supporting schedules and calculations
 
@@ -716,10 +668,6 @@ Understanding penalties encourages timely compliance:
 - Assessed with administrative penalties
 - In an assessment under Pasal 13(3) KUP: interest of (reference rate + 20%) / 12 per month (max 24 months) on tax not withheld; an increase of 75% on tax withheld but not remitted
 
-**Failure to Issue Bukti Potong:**
-
-- Criminal penalty: up to 6 months imprisonment and/or fine up to 4x tax amount
-
 ### Audit Risk
 
 Non-compliance significantly increases audit selection probability:
@@ -748,7 +696,7 @@ If a withholding agent fails to withhold, both the payer and recipient may be he
 - [ ] Is this subject to PPh 23 or other withholding tax?
 - [ ] What is the applicable rate?
 - [ ] Has withholding been calculated correctly?
-- [ ] Has bukti potong been generated in e-Bupot?
+- [ ] Has bukti potong been generated in eBupot?
 - [ ] Has recipient been notified of net payment?
 
 ### 2. Monthly Closing Procedures
@@ -756,20 +704,16 @@ If a withholding agent fails to withhold, both the payer and recipient may be he
 **By 15th of Following Month:**
 
 - [ ] Compile all PPh 23 transactions for prior month
-- [ ] Verify all bukti potong posted in e-Bupot
+- [ ] Verify all bukti potong issued in eBupot
 - [ ] Calculate total withholding amount
-- [ ] Generate e-Billing code
-- [ ] Make payment via internet banking
+- [ ] Create the monthly return in Coretax, check it, click "Bayar dan Lapor" and sign
+- [ ] Pay with the billing code Coretax creates
 - [ ] Save NTPN receipt
 
 **By 20th of Following Month:**
 
-- [ ] Login to e-Bupot
-- [ ] Verify posted certificates
-- [ ] Complete SPT Masa form
-- [ ] Attach NTPN payment proof
-- [ ] Sign and submit electronically
-- [ ] Download confirmation and file
+- [ ] Check in Coretax that the return has the status "Dilaporkan"
+- [ ] Save the electronic receipt (BPE) and file it
 
 ### 3. Recipient Communication
 
@@ -839,7 +783,7 @@ Managing monthly PPh 23 obligations requires systematic processes, tax knowledge
 
 - Monthly withholding calculation and review
 - e-Bupot certificate generation and management
-- e-Billing payment processing
+- Coretax payment processing
 - Monthly SPT Masa PPh 23 filing
 - Recipient bukti potong distribution
 - Annual withholding reconciliation

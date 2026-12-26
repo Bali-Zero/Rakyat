@@ -308,7 +308,7 @@ async def test_offer_job_depth_check_excludes_this_outbox_ids_own_live_job() -> 
     )
     await wa_broker.offer_job(conn, **_offer_kwargs())
 
-    depth_calls = conn.sql_with_args("outbox_id != $1")
+    depth_calls = conn.sql_with_args("outbox_id IS DISTINCT FROM $1")
     assert depth_calls, "expected the depth-cap query to run with the exclusion"
     depth_sql, depth_args = depth_calls[0]
     assert "state IN ('offered', 'leased')" in depth_sql

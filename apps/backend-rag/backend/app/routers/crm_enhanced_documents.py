@@ -636,6 +636,9 @@ async def update_document(
     """
     # Date field that needs string → date object conversion for asyncpg
     date_fields = {"expiry_date"}
+    # Fields where an explicit null writes NULL (today: "Belongs To" back to
+    # the client in person). Every other null is skipped as before.
+    nullable_fields = {"family_member_id"}
 
     update_fields = []
     values = []
@@ -655,7 +658,7 @@ async def update_document(
             else:
                 value = _parse_expiry_or_422(value)
 
-        if value is not None or clear_date:
+        if value is not None or clear_date or field in nullable_fields:
             update_fields.append(f"{field} = ${param_num}")
             values.append(value)
             param_num += 1
@@ -673,6 +676,10 @@ async def update_document(
                 status_code=403,
                 detail="You don't have permission to change document client visibility.",
             )
+        # A named family member must belong to this client (None skips the
+        # check); refuse before anything is written.
+        if "family_member_id" in payload:
+            await _assert_document_scope(conn, client_id, None, payload["family_member_id"])
         await _assert_document_drive_files(
             data.file_id,
             (payload.get("file_url"), payload.get("google_drive_file_url")),
@@ -888,8 +895,8 @@ async def extract_visa_data(
     current_user: dict = Depends(get_current_user),
 ) -> dict:
     """
-    Extract visa/KITAS data from a document using Gemini Vision OCR.
-    Updates the document's issue_date and expiry_date.
+    Retry a document-bound visa reading using the same guards as the Drive worker.
+    Only a verified stay on this holder can update the client's visa fields.
 
     Body: {"file_id": "...", "doc_id": 123}
     """

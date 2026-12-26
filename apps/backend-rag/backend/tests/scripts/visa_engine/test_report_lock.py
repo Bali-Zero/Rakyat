@@ -14,7 +14,7 @@ own blocking `flock()` call (OBS-1, gate GATE-B2F-REPORT-6890.md: under mutation
 because its second, contending `acquire()` runs in the pytest process itself, with nothing
 external to time it out). A regression that makes a lock call BLOCK now fails that ONE test
 within `_bounded`'s cap -- it never hangs the suite. `test_a_live_holder_is_refused_promptly_
-not_serialized` additionally proves the SPEED of a refusal, not just its eventual truth: the
+not_serialized` additionally proves that a refusal does not wait, not just its eventual truth: the
 headline race test (a) cannot tell a refusal from a lock that merely serialised the
 contenders (both look like "exactly one holder ever writes"), so M2 passes it unnoticed.
 """
@@ -22,6 +22,7 @@ contenders (both look like "exactly one holder ever writes"), so M2 passes it un
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import signal
@@ -33,6 +34,7 @@ from pathlib import Path
 
 import pytest
 
+from backend.scripts.visa_engine import report_lock
 from backend.scripts.visa_engine.report_lock import ReportLock, ReportLockError, atomic_write_json
 
 _ACQUIRE_BOUND_S = 10.0
@@ -69,6 +71,7 @@ def _bounded(seconds: float = _ACQUIRE_BOUND_S):
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)
+
 
 _REPO_ROOT_ENV = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[4])}
 
@@ -522,13 +525,16 @@ def test_release_after_a_refused_acquire_leaves_the_live_owner_intact(tmp_path: 
 # ---------------------------------------------------------------------------
 
 
-def test_a_live_holder_is_refused_promptly_not_serialized(tmp_path: Path) -> None:
+def test_a_live_holder_is_refused_promptly_not_serialized(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Test (a)'s headline race cannot distinguish "exactly one holder every round" from
     "every contender eventually gets a turn, one at a time" -- a blocking `flock()` (M2)
     produces the SECOND shape and (a) still passes it, because mutual exclusion still holds
     under serialization. This test asserts the shape a kernel-held NON-BLOCKING lock must
-    have instead: while a holder is alive, a contender is turned away FAST, never left
-    waiting on the holder's eventual release.
+    have instead: while a holder is alive, a contender is turned away at its first try, never
+    left waiting on the holder's eventual release. The tries are counted, not the seconds: a
+    loaded machine can be slow and still refuse at once.
     """
     report = tmp_path / "report.json"
     ready_file = tmp_path / "ready"
@@ -537,16 +543,25 @@ def test_a_live_holder_is_refused_promptly_not_serialized(tmp_path: Path) -> Non
     try:
         _wait_for(ready_file)
 
+        asked: list[int] = []
+        flock = report_lock.fcntl.flock
+
+        def counted(fd: int, how: int) -> None:
+            asked.append(how)
+            flock(fd, how)
+
+        def no_waiting(_seconds: float) -> None:
+            pytest.fail("a refusal does not sleep")
+
+        monkeypatch.setattr(report_lock.fcntl, "flock", counted)
+        monkeypatch.setattr(time, "sleep", no_waiting)
         waiter = ReportLock(report)
-        start = time.monotonic()
-        with _bounded(2.0), pytest.raises(ReportLockError):
+        with _bounded(), pytest.raises(ReportLockError):
             waiter.acquire()
-        elapsed = time.monotonic() - start
+        monkeypatch.undo()
         waiter.release()
-        assert elapsed < 2.0, (
-            f"refusal took {elapsed:.3f}s while the holder was alive -- a blocking lock "
-            "would serialise behind it instead of refusing"
-        )
+        assert asked == [fcntl.LOCK_EX | fcntl.LOCK_NB], "asked once, and never in a way that waits"
+        assert holder.poll() is None, "the refusal came while the holder was alive"
     finally:
         if holder.poll() is None:
             holder.kill()
@@ -573,9 +588,7 @@ def test_sigkill_inside_atomic_write_never_corrupts_the_target(
     in_window = sentinel_dir / "in_window"
     replaced = sentinel_dir / "replaced"
     no_replace = sentinel_dir / "no_replace"
-    writer = _run_script(
-        _KILL_POINT_SCRIPT, str(report), str(sentinel_dir), kill_point, str(size)
-    )
+    writer = _run_script(_KILL_POINT_SCRIPT, str(report), str(sentinel_dir), kill_point, str(size))
     try:
         # 60s covers startup and the first write; load can only delay reaching the parked
         # window, so this bound cannot mistake a shorter write window for a failure.
@@ -627,7 +640,9 @@ def test_sigkill_inside_atomic_write_never_corrupts_the_target(
         assert writer.returncode == -signal.SIGKILL
         data = json.loads(report.read_text())
         if marker == in_window:
-            assert data["stage"] == "first", "target changed although the writer was killed BEFORE replace"
+            assert data["stage"] == "first", (
+                "target changed although the writer was killed BEFORE replace"
+            )
         else:
             assert data["stage"] == "second", "target incomplete although replace had returned"
             assert len(data["blob"]) == size
@@ -673,4 +688,6 @@ def test_concurrent_reader_always_parses_during_repeated_large_rewrites(tmp_path
         reader_thread.join(timeout=15.0)
 
     assert errors == [], f"a concurrent read observed a partial write: {errors[0]}"
-    assert read_count >= 10, f"only {read_count} reads completed -- not enough overlap to prove anything"
+    assert read_count >= 10, (
+        f"only {read_count} reads completed -- not enough overlap to prove anything"
+    )

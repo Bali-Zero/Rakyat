@@ -9,8 +9,6 @@ E33A/B/C and E28B/C/D/F/G: "5 atau 10 tahun" (the range is TRUE for them).
 
 from __future__ import annotations
 
-import time
-
 import pytest
 
 from backend.services.visa_check.e33_article_guard import (
@@ -18,6 +16,7 @@ from backend.services.visa_check.e33_article_guard import (
     deciding_name,
 )
 from backend.services.visa_check.e33_claim_guard import check_e33_claims
+from backend.tests.cpu_time import assert_linear
 
 _ID = "second_home_first_grant_5_10_years"
 
@@ -245,11 +244,8 @@ def test_a_name_decides_by_its_sentence_then_by_its_distance() -> None:
     ],
 )
 @pytest.mark.parametrize("guard", [_find_second_home_predicated_5_10_offenders, check_e33_claims])
-def test_a_200_kb_text_is_scanned_within_the_time_budget(unit: str, guard) -> None:
-    text = ("E33 " + unit * (200_000 // len(unit)))[:200_000]
-    began = time.perf_counter()
-    guard(text)
-    assert time.perf_counter() - began < 3.0  # a slow runner; the real cost is under 0.7 s
+def test_a_200_kb_text_is_scanned_in_linear_time(unit: str, guard) -> None:
+    assert_linear(guard, lambda n: ("E33 " + unit * (n // len(unit)))[:n], 5_000, 25_000)
 
 
 @pytest.mark.parametrize("text", _KEPT)
@@ -605,8 +601,11 @@ def test_every_cleared_name_and_not_a_grant_word_is_needed_to_stay_silent(text: 
 def test_a_cyrillic_name_prefix_cannot_start_in_the_middle_of_a_word() -> None:
     """`золот\\w*` once started anywhere: on this very text (200 kB of the prefix) it took 40 s."""
     for unit in ("золот", "золотая ", "золот виз "):
-        text = (unit * (200_000 // len(unit)))[:200_000]
-        began = time.perf_counter()
-        _find_second_home_predicated_5_10_offenders(text)
-        check_e33_claims(text)
-        assert time.perf_counter() - began < 3.0  # a slow runner; the real cost is under 0.7 s
+        for guard in (_find_second_home_predicated_5_10_offenders, check_e33_claims):
+            # the names are read only when a duration is there
+            assert_linear(
+                guard,
+                lambda n, u=unit: ("E33 5-10 years " + u * (n // len(u)))[:n],
+                5_000,
+                25_000,
+            )

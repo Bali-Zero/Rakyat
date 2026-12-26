@@ -34,7 +34,7 @@ _LLMS = _BACKEND.parents[1] / "mouth" / "public" / "llms.txt"
 #: the onshore row's price and verified_on (its other fields stay inside the
 #: digest), and the new row, which is pinned whole by _DISSOLVING_ROW instead.
 _BASE_DIGEST = (
-    "d5b1e84d162ea19dcd4efc23ec525262f3102cd2eaf659c9f7d9d56ee95f2e19"  # pragma: allowlist secret
+    "b689849e1afc1bcc37cc52bbb8b0dec9a5c9aebbd0a0143708af7536f1c4467d"  # pragma: allowlist secret
 )
 
 _DISSOLVING_ROW = {
@@ -46,9 +46,9 @@ _DISSOLVING_ROW = {
     "notes": "",
     "verified_on": "2026-11-18",
     "description_en": (
-        "Dissolution and liquidation of an existing Indonesian limited company, "
-        "including the notarial dissolution deed and deregistration with the tax "
-        "and licensing authorities."
+        "Dissolution and liquidation of an Indonesian limited company, local (PMDN) or "
+        "foreign-owned (PT PMA): the notarial dissolution deed and the closing of its "
+        "licences. The tax closure is a separate service."
     ),
     "icon_id": "company-close",
 }
@@ -80,6 +80,15 @@ def _digest(doc: dict) -> str:
     npwp["description_en"] = (
         "Personal Indonesian tax ID (NPWP) issuance with activation on the Coretax platform."
     )
+    # The two "RPTKA only" prices were swapped on 2026-12-25 (the digest reads the old ones); pinned by test_practice_type_rptka_only.py.
+    other = doc["services"]["other_process"]
+    other["Process IMTA & RPTKA Only (12 Months)"]["price"] = "3.500.000 IDR"
+    other["Process IMTA & RPTKA Only (6 Months or Less)"]["price"] = "6.000.000 IDR"
+    # Since 2026-12-25 this row is the tax closure only (the digest reads its old text); pinned by test_two_closings.py.
+    doc["services"]["consultant_services"]["Close PMA Company"]["description_en"] = (
+        "Full closure and deregistration of an Indonesian foreign-owned limited company "
+        "(PT PMA), including notarial deed, BKPM and tax authority deregistration."
+    )
     blob = json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
@@ -92,7 +101,7 @@ def test_changed_rows_carry_the_ruled_price_and_attestation() -> None:
     assert dissolving["price"] == "13.000.000 IDR"
     assert onshore["verified_on"] == "2026-11-18"
     assert dissolving["verified_on"] == "2026-11-18"
-    assert doc["metadata"]["last_updated"] == "2026-11-28"
+    assert doc["metadata"]["last_updated"] == "2026-12-25"
 
 
 def test_the_new_row_is_exactly_the_ruled_row() -> None:

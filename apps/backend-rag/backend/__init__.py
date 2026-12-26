@@ -8,4 +8,8 @@ import os
 # tracing context): ours takes only `traceable` from langsmith, and a test holds that.
 os.environ["LANGSMITH_TRACING_V2"] = "false"
 
+# transformers 5.25 and later install `kernels` and, by default, download layer code from the Hugging Face Hub
+# while loading a model. Our models run on the reference PyTorch layers, so no code is fetched at run time.
+os.environ["USE_HUB_KERNELS"] = "0"
+
 # Force rebuild 2025-12-03-v6-sanitizer-with-logging-FINAL

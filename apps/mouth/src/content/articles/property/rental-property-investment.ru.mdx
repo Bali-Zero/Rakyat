@@ -47,7 +47,7 @@ seoTitle: "Rental Property Investment Indonesia 2026: Returns Guide"
 seoDescription: "Investing in rental property in Indonesia as a foreigner. Expected yields, ownership structures, property management options, and how to maximize rental returns."
 aiOptimization:
   primaryQuestion: "Is rental property investment in Indonesia profitable for foreigners?"
-  answerSnippet: "Rental property in Bali can yield 8-15% gross returns annually for well-located villas. Net yields after management fees, taxes, and maintenance typically range 5-10%. Success depends on location, property management quality, and legal structure. PT PMA ownership offers the most flexibility for commercial rental operations."
+  answerSnippet: "Недвижимость в аренду на Бали может приносить 8-15% валовой доходности в год для хорошо расположенных вилл. Чистая доходность после расходов на управление, налогов и обслуживания обычно составляет 5-10%. Успех зависит от расположения, качества управления недвижимостью и юридической структуры. Владение через PT PMA дает наибольшую гибкость для коммерческой аренды."
   entityMentions:
     - type: "Place"
       name: "Bali"
@@ -57,11 +57,11 @@ aiOptimization:
       sameAs: "https://en.wikipedia.org/wiki/Indonesia"
 faq:
   - question: "What rental yields can I expect from property in Bali?"
-    answer: "Gross rental yields for villas in prime Bali locations (Canggu, Seminyak, Uluwatu) range from 8-15% annually. Net yields after property management fees (20-30%), maintenance, insurance, and 10% rental income tax typically fall to 5-10%. Occupancy rates of 60-80% are achievable in popular areas with professional management."
+    answer: "Валовая доходность вилл в лучших местах Бали (Чангу, Семиньяк, Улувату) составляет 8-15% в год. Чистая доходность после расходов на управление недвижимостью (20-30%), обслуживания, страхования и налогов обычно снижается до 5-10%. Загрузка 60-80% достижима в популярных районах при профессиональном управлении."
   - question: "Should I use a property management company in Bali?"
     answer: "Yes, for most foreign investors. A professional property manager handles guest communication, cleaning, maintenance, marketing, and local regulatory compliance. Fees typically run 20-30% of gross rental income. Self-management is challenging from abroad and can lead to lower occupancy rates, maintenance issues, and compliance problems."
   - question: "What is the best ownership structure for rental property investment in Indonesia?"
-    answer: "For commercial rental operations, a PT PMA is recommended as it allows legal commercial activity, tax deductions for business expenses, and HGB land title. For a single personal villa with occasional rentals, Hak Pakai with a Pondok Wisata license may suffice. Leasehold is suitable for shorter investment horizons of 15-25 years."
+    answer: "For commercial rental operations, a PT PMA is recommended as it allows legal commercial activity, tax deductions for business expenses, and HGB land title. For a single personal villa, Hak Pakai covers personal residential use. Note that a Pondok Wisata license cannot be held by a foreigner or a PT PMA — it is reserved for Indonesian citizens (WNI) as individuals (Permenpar 18/2016 Pasal 4(3)) — so any commercial rental requires a PT PMA with a Villa license (KBLI 55203). Leasehold is suitable for shorter investment horizons of 15-25 years."
 contentStructure:
   hasHowTo: true
   hasFAQ: true
@@ -134,7 +134,7 @@ import {
       result: {
         title: "Туристическая арендная вилла",
         description:
-          "Вилла в туристическом районе (Чангу, Семиньяк, Убуд) для Airbnb/VRBO. Более высокая доходность, но больше управления. Рассмотрите PT PMA для правильной структуры.",
+          "Вилла в туристическом районе (Чангу, Семиньяк, Убуд) для Airbnb/VRBO. Более высокая доходность, но больше управления. Иностранному владельцу для этого нужна PT PMA с подходящей лицензией.",
       },
     },
     {
@@ -183,7 +183,7 @@ import {
       subtitle: "Корпоративное владение",
       values: {
         Ownership: "Компания владеет титулом",
-        Duration: "30+20+20 лет",
+        Duration: "30+20+30 лет (государственная земля)",
         "Rental allowed": "Да (коммерческая)",
         Complexity: "Выше",
         "Best for": "Серьезные инвесторы",
@@ -192,13 +192,13 @@ import {
     },
     {
       name: "Nominee",
-      subtitle: "Владеет индонезиец",
+      subtitle: "Земля на имя другого лица",
       values: {
-        Ownership: "Рискованное непрямое",
-        Duration: "Различно",
-        "Rental allowed": "Неясно",
-        Complexity: "Высокий риск",
-        "Best for": "Не рекомендуется",
+        Ownership: "Недействительно по закону (Закон 5/1960, ст. 26(2))",
+        Duration: "Нет",
+        "Rental allowed": "Нет",
+        Complexity: "Земля переходит государству",
+        "Best for": "Никто",
       },
     },
   ]}
@@ -275,9 +275,8 @@ import {
     const managementFee = values.managed === "yes" ? annualGross * 0.20 : 0;
     const maintenance = annualGross * 0.10; // 10% for maintenance
     const utilities = values.monthlyRate * 0.1 * 12; // Rough utility estimate
-    const tax = annualGross * 0.10; // 10% rental income tax
 
-    const totalExpenses = managementFee + maintenance + utilities + tax;
+    const totalExpenses = managementFee + maintenance + utilities;
     const netIncome = annualGross - totalExpenses;
 
     const grossYield = (annualGross / values.purchase) * 100;
@@ -290,13 +289,12 @@ import {
         { label: "Управление недвижимостью", amount: -Math.round(managementFee) },
         { label: "Обслуживание (10%)", amount: -Math.round(maintenance) },
         { label: "Приблизительные коммунальные услуги", amount: -Math.round(utilities) },
-        { label: "Налог на аренду (10%)", amount: -Math.round(tax) },
-        { label: "ЧИСТЫЙ ГОДОВОЙ ДОХОД", amount: Math.round(netIncome) },
+        { label: "ЧИСТЫЙ ГОДОВОЙ ДОХОД (до подоходного налога)", amount: Math.round(netIncome) },
         { label: "Валовая доходность", amount: `${grossYield.toFixed(1)}%` },
         { label: "Чистая доходность", amount: `${netYield.toFixed(1)}%` }
       ],
       currency: "IDR",
-      note: `Чистая доходность: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/год)`
+      note: `Чистая доходность: ${netYield.toFixed(1)}% (~USD ${Math.round(netIncome / 16000).toLocaleString()}/год). Подоходный налог не включен.`
     };
 
 }}
@@ -455,7 +453,7 @@ import {
 ### Налог на доход от аренды
 
 <InfoCard variant="note" title="10% Окончательный налог">
-Доход от аренды недвижимости облагается:
+Аренда недвижимости облагается:
 
 **10% Окончательным налогом** на валовой доход от аренды
 
@@ -463,16 +461,18 @@ import {
 - Окончательный (не добавляется к другим доходам)
 - Удерживается корпоративными арендаторами
 - Самостоятельно рассчитывается для индивидуальных арендаторов
+- Посуточное проживание туристов — это услуги размещения, которые не облагаются этим налогом: они облагаются как доход от бизнеса (Постановление правительства 34/2017, ст. 2(3))
 </InfoCard>
 
 ### Через PT PMA
 
 | Пункт                   | Отношение           |
 | ----------------------- | ------------------- |
-| Доход от аренды         | Корпоративный доход |
-| Расходы                 | Вычитаются          |
-| Амортизация             | Здания: 5%/год      |
-| Налог на чистую прибыль | 22% CIT             |
+| Договор аренды          | 10% окончательный с валовой аренды, без вычетов |
+| Посуточное проживание   | Корпоративный доход |
+| Расходы (посуточное проживание) | Вычитаются  |
+| Амортизация (посуточное проживание) | Здания: 5%/год |
+| Налог на чистую прибыль (посуточное проживание) | 22% CIT |
 | Дивиденды               | Физлицо-резидент: без удержания, до 10% уплачивает сам, если дивиденды не реинвестированы; нерезидент: 20% или ставка соглашения |
 
 ---

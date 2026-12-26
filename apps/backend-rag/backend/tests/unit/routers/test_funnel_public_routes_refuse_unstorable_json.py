@@ -22,6 +22,7 @@ from httpx import ASGITransport, AsyncClient
 
 from backend.app.deps.database import get_database_pool
 from backend.app.routers import analytics, funnel
+from backend.app.setup.exception_handlers import register_exception_handlers
 
 SESSION_ID = "77777777-7777-4777-8777-777777777777"
 
@@ -307,3 +308,79 @@ async def test_a_touch_with_both_objects_near_their_limit_is_still_stored() -> N
     status, _ = await _post(app, TOUCH, _touch_body(near, near))
     assert status == 200
     assert len(pool._cm._conn.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_touch_body_of_exactly_the_limit_is_read() -> None:
+    app, pool = _app()
+    body = _touch_body({"note": "ok"})
+    padded = body + b" " * (funnel._TouchRoute.max_body_bytes - len(body))
+    status, _ = await _post(app, TOUCH, padded)
+    assert status == 200
+    status, _ = await _post(app, TOUCH, padded + b" ")
+    assert status == 413
+    assert len(pool._cm._conn.calls) == 1
+
+
+async def _send_half_a_body(app: FastAPI, path: str, then: Any) -> list[int]:
+    """Send the start of a body, then ``then`` (a message, or an error to raise); the statuses."""
+    incoming = [{"type": "http.request", "body": b'{"session_id": "', "more_body": True}, then]
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        message = incoming.pop(0) if incoming else {"type": "http.disconnect"}
+        if isinstance(message, Exception):
+            raise message
+        return message
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/json")],
+        "client": ("203.0.113.1", 1),
+        "server": ("test", 80),
+    }
+    await app(scope, receive, send)
+    return [m["status"] for m in sent if m["type"] == "http.response.start"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [EVENT, TOUCH])
+async def test_a_caller_that_leaves_while_sending_is_answered_400(path: str) -> None:
+    app, pool = _app()
+    # an unhandled ClientDisconnect would be raised here
+    assert await _send_half_a_body(app, path, {"type": "http.disconnect"}) == [400]
+    assert pool._cm._conn.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", [EVENT, TOUCH])
+async def test_any_other_error_while_reading_is_not_hidden(path: str) -> None:
+    app, _ = _app()
+    with pytest.raises(RuntimeError, match="not a disconnect"):
+        await _send_half_a_body(app, path, RuntimeError("not a disconnect"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["session_id", "client_id"])
+@pytest.mark.parametrize("bad", ["\\u0000", "\\ud800"], ids=["nul", "lone-surrogate"])
+async def test_convert_refuses_text_the_database_cannot_store(field: str, bad: str) -> None:
+    app, pool = _app()
+    register_exception_handlers(app)
+    app.dependency_overrides[funnel.require_convert_caller] = lambda: {"role": "service"}
+    values = {"session_id": SESSION_ID, "client_id": "44444444-4444-4444-8444-444444444444"}
+    values[field] = values[field][:-1] + bad
+    raw = f'{{"session_id": "{values["session_id"]}", "client_id": "{values["client_id"]}"}}'
+    status, _ = await _post(app, "/api/funnel/session/convert", raw)
+    assert status == 422
+    assert pool._cm._conn.calls == []

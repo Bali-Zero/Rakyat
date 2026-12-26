@@ -2593,7 +2593,7 @@ async def test_a_call_that_names_no_model_runs_on_the_default_pin(
     clear_oauth_env: None,
 ) -> None:
     """GUILT: with no --model the CLI answered on claude-fable-5-1 ($10/$50,
-    measured); a call that names none now runs on claude-sonnet-5-5 ($2/$10)."""
+    measured); a call that names none now runs on claude-sonnet-5-6 ($2/$10)."""
     from backend.llm import claude_oauth_client as mod
 
     _seat(monkeypatch, 1, "tok1")
@@ -2607,7 +2607,7 @@ async def test_a_call_that_names_no_model_runs_on_the_default_pin(
     _ledger_spy(monkeypatch)
     await mod.complete_async("ping")
     cmd = captured["cmd"]
-    assert cmd[cmd.index("--model") + 1] == "claude-sonnet-5-5" == mod.DEFAULT_MODEL
+    assert cmd[cmd.index("--model") + 1] == "claude-sonnet-5-6" == mod.DEFAULT_MODEL
     assert cmd.index("--model") < cmd.index("--")
 
 
@@ -2616,9 +2616,9 @@ async def test_a_call_that_names_no_model_runs_on_the_default_pin(
     [
         ("claude-haiku-4-5", "claude-haiku-4-5"),
         ("  claude-opus-5-5  ", "claude-opus-5-5"),
-        ("--evil-flag", "claude-sonnet-5-5"),
-        ("gpt-6", "claude-sonnet-5-5"),
-        ("", "claude-sonnet-5-5"),
+        ("--evil-flag", "claude-sonnet-5-6"),
+        ("gpt-6", "claude-sonnet-5-6"),
+        ("", "claude-sonnet-5-6"),
     ],
 )
 def test_the_default_model_variable_takes_only_a_claude_slug(
@@ -2643,7 +2643,7 @@ def test_the_scripts_restate_the_same_pin_and_variable(monkeypatch: pytest.Monke
     monkeypatch.setenv(mod.DEFAULT_MODEL_ENV, "claude-haiku-4-5")
     assert av._verifier_model() == vg._gen_model() == mod.default_model() == "claude-haiku-4-5"
     monkeypatch.setenv(mod.DEFAULT_MODEL_ENV, "--evil-flag")
-    assert av._verifier_model() == vg._gen_model() == mod.default_model() == "claude-sonnet-5-5"
+    assert av._verifier_model() == vg._gen_model() == mod.default_model() == "claude-sonnet-5-6"
 
 
 @pytest.mark.asyncio
@@ -2708,3 +2708,147 @@ async def test_no_envelope_no_api_share(
     _ledger_spy(monkeypatch)
     resp = await _run_with_stdout(monkeypatch, b"plain answer", model="claude-haiku-4-5")
     assert resp.text == "plain answer" and resp.api_s is None
+
+
+async def test_an_exit_that_no_class_explains_leaves_its_class_and_its_shape_and_never_its_text(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """2026-12-16: every seat failed for hours and the ledger said only `ClaudeOAuthError`."""
+    from unittest.mock import AsyncMock
+
+    from backend.llm import claude_oauth_client as mod
+
+    _seat(monkeypatch, 1, "t1")
+    text = "API Error: 400 an unseen refusal about org-s3cr3t-name"
+    envelope = f'{{"type":"result","subtype":"success","is_error":true,"result":"{text}"}}'.encode()
+
+    async def fake_create(*args: Any, **kwargs: Any) -> Any:
+        return _fake_proc(stdout=envelope, returncode=1)
+
+    recorded = AsyncMock()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create)
+    monkeypatch.setattr(mod, "_record_claude_oauth_call", recorded)
+
+    with caplog.at_level("DEBUG"), pytest.raises(mod.ClaudeOAuthError) as excinfo:
+        await mod.complete_async("hello")
+
+    assert recorded.await_args.kwargs["success"] is False
+    assert recorded.await_args.kwargs["error_class"] == "cli_exit_1"
+    assert f"stdout={len(envelope)} stderr=0 json=yes subtype=success" in caplog.text
+    assert "api_status=400" in caplog.text
+    assert "s3cr3t" not in caplog.text and "s3cr3t" not in str(excinfo.value)
+
+
+async def _recorded_failure(
+    monkeypatch: pytest.MonkeyPatch, children: list[Any], **kwargs: Any
+) -> tuple[str, int]:
+    """Run a call whose seats fail one after the other: the recorded class and the children started."""
+    from unittest.mock import AsyncMock
+
+    from backend.llm import claude_oauth_client as mod
+
+    for slot in range(1, len(children) + 1):
+        _seat(monkeypatch, slot, f"t{slot}")
+    left = list(children)
+
+    async def fake_create(*_args: Any, **_kwargs: Any) -> Any:
+        return left.pop(0)
+
+    recorded = AsyncMock()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create)
+    monkeypatch.setattr(mod, "_record_claude_oauth_call", recorded)
+    with pytest.raises(mod.ClaudeOAuthError):
+        await mod.complete_async("ping", **kwargs)
+    return recorded.await_args.kwargs["error_class"], len(children) - len(left)
+
+
+@pytest.mark.parametrize(
+    ("children", "recorded"),
+    [
+        ([(b"", b"Authentication failed", 1), (b"", b"boom", 7)], "cli_exit_7"),
+        ([(b"", b"boom", 7), (b"", b"Authentication failed", 1)], "authentication"),
+        ([(b"", b"boom", 7), (b"", b"", 0)], "empty_output"),
+        ([(b"", b"boom", 7), (b"", b"429 rate limit", 1)], "rate_limited"),
+    ],
+)
+async def test_the_recorded_class_is_the_one_of_the_last_seat_asked(
+    monkeypatch: pytest.MonkeyPatch,
+    clear_oauth_env: None,
+    children: list[tuple[bytes, bytes, int]],
+    recorded: str,
+) -> None:
+    made = [_fake_proc(*child) for child in children]
+    assert await _recorded_failure(monkeypatch, made) == (recorded, 2)
+
+
+async def test_a_seat_that_never_answers_is_recorded_as_a_timeout(
+    monkeypatch: pytest.MonkeyPatch, clear_oauth_env: None
+) -> None:
+    child = _BlockingProc()
+    seen = await _recorded_failure(monkeypatch, [child], timeout_s=0.05, total_timeout_s=30.0)
+    assert seen == ("attempt_timeout", 1) and child.killed
+
+
+async def test_the_error_stream_of_an_unknown_exit_is_not_in_the_log(
+    monkeypatch: pytest.MonkeyPatch, clear_oauth_env: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("DEBUG"):
+        child = _fake_proc(b"out s3cr3t-one", b"err s3cr3t-two", 3)
+        assert await _recorded_failure(monkeypatch, [child]) == ("cli_exit_3", 1)
+    assert "exit=3" in caplog.text and "s3cr3t" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("number", "key"), [(0, "t1"), (1, "t2"), (2, "t3"), (3, "t1"), (497612, "t3")]
+)
+async def test_only_seat_asks_one_seat_also_while_it_rests_and_no_other_answers_for_it(
+    monkeypatch: pytest.MonkeyPatch, clear_oauth_env: None, number: int, key: str
+) -> None:
+    from backend.llm import claude_oauth_client as mod
+
+    for slot in range(1, 4):
+        _seat(monkeypatch, slot, f"t{slot}")
+    asked: list[str] = []
+
+    async def fake_create(*_args: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs["env"]["ANTHROPIC_API_KEY"])
+        return _fake_proc(b"", b"Authentication failed", 1)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create)
+    for _ in range(2):  # the second time the seat is resting
+        with pytest.raises(mod.ClaudeOAuthError):
+            await mod.complete_async("ping", only_seat=number)
+        assert len(mod._seat_cooldowns) == 1
+    assert asked == [key, key]
+
+
+@pytest.mark.parametrize(
+    ("stdout", "tokens"),
+    [
+        (
+            b'{"type":"result","subtype":"success","is_error":false,"result":"PONG","usage":'
+            b'{"input_tokens":4,"cache_read_input_tokens":50,"cache_creation_input_tokens":30,'
+            b'"output_tokens":5}}',
+            84,
+        ),
+        (b"PONG", None),
+    ],
+)
+async def test_the_answer_says_how_many_tokens_its_prompt_took(
+    monkeypatch: pytest.MonkeyPatch, clear_oauth_env: None, stdout: bytes, tokens: int | None
+) -> None:
+    from backend.llm import claude_oauth_client as mod
+
+    _seat(monkeypatch, 1, "t1")
+
+    async def fake_create(*_args: Any, **_kwargs: Any) -> Any:
+        return _fake_proc(stdout)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_create)
+    monkeypatch.setattr(mod, "_record_claude_oauth_call", _nothing)
+    resp = await mod.complete_async("ping")
+    assert (resp.text, resp.prompt_tokens) == ("PONG", tokens)
+
+
+async def _nothing(**_kwargs: Any) -> None:
+    return None

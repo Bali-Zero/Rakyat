@@ -14,10 +14,17 @@ descends into those sub-blocks so each tier becomes its own embedding.
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
-# Importing this module has no side effects: `scripts/sync_pricing_collection_prices.py
+BACKEND_RAG_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_RAG_ROOT) not in sys.path:  # run as a file, or loaded by path from another script
+    sys.path.insert(0, str(BACKEND_RAG_ROOT))
+
+from backend.services.pricing.pricing_service import searchable_name
+
+# Importing this module reads no key and opens no connection: `scripts/sync_pricing_collection_prices.py
 # --create-missing` reuses generate_semantic_text / generate_point_id from it, so the
 # dotenv load, the key check and the OpenAI client live in main().
 DATA_PATH = (
@@ -55,7 +62,8 @@ def generate_semantic_text(
         price = "Contact for quote"
 
     parts = [
-        f"# {item_name}",
+        # the key stays beside the name when it holds a word of its own ("IMTA", "Tier 0-50")
+        f"# {searchable_name(item_name, item_data)}",
         f"**Category**: {category.replace('_', ' ').title()}",
         f"**Price**: {price}",
     ]
@@ -80,6 +88,11 @@ def generate_semantic_text(
     parts.append(f"**Location**: {contact_info.get('location', 'Kerobokan, Bali, Indonesia')}")
 
     return "\n".join(parts)
+
+
+def shown_name(item_name: str, item_data: dict[str, Any]) -> str:
+    """The official name, for the ``name`` of the point. The key (``item_name``) stays its identity."""
+    return item_data.get("name") or item_name
 
 
 def generate_point_id(item_name: str, category: str) -> int:
@@ -233,7 +246,7 @@ def main():
             "vector": embedding,
             "payload": {
                 "text": text,
-                "name": item_name,
+                "name": shown_name(item_name, item_data),
                 "category": category,
                 "price": item_data.get("price", ""),
                 "duration": item_data.get("duration", ""),
@@ -264,9 +277,9 @@ def main():
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
         json.dump(output_data, f, indent=2, ensure_ascii=False)
 
-    print(f"\n✅ Success! Prepared {len(points)} points ready for curl upload")
+    print(f"\n✅ Success! Prepared {len(points)} points")
     print(f"📄 Output file: {OUTPUT_PATH}")
-    print("\nNext step: Run force_upload.sh to upload to Qdrant")
+    print("\nThis script only writes the file: nothing is uploaded to Qdrant")
 
 
 if __name__ == "__main__":

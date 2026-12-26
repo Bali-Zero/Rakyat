@@ -203,6 +203,40 @@ def test_manual_cash_routes_require_accounting_access(mock_db_pool, outsider_use
     assert client.post("/api/crm/accounting/cash-receipts", json=payload).status_code == 403
 
 
+class TestPaidStart:
+    path = "/api/crm/accounting/practices/71/start"
+    key = "a" * 64
+
+    def test_both_calls_require_accounting(self, mock_db_pool, outsider_user):
+        client = TestClient(_build_app(mock_db_pool, outsider_user))
+        assert client.get(self.path + "-review").status_code == 403
+        assert client.post(self.path, json={"review_key": self.key}).status_code == 403
+        mock_db_pool[0].acquire.assert_not_called()
+
+    def test_stale_or_missing_review_does_not_start(self, mock_db_pool):
+        client = TestClient(_build_app(mock_db_pool, {"email": "a@example.test", "role": "admin"}))
+        assert client.post(self.path, json={}).status_code == 422
+        with patch.object(
+            accounting_module.reconcile_service, "start_paid_case",
+            side_effect=accounting_module.ReconcileError("Changed"),
+        ), patch.object(accounting_module, "_invalidate_payment_caches") as invalidate:
+            assert client.post(self.path, json={"review_key": self.key}).status_code == 409
+            invalidate.assert_not_awaited()
+
+    def test_reads_do_not_start_and_actor_comes_from_session(self, mock_db_pool):
+        client = TestClient(_build_app(mock_db_pool, {"email": "a@example.test", "role": "admin"}))
+        service = accounting_module.reconcile_service
+        with patch.object(service, "paid_start_review", return_value=None), patch.object(
+            service, "start_paid_case"
+        ) as start, patch.object(accounting_module, "_invalidate_payment_caches") as invalidate:
+            assert client.get(self.path + "-review").json() is None
+            start.assert_not_awaited()
+            result = client.post(self.path, json={"review_key": self.key})
+            assert result.json() == {"practice_id": 71, "status": "on_process"}
+            start.assert_awaited_once_with(mock_db_pool[1], 71, self.key, "a@example.test")
+            invalidate.assert_awaited_once()
+
+
 class TestConfirm:
     def test_outsider_denied(self, mock_db_pool, outsider_user) -> None:
         client = TestClient(_build_app(mock_db_pool, outsider_user), raise_server_exceptions=False)
@@ -779,6 +813,11 @@ _STATEMENT_FIXTURE = (
 
 class TestBankStatementPreview:
     URL = "/api/crm/accounting/bank-statement/preview"
+
+    @pytest.fixture(autouse=True)
+    def empty_statement_history(self, mock_db_pool):
+        # SELECT count(*) returns zero on empty history.
+        mock_db_pool[1].fetchval.return_value = 0
 
     def _post(self, mock_db_pool, user, data: bytes, name: str = "statement.csv"):
         client = TestClient(_build_app(mock_db_pool, user), raise_server_exceptions=False)

@@ -595,6 +595,7 @@ def _post(mock_db_pool, url: str, data: bytes, name: str):
 
 
 def test_the_preview_endpoint_reads_a_pdf(mock_db_pool) -> None:
+    mock_db_pool[1].fetchval.return_value = 0  # No overlap with stored periods.
     resp = _post(
         mock_db_pool,
         "/api/crm/accounting/bank-statement/preview",
@@ -916,6 +917,9 @@ def test_pdf_running_balance_rounds_half_up_like_csv(balance: str, expected: int
         ("Biaya adm rek", "debit", "bank_fee"),
         ("  BIAYA ADMIN BULANAN", "debit", "bank_fee"),
         ("Bunga tabungan", "credit", "interest"),
+        ("Jasa giro / bunga", "credit", "interest"),
+        ("Jasa giro / bunga", "debit", "other"),
+        ("Jasa giro / bunga sentosa", "credit", "other"),
         ("INTEREST CREDIT", "credit", "interest"),
         # the wording opens the remark or it is not a charge: a payee that only contains it is a transfer
         ("TRF KE PT ADMINISTRASI JAYA ABADI", "debit", "other"),

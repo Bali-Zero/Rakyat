@@ -30,7 +30,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 COLLECTION_NAME = "training_conversations_hybrid"
-QDRANT_URL = os.getenv("QDRANT_URL", "https://nuzantara-qdrant.fly.dev")
+QDRANT_URL = os.getenv("QDRANT_URL", "").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
@@ -208,6 +208,8 @@ if __name__ == "__main__":
         )
         sys.exit(1)
 
+    if not QDRANT_URL:
+        raise SystemExit("QDRANT_URL is not set: there is no fallback address.")
     if not OPENAI_API_KEY:
         logger.error("OPENAI_API_KEY not set in .env")
         sys.exit(1)

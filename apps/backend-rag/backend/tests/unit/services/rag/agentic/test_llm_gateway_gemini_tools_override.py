@@ -73,7 +73,7 @@ class TestCallModelToolsOverride:
         gateway, call = gateway_with_completion
 
         await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -89,7 +89,7 @@ class TestCallModelToolsOverride:
         gateway, call = gateway_with_completion
 
         await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -105,7 +105,7 @@ class TestCallModelToolsOverride:
         gateway, call = gateway_with_completion
 
         await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -124,7 +124,7 @@ class TestCallModelToolsOverride:
         gateway, call = gateway_with_completion
 
         await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=False,
             chat=None,
             message="hi",
@@ -141,7 +141,7 @@ class TestCallModelToolsOverride:
         chat = SimpleNamespace(history=[{"role": "user", "parts": [{"text": "earlier"}]}])
 
         await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=chat,
             message="hi",
@@ -165,7 +165,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         )
 
         text, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=True, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=True, chat=None, message="hi"
         )
         tool_calls, mode = parse_tool_calls_from_response(response, text)
 
@@ -189,7 +189,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         )
 
         text, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=True, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=True, chat=None, message="hi"
         )
         tool_calls, mode = parse_tool_calls_from_response(response, text)
 
@@ -204,7 +204,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         )
 
         text, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -228,7 +228,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         )
 
         _text, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=True, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=True, chat=None, message="hi"
         )
 
         assert response.candidates == []
@@ -239,7 +239,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         call.return_value = _turn(_final("The permit lasts one year."))
 
         text, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=True, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=True, chat=None, message="hi"
         )
 
         assert text == "Final Answer: The permit lasts one year."
@@ -253,7 +253,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         call.return_value = _turn(_final("Final Answer: done"))
 
         text, _response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=True, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=True, chat=None, message="hi"
         )
 
         assert text == "Final Answer: done"
@@ -266,7 +266,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         call.return_value = _turn(_final(None))
 
         text, _response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=True, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=True, chat=None, message="hi"
         )
 
         assert text == "thinking"
@@ -284,7 +284,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
         )
 
         text, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=True, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=True, chat=None, message="hi"
         )
 
         assert parse_tool_calls_from_response(response, text)[1] == "native"
@@ -297,7 +297,7 @@ class TestStructuredTurnBecomesNativeFunctionCalls:
             _final(None, [{"name": "shared_tool", "arguments_json": '{"query": "x"}'}])
         )
 
-        await gateway._call_model("claude-sonnet-5-5", with_tools=True, chat=chat, message="hi")
+        await gateway._call_model("claude-sonnet-5-6", with_tools=True, chat=chat, message="hi")
 
         assert chat.history[0] == {"role": "user", "parts": [{"text": "hi"}]}
         assert chat.history[1]["role"] == "model"
@@ -311,7 +311,7 @@ class TestImagesNeverReachTheModel:
         marker = "SU1BR0UtQllURVM"
 
         await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=False,
             chat=None,
             message="what is this?",
@@ -384,7 +384,7 @@ class TestAllowlistHoldsInEveryParsingMode:
             call.return_value = _turn(None, text=text)
 
         out, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -400,7 +400,7 @@ class TestAllowlistHoldsInEveryParsingMode:
         call.return_value = _turn(None, text="ACTION: team_my_clients()")
 
         out, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -415,7 +415,7 @@ class TestAllowlistHoldsInEveryParsingMode:
         call.return_value = _turn(None, text='ACTION: vector_search(query="kitas")')
 
         out, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -433,7 +433,7 @@ class TestAllowlistHoldsInEveryParsingMode:
         call.return_value = _turn(None, text="ACTION: team_my_clients() is quoted prose")
 
         out, _response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=False, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=False, chat=None, message="hi"
         )
 
         assert out == "ACTION: team_my_clients() is quoted prose"
@@ -452,7 +452,7 @@ class TestOversizedPromptIsRefusedNotShipped:
 
         with pytest.raises(PromptTooLargeError):
             await gateway._call_model(
-                "claude-sonnet-5-5", with_tools=False, chat=None, message="x" * 140_000
+                "claude-sonnet-5-6", with_tools=False, chat=None, message="x" * 140_000
             )
 
         call.assert_not_awaited()
@@ -533,7 +533,7 @@ class TestInvalidPromptDoesNotTripCircuitBreaker:
 
         with pytest.raises(InvalidPromptError):
             await gateway._call_model(
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 with_tools=False,
                 chat=None,
                 message="hi",
@@ -541,7 +541,7 @@ class TestInvalidPromptDoesNotTripCircuitBreaker:
             )
         with pytest.raises(InvalidPromptError):
             await gateway._call_model(
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 with_tools=False,
                 chat=None,
                 message="hi",
@@ -564,7 +564,7 @@ class TestInvalidPromptDoesNotTripCircuitBreaker:
 
         with pytest.raises(InvalidPromptError):
             await gateway._call_model(
-                "claude-sonnet-5-5", with_tools=False, chat=None, message=message
+                "claude-sonnet-5-6", with_tools=False, chat=None, message=message
             )
         for _ in range(8):
             with pytest.raises(RuntimeError, match="All LLM models failed"):
@@ -661,7 +661,7 @@ class TestInvalidPromptDoesNotTripCircuitBreaker:
             with pytest.raises(RuntimeError, match="All LLM models failed"):
                 await gateway.send_message(chat=None, message=bad, enable_function_calling=False)
         with pytest.raises(InvalidPromptError):
-            await gateway._call_model("claude-sonnet-5-5", with_tools=False, chat=None, message=bad)
+            await gateway._call_model("claude-sonnet-5-6", with_tools=False, chat=None, message=bad)
 
         failed_metric.inc.assert_not_called()
         call.assert_not_awaited()
@@ -682,7 +682,7 @@ class TestInvalidPromptDoesNotTripCircuitBreaker:
                 )
         with pytest.raises(ClaudeOAuthNotAvailable):
             await gateway._call_model(
-                "claude-sonnet-5-5", with_tools=False, chat=None, message="clean question"
+                "claude-sonnet-5-6", with_tools=False, chat=None, message="clean question"
             )
 
         failed_metric.inc.assert_called_once()
@@ -705,7 +705,7 @@ class TestResponseObjectCarriesUsageMetadata:
             )
 
         _text, response, usage = await gateway._call_model(
-            "claude-sonnet-5-5", with_tools=structured, chat=None, message="hi"
+            "claude-sonnet-5-6", with_tools=structured, chat=None, message="hi"
         )
 
         meta = response.usage_metadata
@@ -742,7 +742,7 @@ class TestDefusalAsksTheLoopsOwnParser:
             call.return_value = _turn(None, text=text)
 
         out, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -761,7 +761,7 @@ class TestDefusalAsksTheLoopsOwnParser:
         )
 
         out, response, _usage = await gateway._call_model(
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             with_tools=True,
             chat=None,
             message="hi",
@@ -796,7 +796,7 @@ class TestBlockedCallValuesNeverReachTheLogs:
 
         with caplog.at_level(logging.DEBUG):
             out, response, _usage = await gateway._call_model(
-                "claude-sonnet-5-5",
+                "claude-sonnet-5-6",
                 with_tools=True,
                 chat=None,
                 message="hi",

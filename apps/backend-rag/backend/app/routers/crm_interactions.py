@@ -20,7 +20,6 @@ from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.json_utils import to_jsonb
 from backend.app.utils.logging_utils import get_logger, log_database_operation, log_success
 from backend.core.cache import cached, invalidate_cache
-from backend.db.repositories.client_repository import _normalize_email
 from backend.security.pii_log_identifier import redact_identifier_for_log
 
 logger = get_logger(__name__)
@@ -35,7 +34,6 @@ INTERACTION_TYPES = {"chat", "email", "whatsapp", "call", "meeting", "note"}
 SENTIMENT_VALUES = {"positive", "neutral", "negative", "urgent"}
 DEFAULT_RECENT_DAYS = 7  # Default days for "recent" queries
 MAX_RECENT_DAYS = 30  # Maximum days for "recent" queries
-SUMMARY_MAX_LENGTH = 200  # Max length for auto-generated summaries
 
 
 # ================================================
@@ -637,173 +635,6 @@ async def get_interactions_stats(
                 "by_team_member": [dict(row) for row in by_team_member_rows]
                 if not team_member
                 else [],
-            }
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise handle_database_error(e)
-
-
-@router.post("/from-conversation")
-async def create_interaction_from_conversation(
-    conversation_id: int = Query(..., gt=0),
-    client_email: str = Query(...),
-    team_member: str = Query(...),
-    summary: str | None = Query(None, description="AI-generated summary"),
-    current_user: dict = Depends(get_current_user),
-    db_pool: asyncpg.Pool = Depends(get_database_pool),
-) -> dict[str, Any]:
-    """
-    Auto-create interaction record from a chat conversation
-
-    Attaches the transcript of one conversation to a client found by normalised e-mail.
-    """
-    user_email_from_token = (current_user.get("email") or "").lower()
-    user_is_admin = is_crm_admin(current_user)
-
-    # RBAC: Only allow if team_member matches current_user or is admin
-    if not user_is_admin and (
-        not user_email_from_token or team_member.lower() != user_email_from_token
-    ):
-        raise HTTPException(status_code=403, detail="You can only create interactions for yourself")
-    try:
-        async with db_pool.acquire() as conn:
-            # Read the conversation first: a refused request must not create a prospect.
-            if user_is_admin:
-                conv_row = await conn.fetchrow(
-                    "SELECT messages FROM conversations WHERE id = $1",
-                    conversation_id,
-                )
-            else:
-                conv_row = await conn.fetchrow(
-                    "SELECT messages FROM conversations WHERE id = $1 AND lower(user_id) = $2",
-                    conversation_id,
-                    user_email_from_token,
-                )
-
-            if not conv_row:
-                # Same answer for "not yours" and "does not exist".
-                raise HTTPException(status_code=404, detail="Conversation not found")
-
-            normalized_email = _normalize_email(client_email)
-            was_new_client = False
-
-            # Get or create a live client by normalized email.
-            client_row = await conn.fetchrow(
-                """
-                SELECT id FROM clients
-                WHERE lower(btrim(email)) = $1 AND deleted_at IS NULL
-                """,
-                normalized_email,
-            )
-
-            if not client_row:
-                deleted_client_row = await conn.fetchrow(
-                    """
-                    SELECT id FROM clients
-                    WHERE lower(btrim(email)) = $1 AND deleted_at IS NOT NULL
-                    """,
-                    normalized_email,
-                )
-                if deleted_client_row:
-                    raise HTTPException(status_code=409, detail="client_identity_unresolved")
-
-                # Create new client (prospect)
-                new_client_row = await conn.fetchrow(
-                    """
-                    INSERT INTO clients (full_name, email, status, first_contact_date, created_by)
-                    VALUES ($1, $2, $3, $4, $5)
-                    RETURNING id
-                    """,
-                    (normalized_email or "").split("@")[0],  # Use email prefix as temp name
-                    normalized_email,
-                    "prospect",
-                    datetime.now(tz=timezone.utc),
-                    team_member,
-                )
-                if new_client_row:
-                    client_row = new_client_row
-                    was_new_client = True
-                    log_success(
-                        logger,
-                        "Auto-created prospect client",
-                        client_id=client_row["id"],
-                    )
-
-            if not client_row:
-                raise HTTPException(status_code=500, detail="Failed to create client")
-
-            client_id = client_row["id"]
-
-            full_content = ""
-            if conv_row and conv_row.get("messages"):
-                # Format messages into readable text
-                messages = conv_row["messages"]
-                full_content = "\n\n".join(
-                    [
-                        f"{msg.get('role', 'unknown').upper()}: {msg.get('content', '')}"
-                        for msg in messages
-                    ],
-                )
-
-            # Auto-generate summary if not provided (take first user message)
-            if not summary and conv_row and conv_row.get("messages"):
-                first_user_msg = next(
-                    (m for m in conv_row["messages"] if m.get("role") == "user"),
-                    None,
-                )
-                if first_user_msg:
-                    summary = first_user_msg.get("content", "")[:SUMMARY_MAX_LENGTH]
-
-            # Create interaction
-            interaction_row = await conn.fetchrow(
-                """
-                INSERT INTO interactions (
-                    client_id, conversation_id, interaction_type, channel,
-                    summary, full_content, team_member, direction, interaction_date
-                ) VALUES (
-                    $1, $2, $3, $4, $5, $6, $7, $8, $9
-                )
-                RETURNING *
-                """,
-                client_id,
-                conversation_id,
-                "chat",
-                "web_chat",
-                summary,
-                full_content,
-                team_member,
-                "inbound",
-                datetime.now(tz=timezone.utc),
-            )
-
-            if not interaction_row:
-                raise HTTPException(status_code=500, detail="Failed to create interaction")
-
-            # Update client last interaction
-            await conn.execute(
-                """
-                UPDATE clients
-                SET last_interaction_date = NOW()
-                WHERE id = $1
-                """,
-                client_id,
-            )
-
-            log_success(
-                logger,
-                "Created interaction from conversation",
-                conversation_id=conversation_id,
-                client_id=client_id,
-            )
-
-            await invalidate_cache("zantara:crm_interactions_stats:*")
-            return {
-                "success": True,
-                "interaction_id": interaction_row["id"],
-                "client_id": client_id,
-                "was_new_client": was_new_client,
             }
 
     except HTTPException:

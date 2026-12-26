@@ -23,6 +23,8 @@ from datetime import datetime
 import asyncpg
 
 _REQUESTED_BY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
+# case_reference/reason_code mirror the database CHECK (migration 281): no "@".
+_CASE_REFERENCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 _HASH_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 _ENVIRONMENTS = frozenset({"TEST", "STAGING", "PRODUCTION"})
 
@@ -154,9 +156,9 @@ async def set_garuda_check_legal_hold(
         raise ValueError("legal_hold must be a boolean")
     if not isinstance(requested_by, str) or _REQUESTED_BY_RE.fullmatch(requested_by) is None:
         raise ValueError("requested_by has an invalid format")
-    if not isinstance(case_reference, str) or _REQUESTED_BY_RE.fullmatch(case_reference) is None:
+    if not isinstance(case_reference, str) or _CASE_REFERENCE_RE.fullmatch(case_reference) is None:
         raise ValueError("case_reference has an invalid format")
-    if not isinstance(reason_code, str) or _REQUESTED_BY_RE.fullmatch(reason_code) is None:
+    if not isinstance(reason_code, str) or _CASE_REFERENCE_RE.fullmatch(reason_code) is None:
         raise ValueError("reason_code has an invalid format")
     if not isinstance(approved_by, str) or _REQUESTED_BY_RE.fullmatch(approved_by) is None:
         raise ValueError("approved_by has an invalid format")

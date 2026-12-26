@@ -32,6 +32,8 @@ export interface PortalDashboard {
     unread: number;
   };
   actions: PortalAction[];
+  /** Status boxes whose reading failed: "none" there does not mean "nothing". */
+  not_read?: ("visa" | "company" | "taxes")[];
 }
 
 export interface PortalAction {
@@ -624,7 +626,8 @@ export interface DashboardSummaryAction {
   id: number | string;
   title: string;
   type: string | null;
-  pending_from_client: string | null;
+  /** The names of the documents we wait for; empty when none is written down. */
+  pending_from_client: string[];
   status: string | null;
 }
 
@@ -648,7 +651,9 @@ export interface DashboardSummary {
   open_actions: DashboardSummaryAction[];
   upcoming_deadlines: DashboardSummaryDeadline[];
   unread_messages: number;
-  /** FASE 3 client recap — null if recap generation failed (additive, non-blocking) */
+  /** What the server could not read: empty above does not mean "nothing there". */
+  not_read?: ("open_actions" | "upcoming_deadlines" | "unread_messages")[];
+  /** The short update at the top: null when there is nothing to tell or something was not read. */
   recap?: DashboardRecap | null;
 }
 

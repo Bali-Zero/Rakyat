@@ -16,6 +16,12 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from backend.app.dependencies import get_current_user
 from backend.app.utils.crm_utils import is_crm_admin
+from backend.services.crm.drive_poll_backlog import (
+    BACKLOG_KEY,
+    backlog_problem,
+    backlog_view,
+    read_record,
+)
 from backend.services.crm.drive_poll_forbidden import read_forbidden_files
 from backend.services.crm.drive_registration_visibility import drive_default_client_visible
 
@@ -290,12 +296,13 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
         "drive_poll_worker_last_finished_at",
         "drive_poll_worker_last_result",
         "drive_poll_worker_last_error",
+        BACKLOG_KEY,
     ]
     try:
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                SELECT key, value, updated_at
+                SELECT key, value, updated_at, NOW() AS db_now
                 FROM system_settings
                 WHERE key = ANY($1::text[])
                 """,
@@ -332,8 +339,20 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
             last_result = {"raw": raw_result[:500], "parse_error": True}
 
     status = values.get("drive_poll_worker_last_status") or "never_seen"
-    unhealthy_statuses = {"error", "timeout"}
+    unhealthy_statuses = {"error", "timeout", "circuit_open"}
     healthy = heartbeat_at is not None and not stale and status not in unhealthy_statuses
+    problem: str | None = None
+    if stale:
+        problem = "stale"
+    elif not healthy:
+        problem = status if status in unhealthy_statuses else "no_heartbeat"
+    db_now = rows[0].get("db_now") if rows else None
+    now = db_now if isinstance(db_now, datetime) else datetime.now(UTC)
+    rounds = read_record(values.get(BACKLOG_KEY), now)
+    if problem is None:
+        updated = {row["key"]: row["updated_at"] for row in rows}.get(BACKLOG_KEY)
+        problem = backlog_problem(rounds, updated, now)
+        healthy = problem is None
     return {
         "mode": "worker",
         "available": True,
@@ -352,6 +371,8 @@ async def _read_drive_poll_worker_status(pool: Any | None) -> dict[str, Any]:
             else None
         ),
         "last_result": last_result,
+        "backlog": backlog_view(rounds) if rounds else None,
+        "problem": problem,
     }
 
 
@@ -445,6 +466,7 @@ async def drive_poll_status(request: Request) -> dict[str, Any]:
         "status": top_status,
         "mode": "worker",
         "worker_owned": True,
+        "problem": worker_status.get("problem"),
         "result": worker_status,
     }
 

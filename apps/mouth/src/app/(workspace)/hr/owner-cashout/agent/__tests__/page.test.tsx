@@ -362,10 +362,10 @@ describe("the agent margin page", () => {
     const gaps = await screen.findByTestId("agent-bank-gaps");
     expect(gaps).toHaveTextContent("The bank side is incomplete:");
     expect(
-      within(gaps).getByText("COMPANY ONE: no statement"),
+      within(gaps).getByText("COMPANY ONE · no complete statement"),
     ).toBeInTheDocument();
     expect(
-      within(gaps).getByText("COMPANY TWO: bank data through 2026-02-20"),
+      within(gaps).getByText("COMPANY TWO · last complete statement ends 2026-02-20"),
     ).toBeInTheDocument();
     expect(gaps).toHaveClass("text-[var(--state-warning)]");
   });

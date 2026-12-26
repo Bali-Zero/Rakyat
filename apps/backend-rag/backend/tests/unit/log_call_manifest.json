@@ -298,31 +298,6 @@
   },
   {
    "file": "app/routers/crm_practices.py",
-   "function": "_create_hr_bonus_on_completed",
-   "target": "logger.info",
-   "message": "'HR bonus created: practice=%s, hr_employee=%s, rate_id=%s'",
-   "args": [
-    "practice_id",
-    "emp['id']",
-    "rate['id']"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "app/routers/crm_practices.py",
-   "function": "_create_hr_bonus_on_completed",
-   "target": "logger.warning",
-   "message": "'HR bonus hook failed for practice %s (%s)'",
-   "args": [
-    "practice_id",
-    "type(e).__name__"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "app/routers/crm_practices.py",
    "function": "_deny_practice_mutation",
    "target": "logger.warning",
    "message": "'crm.rbac_practice_write_denied'",
@@ -330,17 +305,6 @@
    "fields": {
     "extra.'practice_id'": "practice_id",
     "extra.'user_email_present'": "bool(current_user.get('email'))"
-   },
-   "exc_info": null
-  },
-  {
-   "file": "app/routers/crm_practices.py",
-   "function": "_parse_month_param",
-   "target": "logger.debug",
-   "message": "'crm_practices.month_param_invalid'",
-   "args": [],
-   "fields": {
-    "extra.'error_type'": "type(exc).__name__"
    },
    "exc_info": null
   },
@@ -1464,99 +1428,6 @@
    "message": "'Failed to log audit entry: %s'",
    "args": [
     "type(e).__name__"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.info",
-   "message": "'HR bonus created: practice=%s, hr_employee=%s, rate_id=%s'",
-   "args": [
-    "practice_id",
-    "emp['id']",
-    "rate['id']"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.error",
-   "message": "'HR bonus hook failed for practice %s (%s)'",
-   "args": [
-    "practice_id",
-    "type(e).__name__"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.warning",
-   "message": "'HR bonus hook failed for practice %s (DB, %s)'",
-   "args": [
-    "practice_id",
-    "type(e).__name__"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.warning",
-   "message": "'HR bonus hook failed for practice %s (data, %s)'",
-   "args": [
-    "practice_id",
-    "type(e).__name__"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.debug",
-   "message": "'HR bonus skip: duplicate for practice=%s'",
-   "args": [
-    "practice_id"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.debug",
-   "message": "'HR bonus skip: no active HR employee for practice=%s'",
-   "args": [
-    "practice_id"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.debug",
-   "message": "'HR bonus skip: no active rate for practice %s'",
-   "args": [
-    "practice_id"
-   ],
-   "fields": {},
-   "exc_info": null
-  },
-  {
-   "file": "services/crm/client_core.py",
-   "function": "EnhancedCRMService._create_hr_bonus_entry",
-   "target": "logger.debug",
-   "message": "'HR bonus skip: practice %s has no practice_type'",
-   "args": [
-    "practice_id"
    ],
    "fields": {},
    "exc_info": null

@@ -29,6 +29,8 @@ const {
   mockToastWarning,
   mockCreateReferral,
   mockRefetchClientProfile,
+  mockGetPortalStatus,
+  mockSendPortalInvite,
   stableSearchParams,
   teamOptions,
 } = vi.hoisted(() => ({
@@ -46,6 +48,8 @@ const {
   mockToastWarning: vi.fn(),
   mockCreateReferral: vi.fn(),
   mockRefetchClientProfile: vi.fn(),
+  mockGetPortalStatus: vi.fn(),
+  mockSendPortalInvite: vi.fn(),
   stableSearchParams: {
     get: vi.fn((key: string) => (key === "client_id" ? "7" : null)),
   },
@@ -74,6 +78,8 @@ vi.mock("@/lib/api", () => ({
       getInvoiceCompanySuggestion: mockSuggest,
       searchInvoiceCompanies: mockSearch,
       getClients: mockGetClients,
+      getPortalStatus: mockGetPortalStatus,
+      sendPortalInvite: mockSendPortalInvite,
     },
   },
 }));
@@ -188,6 +194,12 @@ describe("NewPracticePage", () => {
     mockGetFamilyMembers.mockResolvedValue([]);
     mockGetClientPractices.mockResolvedValue([]);
     mockCreatePractice.mockResolvedValue({ id: 71 });
+    // Default: portal status unreadable, so no invitation is offered or sent.
+    mockGetPortalStatus.mockRejectedValue(new Error("status unavailable"));
+    mockSendPortalInvite.mockResolvedValue({
+      emailSent: true,
+      emailError: null,
+    });
     mockCreateReferral.mockResolvedValue(undefined);
     mockSuggest.mockResolvedValue({
       autofill: true,
@@ -262,6 +274,83 @@ describe("NewPracticePage", () => {
     await user.selectOptions(selects[1], "SYNTHETIC_VISA");
     await user.click(screen.getByRole("button", { name: "Create Process" }));
   }
+
+  describe("portal invitation when the case opens", () => {
+    const noAccount = {
+      has_portal_access: false,
+      portal_user_id: null,
+      portal_email: null,
+      last_login: null,
+      pending_invite: false,
+      invite_expires_at: null,
+    };
+
+    it("sends the invitation after the case is created when the box stays checked", async () => {
+      const user = userEvent.setup();
+      mockGetPortalStatus.mockResolvedValue(noAccount);
+      await renderPage();
+      expect(
+        await screen.findByTestId("portal-invite-option"),
+      ).toBeInTheDocument();
+
+      await submitStandardProcess(user);
+
+      await waitFor(() =>
+        expect(mockSendPortalInvite).toHaveBeenCalledWith(
+          7,
+          "synthetic.process@example.test",
+        ),
+      );
+      expect(mockCreatePractice.mock.invocationCallOrder[0]).toBeLessThan(
+        mockSendPortalInvite.mock.invocationCallOrder[0],
+      );
+      await waitFor(() => expect(mockPush).toHaveBeenCalled());
+      expect(mockToastWarning).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing when the consultant unticks the box", async () => {
+      const user = userEvent.setup();
+      mockGetPortalStatus.mockResolvedValue(noAccount);
+      await renderPage();
+      const option = await screen.findByTestId("portal-invite-option");
+      await user.click(within(option).getByRole("checkbox"));
+
+      await submitStandardProcess(user);
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalled());
+      expect(mockSendPortalInvite).not.toHaveBeenCalled();
+    });
+
+    it("sends nothing when the client already has portal access", async () => {
+      const user = userEvent.setup();
+      mockGetPortalStatus.mockResolvedValue({
+        ...noAccount,
+        has_portal_access: true,
+      });
+      await renderPage();
+      await waitFor(() => expect(mockGetPortalStatus).toHaveBeenCalled());
+
+      await submitStandardProcess(user);
+
+      await waitFor(() => expect(mockPush).toHaveBeenCalled());
+      expect(mockSendPortalInvite).not.toHaveBeenCalled();
+    });
+
+    it("keeps the case and warns when the invitation fails", async () => {
+      const user = userEvent.setup();
+      mockGetPortalStatus.mockResolvedValue(noAccount);
+      mockSendPortalInvite.mockRejectedValueOnce(
+        new Error("synthetic invite failure"),
+      );
+      await renderPage();
+      await screen.findByTestId("portal-invite-option");
+
+      await submitStandardProcess(user);
+
+      await waitFor(() => expect(mockToastWarning).toHaveBeenCalledTimes(1));
+      expect(mockPush).toHaveBeenCalledWith("/clients/7?tab=process");
+    });
+  });
 
   it("warns instead of showing success when saving the selected referral fails", async () => {
     const user = userEvent.setup();

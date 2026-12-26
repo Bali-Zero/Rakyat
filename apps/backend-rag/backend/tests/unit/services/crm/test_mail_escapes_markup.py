@@ -14,6 +14,14 @@ from backend.services.crm import practice_status_listener as listener_mod
 from backend.services.crm.completed_process_service import CompletedProcessService
 from backend.services.crm.waiting_documents_service import WaitingDocumentsService
 
+
+@pytest.fixture(autouse=True)
+def _client_not_told_yet(monkeypatch):
+    """No earlier payment email: the pools here are doubles and cannot answer the check
+    (test_payment_mail_not_repeated_integration.py reads a real log)."""
+    monkeypatch.setattr(listener_mod, "client_told_today", AsyncMock(return_value=False))
+
+
 EVIL = '<a href="https://evil.example.test/x">Client Example</a><img src=x>'
 EVIL_SERVICE = "Visa <b>Service</b>"
 ORDINARY = "Client Example"

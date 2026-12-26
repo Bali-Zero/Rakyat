@@ -12,6 +12,7 @@ import { PrimeLayerLegend } from "./PrimeLayerLegend";
 import { PrimeCompareDrawer } from "./PrimeCompareDrawer";
 import { ModeSwitcher } from "./ModeSwitcher";
 import { ClientMarkerLayer } from "./ClientMarkerLayer";
+import type { PrimeMap3DProps } from "@/components/maps/PrimeMap3D";
 
 // PF3a — dynamic split: PrimeMap3D (~1,179 LOC) + maps3d loader out of initial bundle
 const PrimeMap3D = dynamic(() => import("@/components/maps/PrimeMap3D"), {
@@ -63,7 +64,7 @@ const PortfolioPanel = dynamic(
  *
  * Sprint 4 will add CRM/INTEL mode panels here.
  */
-function PrimeNexusInner() {
+function PrimeNexusInner({ onMapMounted, onMapSettled }: PrimeMap3DProps) {
   const { mode, analysis } = usePrimeNexus();
 
   return (
@@ -72,7 +73,7 @@ function PrimeNexusInner() {
       <PrimeUrlStateBridge />
 
       {/* Original PrimeMap3D — unchanged, handles all map + sidebar logic */}
-      <PrimeMap3D />
+      <PrimeMap3D onMapMounted={onMapMounted} onMapSettled={onMapSettled} />
 
       {/* Headless intelligence data fetcher — active in CRM/INTEL mode */}
       <ClientMarkerLayer />
@@ -133,17 +134,22 @@ function PrimeNexusInner() {
 
 import type { PrimeMode } from "@/contexts/PrimeNexusContext";
 
-export interface PrimeNexusLayoutProps {
+export interface PrimeNexusLayoutProps extends PrimeMap3DProps {
   initialMode?: PrimeMode;
 }
 
 export default function PrimeNexusLayout({
   initialMode,
+  onMapMounted,
+  onMapSettled,
 }: PrimeNexusLayoutProps = {}) {
   return (
     <PrimeNexusProvider initialMode={initialMode}>
       <Suspense fallback={<PrimeMapSkeleton />}>
-        <PrimeNexusInner />
+        <PrimeNexusInner
+          onMapMounted={onMapMounted}
+          onMapSettled={onMapSettled}
+        />
       </Suspense>
     </PrimeNexusProvider>
   );

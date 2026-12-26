@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
+from uuid import UUID
 
 import pytest
 
@@ -360,3 +362,159 @@ def test_privacy_ops_requires_hold_governance_fields() -> None:
     )
     assert args.action == "hold"
     assert args.review_due_at.utcoffset() == timedelta(hours=8)
+
+
+_MIGRATIONS_DIR = Path(__file__).resolve().parents[4] / "backend" / "db" / "migrations_v2"
+_DECISION_ID = UUID("11111111-1111-4111-8111-111111111111")
+
+
+class _NoTouchPool:
+    """Fails the test if validation ever reaches for a connection."""
+
+    def acquire(self) -> None:
+        raise AssertionError("validation must refuse before touching the pool")
+
+
+class _RecordingPool:
+    """Pool stand-in that records the queries an accepted call would run."""
+
+    def __init__(self, result: object) -> None:
+        self.result = result
+        self.queries: list[str] = []
+
+    def acquire(self) -> _RecordingPool:
+        return self
+
+    async def __aenter__(self) -> _RecordingPool:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        return None
+
+    async def fetchval(self, query: str, *args: object) -> object:
+        self.queries.append(query)
+        return self.result
+
+
+@pytest.mark.asyncio
+async def test_erase_decision_for_dsr_rejects_at_sign_in_case_reference_before_the_pool() -> None:
+    with pytest.raises(ValueError) as excinfo:
+        await retention.erase_decision_for_dsr(
+            _NoTouchPool(),  # type: ignore[arg-type]
+            decision_id=_DECISION_ID,
+            case_reference="dsr-123@example.com",
+            requested_by="privacy.operator@example.com",
+        )
+    assert "dsr-123@example.com" not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_erase_decision_for_dsr_accepts_at_sign_in_requested_by() -> None:
+    pool = _RecordingPool(1)
+
+    deleted = await retention.erase_decision_for_dsr(
+        pool,  # type: ignore[arg-type]
+        decision_id=_DECISION_ID,
+        case_reference="DSR-2026-001",
+        requested_by="privacy.operator@example.com",
+    )
+
+    assert deleted == 1
+    assert len(pool.queries) == 1
+
+
+def _hold_kwargs(**overrides: object) -> dict[str, object]:
+    kwargs: dict[str, object] = {
+        "decision_id": _DECISION_ID,
+        "legal_hold": True,
+        "requested_by": "privacy.operator@example.com",
+        "case_reference": "CASE-2026-001",
+        "reason_code": "LEGAL-CLAIM-PRESERVATION",
+        "approved_by": "privacy.approver@example.com",
+        "review_due_at": datetime(2026, 9, 4, tzinfo=timezone.utc),
+    }
+    kwargs.update(overrides)
+    return kwargs
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["case_reference", "reason_code"])
+async def test_set_decision_legal_hold_rejects_at_sign_before_the_pool(field: str) -> None:
+    bad_value = f"hold-{field}@example.com"
+
+    with pytest.raises(ValueError) as excinfo:
+        await retention.set_decision_legal_hold(
+            _NoTouchPool(),  # type: ignore[arg-type]
+            **_hold_kwargs(**{field: bad_value}),  # type: ignore[arg-type]
+        )
+    assert bad_value not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_set_decision_legal_hold_accepts_at_sign_in_actor_fields() -> None:
+    pool = _RecordingPool(True)
+
+    changed = await retention.set_decision_legal_hold(
+        pool,  # type: ignore[arg-type]
+        **_hold_kwargs(),  # type: ignore[arg-type]
+    )
+
+    assert changed is True
+    assert len(pool.queries) == 1
+
+
+def test_retention_reference_pattern_matches_migration_264() -> None:
+    sql = (_MIGRATIONS_DIR / "264_visa_decision_retention_policy.sql").read_text(encoding="utf-8")
+
+    sql_patterns = set(re.findall(r"(?:case_reference|reason_code) !?~ '([^']+)'", sql))
+
+    assert sql_patterns == {retention._CASE_REFERENCE_RE.pattern}
+    assert sql_patterns == {privacy_ops.REFERENCE_RE.pattern}
+    assert "@" not in retention._CASE_REFERENCE_RE.pattern
+
+
+_PRIVACY_OPS_BASE = [
+    "hold",
+    "--decision-id",
+    "11111111-1111-4111-8111-111111111111",
+    "--case-reference",
+    "DSR-2026-001",
+    "--actor",
+    "privacy.operator@example.com",
+    "--reason-code",
+    "LEGAL-CLAIM-PRESERVATION",
+    "--approved-by",
+    "privacy.approver@example.com",
+    "--review-due-at",
+    "2026-09-04T00:00:00+08:00",
+]
+
+
+def test_privacy_ops_accepts_at_sign_in_actor_and_approved_by() -> None:
+    args = privacy_ops._parse_args(list(_PRIVACY_OPS_BASE))
+
+    assert args.actor == "privacy.operator@example.com"
+    assert args.approved_by == "privacy.approver@example.com"
+
+
+@pytest.mark.parametrize(
+    ("flag", "bad_value"),
+    [
+        ("--case-reference", "dsr-123@example.com"),
+        ("--reason-code", "legal.claim@example.com"),
+    ],
+)
+def test_privacy_ops_rejects_at_sign_in_reference_fields_before_any_log(
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    flag: str,
+    bad_value: str,
+) -> None:
+    argv = list(_PRIVACY_OPS_BASE)
+    argv[argv.index(flag) + 1] = bad_value
+
+    with pytest.raises(SystemExit):
+        privacy_ops._parse_args(argv)
+
+    assert bad_value not in capsys.readouterr().err
+    assert bad_value not in caplog.text

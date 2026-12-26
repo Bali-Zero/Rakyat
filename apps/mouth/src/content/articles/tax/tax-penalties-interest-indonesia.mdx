@@ -55,7 +55,7 @@ faq:
   - question: "What is the maximum interest penalty for late tax payment in Indonesia?"
     answer: "Interest penalties are capped at 24 months (2 years) of accrual. After 24 months, interest stops accumulating but the principal penalty remains. The monthly interest rate varies: the Ministry of Finance sets a reference rate (based on government bond yields) plus the surcharge applicable to the violation, divided by 12 months."
   - question: "Can I get a tax penalty waived in Indonesia?"
-    answer: "Yes, in limited circumstances. You can apply for penalty reduction or waiver through a formal request to DJP under Pasal 36 UU KUP. Grounds include: administrative errors by the tax office, force majeure (natural disasters, pandemics), and situations where the penalty is disproportionate to the violation. The approval rate is low, and requests take 6-12 months to process. Voluntary disclosure before a tax audit begins receives the most favorable treatment."
+    answer: "Yes, in limited circumstances. You can apply for penalty reduction or waiver through a formal request to DJP under Pasal 36 UU KUP. Grounds include: administrative errors by the tax office, force majeure (natural disasters, pandemics), and situations where the penalty is disproportionate to the violation. Voluntary disclosure before a tax audit begins receives the most favorable treatment."
   - question: "How long can DJP go back to audit my taxes?"
     answer: "The statute of limitations for tax assessments in Indonesia is 5 years from when the tax was due or the tax period ended, and it runs also when no SPT was filed; the exception is a tax crime. For example, DJP can audit your 2021 taxes until December 31, 2026. Criminal prosecution is no longer possible 10 years after the tax became due or the period ended."
 contentStructure:
@@ -192,15 +192,15 @@ Self-correcting errors before DJP initiates an audit carries significantly lower
 | After the audit began, before the notice of its results (disclosure report, Pasal 8(4)) | The audit goes on                       | (Reference rate + 10%) / 12 per month, max 24 months |
 | After the audit results, with an SKPKB (Pasal 13(2))                                    | No flat increase under Pasal 13(2)      | (Reference rate + 15%) / 12 per month, max 24 months |
 
-**The lesson is clear:** Correcting errors on your own before the audit begins costs interest at (reference rate + 5%) / 12 per month; once the audit is under way it is (reference rate + 10%) / 12, and in an SKPKB it is (reference rate + 15%) / 12.
+**The lesson is clear:** Correcting errors on your own before the audit begins costs interest at (reference rate + 5%) / 12 per month; once the audit is under way it is (reference rate + 10%) / 12, and in an SKPKB under Pasal 13(2) it is (reference rate + 15%) / 12.
 
 ### How to File a Pembetulan (Corrected SPT)
 
 1. Calculate the correct tax liability for the period
 2. Determine the underpayment amount
-3. Create an e-Billing code for the underpayment + interest
+3. Create a billing code for the underpayment + interest (in Coretax, "Bayar dan Lapor" on the corrected return creates the code for the tax due)
 4. Pay the underpayment + interest via bank transfer
-5. File a corrected SPT (SPT Pembetulan) through Coretax or DJP Online
+5. File a corrected SPT (SPT Pembetulan) through Coretax (through DJP Online only for tax year 2024 and before)
 6. Reference the original SPT period and indicate this is a correction (Pembetulan ke-1, ke-2, etc.)
 7. Attach the payment receipt (BPN) to the corrected SPT
 8. DJP may review the correction and issue an STP for any remaining interest
@@ -284,15 +284,15 @@ Books and records must be kept for 10 years in Indonesia (Pasal 28(11) UU KUP). 
 
 ### Creating E-Billing Code for Penalties
 
-5. Log in to pajak.go.id or Coretax
-6. Navigate to e-Billing / Pembayaran
+5. Log in to Coretax (payments of STP and SKP go through Coretax for every tax year)
+6. Open the Pembayaran (payment) menu
 7. Select the tax type matching the penalty:
    - Kode Akun Pajak: Match the original tax type (e.g., 411121 for PPh 21)
    - Kode Jenis Setoran: 300 (STP) or 310 (SKPKB)
 8. Enter the penalty amount exactly as stated on the STP/SKPKB
 9. Enter the tax period matching the assessment
 10. Generate the billing code (kode billing)
-11. The billing code is valid for 48 hours
+11. The billing code is valid for 336 hours (14 days) from issue; after that, create a new one
 
 ### Making Payment
 

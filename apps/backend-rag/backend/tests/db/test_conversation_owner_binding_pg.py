@@ -72,32 +72,15 @@ async def pool(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[asyncpg.Pool]:
                         created_at timestamptz DEFAULT now()
                     );
                     CREATE INDEX ON conversations(session_id);
-                    CREATE TABLE clients (
-                        id SERIAL PRIMARY KEY, full_name text, email text, status text,
-                        first_contact_date timestamptz, created_by text,
-                        last_interaction_date timestamptz, deleted_at timestamptz
-                    );
-                    CREATE UNIQUE INDEX uq_clients_email_lower_not_blank
-                        ON clients (LOWER(BTRIM(email)))
-                        WHERE email IS NOT NULL AND BTRIM(email) <> '';
-                    CREATE TABLE interactions (
-                        id SERIAL PRIMARY KEY, client_id int,
-                        conversation_id int REFERENCES conversations(id) ON DELETE SET NULL,
-                        interaction_type text, channel text, summary text,
-                        full_content text, team_member text, direction text,
-                        interaction_date timestamptz
-                    );
                 """)
 
             async def ignore_cache(_pattern: str) -> int:
                 return 0
 
             from backend.app.routers import conversations as conv_router
-            from backend.app.routers import crm_interactions as crm_router
 
             monkeypatch.setattr(cache, "_invalidate_cache", ignore_cache)
             monkeypatch.setattr(conv_router, "invalidate_cache", ignore_cache)
-            monkeypatch.setattr(crm_router, "invalidate_cache", ignore_cache)
             monkeypatch.setattr(conv_router, "get_memory_cache", lambda: MagicMock())
             yield created
         finally:
@@ -184,185 +167,6 @@ async def test_agentic_history_by_session_is_bound_to_the_owner(pool) -> None:
 
 
 # --------------------------------------------------------------- /save row lock
-
-
-# ------------------------------------------------------- CRM interaction import
-
-
-async def import_content(pool, conversation_id: int, user: dict, team_member: str) -> str:
-    from backend.app.routers.crm_interactions import create_interaction_from_conversation
-
-    out = await create_interaction_from_conversation(
-        conversation_id=conversation_id,
-        client_email="client@example.test",
-        team_member=team_member,
-        summary="synthetic summary",
-        current_user=user,
-        db_pool=pool,
-    )
-    return await pool.fetchval(
-        "SELECT full_content FROM interactions WHERE id = $1", out["interaction_id"]
-    )
-
-
-async def crm_counts(pool) -> tuple[int, int]:
-    return (
-        await pool.fetchval("SELECT count(*) FROM clients"),
-        await pool.fetchval("SELECT count(*) FROM interactions"),
-    )
-
-
-async def refused_status(pool, conversation_id: int, user: dict, team_member: str) -> int:
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException) as caught:
-        await import_content(pool, conversation_id, user, team_member)
-    assert caught.value.detail == "Conversation not found"
-    return caught.value.status_code
-
-
-@pytest.mark.asyncio
-async def test_crm_import_non_owner_gets_404_and_creates_nothing(pool) -> None:
-    conv_id = await seed(pool, ALICE, "s-crm", ALICE_MSG)
-    member_bob = {"email": BOB, "role": "member"}
-    assert await refused_status(pool, conv_id, member_bob, BOB) == 404
-    assert await crm_counts(pool) == (0, 0)  # no prospect auto-created
-    # a missing id is the same answer, for a member and for an admin
-    assert await refused_status(pool, conv_id + 999, member_bob, BOB) == 404
-    assert await refused_status(pool, conv_id + 999, {"email": BOB, "role": "admin"}, BOB) == 404
-    assert await crm_counts(pool) == (0, 0)
-
-
-@pytest.mark.asyncio
-async def test_crm_import_owner_and_admin_get_the_transcript(pool) -> None:
-    conv_id = await seed(pool, ALICE, "s-crm-ok", ALICE_MSG)
-    owner = await import_content(pool, conv_id, {"email": ALICE, "role": "member"}, ALICE)
-    assert owner == "USER: alice private text"
-    admin = await import_content(pool, conv_id, {"email": BOB, "role": "admin"}, BOB)
-    assert admin == "USER: alice private text"
-    # the real FK is in force: deleting the conversation nulls the link, keeps the interaction
-    await pool.execute("DELETE FROM conversations WHERE id = $1", conv_id)
-    assert await pool.fetchval("SELECT count(*) FROM interactions") == 2
-    assert (
-        await pool.fetchval("SELECT count(*) FROM interactions WHERE conversation_id IS NULL") == 2
-    )
-
-
-@pytest.mark.asyncio
-async def test_crm_import_member_without_token_email_is_403_before_any_db_work() -> None:
-    from fastapi import HTTPException
-
-    from backend.app.routers.crm_interactions import create_interaction_from_conversation
-
-    class NoDatabase:
-        def acquire(self):
-            raise AssertionError("database touched")
-
-    for user in ({"role": "member"}, {"email": None, "role": "member"}, {"email": ""}):
-        with pytest.raises(HTTPException) as caught:
-            await create_interaction_from_conversation(
-                conversation_id=1,
-                client_email="client@example.test",
-                team_member="",
-                summary=None,
-                current_user=user,
-                db_pool=NoDatabase(),
-            )
-        assert caught.value.status_code == 403
-
-
-@pytest.mark.asyncio
-async def test_crm_import_owner_match_is_case_insensitive(pool) -> None:
-    conv_id = await seed(pool, "Alice@Example.Test", "s-crm-case", ALICE_MSG)
-    got = await import_content(pool, conv_id, {"email": ALICE, "role": "member"}, ALICE)
-    assert got == "USER: alice private text"
-
-
-@pytest.mark.asyncio
-async def test_crm_import_padded_mixed_case_address_attaches_to_the_live_client(pool) -> None:
-    from backend.app.routers.crm_interactions import create_interaction_from_conversation
-
-    conv_id = await seed(pool, ALICE, "s-crm-live", ALICE_MSG)
-    live_id = await pool.fetchval(
-        "INSERT INTO clients(full_name, email, status) "
-        "VALUES ('Live Client', 'client@example.test', 'active') RETURNING id"
-    )
-    out = await create_interaction_from_conversation(
-        conversation_id=conv_id,
-        client_email="  Client@Example.TEST ",
-        team_member=ALICE,
-        summary="synthetic summary",
-        current_user={"email": ALICE, "role": "member"},
-        db_pool=pool,
-    )
-    assert out["client_id"] == live_id
-    assert out["was_new_client"] is False
-    assert await pool.fetchval("SELECT count(*) FROM clients") == 1
-    assert (
-        await pool.fetchval("SELECT count(*) FROM interactions WHERE client_id = $1", live_id) == 1
-    )
-
-
-@pytest.mark.asyncio
-async def test_crm_import_address_held_only_by_a_deleted_client_is_refused(pool) -> None:
-    from fastapi import HTTPException
-
-    from backend.app.routers.crm_interactions import create_interaction_from_conversation
-
-    conv_id = await seed(pool, ALICE, "s-crm-archived", ALICE_MSG)
-    archived_id = await pool.fetchval(
-        "INSERT INTO clients(full_name, email, status, deleted_at) "
-        "VALUES ('Archived Client', 'client@example.test', 'active', now()) RETURNING id"
-    )
-    with pytest.raises(HTTPException) as caught:
-        await create_interaction_from_conversation(
-            conversation_id=conv_id,
-            client_email=" Client@Example.test",
-            team_member=ALICE,
-            summary="synthetic summary",
-            current_user={"email": ALICE, "role": "member"},
-            db_pool=pool,
-        )
-    assert caught.value.status_code == 409
-    assert caught.value.detail == "client_identity_unresolved"
-    assert await pool.fetchval("SELECT count(*) FROM interactions") == 0
-    assert await pool.fetchval("SELECT count(*) FROM clients") == 1
-    assert (
-        await pool.fetchval("SELECT last_interaction_date FROM clients WHERE id = $1", archived_id)
-        is None
-    )
-
-
-@pytest.mark.asyncio
-async def test_crm_import_new_address_is_stored_normalised_and_reused(pool) -> None:
-    from backend.app.routers.crm_interactions import create_interaction_from_conversation
-
-    conv_id = await seed(pool, ALICE, "s-crm-new", ALICE_MSG)
-    user = {"email": ALICE, "role": "member"}
-    first = await create_interaction_from_conversation(
-        conversation_id=conv_id,
-        client_email="  Fresh.Prospect@Example.TEST ",
-        team_member=ALICE,
-        summary="synthetic summary",
-        current_user=user,
-        db_pool=pool,
-    )
-    assert first["was_new_client"] is True
-    assert (
-        await pool.fetchval("SELECT email FROM clients WHERE id = $1", first["client_id"])
-        == "fresh.prospect@example.test"
-    )
-    second = await create_interaction_from_conversation(
-        conversation_id=conv_id,
-        client_email="FRESH.prospect@example.test",
-        team_member=ALICE,
-        summary="synthetic summary",
-        current_user=user,
-        db_pool=pool,
-    )
-    assert second["client_id"] == first["client_id"]
-    assert second["was_new_client"] is False
-    assert await pool.fetchval("SELECT count(*) FROM clients") == 1
 
 
 # -------------------------------------------------------------- WhatsApp routes

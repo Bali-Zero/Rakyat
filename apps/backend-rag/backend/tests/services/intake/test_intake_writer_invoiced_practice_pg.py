@@ -46,6 +46,11 @@ CREATE TABLE clients (
     created_at TIMESTAMPTZ DEFAULT now(),
     updated_at TIMESTAMPTZ DEFAULT now()
 );
+CREATE TABLE client_family_members (
+    id SERIAL PRIMARY KEY,
+    client_id INTEGER NOT NULL,
+    full_name VARCHAR NOT NULL
+);
 CREATE TABLE practices (
     id BIGSERIAL PRIMARY KEY,
     uuid UUID NOT NULL DEFAULT gen_random_uuid(),
@@ -648,3 +653,57 @@ async def test_rollback_after_list_commit_turned_invoice_object_preserves_object
             "SELECT status FROM document_routing_proposal WHERE id = $1", seed["arr_pid"]
         )
     assert status == "review_claimed"
+
+
+async def _relative(pool: asyncpg.Pool, client_id: int) -> int:
+    return await pool.fetchval(
+        "INSERT INTO client_family_members (client_id, full_name) VALUES ($1, 'synthetic relative')"
+        " RETURNING id",
+        client_id,
+    )
+
+
+def _name_relative(monkeypatch: pytest.MonkeyPatch, relative_id: int) -> None:
+    """No proposal names a relative today: put one where the writer reads it."""
+    build = intake_writer._document_payload
+    monkeypatch.setattr(
+        intake_writer,
+        "_document_payload",
+        lambda *a, **k: {**build(*a, **k), "family_member_id": relative_id},
+    )
+
+
+async def test_the_right_relative_passes_and_the_document_keeps_them(pool, seed, monkeypatch):
+    relative = await _relative(pool, seed["cid"])
+    _name_relative(monkeypatch, relative)
+
+    result = await _commit(pool, seed["arr_pid"])
+
+    assert result.outcome == "committed"
+    filed = await pool.fetchrow(
+        "SELECT client_id, family_member_id FROM documents WHERE id = $1", result.doc_id
+    )
+    assert dict(filed) == {"client_id": seed["cid"], "family_member_id": relative}
+
+
+@pytest.mark.parametrize("whose", ["another client", "nobody"])
+async def test_a_relative_who_is_not_the_clients_stops_the_document(pool, seed, monkeypatch, whose):
+    relative = 987_654
+    if whose == "another client":
+        other = await pool.fetchval(
+            "INSERT INTO clients (full_name) VALUES ('synthetic other client') RETURNING id"
+        )
+        relative = await _relative(pool, other)
+    _name_relative(monkeypatch, relative)
+
+    async with pool.acquire() as conn, conn.transaction():
+        prop = await conn.fetchrow(
+            "SELECT * FROM document_routing_proposal WHERE id = $1", seed["arr_pid"]
+        )
+        plan = await intake_writer.plan_commit(prop, conn, committed_by=ADMIN["email"])
+
+    assert plan.blocked is True
+    assert plan.block_reasons == [
+        f"family_member {relative} does not belong to client {seed['cid']}"
+    ]
+    assert plan.ops == []

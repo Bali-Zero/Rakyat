@@ -9,7 +9,17 @@ from backend.app.services.hr import impact_live
 from backend.app.services.hr.impact import Viewer, fail
 from backend.app.services.hr.impact_live import RETURNED
 from backend.app.services.hr.impact_records import REASONS, STATES, current, returnable
-from backend.app.services.hr.impact_rules import AREAS, MONTHLY_CAP, RULES, TARGETS, steps
+from backend.app.services.hr.impact_rules import (
+    AREAS,
+    EXTRA_MEASURES,
+    EXTRA_UNITS,
+    MONTHLY_CAP,
+    RULES,
+    TARGETS,
+    extra_reached,
+    month_total,
+    steps,
+)
 
 ACTIONS = {
     "submit": "Evidence submitted",
@@ -90,7 +100,8 @@ def apply_reading(
         sample = f"{minimum} eligible client" + ("s" if minimum != 1 else "")
         item["measure"] = (
             "Measure the share of clients who upload a valid document to a new case. "
-            f"Each client counts once. Both periods require at least {sample}."
+            f"Each client counts once. The period requires at least {sample}; "
+            "the earlier period is not checked again once the target is agreed."
         )
         item["evidence"] = (
             "Check portal access and individual contribution. All portal upload paths count. "
@@ -257,10 +268,42 @@ def statement(
         )
     confirmed = [g["amount"] for g in groups if g["amount"] is not None]
     cap = MONTHLY_CAP * who.unit
-    amount = min(cap, sum(confirmed)) if confirmed else None
+    amount = (
+        month_total(
+            {
+                k: i["amount"]
+                for k, i in items.items()
+                if k != "innovation" and i["amount"] is not None
+            },
+            who.unit,
+        )
+        if confirmed
+        else None
+    )
     if signed and rows[-1]["estimate"] != (amount or 0):
         raise fail(409, "Signature does not match the verified estimate.")
     running = [g["provisional"] for g in groups if g["provisional"] is not None]
+    # The extra step is computed from the six measures; it has no reading or record of its own.
+    extra_units = EXTRA_UNITS * who.unit
+    extra_provisional = not signed and extra_reached(
+        {k: i["provisional"] for k, i in items.items() if i.get("provisional") is not None},
+        who.unit,
+    )
+    extra = {
+        "title": "Extra step",
+        "measures": list(EXTRA_MEASURES),
+        "cap": extra_units,
+        "amount": (
+            extra_units
+            if extra_reached(
+                {k: i["amount"] for k, i in items.items() if i["amount"] is not None}, who.unit
+            )
+            else 0
+        )
+        if confirmed
+        else None,
+        "provisional": extra_units if extra_provisional else None,
+    }
     pending = sum(
         it["state"] in {"pending", "disputed", "changed", "observed", "unavailable"}
         for it in items.values()
@@ -276,8 +319,11 @@ def statement(
         "revision": len(rows),
         "groups": groups,
         "award": items["innovation"],
+        "extra": extra,
         "amount": amount,
-        "provisional": min(cap, sum(running)) if running else None,
+        "provisional": min(cap, sum(running) + (extra_units if extra_provisional else 0))
+        if running
+        else None,
         "cap": cap,
         "pending": pending,
         "automatic": sum("reading" in item for key, item in items.items() if key != "innovation"),

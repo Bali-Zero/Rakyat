@@ -246,7 +246,10 @@ async def get_team_performance(
                     COUNT(DISTINCT c.id) FILTER (WHERE c.status = 'active') AS active_clients,
                     COUNT(DISTINCT p.id) FILTER (WHERE p.status = 'completed') AS completed_cases,
                     COALESCE(
-                        SUM(p.actual_price) FILTER (WHERE p.payment_status = 'paid'),
+                        SUM(p.actual_price) FILTER (
+                            WHERE p.payment_status = 'paid'
+                            AND p.status IS DISTINCT FROM 'cancelled'
+                        ),
                         0
                     )                                                      AS revenue_generated
                 FROM clients c
@@ -304,22 +307,25 @@ async def get_revenue_summary(
                 where_clause = "WHERE c.assigned_to = ANY($1::text[])"
                 params = [assigned_filter]
 
-            # Total metrics
+            # Total metrics, with the rule of the /clients strip (crm_practices stats): a cancelled
+            # practice is not money, and what is left to collect is net of partial payments.
             totals_query = f"""
                 SELECT
                     COALESCE(SUM(p.quoted_price), 0) as total_quoted,
                     COALESCE(SUM(p.actual_price), 0) as total_actual,
-                    COALESCE(SUM(CASE WHEN p.payment_status = 'paid' THEN p.actual_price ELSE 0 END), 0) as total_paid
+                    COALESCE(SUM(CASE WHEN p.payment_status = 'paid' THEN p.actual_price ELSE 0 END), 0) as total_paid,
+                    COALESCE(SUM(CASE WHEN p.payment_status IN ('unpaid', 'partial') THEN p.actual_price - COALESCE(p.paid_amount, 0) ELSE 0 END), 0) as total_outstanding
                 FROM practices p
                 JOIN clients c ON p.client_id = c.id
                 {where_clause}
+                {"AND" if where_clause else "WHERE"} p.status IS DISTINCT FROM 'cancelled'
             """
             row = await conn.fetchrow(totals_query, *params)
 
             total_quoted = float(row["total_quoted"] or 0)
             total_actual = float(row["total_actual"] or 0)
             total_paid = float(row["total_paid"] or 0)
-            total_outstanding = total_actual - total_paid
+            total_outstanding = float(row["total_outstanding"] or 0)
 
             # Monthly breakdown (last 6 months): the money received in each month, by the date
             # the transfer landed, read from the imported bank statements. A client transfer
@@ -460,7 +466,9 @@ async def get_processes_by_type(
                     COUNT(*) as total_cases,
                     COUNT(CASE WHEN p.status NOT IN ('completed', 'cancelled') THEN 1 END) as active_cases,
                     COUNT(CASE WHEN p.status = 'completed' THEN 1 END) as completed_cases,
-                    COALESCE(SUM(p.actual_price), 0) as total_revenue
+                    COALESCE(
+                        SUM(p.actual_price) FILTER (WHERE p.status IS DISTINCT FROM 'cancelled'), 0
+                    ) as total_revenue
                 FROM practices p
                 JOIN practice_types pt ON p.practice_type_id = pt.id
                 JOIN clients c ON p.client_id = c.id
@@ -548,6 +556,7 @@ async def get_client_trend(
                     JOIN clients c ON p.client_id = c.id
                     {where_clause.replace("WHERE", "WHERE c.") if where_clause else ""}
                     {"AND" if where_clause else "WHERE"} p.created_at >= ${p_start} AND p.created_at < ${p_end}
+                    AND p.status IS DISTINCT FROM 'cancelled'
                 """
                 rev_params = [*practice_params, month_start, month_end]
                 revenue = await conn.fetchval(revenue_query, *rev_params) or 0

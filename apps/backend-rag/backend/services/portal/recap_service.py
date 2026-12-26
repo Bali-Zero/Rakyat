@@ -45,17 +45,17 @@ def build_deterministic_recap(
     Compose the recap sentence(s) from audited structured fields ONLY.
     This is the source of truth — every number/date here is already verified
     upstream (portal_dashboard._fetch_*). Returns plain text.
+
+    It never says that nothing is needed: the LKPM filings are not read here.
     """
     greeting = f"Welcome back{', ' + client_name.split()[0] if client_name else ''}."
     parts: list[str] = []
 
     n_actions = len(open_actions)
-    if n_actions == 0:
-        parts.append("Nothing needs your attention right now — we're on it.")
-    elif n_actions == 1:
+    if n_actions == 1:
         label = open_actions[0].get("title") or open_actions[0].get("label") or "one item"
         parts.append(f"There is 1 thing that needs you: {label}.")
-    else:
+    elif n_actions:
         first = open_actions[0].get("title") or open_actions[0].get("label") or "an item"
         parts.append(f"There are {n_actions} things that need you — starting with {first}.")
 
@@ -134,9 +134,10 @@ async def build_recap(
     unread_messages: int,
     client_name: str | None = None,
     polish: bool = False,
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """
-    Build the full recap object for the portal dashboard.
+    Build the full recap object for the portal dashboard, None when there is
+    nothing to tell.
 
     The client-facing request path is deterministic by default. Local prose
     polishing is deliberately opt-in so an unavailable or saturated Ollama
@@ -149,6 +150,8 @@ async def build_recap(
           "disclaimer": <permanent legal disclaimer>,
         }
     """
+    if not (open_actions or upcoming_deadlines or unread_messages > 0):
+        return None
     deterministic = build_deterministic_recap(
         open_actions=open_actions,
         upcoming_deadlines=upcoming_deadlines,

@@ -1039,15 +1039,18 @@ async def test_a_case_question_that_carries_an_identity_phrase_takes_the_normal_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query", ["voglio parlare con una persona", "_voglio parlare con una persona_"]
+)
 async def test_a_human_handoff_request_is_served_from_the_script_before_any_io(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, query: str
 ) -> None:
     """A client who asks to speak to a person is the highest-intent message
     the bot ever receives. Same shape as the greeting/identity short-circuit
     tests above: the assertions that matter are the NEGATIVE ones — no
     build request, no broker offer — plus the POSITIVE one that a human was
     actually notified, not just told a client-facing lie."""
-    stubs = _wire_stubs(monkeypatch, query="voglio parlare con una persona")
+    stubs = _wire_stubs(monkeypatch, query=query)
     notify = AsyncMock(return_value=True)
     monkeypatch.setattr(wa_codex_leg, "notify_human_handoff", notify)
 
@@ -2161,6 +2164,8 @@ async def test_finalize_receives_codex_provider_and_the_frozen_evidence(
     assert kwargs["provider"] == "codex"
     assert kwargs["secret_scan"] is True
     assert "KITAS costs Rp 12.000.000" in kwargs["price_sources"]
+    # the whole price list, though this question finds no row: VOA and its extension
+    assert {("IDR", 750_000)} in kwargs["price_rows"] and {("IDR", 850_000)} in kwargs["price_rows"]
     assert callable(kwargs["tell_a_human"])
     assert kwargs["query"] == "what is a KITAS?"
     assert kwargs["data"]["answer"] == "the broker reply"
@@ -2547,6 +2552,12 @@ def test_finalize_sub_reason_normalizes_distinctly(
         wa_codex_leg._normalize_fall_off_reason(f"finalize:{defect_reason}")
         == expected_stored
     )
+
+
+def test_the_old_passport_validity_is_the_only_known_reason_with_the_generic_value() -> None:
+    """Until a migration gives it a value of its own, the generic one must keep meaning one known cause."""
+    generic = [k for k, v in wa_codex_leg._FINALIZE_SUB_REASON_MAP.items() if v == "finalize_defect"]
+    assert generic == ["superseded_passport_validity"]
 
 
 def test_finalize_unrecognized_sub_reason_falls_back_to_generic_bucket() -> None:

@@ -21,11 +21,14 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, EmailStr
 
+from backend.app.core.config import settings
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.deps.crm_access import get_crm_user_filter
 from backend.app.routers.portal_invite import (
+    _DELIVERY_FAILED,
     _ONLY_THE_ADDRESS_ON_RECORD,
     _stored_invite_address,
+    send_portal_invite_email,
 )
 from backend.app.utils.client_pools import caller_pool_peers
 from backend.app.utils.crm_utils import verify_client_access
@@ -319,11 +322,38 @@ async def send_portal_invite(
             created_by=current_user.get("email", "system"),
         )
 
-        logger.info(f"Portal invite sent for client {client_id} by {current_user.get('email')}")
+        # The service stores only the token hash: the raw token exists in
+        # `result` alone, so the mail must go out here or the invitation is
+        # unusable. Same send as `portal_invite.send_invitation`; the full URL
+        # is built for the mail only and never reaches the answer or a log.
+        full_invite_url = f"{settings.frontend_portal_url}{result['invite_url']}"
+        email_sent = False
+        email_error = None
+        try:
+            await send_portal_invite_email(
+                to=email,
+                client_name=result["client_name"],
+                invite_url=full_invite_url,
+                db_pool=db_pool,
+                client_id=client_id,
+            )
+            email_sent = True
+        except Exception as email_err:
+            email_error = _DELIVERY_FAILED
+            logger.warning(
+                "Invitation email not sent (client_id=%s, error=%s)",
+                client_id,
+                type(email_err).__name__,
+            )
+
+        logger.info(f"Portal invite created for client {client_id} by {current_user.get('email')}")
 
         return {
             "success": True,
-            "message": f"Invitation sent to {email}",
+            "message": "Invitation created"
+            + (" and email sent" if email_sent else " (email not sent - check email service)"),
+            "email_sent": email_sent,
+            "email_error": email_error if not email_sent else None,
             "data": _invitation_public_view(result),
         }
 

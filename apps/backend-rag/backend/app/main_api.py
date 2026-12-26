@@ -14,6 +14,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -940,6 +941,10 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     await asyncio.sleep(initial_delay)
     while True:
         try:
+            # The addresses of the visa reminders follow the same 90 days as the visa data.
+            from backend.services.notifications.funnel_email.repository import purge_old_reminders
+
+            await purge_old_reminders(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
             await _purge_expired_sessions(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
         except asyncio.CancelledError:
             logger.info("🛑 visa-oracle session purge scheduler cancelled")
@@ -1140,6 +1145,16 @@ def _spawn_invoice_failure_replay_task(app: FastAPI) -> asyncio.Task | None:
     if getattr(app.state, "db_pool", None) is None:
         return None
     return asyncio.create_task(_replay_invoice_failures_on_startup(app))
+
+
+async def _close_db_pool(pool: Any, wait_s: float = 10.0) -> None:
+    """Close the pool, and cut it when a connection is not given back: a shutdown must not wait for ever."""
+    try:
+        await asyncio.wait_for(pool.close(), wait_s)
+        logger.info("✅ DB pool closed")
+    except TimeoutError:
+        pool.terminate()
+        logger.warning("⚠️ DB pool not closed in %.0f seconds: connections cut", wait_s)
 
 
 @asynccontextmanager
@@ -1356,10 +1371,13 @@ async def lifespan_light(app: FastAPI):
         except (asyncio.CancelledError, Exception):
             pass
 
+    from backend.services.hardening.console_probe import stop_console_probe_task
+
+    await stop_console_probe_task(getattr(app.state, "console_probe_task", None))
+
     db_pool = getattr(app.state, "db_pool", None)
     if db_pool:
-        await db_pool.close()
-        logger.info("✅ DB pool closed")
+        await _close_db_pool(db_pool)
     from backend.app.rag_proxy import close_proxy_client
 
     await close_proxy_client()

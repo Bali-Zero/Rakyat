@@ -13,6 +13,7 @@ from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.services.hr import (
     impact,
     impact_bonus,
+    impact_feed,
     impact_live,
     impact_native,
     impact_records,
@@ -57,6 +58,22 @@ async def read_submission(request: Request) -> impact_records.Submission:
         return impact_records.Submission.model_validate_json(data)
     except ValidationError:
         raise impact.fail(422, "Check the evidence fields and codes.") from None
+
+
+@router.post("/feed/publish")
+async def publish_feed(
+    request: Request,
+    _: None = Depends(impact_feed.verify_feed_key),
+    pool: asyncpg.Pool = Depends(get_database_pool),
+) -> JSONResponse:
+    """Measuring scripts only: scoped key, no user session, automatic observations in."""
+    feed = await impact_feed.read_feed(request)
+    try:
+        result = await impact_feed.publish(pool, feed)
+    except (asyncpg.PostgresError, asyncpg.InterfaceError, OSError):
+        # A lost or refused connection names its host and port: answer a fixed text, never the error.
+        raise impact.fail(503, "Could not store the window.") from None
+    return JSONResponse(result, headers=impact.PRIVATE)
 
 
 @router.get("/{month}")

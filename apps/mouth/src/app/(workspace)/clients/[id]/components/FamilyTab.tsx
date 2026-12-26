@@ -235,7 +235,11 @@ function expiryLine(
 ): { label: string; urgent: boolean } | undefined {
   if (!result.validity || result.validity.daysLeft === null) return undefined;
   return {
-    label: expiryWording(result.validity.daysLeft),
+    label: expiryWording(
+      result.validity.daysLeft,
+      "short",
+      result.validity.state,
+    ),
     urgent: result.urgent,
   };
 }

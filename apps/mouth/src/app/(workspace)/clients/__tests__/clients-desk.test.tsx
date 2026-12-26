@@ -12,6 +12,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -29,6 +30,7 @@ import type { Client } from "@/lib/api/crm/crm.types";
 import {
   clientStatusTone,
   passportDaysLeft,
+  passportLabel,
   passportTone,
   viewerIsNext,
 } from "../client-row-model";
@@ -374,6 +376,25 @@ describe("row model", () => {
     ).toBe(false);
   });
 
+  // The last valid day is 1 Jan 2027 in Bali: from 31 Dec 16:00Z to 1 Jan 16:00Z.
+  it.each([
+    ["2026-12-31T15:59:00Z", 1, "1d"],
+    ["2026-12-31T16:00:00Z", 0, "expires today"],
+    ["2027-01-01T09:00:00Z", 0, "expires today"],
+    ["2027-01-01T15:59:00Z", 0, "expires today"],
+    ["2027-01-01T16:00:00Z", -1, "exp 1d ago"],
+  ])("the table's passport at %s: %i days, %s", (now, days, label) => {
+    const left = passportDaysLeft("2027-01-01", Date.parse(now));
+    expect(left).toBe(days);
+    expect(passportLabel(left)).toBe(label);
+  });
+
+  it("a passport with no date or an unreadable one has no days", () => {
+    expect(passportDaysLeft(undefined, NOW)).toBeNull();
+    expect(passportDaysLeft("", NOW)).toBeNull();
+    expect(passportDaysLeft("next spring", NOW)).toBeNull();
+  });
+
   it("passportTone returns warning for an expired and a 30-day passport, never copper", () => {
     const expiredDays = passportDaysLeft("2026-08-01T00:00:00.000Z", NOW);
     const in30Days = passportDaysLeft(
@@ -705,5 +726,48 @@ describe("/clients ?q= (Cmd+K search clients)", () => {
     expect(mockUseCrmClients).toHaveBeenCalledWith(
       expect.objectContaining({ search: undefined }),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Unresponsive view → list
+// ---------------------------------------------------------------------------
+
+describe("unresponsive view", () => {
+  const pressed = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("aria-pressed");
+
+  it("opens the list, with a notice, when the map hung on the last load", () => {
+    window.localStorage.setItem("kita:clients:viewMode", "map");
+    window.localStorage.setItem("kita:clients:viewPending", "map");
+    renderPage();
+    expect(pressed("Switch to list view")).toBe("true");
+    expect(screen.queryByTestId("prime-nexus-mock")).toBeNull();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(window.localStorage.getItem("kita:clients:viewMode")).toBe("list");
+    expect(window.localStorage.getItem("kita:clients:viewPending")).toBeNull();
+  });
+
+  it("leaves a map that never mounts after 5 s, with a notice", () => {
+    vi.useFakeTimers();
+    try {
+      renderPage();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Switch to map view" }),
+      );
+      expect(pressed("Switch to map view")).toBe("true");
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(pressed("Switch to list view")).toBe("true");
+      expect(screen.getByRole("status")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restores a saved map view when nothing hung", () => {
+    window.localStorage.setItem("kita:clients:viewMode", "map");
+    renderPage();
+    expect(pressed("Switch to map view")).toBe("true");
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

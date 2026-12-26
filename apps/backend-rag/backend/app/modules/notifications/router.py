@@ -10,15 +10,23 @@ Endpoints:
 - POST /api/notifications/send: Send pending alerts (admin)
 """
 
+import html
 import logging
 from datetime import datetime, timezone
+from typing import Annotated
 from uuid import UUID
 
 import asyncpg
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
-from backend.app.dependencies import get_current_user, get_database_pool
+from backend.app.core.config import settings
+from backend.app.dependencies import (
+    get_current_user,
+    get_database_pool,
+    get_optional_database_pool,
+)
 from backend.app.modules.notifications.checker import ExpiryChecker
 from backend.app.modules.notifications.models import ClientInfo
 from backend.app.modules.notifications.service import NotificationService
@@ -27,6 +35,7 @@ from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.internal_api_auth import verify_internal_api_key
 from backend.app.utils.log_safety import describe_error, error_location
 from backend.security.pii_log_identifier import redact_identifier_for_log
+from backend.services.notifications.closed_mailboxes import closed_mailboxes
 from backend.services.notifications.email_http import get_email_client
 from backend.services.notifications.recipient_redirects import redirect_recipients, split_recipients
 
@@ -362,7 +371,23 @@ _GARUDA_VOA_CC: tuple[str, ...] = (
 #: not a flag). An email_type that is absent, misspelled or unknown is NOT a
 #: credential delivery and keeps its copy, so the failure mode of a typo is
 #: an unwanted copy, never a leaked credential.
-_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset({"garuda_magic_link"})
+#:
+#: ``visa_clock_confirmation`` is the same kind of mail: its link is the proof that the
+#: OWNER of the address agreed to the reminders, so a second person who receives a copy can
+#: press the button in their place. The real reminders are not a delivery of a key and keep
+#: their copy.
+#:
+#: The portal and newsletter types are classified here too; ``FORWARDED_EMAIL_TYPES`` of the
+#: sender helper must name every type of this set that is sent without a key.
+_CREDENTIAL_DELIVERY_EMAIL_TYPES = frozenset(
+    {
+        "garuda_magic_link",
+        "visa_clock_confirmation",
+        "portal_login_link",
+        "portal_invitation",
+        "newsletter_confirmation",
+    }
+)
 
 
 def _is_balizero(addr: str) -> bool:
@@ -481,10 +506,54 @@ def _enforce_balizero_cc(
     return augmented, bcc_list
 
 
+def _without_closed_accounts(
+    to: str,
+    cc_list: list[str] | None,
+    bcc_list: list[str] | None,
+    email_type: str | None,
+    closed: dict[str, str],
+) -> tuple[str | None, list[str] | None, list[str] | None, list[str]]:
+    """Take the closed mailboxes off a mail: ``(to, cc, bcc, names the owner stands in for)``.
+
+    Closed copies are dropped. When nobody is left in ``to`` the owner takes its place; a
+    credential delivery then goes to nobody (``to`` is None), since its body is the account's key.
+    """
+
+    def keep(addresses: list[str] | None, *also: str) -> list[str] | None:
+        if addresses is None:
+            return None
+        return [a for a in addresses if a.strip().lower() not in {*closed, *also}]
+
+    owner = settings.admin_notification_email
+    credential = _normalise_email_type(email_type) in _CREDENTIAL_DELIVERY_EMAIL_TYPES
+    parts = split_recipients(to)
+    open_to = keep(parts)
+    if not open_to:
+        if credential:
+            return None, None, None, []
+        mine = owner.lower()
+        names = [closed[a.strip().lower()] for a in parts]
+        return owner, keep(cc_list, mine), keep(bcc_list, mine), names
+
+    to = to if open_to == parts else ", ".join(open_to)
+    cc_list, bcc_list = keep(cc_list), keep(bcc_list)
+    everyone = [*open_to, *(cc_list or []), *(bcc_list or [])]
+    # The 2026-06-17 hard rule still holds after a colleague's copy was dropped.
+    if (
+        not credential
+        and any(not _is_balizero(a) for a in open_to)
+        and not any(_is_balizero(a) for a in everyone)
+    ):
+        fallback = owner if _ACCOUNTING_CC in closed else _ACCOUNTING_CC
+        cc_list = [*(cc_list or []), fallback]
+    return to, cc_list, bcc_list, []
+
+
 @router.post("/send-email", response_model=SendEmailResponse)
 async def send_direct_email(
     request: SendEmailRequest,
     _auth: dict = Depends(verify_internal_api_key),
+    pool: Annotated[asyncpg.Pool | None, Depends(get_optional_database_pool)] = None,
 ) -> SendEmailResponse:
     """
     Send email via best available channel.
@@ -517,14 +586,41 @@ async def send_direct_email(
     if to_addr != request.to:
         logger.info("send-email: primary recipient redirected to the mailbox the identity reads")
 
+    # After the redirect, so that the mailbox really written to is the one checked.
+    subject, body = request.subject, request.body
+    recipients = [*split_recipients(to_addr), *(cc_list or []), *(bcc_list or [])]
+    closed = await closed_mailboxes(pool, [*recipients, _ACCOUNTING_CC])
+    closed.pop(settings.admin_notification_email.lower(), None)
+    if any(a.strip().lower() in closed for a in recipients):
+        logger.warning(
+            "send-email: closed account among the recipients of %s",
+            redact_identifier_for_log(to_addr),
+        )
+    if closed:
+        to_addr, cc_list, bcc_list, held_for = _without_closed_accounts(
+            to_addr, cc_list, bcc_list, request.email_type, closed
+        )
+        if to_addr is None:
+            return SendEmailResponse(
+                success=False, message="Account closed: credential mail not sent"
+            )
+        if held_for:
+            names = ", ".join(held_for)
+            rest = "Apart from the copies, nobody" if cc_list or bcc_list else "Nobody"
+            subject = f"[CLOSED ACCOUNT {names}] {subject}"
+            body = (
+                f"<p>This message was for {html.escape(names)}, whose account is closed, "
+                f"so it came to you instead. {rest} else received it.</p>\n{body}"
+            )
+
     # Keyed delivery uses one provider so fallback cannot duplicate an
     # accepted request whose response was lost.
     if request.idempotency_key is not None:
         try:
             accepted = await _send_via_brevo(
                 to_addr,
-                request.subject,
-                request.body,
+                subject,
+                body,
                 cc_list,
                 bcc_list,
                 attachments,
@@ -559,8 +655,8 @@ async def send_direct_email(
     for idx, (name, sender) in enumerate(chain):
         result = await sender(
             to_addr,
-            request.subject,
-            request.body,
+            subject,
+            body,
             cc_list,
             bcc_list,
             attachments,
@@ -711,6 +807,12 @@ async def _send_via_brevo(
         raise
     except Exception as e:
         logger.error("Brevo transport failed: %s", type(e).__name__)
+        # A connect failure or a pool timeout left nothing (the rule the practice-status
+        # listener states for its own POST): a sure failure, so the caller may retry.
+        if idempotency_key and isinstance(
+            e, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+        ):
+            return False
         if idempotency_key:
             raise EmailDeliveryUncertain("provider_transport_error") from None
         return False

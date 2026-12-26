@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api/error-handler";
 import { duplicateCompanyNameWarning } from "@/lib/api/crm/duplicate-company-name";
 import {
   duplicatePhoneDetail,
@@ -64,6 +65,20 @@ export default function NewClientPage() {
   const [existingClient, setExistingClient] = useState<ExistingClient | null>(
     null,
   );
+  // The (phone, whatsapp) pair the API refused with 409 duplicate_phone,
+  // exactly as SENT. "Create anyway" confirms this pair, never a newer one.
+  const [refusedPhone, setRefusedPhone] = useState<{
+    phone: string;
+    whatsapp: string;
+  } | null>(null);
+  // The pair staff confirmed with "Create anyway". It outlives one answer only,
+  // the company-name warning, where nothing was created. Any other answer ends
+  // it: kept longer, the next request would skip the phone check that stops a
+  // second copy of the client just created.
+  const [confirmedPhone, setConfirmedPhone] = useState<{
+    phone: string;
+    whatsapp: string;
+  } | null>(null);
   // The company name the same-name warning was shown for: sent again, it is confirmed.
   const [warnedCompany, setWarnedCompany] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<
@@ -107,9 +122,15 @@ export default function NewClientPage() {
     }
   }, [formData.phone, formData.whatsapp]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFieldErrors({});
+  const handleSubmit = async (e?: React.FormEvent, phoneConfirmed = false) => {
+    e?.preventDefault();
+    // A confirmed resubmit keeps the notice up (button disabled) until the
+    // answer arrives; a normal submit drops it — it returns on another 409.
+    if (!phoneConfirmed) {
+      setFieldErrors({});
+      setExistingClient(null);
+      setRefusedPhone(null);
+    }
 
     // Validate with Zod schema
     const result = createClientSchema.safeParse(formData);
@@ -143,7 +164,25 @@ export default function NewClientPage() {
     }
 
     setIsLoading(true);
-    setExistingClient(null);
+    // The pair as it will be SENT: a 409 confirms against this, never
+    // against what happens to be in the form when "Create anyway" is clicked.
+    const sentPair = {
+      phone: result.data.phone ?? "",
+      whatsapp: result.data.whatsapp ?? "",
+    };
+    const isSentPair = (
+      pair: { phone: string; whatsapp: string } | null,
+    ): pair is { phone: string; whatsapp: string } =>
+      pair !== null &&
+      pair.phone === sentPair.phone &&
+      pair.whatsapp === sentPair.whatsapp;
+    // "Create anyway" counts only while the form still holds the refused pair.
+    // How long the consent lasts: see confirmedPhone above.
+    const confirmPair =
+      phoneConfirmed && isSentPair(refusedPhone) ? refusedPhone : null;
+    if (confirmPair) setConfirmedPhone(confirmPair);
+    const allowDuplicatePhone =
+      confirmPair !== null || isSentPair(confirmedPhone);
     try {
       const user = await api.getProfile();
       if (!user?.email) {
@@ -159,8 +198,15 @@ export default function NewClientPage() {
         ...(warnedCompany !== null && warnedCompany === formData.company_name
           ? { allow_duplicate_company_name: true }
           : {}),
+        ...(allowDuplicatePhone ? { allow_duplicate_phone: true } : {}),
       };
       const newClient = await api.crm.createClient(cleanData, user.email);
+      // Created: the consent is spent and its notice goes, although the page
+      // stays up until the uploads and the navigation are over.
+      setConfirmedPhone(null);
+      setRefusedPhone(null);
+      setExistingClient(null);
+      setFieldErrors({});
 
       // Upload the avatar now that the client has an id. A failure here must not
       // lose the client that was just created — warn and carry on, the photo can
@@ -183,11 +229,13 @@ export default function NewClientPage() {
 
       // Upload passport scan if OCR was used
       if (passportFile) {
-        const uploaded = await uploadPassportWithRetry(newClient.id);
-        if (!uploaded) {
+        const scan = await uploadPassportWithRetry(newClient.id);
+        if (!scan.uploaded) {
           toastError(
             "Passport upload failed",
-            "Client created but passport scan could not be uploaded. You can upload it later from the client page.",
+            scan.reason
+              ? `Client created, but the passport scan was not saved: ${scan.reason.replace(/\.$/, "")}. You can upload it later from the client page.`
+              : "Client created but passport scan could not be uploaded. You can upload it later from the client page.",
           );
         }
       }
@@ -198,8 +246,12 @@ export default function NewClientPage() {
       if (nameWarning) {
         setWarnedCompany(formData.company_name ?? "");
         setFieldErrors({ _form: nameWarning });
+        // The phone consent (confirmedPhone) survives: only the notice goes.
+        setExistingClient(null);
         return;
       }
+      // The client may have been saved although the answer was lost.
+      setConfirmedPhone(null);
       logger.error(
         "Failed to create client",
         { component: "NewClientPage", action: "createClient" },
@@ -231,6 +283,7 @@ export default function NewClientPage() {
       if (duplicate) {
         errorMessage = duplicate.message || "This phone is already registered.";
         setExistingClient(duplicate.existing);
+        setRefusedPhone(sentPair);
       } else {
         setExistingClient(null);
       }
@@ -258,11 +311,22 @@ export default function NewClientPage() {
         ? "+" + value.replace(/^\++/, "")
         : value;
     setFormData((prev) => ({ ...prev, [name]: cleanValue }));
-    // Clear error for this field on change
-    if (fieldErrors[name]) {
+    // Another number withdraws the "Create anyway" consent and hides the
+    // notice: it names the existing client of the number that was refused.
+    if (name === "phone" || name === "whatsapp") {
+      setExistingClient(null);
+      setRefusedPhone(null);
+      setConfirmedPhone(null);
+    }
+    // Clear error for this field on change. The form-level text goes only with the
+    // phone notice: a company-name warning stays readable.
+    const hidesPhoneNotice =
+      existingClient !== null && (name === "phone" || name === "whatsapp");
+    if (fieldErrors[name] || hidesPhoneNotice) {
       setFieldErrors((prev) => {
         const next = { ...prev };
         delete next[name];
+        if (hidesPhoneNotice) delete next._form;
         return next;
       });
     }
@@ -374,8 +438,8 @@ export default function NewClientPage() {
 
   const uploadPassportWithRetry = async (
     clientId: number,
-  ): Promise<boolean> => {
-    if (!passportFile) return true;
+  ): Promise<{ uploaded: boolean; reason?: string }> => {
+    if (!passportFile) return { uploaded: true };
 
     // A PDF scan is stored as a PDF; photos keep the historical .jpg name.
     const isPdf = passportMimeType === "application/pdf";
@@ -391,16 +455,34 @@ export default function NewClientPage() {
           document_category: "personal",
           expiry_date: formData.passport_expiry || undefined,
         });
-        return true;
+        return { uploaded: true };
       } catch (err) {
+        const status = err instanceof ApiError ? err.statusCode : 0;
+        const message = err instanceof Error ? err.message : "";
+        // An earlier try was saved and only its answer was lost.
+        if (status === 409 && message.startsWith("Duplicate file:")) {
+          return { uploaded: true };
+        }
         logger.warn("Passport upload attempt failed", {
           component: "NewClientPage",
-          metadata: { attempt: i + 1 },
+          metadata: { attempt: i + 1, status },
         });
-        if (i === delays.length - 1) return false;
+        // A refusal of this scan stays the same however often it is sent. Not
+        // so 408, 429 and 409: the API answers 409 also when Drive does not
+        // answer while the new client's folder is being made.
+        if (
+          status >= 400 &&
+          status < 500 &&
+          ![408, 409, 429].includes(status)
+        ) {
+          // "HTTP 413" is the client's stand-in for an answer without a reason.
+          return /^HTTP \d+$/.test(message)
+            ? { uploaded: false }
+            : { uploaded: false, reason: message };
+        }
       }
     }
-    return false;
+    return { uploaded: false };
   };
 
   const FieldError = ({ field }: { field: string }) => {
@@ -538,7 +620,22 @@ export default function NewClientPage() {
                 <DuplicatePhoneNotice
                   message={fieldErrors._form}
                   existing={existingClient}
-                />
+                >
+                  {/* No Cancel: the form stays open anyway. The button only
+                      confirms the pair that was refused — changing phone or
+                      whatsapp withdraws the consent and hides this notice. */}
+                  <div className="mt-3">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isLoading}
+                      onClick={() => handleSubmit(undefined, true)}
+                    >
+                      Create anyway
+                    </Button>
+                  </div>
+                </DuplicatePhoneNotice>
               ) : (
                 <div className="rounded-lg border border-[color-mix(in_srgb,var(--state-danger)_30%,transparent)] bg-[color-mix(in_srgb,var(--state-danger)_10%,transparent)] p-4 text-sm text-[var(--state-danger)]">
                   {fieldErrors._form}

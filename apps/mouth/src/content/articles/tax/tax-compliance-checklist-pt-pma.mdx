@@ -88,15 +88,15 @@ Every month, a PT PMA company must handle up to 8 separate tax obligations acros
 
 | Day of Month               | Obligation         | Payment/Filing                     | System              |
 | -------------------------- | ------------------ | ---------------------------------- | ------------------- |
-| **15th**                   | PPh 21 payment     | Pay employee withholding tax       | e-Billing / Coretax |
-| **15th**                   | PPh 23 payment     | Pay service withholding tax        | e-Billing / Coretax |
-| **15th**                   | PPh 26 payment     | Pay foreign withholding tax        | e-Billing / Coretax |
-| **15th**                   | PPh 4(2) payment   | Pay final tax (rent, construction) | e-Billing / Coretax |
-| **15th**                   | PPh 25 payment     | Pay corporate installment tax      | e-Billing / Coretax |
-| **20th**                   | SPT Masa PPh 21    | File employee tax return           | e-Bupot / Coretax   |
-| **20th**                   | SPT Masa PPh 23/26 | File withholding tax return        | e-Bupot / Coretax   |
-| **End of month**           | PPN payment        | Pay VAT payable                    | e-Billing / Coretax |
-| **End of following month** | SPT Masa PPN       | File VAT return                    | e-Faktur / Coretax  |
+| **15th**                   | PPh 21 payment     | Pay employee withholding tax       | Coretax             |
+| **15th**                   | PPh 23 payment     | Pay service withholding tax        | Coretax             |
+| **15th**                   | PPh 26 payment     | Pay foreign withholding tax        | Coretax             |
+| **15th**                   | PPh 4(2) payment   | Pay final tax (rent, construction) | Coretax             |
+| **15th**                   | PPh 25 payment     | Pay corporate installment tax      | Coretax             |
+| **20th**                   | SPT Masa PPh 21    | File employee tax return           | Coretax             |
+| **20th**                   | SPT Masa PPh 23/26 | File withholding tax return        | Coretax             |
+| **End of month**           | PPN payment        | Pay VAT payable                    | Coretax             |
+| **End of following month** | SPT Masa PPN       | File VAT return                    | Coretax             |
 
 **Important:** If any deadline falls on a weekend or national holiday, the deadline moves to the next working day. However, it is strongly recommended to file 2-3 days before the deadline to account for system congestion and processing delays.
 
@@ -130,9 +130,9 @@ PPh 21 is the income tax withheld from employee salaries, bonuses, and other emp
 2. Apply PTKP (non-taxable income threshold) based on marital status
 3. Calculate monthly PPh 21 using annualization method or TER (Tarif Efektif Rata-rata)
 4. Withhold PPh 21 from employee payslips
-5. Create e-Billing code and pay by the 15th
+5. Create the billing code in Coretax and pay by the 15th
 6. Issue bukti potong (withholding certificate) to each employee
-7. File SPT Masa PPh 21 via e-Bupot by the 20th
+7. File SPT Masa PPh 21 in Coretax by the 20th
 
 **Penalty for late payment:** Monthly interest at a variable rate set by KMK (max 24 months) on unpaid amount
 **Penalty for late filing:** IDR 100,000 per SPT Masa
@@ -158,9 +158,9 @@ PPh 23 applies when your company makes payments to Indonesian entities or indivi
 1. Identify all payments subject to PPh 23 during the month
 2. Calculate withholding amount (2% or 15% of gross payment)
 3. Deduct PPh 23 from payment to the recipient
-4. Create e-Billing code and pay by the 15th
+4. Create the billing code in Coretax and pay by the 15th
 5. Issue bukti potong to each recipient (they need this for their own tax returns)
-6. File SPT Masa PPh 23 via e-Bupot by the 20th
+6. File SPT Masa PPh 23 in Coretax by the 20th
 
 ### PPh 25: Monthly Corporate Tax Installment
 
@@ -192,8 +192,8 @@ PPN applies if your company is registered as PKP (Pengusaha Kena Pajak). All com
 1. Issue e-Faktur (electronic tax invoices) for all taxable sales
 2. Collect input tax invoices from all taxable purchases
 3. Calculate: Output PPN (sales) - Input PPN (purchases) = PPN payable/refundable
-4. If PPN payable: Create e-Billing code and pay by end of the following month
-5. File SPT Masa PPN via e-Faktur application or Coretax by end of the following month
+4. If PPN payable: Create the billing code in Coretax and pay by end of the following month
+5. File SPT Masa PPN in Coretax by end of the following month
 
 **Example PPN calculation:**
 
@@ -308,36 +308,37 @@ While individual employees file their own SPT Tahunan, the company must provide 
 
 ### Week 3 (11th-15th)
 
-- **Pay PPh 21** via e-Billing by the 15th
-- **Pay PPh 23** via e-Billing by the 15th
-- **Pay PPh 26** via e-Billing by the 15th (if applicable)
-- **Pay PPh 4(2)** via e-Billing by the 15th (if applicable)
-- **Pay PPh 25** via e-Billing by the 15th
+- **Pay PPh 21** with a billing code from Coretax by the 15th
+- **Pay PPh 23** with a billing code from Coretax by the 15th
+- **Pay PPh 26** with a billing code from Coretax by the 15th (if applicable)
+- **Pay PPh 4(2)** with a billing code from Coretax by the 15th (if applicable)
+- **Pay PPh 25** with a billing code from Coretax by the 15th
 - Verify all payments are confirmed in the DJP/Coretax system
 
 ### Week 4 (16th-20th)
 
-- **File SPT Masa PPh 21** via e-Bupot/Coretax by the 20th
-- **File SPT Masa PPh 23/26** via e-Bupot/Coretax by the 20th
+- **File SPT Masa PPh 21** in Coretax by the 20th
+- **File SPT Masa PPh 23/26** in Coretax by the 20th
 - Reconcile e-Faktur output invoices for the month
 
 ### End of Month
 
-- **Pay PPN** if payable via e-Billing by end of month
+- **Pay PPN** if payable with a billing code from Coretax by end of month
 - Issue all e-Faktur output invoices for the month's sales
-- **File SPT Masa PPN** via e-Faktur/Coretax by end of the following month
+- **File SPT Masa PPN** in Coretax by end of the following month
 - Archive all supporting documents (invoices, bukti potong, payment receipts)
 
-## Transitioning to Coretax
+## Coretax Is the Filing Platform
 
-As of 2026, DJP is progressively migrating all tax administration to the Coretax system, replacing DJP Online, e-Filing, e-Bupot, and e-Billing with a single integrated platform. During the transition:
+Coretax DJP (coretaxdjp.pajak.go.id) has been in use since 1 January 2025. It replaces DJP Online, e-Nofa, e-Faktur, e-Filing and e-Form with a single platform. In practice:
 
-- Both systems may be operational simultaneously
-- Some filing types may only be available on one platform
-- System outages during transition periods are common
+- The annual return for tax year 2025 and later is filed through Coretax
+- DJP Online is only for returns, payments and billing codes for tax year 2024 and before (monthly periods up to December 2024)
+- Even for those years, the final tax on transfers of land and buildings, stamp duty, and payments of tax bills and assessments (STP, SKP) go through Coretax
+- Coretax needs no e-FIN. The person in charge logs in with their own account, selects the company's NPWP and signs with an electronic certificate (PSrE) or a DJP authorization code
 - Filing deadlines remain the same regardless of system issues (unless DJP issues official extensions)
 
-**Recommendation:** Maintain access to both DJP Online and Coretax. If one system is down near a deadline, try the other. Document any system errors with screenshots as evidence for potential penalty appeals.
+**Recommendation:** Activate the Coretax account and the signing method of the person in charge well before the first deadline. Document any system errors with screenshots as evidence for potential penalty appeals.
 
 ## Setting Up Your Compliance System
 
@@ -352,9 +353,8 @@ As of 2026, DJP is progressively migrating all tax administration to the Coretax
 
 ### Software and Tools
 
-- **Coretax / DJP Online** - Government filing platform (mandatory)
-- **e-Faktur Desktop or Web** - VAT invoice issuance (mandatory for PKP)
-- **e-Billing** - Tax payment code generation (mandatory)
+- **Coretax** - Government platform for returns, withholding slips, VAT invoices and billing codes (mandatory)
+- **DJP Online** - Only for tax year 2024 and before
 - **Accounting software** - Jurnal, Accurate, SAP, Xero (reconciliation)
 - **Payroll software** - Gadjian, Talenta, or manual Excel (PPh 21 calculation)
 

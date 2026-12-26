@@ -12,8 +12,9 @@ import asyncio
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
+from uuid import UUID, uuid5
 
 import asyncpg
 import httpx
@@ -157,6 +158,52 @@ Tim Bali Zero
 """,
     },
 }
+
+
+# Same split as welcome/welcome_email_service.py (_PRE_WRITE_ERRORS, _REFUSED_STATUSES), kept
+# local on purpose so the two senders do not import each other.
+# Failures that happen before the request is written to the wire: nothing was sent.
+_PRE_WRITE_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+# Statuses by which the endpoint validated the request and refused it: nothing was sent.
+_REFUSED_STATUSES = frozenset({400, 401, 403, 404, 422})
+
+# One key for one greeting: the endpoint then sends through a single provider and answers
+# `delivery_uncertain` when it cannot tell, instead of running its own fallback chain.
+BIRTHDAY_IDEMPOTENCY_NAMESPACE = UUID("3b1c6f0e-9d52-5c7a-8e41-2f6a0d9b7c35")
+
+# Text of the claim row. Fixed and neutral: the admin dashboard needs a subject on every row.
+_CLAIM_SUBJECT = "Birthday greeting"
+
+# A greeting is claimed in notification_alerts, whose daily unique index uses the UTC date.
+# The claim also refuses when this client was claimed in the last 36 hours, so a run that
+# crosses 00:00 UTC (the birthday list is picked by UTC date) cannot greet the same client on
+# both dates. A birthday comes once a year, so the window never hides a real greeting.
+# `birthday` is NOT used as alert_type: it belongs to the NotificationScheduler and would
+# collide on the same daily index.
+_CLAIM_SQL = """
+    INSERT INTO notification_alerts (client_id, alert_type, status, message, email_subject)
+    SELECT $1::int, 'birthday_email_sent', 'pending', 'birthday greeting claimed', $2::text
+    WHERE NOT EXISTS (
+        SELECT 1 FROM notification_alerts
+        WHERE client_id = $1::int
+          AND alert_type = 'birthday_email_sent'
+          AND created_at > NOW() - INTERVAL '36 hours'
+    )
+    ON CONFLICT (client_id, alert_type, created_date) DO NOTHING
+    RETURNING id
+"""
+
+
+def birthday_idempotency_key(client_id: int, day: date) -> str:
+    """Same client and same UTC day give the same key, so a repeated send is one delivery."""
+    return str(uuid5(BIRTHDAY_IDEMPOTENCY_NAMESPACE, f"birthday:{client_id}:{day.isoformat()}"))
+
+
+def _brevo_surely_not_sent(exc: Exception) -> bool:
+    """True only when the Brevo leg PROVES nothing was sent, so Zoho may take over."""
+    if isinstance(exc, _PRE_WRITE_ERRORS):
+        return True
+    return isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code in _REFUSED_STATUSES
 
 
 class BirthdayNotifierService:
@@ -324,7 +371,14 @@ class BirthdayNotifierService:
             language = "en"
             subject, html_content = self.build_email_content(client, language)
 
-            # Primary: Brevo
+            idempotency_key = birthday_idempotency_key(
+                client["id"], datetime.now(timezone.utc).date()
+            )
+
+            # Primary: Brevo. A keyed request is sent by the endpoint through one provider:
+            # success=true means accepted; success=false with delivery_uncertain=false means
+            # the provider certainly sent nothing (not configured, request refused), so Zoho
+            # may take over; delivery_uncertain=true means it may have gone out, so no Zoho.
             sent_via_brevo = False
             try:
                 async with httpx.AsyncClient(timeout=30.0) as http_client:
@@ -335,6 +389,7 @@ class BirthdayNotifierService:
                             "to": client["email"],
                             "subject": subject,
                             "body": html_content,
+                            "idempotency_key": idempotency_key,
                         },
                     )
                     response.raise_for_status()
@@ -360,6 +415,14 @@ class BirthdayNotifierService:
                     type(brevo_err).__name__,
                 )
             except Exception as brevo_err:
+                if not _brevo_surely_not_sent(brevo_err):
+                    # ReadTimeout, RemoteProtocolError, a 5xx or anything unknown can happen
+                    # AFTER Brevo accepted the mail: a Zoho send could reach the client twice.
+                    logger.warning(
+                        "Birthday email to %s: delivery uncertain, not sent again",
+                        redact_identifier_for_log(client["email"]),
+                    )
+                    return False
                 logger.warning(
                     "Brevo failed for birthday %s, trying Zoho: %s",
                     redact_identifier_for_log(client["email"]),
@@ -395,6 +458,25 @@ class BirthdayNotifierService:
             )
             return False
 
+    async def _claim_greeting(self, client: dict) -> int | None:
+        """Claim today's greeting for a client; None when it was already claimed."""
+        async with self.db_pool.acquire() as conn:
+            return await conn.fetchval(_CLAIM_SQL, client["id"], _CLAIM_SUBJECT)
+
+    async def _settle_claim(self, claim_id: int, success: bool) -> None:
+        """Record the outcome on the claim row; the send already happened either way."""
+        try:
+            async with self.db_pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE notification_alerts SET status = $2::text,"
+                    " sent_at = CASE WHEN $2::text = 'sent' THEN NOW() ELSE sent_at END"
+                    " WHERE id = $1",
+                    claim_id,
+                    "sent" if success else "failed",
+                )
+        except Exception as settle_err:
+            logger.error("Birthday claim update failed: %s", type(settle_err).__name__)
+
     async def run_birthday_notifications(self) -> dict[str, Any]:
         """
         Run birthday notifications for today.
@@ -407,6 +489,7 @@ class BirthdayNotifierService:
             "birthdays_found": 0,
             "sent": 0,
             "failed": 0,
+            "skipped_already_greeted": 0,
         }
 
         try:
@@ -422,7 +505,21 @@ class BirthdayNotifierService:
 
             # Send emails
             for client in clients:
+                # Claim the day BEFORE sending: at most one greeting per client per day.
+                # A failed or uncertain send keeps its claim and is NOT retried the same
+                # day (at-most-once). No durable claim means no send.
+                try:
+                    claim_id = await self._claim_greeting(client)
+                except Exception as claim_err:
+                    logger.error("Birthday claim failed: %s", type(claim_err).__name__)
+                    stats["failed"] += 1
+                    continue
+                if claim_id is None:
+                    stats["skipped_already_greeted"] += 1
+                    continue
+
                 success = await self.send_birthday_email(client)
+                await self._settle_claim(claim_id, success)
                 if success:
                     stats["sent"] += 1
                 else:

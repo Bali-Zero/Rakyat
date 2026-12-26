@@ -63,7 +63,7 @@ def mock_alert_service():
 
 async def _call(gateway: LLMGateway, message: str = "hi") -> None:
     await gateway._call_model(
-        "claude-sonnet-5-5", with_tools=False, chat=None, message=message, images=None
+        "claude-sonnet-5-6", with_tools=False, chat=None, message=message, images=None
     )
 
 
@@ -84,14 +84,14 @@ class TestQuotaExhaustionAlertsGuilt:
         with patch(f"{_MODULE}.complete_async", new=AsyncMock(side_effect=err)):
             with pytest.raises(ClaudeOAuthError) as exc_info:
                 await gateway._call_model(
-                    "claude-sonnet-5-5", with_tools=False, chat=chat, message="hi", images=None
+                    "claude-sonnet-5-6", with_tools=False, chat=chat, message="hi", images=None
                 )
 
         assert exc_info.value is err  # unchanged propagation, not re-wrapped
         mock_alert_service.send_alert.assert_awaited_once()
         kwargs = mock_alert_service.send_alert.call_args.kwargs
         assert kwargs["level"] == AlertLevel.CRITICAL
-        assert kwargs["metadata"]["model"] == "claude-sonnet-5-5"
+        assert kwargs["metadata"]["model"] == "claude-sonnet-5-6"
         assert kwargs["metadata"]["error_class"] == "ClaudeOAuthError"
         assert kwargs["metadata"]["subtype"] == "balance_depleted"
 
@@ -264,5 +264,5 @@ class TestClassificationFailureIsSwallowed:
         with pytest.raises(RuntimeError):
             str(exc)  # sanity: confirm __str__ really raises before relying on it
         # Must not raise: the whole body, classification included, is the guarded region.
-        await _alert_quota_exhausted("claude-sonnet-5-5", exc)
+        await _alert_quota_exhausted("claude-sonnet-5-6", exc)
         mock_alert_service.send_alert.assert_not_awaited()

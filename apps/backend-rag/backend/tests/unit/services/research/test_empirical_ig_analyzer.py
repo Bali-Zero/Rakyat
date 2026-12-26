@@ -201,7 +201,7 @@ def test_classify_hooks_sends_batch_prompt_to_claude():
     assert cmd[1] == "-p"
     # Lean (2026-11-03): bare and toolless, pinned to the default model, the
     # prompt the last operand after `--`.
-    assert cmd[2:8] == ["--bare", "--tools", "", "--model", "claude-sonnet-5-5", "--"]
+    assert cmd[2:8] == ["--bare", "--tools", "", "--model", "claude-sonnet-5-6", "--"]
     prompt = cmd[-1]
     # Prompt must include the allowed hook categories + both post_ids
     for cat in ("question", "stat", "story", "contrarian", "list"):

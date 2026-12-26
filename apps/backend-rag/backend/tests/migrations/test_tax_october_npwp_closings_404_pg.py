@@ -220,7 +220,7 @@ async def test_4_the_first_proof_completes_and_books_the_receipt_with_no_invoice
         row = next(r for r in await _ready(conn) if r["client_id"] == client_id)
     user = {"email": row["assigned_to"], "role": "consultant"}
     opened = await _state(pool, row["id"], user)
-    assert len(opened["slots"]) == 4  # the catalogue's four upload boxes
+    assert len(opened["slots"]) == 1  # the tax closure asks for the tax confirmation only
     assert opened["status"] == "on_process" and opened["proof_ready"] is False
     done = await service.upload(
         pool, row["id"], opened["slots"][0]["key"], user, final_file("deed"), BackgroundTasks()

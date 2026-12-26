@@ -9,8 +9,14 @@ from datetime import UTC, date, datetime
 import pytest
 
 from backend.migrations.migration_098a_owner_weekly_cashout import UP_SQL
+from backend.services.accounting.bank_import_service import import_statement
+from backend.services.accounting.bank_pdf_readers import (
+    parse_and_preview_statement,
+    parse_bni_pages,
+)
 from backend.services.hr.owner_cashout.repository import get_agent_margin
 from backend.services.invoicing.entities import ENTITIES
+from backend.tests.fixtures.bank_pdf_builder import bni_page
 from backend.tests.services.hr.owner_cashout.test_agent_margin import OnePool
 from backend.tests.services.test_accounting_agent_channel_integration import (
     _aside,
@@ -230,6 +236,45 @@ async def test_bank_gaps_list_an_account_with_no_statement_sorted_by_name(conn):
 
 async def test_bank_gaps_are_empty_when_coverage_is_complete(conn):
     await covered_statements(conn, date(2031, 3, 16))
+    assert (await run(conn))["bank_gaps"] == []
+
+
+async def test_partial_bni_export_cannot_extend_cashout_coverage(conn):
+    bni = next(e for e in ENTITIES.values() if (e.bank_swift or "")[:8] == "BNINIDJA")
+    end = date(2031, 3, 16)
+    for entity in ENTITIES.values():
+        if entity != bni:
+            await conn.execute(
+                "INSERT INTO bank_statements (source_format, account_number, period_end)"
+                " VALUES ('csv', $1, $2)",
+                entity.bank_account_number,
+                end,
+            )
+    partial, _ = parse_and_preview_statement(
+        b"Post Date,Value Date,Branch,Journal No.,Description,Debit,Credit,\n"
+        b"16/03/31 09.11.12,16/03/31 09.11.12,0004,000101,Sample,.00,500.00,\n"
+    )
+    await import_statement(conn, partial, uploaded_by="test", source_filename="sample.csv")
+    gap = {"company_name": bni.company_name, "data_through": None}
+    assert (await run(conn))["bank_gaps"] == [gap]
+    await conn.execute(
+        "INSERT INTO bank_statements (bank_code, source_format, account_number, period_end)"
+        " VALUES ('bni', 'pdf', $1, $2)",
+        bni.bank_account_number,
+        date(2031, 3, 10),
+    )
+    assert (await run(conn))["bank_gaps"] == [{**gap, "data_through": "2031-03-10"}]
+    page = bni_page(
+        [("16/03/2031", "09.11.12", "000101", "Sample", "500.00", "C", "1,500.00")],
+        account=bni.bank_account_number,
+        beginning="1,000.00",
+        total_debit="0.00",
+        total_credit="500.00",
+    )
+    result = await import_statement(
+        conn, parse_bni_pages([page]), uploaded_by="test", source_filename="sample.pdf"
+    )
+    assert result.rows_inserted == 0 and result.rows_duplicate == 1
     assert (await run(conn))["bank_gaps"] == []
 
 

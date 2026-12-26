@@ -5,8 +5,8 @@ GET/PUT for the authenticated client's preferred channel mix (email,
 WhatsApp) and WA phone number. Backed by the `notification_prefs` table
 created in migration 110.
 
-The cron `portal_deadline_watchdog.py` (Task 7) reads this table to decide
-who gets WA reminders.
+`services/compliance/alert_dispatcher.py` reads this table to decide which
+channels a client gets.
 """
 
 from __future__ import annotations

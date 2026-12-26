@@ -29,6 +29,10 @@ vi.mock("next/navigation", () => ({
 
 import type { ApiClientBase } from "@/lib/api/client";
 import { PortalApi } from "@/lib/api/portal/portal.api";
+import {
+  BROWSER_ZONES,
+  moveBrowserTo,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
 import CompanyDetailPage from "./page";
 
 const COMPANY = {
@@ -293,6 +297,26 @@ describe("CompanyDetailPage fed by the real portal API client", () => {
     await renderBody();
     expect(card("Dated Permit")).toHaveTextContent("Expires 15 Jun 2027");
     expect(card("Open Permit")).not.toHaveTextContent("Expires");
+  });
+
+  // The first of January is the day that shows it: the day before is another year.
+  it.each(BROWSER_ZONES)("writes the days of the papers in %s", async (tz) => {
+    const browser = moveBrowserTo(tz);
+    try {
+      const { container } = await renderBody({
+        aktaDate: "2020-01-01",
+      });
+      await screen.findByText("PT Example Nusantara Established");
+      await screen.findByText("Incorporation Date");
+      expect(card("Dated Permit")).toHaveTextContent("Expires 15 Jun 2027");
+      expect(screen.getByText("Akta #12 \u00B7 1 Jan 2020")).toBeVisible();
+      expect(yearOf("PT Example Nusantara Established")).toContain("2020");
+      expect(yearOf("PT Example Nusantara Established")).toContain("January");
+      expect(container).toHaveTextContent("Incorporated January 1, 2020");
+      expect(container).not.toHaveTextContent("2019");
+    } finally {
+      browser.mockRestore();
+    }
   });
 
   it("words the practice status and draws no badge for a null one", async () => {

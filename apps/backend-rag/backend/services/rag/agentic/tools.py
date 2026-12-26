@@ -26,6 +26,7 @@ import httpx
 
 from backend.app.utils.tracing import set_span_attribute, set_span_status, trace_span
 from backend.core import score_provenance
+from backend.services.crm.client_attention import today_wita
 from backend.services.crm.entity_search import escape_like
 from backend.services.kbli_eye import KBLIEye
 from backend.services.kbli_pma_disclosure import (
@@ -71,7 +72,6 @@ AVAILABLE_COLLECTIONS = [
     "kbli_2025_final",  # KBLI 2025 - 1,559 canonical BPS codes + gold editorial
     "tax_genius",
     "bali_zero_pricing_hybrid",
-    "training_conversations_hybrid",  # Migrated to hybrid format Dec 2025
     "immigration_circulars",  # Kemnaker/Imigrasi circulars
     "balizero_news",  # BaliZero intel articles: immigration, tax, bali news, business regulations
 ]
@@ -111,7 +111,6 @@ class VectorSearchTool(BaseTool):
             "- kbli_2025_final: Business classification codes (KBLI 2025, BPS 7/2025 + PP28/2025), 1,559 codes with licensing detail, PMA status\n"
             "- tax_genius: Taxes, PPh, PPN, NPWP, fiscal matters\n"
             "- bali_zero_pricing_hybrid: Official Bali Zero service pricing and costs\n"
-            "- training_conversations_hybrid: Procedures, practical examples, FAQs\n"
             "- immigration_circulars: Circulars, SE, and policy-update announcements on immigration "
             "(NOT the statutory text itself - for the laws/regulations, use legal_unified)\n"
             "- balizero_news: Latest news, intel articles, regulation updates, business news from BaliZero\n\n"
@@ -1512,9 +1511,9 @@ class CRMTool(BaseTool):
                     # The expiry dates of record, as the desk's expiry alerts read them:
                     # the passports of clients and family members, the visas of family
                     # members and the documents' own expiry dates. A row counts when it
-                    # expires after today and within days_ahead days, soonest first.
-                    params = []
-                    params.append(days_ahead)
+                    # expires today, the day in Bali, or within days_ahead days, soonest
+                    # first. The view counts its days in UTC, so they are counted here.
+                    params = [days_ahead, today_wita()]
                     if scope.desk:
                         # The desk's expiry alerts hold a row by its client's assignee,
                         # under the practices list rule; a deleted client is left out.
@@ -1528,11 +1527,12 @@ class CRMTool(BaseTool):
                     rows = await conn.fetch(
                         f"""
                         SELECT v.client_id, v.client_name, v.entity_type, v.entity_name,
-                               v.document_type, v.expiry_date, v.days_until_expiry
+                               v.document_type, v.expiry_date,
+                               v.expiry_date - $2::date AS days_until_expiry
                         FROM client_expiry_alerts_view v
                         JOIN clients c ON c.id = v.client_id
-                        WHERE v.expiry_date > CURRENT_DATE
-                          AND v.expiry_date <= CURRENT_DATE + make_interval(days => $1::int)
+                        WHERE v.expiry_date >= $2::date
+                          AND v.expiry_date <= $2::date + make_interval(days => $1::int)
                           AND {inside}
                         ORDER BY v.expiry_date, v.client_id, v.entity_type, v.entity_id,
                                  v.document_type

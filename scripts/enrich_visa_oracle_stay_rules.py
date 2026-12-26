@@ -13,7 +13,7 @@ Permenkumham 11/2024 Pasal 95(3)).
 
 Run from repo root:
     cd apps/backend-rag && source .venv/bin/activate
-    PYTHONPATH=. python ../../scripts/enrich_visa_oracle_stay_rules.py
+    QDRANT_URL=... PYTHONPATH=. python ../../scripts/enrich_visa_oracle_stay_rules.py
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ import importlib.util
 import logging
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import httpx
@@ -46,10 +46,7 @@ def _keys_module() -> Any:
 
 
 # --- Config ---
-QDRANT_URL = os.environ.get(
-    "QDRANT_URL",
-    "https://5575d2b7-d895-4697-86e5-5c7ceae3ca74.us-east4-0.gcp.cloud.qdrant.io:6333",
-)
+QDRANT_URL = os.environ.get("QDRANT_URL", "").strip()
 # name -> Secret, filled by main(): importing this module (fix_visa_oracle_stay_points.py does, for RULES) reads no key
 KEYS: dict[str, Any] = {}
 COLLECTION = "visa_oracle"
@@ -83,6 +80,8 @@ class StayRule:
     validated_by: str | None = None
     # Words that follow the total in the "Max total stay" line when the total holds only for a first stay under 5 years
     max_total_condition: str | None = None
+    # The immigration guarantee (Jaminan Keimigrasian): its amount is read only here, beside its sources
+    guarantee: str | None = None
 
 
 # --- General rule shortcut (Permen 11/2024 Pasal 95(3) — 60+60×2=180) ---
@@ -142,6 +141,14 @@ _KITAP_SIBLING_BAR = _KITAP_BAR + "; the law names brothers and sisters (Pasal 1
 # for E31B, E31E, E31H and E31J the relative's immigration guarantee can stand in for a sponsor
 # (Pasal 44, 47, 50 and 50A (1)(b)), and Pasal 196(5)(a) checks the commitments of family reunification.
 _KITAP_COMMITMENT = "; if the KITAS was given on a commitment (investment or immigration guarantee), that commitment must be fulfilled first (Pasal 178)"
+# E32A, E32B and E32D always carry a guarantee, so the condition of Pasal 178 needs no "if".
+_KITAP_GUARANTEE = "; the guarantee must be fulfilled first (Pasal 178)"
+# Its amount: the official page and Permen Imipas 3/2025 (diaspora), which revoked Pasal 52 to 55 of Permenkumham 22/2023,
+# agree. Ruled 2026-12-16: both sources, and nobody moves money before a check.
+_GUARANTEE = (
+    "at least {amount}, official page read 2026-12-16 and Permen Imipas 3/2025 {pasal}. Confirm the amount with us before "
+    "moving money"
+)
 
 # Family and one or two year repatriation stays. The official pages say the stay "dapat diperpanjang" and give no
 # number; Permenkumham 22/2023 Pasal 113(1), not changed by 11/2024: a first stay under 5 years is extended each
@@ -328,11 +335,15 @@ RULES: dict[str, StayRule] = {
         notes="Multi-entry business. Each stay extendable.",
     ),
     "D3": _d_standard("D3", "Multi-entry medical treatment. Each stay NON-extendable per entry."),
-    "D7": _d_standard("D7", "Multi-entry art/culture. Each stay NON-extendable."),
-    "D7A": _d_standard("D7A", "Multi-entry music performance. Each stay NON-extendable (but 60d per entry vs C7A 30d)."),
-    "D7B": _d_standard("D7B", "Multi-entry music crew. Each stay NON-extendable."),
-    "D8A": _d_standard("D8A", "Multi-entry athletes."),
-    "D8B": _d_standard("D8B", "Multi-entry sports officials."),
+    # 30 days, not the 60 of the other D visas: "izin tinggal maksimal 30 hari setiap kedatangan" (official page of D7).
+    "D7": replace(
+        _d_standard("D7", "Multi-entry art/culture. Each stay NON-extendable."),
+        initial_days=30,
+        max_total_days=30,
+        legal_basis="Official Imigrasi page of D7, read 2026-12-25",
+        validated_by="Imigrasi official page 2026-12-25",
+    ),
+    # There is no D7A, D7B, D8A or D8B entry: they are not current visas (migration 503).
     "D12": StayRule(
         code="D12", visa_family="visit_multi",
         visa_validity="1 or 2 years",
@@ -585,8 +596,9 @@ RULES: dict[str, StayRule] = {
         initial_days=1825, extension_days=None, max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Commitment of at least USD 25,000 (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 25,000", pasal="Pasal 7"),
+        notes="Former Indonesian citizen (proof needed), first stay up to 5 years, no sponsor needed. Guarantee (government bonds, listed shares, mutual funds or a state-bank deposit), met and reported within 90 days of entry, kept while the stay permit is valid. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (page E32A).",
     ),
     "E32B": StayRule(
         code="E32B", visa_family="kitas",
@@ -595,9 +607,10 @@ RULES: dict[str, StayRule] = {
         max_extensions="renewable",
         max_total_days=3650,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(c)",
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 30,000 (5 years) or USD 60,000 (10 years)", pasal="Pasal 10 and 11"),
         initial_stay_text="5 years or 10 years from the date of entry, as you choose",
-        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Commitment of at least USD 30,000 (5 years) or USD 60,000 (10 years) in government bonds, listed shares, mutual funds or a state-bank deposit, met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (official page E32B).",
+        notes="Child or grandchild of a former Indonesian citizen, no sponsor needed. Guarantee met and reported within 90 days of entry. Not for: citizens of a country once part of Indonesia; who works or worked abroad as civil servant, law enforcement, intelligence or military; who was in a separatist group; who acted against the national interest (official page E32B).",
     ),
     "E32C": StayRule(
         code="E32C", visa_family="kitas",
@@ -614,8 +627,9 @@ RULES: dict[str, StayRule] = {
         initial_days=365, extension_days=None, max_extensions=_EXT_FIRST_STAY_UNDER_5Y,
         max_total_days=_TOTAL_FIRST_STAY_UNDER_5Y,
         legal_basis="Permenkumham 11/2024 Pasal 105(9)(b)" + _BASIS_113_1,
-        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_COMMITMENT,
-        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Commitment of at least USD 10,000, fulfilled within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
+        kitap_eligible=True, kitap_note=_KITAP_NO_WAIT + _KITAP_GUARANTEE,
+        guarantee=_GUARANTEE.format(amount="USD 10,000", pasal="Pasal 6"),
+        notes="Repatriation visa (ex-WNI), stay up to 1 year, no sponsor needed; extendable and convertible to another stay permit. Guarantee met within 90 days of entry. Bank statements of the last 3 months with at least USD 2,000 (official page E32D, Visa Repatriasi 1 Tahun).",
     ),
     # E33 — Long-stay specials
     "E33": StayRule(
@@ -760,6 +774,9 @@ def build_stay_section(rule: StayRule) -> str:
         if rule.max_total_condition:
             total += f", {rule.max_total_condition}"
         lines.append(total)
+
+    if rule.guarantee:
+        lines.append(f"- **Immigration guarantee**: {rule.guarantee}")
 
     # KITAP path
     if fam == "kitas":
@@ -1352,6 +1369,8 @@ async def upsert_concept_doc(client: httpx.AsyncClient, doc: dict[str, Any]) -> 
 
 
 async def main() -> int:
+    if not QDRANT_URL:
+        raise SystemExit("QDRANT_URL is not set: there is no fallback address.")
     keys = _keys_module()
     KEYS.update(keys.load_keys(("QDRANT_API_KEY", "OPENAI_API_KEY")))
     lacking = keys.missing(KEYS)

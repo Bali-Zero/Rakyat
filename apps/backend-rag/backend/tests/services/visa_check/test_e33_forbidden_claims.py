@@ -88,7 +88,7 @@ SURFACE_FORBIDDEN_PATTERNS: list[tuple[str, re.Pattern[str], str]] = [
             r"[^.\n]{0,40}\b(?:work|employment)\b",
             re.IGNORECASE,
         ),
-        "base E33 does NOT authorize local employment",
+        "a work claim needs Immigration's condition: report it to the office that issued the permit",
     ),
     (
         "e33_itap_kitap_automatic_promise",
@@ -428,11 +428,11 @@ class TestMouthContentSecondHomeDuration:
                 id="golden-visa-faq-fr",
             ),
             pytest.param(
-                "articles/business/kbli-2025-location-restrictions-bali.fr.mdx",
-                '**Important :** Les "droits acquis" ne signifient pas "pour toujours" '
-                "– certaines réglementations imposent une élimination progressive sur 5 à "
-                "10 ans.",
-                id="regulatory-phase-out-fr",
+                "articles/immigration/lombok-rising-why-indonesias-second-island-is-"
+                "rewriting-the-expat-playbook.fr.mdx",
+                "Pour les investisseurs ayant un horizon de cinq à dix ans et un appétit "
+                "pour la complexité des marchés pionniers",
+                id="investment-horizon-fr",
             ),
         ],
     )

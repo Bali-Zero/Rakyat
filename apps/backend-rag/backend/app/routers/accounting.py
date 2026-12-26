@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
 import asyncpg
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, StrictInt, model_validator
@@ -346,7 +346,9 @@ async def import_cashout_pdf(
     }
 
 
-# ── Bank statement preview (CIMB CSV, Mandiri PDF, Permata PDF) — read-only ───────────────────
+# ── Bank statements ────────────────────────────────────────────────────────
+
+_STATEMENT_FORMATS = "IDR statements: CIMB Niaga, Mandiri or BNI CSV, Mandiri, BNI or Permata PDF"
 
 
 async def _read_statement_upload(file: UploadFile) -> bytes:
@@ -370,7 +372,7 @@ async def _read_statement_upload(file: UploadFile) -> bytes:
 
 @router.post("/bank-statement/preview")
 async def preview_bank_statement(
-    file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    file: UploadFile = File(..., description=_STATEMENT_FORMATS),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -386,6 +388,8 @@ async def preview_bank_statement(
     try:
         async with db_pool.acquire() as conn:
             history = await bank_import_service.preview_history(conn, statement)
+    except BankImportError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:  # driver errors may include values from the file
         logger.error("accounting bank preview: history lookup failed (%s)", type(exc).__name__)
         raise HTTPException(status_code=500, detail="bank statement history could not be checked") from None
@@ -394,7 +398,8 @@ async def preview_bank_statement(
 
 @router.post("/bank-statement/import")
 async def import_bank_statement(
-    file: UploadFile = File(..., description="CIMB Niaga CSV, or Bank Mandiri, BNI or Bank Permata PDF statement"),
+    file: UploadFile = File(..., description=_STATEMENT_FORMATS),
+    confirmed_account: str | None = Form(None, description="Confirmed IDR account for BNIdirect inquiry CSV"),
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -410,6 +415,9 @@ async def import_bank_statement(
         statement, report = await asyncio.to_thread(parse_and_preview_statement, data)
     except BankParseError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if statement.is_bni_csv and confirmed_account != statement.account_number:
+        raise HTTPException(status_code=422, detail="confirm the BNI IDR account for this statement")
 
     try:
         async with db_pool.acquire() as conn:
@@ -431,6 +439,7 @@ async def import_bank_statement(
             "statement_id": result.statement_id,
             "rows_inserted": result.rows_inserted,
             "rows_duplicate": result.rows_duplicate,
+            **({"balances_verified": result.balances_verified} if result.balances_verified else {}),
             "history_segments": result.history_segments,
             "nothing_new": result.nothing_new,
             "company": result.company,
@@ -886,6 +895,50 @@ async def record_cash_receipt(
             raise _refusal(422, exc) from exc
     await _invalidate_payment_caches()
     return result
+
+
+class PaidStartRequest(BaseModel):
+    review_key: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/practices/{practice_id}/start-review")
+async def review_paid_start(
+    practice_id: int,
+    response: Response,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any] | None:
+    """Show Accounting the invoice that would allow this case to start."""
+    _require_accounting_access(current_user)
+    response.headers["Cache-Control"] = "private, no-store"
+    async with db_pool.acquire() as conn:
+        try:
+            return await reconcile_service.paid_start_review(conn, practice_id)
+        except Exception as exc:
+            _fail_action(exc)
+
+
+@router.post("/practices/{practice_id}/start")
+async def start_paid_case(
+    practice_id: int,
+    payload: PaidStartRequest,
+    db_pool: asyncpg.Pool = Depends(get_database_pool),
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Start a previously settled case without touching the payment or sending mail."""
+    _require_accounting_access(current_user)
+    actor = (current_user.get("email") or "").strip().lower()
+    if not actor:
+        raise HTTPException(status_code=403, detail="An identified accountant is required.")
+    async with db_pool.acquire() as conn:
+        try:
+            await reconcile_service.start_paid_case(conn, practice_id, payload.review_key, actor)
+        except ReconcileError as exc:
+            raise _refusal(409, exc) from exc
+        except Exception as exc:
+            _fail_action(exc)
+    await _invalidate_payment_caches()
+    return {"practice_id": practice_id, "status": "on_process"}
 
 
 class ConfirmRequest(BaseModel):

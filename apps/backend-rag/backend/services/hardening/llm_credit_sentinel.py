@@ -76,6 +76,18 @@ class CreditVerdict:
         return self.state is CreditState.DEPLETED
 
 
+def safe_detail(exc: BaseException) -> str:
+    """What a log, a table or the scheduled job may read of a failure: its type and its class, never its text.
+
+    The text of an unknown exception can quote a connection string or a command line. The client's own failures
+    have a class, and it comes from the client's closed list.
+    """
+    from backend.llm.claude_oauth_client import ClaudeOAuthError, failure_class
+
+    name = type(exc).__name__
+    return f"{name}: {failure_class(exc)}" if isinstance(exc, ClaudeOAuthError) else name
+
+
 def classify_probe_error(exc: BaseException) -> CreditVerdict:
     """Map a failed probe onto a verdict.
 
@@ -84,12 +96,12 @@ def classify_probe_error(exc: BaseException) -> CreditVerdict:
     """
     text = f"{type(exc).__name__}: {exc}"
     if _CONSOLE_RATE_LIMIT_RE.search(text):
-        return CreditVerdict(CreditState.RATE_LIMITED, text[:400])
+        return CreditVerdict(CreditState.RATE_LIMITED, safe_detail(exc))
     if _DEPLETION_RE.search(text):
-        return CreditVerdict(CreditState.DEPLETED, text[:400])
+        return CreditVerdict(CreditState.DEPLETED, safe_detail(exc))
     if _RESOURCE_EXHAUSTED_RE.search(text):
-        return CreditVerdict(CreditState.RATE_LIMITED, text[:400])
-    return CreditVerdict(CreditState.UNKNOWN, text[:400])
+        return CreditVerdict(CreditState.RATE_LIMITED, safe_detail(exc))
+    return CreditVerdict(CreditState.UNKNOWN, safe_detail(exc))
 
 
 ProbeFn = Callable[[], Awaitable[str]]
@@ -116,7 +128,7 @@ class LLMCreditSentinel:
         except BaseException as exc:  # broad on purpose: classifying, not handling
             verdict = classify_probe_error(exc)
         else:
-            verdict = CreditVerdict(CreditState.OK, str(reply)[:120])
+            verdict = CreditVerdict(CreditState.OK, "answered" if reply else "empty answer")
 
         if not verdict.should_alert:
             logger.info(
@@ -136,7 +148,9 @@ class LLMCreditSentinel:
                     "consegnato" if ok else "NON consegnato",
                 )
             except Exception as exc:  # one dead channel must not mute the others
-                logger.warning("🚨 [LLMCreditSentinel] alert su %s fallito: %s", channel, exc)
+                logger.warning(
+                    "🚨 [LLMCreditSentinel] alert su %s fallito: %s", channel, type(exc).__name__
+                )
         return verdict
 
 

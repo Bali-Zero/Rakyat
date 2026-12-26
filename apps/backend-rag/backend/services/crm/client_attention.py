@@ -17,7 +17,8 @@ member):
 * Stay permit (KITAS/KITAP): ``urgent`` at <= 90 days, ``expired`` at <= 0.
 * Visit visa: always an item; its date is the expiry of the ITK stamp that
   extends it (else its own expiry with ``note: "itk_missing"``).
-* Passport: only the latest per person; ``urgent`` at <= 240 days.
+* Passport: only the latest per person; ``urgent`` at <= 240 days, its last valid day
+  included, ``expired`` from the day after (2026-12-26, as the client portal says it).
 * LKPM windows and SPT deadlines for tax clients. ``overdue`` is time-boxed
   (owner, no noise): only the 30 days after the LKPM window closes or the SPT
   deadline passes, then no item (LKPM: until the next countdown begins). LKPM
@@ -49,6 +50,9 @@ from backend.services.crm.permit_label import (
     FAMILY_ITK,
     FAMILY_KITAP,
     FAMILY_KITAS,
+    FAMILY_MERP,
+    normalize_permit_title,
+    permit_families,
     resolve_permit_label,
 )
 
@@ -83,11 +87,10 @@ _STATE_ORDER = {
 
 _GENERIC_TYPES = {"visa", "misc_document", "other", "document", "immigration_document"}
 
-_ITK_RE = re.compile(r"\bitk\b|visit stay|izin tinggal kunjungan")
+_ITK_RE = re.compile(r"\be?itk(?=\b|[0-9])|visit stay|izin tinggal kunjungan")
 _EPO_RE = re.compile(r"\bepo\b|exit permit only")
-_VISIT_RE = re.compile(
-    r"\be?-?voa\b|visa on arrival|\bb[\s-]?211|visa kunjungan|visit visa|visitor visa"
-)
+_VISIT_TITLE = r"\be?-?voa\b|visa on arrival|visa kunjungan|visit visa|visitor visa"
+_VISIT_RE = re.compile(_VISIT_TITLE + r"|\bb[\s-]?211")
 _INDEX_RE = re.compile(r"^[A-E]\d")
 
 
@@ -135,7 +138,7 @@ def classify_immigration(
     dt_probe = dt.replace("_", " ")
     text = str(visa_text or "").strip().lower()
     trust_text = dt in _GENERIC_TYPES or not dt
-    probe = f"{dt_probe} {text}" if trust_text else dt_probe
+    probe = normalize_permit_title(f"{dt_probe} {text}" if trust_text else dt_probe)
 
     # Only the OCR-text path needs a synthetic raw_response for the taxonomy.
     ocr = {"raw_response": {"visa_type": visa_text}} if visa_text else None
@@ -146,6 +149,16 @@ def classify_immigration(
 
     if _EPO_RE.search(probe):
         return EPO, "EPO", None
+    if family == FAMILY_MERP:
+        # A re-entry index alone supplies no stay date. A combined title
+        # still carries the explicit stay or visit, even when MERP displays first.
+        titles = permit_families(probe) - {FAMILY_MERP}
+        if not titles and not re.search(_VISIT_TITLE, probe):
+            return None
+        family = next(
+            (f for f in (FAMILY_KITAP, FAMILY_KITAS, FAMILY_ITK, FAMILY_EVISA) if f in titles),
+            None,
+        )
     # The taxonomy files "visit visa" under ITK; the owner's VISIT bucket wins
     # unless the text names the stay stamp itself.
     if _ITK_RE.search(probe) or (family == FAMILY_ITK and not _VISIT_RE.search(probe)):
@@ -329,7 +342,7 @@ def _passport_item(
     # passport; the document (carries an id) wins the tie.
     exp, _, doc_id = max(cands, key=lambda c: (c[0], c[2] is not None, c[1]))
     days = _days(exp, today)
-    if days <= 0:
+    if days < 0:
         state = "expired"
     elif days <= PASSPORT_URGENT_DAYS:
         state = "urgent"

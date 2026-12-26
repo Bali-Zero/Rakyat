@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { EditDocumentModal } from "./EditDocumentModal";
 import { viewerCanChangeDocumentVisibility } from "./document-visibility";
-import type { ClientDocument } from "@/lib/api/crm/crm.types";
+import type { ClientDocument, FamilyMember } from "@/lib/api/crm/crm.types";
 
 const { updateDocument } = vi.hoisted(() => ({ updateDocument: vi.fn() }));
 
@@ -22,13 +22,27 @@ function makeDoc(overrides: Partial<ClientDocument> = {}): ClientDocument {
   } as ClientDocument;
 }
 
-function renderModal(doc: ClientDocument, canChangeVisibility: boolean) {
+function makeMember(overrides: Partial<FamilyMember> = {}): FamilyMember {
+  return {
+    id: 77,
+    client_id: 12414,
+    full_name: "Example Relative",
+    relationship: "spouse",
+    ...overrides,
+  } as FamilyMember;
+}
+
+function renderModal(
+  doc: ClientDocument,
+  canChangeVisibility: boolean,
+  familyMembers: FamilyMember[] = [],
+) {
   return render(
     <EditDocumentModal
       clientId={12414}
       document={doc}
       categories={[]}
-      familyMembers={[]}
+      familyMembers={familyMembers}
       canChangeVisibility={canChangeVisibility}
       onClose={vi.fn()}
       onSave={vi.fn()}
@@ -131,6 +145,64 @@ describe("EditDocumentModal — clearing the expiry date", () => {
     await clickSave();
     expect(lastPayload().expiry_date).toBeUndefined();
     expect(JSON.parse(JSON.stringify(lastPayload()))).not.toHaveProperty("expiry_date");
+  });
+});
+
+describe("EditDocumentModal — Belongs To (be-crm-h43b)", () => {
+  beforeEach(() => {
+    updateDocument.mockReset();
+    updateDocument.mockResolvedValue({ success: true });
+  });
+
+  function belongsToSelect(): HTMLSelectElement {
+    const el = screen
+      .getAllByRole("combobox")
+      .find(
+        (s) =>
+          s.querySelector('option[value=""]')?.textContent === "Main Client",
+      );
+    if (!(el instanceof HTMLSelectElement)) {
+      throw new Error("Belongs To select not found");
+    }
+    return el;
+  }
+
+  it("choosing a family member sends the member id", async () => {
+    renderModal(makeDoc(), true, [makeMember({ id: 77 })]);
+    await userEvent.selectOptions(belongsToSelect(), "77");
+    await clickSave();
+    expect(lastPayload()).toHaveProperty("family_member_id", 77);
+  });
+
+  it("GUILT: switching back to Main Client sends family_member_id=null", async () => {
+    renderModal(makeDoc({ family_member_id: 77 }), true, [
+      makeMember({ id: 77 }),
+    ]);
+    await userEvent.selectOptions(belongsToSelect(), "");
+    await clickSave();
+    expect(lastPayload()).toHaveProperty("family_member_id", null);
+  });
+
+  it("INNOCENCE: saving without touching the select sends no family_member_id key", async () => {
+    renderModal(makeDoc({ family_member_id: 77 }), true, [
+      makeMember({ id: 77 }),
+    ]);
+    await clickSave();
+    expect(lastPayload()).not.toHaveProperty("family_member_id");
+    expect(lastPayload()).toHaveProperty("file_name", "notes.txt");
+  });
+
+  it("INNOCENCE: a stored member no longer listed stays selected and is not sent", async () => {
+    renderModal(makeDoc({ family_member_id: 99 }), true, [
+      makeMember({ id: 77 }),
+    ]);
+    const fallback = screen.getByRole("option", {
+      name: "Family member no longer listed",
+    });
+    expect(fallback).toBeInTheDocument();
+    expect(belongsToSelect().value).toBe("99");
+    await clickSave();
+    expect(lastPayload()).not.toHaveProperty("family_member_id");
   });
 });
 

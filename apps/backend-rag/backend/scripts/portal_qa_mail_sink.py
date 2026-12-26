@@ -89,6 +89,7 @@ class NotificationPayload(BaseModel):
     to: str
     subject: str
     body: str
+    email_type: str | None = None  # the sign-in mail names its type
 
 
 class CapturedMagicLink(BaseModel):

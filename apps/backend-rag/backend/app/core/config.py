@@ -150,7 +150,7 @@ class Settings(BaseSettings):
     # ========================================
     # ZANTARA AI CONFIGURATION (PRIMARY)
     # ========================================
-    zantara_ai_model: str = "claude-sonnet-5-5"  # Set via ZANTARA_AI_MODEL
+    zantara_ai_model: str = "claude-sonnet-5-6"  # Set via ZANTARA_AI_MODEL
     zantara_ai_cost_input: float = 0.00
     zantara_ai_cost_output: float = 0.00
     fast_answer_enabled: bool = Field(
@@ -158,7 +158,7 @@ class Settings(BaseSettings):
         description="Enable the single-search Claude answer path",
     )
     fast_answer_model: str = Field(
-        default="claude-sonnet-5-5",
+        default="claude-sonnet-5-6",
         description="Claude model used by the fast answer path",
     )
 
@@ -1256,6 +1256,16 @@ class Settings(BaseSettings):
     # endpoints answer 401 to everything (surface OFF, not open).
     # Rotate via `fly secrets set WA_BROKER_KEY=...`.
     wa_broker_key: str | None = None
+
+    # The public visa chat answers through the same broker when every Console seat fails
+    # (owner order 2026-12-24). VISA_CHAT_BROKER_FALLBACK=false closes that door alone.
+    visa_chat_broker_fallback: bool = True
+
+    # Scoped key of the measuring scripts that publish automatic My Impact observations
+    # (POST /api/hr/impact/feed/publish, header X-Impact-Feed-Key). It opens that one route and
+    # nothing else. Unset: the route answers 503 to everyone (surface OFF, not open).
+    # Set via `fly secrets set HR_IMPACT_FEED_KEY=...`.
+    hr_impact_feed_key: str | None = None
 
     # HMAC key for the per-sender pseudonymous long-term-memory subject
     # (`_memory_identity.derive_wa_memory_subject`, W-1 follow-up to P0-MEM

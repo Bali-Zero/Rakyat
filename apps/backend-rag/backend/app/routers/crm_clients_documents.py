@@ -35,6 +35,7 @@ from backend.services.passport_scan.pro_client import (
     read_document,
 )
 from backend.services.passport_scan.prompt import PASSPORT_OCR_PROMPT
+from backend.utils.person_name_compare import names_far_apart
 
 logger = get_logger(__name__)
 
@@ -143,6 +144,9 @@ class PassportPreviewRequest(BaseModel):
     image_base64: str = Field(..., max_length=14_000_000)  # ~10MB after base64 overhead
     mime_type: str = "image/jpeg"
     client_id: int | None = None
+    # Persist mode only: the user has seen that the passport name is far from the record's and
+    # accepts the save. The server still runs the OCR again and judges the names itself.
+    confirm_name_mismatch: bool = False
 
 
 class PassportPreviewResponse(BaseModel):
@@ -167,6 +171,9 @@ class PassportPreviewResponse(BaseModel):
     message: str | None = None
     # The MRZ answer has no birthplace: the front end then asks /extract-passport-birthplace.
     birthplace_pending: bool = False
+    # Persist mode: the passport name is far from the record's and nothing was saved yet.
+    name_confirmation_required: bool = False
+    existing_full_name: str | None = None
 
 
 @router.post("/extract-passport-enhanced", response_model=PassportPreviewResponse)
@@ -392,7 +399,10 @@ async def extract_passport_enhanced(
 
         # --- Persist mode (client_id is not None) ---
 
-        # Verify name match (order-insensitive: "Sample Client" must match "Client Sample")
+        # Verify name match (order-insensitive: "Sample Client" must match "Client Sample").
+        # name_match is the warning the page shows ("Name mismatch" when False) and is exactly
+        # what it was before the confirmation gate: the token ratio, true from 0.8 up, None when
+        # a name is missing. names_far_apart decides ONLY whether the question is asked.
         name_match = None
         ratio = None
         extracted_name = extracted.get("full_name")
@@ -401,6 +411,39 @@ async def extract_passport_enhanced(
             extracted_tokens = sorted(extracted_name.upper().replace(",", " ").split())
             ratio = SequenceMatcher(None, existing_tokens, extracted_tokens).ratio()
             name_match = ratio >= 0.8
+        # A reading can fill surname and given names and leave the full name empty: ask all the same.
+        passport_name = extracted_name or " ".join(
+            part for part in (extracted.get("given_names"), extracted.get("surname")) if part
+        )
+        far = names_far_apart(existing_name, passport_name)
+
+        if far and not request.confirm_name_mismatch:
+            # Nothing is written, not even passport_ocr_data: the user must confirm first.
+            return PassportPreviewResponse(
+                birthplace_pending=birthplace_pending,
+                success=False,
+                confidence=extracted.get("confidence", 0.0),
+                full_name=passport_name,
+                surname=extracted.get("surname"),
+                given_names=extracted.get("given_names"),
+                nationality=extracted.get("nationality"),
+                date_of_birth=extracted.get("date_of_birth"),
+                gender=extracted.get("gender"),
+                passport_number=extracted.get("passport_number"),
+                passport_expiry=extracted.get("expiry_date"),
+                issuing_country=extracted.get("nationality"),
+                birthplace=extracted.get("birthplace"),
+                mrz_line1=extracted.get("mrz_line1"),
+                mrz_line2=extracted.get("mrz_line2"),
+                name_match=False,
+                name_confirmation_required=True,
+                existing_full_name=existing_name,
+                warnings=warnings,
+                message=(
+                    "The name on the passport is very different from the client's name: "
+                    "nothing was saved. Confirm to save it anyway."
+                ),
+            )
 
         # Prepare OCR data for storage
         ocr_data = {
@@ -409,6 +452,15 @@ async def extract_passport_enhanced(
             "confidence": extracted.get("confidence", 0.0),
             "name_match_ratio": ratio if name_match is not None else None,
         }
+        confirmed_far = bool(far and request.confirm_name_mismatch)
+        confirmer = (current_user.get("email") or "").lower().strip()
+        if confirmed_far:
+            # Audit of who accepted a far name. The two names are never stored here.
+            ocr_data["name_check"] = {
+                "far": True,
+                "confirmed_by": confirmer,
+                "confirmed_at": datetime.now(tz=timezone.utc).replace(tzinfo=None).isoformat(),
+            }
 
         # Update client record with extracted data
         async with db_pool.acquire() as conn:
@@ -470,7 +522,41 @@ async def extract_passport_enhanced(
                 UPDATE clients SET {", ".join(update_parts)}, updated_at = NOW()
                 WHERE id = ${param_idx}
             """
-            await conn.execute(update_sql, *params)
+            if confirmed_far:
+                # One transaction: the confirmation row and the overwrite stand or fall together.
+                async with conn.transaction():
+                    fields_written = [p.split(" = ", 1)[0] for p in update_parts[1:]]
+                    if extracted.get("birthplace"):
+                        # COALESCE keeps a birthplace already on the record: list it only when
+                        # this save really fills it (row locked, so the read cannot go stale).
+                        current_birthplace = await conn.fetchval(
+                            "SELECT birthplace FROM clients WHERE id = $1 FOR UPDATE",
+                            request.client_id,
+                        )
+                        if (current_birthplace or "").strip():
+                            fields_written.remove("birthplace")
+                    await conn.execute(update_sql, *params)
+                    await conn.execute(
+                        """
+                        INSERT INTO activity_log
+                            (entity_type, entity_id, action, performed_by, description, changes)
+                        VALUES ($1, $2, $3, $4, $5, $6::text::jsonb)
+                        """,
+                        "client",
+                        request.client_id,
+                        "passport_name_mismatch_confirmed",
+                        confirmer,
+                        "Passport data saved after the user confirmed that the passport name "
+                        "is far from the client record name",
+                        to_jsonb(
+                            {
+                                "fields_written": fields_written,
+                                "name_check": "far",
+                            }
+                        ),
+                    )
+            else:
+                await conn.execute(update_sql, *params)
             logger.info(f"Updated client {request.client_id} with enhanced OCR data")
 
         await invalidate_cache("zantara:crm_clients_documents:*")
@@ -638,7 +724,7 @@ async def delete_client_document(
         raise
     except Exception as e:
         logger.error("Document deletion failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Deletion failed: {e!s}") from e
+        raise HTTPException(status_code=500, detail="Deletion failed") from e
 
 
 # ================================================
@@ -780,4 +866,4 @@ async def get_client_required_documents(
         raise
     except Exception as e:
         logger.error("Failed to get client required documents: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to get documents: {e!s}") from e
+        raise HTTPException(status_code=500, detail="Failed to get documents") from e

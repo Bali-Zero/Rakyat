@@ -105,6 +105,46 @@ def test_a_surrogate_pair_is_one_character_and_is_accepted(
     assert repository.insert.await_args.kwargs["context"] == {"note": "ok \U0001f600"}
 
 
+@pytest.mark.parametrize("field", ["context", "utm"])
+@pytest.mark.parametrize("opening, closing", [("[", "]"), ('{"k":', "}")], ids=["lists", "objects"])
+def test_no_nesting_depth_ends_in_a_server_error(
+    client: TestClient, repository: SimpleNamespace, field: str, opening: str, closing: str
+) -> None:
+    # An unhandled error leaves the test client as an exception, so reaching a status is the proof.
+    seen: dict[int, set[int]] = {}
+    for depth in range(50, 1500, 50):
+        nested = opening * depth + "1" + closing * depth
+        response = client.post(
+            "/api/lead/capture",
+            content=f'{{"source":"garuda_voa","{field}":{{"a":{nested}}}}}',
+            headers={"content-type": "application/json"},
+        )
+        seen.setdefault(response.status_code, set()).add(depth)
+        if response.status_code != 201:
+            assert opening * 3 not in response.text  # the body is not sent back
+    assert set(seen) <= {201, 400, 422}
+    assert {50, 100, 150, 200} <= seen[201]  # far deeper than any real lead
+    assert 600 in seen[422]
+    assert repository.insert.await_count == len(seen[201])
+
+
+@pytest.mark.parametrize("depth", [0, 400], ids=["flat", "deep"])
+def test_an_oversized_value_is_refused_for_its_size_without_walking_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, depth: int
+) -> None:
+    walked: list[object] = []
+    monkeypatch.setattr(lead_capture, "_contains_nul", lambda v: bool(walked.append(v)))
+    nested = "[" * depth + '"' + "x" * 9000 + '"' + "]" * depth
+    response = client.post(
+        "/api/lead/capture",
+        content=f'{{"source":"garuda_voa","context":{{"a":{nested}}}}}',
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert "too large" in response.json()["detail"][0]["msg"]
+    assert walked == []
+
+
 def test_a_refusal_never_echoes_the_submitted_value(client: TestClient) -> None:
     body = '{"source":"garuda_voa","context":{"note":"synthetic-marker\\u0000"}}'
 

@@ -20,11 +20,19 @@ logger = logging.getLogger("visa_engine.privacy_ops")
 PRIVACY_OPERATOR_DSN_ENV = "VISA_ENGINE_PRIVACY_OPERATOR_DATABASE_URL"
 FORBIDDEN_RUNTIME_ROLE = "backend_rag_v2"
 TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
+# case_reference/reason_code mirror the database CHECK (migration 264): no "@".
+REFERENCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 
 
 def _token(value: str) -> str:
     if TOKEN_RE.fullmatch(value) is None:
         raise argparse.ArgumentTypeError("must be an opaque token without spaces")
+    return value
+
+
+def _reference(value: str) -> str:
+    if REFERENCE_RE.fullmatch(value) is None:
+        raise argparse.ArgumentTypeError("must be an opaque token without spaces or @")
     return value
 
 
@@ -121,9 +129,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("action", choices=("hold", "release", "erase"))
     parser.add_argument("--decision-id", required=True, type=UUID)
-    parser.add_argument("--case-reference", required=True, type=_token)
+    parser.add_argument("--case-reference", required=True, type=_reference)
     parser.add_argument("--actor", required=True, type=_token)
-    parser.add_argument("--reason-code", type=_token)
+    parser.add_argument("--reason-code", type=_reference)
     parser.add_argument("--approved-by", type=_token)
     parser.add_argument("--review-due-at", type=_aware_datetime)
     parser.add_argument("--database-url-env", default=PRIVACY_OPERATOR_DSN_ENV)

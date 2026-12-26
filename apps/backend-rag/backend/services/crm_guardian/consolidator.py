@@ -303,6 +303,89 @@ def plan_consolidation(
     return ops
 
 
+FOREIGN_FOLDER_NOTES = "folder is the main folder of another client - left out of consolidation"
+FOREIGN_CANONICAL_NOTES = (
+    "canonical folder is the main folder of another client - nothing of this plan was done"
+)
+
+
+async def _folders_owned_by_other_clients(
+    conn: asyncpg.Connection, client_id: int, folder_ids: list[str]
+) -> set[str]:
+    """Return those of folder_ids that are the main folder of a client other than client_id.
+
+    Soft-deleted clients are NOT filtered out on purpose: the folder of a deleted
+    client still belongs to that client (it can be restored), so it is not ours to move.
+    """
+    ids = [f for f in folder_ids if f]
+    if not ids:
+        return set()
+    rows = await conn.fetch(
+        "SELECT google_drive_folder_id FROM clients"
+        " WHERE google_drive_folder_id = ANY($1::text[]) AND id <> $2",
+        ids,
+        client_id,
+    )
+    return {r["google_drive_folder_id"] for r in rows}
+
+
+async def _leave_out_foreign_folders(
+    conn: asyncpg.Connection, plan_row: dict, ev: Any
+) -> tuple[dict, bool, int]:
+    """Check the plan's folders against the clients table.
+
+    Returns (plan_row without the satellites another client owns, whether the
+    canonical folder itself is owned by another client, number of satellites dropped).
+    One SKIP event is recorded per folder left out. If the canonical folder is
+    foreign, the whole plan is to be dropped by the caller.
+    """
+    canonical_id = plan_row.get("canonical_folder_id")
+    sats = plan_row["satellites"]
+    foreign = await _folders_owned_by_other_clients(
+        conn, plan_row["client_id"], [canonical_id, *[s["id"] for s in sats]]
+    )
+    if canonical_id and canonical_id in foreign:
+        await record_event(
+            conn,
+            ev(
+                action=GuardianAction.SKIP,
+                target_type="folder",
+                target_id=canonical_id,
+                status="skipped",
+                notes=FOREIGN_CANONICAL_NOTES,
+            ),
+        )
+        return plan_row, True, 0
+    kept = [s for s in sats if s["id"] not in foreign]
+    for sat in sats:
+        if sat["id"] in foreign:
+            await record_event(
+                conn,
+                ev(
+                    action=GuardianAction.SKIP,
+                    target_type="folder",
+                    target_id=sat["id"],
+                    status="skipped",
+                    notes=FOREIGN_FOLDER_NOTES,
+                ),
+            )
+    if len(kept) == len(sats):
+        return plan_row, False, 0
+    return {**plan_row, "satellites": kept}, False, len(sats) - len(kept)
+
+
+def _foreign_canonical_result(client_id: int, dry: bool) -> dict[str, Any]:
+    return {
+        "client_id": client_id,
+        "dry_run": dry,
+        "files_moved": 0,
+        "folders_trashed": 0,
+        "move_ops_planned": 0,
+        "errors": 0,
+        "foreign_folders_skipped": 1,
+    }
+
+
 async def apply_consolidation_for_client(
     conn: asyncpg.Connection,
     drive,
@@ -310,6 +393,10 @@ async def apply_consolidation_for_client(
     context: GuardianRunContext,
 ) -> dict[str, Any]:
     """Execute R3 (merge into existing canonical) for one client.
+
+    Folders that are the main folder of another client (the canonical one or a
+    satellite) are left out first: see _leave_out_foreign_folders. Dry run takes
+    the same decision.
 
     Steps (in order):
         1. Confirm canonical_folder_id exists and has a 99_Misc subfolder.
@@ -337,6 +424,12 @@ async def apply_consolidation_for_client(
         **kw,
     )
 
+    plan_row, canonical_foreign, foreign_skipped = await _leave_out_foreign_folders(
+        conn, plan_row, ev
+    )
+    if canonical_foreign:
+        return _foreign_canonical_result(client_id, dry)
+
     # Re-check the canonical archive inside the same name lock used by writers.
     if not dry:
         archive, created = await _guardian_resolve_folder(
@@ -357,6 +450,16 @@ async def apply_consolidation_for_client(
 
     # Build move ops
     ops = plan_consolidation(drive, plan_row, canonical_id, misc_id or "")
+
+    # No lock covers the time between the first check and the moves (the Drive
+    # listing above is slow), so ask once more right before moving anything.
+    if not dry:
+        plan_row, canonical_foreign, again = await _leave_out_foreign_folders(conn, plan_row, ev)
+        if canonical_foreign:
+            return _foreign_canonical_result(client_id, dry)
+        if again:
+            foreign_skipped += again
+            ops = plan_consolidation(drive, plan_row, canonical_id, misc_id or "")
 
     moved = 0
     errors = 0
@@ -545,6 +648,7 @@ async def apply_consolidation_for_client(
         "folders_trashed": trashed,
         "move_ops_planned": len(ops),
         "errors": errors,
+        "foreign_folders_skipped": foreign_skipped,
     }
 
 
@@ -574,6 +678,14 @@ async def apply_provision_and_consolidate(
         **kw,
     )
 
+    # Satellites of another client are dropped before anything is created; with
+    # none left there is nothing to consolidate, so no canonical folder is made.
+    plan_row, _, dropped = await _leave_out_foreign_folders(conn, plan_row, ev)
+    if dropped and not plan_row["satellites"]:
+        result = _foreign_canonical_result(client_id, dry)
+        result["foreign_folders_skipped"] = dropped
+        return result
+
     if dry:
         # Synthesize dry-run events for folder creation only — the consolidation
         # part can't be meaningfully dry-simulated until the canonical exists.
@@ -596,7 +708,9 @@ async def apply_provision_and_consolidate(
         plan_for_dry = dict(plan_row)
         plan_for_dry["canonical_folder_id"] = f"dry_canonical_{client_id}"
         plan_for_dry["canonical_misc_folder_id"] = synthetic_misc
-        return await apply_consolidation_for_client(conn, drive, plan_for_dry, context)
+        result = await apply_consolidation_for_client(conn, drive, plan_for_dry, context)
+        result["foreign_folders_skipped"] += dropped
+        return result
 
     # Real run — create canonical
     provisioned = await provision_canonical_folder(
@@ -635,6 +749,7 @@ async def apply_provision_and_consolidate(
     augmented["has_canonical"] = True
 
     result = await apply_consolidation_for_client(conn, drive, augmented, context)
+    result["foreign_folders_skipped"] += dropped
     result["provisioned_canonical"] = canonical_id
     result["provisioned_misc"] = misc_id
     return result

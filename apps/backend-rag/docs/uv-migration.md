@@ -64,6 +64,9 @@ Every runtime that installs these locks is past that floor: the Fly image
 (`python:3.11-slim`, 3.11.18), CI (`setup-python 3.11`, 3.11.18) and the Pro
 mirror venv (3.11.11). Do not lower it back to `3.11`.
 
+On macOS add `--python-platform x86_64-unknown-linux-gnu` to every `uv pip compile` on this page. Without it
+uv resolves for the Mac and drops the Linux-only packages (the CUDA libraries torch needs) from the lock.
+
 ### Upgrade an existing dependency
 
 Same as add, but pass `--upgrade-package <name>` (or `--upgrade` for all):

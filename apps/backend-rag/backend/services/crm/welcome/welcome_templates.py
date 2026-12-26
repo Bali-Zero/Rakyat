@@ -366,7 +366,7 @@ PRACTICE_EMAIL_SUBJECT: dict[str, str] = {
 
 PRACTICE_DOCUMENT_CHECKLISTS: dict[str, list[str]] = {
     "KITAS": [
-        "Passport (all pages, valid minimum 18 months)",
+        "Passport (all pages, valid for at least 6 more months)",
         "Recent passport photos (4x6 cm, white background)",
         "Previous Indonesian permits or visas (if any)",
         "Sponsor letter or employment contract",

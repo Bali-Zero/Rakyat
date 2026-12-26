@@ -458,11 +458,15 @@ export class CrmApi {
 
   /**
    * Extract passport data from an existing client document and persist it.
+   * When the passport name is far from the record's the server saves nothing and
+   * answers `name_confirmation_required`; sending `confirmNameMismatch` asks it to
+   * read the image again and save anyway.
    */
   async extractPassportForClient(
     imageBase64: string,
     mimeType: string,
     clientId: number,
+    options?: { confirmNameMismatch?: boolean },
   ): Promise<PassportOcrResult> {
     return this.client.request<PassportOcrResult>(
       "/api/crm/clients/extract-passport-enhanced",
@@ -472,6 +476,9 @@ export class CrmApi {
           image_base64: imageBase64,
           mime_type: mimeType,
           client_id: clientId,
+          ...(options?.confirmNameMismatch
+            ? { confirm_name_mismatch: true }
+            : {}),
         }),
       },
       120000,
@@ -893,8 +900,12 @@ export class CrmApi {
           client_visible: boolean;
         }
       >,
-      "expiry_date"
-    > & { expiry_date?: string | null },
+      "expiry_date" | "family_member_id"
+    > & {
+      expiry_date?: string | null;
+      // null files the document under the client in person (be-crm-h43b).
+      family_member_id?: number | null;
+    },
   ): Promise<{ success: boolean }> {
     return this.client.request<{ success: boolean }>(
       `/api/crm/clients/${clientId}/documents/${docId}`,

@@ -26,6 +26,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from backend.services.pricing.search_words import asked_for, put_closing_last
+
 logger = logging.getLogger(__name__)
 
 # Authoritative pricing JSON, 2026 edition.
@@ -126,6 +128,8 @@ _KEY_KEPT_AFTER_RENAME = frozenset(
     {
         "ERP (Exit Re-entry Permit)",
         "NPWP Personal + Coretax Activation",
+        "Process IMTA & RPTKA Only (12 Months)",
+        "Process IMTA & RPTKA Only (6 Months or Less)",
         "compliance_takeover",
         "compliance_core_retainer_monthly",
         "compliance_employer_retainer_monthly",
@@ -133,6 +137,27 @@ _KEY_KEPT_AFTER_RENAME = frozenset(
         "pmse_vat_assessment",
     }
 )
+
+
+def searchable_name(key: str, entry: dict[str, Any]) -> str:
+    """The official name of a row, with its key beside it, as it is, when the key holds a word that the name does not.
+
+    For a text that is matched against the question of a client: they may ask by any word of the list ("Tier 0-50",
+    "ERP"), and a word that is dropped here makes the assistant refuse a question it could answer. The key is written as
+    the search returns it ("monthly_tax_basic::Tier 0-50"), because the match is made on the characters. A row that a phrase
+    of ``search_words`` found carries that phrase, which its name does not hold, and what the list says about the row.
+    """
+    name = str(entry.get("name") or key)
+    asked = (
+        f" (asked as: {entry['asked_as']}. {entry.get('about', '')})"
+        if entry.get("asked_as")
+        else ""
+    )
+    if set(key.lower().split()) <= set(name.lower().split()):
+        return name + asked
+    renamed = key in _KEY_KEPT_AFTER_RENAME and "_" not in key  # an id was never a name
+    return f"{name} ({'earlier name' if renamed else 'also listed as'}: {key}){asked}"
+
 
 # A negator drops the single word after it ("non alcoholic", "minuman tanpa alkohol").
 _NEGATORS = frozenset({"non", "tanpa", "senza", "without"})
@@ -869,14 +894,24 @@ class PricingService:
         # then score every row with it.
         vocabulary = _Vocabulary(w for *_head, profile, _kw in candidates for w in profile.word_set)
         prepared = _PreparedQuery(clean_keywords, query_tokens, whole_query, vocabulary)
+        # Every word of the question: query_tokens has lost the negated ones, and "close my
+        # non-trading company" would read "close my company".
+        question = _words(query_lower)
+        asked = asked_for(question)
         matched: dict[str, list[tuple[str, dict[str, Any]]]] = {}
         for category_name, is_list_row, service_name, payload, profile, keywords in candidates:
             match_count = _score_row(prepared, profile, keywords)
-            if match_count <= 0:
+            if match_count <= 0 and (is_list_row or service_name not in asked):
                 continue
             if is_list_row:
                 results.setdefault(category_name, []).append((match_count, payload))
             else:
+                if service_name in asked:
+                    payload = {
+                        **payload,
+                        "asked_as": asked[service_name],
+                        "about": payload.get("description_en", ""),
+                    }
                 matched.setdefault(category_name, []).append((service_name, payload))
 
         # Two sub-blocks can hold a row under one name: the monthly tax tiers exist as basic
@@ -889,6 +924,7 @@ class PricingService:
                 (_qualified_key(name, payload) if names.count(name) > 1 else name): payload
                 for name, payload in rows
             }
+        put_closing_last(results, question)
 
         # For list results, sort by match_count descending, keep top results
         filtered_results: dict[str, Any] = {}

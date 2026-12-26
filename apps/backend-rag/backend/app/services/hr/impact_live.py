@@ -6,6 +6,7 @@ import asyncio
 import json
 from collections import Counter
 from datetime import date, datetime
+from fractions import Fraction
 from typing import Any
 
 import asyncpg
@@ -35,7 +36,10 @@ SOURCES = {
     "integrity": "Recurring issue checks",
     "usage": "Client uploads to new portal cases",
     "contacts": "Reviewed WhatsApp cases",
+    "replies": "WhatsApp client questions and team replies",
     "completion": "First portal invitations and registrations",
+    "invitations": "New cases without a portal account and their first invitation",
+    "passports": "Uploaded passports, their readings and the client cards",
     "speed": "Production server time (75th percentile)",
     "workflows": "Production journey checks",
     "reporting": "Report checks and approvals",
@@ -50,6 +54,7 @@ _MISSING = {
     "overwrites": "field checks before and after updates. A document scan cannot confirm accuracy",
     "integrity": "repeat incident checks before and after the change",
     "contacts": "answered cases checked for repeated questions in both periods",
+    "replies": "every client question of the period with its first human reply time, in both periods",
     "workflows": "results for every agreed production journey, including failures",
     "reporting": "accuracy checks and independent approval for each required report",
     "initiative": "independent confirmation of the idea, its use and its benefit",
@@ -83,7 +88,7 @@ EXPLAIN = {
 
 
 def assess(
-    key: str, study: Cohort, sample: Sample, window: Window, target: tuple[int, int] | None
+    key: str, study: Cohort, sample: Sample, window: Window, target: tuple[int, ...] | None
 ) -> str:
     if sample.issue:
         return sample.issue
@@ -93,7 +98,12 @@ def assess(
         return "empty"
     if sample.counted != sample.expected:
         return "incomplete"
-    if key in BASELINE and sample.facts.get("base_n", sample.baseline_count) < study.minimum:
+    # Once a target is agreed the earlier sample was judged then and is not checked again.
+    if (
+        key in BASELINE
+        and key not in TARGETS
+        and sample.facts.get("base_n", sample.baseline_count) < study.minimum
+    ):
         return "baseline"
     too_few = sample.facts.get("n", sample.counted) < study.minimum
     if too_few and key != "usage":
@@ -119,7 +129,7 @@ def capture(who: Viewer, month: str, key: str, w: Window, s: Sample) -> dict[str
             calculate(key, s.facts, who.unit, target)
         except EvidenceError:
             status = "uncertain"
-    return {
+    reading = {
         "status": status,
         "values": s.facts,
         "observed_at": s.latest.isoformat() if s.latest else None,
@@ -133,6 +143,9 @@ def capture(who: Viewer, month: str, key: str, w: Window, s: Sample) -> dict[str
         "fingerprint": s.fingerprint,
         "refs": sorted(set(s.benefits) | {digest(study.benefit.upper())}),
     }
+    if s.unsent is not None:
+        reading["unsent"] = s.unsent
+    return reading
 
 
 def token(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> str:
@@ -147,6 +160,20 @@ def amounts(
     return calculate(key, reading["values"], who.unit, who.targets.get(month, {}).get(key))
 
 
+def drift(target: tuple[int, ...] | None, key: str, values: dict[str, int]) -> str:
+    """Both figures when the recount of the earlier period no longer reads the agreed baseline."""
+    base_n = values.get("base_n", 0)
+    if key not in TARGETS or not target or not base_n or "before" not in values:
+        return ""
+    now = round(Fraction(values["before"] * 10000, base_n))
+    if now == target[0]:
+        return ""
+    return (
+        f" The earlier period now counts {values['before']} of {base_n} ({now / 100:g}%); the agreed "
+        f"baseline of {target[0] / 100:g}% stays fixed and the result is compared with the goal only."
+    )
+
+
 def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[str, Any]:
     visible = {
         k: reading[k]
@@ -159,6 +186,20 @@ def expose(who: Viewer, month: str, key: str, reading: dict[str, Any]) -> dict[s
     )
     if reading["status"] == "unlinked" and key in _MISSING:
         visible["detail"] = f"No source has supplied {_MISSING[key]}."
+    if reading.get("unsent"):
+        visible["detail"] += (
+            f" {reading['unsent']} invitation(s) of the period have no sent email and do not count."
+        )
+    if key == "passports" and reading["status"] == "incomplete":
+        waiting = reading["expected"] - reading["counted"]
+        if waiting > 0:
+            visible["detail"] = (
+                f"{waiting} client(s) have no passport read correctly yet. A client still without "
+                "one when the period closes counts as not read."
+            )
+    note = drift(who.targets.get(month, {}).get(key), key, reading["values"])
+    if note:
+        visible["baseline_note"] = note.strip()
     if key == "speed" and reading["status"] == "incomplete":
         visible["detail"] = "Waiting for complete, consistent production timings in both periods."
     return visible

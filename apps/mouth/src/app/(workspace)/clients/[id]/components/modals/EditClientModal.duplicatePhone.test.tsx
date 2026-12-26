@@ -94,6 +94,7 @@ describe("EditClientModal — duplicate_phone confirmation", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    updateClient.mockReset(); // an unused ...Once answer must not reach the next test
     getProfile.mockResolvedValue({ email: "staff@example.test" });
   });
 
@@ -146,15 +147,17 @@ describe("EditClientModal — duplicate_phone confirmation", () => {
     expect(toast.success).toHaveBeenCalledWith("Client updated");
   });
 
-  it("sends nothing more when Cancel is clicked", async () => {
+  it("Keep editing closes the notice and sends nothing more; one Cancel only", async () => {
     updateClient.mockRejectedValueOnce(duplicatePhoneError());
     const { onSave, onClose } = renderModal();
 
     await clickSave();
     const alert = await screen.findByRole("alert");
 
+    // The footer's Cancel closes the window: the notice must not have its own.
+    expect(screen.getAllByRole("button", { name: /^cancel$/i })).toHaveLength(1);
     await userEvent.click(
-      within(alert).getByRole("button", { name: /^cancel$/i }),
+      within(alert).getByRole("button", { name: /^keep editing$/i }),
     );
 
     expect(screen.queryByRole("alert")).toBeNull();
@@ -182,6 +185,66 @@ describe("EditClientModal — duplicate_phone confirmation", () => {
     expect(updateClient.mock.calls[1][1]).not.toHaveProperty(
       "allow_duplicate_phone",
     );
+  });
+
+  /** Start a save whose answer stays open; returns the function that refuses it. */
+  async function saveInFlight(): Promise<() => void> {
+    let refuse!: (error: unknown) => void;
+    updateClient.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    renderModal();
+    await clickSave();
+    await waitFor(() => expect(updateClient).toHaveBeenCalledTimes(1));
+    return () => refuse(duplicatePhoneError());
+  }
+
+  it("a 409 for a number changed while saving gives no notice: the new number is not confirmed", async () => {
+    const refuse = await saveInFlight();
+    updateClient.mockResolvedValueOnce({});
+    await userEvent.type(screen.getByLabelText(/phone number/i), "9");
+    refuse();
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Client not saved",
+        expect.objectContaining({
+          description: expect.stringMatching(/changed while saving/i),
+        }),
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /save anyway/i })).toBeNull();
+
+    await clickSave();
+    await waitFor(() => expect(updateClient).toHaveBeenCalledTimes(2));
+    expect(updateClient.mock.calls[1][1].phone).toBe("+62811000000019");
+    expect(updateClient.mock.calls[1][1]).not.toHaveProperty(
+      "allow_duplicate_phone",
+    );
+  });
+
+  it("INNOCENCE: a number changed and put back while saving keeps the notice", async () => {
+    const refuse = await saveInFlight();
+    updateClient.mockResolvedValueOnce({});
+    await userEvent.type(
+      screen.getByLabelText(/phone number/i),
+      "9{Backspace}",
+    );
+    refuse();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: /save anyway/i }),
+    );
+    await waitFor(() => expect(updateClient).toHaveBeenCalledTimes(2));
+    expect(updateClient.mock.calls[1][1]).toMatchObject({
+      phone: "+6281100000001",
+      allow_duplicate_phone: true,
+    });
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("keeps non-duplicate errors on the toast path with no notice", async () => {

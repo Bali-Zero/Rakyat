@@ -248,13 +248,14 @@ FAST_BOUND_MS = 2000
 
 
 @pytest.mark.asyncio
-async def test_denied_clear_and_delete_are_503_and_remove_nothing(open_env) -> None:
+async def test_denied_clear_and_delete_are_500_and_remove_nothing(open_env) -> None:
     from backend.app.routers import conversations
 
     env = await open_env()
     for s in ("syn-c1", "syn-c2"):
         await env.seed(s)
-    unavailable = "Database service temporarily unavailable"
+    # A missing privilege is a defect: it does not pass by itself, and a 500 sends the alert.
+    denied = ("500", "Internal server error")
 
     out = await observe(
         "4a_clear_session",
@@ -265,7 +266,7 @@ async def test_denied_clear_and_delete_are_503_and_remove_nothing(open_env) -> N
         "user_id=$1",
         USER,
     )
-    assert (out["status"], out["body"], out["rows"]) == ("503", unavailable, 2)
+    assert (out["status"], out["body"], out["rows"]) == (*denied, 2)
     assert out["ms"] < FAST_BOUND_MS
     out = await observe(
         "4b_clear_all",
@@ -276,7 +277,7 @@ async def test_denied_clear_and_delete_are_503_and_remove_nothing(open_env) -> N
         "user_id=$1",
         USER,
     )
-    assert (out["status"], out["body"], out["rows"]) == ("503", unavailable, 2)
+    assert (out["status"], out["body"], out["rows"]) == (*denied, 2)
     ident = await env.seed("syn-d1")
     out = await observe(
         "4c_delete_by_id",
@@ -285,7 +286,7 @@ async def test_denied_clear_and_delete_are_503_and_remove_nothing(open_env) -> N
         "id=$1",
         ident,
     )
-    assert (out["status"], out["body"], out["rows"]) == ("503", unavailable, 1)
+    assert (out["status"], out["body"], out["rows"]) == (*denied, 1)
     out = await observe(
         "4d_delete_missing_id",
         lambda: conversations.delete_conversation(987654, current_user=user(), db_pool=env.pool),

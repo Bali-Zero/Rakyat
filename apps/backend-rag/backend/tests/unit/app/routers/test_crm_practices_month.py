@@ -1,11 +1,17 @@
 """Tests for month filter and status history helpers in crm_practices router."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+from fastapi import HTTPException
 
 from backend.app.routers.crm_practices import (
     _build_status_transitions,
     _parse_month_param,
 )
+
+WITA = ZoneInfo("Asia/Makassar")
 
 # ============================================================
 # _parse_month_param tests
@@ -25,41 +31,53 @@ class TestParseMonthParam:
         result = _parse_month_param("2026-03")
         assert result is not None
         start, end = result
-        assert start == datetime(2026, 3, 1, tzinfo=timezone.utc)
-        assert end == datetime(2026, 4, 1, tzinfo=timezone.utc)
+        assert start == datetime(2026, 3, 1, tzinfo=WITA)
+        assert end == datetime(2026, 4, 1, tzinfo=WITA)
 
     def test_january(self) -> None:
         result = _parse_month_param("2026-01")
         assert result is not None
         start, end = result
-        assert start == datetime(2026, 1, 1, tzinfo=timezone.utc)
-        assert end == datetime(2026, 2, 1, tzinfo=timezone.utc)
+        assert start == datetime(2026, 1, 1, tzinfo=WITA)
+        assert end == datetime(2026, 2, 1, tzinfo=WITA)
 
     def test_december_rolls_to_next_year(self) -> None:
         result = _parse_month_param("2026-12")
         assert result is not None
         start, end = result
-        assert start == datetime(2026, 12, 1, tzinfo=timezone.utc)
-        assert end == datetime(2027, 1, 1, tzinfo=timezone.utc)
+        assert start == datetime(2026, 12, 1, tzinfo=WITA)
+        assert end == datetime(2027, 1, 1, tzinfo=WITA)
 
-    def test_invalid_month_13_returns_none(self) -> None:
-        assert _parse_month_param("2026-13") is None
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            "2026-13",
+            "2026-00",
+            "not-a-date",
+            "2026",
+            "2026-3",
+            "26-03",
+            "2026-03-01",
+            " 2026-03",
+            "2026-03\n",
+            "0000-05",
+        ],
+    )
+    def test_an_impossible_month_is_a_422_that_does_not_echo_it(self, bad: str) -> None:
+        with pytest.raises(HTTPException) as caught:
+            _parse_month_param(bad)
+        assert caught.value.status_code == 422
+        assert caught.value.detail == "month must be YYYY-MM with a month from 01 to 12"
+        assert bad.strip() not in caught.value.detail
 
-    def test_invalid_month_0_returns_none(self) -> None:
-        assert _parse_month_param("2026-00") is None
-
-    def test_garbage_string_returns_none(self) -> None:
-        assert _parse_month_param("not-a-date") is None
-
-    def test_single_value_returns_none(self) -> None:
-        assert _parse_month_param("2026") is None
-
-    def test_result_has_utc_timezone(self) -> None:
-        result = _parse_month_param("2026-06")
+    def test_result_is_bali_midnight(self) -> None:
+        result = _parse_month_param("2026-03")
         assert result is not None
         start, end = result
-        assert start.tzinfo is timezone.utc
-        assert end.tzinfo is timezone.utc
+        assert start.utcoffset() == timedelta(hours=8)
+        assert end.utcoffset() == timedelta(hours=8)
+        assert start.astimezone(timezone.utc) == datetime(2026, 2, 28, 16, tzinfo=timezone.utc)
+        assert end.astimezone(timezone.utc) == datetime(2026, 3, 31, 16, tzinfo=timezone.utc)
 
 
 # ============================================================

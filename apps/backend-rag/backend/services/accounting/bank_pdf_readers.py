@@ -1,14 +1,14 @@
-"""Readers for bank statement PDFs supported by the Accounting page.
+"""Readers for bank statements supported by the Accounting page.
 
 One upload accepts several formats, detected from the file content:
 
   * CIMB Niaga OCTO Biz "Account Statement Summary" CSV   (bank_parser.py)
-  * BNI Direct account statement and transaction inquiry PDFs
-  * Bank Mandiri Kopra "Account Statement" PDF (JasperReports)
+  * BNIdirect Transaction Inquiry PDF and partial CSV
+  * Bank Mandiri Kopra CSV and "Account Statement" PDF (JasperReports)
   * Bank Permata "Transaction Inquiry" PDF (JasperReports) and eBusiness "Transaction History" PDF
 
-Every reader returns the same `ParsedStatement` the CIMB reader returns (oldest row first,
-exact Decimal debit/credit/balance, the account number as printed), so the preview report and
+The inquiry CSV has no account or balance. Its proposed destination needs confirmation.
+Every reader returns a `ParsedStatement` with exact Decimal amounts, so the preview report and
 `import_statement` are shared. The readers are pure functions over extracted words (`Word`),
 so they are tested without a PDF; `extract_pdf_pages` is the only function that opens one.
 
@@ -19,6 +19,7 @@ the accounting code, no message carries content read from the file (spec I9).
 
 from __future__ import annotations
 
+import csv
 import io
 import re
 from dataclasses import dataclass
@@ -163,7 +164,7 @@ def _month_date(day: str, mon: str, year: str) -> date:
 _FEE_REMARK = re.compile(r"\s*(?:biaya\s+adm|adm\.)")
 _INTEREST_REMARK = re.compile(
     r"\s*(?:pendapatan\s+bunga\b|bunga\s+(?:tabungan|giro|deposito|rekening)\b"
-    r"|bunga\b(?!\s+[a-z])|interest\b)"
+    r"|bunga\b(?!\s+[a-z])|interest\b|jasa\s+giro\s*/\s*bunga\s*\Z)"
 )
 
 
@@ -186,7 +187,7 @@ def _txn(
     description: str,
     debit: Decimal,
     credit: Decimal,
-    balance: Decimal,
+    balance: Decimal | None,
     raw_row: dict[str, str],
 ) -> ParsedTxn:
     direction = "credit" if credit > 0 else "debit"
@@ -195,7 +196,7 @@ def _txn(
         description=description,
         amount_idr=_round_int(credit if credit > 0 else debit),
         direction=direction,
-        running_balance_idr=_round_int(balance),
+        running_balance_idr=_round_int(balance) if balance is not None else None,
         raw_row=raw_row,
         posted_at=posted_at,
         debit=debit,
@@ -1191,6 +1192,99 @@ def _bni_in_journal_column(cols: tuple[Word, Word, Word | None], w: Word) -> boo
     return desc_h is not None and desc_h.x0 - 40 <= w.x0 < desc_h.x1 + 1
 
 
+# BNIdirect Transaction Inquiry (a possibly filtered list, with no account or balances).
+_BNI_CSV_HEADER = (
+    "Post Date",
+    "Value Date",
+    "Branch",
+    "Journal No.",
+    "Description",
+    "Debit",
+    "Credit",
+)
+_BNI_STAMP = re.compile(r"([0-9]{2})/([0-9]{2})/([0-9]{2}) ([0-9]{2})\.([0-9]{2})\.([0-9]{2})")
+_BNI_MONEY = re.compile(r"(?:[0-9]{1,16}|[0-9]{1,3}(?:,[0-9]{3}){1,5})?\.[0-9]{2}")
+
+
+def _bni_stamp(value: str) -> datetime:
+    match = _BNI_STAMP.fullmatch(value)
+    if not match:
+        raise ValueError
+    day, month, year, hour, minute, second = map(int, match.groups())
+    return datetime(2000 + year, month, day, hour, minute, second)
+
+
+def _bni_money(value: str) -> Decimal:
+    if not _BNI_MONEY.fullmatch(value) or len(value.replace(",", "")) > 19:
+        raise ValueError
+    return Decimal(value.replace(",", ""))
+
+
+def _bni_csv(text: str) -> ParsedStatement:
+    from backend.services.invoicing import entities
+
+    # Propose only a unique registered BNI destination. Import separately checks
+    # the operator's explicit account confirmation against the current registry.
+    choices = [e for e in entities.ENTITIES.values() if (e.bank_swift or "")[:8] == "BNINIDJA"]
+    if len(choices) != 1 or not choices[0].bank_account_number:
+        raise BankParseError("no unique BNI statement account is available")
+    account = re.sub(r"[^0-9]", "", choices[0].bank_account_number)
+    if (
+        not account
+        or "\x00" in text
+        or "\r" in text.replace("\r\n", "")
+        or text.count("\n") + int(not text.endswith("\n")) > _MAX_STATEMENT_LINES
+    ):
+        raise BankParseError("invalid BNI statement file or too many lines")
+    txns: list[ParsedTxn] = []
+    seen: set[tuple[datetime, str]] = set()
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    try:
+        header = next(reader)
+        if tuple(header) not in (_BNI_CSV_HEADER, (*_BNI_CSV_HEADER, "")):
+            raise BankParseError("invalid BNI statement header")
+        for cells in reader:
+            if not cells:
+                continue
+            if (
+                len(cells) not in (7, 8)
+                or any(cells[7:])
+                or any("\n" in c or "\r" in c for c in cells)
+            ):
+                raise ValueError
+            post, value, branch, journal, description, dr, cr = cells[:7]
+            posted = _bni_stamp(post)
+            _bni_stamp(value)
+            if not re.fullmatch(r"[0-9]{4}", branch) or not re.fullmatch(r"[0-9]{6}", journal):
+                raise ValueError
+            debit, credit = _bni_money(dr), _bni_money(cr)
+            if not description.strip() or (debit > 0) == (credit > 0):
+                raise ValueError
+            # A fee can reuse a transfer's journal on the same day.
+            key = (posted, journal)
+            if key in seen:
+                raise BankParseError(
+                    f"repeated BNI statement journal on file line {reader.line_num}"
+                )
+            seen.add(key)
+            raw = {"Journal No.": journal, "Branch": branch, "Value Date": value}
+            txns.append(_txn(posted, description, debit, credit, None, raw))
+    except (ValueError, csv.Error):
+        raise BankParseError(f"invalid BNI statement row on file line {reader.line_num}") from None
+    if not txns:
+        raise BankParseError(_NO_ROWS)
+    return ParsedStatement(
+        account_number=account,
+        account_name=choices[0].bank_account_name or "",
+        metadata={},
+        transactions=txns,
+        order_decided_by="file",
+        bank_code="bni",
+        source_format="csv",
+        kept_columns=("Journal No.", "Branch", "Value Date"),
+    )
+
+
 # ── Bank Mandiri CSV export ─────────────────────────────────────────────────
 
 _MANDIRI_CSV_HEADER = (
@@ -1300,7 +1394,7 @@ def parse_mandiri_csv(text: str) -> ParsedStatement:
 
 # ── the one entry point of the upload ───────────────────────────────────────
 
-_UNKNOWN = "file is not a bank statement this page reads (CIMB Niaga CSV, Bank Mandiri, BNI or Bank Permata PDF)"
+_UNKNOWN = "file is not a bank statement this page reads (CIMB, Mandiri or BNI CSV, Mandiri, BNI or Permata PDF)"
 
 
 def _parse(data: bytes) -> ParsedStatement:
@@ -1324,6 +1418,9 @@ def _parse(data: bytes) -> ParsedStatement:
         raise BankParseError("file is not valid UTF-8 text") from None
     if is_mandiri_csv(text):
         return parse_mandiri_csv(text)
+    inquiry = text.removeprefix("\ufeff").lstrip("\r\n")
+    if inquiry.startswith(("Post Date,Value Date,", '"Post Date","Value Date",')):
+        return _bni_csv(inquiry)
     return parse_cimb_statement(text)
 
 

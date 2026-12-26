@@ -44,10 +44,10 @@ kbSources:
     documentsUsed: 18
 lastKbSync: "2026-01-15T10:00:00Z"
 seoTitle: "Buying a Villa in Bali 2026: Complete Foreigner Guide"
-seoDescription: "How foreigners can buy villas in Bali. Legal structures, best areas, costs from USD 150K-1M+, step-by-step process, and essential due diligence before..."
+seoDescription: "How foreigners can buy villas in Bali. Legal structures, best areas, costs, step-by-step process, and essential due diligence before..."
 aiOptimization:
   primaryQuestion: "How can a foreigner buy a villa in Bali?"
-  answerSnippet: "Foreigners buy villas in Bali through leasehold agreements (25-30 years), Hak Pakai title for personal residences, or via a PT PMA company holding HGB. The process involves location research, legal due diligence at BPN, engaging a PPAT notary, negotiating terms, and completing the title transfer...."
+  answerSnippet: "Foreigners buy villas in Bali through leasehold agreements (25-30 years), Hak Pakai title for personal residences, or via a PT PMA company holding HGB. The process involves location research, legal due diligence at BPN, engaging a PPAT notary, negotiating terms, and completing the title transfer."
   entityMentions:
     - type: "Place"
       name: "Bali"
@@ -57,9 +57,9 @@ aiOptimization:
       sameAs: "https://www.atrbpn.go.id"
 faq:
   - question: "What is the step-by-step process to buy a villa in Bali?"
-    answer: "1) Define budget and preferred area. 2) Engage a reputable agent and lawyer. 3) Find the property and negotiate price. 4) Conduct legal due diligence: verify land certificate at BPN, check zoning (green/yellow zone), confirm building permits. 5) Sign a binding agreement with deposit (typically 10%). 6) Complete payment and sign the notarial deed at PPAT. 7) Process title transfer or lease registration."
+    answer: "1) Define budget and preferred area. 2) Engage a reputable agent and lawyer. 3) Find the property and negotiate price. 4) Conduct legal due diligence: verify land certificate at BPN, check zoning (green/yellow zone), confirm building permits. 5) Sign a binding agreement with a deposit. 6) Complete payment and sign the notarial deed at PPAT. 7) Process title transfer or lease registration."
   - question: "What are the best areas to buy a villa in Bali in 2026?"
-    answer: "Popular areas include Canggu (trendy, high rental demand, USD 200K-600K), Seminyak (established, premium pricing, USD 300K-1M), Uluwatu (luxury cliff-top, USD 400K-1.5M), Ubud (culture and wellness, USD 150K-400K), and Pererenan (emerging next Canggu, USD 180K-500K). Each area serves different buyer profiles and investment strategies."
+    answer: "Popular areas include Canggu (trendy, surf), Seminyak (upscale, beach clubs), Uluwatu (cliffs, surf), Ubud (cultural, rice fields), Sanur (relaxed, family) and Nusa Dua (resort, golf). Each area serves different buyer profiles and investment strategies."
   - question: "What due diligence is essential before buying a Bali villa?"
     answer: "Essential checks include: verify the land certificate (SHM/HGB) authenticity at BPN, confirm the land is in a buildable zone (not green zone), check for disputes or encumbrances, verify building permits (IMB/PBG), confirm the seller is the registered owner, check tax payment history (PBB), and engage an independent surveyor to verify boundaries."
 contentStructure:
@@ -188,7 +188,7 @@ Each has pros and cons - choose based on your situation.
       subtitle: "Right to use",
       values: {
         Security: "Very good (title)",
-        Duration: "30+20+20 years",
+        Duration: "30+20+30 years (State land)",
         "Rental allowed": "Personal use only",
         "Setup cost": "Medium",
         "Best for": "Personal residence",
@@ -199,7 +199,7 @@ Each has pros and cons - choose based on your situation.
       subtitle: "Company ownership",
       values: {
         Security: "Excellent (title)",
-        Duration: "30+20+20 years",
+        Duration: "30+20+30 years (State land)",
         "Rental allowed": "Yes (commercial)",
         "Setup cost": "Higher",
         "Best for": "Investment, rental",
@@ -243,7 +243,7 @@ Visit in low season to see realistic conditions.
 
 <Calculator
   title="Villa Purchase Budget"
-  description="Estimate total costs"
+  description="Estimate. The transfer tax assumes a first purchase in the area, a tax-free threshold of IDR 80 million, a 5% rate and a tax value (NJOP) not above the price"
   fields={[
     {
       id: "price",
@@ -276,11 +276,11 @@ Visit in low season to see realistic conditions.
       transferTax = 0; // No BPHTB on lease
       legal = 30000000;
     } else if (values.structure === "hakpakai") {
-      transferTax = price * 0.05; // BPHTB
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 50000000;
     } else {
-      structureCost = 150000000; // PT PMA setup
-      transferTax = price * 0.05; // BPHTB
+      structureCost = 25000000; // PT PMA setup, Bali Zero price list 2026
+      transferTax = Math.max(price - 80000000, 0) * 0.05; // BPHTB above the NPOPTKP (at least IDR 80 million, Law 1/2022 art. 46)
       legal = 75000000;
     }
 
@@ -401,16 +401,16 @@ Land certificate checks, foreign ownership structures and investment advice are 
 
 ### Step by Step
 
-| Step | Action                      | Duration     |
-| ---- | --------------------------- | ------------ |
-| 1    | Find property               | Weeks-months |
-| 2    | Negotiate price/terms       | 1-2 weeks    |
-| 3    | Due diligence               | 2-4 weeks    |
-| 4    | Structure setup (if PT PMA) | 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS) |
-| 5    | Draft contracts             | 1-2 weeks    |
-| 6    | Sign and pay deposit        | 1 day        |
-| 7    | Complete transfer           | 2-4 weeks    |
-| 8    | Handover                    | 1 day        |
+| Step | Action                                                                                        |
+| ---- | --------------------------------------------------------------------------------------------- |
+| 1    | Find property                                                                                 |
+| 2    | Negotiate price/terms                                                                         |
+| 3    | Due diligence                                                                                 |
+| 4    | Structure setup (if PT PMA): 4-8 weeks (Bali Zero estimate, excluding bank account and KITAS) |
+| 5    | Draft contracts                                                                               |
+| 6    | Sign and pay deposit                                                                          |
+| 7    | Complete transfer                                                                             |
+| 8    | Handover                                                                                      |
 
 ---
 
@@ -419,14 +419,14 @@ Land certificate checks, foreign ownership structures and investment advice are 
 <InfoCard variant="warning" title="Avoid These">
 **Common buyer mistakes:**
 
-1. **Not doing due diligence** - Title issues are common
-2. **Using nominee** - Risky, not recommended
+1. **Not doing due diligence** - A title can have problems that only a check shows
+2. **Using nominee** - A nominee purchase of freehold land is void by law (Law 5/1960, art. 26(2)), and so is a nominee agreement on company shares (Law 25/2007, art. 33)
 3. **Skipping legal review** - Always use lawyer
 4. **Paying too quickly** - Hold back until clear
 5. **Wrong structure** - Match to your needs
 6. **Ignoring zoning** - May not be able to rent
 7. **Verbal agreements** - Get everything in writing
-8. **Not budgeting extras** - 10-15% on top of price
+8. **Not budgeting extras** - Taxes, notary and legal fees come on top of the price
 </InfoCard>
 
 ---

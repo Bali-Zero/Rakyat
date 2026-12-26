@@ -124,28 +124,89 @@ def test_six_limits_and_unconfigured_goals():
     assert [sum(r.limit for r in RULES.values() if r.area == area) for area in AREAS] == [
         30,
         30,
-        20,
-        15,
+        30,
+        25,
         15,
         10,
     ]
-    assert MONTHLY_CAP == 120
+    # The rows add up to more than the ceiling since the December package. The ceiling is agreed.
+    assert MONTHLY_CAP == 120 and MONTHLY_CAP * 50_000 == 6_000_000
     result = statement(MEMBER, MONTH, OPEN, [])
-    assert result["amount"] is None and result["unconfigured"] == 3 and result["pending"] == 0
+    assert result["amount"] is None and result["unconfigured"] == 6 and result["pending"] == 0
     assert result["award"]["state"] == "missing"
     assert result["cap"] == 840 and result["signed_at"] is None
     with pytest.raises(EvidenceError):
         calculate("usage", sample(1, 100), 7)
     assert calculate("usage", sample(30, 40), 7, (3000, 4000))[0] == 35
+    # The agreed baseline is fixed: a recount that moved (30 of 100 read as 29 of 100) pays the same.
+    assert calculate("usage", sample(29, 40), 7, (3000, 4000))[0] == 35
     assert calculate("completion", sample(30, 39), 7, (3000, 4000))[0] == 0
     assert calculate("contacts", sample(50, 20), 7, (5000, 2000))[0] == 35
-    with pytest.raises(EvidenceError):
-        calculate("contacts", sample(80, 20), 7, (5000, 2000))
+    # Replies: 204 of 1,255 before is 1,625 basis points. The goal is 10% or less.
+    assert (
+        calculate(
+            "replies", {"base_n": 1255, "before": 204, "n": 300, "after": 30}, 50_000, (1625, 1000)
+        )[0]
+        == 250_000
+    )
+    assert (
+        calculate(
+            "replies", {"base_n": 1255, "before": 204, "n": 300, "after": 31}, 50_000, (1625, 1000)
+        )[0]
+        == 0
+    )
+    # A recount that no longer reads the agreed baseline is information, never an error or a loss.
+    assert (
+        calculate(
+            "replies", {"base_n": 1255, "before": 204, "n": 300, "after": 30}, 50_000, (1500, 1000)
+        )[0]
+        == 250_000
+    )
+    assert calculate("contacts", sample(80, 20), 7, (5000, 2000))[0] == 35
     for goals in (
         '{"2027-01":{"usage":[10,5]}}',
         '{"2027-01":{"contacts":[2,3]}}',
+        '{"2027-01":{"replies":[1000,1625]}}',
         '{"2027-01":{"speed":[1,2]}}',
         "[]",
+    ):
+        with pytest.raises(ValueError):
+            impact.agreements(goals)
+
+
+def test_passports_have_two_goals_worth_one_step_each():
+    goals = (0, 7000, 9000)
+
+    def read(after):
+        return calculate(
+            "passports", {"base_n": 28, "before": 0, "n": 100, "after": after}, 50_000, goals
+        )
+
+    assert read(69)[0] == 0
+    assert read(70) == (250_000, 1)
+    assert read(89)[0] == 250_000
+    assert read(90) == (500_000, 2)
+    assert read(100)[0] == 500_000
+    # The agreed baseline is fixed, the recount of the earlier period never changes the amount, and
+    # both goals have to be agreed.
+    assert calculate(
+        "passports", {"base_n": 26, "before": 1, "n": 100, "after": 95}, 50_000, goals
+    ) == (calculate("passports", {"base_n": 26, "before": 0, "n": 100, "after": 95}, 50_000, goals))
+    with pytest.raises(EvidenceError):
+        calculate(
+            "passports", {"base_n": 28, "before": 0, "n": 100, "after": 95}, 50_000, (0, 7000)
+        )
+    with pytest.raises(EvidenceError):
+        calculate("passports", {"base_n": 28, "before": 0, "n": 100, "after": 95}, 50_000, None)
+    assert impact.agreements('{"2027-01":{"passports":[0,7000,9000]}}') == {
+        "2027-01": {"passports": (0, 7000, 9000)}
+    }
+    for goals in (
+        '{"2027-01":{"passports":[0,7000]}}',
+        '{"2027-01":{"passports":[0,9000,7000]}}',
+        '{"2027-01":{"passports":[0,7000,7000]}}',
+        '{"2027-01":{"passports":[5000,4000,9000]}}',
+        '{"2027-01":{"usage":[0,5000,9000]}}',
     ):
         with pytest.raises(ValueError):
             impact.agreements(goals)
@@ -356,3 +417,43 @@ async def test_private_http_routes(monkeypatch):
         monkeypatch.delenv("KITA_IMPACT_PAIR")
         identity.update(user_id="a", email="owner@example.test")
         assert (await http.get(url + "current")).status_code == 404
+
+
+def test_month_total_clamps_each_area_then_the_ceiling():
+    from backend.app.services.hr.impact_rules import month_total
+
+    unit = 50_000
+    every = {k: r.limit * unit for k, r in RULES.items() if k != "innovation"}
+    assert sum(every.values()) == 140 * unit
+    assert month_total(every, unit) == MONTHLY_CAP * unit == 6_000_000
+    assert month_total({"usage": 5 * unit, "replies": 5 * unit}, unit) == 10 * unit
+    assert month_total({}, unit) == 0
+
+
+def test_the_extra_step_is_computed_from_the_six_and_never_from_fewer():
+    from backend.app.services.hr.impact_rules import (
+        EXTRA_MEASURES,
+        EXTRA_UNITS,
+        extra_reached,
+        month_total,
+    )
+
+    unit = 50_000
+    six = {k: RULES[k].limit * unit for k in EXTRA_MEASURES}
+    assert sum(six.values()) == 35 * unit
+    assert extra_reached(six, unit)
+    assert month_total(six, unit) == (35 + EXTRA_UNITS) * unit == 2_000_000
+    # Any one missing, or the passports at their first goal only, is no extra.
+    for key in EXTRA_MEASURES:
+        assert not extra_reached({k: v for k, v in six.items() if k != key}, unit)
+        assert month_total({k: v for k, v in six.items() if k != key}, unit) == (
+            sum(six.values()) - six[key]
+        )
+    lower = {**six, "passports": 5 * unit}
+    assert not extra_reached(lower, unit)
+    assert month_total(lower, unit) == 30 * unit
+    # The extra counts toward the ceiling like everything else.
+    every = {k: r.limit * unit for k, r in RULES.items() if k != "innovation"}
+    assert month_total(every, unit) == MONTHLY_CAP * unit
+    # Another amount for one of the six is not its highest step.
+    assert not extra_reached({**six, "usage": 4 * unit}, unit)

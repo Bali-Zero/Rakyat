@@ -1092,7 +1092,7 @@
         "duration": "",
         "validity": "",
         "notes": "",
-        "description_en": "Dissolution and liquidation of an existing Indonesian limited company, including the notarial dissolution deed and deregistration with the tax and licensing authorities.",
+        "description_en": "Dissolution and liquidation of an Indonesian limited company, local (PMDN) or foreign-owned (PT PMA): the notarial dissolution deed and the closing of its licences. The tax closure is a separate service.",
         "icon_id": "company-close",
         "tier_range": null
       },
@@ -1226,7 +1226,7 @@
         "duration": "Process up to 1 year",
         "validity": "",
         "notes": "",
-        "description_en": "Full closure and deregistration of an Indonesian foreign-owned limited company (PT PMA), including notarial deed, BKPM and tax authority deregistration.",
+        "description_en": "Tax closure of an Indonesian foreign-owned limited company (PT PMA): its deregistration with the tax authority. The notarial deed and the closing of the licences are a separate service.",
         "icon_id": "company-close",
         "tier_range": [
           "6.000.000 IDR",
@@ -1490,24 +1490,24 @@
       "Process IMTA & RPTKA Only (12 Months)": {
         "category": "other_process",
         "key": "Process IMTA & RPTKA Only (12 Months)",
-        "name": "Process IMTA & RPTKA Only (12 Months)",
-        "price": "3.500.000 IDR",
+        "name": "Process RPTKA Only (12 Months)",
+        "price": "6.000.000 IDR",
         "duration": "",
         "validity": "12 months",
         "notes": "",
-        "description_en": "Stand-alone processing of IMTA and RPTKA work permit documents, valid for 12 months.",
+        "description_en": "Stand-alone processing of the RPTKA approval (the plan to employ a foreign worker), valid for 12 months.",
         "icon_id": "other-cancel",
         "tier_range": null
       },
       "Process IMTA & RPTKA Only (6 Months or Less)": {
         "category": "other_process",
         "key": "Process IMTA & RPTKA Only (6 Months or Less)",
-        "name": "Process IMTA & RPTKA Only (6 Months or Less)",
-        "price": "6.000.000 IDR",
+        "name": "Process RPTKA Only (6 Months or Less)",
+        "price": "3.500.000 IDR",
         "duration": "",
         "validity": "6 months or less",
         "notes": "",
-        "description_en": "Stand-alone processing of IMTA and RPTKA work permit documents, valid for 6 months or less.",
+        "description_en": "Stand-alone processing of the RPTKA approval (the plan to employ a foreign worker), valid for 6 months or less.",
         "icon_id": "other-cancel",
         "tier_range": null
       },

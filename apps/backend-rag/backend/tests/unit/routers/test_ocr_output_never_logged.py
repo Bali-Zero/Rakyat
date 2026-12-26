@@ -16,12 +16,14 @@ silently sees nothing cannot pass for a clean one.
 """
 
 import logging
+from contextlib import ExitStack
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from backend.services.passport_scan.pro_client import ProOcrUnreadable
+from backend.tests.unit.routers.visa_ocr_fixture import visa_read
 
 SENTINEL = "QQSENTINEL7731"
 ROUTER = "backend.app.routers.crm_enhanced"
@@ -145,7 +147,25 @@ async def test_passport_without_document_is_safe_and_does_not_log_raw_ocr(
 PRO_KINDS = {"_auto_ocr_visa", "_auto_ocr_nib", "_auto_ocr_npwp"}
 
 
-def _ocr_patches(response_text: str, extracted: dict[str, Any] | None, name: str = "") -> list[Any]:
+def _ocr_patches(
+    response_text: str, extracted: dict[str, Any] | None, name: str = "", pool=None
+) -> list[Any]:
+    if name == "_auto_ocr_visa":
+        if extracted is None:
+            return [visa_read(pool, ValueError(response_text))]
+        return [
+            visa_read(
+                pool,
+                dict(
+                    extracted,
+                    passport_number="AB123456",
+                    visa_index="D12",
+                    permit_kind="itk",
+                    issue_date="2026-11-01",
+                    expiry_date="2027-11-01",
+                ),
+            )
+        ]
     # These are read on the Pro (read_document): its fields come back parsed, so
     # the "raw response" of the old path is now the text carried by a failure.
     if name in PRO_KINDS:
@@ -173,14 +193,11 @@ def _ocr_patches(response_text: str, extracted: dict[str, Any] | None, name: str
 async def _run_ocr(name: str, pool: MagicMock, patches: list[Any]) -> dict[str, Any]:
     from backend.app.routers import crm_enhanced
 
-    for p in patches:
-        p.start()
-    try:
+    with ExitStack() as stack:
+        for p in patches:
+            stack.enter_context(p)
         kwargs = {} if name == "_auto_ocr_passport" else {"doc_id": 5}
         return await getattr(crm_enhanced, name)(pool, 42, "file-1", **kwargs)
-    finally:
-        for p in reversed(patches):
-            p.stop()
 
 
 @pytest.mark.asyncio
@@ -195,10 +212,11 @@ async def test_parse_failure_never_logs_the_raw_response(
     caplog.set_level(logging.DEBUG)
 
     raw = f'not json, but the document said "{SENTINEL}"'
-    result = await _run_ocr(name, mock_db_pool, _ocr_patches(raw, None, name))
+    result = await _run_ocr(name, mock_db_pool, _ocr_patches(raw, None, name, mock_db_pool))
 
     assert result["success"] is False
-    assert _logged_from(caplog, ROUTER) > 0
+    module = "backend.services.documents.visa_ocr_jobs" if name == "_auto_ocr_visa" else ROUTER
+    assert _logged_from(caplog, module) > 0
     assert _leaks(caplog) == []
 
 
@@ -225,7 +243,7 @@ async def test_extracted_fields_and_response_never_reach_a_log(
 
     raw = f'{{"note": "{SENTINEL}"}}'
     result = await _run_ocr(
-        name, mock_db_pool, _ocr_patches(raw, dict(extracted, confidence=0.9), name)
+        name, mock_db_pool, _ocr_patches(raw, dict(extracted, confidence=0.9), name, mock_db_pool)
     )
 
     assert result["success"] is True
@@ -286,17 +304,28 @@ async def test_classifier_logs_only_known_labels(caplog: pytest.LogCaptureFixtur
     "provider_response, expected",
     [
         (
-            '{"full_name":"QQSENTINEL7731 Holder","passport_number":"QQSENTINEL7731-ID",'
-            '"expiry_date":"2030-01-01","date_of_birth":"1990-01-01","gender":"F",'
-            '"birthplace":"QQSENTINEL7731 Place","nationality":"QQSENTINEL7731 Nation",'
-            '"provider_trace":"provider-output-QQSENTINEL7731"}',
+            {
+                "full_name": "QQSENTINEL7731 Holder",
+                "passport_number": "QQSENTINEL7731-ID",
+                "expiry_date": "2030-01-01",
+                "date_of_birth": "1990-01-01",
+                "gender": "F",
+                "birthplace": "QQSENTINEL7731 Place",
+                "nationality": "QQSENTINEL7731 Nation",
+                "provider_trace": "provider-output-QQSENTINEL7731",
+            },
             {"success": True, "status": "completed"},
         ),
-        ("provider-output-QQSENTINEL7731", {"success": False, "status": "review"}),
+        (
+            ProOcrUnreadable("provider-output-QQSENTINEL7731"),
+            {"success": False, "status": "review"},
+        ),
     ],
 )
 async def test_passport_ocr_processing_never_logs_passport_or_provider_output(
-    caplog: pytest.LogCaptureFixture, provider_response: str, expected: dict[str, object]
+    caplog: pytest.LogCaptureFixture,
+    provider_response: dict[str, str] | ProOcrUnreadable,
+    expected: dict[str, object],
 ) -> None:
     """The processing worker must keep successful and rejected OCR payloads out of logs."""
     from backend.services.documents import passport_ocr_processing as processing
@@ -329,7 +358,15 @@ async def test_passport_ocr_processing_never_logs_passport_or_provider_output(
         ),
         patch.object(processing, "ServiceAccountDriveService", return_value=drive),
         patch.object(processing, "_image_for_vision", return_value=(b"image", "image/jpeg")),
-        patch(f"{ROUTER}._gemini_ocr", new=AsyncMock(return_value=provider_response)),
+        patch.object(
+            processing,
+            "read_passport",
+            new=(
+                AsyncMock(side_effect=provider_response)
+                if isinstance(provider_response, BaseException)
+                else AsyncMock(return_value=provider_response)
+            ),
+        ),
         patch.object(
             processing.jobs,
             "finish",
@@ -461,7 +498,9 @@ async def test_a_failure_echoing_a_document_value_is_logged_by_type_only(
     )
     caplog.set_level(logging.DEBUG)
 
-    await _run_ocr(name, mock_db_pool, _ocr_patches("{}", dict(extracted, confidence=0.9), name))
+    await _run_ocr(
+        name, mock_db_pool, _ocr_patches("{}", dict(extracted, confidence=0.9), name, mock_db_pool)
+    )
 
     assert _leaks(caplog) == []
     assert any("RuntimeError" in r.getMessage() for r in caplog.records)

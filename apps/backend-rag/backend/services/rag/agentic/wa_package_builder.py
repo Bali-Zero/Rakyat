@@ -66,8 +66,13 @@ from backend.services.integrations.wa_dialogue import (
 from backend.services.integrations.wa_greeting import match_greeting
 from backend.services.integrations.wa_human_handoff import match_human_request
 from backend.services.integrations.wa_identity import match_identity_question
+from backend.services.misc.passport_validity import (
+    asks_about_documents,
+    is_old_passport_article,
+    passport_validity_guidance,
+)
 from backend.services.misc.pricing_intent import catalogue_query
-from backend.services.pricing.pricing_service import get_pricing_service
+from backend.services.pricing.pricing_service import get_pricing_service, searchable_name
 from backend.services.rag.agentic import wa_sources
 from backend.services.rag.agentic._abstain_policy import build_abstain_policy
 from backend.services.rag.agentic._support_signal import SupportVerdict
@@ -106,6 +111,8 @@ _PRICING_ENTRY_FIELDS: tuple[str, ...] = (
     "duration",
     "validity",
     "notes",
+    "asked_as",  # our phrase that found the row, never the client's text
+    "about",  # the list's own description, only on a row that a phrase found
 )
 
 # Fixed, documented access level for this deterministic, unauthenticated WA
@@ -257,7 +264,7 @@ def _build_persona_digest(channel: str = "whatsapp") -> str:
 
 
 def _excluded_evidence(hit: dict[str, Any], collection: str) -> bool:
-    """Use explicit scope and verified document identity, never a text classifier."""
+    """Use explicit scope and verified document identity; the words of a text only for one superseded article."""
     for fields in (hit, hit.get("metadata")):
         if not isinstance(fields, dict):
             continue
@@ -280,7 +287,9 @@ def _excluded_evidence(hit: dict[str, Any], collection: str) -> bool:
             and " ".join(title.casefold().split()) == "visa dan izin tinggal"
         ):
             return True
-    return False
+    # One superseded article of law, known by its own words: the document that holds it is still in force.
+    text = hit.get("text")
+    return isinstance(text, str) and is_old_passport_article(text)
 
 
 async def _search_collection_chunks(
@@ -461,19 +470,23 @@ def _append_pricing_evidence_chunk(
                 continue
             price = entry.get("price") or " - ".join(entry.get("tier_range") or [])
             if price:
-                lines.append(f"{name}: {price}")
+                lines.append(f"{searchable_name(name, entry)}: {price}")
     if not lines:
         return
 
-    # Names and figures only, no descriptions: ~2k chars, well under
-    # `_MAX_CHUNK_CHARS`, where the raw block (~6.6k) would be cut mid-JSON.
-    # Measured the same lift as the full block on all five probe phrasings.
+    # Names and figures only, no descriptions but the ones of the rows that a phrase
+    # of `search_words` found: ~2k chars for one subject, where
+    # the raw block (~6.6k) would be cut mid-JSON. Measured the same lift as the
+    # full block on all five probe phrasings. Every row is written, whole, and
+    # `_MAX_CHUNK_CHARS` does not apply: this is our own list, not a retrieved
+    # document, and the judge of the sources reads this text alone, so a row left
+    # out is a question refused. A test keeps the whole list under 8,000 chars.
     if label:
         lines.insert(0, label)
     text = "Bali Zero official price list 2026\n" + "\n".join(lines)
     chunk = {
         "collection": "pricing",
-        "text": text[:_MAX_CHUNK_CHARS],
+        "text": text,
         "score": 1.0,
     }
     score_provenance.stamp(chunk, score_provenance.CURATED_SYNTHETIC)
@@ -949,7 +962,7 @@ def seal_evidence(
         # for one of the eight slots. Added before the cap it would be the
         # first thing dropped exactly when retrieval is rich — a cure that
         # vanishes silently is worse than no cure. The cost is one extra
-        # chunk on pricing turns only, already length-capped by the helper.
+        # chunk on pricing turns only: our own list, never a retrieved text.
         # Translate only an exact match using a fixed product label. The
         # English catalogue name alone can miss a localized stage query.
         label = stage_label(history, confirmed_choice) if confirmed_choice and pricing_block else ""
@@ -1001,6 +1014,8 @@ def seal_evidence(
         persona_digest += guidance
         if guidance and dlp and individual_registration_online(user_query, history):
             persona_digest += registration_guidance()
+    if sources.domain is QueryDomain.VISA or asks_about_documents(user_query):
+        persona_digest += passport_validity_guidance()
 
     # B2.4 PR-2 (design B2-4-design.md §1.1 step 1, §2 item 3): the builder
     # no longer judges at all. The daemon judges the CLAIMED job with a

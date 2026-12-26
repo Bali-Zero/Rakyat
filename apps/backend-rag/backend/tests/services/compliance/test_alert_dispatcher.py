@@ -144,6 +144,7 @@ async def test_info_alert_inapp_only(
 
 @pytest.mark.asyncio
 async def test_client_email_sent_when_prefs_enable(
+    monkeypatch: pytest.MonkeyPatch,
     db_tx: asyncpg.Connection,
     sample_client,
     mock_email,
@@ -151,6 +152,7 @@ async def test_client_email_sent_when_prefs_enable(
     mock_inapp,
     mock_wa,
 ) -> None:
+    monkeypatch.setenv("CLIENT_COMPLIANCE_ALERTS_ENABLED", "true")
     # Insert notification_prefs for the portal user of sample_client.
     # If clients table has no portal_user_id, dispatcher logs info and skips.
     portal_user_id = "00000000-0000-0000-0000-000000000001"
@@ -178,6 +180,7 @@ async def test_client_email_sent_when_prefs_enable(
 
 @pytest.mark.asyncio
 async def test_wa_suppressed_when_prefs_disable(
+    monkeypatch: pytest.MonkeyPatch,
     db_tx: asyncpg.Connection,
     sample_client,
     mock_email,
@@ -185,6 +188,7 @@ async def test_wa_suppressed_when_prefs_disable(
     mock_inapp,
     mock_wa,
 ) -> None:
+    monkeypatch.setenv("CLIENT_COMPLIANCE_ALERTS_ENABLED", "true")
     portal_user_id = "00000000-0000-0000-0000-000000000002"
     await db_tx.execute(
         "INSERT INTO notification_prefs (user_id, email_enabled, wa_enabled) "
@@ -202,11 +206,14 @@ async def test_wa_suppressed_when_prefs_disable(
     )
     alert = _alert(client_id=sample_client["id"], severity="urgent")
     await dispatcher.dispatch(alert)
+    # A globally disabled client path would also leave WhatsApp silent.
+    mock_email.send.assert_awaited_once()
     mock_wa.send.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_dedup_blocks_second_dispatch_same_channel_24h(
+    monkeypatch: pytest.MonkeyPatch,
     db_tx: asyncpg.Connection,
     sample_client,
     mock_email,
@@ -214,6 +221,7 @@ async def test_dedup_blocks_second_dispatch_same_channel_24h(
     mock_inapp,
     mock_wa,
 ) -> None:
+    monkeypatch.setenv("CLIENT_COMPLIANCE_ALERTS_ENABLED", "true")
     # Pre-insert a notification_log row with the exact ref → dispatcher must skip.
     portal_user_id = "00000000-0000-0000-0000-000000000003"
     alert = _alert(client_id=sample_client["id"], severity="urgent")
@@ -266,6 +274,7 @@ async def test_channel_failure_does_not_abort_other_channels(
 
 @pytest.mark.asyncio
 async def test_dedup_expired_25h_ago_does_not_block_resend(
+    monkeypatch: pytest.MonkeyPatch,
     db_tx: asyncpg.Connection,
     sample_client,
     mock_email,
@@ -273,6 +282,7 @@ async def test_dedup_expired_25h_ago_does_not_block_resend(
     mock_inapp,
     mock_wa,
 ) -> None:
+    monkeypatch.setenv("CLIENT_COMPLIANCE_ALERTS_ENABLED", "true")
     # Pre-insert a notification_log row with sent_at 25h ago (outside window)
     portal_user_id = "00000000-0000-0000-0000-000000000099"
     alert = _alert(client_id=sample_client["id"], severity="urgent")
