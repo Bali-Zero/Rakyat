@@ -37,23 +37,25 @@ relatedArticles:
   - "manufacturing-business-guide"
 tableOfContents: true
 seoTitle: "Permessi Ambientali Indonesia 2026 | Guida AMDAL"
-seoDescription: "Permessi ambientali per le imprese in Indonesia: AMDAL, UKL-UPL e SPPL spiegati. Quale permesso serve alla tua azienda in base alla classificazione del rischio 2026."
+seoDescription: "Permessi ambientali per le imprese in Indonesia: AMDAL, UKL-UPL e SPPL spiegati. Quale ti serve secondo il tipo, la dimensione e il luogo del progetto."
 aiOptimization:
   primaryQuestion: "Di quali permessi ambientali ha bisogno la mia azienda in Indonesia?"
-  answerSnippet: "I permessi ambientali dipendono dall'impatto aziendale: AMDAL per grandi progetti (fabbriche, hotel con oltre 100 camere), UKL-UPL per imprese a medio impatto, SPPL per basso impatto. Il livello di rischio del codice KBLI e la scala del progetto determinano quale si applica. Tempi di elaborazione per AMDAL: esame governativo max 50 giorni lavorativi dal fascicolo dichiarato completo; totale tipico, nostra stima, 3-6 mesi, 6-12 o più per i grandi progetti."
+  answerSnippet: "I permessi ambientali dipendono dall'impatto: AMDAL per i grandi progetti, UKL-UPL per quelli medi, SPPL per quelli piccoli. Per la maggior parte delle attività decide la dimensione: un terreno costruito da 10 ettari in su e una superficie degli edifici da 20.000 m² in su richiedono l'AMDAL (Regolamento 16/2026 del Ministero dell'ambiente). Un'area protetta può richiederlo a qualsiasi dimensione. Tempi di elaborazione per AMDAL: esame governativo max 50 giorni lavorativi dal fascicolo dichiarato completo; totale tipico, nostra stima, 3-6 mesi, 6-12 o più per i grandi progetti."
   entityMentions:
     - type: "GovernmentOrganization"
-      name: "KLHK (Ministero dell'Ambiente e delle Foreste)"
-      sameAs: "https://www.menlhk.go.id"
+      name: "Ministero dell'Ambiente (Kementerian Lingkungan Hidup)"
+    - type: "Regulation"
+      name: "Permen LH/BPLH 16/2026"
+      sameAs: "https://s.kemenlh.go.id/PermenLH-16-2026"
     - type: "Regulation"
       name: "PP 22/2021 sulla Protezione Ambientale"
     - type: "Product"
       name: "AMDAL (Valutazione di Impatto Ambientale)"
 faq:
   - question: "Qual è la differenza tra AMDAL, UKL-UPL e SPPL?"
-    answer: "AMDAL è una Valutazione di Impatto Ambientale completa per grandi progetti (Costo IDR 50-200M, esame governativo max 50 giorni lavorativi dal fascicolo dichiarato completo; totale tipico, nostra stima, 3-6 mesi, 6-12 o più per i grandi progetti). UKL-UPL è un piano di gestione ambientale più leggero per progetti medi (costo a preventivo secondo il progetto; 1-2 mesi). SPPL è una semplice dichiarazione ambientale per imprese a basso impatto (gratuita, istantanea tramite OSS)."
+    answer: "AMDAL è una Valutazione di Impatto Ambientale completa per grandi progetti (Costo IDR 50-200M, esame governativo max 50 giorni lavorativi dal fascicolo dichiarato completo; totale tipico, nostra stima, 3-6 mesi, 6-12 o più per i grandi progetti). UKL-UPL è un piano di gestione ambientale più leggero per progetti medi (costo a preventivo secondo il progetto; 1-2 mesi, nostra stima). SPPL è una semplice dichiarazione ambientale per imprese a basso impatto (gratuita, istantanea tramite OSS)."
   - question: "Il mio ristorante ha bisogno di un permesso ambientale?"
-    answer: "La maggior parte dei ristoranti necessita di SPPL (basso impatto) o UKL-UPL (se produce rifiuti significativi). I grandi ristoranti o le fabbriche alimentari necessitano di un AMDAL completo. Il requisito è determinato dalla classificazione del rischio OSS basata sul codice KBLI e sulla scala dell'attività."
+    answer: "Un ristorante che costruisce il proprio edificio segue la regola generale sulle dimensioni del Regolamento 16/2026 del Ministero dell'ambiente: AMDAL da 10 ettari di terreno costruito e 20.000 m² di superficie degli edifici, SPPL sotto 1 ettaro e 5.000 m², UKL-UPL nel mezzo. Un ristorante che non costruisce un edificio proprio è elencato con la SPPL a qualsiasi dimensione. Un sito dentro un'area protetta o al suo confine può richiedere l'AMDAL. Controlla in OSS e chiedi all'Agenzia ambientale locale (DLH)."
   - question: "Posso iniziare le operazioni prima di ottenere l'approvazione ambientale?"
     answer: "Per le imprese con SPPL, sì — viene rilasciato istantaneamente tramite OSS. For UKL-UPL e AMDAL, non è possibile iniziare la costruzione o le operazioni finché il documento ambientale non è approvato. Operare senza una corretta autorizzazione ambientale comporta pesanti sanzioni."
 contentStructure:
@@ -75,7 +77,7 @@ canonicalUrl: "https://balizero.com/it/business/environmental-permits"
 ogImage: "/static/insights/business/environmental-permits.jpg"
 ogType: "article"
 twitterCard: "summary_large_image"
-source_sha256: "b8bc4f834266c677b8764417db3be05a74598d7cca42b19b4268e39c56d865e6"
+source_sha256: "4716d0820dc5538e89ee59686929a37e13bde87852b6e7b646a53cbe0461db1e"
 ---
 
 # Permessi Ambientali Indonesia 2026: Guida per le Imprese
@@ -90,11 +92,11 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
   nodes={[
     {
       id: "start",
-      question: "Qual è l'attività della tua impresa?",
+      question: "Quanto è grande il tuo progetto, secondo l'elenco del Regolamento 16/2026?",
       options: [
-        { label: "Grande industria/impatti significativi", next: "amdal" },
-        { label: "Impresa media/impatti moderati", next: "ukl" },
-        { label: "Piccola impresa/bassi impatti", next: "sppl" },
+        { label: "Raggiunge la dimensione AMDAL", next: "amdal" },
+        { label: "È tra i due limiti", next: "ukl" },
+        { label: "È sotto la dimensione UKL-UPL", next: "sppl" },
         { label: "Solo ufficio/commercio al dettaglio", next: "minimal" },
       ],
     },
@@ -103,7 +105,7 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
       result: {
         title: "AMDAL Richiesto",
         description:
-          "Valutazione di Impatto Ambientale richiesta. Questo è il processo più completo per attività ad alto impatto come grandi manifatture, estrazione mineraria o grandi sviluppi.",
+          "Valutazione di Impatto Ambientale richiesta. Secondo la regola generale parte da 10 ettari di terreno costruito e 20.000 m² di superficie degli edifici; miniere, aziende agricole, abitazioni e altre attività hanno dimensioni proprie. Le aree protette possono richiederla a qualsiasi dimensione.",
       },
     },
     {
@@ -111,7 +113,7 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
       result: {
         title: "UKL-UPL Richiesto",
         description:
-          "Piani di Gestione e Monitoraggio Ambientale richiesti. Per imprese a impatto medio come ristoranti, piccole fabbriche o costruzioni moderate.",
+          "Piani di Gestione e Monitoraggio Ambientale richiesti. Secondo la regola generale copre il terreno costruito da 1 a meno di 10 ettari e la superficie degli edifici da 5.000 a meno di 20.000 m².",
       },
     },
     {
@@ -119,7 +121,7 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
       result: {
         title: "SPPL Sufficiente",
         description:
-          "Lettera di Impegno per la Gestione Ambientale. Forma più semplice per imprese a basso impatto. Spesso è solo una dichiarazione tramite OSS.",
+          "Lettera di Impegno per la Gestione Ambientale, una dichiarazione tramite OSS. Secondo la regola generale copre meno di 1 ettaro di terreno costruito e meno di 5.000 m² di superficie degli edifici.",
       },
     },
     {
@@ -127,7 +129,7 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
       result: {
         title: "Requisiti Minimi",
         description:
-          "Ufficio o commercio al dettaglio standard generalmente non richiede permessi ambientali separati oltre la conformità di base. Controlla tramite OSS per il tuo specifico codice KBLI.",
+          "Un piccolo ufficio o negozio di norma ha bisogno dell'SPPL, la dichiarazione tramite OSS. Controlla in OSS il livello per il tuo codice KBLI.",
       },
     },
   ]}
@@ -148,7 +150,7 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
         For: "Attività ad alto impatto",
         Process: "Valutazione completa + studio",
         Time: "esame governativo max 50 giorni lavorativi dal fascicolo dichiarato completo; totale tipico, nostra stima, 3-6 mesi, 6-12 o più per i grandi progetti",
-        Cost: "IDR 100M-500M+",
+        Cost: "IDR 50M-200M+ (nostra stima), secondo il progetto",
       },
     },
     {
@@ -157,7 +159,7 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
       values: {
         For: "Attività a impatto medio",
         Process: "Piano di gestione",
-        Time: "2-4 mesi",
+        Time: "1-2 mesi, nostra stima",
         Cost: "A preventivo secondo il progetto",
       },
       highlight: true,
@@ -168,8 +170,8 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
       values: {
         For: "Attività a basso impatto",
         Process: "Solo dichiarazione",
-        Time: "1-2 settimane",
-        Cost: "IDR 1-5M",
+        Time: "Immediato, tramite OSS",
+        Cost: "Gratuito",
       },
     },
   ]}
@@ -181,12 +183,12 @@ La conformità ambientale è obbligatoria per la maggior parte delle imprese in 
 
 <InfoCard variant="warning" title="Solo Progetti Importanti">
 **AMDAL è richiesto per:**
-- Grandi impianti manifatturieri
-- Operazioni minerarie
-- Grandi progetti infrastrutturali
-- Agricoltura su larga scala
-- Sviluppo fondiario significativo
-- Impianti chimici o pericolosi
+- Terreno costruito da 10 ettari in su e superficie degli edifici da 20.000 m² in su, secondo la regola generale
+- Cave di roccia con un'area di permesso da 200 ettari in su, e altre miniere dalle dimensioni fissate dall'elenco
+- Alcune attività che l'elenco nomina a qualsiasi dimensione, per esempio un'impresa che combina due o più tipi di gestione dei rifiuti pericolosi (B3)
+- Progetti dentro un'area protetta o al suo confine, di qualsiasi dimensione, salvo che si applichi un'eccezione dell'art. 14
+
+Le dimensioni sono nel Regolamento 16/2026 del Ministero dell'ambiente, [Permen LH/BPLH 16/2026](https://s.kemenlh.go.id/PermenLH-16-2026). [Vedi le dimensioni per attività](/business/kbli-2025-environmental-permits-amdal).
 
 AMDAL prevede consultazione pubblica e valutazione da parte di esperti.
 
@@ -196,12 +198,12 @@ AMDAL prevede consultazione pubblica e valutazione da parte di esperti.
 
 | Fase               | Descrizione                 | Durata     |
 | ------------------- | --------------------------- | ---------- |
-| Screening           | Determinare se serve AMDAL  | 1-2 settimane |
-| Scoping             | Definire l'ambito dello studio | 2-4 settimane |
+| Screening           | Determinare se serve AMDAL  | A seconda del progetto |
+| Scoping             | Definire l'ambito dello studio | A seconda del progetto |
 | Studio EIA          | Studio di impatto ambientale | A seconda del progetto |
-| Consultazione pubblica | Input della comunità       | 1-2 mesi   |
+| Consultazione pubblica | Input della comunità       | A seconda del progetto |
 | Revisione           | Valutazione da parte del comitato | al massimo 50 giorni lavorativi dal fascicolo dichiarato completo, art. 48 PP 22/2021   |
-| Approvazione        | Permesso ambientale rilasciato | 2-4 settimane |
+| Approvazione        | Permesso ambientale rilasciato | Dopo la revisione |
 
 ### Componenti AMDAL
 
@@ -218,13 +220,12 @@ AMDAL prevede consultazione pubblica e valutazione da parte di esperti.
 
 ### Quando è richiesto UKL-UPL
 
-La maggior parte delle imprese medie ha bisogno di UKL-UPL:
+Per la maggior parte delle attività l'UKL-UPL copre le dimensioni tra l'SPPL e l'AMDAL:
 
-- Ristoranti e caffè
-- Manifattura piccola e media
-- Laboratori e garage
-- Costruzioni medie
-- Hotel (determinate dimensioni)
+- Terreno costruito da 1 a meno di 10 ettari
+- Superficie degli edifici da 5.000 a meno di 20.000 m²
+
+Se le tue due misure indicano documenti diversi, chiedi all'Agenzia ambientale locale (DLH). Gli hotel seguono questa regola, come i ristoranti, i caffè e i laboratori che costruiscono il proprio edificio. Quelli che non costruiscono un edificio proprio possono essere elencati con la SPPL a qualsiasi dimensione. Bar e locali notturni non hanno il livello SPPL. La costruzione di edifici residenziali sotto 10 ettari di terreno costruito richiede un UKL-UPL: nemmeno la sua riga ha il livello SPPL.
 
 ### Requisiti UKL-UPL
 
@@ -310,7 +311,7 @@ Spesso generato automaticamente tramite il sistema OSS in base al tuo codice KBL
 
 1. Registrati sul sistema OSS
 2. Inserisci i dettagli dell'impresa
-3. SPPL generato se il rischio è basso
+3. SPPL generato se il tuo progetto è sotto la dimensione UKL-UPL
 4. Stampa e conserva a fini documentali
 5. Rispetta gli impegni dichiarati
 
@@ -322,19 +323,18 @@ Spesso generato automaticamente tramite il sistema OSS in base al tuo codice KBL
 
 Il sistema OSS ora utilizza un **approccio basato sul rischio**:
 
-| Livello di Rischio  | Requisito Ambientale         |
-| ----------- | -------------------------- |
-| Basso       | SPPL (automatico in OSS)    |
-| Medio-Basso | SPPL o UKL-UPL semplificato |
-| Medio-Alto  | UKL-UPL standard            |
-| Alto        | AMDAL valutazione completa  |
-
-Il rischio è determinato da:
+Il livello di rischio e il documento ambientale sono due risposte separate. Il tipo, la dimensione e il luogo del progetto decidono tra SPPL, UKL-UPL e AMDAL ([Permen LH/BPLH 16/2026](https://s.kemenlh.go.id/PermenLH-16-2026)), non il livello di rischio. OSS considera:
 
 - Classificazione aziendale KBLI
 - Scala delle operazioni
 - Sensibilità della località
 - Potenziale impatto ambientale
+
+---
+
+## Domande e approvazioni presentate prima del nuovo elenco
+
+Il Regolamento 16/2026 del Ministero dell'ambiente è entrato in vigore il 21 dicembre 2026 e ha sostituito il Regolamento 4/2021. Una domanda già dichiarata completa dal punto di vista amministrativo secondo il vecchio elenco conserva il risultato del suo screening ed è trattata fino all'approvazione. Ogni altra domanda passa allo screening secondo il nuovo elenco (art. 16). Se hai già un'approvazione, lo screening si applica di nuovo quando pianifichi una modifica (art. 8).
 
 ---
 
@@ -357,7 +357,7 @@ Il rischio è determinato da:
     {
       id: "reporting",
       label: "Reporting periodico",
-      description: "All'agenzia ambientale",
+      description: "All'agenzia ambientale, come richiede il tuo UKL-UPL o AMDAL",
       required: true,
       category: "reporting",
     },
@@ -371,7 +371,7 @@ Il rischio è determinato da:
     {
       id: "permits-current",
       label: "Mantenere i permessi in corso",
-      description: "Rinnova prima della scadenza",
+      description: "Chiedi una modifica quando il progetto cambia",
       required: true,
       category: "admin",
     },
