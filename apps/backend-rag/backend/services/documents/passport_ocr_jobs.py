@@ -18,6 +18,39 @@ _BINDING = """
     AND j.content_hash=coalesce(d.content_hash,'')
 """
 
+# All that a document says when its reading stopped on an unavailable reader.
+READER_UNAVAILABLE = {"review_reason": "ocr_unavailable"}
+
+# A document `d` whose reading stopped only because the reader could not be reached: nothing was
+# read and nobody has touched it since. Apart from the review state it is what
+# crm_passport_ocr_writable accepts, so one set back to pending is always enrolled again.
+_STOPPED_UNAVAILABLE = """(d.ocr_status='review'
+    AND d.ocr_extracted_data=$2::text::jsonb
+    AND crm_passport_ocr_is_passport(d.document_type)
+    AND d.status IN ('active','google_drive')
+    AND d.deleted_at IS NULL AND NOT coalesce(d.is_archived,false)
+    AND d.verified_at IS NULL AND d.verified_by IS NULL AND d.rejection_reason IS NULL
+    AND d.intake_idempotency_key IS NULL AND d.intake_proposal_id IS NULL
+    AND nullif(btrim(d.file_id),'') IS NOT NULL)"""
+
+
+async def requeue_unavailable(conn: Any, client_id: int) -> int:
+    """Put a client's passports that stopped on an unavailable reader back in the queue.
+
+    The enrollment trigger gives each one a fresh job with its attempts at zero, or settles it
+    in review again when the document or its client is no longer eligible. A second call finds
+    nothing to do. Returns how many went back.
+    """
+    rows = await conn.fetch(
+        f"""UPDATE documents d
+               SET ocr_status='pending',ocr_completed_at=NULL,ocr_extracted_data=NULL,
+                   updated_at=now()
+             WHERE d.client_id=$1 AND {_STOPPED_UNAVAILABLE} RETURNING d.id""",
+        client_id,
+        to_jsonb(READER_UNAVAILABLE),
+    )
+    return len(rows)
+
 
 async def enqueue_selected(pool: Any, doc_ids: list[int]) -> int:
     """Enroll only operator-selected, eligible historical documents."""

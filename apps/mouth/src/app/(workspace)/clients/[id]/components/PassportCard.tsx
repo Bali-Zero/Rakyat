@@ -70,6 +70,37 @@ export function PassportCard({
     onDone: onRefresh,
   });
 
+  // Passports whose reading stopped because the reader was unavailable. The
+  // queue worker wakes every 30 s and tries again after a minute, so this
+  // waits longer than the poll after an upload.
+  const rereadable = documents.some((doc) => doc.passport_reread);
+  const [isRequeuing, setIsRequeuing] = useState(false);
+  const { ocrPolling: isRereading, pollOcrStatus: pollReread } = useOcrPolling({
+    clientId,
+    onDone: onRefresh,
+    intervalMs: 5000,
+    maxAttempts: 36,
+  });
+  const handleReread = async () => {
+    setIsRequeuing(true);
+    try {
+      const { queued } = await api.crm.rereadPassports(clientId);
+      if (queued > 0) {
+        toast.success("Passport is back in the reading queue");
+        pollReread();
+      } else {
+        toast.warning("No passport is waiting to be read again");
+        await onRefresh();
+      }
+    } catch (err) {
+      toast.error("Could not queue the passport", {
+        description: (err as Error).message,
+      });
+    } finally {
+      setIsRequeuing(false);
+    }
+  };
+
   // The client's own current passport — see pickCurrentPassport.
   const passportDoc = pickCurrentPassport(documents);
 
@@ -451,7 +482,7 @@ export function PassportCard({
     client.date_of_birth ||
     client.nationality,
   );
-  const ocrBusy = ocrPolling || isExtracting;
+  const ocrBusy = ocrPolling || isExtracting || isRereading;
 
   return (
     <CardFrame
@@ -688,6 +719,20 @@ export function PassportCard({
         <p className="mt-2 text-[12px] text-[var(--state-warning)]">
           {ocrError}
         </p>
+      ) : null}
+      {rereadable && !isRereading ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-[var(--state-warning)]">
+          <span>The scan was not read: the passport reader was offline.</span>
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-[var(--line-control)]"
+            onClick={handleReread}
+            disabled={isRequeuing}
+          >
+            Baca ulang
+          </Button>
+        </div>
       ) : null}
       {passportDoc?.file_name ? (
         <p

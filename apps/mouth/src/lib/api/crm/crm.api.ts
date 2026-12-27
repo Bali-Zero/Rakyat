@@ -288,7 +288,10 @@ export class CrmApi {
       "/api/crm/practices/renewals/review",
     );
     if (!response || !acceptResponse(response, session)) {
-      throw new ApiError("Your session changed. Reload the process board.", 403);
+      throw new ApiError(
+        "Your session changed. Reload the process board.",
+        403,
+      );
     }
     return response.data;
   }
@@ -927,6 +930,17 @@ export class CrmApi {
     return this.client.request<{ success: boolean; action: string }>(
       `/api/crm/clients/${clientId}/documents/${docId}${permanent ? "?permanent=true" : ""}`,
       { method: "DELETE" },
+    );
+  }
+
+  /**
+   * Queue again the client's passports whose reading stopped because the
+   * reader was unavailable (`ClientDocument.passport_reread`).
+   */
+  async rereadPassports(clientId: number): Promise<{ queued: number }> {
+    return this.client.request<{ queued: number }>(
+      `/api/crm/clients/${clientId}/passport-reread`,
+      { method: "POST" },
     );
   }
 
