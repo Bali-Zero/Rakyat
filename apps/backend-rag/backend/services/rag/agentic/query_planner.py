@@ -288,7 +288,7 @@ _DOMAIN_COLLECTIONS: dict[QueryDomain, list[str]] = {
     QueryDomain.COMPANY: ["legal_unified_hybrid", "kbli_2025_final"],
     QueryDomain.PRICING: ["nuzantara_general_hybrid"],
     QueryDomain.NEWS: ["balizero_news"],
-    QueryDomain.GENERAL: ["legal_unified_hybrid", "training_conversations_hybrid"],
+    QueryDomain.GENERAL: ["legal_unified_hybrid"],
     QueryDomain.GREETING: [],
 }
 

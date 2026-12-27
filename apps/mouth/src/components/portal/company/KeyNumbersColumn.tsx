@@ -1,5 +1,6 @@
 "use client";
 
+import { wholeDayZone } from "@/lib/format/date";
 import { formatCapitalFull } from "./editorial-tokens";
 
 interface KeyNumbersProps {
@@ -68,7 +69,7 @@ export function KeyNumbersColumn({
       value: capitalDisplay,
       sub: "IDR",
       tag: aktaPerubahanNo
-        ? `Increased via Akta #${aktaPerubahanNo}${aktaPerubahanDate ? ` \u00B7 ${new Date(aktaPerubahanDate).getFullYear()}` : ""}`
+        ? `Increased via Akta #${aktaPerubahanNo}${aktaPerubahanDate ? ` \u00B7 ${new Date(aktaPerubahanDate).toLocaleDateString("en-US", { year: "numeric", ...wholeDayZone(aktaPerubahanDate) })}` : ""}`
         : undefined,
       large: true,
     });

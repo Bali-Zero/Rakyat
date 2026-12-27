@@ -129,6 +129,8 @@ updates:
       # requirements.lock.txt and requirements-prod.lock.txt resolve.
       - dependency-name: "websockets"
         versions: [">=16.0.0"] # langgraph-sdk (latest 0.4.2) pins websockets<16
+      - dependency-name: "google-genai"
+        update-types: ["version-update:semver-major"] # no production path calls Gemini through it; 3.x moves the default API to v1
       - dependency-name: "pdfplumber"
         # 0.11.10 exact-pins pdfminer.six==20260107, but pdfminer's date
         # versioning reads as semver-major so it can never join this
@@ -220,6 +222,10 @@ updates:
       # add per-package ignores here to paper over a lock desync — fix the lock.
       - dependency-name: "lucide-react"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "framer-motion"
+        update-types: ["version-update:semver-major"] # 14 changes how elements leave the page; 58 files use it, no security gain
+      - dependency-name: "jsdom"
+        update-types: ["version-update:semver-major"] # tests only; 31 computes styles differently and breaks style assertions
     groups:
       minor-and-patch:
         update-types:

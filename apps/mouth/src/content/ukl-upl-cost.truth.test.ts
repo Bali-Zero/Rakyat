@@ -173,7 +173,12 @@ describe("what this decision leaves alone", () => {
     );
   });
 
-  it("the SPPL cost of the environmental-permits card stays", () => {
-    expect(read("environmental-permits.mdx")).toContain('Cost: "IDR 1-5M"');
+  // The SPPL comes out of OSS with the NIB: the two guides give the same cost.
+  it("the two guides agree that the SPPL is free", () => {
+    expect(read("environmental-permits.mdx")).toContain('Cost: "Free"');
+    expect(read("environmental-permits.mdx")).not.toContain("IDR 1-5M");
+    expect(read("kbli-2025-environmental-permits-amdal.mdx")).toMatch(
+      /\| \*\*SPPL\*\*\s+\| Free /,
+    );
   });
 });

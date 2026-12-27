@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { VaultFile } from "@/lib/schemas/vault";
 import { documentTypeLabel } from "@/components/portal/DocumentTypePicker";
+import { wholeDayZone } from "@/lib/format/date";
 import { fileKind, type FileKind } from "@/lib/portal/fileMessage";
 
 /**
@@ -87,7 +88,10 @@ function iconFor(type: string) {
   return FileIcon;
 }
 
-function formatDate(iso: string): string {
+function formatDate(
+  iso: string,
+  zone: Intl.DateTimeFormatOptions = {},
+): string {
   try {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return "—";
@@ -95,6 +99,7 @@ function formatDate(iso: string): string {
       day: "numeric",
       month: "short",
       year: "numeric",
+      ...zone,
     });
   } catch {
     return "—";
@@ -312,7 +317,10 @@ function VaultInfoPanel({
         )}
         {file.status && <Row label="Status" value={file.status} />}
         {file.expiry_date && (
-          <Row label="Expires" value={formatDate(file.expiry_date)} />
+          <Row
+            label="Expires"
+            value={formatDate(file.expiry_date, wholeDayZone(file.expiry_date))}
+          />
         )}
       </dl>
       {file.purpose && (

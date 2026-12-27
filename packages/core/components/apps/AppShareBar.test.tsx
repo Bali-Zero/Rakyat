@@ -124,4 +124,54 @@ describe("AppShareBar", () => {
     expect(queryByRole("button", { name: "Copied ✓" })).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("offers a selectable link with translated instructions when clipboard access fails", async () => {
+    writeText.mockRejectedValueOnce(new Error("permission denied"));
+    const onShare = vi.fn();
+    const { getByRole, findByRole, queryByRole } = render(
+      <AppShareBar
+        url="https://example.test/start?lang=id"
+        title="Cek kelayakan"
+        labels={{
+          group: "Bagikan",
+          copy: "Salin tautan",
+          copied: "Tersalin",
+          manual: "Salin tautan ini secara manual",
+        }}
+        onShare={onShare}
+      />,
+    );
+    expect(getByRole("group", { name: "Bagikan" })).toBeTruthy();
+    fireEvent.click(getByRole("button", { name: "Salin tautan" }));
+    const manual = await findByRole("textbox", {
+      name: "Salin tautan ini secara manual",
+    });
+    expect((manual as HTMLInputElement).value).toBe(
+      "https://example.test/start?lang=id",
+    );
+    expect((manual as HTMLInputElement).readOnly).toBe(true);
+    expect(onShare).not.toHaveBeenCalled();
+    fireEvent.click(getByRole("button", { name: "Salin tautan" }));
+    expect(await findByRole("button", { name: "Tersalin" })).toBeTruthy();
+    expect(queryByRole("textbox")).toBeNull();
+    expect(onShare).toHaveBeenCalledExactlyOnceWith("copy");
+  });
+
+  it("clears the success timer and offers manual copy to callers using default labels", async () => {
+    vi.useFakeTimers();
+    const { getByRole } = render(
+      <AppShareBar url="https://example.test/start" title="Start" />,
+    );
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Copy link" }));
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    writeText.mockRejectedValueOnce(new Error("not available"));
+    await act(async () => {
+      fireEvent.click(getByRole("button", { name: "Copied ✓" }));
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(getByRole("button", { name: "Copy link" })).toBeTruthy();
+    expect(getByRole("textbox", { name: /copy it manually/i })).toBeTruthy();
+  });
 });

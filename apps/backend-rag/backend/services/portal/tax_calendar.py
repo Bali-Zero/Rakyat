@@ -200,6 +200,7 @@ def _rows_for_company(
     visible: set[int],
     client_id: int,
     today: date,
+    not_read: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     cid = company["company_id"]
     inputs = _company_inputs(company)
@@ -251,15 +252,19 @@ def _rows_for_company(
                 "Tax calendar: a period of company %s duty cannot be dated: the duty is skipped",
                 id_fact(cid),
             )
+            if not_read is not None:
+                not_read.add("taxes")
             continue
         out.extend(duty_rows)
     return out
 
 
 async def portal_tax_dates(
-    conn: asyncpg.Connection, client_id: int, today: date
+    conn: asyncpg.Connection, client_id: int, today: date, not_read: set[str] | None = None
 ) -> list[dict[str, Any]]:
-    """The dates a client is shown, soonest first. The caller has already found a tax footprint."""
+    """The dates a client is shown, soonest first. The caller has already found a tax footprint.
+
+    A duty that cannot be dated is left out and leaves "taxes" in `not_read`."""
     companies = await _active_companies(conn, client_id)
     if not companies:
         return [personal_date(today)]
@@ -273,7 +278,9 @@ async def portal_tax_dates(
     visible = await _visible_practices(conn, client_id, claims)
     rows: list[dict[str, Any]] = []
     for company in active:
-        rows += _rows_for_company(company, duties, claims, decisions, visible, client_id, today)
+        rows += _rows_for_company(
+            company, duties, claims, decisions, visible, client_id, today, not_read
+        )
     rows.sort(
         key=lambda r: (
             r["due_date"],

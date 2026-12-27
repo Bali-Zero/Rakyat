@@ -377,9 +377,11 @@ async def test_meta_inbox_payload_marks_row_processed_on_success(
     )
 
     handle_mock.assert_awaited_once()
+    # On the connection the delivery already holds, never on a second one from the pool.
     mark_processed_mock.assert_awaited_once_with(
-        pool, channel="whatsapp", dedup_key="wamid.MARKED"
+        conn, channel="whatsapp", dedup_key="wamid.MARKED"
     )
+    pool.acquire.assert_called_once_with()
     assert result is True
 
 

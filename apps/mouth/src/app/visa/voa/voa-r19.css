@@ -400,12 +400,33 @@
   width: 100%;
 }
 .voa-restart,
-[data-garuda-voa="r19"] [aria-label="Share"] > * {
+[data-garuda-voa="r19"] .voa-share :is(button, a) {
   display: inline-flex;
   min-height: 44px;
   align-items: center;
   color: var(--tx-pure) !important;
 }
+/* The group name changes with the visitor's language. */
+.voa-share {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.voa-share p {
+  margin: 0;
+}
+
+.voa-share input {
+  font-size: 16px;
+  min-height: 44px;
+  margin-top: 0.5rem;
+  border: 1px solid var(--tx-tertiary);
+  border-radius: 8px;
+  background: var(--bz-base);
+  color: var(--tx-pure);
+}
+
 .voa-restart {
   width: fit-content;
   text-decoration: underline;

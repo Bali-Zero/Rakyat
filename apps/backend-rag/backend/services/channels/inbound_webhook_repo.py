@@ -176,32 +176,35 @@ async def persist(
 
 
 async def mark_processed(
-    pool: asyncpg.Pool,
+    db: asyncpg.Pool | asyncpg.Connection,
     *,
     channel: str,
     dedup_key: str,
     error_message: str | None = None,
 ) -> bool:
-    """Mark a persisted inbound webhook as processed after fast-path handling."""
+    """Mark a persisted inbound webhook as processed after fast-path handling.
+
+    A caller that already holds a connection passes that one: asking the pool for a second one
+    while holding the first stops every delivery once they hold the whole pool.
+    """
     if not channel:
         raise ValueError("channel must be a non-empty string")
     if not dedup_key:
         raise ValueError("dedup_key must be a non-empty string")
 
-    async with pool.acquire() as conn:
-        status = await conn.execute(
-            """
-            UPDATE inbound_webhooks
-            SET processed_at = NOW(),
-                error_message = COALESCE($3, error_message)
-            WHERE channel = $1
-              AND dedup_key = $2
-              AND processed_at IS NULL
-            """,
-            channel,
-            dedup_key,
-            error_message,
-        )
+    status = await db.execute(
+        """
+        UPDATE inbound_webhooks
+        SET processed_at = NOW(),
+            error_message = COALESCE($3, error_message)
+        WHERE channel = $1
+          AND dedup_key = $2
+          AND processed_at IS NULL
+        """,
+        channel,
+        dedup_key,
+        error_message,
+    )
 
     return status.upper().endswith(" 1")
 

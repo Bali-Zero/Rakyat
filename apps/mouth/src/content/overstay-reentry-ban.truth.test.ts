@@ -13,8 +13,10 @@ import { describe, expect, it } from "vitest";
 // - Re-entry ban (penangkalan): UU 6/2011 art. 102(1) as amended by UU 63/2024 (in force
 //   17 October 2024): at most 10 years, extendable by at most 10 years; for life for a
 //   foreigner considered capable of disturbing security and public order (art. 102(3)). The old
-//   "6 months renewable" is the 2011 text, and "1-5 years" or fixed tables of years by
-//   offence are not in any text.
+//   "6 months renewable" is the 2011 text, and "1-5 years" is in no text. The length for
+//   each ground is in Permen Imipas 13/2025 art. 18 (in force 16 December 2025): 5 years
+//   after a deportation or for an overstay fee not paid, 10 years or life for others.
+//   So "5 years" and "10 years" are true, a range or any other number is not.
 // - State fee to lift a ban: PP 45/2024 annex, VI.E, sets Rp 90,000,000 per application.
 //   PP 30/2026 partially revokes PP 45/2024 only for specified non-immigration services;
 //   the immigration section remains in force.
@@ -74,9 +76,9 @@ const wrongDuration =
   yearsW +
   "|\\b(?:six|6|enam|sei|шесть)\\s*" +
   monthsW +
-  "|\\b[1-5][ -]?" +
+  "|\\b[1-4][ -]?" +
   yearsW +
-  "[ -]?(?:ban|blacklist|entry ban)|\\b(?:[1-5]|10)[ -]year (?:ban|entry ban|blacklist)|\\b(?:ban|banned|blacklist|blacklisted) (?:for )?(?:[1-5]|7) " +
+  "[ -]?(?:ban|blacklist|entry ban)|\\b[1-4][ -]year (?:ban|entry ban|blacklist)|\\b(?:ban|banned|blacklist|blacklisted) (?:for )?(?:[1-4]|7) " +
   yearsW +
   ")";
 const prisonParen =
@@ -84,7 +86,7 @@ const prisonParen =
 const prisonRange =
   /(?:prison|penjara|carcere|imprisonment|тюремное заключение на)\s+(?:de\s+|di\s+|selama\s+)?(?:up to\s+|fino a\s+|hingga\s+)?\d+(?:\s*[-–]\s*\d+)?\s*\p{L}+/giu;
 const banWrong = new RegExp(
-  `${banEntity}[^\\n]{0,130}?${wrongDuration}|${wrongDuration}[^\\n]{0,80}?${banEntity}|\\b(?:banned|blacklisted) for [1-9] ${yearsW}`,
+  `${banEntity}[^\\n]{0,130}?${wrongDuration}|${wrongDuration}[^\\n]{0,80}?${banEntity}|\\b(?:banned|blacklisted) for [1-46-9] ${yearsW}`,
   "iu",
 );
 const permW =
@@ -301,7 +303,7 @@ describe("a re-entry ban is described by the art. 102 rule, not by fixed years",
     "Blacklist entry: minimum 5 years",
     "Ban from Indonesia (1-5 years)",
     "Deportation + 2-5 year entry ban",
-    "Deported and banned for 5 years.",
+    "Deported and banned for 3 years.",
     "Larangan masuk 1-5 tahun",
     "Espulso, lista nera da 6 mesi a 5 anni",
     "Interdiction d'entrée en Indonésie pendant 1 à 5 ans",
@@ -313,6 +315,10 @@ describe("a re-entry ban is described by the art. 102 rule, not by fixed years",
     "Larangan masuk kembali paling lama 10 tahun, dapat diperpanjang paling lama 10 tahun.",
     "Re-entry ban (max 10 years, extendable), possible criminal prosecution (prison 1-5 years + fine up to IDR 500 million).",
     "Interdiction de retour, poursuites pénales possibles (prison de 1-5 ans + amende de 500 millions IDR).",
+    "Deported and banned for 5 years.",
+    "The ban is 5 years after a deportation (Permen Imipas 13/2025 art. 18).",
+    "Other grounds bring a 10-year ban.",
+    "Larangan masuk berlaku 5 tahun setelah deportasi.",
     "Up to 5 years prison and IDR 500M fine for working without a permit.",
     "The STM exit-reentry permit is valid for 1-12 months.",
     "KITAS validity is 1-2 years, then you can extend.",
@@ -415,8 +421,12 @@ const lifeBan = new RegExp(
   "iu",
 );
 const lifeStrict =
-  /(?:for life|lifetime|life ban|\ba vita\b|\bà vie\b|seumur hidup|пожизненн\p{L}*)/iu;
+  /(?:for life|lifetime|life ban|\ba vita\b|(?<!\p{L})à vie\b|seumur hidup|пожизненн\p{L}*)/iu;
 const art1023 = /102\s*\(3\)/u;
+// Since 16 December 2025 Permen Imipas 13/2025 art. 18 names the grounds of each length: 5 years
+// after a deportation or for an unpaid charge, 10 years, or life. A line on a life ban names one
+// of the two texts, and the regulation never ties life to a deportation or to an overstay.
+const lifeSource = /102\s*\(3\)|13\/2025/u;
 const narrow =
   "(?:threat|ancaman|minacc|menace|угроз|serious|gravi\\b|graves|berat|тяжёл|тяжел)";
 const narrowedLife = new RegExp(
@@ -429,17 +439,41 @@ const narrowedLife = new RegExp(
     narrow,
   "iu",
 );
+const deportee =
+  "(?:deport\\p{L}*|espuls\\p{L}*|expuls\\p{L}*|депорт\\p{L}*|overstay|dépassement|просроч\\p{L}*|оверсте\\p{L}*)";
+const lifeForDeportee = new RegExp(
+  deportee +
+    "[^\\n.,;:|]{0,60}?" +
+    lifeStrict.source +
+    "|" +
+    lifeStrict.source +
+    "[^\\n.,;:|]{0,60}?" +
+    deportee,
+  "iu",
+);
+// Art. 18 gives 5 years for the deportation itself: a line that cites the regulation and puts a
+// deportation or an overstay next to a life ban says so, whatever punctuation stands between them.
+const deporteeWord = new RegExp(deportee, "iu");
+const fiveYears = new RegExp(`(?<!\\d)5[\\s-]*${yearsW}`, "iu");
+const lifeWithoutTheFive = (line: string) =>
+  /13\/2025/u.test(line) &&
+  lifeStrict.test(line) &&
+  deporteeWord.test(line) &&
+  !fiveYears.test(line);
 const permanentClosureBlacklist =
   /(?:blacklist|daftar hitam)[^\n]{0,120}(?:closes? Indonesia[^\n]{0,40}permanently|menutup Indonesia[^\n]{0,40}permanen|chiudono l'Indonesia[^\n]{0,40}permanente)/iu;
 // A life ban exists only under art. 102(3), whose formula is "a foreigner considered
-// capable of disturbing security and public order"; it is not a ban for deportees,
-// repeat offenders or "serious cases", and it is not a Law 63/2024 invention.
+// capable of disturbing security and public order", and on the grounds of Permen 13/2025
+// art. 18 c; it is not a ban for deportees, repeat offenders or "serious cases", and it is
+// not a Law 63/2024 invention.
 const lifeBanWrong = (line: string) =>
   !/^#{1,6}\s/u.test(line) &&
-  ((lifeBan.test(line) && !art1023.test(line)) ||
+  ((lifeBan.test(line) && !lifeSource.test(line)) ||
     (lifeStrict.test(line) &&
-      !art1023.test(line) &&
+      !lifeSource.test(line) &&
       /102|63\/2024/u.test(line)) ||
+    lifeForDeportee.test(line) ||
+    lifeWithoutTheFive(line) ||
     (lifeStrict.test(line) && narrowedLife.test(line)) ||
     permanentClosureBlacklist.test(line));
 
@@ -574,6 +608,17 @@ describe("what the law text does not say is not said: life ban, day 60, old fine
     "a re-entry ban of up to 10 years, and for life where the foreigner is considered a threat to security and public order (Law 6/2011 art. 102 as amended by Law 63/2024)",
     "Case by case; lifetime ban possible for security threats",
     "A life ban for serious security cases (art. 102(3))",
+    "Drug offenses: a life ban",
+    "A deportation brings a life ban (Permen Imipas 13/2025 art. 18)",
+    "Larangan seumur hidup setelah deportasi (Permen Imipas 13/2025 Pasal 18)",
+    "Un divieto a vita dopo un'espulsione (Permen Imipas 13/2025 art. 18)",
+    "After a deportation, the ban is for life (Permen Imipas 13/2025 art. 18)",
+    "Overstay of more than 60 days: a life ban (Permen Imipas 13/2025 art. 18)",
+    "| Deportation | Life ban (Permen Imipas 13/2025 art. 18) |",
+    "Setelah deportasi, larangan berlaku seumur hidup (Permen Imipas 13/2025 Pasal 18)",
+    "Dopo un'espulsione, il divieto è a vita (Permen Imipas 13/2025 art. 18)",
+    "Après une expulsion, l'interdiction est à vie (Permen Imipas 13/2025 art. 18)",
+    "После депортации, запрет действует пожизненно (Permen Imipas 13/2025, ст. 18)",
     "Overstay: IDR 300,000 per day (old system)",
     "Denda overstay Rp 300.000 per hari",
     "After day 60 it is deportation, not a bigger fine",
@@ -588,6 +633,8 @@ describe("what the law text does not say is not said: life ban, day 60, old fine
   it.each([
     "| Foreigner considered capable of disturbing security and public order | Life ban may be imposed (Law 6/2011 art. 102(3)) |",
     "### Can a lawyer remove a life ban under article 102(3)?",
+    "- **Drug offenses:** a life ban (Permen Imipas 13/2025 art. 18)",
+    "It is 5 years after a deportation, 10 years on other grounds, and for life on grounds such as drugs (Permen Imipas 13/2025 art. 18).",
     "KITAP (permanent residency) holders can extend without a ban.",
     "Overstay fine: IDR 1,000,000 per day for up to 60 days (IDR 60M), then deportation and a re-entry ban.",
     "| 1-60 days | IDR 1,000,000/day | IDR 1M - 60M | Fine + departure |",
@@ -844,6 +891,7 @@ const banContext = new RegExp(
 );
 const cappedCrime = (line: string) =>
   !art1023.test(line) &&
+  !(lifeSource.test(line) && lifeStrict.test(line)) &&
   (crimeWord.test(line) || blacklistStep.test(line)) &&
   banContext.test(line) &&
   tenYearCap.test(banLine(line));
@@ -867,6 +915,7 @@ describe("a crime carries no ten-year maximum: art. 102(3) allows a life ban", (
     "5. Blacklist entry: re-entry ban, up to 10 years and extendable (Law 6/2011 art. 102 as amended by Law 63/2024)",
     "7. Pencatatan daftar hitam (penangkalan hingga 10 tahun)",
     "- If caught, re-entry ban (max 10 years, extendable) + prison",
+    "- **Drug offenses:** a ban of up to 10 years (Permen Imipas 13/2025 art. 18)",
   ])("rejects: %s", (s) => expect(cappedCrime(s)).toBe(true));
   it.each([
     "- **Drug offenses:** Re-entry ban (Indonesia has death penalty for drug trafficking)",
@@ -874,6 +923,7 @@ describe("a crime carries no ten-year maximum: art. 102(3) allows a life ban", (
     "| Drug possession | Up to 10 years prison |",
     "| Overstay 61-90 days (deportation) | Set case by case, max 10 yrs (extendable) |",
     "Set case by case: up to 10 years, or for life under art. 102(3), for drug crimes",
+    "- **Theft:** a ban of up to 10 years, for life if the sentence is longer than 5 years (Permen Imipas 13/2025 art. 18)",
   ])("spares: %s", (s) => expect(cappedCrime(s)).toBe(false));
   it.each([
     "| 61+ days | IDR 1,000,000/day | - | Deportation |",

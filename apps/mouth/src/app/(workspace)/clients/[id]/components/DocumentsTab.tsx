@@ -124,7 +124,7 @@ function expiryCountdown(v: DocumentValidity): {
 } {
   if (!v.live || v.daysLeft === null) return { urgent: false };
   if (v.daysLeft <= URGENT_WINDOW_DAYS)
-    return { label: expiryWording(v.daysLeft), urgent: true };
+    return { label: expiryWording(v.daysLeft, "short", v.state), urgent: true };
   return { urgent: false };
 }
 

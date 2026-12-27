@@ -12,8 +12,12 @@ event tick — i.e. without `await`-ing on heavy services like
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import time
 from contextlib import contextmanager
+from functools import partial
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import asyncpg
@@ -21,6 +25,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from backend.app.routers import whatsapp_chat
 from backend.services.integrations.wa_outbox_worker import META_INBOX_PHONE_NUMBER_ID
 
 
@@ -56,6 +61,11 @@ def app(mock_db_pool):
     application.dependency_overrides[get_database] = lambda: mock_db_pool
     application.state.db_pool = mock_db_pool
     return application
+
+
+@pytest.fixture(autouse=True)
+def _no_alarm_given_yet(monkeypatch):
+    monkeypatch.setattr(whatsapp_chat, "_TOLD", {})
 
 
 @pytest.fixture
@@ -372,15 +382,63 @@ def test_without_a_pool_only_a_message_is_asked_again(client: TestClient, messag
     [asyncpg.UntranslatableCharacterError("MARK-1"), RuntimeError("MARK-1")],
     ids=lambda error: type(error).__name__,
 )
-def test_any_other_error_is_answered_as_before(client: TestClient, caplog, error):
-    """A text the database can never take would come back for seven days."""
+def test_any_other_error_is_asked_again_too_and_is_one_alarm(client: TestClient, caplog, error):
+    """No error says that a message can never be stored. The same one comes back for days: only
+    its first time is an alarm, and another message has its own."""
+    mark = f"wamid.{type(error).__name__}"
     with _delivery(side_effect=error) as work:
-        resp = client.post("/webhook/whatsapp", json=_meta_inbox_payload("wamid.NUL"))
+        for message_id in (mark, mark, f"{mark}-2", mark):
+            resp = client.post("/webhook/whatsapp", json=_meta_inbox_payload(message_id))
+            assert resp.status_code == 503
 
-    assert resp.status_code == 200
-    work.assert_awaited_once()
-    assert "persist failed" in caplog.text
-    assert "MARK-1" not in caplog.text and "wamid.NUL" not in caplog.text
+    work.assert_not_awaited()
+    said = [r.levelname for r in caplog.records if "message not stored" in r.getMessage()]
+    assert said == ["ERROR", "WARNING", "ERROR", "WARNING"]
+    assert "MARK-1" not in caplog.text and mark not in caplog.text
+
+
+def test_the_alarms_already_given_have_an_end(monkeypatch):
+    monkeypatch.setattr(whatsapp_chat, "_TOLD_MAX", 2)
+    for message_id in ("a", "b", "a", "c"):
+        whatsapp_chat._not_stored(message_id, "x")
+    assert list(whatsapp_chat._TOLD) == [hash("b"), hash("c")]
+
+
+def test_the_signature_is_read_on_the_body_as_it_came(client: TestClient, monkeypatch):
+    """Meta signs the bytes it sends; the cleaning of the text comes after."""
+    monkeypatch.setattr(whatsapp_chat.settings, "whatsapp_app_secret", "invented")
+    payload = _meta_inbox_payload("wamid.SIGNED")
+    (message,) = payload["entry"][0]["changes"][0]["value"]["messages"]
+    message["text"]["body"] = "He\0llo \ud83d"
+    came = json.dumps(payload).encode()
+    message["text"]["body"] = "Hello \ufffd"
+    cleaned = json.dumps(payload).encode()
+    signature = "sha256=" + hmac.new(b"invented", came, hashlib.sha256).hexdigest()
+    repo = "backend.services.channels.inbound_webhook_repo.persist"
+    steps = []
+    for step in ("_verify_whatsapp_signature", "_storable"):
+        real = getattr(whatsapp_chat, step)
+
+        def seen(*args, _step=step, _real=real):
+            steps.append(_step)
+            return _real(*args)
+
+        monkeypatch.setattr(whatsapp_chat, step, seen)
+    with (
+        patch(repo, new_callable=AsyncMock, return_value=(1, True)) as persist,
+        patch.object(whatsapp_chat, "process_meta_inbox_payload", new_callable=AsyncMock) as work,
+        patch.object(whatsapp_chat, "_ingest_meta_inbox_media", new_callable=AsyncMock),
+    ):
+        headers = {"X-Hub-Signature-256": signature}
+        send = partial(client.post, "/webhook/whatsapp", headers=headers)
+        assert send(content=cleaned).status_code == 401
+        assert steps == ["_verify_whatsapp_signature"]  # nothing is read of an unsigned body
+        persist.assert_not_awaited()
+        steps.clear()
+        assert send(content=came).status_code == 200
+        assert steps == ["_verify_whatsapp_signature", "_storable"]
+    assert persist.await_args.kwargs["payload"] == payload
+    assert work.await_args.kwargs["raw_payload"] == payload
 
 
 def test_the_second_delivery_completes_a_half_stored_one(client: TestClient):

@@ -290,6 +290,17 @@ jobs:
               continue
             fi
 
+            # MEASURED, 2026-12-26: Fly's registry answered 502 while the built image was being pushed (runs
+            # 51926048643 and 51939318284). BuildKit retried the layer four times in about 140 seconds and gave up,
+            # and the job ended on attempt 1; the same commit went through when 51926048643 was run again three
+            # minutes later. Only the final "failed to push" line is matched: a 502 that BuildKit recovers from by
+            # itself writes "failed commit on ref", and must not turn a later, different failure into a retry.
+            if grep -Eiq "failed to push registry\.fly\.io/.*: 502 Bad Gateway" fly-deploy.log && [ "$attempt" -lt 3 ]; then
+              echo "::warning::Fly registry answered 502 to the image push; retrying deploy after 60s"
+              sleep 60
+              continue
+            fi
+
             exit "$status"
           done
 

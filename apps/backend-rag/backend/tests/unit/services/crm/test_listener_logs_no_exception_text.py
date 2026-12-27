@@ -43,7 +43,9 @@ PRACTICE = {
     "assigned_to": "team@example.invalid",
 }
 CLIENT = {"full_name": "Test Client", "email": "client@example.invalid"}
-CHANGE = '{"old_status": "new", "new_status": "new", "old_payment": "unpaid", "new_payment": "paid"}'
+CHANGE = (
+    '{"old_status": "new", "new_status": "new", "old_payment": "unpaid", "new_payment": "paid"}'
+)
 
 
 @pytest.fixture
@@ -98,6 +100,9 @@ async def _m5_handler(lst, exc):
 
 
 async def _m4_sends(lst, exc):
+    lst._db_pool = MagicMock()  # no earlier payment mail today
+    connection = lst._db_pool.acquire.return_value.__aenter__.return_value
+    connection.fetchval = AsyncMock(return_value=False)
     lst._case = AsyncMock(return_value=(PRACTICE, CLIENT))
     lst._send_via_internal_api = AsyncMock(side_effect=exc)
     await lst._send_payment_emails(42, triggered_by="team@example.invalid")

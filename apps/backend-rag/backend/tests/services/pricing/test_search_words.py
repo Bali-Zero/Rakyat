@@ -107,10 +107,14 @@ def _rows(service, question: str) -> list[tuple[str, dict]]:
     return [(key, entry) for items in found.values() for key, entry in items.items()]
 
 
-def _in_the_order_of_the_list(service, question: str) -> bool:
+def _in_the_order_of_the_list(service, question: str, but: str = "") -> bool:
     """As the search always answered. The two blocks of tax tiers share their names, so they are left out."""
     order = [key for _c, key, _e in pricing._iter_service_entries(service.prices["services"])]
-    places = [order.index(key) for key, _entry in _rows(service, question) if "::" not in key]
+    places = [
+        order.index(key)
+        for key, _entry in _rows(service, question)
+        if "::" not in key and key != but
+    ]
     return places == sorted(places)
 
 
@@ -174,7 +178,7 @@ def test_a_row_of_a_phrase_has_the_price_of_the_official_list(service, question)
 @pytest.mark.parametrize("question", NOT_ASKED)
 def test_any_other_question_gets_the_same_answer_as_before(service, question):
     assert _same_as_without_the_table(service, question)
-    assert _in_the_order_of_the_list(service, question)
+    assert _in_the_order_of_the_list(service, question, but=DISSOLVE)
 
 
 def test_the_name_of_every_row_gets_the_same_answer_as_before(service):
@@ -182,7 +186,7 @@ def test_the_name_of_every_row_gets_the_same_answer_as_before(service):
     for _category, key, entry in pricing._iter_service_entries(service.prices["services"]):
         for question in (key, f"berapa harga {entry.get('name') or key}?"):
             assert _same_as_without_the_table(service, question), question
-            assert _in_the_order_of_the_list(service, question), question
+            assert _in_the_order_of_the_list(service, question, but=DISSOLVE), question
 
 
 @pytest.mark.parametrize("word", OTHER_THINGS)
@@ -252,6 +256,61 @@ def test_every_phrase_names_a_company_and_finds_both_rows(service, phrase):
     found = [key for key, entry in _rows(service, f"harga {phrase}") if "asked_as" in entry]
     assert found == [DISSOLVE, CLOSE_PMA]
     assert asked_for(f"x{phrase}".split()) == asked_for(f"{phrase}x".split()) == {}
+
+
+def _company_rows(service, question):
+    """(the categories of the answer, the company rows of the answer), in the order they are read."""
+    results = service.search_service(question)["results"]
+    return list(results), list(results.get("company_services", {}))
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["price for a local guide", "local staff payroll price", "harga PT PMA", "harga PT PMDN", "open a PT PMA price",
+     "PMDN", "company price", "how much is the notary deed for my company?", "price of a window for my company",
+     "I want to get rid of my company, price?"],
+)  # fmt: skip
+def test_without_a_word_of_closing_the_company_process_is_read_last_and_never_dropped(
+    service, question
+):
+    categories, rows = _company_rows(service, question)
+    assert rows[-1] == DISSOLVE
+    assert len(rows) > 1 or categories[-1] == "company_services"
+
+
+def test_a_better_row_comes_before_the_company_process(service):
+    guide = [key for key, _entry in _rows(service, "price for a local guide")]
+    assert len(guide) > 1 and guide[-1] == DISSOLVE
+    opening = [key for key, _entry in _rows(service, "harga PT PMA")]
+    assert opening.index("New Company (PT PMA)") < opening.index(DISSOLVE)
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["tutup PT PMA berapa", "tutup PT lokal", "how much to close my PT PMA", "quanto costa chiudere una PT PMA",
+     "chiusura società PT PMA prezzo", "scioglimento PT prezzo", "wind up my company price", "company is closed, price?",
+     "biaya melikuidasi PT", "PT saya sudah ditutup, biayanya?", "fermeture PT PMA prix", "закрыть PT PMA цена",
+     "My company has been wound up, what is the price?", "What is the price of terminating my company?",
+     "How much to strike off my company?", "Berapa biaya penghentian kegiatan PT PMA?",
+     "Quanto costa la cessazione della società PT PMA?", "Quel est le prix pour ma société PT PMA fermée ?",
+     "Как закроем PT PMA, цена?"],
+)  # fmt: skip
+def test_with_a_word_of_closing_the_rows_keep_the_order_of_the_list(service, question):
+    listed = list(service.prices["services"])
+    categories, rows = _company_rows(service, question)
+    assert DISSOLVE in rows
+    assert rows == [key for key in service.prices["services"]["company_services"] if key in rows]
+    assert categories == [category for category in listed if category in categories]
+
+
+def test_the_words_of_closing_and_those_that_only_look_like_one():
+    known = "close closure wound terminating strike dissolve ditutup bubar penghentian likuidasi chiudere cessazione"
+    known += " scioglimento fermeture fermée закрыть закроем ликвидация"
+    assert not [word for word in known.split() if not search_words._CLOSING_WORD.search(word)]
+    others = (
+        "window winds enclosed disclosure process access confirm conferma structure street закон"
+    )
+    assert not [word for word in others.split() if search_words._CLOSING_WORD.search(word)]
 
 
 def test_the_row_carries_our_phrase_and_never_the_text_of_the_client(service):

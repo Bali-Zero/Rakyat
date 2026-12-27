@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { SERIF_SECTION } from "@/components/workspace/r19/tokens";
-import { expiryWording } from "./documentValidity";
+import { expiryWording, type ValidityState } from "./documentValidity";
 
 /**
  * The shared shape of the Overview's identity cards (client, passport, visa)
@@ -181,9 +181,12 @@ export const NOT_RECORDED = (
 );
 
 /** "62 days left" / "3y 10mo left" / "Expired 12 days ago" / "Expired today". */
-export function remainingLabel(days: number | null): string | null {
+export function remainingLabel(
+  days: number | null,
+  state?: ValidityState,
+): string | null {
   if (days === null) return null;
-  return expiryWording(days, "long");
+  return expiryWording(days, "long", state);
 }
 
 /** Same threshold the rest of the page uses for "soon": two months. */
@@ -191,20 +194,29 @@ export const SOON_DAYS = 60;
 
 export type ExpiryTone = "ok" | "soon" | "gone";
 
-export const expiryTone = (days: number | null): ExpiryTone =>
-  days === null ? "ok" : days <= 0 ? "gone" : days <= SOON_DAYS ? "soon" : "ok";
+export const expiryTone = (
+  days: number | null,
+  state?: ValidityState,
+): ExpiryTone => {
+  if (days === null) return "ok";
+  if (days < 0 || (days === 0 && state !== "expiring")) return "gone";
+  return days <= SOON_DAYS ? "soon" : "ok";
+};
 
 /** Words travel with the colour: the label already says expired / soon. */
 export function ExpiryText({
   days,
+  state,
   className,
 }: {
   days: number | null;
+  /** The model's state: on day 0 it tells "Expires today" from "Expired today". */
+  state?: ValidityState;
   className?: string;
 }) {
-  const label = remainingLabel(days);
+  const label = remainingLabel(days, state);
   if (!label) return null;
-  const tone = expiryTone(days);
+  const tone = expiryTone(days, state);
   return (
     <span
       className={cn(

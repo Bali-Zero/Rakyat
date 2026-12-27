@@ -86,7 +86,7 @@ function LkpmMasthead() {
 
 export default function LKPMPage() {
   const { error } = useToast();
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
   const [history, setHistory] = useState<LKPMDraftSummary[]>([]);
   const [deadlines, setDeadlines] = useState<LKPMDeadline[]>([]);
   const [receipts, setReceipts] = useState<LKPMReceipt[]>([]);
@@ -343,7 +343,7 @@ export default function LKPMPage() {
               </p>
               <p className="text-xs" style={{ color: "var(--bz-text-2)" }}>
                 Deadline:{" "}
-                {formatDate(nextDeadline.deadline, {
+                {formatDay(nextDeadline.deadline, {
                   month: "long",
                   day: "numeric",
                   year: "numeric",

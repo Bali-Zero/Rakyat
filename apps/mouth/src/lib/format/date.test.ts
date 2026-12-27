@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { formatDate, formatDateTime, localeTagFor } from "./date";
+import {
+  BROWSER_ZONES,
+  asBrowserIn,
+} from "@/app/(workspace)/clients/[id]/components/browserTimeZone.testutil";
+import {
+  formatDate,
+  formatDateTime,
+  formatDay,
+  localeTagFor,
+  wholeDayZone,
+} from "./date";
 
 describe("localeTagFor", () => {
   it("maps it to it-IT", () => {
@@ -21,7 +31,8 @@ describe("localeTagFor", () => {
 });
 
 describe("formatDate", () => {
-  const sample = "2026-03-25T00:00:00.000Z";
+  // An instant with its hour: it is written in the zone of the machine.
+  const sample = "2026-03-25T09:30:00.000Z";
 
   it("returns empty string for null/undefined", () => {
     expect(formatDate(null, "en")).toBe("");
@@ -59,6 +70,80 @@ describe("formatDate", () => {
     expect(formatDate(date, "en")).toBe(
       new Intl.DateTimeFormat("en-US").format(date),
     );
+  });
+});
+
+describe("the day of a document", () => {
+  const long: Intl.DateTimeFormatOptions = {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  };
+
+  // What the API sends for a day with no hour.
+  const DAYS = [
+    "2027-01-01",
+    "2027-01-01T00:00:00+00:00",
+    "2027-01-01T00:00:00Z",
+    "2027-01-01T00:00:00.000Z",
+  ];
+
+  it.each(BROWSER_ZONES.flatMap((tz) => DAYS.map((day) => [tz, day])))(
+    "is the same day in %s for %s",
+    (tz, day) => {
+      expect(asBrowserIn(tz, () => formatDay(day, "en", long))).toBe(
+        "Jan 1, 2027",
+      );
+      expect(asBrowserIn(tz, () => formatDay(day, "en"))).toBe("1/1/2027");
+    },
+  );
+
+  it.each(BROWSER_ZONES)(
+    "needs no word of the caller without an hour",
+    (tz) => {
+      expect(asBrowserIn(tz, () => formatDate("2027-01-01", "en", long))).toBe(
+        "Jan 1, 2027",
+      );
+    },
+  );
+
+  it("keeps the day even when the caller names a zone", () => {
+    const zone = { ...long, timeZone: "America/Los_Angeles" };
+    expect(formatDate("2027-01-01", "en", zone)).toBe("Jan 1, 2027");
+    expect(formatDay("2027-01-01T00:00:00+00:00", "en", zone)).toBe(
+      "Jan 1, 2027",
+    );
+  });
+
+  it("does not take a message of midnight UTC for a day", () => {
+    const read = (tz: string) =>
+      asBrowserIn(tz, () =>
+        formatDate("2027-01-01T00:00:00+00:00", "en", long),
+      );
+    expect(read("America/Los_Angeles")).toBe("Dec 31, 2026");
+    expect(read("Asia/Makassar")).toBe("Jan 1, 2027");
+  });
+
+  it("writes nothing for a day that is missing or cannot be read", () => {
+    expect(formatDay(null, "en", long)).toBe("");
+    expect(formatDay(undefined, "en", long)).toBe("");
+    expect(formatDay("-", "en", long)).toBe("");
+  });
+
+  it("leaves an instant in the zone of the reader", () => {
+    const sent = "2027-01-01T03:30:00+00:00";
+    const read = (tz: string, value: string | Date) =>
+      asBrowserIn(tz, () => formatDate(value, "en", long));
+    expect(read("America/Los_Angeles", sent)).toBe("Dec 31, 2026");
+    expect(read("Asia/Makassar", sent)).toBe("Jan 1, 2027");
+    // Midnight in Bali is an instant too: it is still the day before in UTC.
+    expect(read("Asia/Makassar", "2027-01-01T00:00:00+08:00")).toBe(
+      "Jan 1, 2027",
+    );
+    expect(wholeDayZone("2027-01-01T00:00:00+08:00")).toEqual({});
+    expect(wholeDayZone("2027-01-01T00:00:00")).toEqual({});
+    expect(wholeDayZone(new Date(sent))).toEqual({});
+    expect(wholeDayZone(null)).toEqual({});
   });
 });
 

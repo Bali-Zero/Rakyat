@@ -42,7 +42,6 @@ CollectionName = Literal[
     "tax_knowledge",
     "legal_updates",
     "bali_zero_pricing_hybrid",
-    "training_conversations_hybrid",  # Business setup guides & capital requirements
     "balizero_news",  # Intel articles: immigration, tax, bali news, business regulations
 ]
 
@@ -586,8 +585,8 @@ class QueryRouter:
                 f"🧭 Route: {collection} (property fallback: property={domain_scores['property']})",
             )
         elif primary_domain == "business":
-            # Business setup & capital requirements: route to training_conversations_hybrid
-            collection = "training_conversations_hybrid"
+            # Business setup & capital requirements: the laws
+            collection = "legal_unified"
             logger.info(
                 f"🧭 Route: {collection} (business setup: business={domain_scores['business']})",
             )

@@ -14,7 +14,9 @@ import pytest
 from backend.services.integrations.wa_finalize import FinalizeOutcome, finalize_wa_answer
 from backend.services.misc.passport_validity import (
     asks_old_passport_validity,
+    asks_passport_validity,
     is_old_passport_article,
+    passport_validity_evidence,
     passport_validity_guidance,
 )
 from backend.services.rag.agentic import wa_package_builder
@@ -299,3 +301,89 @@ async def test_the_requirement_cannot_turn_a_silence_into_an_answer(
     assert support_inputs_from_wire(with_line.wire_text()) == support_inputs_from_wire(
         without.wire_text()
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How many months must my passport be valid to apply for a C1 visa?",
+        "My passport expires in 4 months, can I extend my visa on arrival?",
+        "I am in Bali on a C1 and my passport is valid 4 more months, can I convert to an investor KITAS?",
+        "My passport has 5 months left, can I still apply?",
+        "How much time must be left on my passport?",
+        "I am in Bali on a D2 multiple entry visa. My passport expires in 5 months. Is that enough to convert to a KITAS here?",
+        "Do I need 6 months on my passport for Bali?",
+        "What is the six-month passport rule?",
+        "My passport runs out in March, can I still apply?",
+        "Per un KITAS investitore quanti mesi di validità deve avere il passaporto?",
+        "Il passaporto scade tra 5 mesi, posso chiedere il visto?",
+        "Quanto deve valere il passaporto?",
+        "Berapa bulan minimal masa berlaku paspor untuk KITAS?",
+        "Masa aktif paspor minimal berapa lama?",
+        "Paspor saya hampir habis, bisa ajukan visa?",
+        "¿Cuánto tiempo debe ser válido el pasaporte?",
+        "¿Mi pasaporte vence pronto, puedo pedir la visa?",
+        "¿Qué caducidad debe tener el pasaporte?",
+        "Combien de mois mon passeport doit-il être valable ?",
+        "Mon passeport est bientôt périmé, puis-je demander le visa ?",
+        "Wie lange muss mein Pass noch gültig sein?",
+        "Mein Reisepass läuft in 5 Monaten ab, geht das?",
+        "Сколько месяцев должен действовать паспорт?",
+        "Сколько должен быть годен загранпаспорт?",
+        "护照有效期需要几个月？",
+        "护照快到期了，可以申请签证吗？",
+        "パスポートの残存期間はどのくらい必要ですか？",
+        "여권 만료일이 얼마나 남아야 하나요?",
+    ],
+)
+def test_a_question_on_the_passport_validity_is_recognised(question: str) -> None:
+    assert asks_passport_validity(question)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "How long can I stay on a C1?",
+        "How many months is the E33G valid?",
+        "How many months can I stay on a C1 with an Indian passport?",
+        "My passport was stolen last month, what do I do?",
+        "I left my passport at the office, can you send it?",
+        "Ho il passaporto italiano, quanti mesi posso stare con il C1?",
+        "Quali documenti servono per il KITAS?",
+        "Dove consegno il passaporto?",
+        "Berapa bulan masa berlaku KITAS?",
+    ],
+)
+def test_any_other_question_keeps_its_own_sources(question: str) -> None:
+    assert not asks_passport_validity(question)
+
+
+@pytest.mark.parametrize("text", [passport_validity_evidence(), passport_validity_guidance()])
+@pytest.mark.parametrize(
+    "stated",
+    [
+        "To apply for a visa (",
+        "such as the C1 tourist visa",  # without it the support judge split on "a C1 visa"
+        "at least 6 months (Government Regulation 40/2023, articles 90 and 103",
+        # An extension is not one case: "no minimum" was once said of all of them.
+        "To extend a visa on arrival (B1, B4), the passport must be valid for more than 6 months",
+        # Nor is a conversion: only the stay of a C visa has it, and not of every C visa.
+        # Said in full: with "still valid, no minimum" alone, the model told some C1 holders "no".
+        "To extend a KITAS, or to convert the stay of a C visa into a KITAS inside Indonesia, no new visa is applied "
+        "for and the 6 months do not apply: the passport must still be valid, with no minimum number of months. With "
+        "less than 6 months left it is accepted, once expired it is not",
+        "the stay of a D visa, of a C7, C7A, C7B or C7C visa or of a visa-free entry cannot be converted: its holder "
+        "applies for a new E visa, which asks for the 6 months",
+        "The stay of a visa on arrival is converted only through a bridging stay permit",
+    ],
+)
+def test_the_source_and_the_instructions_state_the_same_requirement(text: str, stated: str) -> None:
+    assert stated in text
+    assert "No minimum is set for an extension" not in text
+
+
+def test_the_source_gives_no_orders_and_is_not_the_old_article() -> None:
+    source = passport_validity_evidence()
+    assert "do not use" not in source
+    assert not asks_old_passport_validity(source)
+    assert not is_old_passport_article(source)

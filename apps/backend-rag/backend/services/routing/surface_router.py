@@ -68,7 +68,7 @@ SURFACE_COLLECTIONS: dict[str, tuple[str, list[str]]] = {
     ),
     Surface.QDRANT_COMPANY: (
         "kbli_2025_final_hybrid",
-        ["kbli_2025_final_hybrid", "training_conversations_hybrid", "legal_unified_hybrid_hybrid"],
+        ["kbli_2025_final_hybrid", "legal_unified_hybrid_hybrid"],
     ),
     Surface.QDRANT_PROPERTY: (
         "legal_unified_hybrid_hybrid",
@@ -604,7 +604,6 @@ def _collection_to_domain(collection: str) -> str:
         "legal_unified": "legal",
         "legal_unified_hybrid_hybrid": "legal",
         "legal_architect": "legal",
-        "training_conversations_hybrid": "company",
         "bali_zero_pricing_hybrid": "pricing",
         "balizero_news": "news",
         "bali_zero_skills_hybrid": "skills",

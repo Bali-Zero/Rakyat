@@ -3,6 +3,8 @@
 from io import BytesIO
 
 import pytest
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import RectangleObject
 from reportlab.pdfgen.canvas import Canvas
 
 from backend.services.crm.issued_visa_family_invoice import names_on_invoice
@@ -173,6 +175,58 @@ def test_price_cells_are_not_part_of_the_beneficiary_or_service(price_row, varia
     assert (
         names_on_invoice(
             output.getvalue(), "FIXTURE-INV-1", "FIXTURE PRINCIPAL", "FIXTURE DEPENDENT", "C2"
+        )
+        is accepted
+    )
+
+
+@pytest.mark.parametrize(
+    ("total_x", "media", "crop", "accepted"),
+    [
+        (439, (0, 0, 500, 800), None, True),
+        (455, (0, 0, 500, 800), None, True),
+        (499, (0, 0, 500, 800), None, True),
+        (500, (0, 0, 500, 800), None, False),
+        (600, (0, 0, 500, 800), None, False),
+        (1000, (0, 0, 500, 800), None, False),
+        # UNIT PRICE at 320 and TOTAL at 455 put the column edges at 387.5 and 522.5.
+        (387.5, (0, 0, 1200, 800), None, False),
+        (522, (0, 0, 1200, 800), None, True),
+        (522.5, (0, 0, 1200, 800), None, False),
+        (600, (0, 0, 1200, 800), None, False),
+        # Both boxes constrain the visible region in page coordinates.
+        (499, (20, 10, 510, 810), (30, 20, 500, 800), True),
+        (500, (20, 10, 510, 810), (30, 20, 500, 800), False),
+        (500, (20, 10, 500, 810), (30, 20, 510, 800), False),
+        (490, (-20, 0, 480, 800), None, False),
+        (439, (0, 0, 500, 800), (0, 0, 455, 800), False),
+        (455, (0, 0, 500, 800), (36, 0, 500, 800), False),
+        (455, (0, 0, 500, 800), (0, 670, 500, 800), False),
+    ],
+)
+def test_price_cells_visible_and_in_column(total_x, media, crop, accepted):
+    output = BytesIO()
+    doc = Canvas(output, invariant=1)
+    for i, line in enumerate(["INVOICE", "FIXTURE-INV-1", "BILL TO", "FIXTURE PRINCIPAL"]):
+        doc.drawString(35, 790 - 15 * i, line)
+    for x, label in [(35, "DESCRIPTION"), (260, "QTY"), (320, "UNIT PRICE"), (455, "TOTAL")]:
+        doc.drawString(x, 700, label)
+    doc.drawString(35, 675, "APPLICATION C2 BUSINESS VISA")
+    doc.drawString(35, 660, "- FIXTURE PRINCIPAL")
+    doc.drawString(35, 645, "- FIXTURE DEPENDENT")
+    for x, value in [(260, "1"), (320, "IDR 1,000"), (total_x, "IDR 1,000")]:
+        doc.drawString(x, 645, value)
+    doc.save()
+    writer = PdfWriter()
+    page = writer.add_page(PdfReader(output).pages[0])
+    page.mediabox = RectangleObject(media)
+    if crop is not None:
+        page.cropbox = RectangleObject(crop)
+    data = BytesIO()
+    writer.write(data)
+    assert (
+        names_on_invoice(
+            data.getvalue(), "FIXTURE-INV-1", "FIXTURE PRINCIPAL", "FIXTURE DEPENDENT", "C2"
         )
         is accepted
     )

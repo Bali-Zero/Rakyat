@@ -236,6 +236,9 @@ _GENERAL_ENTRY = {"query": _GENERAL_QUERY, "query_lang": "EN"}
 _VISA_QUERY = "Quanto costa il KITAS?"
 _VISA_ENTRY = {"query": _VISA_QUERY, "query_lang": "IT"}
 
+# A company question reads two collections: the laws and the KBLI.
+_COMPANY_ENTRY = {"query": "How do I set up a company?", "query_lang": "EN"}
+
 # A greeting — the "unbuildable:no_collections" fixture.
 _GREETING_ENTRY = {"query": "Hello there!", "query_lang": "EN"}
 
@@ -400,10 +403,7 @@ class TestPlanForQuery:
         plan = rh.build_plan([_GENERAL_ENTRY])
         case = plan["cases"][0]
         assert case["planned_domain"] == "general"
-        assert case["planned_collections"] == [
-            "legal_unified_hybrid",
-            "training_conversations_hybrid",
-        ]
+        assert case["planned_collections"] == ["legal_unified_hybrid"]
         assert case["case"] == "scored"
         assert case["translation_changes_query"] is False
 
@@ -610,13 +610,13 @@ class TestMultiCollectionHardStops:
         hit_client = _FakeVectorDb(raw_results=_raw_results())
         # Keyed by the RESOLVED (canonicalized) name: "legal_unified_hybrid"
         # canonicalizes to "legal_unified" before resolve_client ever sees it
-        # (A55_1) — "training_conversations_hybrid" canonicalizes to itself.
+        # (A55_1) — "kbli_2025_final" canonicalizes to itself.
         mapping = {
             "legal_unified": empty_client,
-            "training_conversations_hybrid": hit_client,
+            "kbli_2025_final": hit_client,
         }
         outcome = await rh.run_query(
-            query_entry=_GENERAL_ENTRY,
+            query_entry=_COMPANY_ENTRY,
             vector=_ONE_VECTOR,
             resolve_client=_resolver_map(mapping),
         )
@@ -624,17 +624,17 @@ class TestMultiCollectionHardStops:
         hit_counts = dict(outcome.collection_hit_counts)
         # collection_hit_counts stays keyed by the PLANNED (raw) name.
         assert hit_counts["legal_unified_hybrid"] == 0
-        assert hit_counts["training_conversations_hybrid"] == 1
+        assert hit_counts["kbli_2025_final"] == 1
 
     async def test_zero_hits_on_every_planned_collection_is_a_hard_stop(self) -> None:
         empty_client = _FakeVectorDb(raw_results=_empty_raw_results())
         mapping = {
             "legal_unified": empty_client,
-            "training_conversations_hybrid": empty_client,
+            "kbli_2025_final": empty_client,
         }
         with pytest.raises(rh.RetrievalError, match="zero hits across ALL resolved collections"):
             await rh.run_query(
-                query_entry=_GENERAL_ENTRY,
+                query_entry=_COMPANY_ENTRY,
                 vector=_ONE_VECTOR,
                 resolve_client=_resolver_map(mapping),
             )
@@ -648,10 +648,10 @@ class TestMultiCollectionHardStops:
         nothing left to fall back to — still a hard stop, but for the NEW
         reason (see TestA55CollectionResolution for the substitution-success
         case this replaces as HC6's old-behavior test)."""
-        mapping = {"training_conversations_hybrid": _FakeVectorDb()}  # legal_unified absent too
+        mapping = {"kbli_2025_final": _FakeVectorDb()}  # legal_unified absent too
         with pytest.raises(rh.RetrievalError, match="legal_unified_hybrid"):
             await rh.run_query(
-                query_entry=_GENERAL_ENTRY,
+                query_entry=_COMPANY_ENTRY,
                 vector=_ONE_VECTOR,
                 resolve_client=_resolver_map(mapping),
             )

@@ -144,7 +144,7 @@ function TaxesMasthead() {
 
 export default function TaxesPage() {
   const { error } = useToast();
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
   const [taxData, setTaxData] = useState<TaxOverview | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [initialLoadFailed, setInitialLoadFailed] = useState(false);
@@ -303,7 +303,7 @@ export default function TaxesPage() {
             {taxData.summary.nextDeadline ? (
               <div className="flex items-baseline gap-2 flex-wrap">
                 <p className="text-lg font-bold">
-                  {formatDate(taxData.summary.nextDeadline, {
+                  {formatDay(taxData.summary.nextDeadline, {
                     month: "short",
                     day: "numeric",
                     year: "numeric",
@@ -408,7 +408,7 @@ function ObligationCard({
   obligation: TaxObligation;
   formatCurrency: (amount: number) => string;
 }) {
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
   return (
     <div
       className="rounded-lg border p-4 transition-colors"
@@ -437,7 +437,7 @@ function ObligationCard({
         >
           <Calendar className="w-3.5 h-3.5" />
           Due:{" "}
-          {formatDate(obligation.dueDate, {
+          {formatDay(obligation.dueDate, {
             month: "short",
             day: "numeric",
             year: "numeric",

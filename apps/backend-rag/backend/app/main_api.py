@@ -902,8 +902,8 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
 
     MULTIPLE `api` MACHINES RUNNING THIS LOOP AT ONCE IS FINE (scar #10,
     active-active split-brain, considered and dismissed). The DELETE this
-    calls is idempotent — it removes rows matching
-    `expires_at < NOW() AND NOT COALESCE(handoff_triggered, false)`, and a
+    calls is idempotent — it removes the sessions past their TTL and the
+    saved visa checks past `VISA_DATA_MAX_AGE_DAYS`, and a
     second machine's identical DELETE issued a moment later simply matches
     zero rows. There is no shared counter, no lease and no leader election
     to get wrong, unlike a true singleton job. Same bet the GARUDA outbox
@@ -926,6 +926,7 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     import random
 
     from backend.app.routers.visa_oracle import _purge_expired_sessions
+    from backend.services.visa_check.repository import purge_old_visa_checks
 
     pool = app.state.db_pool
     initial_delay = random.uniform(
@@ -941,7 +942,12 @@ async def _run_visa_oracle_sessions_purge_scheduler(app: FastAPI) -> None:
     await asyncio.sleep(initial_delay)
     while True:
         try:
+            # The addresses of the visa reminders follow the same 90 days as the visa data.
+            from backend.services.notifications.funnel_email.repository import purge_old_reminders
+
+            await purge_old_reminders(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
             await _purge_expired_sessions(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
+            await purge_old_visa_checks(pool, limit=_VISA_ORACLE_PURGE_LIMIT)
         except asyncio.CancelledError:
             logger.info("🛑 visa-oracle session purge scheduler cancelled")
             raise
@@ -1049,7 +1055,7 @@ _LEAD_INTENTS_PURGE_GRACE = timedelta(days=62)
 
 
 async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
-    """Hourly in-process TTL purge for `lead_intents`.
+    """Hourly in-process TTL purge for `lead_intents` and for the visits in `funnel_sessions`.
 
     `/api/lead/capture` is a public writer into `lead_intents` and
     `LeadIntentRepository.purge_expired` had no caller, so the table grew
@@ -1064,6 +1070,7 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
 
     import random
 
+    from backend.services.lead_capture.attribution import purge_old_sessions
     from backend.services.lead_capture.repository import LeadIntentRepository
 
     pool = app.state.db_pool
@@ -1079,23 +1086,28 @@ async def _run_lead_intents_purge_scheduler(app: FastAPI) -> None:
     )
     await asyncio.sleep(initial_delay)
     repo = LeadIntentRepository(pool)
+    purges = {
+        "lead-intents": lambda limit: repo.purge_expired(
+            limit=limit, grace=_LEAD_INTENTS_PURGE_GRACE
+        ),
+        "funnel-sessions": lambda limit: purge_old_sessions(pool, limit=limit),
+    }
     while True:
-        try:
-            total = 0
-            for _ in range(_LEAD_INTENTS_PURGE_MAX_LOOPS):
-                deleted = await repo.purge_expired(
-                    limit=_LEAD_INTENTS_PURGE_LIMIT, grace=_LEAD_INTENTS_PURGE_GRACE
-                )
-                total += deleted
-                if deleted < _LEAD_INTENTS_PURGE_LIMIT:
-                    break
-            if total:
-                logger.info("lead-intents purge removed %d expired rows", total)
-        except asyncio.CancelledError:
-            logger.info("🛑 lead-intents purge scheduler cancelled")
-            raise
-        except Exception as exc:
-            logger.warning("lead-intents purge tick failed: %s", type(exc).__name__)
+        for name, purge in purges.items():
+            try:
+                total = 0
+                for _ in range(_LEAD_INTENTS_PURGE_MAX_LOOPS):
+                    deleted = await purge(_LEAD_INTENTS_PURGE_LIMIT)
+                    total += deleted
+                    if deleted < _LEAD_INTENTS_PURGE_LIMIT:
+                        break
+                if total:
+                    logger.info("%s purge removed %d expired rows", name, total)
+            except asyncio.CancelledError:
+                logger.info("🛑 %s purge scheduler cancelled", name)
+                raise
+            except Exception as exc:
+                logger.warning("%s purge tick failed: %s", name, type(exc).__name__)
         jitter = random.uniform(
             -_LEAD_INTENTS_PURGE_JITTER_SECONDS,
             _LEAD_INTENTS_PURGE_JITTER_SECONDS,

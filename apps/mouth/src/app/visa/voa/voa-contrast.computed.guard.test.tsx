@@ -1436,3 +1436,38 @@ describe("the accent is copper (owner ruling 2026-09-20)", () => {
     }
   });
 });
+
+describe("Localized sharing controls", () => {
+  it("preserves text contrast and touch size independently of the accessible name", () => {
+    const controls = /\.voa-share\s+:is\(button,\s*a\)\s*\{([^}]*)\}/.exec(
+      VOA_R19_CSS,
+    );
+    expect(controls).not.toBeNull();
+    expect(controls![1]).toMatch(/min-height:\s*44px/);
+    const declaration = /color:\s*(var\([^)]+\))\s*!important/.exec(
+      controls![1],
+    );
+    expect(declaration).not.toBeNull();
+    expect(
+      contrastRatio(
+        resolveColor(declaration![1], SURFACE_TOKENS),
+        SURFACE_TOKENS["--bz-base"],
+      ),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("makes the manual link field readable on a phone", () => {
+    const rule = /\.voa-share\s+input\s*\{([^}]*)\}/.exec(VOA_R19_CSS);
+    expect(rule).not.toBeNull();
+    expect(rule![1]).toMatch(/font-size:\s*16px/);
+    expect(rule![1]).toMatch(/min-height:\s*44px/);
+    const border = /border:\s*1px solid (var\([^)]+\))/.exec(rule![1]);
+    expect(border).not.toBeNull();
+    expect(
+      contrastRatio(
+        resolveColor(border![1], SURFACE_TOKENS),
+        SURFACE_TOKENS["--bz-base"],
+      ),
+    ).toBeGreaterThanOrEqual(3);
+  });
+});

@@ -14,9 +14,22 @@ from backend.services.portal.recap_service import (
 
 
 class TestDeterministicRecap:
-    def test_no_actions_no_deadlines(self):
-        text = build_deterministic_recap(open_actions=[], upcoming_deadlines=[], unread_messages=0)
-        assert "Nothing needs your attention" in text
+    @pytest.mark.parametrize(
+        ("deadlines", "unread", "told"),
+        [
+            ([], 2, "Welcome back. You have 2 unread messages from the team."),
+            (
+                [{"label": "Visa expiry", "days_until": 9}],
+                0,
+                "Welcome back. Next deadline: Visa expiry in 9 days.",
+            ),
+        ],
+    )
+    def test_without_actions_only_what_there_is_is_told(self, deadlines, unread, told):
+        text = build_deterministic_recap(
+            open_actions=[], upcoming_deadlines=deadlines, unread_messages=unread
+        )
+        assert text == told
 
     def test_single_action(self):
         text = build_deterministic_recap(
@@ -125,9 +138,28 @@ class TestBuildRecap:
     @pytest.mark.asyncio
     async def test_disclaimer_always_present(self):
         result = await build_recap(
-            open_actions=[], upcoming_deadlines=[], unread_messages=0, polish=False
+            open_actions=[], upcoming_deadlines=[], unread_messages=1, polish=False
         )
         assert "not legal advice" in result["disclaimer"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("polish", [False, True])
+    async def test_nothing_to_tell_is_no_recap(self, polish):
+        nothing = {"open_actions": [], "upcoming_deadlines": [], "unread_messages": 0}
+        assert await build_recap(**nothing, polish=polish) is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("one", "told"),
+        [
+            ({"open_actions": [{"title": "Upload X"}]}, "Upload X"),
+            ({"upcoming_deadlines": [{"label": "Visa expiry", "days_until": 9}]}, "in 9 days"),
+            ({"unread_messages": 1}, "1 unread message "),
+        ],
+    )
+    async def test_one_thing_to_tell_is_a_recap(self, one, told):
+        nothing = {"open_actions": [], "upcoming_deadlines": [], "unread_messages": 0}
+        assert told in (await build_recap(**{**nothing, **one}))["text"]
 
     @pytest.mark.asyncio
     async def test_polish_is_explicitly_opt_in(self, monkeypatch):
@@ -140,7 +172,7 @@ class TestBuildRecap:
         result = await build_recap(
             open_actions=[],
             upcoming_deadlines=[],
-            unread_messages=0,
+            unread_messages=1,
             polish=True,
         )
 

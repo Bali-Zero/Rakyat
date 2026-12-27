@@ -329,7 +329,7 @@ describe("FamilyTab — r19 family ledger", () => {
     expect(screen.queryByText(/Passport: 15mo left/)).not.toBeInTheDocument();
   });
 
-  it("GUILT: a passport expiring on the card's day reads 'Expired today' — day 0 is expired", () => {
+  it("GUILT: a passport expiring on the card's day reads 'Expires today' — its last day is still valid", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-19T12:00:00Z"));
 
@@ -343,7 +343,7 @@ describe("FamilyTab — r19 family ledger", () => {
       },
     ]);
 
-    expect(screen.getByText(/Passport: Expired today/)).toBeInTheDocument();
+    expect(screen.getByText(/Passport: Expires today/)).toBeInTheDocument();
   });
 
   it("GUILT: an already-expired passport renders 'Expired Nd ago'", () => {

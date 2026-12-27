@@ -19,6 +19,7 @@
 
 import type { PillTone } from "@/components/workspace/r19";
 import type { Client } from "@/lib/api/crm/crm.types";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 import { formatLongSpan } from "@/lib/utils/format-date";
 
 const DAY_MS = 86_400_000;
@@ -111,15 +112,15 @@ export function viewerCanDeleteClient(
   return assigned === viewer;
 }
 
-/** Whole days until the passport expires; negative when expired; null when unset. */
+/**
+ * Bali calendar days until the passport expires, as on the client portal; its last
+ * valid day is 0, negative from the day after; null when unset.
+ */
 export function passportDaysLeft(
   expiry: string | undefined,
   now: number,
 ): number | null {
-  if (!expiry) return null;
-  const expiryMs = new Date(expiry).getTime();
-  if (Number.isNaN(expiryMs)) return null;
-  return Math.floor((expiryMs - now) / DAY_MS);
+  return deadlineDays(expiry, new Date(now));
 }
 
 /** "warning" when expired or within 90 days, else "muted". NEVER "you", never danger. */

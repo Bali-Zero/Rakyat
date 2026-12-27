@@ -26,6 +26,7 @@ vi.mock("@/lib/api", () => ({
         open_actions: [],
         upcoming_deadlines: [],
         unread_messages: 0,
+        not_read: [],
       }),
       getTimeline: mockGetTimeline,
     },
@@ -39,6 +40,7 @@ const emptyDashboard: PortalDashboard = {
   documents: { total: 0, pending: 0 },
   messages: { unread: 0 },
   actions: [],
+  not_read: [],
 };
 
 function renderPage() {

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
 
-from backend.core.refused_examples import EXAMPLES_COLLECTION, SPARE_PASSAGES, is_refused_example
+from backend.core.refused_examples import EXAMPLES_COLLECTION
 
 if TYPE_CHECKING:
     from backend.app.core.config import Settings
@@ -154,7 +154,7 @@ _qdrant_metrics = {
     "upsert_documents_total": 0,
     "retry_count": 0,
     "errors": 0,
-    "refused_passages": 0,  # left behind because they come from a refused example
+    "refused_searches": 0,  # of the old examples, which no search reads
 }
 
 
@@ -486,18 +486,18 @@ class QdrantClient:
         """Return True for collections that may contain top-level metadata fields."""
         return canonicalize_collection_name(self.collection_name) in self._FLAT_PAYLOAD_COLLECTIONS
 
-    def _spare_passages(self) -> int:
-        """How many passages to ask for beyond the limit: only where the refused examples are."""
-        holds_examples = canonicalize_collection_name(self.collection_name) == EXAMPLES_COLLECTION
-        return SPARE_PASSAGES if holds_examples else 0
+    def _holds_old_examples(self) -> bool:
+        """True for the collection that no search reads; the call is counted."""
+        if canonicalize_collection_name(self.collection_name) != EXAMPLES_COLLECTION:
+            return False
+        _qdrant_metrics["refused_searches"] += 1
+        return True
 
-    def _without_refused(self, points: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
-        """The best `limit` passages, without those of the refused examples."""
-        if not self._spare_passages():
-            return points
-        kept = [p for p in points if not is_refused_example(p.get("payload") or {})]
-        _qdrant_metrics["refused_passages"] += len(points) - len(kept)
-        return kept[:limit]
+    @staticmethod
+    def _no_passages() -> dict[str, Any]:
+        """The result of a search that found nothing."""
+        lists = ("ids", "documents", "metadatas", "distances", "scores")
+        return {**{key: [] for key in lists}, "total_found": 0}
 
     async def search(
         self,
@@ -529,10 +529,12 @@ class QdrantClient:
         if not isinstance(query_embedding[0], (int, float)):
             raise TypeError("query_embedding must be list of numbers")
 
+        if self._holds_old_examples():
+            return self._no_passages()
+
         # A refusal the store answered (4xx) is not retried; with raise_on_error it is
         # kept here and raised once the retry helper returns.
         refused: list[Exception] = []
-        asked = limit + self._spare_passages()
 
         async def _do_search() -> dict[str, Any]:
             client = await self._get_client()
@@ -542,11 +544,11 @@ class QdrantClient:
             if vector_name:
                 payload = {
                     "vector": {"name": vector_name, "vector": query_embedding},
-                    "limit": asked,
+                    "limit": limit,
                     "with_payload": True,
                 }
             else:
-                payload = {"vector": query_embedding, "limit": asked, "with_payload": True}
+                payload = {"vector": query_embedding, "limit": limit, "with_payload": True}
 
             # Add filter if provided (Qdrant filter format)
             if filter:
@@ -562,7 +564,7 @@ class QdrantClient:
                 response.raise_for_status()
 
                 data = response.json()
-                results = self._without_refused(data.get("result", []), limit)
+                results = data.get("result", [])
 
                 # Transform Qdrant results to Qdrant-compatible format
                 formatted_results = {
@@ -642,7 +644,7 @@ class QdrantClient:
                         response = await client.post(url, json=payload)
                         response.raise_for_status()
                         data = response.json()
-                        results = self._without_refused(data.get("result", []), limit)
+                        results = data.get("result", [])
                         return {
                             "ids": [str(r["id"]) for r in results],
                             "documents": [r["payload"].get("text", "") for r in results],
@@ -1348,7 +1350,8 @@ class QdrantClient:
         if not query_sparse or not query_sparse.get("indices"):
             return await self.search(query_embedding, filter=filter, limit=limit)
 
-        spare = self._spare_passages()
+        if self._holds_old_examples():
+            return {**self._no_passages(), "search_type": "hybrid_rrf"}
 
         async def _do_hybrid_search() -> dict[str, Any]:
             client = await self._get_client()
@@ -1359,7 +1362,7 @@ class QdrantClient:
                 {
                     "query": query_embedding,
                     "using": "dense",
-                    "limit": prefetch_limit + spare,
+                    "limit": prefetch_limit,
                 },
                 {
                     "query": {
@@ -1367,7 +1370,7 @@ class QdrantClient:
                         "values": query_sparse["values"],
                     },
                     "using": "bm25",
-                    "limit": prefetch_limit + spare,
+                    "limit": prefetch_limit,
                 },
             ]
 
@@ -1375,7 +1378,7 @@ class QdrantClient:
             payload = {
                 "prefetch": prefetch,
                 "query": {"fusion": "rrf"},  # Reciprocal Rank Fusion
-                "limit": limit + spare,
+                "limit": limit,
                 "with_payload": True,
             }
 
@@ -1393,7 +1396,7 @@ class QdrantClient:
                 response.raise_for_status()
 
                 data = response.json()
-                results = self._without_refused(data.get("result", {}).get("points", []), limit)
+                results = data.get("result", {}).get("points", [])
 
                 # Transform results to standard format
                 formatted_results = {

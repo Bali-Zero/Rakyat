@@ -67,6 +67,7 @@ const createEmptyDashboard = (): PortalDashboard => ({
     unread: 0,
   },
   actions: [],
+  not_read: [],
 });
 
 // Hoisted mocks (must be defined before vi.mock)
@@ -132,6 +133,7 @@ describe("PortalHomePage", () => {
       open_actions: [],
       upcoming_deadlines: [],
       unread_messages: 0,
+      not_read: [],
     });
   });
 
@@ -174,8 +176,9 @@ describe("PortalHomePage", () => {
       open_actions: [],
       upcoming_deadlines: [],
       unread_messages: 0,
+      not_read: [],
       recap: {
-        text: "Welcome back. Nothing needs your attention right now.",
+        text: "Welcome back. You have 2 unread messages.",
         polished: false,
         disclaimer:
           "Summary of your Bali Zero records — not legal advice. Always confirm with your case officer.",
@@ -186,7 +189,7 @@ describe("PortalHomePage", () => {
 
     expect(await screen.findByText("Your update")).toBeInTheDocument();
     expect(
-      screen.getByText("Welcome back. Nothing needs your attention right now."),
+      screen.getByText("Welcome back. You have 2 unread messages."),
     ).toBeInTheDocument();
     expect(screen.getByText(/not legal advice/i)).toBeInTheDocument();
   });
@@ -460,19 +463,20 @@ describe("PortalHomePage", () => {
           id: 142,
           title: "Second Home Visa renewal",
           type: "visa_e33",
-          pending_from_client: "bank statement, last three months",
+          pending_from_client: ["bank statement, last three months"],
           status: "waiting_documents",
         },
         {
           id: 98,
           title: "LKPM Q3 report",
           type: "lkpm",
-          pending_from_client: null,
+          pending_from_client: [],
           status: "in_progress",
         },
       ],
       upcoming_deadlines: [],
       unread_messages: 0,
+      not_read: [],
     });
 
     renderWithQueryClient(<PortalHomePage />);
@@ -489,6 +493,194 @@ describe("PortalHomePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open matter" }));
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalledWith("/portal/matters/142");
+    });
+  });
+
+  it.each([
+    { names: [], said: null },
+    { names: ["", " "], said: null },
+    { names: ["passport_scan"], said: "passport scan" },
+    { names: ["passport", "bank statement"], said: "passport, bank statement" },
+    {
+      names: ["proof_of_address"],
+      said: "proof of address",
+      status: "in_progress",
+    },
+  ])(
+    "says which documents a matter waits for, and nothing when none is named: $names",
+    async ({ names, said, status = "waiting_documents" }) => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+      const waiting = {
+        type: "visa",
+        pending_from_client: names,
+        status,
+      };
+      mockGetDashboardSummary.mockResolvedValue({
+        open_actions: [
+          { ...waiting, id: 1, title: "First matter" },
+          { ...waiting, id: 2, title: "Second matter" },
+        ],
+        upcoming_deadlines: [],
+        unread_messages: 0,
+        not_read: [],
+      });
+
+      renderWithQueryClient(<PortalHomePage />);
+
+      const lead = (await screen.findByText("First matter")).closest("article");
+      const row = screen.getByText("Second matter").closest("button");
+      expect(lead).toHaveTextContent("Waiting for documents from you.");
+      expect(row).toHaveTextContent("Needs you");
+      if (said) {
+        expect(lead).toHaveTextContent(`Still needed from you: ${said}.`);
+        expect(row).toHaveTextContent(said);
+      } else {
+        expect(lead).not.toHaveTextContent("Still needed");
+        // the row is not left blank
+        expect(row).toHaveTextContent("Waiting for documents from you.");
+      }
+    },
+  );
+
+  it.each([true, false])(
+    "says where a deadline comes from and whom to write to, only beside one: %s",
+    async (some) => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+      const due_date = new Date(Date.now() + 5 * 86_400_000).toISOString();
+      mockGetDashboardSummary.mockResolvedValue({
+        open_actions: [],
+        upcoming_deadlines: some
+          ? [{ id: "visa-1", label: "End of stay", due_date, kind: "visa" }]
+          : [],
+        unread_messages: 1,
+        not_read: [],
+      });
+      renderWithQueryClient(<PortalHomePage />);
+
+      await screen.findByText("unread from your team");
+      expect(screen.queryAllByText("End of stay")).toHaveLength(some ? 1 : 0);
+      expect(
+        screen.queryAllByText(/These dates come from our records/),
+      ).toHaveLength(some ? 1 : 0);
+      if (some) {
+        expect(
+          screen.getByRole("link", { name: "write to your Bali Zero team" }),
+        ).toHaveAttribute("href", "/portal/messages");
+      }
+    },
+  );
+
+  describe("a reading that failed is never told as nothing there", () => {
+    const nothing = {
+      open_actions: [],
+      upcoming_deadlines: [],
+      unread_messages: 0,
+    };
+    beforeEach(() => {
+      mockGetDashboard.mockResolvedValue(createEmptyDashboard());
+      mockGetTimeline.mockResolvedValue({ entries: [] });
+    });
+
+    it.each([
+      ["upcoming_deadlines", "We could not check your deadlines."],
+      ["open_actions", "We could not check what we need from you."],
+      ["unread_messages", "We could not check your messages."],
+      ["a_reading_of_tomorrow", "We could not check this right now."],
+      ["constructor", "We could not check this right now."],
+    ])("%s: says so, and Try again reads again", async (name, sentence) => {
+      mockGetDashboardSummary.mockResolvedValueOnce({
+        ...nothing,
+        not_read: [name],
+      });
+      renderWithQueryClient(<PortalHomePage />);
+
+      const notice = await screen.findByRole("alert");
+      expect(notice).toHaveTextContent(sentence);
+      expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Nothing overdue/)).not.toBeInTheDocument();
+      // one notice, not an empty list of matters under it
+      expect(screen.queryByText(/next 30 days/)).not.toBeInTheDocument();
+
+      let answer: (summary: unknown) => void = () => {};
+      mockGetDashboardSummary.mockReturnValueOnce(
+        new Promise((resolve) => (answer = resolve)),
+      );
+      const again = within(notice).getByRole("button", { name: "Try again" });
+      fireEvent.click(again);
+      await waitFor(() => expect(again).toBeDisabled());
+      answer({ ...nothing, not_read: [] });
+      expect(await screen.findByText("All caught up")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("an answer that does not say what it read is not all clear", async () => {
+      mockGetDashboardSummary.mockResolvedValue(nothing);
+      renderWithQueryClient(<PortalHomePage />);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "We could not check your deadlines.We could not check what we need from you.We could not check your messages.",
+      );
+      expect(screen.queryByText("All caught up")).not.toBeInTheDocument();
+    });
+
+    it("nor are three boxes that do not say whether they were read", async () => {
+      const { not_read: _, ...silent } = createEmptyDashboard();
+      mockGetDashboard.mockResolvedValue({
+        ...silent,
+        company: {
+          status: "active",
+          primaryCompanyName: "PT Example",
+          totalCompanies: 1,
+        },
+      });
+      mockGetDashboardSummary.mockResolvedValue({ ...nothing, not_read: [] });
+      renderWithQueryClient(<PortalHomePage />);
+
+      // the company has something to show and shows it
+      expect(await screen.findByText("PT Example")).toBeInTheDocument();
+      expect(screen.getAllByText(/^We could not check this/)).toHaveLength(2);
+      expect(screen.queryByText("Nothing tracked")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["visa", "Immigration status"],
+      ["company", "Company status"],
+      ["taxes", "Tax status"],
+    ])("the %s box says it could not be checked", async (name, box) => {
+      mockGetDashboard.mockResolvedValue({
+        ...createEmptyDashboard(),
+        not_read: [name],
+      });
+      mockGetDashboardSummary.mockResolvedValue({ ...nothing, not_read: [] });
+      renderWithQueryClient(<PortalHomePage />);
+
+      expect(await screen.findByLabelText(box)).toHaveTextContent(
+        "We could not check this right now.",
+      );
+      // the other two still say what they know
+      expect(screen.getAllByText("Nothing tracked")).toHaveLength(2);
+    });
+
+    it.each([
+      { not_read: ["upcoming_deadlines"], read: false },
+      { not_read: ["open_actions"], read: true },
+    ])("beside other content, $not_read", async ({ not_read, read }) => {
+      mockGetDashboardSummary.mockResolvedValue({
+        ...nothing,
+        unread_messages: 2,
+        not_read,
+      });
+      renderWithQueryClient(<PortalHomePage />);
+
+      expect(await screen.findByRole("alert")).toBeInTheDocument();
+      expect(screen.getByText("unread from your team")).toBeInTheDocument();
+      // no empty list and no calendar file for deadlines we could not read
+      expect(screen.queryAllByText("No upcoming deadlines.")).toHaveLength(
+        read ? 1 : 0,
+      );
+      expect(screen.queryAllByText("Export iCal")).toHaveLength(read ? 1 : 0);
     });
   });
 
@@ -571,6 +763,16 @@ describe("PortalHomePage", () => {
   );
 
   describe("Tax card sub-label (WITA day basis)", () => {
+    // One day for every test, a minute before midnight in Bali.
+    const NOW = new Date("2026-01-24T15:59:00Z");
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
     const daysFromNow = (n: number) =>
       new Date(Date.now() + n * 86400000).toISOString();
 

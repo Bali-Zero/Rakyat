@@ -106,10 +106,10 @@ class UnknownPracticeType(ValueError):
 
     Refused rather than written with a NULL `practice_type_id`, because a
     practice with no type id is not a degraded CRM row — it is an INVISIBLE
-    one. Fifteen-odd CRM list, analytics and dashboard queries join
+    one. The CRM list, analytics and dashboard queries join
     `practice_types` on `p.practice_type_id = pt.id` with an INNER join
     (crm_practices, crm_clients, crm_analytics, crm_enhanced,
-    crm_interactions, crm_shared_memory, ...), so such a row is silently
+    crm_interactions, ...), so such a row is silently
     dropped from every one of them. The customer would have paid, the row
     would exist, and no surface in the product would show it — the exact
     failure this adapter was written to end.

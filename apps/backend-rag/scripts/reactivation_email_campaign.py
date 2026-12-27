@@ -2,18 +2,20 @@
 """Reactivation Email Campaign — campagna email per clienti inattivi/prospect.
 
 Segmenti disponibili:
-  urgent     → clienti con practice in scadenza entro 90gg, non contattati di recente
   inactive   → clienti status=inactive senza pratiche attive (>6 mesi)
   prospect   → clienti status=prospect senza pratica (mai iniziato)
   stale      → clienti active ma last_interaction > 60gg fa
+
+Nessun segmento dice al cliente una data di scadenza: `practices.expiry_date` non è
+la data di un documento.
 
 In dry-run: mostra lista + anteprima email per ogni segmento.
 In live-run: invia email via API interna (zantara@balizero.com → Brevo).
 
 Usage:
-    python scripts/reactivation_email_campaign.py --dry-run --segment urgent
+    python scripts/reactivation_email_campaign.py --dry-run --segment stale
     python scripts/reactivation_email_campaign.py --dry-run --segment all
-    python scripts/reactivation_email_campaign.py --segment urgent --limit 50 --confirm
+    python scripts/reactivation_email_campaign.py --segment stale --limit 50 --confirm
     python scripts/reactivation_email_campaign.py --segment inactive --limit 20 --confirm
 """
 from __future__ import annotations
@@ -54,27 +56,6 @@ for _h in [logging.FileHandler(LOG_FILE), logging.StreamHandler()]:
 # ---------------------------------------------------------------------------
 
 TEMPLATES: dict[str, dict[str, str]] = {
-    "urgent": {
-        "subject": "⚠️ Il tuo {practice_type} scade il {expiry_date} — Rinnova ora",
-        "body": """\
-Ciao {name},
-
-Il tuo {practice_type} è in scadenza il {expiry_date}.
-
-Per evitare complicazioni, ti consigliamo di avviare il processo di rinnovo al più presto.
-Il rinnovo richiede solitamente 4–8 settimane.
-
-📞 Contattaci subito:
-• WhatsApp: wa.me/6281337777xxx
-• Email: zero@balizero.com
-• Web: https://kita.balizero.com
-
-Il nostro team è pronto ad assisterti.
-
-Con i migliori saluti,
-Team Bali Zero
-""",
-    },
     "inactive": {
         "subject": "Sei ancora a Bali? Siamo qui per aiutarti",
         "body": """\
@@ -139,34 +120,6 @@ Team Bali Zero
 # ---------------------------------------------------------------------------
 # Segment queries
 # ---------------------------------------------------------------------------
-async def get_urgent_segment(
-    conn: asyncpg.Connection,
-    limit: int | None,
-) -> list[dict[str, Any]]:
-    """Clienti con practice in scadenza entro 90gg."""
-    now = datetime.now(timezone.utc)
-    cutoff = now + timedelta(days=90)
-    query = """
-        SELECT DISTINCT ON (c.id)
-            c.id, c.full_name, c.email, c.phone,
-            c.assigned_to, c.last_interaction_date,
-            p.id AS practice_id, p.status AS practice_status,
-            pt.name AS practice_type, p.expiry_date
-        FROM clients c
-        JOIN practices p ON p.client_id = c.id
-        LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
-        WHERE c.email IS NOT NULL AND c.email != ''
-          AND c.deleted_at IS NULL
-          AND p.expiry_date BETWEEN $1 AND $2
-          AND p.status NOT IN ('completed', 'cancelled', 'pending_renewal')
-        ORDER BY c.id, p.expiry_date ASC
-    """
-    if limit:
-        query += f" LIMIT {limit}"
-    rows = await conn.fetch(query, now, cutoff)
-    return [dict(r) for r in rows]
-
-
 async def get_inactive_segment(
     conn: asyncpg.Connection,
     limit: int | None,
@@ -249,7 +202,6 @@ async def get_stale_segment(
 
 
 SEGMENT_FNS = {
-    "urgent": get_urgent_segment,
     "inactive": get_inactive_segment,
     "prospect": get_prospect_segment,
     "stale": get_stale_segment,
@@ -264,22 +216,8 @@ def build_email(segment: str, client: dict[str, Any]) -> dict[str, str]:
     tmpl = TEMPLATES[segment]
     name = (client.get("full_name") or "").split()[0] if client.get("full_name") else "Cliente"
 
-    # Dati specifici per segmento urgent
-    practice_type = client.get("practice_type") or "pratica"
-    expiry_date = ""
-    if client.get("expiry_date"):
-        expiry_date = client["expiry_date"].strftime("%d/%m/%Y")
-
-    subject = tmpl["subject"].format(
-        name=name,
-        practice_type=practice_type,
-        expiry_date=expiry_date,
-    )
-    body = tmpl["body"].format(
-        name=name,
-        practice_type=practice_type,
-        expiry_date=expiry_date,
-    )
+    subject = tmpl["subject"].format(name=name)
+    body = tmpl["body"].format(name=name)
     return {"subject": subject, "body": body, "to": client["email"]}
 
 
@@ -446,7 +384,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--segment",
         choices=[*list(SEGMENT_FNS.keys()), "all"],
-        default="urgent",
+        required=True,
         help="Segmento clienti da targetizzare",
     )
     parser.add_argument("--dry-run", action="store_true", help="Preview only, no email sent")

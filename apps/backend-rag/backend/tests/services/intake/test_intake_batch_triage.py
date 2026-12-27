@@ -911,7 +911,7 @@ async def test_apply_triage_plan_locks_both_p_and_q_and_never_rereads_unlocked_q
             raise AssertionError("unlocked intake_queue re-read must not happen inside plan_commit")
         if "FROM clients WHERE id = $1" in sql:
             return {"id": 11, "deleted_at": None}
-        if "FROM documents" in sql or "FROM family_members" in sql or "FROM companies" in sql:
+        if "FROM documents" in sql or "FROM companies" in sql:
             return None
         return None
 

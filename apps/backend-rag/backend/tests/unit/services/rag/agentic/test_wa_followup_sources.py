@@ -220,7 +220,6 @@ async def test_same_words_use_the_previous_subject_for_search_only(query, topic,
     lookup, collections = await _build(query, history)
     assert lookup == f"{topic} {query}"
     assert expected in collections
-    assert "training_conversations_hybrid" not in collections
 
 
 @pytest.mark.asyncio
@@ -247,7 +246,7 @@ async def test_no_guess_from_mixed_missing_or_older_subjects(history):
     query = "E quali documenti servono?"
     lookup, collections = await _build(query, history)
     assert lookup == query
-    assert "training_conversations_hybrid" in collections
+    assert collections == {"legal_unified_hybrid"}  # a general question: the laws alone
 
 
 @pytest.mark.parametrize(

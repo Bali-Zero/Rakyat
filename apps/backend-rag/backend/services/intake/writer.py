@@ -648,13 +648,11 @@ async def plan_commit(
     # family_member (if any) must belong to the client.
     fam_id = payload.get("family_member_id")
     if fam_id is not None and client_id is not None:
-        has_fam_tbl = await conn.fetchval(
-            "SELECT 1 FROM information_schema.tables WHERE table_name='family_members'"
+        frow = await conn.fetchrow(
+            "SELECT client_id FROM client_family_members WHERE id = $1", fam_id
         )
-        if has_fam_tbl:
-            frow = await conn.fetchrow("SELECT client_id FROM family_members WHERE id = $1", fam_id)
-            if frow is None or frow["client_id"] != client_id:
-                reasons.append(f"family_member {fam_id} does not belong to client {client_id}")
+        if frow is None or frow["client_id"] != client_id:
+            reasons.append(f"family_member {fam_id} does not belong to client {client_id}")
 
     # Proposal must still be in a claimable/approvable state (not already terminal).
     cur_status = p.get("status")

@@ -3,11 +3,12 @@ Portal Dashboard Summary Router.
 
 V2 matter-first dashboard: 3 hero sections returned in a single call.
 - `open_actions`: practices that need client input (missing docs or waiting status)
-- `upcoming_deadlines`: visa/kitas expiries and practice expiry_date within 30 days
+- `upcoming_deadlines`: end of stay and passport of the client within 30 days
 - `unread_messages`: count from portal_messages (team_to_client, read_at IS NULL)
 
 Each data source is wrapped in try/except so a single missing table or column
-degrades to an empty list / zero instead of 500-ing the whole dashboard.
+degrades to an empty list / zero instead of 500-ing the whole dashboard. Its name
+goes in `not_read`: an empty list that could not be read is not "nothing there".
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from backend.app.dependencies import get_database_pool
 from backend.app.routers.portal import get_current_client
 from backend.app.utils.logging_utils import get_logger
+from backend.services.portal._client_dates import fetch_client_dates
 from backend.services.portal._document_visibility import message_visible_clause
 from backend.services.portal.recap_service import build_recap
 
@@ -45,7 +47,9 @@ def _pending_documents(raw: Any) -> list[str]:
     return [item for item in raw if isinstance(item, str)]
 
 
-async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
+async def _fetch_open_actions(
+    conn: asyncpg.Connection, client_id: int, not_read: set[str]
+) -> list[dict[str, Any]]:
     try:
         rows = await conn.fetch(
             """
@@ -67,6 +71,7 @@ async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[
         )
     except Exception as e:
         logger.warning("open_actions fetch failed: %s", e)
+        not_read.add("open_actions")
         return []
     return [
         {
@@ -80,75 +85,41 @@ async def _fetch_open_actions(conn: asyncpg.Connection, client_id: int) -> list[
     ]
 
 
-async def _fetch_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
-    """Union visa expiry (from clients.visa_expiry) + practice expiry_date within 30 days."""
+async def _fetch_client_deadlines(conn: asyncpg.Connection, client_id: int) -> list[dict[str, Any]]:
+    """Permit and passport of the client within 30 days, by the rule of `_client_dates`."""
+    deadlines = []
+    for item in await fetch_client_dates(conn, client_id):
+        if not 0 <= item["days"] <= 30:
+            continue
+        if item["kind"] == "passport":
+            kind, label = "passport", "Passport expiry"
+        else:
+            kind = "visa"
+            label = "Visa expiry" if item["note"] == "itk_missing" else "End of stay"
+        deadlines.append(
+            {"id": f"{kind}-{client_id}", "label": label, "due_date": item["date"], "kind": kind}
+        )
+    return deadlines
+
+
+async def _fetch_deadlines(
+    conn: asyncpg.Connection, client_id: int, not_read: set[str]
+) -> list[dict[str, Any]]:
+    """Permit and passport of the client within 30 days, the first to come on top.
+
+    The date of a matter is not a deadline: `practices.expiry_date` is not read off a document.
+    """
     deadlines: list[dict[str, Any]] = []
-
-    # Client-level visa expiry
     try:
-        row = await conn.fetchrow(
-            """
-            SELECT id, visa_expiry, passport_expiry
-            FROM clients WHERE id = $1
-            """,
-            client_id,
-        )
-        if row:
-            if row["visa_expiry"]:
-                deadlines.append(
-                    {
-                        "id": f"visa-{row['id']}",
-                        "label": "Visa expiry",
-                        "due_date": row["visa_expiry"].isoformat(),
-                        "kind": "visa",
-                    }
-                )
-            if row["passport_expiry"]:
-                deadlines.append(
-                    {
-                        "id": f"passport-{row['id']}",
-                        "label": "Passport expiry",
-                        "due_date": row["passport_expiry"].isoformat(),
-                        "kind": "passport",
-                    }
-                )
+        deadlines = await _fetch_client_deadlines(conn, client_id)
     except Exception as e:
-        logger.warning("client expiry fetch failed: %s", e)
-
-    # Practice-level expiry (next 30 days)
-    try:
-        rows = await conn.fetch(
-            """
-            SELECT p.id, pt.name AS label, p.expiry_date, pt.category AS kind
-            FROM practices p
-            JOIN practice_types pt ON pt.id = p.practice_type_id
-            WHERE p.client_id = $1
-              AND (p.client_visible IS TRUE OR p.client_visible IS NULL)
-              AND p.expiry_date IS NOT NULL
-              AND p.expiry_date > NOW()
-              AND p.expiry_date < NOW() + INTERVAL '30 days'
-            ORDER BY p.expiry_date ASC
-            LIMIT 10
-            """,
-            client_id,
-        )
-        for r in rows:
-            deadlines.append(
-                {
-                    "id": f"practice-{r['id']}",
-                    "label": r["label"],
-                    "due_date": r["expiry_date"].isoformat() if r["expiry_date"] else None,
-                    "kind": r["kind"],
-                }
-            )
-    except Exception as e:
-        logger.warning("practice expiry fetch failed: %s", e)
-
-    deadlines.sort(key=lambda d: d["due_date"] or "9999")
-    return deadlines[:10]
+        # The type only: the text can echo a date of the client.
+        logger.warning("client expiry fetch failed: %s", type(e).__name__)
+        not_read.add("upcoming_deadlines")
+    return sorted(deadlines, key=lambda d: d["due_date"])
 
 
-async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int) -> int:
+async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int, not_read: set[str]) -> int:
     try:
         n = await conn.fetchval(
             f"""
@@ -163,6 +134,7 @@ async def _fetch_unread_count(conn: asyncpg.Connection, client_id: int) -> int:
         return int(n or 0)
     except Exception as e:
         logger.warning("unread count fetch failed: %s", e)
+        not_read.add("unread_messages")
         return 0
 
 
@@ -191,23 +163,26 @@ async def summary(
         if not client_row:
             raise HTTPException(status_code=404, detail="Client not found")
 
-        open_actions = await _fetch_open_actions(conn, client_id)
-        deadlines = await _fetch_deadlines(conn, client_id)
-        unread = await _fetch_unread_count(conn, client_id)
+        not_read: set[str] = set()
+        open_actions = await _fetch_open_actions(conn, client_id, not_read)
+        deadlines = await _fetch_deadlines(conn, client_id, not_read)
+        unread = await _fetch_unread_count(conn, client_id, not_read)
 
     # The client recap is facts-locked and deterministic from the audited
     # fields above. Local-Ollama polish is intentionally not part of this
     # request path: an optional style pass must never delay the dashboard.
     # Never 500 the dashboard if the recap fails — degrade to no recap.
+    # None either when something was not read: it would leave that out without a word.
     recap: dict[str, Any] | None = None
     try:
-        recap = await build_recap(
-            open_actions=open_actions,
-            upcoming_deadlines=deadlines,
-            unread_messages=unread,
-            client_name=client.get("name"),
-            polish=False,
-        )
+        if not not_read:
+            recap = await build_recap(
+                open_actions=open_actions,
+                upcoming_deadlines=deadlines,
+                unread_messages=unread,
+                client_name=client.get("name"),
+                polish=False,
+            )
     except Exception as e:  # defensive: recap is additive, never load-bearing
         logger.warning("recap build failed: %s", e)
 
@@ -215,5 +190,6 @@ async def summary(
         "open_actions": open_actions,
         "upcoming_deadlines": deadlines,
         "unread_messages": unread,
+        "not_read": sorted(not_read),
         "recap": recap,
     }

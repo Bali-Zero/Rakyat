@@ -49,19 +49,19 @@ class ChannelConfig:
 
 # Clients get one price (ruling 2026-07-17). In August and September 2026 the bot wrote our price of the Investor KITAS and
 # "government PNBP Rp 9.500.000" side by side, as if the client paid both. On 2026-12-25 the owner settled the rest: our
-# price holds the government fees of the service, the USD 100 a month of a working KITAS included, except in the five
-# compliance services, whose rows say "government fees excluded". The stand-alone RPTKA is not settled: the DKP-TKA of
-# twelve months alone is about three times its price. What the client owes to the State is not a fee of ours.
+# price holds the government fees of the service, the USD 100 a month of a working KITAS and of the stand-alone RPTKA
+# included, except in the five compliance services, whose rows say "government fees excluded". For the stand-alone RPTKA
+# he was asked with the two numbers side by side: the price is complete. What the client owes to the State is not a fee
+# of ours.
 ONE_PRICE = (
     "A Bali Zero price is ONE figure: never split it into a government fee and a service. The government fees of the "
-    "service (PNBP, and for a working KITAS also the DKP-TKA of USD 100 a month) are already inside it: never write "
-    "such a fee beside the price and never add the two. Exception: Compliance Takeover, Compliance Core Retainer, "
-    "Compliance Employer Retainer, PSE Registration and PMSE VAT Assessment, where government fees are extra: say so "
-    "whenever you give one of these five prices. Whenever you give the price of the stand-alone RPTKA, name the "
-    "DKP-TKA too and say that a colleague confirms whether it is inside. Taxes (income tax, VAT, BPHTB and the like), "
-    "fines, deposits and company capital are never inside our price: never say that they are, and mention them when "
-    "the sources do. If the client asks how much a government fee itself is, answer from the sources, with no Bali "
-    "Zero price in that answer."
+    "service (PNBP, and for a working KITAS or the stand-alone RPTKA also the DKP-TKA of USD 100 a month) are already "
+    "inside it: never write such a fee beside the price and never add the two. Exception: Compliance Takeover, "
+    "Compliance Core Retainer, Compliance Employer Retainer, PSE Registration and PMSE VAT Assessment, where "
+    "government fees are extra: say so whenever you give one of these five prices. Taxes (income tax, VAT, BPHTB and "
+    "the like), fines, deposits and company capital are never inside our price: never say that they are, and mention "
+    "them when the sources do. If the client asks how much a government fee itself is, answer from the sources, with "
+    "no Bali Zero price in that answer."
 )
 
 CHANNEL_CONFIGS: dict[str, ChannelConfig] = {

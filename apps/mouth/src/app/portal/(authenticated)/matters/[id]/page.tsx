@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import type { PortalApprovedIntelligence } from "@/lib/api/portal/portal.types";
 import { usePortalDateFormat } from "@/lib/format/usePortalDateFormat";
+import { deadlineDays } from "@/lib/portal/deadline-days";
 
 /** 650 / 10px / 0.14em uppercase — the one label style of the concept. */
 const EYEBROW =
@@ -49,7 +50,7 @@ function parseMatterId(value: string | string[] | undefined): number | null {
 function formatReviewedAt(
   value: string | null,
   formatDate: (
-    value: string | Date | null | undefined,
+    value: string | null | undefined,
     options?: Intl.DateTimeFormatOptions,
   ) => string,
 ): string | null {
@@ -63,12 +64,10 @@ function formatReviewedAt(
   );
 }
 
-/** Day count read off the deadline already returned — a word, never a red. */
+/** Days of Bali to the deadline already returned — a word, never a red. */
 function formatDayCount(value: string | null): string | null {
-  if (!value) return null;
-  const due = new Date(value);
-  if (Number.isNaN(due.getTime())) return null;
-  const days = Math.round((due.getTime() - Date.now()) / 86_400_000);
+  const days = deadlineDays(value);
+  if (days === null) return null;
   if (days > 1) return `${days} days`;
   if (days === 1) return "Tomorrow";
   if (days === 0) return "Today";
@@ -269,7 +268,7 @@ export default function PortalMatterDetailPage() {
   const matterId = parseMatterId(params?.id);
   const { data, isLoading, isError, refetch } = usePortalMatter(matterId);
   const loadTimeout = usePortalLoadTimeout(isLoading);
-  const { formatDate } = usePortalDateFormat();
+  const { formatDay } = usePortalDateFormat();
 
   if (!matterId) {
     return (
@@ -318,7 +317,7 @@ export default function PortalMatterDetailPage() {
     ...data.approved_intelligence.next_steps,
   ];
   const deadlineText = data.next_deadline
-    ? (formatReviewedAt(data.next_deadline, formatDate) ?? data.next_deadline)
+    ? (formatReviewedAt(data.next_deadline, formatDay) ?? data.next_deadline)
     : null;
   const dayCount = formatDayCount(data.next_deadline);
 
