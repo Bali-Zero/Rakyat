@@ -57,9 +57,12 @@ R: Sì. Il modal dasar e il modal disetor possono essere superiori ai
    - Preparare incrementi futuri senza necessità di akta perubahan
 
 D: Posso usare il capitale versato per le spese dell'azienda?
-R: Sì. Il capital versato è working capital a disposizione della PT
-   per le proprie attività. Non è bloccato o vincolato.
-   Deve solo risultare versato alla data di dichiarazione all'LKPM.
+R: Non per le spese correnti. Il capital versato resta sul conto della PT
+   per almeno 12 mesi. Può uscirne solo per comprare beni, costruire
+   edifici o procurarsi macchinari, strutture e attrezzature.
+   Dal 19 novembre 2026 stipendi, affitto e altre spese correnti non sono
+   più tra le eccezioni (Regolamento BKPM 5/2025, art. 27, come modificato
+   dal Regolamento 7/2026).
 
 D: Il socio WNI ha diritti equivalenti al socio WNA?
 R: Dipende dallo statuto. Nell'akta si definiscono i diritti di voto,

@@ -211,8 +211,12 @@ R: L'akta è in IDR, ma il versamento può avvenire tramite trasferimento
    documenti di cambio che documentano l'origine estera.
 
 D: Posso usare il capitale subito dopo il versamento per le spese aziendali?
-R: Sì. Una volta versato, il capitale è a disposizione dell'azienda
-   per le proprie attività operative. Non è "bloccato" — è working capital.
+R: Non per le spese correnti. Il capitale versato resta sul conto della
+   società per almeno 12 mesi. Può uscirne solo per comprare beni,
+   costruire edifici o procurarsi macchinari, strutture e attrezzature.
+   Dal 19 novembre 2026 stipendi, affitto e altre spese correnti non sono
+   più tra le eccezioni (Regolamento BKPM 5/2025, art. 27, come modificato
+   dal Regolamento 7/2026).
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
