@@ -103,7 +103,7 @@ async def _alert(
     days_ago: int = 0,
     alert_type: str = "visa_warning",
 ) -> int:
-    created = datetime.now(timezone.utc) - timedelta(days=days_ago, minutes=1)
+    created = datetime.now(timezone.utc) - timedelta(days=days_ago)
     return await conn.fetchval(
         """
         INSERT INTO notification_alerts
