@@ -214,6 +214,9 @@ export function PassportCard({
     mimeType: string;
     recordName: string;
     passportName: string;
+    passportNumber: string | null;
+    dateOfBirth: string | null;
+    passportExpiry: string | null;
     birthplaceRun: number;
   } | null>(null);
   const [isConfirmingName, setIsConfirmingName] = useState(false);
@@ -328,6 +331,9 @@ export function PassportCard({
             mimeType,
             recordName: response.existing_full_name ?? client.full_name ?? "",
             passportName: response.full_name ?? "",
+            passportNumber: response.passport_number,
+            dateOfBirth: response.date_of_birth,
+            passportExpiry: response.passport_expiry,
             birthplaceRun,
           });
         }
@@ -662,6 +668,28 @@ export function PassportCard({
                 Name read from the passport
               </dt>
               <dd className="font-medium">{nameConflict?.passportName}</dd>
+            </div>
+            <div>
+              <dt className="text-[var(--tx-secondary)]">Passport number</dt>
+              <dd className="font-medium">
+                {nameConflict?.passportNumber || "Not read"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--tx-secondary)]">Date of birth</dt>
+              <dd className="font-medium">
+                {nameConflict?.dateOfBirth
+                  ? formatDate(nameConflict.dateOfBirth)
+                  : "Not read"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--tx-secondary)]">Expiry date</dt>
+              <dd className="font-medium">
+                {nameConflict?.passportExpiry
+                  ? formatDate(nameConflict.passportExpiry)
+                  : "Not read"}
+              </dd>
             </div>
           </dl>
           <DialogFooter>
