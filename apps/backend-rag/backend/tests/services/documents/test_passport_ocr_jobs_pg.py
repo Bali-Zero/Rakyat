@@ -375,17 +375,17 @@ async def test_requeue_leaves_every_other_document_alone(pg_pool, change: str) -
 
 
 @pytest.mark.asyncio
-async def test_requeue_for_an_inactive_client_settles_in_review_with_its_reason(pg_pool) -> None:
+async def test_requeue_waits_until_the_client_is_active(pg_pool) -> None:
     await _seed(pg_pool)
     await _stop_unavailable(pg_pool)
     async with pg_pool.acquire() as conn:
-        await conn.execute("UPDATE clients SET status='inactive' WHERE id=1")
-        await requeue_unavailable(conn, 1)
-        doc = await conn.fetchrow(
-            "SELECT ocr_status,ocr_extracted_data->>'review_reason' AS reason FROM documents WHERE id=10"
-        )
-    assert tuple(doc) == ("review", "passport_ocr_inactive_client")
-    assert await claim(pg_pool) is None
+        await conn.execute("UPDATE clients SET status='lead' WHERE id=1")
+        before = await conn.fetchrow("SELECT * FROM documents WHERE id=10")
+        assert await requeue_unavailable(conn, 1) == 0
+        assert await conn.fetchrow("SELECT * FROM documents WHERE id=10") == before
+        await conn.execute("UPDATE clients SET status='active' WHERE id=1")
+        assert await requeue_unavailable(conn, 1) == 1
+    assert (await claim(pg_pool))["document_id"] == 10
 
 
 @pytest.mark.asyncio

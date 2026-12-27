@@ -89,7 +89,10 @@ export function PassportCard({
         toast.success("Passport is back in the reading queue");
         pollReread();
       } else {
-        toast.warning("No passport is waiting to be read again");
+        toast.warning("The passport was not queued", {
+          description:
+            "Only an active client's passport can be read. Check the client's status, then try again.",
+        });
         await onRefresh();
       }
     } catch (err) {
