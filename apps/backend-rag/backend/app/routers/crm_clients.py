@@ -69,7 +69,7 @@ from backend.services.crm.client_service import ClientService
 from backend.services.crm.company_duplicates import find_same_name, same_name_message
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.gender import normalize_gender
-from backend.services.notifications.closed_mailboxes import closed_mailboxes
+from backend.services.notifications.closed_mailboxes import closed_accounts
 
 logger = get_logger(__name__)
 
@@ -1560,7 +1560,7 @@ async def upsert_client_by_phone(
     # A new contact is never given to a closed account: it stays unassigned, where it is seen.
     # Read here, before this request holds its own connection.
     new_assignee = (
-        None if await closed_mailboxes(db_pool, [payload.assigned_to]) else payload.assigned_to
+        None if await closed_accounts(db_pool, [payload.assigned_to]) else payload.assigned_to
     )
     async with db_pool.acquire() as conn:
         async with conn.transaction():

@@ -21,6 +21,7 @@ Intake-review split (Fix #1, Law 2):
 import asyncio
 import logging
 import os
+import time
 
 import httpx
 from fastapi import APIRouter, Request, Response
@@ -30,6 +31,35 @@ from starlette.background import BackgroundTask
 from backend.core.secret_log_redaction import redact_query_values
 
 logger = logging.getLogger("zantara.backend")
+
+# Every ERROR line becomes one Sentry event. A release restarts the rag process, and until it
+# answers again each forwarded request is refused: 74 errors in 18 seconds on 2026-12-26, with
+# 676 releases in the month before and a quota of 5,000 events. A restart is a WARNING; refusals
+# that go on for longer are one ERROR, repeated at most every ten minutes.
+_REFUSALS_ARE_AN_OUTAGE_AFTER = 90.0
+_REFUSALS_WINDOW = 600.0
+
+
+class RefusedConnections:
+    """Decides how loud a refused connection to the rag process is."""
+
+    def __init__(self) -> None:
+        self._window_start: float | None = None
+        self._quiet_until = 0.0
+
+    def level(self, now: float) -> int:
+        if now < self._quiet_until:
+            return logging.WARNING
+        if self._window_start is None or now - self._window_start > _REFUSALS_WINDOW:
+            self._window_start = now
+        if now - self._window_start < _REFUSALS_ARE_AN_OUTAGE_AFTER:
+            return logging.WARNING
+        self._window_start = None
+        self._quiet_until = now + _REFUSALS_WINDOW
+        return logging.ERROR
+
+
+_refused = RefusedConnections()
 
 # Heavy route prefixes — requests matching these are forwarded to the rag process
 HEAVY_PREFIXES = (
@@ -342,7 +372,10 @@ async def proxy_request(request: Request) -> Response:
             media_type=content_type or None,
         )
     except httpx.ConnectError as e:
-        logger.error(f"RAG proxy connect error for {request.method} {log_url}: {e}")
+        logger.log(
+            _refused.level(time.monotonic()),
+            f"RAG proxy connect error for {request.method} {log_url}: {e}",
+        )
         return Response(
             content=b'{"detail":"RAG worker unavailable"}',
             status_code=503,

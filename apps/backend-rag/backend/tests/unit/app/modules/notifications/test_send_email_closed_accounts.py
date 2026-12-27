@@ -25,7 +25,9 @@ OPEN = "open.one@balizero.com"
 CLIENT = "client@example.test"
 ASYA = "asya@balizero.com"
 NAME = "Closed <One>"
-PREFIX = f"[CLOSED ACCOUNT {NAME}] "
+PREFIX = f"[CLOSED MAILBOX {NAME}] "
+#: an open account whose mailbox does not exist: declared in the code, not read from the database
+UNREADABLE = "zainal@balizero.com"
 
 
 class FakePool:
@@ -82,7 +84,7 @@ async def test_closed_to_goes_to_the_owner_and_says_who_it_was_for(sent, caplog)
     first, _, rest = mail["body"].partition("\n")
     assert "Closed &lt;One&gt;" in first and "Nobody else received it." in first
     assert rest == "<p>Body</p>"
-    assert "closed account" in caplog.text
+    assert "closed mailbox" in caplog.text
     assert CLOSED not in caplog.text
 
 
@@ -156,7 +158,7 @@ async def test_several_in_to_lose_only_the_closed_one_and_all_closed_go_to_the_o
 
     assert [m["to"] for m in sent] == [OPEN, OWNER]
     assert sent[0]["subject"] == "Subject"
-    assert sent[1]["subject"] == f"[CLOSED ACCOUNT {NAME}, {NAME}] Subject"
+    assert sent[1]["subject"] == f"[CLOSED MAILBOX {NAME}, {NAME}] Subject"
 
 
 @pytest.mark.asyncio
@@ -166,7 +168,7 @@ async def test_a_credential_for_a_closed_account_is_handed_to_nobody(sent, email
 
     assert sent == []
     assert (answer.success, answer.delivery_uncertain) == (False, False)
-    assert answer.message == "Account closed: credential mail not sent"
+    assert answer.message == "Mailbox closed: credential mail not sent"
 
 
 @pytest.mark.asyncio
@@ -225,7 +227,7 @@ async def test_keyed_delivery_is_rewritten_under_the_same_key(sent) -> None:
 
     [mail] = sent
     assert (mail["to"], mail["subject"], mail["key"]) == (OWNER, PREFIX + "Subject", key)
-    assert mail["body"].endswith("<p>Body</p>") and "account is closed" in mail["body"]
+    assert mail["body"].endswith("<p>Body</p>") and "mailbox is closed" in mail["body"]
 
 
 @pytest.mark.asyncio
@@ -261,3 +263,51 @@ def test_the_route_takes_the_pool_of_the_app_and_answers_without_one(sent, pool)
 
     assert answer.status_code == 200
     assert [m["to"] for m in sent] == [OWNER if pool else CLOSED]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "pool",
+    [FakePool(), None, FakePool(error=OSError("down"))],
+    ids=["account-open", "no-database", "database-down"],
+)
+async def test_an_unreadable_mailbox_gets_nothing_even_without_the_database(sent, pool) -> None:
+    await _post(pool, to=f" {UNREADABLE.title()} ")
+    await _post(pool, to=OPEN, cc=f"{UNREADABLE}, {ASYA}", bcc=UNREADABLE.upper())
+    await _post(pool, to=CLIENT, assigned_to=UNREADABLE)
+    refused = await _post(pool, to=UNREADABLE, email_type="portal_login_link")
+
+    alone, copies, client = sent
+    assert (alone["to"], alone["cc"], alone["bcc"]) == (OWNER, [], [])
+    assert alone["subject"] == "[CLOSED MAILBOX zainal] Subject"
+    assert (copies["to"], copies["cc"], copies["bcc"]) == (OPEN, [ASYA], [])
+    assert (client["to"], client["cc"], client["subject"]) == (CLIENT, [ASYA], "Subject")
+    assert client["body"] == "<p>Body</p>"
+    assert refused.success is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("address", [CLOSED, UNREADABLE])
+async def test_a_client_mail_changes_only_when_the_client_holds_a_closed_mailbox(
+    sent, address
+) -> None:
+    """A client's record can hold a company address: the owner reads the mail in its place."""
+    fields = {"email_type": "invoice_client", "assigned_to": OPEN}
+    await _post(FakePool(CLOSED), to=address, **fields)
+    await _post(FakePool(CLOSED), to=CLIENT, **fields)
+
+    held, client = sent
+    assert (held["to"], held["subject"].startswith("[CLOSED MAILBOX ")) == (OWNER, True)
+    assert held["body"].endswith("<p>Body</p>")
+    assert (client["to"], client["subject"], client["body"]) == (CLIENT, "Subject", "<p>Body</p>")
+
+
+@pytest.mark.asyncio
+async def test_without_the_database_a_shared_mailbox_and_an_open_account_get_their_mail(
+    sent,
+) -> None:
+    pool = FakePool(error=OSError("down"))
+    await _post(pool, to="info@balizero.com", cc=OPEN)
+
+    [mail] = sent
+    assert (mail["to"], mail["cc"], mail["subject"]) == ("info@balizero.com", [OPEN], "Subject")
