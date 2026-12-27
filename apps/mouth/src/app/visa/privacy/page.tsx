@@ -47,6 +47,11 @@ export default function PrivacyPage() {
             limiting.
           </li>
           <li>
+            If you use a visa check: your visa type, your entry date and, for
+            the Visa on Arrival, your nationality and your passport expiry date.
+            If you ask for reminders: your email address.
+          </li>
+          <li>
             If you apply for a Visa on Arrival on this site: your full name,
             passport number, email address, phone number and a photo of your
             passport page.
@@ -88,15 +93,20 @@ export default function PrivacyPage() {
           style={{ color: "var(--tx-secondary)" }}
         >
           <li>
-            In the systems we use, the data of your visa check, your chat
+            In the systems we use, the answers of your visa quiz, your chat
             session and our record of your visit are deleted at the latest after
-            90 days. A reminder you saved stays until your visa date. Daily
-            totals, which name no person, are kept for 365 days.
+            90 days. A reminder you saved stays until your visa date. The
+            answers you give to the Visa on Arrival check follow a separate
+            cleaning and can stay longer: you can delete them from the result
+            page, in the browser you used. Daily totals, which name no person,
+            are kept for 365 days.
           </li>
           <li>IP addresses are stored exclusively as SHA-256 hashes.</li>
           <li>
-            We use <code>localStorage</code> on your device only to track your
-            question counter. This data is never sent to our servers.
+            We use <code>localStorage</code> on your device to remember your
+            question counter, a random chat code, your answers to a check and
+            your choices on our pages. The chat code is sent to us with your
+            questions.
           </li>
         </ul>
       </section>
@@ -127,10 +137,11 @@ export default function PrivacyPage() {
           If Claude is not available, ChatGPT, made by OpenAI, writes them:
           before that step, the phone numbers, email addresses and document
           numbers that our system recognises are taken out of your text. To find
-          the right sources, your question is also sent to OpenAI. We do not
-          send summaries of your conversation to our team. If you press the
-          WhatsApp button, WhatsApp opens with a message that holds your quiz
-          answers and the suggested visa: our team reads it only if you send it.
+          the right sources, your question is also sent to OpenAI as you wrote
+          it. We do not send summaries of your conversation to our team. If you
+          press a WhatsApp button, WhatsApp opens with a message that may hold
+          details of your check, such as the visa and your dates. You can change
+          it before you send it. Our team reads it only if you send it.
         </p>
       </section>
 

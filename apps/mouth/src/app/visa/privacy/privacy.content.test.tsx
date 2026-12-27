@@ -26,7 +26,7 @@ describe("privacy pages", () => {
     ["/privacy", <PrivacyPolicyPage key="site" />],
   ])("%s gives the same limit to what the site keeps", (_path, page) => {
     expect(text(page)).toContain(
-      "In the systems we use, the data of your visa check, your chat session and our record of your visit are deleted at the latest after 90 days. A reminder you saved stays until your visa date. Daily totals, which name no person, are kept for 365 days.",
+      "In the systems we use, the answers of your visa quiz, your chat session and our record of your visit are deleted at the latest after 90 days. A reminder you saved stays until your visa date. The answers you give to the Visa on Arrival check follow a separate cleaning and can stay longer: you can delete them from the result page, in the browser you used. Daily totals, which name no person, are kept for 365 days.",
     );
   });
 
@@ -53,6 +53,28 @@ describe("privacy pages", () => {
     expect(body).not.toMatch(
       /no personally identifiable|no interest in collecting/,
     );
+  });
+
+  it("/visa/privacy says what the visa checks and the reminders ask for", () => {
+    expect(text(<PrivacyPage />)).toContain(
+      "If you use a visa check: your visa type, your entry date and, for the Visa on Arrival, your nationality and your passport expiry date. If you ask for reminders: your email address.",
+    );
+  });
+
+  // The hand-off of /visa-oracle puts no interview answer in its message, the visa clock puts the visa and the dates:
+  // one sentence has to be true for both.
+  it("/visa/privacy says what a WhatsApp message may hold and that nothing goes to the team by itself", () => {
+    const body = text(<PrivacyPage />);
+    expect(body).toContain(
+      "We do not send summaries of your conversation to our team. If you press a WhatsApp button, WhatsApp opens with a message that may hold details of your check, such as the visa and your dates. You can change it before you send it. Our team reads it only if you send it.",
+    );
+    expect(body).not.toContain("holds your quiz answers");
+  });
+
+  it("/visa/privacy says that the chat code stored on the device is sent to us", () => {
+    const body = text(<PrivacyPage />);
+    expect(body).toContain("The chat code is sent to us with your questions.");
+    expect(body).not.toContain("never sent to our servers");
   });
 
   it("/visa/privacy promises nothing on how long the AI services keep a question", () => {

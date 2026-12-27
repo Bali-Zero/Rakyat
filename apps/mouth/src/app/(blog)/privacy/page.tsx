@@ -212,10 +212,13 @@ export default function PrivacyPolicyPage() {
               <strong>Document scans:</strong> 5 years after visa/permit expiry
             </li>
             <li>
-              In the systems we use, the data of your visa check, your chat
+              In the systems we use, the answers of your visa quiz, your chat
               session and our record of your visit are deleted at the latest
               after 90 days. A reminder you saved stays until your visa date.
-              Daily totals, which name no person, are kept for 365 days.
+              The answers you give to the Visa on Arrival check follow a
+              separate cleaning and can stay longer: you can delete them from
+              the result page, in the browser you used. Daily totals, which name
+              no person, are kept for 365 days.
             </li>
             <li>
               <strong>Cache data:</strong> 5 minutes (automatically deleted)
