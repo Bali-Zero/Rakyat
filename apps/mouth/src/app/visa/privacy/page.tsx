@@ -95,11 +95,13 @@ export default function PrivacyPage() {
           <li>
             In the systems we use, the answers of your visa quiz, your chat
             session and our record of your visit are deleted at the latest after
-            90 days. A reminder you saved stays until your visa date. The
-            answers you give to the Visa on Arrival check follow a separate
-            cleaning and can stay longer: you can delete them from the result
-            page, in the browser you used. Daily totals, which name no person,
-            are kept for 365 days.
+            90 days. The visa and dates you give to the visa clock, and a
+            reminder you asked for, stay until your visa date, or for up to 90
+            days if that date comes sooner. The answers you give to the Visa on
+            Arrival check are not part of this cleaning yet and can stay longer.
+            You can delete them from the result page, in the same browser, until
+            you close it or start a new check. Daily totals, which name no
+            person, are kept for 365 days.
           </li>
           <li>IP addresses are stored exclusively as SHA-256 hashes.</li>
           <li>
