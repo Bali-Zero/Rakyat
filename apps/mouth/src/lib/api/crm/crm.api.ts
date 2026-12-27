@@ -288,10 +288,7 @@ export class CrmApi {
       "/api/crm/practices/renewals/review",
     );
     if (!response || !acceptResponse(response, session)) {
-      throw new ApiError(
-        "Your session changed. Reload the process board.",
-        403,
-      );
+      throw new ApiError("Your session changed. Reload the process board.", 403);
     }
     return response.data;
   }
