@@ -20,7 +20,7 @@ export default function PrivacyPage() {
         Privacy Policy — Bali Zero — Visa
       </h1>
       <p className="text-sm mb-10" style={{ color: "var(--tx-secondary)" }}>
-        Last updated: April 2026
+        Last updated: December 2026
       </p>
 
       <section className="mb-8">
@@ -46,6 +46,16 @@ export default function PrivacyPage() {
             Your IP address, stored as a SHA-256 hash, used solely for rate
             limiting.
           </li>
+          <li>
+            If you use a visa check: your visa type, your entry date and, for
+            the Visa on Arrival, your nationality and your passport expiry date.
+            If you ask for reminders: your email address.
+          </li>
+          <li>
+            If you apply for a Visa on Arrival on this site: your full name,
+            passport number, email address, phone number and a photo of your
+            passport page.
+          </li>
         </ul>
       </section>
 
@@ -57,7 +67,7 @@ export default function PrivacyPage() {
           2. What We Don&apos;t Collect
         </h2>
         <p style={{ color: "var(--tx-secondary)" }}>
-          We do not collect, and have no interest in collecting:
+          In the quiz and in the chat we do not ask for:
         </p>
         <ul
           className="list-disc list-inside mt-2 space-y-1"
@@ -83,13 +93,22 @@ export default function PrivacyPage() {
           style={{ color: "var(--tx-secondary)" }}
         >
           <li>
-            Session data is stored server-side for 90 days, then automatically
-            deleted.
+            In the systems we use, the answers of your visa quiz, your chat
+            session and our record of your visit are deleted at the latest after
+            90 days. The visa and dates you give to the visa clock, and a
+            reminder you asked for, stay until your visa date, or for up to 90
+            days if that date comes sooner. The answers you give to the Visa on
+            Arrival check are not part of this cleaning yet and can stay longer.
+            You can delete them from the result page, in the same browser, until
+            you close it or start a new check. Daily totals, which name no
+            person, are kept for 365 days.
           </li>
           <li>IP addresses are stored exclusively as SHA-256 hashes.</li>
           <li>
-            We use <code>localStorage</code> on your device only to track your
-            question counter. This data is never sent to our servers.
+            We use <code>localStorage</code> on your device to remember your
+            question counter, a random chat code, your answers to a check and
+            your choices on our pages. The chat code is sent to us with your
+            questions.
           </li>
         </ul>
       </section>
@@ -103,8 +122,8 @@ export default function PrivacyPage() {
         </h2>
         <p style={{ color: "var(--tx-secondary)" }}>
           We comply with Indonesian Law No. 27/2022 on Personal Data Protection
-          (UU PDP). Since we collect no personally identifiable information, our
-          data footprint is minimal.
+          (UU PDP). In the quiz and in the chat we do not ask who you are, so
+          our data footprint there is minimal.
         </p>
       </section>
 
@@ -116,10 +135,15 @@ export default function PrivacyPage() {
           5. Third Parties
         </h2>
         <p style={{ color: "var(--tx-secondary)" }}>
-          We use Google Gemini for AI responses. Your questions are processed by
-          the AI but not stored by Google beyond the session. We send
-          conversation summaries to our team via Telegram for follow-up
-          purposes.
+          Our chat answers are written by Claude, an AI model made by Anthropic.
+          If Claude is not available, ChatGPT, made by OpenAI, writes them:
+          before that step, the phone numbers, email addresses and document
+          numbers that our system recognises are taken out of your text. To find
+          the right sources, your question is also sent to OpenAI as you wrote
+          it. We do not send summaries of your conversation to our team. If you
+          press a WhatsApp button, WhatsApp opens with a message that may hold
+          details of your check, such as the visa and your dates. You can change
+          it before you send it. Our team reads it only if you send it.
         </p>
       </section>
 

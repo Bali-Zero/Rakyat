@@ -51,8 +51,8 @@ export default function PrivacyPolicyPage() {
             Bali Zero (&quot;we&quot;, &quot;us&quot;, &quot;our&quot;) provides
             immigration, business registration, tax, and property services for
             foreign nationals and companies in Indonesia. Our AI assistant
-            Zantara processes your inquiries across WhatsApp, Telegram, Web,
-            Instagram, and other channels.
+            Zantara processes your inquiries across WhatsApp, Web, Instagram,
+            and other channels.
           </p>
           <p>
             Under the Indonesian Personal Data Protection Law (UU PDP No.
@@ -162,7 +162,14 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>
               <strong>Google</strong> (global) — Google Drive for document
-              storage, Gemini for AI processing
+              storage
+            </li>
+            <li>
+              <strong>Anthropic</strong> (global) — Claude for AI processing
+            </li>
+            <li>
+              <strong>OpenAI</strong> (global) — ChatGPT for AI processing, and
+              the search of our sources
             </li>
             <li>
               <strong>Upstash</strong> (global) — Redis cache (temporary,
@@ -177,6 +184,9 @@ export default function PrivacyPolicyPage() {
               OCR (no cross-border transfer)
             </li>
           </ul>
+          <p className="text-sm mt-2">
+            We also use other AI providers for internal work.
+          </p>
           <p className="text-sm mt-2">
             Cross-border transfers are protected by standard contractual clauses
             and data processing agreements with each provider, in compliance
@@ -195,11 +205,22 @@ export default function PrivacyPolicyPage() {
               requirement)
             </li>
             <li>
-              <strong>Communication history:</strong> 2 years after last
+              <strong>Communication history:</strong> 5 years after last
               interaction
             </li>
             <li>
               <strong>Document scans:</strong> 5 years after visa/permit expiry
+            </li>
+            <li>
+              In the systems we use, the answers of your visa quiz, your chat
+              session and our record of your visit are deleted at the latest
+              after 90 days. The visa and dates you give to the visa clock, and
+              a reminder you asked for, stay until your visa date, or for up to
+              90 days if that date comes sooner. The answers you give to the
+              Visa on Arrival check are not part of this cleaning yet and can
+              stay longer. You can delete them from the result page, in the same
+              browser, until you close it or start a new check. Daily totals,
+              which name no person, are kept for 365 days.
             </li>
             <li>
               <strong>Cache data:</strong> 5 minutes (automatically deleted)

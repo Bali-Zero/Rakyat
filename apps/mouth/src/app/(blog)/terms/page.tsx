@@ -60,8 +60,7 @@ export default function TermsOfServicePage() {
             A service engagement begins when you confirm a scope of work and
             make payment. Timelines are estimates; Indonesian government
             processing times are outside our control. We commit to keeping you
-            informed at every step via your chosen channel (WhatsApp, email,
-            Telegram).
+            informed at every step via your chosen channel (WhatsApp or email).
           </p>
         </Section>
 
