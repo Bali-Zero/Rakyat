@@ -617,10 +617,7 @@ def _rank_other_company(
         transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
         payer_memo=tx["description"] or "",
-        # Newest first, so equal rank keeps a fixed order whatever the database returned.
-        open_invoices=sorted(
-            others.values(), key=lambda i: (i.generated_at or date.min, i.invoice_id), reverse=True
-        ),
+        open_invoices=list(others.values()),
         limit=len(others),
     )
     items = []

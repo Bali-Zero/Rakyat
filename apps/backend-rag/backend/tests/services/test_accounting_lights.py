@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import itertools
 import random
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -283,6 +283,36 @@ def test_green_ignores_extra_nameless_candidates_in_the_open_pool() -> None:
     assert got.suggestion.invoice_id == 1
 
 
+def test_the_recorded_suggestion_is_on_the_list_the_panel_shows() -> None:
+    """The panel lists the first twenty: with more equals, the suggestion is still one of them."""
+    pool = [
+        OpenInvoice(n, n * 10, "Contoh Klien", _AMOUNT, _DAY - timedelta(days=30 if n == 1 else n))
+        for n in range(1, 22)
+    ]
+    given = {"transfer_amount_idr": _AMOUNT, "transfer_date": _DAY, "payer_memo": _MEMO}
+    got = classify_transfer(**given, open_invoices=[], recorded_invoices=pool)
+    panel = rank_candidates(**given, open_invoices=pool)
+    assert got.light == RECORDED and len(panel) == 20
+    assert [c.invoice_id for c in got.recorded_ranked[:20]] == [c.invoice_id for c in panel]
+    assert got.suggestion.invoice_id == 2  # the nearest date, not the lowest id
+
+
+def test_the_recorded_suggestion_takes_the_closest_amount_before_the_nearest_date() -> None:
+    pool = [
+        OpenInvoice(1, 10, "Contoh Klien", _AMOUNT + 500, _DAY),
+        OpenInvoice(2, 20, "Contoh Klien", _AMOUNT, _DAY - timedelta(days=9)),
+    ]
+    got = classify_transfer(
+        transfer_amount_idr=_AMOUNT,
+        transfer_date=_DAY,
+        payer_memo=_MEMO,
+        open_invoices=[],
+        recorded_invoices=pool,
+    )
+    first, second = got.recorded_ranked
+    assert first.confidence == second.confidence and got.suggestion.invoice_id == 2
+
+
 def test_recorded_suggestion_is_the_highest_confidence_then_the_lowest_invoice_id() -> None:
     got = classify_transfer(
         transfer_amount_idr=_AMOUNT,
@@ -384,7 +414,7 @@ def _reference_classify(
     elif len(os_) == 1 and not rs:
         light, suggestion = GREEN, os_[0]
     elif rs and not os_:
-        ranked = tuple(sorted(rs, key=lambda c: (-c.confidence, c.invoice_id)))
+        ranked = tuple(rs)
         light, suggestion = RECORDED, ranked[0]
     else:
         light = YELLOW

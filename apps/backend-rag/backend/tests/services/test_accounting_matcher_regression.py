@@ -2,10 +2,10 @@
 
 The expected values below were computed from the matcher as it was BEFORE the structured
 fields (amount_relation, name_score, in_window) were added. Those fields are additive; the
-ranking itself must not move, with one deliberate change (2026-11-21): candidates of EQUAL
-confidence now come closest amount first instead of in the pool's order. The pinned lists keep
-their old order and the test applies that one rule to them, so every confidence, reason and
-delta stays pinned as it was. All names are invented.
+ranking itself must not move, with two deliberate changes inside EQUAL confidence: closest
+amount first instead of the pool's order (2026-11-21), and then nearest invoice date first
+(2026-12-28). The pinned lists keep their old order and the test applies those rules to them, so
+every confidence, reason and delta stays pinned as it was. All names are invented.
 """
 
 from __future__ import annotations
@@ -499,8 +499,15 @@ def test_ranking_is_exactly_what_it_was_before_the_structured_fields(
     got = [
         (c.invoice_id, c.confidence, c.reasons, c.amount_delta_idr, c.likely_withheld) for c in out
     ]
-    # The old order, re-ranked only inside equal confidence: closest amount first (stable).
-    assert got == sorted(expected, key=lambda e: (-e[1], abs(e[3])))
+    # The old order, re-ranked only inside equal confidence: closest amount first, then the
+    # nearest invoice date (undated last), then the lowest id.
+    dated = {inv.invoice_id: inv.generated_at for inv in _INVOICES}
+
+    def days(invoice_id: int) -> float:
+        day = dated[invoice_id]
+        return abs((_DAY - day).days) if day else float("inf")
+
+    assert got == sorted(expected, key=lambda e: (-e[1], abs(e[3]), days(e[0]), e[0]))
 
 
 def test_the_tie_rule_moves_only_ties() -> None:
