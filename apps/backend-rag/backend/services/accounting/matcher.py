@@ -573,7 +573,8 @@ def rank_candidates(
 
     Confidence blends amount signal (primary) with name similarity (secondary)
     and a date-window gate. Returns the top `limit`, highest confidence first; equals go by
-    closest amount, then by nearest invoice date (undated last), then by lowest id.
+    closest amount, then by nearest invoice date (undated last), then by lowest id (one row
+    per invoice).
     Empty list means nothing plausible — the transfer stays 'unmatched'.
     """
     candidates: list[tuple[float, MatchCandidate]] = []  # each with its days from the transfer

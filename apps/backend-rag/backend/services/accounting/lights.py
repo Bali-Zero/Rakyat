@@ -142,7 +142,9 @@ def classify_transfer(
         )
     ):
         light = RECORDED
-        # In the matcher's own order, the one the panel lists them in, so the first is on its list.
+        # In the matcher's own order (confidence, closest amount, nearest date, id), the one the
+        # panel lists them in. The router asks the link about the first twenty, the ones the panel
+        # shows: one beyond them is never suggested, and with none to suggest the row is "To choose".
         recorded_ranked = tuple(rec_s)
         suggestion = recorded_ranked[0]
     else:

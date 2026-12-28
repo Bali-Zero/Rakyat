@@ -488,6 +488,21 @@ def test_the_same_question_is_asked_once_for_transfers_of_the_same_amount(mock_d
     check.assert_awaited_once()
 
 
+def test_an_invoice_beyond_the_twenty_the_panel_shows_is_never_suggested(mock_db_pool) -> None:
+    """Twenty-one equals and only the farthest can take the transfer: the row is "To choose"."""
+    invoices = [_inv(1, "Contoh Klien", gen=datetime(2026, 5, 26))]
+    invoices += [_inv(i, "Contoh Klien", gen=datetime(2026, 6, 26 - i)) for i in range(2, 22)]
+    _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, "TRF Contoh Klien")], [], invoices)
+
+    async def only_the_first_id(_conn, *, invoice_id, practice_id, transfer_idr):
+        return SimpleNamespace(allowed=invoice_id == 1)
+
+    with patch.object(accounting_module, "link_outcome", side_effect=only_the_first_id) as check:
+        (item,) = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert (item["light"], item["suggestion"], item["recorded_strong"]) == ("yellow", None, 21)
+    assert [c.kwargs["invoice_id"] for c in check.await_args_list] == list(range(2, 22))
+
+
 @pytest.mark.parametrize("allowed", [True, False])
 def test_recorded_inbox_stops_at_the_first_allowed(mock_db_pool, allowed):
     tx = _tx(1, 4_000_000, "TRF Contoh Klien")

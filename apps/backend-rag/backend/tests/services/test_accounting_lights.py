@@ -297,6 +297,22 @@ def test_the_recorded_suggestion_is_on_the_list_the_panel_shows() -> None:
     assert got.suggestion.invoice_id == 2  # the nearest date, not the lowest id
 
 
+def test_the_recorded_suggestion_takes_the_closest_amount_before_the_nearest_date() -> None:
+    pool = [
+        OpenInvoice(1, 10, "Contoh Klien", _AMOUNT + 500, _DAY),
+        OpenInvoice(2, 20, "Contoh Klien", _AMOUNT, _DAY - timedelta(days=9)),
+    ]
+    got = classify_transfer(
+        transfer_amount_idr=_AMOUNT,
+        transfer_date=_DAY,
+        payer_memo=_MEMO,
+        open_invoices=[],
+        recorded_invoices=pool,
+    )
+    first, second = got.recorded_ranked
+    assert first.confidence == second.confidence and got.suggestion.invoice_id == 2
+
+
 def test_recorded_suggestion_is_the_highest_confidence_then_the_lowest_invoice_id() -> None:
     got = classify_transfer(
         transfer_amount_idr=_AMOUNT,
