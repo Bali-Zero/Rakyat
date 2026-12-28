@@ -38,6 +38,7 @@ function open(
     pair = false,
     recorded = [] as ReturnType<typeof candidate>[],
     applied = 0,
+    counted = candidates.length,
   } = {},
 ) {
   const item = inboxItem({
@@ -45,7 +46,7 @@ function open(
     applied_idr: applied,
     txn_date: "2026-12-22",
     company_key: "contoh",
-    open_candidates: candidates.length,
+    open_candidates: counted,
   });
   return render(
     <OpenedTransfer
@@ -230,9 +231,34 @@ describe("the line that says the order", () => {
     open(twenty.slice(1));
     expect(line()).not.toBeNull();
     cleanup();
-    open(twenty);
+    open(twenty, { counted: 21 });
     expect(screen.getByText("Same amount (20)")).toBeInTheDocument();
     expect(line()).toBeNull();
+  });
+
+  it("says it over a full list when every counted invoice of the amount is in it", () => {
+    const others = (n: number) =>
+      Array.from({ length: n }, (_, i) =>
+        invoice(i + 50, "2026-12-21", {
+          invoice_amount_idr: 9_000_000,
+          amount_delta_idr: -1_500_000,
+          reasons: ["possible partial payment"],
+        }),
+      );
+    const two = [invoice(1, "2026-12-19"), invoice(2, "2026-11-12")];
+    open([...two, ...others(18)], { counted: 2 });
+    expect(line()).toHaveTextContent("Dated closest to 22 Dec first");
+    cleanup();
+    open([...two, ...others(18)], { counted: 3 });
+    expect(line()).toBeNull();
+    cleanup();
+    // The count is of the receiving company's own invoices: another company's never fills it.
+    const foreign = invoice(3, "2026-12-22", { other_company: true });
+    open([foreign, ...two, ...others(17)], { counted: 3 });
+    expect(line()).toBeNull();
+    cleanup();
+    open([foreign, ...two, ...others(17)], { counted: 2 });
+    expect(line()).not.toBeNull();
   });
 
   it.each([
