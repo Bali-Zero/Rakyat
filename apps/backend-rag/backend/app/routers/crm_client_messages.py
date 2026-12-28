@@ -18,18 +18,19 @@ from backend.app.routers.crm_client_drafts import (
     _get_zoho_email_service,
     active_staff,
     bali_today,
-    mailbox_of,
 )
 from backend.app.utils.crm_utils import is_crm_admin
 from backend.app.utils.error_handlers import handle_database_error
 from backend.app.utils.service_accounts import is_human_team_member
 from backend.services.crm.client_messages import (
     FACTS_SQL,
+    facts_key,
     is_tax_service,
     kind_now,
     lead_of,
     may_send_for,
     supervisor_of,
+    words_are_current,
     write_message,
 )
 
@@ -47,6 +48,8 @@ class ClientMessage(BaseModel):
     to: str | None
     cc: str
     kind: Literal["invoice", "documents", "progress", "inquiry", "expiry"] | None
+    #: Handed back on Send: the message leaves only while these still hold.
+    facts: str
     service: str | None
     subject: str
     body: str
@@ -82,7 +85,7 @@ async def list_client_messages(
             rows = await conn.fetch(FACTS_SQL, None)
             staff = await active_staff(conn)
         oauth = _get_zoho_email_service(db_pool).oauth_service
-        mailbox = await mailbox_of(oauth, user_id, email)
+        mailbox = await oauth.own_mailbox_state(user_id, email)
     except HTTPException:
         raise
     except Exception as e:
@@ -105,11 +108,11 @@ async def list_client_messages(
             continue
         if kind is None and not uncertain:
             continue
-        # Written now unless a person already changed it.
-        if kind is not None and not uncertain and row["updated_at"] == row["created_at"]:
+        # Written now, unless somebody already worked on it and those words still say today's facts.
+        subject, body = row["subject"] or "", row["body"]
+        touched = uncertain or row["updated_at"] != row["created_at"]
+        if kind and not (touched and words_are_current(kind, f"{subject}\n{body}", row)):
             subject, body = write_message(kind, row["language"], row, staff.get(email, ""))
-        else:
-            subject, body = row["subject"] or "", row["body"]
         address = (row["client_email"] or "").strip()
         messages.append(
             ClientMessage(
@@ -120,6 +123,7 @@ async def list_client_messages(
                 to=address or None,
                 cc=supervisor_of(email, tax_service=tax),
                 kind=kind,
+                facts=facts_key(kind, row) if kind else "",
                 service=row["service"],
                 subject=subject,
                 body=body,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -19,7 +20,12 @@ from backend.services.crm.client_messages import (
     SUPERVISORS,
     TAX_SUPERVISOR_EMAIL,
 )
-from backend.tests.unit.routers.test_crm_client_drafts import _FakeDraftsDB, _make_pool
+from backend.services.integrations.zoho_oauth_service import OwnMailbox
+from backend.tests.unit.routers.test_crm_client_drafts import (
+    _FakeDraftsDB,
+    _make_pool,
+    connected_zoho,
+)
 
 LEAD = sorted(SETUP_TEAM_EMAILS - SUPERVISORS)[0]
 OTHER = sorted(SETUP_TEAM_EMAILS - SUPERVISORS)[1]
@@ -55,25 +61,19 @@ def _facts(draft_id: int = 1, **over: Any) -> dict[str, Any]:
         "category": "single_entry_visa",
         "invoice_number": "INV-1",
         "invoice_sent": True,
-        "invoice_due_idr": 2_300_000,
+        "invoice_amount_idr": 2_300_000,
+        "invoice_paid_idr": 0,
+        "invoice_pph_idr": 0,
         "alert_status": None,
         "alert_deadline": None,
+        "alert_current": None,
         **over,
     }
 
 
-def _zoho(email: str | None, *, days_old: int = 0) -> MagicMock:
-    service = MagicMock()
+def _zoho(email: str = LEAD, state: str = "ready") -> MagicMock:
+    service = connected_zoho(email, state)
     service.send_email = AsyncMock(return_value={"message_id": "z-1"})
-    service.oauth_service.get_connection_status = AsyncMock(
-        return_value={
-            "connected": email is not None,
-            "email": email,
-            "expires_at": (NOW - timedelta(days=days_old)).isoformat(),
-        }
-    )
-    service.oauth_service.get_valid_token = AsyncMock(return_value="token")
-    service.oauth_service.can_connect = MagicMock(return_value=True)
     return service
 
 
@@ -144,16 +144,26 @@ async def test_a_send_that_may_have_left_asks_to_check_even_when_the_reason_is_g
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("zoho", "state"),
-    [
-        (_zoho(None), "missing"),
-        (_zoho(LEAD, days_old=200), "missing"),
-        (_zoho("zero@balizero.com"), "other"),
-    ],
-)
-async def test_the_mailbox_state(zoho: MagicMock, state: str) -> None:
-    assert (await _list([], LEAD, zoho)).mailbox == state
+async def test_the_list_says_the_state_of_the_person_own_mailbox() -> None:
+    zoho = _zoho(LEAD, "other")
+    assert (await _list([], LEAD, zoho)).mailbox == "other"
+    zoho.oauth_service.own_mailbox_state.assert_awaited_once_with("u-1", LEAD)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["send_failed", "needs_reconciliation"])
+async def test_saved_words_with_an_old_figure_are_written_again(status: str) -> None:
+    """A failed send keeps the approved words; a part payment since then makes them wrong."""
+    saved = {
+        "status": status,
+        "subject": "Invoice INV-1",
+        "body": "The amount still open is Rp 2.300.000.",
+        "updated_at": NOW + timedelta(seconds=1),
+    }
+    message = (await _list([_facts(1, **saved, invoice_paid_idr=1_800_000)], LEAD)).messages[0]
+    assert "Rp\u00a0500.000" in message.body and "2.300.000" not in message.body
+    message = (await _list([_facts(1, **saved)], LEAD)).messages[0]
+    assert message.body == saved["body"]
 
 
 @pytest.mark.asyncio
@@ -176,9 +186,11 @@ async def _send(
     body: str = "Dear Anna, the words I approved.",
     denied: bool = True,
     status: str = "pending_review",
+    db: _FakeDraftsDB | None = None,
     **payload: Any,
 ) -> tuple[Any, _FakeDraftsDB]:
-    db = _FakeDraftsDB()
+    payload = {"by_email": True, "facts": "invoice:INV-1:2300000", **payload}
+    db = db or _FakeDraftsDB()
     db.staff = [LEAD, OTHER, *SUPERVISORS]
     pool = _make_pool(db)
     access = AsyncMock(side_effect=HTTPException(403, "no") if denied else None)
@@ -201,7 +213,7 @@ async def _send(
             try:
                 result = await drafts.approve_and_send_client_draft(
                     payload=drafts.ClientDraftApproveSendRequest(
-                        by_email=True, subject="Invoice INV-1", body=body, **payload
+                        subject="Invoice INV-1", body=body, **payload
                     ),
                     client_id=101,
                     draft_id=draft.id,
@@ -231,6 +243,7 @@ async def test_the_lead_sends_from_their_mailbox_with_the_supervisor_copied(
         content="Dear Anna, the words I approved.",
         cc=[copied],
         is_html=False,
+        mailbox=OwnMailbox(email=sender, account_id="42", access_token="token"),
     )
     assert db.wa_outbox == []
 
@@ -239,9 +252,10 @@ async def test_the_lead_sends_from_their_mailbox_with_the_supervisor_copied(
 @pytest.mark.parametrize(
     ("sender", "zoho", "over", "code", "detail"),
     [
-        (LEAD, _zoho("zero@balizero.com"), {}, 409, "mailbox_other"),
-        (LEAD, _zoho(None), {}, 409, "mailbox_missing"),
+        (LEAD, _zoho(LEAD, "other"), {}, 409, "mailbox_other"),
+        (LEAD, _zoho(LEAD, "missing"), {}, 409, "mailbox_missing"),
         (LEAD, _zoho(LEAD), {"payment_status": "paid"}, 409, "reason_gone"),
+        (LEAD, _zoho(LEAD), {"invoice_paid_idr": 300_000}, 409, "facts_changed"),
         (OTHER, _zoho(OTHER), {}, 403, "no"),
         (TAX_SUPERVISOR_EMAIL, _zoho(TAX_SUPERVISOR_EMAIL), {}, 403, "no"),
     ],
@@ -258,7 +272,7 @@ async def test_a_refused_send_leaves_the_message_waiting(
 @pytest.mark.asyncio
 async def test_a_mailbox_that_cannot_be_renewed_is_to_connect_again() -> None:
     zoho = _zoho(LEAD)
-    zoho.oauth_service.get_valid_token.side_effect = ValueError("refused")
+    zoho.oauth_service.own_mailbox.side_effect = ValueError("refused")
     refused, db = await _send(LEAD, zoho)
     assert (refused.status_code, refused.detail) == (409, "mailbox_missing")
     zoho.send_email.assert_not_awaited()
@@ -275,7 +289,7 @@ async def test_an_empty_document_list_is_not_sent() -> None:
 
 @pytest.mark.asyncio
 async def test_a_lost_answer_is_settled_by_the_person_without_a_second_send() -> None:
-    zoho = _zoho(None)
+    zoho = _zoho(LEAD, "missing")
     result, _ = await _send(
         LEAD,
         zoho,
@@ -284,6 +298,80 @@ async def test_a_lost_answer_is_settled_by_the_person_without_a_second_send() ->
         confirm_manual_sent=True,
     )
     assert result.status == "sent"
+    zoho.send_email.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("by_email", [True, False])
+async def test_a_retry_needs_a_reason_too(by_email: bool) -> None:
+    zoho = _zoho()
+    db = _FakeDraftsDB()
+    refused, _ = await _send(
+        LEAD,
+        zoho,
+        facts=_facts(payment_status="paid"),
+        status="needs_reconciliation",
+        db=db,
+        by_email=by_email,
+        force_retry_after_reconciliation=True,
+    )
+    assert (refused.status_code, refused.detail) == (409, "reason_gone")
+    zoho.send_email.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_worker_held_up_while_the_draft_was_sent_again_does_not_send_it_twice() -> None:
+    zoho, db = _zoho(), _FakeDraftsDB()
+
+    def settled_and_resent(draft: dict[str, Any]) -> None:
+        draft.update(status="approved_sending", attempt_token="another-worker")
+
+    db.before_renewal = settled_and_resent
+    refused, _ = await _send(LEAD, zoho, db=db)
+    assert (refused.status_code, refused.detail) == (409, "draft_claim_superseded_verify_zoho_sent")
+    zoho.send_email.assert_not_awaited()
+    assert next(iter(db.drafts.values()))["attempt_token"] == "another-worker"
+
+
+@pytest.mark.asyncio
+async def test_a_send_that_takes_too_long_is_uncertain_not_failed() -> None:
+    async def hangs(**_: Any) -> None:
+        await asyncio.sleep(5)
+
+    zoho = _zoho()
+    zoho.send_email = AsyncMock(side_effect=hangs)
+    with patch.object(drafts, "_DISPATCH_SECONDS", 0.01):
+        refused, db = await _send(LEAD, zoho)
+    assert refused.status_code == 502
+    assert next(iter(db.drafts.values()))["status"] == "needs_reconciliation"
+
+
+@pytest.mark.asyncio
+async def test_a_whatsapp_draft_that_could_not_leave_by_email_stays_a_whatsapp_draft() -> None:
+    """Else "I sent it on WhatsApp", pressed on an old page, would send it by email."""
+    zoho = _zoho()
+    zoho.oauth_service.own_mailbox_state = AsyncMock(side_effect=["ready", "missing"])
+    refused, db = await _send(LEAD, zoho)
+    draft = next(iter(db.drafts.values()))
+    assert (refused.status_code, draft["status"], draft["channel"]) == (
+        400,
+        "send_failed",
+        "whatsapp",
+    )
+    draft.update(channel="email")
+    with (
+        patch.object(drafts, "verify_client_access", new=AsyncMock()),
+        patch.object(drafts, "_get_zoho_email_service", return_value=zoho),
+        pytest.raises(HTTPException) as old_page,
+    ):
+        await drafts.approve_and_send_client_draft(
+            payload=drafts.ClientDraftApproveSendRequest(confirm_manual_whatsapp=True),
+            client_id=101,
+            draft_id=draft["id"],
+            db_pool=_make_pool(db),
+            current_user=_user(LEAD),
+        )
+    assert old_page.value.detail == "channel_changed"
     zoho.send_email.assert_not_awaited()
 
 

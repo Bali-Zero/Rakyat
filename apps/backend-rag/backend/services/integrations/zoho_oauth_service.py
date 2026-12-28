@@ -11,6 +11,8 @@ Features:
 """
 
 import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlencode
@@ -56,6 +58,15 @@ _TOKEN_ROW_ORDER = (
 SYSTEM_MAILBOX = "zero@balizero.com"
 
 
+@dataclass(frozen=True)
+class OwnMailbox:
+    """One mailbox read once: address, account and token of the same row, for one send."""
+
+    email: str
+    account_id: str
+    access_token: str = field(repr=False)
+
+
 class WrongMailboxError(ValueError):
     """The mailbox that was signed in is not the one of the person connecting it."""
 
@@ -92,6 +103,8 @@ class ZohoOAuthService:
 
     # Refresh token before expiry (5 minutes buffer)
     TOKEN_EXPIRY_BUFFER = timedelta(minutes=5)
+    # A token marked this old was refused by Zoho for good: only a new consent helps
+    TOKEN_DEAD_AFTER = timedelta(days=180)
 
     def __init__(self, db_pool: asyncpg.Pool) -> None:
         """
@@ -132,11 +145,53 @@ class ZohoOAuthService:
             and email.strip().lower() != SYSTEM_MAILBOX
         )
 
-    def _app_of(self, email: str | None) -> tuple[str | None, str | None]:
-        """The (id, secret) of the app that issued this mailbox's tokens."""
-        if email and self.can_connect(email):
+    def _app_of(self, scopes: Sequence[str] | None) -> tuple[str | None, str | None]:
+        """The (id, secret) of the app that issued a grant, told by what it was asked for."""
+        if set(scopes or ()) == set(self.TEAM_SCOPES):
             return self.team_client_id, self.team_client_secret
         return self.client_id, self.client_secret
+
+    async def own_mailbox_state(self, user_id: str, email: str) -> str:
+        """'ready', 'missing' (never connected, or expired for good) or 'other' (only others')."""
+        async with self.db_pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT LOWER(email_address) AS email, token_expires_at "
+                "FROM zoho_email_tokens WHERE user_id = $1",
+                user_id,
+            )
+        oldest = datetime.now(timezone.utc) - self.TOKEN_DEAD_AFTER
+        alive = {
+            row["email"]
+            for row in rows
+            if row["token_expires_at"] is not None and row["token_expires_at"] > oldest
+        }
+        if email.strip().lower() in alive:
+            return "ready"
+        return "other" if alive else "missing"
+
+    async def own_mailbox(self, user_id: str, email: str) -> OwnMailbox:
+        """The person's own mailbox with a token that works now. ValueError when there is none.
+
+        A person can hold rows of several mailboxes and any of them can become the newest, so a
+        message is sent with what this one row says and never with a second look at the table.
+        """
+        async with self.db_pool.acquire() as conn:
+            row = await conn.fetchrow(
+                f"""
+                SELECT access_token, refresh_token, token_expires_at, account_id, email_address,
+                       scopes
+                FROM zoho_email_tokens
+                WHERE user_id = $1 AND LOWER(email_address) = $2
+                {_TOKEN_ROW_ORDER}
+                """,
+                user_id,
+                email.strip().lower(),
+            )
+        return OwnMailbox(
+            email=row["email_address"] if row else "",
+            account_id=row["account_id"] if row else "",
+            access_token=await self._token_of(user_id, row),
+        )
 
     def get_team_authorization_url(self, state: str) -> str:
         """Where a colleague goes to connect their own mailbox."""
@@ -209,7 +264,8 @@ class ZohoOAuthService:
         """
         logger.debug("Starting OAuth code exchange for user %s", user_id)
 
-        client_id, client_secret = self._app_of(own_email)
+        scopes = self.TEAM_SCOPES if own_email else self.SCOPES
+        client_id, client_secret = self._app_of(scopes)
         if not client_id or not client_secret:
             logger.error("Zoho OAuth not configured - missing credentials")
             raise ValueError("Zoho OAuth not configured")
@@ -248,6 +304,9 @@ class ZohoOAuthService:
             account_info = await self._get_account_info(token_data["access_token"])
             if own_email and account_info["email"].strip().lower() != own_email:
                 raise WrongMailboxError("The mailbox signed in is not this person's own")
+            if own_email and not token_data.get("refresh_token"):
+                # Storing it would keep the refresh token of the app that connected this row before.
+                raise ValueError("Zoho gave no refresh token")
 
             # Store tokens in database
             await self._store_tokens(
@@ -257,7 +316,7 @@ class ZohoOAuthService:
                 access_token=token_data["access_token"],
                 refresh_token=token_data.get("refresh_token", ""),
                 expires_in=token_data.get("expires_in", 3600),
-                **({"scopes": self.TEAM_SCOPES} if own_email else {}),
+                scopes=scopes,
             )
 
             logger.info(f"Zoho OAuth connected for user {user_id}: {account_info['email']}")
@@ -408,38 +467,45 @@ class ZohoOAuthService:
         async with self.db_pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
-                SELECT access_token, refresh_token, token_expires_at, account_id, email_address
+                SELECT access_token, refresh_token, token_expires_at, account_id, scopes
                 FROM zoho_email_tokens
                 WHERE user_id = $1
                 {_TOKEN_ROW_ORDER}
                 """,
                 user_id,
             )
+        return await self._token_of(user_id, row)
 
-            if not row:
-                raise ValueError("No Zoho account connected")
+    async def _token_of(self, user_id: str, row: Mapping[str, Any] | None) -> str:
+        """A valid access token of this very row, refreshed if needed."""
+        if not row:
+            raise ValueError("No Zoho account connected")
 
-            expires_at = row["token_expires_at"]
-            now = datetime.now(timezone.utc)
+        expires_at = row["token_expires_at"]
+        now = datetime.now(timezone.utc)
 
-            # If token is marked as permanently invalid (> 6 months ago), skip refresh attempt
-            if expires_at <= now - timedelta(days=180):
-                raise ValueError("Zoho token invalidated — reconnect required at /admin/zoho/auth")
+        # If token is marked as permanently invalid (> 6 months ago), skip refresh attempt
+        if expires_at <= now - self.TOKEN_DEAD_AFTER:
+            raise ValueError("Zoho token invalidated — reconnect required at /admin/zoho/auth")
 
-            # Check if token is expired or about to expire
-            if expires_at <= now + self.TOKEN_EXPIRY_BUFFER:
-                logger.info("Refreshing Zoho token for user %s", user_id)
-                return await self._refresh_token(
-                    user_id=user_id,
-                    account_id=row["account_id"],
-                    refresh_token=row["refresh_token"],
-                    email=row["email_address"],
-                )
+        # Check if token is expired or about to expire
+        if expires_at <= now + self.TOKEN_EXPIRY_BUFFER:
+            logger.info("Refreshing Zoho token for user %s", user_id)
+            return await self._refresh_token(
+                user_id=user_id,
+                account_id=row["account_id"],
+                refresh_token=row["refresh_token"],
+                scopes=row["scopes"],
+            )
 
-            return row["access_token"]
+        return row["access_token"]
 
     async def _refresh_token(
-        self, user_id: str, account_id: str, refresh_token: str, email: str | None = None
+        self,
+        user_id: str,
+        account_id: str,
+        refresh_token: str,
+        scopes: Sequence[str] | None = None,
     ) -> str:
         """
         Refresh an expired access token.
@@ -448,7 +514,7 @@ class ZohoOAuthService:
             user_id: User ID
             account_id: Zoho account ID
             refresh_token: Refresh token
-            email: The mailbox, which decides the app that has to refresh it
+            scopes: What the grant was asked for, which tells the app that has to refresh it
 
         Returns:
             New access token
@@ -461,7 +527,7 @@ class ZohoOAuthService:
                 "No refresh token stored — reconnect required at /admin/zoho/auth"
             )
 
-        client_id, client_secret = self._app_of(email)
+        client_id, client_secret = self._app_of(scopes)
         client = self._get_client()
         response = await client.post(
             f"{self.accounts_url}/oauth/v2/token",

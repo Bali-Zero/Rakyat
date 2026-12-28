@@ -25,9 +25,12 @@ def _row(**over: Any) -> dict[str, Any]:
         "payment_status": "unpaid",
         "invoice_sent": True,
         "invoice_number": "INV-1",
-        "invoice_due_idr": 2_300_000,
+        "invoice_amount_idr": 2_300_000,
+        "invoice_paid_idr": 0,
+        "invoice_pph_idr": 0,
         "alert_status": None,
         "alert_deadline": None,
+        "alert_current": True,
         "client_name": "ANNA EXAMPLE",
         "service": "C1 Tourism Visa",
         **over,
@@ -91,7 +94,8 @@ def test_only_the_lead_and_their_supervisor_may_send() -> None:
         ({"payment_status": "partial"}, "invoice"),
         ({"payment_status": "paid"}, None),
         ({"invoice_sent": False}, None),
-        ({"invoice_due_idr": 0}, None),
+        ({"invoice_paid_idr": 2_300_000}, None),
+        ({"invoice_amount_idr": None}, None),
         ({"invoice_number": None}, None),
         ({"case_status": "completed"}, None),
         ({"case_status": None}, None),
@@ -137,6 +141,81 @@ def test_an_expiry_message_needs_a_date_still_ahead(
     assert mod.kind_now(row, TODAY) == kind
 
 
+@pytest.mark.parametrize("current", [False, None])
+def test_a_renewed_visa_silences_the_alert_written_before(current: bool | None) -> None:
+    row = _row(
+        dedup_marker="[naga:draft-compliance:alert_visa_expiry_12_20270118]",
+        alert_status="pending",
+        alert_deadline=date(2027, 1, 18),
+        alert_current=current,
+    )
+    assert mod.kind_now(row, TODAY) is None
+
+
+def test_the_facts_are_only_this_client_s() -> None:
+    assert "p.client_id = d.client_id" in mod.FACTS_SQL
+    assert "ca.client_id = d.client_id" in mod.FACTS_SQL
+    assert "ca.deadline IN (c.visa_expiry_date, c.kitas_expiry_date)" in mod.FACTS_SQL
+
+
+@pytest.mark.parametrize(
+    ("paid", "pph", "due"),
+    [
+        (0, 200_000, 10_000_000),  # nothing paid yet: the whole invoice
+        (1_000_000, 200_000, 8_800_000),  # part paid: the withholding comes off
+        (1_000_000, 0, 9_000_000),
+    ],
+)
+def test_what_is_still_owed_is_what_accounting_reads(paid: int, pph: int, due: int) -> None:
+    row = _row(invoice_amount_idr=10_000_000, invoice_paid_idr=paid, invoice_pph_idr=pph)
+    assert mod.invoice_due(row) == due
+    figure = f"{due:,}".replace(",", ".")
+    assert f"Rp\u00a0{figure}" in mod.write_message("invoice", "en", row, "Rio")[1]
+
+
+@pytest.mark.parametrize(
+    ("marker", "automatic"),
+    [
+        ("[naga:draft-practice:501:sending_invoice]", True),
+        ("[naga:draft-compliance:alert_visa_expiry_12_20270118]", True),
+        ("[naga:draft-practice:501:completed]", False),
+        ("[team:my-note]", False),
+        (None, False),
+    ],
+)
+def test_only_a_message_with_a_reason_can_lose_it(marker: str | None, automatic: bool) -> None:
+    assert mod.is_automatic(marker) is automatic
+
+
+def test_the_key_changes_with_the_facts() -> None:
+    assert mod.facts_key("invoice", _row()) == "invoice:INV-1:2300000"
+    assert mod.facts_key("invoice", _row(invoice_paid_idr=300_000)) == "invoice:INV-1:2000000"
+    assert mod.facts_key("expiry", _row(alert_deadline=date(2027, 1, 18))) == "expiry:2027-01-18"
+    assert mod.facts_key("documents", _row()) == "documents"
+
+
+@pytest.mark.parametrize(
+    ("kind", "words", "current"),
+    [
+        ("invoice", "still open: Rp 2.300.000.", True),
+        ("invoice", "still open: Rp\u00a02.300.000, of Rp 4.600.000", True),
+        ("invoice", "still open: Rp 1.000.000", False),
+        ("invoice", "invoice INV-0 is open", False),
+        ("invoice", "please have a look at your invoice", True),
+        ("expiry", "expires on 18 January 2027.", True),
+        ("expiry", "scade il 18 gennaio 2027", True),
+        ("expiry", "expires on 2 May 2027", False),
+        ("expiry", "your visa is about to expire", True),
+        ("progress", "Rp 5", True),
+    ],
+)
+def test_saved_words_are_kept_unless_they_say_old_facts(
+    kind: Any, words: str, current: bool
+) -> None:
+    row = _row(alert_deadline=date(2027, 1, 18))
+    assert mod.words_are_current(kind, words, row) is current
+
+
 @pytest.mark.parametrize("language", ["en", "it", "id"])
 @pytest.mark.parametrize("kind", ["invoice", "documents", "progress", "inquiry", "expiry"])
 def test_every_message_names_the_client_and_is_signed(kind: Any, language: str) -> None:
@@ -146,6 +225,7 @@ def test_every_message_names_the_client_and_is_signed(kind: Any, language: str) 
     assert body.endswith("\nRio\nBali Zero")
     assert "{" not in subject + body
     assert mod.has_blank_item(body) is (kind == "documents")
+    assert mod.words_are_current(kind, f"{subject}\n{body}", row)
 
 
 def test_the_invoice_message_carries_the_real_figures() -> None:

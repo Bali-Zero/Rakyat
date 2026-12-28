@@ -22,6 +22,7 @@ from backend.app.services.hr.hr_leave_routing import (
     TAX_SUPERVISOR_EMAIL,
     TAX_TEAM_EMAILS,
 )
+from backend.services.accounting.invoice_balance import PAID_IDR_SQL, invoice_balance_idr
 
 OPERATIONS_LEAD_EMAIL = "subhi@balizero.com"
 SUPERVISORS = frozenset({SETUP_DIRECTOR_EMAIL, TAX_SUPERVISOR_EMAIL})
@@ -43,22 +44,27 @@ _NAMELESS_SERVICES = frozenset({"", "custom", "other"})
 
 
 #: One row per draft with the facts of this moment. $1: one draft, or NULL for every one waiting.
-FACTS_SQL = """
+#: The case, the invoice and the alert count only when they are this client's; a visa date counts only
+#: while it is the one on the client's file, so a renewal silences the alert written before it.
+FACTS_SQL = f"""
     SELECT d.id, d.client_id, d.practice_id, d.channel, d.language, d.subject, d.body,
            d.dedup_marker, d.owner_team, d.status, d.created_by, d.created_at, d.updated_at,
            c.full_name AS client_name, c.email AS client_email, c.assigned_to AS client_lead,
            p.status AS case_status, p.payment_status, p.assigned_to AS case_lead,
            COALESCE(NULLIF(p.title, ''), pt.name, p.practice_type_code) AS service,
            pt.category,
-           inv.invoice_number, inv.invoice_sent, inv.invoice_due_idr,
-           ca.status AS alert_status, ca.deadline AS alert_deadline
+           inv.invoice_number, inv.invoice_sent, inv.invoice_amount_idr, inv.invoice_paid_idr,
+           inv.invoice_pph_idr,
+           ca.status AS alert_status, ca.deadline AS alert_deadline,
+           ca.deadline IN (c.visa_expiry_date, c.kitas_expiry_date) AS alert_current
     FROM client_outbound_drafts d
     JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
-    LEFT JOIN practices p ON p.id = d.practice_id
+    LEFT JOIN practices p ON p.id = d.practice_id AND p.client_id = d.client_id
     LEFT JOIN practice_types pt ON pt.id = p.practice_type_id
     LEFT JOIN LATERAL (
         SELECT i.invoice_number, i.email_sent_to_client AS invoice_sent,
-               i.amount_idr - COALESCE(i.paid_amount_idr, 0) AS invoice_due_idr
+               i.amount_idr AS invoice_amount_idr, {PAID_IDR_SQL} AS invoice_paid_idr,
+               i.pph_expected_idr AS invoice_pph_idr
         FROM invoices i
         WHERE i.practice_id = p.id
         ORDER BY i.generated_at DESC NULLS LAST, i.id DESC
@@ -66,6 +72,7 @@ FACTS_SQL = """
     ) inv ON TRUE
     LEFT JOIN compliance_alerts ca
            ON ca.alert_id = substring(d.dedup_marker from '^\\[naga:draft-compliance:(.+)\\]$')
+          AND ca.client_id = d.client_id
     WHERE d.channel <> 'note'
       AND d.status IN ('pending_review', 'send_failed', 'needs_reconciliation', 'approved_sending')
       AND ($1::bigint IS NULL OR d.id = $1::bigint)
@@ -126,6 +133,19 @@ def alert_id_of(marker: str | None) -> str | None:
     return match.group(1) if match else None
 
 
+def is_automatic(marker: str | None) -> bool:
+    """Left by an automation for a reason that can go away, not written by a person."""
+    match = _CASE_MARKER.match(marker or "")
+    return bool(alert_id_of(marker) or (match and match.group(1) in _KIND_OF_CASE_STATUS))
+
+
+def invoice_due(row: Mapping[str, Any]) -> int:
+    """What the client still owes, as the accounting page reads it."""
+    return invoice_balance_idr(
+        row["invoice_amount_idr"], row["invoice_paid_idr"], row["invoice_pph_idr"]
+    )
+
+
 def kind_now(row: Mapping[str, Any], today: date) -> Kind | None:
     """What the message is about, or None when its reason is gone."""
     marker = row["dedup_marker"] or ""
@@ -138,13 +158,18 @@ def kind_now(row: Mapping[str, Any], today: date) -> Kind | None:
             row["payment_status"] != "paid"
             and row["invoice_sent"]
             and row["invoice_number"]
-            and (row["invoice_due_idr"] or 0) > 0
+            and invoice_due(row) > 0
         ):
             return None
         return kind
     if alert_id_of(marker):
         deadline = row["alert_deadline"]
-        if row["alert_status"] == "pending" and deadline is not None and deadline >= today:
+        if (
+            row["alert_status"] == "pending"
+            and row["alert_current"]
+            and deadline is not None
+            and deadline >= today
+        ):
             return "expiry"
     return None
 
@@ -167,6 +192,38 @@ def _day(value: date, language: str) -> str:
 def _rupiah(amount: int) -> str:
     # A no-break space: the figure never wraps away from its currency.
     return "Rp\u00a0" + f"{amount:,}".replace(",", ".")
+
+
+def facts_key(kind: Kind, row: Mapping[str, Any]) -> str:
+    """The facts a message stands on. The page hands it back on Send: another key, other facts."""
+    if kind == "invoice":
+        return f"invoice:{row['invoice_number']}:{invoice_due(row)}"
+    if kind == "expiry":
+        return f"expiry:{row['alert_deadline'].isoformat()}"
+    return kind
+
+
+_FIGURE = re.compile(r"Rp[\s.]*(\d[\d.,]*)")
+_INVOICE = re.compile(r"\bINV-[\w-]+")
+_DATE = re.compile(rf"\b\d{{1,2}} (?:{'|'.join(' '.join(_MONTHS.values()).split())}) \d{{4}}\b")
+
+
+def words_are_current(kind: Kind, words: str, row: Mapping[str, Any]) -> bool:
+    """False when saved words name another amount, invoice or date than today's and not today's."""
+
+    def names(found: list[str], today: str) -> bool:
+        return not found or today in found
+
+    if kind == "invoice":
+        figures = [re.sub(r"\D", "", figure) for figure in _FIGURE.findall(words)]
+        return names(figures, str(invoice_due(row))) and names(
+            _INVOICE.findall(words), str(row["invoice_number"])
+        )
+    if kind == "expiry":
+        days = {_day(row["alert_deadline"], language) for language in _MONTHS}
+        found = _DATE.findall(words)
+        return not found or bool(days & set(found))
+    return True
 
 
 _NO_NAME = {
@@ -273,7 +330,7 @@ def write_message(
     facts = {
         "service": _NO_NAME[language] if service.lower() in _NAMELESS_SERVICES else service,
         "invoice": row["invoice_number"] or "",
-        "due": _rupiah(int(row["invoice_due_idr"] or 0)),
+        "due": _rupiah(invoice_due(row)),
         "expiry": _day(row["alert_deadline"], language) if row["alert_deadline"] else "",
     }
     name = " ".join(str(row["client_name"] or "").split())
