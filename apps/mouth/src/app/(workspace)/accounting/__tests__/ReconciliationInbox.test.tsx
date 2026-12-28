@@ -1561,17 +1561,13 @@ describe("ported reconciliation contract", () => {
     await chooseTable();
     const candidateRow = screen.getByTestId("cc-cand-11");
     expect(candidateRow).toHaveTextContent("INV-000000-00001");
-    expect(candidateRow).toHaveTextContent("2 Jan");
+    expect(candidateRow).toHaveTextContent(/^2 Jan /);
     expect(candidateRow).toHaveTextContent("Example service");
-    expect(within(candidateRow).getByText("2 Jan")).toHaveTextContent(
-      /^2 Jan$/,
-    );
     await showPaid();
     const recordedRow = screen.getByTestId("cc-cand-12");
     expect(recordedRow).toHaveTextContent("INV-000000-00002");
-    expect(recordedRow).toHaveTextContent("3 Jan");
+    expect(recordedRow).toHaveTextContent(/^3 Jan /);
     expect(recordedRow).toHaveTextContent("Example recorded service");
-    expect(within(recordedRow).getByText("3 Jan")).toHaveTextContent(/^3 Jan$/);
   });
 
   it("56: missing invoice identity shows only No invoice number", async () => {
@@ -3328,7 +3324,7 @@ describe("set aside for the agent", () => {
 
 
 describe("manual invoice search", () => {
-  const field = () => screen.getByPlaceholderText("Search a client, a company or an invoice number");
+  const field = () => screen.getByPlaceholderText("Client, company or invoice number");
   const type = (value: string) => fireEvent.change(field(), { target: { value } });
   const found = candidate({ invoice_id: 91, practice_id: 92, client_name: "Example Elm", bill_to_company: "Example Orchard" });
 
@@ -4169,8 +4165,9 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       less(8),
     ]);
     expect(shown()).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(heading("Different amount (2)")).not.toBeNull();
+    expect(heading("Different amount (2)")).toBeNull();
     fireEvent.click(within(opened()).getByTestId("cc-more-open"));
+    expect(heading("Different amount (2)")).not.toBeNull();
     expect(shown()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
@@ -4221,11 +4218,10 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
       exact(8, "payer paid for this client before"),
     ]);
     expect(heading("Same amount (8)")).not.toBeNull();
-    expect(heading("Different amount (1)")).not.toBeNull();
-    // eight of the amount fill the room: the one of another amount waits behind Show more
+    // eight of the amount fill the room: the one of another amount waits behind the link
     expect(shown()).toEqual([5, 6, 7, 8, 1, 2, 3, 4]);
     expect(within(opened()).getByTestId("cc-more-open")).toHaveTextContent(
-      "Show 1 more invoice",
+      "Show 1 invoice with a different amount",
     );
     expect(within(opened()).queryByTestId("cc-same-untold")).toBeNull();
   });

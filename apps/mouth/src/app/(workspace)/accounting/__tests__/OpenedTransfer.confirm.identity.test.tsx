@@ -76,7 +76,7 @@ describe("the compact invoice identity", () => {
     renderPanel(full);
     for (const value of [
       "INV-000000-00001",
-      "Issued 10 Jan",
+      "10 Jan",
       "Example service",
       "500.000",
     ])
@@ -159,7 +159,7 @@ describe("odd invoice fields and unknown reasons", () => {
         invoice_issued_at: issued as never,
       });
       expect(opened()).toHaveTextContent("No invoice number");
-      expect(opened()).not.toHaveTextContent("Issued");
+      expect(opened()).toHaveTextContent("No date");
     },
   );
   it("shows the selected client and every reason", () => {
@@ -168,7 +168,8 @@ describe("odd invoice fields and unknown reasons", () => {
       reasons: ["first reason", "second reason"],
     });
     expect(opened()).toHaveTextContent("PT CONTOH");
-    expect(opened()).toHaveTextContent("first reason · second reason");
+    expect(opened()).toHaveTextContent("first reason");
+    expect(opened()).toHaveTextContent("second reason");
   });
 });
 

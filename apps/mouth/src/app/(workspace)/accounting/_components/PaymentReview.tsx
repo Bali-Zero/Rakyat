@@ -292,6 +292,7 @@ export function PaymentEmailQuestion({
         <label className="flex items-center gap-2">
           <input
             type="radio"
+            className="h-[18px] w-[18px] accent-[var(--cc-act)]"
             name={name}
             checked={sendEmails}
             disabled={locked}
@@ -302,6 +303,7 @@ export function PaymentEmailQuestion({
         <label className="flex items-center gap-2">
           <input
             type="radio"
+            className="h-[18px] w-[18px] accent-[var(--cc-act)]"
             name={name}
             checked={!sendEmails}
             disabled={locked}

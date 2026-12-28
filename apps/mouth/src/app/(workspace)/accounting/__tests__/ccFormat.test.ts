@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   ccD,
   ccDayDate,
+  ccDaysFrom,
+  ccDaysWords,
   ccFull,
   ccInv,
   ccMon,
@@ -29,6 +31,22 @@ describe("control-centre date formats", () => {
     expect(ccFull("2026-11-06")).toBe("Fri 6 Nov 2026");
     expect(ccInv("2026-11-06", "2026-11-16")).toBe("6 Nov");
     expect(ccInv("2025-11-06", "2026-11-16")).toBe("6 Nov 2025");
+  });
+
+  it("counts the whole days between an invoice and its transfer, across a year and a clock change", () => {
+    expect(ccDaysFrom("2026-12-19T03:00:00Z", "2026-12-22")).toBe(-3);
+    expect(ccDaysFrom("2026-12-26", "2026-12-22")).toBe(4);
+    expect(ccDaysFrom("2026-12-31", "2027-01-01")).toBe(-1);
+    expect(ccDaysFrom("2026-03-28", "2026-03-30")).toBe(-2);
+    expect(ccDaysFrom("2026-02-30", "2026-03-01")).toBeNull();
+    expect(ccDaysFrom(null, "2026-03-01")).toBeNull();
+  });
+
+  it("says the days in words, with one day in the singular", () => {
+    expect(ccDaysWords(0)).toBe("Same day");
+    expect(ccDaysWords(-1)).toBe("1 day before");
+    expect(ccDaysWords(1)).toBe("1 day after");
+    expect(ccDaysWords(-19)).toBe("19 days before");
   });
 
   it("shows invalid strings raw and missing values as empty", () => {

@@ -11,7 +11,15 @@ import {
 import { candidateIdentityParts, NO_INVOICE_NUMBER } from "./CandidateIdentity";
 import { InvoiceEvidence } from "./InvoiceEvidence";
 import { CcAmount } from "./CcAmount";
-import { ccDayDate, ccInv, ccShort } from "./ccFormat";
+import {
+  ccD,
+  ccDayDate,
+  ccDaysFrom,
+  ccDaysWords,
+  ccHasDate,
+  ccInv,
+  ccShort,
+} from "./ccFormat";
 import { fxDifference, linkVerdict, rp, signedRp } from "./fxDifference";
 import { CcGlyph, CC_PRIMARY, CC_SECONDARY, CC_TEXT } from "./CcGlyph";
 import { SITUATION_CLASS, type Situation } from "./ReconciliationTabs";
@@ -24,6 +32,8 @@ import {
   setAsideNote,
 } from "./accountingMessages";
 import {
+  isDateReason,
+  isExactAmount,
   isSameAmount,
   plainTransferReason,
   tiesToClient,
@@ -50,6 +60,10 @@ import { TransferProofs } from "./TransferProofs";
 import { useVisit } from "./useVisit";
 
 const SELECTED = "bg-[var(--cc-sel)]";
+const NOT_SELECTED = "hover:bg-[var(--cc-wash)]";
+/** The days between an invoice and the transfer: quiet, or set apart when the matcher doubts them. */
+const DAYS = "text-sm text-[var(--cc-tx-2)]";
+const DAYS_DOUBTED = "text-sm font-semibold text-[var(--cc-choose-ink)]";
 /** The hairline under a candidate row; a row with its question under it has none of its own. */
 const ROW_LINE = "border-b border-[var(--cc-hair)] last:border-b-0";
 /** The state an answer belongs to: what decides the default answer and what is left to match,
@@ -92,34 +106,175 @@ function StillToMatch({ item }: { item: ReconciliationInboxItem }) {
   );
 }
 
-function SuggestedInvoice({ pick }: { pick: CandidatePick }) {
-  const c = pick.candidate;
-  const identity = candidateIdentityParts(c);
+/** The invoice's date as the list of transfers draws one: the day large, the month under it. */
+function InvoiceDate({
+  date,
+  transferDate,
+}: {
+  date: string | null;
+  transferDate: string;
+}) {
+  if (!ccHasDate(date))
+    return (
+      <span className="text-xs leading-tight text-[var(--cc-tx-2)]">
+        No date
+      </span>
+    );
+  // The month, and the year with it when it is not the transfer's.
+  const [, ...month] = ccInv(date, transferDate).split(" ");
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-sel)] p-4">
-      <CcGlyph name="tick" className="h-5 w-5 shrink-0 text-[var(--cc-ink)]" />
-      <div className="min-w-0">
-        <p className="font-semibold">{c.client_name}</p>
-        <p className="text-sm">
-          {identity.number ?? NO_INVOICE_NUMBER} ·{" "}
-          {identity.service && <>{identity.service} · </>}
-          <CcAmount value={c.invoice_amount_idr} />
-        </p>
-        <p className="text-sm text-[var(--cc-tx-2)]">
-          {[
-            ...c.reasons.map((reason) => plainTransferReason(reason, c)),
-            pick.group === "recorded" && "Already marked paid",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-        {identity.date && (
-          <p className="text-xs text-[var(--cc-tx-2)]">
-            Issued {ccShort(identity.date)}
-          </p>
+    <span className="flex flex-col items-start leading-none">
+      <b className="font-serif text-xl font-semibold leading-none">
+        {ccD(date)}
+      </b>{" "}
+      <span className="mt-[3px] text-xs text-[var(--cc-tx-2)]">
+        {month.join(" ")}
+      </span>
+    </span>
+  );
+}
+
+/** The columns of an invoice after its first cell (the radio, or the tick of the suggested one). */
+const INVOICE_COLUMNS =
+  "grid-cols-[18px_36px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 md:grid-cols-[18px_36px_minmax(0,1fr)_auto] md:gap-x-4";
+
+/** One invoice as she reads it: its date, whose it is and for what, why it may be this one, and
+ *  how far its date is from the transfer's. The list and the suggested card draw it the same. */
+function InvoiceFacts({
+  candidate,
+  transferDate,
+  sameAmount = false,
+  mark,
+}: {
+  candidate: MatchCandidate;
+  transferDate: string;
+  /** The heading above already says that the amount is the transfer's. */
+  sameAmount?: boolean;
+  /** A word beside the client's name. */
+  mark?: string;
+}) {
+  const identity = candidateIdentityParts(candidate);
+  const days = ccDaysFrom(identity.date, transferDate);
+  const far = days !== null && candidate.reasons.some(isDateReason);
+  const showAmount = !sameAmount || !candidate.reasons.some(isExactAmount);
+  const said = candidate.reasons.filter(
+    (reason) =>
+      !(days !== null && isDateReason(reason)) &&
+      !(sameAmount && isExactAmount(reason)),
+  );
+  const details = [
+    identity.service,
+    identity.number ?? NO_INVOICE_NUMBER,
+    candidate.bill_to_company !== candidate.client_name &&
+      candidate.bill_to_company,
+  ].filter((detail): detail is string => !!detail);
+  return (
+    <>
+      <InvoiceDate date={identity.date} transferDate={transferDate} />{" "}
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span>
+          <strong>{candidate.client_name}</strong>
+          {mark && (
+            <span className="ml-2 text-xs font-semibold text-[var(--cc-ink)]">
+              {mark}
+            </span>
+          )}
+        </span>{" "}
+        <span className="text-sm text-[var(--cc-tx-2)]">
+          {details.map((detail, i) => (
+            <Fragment key={i}>
+              {i > 0 && " "}
+              {/* Whole on its line, its dot with it; one longer than the line still wraps. */}
+              <span className="inline-block max-w-full">
+                {detail}
+                {i < details.length - 1 && " ·"}
+              </span>
+            </Fragment>
+          ))}
+        </span>
+        {candidate.other_company && (
+          <span className="text-sm text-[var(--cc-tx-2)]">
+            Invoice of {candidate.issuer_company_name}
+            {candidate.receiver_company_name &&
+              ` — the money arrived at ${candidate.receiver_company_name}`}
+          </span>
         )}
-      </div>
+        {said.length > 0 && (
+          <span
+            data-testid={`cc-reasons-${candidate.invoice_id}`}
+            className="flex flex-col gap-0.5 text-sm text-[var(--cc-tx-2)]"
+          >
+            {said.map((reason) =>
+              tiesToClient([reason]) ? (
+                <span
+                  key={reason}
+                  className="flex items-start gap-1.5 font-semibold text-[var(--cc-confirm-ink)]"
+                >
+                  <CcGlyph name="tick" className="mt-0.5 h-4 w-4 shrink-0" />
+                  {plainTransferReason(reason, candidate)}
+                </span>
+              ) : (
+                <span key={reason}>
+                  {plainTransferReason(reason, candidate)}
+                </span>
+              ),
+            )}
+          </span>
+        )}
+      </span>{" "}
+      {(showAmount || days !== null) && (
+        <span className="flex gap-x-3 max-md:col-start-3 max-md:flex-wrap max-md:items-baseline md:flex-col md:items-end md:gap-0.5">
+          {showAmount && (
+            <span className="font-semibold">
+              <CcAmount value={candidate.invoice_amount_idr} />
+            </span>
+          )}{" "}
+          {days !== null && (
+            <span className={far ? DAYS_DOUBTED : DAYS}>
+              {ccDaysWords(days)}
+            </span>
+          )}
+        </span>
+      )}
+    </>
+  );
+}
+
+function SuggestedInvoice({
+  pick,
+  transferDate,
+}: {
+  pick: CandidatePick;
+  transferDate: string;
+}) {
+  return (
+    <div
+      className={`grid rounded-xl border border-[var(--cc-edge)] bg-[var(--cc-sel)] px-4 py-3.5 text-base ${INVOICE_COLUMNS}`}
+    >
+      <CcGlyph
+        name="tick"
+        className="mt-0.5 h-5 w-5 shrink-0 text-[var(--cc-ink)]"
+      />
+      <InvoiceFacts
+        candidate={pick.candidate}
+        transferDate={transferDate}
+        mark={pick.group === "recorded" ? "Already marked paid" : undefined}
+      />
     </div>
+  );
+}
+
+/** Whether the rows run from the invoice dated nearest to the transfer to the farthest, undated
+ *  last. The heading says so only then: an evidence on the payer can put a farther one first. */
+function nearestFirst(rows: MatchCandidate[], transferDate: string): boolean {
+  const days = rows.map((c) => {
+    const d = ccDaysFrom(candidateIdentityParts(c).date, transferDate);
+    return d === null ? Infinity : Math.abs(d);
+  });
+  return (
+    rows.length > 1 &&
+    days[0] !== Infinity &&
+    days.every((d, i) => i === 0 || days[i - 1] <= d)
   );
 }
 
@@ -137,8 +292,11 @@ function CandidateGroup({
   hideCount = false,
   note,
   answer,
+  sameAmount = false,
 }: {
   title?: string;
+  /** The heading says these invoices have the transfer's amount: the rows do not repeat it. */
+  sameAmount?: boolean;
   /** One line under the heading, before the rows. */
   note?: ReactNode;
   /** What the pick asks before Confirm: shown right under the picked row. */
@@ -158,12 +316,17 @@ function CandidateGroup({
   return (
     <div>
       {title && (
-        <header className="mt-3.5 flex items-baseline gap-2 text-xs text-[var(--cc-tx-2)]">
-          <h3 className="font-semibold">{title}</h3>
+        <header className="mt-5 flex flex-wrap items-baseline gap-x-2 text-[var(--cc-tx-2)]">
+          <h3 className="text-sm font-semibold text-[var(--cc-tx)]">{title}</h3>
           {!hideCount && rows.length > 1 && (
-            <span>
+            <span className="text-xs">
               {rows.length}
               <span className="sr-only"> invoices</span>
+            </span>
+          )}
+          {nearestFirst(rows, item.txn_date) && (
+            <span data-testid="cc-nearest-first" className="ml-auto text-xs">
+              Dated closest to {ccShort(item.txn_date)} first
             </span>
           )}
         </header>
@@ -171,10 +334,9 @@ function CandidateGroup({
       {note}
       {rows.length > 0 && (
         <div
-          className={`mt-3 rounded-[12px] border border-[var(--cc-edge)] ${box}`}
+          className={`mt-3 rounded-[12px] border border-[var(--cc-edge)] ${box || "overflow-hidden"}`}
         >
           {rows.map((candidate) => {
-            const identity = candidateIdentityParts(candidate);
             const picked =
               pick?.group === group &&
               pick.candidate.invoice_id === candidate.invoice_id;
@@ -187,7 +349,7 @@ function CandidateGroup({
               <Fragment key={`${group}-${candidate.invoice_id}`}>
                 <label
                   data-testid={`cc-cand-${candidate.invoice_id}`}
-                  className={`grid min-h-11 grid-cols-[18px_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-4 py-3 text-base ${asks ? "" : ROW_LINE} ${picked ? SELECTED : ""}`}
+                  className={`grid min-h-16 cursor-pointer px-4 py-3.5 text-base transition-colors ${INVOICE_COLUMNS} ${asks ? "" : ROW_LINE} ${picked ? SELECTED : NOT_SELECTED}`}
                 >
                   <input
                     type="radio"
@@ -197,49 +359,14 @@ function CandidateGroup({
                     onChange={() =>
                       onPick({ txnId: item.txn_id, group, candidate })
                     }
-                    className="h-[18px] w-[18px] appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-ink)]"
+                    className="mt-0.5 h-[18px] w-[18px] cursor-pointer appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-act)]"
                   />
-                  <span className="min-w-0">
-                    <strong>{candidate.client_name}</strong> ·{" "}
-                    {identity.number ?? NO_INVOICE_NUMBER} ·{" "}
-                    {identity.service && <>{identity.service} · </>}
-                    <CcAmount value={candidate.invoice_amount_idr} />
-                    {suggested && (
-                      <span className="ml-2 text-xs font-semibold text-[var(--cc-ink)]">
-                        Suggested
-                      </span>
-                    )}
-                  </span>
-                  {candidate.other_company && (
-                    <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
-                      Invoice of {candidate.issuer_company_name}
-                      {candidate.receiver_company_name &&
-                        ` — the money arrived at ${candidate.receiver_company_name}`}
-                    </span>
-                  )}
-                  {candidate.reasons.length > 0 && (
-                    <span
-                      data-testid={`cc-reasons-${candidate.invoice_id}`}
-                      className="col-start-2 text-xs text-[var(--cc-tx-2)]"
-                    >
-                      {candidate.reasons
-                        .map((reason) => plainTransferReason(reason, candidate))
-                        .join(" · ")}
-                    </span>
-                  )}
-                  {(identity.date ||
-                    (candidate.bill_to_company &&
-                      candidate.bill_to_company !== candidate.client_name)) && (
-                    <span className="col-start-2 text-xs text-[var(--cc-tx-2)]">
-                      {[
-                        identity.date && ccInv(identity.date, item.txn_date),
-                        candidate.bill_to_company !== candidate.client_name &&
-                          candidate.bill_to_company,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
-                  )}
+                  <InvoiceFacts
+                    candidate={candidate}
+                    transferDate={item.txn_date}
+                    sameAmount={sameAmount}
+                    mark={suggested ? "Suggested" : undefined}
+                  />
                 </label>
                 {asks && answer}
               </Fragment>
@@ -273,7 +400,7 @@ const RECEIVING_COMPANY = "the receiving company";
 
 /** A text button whose label wraps on a narrow phone instead of running off the screen. */
 export const MORE_LINK =
-  "mt-3 inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 py-1 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
+  "-ml-2 mt-3 inline-flex min-h-10 max-w-full items-center whitespace-normal break-words px-2 py-1 text-left text-sm font-bold text-[var(--cc-tx)] underline decoration-1 underline-offset-4";
 
 function MoreLink({
   label,
@@ -480,6 +607,7 @@ function TableGroups({
         rows={paidOfAmount}
         count={paidOfAmount.length}
         group="recorded"
+        sameAmount
         {...shared}
       />
       {paidWasCut && !restShown && paidNote}
@@ -571,6 +699,7 @@ function TableGroups({
           rows={same}
           count={same.length}
           group="open"
+          sameAmount
           {...shared}
         />
       ) : fullDoubt ? (
@@ -592,7 +721,7 @@ function TableGroups({
           )}
         </p>
       )}
-      {different.length > 0 && (
+      {shownDifferent.length > 0 && (
         <CandidateGroup
           title={`Different amount (${different.length})`}
           rows={shownDifferent}
@@ -610,7 +739,11 @@ function TableGroups({
       {hidden > 0 && (
         <MoreLink
           testId="cc-more-open"
-          label={`Show ${hidden} more invoice${hidden === 1 ? "" : "s"}`}
+          label={
+            shownDifferent.length > 0
+              ? `Show ${hidden} more invoice${hidden === 1 ? "" : "s"}`
+              : `Show ${hidden} invoice${hidden === 1 ? "" : "s"} with a different amount`
+          }
           onClick={() => {
             if (live()) setMoreOpen(true);
           }}
@@ -877,7 +1010,7 @@ export function OpenedTransfer({
       <div className="flex flex-col items-stretch gap-2 md:flex-row md:flex-wrap md:items-center md:justify-end">
         <button
           type="button"
-          className={CC_TEXT}
+          className={`${CC_TEXT} max-md:-ml-2 max-md:self-start`}
           disabled={locked || rowsCount <= 1}
           onClick={() => {
             if (live()) onSkip();
@@ -888,7 +1021,7 @@ export function OpenedTransfer({
         {!formOpen && (
           <button
             type="button"
-            className={CC_TEXT}
+            className={`${CC_TEXT} max-md:-ml-2 max-md:self-start`}
             disabled={locked || !ready}
             onClick={() => {
               if (!isFree() || !live()) return;
@@ -1096,7 +1229,7 @@ export function OpenedTransfer({
           <>
             <button
               type="button"
-              className={CC_TEXT}
+              className={`${CC_TEXT} -ml-2`}
               aria-expanded={showBank}
               onClick={() => {
                 if (live()) setShowBank(!showBank);
@@ -1123,7 +1256,7 @@ export function OpenedTransfer({
               ref={searchRef}
               type="search"
               aria-label="Search a client, a company or an invoice number"
-              placeholder="Search a client, a company or an invoice number"
+              placeholder="Client, company or invoice number"
               maxLength={80}
               value={query}
               disabled={locked || !ready}
@@ -1163,11 +1296,14 @@ export function OpenedTransfer({
             </p>
           ) : sure ? (
             <>
-              <SuggestedInvoice pick={activePick} />
+              <SuggestedInvoice
+                pick={activePick}
+                transferDate={item.txn_date}
+              />
               {place === "card" && answerBlock}
               <button
                 type="button"
-                className={CC_TEXT}
+                className={`${CC_TEXT} -ml-2`}
                 disabled={locked}
                 onClick={() => {
                   if (live()) onChooseAnother();

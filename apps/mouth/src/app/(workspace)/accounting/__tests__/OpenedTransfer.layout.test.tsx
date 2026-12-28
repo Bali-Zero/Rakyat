@@ -361,7 +361,7 @@ describe("opened transfer payment panel", () => {
     expect(panel).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
     expect(panel.querySelector("header")).toHaveTextContent(memo);
     const row = screen.getByTestId("cc-cand-11");
-    expect(row).toHaveClass("grid-cols-[18px_minmax(0,1fr)]");
+    expect(row).toHaveClass("grid-cols-[18px_36px_minmax(0,1fr)]");
     expect(row).toHaveTextContent(number);
     expect(row).toHaveTextContent(client);
     expect(row.querySelector(".truncate")).toBeNull();

@@ -664,10 +664,9 @@ describe("Accounting control centre", () => {
     expect(screen.queryByTestId("cc-band")).toBeNull();
     expect(pair).toHaveTextContent("Rp12.400.000");
     expect(pair).toHaveTextContent("Example service");
-    expect(pair).toHaveTextContent("Issued 6 Nov");
-    expect(pair).toHaveTextContent(
-      "same amount · number in memo · same client",
-    );
+    expect(pair).toHaveTextContent("6 Nov");
+    for (const reason of ["same amount", "number in memo", "same client"])
+      expect(within(pair).getByText(reason)).toBeInTheDocument();
     expect(pair.querySelector('[data-glyph="tick"]')).not.toBeNull();
 
     fireEvent.click(transferRow(2));
@@ -710,14 +709,15 @@ describe("Accounting control centre", () => {
     );
     const row = screen.getByTestId("cc-cand-11");
     expect(row).toHaveTextContent("INV-000000-00001");
-    expect(within(row).getByText("6 Nov")).toBeInTheDocument();
-    expect(within(row).queryByText("6 Nov 2026")).toBeNull();
+    expect(row).toHaveTextContent(/^6 Nov /);
+    expect(row).not.toHaveTextContent("Nov 2026");
     expect(row).toHaveTextContent("Example service");
     expect(row).toHaveTextContent("PT CONTOH SATU");
     expect(row).toHaveTextContent("Rp12.400.000");
-    expect(row).toHaveTextContent("same amount · number in memo · same client");
+    for (const reason of ["same amount", "number in memo", "same client"])
+      expect(within(row).getByText(reason)).toBeInTheDocument();
     const otherYearRow = screen.getByTestId("cc-cand-13");
-    expect(within(otherYearRow).getByText("6 Nov 2025")).toBeInTheDocument();
+    expect(otherYearRow).toHaveTextContent(/^6 Nov 2025 /);
     fireEvent.click(transferRow(2));
     await screen.findByRole("button",{name:"Link payment"});
     fireEvent.click(
@@ -1260,7 +1260,7 @@ describe("Accounting control centre", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Choose a different invoice" }),
     );
-    expect(screen.getByTestId("cc-cand-11")).toHaveClass("min-h-11", "py-3");
-    expect(screen.getByTestId("cc-reasons-11")).toHaveClass("col-start-2","text-xs");
+    expect(screen.getByTestId("cc-cand-11")).toHaveClass("min-h-16", "py-3.5");
+    expect(screen.getByTestId("cc-reasons-11")).toHaveClass("flex-col", "text-sm");
   });
 });
