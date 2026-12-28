@@ -372,6 +372,29 @@ describe("CompanyDetailPage fed by the real portal API client", () => {
     expect(container).not.toHaveTextContent("Human Rights");
   });
 
+  // The person card holds the role twice: under the name and in the grid.
+  const roleOf = async (person: string) =>
+    (await screen.findByText(person)).nextElementSibling!.textContent;
+
+  it("gives each officer the role on the company record", async () => {
+    await renderBody({
+      directors: ["Person A", "Person B", "Person C"],
+      officers: [
+        { name: "Person A", role: "director" },
+        { name: "Person B", role: "commissioner" },
+        { name: "Person C", role: "president_director" },
+      ],
+    });
+    expect(await roleOf("Person A")).toBe("Director");
+    expect(await roleOf("Person B")).toBe("Commissioner");
+    expect(await roleOf("Person C")).toBe("President Director");
+  });
+
+  it("still lists the officers of an API without their roles", async () => {
+    await renderBody({ directors: ["Person A"] });
+    expect(await roleOf("Person A")).toBe("Director");
+  });
+
   it("passes a free-text capital as it is", async () => {
     await renderBody({ authorizedCapital: "IDR 10 billion" });
     expect(await screen.findByText("IDR 10 billion")).toBeInTheDocument();
