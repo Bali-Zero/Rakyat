@@ -33,6 +33,7 @@ from backend.services.crm.client_attention import build_client_attention, today_
 from backend.services.crm.documents import validate_client_document_date
 from backend.services.crm.permit_label import resolve_permit_label
 from backend.services.crm.welcome.log_facts import id_fact
+from backend.services.documents.passport_ocr_jobs import READER_UNAVAILABLE
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 from backend.services.passport_scan.doc_fields import names_company
 from backend.services.passport_scan.pro_client import (
@@ -953,6 +954,8 @@ async def get_client_profile(
             ocr_data = from_jsonb(doc.pop("ocr_extracted_data", None))
             # Raw OCR stays server-side: only the attention classifier reads it.
             attention_docs.append({**doc, "ocr_extracted_data": ocr_data})
+            if ocr_data == READER_UNAVAILABLE and doc.get("deleted_at") is None:
+                doc["passport_reread"] = True
             permit = resolve_permit_label(
                 doc.get("document_type"), ocr_data, catalogue=visa_catalogue
             )

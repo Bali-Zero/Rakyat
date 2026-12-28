@@ -91,7 +91,7 @@ function renderCard() {
         } as never
       }
       documents={docs}
-      formatDate={(v) => v}
+      formatDate={(v) => `shown:${v}`}
       onRefresh={onRefresh}
       clientId={CLIENT_ID}
     />,
@@ -137,6 +137,36 @@ describe("PassportCard — far passport name asks before saving", () => {
       "image/jpeg",
       CLIENT_ID,
     );
+  });
+
+  it("shows the number, birth date and expiry read from the passport", async () => {
+    vi.mocked(api.crm.extractPassportForClient).mockResolvedValue({
+      ...(ASK as object),
+      date_of_birth: "1990-02-03",
+      passport_expiry: "2031-04-05",
+    } as never);
+    renderCard();
+    const dialog = await extractAndAsk();
+
+    const valueOf = (label: string) =>
+      within(dialog).getByText(label).nextElementSibling;
+    expect(valueOf("Passport number")).toHaveTextContent("ZZ0000001");
+    expect(valueOf("Date of birth")).toHaveTextContent("shown:1990-02-03");
+    expect(valueOf("Expiry date")).toHaveTextContent("shown:2031-04-05");
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it("says Not read for a field the scan did not return", async () => {
+    vi.mocked(api.crm.extractPassportForClient).mockResolvedValue({
+      ...(ASK as object),
+      passport_number: null,
+      date_of_birth: null,
+      passport_expiry: null,
+    } as never);
+    renderCard();
+    const dialog = await extractAndAsk();
+
+    expect(within(dialog).getAllByText("Not read")).toHaveLength(3);
   });
 
   it("Cancel closes it with no second call and no refresh", async () => {
