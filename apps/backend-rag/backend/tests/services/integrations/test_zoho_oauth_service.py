@@ -39,6 +39,9 @@ class FakeConnection:
     async def fetchval(self, _sql: str, *_args: Any) -> Any:
         return self.value
 
+    def transaction(self) -> FakeAcquire:
+        return FakeAcquire(self)
+
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         self.fetchrow_calls.append((sql, args))
         if self.rows:
@@ -255,7 +258,7 @@ async def test_store_tokens_upserts_expiry_and_scopes() -> None:
         expires_in=1800,
     )
 
-    sql, args = connection.execute_calls[0]
+    sql, args = connection.execute_calls[-1]
     assert "INSERT INTO zoho_email_tokens" in sql
     assert args[:5] == (
         "user-1",
@@ -695,14 +698,30 @@ async def test_a_connection_without_a_refresh_token_is_not_stored(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("replaced", ["old-grant", None])
+@pytest.mark.parametrize(
+    ("replaced", "answer", "told"),
+    [
+        ("old-grant", FakeResponse({"status": "success"}), False),
+        # Not confirmed: the person is connected all the same, and the log says whose it was.
+        ("old-grant", FakeResponse({"error": "invalid_token"}, status_code=400), True),
+        ("old-grant", FakeResponse({"error": "Access Denied"}), True),
+        (None, None, False),
+        # Zoho can hand back the grant it had given: that one stays.
+        ("r", None, False),
+    ],
+)
 async def test_the_grant_a_connection_replaces_is_given_back(
-    replaced: str | None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    replaced: str | None,
+    answer: FakeResponse | None,
+    told: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The first app's grant reads the whole mailbox, and its only copy is about to be lost."""
     connection = FakeConnection()
     connection.value = replaced
-    client = FakeClient(post_responses=[FakeResponse({"access_token": "a", "refresh_token": "r"})])
+    tokens = FakeResponse({"access_token": "a", "refresh_token": "r"})
+    client = FakeClient(post_responses=[tokens, *([answer] if answer else [])])
     service = _team_service(connection, client)
     monkeypatch.setattr(
         service,
@@ -711,10 +730,15 @@ async def test_the_grant_a_connection_replaces_is_given_back(
     )
     with caplog.at_level("INFO"):
         await service.exchange_code("code", "user-1", own_email="lead@example.com")
-    assert "INSERT INTO zoho_email_tokens" in connection.execute_calls[0][0]
+    # Read and written under one lock: of two connections together, each gives back what it replaced.
+    lock, stored = connection.execute_calls
+    assert "pg_advisory_xact_lock" in lock[0]
+    assert "INSERT INTO zoho_email_tokens" in stored[0]
     given_back = [post["params"]["token"] for post in client.posts[1:]]
-    assert given_back == ([replaced] if replaced else [])
+    assert given_back == (["old-grant"] if answer else [])
+    assert ("did not confirm the revoke of a grant of user user-1" in caplog.text) is told
     assert "lead@example.com" not in caplog.text
+    assert "old-grant" not in caplog.text
 
 
 def _mailbox_row(email: str, *, days_old: int = 0, **over: Any) -> dict[str, Any]:
@@ -738,6 +762,8 @@ def _mailbox_row(email: str, *, days_old: int = 0, **over: Any) -> dict[str, Any
         ([("lead@example.com", 0)], "ready"),
         ([("lead@example.com", 200)], "missing"),
         ([("lead@example.com", 200), ("lead@example.com", 0)], "ready"),
+        # Expired since yesterday: renewed when a message leaves.
+        ([("lead@example.com", 1)], "ready"),
         ([("zero@balizero.com", 0)], "other"),
         # Somebody else's mailbox beside their own changes nothing.
         ([("zero@balizero.com", 0), ("lead@example.com", 0)], "ready"),
@@ -751,18 +777,29 @@ async def test_the_state_of_the_own_mailbox(rows: list[tuple[str, int]], state: 
 
 @pytest.mark.asyncio
 async def test_the_own_mailbox_is_one_row_asked_by_its_address() -> None:
-    connection = FakeConnection(rows=[_mailbox_row("lead@example.com")])
+    rows = [
+        # Newer rows that must not be taken: somebody else's, one dead, one that cannot be renewed.
+        _mailbox_row("zero@balizero.com"),
+        _mailbox_row("lead@example.com", days_old=200, account_id="dead"),
+        _mailbox_row("lead@example.com", refresh_token="", account_id="stuck"),
+        _mailbox_row("Lead@example.com"),
+    ]
+    connection = FakeConnection(rows=list(rows))
     own = await make_service(connection=connection).own_mailbox("user-1", "Lead@example.com")
     assert (own.email, own.account_id, own.access_token) == (
-        "lead@example.com",
+        "Lead@example.com",
         "77",
-        "token-of-lead@example.com",
+        "token-of-Lead@example.com",
     )
     assert "token-of" not in repr(own)
     sql, args = connection.fetchrow_calls[0]
-    # A dead row of the same mailbox never hides a live one: the same line as the state.
-    assert "LOWER(email_address) = $2 AND token_expires_at > $3" in sql
-    assert args[:2] == ("user-1", "lead@example.com")
-    assert timedelta(days=180) <= datetime.now(timezone.utc) - args[2] < timedelta(days=181)
+    assert "{_TOKEN_ROWS_ORDER}" not in sql and "ORDER BY" in sql and "LIMIT" not in sql
+    assert args == ("user-1",)
+    # The state and the choice read the same rows: never ready with nothing to send from.
+    unusable = make_service(connection=FakeConnection(rows=rows[:3]))
+    assert await unusable.own_mailbox_state("user-1", "lead@example.com") == "other"
+    unusable = make_service(connection=FakeConnection(rows=rows[:3]))
+    with pytest.raises(ValueError, match="No Zoho account"):
+        await unusable.own_mailbox("user-1", "lead@example.com")
     with pytest.raises(ValueError, match="No Zoho account"):
         await make_service().own_mailbox("user-1", "lead@example.com")

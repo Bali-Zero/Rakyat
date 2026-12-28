@@ -33,11 +33,12 @@ import asyncpg
 import httpx
 
 from backend.services.intake.enqueue import enqueue
-from backend.services.integrations.zoho_oauth_service import SYSTEM_MAILBOX
 
 logger = logging.getLogger(__name__)
 
 _SOURCE = "zoho"
+# The same address as in zoho_oauth_service, whose import would ask this reader for web secrets.
+_SYSTEM_MAILBOX = "zero@balizero.com"
 _CURSOR_KEY = "zoho_intake_cursor"
 
 _BLOB_ROOT = Path(
@@ -78,7 +79,7 @@ async def _load_token(pool: asyncpg.Pool) -> dict[str, Any] | None:
             ORDER BY updated_at DESC NULLS LAST
             LIMIT 1
             """,
-            SYSTEM_MAILBOX,
+            _SYSTEM_MAILBOX,
         )
     if row is None:
         return None
@@ -210,7 +211,7 @@ async def drain_zoho(
                         mime_type=att.get("contentType") or None,
                         byte_size=len(dl.content),
                     )
-                except Exception:
+                except Exception:  # noqa: BLE001 — adapter must not crash the drain loop
                     logger.exception("drain_zoho enqueue failed msg=%s att=%s", msg_id, att_id)
                     counters["errors"] += 1
                     continue
