@@ -18,11 +18,12 @@ email, or internal note) with strict Legge 5 enforcement:
 
 from __future__ import annotations
 
-import inspect
+import asyncio
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
@@ -35,6 +36,17 @@ from backend.app.utils.logging_utils import get_logger
 from backend.app.utils.service_accounts import is_human_team_member
 from backend.core.cache import invalidate_cache
 from backend.security.pii_log_identifier import redact_identifier_for_log
+from backend.services.crm.client_messages import (
+    FACTS_SQL,
+    has_blank_item,
+    is_automatic,
+    is_tax_service,
+    kind_now,
+    lead_of,
+    may_send_for,
+    message_key,
+    supervisor_of,
+)
 from backend.services.integrations.zoho_email_service import ZohoEmailService
 
 logger = get_logger(__name__)
@@ -62,6 +74,8 @@ _HUMAN_AUTH_METHODS = frozenset({"jwt_header", "jwt_cookie"})
 _SERVICE_IDENTITIES = frozenset({"admin", "admin@internal", "wa-mirror-internal"})
 _CUSTOMER_WA_WINDOW_HOURS = 24
 _STALE_CLAIM_MINUTES = 5
+# One request to Zoho, well inside the time after which its claim is called stale.
+_DISPATCH_SECONDS = 120
 _WA_TERMINAL_SENT_STATES = frozenset({"sent", "delivered", "read"})
 
 
@@ -228,6 +242,10 @@ class ClientDraftApproveSendRequest(BaseModel):
     body: str | None = Field(default=None, min_length=1, max_length=4000)
     confirm_manual_whatsapp: bool = False
     confirm_manual_sent: bool = False
+    #: From the lead's message list: send it as an email whatever channel it was drafted for. It
+    #: comes with the whole message and the key the list gave; saved words never stand in for them.
+    by_email: bool = False
+    facts: str | None = Field(default=None, max_length=120)
     force_retry_after_reconciliation: bool = False
 
     @field_validator("subject", mode="before")
@@ -250,6 +268,13 @@ class ClientDraftApproveSendRequest(BaseModel):
         if not cleaned:
             raise ValueError("body must be non-empty")
         return cleaned
+
+    @model_validator(mode="after")
+    def _whole_message_by_email(self) -> ClientDraftApproveSendRequest:
+        if self.by_email and not self.confirm_manual_sent:
+            if not (self.subject and self.body and self.facts):
+                raise ValueError("by_email needs subject, body and facts")
+        return self
 
 
 class ClientDraftOut(BaseModel):
@@ -319,6 +344,43 @@ def _serialize_draft(row: Any, *, deduped: bool = False) -> ClientDraftOut:
 
 def _get_zoho_email_service(db_pool: asyncpg.Pool) -> ZohoEmailService:
     return ZohoEmailService(db_pool)
+
+
+async def active_staff(conn: asyncpg.Connection) -> dict[str, str]:
+    """Name by email of everybody still active."""
+    rows = await conn.fetch(
+        "SELECT LOWER(email) AS email, COALESCE(NULLIF(full_name, ''), name, '') AS name "
+        "FROM team_members WHERE active = TRUE AND email IS NOT NULL"
+    )
+    return {row["email"]: row["name"] for row in rows}
+
+
+async def _verify_draft_write(
+    conn: asyncpg.Connection, client_id: int, draft_id: int, user: dict[str, Any]
+) -> None:
+    """Whoever may write to the client, plus the lead of the case and the lead's supervisor."""
+    try:
+        await verify_client_access(client_id, user, conn, allow_assigned=True, write=True)
+        return
+    except HTTPException as denied:
+        if denied.status_code != 403:
+            raise
+        facts = await conn.fetchrow(FACTS_SQL, draft_id)
+        if facts is None or int(facts["client_id"]) != client_id:
+            raise
+        tax = is_tax_service(facts["category"], facts["owner_team"])
+        lead = lead_of(
+            facts["case_lead"],
+            facts["client_lead"],
+            tax_service=tax,
+            active_staff=frozenset(await active_staff(conn)),
+        )
+        if not may_send_for(str(user.get("email") or ""), lead, tax_service=tax):
+            raise
+
+
+def bali_today() -> date:
+    return datetime.now(ZoneInfo("Asia/Makassar")).date()
 
 
 async def _reconcile_inflight_draft_in_tx(
@@ -564,6 +626,33 @@ async def _reconcile_inflight_draft_in_tx(
     )
 
 
+async def _renew_claim(
+    db_pool: asyncpg.Pool, *, draft_id: int, client_id: int, attempt_token: str
+) -> bool:
+    """Whether this worker still holds the draft; if so its time starts again from now.
+
+    The dispatch that follows ends within ``_DISPATCH_SECONDS``, well before the claim can be
+    called stale, so nobody is told to look for an email that is still on its way.
+    """
+    async with db_pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            UPDATE client_outbound_drafts
+            SET approved_at = NOW(),
+                updated_at = NOW()
+            WHERE id = $1
+              AND client_id = $2
+              AND status = 'approved_sending'
+              AND attempt_token = $3
+            RETURNING id
+            """,
+            draft_id,
+            client_id,
+            attempt_token,
+        )
+    return row is not None
+
+
 async def _update_draft_state_fresh(
     db_pool: asyncpg.Pool,
     *,
@@ -575,6 +664,7 @@ async def _update_draft_state_fresh(
     external_message_id: str | None = None,
     clear_approval: bool = False,
     mark_sent: bool = False,
+    channel: str | None = None,
 ) -> Any | None:
     """Conditionally persist draft state on a fresh connection, fenced by attempt_token.
 
@@ -630,12 +720,13 @@ async def _update_draft_state_fresh(
             SET status = $3,
                 external_message_id = COALESCE($4, external_message_id),
                 send_error = $5,
+                channel = COALESCE($6, channel),
                 attempt_token = NULL,
                 updated_at = NOW()
             WHERE id = $1
               AND client_id = $2
               AND status = 'approved_sending'
-              AND attempt_token = $6
+              AND attempt_token = $7
             RETURNING *
             """,
             draft_id,
@@ -643,6 +734,7 @@ async def _update_draft_state_fresh(
             status,
             external_message_id,
             send_error,
+            channel,
             expected_attempt_token,
         )
 
@@ -912,9 +1004,7 @@ async def update_client_draft(
         raise HTTPException(status_code=422, detail="At least one field to update is required")
     try:
         async with db_pool.acquire() as conn:
-            await verify_client_access(
-                client_id, current_user, conn, allow_assigned=True, write=True
-            )
+            await _verify_draft_write(conn, client_id, draft_id, current_user)
             async with conn.transaction():
                 row = await conn.fetchrow(
                     """
@@ -975,9 +1065,7 @@ async def dismiss_client_draft(
     _, actor_token = _require_human_staff_session(current_user)
     try:
         async with db_pool.acquire() as conn:
-            await verify_client_access(
-                client_id, current_user, conn, allow_assigned=True, write=True
-            )
+            await _verify_draft_write(conn, client_id, draft_id, current_user)
             async with conn.transaction():
                 row = await conn.fetchrow(
                     """
@@ -1088,6 +1176,21 @@ async def approve_and_send_client_draft(
       than ``send_failed``, requiring explicit human reconciliation before retry.
     """
     human_user_id, actor_token = _require_human_staff_session(current_user)
+    sender = str(current_user.get("email") or "").strip().lower()
+
+    if payload.by_email and not payload.confirm_manual_sent:
+        # Before any claim: a message never leaves from somebody else's mailbox, and a mailbox to
+        # connect again leaves the draft as it was.
+        oauth = _get_zoho_email_service(db_pool).oauth_service
+        mailbox = await oauth.own_mailbox_state(human_user_id, sender)
+        if mailbox == "ready":
+            try:
+                await oauth.own_mailbox(human_user_id, sender)
+            except Exception as exc:
+                logger.warning("Mailbox token refresh failed: %s", type(exc).__name__)
+                mailbox = "missing"
+        if mailbox != "ready":
+            raise HTTPException(status_code=409, detail=f"mailbox_{mailbox}")
 
     try:
         # Phase 1: Reconcile inflight state under FOR UPDATE.
@@ -1098,15 +1201,15 @@ async def approve_and_send_client_draft(
         target_status: DraftStatus = "sent"
         bump_last_interaction = True
         channel = ""
+        drafted_channel = ""
         client_email = ""
+        copied = ""
         final_subject: str | None = None
         final_body = ""
         attempt_token = ""
 
         async with db_pool.acquire() as conn:
-            await verify_client_access(
-                client_id, current_user, conn, allow_assigned=True, write=True
-            )
+            await _verify_draft_write(conn, client_id, draft_id, current_user)
 
             async with conn.transaction():
                 draft = await conn.fetchrow(
@@ -1124,7 +1227,12 @@ async def approve_and_send_client_draft(
                 draft = await _reconcile_inflight_draft_in_tx(conn, draft, client_id=client_id)
 
                 draft_status = str(draft["status"])
-                channel = str(draft["channel"])
+                channel = drafted_channel = str(draft["channel"])
+                if payload.by_email and channel == "whatsapp":
+                    channel = "email"
+                if payload.confirm_manual_whatsapp and channel != "whatsapp":
+                    # The caller says "I sent it on WhatsApp" of a draft that is an email now.
+                    raise HTTPException(status_code=409, detail="channel_changed")
 
                 if draft_status == "needs_reconciliation":
                     if payload.confirm_manual_sent:
@@ -1183,13 +1291,41 @@ async def approve_and_send_client_draft(
                     )
                     final_body = payload.body if payload.body is not None else draft["body"]
 
+                    facts = None
+                    if payload.by_email or (
+                        channel != "note" and not payload.confirm_manual_whatsapp
+                    ):
+                        # Something is about to leave, a retry included.
+                        facts = await conn.fetchrow(FACTS_SQL, draft_id)
+                        copied = supervisor_of(
+                            sender,
+                            tax_service=facts is not None
+                            and is_tax_service(facts["category"], facts["owner_team"]),
+                        )
+                        if payload.by_email:
+                            kind = kind_now(facts, bali_today()) if facts is not None else None
+                            if kind is None:
+                                raise HTTPException(status_code=409, detail="reason_gone")
+                            if payload.facts != message_key(
+                                facts, kind, sender=sender, copied=copied
+                            ):
+                                raise HTTPException(status_code=409, detail="facts_changed")
+                        elif is_automatic(draft["dedup_marker"]):
+                            # This caller shows saved words; the list writes them from today's facts.
+                            raise HTTPException(status_code=409, detail="send_from_messages")
+
                     if channel == "email":
+                        if has_blank_item(final_body):
+                            raise HTTPException(status_code=422, detail="message_incomplete")
                         if not final_subject:
                             raise HTTPException(
                                 status_code=422,
                                 detail="subject is required when channel is 'email'",
                             )
-                        client_email = str(client_row["email"] or "").strip()
+                        # The address the key above was made of, not a second reading of it.
+                        client_email = str(
+                            (client_row["email"] if facts is None else facts["client_email"]) or ""
+                        ).strip()
                         if not client_email or not _EMAIL_RE.fullmatch(client_email):
                             raise HTTPException(
                                 status_code=422,
@@ -1200,6 +1336,7 @@ async def approve_and_send_client_draft(
                             """
                             UPDATE client_outbound_drafts
                             SET status = 'approved_sending',
+                                channel = 'email',
                                 attempt_token = $6,
                                 subject = $3,
                                 body = $4,
@@ -1452,70 +1589,70 @@ async def approve_and_send_client_draft(
             delivery_completed = False
             try:
                 email_svc = _get_zoho_email_service(db_pool)
-                oauth_svc = getattr(email_svc, "oauth_service", None)
-                get_conn_status = (
-                    getattr(oauth_svc, "get_connection_status", None)
-                    if oauth_svc is not None
-                    else None
-                )
-                if inspect.iscoroutinefunction(get_conn_status):
-                    try:
-                        conn_status = await get_conn_status(human_user_id)
-                    except Exception as pre_exc:
-                        updated = await _update_draft_state_fresh(
-                            db_pool,
-                            draft_id=draft_id,
-                            client_id=client_id,
-                            expected_attempt_token=attempt_token,
-                            status="send_failed",
-                            send_error=f"zoho_preflight_failed:{type(pre_exc).__name__}"[:120],
+                oauth_svc = email_svc.oauth_service
+
+                async def not_sent(error: str) -> None:
+                    """Nothing left: the draft waits again, on the channel it was drafted for."""
+                    updated = await _update_draft_state_fresh(
+                        db_pool,
+                        draft_id=draft_id,
+                        client_id=client_id,
+                        expected_attempt_token=attempt_token,
+                        status="send_failed",
+                        send_error=error[:120],
+                        channel=drafted_channel,
+                    )
+                    if updated is None:
+                        logger.warning(
+                            "Fenced email preflight client_id=%s draft_id=%s", client_id, draft_id
                         )
-                        if updated is None:
-                            logger.warning(
-                                "Fenced email preflight failure client_id=%s draft_id=%s",
-                                client_id,
-                                draft_id,
-                            )
-                            raise HTTPException(
-                                status_code=409,
-                                detail="draft_claim_superseded_verify_zoho_sent",
-                            ) from None
                         raise HTTPException(
-                            status_code=502,
-                            detail="Failed to verify Zoho Mail connection before dispatch; draft marked send_failed",
+                            status_code=409, detail="draft_claim_superseded_verify_zoho_sent"
                         ) from None
-                    if not isinstance(conn_status, dict) or not conn_status.get("connected"):
-                        updated = await _update_draft_state_fresh(
-                            db_pool,
-                            draft_id=draft_id,
-                            client_id=client_id,
-                            expected_attempt_token=attempt_token,
-                            status="send_failed",
-                            send_error="zoho_mail_not_connected",
-                        )
-                        if updated is None:
-                            logger.warning(
-                                "Fenced email disconnected preflight client_id=%s draft_id=%s",
-                                client_id,
-                                draft_id,
-                            )
-                            raise HTTPException(
-                                status_code=409,
-                                detail="draft_claim_superseded_verify_zoho_sent",
-                            )
-                        raise HTTPException(
-                            status_code=400,
-                            detail="Zoho Mail is not connected for this staff account",
-                        )
 
                 try:
-                    send_result = await email_svc.send_email(
-                        user_id=human_user_id,
-                        to=[client_email],
-                        subject=str(final_subject),
-                        content=str(final_body),
-                        is_html=False,
+                    mailbox = await oauth_svc.own_mailbox_state(human_user_id, sender)
+                    own = (
+                        await oauth_svc.own_mailbox(human_user_id, sender)
+                        if mailbox == "ready"
+                        else None
                     )
+                except Exception as pre_exc:
+                    await not_sent(f"zoho_preflight_failed:{type(pre_exc).__name__}")
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Failed to verify Zoho Mail connection before dispatch; draft marked send_failed",
+                    ) from None
+                if own is None and mailbox == "other":
+                    await not_sent("mailbox_other")
+                    raise HTTPException(status_code=409, detail="mailbox_other")
+                if own is None:
+                    await not_sent("zoho_mail_not_connected")
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Zoho Mail is not connected for this staff account",
+                    )
+
+                # The last look before it leaves. A worker that was held up long enough for
+                # somebody to settle and resend this draft stops here instead of sending it twice.
+                if not await _renew_claim(
+                    db_pool, draft_id=draft_id, client_id=client_id, attempt_token=attempt_token
+                ):
+                    raise HTTPException(
+                        status_code=409, detail="draft_claim_superseded_verify_zoho_sent"
+                    )
+
+                try:
+                    async with asyncio.timeout(_DISPATCH_SECONDS):
+                        send_result = await email_svc.send_email(
+                            user_id=human_user_id,
+                            to=[client_email],
+                            subject=str(final_subject),
+                            content=str(final_body),
+                            cc=[copied] if copied != client_email.lower() else [],
+                            is_html=False,
+                            mailbox=own,
+                        )
                     if isinstance(send_result, dict):
                         external_msg_id = str(
                             send_result.get("message_id")
