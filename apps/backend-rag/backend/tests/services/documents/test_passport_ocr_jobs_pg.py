@@ -20,6 +20,7 @@ from backend.services.documents.passport_ocr_jobs import (
     claim,
     enqueue_selected,
     finish,
+    requeue_unavailable,
     review_untyped,
 )
 
@@ -316,6 +317,75 @@ async def test_explicit_repending_reuses_terminal_row_without_duplicate(
             await conn.fetchval("SELECT status FROM crm_passport_ocr_jobs WHERE document_id=10")
             == "pending"
         )
+
+
+async def _stop_unavailable(pool: asyncpg.Pool) -> None:
+    """Three attempts against an unreachable reader, as the worker settles them."""
+    for expected in ("deferred", "deferred", "review"):
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE crm_passport_ocr_jobs SET available_at=now()")
+        job = await claim(pool, doc_id=10, client_id=1, file_id="file-a")
+        assert await finish(pool, job, reason="ocr_unavailable", retryable=True) == expected
+
+
+@pytest.mark.asyncio
+async def test_unavailable_reader_is_retried_from_zero_and_only_once(pg_pool) -> None:
+    await _seed(pg_pool)
+    await _stop_unavailable(pg_pool)
+    assert await claim(pg_pool) is None
+    async with pg_pool.acquire() as conn:
+        assert await requeue_unavailable(conn, 99) == 0
+        assert await requeue_unavailable(conn, 1) == 1
+        assert await requeue_unavailable(conn, 1) == 0
+    job = await claim(pg_pool)
+    assert (job["document_id"], job["attempts"]) == (10, 1)
+    fields = {"full_name": "Synthetic Client", "passport_number": "TEST-SYNTHETIC"}
+    assert await finish(pg_pool, job, extracted=fields) == "completed"
+    async with pg_pool.acquire() as conn:
+        assert await requeue_unavailable(conn, 1) == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change",
+    [
+        """ocr_extracted_data='{"review_reason":"passport_holder_mismatch"}'""",
+        """ocr_extracted_data='{"review_reason":"ocr_unavailable","full_name":"Synthetic"}'""",
+        "document_type='visa'",
+        "status='deleted'",
+        "deleted_at=now()",
+        "is_archived=true",
+        "verified_at=now()",
+        "verified_by='staff'",
+        "rejection_reason='blurred'",
+        "intake_proposal_id=7",
+        "intake_idempotency_key='k'",
+        "file_id=' '",
+    ],
+)
+async def test_requeue_leaves_every_other_document_alone(pg_pool, change: str) -> None:
+    await _seed(pg_pool)
+    await _stop_unavailable(pg_pool)
+    async with pg_pool.acquire() as conn:
+        await conn.execute(f"UPDATE documents SET {change} WHERE id=10")
+        before = await conn.fetchrow("SELECT * FROM documents WHERE id=10")
+        assert await requeue_unavailable(conn, 1) == 0
+        assert await conn.fetchrow("SELECT * FROM documents WHERE id=10") == before
+    assert await claim(pg_pool) is None
+
+
+@pytest.mark.asyncio
+async def test_requeue_waits_until_the_client_is_active(pg_pool) -> None:
+    await _seed(pg_pool)
+    await _stop_unavailable(pg_pool)
+    async with pg_pool.acquire() as conn:
+        await conn.execute("UPDATE clients SET status='lead' WHERE id=1")
+        before = await conn.fetchrow("SELECT * FROM documents WHERE id=10")
+        assert await requeue_unavailable(conn, 1) == 0
+        assert await conn.fetchrow("SELECT * FROM documents WHERE id=10") == before
+        await conn.execute("UPDATE clients SET status='active' WHERE id=1")
+        assert await requeue_unavailable(conn, 1) == 1
+    assert (await claim(pg_pool))["document_id"] == 10
 
 
 @pytest.mark.asyncio

@@ -52,6 +52,7 @@ from backend.services.crm.drive_taxonomy import (
 from backend.services.crm.welcome.log_facts import error_word, id_fact
 from backend.services.documents.drive_address import address_drive_ids
 from backend.services.documents.ocr_dispatcher_service import is_passport_document_type
+from backend.services.documents.passport_ocr_jobs import requeue_unavailable
 from backend.services.integrations.service_account_drive_service import ServiceAccountDriveService
 
 logger = get_logger(__name__)
@@ -863,6 +864,21 @@ async def get_client_ocr_status(
             "completed_ocr": completed,
             "documents": documents,
         }
+
+
+@router.post("/clients/{client_id}/passport-reread")
+async def reread_client_passports(
+    client_id: int,
+    pool: Any = Depends(get_database_pool),
+    current_user: dict = Depends(get_current_user),
+) -> dict[str, int]:
+    """
+    Queue again the client's passports whose reading stopped because the reader was
+    unavailable. The Drive worker reads them; progress is on `ocr-status`.
+    """
+    async with pool.acquire() as conn:
+        await verify_client_access(client_id, current_user, conn, allow_assigned=True, write=True)
+        return {"queued": await requeue_unavailable(conn, client_id)}
 
 
 # A document records its Drive file in file_id or in one of its two URLs (the

@@ -2900,3 +2900,31 @@ async def test_document_list_joins_family_member_inside_the_clients_scope(
         "LEFT JOIN client_family_members fm ON fm.id = d.family_member_id"
         " AND fm.client_id = d.client_id" in sql
     )
+
+
+# ============================================================
+# reread_client_passports
+# ============================================================
+
+
+@pytest.mark.asyncio
+async def test_reread_client_passports_needs_write_access_to_the_client(
+    mock_db_pool, mock_current_user
+):
+    from backend.app.routers.crm_enhanced_documents import reread_client_passports
+
+    module = "backend.app.routers.crm_enhanced_documents"
+    verify = AsyncMock()
+    requeue = AsyncMock(return_value=1)
+    with (
+        patch(f"{module}.verify_client_access", new=verify),
+        patch(f"{module}.requeue_unavailable", new=requeue),
+    ):
+        result = await reread_client_passports(1, mock_db_pool, mock_current_user)
+        assert result == {"queued": 1}
+        assert verify.await_args.kwargs["write"] is True
+
+        verify.side_effect = HTTPException(status_code=403)
+        with pytest.raises(HTTPException):
+            await reread_client_passports(1, mock_db_pool, mock_current_user)
+    requeue.assert_awaited_once()

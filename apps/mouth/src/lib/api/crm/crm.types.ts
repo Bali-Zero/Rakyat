@@ -527,6 +527,11 @@ export interface ClientDocument {
    * Tax Lead / Supervisor only (PR 7989).
    */
   client_visible?: boolean | null;
+  /**
+   * True for a passport whose reading stopped because the reader was
+   * unavailable: `rereadPassports` puts it back in the queue.
+   */
+  passport_reread?: boolean;
   /** 'client' for a portal upload, 'team' for a CRM one. */
   uploaded_source?: "client" | "team" | string;
   /**

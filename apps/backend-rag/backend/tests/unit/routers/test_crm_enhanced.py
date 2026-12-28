@@ -199,6 +199,46 @@ class TestGetClientProfile:
         assert result["attention_stats"] == {"expired": 0, "urgent": 1, "upcoming": 0, "done": 0}
 
     @pytest.mark.asyncio
+    async def test_profile_flags_only_a_live_passport_the_reader_never_reached(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
+    ) -> None:
+        from backend.app.routers.crm_enhanced import get_client_profile
+
+        now = datetime(2026, 12, 23, tzinfo=timezone.utc)
+
+        def passport(id_: int, reason: str, deleted_at: datetime | None = None) -> dict[str, Any]:
+            return {
+                "id": id_,
+                "document_type": "passport",
+                "document_category": "personal",
+                "status": "active",
+                "expiry_date": None,
+                "family_member_id": None,
+                "created_at": now,
+                "deleted_at": deleted_at,
+                "ocr_extracted_data": {"review_reason": reason},
+            }
+
+        rows = [
+            passport(1, "ocr_unavailable"),
+            passport(2, "passport_holder_mismatch"),
+            passport(3, "ocr_unavailable", deleted_at=now),
+        ]
+
+        async def fetch(sql: str, *_args: Any) -> list[dict[str, Any]]:
+            return rows if "FROM documents d" in sql else []
+
+        with patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()):
+            mock_db_conn.fetchrow = AsyncMock(return_value=client_row)
+            mock_db_conn.fetch = AsyncMock(side_effect=fetch)
+            result = await get_client_profile(
+                client_id=42, pool=mock_db_pool, current_user=admin_user
+            )
+
+        assert [d["id"] for d in result["documents"] if d.get("passport_reread")] == [1]
+        assert all("ocr_extracted_data" not in d for d in result["documents"])
+
+    @pytest.mark.asyncio
     async def test_profile_survives_attention_failure(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
     ) -> None:
