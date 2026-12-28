@@ -1,5 +1,11 @@
 /** How one invoice of the opened transfer reads: its date first, nothing the heading already says. */
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OpenedTransfer } from "../_components/OpenedTransfer";
 import { candidate, inboxItem } from "./fixtures";
@@ -28,10 +34,15 @@ const invoice = (
 
 function open(
   candidates: ReturnType<typeof candidate>[],
-  { pair = false, recorded = [] as ReturnType<typeof candidate>[] } = {},
+  {
+    pair = false,
+    recorded = [] as ReturnType<typeof candidate>[],
+    applied = 0,
+  } = {},
 ) {
   const item = inboxItem({
     amount_idr: 7_500_000,
+    applied_idr: applied,
     txn_date: "2026-12-22",
     company_key: "contoh",
     open_candidates: candidates.length,
@@ -87,6 +98,23 @@ describe("an invoice row of the opened transfer", () => {
       expect(row(id)).not.toHaveTextContent("7.500.000");
       expect(screen.queryByTestId(`cc-reasons-${id}`)).toBeNull();
     }
+  });
+
+  it("shows the amount of an invoice a few rupiah away, which the matcher calls exact too", () => {
+    open([
+      invoice(1, "2026-12-03"),
+      invoice(2, "2026-12-21", { invoice_amount_idr: 7_500_900 }),
+    ]);
+    expect(screen.getByText("Same amount (2)")).toBeInTheDocument();
+    expect(row(1)).not.toHaveTextContent("Rp");
+    expect(row(2)).toHaveTextContent("7.500.900");
+  });
+
+  it("shows the amount when a part of the transfer is already applied: the top figure is another", () => {
+    open([invoice(1, "2026-12-19", { invoice_amount_idr: 6_000_000 })], {
+      applied: 1_500_000,
+    });
+    expect(row(1)).toHaveTextContent("6.000.000");
   });
 
   it("keeps the amount and the reason when the invoice is not exactly the transfer's amount", () => {
@@ -195,6 +223,18 @@ describe("the line that says the order", () => {
     expect(line()).toHaveTextContent("Dated closest to 22 Dec first");
   });
 
+  it("says nothing over a list cut at twenty: one left out may be nearer", () => {
+    const twenty = Array.from({ length: 20 }, (_, i) =>
+      invoice(i + 1, "2026-12-19"),
+    );
+    open(twenty.slice(1));
+    expect(line()).not.toBeNull();
+    cleanup();
+    open(twenty);
+    expect(screen.getByText("Same amount (20)")).toBeInTheDocument();
+    expect(line()).toBeNull();
+  });
+
   it.each([
     ["another reason put a farther one first", ["2026-12-03", "2026-12-19"]],
     ["there is one row", ["2026-12-19"]],
@@ -211,6 +251,24 @@ describe("the invoices of another amount", () => {
     invoice_amount_idr: 9_000_000,
     amount_delta_idr: -1_500_000,
     reasons: ["possible partial payment"],
+  });
+
+  it("says no order over a list that keeps a nearer invoice behind its link", () => {
+    const far = (id: number, issued: string) => ({
+      ...other,
+      invoice_id: id,
+      invoice_issued_at: issued,
+    });
+    open([
+      ...five.slice(0, 3),
+      far(6, "2026-12-12"),
+      far(7, "2026-11-12"),
+      far(8, "2026-12-21"),
+    ]);
+    const title = screen.getByText("Different amount (3)");
+    expect(
+      within(title.parentElement!).queryByTestId("cc-nearest-first"),
+    ).toBeNull();
   });
 
   it("leaves no heading over an empty list: the link says what it opens", () => {

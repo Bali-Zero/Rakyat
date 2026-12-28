@@ -111,6 +111,6 @@ const SAID_BY_THE_DATE = [
 export const isDateReason = (reason: string) =>
   anyStartsWith([reason], SAID_BY_THE_DATE);
 
-/** The reason a "Same amount" heading already says: the amount is exactly the transfer's. */
+/** The reason a "Same amount" heading already says. The matcher gives it up to Rp 1.000 apart. */
 export const isExactAmount = (reason: string) =>
   reason.startsWith("exact amount match");

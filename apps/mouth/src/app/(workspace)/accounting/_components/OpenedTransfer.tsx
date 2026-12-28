@@ -60,7 +60,7 @@ import { TransferProofs } from "./TransferProofs";
 import { useVisit } from "./useVisit";
 
 const SELECTED = "bg-[var(--cc-sel)]";
-const NOT_SELECTED = "hover:bg-[var(--cc-wash)]";
+const NOT_SELECTED = "has-[input:enabled]:hover:bg-[var(--cc-wash)]"; // a locked row offers nothing
 /** The days between an invoice and the transfer: quiet, or set apart when the matcher doubts them. */
 const DAYS = "text-sm text-[var(--cc-tx-2)]";
 const DAYS_DOUBTED = "text-sm font-semibold text-[var(--cc-choose-ink)]";
@@ -144,24 +144,28 @@ const INVOICE_COLUMNS =
 function InvoiceFacts({
   candidate,
   transferDate,
-  sameAmount = false,
+  sameAmount,
   mark,
 }: {
   candidate: MatchCandidate;
   transferDate: string;
-  /** The heading above already says that the amount is the transfer's. */
-  sameAmount?: boolean;
+  /** The transfer's amount, when the heading above already says that the invoice has it. */
+  sameAmount?: number;
   /** A word beside the client's name. */
   mark?: string;
 }) {
   const identity = candidateIdentityParts(candidate);
   const days = ccDaysFrom(identity.date, transferDate);
   const far = days !== null && candidate.reasons.some(isDateReason);
-  const showAmount = !sameAmount || !candidate.reasons.some(isExactAmount);
+  // The matcher calls "exact" a difference of up to Rp 1.000 too: only the very same figure, the
+  // one she reads at the top, goes without saying.
+  const showAmount =
+    candidate.invoice_amount_idr !== sameAmount ||
+    !candidate.reasons.some(isExactAmount);
   const said = candidate.reasons.filter(
     (reason) =>
       !(days !== null && isDateReason(reason)) &&
-      !(sameAmount && isExactAmount(reason)),
+      !(sameAmount !== undefined && isExactAmount(reason)),
   );
   const details = [
     identity.service,
@@ -174,9 +178,9 @@ function InvoiceFacts({
       <InvoiceDate date={identity.date} transferDate={transferDate} />{" "}
       <span className="flex min-w-0 flex-col gap-0.5">
         <span>
-          <strong>{candidate.client_name}</strong>
+          <strong>{candidate.client_name}</strong>{" "}
           {mark && (
-            <span className="ml-2 text-xs font-semibold text-[var(--cc-ink)]">
+            <span className="ml-1 text-xs font-semibold text-[var(--cc-ink)]">
               {mark}
             </span>
           )}
@@ -291,11 +295,14 @@ function CandidateGroup({
   hideCount = false,
   note,
   answer,
-  sameAmount = false,
+  sameAmount,
+  whole = true,
 }: {
   title?: string;
-  /** The heading says these invoices have the transfer's amount: the rows do not repeat it. */
-  sameAmount?: boolean;
+  /** False when a list was cut before it came here: more invoices fit than it holds. */
+  whole?: boolean;
+  /** The transfer's amount, when the heading says that these invoices have it. */
+  sameAmount?: number;
   /** One line under the heading, before the rows. */
   note?: ReactNode;
   /** What the pick asks before Confirm: shown right under the picked row. */
@@ -323,11 +330,14 @@ function CandidateGroup({
               <span className="sr-only"> invoices</span>
             </span>
           )}
-          {nearestFirst(rows, item.txn_date) && (
-            <span data-testid="cc-nearest-first" className="ml-auto text-xs">
-              Dated closest to {ccShort(item.txn_date)} first
-            </span>
-          )}
+          {/* Said of a whole list only: an invoice cut from it, or behind a link, may be nearer. */}
+          {whole &&
+            rows.length === count &&
+            nearestFirst(rows, item.txn_date) && (
+              <span data-testid="cc-nearest-first" className="ml-auto text-xs">
+                Dated closest to {ccShort(item.txn_date)} first
+              </span>
+            )}
         </header>
       )}
       {note}
@@ -348,7 +358,7 @@ function CandidateGroup({
               <Fragment key={`${group}-${candidate.invoice_id}`}>
                 <label
                   data-testid={`cc-cand-${candidate.invoice_id}`}
-                  className={`grid min-h-16 cursor-pointer px-4 py-3.5 text-base transition-colors ${INVOICE_COLUMNS} ${asks ? "" : ROW_LINE} ${picked ? SELECTED : NOT_SELECTED}`}
+                  className={`grid min-h-16 px-4 has-[input:enabled]:cursor-pointer py-3.5 text-base transition-colors ${INVOICE_COLUMNS} ${asks ? "" : ROW_LINE} ${picked ? SELECTED : NOT_SELECTED}`}
                 >
                   <input
                     type="radio"
@@ -358,7 +368,7 @@ function CandidateGroup({
                     onChange={() =>
                       onPick({ txnId: item.txn_id, group, candidate })
                     }
-                    className="mt-0.5 h-[18px] w-[18px] cursor-pointer appearance-none rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-act)]"
+                    className="mt-0.5 h-[18px] w-[18px] appearance-none enabled:cursor-pointer rounded-full border-[1.5px] border-[var(--cc-line-control)] bg-[var(--cc-card)] checked:border-[5.5px] checked:border-[var(--cc-act)]"
                   />
                   <InvoiceFacts
                     candidate={candidate}
@@ -608,8 +618,9 @@ function TableGroups({
         }
         rows={paidOfAmount}
         count={paidOfAmount.length}
+        whole={!paidWasCut}
         group="recorded"
-        sameAmount={paidOnTop} // else no line above says that they have it
+        sameAmount={paidOnTop ? item.amount_idr : undefined} // else no line above says it
         {...shared}
       />
       {paidWasCut && !restShown && paidNote}
@@ -627,6 +638,7 @@ function TableGroups({
           }
           rows={paidRest}
           count={paidFirst ? paidRest.length : item.recorded_candidates}
+          whole={!paidWasCut}
           group="recorded"
           {...shared}
         />
@@ -697,8 +709,9 @@ function TableGroups({
           }
           rows={same}
           count={same.length}
+          whole={!full}
           group="open"
-          sameAmount
+          sameAmount={item.amount_idr}
           {...shared}
         />
       ) : fullDoubt ? (
@@ -725,6 +738,7 @@ function TableGroups({
           title={`Different amount (${different.length})`}
           rows={shownDifferent}
           count={different.length}
+          whole={!full}
           group="open"
           {...shared}
         />
@@ -1359,6 +1373,7 @@ export function OpenedTransfer({
                       title="Invoices of another company"
                       rows={otherInvoices}
                       count={otherInvoices.length}
+                      whole={answer.more === 0}
                       box={searchBox}
                       group="open"
                       {...groupProps}
@@ -1409,7 +1424,7 @@ export function OpenedTransfer({
           {!nothing && (
             <button
               type="button"
-              className={CC_TEXT}
+              className={`${CC_TEXT} -ml-2`}
               disabled={locked}
               onClick={() => {
                 if (!isFree() || !live()) return;
