@@ -507,6 +507,11 @@ function TableGroups({
   const untold = same.length > 0 && !same.some((c) => tiesToClient(c.reasons));
   // A full list may have been cut by the server: "none fits" is said only of a list that was not.
   const full = open.length === LIST_LIMIT;
+  // A cut list still holds every invoice of the amount when it has as many of the company's own
+  // as the server counted before the cut, in this same answer.
+  const sameWhole =
+    !full ||
+    same.filter((c) => !c.other_company).length === candidates.open_same_amount;
   // A list that arrived full may have been cut by the server, and the page says so.
   const openCut = open.length === LIST_LIMIT && hidden === 0;
   // The server says whether it cut the paid list (recorded_cut); an older backend does not,
@@ -709,7 +714,7 @@ function TableGroups({
           }
           rows={same}
           count={same.length}
-          whole={!full}
+          whole={sameWhole}
           group="open"
           sameAmount={item.amount_idr}
           {...shared}

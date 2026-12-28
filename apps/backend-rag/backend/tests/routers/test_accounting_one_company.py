@@ -844,6 +844,23 @@ def test_recorded_same_amount_counts_exact_net_and_fx_band_paid_invoices(mock_db
     assert body["recorded_same_amount"] == 3
 
 
+def test_open_same_amount_counts_the_companys_own_beyond_the_cut(mock_db_pool) -> None:
+    # Twenty partials that name the payer fill the list and push out the nameless FX-band one:
+    # the count still holds it, so the page knows that its group of two is not whole. The other
+    # company's exact invoice is promoted to the head of the list and is not in the count.
+    partials = [{**_inv(200 + n, DEFAULT), "amount_idr": 6_000_000 + n} for n in range(20)]
+    exact = _inv(900, DEFAULT)
+    net = {**_inv(901, DEFAULT), "amount_idr": 4_081_633, "pph_expected_idr": 81_633}
+    fx = {**_inv(902, DEFAULT, STRANGER), "amount_idr": 4_020_000}
+    _pool, conn = mock_db_pool
+    conn.fetchrow = AsyncMock(return_value=_txn(_account(DEFAULT)))
+    conn.fetch = AsyncMock(side_effect=[[*partials, exact, net, fx, _inv(13, OTHER)], [], []])
+    body = _client(mock_db_pool).get(f"{BASE}/match-candidates/3").json()
+    ids = _ids(body["candidates"])
+    assert len(ids) == 20 and ids[:3] == [13, 900, 901] and 902 not in ids
+    assert body["open_same_amount"] == 3
+
+
 def test_twenty_three_paid_of_the_amount_count_23_and_twenty_are_listed(mock_db_pool) -> None:
     # All 23 of the amount: the count is 23, the list holds the 20 likeliest, all of the amount.
     pool = [_exact_unnamed(900 + n) for n in range(23)]
