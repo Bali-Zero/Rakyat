@@ -137,6 +137,14 @@ function LicenseCard({ lic }: { lic: CompanyLicense }) {
   );
 }
 
+/** "president_director" -> "President Director". */
+function officerRoleLabel(role: string): string {
+  return role
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 function deriveFoundingYear(aktaDate?: string | null): number | null {
   if (!aktaDate) return null;
   const d = new Date(aktaDate);
@@ -223,12 +231,16 @@ export default function CompanyDetailPage() {
   const city = extractCity(company.address);
   const province = extractProvince(company.address);
 
-  // PortalCompany uses simple `shareholders: {name, pct}[]` and `directors: string[]`.
+  // PortalCompany uses simple `shareholders: {name, pct}[]` and `officers: {name, role}[]`
+  // (`directors: string[]` from an API that does not send the roles yet).
   // Editorial components (PeopleColumn) want `associates: {client_name, role, ownership_percentage}[]`.
   // Adapt in-line.
   const directorsArr = Array.isArray(company.directors)
     ? company.directors
     : [];
+  const officersArr = Array.isArray(company.officers)
+    ? company.officers
+    : directorsArr.map((name) => ({ name, role: "director" }));
   const shareholdersArr = Array.isArray(company.shareholders)
     ? company.shareholders
     : [];
@@ -237,9 +249,9 @@ export default function CompanyDetailPage() {
     role: string;
     ownership_percentage?: number;
   }> = [
-    ...directorsArr.map((name) => ({
+    ...officersArr.map(({ name, role }) => ({
       client_name: typeof name === "string" ? name : undefined,
-      role: "Director",
+      role: officerRoleLabel(role),
     })),
     ...shareholdersArr.map((s) => ({
       client_name: s.name,

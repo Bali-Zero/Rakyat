@@ -103,3 +103,25 @@ async def test_positive_control_lowercase_roles_unchanged() -> None:
         {"name": "Alice", "pct": 75.0},
         {"name": "Bob", "pct": 25.0},
     ]
+
+
+@pytest.mark.asyncio
+async def test_officers_carry_the_role_each_link_was_given() -> None:
+    """`directors` is a list of names, so a commissioner in it reads as a director."""
+    service = _service(
+        [
+            {"full_name": "Person A", "role": "Director", "ownership_percentage": 50},
+            {"full_name": "Person B", "role": " Commissioner ", "ownership_percentage": 50},
+            {"full_name": "Person C", "role": "President Director", "ownership_percentage": None},
+            {"full_name": "Person D", "role": "Shareholder", "ownership_percentage": None},
+        ]
+    )
+    result = await service.get_company_detail(11470, 2938, current_user=_ctx())
+
+    assert result["officers"] == [
+        {"name": "Person A", "role": "director"},
+        {"name": "Person B", "role": "commissioner"},
+        {"name": "Person C", "role": "president_director"},
+    ]
+    # The older field keeps its shape for a page loaded before this release.
+    assert result["directors"] == ["Person A", "Person B", "Person C"]

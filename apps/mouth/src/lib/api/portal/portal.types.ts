@@ -104,7 +104,10 @@ export interface PortalCompany {
   companyStatus?: string;
   investmentType?: string;
   authorizedCapital?: string | null;
+  /** Officer names without their role, commissioners included. */
   directors?: string[];
+  /** The same people with the role on the company record ("commissioner"). */
+  officers?: { name: string; role: string }[];
   shareholders?: { name: string; pct: number | null }[];
   documents?: Array<{ id?: string; name?: string; url?: string }>;
   licenses?: CompanyLicense[];
