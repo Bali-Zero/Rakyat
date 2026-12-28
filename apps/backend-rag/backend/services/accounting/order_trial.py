@@ -6,17 +6,24 @@ confirmations, the invoice dated nearest to the transfer was the accountant's ch
 but the accountant was looking at the old order, so the replay proves nothing yet.
 
 Each transfer is drawn, by a fixed hash of its id, to one of two orders among equals: the lowest
-invoice id first, or the nearest date first. Nothing is stored and the page is not told. Both
-orders are pure functions of the invoices open at that moment, so the verdict rebuilds them from
-the confirmations already on record. After LAST_DAY every transfer gets the lowest id first.
+invoice id first, or the nearest date first. Nothing is stored here and the page is not told.
+Both orders are pure functions of the invoices open at that moment, so a read-only job outside
+this app rebuilds them within the hour of each confirmation and keeps the two first ids. It does
+not wait for the end of the trial, because an invoice issued again takes a new date and amount
+(3 of 369 in the 40 days before). After LAST_DAY every transfer gets the lowest id first.
 
 How it is judged on 15 February 2027, fixed before the first transfer was drawn. Counted are the
 transfers first confirmed between the day after the trial went live and LAST_DAY, whose list on
 the page would start with a different invoice in each order, both rebuilt as of the confirmation.
 The measure is the share whose confirmed invoice heads the order drawn, nearest date against
-lowest id. Which transfers are counted does not depend on the draw. The nearest date wins only if
-the 95% interval of the difference is above zero and no more of its confirmations were reversed
-within 15 days; with fewer than 40 such transfers there is no verdict.
+lowest id. The nearest date wins only if the 95% interval of the difference is above zero and no
+larger share of its confirmations was reversed within 15 days; with fewer than 40 such transfers
+there is no verdict.
+
+What the rebuilding cannot see. An invoice issued while the accountant had the list open has the
+highest id: it can take the head of the rebuilt nearest-date order only, so it counts against the
+nearest date, never for it. An invoice issued again in the hour after a confirmation is missing
+from both orders. Transfers rebuilt more than a day late are left out, whatever their draw.
 """
 
 from __future__ import annotations
