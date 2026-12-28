@@ -117,7 +117,8 @@ function InvoiceDate({
   if (!ccHasDate(date))
     return (
       <span className="text-xs leading-tight text-[var(--cc-tx-2)]">
-        No date
+        {/* A date that is on no calendar is shown as it is stored, never as a missing one. */}
+        {date || "No date"}
       </span>
     );
   // The month, and the year with it when it is not the transfer's.
@@ -204,19 +205,17 @@ function InvoiceFacts({
             data-testid={`cc-reasons-${candidate.invoice_id}`}
             className="flex flex-col gap-0.5 text-sm text-[var(--cc-tx-2)]"
           >
-            {said.map((reason) =>
+            {said.map((reason, i) =>
               tiesToClient([reason]) ? (
                 <span
-                  key={reason}
+                  key={i}
                   className="flex items-start gap-1.5 font-semibold text-[var(--cc-confirm-ink)]"
                 >
                   <CcGlyph name="tick" className="mt-0.5 h-4 w-4 shrink-0" />
                   {plainTransferReason(reason, candidate)}
                 </span>
               ) : (
-                <span key={reason}>
-                  {plainTransferReason(reason, candidate)}
-                </span>
+                <span key={i}>{plainTransferReason(reason, candidate)}</span>
               ),
             )}
           </span>
@@ -590,6 +589,9 @@ function TableGroups({
   );
   const paidNote = paidNoteOf(paidNoteWords);
   const restShown = paidRest.length > 0 && showPaid;
+  // The line naming them stands first, unless open invoices are counted whose rows did not come.
+  const paidOnTop =
+    paidFirst && (open.length > 0 || item.open_candidates === 0);
   const paidTop = paidFirst && (
     <>
       <CandidateGroup
@@ -607,7 +609,7 @@ function TableGroups({
         rows={paidOfAmount}
         count={paidOfAmount.length}
         group="recorded"
-        sameAmount
+        sameAmount={paidOnTop} // else no line above says that they have it
         {...shared}
       />
       {paidWasCut && !restShown && paidNote}
@@ -643,9 +645,6 @@ function TableGroups({
         }}
       />
     ));
-  // The line naming them stands first, unless open invoices are counted whose rows did not come.
-  const paidOnTop =
-    paidFirst && (open.length > 0 || item.open_candidates === 0);
   // The light counted the company's open invoices of the amount over the WHOLE pool (exact, net
   // or in the FX band, no date window, no cut). So 0 settles it even when the list arrived full:
   // no open invoice of the company has the amount and a search cannot find one. A positive count

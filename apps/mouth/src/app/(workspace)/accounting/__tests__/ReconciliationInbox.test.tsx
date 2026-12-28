@@ -3788,6 +3788,8 @@ describe("the open invoices are grouped by amount, nothing hidden", () => {
     expect(within(opened()).getByTestId("cc-paid-untold").textContent).toBe(
       PAID_UNTOLD,
     );
+    // No line says that it has the transfer's amount, so the row does.
+    expect(within(opened()).getByTestId("cc-cand-42")).toHaveTextContent(/Same amount.*Rp/);
     expect(shown()).toEqual([42]);
     expect(within(opened()).getByTestId("cc-show-paid")).toHaveTextContent(
       "Show other invoices already marked paid (1)",

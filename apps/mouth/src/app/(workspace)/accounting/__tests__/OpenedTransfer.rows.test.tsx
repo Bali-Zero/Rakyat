@@ -132,6 +132,22 @@ describe("an invoice row of the opened transfer", () => {
     expect(plain).not.toHaveClass("text-[var(--cc-choose-ink)]");
   });
 
+  it("shows a date that is on no calendar as it is stored, with the matcher's words", () => {
+    const why = "outside 60-day date window";
+    open([invoice(1, "2026-02-30", { reasons: [EXACT, why] })]);
+    expect(row(1)).toHaveTextContent("2026-02-30");
+    expect(row(1)).not.toHaveTextContent("No date");
+    expect(row(1)).toHaveTextContent("more than 60 days apart");
+  });
+
+  it("shows a reason the matcher gives twice, twice, and gives each row its own key", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    open([invoice(1, "2026-12-19", { reasons: [EXACT, "odd", "odd"] })]);
+    expect(screen.getByTestId("cc-reasons-1").childElementCount).toBe(2);
+    expect(error).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
   it("keeps the matcher's words about the date when the row has no date to show", () => {
     open([
       invoice(1, null, { reasons: [EXACT, "outside 60-day date window"] }),
