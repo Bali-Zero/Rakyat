@@ -61,6 +61,13 @@ const INITIAL_FORM: EmployeeCreatePayload = {
   notes: "",
 };
 
+type TeamMemberOption = {
+  id: string | null;
+  email: string;
+  full_name: string | null;
+  role: string | null;
+};
+
 const OPTIONAL_TEXT_FIELDS = [
   "bank_name",
   "bank_account",
@@ -105,10 +112,31 @@ export default function EmployeesPage() {
   // creating a payroll/PKWTT record for whoever is selected. It must exclude
   // clients AND service accounts (e.g. the "monitoring" healthcheck probe) —
   // neither should ever get an HR record. Previously unfiltered entirely.
-  const teamMembers = useMemo(
-    () => rawTeamMembers.filter((m) => !isNonHumanRole(m.role)),
-    [rawTeamMembers],
-  );
+  //
+  // The roster API answers a non-leadership caller with their own department
+  // only, so the accountant (an HR writer) could not pick anyone else to edit.
+  // The active people in the table below are already theirs to read: offer them too.
+  const teamMembers = useMemo(() => {
+    const byId = new Map<string, TeamMemberOption>();
+    for (const m of rawTeamMembers) {
+      byId.set(m.id ?? m.email, m);
+    }
+    for (const e of employees) {
+      if (e.is_active && !byId.has(e.team_member_id)) {
+        byId.set(e.team_member_id, {
+          id: e.team_member_id,
+          email: e.email,
+          full_name: e.full_name,
+          role: e.role,
+        });
+      }
+    }
+    return Array.from(byId.values())
+      .filter((m) => !isNonHumanRole(m.role))
+      .sort((a, b) =>
+        (a.full_name ?? a.email).localeCompare(b.full_name ?? b.email),
+      );
+  }, [rawTeamMembers, employees]);
 
   const fetchEmployees = useCallback(async () => {
     try {
