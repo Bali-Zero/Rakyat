@@ -779,7 +779,12 @@ async def match_candidates(
             recorded_json.append(item)
         if not other_company_first:  # otherwise another company's invoice heads the list
             await order_trial.record_shown(
-                conn, txn_id=txn_id, order=order, as_before=as_before, nearest_date=nearest_date
+                conn,
+                txn_id=txn_id,
+                order=order,
+                as_before=as_before,
+                nearest_date=nearest_date,
+                paid=recorded_candidates,
             )
         return {
             "txn_id": txn_id,

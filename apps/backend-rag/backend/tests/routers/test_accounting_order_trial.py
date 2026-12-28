@@ -5,11 +5,15 @@ orders, the draw, what is written and when it stops. Fake connection; every valu
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from backend.app.routers import accounting as accounting_module
 from backend.services.accounting import order_trial
 from backend.services.accounting.matcher import OpenInvoice, rank_candidates
 from backend.tests.routers.test_accounting_one_company import (
@@ -62,8 +66,14 @@ def test_among_equals_the_nearest_date_comes_first_and_the_undated_last() -> Non
 
 
 def test_the_date_never_beats_a_better_amount() -> None:
-    pool = [_open(1, date(2026, 6, 25), amount=4_100_000), _open(2, date(2026, 5, 1))]
-    assert _ids(pool, nearest_date=True)[0] == 2 == _ids(pool)[0]
+    better_confidence = [_open(1, date(2026, 6, 25), amount=4_100_000), _open(2, date(2026, 5, 1))]
+    assert _ids(better_confidence, nearest_date=True)[0] == 2 == _ids(better_confidence)[0]
+    # Two partial payments of equal confidence: the closer amount wins over the closer date.
+    closer_amount = [
+        _open(1, date(2026, 6, 25), amount=5_000_000),
+        _open(2, date(2026, 5, 20), amount=4_100_000),
+    ]
+    assert _ids(closer_amount, nearest_date=True) == [2, 1] == _ids(closer_amount)
 
 
 def test_the_draw_is_fixed_for_one_transfer_even_overall_and_over_after_the_last_day(
@@ -83,15 +93,18 @@ def _dated(invoice_id: int, day: int, issuer: str | None = None, client: str = "
     return {**_inv(invoice_id, issuer, client), "generated_at": datetime(2026, 6, day)}
 
 
-def _ask(mock_db_pool, monkeypatch, txn_id: int, pool: list[dict], *, today=IN_TRIAL, fail=None):
+def _ask(
+    mock_db_pool, monkeypatch, txn_id: int, pool: list[dict], *, today=IN_TRIAL, fail=None, paid=()
+):
     monkeypatch.setattr(order_trial, "today", lambda: today)
     _pool, conn = mock_db_pool
     conn.fetchrow = AsyncMock(return_value={**_txn(_account(DEFAULT)), "id": txn_id})
-    conn.fetch = AsyncMock(side_effect=[pool, [], []])
+    conn.fetch = AsyncMock(side_effect=[pool, list(paid), []])
+    monkeypatch.setattr(accounting_module, "link_outcome", AsyncMock(return_value=None))
     conn.execute = AsyncMock(side_effect=fail)
     resp = _client(mock_db_pool).get(f"{BASE}/match-candidates/{txn_id}")
     assert resp.status_code == 200, resp.text
-    writes = [c.args for c in conn.execute.await_args_list if "crm_audit_log" in c.args[0]]
+    writes = [c.args for c in conn.execute.await_args_list if "INSERT" in c.args[0]]
     return [c["invoice_id"] for c in resp.json()["candidates"]], writes
 
 
@@ -137,6 +150,75 @@ def test_a_failed_write_never_breaks_the_page_nor_quotes_the_database(
     mock_db_pool, monkeypatch, caplog
 ) -> None:
     fail = RuntimeError("row values: Contoh Klien")
-    ids, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, TIED, fail=fail)
-    assert ids == [12, 11] and len(writes) == 1
+    ids, _writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, TIED, fail=fail)
+    assert ids == [12, 11]
     assert "not recorded (RuntimeError)" in caplog.text and "Contoh Klien" not in caplog.text
+
+
+# ── what the page shows first is not always the head of the ranking ──────────────────────
+
+DOUBLE = 8_000_000  # the transfer pays half: another amount, listed after the same amount
+NET = 4_081_633  # 4,000,000 is this invoice net of PPh23: the same amount for the page
+
+
+def test_an_invoice_of_the_amount_heads_the_page_so_a_tie_below_it_is_not_written(
+    mock_db_pool, monkeypatch
+) -> None:
+    pool = [
+        {**_dated(11, 1), "amount_idr": DOUBLE},
+        {**_dated(12, 24), "amount_idr": DOUBLE},
+        {**_inv(13, None), "amount_idr": NET, "generated_at": datetime(2026, 1, 1)},
+    ]
+    ids, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, pool)
+    assert ids == [12, 11, 13]  # the ranking changed its head, the page did not
+    assert writes == []
+
+
+def test_a_tie_among_the_invoices_of_the_amount_is_written_though_another_heads_the_ranking(
+    mock_db_pool, monkeypatch
+) -> None:
+    pool = [
+        {**_dated(11, 1), "amount_idr": DOUBLE},
+        {**_inv(12, None), "amount_idr": NET, "generated_at": datetime(2026, 1, 1)},
+        {**_inv(13, None), "amount_idr": NET, "generated_at": datetime(2026, 4, 1)},
+    ]
+    ids, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, pool)
+    assert ids == [11, 13, 12]
+    assert json.loads(writes[0][-1]) == {
+        "order": "nearest_date",
+        "as_before": 12,
+        "nearest_date": 13,
+    }
+
+
+@pytest.mark.parametrize(("paid", "written"), [([], 1), ([_dated(21, 20)], 0)])
+def test_a_paid_invoice_of_the_amount_heads_the_page_when_no_open_one_has_it(
+    mock_db_pool, monkeypatch, paid, written
+) -> None:
+    pool = [{**inv, "amount_idr": DOUBLE} for inv in TIED]
+    _ids_, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, pool, paid=paid)
+    assert len(writes) == written
+
+
+def test_the_invoice_tied_to_the_client_heads_its_group() -> None:
+    def c(invoice_id: int, *reasons: str) -> SimpleNamespace:
+        return SimpleNamespace(invoice_id=invoice_id, reasons=list(reasons))
+
+    ranked = [c(1, "exact amount match"), c(2, "exact amount match", "payer name ~ client (90%)")]
+    assert order_trial.first_on_page(ranked, []) == 2
+    assert order_trial.first_on_page(ranked[:1], []) == 1
+    assert order_trial.first_on_page([], []) is None
+
+
+def test_the_reasons_are_the_ones_the_page_groups_by() -> None:
+    page = (
+        Path(__file__).resolve().parents[5]
+        / "apps/mouth/src/app/(workspace)/accounting/_components/plainTransferReason.ts"
+    )
+    if not page.exists():
+        pytest.skip("the page is not in this checkout")
+    text = page.read_text(encoding="utf-8")
+    for name in ("SAME_AMOUNT", "TIES_TO_CLIENT"):
+        block = re.search(rf"const {name} = \[(.*?)\] as const", text, re.DOTALL)
+        assert block, name
+        assert tuple(re.findall(r'"([^"]+)"', block.group(1))) == getattr(order_trial, name)

@@ -6,9 +6,10 @@ confirmations, putting the invoice dated nearest to the transfer first agreed wi
 more often. The accountant saw the old order while choosing, so the replay proves nothing yet.
 
 While the trial is open each transfer is drawn, by a fixed hash of its id, to one of the two
-orders, and always gets the same one. When the two orders would show a different invoice first,
-both are written once per transfer in crm_audit_log (ids only). The page is not told that a trial
-runs. After LAST_DAY the order of before is back by itself and nothing more is written.
+orders, and always gets the same one. When the two orders make the page show a different open
+invoice first, both are written once per transfer in crm_audit_log (ids only). The page is not
+told that a trial runs. After LAST_DAY the order of before is back by itself and nothing more is
+written.
 
 How it is judged, fixed before the first row: among the recorded transfers confirmed by the
 accountant and not reversed 15 days later, the share whose chosen invoice is the one shown first,
@@ -34,6 +35,23 @@ logger = logging.getLogger(__name__)
 AS_BEFORE = "as_before"
 NEAREST_DATE = "nearest_date"
 LAST_DAY = dt.date(2027, 1, 31)
+# The page (plainTransferReason.ts, OpenedTransfer.tsx) lists the open invoices of the transfer's
+# amount first, those tied to the client at their head, then the others; when no open invoice has
+# the amount and a paid one does, the paid ones head the list. A test keeps the prefixes equal.
+SAME_AMOUNT = (
+    "exact amount match",
+    "exact remaining balance",
+    "matches amount net of PPh23",
+    "FX difference",
+)
+TIES_TO_CLIENT = (
+    "invoice number in bank memo",
+    "payer matches the company on the invoice",
+    "payer name ~ client",
+    "payer paid for this client before",
+)
+# Longest wait of each statement of the write: the page answers within its own 30 seconds.
+WRITE_TIMEOUT = "500ms"
 ENTITY_TYPE = "bank_transaction"
 CHANGE_TYPE = "match_order_shown"
 
@@ -50,6 +68,20 @@ def drawn_order(txn_id: int) -> str:
     return NEAREST_DATE if digest[0] % 2 else AS_BEFORE
 
 
+def _has(candidate: MatchCandidate, prefixes: tuple[str, ...]) -> bool:
+    return any(reason.startswith(prefixes) for reason in candidate.reasons)
+
+
+def first_on_page(ranked: list[MatchCandidate], paid: list[MatchCandidate]) -> int | None:
+    """The open invoice the page shows first for this order; None when none heads the list."""
+    same = [c for c in ranked if _has(c, SAME_AMOUNT)]
+    if same:
+        return next((c for c in same if _has(c, TIES_TO_CLIENT)), same[0]).invoice_id
+    if not ranked or any(_has(c, SAME_AMOUNT) for c in paid):
+        return None
+    return ranked[0].invoice_id
+
+
 async def record_shown(
     conn: asyncpg.Connection,
     *,
@@ -57,34 +89,40 @@ async def record_shown(
     order: str,
     as_before: list[MatchCandidate],
     nearest_date: list[MatchCandidate],
+    paid: list[MatchCandidate],
 ) -> None:
-    """Write once per transfer what each order shows first, when the two differ.
+    """Write once per transfer what each order puts first on the page, when the two differ.
 
-    Advice about a list never breaks the list: a failed write is logged and forgotten.
+    Advice about a list never breaks or delays the list: a write that fails or waits is dropped
+    and logged. The lock makes two requests for one transfer take turns, and the insert, a
+    statement of its own, then sees the row of the first.
     """
-    if today() > LAST_DAY or not as_before or not nearest_date:
+    if today() > LAST_DAY:
         return
-    if as_before[0].invoice_id == nearest_date[0].invoice_id:
+    before, by_date = first_on_page(as_before, paid), first_on_page(nearest_date, paid)
+    if before == by_date:
         return
-    shown = {
-        "order": order,
-        AS_BEFORE: as_before[0].invoice_id,
-        NEAREST_DATE: nearest_date[0].invoice_id,
-    }
+    shown = json.dumps({"order": order, AS_BEFORE: before, NEAREST_DATE: by_date})
     try:
-        await conn.execute(
-            """
-            INSERT INTO crm_audit_log (entity_type, entity_id, change_type, user_email, new_state)
-            SELECT $1::text, $2::int, $3::text, 'system', $4::text::jsonb
-            WHERE NOT EXISTS (
-                SELECT 1 FROM crm_audit_log
-                WHERE entity_type = $1::text AND entity_id = $2::int AND change_type = $3::text
+        async with conn.transaction():
+            await conn.execute(f"SET LOCAL statement_timeout = '{WRITE_TIMEOUT}'")
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"{CHANGE_TYPE}:{txn_id}"
             )
-            """,
-            ENTITY_TYPE,
-            txn_id,
-            CHANGE_TYPE,
-            json.dumps(shown),
-        )
+            await conn.execute(
+                """
+                INSERT INTO crm_audit_log
+                    (entity_type, entity_id, change_type, user_email, new_state)
+                SELECT $1::text, $2::int, $3::text, 'system', $4::text::jsonb
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM crm_audit_log
+                    WHERE entity_type = $1::text AND entity_id = $2::int AND change_type = $3::text
+                )
+                """,
+                ENTITY_TYPE,
+                txn_id,
+                CHANGE_TYPE,
+                shown,
+            )
     except Exception as exc:  # the driver's own text can quote row values: the type only
         logger.warning("match order trial: not recorded (%s)", type(exc).__name__)
