@@ -730,7 +730,13 @@ class TestBodyCheck:
             "--all",
         ]
         assert prr.main(argv) == 1
-        assert capsys.readouterr().out.count("body missing: ") == 1
+        assert capsys.readouterr().out.count("no body marker is known") == 1
+        elsewhere = "https://portal.example.test/login"
+        with monkeypatch.context() as m:
+            m.setattr(prr, "fetch", lambda url: (200, b"<h1>E29</h1><p>the body</p>", elsewhere))
+            assert prr.main(argv) == 1
+        out = capsys.readouterr().out
+        assert out.count("redirected away") == out.count("no body marker is known") == 1
         assert prr.main([*argv, "--body-marker", "the body"]) == 0
 
 

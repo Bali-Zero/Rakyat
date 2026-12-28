@@ -976,11 +976,13 @@ def main(argv: list[str] | None = None) -> int:
             receipts.flush()
             ok = receipt.get("http_status") == 200 and receipt.get("key_phrase_found") is True
             failures += 0 if ok else 1
+            problem = receipt.get("error") or ""
+            if receipt.get("body_missing") and receipt["body_missing"] not in problem:
+                problem += f"; body missing: {receipt['body_missing']}"
             print(
                 f"{receipt['source_record_id'][:8]} http={receipt.get('http_status')} "
                 f"phrase={receipt.get('key_phrase_found')} at={receipt['fetched_at']} "
-                f"{'OK' if ok else 'CHECK'}"
-                + (f" error: {receipt['error']}" if receipt.get("error") else "")
+                f"{'OK' if ok else 'CHECK'}" + (f" error: {problem}" if problem else "")
             )
     print(f"receipts: {receipts_path} ({len(records)} read, {failures} to check)")
     return 1 if failures else 0
