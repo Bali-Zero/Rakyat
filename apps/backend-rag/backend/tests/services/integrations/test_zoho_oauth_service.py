@@ -34,6 +34,10 @@ class FakeConnection:
         self.rows = rows or []
         self.fetchrow_calls: list[tuple[str, tuple[Any, ...]]] = []
         self.execute_calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.value: Any = None
+
+    async def fetchval(self, _sql: str, *_args: Any) -> Any:
+        return self.value
 
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         self.fetchrow_calls.append((sql, args))
@@ -369,7 +373,10 @@ async def test_refresh_token_invalidates_stored_token_on_oauth_error() -> None:
 
     assert "SET token_expires_at" in connection.execute_calls[0][0]
     assert "AND refresh_token = $3" in connection.execute_calls[0][0]
-    assert connection.execute_calls[0][1] == ("user-1", "account-1", "refresh-1")
+    # And only while it is still to refresh: another worker may have refreshed it meanwhile.
+    assert "AND token_expires_at <= $4" in connection.execute_calls[0][0]
+    assert connection.execute_calls[0][1][:3] == ("user-1", "account-1", "refresh-1")
+    assert connection.execute_calls[0][1][3] <= datetime.now(timezone.utc) + timedelta(minutes=5)
 
 
 @pytest.mark.asyncio
@@ -662,7 +669,7 @@ async def test_a_stranger_or_the_system_mailbox_never_reaches_the_exchange(
     owner: str | None,
 ) -> None:
     connection = FakeConnection()
-    connection.fetchval = AsyncMock(return_value=owner)  # type: ignore[attr-defined]
+    connection.value = owner
     client = FakeClient()
     with pytest.raises(ValueError, match="cannot be connected"):
         await _team_service(connection, client).connect_own_mailbox("code", "user-1")
@@ -687,6 +694,29 @@ async def test_a_connection_without_a_refresh_token_is_not_stored(
     store.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("replaced", ["old-grant", None])
+async def test_the_grant_a_connection_replaces_is_given_back(
+    replaced: str | None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The first app's grant reads the whole mailbox, and its only copy is about to be lost."""
+    connection = FakeConnection()
+    connection.value = replaced
+    client = FakeClient(post_responses=[FakeResponse({"access_token": "a", "refresh_token": "r"})])
+    service = _team_service(connection, client)
+    monkeypatch.setattr(
+        service,
+        "_get_account_info",
+        AsyncMock(return_value={"account_id": "77", "email": "lead@example.com"}),
+    )
+    with caplog.at_level("INFO"):
+        await service.exchange_code("code", "user-1", own_email="lead@example.com")
+    assert "INSERT INTO zoho_email_tokens" in connection.execute_calls[0][0]
+    given_back = [post["params"]["token"] for post in client.posts[1:]]
+    assert given_back == ([replaced] if replaced else [])
+    assert "lead@example.com" not in caplog.text
+
+
 def _mailbox_row(email: str, *, days_old: int = 0, **over: Any) -> dict[str, Any]:
     return {
         "email": email,
@@ -705,15 +735,17 @@ def _mailbox_row(email: str, *, days_old: int = 0, **over: Any) -> dict[str, Any
     ("rows", "state"),
     [
         ([], "missing"),
-        ([_mailbox_row("lead@example.com")], "ready"),
-        ([_mailbox_row("lead@example.com", days_old=200)], "missing"),
-        ([_mailbox_row("zero@balizero.com")], "other"),
+        ([("lead@example.com", 0)], "ready"),
+        ([("lead@example.com", 200)], "missing"),
+        ([("lead@example.com", 200), ("lead@example.com", 0)], "ready"),
+        ([("zero@balizero.com", 0)], "other"),
         # Somebody else's mailbox beside their own changes nothing.
-        ([_mailbox_row("zero@balizero.com"), _mailbox_row("lead@example.com")], "ready"),
+        ([("zero@balizero.com", 0), ("lead@example.com", 0)], "ready"),
     ],
 )
-async def test_the_state_of_the_own_mailbox(rows: list[dict[str, Any]], state: str) -> None:
-    service = make_service(connection=FakeConnection(rows=list(rows)))
+async def test_the_state_of_the_own_mailbox(rows: list[tuple[str, int]], state: str) -> None:
+    stored = [_mailbox_row(email, days_old=days_old) for email, days_old in rows]
+    service = make_service(connection=FakeConnection(rows=stored))
     assert await service.own_mailbox_state("user-1", " Lead@example.com") == state
 
 
@@ -728,7 +760,9 @@ async def test_the_own_mailbox_is_one_row_asked_by_its_address() -> None:
     )
     assert "token-of" not in repr(own)
     sql, args = connection.fetchrow_calls[0]
-    assert "LOWER(email_address) = $2" in sql
-    assert args == ("user-1", "lead@example.com")
+    # A dead row of the same mailbox never hides a live one: the same line as the state.
+    assert "LOWER(email_address) = $2 AND token_expires_at > $3" in sql
+    assert args[:2] == ("user-1", "lead@example.com")
+    assert timedelta(days=180) <= datetime.now(timezone.utc) - args[2] < timedelta(days=181)
     with pytest.raises(ValueError, match="No Zoho account"):
         await make_service().own_mailbox("user-1", "lead@example.com")

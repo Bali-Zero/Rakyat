@@ -181,11 +181,13 @@ class ZohoOAuthService:
                 SELECT access_token, refresh_token, token_expires_at, account_id, email_address,
                        scopes
                 FROM zoho_email_tokens
-                WHERE user_id = $1 AND LOWER(email_address) = $2
+                WHERE user_id = $1 AND LOWER(email_address) = $2 AND token_expires_at > $3
                 {_TOKEN_ROW_ORDER}
                 """,
                 user_id,
                 email.strip().lower(),
+                # The same line as own_mailbox_state: a dead row never hides a live one.
+                datetime.now(timezone.utc) - self.TOKEN_DEAD_AFTER,
             )
         return OwnMailbox(
             email=row["email_address"] if row else "",
@@ -308,6 +310,19 @@ class ZohoOAuthService:
                 # Storing it would keep the refresh token of the app that connected this row before.
                 raise ValueError("Zoho gave no refresh token")
 
+            replaced = None
+            if own_email:
+                # The first app's grant on this mailbox may read all of it; the new one only sends.
+                # Once overwritten nobody could give it back, so it is given back below.
+                async with self.db_pool.acquire() as conn:
+                    replaced = await conn.fetchval(
+                        "SELECT refresh_token FROM zoho_email_tokens "
+                        "WHERE user_id = $1 AND account_id = $2 AND refresh_token <> $3",
+                        user_id,
+                        account_info["account_id"],
+                        token_data["refresh_token"],
+                    )
+
             # Store tokens in database
             await self._store_tokens(
                 user_id=user_id,
@@ -318,13 +333,25 @@ class ZohoOAuthService:
                 expires_in=token_data.get("expires_in", 3600),
                 scopes=scopes,
             )
+            if replaced:
+                await self._revoke(replaced)
 
-            logger.info(f"Zoho OAuth connected for user {user_id}: {account_info['email']}")
+            logger.info("Zoho OAuth connected for user %s", user_id)
             return token_data
 
         except httpx.RequestError as e:
             logger.error(f"Zoho OAuth network error: {type(e).__name__}: {e}")
             raise ValueError(f"Network error during token exchange: {e}") from e
+
+    async def _revoke(self, refresh_token: str) -> None:
+        """Give a grant back to Zoho. Best effort: an outage must not stop what the person asked."""
+        try:
+            await self._get_client().post(
+                f"{self.accounts_url}/oauth/v2/token/revoke",
+                params={"token": refresh_token},
+            )
+        except Exception as e:
+            logger.warning("Failed to revoke Zoho token: %s", type(e).__name__)
 
     async def _get_account_info(self, access_token: str) -> dict[str, str]:
         """
@@ -596,7 +623,8 @@ class ZohoOAuthService:
                 )
 
             # Invalidate stored token so we stop retrying on every request. Only the grant
-            # that was refused: the person may have connected again while Zoho answered.
+            # that was refused, and only while it is still to refresh: the person may have
+            # connected again, or another worker refreshed it, while Zoho answered.
             async with self.db_pool.acquire() as conn:
                 await conn.execute(
                     """
@@ -604,10 +632,12 @@ class ZohoOAuthService:
                     SET token_expires_at = NOW() - INTERVAL '1 year',
                         updated_at = NOW()
                     WHERE user_id = $1 AND account_id = $2 AND refresh_token = $3
+                      AND token_expires_at <= $4
                     """,
                     user_id,
                     account_id,
                     refresh_token,
+                    datetime.now(timezone.utc) + self.TOKEN_EXPIRY_BUFFER,
                 )
             raise ValueError(
                 f"Zoho refused the refresh ({zoho_error}) — reconnect required at /admin/zoho/auth"
@@ -724,14 +754,7 @@ class ZohoOAuthService:
                 # Best-effort, as before: a revoke that fails must not stop the
                 # local disconnect, or a Zoho outage would pin the user to an
                 # account they asked to leave.
-                try:
-                    client = self._get_client()
-                    await client.post(
-                        f"{self.accounts_url}/oauth/v2/token/revoke",
-                        params={"token": row["refresh_token"]},
-                    )
-                except Exception as e:
-                    logger.warning("Failed to revoke Zoho token: %s", e)
+                await self._revoke(row["refresh_token"])
 
             # Delete from database
             await conn.execute(

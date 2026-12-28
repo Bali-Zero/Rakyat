@@ -111,8 +111,10 @@ class TestTokenRowSelectionIsTotal:
         revoke_all = source.count("WHERE user_id = $1 AND refresh_token IS NOT NULL")
         # `own_mailbox_state` looks at every row too: whether one of them is the person's own.
         every_mailbox = source.count("SELECT LOWER(email_address) AS email, token_expires_at ")
+        # One account of one person is one row (the table's unique key): nothing to order.
+        one_row = source.count("WHERE user_id = $1 AND account_id = $2 AND refresh_token <> $3")
         ordered = source.count("{_TOKEN_ROW_ORDER}")
-        assert ordered == reads - deletes - revoke_all - every_mailbox, (
+        assert ordered == reads - deletes - revoke_all - every_mailbox - one_row, (
             f"{reads} reads, {deletes} deletes, {revoke_all + every_mailbox} of every row, "
             f"but only {ordered} carry the ordering clause"
         )
