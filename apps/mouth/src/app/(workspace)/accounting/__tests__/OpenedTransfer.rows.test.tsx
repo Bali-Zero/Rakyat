@@ -38,7 +38,7 @@ function open(
     pair = false,
     recorded = [] as ReturnType<typeof candidate>[],
     applied = 0,
-    counted = candidates.length,
+    counted = undefined as number | undefined,
   } = {},
 ) {
   const item = inboxItem({
@@ -46,7 +46,7 @@ function open(
     applied_idr: applied,
     txn_date: "2026-12-22",
     company_key: "contoh",
-    open_candidates: counted,
+    open_candidates: candidates.length,
   });
   return render(
     <OpenedTransfer
@@ -58,6 +58,7 @@ function open(
         transfer_amount_idr: item.amount_idr,
         candidates,
         recorded_candidates: recorded,
+        open_same_amount: counted,
       }}
       loading={false}
       failed={false}
@@ -231,9 +232,13 @@ describe("the line that says the order", () => {
     open(twenty.slice(1));
     expect(line()).not.toBeNull();
     cleanup();
-    open(twenty, { counted: 21 });
-    expect(screen.getByText("Same amount (20)")).toBeInTheDocument();
-    expect(line()).toBeNull();
+    // An older server does not count them: a full list then says nothing.
+    for (const counted of [21, undefined]) {
+      open(twenty, { counted });
+      expect(screen.getByText("Same amount (20)")).toBeInTheDocument();
+      expect(line()).toBeNull();
+      cleanup();
+    }
   });
 
   it("says it over a full list when every counted invoice of the amount is in it", () => {
