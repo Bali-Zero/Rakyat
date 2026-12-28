@@ -456,6 +456,13 @@ class TestSameAmountNearestDateFirst:
         for rows in permutations(invs):
             assert self._ids(list(rows)) == [5, 8, 6, 9]
 
+    def test_no_date_comes_after_any_date(self) -> None:
+        invs = [
+            _inv(1, 7_500_000, "Contoh Satu"),
+            _inv(2, 7_500_000, "Contoh Dua", date(9999, 12, 31)),
+        ]
+        assert self._ids(invs, transfer_amount_idr=100, manual_search=True) == [2, 1]
+
     def test_the_list_is_cut_after_the_nearest(self) -> None:
         invs = [_inv(i, 7_500_000, "Contoh", date(2026, 12, 22 - i)) for i in range(20, 0, -1)]
         assert self._ids(invs, limit=3) == [1, 2, 3]

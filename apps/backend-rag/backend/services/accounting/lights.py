@@ -142,7 +142,8 @@ def classify_transfer(
         )
     ):
         light = RECORDED
-        recorded_ranked = tuple(sorted(rec_s, key=lambda c: (-c.confidence, c.invoice_id)))
+        # In the matcher's own order, the one the panel lists them in, so the first is on its list.
+        recorded_ranked = tuple(rec_s)
         suggestion = recorded_ranked[0]
     else:
         light = YELLOW

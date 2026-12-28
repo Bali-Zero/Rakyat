@@ -559,9 +559,6 @@ def _name_score(payer_memo: str, client_name: str) -> float:
     return score
 
 
-_UNDATED_DAYS = 10**6  # an invoice without a date comes after every dated one
-
-
 def rank_candidates(
     *,
     transfer_amount_idr: int,
@@ -579,8 +576,7 @@ def rank_candidates(
     closest amount, then by nearest invoice date (undated last), then by lowest id.
     Empty list means nothing plausible — the transfer stays 'unmatched'.
     """
-    candidates: list[MatchCandidate] = []
-    days_apart: dict[int, int] = {}
+    candidates: list[tuple[float, MatchCandidate]] = []  # each with its days from the transfer
     payer = extract_payer_name(payer_memo)
     remembered_client = None
     if payer_memory and (key := payer_memory_key(payer_memo)):
@@ -647,42 +643,34 @@ def rank_candidates(
             reasons.append("outside 60-day date window")
 
         confidence = round(min(confidence, 1.0), 3)
-        days_apart[inv.invoice_id] = (
-            abs((transfer_date - inv.generated_at).days) if inv.generated_at else _UNDATED_DAYS
+        days = abs((transfer_date - inv.generated_at).days) if inv.generated_at else float("inf")
+        candidate = MatchCandidate(
+            invoice_id=inv.invoice_id,
+            practice_id=inv.practice_id,
+            client_name=(inv.bill_to_company if company_match else None) or inv.client_name,
+            invoice_amount_idr=inv.amount_idr,
+            confidence=confidence,
+            reasons=reasons,
+            company_match=company_match,
+            amount_delta_idr=delta,
+            likely_withheld=withheld,
+            amount_relation=relation,
+            name_score=name,
+            in_window=in_window,
+            invoice_number=inv.invoice_number,
+            invoice_issued_at=inv.invoice_issued_at,
+            service_name=inv.service_name,
+            paid_idr=inv.paid_idr,
+            balance_idr=owed,
+            case_waits=inv.case_waits,
         )
-        candidates.append(
-            MatchCandidate(
-                invoice_id=inv.invoice_id,
-                practice_id=inv.practice_id,
-                client_name=(inv.bill_to_company if company_match else None) or inv.client_name,
-                invoice_amount_idr=inv.amount_idr,
-                confidence=confidence,
-                reasons=reasons,
-                company_match=company_match,
-                amount_delta_idr=delta,
-                likely_withheld=withheld,
-                amount_relation=relation,
-                name_score=name,
-                in_window=in_window,
-                invoice_number=inv.invoice_number,
-                invoice_issued_at=inv.invoice_issued_at,
-                service_name=inv.service_name,
-                paid_idr=inv.paid_idr,
-                balance_idr=owed,
-                case_waits=inv.case_waits,
-            )
-        )
+        candidates.append((days, candidate))
 
     # Equal confidence: the invoice whose amount is closest to the transfer first. Without it a
     # weak signal (partial, over) kept the pool's order, so one large undated invoice headed the
     # list of every smaller transfer. Still equal: the invoice dated nearest to the transfer first,
     # then the lowest id, so the order never depends on how the database returned the rows.
     candidates.sort(
-        key=lambda c: (
-            -c.confidence,
-            abs(c.amount_delta_idr),
-            days_apart[c.invoice_id],
-            c.invoice_id,
-        )
+        key=lambda dc: (-dc[1].confidence, abs(dc[1].amount_delta_idr), dc[0], dc[1].invoice_id)
     )
-    return candidates[:limit]
+    return [candidate for _days, candidate in candidates[:limit]]
