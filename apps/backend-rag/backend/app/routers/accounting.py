@@ -35,6 +35,7 @@ from backend.services.accounting import (
     cash_receipts,
     cashout_import_service,
     cashout_service,
+    order_trial,
     reconcile_service,
 )
 from backend.services.accounting.agent_channel_service import (
@@ -712,13 +713,19 @@ async def match_candidates(
         payer_memory = await load_payer_memory(conn)
         # What is left of the transfer: a partly applied one is matched on its remainder.
         remaining = int(tx["amount_idr"]) - int(tx.get("applied_idr") or 0)
-        candidates = rank_candidates(
-            transfer_amount_idr=remaining,
-            transfer_date=tx["txn_date"],
-            payer_memo=tx["description"] or "",
-            open_invoices=open_invoices,
-            payer_memory=payer_memory,
+        as_before, nearest_date = (
+            rank_candidates(
+                transfer_amount_idr=remaining,
+                transfer_date=tx["txn_date"],
+                payer_memo=tx["description"] or "",
+                open_invoices=open_invoices,
+                payer_memory=payer_memory,
+                nearest_date=by_date,
+            )
+            for by_date in (False, True)
         )
+        order = order_trial.drawn_order(txn_id)
+        candidates = nearest_date if order == order_trial.NEAREST_DATE else as_before
         other_company_first = _other_company_candidates(
             open_pool, company_key, remaining=remaining, tx=tx
         )
@@ -770,6 +777,10 @@ async def match_candidates(
                     pos=outcome,
                 )
             recorded_json.append(item)
+        if not other_company_first:  # otherwise another company's invoice heads the list
+            await order_trial.record_shown(
+                conn, txn_id=txn_id, order=order, as_before=as_before, nearest_date=nearest_date
+            )
         return {
             "txn_id": txn_id,
             "transfer_amount_idr": remaining,
