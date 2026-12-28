@@ -74,9 +74,6 @@ def _team_upload_source() -> str:
     return "team"
 
 
-_EXPIRY_DATE_INVALID_MESSAGE = "expiry_date must be a valid YYYY-MM-DD date"
-
-
 def _parse_expiry_value(value: str | None) -> date | None:
     """Parse a document expiry date, raising ValueError for anything else.
 
@@ -89,8 +86,10 @@ def _parse_expiry_value(value: str | None) -> date | None:
     return validate_client_document_date(datetime.strptime(value.strip(), "%Y-%m-%d").date())
 
 
-def _parse_expiry_or_422(value: str | None) -> date | None:
-    """Parse a document expiry date at an HTTP door or refuse the request.
+def _parse_expiry_or_422(value: str | None, field: str = "expiry_date") -> date | None:
+    """Parse a document date at an HTTP door or refuse the request.
+
+    ``field`` names the refused field in the 422 (``issue_date`` on PATCH).
 
     The submitted value is never echoed back: it is client data.
     """
@@ -100,9 +99,9 @@ def _parse_expiry_or_422(value: str | None) -> date | None:
         raise HTTPException(
             status_code=422,
             detail={
-                "code": "invalid_expiry_date",
-                "field": "expiry_date",
-                "message": _EXPIRY_DATE_INVALID_MESSAGE,
+                "code": f"invalid_{field}",
+                "field": field,
+                "message": f"{field} must be a valid YYYY-MM-DD date",
             },
         ) from None
 
@@ -635,8 +634,8 @@ async def update_document(
     `client_visible` is a separate gate: only CRM admins, Team Leader, Tax Lead and
     Supervisor may send it (403 otherwise, nothing written).
     """
-    # Date field that needs string → date object conversion for asyncpg
-    date_fields = {"expiry_date"}
+    # Date fields that need string → date object conversion for asyncpg
+    date_fields = {"issue_date", "expiry_date"}
     # Fields where an explicit null writes NULL (today: "Belongs To" back to
     # the client in person). Every other null is skipped as before.
     nullable_fields = {"family_member_id"}
@@ -657,7 +656,7 @@ async def update_document(
                 value = None
                 clear_date = True
             else:
-                value = _parse_expiry_or_422(value)
+                value = _parse_expiry_or_422(value, field)
 
         if value is not None or clear_date or field in nullable_fields:
             update_fields.append(f"{field} = ${param_num}")
