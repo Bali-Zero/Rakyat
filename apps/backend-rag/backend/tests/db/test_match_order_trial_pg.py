@@ -5,14 +5,15 @@ one row per transfer, whatever is shown later, holding a JSON object. Invented i
 from __future__ import annotations
 
 import asyncio
-import time
-from types import SimpleNamespace
+from contextlib import asynccontextmanager
 
+import asyncpg
 import pytest
 
+from backend.core.pg_json_codec import init_asyncpg_connection
 from backend.services.accounting import order_trial
 from backend.tests.services.test_accounting_reconcile_integration import (
-    _connect,
+    _base_dsn,
     _drop_db,
     _fresh_db,
 )
@@ -35,36 +36,40 @@ CREATE TABLE crm_audit_log (
 """
 
 
-def _first(invoice_id: int) -> list:
-    return [SimpleNamespace(invoice_id=invoice_id, reasons=["exact amount match"])]
+@asynccontextmanager
+async def _pool(max_size: int = 8):
+    """A fresh database with the audit table, and a pool shaped like production's."""
+    conn, dbname, user = await _fresh_db()
+    await conn.execute(AUDIT_TABLE)
+    pool = await asyncpg.create_pool(
+        _base_dsn(), database=dbname, min_size=1, max_size=max_size, init=init_asyncpg_connection
+    )
+    try:
+        yield pool, conn
+    finally:
+        await pool.close()
+        await _drop_db(conn, dbname, user)
 
 
-async def _record(conn, txn_id: int, before: int = 11, by_date: int = 12) -> None:
-    await order_trial.record_shown(
-        conn,
+async def _record(pool, txn_id: int, before: int = 11, by_date: int = 12) -> None:
+    await order_trial.record_heads(
+        pool,
         txn_id=txn_id,
         order=order_trial.NEAREST_DATE,
-        as_before=_first(before),
-        nearest_date=_first(by_date),
-        paid=[],
+        heads={order_trial.AS_BEFORE: before, order_trial.NEAREST_DATE: by_date},
     )
 
 
 @pytest.mark.asyncio
-async def test_a_transfer_is_written_once_with_what_it_showed_first(monkeypatch, caplog) -> None:
-    monkeypatch.setattr(order_trial, "today", lambda: order_trial.LAST_DAY)
-    conn, dbname, user = await _fresh_db()
-    try:
-        await conn.execute(AUDIT_TABLE)
+async def test_a_transfer_is_written_once_with_the_two_heads(caplog) -> None:
+    async with _pool() as (pool, conn):
         for txn_id, before, by_date in [(7, 11, 12), (7, 13, 14), (8, 11, 12)]:
-            await _record(conn, txn_id, before, by_date)
+            await _record(pool, txn_id, before, by_date)
         rows = await conn.fetch(
             "SELECT entity_type, entity_id, change_type, user_email, jsonb_typeof(new_state) AS kind,"
             " new_state->>'order' AS shown, (new_state->>'as_before')::int AS before,"
             " (new_state->>'nearest_date')::int AS by_date FROM crm_audit_log ORDER BY id"
         )
-    finally:
-        await _drop_db(conn, dbname, user)
     assert "not recorded" not in caplog.text
     written = ("bank_transaction", "match_order_shown", "system", "object", "nearest_date", 11, 12)
     assert [tuple(r) for r in rows] == [
@@ -74,42 +79,26 @@ async def test_a_transfer_is_written_once_with_what_it_showed_first(monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_two_requests_at_once_write_one_row(monkeypatch) -> None:
-    monkeypatch.setattr(order_trial, "today", lambda: order_trial.LAST_DAY)
-    conn, dbname, user = await _fresh_db()
-    others = [await _connect(dbname) for _ in range(6)]
-    try:
-        await conn.execute(AUDIT_TABLE)
+async def test_two_requests_at_once_write_one_row() -> None:
+    async with _pool() as (pool, conn):
         for txn_id in range(1, 21):
-            await asyncio.gather(*(_record(c, txn_id) for c in others))
+            await asyncio.gather(*(_record(pool, txn_id) for _ in range(6)))
         written = await conn.fetch(
             "SELECT entity_id, count(*) AS n FROM crm_audit_log GROUP BY entity_id ORDER BY 1"
         )
-    finally:
-        for c in others:
-            await c.close()
-        await _drop_db(conn, dbname, user)
     assert [tuple(r) for r in written] == [(n, 1) for n in range(1, 21)]
 
 
 @pytest.mark.asyncio
-async def test_a_write_that_must_wait_is_dropped_and_the_connection_still_works(
+async def test_a_write_that_waits_too_long_is_dropped_and_gives_its_connection_back(
     monkeypatch, caplog
 ) -> None:
-    monkeypatch.setattr(order_trial, "today", lambda: order_trial.LAST_DAY)
-    conn, dbname, user = await _fresh_db()
-    blocker = await _connect(dbname)
-    try:
-        await conn.execute(AUDIT_TABLE)
-        async with blocker.transaction():
-            await blocker.execute("LOCK TABLE crm_audit_log IN SHARE MODE")
-            start = time.monotonic()
-            await _record(conn, 7)
-            waited = time.monotonic() - start
-        rows = await conn.fetchval("SELECT count(*) FROM crm_audit_log")
-        timeout = await conn.fetchval("SHOW statement_timeout")
-    finally:
-        await blocker.close()
-        await _drop_db(conn, dbname, user)
-    assert waited < 3 and rows == 0 and timeout != order_trial.WRITE_TIMEOUT
-    assert "not recorded (QueryCanceledError)" in caplog.text
+    monkeypatch.setattr(order_trial, "WRITE_SECONDS", 0.5)
+    async with _pool(max_size=1) as (pool, conn):
+        async with conn.transaction():
+            await conn.execute("LOCK TABLE crm_audit_log IN SHARE MODE")
+            await asyncio.wait_for(_record(pool, 7), 5)
+        assert "not recorded (TimeoutError)" in caplog.text
+        assert await pool.fetchval("SELECT count(*) FROM crm_audit_log") == 0
+        await _record(pool, 7)
+        assert await pool.fetchval("SELECT count(*) FROM crm_audit_log") == 1

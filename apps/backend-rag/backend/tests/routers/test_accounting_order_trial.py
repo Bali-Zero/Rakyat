@@ -20,6 +20,7 @@ from backend.tests.routers.test_accounting_one_company import (
     BASE,
     DEFAULT,
     OTHER,
+    STRANGER,
     _account,
     _client,
     _inv,
@@ -192,12 +193,22 @@ def test_a_tie_among_the_invoices_of_the_amount_is_written_though_another_heads_
 
 
 @pytest.mark.parametrize(("paid", "written"), [([], 1), ([_dated(21, 20)], 0)])
-def test_a_paid_invoice_of_the_amount_heads_the_page_when_no_open_one_has_it(
+def test_a_transfer_that_opens_on_its_suggested_invoice_is_not_written(
     mock_db_pool, monkeypatch, paid, written
 ) -> None:
-    pool = [{**inv, "amount_idr": DOUBLE} for inv in TIED]
-    _ids_, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, pool, paid=paid)
+    """A paid invoice of this payer turns the light to recorded: the page shows only that one."""
+    pool = [_dated(11, 1, client=STRANGER), _dated(12, 24, client=STRANGER)]
+    _listed, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, pool, paid=paid)
     assert len(writes) == written
+
+
+@pytest.mark.parametrize("paid", [[], [{**_dated(21, 20), "client_name": STRANGER}]])
+def test_a_tie_among_invoices_of_another_amount_is_not_written(
+    mock_db_pool, monkeypatch, paid
+) -> None:
+    pool = [{**inv, "amount_idr": DOUBLE} for inv in TIED]
+    ids, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, pool, paid=paid)
+    assert ids == [12, 11] and writes == []
 
 
 def test_the_invoice_tied_to_the_client_heads_its_group() -> None:
@@ -205,9 +216,24 @@ def test_the_invoice_tied_to_the_client_heads_its_group() -> None:
         return SimpleNamespace(invoice_id=invoice_id, reasons=list(reasons))
 
     ranked = [c(1, "exact amount match"), c(2, "exact amount match", "payer name ~ client (90%)")]
-    assert order_trial.first_on_page(ranked, []) == 2
-    assert order_trial.first_on_page(ranked[:1], []) == 1
-    assert order_trial.first_on_page([], []) is None
+    assert order_trial.head_of_list(ranked) == 2
+    assert order_trial.head_of_list(ranked[:1]) == 1
+    assert order_trial.head_of_list([]) is None
+
+
+def test_the_page_has_its_answer_before_the_write_begins(mock_db_pool, monkeypatch) -> None:
+    """The route only queues the write: a write that hangs cannot hold the answer back."""
+    queued = []
+    monkeypatch.setattr(
+        accounting_module.BackgroundTasks,
+        "add_task",
+        lambda _self, f, *a, **k: queued.append((f, k)),
+    )
+    ids, writes = _ask(mock_db_pool, monkeypatch, BY_DATE_ID, TIED)
+    assert ids == [12, 11] and writes == []
+    ((task, kwargs),) = queued
+    assert task is order_trial.record_heads
+    assert kwargs["heads"] == {"as_before": 11, "nearest_date": 12}
 
 
 def test_the_reasons_are_the_ones_the_page_groups_by() -> None:

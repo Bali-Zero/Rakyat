@@ -22,7 +22,17 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, NoReturn
 
 import asyncpg
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+)
 from fastapi.responses import JSONResponse, Response
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, StrictInt, model_validator
@@ -691,6 +701,7 @@ async def _matching_transfer(conn: asyncpg.Connection, txn_id: int) -> asyncpg.R
 @router.get("/match-candidates/{txn_id}")
 async def match_candidates(
     txn_id: int,
+    background: BackgroundTasks,
     db_pool: asyncpg.Pool = Depends(get_database_pool),
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
@@ -777,14 +788,22 @@ async def match_candidates(
                     pos=outcome,
                 )
             recorded_json.append(item)
+        heads = None
         if not other_company_first:  # otherwise another company's invoice heads the list
-            await order_trial.record_shown(
-                conn,
-                txn_id=txn_id,
-                order=order,
-                as_before=as_before,
-                nearest_date=nearest_date,
-                paid=recorded_candidates,
+            light = classify_transfer(
+                transfer_amount_idr=remaining,
+                transfer_date=tx["txn_date"],
+                payer_memo=tx["description"] or "",
+                open_invoices=open_invoices,
+                recorded_invoices=recorded_invoices,
+                payer_memory=payer_memory,
+            ).light
+            heads = order_trial.heads_to_record(
+                light, as_before=as_before, nearest_date=nearest_date
+            )
+        if heads:
+            background.add_task(
+                order_trial.record_heads, db_pool, txn_id=txn_id, order=order, heads=heads
             )
         return {
             "txn_id": txn_id,

@@ -15,6 +15,7 @@ from datetime import date, datetime, timezone
 
 import asyncpg
 import pytest
+from fastapi import BackgroundTasks
 
 from backend.services.accounting.payer_memory import load_payer_memory
 from backend.services.accounting.reconcile_service import (
@@ -467,7 +468,7 @@ async def test_routes_remember_a_payer_until_the_payment_is_undone(db, action, m
             expected,
         )
         assert reason in row["suggestion"]["reasons"]
-        candidates = (await match_candidates(current, pool, admin))["candidates"]
+        candidates = (await match_candidates(current, BackgroundTasks(), pool, admin))["candidates"]
         search = (await invoice_search(current, "Klien", pool, admin))["results"]
         for matches in [candidates, search]:
             assert {c["invoice_id"]: reason in c["reasons"] for c in matches} == {
@@ -484,7 +485,7 @@ async def test_routes_remember_a_payer_until_the_payment_is_undone(db, action, m
         rows = await reconciliation_inbox(limit=20, db_pool=pool, current_user=admin)
         row = next(r for r in rows if r["txn_id"] == current)
         assert (row["light"], row["open_strong"], row["suggestion"]) == ("yellow", 0, None)
-        candidates = (await match_candidates(current, pool, admin))["candidates"]
+        candidates = (await match_candidates(current, BackgroundTasks(), pool, admin))["candidates"]
         search = (await invoice_search(current, "Klien", pool, admin))["results"]
         assert all(reason not in c["reasons"] for c in candidates + search)
 

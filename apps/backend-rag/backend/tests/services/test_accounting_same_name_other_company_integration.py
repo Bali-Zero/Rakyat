@@ -13,6 +13,7 @@ from datetime import date
 from unittest.mock import patch
 
 import pytest
+from fastapi import BackgroundTasks
 
 from backend.app.routers import accounting as accounting_module
 from backend.services.accounting.reconcile_service import ReconcileError, confirm_payment
@@ -79,7 +80,7 @@ async def test_the_other_companys_invoice_of_the_payer_comes_first_and_needs_the
 
     with patch.object(accounting_module, "_require_accounting_access"):
         body = await accounting_module.match_candidates(
-            txid, db_pool=_Pool(db), current_user={"id": "acct-admin"}
+            txid, BackgroundTasks(), db_pool=_Pool(db), current_user={"id": "acct-admin"}
         )
     rows = body["candidates"]
     assert [c["invoice_id"] for c in rows] == [other_iid, own_iid]
@@ -139,7 +140,7 @@ async def test_a_payer_the_bank_cut_is_not_taken_for_another_clients_whole_name(
     )
     with patch.object(accounting_module, "_require_accounting_access"):
         body = await accounting_module.match_candidates(
-            txid, db_pool=_Pool(db), current_user={"id": "acct-admin"}
+            txid, BackgroundTasks(), db_pool=_Pool(db), current_user={"id": "acct-admin"}
         )
     assert [c["invoice_id"] for c in body["candidates"]] == [own_iid]
     assert not any(c.get("other_company") for c in body["candidates"])
@@ -163,7 +164,7 @@ async def test_a_mandiri_payer_cut_at_31_is_not_taken_for_another_clients_whole_
     )
     with patch.object(accounting_module, "_require_accounting_access"):
         body = await accounting_module.match_candidates(
-            txid, db_pool=_Pool(db), current_user={"id": "acct-admin"}
+            txid, BackgroundTasks(), db_pool=_Pool(db), current_user={"id": "acct-admin"}
         )
     assert [c["invoice_id"] for c in body["candidates"]] == [own_iid]
     assert other_iid not in [c["invoice_id"] for c in body["candidates"]]

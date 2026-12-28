@@ -12,6 +12,7 @@ from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi import BackgroundTasks
 
 import backend.app.routers.accounting as accounting_module
 from backend.services.accounting.done_today_service import load_done_today
@@ -149,7 +150,7 @@ async def test_a_lump_sum_applies_one_invoice_at_a_time_and_closes_on_the_last(d
     assert bank["applied"] == 10 * M
     assert (await db.fetchval("SELECT payment_status FROM practices WHERE id = $1", p0)) == "paid"
     # the candidates of the remainder rank against 15M, not 25M
-    body = await accounting_module.match_candidates(txid, db_pool=_Pool(db), current_user=ADMIN)
+    body = await accounting_module.match_candidates(txid, BackgroundTasks(), db_pool=_Pool(db), current_user=ADMIN)
     assert body["transfer_amount_idr"] == 15 * M
     assert {c["invoice_id"]: c["amount_delta_idr"] for c in body["candidates"]} == {
         i1: 5 * M, i2: 10 * M,
@@ -320,7 +321,7 @@ async def test_undo_takes_back_the_newest_application_and_unwinds_last_first(db)
     assert (await db.fetchval("SELECT payment_status FROM practices WHERE id = $1", p0)) == "paid"
     # the remainder is back to 15M in the inbox and in the candidates
     assert (await _inbox_item(db, txid))["applied_idr"] == 10 * M
-    body = await accounting_module.match_candidates(txid, db_pool=_Pool(db), current_user=ADMIN)
+    body = await accounting_module.match_candidates(txid, BackgroundTasks(), db_pool=_Pool(db), current_user=ADMIN)
     assert body["transfer_amount_idr"] == 15 * M
 
     await undo_confirmation(db, bank_txn_id=txid, undone_by=WHO)
