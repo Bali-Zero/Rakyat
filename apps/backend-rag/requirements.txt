@@ -91,7 +91,7 @@ cryptography>=50.0.0  # GHSA-537c-gmf6-5ccf fix (vulnerable static OpenSSL in wh
 bcrypt>=5.0.0  # Security and performance improvements
 
 # Database
-asyncpg>=0.31.0  # Performance and security improvements
+asyncpg>=0.32.0  # Performance and security improvements
 psycopg2-binary>=2.9.9
 redis>=8.1.0  # Security updates and new features
 sqlmodel>=0.0.39  # Bug fixes and compatibility updates
