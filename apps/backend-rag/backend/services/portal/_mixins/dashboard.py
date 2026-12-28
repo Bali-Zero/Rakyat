@@ -930,6 +930,13 @@ class PortalDashboardMixin:
                 # shareholder only when it holds shares or says so — a
                 # director without shares is an officer, not a shareholder.
                 "directors": [d["full_name"] for d in directors if _link_role(d) in _OFFICER_ROLES],
+                # `directors` holds names only, commissioners included: the
+                # page needs the role to word each person correctly.
+                "officers": [
+                    {"name": d["full_name"], "role": _link_role(d)}
+                    for d in directors
+                    if _link_role(d) in _OFFICER_ROLES
+                ],
                 "shareholders": [
                     {
                         "name": d["full_name"],
