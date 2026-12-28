@@ -931,6 +931,17 @@ export class CrmApi {
   }
 
   /**
+   * Queue again the client's passports whose reading stopped because the
+   * reader was unavailable (`ClientDocument.passport_reread`).
+   */
+  async rereadPassports(clientId: number): Promise<{ queued: number }> {
+    return this.client.request<{ queued: number }>(
+      `/api/crm/clients/${clientId}/passport-reread`,
+      { method: "POST" },
+    );
+  }
+
+  /**
    * Upload a document directly into one of the client's (or linked company's)
    * Drive tax folders. Requires an admin or a team member associated with the
    * client profile.
