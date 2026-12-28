@@ -45,6 +45,7 @@ from backend.services.crm.client_messages import (
     kind_now,
     lead_of,
     may_send_for,
+    names_a_figure,
     supervisor_of,
 )
 from backend.services.integrations.zoho_email_service import ZohoEmailService
@@ -244,7 +245,7 @@ class ClientDraftApproveSendRequest(BaseModel):
     confirm_manual_sent: bool = False
     #: Send it as an email whatever channel it was drafted for (the lead's message list).
     by_email: bool = False
-    #: With ``by_email``: the facts the list showed. Others now, and nothing is sent.
+    #: With ``by_email``: the key of what the list showed. Another one now, and nothing is sent.
     facts: str | None = Field(default=None, max_length=120)
     force_retry_after_reconciliation: bool = False
 
@@ -1196,7 +1197,7 @@ async def approve_and_send_client_draft(
         channel = ""
         drafted_channel = ""
         client_email = ""
-        copied: list[str] = []
+        copied = ""
         final_subject: str | None = None
         final_body = ""
         attempt_token = ""
@@ -1294,18 +1295,21 @@ async def approve_and_send_client_draft(
                             or (facts is not None and is_automatic(facts["dedup_marker"]))
                         ):
                             raise HTTPException(status_code=409, detail="reason_gone")
-                        if (
-                            payload.by_email
-                            and kind is not None
-                            and payload.facts != facts_key(kind, facts)
-                        ):
-                            raise HTTPException(status_code=409, detail="facts_changed")
+                        copied = supervisor_of(
+                            sender,
+                            tax_service=facts is not None
+                            and is_tax_service(facts["category"], facts["owner_team"]),
+                        )
+                        if payload.by_email:
+                            if payload.facts != facts_key(
+                                kind, facts, sender=sender, copied=copied
+                            ):
+                                raise HTTPException(status_code=409, detail="facts_changed")
+                        elif names_a_figure(kind, f"{final_subject or ''}\n{final_body}", facts):
+                            # The client page shows saved words, not today's amount or date.
+                            raise HTTPException(status_code=409, detail="facts_needed")
 
                     if channel == "email":
-                        tax = facts is not None and is_tax_service(
-                            facts["category"], facts["owner_team"]
-                        )
-                        copied = [supervisor_of(sender, tax_service=tax)]
                         if has_blank_item(final_body):
                             raise HTTPException(status_code=422, detail="message_incomplete")
                         if not final_subject:
@@ -1313,7 +1317,10 @@ async def approve_and_send_client_draft(
                                 status_code=422,
                                 detail="subject is required when channel is 'email'",
                             )
-                        client_email = str(client_row["email"] or "").strip()
+                        # The address the key above was made of, not a second reading of it.
+                        client_email = str(
+                            (client_row["email"] if facts is None else facts["client_email"]) or ""
+                        ).strip()
                         if not client_email or not _EMAIL_RE.fullmatch(client_email):
                             raise HTTPException(
                                 status_code=422,
@@ -1637,7 +1644,7 @@ async def approve_and_send_client_draft(
                             to=[client_email],
                             subject=str(final_subject),
                             content=str(final_body),
-                            cc=[address for address in copied if address != client_email.lower()],
+                            cc=[copied] if copied != client_email.lower() else [],
                             is_html=False,
                             mailbox=own,
                         )

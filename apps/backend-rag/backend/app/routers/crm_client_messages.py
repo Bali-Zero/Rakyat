@@ -29,8 +29,8 @@ from backend.services.crm.client_messages import (
     kind_now,
     lead_of,
     may_send_for,
+    names_a_figure,
     supervisor_of,
-    words_are_current,
     write_message,
 )
 
@@ -48,7 +48,7 @@ class ClientMessage(BaseModel):
     to: str | None
     cc: str
     kind: Literal["invoice", "documents", "progress", "inquiry", "expiry"] | None
-    #: Handed back on Send: the message leaves only while these still hold.
+    #: Handed back on Send: the message leaves only while all of this is what it was.
     facts: str
     service: str | None
     subject: str
@@ -108,12 +108,13 @@ async def list_client_messages(
             continue
         if kind is None and not uncertain:
             continue
-        # Written now, unless somebody already worked on it and those words still say today's facts.
+        # Written now, unless somebody already worked on it. An amount or a date is never reused.
         subject, body = row["subject"] or "", row["body"]
         touched = uncertain or row["updated_at"] != row["created_at"]
-        if kind and not (touched and words_are_current(kind, f"{subject}\n{body}", row)):
+        if kind and (not touched or names_a_figure(kind, f"{subject}\n{body}", row)):
             subject, body = write_message(kind, row["language"], row, staff.get(email, ""))
         address = (row["client_email"] or "").strip()
+        copied = supervisor_of(email, tax_service=tax)
         messages.append(
             ClientMessage(
                 draft_id=row["id"],
@@ -121,9 +122,9 @@ async def list_client_messages(
                 practice_id=row["practice_id"],
                 client_name=row["client_name"] or "",
                 to=address or None,
-                cc=supervisor_of(email, tax_service=tax),
+                cc=copied,
                 kind=kind,
-                facts=facts_key(kind, row) if kind else "",
+                facts=facts_key(kind, row, sender=email, copied=copied) if kind else "",
                 service=row["service"],
                 subject=subject,
                 body=body,

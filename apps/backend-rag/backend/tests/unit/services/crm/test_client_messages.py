@@ -32,6 +32,7 @@ def _row(**over: Any) -> dict[str, Any]:
         "alert_deadline": None,
         "alert_current": True,
         "client_name": "ANNA EXAMPLE",
+        "client_email": "client101@example.test",
         "service": "C1 Tourism Visa",
         **over,
     }
@@ -161,12 +162,13 @@ def test_the_facts_are_only_this_client_s() -> None:
 @pytest.mark.parametrize(
     ("paid", "pph", "due"),
     [
-        (0, 200_000, 10_000_000),  # nothing paid yet: the whole invoice
-        (1_000_000, 200_000, 8_800_000),  # part paid: the withholding comes off
+        (0, 200_000, 9_800_000),  # the TOTAL DUE printed on the invoice
+        (1_000_000, 200_000, 8_800_000),
         (1_000_000, 0, 9_000_000),
+        (0, None, 10_000_000),
     ],
 )
-def test_what_is_still_owed_is_what_accounting_reads(paid: int, pph: int, due: int) -> None:
+def test_what_is_still_open_is_what_the_client_transfers(paid: int, pph: Any, due: int) -> None:
     row = _row(invoice_amount_idr=10_000_000, invoice_paid_idr=paid, invoice_pph_idr=pph)
     assert mod.invoice_due(row) == due
     figure = f"{due:,}".replace(",", ".")
@@ -187,33 +189,50 @@ def test_only_a_message_with_a_reason_can_lose_it(marker: str | None, automatic:
     assert mod.is_automatic(marker) is automatic
 
 
-def test_the_key_changes_with_the_facts() -> None:
-    assert mod.facts_key("invoice", _row()) == "invoice:INV-1:2300000"
-    assert mod.facts_key("invoice", _row(invoice_paid_idr=300_000)) == "invoice:INV-1:2000000"
-    assert mod.facts_key("expiry", _row(alert_deadline=date(2027, 1, 18))) == "expiry:2027-01-18"
-    assert mod.facts_key("documents", _row()) == "documents"
+def _key(
+    kind: Any = "invoice", *, sender: str = SETUP_LEAD, copied: str = ADIT, **over: Any
+) -> str:
+    return mod.facts_key(kind, _row(**over), sender=sender, copied=copied)
 
 
 @pytest.mark.parametrize(
-    ("kind", "words", "current"),
+    "changed",
     [
-        ("invoice", "still open: Rp 2.300.000.", True),
-        ("invoice", "still open: Rp\u00a02.300.000, of Rp 4.600.000", True),
-        ("invoice", "still open: Rp 1.000.000", False),
-        ("invoice", "invoice INV-0 is open", False),
-        ("invoice", "please have a look at your invoice", True),
-        ("expiry", "expires on 18 January 2027.", True),
-        ("expiry", "scade il 18 gennaio 2027", True),
-        ("expiry", "expires on 2 May 2027", False),
-        ("expiry", "your visa is about to expire", True),
-        ("progress", "Rp 5", True),
+        {"client_email": "other@example.test"},
+        {"client_name": "Someone Else"},
+        {"service": "D12"},
+        {"invoice_number": "INV-2"},
+        {"invoice_paid_idr": 300_000},
+        {"sender": ADIT},
+        {"copied": SUBHI},
+        {"kind": "progress"},
     ],
 )
-def test_saved_words_are_kept_unless_they_say_old_facts(
-    kind: Any, words: str, current: bool
-) -> None:
-    row = _row(alert_deadline=date(2027, 1, 18))
-    assert mod.words_are_current(kind, words, row) is current
+def test_the_key_changes_with_everything_the_lead_reads(changed: dict[str, Any]) -> None:
+    assert _key() == _key()
+    assert _key(**changed) != _key()
+
+
+def test_the_key_of_a_visa_message_follows_its_date_and_not_an_invoice() -> None:
+    january = _key("expiry", alert_deadline=date(2027, 1, 18))
+    assert january != _key("expiry", alert_deadline=date(2027, 5, 2))
+    assert january == _key("expiry", alert_deadline=date(2027, 1, 18), invoice_paid_idr=300_000)
+
+
+@pytest.mark.parametrize(
+    ("kind", "words", "figure"),
+    [
+        ("invoice", "still open: Rp 2.300.000", True),
+        ("invoice", "you paid IDR 500.000, 1,8 juta is open", True),
+        ("invoice", "a friendly reminder about 'C1 Tourism Visa'", False),
+        ("expiry", "expires on 18 January 2027", True),
+        ("expiry", "your visa is about to expire", False),
+        ("documents", "- 2 photos 4x6", False),
+        (None, "Rp 5", False),
+    ],
+)
+def test_words_that_are_true_only_of_their_day(kind: Any, words: str, figure: bool) -> None:
+    assert mod.names_a_figure(kind, words, _row()) is figure
 
 
 @pytest.mark.parametrize("language", ["en", "it", "id"])
@@ -225,7 +244,7 @@ def test_every_message_names_the_client_and_is_signed(kind: Any, language: str) 
     assert body.endswith("\nRio\nBali Zero")
     assert "{" not in subject + body
     assert mod.has_blank_item(body) is (kind == "documents")
-    assert mod.words_are_current(kind, f"{subject}\n{body}", row)
+    assert mod.names_a_figure(kind, f"{subject}\n{body}", row) is (kind in ("invoice", "expiry"))
 
 
 def test_the_invoice_message_carries_the_real_figures() -> None:

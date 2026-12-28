@@ -11,6 +11,8 @@ the two supervisors copy the operations lead when they send one themselves.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections.abc import Mapping
 from datetime import date
@@ -22,7 +24,7 @@ from backend.app.services.hr.hr_leave_routing import (
     TAX_SUPERVISOR_EMAIL,
     TAX_TEAM_EMAILS,
 )
-from backend.services.accounting.invoice_balance import PAID_IDR_SQL, invoice_balance_idr
+from backend.services.accounting.invoice_balance import PAID_IDR_SQL, finite_int
 
 OPERATIONS_LEAD_EMAIL = "subhi@balizero.com"
 SUPERVISORS = frozenset({SETUP_DIRECTOR_EMAIL, TAX_SUPERVISOR_EMAIL})
@@ -140,9 +142,15 @@ def is_automatic(marker: str | None) -> bool:
 
 
 def invoice_due(row: Mapping[str, Any]) -> int:
-    """What the client still owes, as the accounting page reads it."""
-    return invoice_balance_idr(
-        row["invoice_amount_idr"], row["invoice_paid_idr"], row["invoice_pph_idr"]
+    """What the client still has to transfer: the TOTAL DUE of their invoice, less what they paid.
+
+    The PPh a client withholds is never part of it. (The accounting matcher keeps it on an unpaid
+    invoice, to judge a transfer; the invoice itself prints the total without it.)
+    """
+    return (
+        finite_int(row["invoice_amount_idr"])
+        - finite_int(row["invoice_pph_idr"])
+        - finite_int(row["invoice_paid_idr"])
     )
 
 
@@ -194,36 +202,31 @@ def _rupiah(amount: int) -> str:
     return "Rp\u00a0" + f"{amount:,}".replace(",", ".")
 
 
-def facts_key(kind: Kind, row: Mapping[str, Any]) -> str:
-    """The facts a message stands on. The page hands it back on Send: another key, other facts."""
+def facts_key(kind: Kind, row: Mapping[str, Any], *, sender: str, copied: str) -> str:
+    """One key for all the lead reads and the server decides: who sends, who receives, who is
+    copied, the client, the service and the figure. The page hands it back on Send, and another key
+    means that what was read is not what would leave."""
+    figure: tuple[Any, ...] = ()
     if kind == "invoice":
-        return f"invoice:{row['invoice_number']}:{invoice_due(row)}"
-    if kind == "expiry":
-        return f"expiry:{row['alert_deadline'].isoformat()}"
-    return kind
+        figure = (row["invoice_number"], invoice_due(row))
+    elif kind == "expiry":
+        figure = (row["alert_deadline"],)
+    shown = (
+        *(kind, sender, copied, row["client_email"], row["client_name"], row["service"]),
+        *figure,
+    )
+    return hashlib.sha256(json.dumps(shown, default=str).encode()).hexdigest()
 
 
-_FIGURE = re.compile(r"Rp[\s.]*(\d[\d.,]*)")
-_INVOICE = re.compile(r"\bINV-[\w-]+")
-_DATE = re.compile(rf"\b\d{{1,2}} (?:{'|'.join(' '.join(_MONTHS.values()).split())}) \d{{4}}\b")
+def names_a_figure(kind: Kind | None, words: str, row: Mapping[str, Any] | None) -> bool:
+    """Words about money or a date that carry one: true only of the day they were written.
 
-
-def words_are_current(kind: Kind, words: str, row: Mapping[str, Any]) -> bool:
-    """False when saved words name another amount, invoice or date than today's and not today's."""
-
-    def names(found: list[str], today: str) -> bool:
-        return not found or today in found
-
-    if kind == "invoice":
-        figures = [re.sub(r"\D", "", figure) for figure in _FIGURE.findall(words)]
-        return names(figures, str(invoice_due(row))) and names(
-            _INVOICE.findall(words), str(row["invoice_number"])
-        )
-    if kind == "expiry":
-        days = {_day(row["alert_deadline"], language) for language in _MONTHS}
-        found = _DATE.findall(words)
-        return not found or bool(days & set(found))
-    return True
+    Any digit counts, whatever the spelling, except those of the service's own name (C1, E33).
+    """
+    if row is None or kind not in ("invoice", "expiry"):
+        return False
+    service = str(row["service"] or "")
+    return re.search(r"\d", words.replace(service, "") if service else words) is not None
 
 
 _NO_NAME = {

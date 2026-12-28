@@ -523,9 +523,7 @@ class ZohoOAuthService:
             ValueError: If refresh fails
         """
         if not refresh_token:
-            raise ValueError(
-                "No refresh token stored — reconnect required at /admin/zoho/auth"
-            )
+            raise ValueError("No refresh token stored — reconnect required at /admin/zoho/auth")
 
         client_id, client_secret = self._app_of(scopes)
         client = self._get_client()
@@ -597,24 +595,25 @@ class ZohoOAuthService:
                     "retryable, not a consent problem"
                 )
 
-            # Invalidate stored token so we stop retrying on every request
+            # Invalidate stored token so we stop retrying on every request. Only the grant
+            # that was refused: the person may have connected again while Zoho answered.
             async with self.db_pool.acquire() as conn:
                 await conn.execute(
                     """
                     UPDATE zoho_email_tokens
                     SET token_expires_at = NOW() - INTERVAL '1 year',
                         updated_at = NOW()
-                    WHERE user_id = $1 AND account_id = $2
+                    WHERE user_id = $1 AND account_id = $2 AND refresh_token = $3
                     """,
                     user_id,
                     account_id,
+                    refresh_token,
                 )
             raise ValueError(
-                f"Zoho refused the refresh ({zoho_error}) — "
-                "reconnect required at /admin/zoho/auth"
+                f"Zoho refused the refresh ({zoho_error}) — reconnect required at /admin/zoho/auth"
             )
 
-        # Update stored token
+        # Update stored token, unless the person connected again meanwhile
         expires_at = datetime.now(timezone.utc) + timedelta(
             seconds=token_data.get("expires_in", 3600),
         )
@@ -624,12 +623,13 @@ class ZohoOAuthService:
                 """
                 UPDATE zoho_email_tokens
                 SET access_token = $1, token_expires_at = $2, updated_at = NOW()
-                WHERE user_id = $3 AND account_id = $4
+                WHERE user_id = $3 AND account_id = $4 AND refresh_token = $5
                 """,
                 token_data["access_token"],
                 expires_at,
                 user_id,
                 account_id,
+                refresh_token,
             )
 
         logger.info("Zoho token refreshed for user %s", user_id)
@@ -650,8 +650,7 @@ class ZohoOAuthService:
         """
         async with self.db_pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"SELECT account_id FROM zoho_email_tokens WHERE user_id = $1 "
-                f"{_TOKEN_ROW_ORDER}",
+                f"SELECT account_id FROM zoho_email_tokens WHERE user_id = $1 {_TOKEN_ROW_ORDER}",
                 user_id,
             )
 

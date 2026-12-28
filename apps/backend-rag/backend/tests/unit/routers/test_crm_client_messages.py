@@ -19,6 +19,8 @@ from backend.services.crm.client_messages import (
     SETUP_TEAM_EMAILS,
     SUPERVISORS,
     TAX_SUPERVISOR_EMAIL,
+    facts_key,
+    supervisor_of,
 )
 from backend.services.integrations.zoho_oauth_service import OwnMailbox
 from backend.tests.unit.routers.test_crm_client_drafts import (
@@ -152,18 +154,17 @@ async def test_the_list_says_the_state_of_the_person_own_mailbox() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", ["send_failed", "needs_reconciliation"])
-async def test_saved_words_with_an_old_figure_are_written_again(status: str) -> None:
-    """A failed send keeps the approved words; a part payment since then makes them wrong."""
+async def test_saved_words_with_a_figure_are_written_again(status: str) -> None:
+    """A failed send keeps the approved words; the next payment makes them wrong, and an amount
+    already paid can be the one still open today."""
     saved = {
         "status": status,
         "subject": "Invoice INV-1",
-        "body": "The amount still open is Rp 2.300.000.",
+        "body": "You have paid Rp 500.000. The amount still open is Rp 2.300.000.",
         "updated_at": NOW + timedelta(seconds=1),
     }
     message = (await _list([_facts(1, **saved, invoice_paid_idr=1_800_000)], LEAD)).messages[0]
     assert "Rp\u00a0500.000" in message.body and "2.300.000" not in message.body
-    message = (await _list([_facts(1, **saved)], LEAD)).messages[0]
-    assert message.body == saved["body"]
 
 
 @pytest.mark.asyncio
@@ -178,6 +179,13 @@ async def test_a_client_account_never_reads_the_list() -> None:
 # ── Sending from the list ────────────────────────────────────────────────────
 
 
+def _read_by(email: str) -> str:
+    """The key of the message of ``_facts()`` as the list hands it to this person."""
+    return facts_key(
+        "invoice", _facts(), sender=email, copied=supervisor_of(email, tax_service=False)
+    )
+
+
 async def _send(
     email: str,
     zoho: MagicMock,
@@ -187,9 +195,10 @@ async def _send(
     denied: bool = True,
     status: str = "pending_review",
     db: _FakeDraftsDB | None = None,
+    facts_read: str | None = None,
     **payload: Any,
 ) -> tuple[Any, _FakeDraftsDB]:
-    payload = {"by_email": True, "facts": "invoice:INV-1:2300000", **payload}
+    payload = {"by_email": True, "facts": facts_read or _read_by(email), **payload}
     db = db or _FakeDraftsDB()
     db.staff = [LEAD, OTHER, *SUPERVISORS]
     pool = _make_pool(db)
@@ -256,6 +265,7 @@ async def test_the_lead_sends_from_their_mailbox_with_the_supervisor_copied(
         (LEAD, _zoho(LEAD, "missing"), {}, 409, "mailbox_missing"),
         (LEAD, _zoho(LEAD), {"payment_status": "paid"}, 409, "reason_gone"),
         (LEAD, _zoho(LEAD), {"invoice_paid_idr": 300_000}, 409, "facts_changed"),
+        (LEAD, _zoho(LEAD), {"client_email": "other@example.test"}, 409, "facts_changed"),
         (OTHER, _zoho(OTHER), {}, 403, "no"),
         (TAX_SUPERVISOR_EMAIL, _zoho(TAX_SUPERVISOR_EMAIL), {}, 403, "no"),
     ],
@@ -373,6 +383,33 @@ async def test_a_whatsapp_draft_that_could_not_leave_by_email_stays_a_whatsapp_d
         )
     assert old_page.value.detail == "channel_changed"
     zoho.send_email.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_what_the_list_shows_is_what_leaves() -> None:
+    zoho = _zoho()
+    shown = (await _list([_facts(1)], LEAD)).messages[0]
+    result, _ = await _send(LEAD, zoho, body=shown.body, facts_read=shown.facts)
+    assert result.status == "sent"
+    sent = zoho.send_email.await_args.kwargs
+    assert (sent["to"], sent["cc"], sent["content"]) == ([shown.to], [shown.cc], shown.body)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["pending_review", "needs_reconciliation"])
+async def test_the_client_page_never_sends_a_saved_amount(status: str) -> None:
+    """It shows the words of the last attempt, and the amount may be another one since."""
+    zoho = _zoho()
+    call = {
+        "by_email": False,
+        "facts": None,
+        "status": status,
+        "force_retry_after_reconciliation": status == "needs_reconciliation",
+    }
+    refused, db = await _send(LEAD, zoho, body="The amount still open is Rp 2.300.000.", **call)
+    assert (refused.status_code, refused.detail) == (409, "facts_needed")
+    zoho.send_email.assert_not_awaited()
+    assert db.wa_outbox == []
 
 
 def test_today_is_the_day_in_bali() -> None:

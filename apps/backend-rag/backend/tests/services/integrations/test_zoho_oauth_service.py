@@ -349,7 +349,9 @@ async def test_refresh_token_updates_database() -> None:
     sql, args = connection.execute_calls[0]
     assert "UPDATE zoho_email_tokens" in sql
     assert args[0] == "fresh"
-    assert args[2:] == ("user-1", "account-1")
+    # Only the grant that was refreshed: a connection made meanwhile is another one.
+    assert "AND refresh_token = $5" in sql
+    assert args[2:] == ("user-1", "account-1", "refresh-1")
 
 
 @pytest.mark.asyncio
@@ -366,7 +368,8 @@ async def test_refresh_token_invalidates_stored_token_on_oauth_error() -> None:
         await service._refresh_token("user-1", "account-1", "refresh-1")
 
     assert "SET token_expires_at" in connection.execute_calls[0][0]
-    assert connection.execute_calls[0][1] == ("user-1", "account-1")
+    assert "AND refresh_token = $3" in connection.execute_calls[0][0]
+    assert connection.execute_calls[0][1] == ("user-1", "account-1", "refresh-1")
 
 
 @pytest.mark.asyncio
