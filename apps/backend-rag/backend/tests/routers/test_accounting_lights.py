@@ -1503,9 +1503,12 @@ def test_invoice_search_orders_before_cutting_and_matches_candidate_shape(mock_d
     conn.fetch.side_effect = [invoices, [], []]
     proposals = client.get(f"{BASE}/match-candidates/7").json()["candidates"]
     assert len(proposals) == 20
-    assert result["results"][1] == {
+    assert result["results"][1]["bill_to_company"] == "Elm Orchard"
+    # The proposals start with the invoice dated nearest to the transfer; the search keeps its order.
+    assert proposals[0]["invoice_id"] == 24
+    assert result["results"][2] == {
         **proposals[0],
-        "bill_to_company": "Elm Orchard",
+        "bill_to_company": None,
         "issuer_company_name": ENTITIES[DEFAULT_ENTITY_KEY].company_name,
         "other_company": False,
     }

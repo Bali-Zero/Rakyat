@@ -10,6 +10,7 @@ Also covers the pure Sheets-export row formatter (cashout_service.build_export_r
 from __future__ import annotations
 
 from datetime import date
+from itertools import permutations
 from pathlib import Path
 
 import pytest
@@ -420,6 +421,52 @@ class TestEqualConfidenceClosestAmountFirst:
             open_invoices=invs,
         )
         assert [c.invoice_id for c in out] == [2, 3, 1]
+
+
+class TestSameAmountNearestDateFirst:
+    """Invoices nothing else tells apart come nearest invoice date first (owner, 2026-12-28)."""
+
+    DAY = date(2026, 12, 22)
+
+    def _ids(self, invs: list[OpenInvoice], **over) -> list[int]:
+        given = {
+            "transfer_amount_idr": 7_500_000,
+            "transfer_date": self.DAY,
+            "payer_memo": "",
+            "open_invoices": invs,
+        }
+        return [c.invoice_id for c in rank_candidates(**{**given, **over})]
+
+    def test_before_and_after_count_the_same_and_no_date_is_last(self) -> None:
+        invs = [
+            _inv(1, 7_500_000, "Contoh Satu"),
+            _inv(2, 7_500_000, "Contoh Dua", date(2026, 11, 12)),
+            _inv(3, 7_500_000, "Contoh Tiga", date(2026, 12, 26)),
+            _inv(4, 7_500_000, "Contoh Empat", date(2026, 12, 19)),
+        ]
+        assert self._ids(invs) == [4, 3, 2, 1]
+
+    def test_the_order_never_depends_on_how_the_rows_arrived(self) -> None:
+        invs = [
+            _inv(8, 7_500_000, "Contoh Satu", date(2026, 12, 20)),
+            _inv(5, 7_500_000, "Contoh Dua", date(2026, 12, 24)),  # two days too: lowest id first
+            _inv(9, 7_500_000, "Contoh Tiga"),
+            _inv(6, 7_500_000, "Contoh Empat"),
+        ]
+        for rows in permutations(invs):
+            assert self._ids(list(rows)) == [5, 8, 6, 9]
+
+    def test_the_list_is_cut_after_the_nearest(self) -> None:
+        invs = [_inv(i, 7_500_000, "Contoh", date(2026, 12, 22 - i)) for i in range(20, 0, -1)]
+        assert self._ids(invs, limit=3) == [1, 2, 3]
+
+    def test_who_paid_and_the_amount_still_come_before_the_date(self) -> None:
+        invs = [
+            _inv(1, 7_600_000, "Contoh Satu", self.DAY),  # nearest date, amount in the FX band
+            _inv(2, 7_500_000, "Contoh Dua", date(2026, 12, 21)),
+            _inv(3, 7_500_000, "Budi Pengirim", date(2026, 11, 2)),  # far, but the payer
+        ]
+        assert self._ids(invs, payer_memo="BUDI PENGIRIM") == [3, 2, 1]
 
 
 def _paid_inv(amount: int, paid: int, pph: int = 0) -> OpenInvoice:
