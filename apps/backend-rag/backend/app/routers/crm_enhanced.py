@@ -744,6 +744,7 @@ class DocumentUpdate(BaseModel):
     file_id: str | None = None
     file_url: str | None = None
     google_drive_file_url: str | None = None
+    issue_date: str | None = None
     expiry_date: str | None = None
     status: str | None = None
     notes: str | None = None
@@ -752,7 +753,7 @@ class DocumentUpdate(BaseModel):
     # absent = untouched, null = the client in person
     family_member_id: int | None = None
 
-    @field_validator("expiry_date")
+    @field_validator("issue_date", "expiry_date")
     @classmethod
     def validate_document_date(cls, value: str | None) -> str | None:
         return _validate_document_date_string(value)

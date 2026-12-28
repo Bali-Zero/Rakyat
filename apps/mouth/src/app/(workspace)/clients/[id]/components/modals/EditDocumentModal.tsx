@@ -36,6 +36,7 @@ export function EditDocumentModal({
   const visibilityKnown = document.client_visible !== undefined;
   const initialVisible = document.client_visible === true;
   const [clientVisible, setClientVisible] = useState(initialVisible);
+  const initialIssue = document.issue_date?.split("T")[0] || "";
   const initialExpiry = document.expiry_date?.split("T")[0] || "";
   // Belongs To: sent only when the select moved (contract like
   // `client_visible` below) — an unrelated save must never re-file the
@@ -45,6 +46,7 @@ export function EditDocumentModal({
     file_name: document.file_name || "",
     document_type: document.document_type || "",
     document_category: document.document_category || "other",
+    issue_date: initialIssue,
     expiry_date: initialExpiry,
     google_drive_file_url: document.google_drive_file_url || "",
     family_member_id: initialFamilyMember,
@@ -62,12 +64,24 @@ export function EditDocumentModal({
       toast.error("Document name is required");
       return;
     }
+    const issueChanged = formData.issue_date !== initialIssue;
+    if (
+      issueChanged &&
+      formData.issue_date &&
+      formData.expiry_date &&
+      formData.issue_date > formData.expiry_date
+    ) {
+      toast.error("Issue date cannot be after the expiry date");
+      return;
+    }
     setIsSaving(true);
     try {
       await api.crm.updateDocument(clientId, document.id, {
         file_name: formData.file_name,
         document_type: formData.document_type,
         document_category: formData.document_category,
+        // Sent only when the user changed it; null clears the stored date.
+        ...(issueChanged ? { issue_date: formData.issue_date || null } : {}),
         // Backend PATCH clears expiry_date on explicit null/"" (05d98798).
         // Send null ONLY when the stored document had an expiry the form
         // could display and the user cleared the input; a stored date the
@@ -161,14 +175,35 @@ export function EditDocumentModal({
           />
         </div>
         <div>
-          <label className="block text-sm font-medium mb-1.5">
+          <label
+            htmlFor="edit-document-expiry-date"
+            className="block text-sm font-medium mb-1.5"
+          >
             Expiry Date
           </label>
           <input
+            id="edit-document-expiry-date"
             type="date"
             value={formData.expiry_date}
             onChange={(e) =>
               setFormData({ ...formData, expiry_date: e.target.value })
+            }
+            className={inputClass}
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="edit-document-issue-date"
+            className="block text-sm font-medium mb-1.5"
+          >
+            Issue Date
+          </label>
+          <input
+            id="edit-document-issue-date"
+            type="date"
+            value={formData.issue_date}
+            onChange={(e) =>
+              setFormData({ ...formData, issue_date: e.target.value })
             }
             className={inputClass}
           />

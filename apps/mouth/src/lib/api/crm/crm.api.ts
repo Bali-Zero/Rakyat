@@ -902,6 +902,7 @@ export class CrmApi {
       >,
       "expiry_date" | "family_member_id"
     > & {
+      issue_date?: string | null;
       expiry_date?: string | null;
       // null files the document under the client in person (be-crm-h43b).
       family_member_id?: number | null;
