@@ -1,4 +1,4 @@
-"""portal_judge.py — the JUDGEMENT half of the weekly re-attestation, through the Claude CLI.
+"""portal_judge.py — the JUDGEMENT half of the weekly re-attestation, through a CLI.
 
 ``portal_read_receipt.py`` writes what was served (receipts + one saved text per fetch).
 This script answers the question the receipt refuses to answer: *does the page still say
@@ -20,6 +20,8 @@ The judge reaches Claude only through the ``claude`` CLI on a Console seat
 2026-11-01 — never the ``claude-cascade.sh`` plan-OAuth cascade it used until 2026-11-03);
 no HTTP API. The prompt travels on stdin, never on argv. ``--judge fake`` is a
 deterministic stub for rehearsal.
+Codex uses its subscription CLI in a read-only sandbox with a pinned model.
+Kimi is omitted because the installed CLI's non-interactive mode requires the prompt on argv.
 
 Usage::
 
@@ -29,11 +31,15 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,8 +50,10 @@ from backend.scripts.visa_engine.portal_read_receipt import fingerprint, portal_
 
 JUDGE_TIMEOUT_SECONDS = 120
 VERDICTS = frozenset({"none", "changed", "unsure"})
+ANSWER_KEYS = frozenset({"verdict", "checked_sentence", "page_states", "pack_assumes", "reason"})
 # This measurement expires; bumping the model is a deliberate PR.
 JUDGE_MODEL: Final = "claude-sonnet-5-6"
+CODEX_MODEL: Final = "gpt-6.1-sol"
 OUTPUT_CONTRACT: Final = (
     "The FIRST character of your answer must be `{` and the LAST character must be `}`; "
     "no prose before or after, no markdown fence, no preamble, no explanation outside the JSON."
@@ -105,6 +113,67 @@ def claude_judge(model: str) -> JudgeFn:
             if done.returncode == 0 and done.stdout.strip():
                 return done.stdout
             print(f"portal_judge: {seat.label} exited {done.returncode} — next seat", file=sys.stderr)
+        return ""
+
+    return judge
+
+
+# "read-only" forbids writing, not reading: a page that talks the model into opening a file would get its content into
+# the ledger. So the judge has no tool at all, as on the Claude door.
+CODEX_NO_TOOLS: Final = (
+    "-c", 'web_search="disabled"', "-c", "features.multi_agent=false",
+    *(token for feature in (
+        "unified_exec", "shell_tool", "multi_agent", "multi_agent_v2", "apps", "plugins", "computer_use",
+        "browser_use", "browser_use_external", "browser_use_full_cdp_access", "memories", "image_generation",
+        "sleep_tool", "view_image",
+    ) for token in ("--disable", feature)),
+)
+
+
+def _run_and_reap(argv: list[str], prompt: str, cwd: str, env: dict[str, str]) -> tuple[int, str]:
+    """(exit code, stdout). At the timeout the whole process group goes, not only the direct child."""
+    proc = subprocess.Popen(
+        argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, cwd=cwd, env=env, start_new_session=True,
+    )
+    try:
+        out, _ = proc.communicate(prompt, timeout=JUDGE_TIMEOUT_SECONDS)
+    except BaseException:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        raise
+    return proc.returncode, out
+
+
+def codex_judge(model: str) -> JudgeFn:
+    """Codex on its subscription login: no tools, an empty directory, an environment without other credentials."""
+
+    def judge(prompt: str) -> str:
+        argv = [
+            "codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral",
+            "--ignore-user-config", "--ignore-rules", *CODEX_NO_TOOLS, "-m", model, "-",
+        ]
+        env = {
+            k: os.environ[k]
+            for k in ("PATH", "HOME", "TERM", "LANG", "LC_ALL", "TMPDIR")
+            if k in os.environ
+        }
+        env["CODEX_HOME"] = str(
+            Path((os.environ.get("CODEX_HOME") or "").strip() or "~/.codex").expanduser().resolve()
+        )
+        try:
+            with tempfile.TemporaryDirectory(prefix="codex-judge-") as cwd:
+                code, out = _run_and_reap(argv, prompt, cwd, env)
+        except subprocess.TimeoutExpired:
+            why = f"timed out after {JUDGE_TIMEOUT_SECONDS}s"
+        except OSError as error:
+            why = f"did not start: {type(error).__name__}"
+        else:
+            if code == 0:
+                return out
+            why = f"exited {code}"
+        print(f"portal_judge: codex {why} — not judged", file=sys.stderr)
         return ""
 
     return judge
@@ -238,6 +307,12 @@ def judge_record(
     if answer is None:
         line["notes"] = "invalid_json"
         return line
+    if (
+        not ANSWER_KEYS <= answer.keys() <= ANSWER_KEYS | {"silent_on"}
+        or not all(isinstance(answer[k], str) for k in ANSWER_KEYS)
+    ):
+        line["notes"] = "judge_output_invalid"
+        return line
     if answer.get("verdict") not in VERDICTS or not isinstance(sentence, str):
         line["notes"] = "judge_output_invalid"
         return line
@@ -298,8 +373,8 @@ def main(argv: list[str] | None = None, *, judge_fn: JudgeFn | None = None) -> i
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--ids")
     group.add_argument("--all", action="store_true")
-    parser.add_argument("--judge", choices=("claude", "fake"), default="claude")
-    parser.add_argument("--model", default=JUDGE_MODEL)
+    parser.add_argument("--judge", choices=("claude", "codex", "fake"), default="claude")
+    parser.add_argument("--model")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,40}", args.reader):
         sys.exit("--reader must be a short lowercase slug")
@@ -311,8 +386,17 @@ def main(argv: list[str] | None = None, *, judge_fn: JudgeFn | None = None) -> i
     pack = json.loads(args.pack.read_text(encoding="utf-8"))
     payload = pack.get("payload", pack)
     records = select(portal_records(pack), None if args.all else args.ids.split(","))
-    model = _LEGACY_ALIASES.get(args.model, args.model)
-    judge = judge_fn or (fake_judge if args.judge == "fake" else claude_judge(model))
+    model = args.model or (CODEX_MODEL if args.judge == "codex" else JUDGE_MODEL)
+    if args.judge == "claude":
+        model = _LEGACY_ALIASES.get(model, model)
+    if judge_fn is not None:
+        judge = judge_fn
+    elif args.judge == "fake":
+        judge = fake_judge
+    elif args.judge == "codex":
+        judge = codex_judge(model)
+    else:
+        judge = claude_judge(model)
     receipts = [
         json.loads(ln)
         for path in sorted(args.ledger_dir.glob("*-receipts.jsonl"))
@@ -334,6 +418,8 @@ def main(argv: list[str] | None = None, *, judge_fn: JudgeFn | None = None) -> i
             line = judge_record(
                 record, receipt, text, pack_assumes(payload, rid), judge, args.reader
             )
+            line["judge"] = args.judge
+            line["model"] = "fake" if args.judge == "fake" else model
             out.write(json.dumps(line, ensure_ascii=False) + "\n")
             out.flush()
             halted += line["semantic_change"] == "unsure"

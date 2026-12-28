@@ -8,8 +8,11 @@ fabricated quote, broken JSON and a record without a 200 receipt each halt the o
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,7 +30,7 @@ SEQ25_SOURCE = (
 LINE_KEYS = {
     "source_record_id", "reader", "judged_at", "http_status", "key_phrase_found",
     "checked_sentence", "page_states", "pack_assumes", "semantic_change", "notes",
-    "receipt_fetched_at", "text_sha256", "raw_answers", "silent_on",
+    "receipt_fetched_at", "text_sha256", "raw_answers", "silent_on", "judge", "model",
 }  # fmt: skip
 RID = "570f2bc4-5120-561f-90ba-58fcd9507514"
 TEXT = "E31B Visa Keluarga\nAnda dapat memilih untuk tinggal\n selama 1 tahun atau 2 tahun.\n"
@@ -443,3 +446,100 @@ class TestBindingAndBoundary:
         pack, ledger = _ledger(tmp_path)
         with pytest.raises(SystemExit, match="starting with 'fake'"):
             pj.main(["--pack", str(pack), "--ledger-dir", str(ledger), "--reader", "judge-a", "--all", "--judge", "fake"])
+
+
+SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_CONSOLE_KEY_1", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY")
+
+
+class TestCodexCLI:
+    @pytest.mark.parametrize("mode", ["valid", "malformed", "nonzero", "timeout", "missing", "unsure", "invalid_schema", "missing_field", "extra_field", "not_a_string"])
+    def test_cli_and_fail_closed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], mode: str
+    ) -> None:
+        pack, ledger = _ledger(tmp_path)
+        binary_dir = tmp_path / "bin"
+        binary_dir.mkdir()
+        capture = tmp_path / "capture.jsonl"
+        if mode != "missing":
+            binary = binary_dir / "codex"
+            answer = _answer(verdict="unsure") if mode == "unsure" else _answer()
+            if mode == "invalid_schema":
+                answer = _answer(verdict="maybe")
+            if mode == "missing_field":
+                answer = json.dumps({"verdict": "none", "checked_sentence": "E31B Visa Keluarga"})
+            if mode == "extra_field":
+                answer = json.dumps({**json.loads(_answer()), "confidence": "high"})
+            if mode == "not_a_string":
+                answer = json.dumps({**json.loads(_answer()), "page_states": ["1 tahun"]})
+            if mode == "malformed":
+                answer = "not json"
+            binary.write_text(
+                f"#!{sys.executable}\n"
+                "import json, os, sys, time\n"
+                f"with open({str(capture)!r}, 'a') as f:\n"
+                "    f.write(json.dumps({'argv': sys.argv[1:], 'stdin': sys.stdin.read(), 'env': dict(os.environ), 'cwd': os.getcwd(), 'files': os.listdir()}) + '\\n')\n"
+                + ("time.sleep(2)\n" if mode == "timeout" else "")
+                + f"print({answer!r})\n"
+                + ("sys.exit(1)\n" if mode == "nonzero" else ""),
+                encoding="utf-8",
+            )
+            binary.chmod(0o755)
+        monkeypatch.setenv("PATH", str(binary_dir))
+        monkeypatch.setenv("CODEX_HOME", " ")
+        for name in SECRET_ENV:
+            monkeypatch.setenv(name, "synthetic")
+        if mode == "timeout":
+            monkeypatch.setattr(pj, "JUDGE_TIMEOUT_SECONDS", 0.2)
+        args = ["--pack", str(pack), "--ledger-dir", str(ledger), "--reader", "judge-a",
+                "--ids", RID[:8], "--judge", "codex", "--model", "test-model"]
+        code = pj.main(args)
+        line = json.loads((ledger / "judge-a-judgements.jsonl").read_text(encoding="utf-8"))
+        assert line["judge"] == "codex" and line["model"] == "test-model"
+        assert code == (0 if mode == "valid" else 1)
+        assert line["semantic_change"] == ("none" if mode == "valid" else "unsure")
+        why = {"nonzero": "codex exited 1", "timeout": "codex timed out", "missing": "codex did not start: FileNotFoundError"}
+        said = capsys.readouterr().err
+        assert why[mode] in said if mode in why else "portal_judge: codex" not in said
+        if mode != "missing":
+            calls = [json.loads(row) for row in capture.read_text(encoding="utf-8").splitlines()]
+            assert calls
+            for call in calls:
+                assert "selama 1 tahun" in call["stdin"]
+                assert all("selama 1 tahun" not in arg for arg in call["argv"])
+                assert call["argv"] == ["exec", "--sandbox", "read-only", "--skip-git-repo-check",
+                                        "--ephemeral", "--ignore-user-config", "--ignore-rules",
+                                        *pj.CODEX_NO_TOOLS, "-m", "test-model", "-"]
+                assert not set(SECRET_ENV) & call["env"].keys()
+                assert call["env"]["CODEX_HOME"] == str(Path("~/.codex").expanduser().resolve())
+                assert call["files"] == [] and Path(call["cwd"]).name.startswith("codex-judge-")
+
+    def test_the_judge_has_no_tool(self) -> None:
+        disabled = {b for a, b in zip(pj.CODEX_NO_TOOLS, pj.CODEX_NO_TOOLS[1:], strict=False) if a == "--disable"}
+        assert {"shell_tool", "unified_exec", "view_image", "browser_use", "computer_use", "apps", "plugins"} <= disabled
+        assert 'web_search="disabled"' in pj.CODEX_NO_TOOLS
+
+    def test_a_timeout_leaves_no_descendant(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        pid_file = tmp_path / "pid"
+        binary = tmp_path / "codex"
+        binary.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > '{pid_file}'\nwait\n", encoding="utf-8")
+        binary.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+        monkeypatch.setattr(pj, "JUDGE_TIMEOUT_SECONDS", 1)
+        assert pj.codex_judge("test-model")("prompt") == ""
+        child = int(pid_file.read_text(encoding="utf-8"))
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.05)
+        pytest.fail("the child of codex outlived the timeout")
+
+    def test_the_model_is_pinned_when_none_is_named(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        pack, ledger = _ledger(tmp_path)
+        seen: list[str] = []
+        monkeypatch.setattr(pj, "codex_judge", lambda model: seen.append(model) or (lambda _prompt: _answer()))
+        assert pj.main(["--pack", str(pack), "--ledger-dir", str(ledger), "--reader", "judge-a",
+                        "--ids", RID[:8], "--judge", "codex"]) == 0
+        assert seen == ["gpt-6.1-sol"]
