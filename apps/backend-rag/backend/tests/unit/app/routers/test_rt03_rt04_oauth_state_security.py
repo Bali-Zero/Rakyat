@@ -86,7 +86,9 @@ def mock_drive_service(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 def mock_zoho_oauth(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     svc = MagicMock()
     svc.get_authorization_url.side_effect = lambda s: f"https://accounts.zoho.com/oauth/v2/auth?state={s}"
+    svc.get_team_authorization_url.side_effect = lambda s: f"https://accounts.zoho.com/oauth/v2/auth?state={s}"
     svc.exchange_code = AsyncMock(return_value={"email": "mailbox@example.test"})
+    svc.connect_own_mailbox = AsyncMock()
     mock_cls = MagicMock(return_value=svc)
     mock_cls.SCOPES = list(ZohoOAuthService.SCOPES)
     monkeypatch.setattr(zoho_email, "_get_oauth_service", lambda _pool: svc)
@@ -210,11 +212,12 @@ def test_zoho_user_oauth_one_time_and_forged_states_rejected(
     for bad in ("code=z1&state=victim:forged", "code=z1&state=system", "code=z1"):
         assert client.get(f"/api/integrations/zoho/callback?{bad}", follow_redirects=False).status_code in (400, 403)
     assert client.get(f"/api/integrations/google-drive/callback?code=z1&state={state}", follow_redirects=False).status_code == 400
-    assert mock_zoho_oauth.exchange_code.await_count == 0
+    assert mock_zoho_oauth.connect_own_mailbox.await_count == 0
 
     ok = client.get(f"/api/integrations/zoho/callback?code=z1&state={state}", follow_redirects=False)
-    assert ok.status_code in (302, 307) and "connected=true" in ok.headers["location"]
-    mock_zoho_oauth.exchange_code.assert_awaited_once_with("z1", "zoho-user-syn-7")
+    assert ok.status_code in (302, 307) and "mailbox=connected" in ok.headers["location"]
+    mock_zoho_oauth.connect_own_mailbox.assert_awaited_once_with("z1", "zoho-user-syn-7")
+    assert mock_zoho_oauth.exchange_code.await_count == 0
     assert client.get(f"/api/integrations/zoho/callback?code=z1&state={state}", follow_redirects=False).status_code == 400
 
 

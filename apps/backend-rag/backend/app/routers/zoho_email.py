@@ -23,7 +23,10 @@ from backend.app.routers.google_drive import consume_oauth_state, issue_oauth_st
 from backend.app.utils.logging_utils import get_logger
 from backend.core.cache import invalidate_cache
 from backend.services.integrations.zoho_email_service import ZohoEmailService
-from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
+from backend.services.integrations.zoho_oauth_service import (
+    WrongMailboxError,
+    ZohoOAuthService,
+)
 
 logger = get_logger(__name__)
 _MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024  # 25 MB OOM bound
@@ -192,10 +195,12 @@ async def get_auth_url(
     """
     oauth_service = _get_oauth_service(db_pool)
     user_id = _get_user_id(current_user)
+    if not oauth_service.can_connect(str(current_user.get("email") or "")):
+        raise HTTPException(status_code=409, detail="mailbox_cannot_be_connected_here")
     state = await issue_oauth_state("zoho", mode="user", user_id=user_id)
 
     try:
-        auth_url = oauth_service.get_authorization_url(state)
+        auth_url = oauth_service.get_team_authorization_url(state)
         return {"auth_url": auth_url, "state": state}
     except ValueError as e:
         raise HTTPException(status_code=500, detail=str(e)) from e
@@ -218,7 +223,7 @@ async def oauth_callback(
 
     if error:
         logger.warning("Zoho OAuth error received in callback")
-        return RedirectResponse(url=f"{frontend_url}/email?error=oauth_denied")
+        return RedirectResponse(url=f"{frontend_url}/messages?mailbox=cancelled")
 
     if not isinstance(code, str) or not code or not isinstance(state, str) or not state:
         logger.warning("Missing code or state in Zoho OAuth callback")
@@ -233,14 +238,20 @@ async def oauth_callback(
 
     try:
         oauth_service = _get_oauth_service(db_pool)
-        await oauth_service.exchange_code(code, user_id)
+        if record["mode"] == "admin":
+            await oauth_service.exchange_code(code, user_id)
+        else:
+            await oauth_service.connect_own_mailbox(code, user_id)
         logger.info("Zoho OAuth successful")
-        return RedirectResponse(url=f"{frontend_url}/email?connected=true")
+        return RedirectResponse(url=f"{frontend_url}/messages?mailbox=connected")
     except HTTPException:
         raise
+    except WrongMailboxError:
+        logger.warning("Zoho OAuth refused: not the person's own mailbox")
+        return RedirectResponse(url=f"{frontend_url}/messages?mailbox=other")
     except Exception as e:
         logger.error("OAuth callback exception: %s: %s", type(e).__name__, e, exc_info=True)
-        return RedirectResponse(url=f"{frontend_url}/email?error=connection_failed")
+        return RedirectResponse(url=f"{frontend_url}/messages?mailbox=failed")
 
 
 @router.get("/status", response_model=ConnectionStatusResponse)

@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.app.routers.zoho_email import router
+from backend.services.integrations.zoho_oauth_service import WrongMailboxError
 
 # ============================================================
 # FIXTURES
@@ -59,10 +60,12 @@ def client(app):
 @pytest.fixture
 def mock_oauth_service():
     svc = MagicMock()
-    svc.get_authorization_url = MagicMock(
+    svc.can_connect = MagicMock(return_value=True)
+    svc.get_team_authorization_url = MagicMock(
         return_value="https://accounts.zoho.com/oauth/v2/auth?..."
     )
     svc.exchange_code = AsyncMock()
+    svc.connect_own_mailbox = AsyncMock()
     svc.get_connection_status = AsyncMock(
         return_value={
             "connected": True,
@@ -146,12 +149,24 @@ def test_get_auth_url_no_user_id(client_no_user_id):
 
 def test_get_auth_url_oauth_error(client, mock_oauth_service):
     """Should return 500 when OAuth service raises ValueError."""
-    mock_oauth_service.get_authorization_url.side_effect = ValueError("Missing client_id")
+    mock_oauth_service.get_team_authorization_url.side_effect = ValueError("Missing client_id")
     with patch(
         "backend.app.routers.zoho_email._get_oauth_service", return_value=mock_oauth_service
     ):
         response = client.get("/api/integrations/zoho/auth/url")
     assert response.status_code == 500
+
+
+def test_get_auth_url_refused_where_nothing_can_be_connected(client, mock_oauth_service):
+    """No team app yet, or the system mailbox: no link, and no state is issued."""
+    mock_oauth_service.can_connect.return_value = False
+    with patch(
+        "backend.app.routers.zoho_email._get_oauth_service", return_value=mock_oauth_service
+    ):
+        response = client.get("/api/integrations/zoho/auth/url")
+    assert response.status_code == 409
+    mock_oauth_service.can_connect.assert_called_once_with("test@balizero.com")
+    mock_oauth_service.get_team_authorization_url.assert_not_called()
 
 
 # ============================================================
@@ -160,7 +175,7 @@ def test_get_auth_url_oauth_error(client, mock_oauth_service):
 
 
 def test_oauth_callback_with_error_param(client, mock_oauth_service):
-    """Should redirect with error when OAuth returns error."""
+    """Back to the messages, saying the connection was cancelled."""
     with (
         patch("backend.app.routers.zoho_email._get_oauth_service", return_value=mock_oauth_service),
         patch("backend.app.routers.zoho_email.settings") as mock_settings,
@@ -168,7 +183,7 @@ def test_oauth_callback_with_error_param(client, mock_oauth_service):
         mock_settings.frontend_url = "https://kita.balizero.com"
         response = client.get("/api/integrations/zoho/callback?error=access_denied")
     assert response.status_code in (302, 307)
-    assert "error=oauth_denied" in response.headers.get("location", "")
+    assert response.headers["location"] == "https://kita.balizero.com/messages?mailbox=cancelled"
 
 
 def test_oauth_callback_missing_code(client, mock_oauth_service):
@@ -194,7 +209,7 @@ def test_oauth_callback_invalid_state_format(client, mock_db_pool, mock_oauth_se
 
 
 def test_oauth_callback_success(client, mock_oauth_service):
-    """Should redirect with connected=true when a server-issued one-time state is consumed."""
+    """A colleague's consent goes through the own-mailbox check, never the plain exchange."""
     with (
         patch("backend.app.routers.zoho_email._get_oauth_service", return_value=mock_oauth_service),
         patch("backend.app.routers.zoho_email.settings") as mock_settings,
@@ -203,13 +218,18 @@ def test_oauth_callback_success(client, mock_oauth_service):
         state = client.get("/api/integrations/zoho/auth/url").json()["state"]
         response = client.get(f"/api/integrations/zoho/callback?code=valid_code&state={state}")
     assert response.status_code in (302, 307)
-    assert "connected=true" in response.headers.get("location", "")
-    mock_oauth_service.exchange_code.assert_awaited_once_with("valid_code", "user-uuid-123")
+    assert response.headers["location"] == "https://app.example.test/messages?mailbox=connected"
+    mock_oauth_service.connect_own_mailbox.assert_awaited_once_with("valid_code", "user-uuid-123")
+    mock_oauth_service.exchange_code.assert_not_awaited()
 
 
-def test_oauth_callback_exchange_fails(client, mock_oauth_service):
-    """Should redirect with connection_failed when exchange raises after valid state verification."""
-    mock_oauth_service.exchange_code.side_effect = Exception("Exchange failed")
+@pytest.mark.parametrize(
+    ("raised", "told"),
+    [(Exception("Exchange failed"), "failed"), (WrongMailboxError("not theirs"), "other")],
+)
+def test_oauth_callback_exchange_fails(client, mock_oauth_service, raised, told):
+    """The page is told whether it failed or somebody else's mailbox was signed in."""
+    mock_oauth_service.connect_own_mailbox.side_effect = raised
     with (
         patch("backend.app.routers.zoho_email._get_oauth_service", return_value=mock_oauth_service),
         patch("backend.app.routers.zoho_email.settings") as mock_settings,
@@ -218,7 +238,7 @@ def test_oauth_callback_exchange_fails(client, mock_oauth_service):
         state = client.get("/api/integrations/zoho/auth/url").json()["state"]
         response = client.get(f"/api/integrations/zoho/callback?code=valid_code&state={state}")
     assert response.status_code in (302, 307)
-    assert "error=connection_failed" in response.headers.get("location", "")
+    assert response.headers["location"] == f"https://app.example.test/messages?mailbox={told}"
 
 
 # ============================================================

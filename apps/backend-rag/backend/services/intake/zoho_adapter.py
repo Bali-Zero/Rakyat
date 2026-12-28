@@ -33,6 +33,7 @@ import asyncpg
 import httpx
 
 from backend.services.intake.enqueue import enqueue
+from backend.services.integrations.zoho_oauth_service import SYSTEM_MAILBOX
 
 logger = logging.getLogger(__name__)
 
@@ -67,15 +68,17 @@ async def close_client() -> None:
 
 
 async def _load_token(pool: asyncpg.Pool) -> dict[str, Any] | None:
-    """Return the most-recently-updated Zoho token row, or None if none exists."""
+    """The newest token row of the system mailbox, or None. A colleague's mailbox is never read."""
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
             SELECT account_id, access_token, api_domain
             FROM zoho_email_tokens
+            WHERE LOWER(email_address) = $1
             ORDER BY updated_at DESC NULLS LAST
             LIMIT 1
-            """
+            """,
+            SYSTEM_MAILBOX,
         )
     if row is None:
         return None
@@ -207,7 +210,7 @@ async def drain_zoho(
                         mime_type=att.get("contentType") or None,
                         byte_size=len(dl.content),
                     )
-                except Exception:  # noqa: BLE001 — adapter must not crash the drain loop
+                except Exception:
                     logger.exception("drain_zoho enqueue failed msg=%s att=%s", msg_id, att_id)
                     counters["errors"] += 1
                     continue
