@@ -35,6 +35,7 @@ from backend.services.accounting import (
     cash_receipts,
     cashout_import_service,
     cashout_service,
+    order_trial,
     reconcile_service,
 )
 from backend.services.accounting.agent_channel_service import (
@@ -716,8 +717,10 @@ async def match_candidates(
             transfer_amount_idr=remaining,
             transfer_date=tx["txn_date"],
             payer_memo=tx["description"] or "",
-            open_invoices=open_invoices,
+            # Equals keep the order given here (or the nearest date), never the database's.
+            open_invoices=sorted(open_invoices, key=lambda i: i.invoice_id),
             payer_memory=payer_memory,
+            nearest_date=order_trial.nearest_date_drawn(txn_id, order_trial.today()),
         )
         other_company_first = _other_company_candidates(
             open_pool, company_key, remaining=remaining, tx=tx

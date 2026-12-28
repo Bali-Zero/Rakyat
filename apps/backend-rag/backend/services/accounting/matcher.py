@@ -559,6 +559,9 @@ def _name_score(payer_memo: str, client_name: str) -> float:
     return score
 
 
+_UNDATED_DAYS = 10**6  # an invoice without a date comes after every dated one
+
+
 def rank_candidates(
     *,
     transfer_amount_idr: int,
@@ -568,14 +571,18 @@ def rank_candidates(
     limit: int = CANDIDATE_LIMIT,
     manual_search: bool = False,
     payer_memory: dict[str, int] | None = None,
+    nearest_date: bool = False,
 ) -> list[MatchCandidate]:
     """Rank open invoices as candidate matches for one incoming transfer.
 
     Confidence blends amount signal (primary) with name similarity (secondary)
     and a date-window gate. Returns the top `limit`, highest confidence first.
     Empty list means nothing plausible — the transfer stays 'unmatched'.
+    nearest_date puts, among equals, the invoice dated nearest to the transfer first (undated
+    last); without it equals keep the order of open_invoices. See order_trial.py.
     """
     candidates: list[MatchCandidate] = []
+    days_apart: dict[int, int] = {}
     payer = extract_payer_name(payer_memo)
     remembered_client = None
     if payer_memory and (key := payer_memory_key(payer_memo)):
@@ -642,6 +649,10 @@ def rank_candidates(
             reasons.append("outside 60-day date window")
 
         confidence = round(min(confidence, 1.0), 3)
+        if nearest_date:
+            days_apart[inv.invoice_id] = (
+                abs((transfer_date - inv.generated_at).days) if inv.generated_at else _UNDATED_DAYS
+            )
         candidates.append(
             MatchCandidate(
                 invoice_id=inv.invoice_id,
@@ -668,5 +679,7 @@ def rank_candidates(
     # Equal confidence: the invoice whose amount is closest to the transfer first. Without it a
     # weak signal (partial, over) kept the pool's order, so one large undated invoice headed the
     # list of every smaller transfer.
-    candidates.sort(key=lambda c: (-c.confidence, abs(c.amount_delta_idr)))
+    candidates.sort(
+        key=lambda c: (-c.confidence, abs(c.amount_delta_idr), days_apart.get(c.invoice_id, 0))
+    )
     return candidates[:limit]
