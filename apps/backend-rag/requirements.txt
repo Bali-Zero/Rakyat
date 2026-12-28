@@ -182,7 +182,7 @@ mcp>=2.2.0  # Upgraded for pydantic 2.12+ compatibility
 python-json-logger>=2.0.0
 
 # Security & HTTP
-certifi>=2026.10.19  # GHSA-6q48-6c7w-9gw2: emSign roots with compromised intermediates removed
+certifi>=2026.11.20  # GHSA-6q48-6c7w-9gw2: emSign roots with compromised intermediates removed
 
 # Build trigger 1771636448
 
