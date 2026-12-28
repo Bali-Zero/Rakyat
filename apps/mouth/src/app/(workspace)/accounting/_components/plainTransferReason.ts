@@ -101,3 +101,16 @@ export const isSameAmount = (reasons: readonly string[]) =>
 
 export const tiesToClient = (reasons: readonly string[]) =>
   anyStartsWith(reasons, TIES_TO_CLIENT);
+
+/** What the row already says with the invoice's date and its distance from the transfer. */
+const SAID_BY_THE_DATE = [
+  "invoice issued after the bank transfer",
+  "outside 60-day date window",
+] as const;
+
+export const isDateReason = (reason: string) =>
+  anyStartsWith([reason], SAID_BY_THE_DATE);
+
+/** The reason a "Same amount" heading already says. The matcher gives it up to Rp 1.000 apart. */
+export const isExactAmount = (reason: string) =>
+  reason.startsWith("exact amount match");
