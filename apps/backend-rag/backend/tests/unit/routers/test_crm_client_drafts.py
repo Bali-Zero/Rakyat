@@ -73,6 +73,8 @@ class _FakeDraftsDB:
         self.activity_log: list[tuple[Any, ...]] = []
         self.fail_activity_log: bool = False
         self.fail_next_finalizations: int = 0
+        self.facts: dict[int, dict[str, Any]] = {}
+        self.staff: list[str] = []
 
     def transaction(self) -> _FakeTx:
         return _FakeTx()
@@ -91,6 +93,8 @@ class _FakeDraftsDB:
         raise AssertionError(f"Unexpected fetchval SQL: {sql}")
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+        if "FROM team_members" in sql:
+            return [{"email": email, "name": "Rio"} for email in self.staff]
         if "SELECT id" in sql and "status IN ('queued', 'approved_sending')" in sql:
             cid = int(args[0])
             return [
@@ -121,6 +125,8 @@ class _FakeDraftsDB:
 
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         now = datetime.now(tz=timezone.utc)
+        if sql == mod.FACTS_SQL:
+            return self.facts.get(int(args[0]))
         if "INSERT INTO client_outbound_drafts" in sql:
             has_marker = "ON CONFLICT (client_id, dedup_marker)" in sql
             cid = int(args[0])
@@ -359,6 +365,8 @@ class _FakeDraftsDB:
         if "SET status = 'approved_sending'" in sql:
             r = self.drafts[int(args[0])]
             r["status"] = "approved_sending"
+            if "channel = 'email'" in sql:
+                r["channel"] = "email"
             r["subject"] = args[2]
             r["body"] = args[3]
             r["approved_by"] = args[4]

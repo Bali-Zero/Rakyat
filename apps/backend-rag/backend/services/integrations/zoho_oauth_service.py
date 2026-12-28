@@ -13,6 +13,7 @@ Features:
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlencode
 
 import asyncpg
 import httpx
@@ -49,10 +50,26 @@ _TOKEN_ROW_ORDER = (
 )
 
 
+#: The mailbox behind the first Zoho app, a Self Client with no return address: the mail loop and
+#: the invoices run on it. A refresh token only works with the app that issued it, so this mailbox
+#: is never connected through the team's app.
+SYSTEM_MAILBOX = "zero@balizero.com"
+
+
+class WrongMailboxError(ValueError):
+    """The mailbox that was signed in is not the one of the person connecting it."""
+
+
 class ZohoOAuthService:
     """
     Manages Zoho OAuth 2.0 authentication flow and token lifecycle.
     """
+
+    # What a colleague is asked for: send as themselves. Nothing here can read or delete mail.
+    TEAM_SCOPES = ["ZohoMail.accounts.READ", "ZohoMail.messages.CREATE"]
+
+    team_client_id: str | None = None
+    team_client_secret: str | None = None
 
     # Required OAuth scopes for full email functionality
     SCOPES = [
@@ -86,6 +103,8 @@ class ZohoOAuthService:
         self.db_pool = db_pool
         self.client_id = settings.zoho_client_id
         self.client_secret = settings.zoho_client_secret
+        self.team_client_id = settings.zoho_team_client_id
+        self.team_client_secret = settings.zoho_team_client_secret
         self.redirect_uri = settings.zoho_redirect_uri
         self.accounts_url = settings.zoho_accounts_url
         self.api_domain = settings.zoho_api_domain
@@ -104,6 +123,45 @@ class ZohoOAuthService:
         """Close the internal async client."""
         if self._client and not self._client.is_closed:
             await self._client.aclose()
+
+    def can_connect(self, email: str) -> bool:
+        """Whether this person can connect their own mailbox from the page."""
+        return bool(
+            self.team_client_id
+            and self.team_client_secret
+            and email.strip().lower() != SYSTEM_MAILBOX
+        )
+
+    def _app_of(self, email: str | None) -> tuple[str | None, str | None]:
+        """The (id, secret) of the app that issued this mailbox's tokens."""
+        if email and self.can_connect(email):
+            return self.team_client_id, self.team_client_secret
+        return self.client_id, self.client_secret
+
+    def get_team_authorization_url(self, state: str) -> str:
+        """Where a colleague goes to connect their own mailbox."""
+        query = urlencode(
+            {
+                "client_id": self.team_client_id,
+                "response_type": "code",
+                "redirect_uri": self.redirect_uri,
+                "scope": ",".join(self.TEAM_SCOPES),
+                "access_type": "offline",
+                "prompt": "consent",
+                "state": state,
+            }
+        )
+        return f"{self.accounts_url}/oauth/v2/auth?{query}"
+
+    async def connect_own_mailbox(self, code: str, user_id: str) -> None:
+        """Store the mailbox a colleague signed in to, only when it is their own."""
+        async with self.db_pool.acquire() as conn:
+            email = await conn.fetchval(
+                "SELECT LOWER(email) FROM team_members WHERE id = $1 AND active = TRUE", user_id
+            )
+        if not email or not self.can_connect(email):
+            raise ValueError("This mailbox cannot be connected from the page")
+        await self.exchange_code(code, user_id, own_email=email)
 
     def get_authorization_url(self, state: str) -> str:
         """
@@ -131,13 +189,17 @@ class ZohoOAuthService:
         query_string = "&".join(f"{k}={v}" for k, v in params.items())
         return f"{self.accounts_url}/oauth/v2/auth?{query_string}"
 
-    async def exchange_code(self, code: str, user_id: str) -> dict[str, Any]:
+    async def exchange_code(
+        self, code: str, user_id: str, own_email: str | None = None
+    ) -> dict[str, Any]:
         """
         Exchange authorization code for access and refresh tokens.
 
         Args:
             code: Authorization code from OAuth callback
             user_id: User ID to associate tokens with
+            own_email: Set for a colleague's own mailbox: the team's app issued the code, and any
+                other mailbox is refused before anything is stored
 
         Returns:
             Token response data
@@ -147,7 +209,8 @@ class ZohoOAuthService:
         """
         logger.debug("Starting OAuth code exchange for user %s", user_id)
 
-        if not self.client_id or not self.client_secret:
+        client_id, client_secret = self._app_of(own_email)
+        if not client_id or not client_secret:
             logger.error("Zoho OAuth not configured - missing credentials")
             raise ValueError("Zoho OAuth not configured")
 
@@ -159,8 +222,8 @@ class ZohoOAuthService:
                 token_url,
                 data={
                     "grant_type": "authorization_code",
-                    "client_id": self.client_id,
-                    "client_secret": self.client_secret,
+                    "client_id": client_id,
+                    "client_secret": client_secret,
                     "redirect_uri": self.redirect_uri,
                     "code": code,
                 },
@@ -183,6 +246,8 @@ class ZohoOAuthService:
 
             # Get account information
             account_info = await self._get_account_info(token_data["access_token"])
+            if own_email and account_info["email"].strip().lower() != own_email:
+                raise WrongMailboxError("The mailbox signed in is not this person's own")
 
             # Store tokens in database
             await self._store_tokens(
@@ -192,6 +257,7 @@ class ZohoOAuthService:
                 access_token=token_data["access_token"],
                 refresh_token=token_data.get("refresh_token", ""),
                 expires_in=token_data.get("expires_in", 3600),
+                **({"scopes": self.TEAM_SCOPES} if own_email else {}),
             )
 
             logger.info(f"Zoho OAuth connected for user {user_id}: {account_info['email']}")
@@ -285,6 +351,7 @@ class ZohoOAuthService:
         access_token: str,
         refresh_token: str,
         expires_in: int,
+        scopes: list[str] | None = None,
     ) -> None:
         """
         Store OAuth tokens in database.
@@ -296,6 +363,7 @@ class ZohoOAuthService:
             access_token: OAuth access token
             refresh_token: OAuth refresh token
             expires_in: Token expiry in seconds
+            scopes: What the mailbox was asked for (default: the full list)
         """
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
 
@@ -311,6 +379,7 @@ class ZohoOAuthService:
                     access_token = EXCLUDED.access_token,
                     refresh_token = COALESCE(NULLIF(EXCLUDED.refresh_token, ''), zoho_email_tokens.refresh_token),
                     token_expires_at = EXCLUDED.token_expires_at,
+                    scopes = EXCLUDED.scopes,
                     updated_at = NOW()
                 """,
                 user_id,
@@ -319,7 +388,7 @@ class ZohoOAuthService:
                 access_token,
                 refresh_token,
                 expires_at,
-                self.SCOPES,
+                scopes or self.SCOPES,
                 self.api_domain,
             )
 
@@ -339,7 +408,7 @@ class ZohoOAuthService:
         async with self.db_pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
-                SELECT access_token, refresh_token, token_expires_at, account_id
+                SELECT access_token, refresh_token, token_expires_at, account_id, email_address
                 FROM zoho_email_tokens
                 WHERE user_id = $1
                 {_TOKEN_ROW_ORDER}
@@ -364,11 +433,14 @@ class ZohoOAuthService:
                     user_id=user_id,
                     account_id=row["account_id"],
                     refresh_token=row["refresh_token"],
+                    email=row["email_address"],
                 )
 
             return row["access_token"]
 
-    async def _refresh_token(self, user_id: str, account_id: str, refresh_token: str) -> str:
+    async def _refresh_token(
+        self, user_id: str, account_id: str, refresh_token: str, email: str | None = None
+    ) -> str:
         """
         Refresh an expired access token.
 
@@ -376,6 +448,7 @@ class ZohoOAuthService:
             user_id: User ID
             account_id: Zoho account ID
             refresh_token: Refresh token
+            email: The mailbox, which decides the app that has to refresh it
 
         Returns:
             New access token
@@ -388,13 +461,14 @@ class ZohoOAuthService:
                 "No refresh token stored — reconnect required at /admin/zoho/auth"
             )
 
+        client_id, client_secret = self._app_of(email)
         client = self._get_client()
         response = await client.post(
             f"{self.accounts_url}/oauth/v2/token",
             data={
                 "grant_type": "refresh_token",
-                "client_id": self.client_id,
-                "client_secret": self.client_secret,
+                "client_id": client_id,
+                "client_secret": client_secret,
                 "refresh_token": refresh_token,
             },
         )

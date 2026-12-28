@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
+from backend.services.integrations.zoho_oauth_service import WrongMailboxError, ZohoOAuthService
 
 
 class FakeAcquire:
@@ -291,16 +292,15 @@ async def test_get_valid_token_refreshes_when_expiring(
                 "refresh_token": "refresh-1",
                 "token_expires_at": datetime.now(timezone.utc) + timedelta(minutes=1),
                 "account_id": "account-1",
+                "email_address": "lead@example.com",
             },
         ],
     )
     service = make_service(connection=connection)
     refreshed: dict[str, str] = {}
 
-    async def fake_refresh_token(user_id: str, account_id: str, refresh_token: str) -> str:
-        refreshed.update(
-            {"user_id": user_id, "account_id": account_id, "refresh_token": refresh_token},
-        )
+    async def fake_refresh_token(**kwargs: str) -> str:
+        refreshed.update(kwargs)
         return "fresh-access"
 
     monkeypatch.setattr(service, "_refresh_token", fake_refresh_token)
@@ -310,6 +310,7 @@ async def test_get_valid_token_refreshes_when_expiring(
         "user_id": "user-1",
         "account_id": "account-1",
         "refresh_token": "refresh-1",
+        "email": "lead@example.com",
     }
 
 
@@ -579,3 +580,87 @@ async def test_exit_code_contract_with_the_mail_loop(
         f"{'demand a re-consent' if classified else 'retry tomorrow'}, "
         f"which is wrong for this failure.\nmessage was: {message}"
     )
+
+
+# ── Colleagues' own mailboxes, through the second app ────────────────────────
+
+
+def _team_service(connection: Any = None, client: FakeClient | None = None) -> ZohoOAuthService:
+    service = make_service(connection=connection, client=client)
+    service.team_client_id = "team-id"
+    service.team_client_secret = "team-secret"
+    return service
+
+
+def test_the_team_link_asks_only_to_send() -> None:
+    params = parse_qs(urlparse(_team_service().get_team_authorization_url("st")).query)
+    assert params["client_id"] == ["team-id"]
+    assert params["scope"] == ["ZohoMail.accounts.READ,ZohoMail.messages.CREATE"]
+    assert params["redirect_uri"] == ["https://kita.balizero.com/oauth"]
+    assert params["state"] == ["st"]
+
+
+def test_nothing_to_connect_without_the_team_app_or_for_the_system_mailbox() -> None:
+    assert not make_service().can_connect("lead@example.com")
+    assert _team_service().can_connect("lead@example.com")
+    assert not _team_service().can_connect(" Zero@balizero.com ")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("email", "app"),
+    [
+        ("lead@example.com", ("team-id", "team-secret")),
+        ("zero@balizero.com", ("client-id", "client-secret")),
+        (None, ("client-id", "client-secret")),
+    ],
+)
+async def test_a_mailbox_is_refreshed_by_the_app_that_issued_it(
+    email: str | None, app: tuple[str, str]
+) -> None:
+    client = FakeClient(post_responses=[FakeResponse({"access_token": "fresh"})])
+    service = _team_service(client=client)
+    await service._refresh_token("user-1", "account-1", "refresh-1", email=email)
+    sent = client.posts[0]["data"]
+    assert (sent["client_id"], sent["client_secret"]) == app
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed_in", ["Lead@Example.com", "zero@balizero.com"])
+async def test_only_the_persons_own_mailbox_is_stored(
+    signed_in: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = FakeClient(post_responses=[FakeResponse({"access_token": "a", "refresh_token": "r"})])
+    service = _team_service(client=client)
+    stored: list[dict[str, Any]] = []
+
+    async def fake_info(_token: str) -> dict[str, str]:
+        return {"account_id": "77", "email": signed_in}
+
+    async def fake_store(**kwargs: Any) -> None:
+        stored.append(kwargs)
+
+    monkeypatch.setattr(service, "_get_account_info", fake_info)
+    monkeypatch.setattr(service, "_store_tokens", fake_store)
+
+    if signed_in == "zero@balizero.com":
+        with pytest.raises(WrongMailboxError):
+            await service.exchange_code("code", "user-1", own_email="lead@example.com")
+        assert stored == []
+    else:
+        await service.exchange_code("code", "user-1", own_email="lead@example.com")
+        assert stored[0]["scopes"] == ZohoOAuthService.TEAM_SCOPES
+    assert client.posts[0]["data"]["client_id"] == "team-id"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner", [None, "zero@balizero.com"])
+async def test_a_stranger_or_the_system_mailbox_never_reaches_the_exchange(
+    owner: str | None,
+) -> None:
+    connection = FakeConnection()
+    connection.fetchval = AsyncMock(return_value=owner)  # type: ignore[attr-defined]
+    client = FakeClient()
+    with pytest.raises(ValueError, match="cannot be connected"):
+        await _team_service(connection, client).connect_own_mailbox("code", "user-1")
+    assert client.posts == []
