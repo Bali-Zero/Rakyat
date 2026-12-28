@@ -981,11 +981,6 @@ def main(argv: list[str] | None = None) -> int:
                 f"phrase={receipt.get('key_phrase_found')} at={receipt['fetched_at']} "
                 f"{'OK' if ok else 'CHECK'}"
                 + (f" error: {receipt['error']}" if receipt.get("error") else "")
-                + (
-                    f" body-missing: {receipt['body_missing']}"
-                    if receipt.get("body_missing")
-                    else ""
-                )
             )
     print(f"receipts: {receipts_path} ({len(records)} read, {failures} to check)")
     return 1 if failures else 0

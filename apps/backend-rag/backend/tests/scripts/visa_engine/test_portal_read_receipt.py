@@ -79,8 +79,11 @@ class TestTLS:
     def test_embedded_intermediate(self) -> None:
         assert len(prr.MISSING_INTERMEDIATES_PEM) == 1
         cert = x509.load_pem_x509_certificate(prr.MISSING_INTERMEDIATES_PEM[0].encode())
-        assert cert.fingerprint(hashes.SHA256()).hex() == (
-            "c6270a150691fbe190d831f5139bdfeecf7b298b4fa0ca17306a69d7e91e7ba2"
+        assert (
+            cert.fingerprint(hashes.SHA256()).hex()
+            == (
+                "c6270a150691fbe190d831f5139bdfeecf7b298b4fa0ca17306a69d7e91e7ba2"  # pragma: allowlist secret - fingerprint of a public certificate
+            )
         )
         assert cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
         assert cert.not_valid_after_utc > datetime.now(timezone.utc)
@@ -727,7 +730,7 @@ class TestBodyCheck:
             "--all",
         ]
         assert prr.main(argv) == 1
-        assert "body-missing" in capsys.readouterr().out
+        assert capsys.readouterr().out.count("body missing: ") == 1
         assert prr.main([*argv, "--body-marker", "the body"]) == 0
 
 
