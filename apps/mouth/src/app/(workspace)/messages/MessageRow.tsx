@@ -40,6 +40,7 @@ export function MessageRow({
   message,
   written,
   sender,
+  page,
   closed,
   read,
   busy,
@@ -51,6 +52,8 @@ export function MessageRow({
   /** What the person wrote over it, if anything. */
   written?: Written;
   sender: string;
+  /** All that the list has on the page now: when it changes, the page may have moved. */
+  page: string;
   /** Why nothing can be sent at all, in words; null when it can. */
   closed: string | null;
   /** The message as the person read it; null while it is closed. */
@@ -114,21 +117,22 @@ export function MessageRow({
     if (open && row.current && row.current.getBoundingClientRect().top < 56)
       row.current.scrollIntoView({ block: "start" });
   }, [open]);
-  // When it opened, moved down or up the page, or got other buttons.
+  // When it opened, or anything around it changed: every button may be in another place.
   const place = useRef<string | null>(null);
   const movedAt = useRef(0);
   useLayoutEffect(() => {
-    const now = open ? `${row.current?.offsetTop} ${message.state}` : null;
+    const now = open ? `${row.current?.offsetTop} ${page}` : null;
     if (now !== null && now !== place.current)
       movedAt.current = performance.now();
     place.current = now;
   });
-  // The page moves under a double click, and its second click can land here: it decides nothing.
-  // Nor does a click within a second of a move: it was meant for what was there before.
-  const decide = (decision: Decision) => (click: MouseEvent) => {
+  // The page moves under a double click, and its second click can land here: it does nothing.
+  // Nor does a click within a second of a change: it was meant for what was there before.
+  const meant = (act: () => void) => (click: MouseEvent) => {
     if (click.detail > 1 || performance.now() - movedAt.current < 1000) return;
-    onDecide(decision);
+    act();
   };
+  const decide = (decision: Decision) => meant(() => onDecide(decision));
   const quiet = "min-h-11";
 
   return (
@@ -196,7 +200,7 @@ export function MessageRow({
                 <Button
                   variant="outline"
                   className={quiet}
-                  onClick={() => settle(null)}
+                  onClick={meant(() => settle(null))}
                 >
                   {outdated ? "Use the new one" : "I have read it"}
                 </Button>
@@ -204,9 +208,9 @@ export function MessageRow({
                   <Button
                     variant="outline"
                     className={quiet}
-                    onClick={() =>
-                      settle({ ...outdated, facts: message.facts })
-                    }
+                    onClick={meant(() =>
+                      settle({ ...outdated, facts: message.facts }),
+                    )}
                   >
                     Keep mine
                   </Button>

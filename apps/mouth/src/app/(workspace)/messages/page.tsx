@@ -194,6 +194,9 @@ function Messages({ sub }: { sub: string }) {
   const queryClient = useQueryClient();
   const waiting = data && waitingFor(messages);
   const askedAt = data?.askedAt;
+  const page = messages
+    .map((m) => [m.draft_id, m.state, m.kind, m.facts, m.lead].join())
+    .join(" ");
   useEffect(() => {
     if (waiting === undefined) return;
     const queryKey = clientMessageCountKey(sub);
@@ -234,6 +237,7 @@ function Messages({ sub }: { sub: string }) {
       message={message}
       written={written[message.draft_id]}
       sender={data?.sender ?? ""}
+      page={page}
       closed={
         data?.mailbox === "ready"
           ? null
@@ -308,7 +312,7 @@ function Messages({ sub }: { sub: string }) {
             <Notice key={id} role="status" className="mb-5">
               <p>
                 {decided[Number(id)]?.mayHaveLeft
-                  ? `The message to ${words.client} is not in your list any more. It may have left with your words, a colleague may have settled it, or it is no longer needed. The Sent folder of your mailbox tells you whether yours left.`
+                  ? `The message to ${words.client} is not in your list any more. It may have left with your words, a colleague may have settled it or looks after it now, or it is no longer needed. The Sent folder of your mailbox tells you whether yours left.`
                   : `The message to ${words.client} left your list before you sent it: it is no longer needed, or a colleague settled it.`}
               </p>
               <p className="mt-3 font-semibold text-[var(--tx-pure)]">
