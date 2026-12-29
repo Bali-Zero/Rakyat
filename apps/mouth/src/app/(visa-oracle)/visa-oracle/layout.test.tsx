@@ -35,3 +35,13 @@ describe("visa-oracle layout metadata: SHADOW engine stays out of search indexes
     expect(screen.getByText("oracle child")).toBeInTheDocument();
   });
 });
+
+describe("Visa Oracle installation", () => {
+  it("uses its own manifest and launch title inside this route", () => {
+    expect(metadata.manifest).toBe("/static/visa-oracle/manifest.webmanifest");
+    expect(metadata.appleWebApp).toMatchObject({
+      capable: true,
+      title: "Visa Oracle",
+    });
+  });
+});

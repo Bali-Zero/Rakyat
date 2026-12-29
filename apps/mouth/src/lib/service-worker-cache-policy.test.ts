@@ -9,7 +9,7 @@ type ServiceWorkerListener = (event: {
   waitUntil?: ReturnType<typeof vi.fn>;
 }) => void;
 
-function loadServiceWorker() {
+function loadServiceWorker(origin = "https://my.balizero.com") {
   const listeners = new Map<string, ServiceWorkerListener>();
   const cache = {
     match: vi.fn(),
@@ -21,7 +21,7 @@ function loadServiceWorker() {
     delete: vi.fn().mockResolvedValue(true),
   };
   const self = {
-    location: { origin: "https://my.balizero.com" },
+    location: { origin },
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn() },
     addEventListener: vi.fn((type: string, listener: ServiceWorkerListener) => {
@@ -52,6 +52,25 @@ describe("service worker cache policy", () => {
         method: "GET",
         url: "https://my.balizero.com/api/portal/process/required-documents?as_client=12177",
       },
+      respondWith,
+    });
+
+    expect(respondWith).not.toHaveBeenCalled();
+    expect(caches.open).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["GET", "/visa-oracle?lang=id"],
+    ["GET", "/visa-oracle/unlock"],
+    ["POST", "/api/visa-oracle/evaluate"],
+    ["POST", "/api/visa-oracle/referral-events"],
+  ])("leaves %s %s outside worker caches", (method, path) => {
+    const origin = "https://balizero.com";
+    const { listeners, caches } = loadServiceWorker(origin);
+    const respondWith = vi.fn();
+
+    listeners.get("fetch")?.({
+      request: { method, url: new URL(path, origin).href },
       respondWith,
     });
 
