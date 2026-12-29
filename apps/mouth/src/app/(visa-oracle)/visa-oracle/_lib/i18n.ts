@@ -1048,14 +1048,13 @@ const en = {
   // which renders directly under this description.
   "verdict.state_description.SECOND_HOME_STUDIO":
     "The guarantee figure you declared doesn’t reach the Second Home (E33) thresholds yet. Why, and where to check the other routes, is right below.",
-  "verdict.provenance_headline.CLIENT_GUARD":
-    "One answer needs clarification first",
+  "verdict.provenance_headline.CLIENT_GUARD": "We can’t verify a result yet",
   "verdict.provenance_headline.NETWORK_FAILURE":
     "We couldn’t reach the decision service",
   "verdict.provenance_headline.SHADOW": "Assessment verification in progress",
   "verdict.provenance_headline.PREVIEW": "Preview only — not a live decision",
   "verdict.provenance_description.CLIENT_GUARD":
-    "No decision was made yet. Review the highlighted answer or continue with a person.",
+    "Check the details below. You can review your answers or ask an advisor for help.",
   "verdict.provenance_description.NETWORK_FAILURE":
     "No result was generated. Your answers were not replaced with a guess.",
   "verdict.provenance_description.SHADOW":
@@ -1180,9 +1179,9 @@ const en = {
   "outcome.freshness.CURRENT": "Current",
   "outcome.freshness.STALE": "This source needs to be checked again.",
   "outcome.freshness.UNKNOWN": "Check status unknown",
-  "outcome.provenance.CLIENT_GUARD.title": "A person will review this",
+  "outcome.provenance.CLIENT_GUARD.title": "Further checks are needed",
   "outcome.provenance.CLIENT_GUARD.body":
-    "Your answers need a person’s review before a path can be shown.",
+    "We can’t show a visa option until these details are verified.",
   "outcome.provenance.NETWORK_FAILURE.title": "Decision service unavailable",
   "outcome.provenance.NETWORK_FAILURE.body":
     "We couldn’t reach the decision service. Nothing was guessed — please try again in a few minutes.",
@@ -2293,8 +2292,7 @@ const id: Record<Keys, string> = {
     "Selesaikan wawancara untuk melihat opsi Anda.",
   "verdict.state_description.SECOND_HOME_STUDIO":
     "Angka jaminan yang Anda nyatakan belum mencapai ambang batas Rumah Kedua (E33). Alasannya, dan tempat memeriksa jalur lainnya, ada tepat di bawah.",
-  "verdict.provenance_headline.CLIENT_GUARD":
-    "Satu jawaban perlu diperjelas terlebih dahulu",
+  "verdict.provenance_headline.CLIENT_GUARD": "Hasil belum dapat kami pastikan",
   "verdict.provenance_headline.NETWORK_FAILURE":
     "Layanan keputusan tidak dapat dihubungi",
   "verdict.provenance_headline.SHADOW":
@@ -2302,7 +2300,7 @@ const id: Record<Keys, string> = {
   "verdict.provenance_headline.PREVIEW":
     "Hanya pratinjau — bukan keputusan langsung",
   "verdict.provenance_description.CLIENT_GUARD":
-    "Belum ada keputusan yang dibuat. Tinjau jawaban yang ditandai atau lanjutkan dengan konsultan.",
+    "Periksa keterangan di bawah ini. Anda dapat meninjau jawaban atau meminta bantuan konsultan.",
   "verdict.provenance_description.NETWORK_FAILURE":
     "Tidak ada hasil yang dibuat. Jawaban Anda tidak diganti dengan tebakan.",
   "verdict.provenance_description.SHADOW":
@@ -2427,9 +2425,9 @@ const id: Record<Keys, string> = {
   "outcome.freshness.CURRENT": "Terkini",
   "outcome.freshness.STALE": "Sumber ini perlu diperiksa kembali.",
   "outcome.freshness.UNKNOWN": "Status pemeriksaan tidak diketahui",
-  "outcome.provenance.CLIENT_GUARD.title": "Akan ditinjau oleh seseorang",
+  "outcome.provenance.CLIENT_GUARD.title": "Perlu pemeriksaan lebih lanjut",
   "outcome.provenance.CLIENT_GUARD.body":
-    "Jawaban Anda perlu ditinjau seseorang sebelum jalur dapat ditampilkan.",
+    "Kami belum dapat menampilkan pilihan visa sebelum informasi ini terverifikasi.",
   "outcome.provenance.NETWORK_FAILURE.title":
     "Layanan keputusan tidak tersedia",
   "outcome.provenance.NETWORK_FAILURE.body":

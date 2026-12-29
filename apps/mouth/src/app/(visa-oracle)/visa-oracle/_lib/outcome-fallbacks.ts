@@ -3,7 +3,7 @@ import {
   excludesOrdinaryFamilyPermit,
   isFamilyReunificationBasis,
 } from "./flow";
-import type { OracleFacts } from "./tree";
+import { STAY_PERMIT_CODES, type OracleFacts } from "./tree";
 import type { VisaOracleEvaluateResponse } from "./visa-oracle-contract";
 import type {
   HumanReviewOutcome,
@@ -81,7 +81,24 @@ export function pendingEligibilityPolicy(
   const sequence = response.decision.rule_pack?.sequence ?? 0;
   if (
     response.mode !== "ENGINE" ||
-    response.decision.state !== "SUPPORTED_CANDIDATES" ||
+    response.decision.state !== "SUPPORTED_CANDIDATES"
+  )
+    return null;
+  // A sponsor's own family permit needs verification before displaying
+  // these results (Permenkumham 11/2024, arts. 33(7) and 101(6)).
+  // E31B/J have no Golden Visa question. Do not apply E31E/H's wider
+  // permit list to them. Never remove individual candidates or re-rank.
+  const checkSponsor =
+    response.decision.candidates.some(
+      ({ product_code }) => product_code === "E31B" || product_code === "E31J",
+    ) &&
+    (isFamilyReunificationBasis(facts.family_sponsor_permit_basis) ||
+      STAY_PERMIT_CODES.some(
+        (code) =>
+          code === facts.family_sponsor_status_code && code.startsWith("E31"),
+      ));
+  if (
+    !checkSponsor &&
     !response.decision.candidates.some(({ product_code: code }) => {
       if (!UPDATED_ELIGIBILITY_PRODUCTS.has(code)) return false;
       if (sequence < 35) return true;
@@ -104,16 +121,21 @@ export function pendingEligibilityPolicy(
   const hold = buildFallback("CLIENT_GUARD", {
     code: "ELIGIBILITY_POLICY_UPDATE",
     assumptions,
-    retryable: true,
+    retryable: !checkSponsor,
   });
   return {
     ...hold,
     outage: {
       ...hold.outage,
-      message: {
-        en: "Immigration eligibility checks for this route are being updated. Please try again later or ask an advisor to review your case.",
-        id: "Pemeriksaan kelayakan imigrasi untuk jalur ini sedang diperbarui. Silakan coba lagi nanti atau minta konsultan meninjau kasus Anda.",
-      },
+      message: checkSponsor
+        ? {
+            en: "We can’t verify this result without checking your sponsor’s stay permit. You can ask an advisor to check which family route applies.",
+            id: "Kami perlu memeriksa izin tinggal penjamin Anda untuk memastikan hasil ini. Anda dapat meminta konsultan memeriksa jalur keluarga yang sesuai.",
+          }
+        : {
+            en: "Immigration eligibility checks for this route are being updated. Please try again later or ask an advisor to review your case.",
+            id: "Pemeriksaan kelayakan imigrasi untuk jalur ini sedang diperbarui. Silakan coba lagi nanti atau minta konsultan meninjau kasus Anda.",
+          },
     },
   };
 }
