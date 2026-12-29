@@ -141,6 +141,8 @@ class TestRequestTracingMiddleware:
             "search": "uji-nonpii-name",
             "Q": "uji-nonpii-q",
             "month": "2026-11",
+            "code": "uji-nonpii-grant",
+            "state": "uji-nonpii-nonce",
         }
         response = MagicMock(status_code=200, headers={})
 
@@ -149,7 +151,13 @@ class TestRequestTracingMiddleware:
 
         result = await middleware.dispatch(mock_request, call_next)
         trace = RequestTracingMiddleware.get_trace(result.headers["X-Correlation-ID"])
-        assert trace["query_params"] == {"search": "***", "Q": "***", "month": "2026-11"}
+        assert trace["query_params"] == {
+            "search": "***",
+            "Q": "***",
+            "month": "2026-11",
+            "code": "***",
+            "state": "***",
+        }
         assert "uji-nonpii" not in repr(trace)
 
     @pytest.mark.asyncio
