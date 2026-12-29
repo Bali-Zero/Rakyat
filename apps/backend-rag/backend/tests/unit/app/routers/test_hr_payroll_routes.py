@@ -10,6 +10,10 @@ from fastapi.testclient import TestClient
 
 from backend.app.dependencies import get_current_user, get_database_pool
 from backend.app.routers import hr as hr_router
+from backend.app.services.hr.hr_december_tax import (
+    PayslipNotEditableError,
+    Pph21FinalMissingError,
+)
 
 ADMIN = {"user_id": "tm-admin", "email": "Asya@balizero.com", "role": "member"}
 MEMBER = {"user_id": "tm-fake-7", "email": "fake.member@example.test", "role": "member"}
@@ -259,3 +263,36 @@ def test_the_bonus_run_list_is_403_for_a_non_hr_user_and_a_run_list_for_an_hr_ad
         client.app.dependency_overrides[get_database_pool] = lambda: pool
         res = client.get("/api/hr/bonus-runs")
     assert (res.status_code, res.json()) == (200, {"runs": runs})
+
+
+# ─── the December PPh21 figure ───────────────────────────────────────────
+
+
+def test_the_december_figure_is_for_the_payroll_writers_only(make_client):
+    svc = AsyncMock()
+    svc.set_december_pph21 = AsyncMock(return_value={"id": 5})
+    url, body = "/api/hr/payslips/5/december-pph21", {"amount_idr": -1000}
+    assert make_client(MEMBER, svc).put(url, json=body).status_code == 403
+    svc.set_december_pph21.assert_not_awaited()
+    assert make_client(ADMIN, svc).put(url, json=body).status_code == 200
+    svc.set_december_pph21.assert_awaited_once_with(5, -1000)
+
+
+def test_the_december_figure_maps_a_closed_or_unknown_slip(make_client):
+    svc = AsyncMock()
+    client = make_client(ADMIN, svc)
+    url = "/api/hr/payslips/5/december-pph21"
+    svc.set_december_pph21 = AsyncMock(side_effect=PayslipNotEditableError("closed"))
+    res = client.put(url, json={"amount_idr": 0})
+    assert (res.status_code, res.json()["detail"]) == (409, "closed")
+    svc.set_december_pph21 = AsyncMock(return_value=None)
+    assert client.put(url, json={"amount_idr": 0}).status_code == 404
+    assert client.put(url, json={}).status_code == 422
+
+
+def test_the_approve_route_asks_for_the_final_december_figures(make_client):
+    svc = AsyncMock()
+    svc.approve_payroll = AsyncMock(side_effect=Pph21FinalMissingError("2 December payslip(s)"))
+    res = make_client(ADMIN, svc).post("/api/hr/payroll/1/approve")
+    assert (res.status_code, res.json()["detail"]) == (400, "2 December payslip(s)")
+    assert svc.approve_payroll.await_args.kwargs == {"require_final_pph21": True}

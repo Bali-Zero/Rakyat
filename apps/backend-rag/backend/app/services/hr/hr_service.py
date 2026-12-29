@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 
+from backend.app.services.hr import hr_december_tax as december_tax
 from backend.app.services.hr.hr_leave_routing import SETUP_TEAM_EMAILS, TAX_TEAM_EMAILS
 from backend.app.services.hr.hr_overview_logic import aggregate_attendance, unambiguous_email
 from backend.app.services.hr.hr_payslip_status import PAYSLIP_VISIBLE_STATUSES
@@ -1400,6 +1401,13 @@ class HRService:
                     ded_kes = bpjs["kesehatan"]["employee"]
                     ded_jht = bpjs["jht"]["employee"]
                     ded_jp = bpjs["jp"]["employee"]
+                    if not december_tax.deducts_employee_bpjs(month, year):
+                        ded_kes = ded_jht = ded_jp = 0
+                    pph21_label = "PPh21"
+                    entered = None
+                    if december_tax.needs_final_pph21(month, year):
+                        pph21_label = december_tax.PPH21_ESTIMATE_LABEL
+                        entered = await december_tax.entered_pph21(conn, emp_id, period_id, salary)
                     pph21 = calculate_pph21_monthly(salary + bonus_total, ptkp)
                     deduction_total = ded_kes + ded_jht + ded_jp + pph21
 
@@ -1459,7 +1467,7 @@ class HRService:
                         ("bpjs_jkm", "BPJS JKM (0.30%)", bpjs["jkm"]["employer"], True),
                         ("bpjs_jp_employee", "BPJS JP (1%)", ded_jp, False),
                         ("bpjs_jp_employer", "BPJS JP (2%)", bpjs["jp"]["employer"], True),
-                        ("pph21", "PPh21", pph21, False),
+                        ("pph21", pph21_label, pph21, False),
                     ]
                     for dtype, label, amount, is_employer in deduction_items:
                         if amount > 0:
@@ -1475,6 +1483,10 @@ class HRService:
                                 amount,
                                 is_employer,
                             )
+                    if entered is not None:
+                        await december_tax.write_final_pph21(conn, payslip_id, entered)
+                        deduction_total += max(entered, 0) - pph21
+                        net += pph21 - entered
 
                     payslips.append(
                         {
@@ -1539,15 +1551,18 @@ class HRService:
         async with self.db_pool.acquire() as conn:
             query = """
                 SELECT ps.*, tm.full_name as employee_name, tm.email as employee_email,
-                       pp.payroll_month, pp.payroll_year, pp.status as period_status
+                       pp.payroll_month, pp.payroll_year, pp.status as period_status,
+                       (SELECT d.amount_idr - ps.allowance_total_idr FROM hr_deductions d
+                        WHERE d.payslip_id = ps.id AND d.deduction_type = 'pph21'
+                          AND d.label = $1) AS december_pph21_idr
                 FROM hr_payslips ps
                 JOIN hr_employees e ON e.id = ps.employee_id
                 JOIN team_members tm ON tm.id = e.team_member_id
                 JOIN hr_payroll_periods pp ON pp.id = ps.payroll_period_id
                 WHERE 1=1
             """
-            params: list[Any] = []
-            idx = 1
+            params: list[Any] = [december_tax.PPH21_FINAL_LABEL]
+            idx = 2
 
             if employee_id is not None:
                 query += f" AND ps.employee_id = ${idx}"
@@ -1592,8 +1607,44 @@ class HRService:
             result["deductions"] = [dict(d) for d in deductions]
             return result
 
-    async def approve_payroll(self, period_id: int, approved_by: str) -> dict[str, Any]:
+    async def set_december_pph21(self, payslip_id: int, amount: int) -> dict[str, Any] | None:
+        """Enter the tax team's December PPh21 on one slip (negative = refund). None: no such slip."""
+        async with self.db_pool.acquire() as conn:
+            async with conn.transaction():
+                seen = await conn.fetchrow(
+                    """SELECT pp.payroll_month, pp.payroll_year FROM hr_payslips ps
+                       JOIN hr_payroll_periods pp ON pp.id = ps.payroll_period_id
+                       WHERE ps.id = $1""",
+                    payslip_id,
+                )
+                if not seen:
+                    return None
+                month, year = seen["payroll_month"], seen["payroll_year"]
+                if not december_tax.needs_final_pph21(month, year):
+                    msg = "Only a December payslip takes a PPh21 figure by hand"
+                    raise december_tax.PayslipNotEditableError(msg)
+                await _lock_payroll_month(conn, month, year, exclusive=True)
+                # Read under the lock: a recalculation replaces the slip, an approval closes it.
+                status = await conn.fetchval(
+                    """SELECT pp.status FROM hr_payslips ps
+                       JOIN hr_payroll_periods pp ON pp.id = ps.payroll_period_id
+                       WHERE ps.id = $1""",
+                    payslip_id,
+                )
+                if status is None:
+                    return None
+                if status != "calculated":
+                    msg = f"This payroll period is {status}: its payslips cannot change"
+                    raise december_tax.PayslipNotEditableError(msg)
+                await december_tax.write_final_pph21(conn, payslip_id, amount)
+        return await self.get_payslip_detail(payslip_id)
+
+    async def approve_payroll(
+        self, period_id: int, approved_by: str, *, require_final_pph21: bool = False
+    ) -> dict[str, Any]:
         """Approve a payroll period (locks it).
+
+        `require_final_pph21` (the route sets it) refuses a December whose PPh21 is an estimate.
 
         Reserve payable bonuses and date each deferral on approval. If a rate, hold or
         roster changed since calculation, the operator recalculates the open period.
@@ -1635,6 +1686,10 @@ class HRService:
                 ):
                     msg = f"Period {period_id} not found or not in 'calculated' status"
                     raise ValueError(msg)
+                if require_final_pph21 and december_tax.needs_final_pph21(
+                    period["payroll_month"], period["payroll_year"]
+                ):
+                    await december_tax.refuse_estimated_pph21(conn, period_id)
                 target_month = date(period["payroll_year"], period["payroll_month"], 1)
                 drift = await conn.fetchval(
                     f"""
