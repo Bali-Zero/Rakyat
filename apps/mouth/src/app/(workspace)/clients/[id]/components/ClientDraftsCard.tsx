@@ -21,19 +21,42 @@ import type { ClientOutboundDraft } from "@/lib/api/crm/crm.types";
 
 const INFLIGHT_POLL_INTERVAL_MS = 10_000;
 
+const CASE_REASONS = new Map([
+  ["sending_invoice", "Invoice not paid yet"],
+  ["waiting_documents", "Documents missing"],
+  ["on_process", "Update on the work"],
+  ["inquiry", "Question to follow up"],
+]);
+
 /**
- * Left by an automation for a reason that can go away. Its words are written from today's facts in
- * Messages and it leaves from there only: the same rule as the server's `is_automatic`.
+ * Why an automation left this draft, or null when it is not one of these: the same rule as the
+ * server's `is_automatic`. The reason can go away, so its words are written from today's facts in
+ * Messages and it leaves from there only.
  */
-const LEAVES_FROM_MESSAGES =
-  /^\[naga:draft-(practice:\d+:(sending_invoice|waiting_documents|on_process|inquiry)|compliance:alert_visa_expiry_\w+)\]$/;
+function automaticReason(marker: string | null): string | null {
+  const text = marker ?? "";
+  if (/^\[naga:draft-compliance:alert_visa_expiry_[a-z0-9_]+\]$/.test(text))
+    return "Visa about to expire";
+  const status = /^\[naga:draft-practice:\d+:([a-z_]+)\]$/.exec(text)?.[1];
+  return CASE_REASONS.get(status ?? "") ?? null;
+}
+
+const NO_MAILBOX = "Not sent. Connect your own mailbox first, in Messages.";
 
 /** What the server answers when a draft cannot leave, in words. */
 const REFUSED: Record<string, string> = {
-  mailbox_other: "Not sent. Connect your own mailbox first, in Messages.",
+  mailbox_other: NO_MAILBOX,
+  "Zoho Mail is not connected for this staff account": NO_MAILBOX,
   send_from_messages: "Not sent from here. Open Messages to send it.",
   channel_changed: "Not recorded: this draft is an email now.",
-  message_incomplete: "Not sent. Write the documents you need in the list.",
+  message_incomplete:
+    "Not sent. A line has only a dash: complete it or remove it.",
+};
+
+/** Why the last send failed, for the reasons a person can do something about. */
+const FAILED: Record<string, string> = {
+  mailbox_other: "another mailbox was connected",
+  zoho_mail_not_connected: "no mailbox was connected",
 };
 
 interface ClientDraftsCardProps {
@@ -279,10 +302,9 @@ export function ClientDraftsCard({
             draft.status === "queued" || draft.status === "approved_sending";
           const isNeedsReconciliation = draft.status === "needs_reconciliation";
           const showManualWa = !!manualWaIds[draft.id];
-          const inMessages = LEAVES_FROM_MESSAGES.test(
-            draft.dedup_marker ?? "",
-          );
-          const dismiss = !isInflight && (
+          const reason = automaticReason(draft.dedup_marker);
+          // One that may have left is settled by its lead, in Messages.
+          const dismiss = !isInflight && !(reason && isNeedsReconciliation) && (
             <Button
               type="button"
               size="sm"
@@ -308,17 +330,25 @@ export function ClientDraftsCard({
               className="rounded-md border border-[var(--bz-border)] bg-[var(--bz-surface)] p-3"
             >
               <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--tx-secondary)]">
-                <span className="inline-flex items-center gap-1 rounded border border-[var(--bz-border)] px-2 py-0.5 font-medium uppercase text-[var(--tx-pure)]">
-                  <ChannelIcon channel={draft.channel} />
-                  {draft.channel}
-                </span>
-                <span className="rounded border border-[var(--bz-border)] px-1.5 py-0.5 uppercase">
-                  {draft.language}
-                </span>
-                {draft.owner_team && (
-                  <span className="rounded border border-[var(--bz-border)] px-1.5 py-0.5">
-                    team: {draft.owner_team}
+                {reason ? (
+                  <span className="text-[13px] font-semibold text-[var(--tx-pure)]">
+                    {reason}
                   </span>
+                ) : (
+                  <>
+                    <span className="inline-flex items-center gap-1 rounded border border-[var(--bz-border)] px-2 py-0.5 font-medium uppercase text-[var(--tx-pure)]">
+                      <ChannelIcon channel={draft.channel} />
+                      {draft.channel}
+                    </span>
+                    <span className="rounded border border-[var(--bz-border)] px-1.5 py-0.5 uppercase">
+                      {draft.language}
+                    </span>
+                    {draft.owner_team && (
+                      <span className="rounded border border-[var(--bz-border)] px-1.5 py-0.5">
+                        team: {draft.owner_team}
+                      </span>
+                    )}
+                  </>
                 )}
                 {draft.practice_id && (
                   <span>practice #{draft.practice_id}</span>
@@ -335,7 +365,10 @@ export function ClientDraftsCard({
                 )}
                 {draft.status === "send_failed" && (
                   <span className="font-semibold text-[var(--state-warning)]">
-                    Previous send failed ({draft.send_error || "retry"})
+                    Previous send failed (
+                    {FAILED[draft.send_error ?? ""] ??
+                      (draft.send_error || "retry")}
+                    )
                   </span>
                 )}
                 {isNeedsReconciliation && (
@@ -343,23 +376,32 @@ export function ClientDraftsCard({
                     Delivery uncertain — verify Zoho Sent folder before retrying
                   </span>
                 )}
-                <span className="ml-auto">by {draft.created_by}</span>
+                {!reason && (
+                  <span className="ml-auto">by {draft.created_by}</span>
+                )}
               </div>
 
-              {inMessages ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-[13px] text-[var(--tx-pure)]">
-                    This one is written and sent from Messages, while it is
-                    still needed.
-                  </p>
-                  <Link
-                    href={`/messages?draft=${draft.id}`}
-                    className="inline-flex min-h-11 items-center text-[13px] font-semibold text-[var(--tx-pure)] underline underline-offset-2"
-                  >
-                    Open it in Messages
-                  </Link>
-                  {dismiss}
-                </div>
+              {reason ? (
+                // On its way by WhatsApp, from before Messages: there is nothing to open there.
+                draft.status !== "queued" && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-[13px] text-[var(--tx-pure)]">
+                      Already written for you, while it is still needed.
+                    </p>
+                    <Link
+                      href={`/messages?draft=${draft.id}`}
+                      aria-label={`Open it in Messages: ${reason}${
+                        draft.practice_id
+                          ? `, practice #${draft.practice_id}`
+                          : ""
+                      }`}
+                      className="inline-flex min-h-11 items-center text-[13px] font-semibold text-[var(--tx-pure)] underline underline-offset-2"
+                    >
+                      Open it in Messages
+                    </Link>
+                    {dismiss}
+                  </div>
+                )
               ) : (
                 <>
                   {draft.channel === "email" && (
@@ -394,8 +436,8 @@ export function ClientDraftsCard({
                   />
                   {draft.channel === "email" && !isInflight && (
                     <p className="mt-1.5 text-[13px] text-[var(--tx-secondary)]">
-                      It leaves from your own mailbox, with your supervisor in
-                      copy.
+                      It leaves from your own mailbox. The supervisor, or the
+                      operations lead, gets a copy.
                     </p>
                   )}
 
