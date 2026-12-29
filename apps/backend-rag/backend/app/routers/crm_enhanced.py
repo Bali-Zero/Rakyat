@@ -850,6 +850,7 @@ async def get_client_profile(
                 assigned_to, tax_consultant, address, notes, tags, custom_fields,
                 first_contact_date, last_interaction_date,
                 birthplace, npwp, nib, lead_source,
+                strategic_recap, strategic_recap_source,
                 created_at, updated_at, created_by
             FROM clients
             WHERE id = $1 AND deleted_at IS NULL

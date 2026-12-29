@@ -347,6 +347,34 @@ class TestGetClientProfile:
         assert result["client"]["assigned_to"] == "team@balizero.com"
 
     @pytest.mark.asyncio
+    async def test_profile_carries_the_recap_the_overview_shows(
+        self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
+    ) -> None:
+        """The Overview tab renders ``strategic_recap`` and its source from THIS endpoint.
+
+        The nightly recap job saved them, the SELECT did not name them, so no page ever showed a recap.
+        """
+        import re
+
+        from backend.app.routers.crm_enhanced import get_client_profile
+
+        recap = {"strategic_recap": "Sample recap", "strategic_recap_source": "ollama_local"}
+        stored = {**client_row, **recap}
+
+        async def projecting_fetchrow(sql: str, *_args: Any) -> dict[str, Any]:
+            named = set(re.findall(r"\b[a-z_]+\b", sql.split("FROM", 1)[0]))
+            return {k: v for k, v in stored.items() if k in named}
+
+        with patch("backend.app.routers.crm_enhanced.verify_client_access", new=AsyncMock()):
+            mock_db_conn.fetchrow = AsyncMock(side_effect=projecting_fetchrow)
+            mock_db_conn.fetch = AsyncMock(return_value=[])
+            result = await get_client_profile(
+                client_id=42, pool=mock_db_pool, current_user=admin_user
+            )
+
+        assert {k: result["client"].get(k) for k in recap} == recap
+
+    @pytest.mark.asyncio
     async def test_profile_documents_query_projects_deleted_at(
         self, mock_db_pool: MagicMock, mock_db_conn: AsyncMock, admin_user: dict, client_row: dict
     ) -> None:
