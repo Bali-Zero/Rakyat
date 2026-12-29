@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,10 @@ import {
   SECTION_H2,
   SERIF_SECTION,
 } from "@/components/workspace/r19";
+import {
+  clientMessageCountKey,
+  waitingFor,
+} from "@/hooks/useClientMessageCount";
 import { api } from "@/lib/api";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 import type { ClientMessages } from "@/lib/api/crm/crm.types";
@@ -183,6 +187,17 @@ function Messages({ sub }: { sub: string }) {
   const [openLeads, setOpenLeads] = useState<Record<string, boolean>>({});
 
   const messages = data ? onScreen(data, decided) : [];
+  // The menu follows this page at once, instead of at its next question. Until there is a list
+  // here, its own question goes on.
+  const queryClient = useQueryClient();
+  const waiting = data && waitingFor(messages);
+  useEffect(() => {
+    if (waiting === undefined) return;
+    const queryKey = clientMessageCountKey(sub);
+    void queryClient
+      .cancelQueries({ queryKey })
+      .then(() => queryClient.setQueryData(queryKey, waiting));
+  }, [queryClient, sub, waiting]);
   const mine = messages.filter((m) => m.mine);
   const byLead = new Map<string, Shown[]>();
   for (const m of messages)
@@ -230,7 +245,12 @@ function Messages({ sub }: { sub: string }) {
         const words = written[message.draft_id];
         const { subject, body } =
           words?.facts === message.facts ? words : message;
-        void decide(sub, { message, decision, subject, body });
+        // The menu asks again at the end: this page may not be there any more to tell it.
+        void decide(sub, { message, decision, subject, body }).then(() =>
+          queryClient.invalidateQueries({
+            queryKey: clientMessageCountKey(sub),
+          }),
+        );
       }}
     />
   );

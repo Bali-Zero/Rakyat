@@ -53,11 +53,11 @@ describe("VerdictReveal — D23 Second Home Studio", () => {
         /The guarantee figure you declared doesn.t reach the Second Home \(E33\) thresholds/,
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText("Some details need a closer look")).toBeNull();
     expect(
-      screen.queryByText("This needs a human, not an algorithm"),
-    ).toBeNull();
-    expect(
-      screen.queryByText(/Bali Zero advisor reviews cases like yours/),
+      screen.queryByText(
+        /See what needs checking below\. You can ask a Bali Zero advisor for help\./,
+      ),
     ).toBeNull();
     expect(document.body.textContent).not.toMatch(/algorithm/i);
     expect(document.body.textContent).not.toMatch(/\ba human\b/i);
@@ -79,7 +79,9 @@ describe("VerdictReveal — D23 Second Home Studio", () => {
     expect(
       screen.getByText(/belum mencapai ambang batas Rumah Kedua \(E33\)/),
     ).toBeInTheDocument();
-    expect(screen.queryByText("Ini butuh manusia, bukan algoritma")).toBeNull();
+    expect(
+      screen.queryByText("Beberapa hal perlu diperiksa lebih lanjut"),
+    ).toBeNull();
     expect(document.body.textContent).not.toMatch(/manusia/i);
   });
 
@@ -94,7 +96,7 @@ describe("VerdictReveal — D23 Second Home Studio", () => {
       />,
     );
     expect(
-      screen.getByText("This needs a human, not an algorithm"),
+      screen.getByText("Some details need a closer look"),
     ).toBeInTheDocument();
   });
 

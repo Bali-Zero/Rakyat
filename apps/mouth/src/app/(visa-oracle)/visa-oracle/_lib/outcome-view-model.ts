@@ -190,6 +190,7 @@ export interface OutcomeAssessment {
     id: string;
     version: string;
     sequence: number;
+    digest?: string;
   };
 }
 
