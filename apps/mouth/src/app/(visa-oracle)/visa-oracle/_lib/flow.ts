@@ -40,6 +40,8 @@ export type OracleNode =
 
 export interface FlowState {
   history: OracleNode[];
+  /** Set only on an accepted live confirmation. Never part of a draft. */
+  confirmedAt?: number;
   facts: OracleFacts;
   /** Trip answers supplied on the business visit and still ahead of the work interview. */
   carriedWorkAnswers?: OracleFacts;
@@ -74,12 +76,7 @@ export interface FlowState {
   blockedAnswer: BlockedAnswer | null;
   /**
    * The question id pushed onto the interview by `ASK_FOLLOW_UP` and not
-   * yet answered (2026-09-06). It exists for exactly one reason: once that
-   * question IS answered, the next node must be the verdict — a follow-up
-   * is a detour taken FROM the verdict to satisfy one engine
-   * `missing_facts` entry, not a re-entry into the spine. Without it,
-   * `computeNextNode` would route by id and walk the applicant forward
-   * through questions they already passed. Cleared by every action.
+   * yet answered. Its answer needs a fresh review before submission.
    */
   pendingFollowUp: string | null;
 }
@@ -203,7 +200,7 @@ export type FlowAction =
   /** Leaves a non-question screen (framing's "Start", confirmation's "See
    * my options") without recording a fact — both are plain forward moves
    * through `computeNextNode`, never an answer. */
-  | { type: "ADVANCE" }
+  | { type: "ADVANCE"; today?: Date }
   | { type: "BACK" }
   | { type: "EDIT"; questionId: string }
   /**
@@ -327,6 +324,20 @@ function isValidFactValue(questionId: string, value: string): boolean {
   return question.options.some((option) => option.key === value);
 }
 
+function validRecordedAnswer(
+  id: string,
+  value: string | undefined,
+  at: Date,
+): value is string {
+  return (
+    value !== undefined &&
+    isValidFactValue(id, value) &&
+    (value === "unsure" ||
+      !QUESTIONS[id].dateInput?.maxToday ||
+      ageYearsAt(value, at) !== null)
+  );
+}
+
 /**
  * Hydrate by replaying the saved path, not by trusting its history/facts.
  * Any impossible node, invalid answer, or branch whose real graph has since
@@ -395,13 +406,7 @@ export function restoreInterviewSnapshot(
     if (current.kind === "verdict") break;
     if (current.kind === "question") {
       const answer = savedFacts[current.questionId];
-      if (
-        answer === undefined ||
-        !isValidFactValue(current.questionId, answer) ||
-        (answer !== "unsure" &&
-          QUESTIONS[current.questionId].dateInput?.maxToday &&
-          ageYearsAt(answer, savedAt) === null)
-      ) {
+      if (!validRecordedAnswer(current.questionId, answer, savedAt)) {
         break;
       }
       // Defense-in-depth: a snapshot saved before this guard existed (or
@@ -451,9 +456,8 @@ export function restoreInterviewSnapshot(
     // A snapshot is replayed through `computeNextNode`, which stops at the
     // verdict — so a follow-up node saved AFTER the verdict is never
     // restored and its fact is pruned with it. That is fail-closed on
-    // purpose: the restored interview re-evaluates, the engine names the
-    // same missing fact again, and the interview asks again. It never
-    // resumes holding an answer whose question it cannot show.
+    // purpose. A stored path cannot establish which supplements the engine
+    // requested. The browser asks for confirmation of this verified prefix.
     pendingFollowUp: null,
   };
 }
@@ -1593,33 +1597,20 @@ function pruneFacts(facts: OracleFacts, history: OracleNode[]): OracleFacts {
   return out;
 }
 
-/**
- * Where a just-recorded answer leads. `computeNextNode` in every case but
- * one: when the answered question IS a follow-up (a node appended from the
- * verdict to satisfy one engine `missing_facts` entry), the answer goes
- * straight back to the verdict for re-evaluation. Routing it by id instead
- * would splice the applicant into whatever sequence that question normally
- * belongs to and re-ask what they have already answered.
- *
- * Two ways to recognise it, because `pendingFollowUp` alone is not enough.
- * It is cleared by BACK, so an applicant who answers the follow-up, steps
- * BACK onto it and answers again holds no pending id — and would fall
- * through to `nextCategoryQuestion`, landing on `review_gate` instead of
- * the verdict they came from. A verdict already sitting EARLIER in history
- * is the durable signal: `EDIT`, `BACK`, `REVIEW_ANSWERS` and
- * `SELECT_CATEGORY` all truncate, so no other action can leave a question
- * node standing after a verdict.
- */
+// A supplemental answer always leads to review. After Back or Edit the
+// pending id is cleared, but the earlier verdict marker still distinguishes
+// a supplement from a question reached on the ordinary interview path.
 function nextAfterAnswer(
   state: FlowState,
   questionId: string,
   facts: OracleFacts,
   today?: Date,
 ): OracleNode {
-  if (state.pendingFollowUp === questionId) return { kind: "verdict" };
-  const precedingNodes = state.history.slice(0, -1);
-  if (precedingNodes.some((node) => node.kind === "verdict")) {
-    return { kind: "verdict" };
+  if (
+    state.pendingFollowUp === questionId ||
+    state.history.some((node) => node.kind === "verdict")
+  ) {
+    return { kind: "confirmation" };
   }
   return computeNextNode(
     state.history[state.history.length - 1],
@@ -1762,6 +1753,7 @@ function advanceInterview(
   const pending = futureWorkAnswers(carried, facts, next, today);
   return {
     ...state,
+    confirmedAt: undefined,
     history,
     facts: { ...pending, ...facts },
     carriedWorkAnswers: Object.keys(pending).length ? pending : undefined,
@@ -1789,6 +1781,7 @@ function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
       : {};
   return {
     ...state,
+    confirmedAt: undefined,
     history,
     facts: { ...carried, ...facts },
     carriedWorkAnswers: Object.keys(carried).length ? carried : undefined,
@@ -1797,7 +1790,52 @@ function reopenInterview(state: FlowState, history: OracleNode[]): FlowState {
   };
 }
 
+// A review can stay open across midnight in Bali. Recheck the ordinary
+// interview on the day of submission. Only supplements entered in this
+// session may extend that prefix, and only while their prerequisites hold.
+function checkReview(state: FlowState, today: Date): FlowState {
+  if (!Number.isFinite(today.getTime())) return resetFlow(state);
+  const history = truncateToNode(state.history, { kind: "confirmation" });
+  const base = restoreInterviewSnapshot(
+    createInterviewSnapshot({ ...state, history }, today),
+    state.language,
+    today,
+  );
+  if (!base) return resetFlow(state);
+  if (
+    base.history[base.history.length - 1]?.kind !== "confirmation" ||
+    base.history.length !== history.length
+  )
+    return base;
+
+  const checked = { ...base.facts };
+  for (const node of state.history.slice(history.length)) {
+    if (node.kind !== "question") continue;
+    const id = node.questionId;
+    const value = state.facts[id];
+    if (
+      checked[id] !== undefined ||
+      !validRecordedAnswer(id, value, today) ||
+      conflictingQuestionId(id, value, checked) ||
+      !followUpPrerequisitesMet(id, checked, today)
+    )
+      return base;
+    checked[id] = value;
+  }
+  // Never send silently pruned or changed answers on the previous click.
+  return Object.keys(checked).length === Object.keys(state.facts).length &&
+    Object.keys(checked).every((id) => checked[id] === state.facts[id])
+    ? state
+    : base;
+}
+
 export function flowReducer(state: FlowState, action: FlowAction): FlowState {
+  // A queued tap can arrive after this question has left the screen.
+  if (action.type === "ANSWER" || action.type === "SKIP") {
+    const current = state.history[state.history.length - 1];
+    if (current.kind !== "question" || current.questionId !== action.questionId)
+      return state;
+  }
   switch (action.type) {
     case "ANSWER": {
       const conflict = conflictingQuestionId(
@@ -1843,9 +1881,15 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       const current = state.history[state.history.length - 1];
       if (current.kind !== "framing" && current.kind !== "confirmation")
         return state;
-      const next = computeNextNode(current, state.facts);
+      if (current.kind === "confirmation" && action.today) {
+        const checked = checkReview(state, action.today);
+        if (checked !== state) return checked;
+      }
+      const next = computeNextNode(current, state.facts, action.today);
       return {
         ...state,
+        confirmedAt:
+          next.kind === "verdict" ? action.today?.getTime() : undefined,
         history: [...state.history, next],
         blockedAnswer: null,
         pendingFollowUp: null,
@@ -1854,6 +1898,9 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
     case "BACK": {
       if (state.history.length <= 1) return state;
       const history = state.history.slice(0, -1);
+      // Cancelling a newly requested supplement returns to the preceding
+      // review. An old submission marker is never a navigable screen.
+      if (history[history.length - 1]?.kind === "verdict") history.pop();
       return reopenInterview(state, history);
     }
     case "EDIT": {
@@ -1869,6 +1916,8 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       return reopenInterview(state, history);
     }
     case "ASK_FOLLOW_UP": {
+      if (state.history[state.history.length - 1]?.kind !== "verdict")
+        return state;
       const question = QUESTIONS[action.questionId];
       // Two refusals, both no-ops rather than guesses. An unregistered id
       // could not be rendered. An id ALREADY in history is not a follow-up
@@ -1893,6 +1942,7 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       if (state.history.some((node) => sameNode(node, target))) return state;
       return {
         ...state,
+        confirmedAt: undefined,
         // Append. `facts` is untouched — nothing the applicant already
         // answered is discarded to collect this one fact, which is the
         // whole difference from `EDIT`.
@@ -1938,11 +1988,11 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       );
     }
     case "REVIEW_ANSWERS": {
-      // Verdict screen's "Edit answers" link — jump back to the
-      // confirmation screen without discarding any facts ahead of it.
-      const target: OracleNode = { kind: "confirmation" };
-      const history = truncateToNode(state.history, target);
-      return reopenInterview(state, history);
+      // Each accepted supplement has its own confirmation. Editing or
+      // expiring the latest result reopens exactly what was submitted.
+      if (state.history[state.history.length - 1]?.kind !== "verdict")
+        return state;
+      return reopenInterview(state, state.history.slice(0, -1));
     }
     case "RESTART":
       return resetFlow(state);
@@ -1970,9 +2020,18 @@ export function useOracleFlow(options: UseOracleFlowOptions = {}) {
       initialLanguage: language,
       initialSnapshot: snapshot,
       restoreToday: hydrationClock,
-    }) =>
-      restoreInterviewSnapshot(snapshot, language, hydrationClock) ??
-      initialFlowState(language),
+    }) => {
+      const restored = restoreInterviewSnapshot(
+        snapshot,
+        language,
+        hydrationClock,
+      );
+      // Pure replay preserves historical markers. Hydration never treats
+      // one of those markers as permission to evaluate.
+      return restored
+        ? flowReducer(restored, { type: "REVIEW_ANSWERS" })
+        : initialFlowState(language);
+    },
   );
 
   const answer = useCallback(
@@ -1984,7 +2043,10 @@ export function useOracleFlow(options: UseOracleFlowOptions = {}) {
     (questionId: string) => dispatch({ type: "SKIP", questionId }),
     [],
   );
-  const advance = useCallback(() => dispatch({ type: "ADVANCE" }), []);
+  const advance = useCallback(
+    (today = new Date()) => dispatch({ type: "ADVANCE", today }),
+    [],
+  );
   const back = useCallback(() => dispatch({ type: "BACK" }), []);
   const edit = useCallback(
     (questionId: string) => dispatch({ type: "EDIT", questionId }),

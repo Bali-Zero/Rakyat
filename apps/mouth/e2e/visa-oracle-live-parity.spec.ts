@@ -90,7 +90,11 @@ import {
   countExactWalks,
   type CoveringWalk,
 } from "../scripts/visa-oracle/enumerate-interview-space";
-import { scenarioDate, startVisaScenario } from "./visa-oracle-scenario";
+import {
+  resumeAndConfirm,
+  scenarioDate,
+  startVisaScenario,
+} from "./visa-oracle-scenario";
 import { installNoWriteGuard } from "./production/_support/no-write-context";
 
 type EngineState = NonNullable<Parameters<typeof makeVisaOracleResponse>[0]>;
@@ -502,7 +506,7 @@ if (LIVE_PARITY) {
           });
         });
 
-        await page.goto("/visa-oracle");
+        await resumeAndConfirm(page);
         await expect(page.locator(".oracle-headline")).toBeVisible();
 
         // U6: expected texts come from `buildEngineOutcome(response, {

@@ -1718,6 +1718,7 @@ describe("attempt and verdict navigation", () => {
     });
     expectQuestion(state, "wants_onshore_conversion");
     state = answer(state, "wants_onshore_conversion", "yes");
+    state = reduce(state, { type: "ADVANCE" });
     state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
     expect(state.facts.wants_onshore_conversion).toBeUndefined();
     for (const [id, value] of [
@@ -1752,6 +1753,7 @@ describe("attempt and verdict navigation", () => {
           questionId: "sponsor_category",
         });
         state = answer(state, "sponsor_category", sponsor);
+        state = reduce(state, { type: "ADVANCE" });
       }
       state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
       expectQuestion(state, first);
@@ -1813,7 +1815,7 @@ describe("attempt and verdict navigation", () => {
     },
   );
 
-  it("drops post-verdict work follow-ups from confirmation before editing an earlier answer", () => {
+  it("keeps a supplemental work answer in review but drops it on editing an earlier answer", () => {
     let state = complete({
       ...itinerary,
       category: "work",
@@ -1826,11 +1828,14 @@ describe("attempt and verdict navigation", () => {
     });
     state = answer(state, "entry_pattern", "MULTIPLE");
     expect(state.facts.entry_pattern).toBe("MULTIPLE");
+    state = reduce(state, { type: "ADVANCE" });
     state = reduce(state, { type: "REVIEW_ANSWERS" });
-    expect(state.facts.entry_pattern).toBeUndefined();
+    expect(state.facts.entry_pattern).toBe("MULTIPLE");
     expect(state.carriedWorkAnswers).toBeUndefined();
     state = reduce(state, { type: "EDIT", questionId: "trip_scope" });
     expectQuestion(state, "trip_scope");
+    expect(state.facts.entry_pattern).toBeUndefined();
+    expect(state.carriedWorkAnswers).toBeUndefined();
     expect(state.facts.nationalities).toBe("IT");
   });
 
@@ -2311,7 +2316,86 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
     expect(wiped.attempt).toBe(before.attempt + 1);
   });
 
-  it("guilt: answering the follow-up returns to the verdict, never into another branch's sequence", () => {
+  it("ignores a repeated answer on the review gate and on ordinary questions", () => {
+    const verdict = atVerdict();
+    const gate = reduce(verdict, { type: "EDIT", questionId: "review_gate" });
+    for (const action of [
+      { type: "ANSWER", questionId: "review_gate", value: "none" },
+      { type: "SKIP", questionId: "review_gate" },
+    ] as const) {
+      const reviewed = reduce(gate, action);
+      expect(reviewed.history[reviewed.history.length - 1]).toEqual({
+        kind: "confirmation",
+      });
+      expect(reduce(reviewed, action)).toBe(reviewed);
+      const submitted = reduce(reviewed, { type: "ADVANCE" });
+      expect(reduce(submitted, action)).toBe(submitted);
+    }
+    const start = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    const permits = answer(start, "in_indonesia", "no");
+    expectQuestion(permits, "holds_stay_permit");
+    expect(
+      reduce(permits, {
+        type: "ANSWER",
+        questionId: "in_indonesia",
+        value: "yes",
+      }),
+    ).toBe(permits);
+    expect(reduce(permits, { type: "SKIP", questionId: "in_indonesia" })).toBe(
+      permits,
+    );
+  });
+
+  it("ignores duplicate supplemental answer and skip events at review", () => {
+    const pending = reduce(atVerdict(), {
+      type: "ASK_FOLLOW_UP",
+      questionId: "wants_onshore_conversion",
+    });
+    for (const action of [
+      { type: "ANSWER", questionId: "wants_onshore_conversion", value: "yes" },
+      { type: "SKIP", questionId: "wants_onshore_conversion" },
+    ] as const) {
+      const reviewed = reduce(pending, action);
+      expect(reduce(reviewed, action)).toBe(reviewed);
+      const reopened = reduce(reviewed, { type: "BACK" });
+      expect(reopened.history).toEqual(pending.history);
+      expect(reopened.facts).toEqual(reviewed.facts);
+      const removed = reduce(reopened, { type: "BACK" });
+      expect(removed.facts).toEqual(pending.facts);
+      expect(removed.history[removed.history.length - 1]).toEqual({
+        kind: "confirmation",
+      });
+    }
+  });
+
+  it("binds the evaluation clock to a single accepted review and never saves it", () => {
+    const before = new Date("2026-12-29T15:59:59.999Z");
+    const midnight = new Date("2026-12-29T16:00:00Z");
+    const review = reduce(atVerdict(), { type: "REVIEW_ANSWERS" });
+    const confirmed = reduce(review, { type: "ADVANCE", today: before });
+    expect(confirmed.confirmedAt).toBe(before.getTime());
+    expect(reduce(confirmed, { type: "ADVANCE", today: midnight })).toBe(
+      confirmed,
+    );
+    const draft = createInterviewSnapshot(confirmed, before);
+    expect(draft).not.toHaveProperty("confirmedAt");
+    expect(
+      restoreInterviewSnapshot(draft, "en", before)?.confirmedAt,
+    ).toBeUndefined();
+    for (const action of [
+      { type: "REVIEW_ANSWERS" },
+      { type: "ASK_FOLLOW_UP", questionId: "wants_onshore_conversion" },
+      { type: "EDIT", questionId: "stay_days" },
+      { type: "BACK" },
+      { type: "RESTART" },
+    ] as const)
+      expect(reduce(confirmed, action).confirmedAt).toBeUndefined();
+    expect(
+      reduce(review, { type: "ADVANCE", today: new Date(NaN) }).confirmedAt,
+    ).toBeUndefined();
+  });
+
+  it("requires confirmation of a supplemental answer before returning to the verdict", () => {
     let state = reduce(atVerdict(), {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
@@ -2322,21 +2406,25 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
       value: "POSTGRADUATE",
     });
     expect(state.history[state.history.length - 1]).toEqual({
-      kind: "verdict",
+      kind: "confirmation",
     });
     expect(state.facts.study_level).toBe("POSTGRADUATE");
     expect(state.facts.stay_days).toBe("30");
     expect(state.pendingFollowUp).toBeNull();
+    const confirmed = reduce(state, { type: "ADVANCE", today: new Date() });
+    expect(confirmed.history[confirmed.history.length - 1].kind).toBe(
+      "verdict",
+    );
   });
 
-  it("guilt: SKIP on the follow-up also returns to the verdict, recording the unsure sentinel", () => {
+  it("requires confirmation of a skipped supplemental answer and records uncertainty", () => {
     let state = reduce(atVerdict(), {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
     });
     state = reduce(state, { type: "SKIP", questionId: "study_level" });
     expect(state.history[state.history.length - 1]).toEqual({
-      kind: "verdict",
+      kind: "confirmation",
     });
     expect(state.facts.study_level).toBe("unsure");
   });
@@ -2373,14 +2461,14 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
     ).toBe(before);
   });
 
-  it("innocence: BACK from a follow-up returns to the verdict and clears the pending marker", () => {
+  it("cancels a pending question to confirmation without reopening a verdict", () => {
     const before = atVerdict();
     const asked = reduce(before, {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
     });
     const back = reduce(asked, { type: "BACK" });
-    expect(back.history).toEqual(before.history);
+    expect(back.history).toEqual(before.history.slice(0, -1));
     expect(back.facts).toEqual(before.facts);
     expect(back.pendingFollowUp).toBeNull();
   });
@@ -2389,7 +2477,7 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
   // follow-up, steps BACK onto it and answers again holds no pending id.
   // Routing that second answer by question id would drop them into
   // `review_gate` — the interview they had already finished, re-opened.
-  it("guilt: re-answering a follow-up after BACK still returns to the verdict, not review_gate", () => {
+  it("requires confirmation again when re-answering a follow-up after BACK", () => {
     let state = reduce(atVerdict(), {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
@@ -2408,9 +2496,60 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
       value: "UNDERGRADUATE",
     });
     expect(state.history[state.history.length - 1]).toEqual({
-      kind: "verdict",
+      kind: "confirmation",
     });
     expect(state.facts.study_level).toBe("UNDERGRADUATE");
+  });
+
+  it("keeps two confirmed supplements in memory for expiry, editing and undo", () => {
+    const base = atVerdict();
+    const ask = (s: FlowState, questionId: string) =>
+      reduce(s, { type: "ASK_FOLLOW_UP", questionId });
+    const first = answer(ask(base, "study_level"), "study_level", "RESEARCH");
+    const submitted = reduce(first, { type: "ADVANCE", today: new Date() });
+    const pending = ask(submitted, "study_admission_confirmed");
+    expect(reduce(pending, { type: "BACK" }).history).toEqual(first.history);
+    const second = answer(pending, "study_admission_confirmed", "yes");
+    const confirmed = reduce(second, { type: "ADVANCE", today: new Date() });
+    expect(confirmed.history[confirmed.history.length - 1].kind).toBe(
+      "verdict",
+    );
+    const review = reduce(confirmed, { type: "REVIEW_ANSWERS" });
+    expect(review.history).toEqual(second.history);
+    expect(review.facts).toEqual({
+      ...base.facts,
+      study_level: "RESEARCH",
+      study_admission_confirmed: "yes",
+    });
+    expect(
+      restoreInterviewSnapshot(createInterviewSnapshot(confirmed))?.facts,
+    ).toEqual(base.facts);
+    const edit = reduce(review, { type: "EDIT", questionId: "study_level" });
+    expect(edit.facts.study_admission_confirmed).toBeUndefined();
+    const corrected = answer(edit, "study_level", "OTHER");
+    expect(corrected.history[corrected.history.length - 1].kind).toBe(
+      "confirmation",
+    );
+    expect(corrected.facts).toEqual({ ...base.facts, study_level: "OTHER" });
+  });
+
+  it("never submits invalid supplemental values or facts missing from review", () => {
+    const base = atVerdict();
+    const pending = reduce(base, {
+      type: "ASK_FOLLOW_UP",
+      questionId: "study_level",
+    });
+    const review = answer(pending, "study_level", "RESEARCH");
+    const extras: OracleFacts[] = [
+      { study_level: "invalid" },
+      { family_relation: "CHILD" },
+    ];
+    for (const extra of extras) {
+      const state = { ...review, facts: { ...review.facts, ...extra } };
+      const next = reduce(state, { type: "ADVANCE", today: new Date() });
+      expect(next.history).toEqual(base.history.slice(0, -1));
+      expect(next.facts).toEqual(base.facts);
+    }
   });
 
   it("innocence: an ordinary in-sequence answer is unaffected by the follow-up machinery", () => {

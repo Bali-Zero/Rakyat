@@ -1,4 +1,8 @@
-import { scenarioDate, startVisaScenario } from "./visa-oracle-scenario";
+import {
+  resumeAndConfirm,
+  scenarioDate,
+  startVisaScenario,
+} from "./visa-oracle-scenario";
 import { expect, test, type Page } from "@playwright/test";
 import {
   createInterviewSnapshot,
@@ -1012,7 +1016,7 @@ test.describe("Visa Oracle v2 state colours — browser-computed fence — page 
         body: JSON.stringify(makeVisaOracleResponse()),
       }),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     const chip = page.locator(".oracle-verdict-chip");
     await expect(chip).toBeVisible();
     const realState = await chip.getAttribute("data-state");
