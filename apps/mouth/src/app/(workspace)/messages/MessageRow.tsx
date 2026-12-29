@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -105,10 +105,19 @@ export function MessageRow({
   ].filter(Boolean);
   // Closing the message above pulls this one up under the header.
   const row = useRef<HTMLLIElement>(null);
+  const openedAt = useRef(0);
   useEffect(() => {
-    if (open && row.current && row.current.getBoundingClientRect().top < 56)
+    if (!open) return;
+    openedAt.current = performance.now();
+    if (row.current && row.current.getBoundingClientRect().top < 56)
       row.current.scrollIntoView({ block: "start" });
   }, [open]);
+  // The page moves under a double click, and its second click can land here: it decides nothing,
+  // and nor does a click within a second of opening, when nobody has read the message.
+  const decide = (decision: Decision) => (click: MouseEvent) => {
+    if (click.detail > 1 || performance.now() - openedAt.current < 1000) return;
+    onDecide(decision);
+  };
   const quiet = "min-h-11";
 
   return (
@@ -141,8 +150,11 @@ export function MessageRow({
         <div id={id} className={cn(CARD, "mb-5 p-4 md:p-6")}>
           {check && (
             <Notice className="mb-4">
-              This email may already have left. Look in the Sent folder of
-              whoever sent it before anything else.
+              An email to {message.client_name} may already have left. Look for
+              it in the Sent folder of whoever sent it
+              {message.kind
+                ? ": its subject and its words may not be the ones below."
+                : ": these are its subject and its words."}
             </Notice>
           )}
           {sending && (
@@ -195,8 +207,13 @@ export function MessageRow({
               </div>
             </Notice>
           )}
-          {/* These are what a send from here would use, not what a colleague's is using. */}
-          {!sending && (
+          {check && message.kind && (
+            <p className="mb-3 text-sm font-semibold text-[var(--tx-pure)]">
+              If it is not there, this is the message for today:
+            </p>
+          )}
+          {/* What a send from here would use: not what an earlier one, or a colleague's, used. */}
+          {!sending && message.kind && (
             <dl className="mb-4 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-[13px]">
               {[
                 ["From", sender],
@@ -283,7 +300,7 @@ export function MessageRow({
                 <Button
                   className={PRIMARY}
                   disabled={busy}
-                  onClick={() => onDecide("was-sent")}
+                  onClick={decide("was-sent")}
                 >
                   It was sent
                 </Button>
@@ -292,7 +309,7 @@ export function MessageRow({
                     variant="outline"
                     className={quiet}
                     disabled={locked}
-                    onClick={() => onDecide("send-again")}
+                    onClick={decide("send-again")}
                   >
                     It is not there, send it
                   </Button>
@@ -302,7 +319,7 @@ export function MessageRow({
               <Button
                 className={PRIMARY}
                 disabled={locked}
-                onClick={() => onDecide("send")}
+                onClick={decide("send")}
               >
                 Send
               </Button>
@@ -312,7 +329,7 @@ export function MessageRow({
                 variant="outline"
                 className={quiet}
                 disabled={busy}
-                onClick={() => onDecide("aside")}
+                onClick={decide("aside")}
               >
                 {check ? "It is not there, set it aside" : "Not needed"}
               </Button>

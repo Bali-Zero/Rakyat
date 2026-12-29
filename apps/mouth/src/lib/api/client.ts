@@ -507,8 +507,16 @@ export class ApiClientBase implements IApiClient {
         },
       });
 
+      // Somebody signed in while this request was out: a 401 for the bearer it
+      // carried says nothing about the session that is here now.
+      const answeredTo = response.status === 401 ? this.getToken() : null;
+      const forAnother =
+        currentToken !== null &&
+        answeredTo !== null &&
+        answeredTo !== currentToken;
+
       // Handle 401 Unauthorized (token expired or invalid)
-      if (response.status === 401) {
+      if (response.status === 401 && !forAnother) {
         // Did a session ever exist? A visitor who never logged in gets 401
         // from any authenticated endpoint, and calling that "expired" is wrong
         // twice: the message is false, and the event is not worth an alert.

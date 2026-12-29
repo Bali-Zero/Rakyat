@@ -41,32 +41,40 @@ import { MessageRow, PRIMARY } from "./MessageRow";
 
 type Returned = "connected" | "cancelled" | "other" | "failed";
 
+interface Arrival {
+  returned: Returned | null;
+  draft: number | null;
+}
+
 /** What the address says, read once: ?mailbox= after connecting, ?draft= from a client's page. */
-function useArrival(): { returned: Returned | null; draft: number | null } {
-  const [arrival, setArrival] = useState<ReturnType<typeof useArrival>>({
-    returned: null,
-    draft: null,
-  });
+function useArrival(): Arrival | null {
+  const [arrival, setArrival] = useState<Arrival | null>(null);
   useEffect(() => {
     const asked = new URLSearchParams(window.location.search);
     const mailbox = asked.get("mailbox") ?? "";
     const draft = Number(asked.get("draft"));
-    if (!mailbox && !draft) return;
-    window.history.replaceState(null, "", window.location.pathname);
-    setArrival({
+    if (mailbox || draft)
+      window.history.replaceState(null, "", window.location.pathname);
+    const read: Arrival = {
       returned: ["connected", "cancelled", "other", "failed"].includes(mailbox)
         ? (mailbox as Returned)
         : null,
       draft: draft || null,
-    });
+    };
+    setArrival((before) => before ?? read);
   }, []);
   return arrival;
 }
 
+/** An answer may come after somebody else signed in: it is not theirs to see, nor to act on. */
+const isStill = (sub: string) => readSessionIdentity()?.sub === sub;
+
 function MailboxNotice({
+  sub,
   data,
   returned,
 }: {
+  sub: string;
   data: ClientMessages;
   returned: Returned | null;
 }) {
@@ -90,8 +98,9 @@ function MailboxNotice({
     setLeaving(true);
     try {
       const { auth_url } = await api.crm.getMailboxConnectUrl();
-      window.location.assign(auth_url);
+      if (isStill(sub)) window.location.assign(auth_url);
     } catch {
+      if (!isStill(sub)) return;
       setLeaving(false);
       toast.error("The connection page did not open. Try again.");
     }
@@ -180,13 +189,11 @@ export default function ClientMessagesPage() {
   return <Messages key={sub} sub={sub} />;
 }
 
-function useDecide(sub: string, onDone: (decided: Decided) => void) {
+function useDecide(sub: string) {
   const queryClient = useQueryClient();
   const [written, write] = useWritten();
   const key = clientMessagesKey(sub);
   const mutationKey = clientMessageDecisionKey(sub);
-  // The answer may come after somebody else signed in: it is not theirs to see.
-  const changed = () => readSessionIdentity()?.sub !== sub;
   const update = async (
     draftId: number,
     change: (message: ClientMessage) => ClientMessage[],
@@ -223,22 +230,21 @@ function useDecide(sub: string, onDone: (decided: Decided) => void) {
           : {}),
       });
     },
-    onSuccess: async (_, decided) => {
-      if (changed()) return;
-      const { draft_id, client_name } = decided.message;
+    onSuccess: async (_, { message, decision }) => {
+      if (!isStill(sub)) return;
+      const { draft_id, client_name } = message;
       toast.success(
-        decided.decision === "aside"
+        decision === "aside"
           ? "Set aside."
-          : decided.decision === "was-sent"
+          : decision === "was-sent"
             ? "Noted as sent."
             : `Sent to ${client_name}.`,
       );
       write(draft_id, null);
       await update(draft_id, () => []);
-      onDone(decided);
     },
     onError: async (error, { message, decision, subject, body }) => {
-      if (changed()) return;
+      if (!isStill(sub)) return;
       toast.error(refusal(error, decision));
       const { draft_id, client_name: client, facts } = message;
       // What is on screen is no longer true: only a new list opens it again.
@@ -246,8 +252,13 @@ function useDecide(sub: string, onDone: (decided: Decided) => void) {
         await update(draft_id, (m) => [{ ...m, state: "sending" }]);
         return;
       }
-      if (error instanceof ApiError && error.statusCode === 409)
-        await update(draft_id, (m) => [{ ...m, outdated: true }]);
+      const conflict = error instanceof ApiError && error.statusCode === 409;
+      await update(draft_id, (m) => {
+        // The list was read while this very send was on its way: it did not leave.
+        if (m.state === "sending")
+          return [isSend(decision) ? { ...message, outdated: true } : m];
+        return [conflict ? { ...m, outdated: true } : m];
+      });
       // Nothing left: these words are the person's to send or lose.
       if (
         isSend(decision) &&
@@ -256,7 +267,7 @@ function useDecide(sub: string, onDone: (decided: Decided) => void) {
         write(draft_id, { client, facts, subject, body });
     },
     onSettled: () => {
-      if (!changed()) void queryClient.invalidateQueries({ queryKey: key });
+      if (isStill(sub)) void queryClient.invalidateQueries({ queryKey: key });
     },
   });
 
@@ -278,16 +289,11 @@ function useDecide(sub: string, onDone: (decided: Decided) => void) {
 function Messages({ sub }: { sub: string }) {
   const { data, isPending, isRefetchError, refetch } = useClientMessages();
   const [written, write] = useWritten();
-  const { returned, draft: asked } = useArrival();
-  // undefined: nobody chose yet, so the first message of one's own is open.
-  const [chosen, setChosen] = useState<number | null | undefined>(undefined);
+  const arrival = useArrival();
+  const asked = arrival?.draft;
+  const [openId, setOpenId] = useState<number | null | undefined>(undefined);
   const [openLeads, setOpenLeads] = useState<Record<string, boolean>>({});
-  const decide = useDecide(sub, ({ message, next }) =>
-    // The next one opens by itself, unless the person went on to another.
-    setChosen((now) =>
-      now === undefined || now === message.draft_id ? next : now,
-    ),
-  );
+  const decide = useDecide(sub);
   const underWay = useUnderWay(sub);
 
   const messages = (data?.messages ?? []).map((m) =>
@@ -301,9 +307,11 @@ function Messages({ sub }: { sub: string }) {
     a[0].lead_name.localeCompare(b[0].lead_name),
   );
   const askedFor = messages.find((m) => m.draft_id === asked);
-  const notHere = !!data && !!asked && !askedFor && chosen === undefined;
-  const first = asked ? askedFor : mine[0];
-  const openId = chosen === undefined ? (first?.draft_id ?? null) : chosen;
+  const notHere = !!data && !!asked && !askedFor && openId === undefined;
+  // One message opens by itself, once, on arrival. From then on only the person opens another:
+  // a Send must never change under their hand, neither for a new list nor after a send.
+  if (data && arrival && openId === undefined && !notHere)
+    setOpenId((asked ? askedFor : mine[0])?.draft_id ?? null);
   // Written over a message that is not in the list any more, and not seen to leave.
   const lost = Object.entries(written).filter(
     ([id]) =>
@@ -315,10 +323,7 @@ function Messages({ sub }: { sub: string }) {
   const settle = (message: ClientMessage, decision: Decision) => {
     const words = written[message.draft_id];
     const { subject, body } = words?.facts === message.facts ? words : message;
-    const list = messages.filter((m) => m.lead === message.lead);
-    const at = list.findIndex((m) => m.draft_id === message.draft_id);
-    const next = (list[at + 1] ?? list[at - 1])?.draft_id ?? null;
-    decide({ message, decision, subject, body, next });
+    decide({ message, decision, subject, body });
   };
 
   const row = (message: ClientMessage) => (
@@ -337,7 +342,7 @@ function Messages({ sub }: { sub: string }) {
       open={openId === message.draft_id}
       busy={underWay.has(message.draft_id)}
       onToggle={() =>
-        setChosen(openId === message.draft_id ? null : message.draft_id)
+        setOpenId(openId === message.draft_id ? null : message.draft_id)
       }
       onWrite={(next) => write(message.draft_id, next)}
       onDecide={(decision) => settle(message, decision)}
@@ -384,7 +389,11 @@ function Messages({ sub }: { sub: string }) {
               </div>
             </Notice>
           )}
-          <MailboxNotice data={data} returned={returned} />
+          <MailboxNotice
+            sub={sub}
+            data={data}
+            returned={arrival?.returned ?? null}
+          />
           {lost.map(([id, words]) => (
             <Notice key={id} role="status" className="mb-5">
               <p>

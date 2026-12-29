@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { tokenFor } from "@/lib/auth/session-test-utils";
 import { ApiClientBase, PORTAL_IMPERSONATION_STORAGE_KEY } from "./client";
 import { UserProfile } from "@/types";
 
@@ -553,6 +554,28 @@ describe("ApiClientBase", () => {
       ).rejects.toThrow();
 
       expect(replace).not.toHaveBeenCalled();
+    });
+
+    it("leaves alone the session of who signed in while the request was out", async () => {
+      const [before, now] = [tokenFor("A"), tokenFor("B")];
+      localStorageMock.setItem("auth_token", before);
+      const theirs = seedSession();
+      const refused = await global.fetch("");
+      global.fetch = vi.fn().mockImplementation(async () => {
+        localStorageMock.setItem("auth_token", now); // another tab
+        return refused;
+      });
+
+      await expect(theirs.request("/api/protected")).rejects.toMatchObject({
+        statusCode: 401,
+      });
+      expect(theirs.getToken()).toBe(now);
+      expect(replace).not.toHaveBeenCalled();
+
+      // Their own 401 still ends their session.
+      await expect(theirs.request("/api/protected")).rejects.toThrow();
+      expect(theirs.getToken()).toBeNull();
+      expect(replace).toHaveBeenCalledOnce();
     });
 
     it("logs an anonymous visitor's 401 at debug — never at a Sentry-forwarding level", async () => {

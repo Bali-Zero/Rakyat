@@ -39,8 +39,6 @@ export interface Decided {
   decision: Decision;
   subject: string;
   body: string;
-  /** Opens when this one is settled. */
-  next: number | null;
 }
 
 /** Decisions waiting for an answer. The query client keeps them: another page forgets nothing. */

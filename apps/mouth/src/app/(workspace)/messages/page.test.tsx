@@ -112,6 +112,13 @@ function Fresh() {
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
+/** A click of somebody who took the time to read. */
+let clock = 0;
+const press = (element: HTMLElement) => {
+  clock += 1000;
+  fireEvent.click(element);
+};
+
 /** An answer that comes when the test says so. */
 function later() {
   let settle = { yes: () => {}, no: (_error: Error) => {} };
@@ -129,6 +136,7 @@ const asksBeforeLeaving = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
   // As a new tab: nothing kept from the test before.
   session.sub = "nobody";
   const { unmount } = render(
@@ -158,12 +166,12 @@ describe("client messages", () => {
     expect(screen.getByTestId("count")).toHaveTextContent("2");
   });
 
-  it("sends the corrected words by email and opens the next message", async () => {
+  it("sends the corrected words by email and opens no other message", async () => {
     show([message(), second]);
     fireEvent.change(await screen.findByLabelText("Message"), {
       target: { value: "Dear Anna, my own words." },
     });
-    fireEvent.click(button("Send"));
+    press(button("Send"));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example."),
     );
@@ -178,15 +186,53 @@ describe("client messages", () => {
       },
     );
     expect(screen.queryByText("Anna Example")).not.toBeInTheDocument();
-    expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "true");
+    expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "false");
     await waitFor(() =>
       expect(screen.getByTestId("count")).toHaveTextContent("1"),
     );
   });
 
+  it("keeps the same message open when a new one comes before it", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "my own words");
+    await refresh([second, message()]);
+    expect(await screen.findByText("Ben Example")).toBeInTheDocument();
+    expect(button(/Anna Example/)).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByLabelText("Message")).toHaveValue("my own words");
+    press(button("Send"));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example."),
+    );
+    expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
+  });
+
+  it.each([["Send"], ["Not needed"]])(
+    "lets no second click of a double one decide (%s)",
+    async (name) => {
+      show([message(), second]);
+      await screen.findByLabelText("Message");
+      press(button(/Ben Example/));
+      const click = (detail: number) =>
+        act(async () => {
+          fireEvent.click(button(name), { detail });
+        });
+      await click(1);
+      clock += 900;
+      await click(1);
+      // Open for long, and the page moved under the hand.
+      clock += 60_000;
+      await click(2);
+      expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+      expect(crm.dismissClientDraft).not.toHaveBeenCalled();
+      await click(1);
+      expect(toast.success).toHaveBeenCalledOnce();
+    },
+  );
+
   it("sets a message aside without sending anything", async () => {
     show([message()]);
-    fireEvent.click(await screen.findByRole("button", { name: "Not needed" }));
+    press(await screen.findByRole("button", { name: "Not needed" }));
     expect(
       await screen.findByText("Nothing waits for you."),
     ).toBeInTheDocument();
@@ -221,11 +267,14 @@ describe("client messages", () => {
 
   it("never offers to send twice what may already have left", async () => {
     show([message({ state: "check" })]);
-    await screen.findByText(/may already have left/);
+    expect(await screen.findByText(/may already have left/)).toHaveTextContent(
+      /An email to Anna Example .* may not be the ones below/,
+    );
+    expect(screen.getByText(/this is the message for today/)).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Send" }),
     ).not.toBeInTheDocument();
-    fireEvent.click(button("It was sent"));
+    press(button("It was sent"));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Noted as sent."),
     );
@@ -238,7 +287,7 @@ describe("client messages", () => {
 
   it("sends again only when the person says it is not there", async () => {
     show([message({ state: "check" })]);
-    fireEvent.click(
+    press(
       await screen.findByRole("button", { name: "It is not there, send it" }),
     );
     await waitFor(() =>
@@ -253,6 +302,12 @@ describe("client messages", () => {
     show([message({ state: "check", kind: null })]);
     await screen.findByRole("button", { name: "It was sent" });
     expect(button("It is not there, set it aside")).toBeEnabled();
+    // The words to look for; nobody knows here from whom and to whom they went.
+    expect(screen.getByText(/may already have left/)).toHaveTextContent(
+      /these are its subject and its words/,
+    );
+    expect(screen.queryByText("anna@example.test")).toBeNull();
+    expect(screen.queryByText(/the message for today/)).toBeNull();
     expect(
       screen.queryByRole("button", { name: /send it/ }),
     ).not.toBeInTheDocument();
@@ -305,7 +360,7 @@ describe("client messages", () => {
       crm.approveAndSendClientDraft.mockRejectedValue(
         new ApiError(detail, status, { detail }),
       );
-      fireEvent.click(button("Send"));
+      press(button("Send"));
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(told));
       expect(crm.getClientMessages).toHaveBeenCalledTimes(2);
     },
@@ -332,8 +387,8 @@ describe("client messages", () => {
     expect(await screen.findByText(/Read it once more/)).toBeInTheDocument();
     expect(screen.getByLabelText("Message")).toHaveValue("Rp 500.000 are open");
     expect(button("Send")).toBeDisabled();
-    fireEvent.click(button("I have read it"));
-    fireEvent.click(button("Send"));
+    press(button("I have read it"));
+    press(button("Send"));
     await waitFor(() =>
       expect(crm.approveAndSendClientDraft).toHaveBeenCalled(),
     );
@@ -355,9 +410,9 @@ describe("client messages", () => {
       await refresh([message({ facts: "new", body: "Rp 500.000 are open" })]);
       expect(await screen.findByText(/my own words/)).toBeInTheDocument();
       expect(button("Send")).toBeDisabled();
-      fireEvent.click(button(choice));
+      press(button(choice));
       expect(screen.getByLabelText("Message")).toHaveValue(body);
-      fireEvent.click(button("Send"));
+      press(button("Send"));
       await waitFor(() =>
         expect(crm.approveAndSendClientDraft).toHaveBeenCalled(),
       );
@@ -436,8 +491,8 @@ describe("client messages", () => {
     await screen.findByLabelText("Message");
     const { answer, yes } = later();
     crm.approveAndSendClientDraft.mockReturnValue(answer);
-    fireEvent.click(button("Send"));
-    fireEvent.click(button("Send"));
+    press(button("Send"));
+    press(button("Send"));
     expect(await screen.findByText(/is being sent/)).toBeInTheDocument();
     // Out of the menu's number, and no address that may not be the one in use.
     expect(screen.getByTestId("count")).toHaveTextContent("1");
@@ -452,7 +507,7 @@ describe("client messages", () => {
     expect(button("Sending…")).toBeDisabled();
     expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
     // The others are free meanwhile.
-    fireEvent.click(button(/Ben Example/));
+    press(button(/Ben Example/));
     expect(button("Send")).toBeEnabled();
     await act(async () => yes());
     expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example.");
@@ -465,7 +520,7 @@ describe("client messages", () => {
     await screen.findByLabelText("Message");
     crm.approveAndSendClientDraft.mockRejectedValue(new Error("timeout"));
     crm.getClientMessages.mockRejectedValue(new Error("down"));
-    fireEvent.click(button("Send"));
+    press(button("Send"));
     await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
     expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
     expect(
@@ -473,12 +528,13 @@ describe("client messages", () => {
     ).toBeInTheDocument();
     expect(button("Sending…")).toBeDisabled();
     crm.approveAndSendClientDraft.mockResolvedValue({});
-    fireEvent.click(button(/Ben Example/));
-    fireEvent.click(button("Send"));
+    press(button(/Ben Example/));
+    press(button("Send"));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Sent to Ben Example."),
     );
-    // Nothing else is left, so Anna's opens: a send that went well does not free it.
+    // Another send that went well does not free Anna's.
+    press(button(/Anna Example/));
     expect(
       await screen.findByRole("button", { name: "Sending…" }),
     ).toBeDisabled();
@@ -511,7 +567,7 @@ describe("client messages", () => {
     write("Message", "my own words");
     crm.approveAndSendClientDraft.mockRejectedValue(new Error("timeout"));
     crm.getClientMessages.mockRejectedValue(new Error("down"));
-    fireEvent.click(button("Send"));
+    press(button("Send"));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(await screen.findByText(/is being sent/)).toBeInTheDocument();
     // Nobody knows yet: a reload would lose the only copy.
@@ -526,7 +582,7 @@ describe("client messages", () => {
       await screen.findByText(/did not see whether your words left/),
     ).toBeInTheDocument();
     expect(screen.getByText(/my own words/)).toBeInTheDocument();
-    fireEvent.click(button("Close"));
+    press(button("Close"));
     expect(asksBeforeLeaving()).toBe(false);
   });
 
@@ -550,7 +606,7 @@ describe("client messages", () => {
       await screen.findByLabelText("Message");
       const { answer, yes, no } = later();
       crm.approveAndSendClientDraft.mockReturnValue(answer);
-      fireEvent.click(button("Send"));
+      press(button("Send"));
       session.sub = "u-2";
       go("messages");
       expect(await screen.findByLabelText("Message")).toBeInTheDocument();
@@ -575,7 +631,7 @@ describe("client messages", () => {
     expect(screen.getByText(/my own words/)).toBeInTheDocument();
     expect(screen.queryByText("Nothing waits for you.")).toBeNull();
     expect(asksBeforeLeaving()).toBe(true);
-    fireEvent.click(button("Close"));
+    press(button("Close"));
     expect(screen.getByText("Nothing waits for you.")).toBeInTheDocument();
     expect(asksBeforeLeaving()).toBe(false);
   });
@@ -584,7 +640,7 @@ describe("client messages", () => {
     show([message()]);
     await screen.findByLabelText("Message");
     crm.dismissClientDraft.mockReturnValue(new Promise(() => {}));
-    fireEvent.click(button("Not needed"));
+    press(button("Not needed"));
     await waitFor(() => expect(button("Send")).toBeDisabled());
     expect(screen.queryByText("Sending…")).toBeNull();
   });
@@ -593,7 +649,7 @@ describe("client messages", () => {
     show([message({ state: "check" })]);
     await screen.findByLabelText("Message");
     write("Message", "");
-    fireEvent.click(button("It was sent"));
+    press(button("It was sent"));
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Noted as sent."),
     );
@@ -607,7 +663,7 @@ describe("client messages", () => {
     show([message()]);
     expect(await screen.findByText(/is not in your list/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
-    fireEvent.click(button(/Anna Example/));
+    press(button(/Anna Example/));
     expect(screen.queryByText(/is not in your list/)).toBeNull();
   });
 
@@ -637,7 +693,7 @@ describe("client messages", () => {
         message({ facts: "invoice:INV-1:500000", body: "Rp 500.000 are open" }),
       ],
     });
-    fireEvent.click(button("Send"));
+    press(button("Send"));
     await waitFor(() =>
       expect(screen.getByLabelText("Message")).toHaveValue(
         "Rp 500.000 are open",
@@ -657,7 +713,7 @@ describe("client messages", () => {
         new ApiError(detail, 409, { detail }),
       );
       crm.getClientMessages.mockRejectedValue(new Error("down"));
-      fireEvent.click(button("Send"));
+      press(button("Send"));
       expect(
         await screen.findByText(/This message is out of date/),
       ).toBeInTheDocument();
@@ -679,7 +735,7 @@ describe("client messages", () => {
       show([message({ state: "check" })]);
       await screen.findByLabelText("Message");
       crm[call].mockRejectedValue(new Error("timeout"));
-      fireEvent.click(button(name));
+      press(button(name));
       await waitFor(() =>
         expect(toast.error).toHaveBeenCalledWith(
           "We do not know whether it was saved. If the message is still here, try again.",
@@ -688,13 +744,35 @@ describe("client messages", () => {
     },
   );
 
+  it("does not go on saying Sending after an answer that nothing left", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    const { answer, no } = later();
+    crm.approveAndSendClientDraft.mockReturnValue(answer);
+    press(button("Send"));
+    await screen.findByText(/is being sent/);
+    // The list, read meanwhile, says so too; the next one cannot be read.
+    await refresh([sending]);
+    crm.getClientMessages.mockRejectedValue(new Error("down"));
+    const detail = "Zoho did not answer; draft marked send_failed";
+    await act(async () => no(new ApiError(detail, 502, { detail })));
+    expect(
+      await screen.findByText(/This message is out of date/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/is being sent/)).toBeNull();
+    expect(screen.queryByText(/Something changed/)).toBeNull();
+    expect(button("Send")).toBeDisabled();
+    await refresh([message()]);
+    await waitFor(() => expect(button("Send")).toBeEnabled());
+  });
+
   it("says nothing about lost words while their send is under way", async () => {
     const { refresh } = show([message()]);
     await screen.findByLabelText("Message");
     write("Message", "my own words");
     const { answer, yes } = later();
     crm.approveAndSendClientDraft.mockReturnValue(answer);
-    fireEvent.click(button("Send"));
+    press(button("Send"));
     await screen.findByText(/is being sent/);
     // The server is done before its answer gets here.
     await refresh([]);
@@ -736,6 +814,37 @@ describe("client messages", () => {
     expect(screen.getByLabelText("Message")).toHaveAttribute("readonly");
     expect(screen.getByText(/Connect your mailbox first/)).toBeInTheDocument();
     expect(button("Not needed")).toBeEnabled();
+  });
+
+  it.each([
+    ["the same person", "u-1", 1],
+    ["somebody else", "u-2", 0],
+  ])("opens Zoho only for who asked (%s)", async (_who, then, times) => {
+    const original = window.location;
+    const assign = vi.fn();
+    show([message()], { mailbox: "missing" });
+    await screen.findByText(/Connect your mailbox once/);
+    let answer = (_: { auth_url: string }) => {};
+    crm.getMailboxConnectUrl.mockReturnValue(
+      new Promise((yes) => (answer = yes)),
+    );
+    press(button("Connect my mailbox"));
+    session.sub = then;
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      writable: true,
+      value: { assign },
+    });
+    try {
+      await act(async () => answer({ auth_url: "https://zoho.example.test" }));
+      expect(assign).toHaveBeenCalledTimes(times);
+    } finally {
+      Object.defineProperty(window, "location", {
+        configurable: true,
+        writable: true,
+        value: original,
+      });
+    }
   });
 
   it("offers no dead link while mailboxes cannot be connected", async () => {
@@ -791,7 +900,7 @@ describe("client messages", () => {
         .map((h) => h.textContent),
     ).toEqual(["Amy1 message", "Zed1 message"]);
     expect(screen.queryByText("Cleo Example")).not.toBeInTheDocument();
-    fireEvent.click(button(/Zed/));
+    press(button(/Zed/));
     expect(screen.getByText("Cleo Example")).toBeInTheDocument();
     expect(screen.getByTestId("count")).toHaveTextContent("1");
   });
