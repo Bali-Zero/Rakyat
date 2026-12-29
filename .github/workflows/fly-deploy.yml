@@ -33,7 +33,7 @@ jobs:
 
     services:
       postgres:
-        image: ghcr.io/bali-zero/ci-mirror/postgres:15
+        image: ghcr.io/bali-zero/rakyat-ci/postgres:15
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}

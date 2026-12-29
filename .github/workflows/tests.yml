@@ -466,7 +466,7 @@ jobs:
 
     services:
       postgres:
-        image: ghcr.io/bali-zero/ci-mirror/postgres:15
+        image: ghcr.io/bali-zero/rakyat-ci/postgres:15
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -483,7 +483,7 @@ jobs:
           - 5432:5432
 
       redis:
-        image: ghcr.io/bali-zero/ci-mirror/redis:7
+        image: ghcr.io/bali-zero/rakyat-ci/redis:7
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -1563,7 +1563,7 @@ jobs:
 
     services:
       postgres:
-        image: ghcr.io/bali-zero/ci-mirror/postgres:15
+        image: ghcr.io/bali-zero/rakyat-ci/postgres:15
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -1580,7 +1580,7 @@ jobs:
           - 5432:5432
 
       redis:
-        image: ghcr.io/bali-zero/ci-mirror/redis:7
+        image: ghcr.io/bali-zero/rakyat-ci/redis:7
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
@@ -1945,7 +1945,7 @@ jobs:
 
     services:
       postgres:
-        image: ghcr.io/bali-zero/ci-mirror/postgres:15
+        image: ghcr.io/bali-zero/rakyat-ci/postgres:15
         credentials:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
