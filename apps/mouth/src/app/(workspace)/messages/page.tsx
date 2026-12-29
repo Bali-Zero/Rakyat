@@ -97,7 +97,7 @@ function MailboxNotice({
   const connect = async () => {
     setLeaving(true);
     try {
-      const { auth_url } = await api.crm.getMailboxConnectUrl();
+      const { auth_url } = await api.crm.getMailboxConnectUrl(sub);
       if (isStill(sub)) window.location.assign(auth_url);
     } catch {
       if (!isStill(sub)) return;
@@ -189,6 +189,13 @@ export default function ClientMessagesPage() {
   return <Messages key={sub} sub={sub} />;
 }
 
+/** A message on its way, with the words that are leaving, whatever a list says meanwhile. */
+const leaving = (
+  message: ClientMessage,
+  subject: string,
+  body: string,
+): ClientMessage => ({ ...message, subject, body, state: "sending" });
+
 function useDecide(sub: string) {
   const queryClient = useQueryClient();
   const [written, write] = useWritten();
@@ -249,7 +256,7 @@ function useDecide(sub: string) {
       const { draft_id, client_name: client, facts } = message;
       // What is on screen is no longer true: only a new list opens it again.
       if (isSend(decision) && mayHaveLeft(error)) {
-        await update(draft_id, (m) => [{ ...m, state: "sending" }]);
+        await update(draft_id, () => [leaving(message, subject, body)]);
         return;
       }
       const conflict = error instanceof ApiError && error.statusCode === 409;
@@ -287,7 +294,9 @@ function useDecide(sub: string) {
 }
 
 function Messages({ sub }: { sub: string }) {
-  const { data, isPending, isRefetchError, refetch } = useClientMessages();
+  // The list the menu keeps may be minutes old: on arrival it is read again.
+  const { data, isPending, isFetching, isRefetchError, refetch } =
+    useClientMessages({ refetchOnMount: "always" });
   const [written, write] = useWritten();
   const arrival = useArrival();
   const asked = arrival?.draft;
@@ -296,9 +305,12 @@ function Messages({ sub }: { sub: string }) {
   const decide = useDecide(sub);
   const underWay = useUnderWay(sub);
 
-  const messages = (data?.messages ?? []).map((m) =>
-    isSend(underWay.get(m.draft_id)) ? { ...m, state: "sending" as const } : m,
-  );
+  const messages = (data?.messages ?? []).map((m) => {
+    const decided = underWay.get(m.draft_id);
+    return decided && isSend(decided.decision)
+      ? leaving(decided.message, decided.subject, decided.body)
+      : m;
+  });
   const mine = messages.filter((m) => m.mine);
   const byLead = new Map<string, ClientMessage[]>();
   for (const m of messages)
@@ -307,10 +319,13 @@ function Messages({ sub }: { sub: string }) {
     a[0].lead_name.localeCompare(b[0].lead_name),
   );
   const askedFor = messages.find((m) => m.draft_id === asked);
-  const notHere = !!data && !!asked && !askedFor && openId === undefined;
+  // Only a list read after the arrival can say that a message is not there.
+  const settled = !!data && !!arrival && !isFetching && openId === undefined;
+  const missing = settled && !!asked && !askedFor;
+  const notHere = missing && !isRefetchError;
   // One message opens by itself, once, on arrival. From then on only the person opens another:
   // a Send must never change under their hand, neither for a new list nor after a send.
-  if (data && arrival && openId === undefined && !notHere)
+  if (settled && !missing)
     setOpenId((asked ? askedFor : mine[0])?.draft_id ?? null);
   // Written over a message that is not in the list any more, and not seen to leave.
   const lost = Object.entries(written).filter(

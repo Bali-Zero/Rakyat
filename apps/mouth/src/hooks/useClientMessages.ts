@@ -14,7 +14,7 @@ export const clientMessageDecisionKey = (sub: string) =>
   ["crm", "client-message-decision", sub] as const;
 
 /** The list is the only memory of a send: while one is on its way it is read more often. */
-export function useClientMessages() {
+export function useClientMessages(options?: { refetchOnMount: "always" }) {
   const sub = useSessionIdentity()?.sub ?? "";
   return useQuery({
     queryKey: clientMessagesKey(sub),
@@ -28,6 +28,7 @@ export function useClientMessages() {
         : 5 * 60_000,
     refetchIntervalInBackground: false,
     retry: false,
+    ...options,
   });
 }
 
@@ -42,14 +43,12 @@ export interface Decided {
 }
 
 /** Decisions waiting for an answer. The query client keeps them: another page forgets nothing. */
-export function useUnderWay(sub: string): Map<number, Decision> {
+export function useUnderWay(sub: string): Map<number, Decided> {
   const decided = useMutationState({
     filters: { mutationKey: clientMessageDecisionKey(sub), status: "pending" },
     select: ({ state }) => state.variables as Decided,
   });
-  return new Map(
-    decided.map(({ message, decision }) => [message.draft_id, decision]),
-  );
+  return new Map(decided.map((one) => [one.message.draft_id, one]));
 }
 
 /** What a person wrote over a message, and the facts of the message they wrote it on. */

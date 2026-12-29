@@ -487,38 +487,40 @@ describe("CrmApi", () => {
         }
       });
 
-      it("takes the messages to clients only for the person they were asked for", async () => {
-        localStorage.setItem("auth_token", tokenFor("lead-1"));
-        const data = { sender: "rio@example.test", messages: [] };
-        const requestWithCredential = vi
-          .fn()
-          .mockResolvedValue({ data, sentSub: "lead-1" });
-        const bound = new CrmApi({
-          ...mockClient,
-          requestWithCredential,
-        } as unknown as ApiClientBase);
-        try {
-          await expect(bound.getClientMessages("lead-1")).resolves.toEqual(
-            data,
-          );
-          expect(requestWithCredential).toHaveBeenCalledWith(
-            "/api/crm/client-messages",
-          );
-          for (const sentSub of [null, "lead-2"]) {
-            requestWithCredential.mockResolvedValueOnce({ data, sentSub });
-            await expect(
-              bound.getClientMessages("lead-1"),
-            ).rejects.toMatchObject({ statusCode: 403 });
+      it.each([
+        ["getClientMessages", "/api/crm/client-messages"],
+        ["getMailboxConnectUrl", "/api/integrations/zoho/auth/url"],
+      ] as const)(
+        "takes an answer only for the person it was asked for (%s)",
+        async (call, endpoint) => {
+          localStorage.setItem("auth_token", tokenFor("lead-1"));
+          const data = { synthetic: true };
+          const requestWithCredential = vi
+            .fn()
+            .mockResolvedValue({ data, sentSub: "lead-1" });
+          const bound = new CrmApi({
+            ...mockClient,
+            requestWithCredential,
+          } as unknown as ApiClientBase);
+          try {
+            await expect(bound[call]("lead-1")).resolves.toEqual(data);
+            expect(requestWithCredential).toHaveBeenCalledWith(endpoint);
+            for (const sentSub of [null, "lead-2"]) {
+              requestWithCredential.mockResolvedValueOnce({ data, sentSub });
+              await expect(bound[call]("lead-1")).rejects.toMatchObject({
+                statusCode: 403,
+              });
+            }
+            // Asked for one person, answered after another signed in.
+            localStorage.setItem("auth_token", tokenFor("lead-2"));
+            await expect(bound[call]("lead-1")).rejects.toMatchObject({
+              statusCode: 403,
+            });
+          } finally {
+            localStorage.removeItem("auth_token");
           }
-          // Asked for one person, answered after another signed in.
-          localStorage.setItem("auth_token", tokenFor("lead-2"));
-          await expect(bound.getClientMessages("lead-1")).rejects.toMatchObject(
-            { statusCode: 403 },
-          );
-        } finally {
-          localStorage.removeItem("auth_token");
-        }
-      });
+        },
+      );
 
       it("waits for Zoho as long as the server does", async () => {
         mockClient.request.mockResolvedValue({});

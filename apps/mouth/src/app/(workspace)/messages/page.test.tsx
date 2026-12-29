@@ -62,7 +62,11 @@ const second = message({
   client_name: "Ben Example",
 });
 
-function show(messages: ClientMessage[], over: Partial<ClientMessages> = {}) {
+function show(
+  messages: ClientMessage[],
+  over: Partial<ClientMessages> = {},
+  start: "messages" | "elsewhere" = "messages",
+) {
   let left = messages;
   const answer = () => ({
     sender: "rio@example.test",
@@ -90,10 +94,12 @@ function show(messages: ClientMessage[], over: Partial<ClientMessages> = {}) {
       {at === "messages" && <ClientMessagesPage />}
     </QueryClientProvider>
   );
-  const view = render(page());
+  const view = render(page(start));
   return {
     ...view,
     go: (at: "messages" | "elsewhere") => view.rerender(page(at)),
+    // What the server has now, before anybody asks again.
+    change: (now: ClientMessage[]) => void (left = now),
     // What a refresh in the background brings.
     refresh: (now: ClientMessage[]) => {
       left = now;
@@ -674,6 +680,78 @@ describe("client messages", () => {
     expect(screen.queryByText(/is not in your list/)).toBeNull();
   });
 
+  it("reads the list again before it says that a message is not there", async () => {
+    // The menu read it minutes ago; the message was written since.
+    const { go, change } = show([message()], {}, "elsewhere");
+    await waitFor(() =>
+      expect(screen.getByTestId("count")).toHaveTextContent("1"),
+    );
+    change([message(), second]);
+    window.history.replaceState(null, "", "/messages?draft=2");
+    let read = () => {};
+    const now = crm.getClientMessages.getMockImplementation()!;
+    crm.getClientMessages.mockImplementation(async () => {
+      await new Promise<void>((yes) => (read = yes));
+      return now();
+    });
+    go("messages");
+    expect(await screen.findByText("Anna Example")).toBeInTheDocument();
+    expect(screen.queryByText(/is not in your list/)).toBeNull();
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    await act(async () => read());
+    await waitFor(() =>
+      expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "true"),
+    );
+    expect(screen.queryByText(/is not in your list/)).toBeNull();
+  });
+
+  it("does not say that a message is not there when the list cannot be read", async () => {
+    const { go, refresh } = show([message()], {}, "elsewhere");
+    await waitFor(() =>
+      expect(screen.getByTestId("count")).toHaveTextContent("1"),
+    );
+    window.history.replaceState(null, "", "/messages?draft=2");
+    crm.getClientMessages.mockRejectedValue(new Error("down"));
+    go("messages");
+    expect(
+      await screen.findByText(/could not be refreshed/),
+    ).toBeInTheDocument();
+    expect(button("Try again")).toBeEnabled();
+    expect(screen.queryByText(/is not in your list/)).toBeNull();
+    await refresh([message(), second]);
+    await waitFor(() =>
+      expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "true"),
+    );
+  });
+
+  it("shows the words that are leaving, whatever a list says meanwhile", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "my own words");
+    const { answer, no } = later();
+    crm.approveAndSendClientDraft.mockReturnValue(answer);
+    press(button("Send"));
+    await screen.findByText(/is being sent/);
+    const today = message({
+      state: "check",
+      facts: "invoice:INV-1:500000",
+      body: "Rp 500.000 are open",
+    });
+    await refresh([today, second]);
+    // The new list is on screen.
+    expect(await screen.findByText("Ben Example")).toBeInTheDocument();
+    expect(screen.getByText(/is being sent/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toHaveValue("my own words");
+    // Nor when the answer never comes, until a new list is read.
+    crm.getClientMessages.mockRejectedValue(new Error("down"));
+    await act(async () => no(new Error("timeout")));
+    expect(await screen.findByText(/could not be refreshed/)).toBeVisible();
+    expect(screen.getByLabelText("Message")).toHaveValue("my own words");
+    await refresh([today]);
+    expect(await screen.findByText(/may already have left/)).toBeVisible();
+    expect(screen.getByLabelText("Message")).toHaveValue("Rp 500.000 are open");
+  });
+
   it("keeps the list on screen when a refresh fails", async () => {
     const { refresh } = show([message()]);
     await screen.findByLabelText("Message");
@@ -836,6 +914,7 @@ describe("client messages", () => {
       new Promise((yes) => (answer = yes)),
     );
     press(button("Connect my mailbox"));
+    expect(crm.getMailboxConnectUrl).toHaveBeenCalledExactlyOnceWith("u-1");
     session.sub = then;
     Object.defineProperty(window, "location", {
       configurable: true,

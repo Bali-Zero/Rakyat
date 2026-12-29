@@ -1670,11 +1670,9 @@ export class CrmApi {
     return resp.data;
   }
 
-  /** The messages waiting for `sub`, written from today's facts; nobody else's answer is taken. */
-  async getClientMessages(sub: string): Promise<ClientMessages> {
-    const response = await this.client.requestWithCredential?.<ClientMessages>(
-      "/api/crm/client-messages",
-    );
+  /** An answer asked as `sub` and still theirs when it comes; nobody else's is taken. */
+  private async readAs<T>(sub: string, endpoint: string): Promise<T> {
+    const response = await this.client.requestWithCredential?.<T>(endpoint);
     if (
       !response ||
       response.sentSub !== sub ||
@@ -1685,11 +1683,14 @@ export class CrmApi {
     return response.data;
   }
 
-  /** Where the signed-in person goes to connect their own mailbox. */
-  async getMailboxConnectUrl(): Promise<{ auth_url: string }> {
-    return this.client.request<{ auth_url: string }>(
-      "/api/integrations/zoho/auth/url",
-    );
+  /** The messages waiting for `sub`, written from today's facts. */
+  async getClientMessages(sub: string): Promise<ClientMessages> {
+    return this.readAs(sub, "/api/crm/client-messages");
+  }
+
+  /** Where `sub` goes to connect their own mailbox. */
+  async getMailboxConnectUrl(sub: string): Promise<{ auth_url: string }> {
+    return this.readAs(sub, "/api/integrations/zoho/auth/url");
   }
 
   /** List outbound client follow-up drafts (Legge 5 human approval queue). */
