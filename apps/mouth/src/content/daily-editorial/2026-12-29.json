@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-29",
+  "slug": "2026-12-29-kek-top-up-tax-december-31",
+  "eyebrow": "Bali Zero Daily Editorial",
+  "title": "The Tax Holiday Survives. The December 31 Bill Does Too.",
+  "deck": "Indonesia is keeping its zone incentives, but companies within Global Minimum Tax scope face a top-up bill before the year closes.",
+  "mood": "alert",
+  "mood_label": "Deadline Alert",
+  "mood_note": "A surviving incentive still comes with a year-end bill",
+  "byline": "Bali Zero Editorial Desk",
+  "reading_time_min": 3,
+  "paragraphs": [
+    "Some companies in Indonesia's Special Economic Zones have one job left this year, and it cannot wait for January. The Ministry of Finance has reaffirmed that tax holidays granted inside the zones, known as KEK, are not cancelled by the Global Minimum Tax. That is the comforting half of the message. The other half is a top-up tax bill due December 31 for companies within the minimum tax's scope. A company can keep its holiday and still owe money. Anyone who read only the first half should go back and read the second today.",
+    "The first question is scope, not size of discount. A zone address does not settle whether the top-up applies, and neither does the holiday certificate in the file. If you run a KEK company that belongs to a larger group, ask your tax adviser for a written answer: are we in scope, and if so, who is handling the payment? Get the group's finance team and the Indonesian entity on the same call. The worst outcome is each side assuming the other has dealt with it. If you are clearly outside the scope, record why and move on.",
+    "The louder tax story needs less urgency. Indonesia's 2027 tax target has prompted economist Syafruddin Karimi to call for a broader tax base, rather than leaning harder on audits. It is a sensible argument, and it raises a practical question for new businesses: what does it cost to become compliant and stay that way? But it is a proposal, not a rule. It has not changed filing deadlines or audit procedures. Owners should follow the debate without rewriting their compliance calendar around it. The obligations you had before the headline are the obligations you have now.",
+    "Banking deserves a harder look. The Financial Services Authority, OJK, revoked the licences of 20 rural banks in 2026, covering both conventional and sharia lenders, and two of them were in Bali. The regulator's push is to consolidate and strengthen community banking, so these closures belong to a sustained policy rather than a run of isolated accidents. That is no reason to distrust every small lender. It is a reason to know exactly which institution holds your operating cash, to check its current status, and to avoid leaving payroll dependent on a single account you have not reviewed all year.",
+    "Investors, meanwhile, are still putting money into the north. Buleleng regency reported Rp 741.5 billion in realised investment through the end of November 2026, or 91 percent of its full-year target, with hotels leading. That is a real signal of appetite beyond Bali's crowded south, though a regency total says nothing about whether a particular plot, permit or room rate makes sense. Taken together, the day's news describes a country that still wants capital and expects it to be properly accounted for. Settle the December 31 question first. The plans for the north can wait until that answer is in writing."
+  ],
+  "takeaways": [
+    {
+      "label": "Confirm GMT scope",
+      "detail": "KEK companies should get written confirmation of whether the top-up tax due December 31 applies to them."
+    },
+    {
+      "label": "Check your bank",
+      "detail": "OJK revoked 20 rural bank licences in 2026, two of them in Bali, so verify the status of any small lender holding your cash."
+    },
+    {
+      "label": "Keep your calendar",
+      "detail": "Syafruddin Karimi's call for a broader tax base has not changed filing deadlines or audit rules."
+    }
+  ],
+  "sources": [
+    {
+      "title": "OJK Shuts Down 20 Rural Banks in 2026 — Two Were in Bali",
+      "category": "business",
+      "slug": "ojk-shuts-down-20-rural-banks-in-2026-two-were-in-bali",
+      "url": "/business/ojk-shuts-down-20-rural-banks-in-2026-two-were-in-bali"
+    },
+    {
+      "title": "Indonesia Eyes $141B Tax Target: Grow the Base, Not the Audit Squad",
+      "category": "taxes",
+      "slug": "indonesia-eyes-141b-tax-target-grow-the-base-not-the-audit-squad",
+      "url": "/taxes/indonesia-eyes-141b-tax-target-grow-the-base-not-the-audit-squad"
+    },
+    {
+      "title": "KEK Tax Holiday Survives GMT — But Top-Up Tax Bill Is Due December 31",
+      "category": "taxes",
+      "slug": "kek-tax-holiday-survives-gmt-but-top-up-tax-bill-is-due-december-31",
+      "url": "/taxes/kek-tax-holiday-survives-gmt-but-top-up-tax-bill-is-due-december-31"
+    },
+    {
+      "title": "Buleleng Clocks Rp 741.5B in 2026 Investment, Hotels Lead the Charge",
+      "category": "business",
+      "slug": "buleleng-clocks-rp-7415b-in-2026-investment-hotels-lead-the-charge",
+      "url": "/business/buleleng-clocks-rp-7415b-in-2026-investment-hotels-lead-the-charge"
+    }
+  ],
+  "cover": {
+    "src": "/static/editorial/2026-12-29.jpg",
+    "alt": "Unfinished concrete hotel behind a weathered boundary post on a rainy black-sand coast in north Bali",
+    "caption": "On Bali's northern coast, new concrete rises behind an old boundary post as the monsoon closes out the year.",
+    "credit": "Bali Zero Visual Desk · Codex Imagegen"
+  },
+  "generated_by": {
+    "curator": "Grokbot (hermes:growth)",
+    "writer": "claude-opus-5-6",
+    "judge": "deterministic:validate_editorial_payload"
+  }
+}
