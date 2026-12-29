@@ -5,11 +5,9 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { CARD, EYEBROW, Notice, StatePill } from "@/components/workspace/r19";
-import type { Written } from "@/hooks/useClientMessages";
+import type { Decision, Written } from "@/hooks/useClientMessages";
 import type { ClientMessage, ClientMessageKind } from "@/lib/api/crm/crm.types";
 import { cn } from "@/lib/utils";
-
-export type Decision = "send" | "aside" | "was-sent" | "send-again";
 
 const REASON: Record<ClientMessageKind, string> = {
   invoice: "Invoice not paid yet",
@@ -90,12 +88,16 @@ export function MessageRow({
         ? "Write the documents you need after the dash."
         : null;
   // One reason at a time, the one to settle first.
+  const old = message.outdated
+    ? "This message is out of date. Send opens again once the list is refreshed."
+    : null;
   const hint =
     !message.kind || changed || sending
       ? null
-      : (closed ?? (message.to ? wrong : null));
-  const locked = busy || changed || !message.to || closed !== null || !!wrong;
-  const fixed = sending || changed || closed !== null || !message.kind;
+      : (old ?? closed ?? (message.to ? wrong : null));
+  const locked =
+    busy || changed || !message.to || !!old || closed !== null || !!wrong;
+  const fixed = sending || changed || !!old || closed !== null || !message.kind;
   const facts = [
     message.kind ? REASON[message.kind] : check && "Sent or not?",
     message.service,
@@ -145,9 +147,8 @@ export function MessageRow({
           )}
           {sending && (
             <Notice role="status" tone="wait" className="mb-4">
-              This message is being sent. Once it has left, it disappears from
-              this list. If something goes wrong, it stays here and says what to
-              do.
+              This message is being sent: there is nothing to do now. If it
+              needs you again, it will say so here.
             </Notice>
           )}
           {changed && (
@@ -184,7 +185,7 @@ export function MessageRow({
                       settle({
                         ...outdated,
                         facts: message.facts,
-                        sent: undefined,
+                        tried: undefined,
                       })
                     }
                   >
@@ -194,20 +195,23 @@ export function MessageRow({
               </div>
             </Notice>
           )}
-          <dl className="mb-4 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-[13px]">
-            {[
-              ["From", sender],
-              ["To", message.to ?? "No email address"],
-              ["Copy to", message.cc],
-            ].map(([label, value]) => (
-              <div key={label} className="contents">
-                <dt className={EYEBROW}>{label}</dt>
-                <dd className="min-w-0 break-words text-[var(--tx-pure)]">
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
+          {/* These are what a send from here would use, not what a colleague's is using. */}
+          {!sending && (
+            <dl className="mb-4 grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-[13px]">
+              {[
+                ["From", sender],
+                ["To", message.to ?? "No email address"],
+                ["Copy to", message.cc],
+              ].map(([label, value]) => (
+                <div key={label} className="contents">
+                  <dt className={EYEBROW}>{label}</dt>
+                  <dd className="min-w-0 break-words text-[var(--tx-pure)]">
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
           <label htmlFor={`${id}-subject`} className={EYEBROW}>
             Subject
           </label>

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { useIsMutating, useQuery } from "@tanstack/react-query";
+import { useMutationState, useQuery } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import type { ClientMessage } from "@/lib/api/crm/crm.types";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 
 /** Bound to who is signed in: another person's list, or answer, is never theirs. */
@@ -30,14 +31,37 @@ export function useClientMessages() {
   });
 }
 
+export type Decision = "send" | "send-again" | "was-sent" | "aside";
+
+/** What the person decided on one message, with the words on screen at that moment. */
+export interface Decided {
+  message: ClientMessage;
+  decision: Decision;
+  subject: string;
+  body: string;
+  /** Opens when this one is settled. */
+  next: number | null;
+}
+
+/** Decisions waiting for an answer. The query client keeps them: another page forgets nothing. */
+export function useUnderWay(sub: string): Map<number, Decision> {
+  const decided = useMutationState({
+    filters: { mutationKey: clientMessageDecisionKey(sub), status: "pending" },
+    select: ({ state }) => state.variables as Decided,
+  });
+  return new Map(
+    decided.map(({ message, decision }) => [message.draft_id, decision]),
+  );
+}
+
 /** What a person wrote over a message, and the facts of the message they wrote it on. */
 export interface Written {
   client: string;
   facts: string;
   subject: string;
   body: string;
-  /** It went with a send: when the message leaves the list, these words left with it. */
-  sent?: true;
+  /** A send went with these words, and nobody saw yet how it ended. */
+  tried?: true;
 }
 
 type AllWritten = Record<number, Written>;
@@ -48,8 +72,14 @@ const readers = new Set<() => void>();
 const writtenBy = (sub: string) =>
   store.sub === sub ? store.written : NOTHING;
 
+// As long as somebody's words are here, whatever page or session is on screen.
+const askBeforeLosing = (event: BeforeUnloadEvent) => event.preventDefault();
+
 function put(sub: string, written: AllWritten) {
   store = { sub, written };
+  if (Object.keys(written).length > 0)
+    window.addEventListener("beforeunload", askBeforeLosing);
+  else window.removeEventListener("beforeunload", askBeforeLosing);
   readers.forEach((read) => read());
 }
 
@@ -59,8 +89,8 @@ function subscribe(read: () => void) {
 }
 
 /**
- * Corrections not sent yet, by draft. In memory only: a look at another page does not lose them,
- * nor does signing in again as the same person.
+ * Corrections, by draft, until their message has left. In memory only: another page does not lose
+ * them, nor does signing in again as the same person, and the browser asks before a reload does.
  */
 export function useWritten() {
   const sub = useSessionIdentity()?.sub ?? "";
@@ -79,35 +109,21 @@ export function useWritten() {
 
 /**
  * How many messages wait for this member, for the rail: the team's are not counted. It lives in the
- * layout, so it also drops what the person before had written, and on every page the browser asks
- * before a reload loses a correction or the answer of a send.
+ * layout, so it also drops what the person before had written.
  */
 export function useClientMessageCount(): number {
   const { data } = useClientMessages();
   const sub = useSessionIdentity()?.sub ?? "";
-  const [written] = useWritten();
-  const deciding = useIsMutating({
-    mutationKey: clientMessageDecisionKey(sub),
-  });
+  const underWay = useUnderWay(sub);
   useEffect(() => {
     if (sub && store.sub !== sub) put(sub, NOTHING);
   }, [sub]);
-  const back = (id: string) =>
-    data?.messages.some(
-      (m) => m.draft_id === Number(id) && m.state !== "sending",
-    );
-  const pending =
-    deciding > 0 ||
-    Object.entries(written).some(([id, words]) => !words.sent || back(id));
-  useEffect(() => {
-    if (!pending) return;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [pending]);
   return (
     data?.messages.filter(
-      (m) => m.mine && (m.state === "check" || (m.state === "ready" && m.to)),
+      (m) =>
+        m.mine &&
+        !underWay.has(m.draft_id) &&
+        (m.state === "check" || (m.state === "ready" && m.to)),
     ).length ?? 0
   );
 }

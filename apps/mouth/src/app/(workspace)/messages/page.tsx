@@ -8,11 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
-import {
-  useMutation,
-  useMutationState,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -27,7 +23,10 @@ import {
   clientMessageDecisionKey,
   clientMessagesKey,
   useClientMessages,
+  useUnderWay,
   useWritten,
+  type Decided,
+  type Decision,
 } from "@/hooks/useClientMessages";
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
@@ -38,7 +37,7 @@ import {
 import type { ClientMessage, ClientMessages } from "@/lib/api/crm/crm.types";
 import { cn } from "@/lib/utils";
 
-import { MessageRow, PRIMARY, type Decision } from "./MessageRow";
+import { MessageRow, PRIMARY } from "./MessageRow";
 
 type Returned = "connected" | "cancelled" | "other" | "failed";
 
@@ -143,7 +142,9 @@ function refusal(error: unknown, decision: Decision): string {
   if (!isSend(decision))
     return statusCode === 409
       ? "Nothing was changed: this message is being sent, or was already settled."
-      : "Nothing was changed. Try again.";
+      : mayHaveLeft(error)
+        ? "We do not know whether it was saved. If the message is still here, try again."
+        : "Nothing was changed. Try again.";
   if (detail === "reason_gone")
     return "No longer needed: the case changed after this was written.";
   if (detail === "facts_changed")
@@ -151,7 +152,7 @@ function refusal(error: unknown, decision: Decision): string {
   if (detail === "message_incomplete")
     return "Not sent. Write the documents you need in the list.";
   if (mayHaveLeft(error))
-    return "We do not know yet whether it left. The message stays here until we do.";
+    return "We do not know yet whether it left. If it needs you again, the list will say so.";
   // Nothing left: the mailbox is not connected, or did not answer just now.
   if (
     detail === "mailbox_missing" ||
@@ -177,16 +178,6 @@ export default function ClientMessagesPage() {
     );
   // Another person starts from an empty page.
   return <Messages key={sub} sub={sub} />;
-}
-
-/** What the person decided on one message, with the words on screen at that moment. */
-interface Decided {
-  message: ClientMessage;
-  decision: Decision;
-  subject: string;
-  body: string;
-  /** Opens when this one is settled. */
-  next: number | null;
 }
 
 function useDecide(sub: string, onDone: (decided: Decided) => void) {
@@ -249,18 +240,20 @@ function useDecide(sub: string, onDone: (decided: Decided) => void) {
     onError: async (error, { message, decision, subject, body }) => {
       if (changed()) return;
       toast.error(refusal(error, decision));
-      if (!isSend(decision)) return;
-      if (mayHaveLeft(error)) {
-        // The list on screen still offers to send it: only a new one says how it ended.
-        await update(message.draft_id, (m) => [{ ...m, state: "sending" }]);
-      } else if (subject !== message.subject || body !== message.body) {
-        write(message.draft_id, {
-          client: message.client_name,
-          facts: message.facts,
-          subject,
-          body,
-        });
+      const { draft_id, client_name: client, facts } = message;
+      // What is on screen is no longer true: only a new list opens it again.
+      if (isSend(decision) && mayHaveLeft(error)) {
+        await update(draft_id, (m) => [{ ...m, state: "sending" }]);
+        return;
       }
+      if (error instanceof ApiError && error.statusCode === 409)
+        await update(draft_id, (m) => [{ ...m, outdated: true }]);
+      // Nothing left: these words are the person's to send or lose.
+      if (
+        isSend(decision) &&
+        (subject !== message.subject || body !== message.body)
+      )
+        write(draft_id, { client, facts, subject, body });
     },
     onSettled: () => {
       if (!changed()) void queryClient.invalidateQueries({ queryKey: key });
@@ -277,7 +270,7 @@ function useDecide(sub: string, onDone: (decided: Decided) => void) {
     if (already) return;
     const words = written[draft_id];
     if (words && isSend(decided.decision))
-      write(draft_id, { ...words, sent: true });
+      write(draft_id, { ...words, tried: true });
     mutate(decided);
   };
 }
@@ -295,14 +288,7 @@ function Messages({ sub }: { sub: string }) {
       now === undefined || now === message.draft_id ? next : now,
     ),
   );
-  // It belongs to the query client: another page and back does not forget what is under way.
-  const deciding = useMutationState({
-    filters: { mutationKey: clientMessageDecisionKey(sub), status: "pending" },
-    select: ({ state }) => state.variables as Decided,
-  });
-  const underWay = new Map(
-    deciding.map(({ message, decision }) => [message.draft_id, decision]),
-  );
+  const underWay = useUnderWay(sub);
 
   const messages = (data?.messages ?? []).map((m) =>
     isSend(underWay.get(m.draft_id)) ? { ...m, state: "sending" as const } : m,
@@ -318,10 +304,12 @@ function Messages({ sub }: { sub: string }) {
   const notHere = !!data && !!asked && !askedFor && chosen === undefined;
   const first = asked ? askedFor : mine[0];
   const openId = chosen === undefined ? (first?.draft_id ?? null) : chosen;
-  // Written over a message that left the list before it was sent.
+  // Written over a message that is not in the list any more, and not seen to leave.
   const lost = Object.entries(written).filter(
-    ([id, words]) =>
-      data && !words.sent && !messages.some((m) => m.draft_id === Number(id)),
+    ([id]) =>
+      data &&
+      !underWay.has(Number(id)) &&
+      !messages.some((m) => m.draft_id === Number(id)),
   );
 
   const settle = (message: ClientMessage, decision: Decision) => {
@@ -400,8 +388,9 @@ function Messages({ sub }: { sub: string }) {
           {lost.map(([id, words]) => (
             <Notice key={id} role="status" className="mb-5">
               <p>
-                The message to {words.client} left your list before you sent it:
-                it is no longer needed, or a colleague settled it.
+                {words.tried
+                  ? `The message to ${words.client} is not in your list any more, and we did not see whether your words left. The Sent folder of your mailbox tells you.`
+                  : `The message to ${words.client} left your list before you sent it: it is no longer needed, or a colleague settled it.`}
               </p>
               <p className="mt-3 font-semibold text-[var(--tx-pure)]">
                 You had written:

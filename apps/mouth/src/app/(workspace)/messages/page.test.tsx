@@ -179,7 +179,9 @@ describe("client messages", () => {
     );
     expect(screen.queryByText("Anna Example")).not.toBeInTheDocument();
     expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByTestId("count")).toHaveTextContent("1");
+    await waitFor(() =>
+      expect(screen.getByTestId("count")).toHaveTextContent("1"),
+    );
   });
 
   it("sets a message aside without sending anything", async () => {
@@ -272,9 +274,13 @@ describe("client messages", () => {
     [
       409,
       "Draft is already in status 'approved_sending'",
-      "We do not know yet whether it left. The message stays here until we do.",
+      "We do not know yet whether it left. If it needs you again, the list will say so.",
     ],
-    [409, "claimed", "Not sent again: this message was already being handled."],
+    [
+      409,
+      "Draft is already in status 'sent'",
+      "Not sent again: this message was already being handled.",
+    ],
     [
       422,
       "Client does not have a valid email address on file",
@@ -284,12 +290,12 @@ describe("client messages", () => {
     [
       502,
       "email_delivery_uncertain_verify_sent_first",
-      "We do not know yet whether it left. The message stays here until we do.",
+      "We do not know yet whether it left. If it needs you again, the list will say so.",
     ],
     [
       409,
       "draft_claim_superseded_verify_zoho_sent",
-      "We do not know yet whether it left. The message stays here until we do.",
+      "We do not know yet whether it left. If it needs you again, the list will say so.",
     ],
   ])(
     "says plainly why it was not sent (%i %s)",
@@ -433,9 +439,12 @@ describe("client messages", () => {
     fireEvent.click(button("Send"));
     fireEvent.click(button("Send"));
     expect(await screen.findByText(/is being sent/)).toBeInTheDocument();
-    expect(asksBeforeLeaving()).toBe(true);
+    // Out of the menu's number, and no address that may not be the one in use.
+    expect(screen.getByTestId("count")).toHaveTextContent("1");
+    expect(screen.queryByText("supervisor@example.test")).toBeNull();
+    // Nothing of the person's is in it: the list remembers the rest.
+    expect(asksBeforeLeaving()).toBe(false);
     go("elsewhere");
-    expect(asksBeforeLeaving()).toBe(true);
     go("messages");
     expect(await screen.findByText(/is being sent/)).toBeInTheDocument();
     // A list read just before the server took it still says ready.
@@ -504,15 +513,20 @@ describe("client messages", () => {
     crm.getClientMessages.mockRejectedValue(new Error("down"));
     fireEvent.click(button("Send"));
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(await screen.findByText(/is being sent/)).toBeInTheDocument();
+    // Nobody knows yet: a reload would lose the only copy.
+    expect(asksBeforeLeaving()).toBe(true);
     await refresh([message({ state: "check" })]);
     expect(await screen.findByText(/may already have left/)).toBeVisible();
     expect(screen.getByLabelText("Message")).toHaveValue("my own words");
     expect(asksBeforeLeaving()).toBe(true);
-    // Settled elsewhere: they had been sent, nothing is lost.
+    // Settled elsewhere: whether these words left was never seen here.
     await refresh([]);
     expect(
-      await screen.findByText("Nothing waits for you."),
+      await screen.findByText(/did not see whether your words left/),
     ).toBeInTheDocument();
+    expect(screen.getByText(/my own words/)).toBeInTheDocument();
+    fireEvent.click(button("Close"));
     expect(asksBeforeLeaving()).toBe(false);
   });
 
@@ -523,6 +537,7 @@ describe("client messages", () => {
     session.sub = null;
     go("messages");
     expect(screen.getByText(/Sign in/)).toBeInTheDocument();
+    expect(asksBeforeLeaving()).toBe(true);
     session.sub = "u-1";
     go("messages");
     expect(await screen.findByLabelText("Message")).toHaveValue("my own words");
@@ -631,6 +646,64 @@ describe("client messages", () => {
     expect(toast.error).toHaveBeenCalledWith(
       "Not sent: something changed since you opened it. Read it again before you send it.",
     );
+  });
+
+  it.each(["facts_changed", "Draft is already in status 'sent'"])(
+    "keeps Send closed after a refusal until a new list arrives (%s)",
+    async (detail) => {
+      const { refresh } = show([message()]);
+      await screen.findByLabelText("Message");
+      crm.approveAndSendClientDraft.mockRejectedValue(
+        new ApiError(detail, 409, { detail }),
+      );
+      crm.getClientMessages.mockRejectedValue(new Error("down"));
+      fireEvent.click(button("Send"));
+      expect(
+        await screen.findByText(/This message is out of date/),
+      ).toBeInTheDocument();
+      expect(await screen.findByText(/could not be refreshed/)).toBeVisible();
+      expect(button("Send")).toBeDisabled();
+      expect(screen.getByLabelText("Message")).toHaveAttribute("readonly");
+      await refresh([message()]);
+      await waitFor(() => expect(button("Send")).toBeEnabled());
+      expect(screen.queryByText(/This message is out of date/)).toBeNull();
+    },
+  );
+
+  it.each([
+    ["It was sent", "approveAndSendClientDraft"],
+    ["It is not there, set it aside", "dismissClientDraft"],
+  ] as const)(
+    "does not say that nothing changed when the answer never came (%s)",
+    async (name, call) => {
+      show([message({ state: "check" })]);
+      await screen.findByLabelText("Message");
+      crm[call].mockRejectedValue(new Error("timeout"));
+      fireEvent.click(button(name));
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "We do not know whether it was saved. If the message is still here, try again.",
+        ),
+      );
+    },
+  );
+
+  it("says nothing about lost words while their send is under way", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "my own words");
+    const { answer, yes } = later();
+    crm.approveAndSendClientDraft.mockReturnValue(answer);
+    fireEvent.click(button("Send"));
+    await screen.findByText(/is being sent/);
+    // The server is done before its answer gets here.
+    await refresh([]);
+    await waitFor(() => expect(screen.queryByText(/is being sent/)).toBeNull());
+    expect(screen.queryByText(/did not see whether/)).toBeNull();
+    await act(async () => yes());
+    expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example.");
+    expect(screen.queryByText(/did not see whether/)).toBeNull();
+    expect(asksBeforeLeaving()).toBe(false);
   });
 
   it("opens the message asked for from a client's page, in the team too", async () => {

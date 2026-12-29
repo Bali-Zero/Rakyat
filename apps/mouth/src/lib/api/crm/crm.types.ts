@@ -1579,6 +1579,8 @@ export interface ClientMessage {
   mine: boolean;
   /** "sending": on its way, from here or elsewhere. "check": an earlier send may have left. */
   state: "ready" | "sending" | "check";
+  /** Set by the page, never by the server: a refusal showed that a newer list is needed. */
+  outdated?: true;
 }
 
 export interface ClientMessages {
