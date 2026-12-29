@@ -7,7 +7,7 @@ import {
   LocalBusinessJsonLd,
   OrganizationJsonLd,
 } from "./JsonLd";
-import { EnhancedArticleJsonLd } from "./EnhancedJsonLd";
+import { ArticleWithFAQJsonLd, EnhancedArticleJsonLd } from "./EnhancedJsonLd";
 import {
   SSOT_ADDRESS,
   SSOT_FOUNDING_DATE,
@@ -116,6 +116,46 @@ function parseJsonLd(element: React.JSX.Element): Record<string, unknown> {
   const end = html.lastIndexOf("</script>");
   return JSON.parse(html.slice(start, end));
 }
+
+describe("Article JSON-LD", () => {
+  const article = {
+    title: "Test",
+    description: "Test",
+    slug: "test",
+    category: "business",
+    canonicalUrl: "https://example.test/it/test",
+    locale: "it-IT",
+    publishedAt: "2026-01-01",
+  };
+
+  it("only adds the FAQ node, breadcrumb and answer selector for the FAQ variant", () => {
+    const plain = <EnhancedArticleJsonLd {...article} />;
+    const withFaq = <ArticleWithFAQJsonLd {...article} faq={[]} />;
+    expect(renderToStaticMarkup(plain)).toContain(
+      'id="enhanced-article-jsonld"',
+    );
+    expect(renderToStaticMarkup(withFaq)).toContain('id="article-faq-jsonld"');
+
+    const graph = parseJsonLd(plain)["@graph"] as Record<string, unknown>[];
+    const faqGraph = parseJsonLd(withFaq)["@graph"] as typeof graph;
+    expect(graph).toHaveLength(4);
+    expect(graph[2]).not.toHaveProperty("breadcrumb");
+    expect(graph[3].speakable).toMatchObject({
+      cssSelector: ["h1", "[data-ai-excerpt]"],
+    });
+    expect(faqGraph).toHaveLength(5);
+    expect(faqGraph[2]).toHaveProperty("breadcrumb.@id");
+    expect(faqGraph[3].speakable).toMatchObject({
+      cssSelector: ["h1", "[data-ai-excerpt]", ".faq-answer"],
+    });
+    expect(faqGraph[4]).toEqual({
+      "@type": "FAQPage",
+      "@id": `${article.canonicalUrl}#faq`,
+      isPartOf: { "@id": `${article.canonicalUrl}#article` },
+      mainEntity: [],
+    });
+  });
+});
 
 describe("OrganizationJsonLd & LocalBusinessJsonLd emit the SSOT corporate identity and NAP", () => {
   it("LocalBusinessJsonLd carries the verified NAP, hours, email, legalName, and heritage description", () => {
