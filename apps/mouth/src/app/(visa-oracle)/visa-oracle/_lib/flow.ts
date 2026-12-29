@@ -194,6 +194,8 @@ export interface UseOracleFlowOptions {
   restoreToday?: Date;
 }
 
+type VisitFacts = Pick<InterviewSnapshot, "history" | "attempt" | "facts">;
+
 export type FlowAction =
   | { type: "ANSWER"; questionId: string; value: string; today?: Date }
   | { type: "SKIP"; questionId: string; today?: Date }
@@ -206,10 +208,15 @@ export type FlowAction =
   | {
       type: "REVISE_STAY";
       value: string;
-      previous: InterviewSnapshot;
+      previous: VisitFacts;
       today?: Date;
     }
-  | { type: "UNDO_REVISION"; previous: InterviewSnapshot; today?: Date }
+  | {
+      type: "UNDO_REVISION";
+      previous: FlowState;
+      capturedAt: number;
+      today?: Date;
+    }
   /**
    * The NEEDS_INPUT follow-up (2026-09-06): the engine named a fact whose
    * question exists in `QUESTIONS` but was never asked on this walk, so the
@@ -1953,18 +1960,47 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       return carried.blockedAnswer ? revised : carried;
     }
     case "UNDO_REVISION": {
-      if (action.previous.attempt !== state.attempt) return state;
+      const { previous, capturedAt } = action;
+      const captured = new Date(capturedAt);
+      if (
+        previous.attempt !== state.attempt ||
+        !Number.isFinite(captured.getTime())
+      )
+        return state;
       const now = action.today ?? new Date();
-      // Replay using the current date. Undo can restore answers, never a decision.
+      // Replay the ordinary interview at capture and today, including any
+      // birthday or permit boundary. Never reopen the earlier decision.
       const restored = restoreInterviewSnapshot(
-        action.previous,
+        createInterviewSnapshot(previous, captured),
         state.language,
         now,
       );
       if (!restored) return state;
-      return restored.history[restored.history.length - 1]?.kind === "verdict"
-        ? flowReducer(restored, { type: "REVIEW_ANSWERS" })
-        : restored;
+      if (restored.history[restored.history.length - 1]?.kind !== "verdict")
+        return restored;
+
+      // Only a live, confirmed interview can supply the engine's follow-ups.
+      // Cold storage still stops at the first verdict. Recheck the complete
+      // review on both days before preserving any supplements.
+      if (
+        previous.history.length > restored.history.length &&
+        previous.history[previous.history.length - 1]?.kind === "verdict" &&
+        previous.confirmedAt !== undefined &&
+        previous.confirmedAt <= capturedAt &&
+        restored.history.every((node, i) => sameNode(node, previous.history[i]))
+      ) {
+        const review = flowReducer(
+          { ...previous, language: state.language },
+          { type: "REVIEW_ANSWERS" },
+        );
+        if (
+          review.history[review.history.length - 1]?.kind === "confirmation" &&
+          checkReview(review, new Date(previous.confirmedAt)) === review &&
+          checkReview(review, now) === review
+        )
+          return review;
+      }
+      return flowReducer(restored, { type: "REVIEW_ANSWERS" });
     }
     case "EDIT": {
       const target: OracleNode = {
@@ -2111,17 +2147,18 @@ export function useOracleFlow(options: UseOracleFlowOptions = {}) {
     [],
   );
   const reviseStay = useCallback(
-    (value: string, previous: InterviewSnapshot) =>
+    (value: string, previous: VisitFacts) =>
       dispatch({ type: "REVISE_STAY", value, previous }),
     [],
   );
   const undoRevision = useCallback(
-    (previous: InterviewSnapshot) => {
+    (previous: FlowState, capturedAt: number) => {
       // A refused replay is a no-op. Give the shell a chance to keep a
       // usable screen instead of discarding the only visible result.
       const action: FlowAction = {
         type: "UNDO_REVISION",
         previous,
+        capturedAt,
         today: new Date(),
       };
       if (flowReducer(state, action) === state) return false;

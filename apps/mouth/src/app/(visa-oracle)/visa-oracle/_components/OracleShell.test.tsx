@@ -1232,7 +1232,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     ).toBe("UNKNOWN");
   });
 
-  it.each(["review", "expiry"])(
+  it.each(["review", "expiry", "undo"])(
     "retains two trusted supplements on %s",
     async (returnVia) => {
       const request = engineFetch();
@@ -1256,7 +1256,12 @@ describe("OracleShell authoritative evaluate integration", () => {
       }
       await confirmReview(2);
       await expectStateHeading("SUPPORTED_CANDIDATES");
-      if (returnVia === "expiry") {
+      if (returnVia === "undo") {
+        fireEvent.click(screen.getByRole("button", { name: "Edit stay" }));
+        fireEvent.click(
+          screen.getByRole("button", { name: "Undo stay change" }),
+        );
+      } else if (returnVia === "expiry") {
         vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
         fireEvent(window, new Event("focus"));
       } else {
@@ -1423,6 +1428,77 @@ describe("OracleShell authoritative evaluate integration", () => {
     expect(second.body.assessment_id).toBeTruthy();
     expect(second.body.assessment_id).not.toBe(first.body.assessment_id);
   });
+
+  it.each([false, true])(
+    "reconfirms the original minor's sponsor after undo, also after changing the stay (%s)",
+    async (change) => {
+      installVerdictResume([
+        ...ANSWERS.slice(0, 2),
+        ["nationalities", "IT"],
+        ["birth_date", "2012-01-01"],
+        ["guardian_consent", "yes"],
+        ["category", "tourism"],
+        ["trip_scope", "single"],
+        ["stay_days", "21"],
+        ["entry_pattern", "SINGLE"],
+        ["review_gate", "none"],
+      ]);
+      const missing = makeVisaOracleResponse("NEEDS_INPUT");
+      missing.decision.missing_facts = ["family.sponsor_confirmed"];
+      const request = engineFetch();
+      request.mockImplementationOnce(async () => Response.json(missing));
+      global.fetch = request;
+      render(<OracleShell />);
+      await confirmReview();
+      await expectStateHeading("NEEDS_INPUT");
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate("en", "outcome.answer_missing_input"),
+        }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: translate("en", "q.boolean.yes"),
+        }),
+      );
+      await confirmReview(1);
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      const before = capturedRequests(request)[1];
+      expect(before.body.facts["family.sponsor_confirmed"]).toMatchObject({
+        status: "KNOWN",
+        value: true,
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Edit stay" }));
+      if (change) {
+        fireEvent.change(await screen.findByRole("spinbutton"), {
+          target: { value: "45" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+        fireEvent.click(
+          await screen.findByRole("checkbox", { name: /none of these apply/i }),
+        );
+        fireEvent.click(
+          screen.getByRole("button", { name: /see my options/i }),
+        );
+        await confirmReview(2);
+        await expectStateHeading("SUPPORTED_CANDIDATES");
+        expect(
+          capturedRequests(request)[2].body.facts["family.sponsor_confirmed"]
+            .status,
+        ).toBe("UNKNOWN");
+      }
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Undo stay change" }),
+      );
+      const count = change ? 3 : 2;
+      await confirmReview(count);
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      expect(request).toHaveBeenCalledTimes(count + 1);
+      const restored = capturedRequests(request)[count];
+      expect(restored.body.facts).toEqual(before.body.facts);
+      expect(restored.key).not.toBe(before.key);
+    },
+  );
 
   it.each([0, -1, -60_001])(
     "can recover from Undo on a revised result with a clock change of %i ms",
