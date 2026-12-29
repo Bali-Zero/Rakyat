@@ -13,6 +13,7 @@ import {
   formatTimestamp,
   getAllVideoShorts,
   getRelatedVideoShorts,
+  getSeriesNavigation,
   getVideoShortBySlug,
   getVideoShortChannel,
   sanitizePartnerRef,
@@ -88,6 +89,7 @@ export default async function VideoShortPage({
 
   const partnerRef = sanitizePartnerRef((searchParams ? await searchParams : undefined)?.ref);
   const channel = getVideoShortChannel(short);
+  const seriesNav = getSeriesNavigation(short);
   const related = getRelatedVideoShorts(short);
   const relatedHeading =
     channel === "b2b"
@@ -244,6 +246,88 @@ export default async function VideoShortPage({
               </p>
             ) : null}
           </div>
+
+          {seriesNav && seriesNav.episodes.length > 1 ? (
+            <nav
+              aria-label="Episode navigation"
+              className="rounded-2xl border border-current/15 bg-current/[0.03] p-5 space-y-4"
+            >
+              <div className="space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider opacity-70">
+                  {seriesNav.seriesTitle}
+                </p>
+                <p className="text-sm font-semibold">
+                  Part {short.episodeNumber} of {short.episodeTotal ?? seriesNav.episodes.length}
+                </p>
+              </div>
+              <ol className="flex flex-wrap gap-2">
+                {seriesNav.episodes.map((ep) => {
+                  const isCurrent = ep.slug === short.slug;
+                  return (
+                    <li key={ep.slug}>
+                      <Link
+                        href={appendPartnerRef(`/v/${ep.slug}`, partnerRef)}
+                        aria-current={isCurrent ? "page" : undefined}
+                        className={
+                          isCurrent
+                            ? "inline-flex items-center rounded-lg border border-current px-3 py-1.5 text-xs font-bold"
+                            : "inline-flex items-center rounded-lg border border-current/20 px-3 py-1.5 text-xs font-medium opacity-80 hover:opacity-100 hover:bg-current/[0.05]"
+                        }
+                      >
+                        Part {ep.episodeNumber}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ol>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs font-semibold">
+                {seriesNav.prev ? (
+                  <Link
+                    href={appendPartnerRef(`/v/${seriesNav.prev.slug}`, partnerRef)}
+                    className="underline underline-offset-4 hover:opacity-80"
+                  >
+                    ← Previous Episode (Part {seriesNav.prev.episodeNumber})
+                  </Link>
+                ) : (
+                  <span className="opacity-50">Series opener</span>
+                )}
+                {seriesNav.next ? (
+                  <Link
+                    href={appendPartnerRef(`/v/${seriesNav.next.slug}`, partnerRef)}
+                    className="underline underline-offset-4 hover:opacity-80"
+                  >
+                    Next Episode (Part {seriesNav.next.episodeNumber}) →
+                  </Link>
+                ) : (
+                  <span className="opacity-50">Episode finale</span>
+                )}
+              </div>
+              {short.socialLinks.youtube || short.socialLinks.instagram ? (
+                <div className="flex flex-wrap gap-3 border-t border-current/10 pt-3 text-xs font-medium">
+                  {short.socialLinks.youtube ? (
+                    <a
+                      href={short.socialLinks.youtube}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-4 opacity-85 hover:opacity-100"
+                    >
+                      Watch on YouTube ↗
+                    </a>
+                  ) : null}
+                  {short.socialLinks.instagram ? (
+                    <a
+                      href={short.socialLinks.instagram}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-4 opacity-85 hover:opacity-100"
+                    >
+                      Watch on Instagram ↗
+                    </a>
+                  ) : null}
+                </div>
+              ) : null}
+            </nav>
+          ) : null}
 
           <section aria-label="More desk briefings" className="pt-4 space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-wider opacity-75">{relatedHeading}</h2>
