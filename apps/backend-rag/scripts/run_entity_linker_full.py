@@ -42,6 +42,7 @@ from pathlib import Path as _PolicyPath
 _policy_root = str(_PolicyPath(__file__).resolve().parents[1])
 if _policy_root not in _policy_sys.path:
     _policy_sys.path.insert(0, _policy_root)
+from backend.core.entity_mentions import extract_mentions
 from backend.core.telegram_retirement import telegram_is_retired
 
 
@@ -52,45 +53,6 @@ def _require_env(name: str) -> str:
         raise SystemExit(f"{name} env var is required (no hardcoded fallback for security)")
     return val
 
-
-
-# Re-declared from backend/services/knowledge_graph/entity_linker.py to avoid
-# importing the whole backend.services.* init chain (which boots Settings).
-_ENTITY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("undang_undang", re.compile(r"UU\s*(?:No\.?\s*)?(\d+)\s*(?:Tahun\s*)?(\d{4})", re.IGNORECASE)),
-    ("peraturan_pemerintah", re.compile(r"PP\s*(?:No\.?\s*)?(\d+)\s*(?:Tahun\s*)?(\d{4})", re.IGNORECASE)),
-    ("perpres", re.compile(r"Perpres\s*(?:No\.?\s*)?(\d+)\s*(?:Tahun\s*)?(\d{4})", re.IGNORECASE)),
-    ("permen", re.compile(r"Permen\w*\s*(?:No\.?\s*)?(\d+)\s*(?:Tahun\s*)?(\d{4})", re.IGNORECASE)),
-    # CONTEXT-style prefixes used in legal_unified payloads:
-    # `PP - NO 6624 - TAHUN 2021`, `UU - NO 11 - TAHUN 2020`, etc.
-    ("ctx_law", re.compile(
-        r"\b(UU|PP|Perpres|Permen\w*)\s*-\s*NO\s+(\d+)\s*-\s*TAHUN\s+(\d{4})",
-        re.IGNORECASE,
-    )),
-    ("kbli", re.compile(r"KBLI\s*(\d{4,5})", re.IGNORECASE)),
-    ("visa", re.compile(r"\b(KITAS|KITAP|VITAS|KUNJUNGAN|B211A?|C312|VOA)\b", re.IGNORECASE)),
-    ("izin", re.compile(r"\b(NIB|SIUP|TDP|NPWP|IMB|AMDAL|OSS|RPTKA|IMTA)\b", re.IGNORECASE)),
-    ("company", re.compile(r"\b(PT\s*PMA|PT\s*PMDN|PT\s*Perorangan|CV)\b", re.IGNORECASE)),
-    ("tax", re.compile(r"\b(PPh\s*\d{1,2}|PPN|PBB|BPHTB|SPT)\b", re.IGNORECASE)),
-    ("gov", re.compile(r"\b(BKPM|DJP|Kemenkumham|Kemenaker|Imigrasi|BPN)\b", re.IGNORECASE)),
-]
-
-
-def extract_mentions(text: str) -> list[dict[str, str]]:
-    mentions: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for entity_type, pattern in _ENTITY_PATTERNS:
-        for match in pattern.finditer(text):
-            mention_text = match.group(0).strip()
-            normalized = mention_text.upper().replace(".", "").replace(" ", "_")
-            if normalized not in seen:
-                seen.add(normalized)
-                mentions.append({
-                    "type": entity_type,
-                    "text": mention_text,
-                    "normalized": normalized,
-                })
-    return mentions
 
 try:
     from qdrant_client import AsyncQdrantClient
