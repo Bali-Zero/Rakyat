@@ -1204,45 +1204,145 @@ describe("editing, pruning and branch projection", () => {
 });
 
 describe("resume snapshot validation", () => {
-  it("replays date-sensitive routing against the snapshot's OWN save-time, not the resume-time wall clock (P1, 2026-08-24)", () => {
-    // Reproduces the exact scenario from the adversarial grade on this PR:
-    // save while the permit is still current (the renewal_paid gate skips,
-    // history reaches past `overstay_days`), then resume after the permit
-    // has since expired in real wall-clock time. Before this fix, replay
-    // recomputed `shouldAskRenewalPaid` against the RESUME-time clock,
-    // diverged from the saved `overstay_days` next-node, and truncated
-    // history right there — silently dropping the already-answered
-    // `overstay_days` fact even though nothing about the saved answers was
-    // ever invalid.
-    let state = initialFlowState("en");
-    state = reduce(state, { type: "ADVANCE" });
-    state = answer(state, "in_indonesia", "yes");
-    state = answer(state, "permit_expiry", "2026-09-01");
-    state = answer(state, "holds_stay_permit", "yes");
-    state = answer(state, "stay_permit_code", "E28A", PERMIT_STILL_CURRENT);
-    // At save-time (2026-08-24) the permit is still 8 days from expiry, so
-    // the gate skips `renewal_paid` and goes straight to `overstay_days`.
-    expectQuestion(state, "overstay_days");
-    state = answer(state, "overstay_days", "0");
+  const before = new Date("2026-12-29T15:59:30.000Z");
+  const midnight = new Date("2026-12-29T16:00:00.000Z");
+
+  function throughBirthDate(value: string, today: Date) {
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    state = answer(state, "in_indonesia", "no", today);
+    state = answer(state, "holds_stay_permit", "no", today);
+    state = answer(state, "nationalities", "IT", today);
+    return answer(state, "birth_date", value, today);
+  }
+
+  it("keeps historical answers until a newly required renewal question", () => {
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    state = answer(state, "in_indonesia", "yes", before);
+    state = answer(state, "permit_expiry", "2026-12-29", before);
+    state = answer(state, "holds_stay_permit", "yes", before);
+    state = answer(state, "stay_permit_code", "E28A", before);
+    const prefix = state.facts;
+    state = answer(state, "overstay_days", "0", before);
     expectQuestion(state, "wants_onshore_conversion");
-    expect(state.facts.overstay_days).toBe("0");
+    const snapshot = createInterviewSnapshot(state, before);
+    const historical = restoreInterviewSnapshot(snapshot, "en", before);
+    expect(historical?.history).toEqual(state.history);
+    expect(historical?.facts).toEqual(state.facts);
+    expect(historical?.facts.overstay_days).toBe("0");
 
-    const snapshot = createInterviewSnapshot(
-      state,
-      new Date("2026-08-24T00:00:00Z"),
+    const resumed = restoreInterviewSnapshot(snapshot, "en", midnight)!;
+    expectQuestion(resumed, "renewal_paid");
+    expect(resumed.facts).toEqual(prefix);
+  });
+
+  it.each([
+    ["2008-12-30", before, midnight],
+    [
+      "2008-02-29",
+      new Date("2026-02-28T15:59:59.999Z"),
+      new Date("2026-02-28T16:00:00.000Z"),
+    ],
+  ] as const)("replays the 18th birthday in Bali for %s", (birth, at, now) => {
+    let state = throughBirthDate(birth, at);
+    const prefix = state.facts;
+    state = answer(state, "guardian_consent", "yes", at);
+    state = answer(state, "category", "tourism", at);
+    state = answer(state, "trip_scope", "single", at);
+    const snapshot = createInterviewSnapshot(state, at);
+    const sameDay = restoreInterviewSnapshot(snapshot, "id", at)!;
+    expect(sameDay.history).toEqual(state.history);
+    expect(sameDay.facts).toEqual(state.facts);
+    const adult = restoreInterviewSnapshot(snapshot, "id", now)!;
+    expectQuestion(adult, "category");
+    expect(adult.facts).toEqual(prefix);
+    expect(adult.language).toBe("id");
+    expect(adult.attempt).toBe(state.attempt);
+  });
+
+  it("reopens retirement at the first changed question on the 55th birthday", () => {
+    let state = throughBirthDate("1971-12-30", before);
+    state = answer(state, "category", "retirement", before);
+    state = answer(state, "trip_scope", "single", before);
+    const prefix = state.facts;
+    state = answer(state, "retirement_age_notice", "continue", before);
+    const snapshot = createInterviewSnapshot(state, before);
+    const resumed = restoreInterviewSnapshot(snapshot, "en", midnight)!;
+    expectQuestion(resumed, "retirement_basis");
+    expect(resumed.facts).toEqual(prefix);
+  });
+
+  it("rejects a saved path that first becomes possible on the 18th birthday", () => {
+    let state = throughBirthDate("2008-12-30", midnight);
+    const prefix = state.facts;
+    state = answer(state, "category", "tourism", midnight);
+    state = answer(state, "trip_scope", "single", midnight);
+    // This history claims the adult route was already taken the day before.
+    const snapshot = createInterviewSnapshot(state, before);
+    const resumed = restoreInterviewSnapshot(snapshot, "en", midnight)!;
+    expectQuestion(resumed, "category");
+    expect(resumed.facts).toEqual(prefix);
+  });
+
+  it.each(["2026-12-30", "2027-01-02"])(
+    "stops at a birth date that was future when recorded (%s)",
+    (birth_date) => {
+      const snapshot = createInterviewSnapshot(
+        startOffshore("tourism"),
+        before,
+      );
+      for (const now of [before, midnight]) {
+        const resumed = restoreInterviewSnapshot(
+          { ...snapshot, facts: { ...snapshot.facts, birth_date } },
+          "en",
+          now,
+        )!;
+        expectQuestion(resumed, "birth_date");
+        expect(resumed.facts).toEqual({
+          in_indonesia: "no",
+          holds_stay_permit: "no",
+          nationalities: "IT",
+        });
+      }
+    },
+  );
+
+  it.each(["unsure", "1990-02-03"])(
+    "preserves %s and every compatible fact across midnight",
+    (birth) => {
+      let state = throughBirthDate(birth, before);
+      state = answer(state, "category", "tourism", before);
+      state = answer(state, "trip_scope", "single", before);
+      state = answer(state, "stay_days", "unsure", before);
+      const snapshot = createInterviewSnapshot(state, before);
+      const resumed = restoreInterviewSnapshot(snapshot, "id", midnight)!;
+      expect(resumed.history).toEqual(state.history);
+      expect(resumed.facts).toEqual(state.facts);
+    },
+  );
+
+  it("allows today's birth date and a future permit expiry", () => {
+    const bornToday = throughBirthDate("2026-12-30", midnight);
+    const current = restoreInterviewSnapshot(
+      createInterviewSnapshot(bornToday, midnight),
+      "id",
+      midnight,
+    )!;
+    expectQuestion(current, "guardian_consent");
+    expect(current.facts.birth_date).toBe("2026-12-30");
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    state = answer(state, "in_indonesia", "yes", before);
+    state = answer(state, "permit_expiry", "2026-12-31", before);
+    const snapshot = createInterviewSnapshot(state, before);
+    expect(restoreInterviewSnapshot(snapshot, "en", midnight)?.facts).toEqual(
+      state.facts,
     );
+  });
 
-    // Resume 22 days later: the permit is now expired in real wall-clock
-    // time — this is the moment the bug's clock (`restoreToday`) reads.
-    const restored = restoreInterviewSnapshot(
-      snapshot,
-      "en",
-      new Date("2026-09-15T00:00:00Z"),
-    );
-
-    expect(restored?.history).toEqual(state.history);
-    expect(restored?.facts).toEqual(state.facts);
-    expect(restored?.facts.overstay_days).toBe("0");
+  it("rejects a future snapshot or unusable replay clock", () => {
+    const snapshot = createInterviewSnapshot(startOffshore(), midnight);
+    for (const now of [new Date(midnight.getTime() - 1), new Date(NaN)]) {
+      expect(restoreInterviewSnapshot(snapshot, "en", now)).toBeNull();
+    }
   });
 
   it("serializes language-neutral facts and restores in a different language", () => {
@@ -1252,7 +1352,12 @@ describe("resume snapshot validation", () => {
       new Date("2026-08-03T00:00:00Z"),
     );
     expect(JSON.stringify(snapshot)).not.toContain('"en"');
-    const restored = restoreInterviewSnapshot(snapshot, "id");
+    // Pure replay is also used for in-memory undo. Storage enforces its own TTL.
+    const restored = restoreInterviewSnapshot(
+      snapshot,
+      "id",
+      new Date("2026-08-25T00:00:00Z"),
+    );
     expect(restored?.language).toBe("id");
     expect(restored?.facts).toEqual(state.facts);
   });
@@ -1289,7 +1394,11 @@ describe("resume snapshot validation", () => {
         current_status_code: "C22",
       },
     };
-    const restored = restoreInterviewSnapshot(snapshot);
+    const restored = restoreInterviewSnapshot(
+      snapshot,
+      "en",
+      new Date(snapshot.updatedAtIso),
+    );
     expect(restored?.history[restored.history.length - 1]).toEqual({
       kind: "question",
       questionId: "current_status_code",
@@ -1368,7 +1477,11 @@ describe("resume snapshot validation", () => {
         overstay_days: "36501",
       },
     };
-    const restored = restoreInterviewSnapshot(badOverstay);
+    const restored = restoreInterviewSnapshot(
+      badOverstay,
+      "en",
+      new Date(badOverstay.updatedAtIso),
+    );
     expect(restored?.history[restored.history.length - 1]).toEqual({
       kind: "question",
       questionId: "overstay_days",

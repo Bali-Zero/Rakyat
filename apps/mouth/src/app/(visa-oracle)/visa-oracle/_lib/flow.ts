@@ -193,13 +193,7 @@ export interface UseOracleFlowOptions {
   onSnapshot?: (snapshot: InterviewSnapshot) => void;
   /** Clock injection for deterministic tests and storage adapters. */
   snapshotNow?: () => Date;
-  /**
-   * Fed to `restoreInterviewSnapshot` as its `today` argument, which that
-   * function uses only as a defensive fallback (see its docstring) — NOT to
-   * replay date-sensitive routing, which is keyed on the snapshot's own
-   * save-time (`updatedAtIso`) instead. This is the resume-moment wall
-   * clock, not an "as-of" override for replay.
-   */
+  /** One clock for all date-sensitive decisions made during hydration. */
   restoreToday?: Date;
 }
 
@@ -340,23 +334,10 @@ function isValidFactValue(questionId: string, value: string): boolean {
  * last valid frontier; descendants are discarded by construction. Completely
  * malformed payloads return `null`.
  *
- * Date-sensitive routing during replay (`computeNextNode`'s `today` —
- * currently only `shouldAskRenewalPaid`, F4 2026-08-24) is evaluated
- * against the snapshot's OWN `updatedAtIso` — the moment it was SAVED —
- * never against the `today` parameter below/the caller's resume-time clock.
- * `updatedAtIso` is required and parse-validated earlier in this function,
- * so it is always available by the time replay runs; `today` is kept only
- * as an unreachable-in-practice defensive fallback for that parse. Replaying
- * against wall-clock-at-resume instead would make a SAVED answer's routing
- * depend on WHEN the browser tab happens to be reopened: a stay permit that
- * was still current the moment `overstay_days` was answered and saved, but
- * has since expired by the time the user resumes days later, would
- * recompute `shouldAskRenewalPaid` as `true`, diverge from the saved next
- * node, and TRUNCATE history right there — silently dropping every
- * already-answered fact past that point (`overstay_days` included), even
- * though nothing about the saved answers was ever invalid. `today` stays
- * real wall-clock for every NEW answer recorded from here on — `ANSWER`/
- * `SKIP` still default their own `today` to `new Date()` in `flowReducer`.
+ * Validate answers against the day they were recorded, then follow today's
+ * Bali route. A birthday or permit expiry can change the next question. Keep
+ * the valid prefix and ask at that first divergence. A historical replay can
+ * pass its own clock. The persistence adapter owns the lifetime of a draft.
  */
 export function restoreInterviewSnapshot(
   value: unknown,
@@ -372,19 +353,15 @@ export function restoreInterviewSnapshot(
   ) {
     return null;
   }
+  if (typeof value.updatedAtIso !== "string") return null;
+  const savedAt = new Date(value.updatedAtIso);
   if (
-    typeof value.updatedAtIso !== "string" ||
-    !Number.isFinite(Date.parse(value.updatedAtIso))
+    !Number.isFinite(savedAt.getTime()) ||
+    !Number.isFinite(today.getTime()) ||
+    savedAt > today
   ) {
     return null;
   }
-  // Date-sensitive routing replays against the moment this snapshot was
-  // SAVED, never against `today` (the resume-time clock) — see this
-  // function's docstring. The parse is guaranteed finite by the check just
-  // above; `today` is kept only as a defensive fallback for the
-  // unreachable case where it were not.
-  const savedAtMs = Date.parse(value.updatedAtIso);
-  const savedAt = Number.isFinite(savedAtMs) ? new Date(savedAtMs) : today;
   if (
     !Array.isArray(value.history) ||
     value.history.length === 0 ||
@@ -408,7 +385,10 @@ export function restoreInterviewSnapshot(
   }
 
   const itinerary = recordedWorkItinerary(value.history, savedFacts);
+  const dayChanged =
+    baliCalendarDate(savedAt)?.getTime() !== baliCalendarDate(today)?.getTime();
   const history: OracleNode[] = [{ kind: "framing" }];
+  let matched = true;
   let facts: OracleFacts = {};
   for (let index = 1; index < value.history.length; index += 1) {
     const current = history[history.length - 1];
@@ -417,7 +397,10 @@ export function restoreInterviewSnapshot(
       const answer = savedFacts[current.questionId];
       if (
         answer === undefined ||
-        !isValidFactValue(current.questionId, answer)
+        !isValidFactValue(current.questionId, answer) ||
+        (answer !== "unsure" &&
+          QUESTIONS[current.questionId].dateInput?.maxToday &&
+          ageYearsAt(answer, savedAt) === null)
       ) {
         break;
       }
@@ -431,20 +414,21 @@ export function restoreInterviewSnapshot(
       }
       facts = { ...facts, [current.questionId]: answer };
     }
-    const expected = computeNextNode(
-      current,
-      workRouteFacts(facts, itinerary),
-      savedAt,
-    );
+    const routeFacts = workRouteFacts(facts, itinerary);
+    const expected = computeNextNode(current, routeFacts, today);
     const savedNext = value.history[index];
     history.push(expected);
-    if (!sameNode(expected, savedNext)) break;
+    // Midnight can change the next question. Keep the shared prefix, but
+    // never legitimise a step that was unreachable when the draft was saved.
+    matched =
+      sameNode(expected, savedNext) &&
+      (!dayChanged ||
+        sameNode(computeNextNode(current, routeFacts, savedAt), savedNext));
+    if (!matched) break;
   }
 
   const current = history[history.length - 1];
-  const matched =
-    history.length === value.history.length &&
-    sameNode(current, value.history[value.history.length - 1]);
+  matched = matched && history.length === value.history.length;
   // Unlike a first-time question, an optional work itinerary node is reached
   // only with an earlier answer. Keep that answer when resuming Back or Edit.
   if (matched && current.kind === "question" && itinerary[current.questionId]) {
@@ -455,7 +439,7 @@ export function restoreInterviewSnapshot(
     if (pending[id] !== savedFacts[id]) delete pending[id];
   }
   const carried = matched
-    ? futureWorkAnswers(pending, facts, current, savedAt)
+    ? futureWorkAnswers(pending, facts, current, today)
     : {};
   return {
     history,
