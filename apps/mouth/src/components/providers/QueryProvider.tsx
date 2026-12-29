@@ -4,28 +4,28 @@ import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 
+/** The server understood and said no: asking again gets the same, or acts as who signed in since. */
+const wasRefused = (error: unknown) => {
+  const status = (error as { status?: number } | null)?.status ?? 0;
+  return status >= 400 && status < 500;
+};
+
 // Create a client for React Query with enterprise configuration
-function createQueryClient() {
+export function createQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
         // Enterprise-grade caching strategy
         staleTime: 30 * 1000, // 30 seconds
         gcTime: 5 * 60 * 1000, // 5 minutes (formerly cacheTime)
-        retry: (failureCount, error: unknown) => {
-          // Retry on network errors but not on 4xx errors
-          const err = error as { status?: number };
-          if (err?.status && err.status >= 400 && err.status < 500)
-            return false;
-          return failureCount < 3;
-        },
+        retry: (failureCount, error) => !wasRefused(error) && failureCount < 3,
         retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 30000),
         refetchOnWindowFocus: false, // Don't refetch on window focus for enterprise
         refetchOnReconnect: true, // Do refetch on reconnect
         refetchOnMount: false, // Don't refetch on mount for better UX
       },
       mutations: {
-        retry: 1,
+        retry: (failureCount, error) => !wasRefused(error) && failureCount < 1,
         retryDelay: 1000,
       },
     },

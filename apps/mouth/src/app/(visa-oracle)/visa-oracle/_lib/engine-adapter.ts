@@ -1,6 +1,7 @@
 import { evaluationDeadline } from "./evaluation-expiry";
 import {
   requireEngineResponse,
+  validDurationBlock,
   VisaOracleResponseError,
 } from "./engine-response";
 import { initialStay } from "./stay-details";
@@ -2859,7 +2860,13 @@ function duration(
         selectedDays: candidate.selected_duration_days,
         options: (candidate.duration_options ?? []).map((option) => ({
           days: option.days,
-          amountIdr: option.amount_idr ?? null,
+          amountIdr:
+            optionPriced(option) &&
+            option.amount_idr != null &&
+            Number.isSafeInteger(option.amount_idr) &&
+            option.amount_idr >= 0
+              ? option.amount_idr
+              : null,
           selected: option.selected,
         })),
         extensionRequired: candidate.extension_required === true,
@@ -2935,6 +2942,30 @@ function duration(
   };
 }
 
+type DurationOption = NonNullable<
+  VisaOracleCandidateDisplay["duration_options"]
+>[number];
+
+function pricingKeyPresent(key: DurationOption["pricing_key"]) {
+  return (
+    typeof key?.category === "string" &&
+    key.category.trim() !== "" &&
+    typeof key.item_key === "string" &&
+    key.item_key.trim() !== ""
+  );
+}
+
+// Each option has its own PricingTool resolution. Only the selected option
+// has a corresponding decision quote. A numeric field on its own is not
+// evidence of an available price.
+function optionPriced(option: DurationOption) {
+  return (
+    option.status === "AVAILABLE" &&
+    option.reason_code === "PRICE_AVAILABLE" &&
+    pricingKeyPresent(option.pricing_key)
+  );
+}
+
 /**
  * The quote that prices this candidate. Without a duration block it is the
  * product's quote. With one, it must be the quote of the SELECTED option:
@@ -2946,14 +2977,37 @@ function quoteFor(
   candidate: VisaOracleCandidateDisplay,
   response: VisaOracleEvaluateResponse,
 ) {
+  if (!validDurationBlock(candidate)) return null;
+  const pricing = candidate.pricing;
   const quotes = response.decision.quotes.filter(
-    (item) => item.product_version_id === candidate.product_version_id,
+    (item) =>
+      item.product_version_id === candidate.product_version_id &&
+      item.product_code === candidate.product_code &&
+      item.currency === "IDR" &&
+      item.reason_code === "PRICE_AVAILABLE" &&
+      item.reason_code === pricing.reason_code &&
+      !!item.catalog_sha256 &&
+      item.catalog_sha256 === pricing.catalog_sha256 &&
+      !!item.row_sha256 &&
+      item.row_sha256 === pricing.row_sha256 &&
+      pricingKeyPresent(item.pricing_key) &&
+      Number.isSafeInteger(item.amount) &&
+      item.amount !== null &&
+      item.amount >= 0,
   );
-  if (candidate.selected_duration_days == null) return quotes[0] ?? null;
-  const selected = (candidate.duration_options ?? []).find(
-    (option) => option.selected,
-  );
-  if (!selected) return null;
+  const options = candidate.duration_options ?? [];
+  if (candidate.selected_duration_days == null)
+    return options.length || candidate.extension_required
+      ? null
+      : (quotes[0] ?? null);
+  const chosen = options.filter((option) => option.selected);
+  const selected = chosen[0];
+  if (
+    chosen.length !== 1 ||
+    !optionPriced(selected) ||
+    selected.days !== candidate.selected_duration_days
+  )
+    return null;
   return (
     quotes.find(
       (item) =>

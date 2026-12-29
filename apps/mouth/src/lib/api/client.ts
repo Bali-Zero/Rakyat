@@ -517,7 +517,11 @@ export class ApiClientBase implements IApiClient {
       // A 401 speaks of the bearer this request carried, or of its cookie when it had
       // none. Another token stored now means that somebody signed in, or that the
       // session was renewed, while the request was out: only the caller hears of it.
-      const storedToken = response.status === 401 ? this.getToken() : null;
+      // Read as the request's own was, so what is no bearer is nobody's session.
+      const stored = response.status === 401 ? this.getToken() : null;
+      const storedToken = stored
+        ? bearerTokenFromHeaders({ Authorization: `Bearer ${stored}` })
+        : null;
       const signedInMeanwhile =
         storedToken !== null && storedToken !== sent.token;
       // Their session stays, and nothing of the person before comes with it.

@@ -786,13 +786,20 @@ function Price({
         </span>
       )}
       {duration?.options
-        .filter((option) => !option.selected && option.amountIdr !== null)
+        .filter((option) => !option.selected)
         .map((option) => (
           <span key={option.days} className="oracle-price__note">
-            {translate(language, "outcome.duration_alternative" as I18nKey, {
-              label: durationLabel(language, option.days, "short"),
-              price: formatIDR(option.amountIdr as number, language),
-            })}
+            {option.amountIdr === null
+              ? translate(language, "outcome.duration_quote", {
+                  label: durationLabel(language, option.days, "short"),
+                })
+              : translate(language, "outcome.duration_alternative", {
+                  label: durationLabel(language, option.days, "short"),
+                  price:
+                    option.amountIdr === 0
+                      ? translate(language, "outcome.price_free")
+                      : formatIDR(option.amountIdr, language),
+                })}
           </span>
         ))}
       {duration?.renewal && (

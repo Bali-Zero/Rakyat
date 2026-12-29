@@ -19,7 +19,7 @@ from cell_core.metabolic.trend import (
 )
 
 
-def _store_series(store: MetabolicStore, metric_type: str, values: list[float]) -> None:
+def _store_series(store: MetabolicStore, metric_type: str, values: list[float | None]) -> None:
     """Store a series of snapshots with a given metric changing."""
     for i, val in enumerate(values):
         day = i + 1
@@ -54,6 +54,21 @@ def test_ema_insufficient_data(store):
     _store_series(store, METRIC_TTR, [5.0])
     analyzer = TrendAnalyzer(store)
     assert analyzer.ema(METRIC_TTR) is None
+
+
+def test_ema_limits_snapshots_before_skipping_missing_values(store):
+    _store_series(store, METRIC_TTR, [100.0, 10.0, None, 2.0])
+    analyzer = TrendAnalyzer(store, ema_alpha=0.25)
+    assert analyzer.ema(METRIC_TTR, window=2) is None
+    assert analyzer.ema(METRIC_TTR, window=3) == 8.0
+
+
+@pytest.mark.parametrize("metric", [METRIC_TTR, METRIC_ONTOLOGY_DENSITY])
+@pytest.mark.parametrize("latest", [95.0, 105.0])
+def test_exact_threshold_is_stable_in_both_directions(store, metric, latest):
+    _store_series(store, metric, [100.0, 100.0, latest])
+    analyzer = TrendAnalyzer(store, ema_alpha=1.0, min_snapshots=1, threshold_pct=5.0)
+    assert analyzer.classify(metric) == TREND_STABLE
 
 
 def test_classify_improving_ttr(store):

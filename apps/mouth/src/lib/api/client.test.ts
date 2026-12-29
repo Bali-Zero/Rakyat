@@ -647,9 +647,34 @@ describe("ApiClientBase", () => {
       },
     );
 
+    it("answers for who signed in with their own CSRF token and role", async () => {
+      const profile = (role: string) =>
+        JSON.stringify({ id: "1", email: "x@example.test", name: "X", role });
+      localStorageMock.setItem("auth_token", refused);
+      localStorageMock.setItem("user_profile", profile("admin"));
+      const shared = new ApiClientBase(baseUrl);
+      shared.setCsrfToken("csrf-of-a");
+      expect(shared.isAdmin()).toBe(true);
+      const answer = { headers: new Headers(), json: async () => ({}) };
+      global.fetch = vi.fn().mockImplementation(async () => {
+        localStorageMock.setItem("auth_token", tokenFor("b"));
+        localStorageMock.setItem("user_profile", profile("user"));
+        return { ...answer, ok: false, status: 401 };
+      });
+      await expect(shared.request("/api/x")).rejects.toThrow();
+      expect(shared.isAdmin()).toBe(false);
+
+      const ok = { ...answer, ok: true, status: 200 };
+      global.fetch = vi.fn().mockResolvedValue(ok);
+      await shared.request("/api/x", { method: "POST" });
+      const sent = vi.mocked(global.fetch).mock.calls[0][1]?.headers;
+      expect(sent).not.toHaveProperty("X-CSRF-Token");
+    });
+
     it.each([
       ["is still the one stored", refused],
       ["was already removed", null],
+      ["left something that is no bearer", "not a bearer"],
     ])("still signs out when the refused bearer %s", async (_how, during) => {
       localStorageMock.setItem("auth_token", refused);
 

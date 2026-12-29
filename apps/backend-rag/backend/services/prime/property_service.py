@@ -238,6 +238,7 @@ def is_investor_relevant(name: str) -> bool:
 # =============================================================================
 # ZONE-KBLI COMPATIBILITY (extracted from dashboard.py)
 # =============================================================================
+# Map the first two KBLI digits to zone prefixes. Nightlife uses full codes instead.
 _ZONE_KBLI_IDEAL: dict[str, set[str]] = {
     "55": {"W-", "C-"},
     "56": {"K-", "C-"},
@@ -254,6 +255,7 @@ _ZONE_KBLI_IDEAL: dict[str, set[str]] = {
     "93": {"W-", "SPU", "C-"},
 }
 
+# Tolerated (8 points) ranks below acceptable (12), e.g. a villa in a residential zone.
 _ZONE_KBLI_TOLERATED: dict[str, set[str]] = {
     "55": {"R-"},
     "56": {"W-"},
