@@ -90,12 +90,25 @@ const EXPECTED_SLUGS = [
   "e23-working-kitas-sponsor-lock",
   "c7a-paid-dj-set-bali",
   "tax-penalty-relief-principal-psa",
+  "cold-truth-kbli-55203-closed",
+  "kbli-56303-bali-blocked",
+  "virtual-office-vs-physical-zoning",
+  "pt-pma-capital-myth",
+  "boutique-villas-kbli-55204-pink-zone",
+  "pbg-slf-commercial-sequence",
+  "kkpr-first-gate-before-pbg",
+  "yellow-zone-nominee-trap",
+  "bali-sublease-yellow-zone-pbjt-traps",
+  "onshore-switch-partner-rule",
+  "e33g-remote-worker-frozen-wave",
+  "b1-overstay-grounded-bali",
 ];
 
-const R2_TIER1_SLUGS = EXPECTED_SLUGS.slice(41);
+const R2_TIER1_SLUGS = EXPECTED_SLUGS.slice(41, 57);
+const LAYER0_FUNNEL_SLUGS = EXPECTED_SLUGS.slice(57);
 
 describe("Video briefings manifest and /v/[slug] metadata", () => {
-  it("exposes all 57 canonical slugs (legacy + 16 R2 TIER 1) in generateStaticParams", () => {
+  it("exposes all 69 canonical slugs (legacy + 16 R2 TIER 1 + 12 Layer-0 funnel) in generateStaticParams", () => {
     const slugs = generateStaticParams().map((p) => p.slug);
     expect(slugs).toEqual(EXPECTED_SLUGS);
     for (const slug of EXPECTED_SLUGS) {
@@ -222,7 +235,7 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
     ]) {
       expect(raw).not.toContain(forbidden);
     }
-    expect(getAllVideoShorts()).toHaveLength(57);
+    expect(getAllVideoShorts()).toHaveLength(69);
 
     for (const r2Slug of R2_TIER1_SLUGS) {
       const r2Entry = getVideoShortBySlug(r2Slug, "")!;
@@ -231,6 +244,15 @@ describe("Video briefings manifest and /v/[slug] metadata", () => {
       expect(r2Entry.posterUrl).toMatch(/^https:\/\/media\.balizero\.com\/.+\.jpg$/);
       expect(r2Entry.captionsUrl).toMatch(/^https:\/\/media\.balizero\.com\/.+\.vtt$/);
       expect(r2Entry.uploadDate).toBe("2026-12-14T12:00:00+08:00");
+    }
+
+    for (const l0Slug of LAYER0_FUNNEL_SLUGS) {
+      const l0Entry = getVideoShortBySlug(l0Slug, "")!;
+      expect(l0Entry).not.toBeNull();
+      expect(l0Entry.videoUrl).toMatch(/^https:\/\/media\.balizero\.com\/.+\.mp4$/);
+      expect(l0Entry.posterUrl).toMatch(/^https:\/\/media\.balizero\.com\/.+\.jpg$/);
+      expect(l0Entry.captionsUrl).toBeNull();
+      expect(l0Entry.uploadDate).toBe("2026-12-15T00:00:00+08:00");
     }
 
     const wiredB2b = getVideoShortBySlug(

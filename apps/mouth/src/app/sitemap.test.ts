@@ -694,6 +694,18 @@ describe("sitemap lists HTML pages only", () => {
       `${BASE}/v/e23-working-kitas-sponsor-lock`,
       `${BASE}/v/c7a-paid-dj-set-bali`,
       `${BASE}/v/tax-penalty-relief-principal-psa`,
+      `${BASE}/v/cold-truth-kbli-55203-closed`,
+      `${BASE}/v/kbli-56303-bali-blocked`,
+      `${BASE}/v/virtual-office-vs-physical-zoning`,
+      `${BASE}/v/pt-pma-capital-myth`,
+      `${BASE}/v/boutique-villas-kbli-55204-pink-zone`,
+      `${BASE}/v/pbg-slf-commercial-sequence`,
+      `${BASE}/v/kkpr-first-gate-before-pbg`,
+      `${BASE}/v/yellow-zone-nominee-trap`,
+      `${BASE}/v/bali-sublease-yellow-zone-pbjt-traps`,
+      `${BASE}/v/onshore-switch-partner-rule`,
+      `${BASE}/v/e33g-remote-worker-frozen-wave`,
+      `${BASE}/v/b1-overstay-grounded-bali`,
     ]);
     for (const entry of videoEntries) {
       expect(entry.lastModified).toBeUndefined();

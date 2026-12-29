@@ -60,6 +60,8 @@ export function ServiceVideoBriefings({
           posterUrl={items[0].posterUrl}
           captionsUrl={items[0].captionsUrl}
           transcript={items[0].transcript}
+          aspectRatio={items[0].aspectRatio}
+          inLanguage={items[0].inLanguage}
           priority={false}
         />
       </div>
@@ -170,6 +172,8 @@ export function ServiceVideoBriefings({
               posterUrl={item.posterUrl}
               captionsUrl={item.captionsUrl}
               transcript={item.transcript}
+              aspectRatio={item.aspectRatio}
+              inLanguage={item.inLanguage}
               priority={false}
             />
             <div className="mt-4 flex flex-1 flex-col justify-between space-y-3">

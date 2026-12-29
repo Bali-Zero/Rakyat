@@ -32,6 +32,12 @@ describe("/video-sitemap.xml route & builder", () => {
     expect(xml).toContain(
       "<video:publication_date>2026-12-14T12:00:00+08:00</video:publication_date>",
     );
+    expect(xml).toContain("<loc>https://balizero.com/v/cold-truth-kbli-55203-closed</loc>");
+    expect(xml).toContain("<loc>https://balizero.com/v/pbg-slf-commercial-sequence</loc>");
+    expect(xml).toContain(
+      "<loc>https://balizero.com/v/bali-sublease-yellow-zone-pbjt-traps</loc>",
+    );
+    expect(xml).toContain("<loc>https://balizero.com/v/e33g-remote-worker-frozen-wave</loc>");
 
     const urlCount = (xml.match(/<url>/g) ?? []).length;
     expect(urlCount).toBeGreaterThanOrEqual(17);
@@ -60,7 +66,7 @@ describe("/video-sitemap.xml route & builder", () => {
     );
     const xml = buildVideoSitemapXml(shorts, "https://balizero.com");
     const urlCount = (xml.match(/<url>/g) ?? []).length;
-    expect(urlCount).toBe(41);
+    expect(urlCount).toBe(53);
     expect(xml).not.toContain("<loc>https://balizero.com/v/pt-pma-playbook-2026</loc>");
     expect(xml).not.toContain(
       "<loc>https://balizero.com/v/b2b-brokers-zoning-before-deposit</loc>",

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { FunnelFrame } from "@balizero/core";
 import { GOOGLE_RATING, GOOGLE_REVIEW_COUNT } from "@/lib/trust-figures";
 import { PropertyEligibilityBody } from "@/components/funnel/PropertyEligibilityBody";
+import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import styles from "./r19-funnel-frame.module.css";
 
 export const metadata: Metadata = {
@@ -125,6 +126,20 @@ export default function PropertyPage() {
             </dd>
           </dl>
         </section>
+
+        <div style={{ marginTop: "var(--space-8, 2rem)" }}>
+          <ServiceVideoBriefings
+            variant="inline"
+            slugs={[
+              "pbg-slf-commercial-sequence",
+              "kkpr-first-gate-before-pbg",
+              "yellow-zone-nominee-trap",
+              "bali-sublease-yellow-zone-pbjt-traps",
+              "green-belt-rice-field-lease",
+              "nominee-hak-milik-trap",
+            ]}
+          />
+        </div>
       </FunnelFrame>
     </div>
   );

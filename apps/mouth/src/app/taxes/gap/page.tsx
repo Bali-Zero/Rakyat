@@ -1,5 +1,6 @@
 import { type ReactElement } from "react";
 import type { Metadata } from "next";
+import { ServiceVideoBriefings } from "@/components/video/ServiceVideoBriefings";
 import { TaxGapCTA } from "./_components/TaxGapCTA";
 
 export const metadata: Metadata = {
@@ -30,6 +31,16 @@ export default function TaxGapPage(): ReactElement {
       }}
     >
       <TaxGapCTA />
+      <div className="max-w-5xl mx-auto px-6">
+        <ServiceVideoBriefings
+          variant="inline"
+          slugs={[
+            "coretax-residency-check",
+            "tax-penalty-relief-principal-psa",
+            "bali-sublease-yellow-zone-pbjt-traps",
+          ]}
+        />
+      </div>
     </main>
   );
 }
