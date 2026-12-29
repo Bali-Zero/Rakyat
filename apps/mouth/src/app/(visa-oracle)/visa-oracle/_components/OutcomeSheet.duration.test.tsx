@@ -45,10 +45,14 @@ function outcomeWith(
       status: "AVAILABLE",
       currency: "IDR",
       amount: chosen?.amount_idr ?? 15_000_000,
-      pricing_key: chosen?.pricing_key ?? {
-        category: "visa",
-        item_key: candidate.product_code,
-      },
+      pricing_key:
+        chosen?.pricing_key ??
+        (candidate.product_code === "D12"
+          ? {
+              category: "multiple_entry_visas",
+              item_key: "D12 Business Investigation (1 Year)",
+            }
+          : { category: "visa", item_key: candidate.product_code }),
       catalog_version: "2026.08",
       catalog_sha256: "b".repeat(64),
       row_sha256: "c".repeat(64),
@@ -111,21 +115,34 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
       "Untuk kunjungan 150 hari ini, penjamin Anda dapat mengajukan opsi C12 selama 180 hari.",
     ],
   ] as const)(
-    "shows the C12 guidance from the decision service without a quote in %s",
+    "shows the C12 guidance from the structured service terms without a quote in %s",
     (language, expected) => {
       const response = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
       response.decision.candidates[0].product_code = "C12";
       response.display.candidates[0].product_code = "C12";
-      response.display.candidates[0].tagline = {
-        en: "",
-        id: "",
-        [language]: expected,
+      response.display.candidates[0].stay_policy = {
+        stay: { kind: "FIXED_DAYS", minimum_days: 60, maximum_days: 180 },
+        extension: {
+          status: "VERIFIED",
+          allowed: true,
+          maximum_extensions: 0,
+          days_per_extension: null,
+          reason_code: null,
+        },
+      };
+      // Guidance must still be correct if the unstructured tagline is absent.
+      response.display.candidates[0].tagline = null;
+      const facts = {
+        category: "business",
+        stay_days: "150",
+        trip_scope: "single",
+        entry_pattern: "SINGLE",
       };
       render(
         <OutcomeSheet
           language={language}
-          facts={{ category: "business", stay_days: "150" }}
-          outcome={buildEngineOutcome(response)}
+          facts={facts}
+          outcome={buildEngineOutcome(response, { facts })}
         />,
       );
       expect(screen.getByText(expected)).toBeVisible();
@@ -347,8 +364,23 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
       expect(id).toContain("Izin tinggal 60 hari");
       expect(id).toContain("Setiap kedatangan memberi izin tinggal 60 hari");
     }
-    const d12 = priceText({ product_code: "D12" });
-    expect(d12).toContain("60-day stay permit");
+    // The 60-day C1 fixture is inconsistent with a D12 application.
+    expect(priceText({ product_code: "D12" })).toBe("");
+    const d12 = priceText({
+      product_code: "D12",
+      stay_policy: {
+        stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+        extension: {
+          status: "VERIFIED",
+          reason_code: null,
+          allowed: true,
+          maximum_extensions: 1,
+          days_per_extension: 180,
+        },
+      },
+    });
+    expect(d12).toContain("180-day stay permit");
+    expect(d12).not.toContain("60-day stay permit");
     expect(d12).not.toContain("Each entry allows");
     expect(d12).not.toContain("180 days in total");
   });

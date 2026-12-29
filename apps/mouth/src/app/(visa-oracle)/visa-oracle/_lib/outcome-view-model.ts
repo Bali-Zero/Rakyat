@@ -141,6 +141,10 @@ export interface OutcomeCandidate {
   rank: number;
   name: LocalizedText;
   tagline?: LocalizedText;
+  /** Show the conditional C12 guidance only for compatible structured terms. */
+  c12Extension?: boolean;
+  /** Clarifies the scope of a verified quote, without changing its amount. */
+  priceScope?: LocalizedText;
   /** These three axes must never be collapsed into one badge. */
   legal: OutcomeStatusAxis<LegalSupportStatus>;
   operational: OutcomeStatusAxis<OperationalAvailabilityStatus>;

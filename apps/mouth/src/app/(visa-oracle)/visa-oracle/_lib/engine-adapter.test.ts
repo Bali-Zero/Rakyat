@@ -6079,15 +6079,38 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       );
     }
 
-    const d12 = makePricedResponse("D12", 3_250_000);
+    const d12 = makePricedResponse("D12", 3_250_000, {
+      category: "multiple_entry_visas",
+      item_key: "D12 Business Investigation (1 Year)",
+    });
     d12.display.candidates[0].stay_policy =
       c1.display.candidates[0].stay_policy;
     const d12Out = buildEngineOutcome(d12);
     if (d12Out.state !== "SUPPORTED_CANDIDATES") {
       throw new Error("expected SUPPORTED_CANDIDATES");
     }
-    expect(d12Out.candidates[0].duration?.selectedDays).toBe(60);
-    expect(d12Out.candidates[0].duration?.renewal).toBeUndefined();
+    // A D12 quote cannot validate the C1 policy used above.
+    expect(d12Out.candidates[0].duration).toBeUndefined();
+    expect(d12Out.candidates[0].price.status).toBe("UNAVAILABLE");
+    expect(d12Out.candidates[0].priceScope).toBeUndefined();
+
+    d12.display.candidates[0].stay_policy = {
+      stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+      extension: {
+        status: "VERIFIED",
+        reason_code: null,
+        allowed: true,
+        maximum_extensions: 1,
+        days_per_extension: 180,
+      },
+    };
+    const verified = buildEngineOutcome(d12);
+    if (verified.state !== "SUPPORTED_CANDIDATES") {
+      throw new Error("expected SUPPORTED_CANDIDATES");
+    }
+    expect(verified.candidates[0].price.status).toBe("AVAILABLE");
+    expect(verified.candidates[0].duration?.selectedDays).toBe(180);
+    expect(verified.candidates[0].duration?.renewal).toBeUndefined();
 
     // Longer-stay note for D1/D2 with 2 x 60: renewal up to 180 per entry,
     // advisor-confirm line beyond that.

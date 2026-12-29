@@ -1080,6 +1080,7 @@ const en = {
   "outcome.checked_on": "Checked on {{date}} against the sources above.",
   "outcome.checked_on_plain": "Checked on {{date}}.",
   "outcome.price_label": "All-inclusive price",
+  "outcome.visa_application_price": "Visa application price",
   "outcome.price_all_inclusive":
     "Government fees and Bali Zero service included.",
   "outcome.duration_years": "{{count}}-year stay permit",
@@ -1120,7 +1121,7 @@ const en = {
   "outcome.next_steps_title": "What to do next",
   "d12_visit.title": "Considering a pre-investment visit?",
   "d12_visit.scope":
-    "If you plan to visit Indonesia to survey investment opportunities or assess starting a business, the D12 offers an initial stay of up to 180 days and may be extended once for up to 180 more days, for a maximum continuous stay of 360 days. It does not authorize employment.",
+    "General information for a separate pre-investment visit. D12 is for surveys or feasibility studies. Each entry allows up to 180 days. If Immigration approves one extension of up to 180 days, the stay can reach 360 days. D12 does not authorize employment and cannot be converted directly to a limited stay permit (ITAS).",
   "d12_visit.over_max":
     "A single D12 stay cannot cover your full requested duration. This is not an eligible D12 route for a stay above 360 continuous days.",
   "d12_visit.link": "Check the D12 requirements with Indonesian Immigration",
@@ -2341,6 +2342,7 @@ const id: Record<Keys, string> = {
   "outcome.checked_on": "Diperiksa pada {{date}} berdasarkan sumber di atas.",
   "outcome.checked_on_plain": "Diperiksa pada {{date}}.",
   "outcome.price_label": "Harga all-inclusive",
+  "outcome.visa_application_price": "Harga pengajuan visa",
   "outcome.price_all_inclusive":
     "Sudah termasuk biaya pemerintah dan jasa Bali Zero.",
   "outcome.duration_years": "Izin tinggal {{count}} tahun",
@@ -2377,7 +2379,7 @@ const id: Record<Keys, string> = {
   "outcome.next_steps_title": "Langkah berikutnya",
   "d12_visit.title": "Sedang mempertimbangkan kunjungan prainvestasi?",
   "d12_visit.scope":
-    "Jika Anda berencana mengunjungi Indonesia untuk melakukan survei peluang investasi atau studi kelayakan usaha, visa D12 memberikan izin tinggal awal hingga 180 hari dan dapat diperpanjang satu kali hingga 180 hari lagi, dengan masa tinggal berkelanjutan maksimum 360 hari. Visa ini tidak memberikan izin untuk bekerja.",
+    "Informasi umum untuk kunjungan prainvestasi terpisah. D12 digunakan untuk survei atau studi kelayakan. Setiap kedatangan mengizinkan masa tinggal awal hingga 180 hari. Jika Imigrasi menyetujui satu kali perpanjangan hingga 180 hari, masa tinggal dapat mencapai 360 hari. D12 tidak mengizinkan Anda bekerja dan tidak dapat dialihkan langsung menjadi izin tinggal terbatas (ITAS).",
   "d12_visit.over_max":
     "Satu masa tinggal D12 tidak dapat mencakup seluruh durasi yang Anda minta. D12 bukan jalur yang memenuhi syarat untuk masa tinggal berkelanjutan di atas 360 hari.",
   "d12_visit.link": "Lihat persyaratan D12 di situs Imigrasi Indonesia",

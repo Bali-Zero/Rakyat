@@ -50,6 +50,7 @@ import {
   stayCopy,
   type B1Method,
 } from "../_lib/stay-details";
+import { investmentReferences } from "../_lib/investment-visit";
 import { D12VisitOption } from "./D12VisitOption";
 import {
   EducationDocumentReview,
@@ -369,7 +370,12 @@ function buildShareSummary(
             : [
                 (scope?.longer ? scope.priceLabel + " · " : "") +
                   formatIDR(candidate.price.amount, language),
-                translate(language, "outcome.price_all_inclusive" as I18nKey),
+                candidate.priceScope
+                  ? localized(candidate.priceScope, language)
+                  : translate(
+                      language,
+                      "outcome.price_all_inclusive" as I18nKey,
+                    ),
               ]
           : [localized(candidate.price.message, language)];
       const parts = [
@@ -382,6 +388,20 @@ function buildShareSummary(
         timing,
       ].filter((part): part is string => !!part);
       lines.push(parts.length > 0 ? `${name}: ${parts.join(" · ")}` : name);
+      if (candidate.code === "C12" && candidate.tagline) {
+        lines.push(localized(candidate.tagline, language));
+        if (candidate.c12Extension)
+          lines.push(
+            translate(language, "outcome.c12_extension_180"),
+            translate(language, "outcome.c12_extension_60"),
+          );
+      }
+      if (
+        candidate.price.status === "AVAILABLE" &&
+        candidate.price.amount === 0 &&
+        candidate.priceScope
+      )
+        lines.push(localized(candidate.priceScope, language));
       for (const note of candidate.notes ?? []) {
         if (
           note.code === "D12_VISIT_EXTENSION" ||
@@ -864,7 +884,9 @@ function Price({
   price,
   duration,
   scope,
+  priceScope,
 }: {
+  priceScope?: string;
   language: Language;
   price: OutcomePrice;
   duration?: OutcomeDuration;
@@ -901,9 +923,9 @@ function Price({
           {durationLabel(language, duration.selectedDays, "permit")}
         </span>
       )}
-      {!isFree && (
+      {(priceScope || !isFree) && (
         <span className="oracle-price__note">
-          {translate(language, "outcome.price_all_inclusive")}
+          {priceScope ?? translate(language, "outcome.price_all_inclusive")}
         </span>
       )}
       {duration?.options
@@ -1050,15 +1072,22 @@ function CandidateCard({
           {candidate.price.status === "AVAILABLE" && (
             <h3 className="oracle-outcome__section-title">
               <Wallet aria-hidden="true" size={18} />
-              {scope?.longer
-                ? scope.priceLabel
-                : translate(language, "outcome.price_label")}
+              {candidate.priceScope
+                ? translate(language, "outcome.visa_application_price")
+                : scope?.longer
+                  ? scope.priceLabel
+                  : translate(language, "outcome.price_label")}
             </h3>
           )}
           <Price
             language={language}
             price={candidate.price}
             duration={candidate.duration}
+            priceScope={
+              candidate.priceScope
+                ? localized(candidate.priceScope, language)
+                : undefined
+            }
             scope={scope}
           />
         </section>
@@ -1218,22 +1247,24 @@ function CandidateCard({
         </section>
       )}
 
-      {candidate.code === "C12" && (
+      {candidate.code === "C12" && candidate.c12Extension && (
         <section>
           <h3 className="oracle-outcome__section-title">
             {translate(language, "outcome.c12_extension_title")}
           </h3>
           <p>{translate(language, "outcome.c12_extension_180")}</p>
           <p>{translate(language, "outcome.c12_extension_60")}</p>
-          <a
-            href="https://palembang.imigrasi.go.id/web/izin-tinggal-keimigrasian/1DKlHi0TLEx9ygcs85_IKaGc7DQ-AmuBx-Yjz6XPGx4"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {translate(language, "outcome.c12_extension_source")}
-          </a>
         </section>
       )}
+      {investmentReferences(candidate, language).map((ref) => (
+        <p className="oracle-question__hint" key={ref.url}>
+          <a href={ref.url} target="_blank" rel="noopener noreferrer">
+            {ref.title}
+          </a>
+          {" · "}
+          {ref.detail}
+        </p>
+      ))}
 
       {candidate.prohibitedActivities.length > 0 && (
         <section className="oracle-candidate__prohibited">
