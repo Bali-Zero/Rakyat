@@ -902,6 +902,10 @@ const en = {
   "question.country_picker.remove": "Remove {{country}}",
   "question.country_picker.max":
     "You can add up to {{count}} passport countries. Remove one to choose another.",
+  "question.whole_digits":
+    "Enter a whole number. Use digits only, without spaces, commas or decimal points.",
+  "question.number_range": "Enter a whole number from {{min}} to {{max}}.",
+  "question.single_line": "Enter the number again on a single line.",
   "question.invalid_status_code":
     "Enter the exact permit code shown on the document, using letters and numbers only.",
   "restart.button": "Start over",
@@ -2181,6 +2185,11 @@ const id: Record<Keys, string> = {
   "question.country_picker.remove": "Hapus {{country}}",
   "question.country_picker.max":
     "Anda dapat menambahkan hingga {{count}} negara paspor. Hapus satu untuk memilih yang lain.",
+  "question.whole_digits":
+    "Masukkan bilangan bulat tanpa spasi, titik, atau koma.",
+  "question.number_range":
+    "Masukkan bilangan bulat dari {{min}} hingga {{max}}.",
+  "question.single_line": "Masukkan kembali angka dalam satu baris.",
   "question.invalid_status_code":
     "Masukkan kode izin persis seperti di dokumen, hanya dengan huruf dan angka.",
   "restart.button": "Mulai ulang",

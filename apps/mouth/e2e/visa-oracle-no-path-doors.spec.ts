@@ -155,7 +155,7 @@ async function answer(page: Page, step: Step): Promise<void> {
       return;
     }
     case "number":
-      await page.getByRole("spinbutton").fill(step.value);
+      await page.getByRole("textbox", { name: /./ }).fill(step.value);
       await page.getByRole("button", { name: continueLabel }).click();
       return;
     case "date":

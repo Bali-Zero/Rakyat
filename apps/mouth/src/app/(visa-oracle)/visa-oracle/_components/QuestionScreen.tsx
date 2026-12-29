@@ -99,10 +99,27 @@ export function QuestionScreen({
 }: QuestionScreenProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [dateValue, setDateValue] = useState("");
-  const [numberValue, setNumberValue] = useState("");
+  // OracleShell keys each screen by question id. Show its saved number on
+  // the first render so a later effect cannot overwrite the user's edit.
+  const [numberValue, setNumberValue] = useState(
+    question.kind === "number" && currentAnswer !== "unsure"
+      ? (currentAnswer ?? "")
+      : "",
+  );
+  const numberField = useRef<HTMLInputElement>(null);
   const [codeValue, setCodeValue] = useState("");
   const [countryCodes, setCountryCodes] = useState<readonly string[]>([]);
   const [inputError, setInputError] = useState<I18nKey | null>(null);
+
+  // Browsers join the lines of pasted or dropped text in single-line
+  // controls. Block the transfer and any stale value until the next edit.
+  function rejectMultiline(transfer: DataTransfer) {
+    if (!/[\r\n]/.test(transfer.getData("text/plain"))) return false;
+    setInputError("question.single_line");
+    numberField.current?.focus();
+    return true;
+  }
+
   const [flaggedItems, setFlaggedItems] = useState<Set<string>>(() =>
     parseReviewGateAnswer(currentAnswer),
   );
@@ -114,11 +131,6 @@ export function QuestionScreen({
   useEffect(() => {
     setDateValue(
       question.kind === "date" && currentAnswer !== "unsure"
-        ? (currentAnswer ?? "")
-        : "",
-    );
-    setNumberValue(
-      question.kind === "number" && currentAnswer !== "unsure"
         ? (currentAnswer ?? "")
         : "",
     );
@@ -520,14 +532,25 @@ export function QuestionScreen({
 
       {question.kind === "number" && question.numberInput && (
         <form
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            const value = parseWholeNumberInput(
-              numberValue,
-              question.numberInput!.min,
-              question.numberInput!.max,
-            );
-            if (value === null) return;
+            const { min, max } = question.numberInput!;
+            const raw = numberField.current?.value ?? "";
+            const value = parseWholeNumberInput(raw, min, max);
+            if (inputError === "question.single_line") {
+              numberField.current?.focus();
+              return;
+            }
+            if (value === null) {
+              setInputError(
+                /^\d+$/.test(raw)
+                  ? "question.number_range"
+                  : "question.whole_digits",
+              );
+              numberField.current?.focus();
+              return;
+            }
             onAnswer(String(value));
           }}
           className="oracle-input-form"
@@ -541,15 +564,33 @@ export function QuestionScreen({
             </span>
             <span className="oracle-number-input">
               <input
-                type="number"
+                ref={numberField}
+                type="text"
                 inputMode="numeric"
                 required
-                min={question.numberInput.min}
-                max={question.numberInput.max}
-                step={question.numberInput.step}
+                autoComplete="off"
+                spellCheck={false}
+                autoCorrect="off"
                 value={numberValue}
-                onChange={(event) => setNumberValue(event.target.value)}
-                className="oracle-form-control"
+                onChange={(event) => {
+                  setNumberValue(event.target.value);
+                  setInputError(null);
+                }}
+                onPaste={(event) => {
+                  if (rejectMultiline(event.clipboardData))
+                    event.preventDefault();
+                }}
+                onDrop={(event) => {
+                  if (rejectMultiline(event.dataTransfer))
+                    event.preventDefault();
+                }}
+                aria-invalid={inputError !== null}
+                aria-describedby={
+                  inputError ? `${question.id}-error` : undefined
+                }
+                className="oracle-form-control ph-no-capture"
+                data-sentry-block=""
+                data-hj-suppress=""
               />
               <span>
                 {translate(
@@ -559,6 +600,18 @@ export function QuestionScreen({
               </span>
             </span>
           </label>
+          {inputError && (
+            <p
+              id={`${question.id}-error`}
+              className="oracle-input-error"
+              role="alert"
+            >
+              {translate(language, inputError, {
+                min: question.numberInput.min,
+                max: question.numberInput.max,
+              })}
+            </p>
+          )}
           <button type="submit" className="oracle-option-card oracle-submit">
             {translate(language, "question.continue")}
             <ArrowRight aria-hidden="true" size={18} />
