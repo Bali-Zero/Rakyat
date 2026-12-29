@@ -905,7 +905,8 @@ const en = {
   "question.whole_digits":
     "Enter a whole number. Use digits only, without spaces, commas or decimal points.",
   "question.number_range": "Enter a whole number from {{min}} to {{max}}.",
-  "question.single_line": "Enter the number again on a single line.",
+  "question.single_line":
+    "The text contains a line break. Replace the whole number by typing or pasting only the digits.",
   "question.invalid_status_code":
     "Enter the exact permit code shown on the document, using letters and numbers only.",
   "restart.button": "Start over",
@@ -2189,7 +2190,8 @@ const id: Record<Keys, string> = {
     "Masukkan bilangan bulat tanpa spasi, titik, atau koma.",
   "question.number_range":
     "Masukkan bilangan bulat dari {{min}} hingga {{max}}.",
-  "question.single_line": "Masukkan kembali angka dalam satu baris.",
+  "question.single_line":
+    "Teks berisi baris baru. Ganti seluruh angka dengan mengetik atau menempelkan angka saja.",
   "question.invalid_status_code":
     "Masukkan kode izin persis seperti di dokumen, hanya dengan huruf dan angka.",
   "restart.button": "Mulai ulang",
