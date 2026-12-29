@@ -278,7 +278,11 @@ function buildShareSummary(
     .filter((reason) => SHAREABLE_SPONSOR_CODES.has(reason.code))
     .map((reason) => localized(reason.message, language));
   if (outcome.state === "NEEDS_INPUT") {
-    for (const input of outcome.missingInputs) {
+    // Keep only the sponsor prompt the visitor actually sees. A deferred
+    // prompt is not a request for documents, and other answers stay private.
+    for (const input of outcome.nextInput
+      ? [outcome.nextInput]
+      : outcome.missingInputs) {
       if (
         input.questionId === "investment_sponsoring_company_confirmed" ||
         input.questionId === "family_sponsor_confirmed" ||
@@ -1177,10 +1181,12 @@ export function OutcomeSheet({
   const nextSteps = showWorkAssessment
     ? outcome.nextSteps.filter((step) => step.id !== "see-open-door")
     : outcome.nextSteps;
+  const nextInput =
+    outcome.state === "NEEDS_INPUT" ? outcome.nextInput : undefined;
   const fallbackMessages = new Set<string>();
   const visibleMissingInputs =
     outcome.state === "NEEDS_INPUT"
-      ? outcome.missingInputs.filter((input) => {
+      ? (nextInput ? [nextInput] : outcome.missingInputs).filter((input) => {
           if (showWorkAssessment && input.questionId === "sponsor_category")
             return false;
           if (input.questionId) return true;
@@ -1582,7 +1588,14 @@ export function OutcomeSheet({
       {outcome.state === "NEEDS_INPUT" &&
         (!showWorkAssessment || visibleMissingInputs.length > 0) && (
           <section>
-            <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
+            <p>
+              {translate(
+                language,
+                nextInput?.questionId
+                  ? "outcome.next_detail"
+                  : "outcome.needs_input_body",
+              )}
+            </p>
             <ul className="oracle-action-list">
               {visibleMissingInputs.map((input) => {
                 const hint = evidenceHint(input.questionId);
@@ -1593,6 +1606,9 @@ export function OutcomeSheet({
                         ? translate(language, hint)
                         : localized(input.message, language)}
                     </span>
+                    {nextInput?.why && input === nextInput && !hint && (
+                      <p>{localized(nextInput.why, language)}</p>
+                    )}
                     {/* A never-asked question is ANSWERED, not edited: the
                     interview appends it and keeps everything already
                     given. An already-asked one keeps the pre-existing

@@ -221,7 +221,9 @@ export type NeedsInputOutcome = OutcomeBase &
   OutcomeOrigin & {
     state: "NEEDS_INPUT";
     candidates: readonly [];
+    /** Preserve every engine path above the single question we can act on now. */
     missingInputs: readonly [OutcomeMissingInput, ...OutcomeMissingInput[]];
+    nextInput?: OutcomeMissingInput & { why?: LocalizedText };
   };
 
 export type HumanReviewOutcome = OutcomeBase &

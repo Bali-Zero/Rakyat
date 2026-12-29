@@ -3,7 +3,7 @@ import {
   VisaOracleResponseError,
 } from "./engine-response";
 import { initialStay } from "./stay-details";
-import { mapStayDays } from "./fact-mapper";
+import { isTransitionalStay, mapStayDays } from "./fact-mapper";
 import {
   QUESTIONS,
   questionPromptI18nKey,
@@ -30,6 +30,7 @@ import type {
   OperationalAvailabilityStatus,
   OutcomeCandidate,
   OutcomeDocument,
+  OutcomeMissingInput,
   OutcomeNextSteps,
   OutcomePrice,
   OutcomeReason,
@@ -1597,7 +1598,12 @@ export function shouldOfferWorkAssessment(
     declaresIndonesianNationality(facts)
   )
     return false;
-  if (outcome.state === "NEEDS_INPUT") return true;
+  if (outcome.state === "NEEDS_INPUT") {
+    // At the sponsor step the work interview supplies the next question.
+    // Other missing answers still need their own correction first.
+    const id = outcome.nextInput?.questionId;
+    return !id || id === "sponsor_category";
+  }
   return (
     outcome.state === "NO_SUPPORTED_PATH" &&
     !outcome.noPathReasons.some(
@@ -3040,6 +3046,9 @@ function questionForFact(
   editableQuestionIds: readonly string[] = [],
   facts?: OracleFacts,
 ): { questionId: string; followUp: boolean } | undefined {
+  // This route deliberately sends NOT_ASKED, even after a sponsor answer.
+  if (path === "family.sponsor_confirmed" && facts && isTransitionalStay(facts))
+    return undefined;
   const collecting = Object.values(QUESTIONS).filter(
     (question) =>
       question.decisionMapping.kind !== "HUMAN_CONTEXT" &&
@@ -3079,6 +3088,60 @@ function questionForFact(
   return eligible.length === 1
     ? { questionId: eligible[0].id, followUp: true }
     : undefined;
+}
+
+// Reopen a known, unanswered prerequisite only if the visitor actually
+// passed it. Never append a guessed branch or invent an engine fact.
+function nextClarification(
+  inputs: readonly [OutcomeMissingInput, ...OutcomeMissingInput[]],
+  { facts = {}, editableQuestionIds: asked = [] }: BuildEngineOutcomeOptions,
+) {
+  const missing = (code: string) => inputs.find((input) => input.code === code);
+  const reopen = (
+    id: string,
+    input?: OutcomeMissingInput,
+    value = "unsure",
+  ) => {
+    if (!input || !asked.includes(id) || facts[id] !== value) return;
+    const key = questionPromptI18nKey(QUESTIONS[id], facts) as I18nKey;
+    return {
+      code: input.code,
+      sourceIds: input.sourceIds,
+      questionId: id,
+      message: text(translate("en", key), translate("id", key)),
+    };
+  };
+  const income = missing("secondhome.passive_monthly_income_usd");
+  const basis =
+    facts.category === "second_home"
+      ? reopen(
+          "secondhome_basis",
+          inputs.find((i) =>
+            [
+              "secondhome.bank_deposit_at_state_bank",
+              "secondhome.bank_deposit_in_own_name",
+              "secondhome.bank_deposit_usd",
+              "secondhome.qualifying_property_value_usd",
+            ].includes(i.code),
+          ),
+        )
+      : facts.category === "retirement"
+        ? facts.retirement_basis === "undecided"
+          ? reopen("retirement_undecided_basis", income, "still_unsure")
+          : reopen("retirement_basis", income)
+        : undefined;
+  const next =
+    reopen("in_indonesia", missing("immigration.overstay_days")) ??
+    reopen("birth_date", missing("person.birth_date")) ??
+    basis ??
+    inputs.find((i) => i.questionId && !i.followUp) ??
+    inputs.find((i) => i.followUp) ??
+    inputs[0];
+  if (!next.questionId) return next;
+  const why = QUESTIONS[next.questionId].whyWeAsk?.i18nKey as
+    I18nKey | undefined;
+  if (!why) return next;
+  return { ...next, why: text(translate("en", why), translate("id", why)) };
 }
 
 function nonEmpty<T>(values: T[]): [T, ...T[]] {
@@ -3338,42 +3401,42 @@ function buildValidatedOutcome(
         candidates: nonEmpty(candidates),
       };
     }
-    case "NEEDS_INPUT":
+    case "NEEDS_INPUT": {
+      const missingInputs = nonEmpty<OutcomeMissingInput>(
+        response.decision.missing_facts.map((path) => {
+          const match = questionForFact(
+            path,
+            options.editableQuestionIds,
+            options.facts,
+          );
+          const question = match ? QUESTIONS[match.questionId] : undefined;
+          const promptKey = question
+            ? (questionPromptI18nKey(question, options.facts ?? {}) as I18nKey)
+            : undefined;
+          return {
+            code: path,
+            message: promptKey
+              ? text(translate("en", promptKey), translate("id", promptKey))
+              : text(
+                  "Bali Zero can help clarify an additional detail needed for this assessment.",
+                  "Bali Zero dapat membantu memperjelas detail tambahan yang diperlukan untuk penilaian ini.",
+                ),
+            sourceIds: [],
+            ...(match ? { questionId: match.questionId } : {}),
+            ...(match?.followUp ? { followUp: true as const } : {}),
+          };
+        }),
+      );
       return {
         ...base,
         state: "NEEDS_INPUT",
         nextSteps: nextStepsFor("NEEDS_INPUT"),
         candidates: [],
         pathsRemaining: Math.max(1, options.interviewBranchesRemaining ?? 1),
-        missingInputs: nonEmpty(
-          response.decision.missing_facts.map((path) => {
-            const match = questionForFact(
-              path,
-              options.editableQuestionIds,
-              options.facts,
-            );
-            const question = match ? QUESTIONS[match.questionId] : undefined;
-            const promptKey = question
-              ? (questionPromptI18nKey(
-                  question,
-                  options.facts ?? {},
-                ) as I18nKey)
-              : undefined;
-            return {
-              code: path,
-              message: promptKey
-                ? text(translate("en", promptKey), translate("id", promptKey))
-                : text(
-                    "Bali Zero can help clarify an additional detail needed for this assessment.",
-                    "Bali Zero dapat membantu memperjelas detail tambahan yang diperlukan untuk penilaian ini.",
-                  ),
-              sourceIds: [],
-              ...(match ? { questionId: match.questionId } : {}),
-              ...(match?.followUp ? { followUp: true as const } : {}),
-            };
-          }),
-        ),
+        missingInputs,
+        nextInput: nextClarification(missingInputs, options),
       };
+    }
     case "HUMAN_REVIEW_REQUIRED":
       return {
         ...base,

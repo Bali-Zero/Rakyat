@@ -981,7 +981,7 @@ export const PRODUCT_CODES = [
   ...STAY_PERMIT_CODES,
 ] as const;
 
-function isTransitionalStay(facts: OracleFacts): boolean {
+export function isTransitionalStay(facts: OracleFacts): boolean {
   return (
     facts.category === "other" && facts.other_purpose === "permit_transition"
   );
