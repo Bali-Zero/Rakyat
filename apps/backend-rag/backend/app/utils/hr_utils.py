@@ -211,6 +211,16 @@ BPJS_JP_EMPLOYER_RATE = 0.02  # 2%
 BPJS_JP_EMPLOYEE_RATE = 0.01  # 1%
 BPJS_JP_SALARY_CAP = 10_042_300  # 2025 cap (updated annually by BPJS TK)
 
+# First payroll month whose payslips withhold the employee's BPJS share (1% + 2% + 1%).
+# Owner decision 2026-12-29: December 2026 is paid without it; from January 2027 the base
+# salary on the card is the contract gross, and the share is taken from that.
+EMPLOYEE_BPJS_WITHHELD_FROM = date(2027, 1, 1)
+
+
+def withholds_employee_bpjs(period_start: date) -> bool:
+    """Does the payroll month starting on `period_start` deduct the employee's BPJS share?"""
+    return period_start >= EMPLOYEE_BPJS_WITHHELD_FROM
+
 
 def calculate_bpjs(
     monthly_salary: int,

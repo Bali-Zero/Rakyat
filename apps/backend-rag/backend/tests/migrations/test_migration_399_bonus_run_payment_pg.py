@@ -182,6 +182,14 @@ async def test_1_december_salary_carries_no_bonus_and_pph21_is_on_the_salary_alo
         slip["id"],
     )
     assert pph == hr_service.calculate_pph21_monthly(20_000_000, "TK/0") > 0
+    # December 2026 does not withhold the employee's BPJS share: only PPh21 leaves the net.
+    paid = await env.pool.fetchrow(
+        "SELECT p.net_salary_idr, count(d.*) FILTER (WHERE d.deduction_type LIKE 'bpjs%employee') AS bpjs"
+        " FROM hr_payslips p LEFT JOIN hr_deductions d ON d.payslip_id = p.id"
+        " WHERE p.id=$1 GROUP BY p.id",
+        slip["id"],
+    )
+    assert (paid["net_salary_idr"], paid["bpjs"]) == (20_000_000 - pph, 0)
     await env.svc.approve_payroll(result["period_id"], env.admin)
     assert await _state(env, row) == {
         "status": "approved",

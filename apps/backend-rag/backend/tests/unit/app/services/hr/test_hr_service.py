@@ -355,6 +355,46 @@ class TestPayroll:
         assert result["year"] == 2026
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("month", "year", "bpjs_withheld"),
+        [(12, 2026, 0), (1, 2027, 240_000)],
+    )
+    async def test_the_employee_bpjs_share_leaves_the_net_from_january_2027(
+        self, hr_service, mock_db_pool, month, year, bpjs_withheld
+    ):
+        """6,000,000 TK/0: PPh21 75,000 in both months, the 4% BPJS share only from January."""
+        conn = mock_db_pool._mock_conn
+        conn.fetchrow = AsyncMock(side_effect=[{"id": 1}, {"total": 0}, {"id": 10}])
+        conn.fetch = AsyncMock(
+            return_value=[
+                {
+                    "id": 1,
+                    "base_salary_idr": 6_000_000,
+                    "ptkp_status": "TK/0",
+                    "full_name": "Alice",
+                    "email": "uxxx6@c.com",
+                }
+            ]
+        )
+        conn.execute = AsyncMock()
+
+        slip = (await hr_service.calculate_payroll(month, year, "uxxx2@dxx1.com"))["payslips"][0]
+
+        assert slip["deduction_total"] == 75_000 + bpjs_withheld
+        assert slip["net_salary"] == 6_000_000 - 75_000 - bpjs_withheld
+        lines = {
+            c.args[2]: c.args[4]
+            for c in conn.execute.await_args_list
+            if "INSERT INTO hr_deductions" in c.args[0]
+        }
+        employee = {k: v for k, v in lines.items() if k.endswith("_employee")}
+        assert sum(employee.values()) == bpjs_withheld
+        assert bool(employee) is bool(bpjs_withheld)
+        # The company's own contributions are recorded in every month.
+        assert lines["bpjs_kes_employer"] == 240_000
+        assert lines["bpjs_jht_employer"] == 222_000
+
+    @pytest.mark.asyncio
     async def test_list_payroll_periods(self, hr_service, mock_db_pool):
         mock_db_pool._mock_conn.fetch = AsyncMock(
             return_value=[

@@ -23,6 +23,7 @@ from backend.app.services.hr.hr_payslip_status import PAYSLIP_VISIBLE_STATUSES
 from backend.app.utils.hr_utils import (
     calculate_bpjs,
     calculate_pph21_monthly,
+    withholds_employee_bpjs,
 )
 from backend.app.utils.service_accounts import GROUP_STAFF_ROLES_SQL
 
@@ -1396,10 +1397,12 @@ class HRService:
                     # Calculate BPJS
                     bpjs = calculate_bpjs(salary)
 
-                    # Employee deductions
-                    ded_kes = bpjs["kesehatan"]["employee"]
-                    ded_jht = bpjs["jht"]["employee"]
-                    ded_jp = bpjs["jp"]["employee"]
+                    # Employee deductions. A month that does not withhold the BPJS share has no
+                    # employee BPJS line on the slip either: zero amounts are not inserted below.
+                    withheld = withholds_employee_bpjs(period_start)
+                    ded_kes = bpjs["kesehatan"]["employee"] if withheld else 0
+                    ded_jht = bpjs["jht"]["employee"] if withheld else 0
+                    ded_jp = bpjs["jp"]["employee"] if withheld else 0
                     pph21 = calculate_pph21_monthly(salary + bonus_total, ptkp)
                     deduction_total = ded_kes + ded_jht + ded_jp + pph21
 

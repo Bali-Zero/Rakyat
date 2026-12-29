@@ -14,6 +14,7 @@ from backend.app.utils.hr_utils import (
     is_hr_admin,
     total_employee_deductions,
     validate_minimum_wage,
+    withholds_employee_bpjs,
 )
 
 # ─── RBAC ────────────────────────────────────────────────────────────────
@@ -168,6 +169,15 @@ class TestBPJS:
         bpjs = calculate_bpjs(0)
         assert bpjs["kesehatan"]["total"] == 0
         assert bpjs["jht"]["total"] == 0
+
+
+class TestEmployeeBPJSWithholding:
+    def test_december_2026_does_not_withhold_the_employee_share(self) -> None:
+        assert not withholds_employee_bpjs(date(2026, 12, 1))
+
+    def test_january_2027_withholds_it(self) -> None:
+        assert withholds_employee_bpjs(date(2027, 1, 1))
+        assert withholds_employee_bpjs(date(2027, 12, 1))
 
 
 # ─── Total Deductions ────────────────────────────────────────────────────
