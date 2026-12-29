@@ -677,9 +677,10 @@ describe("onshore/offshore canonical fact collection", () => {
     [60, "extend"],
     [61, "planning"],
   ] as const)("keeps %i permit days in the %s display lane", (days, lane) => {
-    const today = new Date(2026, 6, 17, 12);
-    const expiry = new Date(2026, 6, 17 + days, 12);
-    const iso = `${expiry.getFullYear()}-${String(expiry.getMonth() + 1).padStart(2, "0")}-${String(expiry.getDate()).padStart(2, "0")}`;
+    const today = new Date("2026-07-17T04:00:00Z");
+    const iso = new Date(Date.UTC(2026, 6, 17 + days))
+      .toISOString()
+      .slice(0, 10);
     expect(getLane({ in_indonesia: "yes", permit_expiry: iso }, today)).toBe(
       lane,
     );
@@ -724,7 +725,7 @@ describe("D19 — offshore never asks overstay_days (owner ruling, Zero, 2026-09
           permit_expiry: "2099-01-01",
           stay_permit_code: "E28A",
         },
-        new Date(2026, 7, 24),
+        new Date("2026-08-24T04:00:00Z"),
       ),
     ).toEqual({ kind: "question", questionId: "nationalities" });
   });
@@ -767,7 +768,7 @@ describe("D19 — offshore never asks overstay_days (owner ruling, Zero, 2026-09
           permit_expiry: "2099-01-01",
           stay_permit_code: "E28A",
         },
-        new Date(2026, 7, 24),
+        new Date("2026-08-24T04:00:00Z"),
       ),
     ).toEqual({ kind: "question", questionId: "overstay_days" });
   });
@@ -816,7 +817,7 @@ describe("renewal_paid gating (F4, 2026-08-24 owner ruling)", () => {
         holds_stay_permit: "yes",
         stay_permit_code: "E28A",
       },
-      new Date(2026, 7, 24),
+      new Date("2026-08-24T04:00:00Z"),
     );
     expect(next).toEqual({ kind: "question", questionId: "overstay_days" });
   });
@@ -830,7 +831,7 @@ describe("renewal_paid gating (F4, 2026-08-24 owner ruling)", () => {
         holds_stay_permit: "no",
         current_status_code: "C1",
       },
-      new Date(2026, 7, 24),
+      new Date("2026-08-24T04:00:00Z"),
     );
     expect(next).toEqual({ kind: "question", questionId: "overstay_days" });
   });
@@ -3054,9 +3055,11 @@ describe("R2 · the retirement-age notice (owner decision 2026-10-11)", () => {
     expect(ageYearsAt("2027-01-01", utc("2026-10-11"))).toBeNull();
   });
 
-  it("reads the UTC calendar day, not the local one", () => {
-    // 2026-09-05T23:59:59Z is still the 5th in UTC whatever the host zone.
-    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T23:59:59Z"))).toBe(54);
+  it("matches the fact registry's Asia/Makassar birthday across both midnights", () => {
+    // The engine derives age on effective_at.astimezone(GARUDA_CIVIL_TIMEZONE).
+    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T15:59:59Z"))).toBe(54);
+    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T16:00:00Z"))).toBe(55);
+    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T23:59:59Z"))).toBe(55);
     expect(ageYearsAt("1971-09-06", new Date("2026-09-06T00:00:00Z"))).toBe(55);
   });
 

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import type { Language } from "../_lib/flow";
 import {
+  baliCalendarDate,
   questionPromptI18nKey,
   REVIEW_GATE_ITEMS,
   type OracleFacts,
@@ -408,7 +409,11 @@ export function QuestionScreen({
             <input
               type="date"
               required
-              max={question.dateInput?.maxToday ? localIsoDate() : undefined}
+              max={
+                question.dateInput?.maxToday
+                  ? baliCalendarDate(new Date())?.toISOString().slice(0, 10)
+                  : undefined
+              }
               value={dateValue}
               onChange={(e) => setDateValue(e.target.value)}
               style={{
@@ -756,13 +761,6 @@ function CountryPicker({
       </button>
     </form>
   );
-}
-
-function localIsoDate(today: Date = new Date()): string {
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 function normalizeStatusCode(value: string, maxLength: number): string | null {

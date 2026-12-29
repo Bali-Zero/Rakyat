@@ -948,6 +948,56 @@ describe("OracleShell persistent consultant contact", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ["2026-08-02T15:59:59.999Z", true],
+    ["2026-08-02T16:00:00.000Z", false],
+  ] as const)(
+    "uses the decision's effective Bali day for guardian consent at %s",
+    async (instant, minor) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        // At receipt the visitor is already 18. The assessment can be earlier.
+        vi.setSystemTime(new Date("2026-08-03T04:00:00Z"));
+        const answers = ANSWERS.map(
+          ([key, value]) =>
+            [key, key === "birth_date" ? "2008-08-03" : value] as const,
+        );
+        installVerdictResume(answers);
+        const response = makeVisaOracleResponse();
+        response.decision.effective_at = instant;
+        for (const source of response.sources) {
+          source.legal_period_from = "2026-08-01T00:00:00Z";
+          source.applicability.effective_at = instant;
+        }
+        global.fetch = vi.fn<typeof fetch>(async () => Response.json(response));
+        render(<OracleShell />);
+        await expectStateHeading("SUPPORTED_CANDIDATES");
+        expect(screen.getByRole("button", { name: consultant })).toHaveAttribute(
+          "aria-expanded",
+          "true",
+        );
+        const consent = screen.getByRole("checkbox", {
+          name: /minimal Visa Oracle receipt/,
+        });
+        if (minor) {
+          expect(consent).toBeDisabled();
+          expect(
+            screen.getByRole("checkbox", { name: /parent or legal guardian/ }),
+          ).not.toBeChecked();
+        } else {
+          expect(consent).toBeEnabled();
+          expect(
+            screen.queryByRole("checkbox", {
+              name: /parent or legal guardian/,
+            }),
+          ).toBeNull();
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("withholds consultant consent until browser session hydration completes", () => {
     const container = document.createElement("div");
     container.innerHTML = renderToString(<OracleShell />);
