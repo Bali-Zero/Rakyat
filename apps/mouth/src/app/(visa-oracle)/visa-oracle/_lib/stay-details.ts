@@ -7,6 +7,8 @@ import type { VisaOracleCandidateDisplay } from "./visa-oracle-contract";
 export interface InitialStay {
   days: number;
   coverage: "initial" | "extension" | "check";
+  /** Minimum if each grant covers the full term, never a promise of approval. */
+  c1Extensions?: { requested: number; minimum: number };
 }
 
 export function initialStay(
@@ -44,6 +46,22 @@ export function initialStay(
   return {
     initialStay: {
       days,
+      // Limit the arithmetic to the C1 terms checked against Art. 95(3).
+      // A different policy needs a new check, not extrapolation.
+      ...(candidate.product_code === "C1" &&
+      withinExtension &&
+      days === 60 &&
+      ext.days_per_extension === 60 &&
+      ext.maximum_extensions === 2 &&
+      requested > days &&
+      Number.isSafeInteger(requested)
+        ? {
+            c1Extensions: {
+              requested,
+              minimum: Math.ceil((requested - days) / ext.days_per_extension),
+            },
+          }
+        : {}),
       coverage:
         requested <= days ? "initial" : withinExtension ? "extension" : "check",
     },

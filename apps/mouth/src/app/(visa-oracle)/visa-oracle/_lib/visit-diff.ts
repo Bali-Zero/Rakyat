@@ -8,6 +8,7 @@ import type {
 } from "./outcome-view-model";
 import { translate } from "./i18n";
 import { stayCopy } from "./stay-details";
+import { sourceList } from "./source-scope";
 
 type Verified = SupportedCandidatesOutcome & { provenance: "ENGINE" };
 type Row = { label: string; before: string; after: string };
@@ -46,6 +47,10 @@ export function visitHeadline(
         ? name + " dapat mencakup " + period + "."
         : name + " can cover " + period + ".";
     case "extension":
+      if (c.code === "C1")
+        return lang === "id"
+          ? "Setiap perpanjangan C1 perlu persetujuan Imigrasi."
+          : "Each C1 extension needs approval from Immigration.";
       return lang === "id"
         ? name + " perlu diperpanjang untuk masa tinggal ini."
         : name + " needs an extension for this stay.";
@@ -72,6 +77,61 @@ export function visitTotal(c: OutcomeCandidate, lang: Language) {
     )
   );
 }
+export function visitRecordDay(iso: string) {
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms)
+    ? new Date(ms).toISOString().slice(0, 10)
+    : undefined;
+}
+
+function c1Minimum(outcome: Verified, days: number) {
+  const options = outcome.candidates.filter((c) => c.code === "C1");
+  if (options.length !== 1) return;
+  const c = options[0];
+  const stay = c.initialStay;
+  const plan = stay?.c1Extensions;
+  if (!plan || stay.coverage !== "extension" || plan.requested !== days) return;
+  // A shared catalogue page on its own does not identify this product.
+  const cited = sourceList(outcome.sources, outcome.candidates).filter(
+    (s) => s.code === c.code && !s.unavailable,
+  );
+  if (cited.length !== 1) return;
+  const { effectiveAtIso, observedAtIso } = cited[0].source;
+  if (!visitRecordDay(effectiveAtIso) || !visitRecordDay(observedAtIso)) return;
+  return plan.minimum;
+}
+
+// Explanatory references for the conditional C1 minimum, separate from the decision.
+const extensionRules = [
+  {
+    title: "Permenkumham 11/2024",
+    article: "95(3)",
+    effective: "2024-05-03",
+    url: "https://peraturan.bpk.go.id/Download/344251/Permenkumham%20Nomor%2011%20Tahun%202024.pdf#page=30",
+  },
+  {
+    title: "Permenkumham 22/2023",
+    article: "99(1)(d)",
+    effective: "2023-08-24",
+    url: "https://peraturan.bpk.go.id/Download/330147/Permenkumham%20Nomor%2022%20Tahun%202023.pdf#page=58",
+  },
+];
+
+export function c1References(outcome: Verified, days: number, lang: Language) {
+  if (!c1Minimum(outcome, days)) return [];
+  const id = lang === "id";
+  return extensionRules.map((r) => ({
+    title: r.title + " · " + (id ? "Pasal " : "Art. ") + r.article,
+    url: r.url,
+    detail:
+      (id ? "Berlaku " : "Effective ") +
+      r.effective +
+      " · " +
+      (id ? "Diperiksa" : "Checked") +
+      " 2026-12-29",
+  }));
+}
+
 export function compareVisits(
   old: OutcomeViewModel,
   next: OutcomeViewModel,
@@ -139,6 +199,27 @@ export function compareVisits(
     if (!before) continue;
     const prefix = c.code + " · ";
     add(prefix + t("Stay", "Masa tinggal"), stay(before), stay(c));
+    if (c.code === "C1" && before.id === c.id) {
+      const was = c1Minimum(old, Number(previous.stay_days));
+      const current = c1Minimum(next, Number(facts.stay_days));
+      if (was && current && was !== current) {
+        const describe = (n: number) =>
+          t(
+            "At least " +
+              n +
+              (n === 1 ? " extension." : " extensions.") +
+              " Each needs approval.",
+            "Minimal " +
+              n +
+              " kali perpanjangan. Setiap perpanjangan perlu persetujuan.",
+          );
+        add(
+          prefix + t("Extensions", "Perpanjangan"),
+          describe(was),
+          describe(current),
+        );
+      }
+    }
     add(
       prefix + t("Full stay", "Seluruh masa tinggal"),
       visitTotal(before, lang),
