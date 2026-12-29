@@ -27,11 +27,15 @@ import argparse
 import json
 import logging
 import random
-import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+if __package__:
+    from .kbli_response import parse_llm_json
+else:
+    from kbli_response import parse_llm_json
 
 # ---------------------------------------------------------------------------
 # Paths
@@ -159,21 +163,6 @@ def call_gemini_cli(prompt: str, timeout: int = 120) -> str:
            not line.startswith("MCP")
     ).strip()
     return clean
-
-
-def parse_llm_json(raw: str) -> list[dict]:
-    text = raw
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
-    if "```" in text:
-        if "```json" in text:
-            text = text.split("```json", 1)[1].rsplit("```", 1)[0]
-        else:
-            text = text.split("```", 1)[1].rsplit("```", 1)[0]
-    text = text.strip()
-    parsed = json.loads(text)
-    if isinstance(parsed, list):
-        return parsed
-    return parsed.get("results", [])
 
 
 # ---------------------------------------------------------------------------
