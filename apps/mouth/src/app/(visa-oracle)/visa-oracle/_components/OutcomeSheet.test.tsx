@@ -53,14 +53,14 @@ const DISCLAIMER_EN = [
   "This is a private decision-support tool, not a government service.",
   "The result reflects only the facts you entered and the dated sources shown above.",
   "It is not an approval, a guarantee, or a filing.",
-  "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+  "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
 ];
 
 const DISCLAIMER_ID = [
   "Ini alat bantu keputusan privat, bukan layanan pemerintah.",
   "Hasil ini hanya mencerminkan data yang Anda masukkan dan sumber bertanggal yang ditampilkan di atas.",
   "Ini bukan persetujuan, jaminan, atau pengajuan resmi.",
-  "Jika Anda mengungkapkan catatan kriminal, atau memberi jawaban yang tidak dapat dinilai oleh aturan ini, konsultan Bali Zero meninjau kasus Anda sebelum jalur mana pun dikonfirmasi. Pengungkapan lainnya tampil pada hasil Anda sebagai syarat yang kami periksa bersama Anda sebelum pengajuan. Keputusan selalu di tangan Ditjen Imigrasi, bukan alat ini.",
+  "Jika Anda mengungkapkan catatan kriminal atau memberikan jawaban yang tidak dapat dinilai dengan aturan ini, mintalah saran sebelum memilih jalur visa. Keterangan lain yang Anda ungkapkan muncul sebagai syarat yang perlu diperiksa sebelum mengajukan permohonan. Keputusan akhir berada di tangan Ditjen Imigrasi.",
 ];
 
 const text = (en: string, id = en) => ({ en, id });
@@ -1311,7 +1311,7 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeNull();
     expect(container.querySelectorAll("[data-review-cause]")).toHaveLength(0);
@@ -1324,7 +1324,7 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
     );
     expect(
       screen.getByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeInTheDocument();
     expect(
@@ -1959,12 +1959,12 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
 
     expect(
       screen.queryByText(
-        "Your case needs a Bali Zero advisor’s review — nothing was guessed on your behalf.",
+        "Some details need further review. You can discuss them with a Bali Zero advisor.",
       ),
     ).toBeNull();
     expect(
       screen.queryByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeNull();
     expect(
@@ -1997,12 +1997,12 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
 
     expect(
       screen.getByText(
-        "Your case needs a Bali Zero advisor’s review — nothing was guessed on your behalf.",
+        "Some details need further review. You can discuss them with a Bali Zero advisor.",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeInTheDocument();
     expect(
@@ -2020,7 +2020,7 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
 
     expect(
       screen.getByText(
-        "Your case needs a Bali Zero advisor’s review — nothing was guessed on your behalf.",
+        "Some details need further review. You can discuss them with a Bali Zero advisor.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -2064,7 +2064,7 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
     ]);
     const disclaimer = container.querySelector(".oracle-disclaimer");
     expect(disclaimer).toHaveTextContent(
-      "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+      "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
     );
   });
 
@@ -2103,7 +2103,7 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy summary" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const summary = writeText.mock.calls[0]?.[0] as string;
-    expect(summary).toContain("This needs a human, not an algorithm");
+    expect(summary).toContain("Some details need a closer look");
   });
 });
 
@@ -2141,7 +2141,7 @@ describe("OutcomeSheet — conditions on the verdict", () => {
       outcome,
     });
     expect(container.textContent).toContain(
-      "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+      "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
     );
   });
 
@@ -2182,9 +2182,13 @@ describe("OutcomeSheet — conditions on the verdict", () => {
       const intro = conditions?.querySelector("p");
       expect(intro).toBeInTheDocument();
       if (language === "en") {
-        expect(intro).toHaveTextContent(/following items with you before/i);
+        expect(intro).toHaveTextContent(
+          /check these points before submitting an application/i,
+        );
       } else {
-        expect(intro).toHaveTextContent(/hal-hal berikut bersama Anda/i);
+        expect(intro).toHaveTextContent(
+          /periksa hal-hal berikut sebelum mengajukan permohonan/i,
+        );
       }
       expect(intro?.textContent ?? "").not.toMatch(
         language === "en" ? /result above/i : /hasil di atas/i,

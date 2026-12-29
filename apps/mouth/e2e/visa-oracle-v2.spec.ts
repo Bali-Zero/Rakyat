@@ -518,7 +518,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await resumeAndConfirm(page);
     await expectEngineState(page, "SUPPORTED_CANDIDATES");
     await expect(page.locator(".oracle-disclaimer")).toContainText(
-      "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+      "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
     );
     await expect(page.locator(".oracle-disclaimer")).not.toContainText(
       "Complex or flagged cases always go to a human",
