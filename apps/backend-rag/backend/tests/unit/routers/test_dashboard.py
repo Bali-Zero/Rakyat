@@ -13,7 +13,7 @@ Covers all endpoints and helper/scoring functions:
 
 Plus scoring engine & helper functions:
 - _zone_matches_prefix
-- _calculate_zone_kbli_fit
+- calculate_zone_kbli_fit
 - calculate_investment_score
 - _gistaru_rdtr_lookup
 - _gistaru_rdtr_direct_query
@@ -23,6 +23,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.services.prime.geo_service import NON_BUILDABLE_ZONES, _zone_matches_prefix
+from backend.services.prime.property_service import calculate_zone_kbli_fit
+
 # ---------------------------------------------------------------------------
 # Helper: _zone_matches_prefix
 # ---------------------------------------------------------------------------
@@ -30,79 +33,55 @@ import pytest
 
 class TestZoneMatchesPrefix:
     def test_match(self) -> None:
-        from backend.app.routers.dashboard import _zone_matches_prefix
-
         assert _zone_matches_prefix("K-1", {"K-", "W-"}) is True
 
     def test_no_match(self) -> None:
-        from backend.app.routers.dashboard import _zone_matches_prefix
-
         assert _zone_matches_prefix("R-3", {"K-", "W-"}) is False
 
     def test_empty_prefixes(self) -> None:
-        from backend.app.routers.dashboard import _zone_matches_prefix
-
         assert _zone_matches_prefix("K-1", set()) is False
 
 
 # ---------------------------------------------------------------------------
-# Helper: _calculate_zone_kbli_fit
+# Helper: calculate_zone_kbli_fit
 # ---------------------------------------------------------------------------
 
 
 class TestCalculateZoneKBLIFit:
     def test_no_zone_or_kbli(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit(None, None)
+        score, tier = calculate_zone_kbli_fit(None, None)
         assert score == 12 and tier == "unknown"
 
     def test_non_buildable_zone(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("BA", "55111")
+        score, tier = calculate_zone_kbli_fit("BA", "55111")
         assert score == 0 and tier == "incompatible"
 
     def test_nightlife_ideal(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("K-1", "56301")
+        score, tier = calculate_zone_kbli_fit("K-1", "56301")
         assert score == 20 and tier == "ideal"
 
     def test_nightlife_residential(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("R-3", "56302")
+        score, tier = calculate_zone_kbli_fit("R-3", "56302")
         assert score == 2 and tier == "poor"
 
     def test_nightlife_other(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("SPU", "56301")
+        score, tier = calculate_zone_kbli_fit("SPU", "56301")
         assert score == 8 and tier == "tolerated"
 
     def test_ideal_match(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("W-2", "55111")
+        score, tier = calculate_zone_kbli_fit("W-2", "55111")
         assert score == 20 and tier == "ideal"
 
     def test_acceptable_match(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("K-1", "55111")
+        score, tier = calculate_zone_kbli_fit("K-1", "55111")
         assert score == 12 and tier == "acceptable"
 
     def test_tolerated_match(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("R-3", "55111")
+        score, tier = calculate_zone_kbli_fit("R-3", "55111")
         assert score == 8 and tier == "tolerated"
 
     def test_poor_unknown_prefix(self) -> None:
-        from backend.app.routers.dashboard import _calculate_zone_kbli_fit
-
-        score, tier = _calculate_zone_kbli_fit("R-3", "99999")
+        score, tier = calculate_zone_kbli_fit("R-3", "99999")
         assert score == 4 and tier == "poor"
 
 
@@ -790,8 +769,6 @@ class TestAnalyzeInvestment:
 
 class TestModuleConstants:
     def test_non_buildable_zones(self) -> None:
-        from backend.app.routers.dashboard import NON_BUILDABLE_ZONES
-
         assert "BA" in NON_BUILDABLE_ZONES
         assert "RTH-1" in NON_BUILDABLE_ZONES
 

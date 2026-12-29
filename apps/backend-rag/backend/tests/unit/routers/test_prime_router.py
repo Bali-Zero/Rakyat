@@ -10,142 +10,112 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.services.prime.property_service import classify_activity, is_investor_relevant
+
 # ============================================================
-# _classify_activity — full category coverage
+# classify_activity — full category coverage
 # ============================================================
 
 
 def test_classify_activity_hospitality():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("hotel near beach") == "Hospitality"
-    assert _classify_activity("resort and villa") == "Hospitality"
-    assert _classify_activity("guesthouse rental") == "Hospitality"
+    assert classify_activity("hotel near beach") == "Hospitality"
+    assert classify_activity("resort and villa") == "Hospitality"
+    assert classify_activity("guesthouse rental") == "Hospitality"
 
 
 def test_classify_activity_fnb():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("restaurant and café") == "F&B"
-    assert _classify_activity("bakery shop") == "F&B"
-    assert _classify_activity("catering service") == "F&B"
-    assert _classify_activity("food court") == "F&B"
-    assert _classify_activity("coffee shop and bistro") == "F&B"
+    assert classify_activity("restaurant and café") == "F&B"
+    assert classify_activity("bakery shop") == "F&B"
+    assert classify_activity("catering service") == "F&B"
+    assert classify_activity("food court") == "F&B"
+    assert classify_activity("coffee shop and bistro") == "F&B"
 
 
 def test_classify_activity_wellness():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("spa and wellness") == "Wellness"
-    assert _classify_activity("beauty salon") == "Wellness"
-    assert _classify_activity("yoga studio") == "Wellness"
-    assert _classify_activity("fitness center gym") == "Wellness"
+    assert classify_activity("spa and wellness") == "Wellness"
+    assert classify_activity("beauty salon") == "Wellness"
+    assert classify_activity("yoga studio") == "Wellness"
+    assert classify_activity("fitness center gym") == "Wellness"
 
 
 def test_classify_activity_retail():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("boutique clothing") == "Retail"
-    assert _classify_activity("retail of textiles") == "Retail"
-    assert _classify_activity("art gallery space") == "Retail"
-    assert _classify_activity("jewelry shop") == "Retail"
-    assert _classify_activity("souvenir store") == "Retail"
+    assert classify_activity("boutique clothing") == "Retail"
+    assert classify_activity("retail of textiles") == "Retail"
+    assert classify_activity("art gallery space") == "Retail"
+    assert classify_activity("jewelry shop") == "Retail"
+    assert classify_activity("souvenir store") == "Retail"
 
 
 def test_classify_activity_services():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("consulting firm") == "Services"
-    assert _classify_activity("law firm office") == "Services"
-    assert _classify_activity("accounting firm") == "Services"
+    assert classify_activity("consulting firm") == "Services"
+    assert classify_activity("law firm office") == "Services"
+    assert classify_activity("accounting firm") == "Services"
 
 
 def test_classify_activity_property():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("real estate agency") == "Property"
-    assert _classify_activity("co-working space") == "Property"
-    assert _classify_activity("property development") == "Property"
+    assert classify_activity("real estate agency") == "Property"
+    assert classify_activity("co-working space") == "Property"
+    assert classify_activity("property development") == "Property"
 
 
 def test_classify_activity_technology():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("software development") == "Technology"
-    assert _classify_activity("it service company") == "Technology"
-    assert _classify_activity("digital marketing") == "Technology"
-    assert _classify_activity("data center hosting") == "Technology"
+    assert classify_activity("software development") == "Technology"
+    assert classify_activity("it service company") == "Technology"
+    assert classify_activity("digital marketing") == "Technology"
+    assert classify_activity("data center hosting") == "Technology"
 
 
 def test_classify_activity_education():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("international school") == "Education"
-    assert _classify_activity("language course center") == "Education"
+    assert classify_activity("international school") == "Education"
+    assert classify_activity("language course center") == "Education"
 
 
 def test_classify_activity_healthcare():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("hospital facility") == "Healthcare"
-    assert _classify_activity("dental clinic") == "Healthcare"
+    assert classify_activity("hospital facility") == "Healthcare"
+    assert classify_activity("dental clinic") == "Healthcare"
 
 
 def test_classify_activity_industry():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("food processing plant") == "Industry"
-    assert _classify_activity("handicraft workshop") == "Industry"
+    assert classify_activity("food processing plant") == "Industry"
+    assert classify_activity("handicraft workshop") == "Industry"
 
 
 def test_classify_activity_creative():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("design studio") == "Creative"
-    assert _classify_activity("photography studio") == "Creative"
-    assert _classify_activity("film production") == "Creative"
+    assert classify_activity("design studio") == "Creative"
+    assert classify_activity("photography studio") == "Creative"
+    assert classify_activity("film production") == "Creative"
 
 
 def test_classify_activity_other():
-    from backend.app.routers.prime import _classify_activity
-
-    assert _classify_activity("unknown xyz activity") == "Other"
+    assert classify_activity("unknown xyz activity") == "Other"
 
 
 # ============================================================
-# _is_investor_relevant
+# is_investor_relevant
 # ============================================================
 
 
 def test_is_investor_relevant_true():
-    from backend.app.routers.prime import _is_investor_relevant
-
-    assert _is_investor_relevant("villa rental") is True
-    assert _is_investor_relevant("restaurant") is True
-    assert _is_investor_relevant("spa wellness") is True
+    assert is_investor_relevant("villa rental") is True
+    assert is_investor_relevant("restaurant") is True
+    assert is_investor_relevant("spa wellness") is True
 
 
 def test_is_investor_relevant_false_skip():
-    from backend.app.routers.prime import _is_investor_relevant
-
-    assert _is_investor_relevant("local resident housing") is False
-    assert _is_investor_relevant("septic tank facility") is False
-    assert _is_investor_relevant("parking area lot") is False
-    assert _is_investor_relevant("single house unit") is False
-    assert _is_investor_relevant("police station") is False
+    assert is_investor_relevant("local resident housing") is False
+    assert is_investor_relevant("septic tank facility") is False
+    assert is_investor_relevant("parking area lot") is False
+    assert is_investor_relevant("single house unit") is False
+    assert is_investor_relevant("police station") is False
 
 
 def test_is_investor_relevant_false_wholesale():
-    from backend.app.routers.prime import _is_investor_relevant
-
-    assert _is_investor_relevant("wholesale trade of food") is False
+    assert is_investor_relevant("wholesale trade of food") is False
 
 
 def test_is_investor_relevant_false_infra():
-    from backend.app.routers.prime import _is_investor_relevant
-
-    assert _is_investor_relevant("road network planning") is False
-    assert _is_investor_relevant("minimum gsb requirements") is False
+    assert is_investor_relevant("road network planning") is False
+    assert is_investor_relevant("minimum gsb requirements") is False
 
 
 # ============================================================
