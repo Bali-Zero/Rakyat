@@ -97,6 +97,7 @@ import {
   type ReferralReason,
 } from "../_lib/referral-metrics";
 import { ThemeToggle, type OracleTheme } from "./ThemeToggle";
+import { OracleGuide } from "./OracleGuide";
 import { LanguageToggle } from "./LanguageToggle";
 import { useOracleVisitLocale } from "./useOracleVisitLocale";
 import { AtlasBranchCaption, AtlasGlyph, OracleScenery } from "./OracleScenery";
@@ -280,15 +281,17 @@ export function OracleShell({
         className="oracle-root oracle-atlas"
         data-oracle-theme="light"
         data-funnel="visa"
+        lang={initialLanguage}
         data-scene="entry"
         data-scene-layout="stage"
       >
         <h1 className="oracle-headline oracle-atlas-entry__title">
           Visa <em>Oracle</em>
         </h1>
-        <p className="oracle-subhead" role="status" aria-live="polite">
+        <p className="oracle-subhead oracle-loading" role="status" aria-live="polite">
           {SESSION_COPY[initialLanguage].loading}
         </p>
+        <OracleGuide language={initialLanguage} />
       </div>
     );
   }
@@ -1087,6 +1090,7 @@ function OracleShellRuntime({
       className="oracle-root oracle-atlas"
       data-oracle-theme={theme}
       data-funnel="visa"
+      lang={language}
       data-internal-preview={internalMode ? "true" : undefined}
       data-scene={scene.id}
       data-scene-layout={scene.layout}
@@ -1501,6 +1505,7 @@ function OracleShellRuntime({
           onSelectCategory={handleSelectCategory}
         />
       </div>
+      <OracleGuide language={language} />
     </div>
   );
 }
