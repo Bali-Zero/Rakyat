@@ -2,6 +2,7 @@ import {
   requireEngineResponse,
   VisaOracleResponseError,
 } from "./engine-response";
+import { initialStay } from "./stay-details";
 import { mapStayDays } from "./fact-mapper";
 import {
   QUESTIONS,
@@ -3255,6 +3256,7 @@ function buildValidatedOutcome(
         !hasE33E && options.facts
           ? e33fE33eDepositNote(options.facts)
           : undefined;
+      const requested = mapStayDays(options.facts ?? {});
       const candidates = response.display.candidates.map((projected, index) => {
         const decisionCandidate = response.decision.candidates[index];
         requireDecisiveRefs(decisionCandidate.source_refs);
@@ -3311,6 +3313,10 @@ function buildValidatedOutcome(
           price: price(projected, response),
           ...d12ExtensionNote(projected, decisionCandidate.source_refs),
           ...duration(projected, response, options.facts),
+          ...initialStay(
+            projected,
+            requested.status === "KNOWN" ? requested.value : null,
+          ),
           documents: documents(projected),
           prohibitedActivities: prohibitedActivitiesFor(
             projected.product_code,

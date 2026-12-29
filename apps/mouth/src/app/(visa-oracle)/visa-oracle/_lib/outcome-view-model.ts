@@ -133,6 +133,7 @@ export interface OutcomeDocument {
 }
 
 export interface OutcomeCandidate {
+  initialStay?: import("./stay-details").InitialStay;
   id: string;
   code: string;
   rank: number;

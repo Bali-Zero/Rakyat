@@ -31,7 +31,6 @@ import type { Language } from "../_lib/flow";
 import {
   localized,
   type LegalSupportStatus,
-  type LocalizedText,
   type OperationalAvailabilityStatus,
   type OutcomeCandidate,
   type OutcomeDuration,
@@ -43,6 +42,13 @@ import {
   type ServiceAvailabilityStatus,
 } from "../_lib/outcome-view-model";
 import { translate, type I18nKey } from "../_lib/i18n";
+import {
+  B1_METHODS,
+  B1_TICKET_SOURCE,
+  filingMethods,
+  stayCopy,
+  type B1Method,
+} from "../_lib/stay-details";
 import { D12VisitOption } from "./D12VisitOption";
 import {
   EducationDocumentReview,
@@ -237,12 +243,14 @@ function buildShareSummary(
         localized(candidate.name, language),
       )}`;
       const timing = shareTimingText(language, candidate.timeline);
+      const scope = stayCopy(language, candidate.initialStay);
       const priceParts =
         candidate.price.status === "AVAILABLE"
           ? candidate.price.amount === 0
             ? [translate(language, "outcome.price_free" as I18nKey)]
             : [
-                formatIDR(candidate.price.amount, language),
+                (scope?.longer ? scope.priceLabel + " · " : "") +
+                  formatIDR(candidate.price.amount, language),
                 translate(language, "outcome.price_all_inclusive" as I18nKey),
               ]
           : [localized(candidate.price.message, language)];
@@ -250,9 +258,11 @@ function buildShareSummary(
         ...priceParts,
         candidate.duration
           ? durationLabel(language, candidate.duration.selectedDays, "permit")
-          : null,
+          : scope?.initial,
+        scope?.condition,
+        scope?.quote,
         timing,
-      ].filter((part): part is string => part !== null);
+      ].filter((part): part is string => !!part);
       lines.push(parts.length > 0 ? `${name}: ${parts.join(" · ")}` : name);
       const extension = candidate.notes?.find(
         (note) => note.code === "D12_VISIT_EXTENSION",
@@ -728,13 +738,27 @@ function Price({
   language,
   price,
   duration,
+  scope,
 }: {
   language: Language;
   price: OutcomePrice;
   duration?: OutcomeDuration;
+  scope?: ReturnType<typeof stayCopy>;
 }) {
+  const caution = scope?.longer && (
+    <>
+      <span className="oracle-question__hint">{scope.condition}</span>{" "}
+      <strong className="oracle-price__note">{scope.quote}</strong>
+    </>
+  );
   if (price.status !== "AVAILABLE") {
-    return <p>{localized(price.message, language)}</p>;
+    return (
+      <div className={scope ? "oracle-price" : undefined}>
+        {scope && <p>{scope.initial}</p>}
+        <p>{localized(price.message, language)}</p>
+        {caution}
+      </div>
+    );
   }
   // VN-visit-V02 F012/F105: a zero price is "Free"/"Gratis", never
   // "IDR 0"/"Rp 0", and carries no "service included" note — there is no
@@ -777,7 +801,8 @@ function Price({
           {translate(language, "outcome.duration_extension" as I18nKey)}
         </span>
       )}
-      {duration?.longerStay && (
+      {caution}
+      {!scope?.longer && duration?.longerStay && (
         <span className="oracle-question__hint">
           {localized(duration.longerStay, language)}
         </span>
@@ -792,26 +817,6 @@ function Price({
     </div>
   );
 }
-
-// The catalogue currently supplies bilingual labels, not channel IDs. Only
-// filter an explicitly qualified row when both translations agree. Changed
-// or unfamiliar requirements stay visible regardless of their list position.
-function b1Method({ en, id }: LocalizedText) {
-  if (
-    en.startsWith("For an online application,") &&
-    id.startsWith("Untuk permohonan daring,")
-  )
-    return "online";
-  if (
-    en.startsWith("If applying and paying on arrival,") &&
-    id.startsWith("Jika mengajukan dan membayar saat kedatangan,")
-  )
-    return "arrival";
-  return null;
-}
-
-const B1_METHODS = ["online", "arrival"] as const;
-type B1Method = (typeof B1_METHODS)[number];
 
 function CandidateCard({
   language,
@@ -837,18 +842,10 @@ function CandidateCard({
   onEditMissingInput?: (questionId: string) => void;
 }) {
   const [method, setMethod] = useState<B1Method | null>(null);
-  const hasMethods =
-    candidate.code === "B1" &&
-    B1_METHODS.every((m) =>
-      candidate.documents.some((doc) => b1Method(doc.label) === m),
-    );
-  const forMethod = (m: B1Method) =>
-    candidate.documents.filter((doc) => {
-      const applies = b1Method(doc.label);
-      return !applies || applies === m;
-    });
-  const documents =
-    hasMethods && method ? forMethod(method) : candidate.documents;
+  const scope = stayCopy(language, candidate.initialStay);
+  const methods = filingMethods(candidate.code, candidate.documents);
+  const hasMethods = !!methods;
+  const documents = methods && method ? methods[method] : candidate.documents;
   const progress = (items: OutcomeCandidate["documents"]) => {
     const done = items.filter((doc) =>
       checkedDocs.has(`${candidate.id}:${doc.id}`),
@@ -921,13 +918,16 @@ function CandidateCard({
           {candidate.price.status === "AVAILABLE" && (
             <h3 className="oracle-outcome__section-title">
               <Wallet aria-hidden="true" size={18} />
-              {translate(language, "outcome.price_label")}
+              {scope?.longer
+                ? scope.priceLabel
+                : translate(language, "outcome.price_label")}
             </h3>
           )}
           <Price
             language={language}
             price={candidate.price}
             duration={candidate.duration}
+            scope={scope}
           />
         </section>
         <section>
@@ -1023,11 +1023,29 @@ function CandidateCard({
                         ? "outcome.b1_online"
                         : "outcome.b1_arrival",
                     )}
-                    {(!method || method === m) && progress(forMethod(m))}
+                    {(!method || method === m) && progress(methods[m])}
                   </button>
                 ))}
               </div>
             </fieldset>
+          )}
+          {methods?.arrival.some((doc) => doc.id.endsWith(":border")) && (
+            <p className="oracle-question__hint">
+              {language === "id"
+                ? "Periksa syarat tiket dan pengecualian bagi awak alat angkut."
+                : "Check the ticket requirement and crew exception."}{" "}
+              <a
+                href={B1_TICKET_SOURCE.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {B1_TICKET_SOURCE.title}
+              </a>{" "}
+              · {language === "id" ? "Berlaku" : "Effective"}{" "}
+              {B1_TICKET_SOURCE.effective} ·{" "}
+              {language === "id" ? "Diperiksa" : "Checked"}{" "}
+              {B1_TICKET_SOURCE.checked}
+            </p>
           )}
           <fieldset className="oracle-checklist oracle-checklist-doc--checkable">
             <legend className="oracle-sr-only">
