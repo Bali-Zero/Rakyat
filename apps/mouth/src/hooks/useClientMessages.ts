@@ -13,12 +13,18 @@ export const clientMessagesKey = (sub: string) =>
 export const clientMessageDecisionKey = (sub: string) =>
   ["crm", "client-message-decision", sub] as const;
 
-/** The list is the only memory of a send: while one is on its way it is read more often. */
-export function useClientMessages(options?: { refetchOnMount: "always" }) {
+/**
+ * The list is the only memory of a send: while one is on its way it is read more often. It says
+ * when it was asked for: an answer can be new and still not know what happened after the question.
+ */
+export function useClientMessages() {
   const sub = useSessionIdentity()?.sub ?? "";
   return useQuery({
     queryKey: clientMessagesKey(sub),
-    queryFn: () => api.crm.getClientMessages(sub),
+    queryFn: async () => {
+      const askedAt = performance.now();
+      return { ...(await api.crm.getClientMessages(sub)), askedAt };
+    },
     enabled: sub !== "",
     gcTime: 0,
     staleTime: 60_000,
@@ -28,7 +34,8 @@ export function useClientMessages(options?: { refetchOnMount: "always" }) {
         : 5 * 60_000,
     refetchIntervalInBackground: false,
     retry: false,
-    ...options,
+    // Without a network the page says that it could not read, instead of waiting in silence.
+    networkMode: "always",
   });
 }
 

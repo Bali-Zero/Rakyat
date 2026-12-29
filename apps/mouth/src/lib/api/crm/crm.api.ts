@@ -1685,7 +1685,15 @@ export class CrmApi {
 
   /** The messages waiting for `sub`, written from today's facts. */
   async getClientMessages(sub: string): Promise<ClientMessages> {
-    return this.readAs(sub, "/api/crm/client-messages");
+    const list = await this.readAs<ClientMessages>(
+      sub,
+      "/api/crm/client-messages",
+    );
+    // The menu of every page counts them: an answer of another shape is a failed reading.
+    if (!Array.isArray(list?.messages)) {
+      throw new ApiError("The messages could not be read.", 502);
+    }
+    return list;
   }
 
   /** Where `sub` goes to connect their own mailbox. */

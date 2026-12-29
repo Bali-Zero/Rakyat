@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -97,7 +101,12 @@ function show(
   const view = render(page(start));
   return {
     ...view,
-    go: (at: "messages" | "elsewhere") => view.rerender(page(at)),
+    go: (at: "messages" | "elsewhere") => {
+      clock += 1000;
+      view.rerender(page(at));
+    },
+    // The menu asks by itself, and nobody waits for the answer.
+    askAgain: () => act(() => void client.refetchQueries({ type: "active" })),
     // What the server has now, before anybody asks again.
     change: (now: ClientMessage[]) => void (left = now),
     // What a refresh in the background brings.
@@ -119,8 +128,9 @@ function Fresh() {
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
-/** A click of somebody who took the time to read. */
 let clock = 0;
+
+/** A click of somebody who took the time to read. */
 const press = (element: HTMLElement) => {
   clock += 1000;
   fireEvent.click(element);
@@ -618,6 +628,9 @@ describe("client messages", () => {
       const { answer, yes, no } = later();
       crm.approveAndSendClientDraft.mockReturnValue(answer);
       press(button("Send"));
+      await waitFor(() =>
+        expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce(),
+      );
       session.sub = "u-2";
       go("messages");
       expect(await screen.findByLabelText("Message")).toBeInTheDocument();
@@ -628,6 +641,27 @@ describe("client messages", () => {
       expect(toast.error).not.toHaveBeenCalled();
       expect(button("Send")).toBeEnabled();
       expect(crm.getClientMessages).toHaveBeenCalledTimes(reads);
+    },
+  );
+
+  it.each(["Send", "Not needed"])(
+    "decides nothing with the session of somebody else (%s)",
+    async (what) => {
+      const { refresh } = show([message()]);
+      await screen.findByLabelText("Message");
+      write("Message", "my own words");
+      // Another tab signed them in, and this page does not know yet.
+      session.sub = "u-2";
+      await act(async () => press(button(what)));
+      session.sub = "u-1";
+      expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+      expect(crm.dismissClientDraft).not.toHaveBeenCalled();
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Message")).toHaveValue("my own words");
+      expect(button("Send")).toBeEnabled();
+      // Nothing was tried with these words.
+      await refresh([]);
+      expect(await screen.findByText(/before you sent it/)).toBeVisible();
     },
   );
 
@@ -705,6 +739,30 @@ describe("client messages", () => {
     expect(screen.queryByText(/is not in your list/)).toBeNull();
   });
 
+  it("does not trust a list asked for before the arrival, even when it comes after", async () => {
+    const { go, change, askAgain } = show([message()], {}, "elsewhere");
+    await waitFor(() =>
+      expect(screen.getByTestId("count")).toHaveTextContent("1"),
+    );
+    // The menu asks again, and the answer is slow: it was read before the message was written.
+    let slow = (_: unknown) => {};
+    const now = crm.getClientMessages.getMockImplementation()!;
+    const before = await now();
+    crm.getClientMessages.mockReturnValueOnce(
+      new Promise((yes) => (slow = yes)),
+    );
+    askAgain();
+    change([message(), second]);
+    window.history.replaceState(null, "", "/messages?draft=2");
+    go("messages");
+    await screen.findByText("Anna Example");
+    await act(async () => slow(before));
+    await waitFor(() =>
+      expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "true"),
+    );
+    expect(screen.queryByText(/is not in your list/)).toBeNull();
+  });
+
   it("does not say that a message is not there when the list cannot be read", async () => {
     const { go, refresh } = show([message()], {}, "elsewhere");
     await waitFor(() =>
@@ -750,6 +808,23 @@ describe("client messages", () => {
     await refresh([today]);
     expect(await screen.findByText(/may already have left/)).toBeVisible();
     expect(screen.getByLabelText("Message")).toHaveValue("Rp 500.000 are open");
+  });
+
+  it("says that the list may be old when there is no network", async () => {
+    const { go } = show([message()], {}, "elsewhere");
+    await waitFor(() =>
+      expect(screen.getByTestId("count")).toHaveTextContent("1"),
+    );
+    onlineManager.setOnline(false);
+    try {
+      crm.getClientMessages.mockRejectedValue(new Error("offline"));
+      go("messages");
+      expect(
+        await screen.findByText(/could not be refreshed/),
+      ).toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("keeps the list on screen when a refresh fails", async () => {
@@ -859,9 +934,11 @@ describe("client messages", () => {
     crm.approveAndSendClientDraft.mockReturnValue(answer);
     press(button("Send"));
     await screen.findByText(/is being sent/);
-    // The server is done before its answer gets here.
-    await refresh([]);
-    await waitFor(() => expect(screen.queryByText(/is being sent/)).toBeNull());
+    // The server is done before its answer gets here: the words stay until it comes.
+    await refresh([second]);
+    expect(await screen.findByText("Ben Example")).toBeInTheDocument();
+    expect(screen.getByText(/is being sent/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toHaveValue("my own words");
     expect(screen.queryByText(/did not see whether/)).toBeNull();
     await act(async () => yes());
     expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example.");
@@ -924,6 +1001,8 @@ describe("client messages", () => {
     try {
       await act(async () => answer({ auth_url: "https://zoho.example.test" }));
       expect(assign).toHaveBeenCalledTimes(times);
+      // Asked about their unsaved words, they may have stayed.
+      expect(button("Connect my mailbox")).toBeEnabled();
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,

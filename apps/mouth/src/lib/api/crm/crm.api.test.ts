@@ -487,6 +487,26 @@ describe("CrmApi", () => {
         }
       });
 
+      it.each([null, {}, { success: true, data: {} }, { messages: {} }])(
+        "refuses a list of messages of another shape (%j)",
+        async (data) => {
+          localStorage.setItem("auth_token", tokenFor("lead-1"));
+          const bound = new CrmApi({
+            ...mockClient,
+            requestWithCredential: vi
+              .fn()
+              .mockResolvedValue({ data, sentSub: "lead-1" }),
+          } as unknown as ApiClientBase);
+          try {
+            await expect(
+              bound.getClientMessages("lead-1"),
+            ).rejects.toMatchObject({ statusCode: 502 });
+          } finally {
+            localStorage.removeItem("auth_token");
+          }
+        },
+      );
+
       it.each([
         ["getClientMessages", "/api/crm/client-messages"],
         ["getMailboxConnectUrl", "/api/integrations/zoho/auth/url"],
@@ -494,7 +514,7 @@ describe("CrmApi", () => {
         "takes an answer only for the person it was asked for (%s)",
         async (call, endpoint) => {
           localStorage.setItem("auth_token", tokenFor("lead-1"));
-          const data = { synthetic: true };
+          const data = { messages: [] };
           const requestWithCredential = vi
             .fn()
             .mockResolvedValue({ data, sentSub: "lead-1" });

@@ -78,7 +78,7 @@ function MailboxNotice({
   data: ClientMessages;
   returned: Returned | null;
 }) {
-  const [leaving, setLeaving] = useState(false);
+  const [asking, setAsking] = useState(false);
   if (data.mailbox === "ready")
     return returned === "connected" ? (
       <Notice tone="ok" role="status" className="mb-5">
@@ -95,14 +95,16 @@ function MailboxNotice({
     );
 
   const connect = async () => {
-    setLeaving(true);
+    setAsking(true);
     try {
       const { auth_url } = await api.crm.getMailboxConnectUrl(sub);
       if (isStill(sub)) window.location.assign(auth_url);
     } catch {
-      if (!isStill(sub)) return;
-      setLeaving(false);
-      toast.error("The connection page did not open. Try again.");
+      if (isStill(sub))
+        toast.error("The connection page did not open. Try again.");
+    } finally {
+      // Whoever has unsaved words may choose to stay: the button waits for them.
+      setAsking(false);
     }
   };
   return (
@@ -117,7 +119,7 @@ function MailboxNotice({
         </p>
         <Button
           onClick={connect}
-          disabled={leaving}
+          disabled={asking}
           className={cn(PRIMARY, "shrink-0")}
         >
           Connect my mailbox
@@ -225,6 +227,10 @@ function useDecide(sub: string) {
     networkMode: "always",
     mutationFn: ({ message, decision, subject, body }) => {
       const { client_id, draft_id, facts } = message;
+      // Another tab may have signed somebody else in: nobody decides with another's session.
+      if (!isStill(sub)) throw new ApiError("Your session changed.", 403);
+      const words = written[draft_id];
+      if (words && isSend(decision)) write(draft_id, { ...words, tried: true });
       if (decision === "aside")
         return api.crm.dismissClientDraft(client_id, draft_id);
       return api.crm.approveAndSendClientDraft(client_id, draft_id, {
@@ -285,18 +291,14 @@ function useDecide(sub: string) {
       predicate: ({ state }) =>
         (state.variables as Decided).message.draft_id === draft_id,
     });
-    if (already) return;
-    const words = written[draft_id];
-    if (words && isSend(decided.decision))
-      write(draft_id, { ...words, tried: true });
-    mutate(decided);
+    if (!already) mutate(decided);
   };
 }
 
 function Messages({ sub }: { sub: string }) {
-  // The list the menu keeps may be minutes old: on arrival it is read again.
   const { data, isPending, isFetching, isRefetchError, refetch } =
-    useClientMessages({ refetchOnMount: "always" });
+    useClientMessages();
+  const [arrivedAt] = useState(() => performance.now());
   const [written, write] = useWritten();
   const arrival = useArrival();
   const asked = arrival?.draft;
@@ -305,12 +307,29 @@ function Messages({ sub }: { sub: string }) {
   const decide = useDecide(sub);
   const underWay = useUnderWay(sub);
 
-  const messages = (data?.messages ?? []).map((m) => {
-    const decided = underWay.get(m.draft_id);
-    return decided && isSend(decided.decision)
-      ? leaving(decided.message, decided.subject, decided.body)
-      : m;
-  });
+  // The list the menu keeps, or is waiting for, knows nothing of the last minutes: ask again.
+  const fresh = !!data && data.askedAt >= arrivedAt;
+  const stale = !!data && !fresh && !isFetching && !isRefetchError;
+  useEffect(() => {
+    if (stale) void refetch();
+  }, [stale, refetch]);
+
+  // A send without an answer stays on screen with its words, whatever the list says or leaves out.
+  const sends = new Map(
+    [...underWay.values()]
+      .filter(({ decision }) => isSend(decision))
+      .map(({ message, subject, body }) => [
+        message.draft_id,
+        leaving(message, subject, body),
+      ]),
+  );
+  const listed = data?.messages ?? [];
+  const messages = [
+    ...listed.map((m) => sends.get(m.draft_id) ?? m),
+    ...[...sends.values()].filter(
+      (sent) => !listed.some((m) => m.draft_id === sent.draft_id),
+    ),
+  ];
   const mine = messages.filter((m) => m.mine);
   const byLead = new Map<string, ClientMessage[]>();
   for (const m of messages)
@@ -319,13 +338,12 @@ function Messages({ sub }: { sub: string }) {
     a[0].lead_name.localeCompare(b[0].lead_name),
   );
   const askedFor = messages.find((m) => m.draft_id === asked);
-  // Only a list read after the arrival can say that a message is not there.
-  const settled = !!data && !!arrival && !isFetching && openId === undefined;
-  const missing = settled && !!asked && !askedFor;
-  const notHere = missing && !isRefetchError;
+  // Only a list asked for after the arrival can say that a message is not there.
+  const settled = fresh && !!arrival && openId === undefined;
+  const notHere = settled && !!asked && !askedFor;
   // One message opens by itself, once, on arrival. From then on only the person opens another:
   // a Send must never change under their hand, neither for a new list nor after a send.
-  if (settled && !missing)
+  if (settled && !notHere)
     setOpenId((asked ? askedFor : mine[0])?.draft_id ?? null);
   // Written over a message that is not in the list any more, and not seen to leave.
   const lost = Object.entries(written).filter(
