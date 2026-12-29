@@ -35,6 +35,10 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard",
 }));
 
+vi.mock("@/hooks/useClientMessageCount", () => ({
+  useClientMessageCount: () => 0,
+}));
+
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ removeQueries: vi.fn() }),
 }));
