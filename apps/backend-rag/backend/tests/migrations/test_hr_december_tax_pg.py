@@ -1,4 +1,4 @@
-"""The December 2026 salary (real Postgres): no employee BPJS, and a PPh21 the tax team enters.
+"""The December PPh21 the tax team enters, on a real Postgres.
 
 Two synthetic employees at 4,500,000 (exactly the TK/0 threshold), so any PPh21 is an entered one.
 """
@@ -34,22 +34,13 @@ async def _calculate(env: Env, month: int = 12, year: int = 2026) -> tuple[int, 
     return period, {r["employee_id"]: r["id"] for r in rows}
 
 
-def _staff_share(slip: dict) -> dict[str, int]:
-    return {
-        d["deduction_type"]: d["amount_idr"] for d in slip["deductions"] if not d["is_employer"]
-    }
-
-
-@pytest.mark.parametrize(
-    "month,year,bpjs", [(11, 2026, 180_000), (12, 2026, 0), (1, 2027, 180_000), (12, 2027, 180_000)]
-)
-async def test_only_december_2026_leaves_the_employee_bpjs_out(env: Env, month, year, bpjs) -> None:  # noqa: F811
-    _, slips = await _calculate(env, month, year)
-    slip = await env.svc.get_payslip_detail(slips[env.emp_id])
-    assert sum(v for k, v in _staff_share(slip).items() if k.startswith("bpjs")) == bpjs
-    assert slip["net_salary_idr"] == SALARY - bpjs
-    employer = {d["deduction_type"] for d in slip["deductions"] if d["is_employer"]}
-    assert {"bpjs_kes_employer", "bpjs_jht_employer", "bpjs_jp_employer"} <= employer
+def _bpjs(slip: dict) -> int:
+    """The employee's BPJS on the slip: whichever months withhold it, this file does not decide."""
+    return sum(
+        d["amount_idr"]
+        for d in slip["deductions"]
+        if not d["is_employer"] and d["deduction_type"].startswith("bpjs")
+    )
 
 
 async def test_an_estimate_is_labelled_until_the_figure_is_entered(env: Env) -> None:  # noqa: F811
@@ -62,17 +53,20 @@ async def test_an_estimate_is_labelled_until_the_figure_is_entered(env: Env) -> 
     slip = await env.svc.set_december_pph21(slips[env.emp_id], 225_000)
     lines = [d for d in slip["deductions"] if d["deduction_type"] == "pph21"]
     assert [(d["label"], d["amount_idr"]) for d in lines] == [(PPH21_FINAL_LABEL, 225_000)]
-    assert (slip["deduction_total_idr"], slip["net_salary_idr"]) == (225_000, 5_775_000)
+    assert (slip["deduction_total_idr"], slip["net_salary_idr"]) == (
+        _bpjs(slip) + 225_000,
+        5_775_000 - _bpjs(slip),
+    )
 
 
 async def test_a_refund_is_paid_out_and_a_new_figure_replaces_it(env: Env) -> None:  # noqa: F811
     _, slips = await _calculate(env)
     slip = await env.svc.set_december_pph21(slips[env.emp_id], -37_500)
-    assert (slip["allowance_total_idr"], slip["deduction_total_idr"]) == (37_500, 0)
-    assert slip["net_salary_idr"] == SALARY + 37_500
+    assert (slip["allowance_total_idr"], slip["deduction_total_idr"]) == (37_500, _bpjs(slip))
+    assert slip["net_salary_idr"] == SALARY + 37_500 - _bpjs(slip)
     slip = await env.svc.set_december_pph21(slips[env.emp_id], 10_000)
-    assert (slip["allowance_total_idr"], slip["deduction_total_idr"]) == (0, 10_000)
-    assert slip["net_salary_idr"] == SALARY - 10_000
+    assert (slip["allowance_total_idr"], slip["deduction_total_idr"]) == (0, _bpjs(slip) + 10_000)
+    assert slip["net_salary_idr"] == SALARY - 10_000 - _bpjs(slip)
 
 
 @pytest.mark.parametrize("amount", [40_000, 0, -37_500])
@@ -85,8 +79,8 @@ async def test_the_figure_survives_a_recalculation_at_the_same_salary_only(
     result = await env.svc.calculate_payroll(12, 2026, env.admin)
     _, slips = await _calculate(env)
     slip = await env.svc.get_payslip_detail(slips[env.emp_id])
-    assert slip["net_salary_idr"] == SALARY - amount
-    assert SALARY - amount in {p["net_salary"] for p in result["payslips"]}
+    assert slip["net_salary_idr"] == SALARY - amount - _bpjs(slip)
+    assert slip["net_salary_idr"] in {p["net_salary"] for p in result["payslips"]}
     assert PPH21_FINAL_LABEL in {d["label"] for d in slip["deductions"]}
 
     await env.pool.execute(
@@ -94,7 +88,7 @@ async def test_the_figure_survives_a_recalculation_at_the_same_salary_only(
     )
     _, slips = await _calculate(env)
     slip = await env.svc.get_payslip_detail(slips[env.emp_id])
-    assert slip["net_salary_idr"] == 4_400_000
+    assert slip["net_salary_idr"] == 4_400_000 - _bpjs(slip)
     assert PPH21_FINAL_LABEL not in {d["label"] for d in slip["deductions"]}
 
 

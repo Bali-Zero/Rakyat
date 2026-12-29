@@ -1,4 +1,4 @@
-"""The December salary: what its slips deduct, and the PPh21 figure the tax team supplies.
+"""The December PPh21: the figure the tax team supplies for each slip.
 
 PMK 168/2023 art. 15: from January to November a permanent employee is withheld at the monthly TER
 rate; the last tax period (December) is the tax of the whole year at the Pasal 17 rates minus what
@@ -14,10 +14,6 @@ from typing import Any
 PPH21_FINAL_LABEL = "PPh21 Desember (setahun, Pasal 17)"
 PPH21_ESTIMATE_LABEL = "PPh21 (perkiraan, menunggu Tax Team)"
 
-#: Salary months whose slips do not deduct the employee's BPJS share (owner decision 2026-12-29).
-#: The employer's items are still listed. From January 2027 the salary is the contract gross.
-BPJS_NOT_DEDUCTED_MONTHS = frozenset({(2026, 12)})
-
 
 class Pph21FinalMissingError(ValueError):
     """A December payroll still has slips whose PPh21 is only an estimate."""
@@ -25,10 +21,6 @@ class Pph21FinalMissingError(ValueError):
 
 class PayslipNotEditableError(Exception):
     """The slip is not a December slip of a period that is still 'calculated'."""
-
-
-def deducts_employee_bpjs(month: int, year: int) -> bool:
-    return (year, month) not in BPJS_NOT_DEDUCTED_MONTHS
 
 
 def needs_final_pph21(month: int, year: int) -> bool:
@@ -41,8 +33,8 @@ async def entered_pph21(conn: Any, employee_id: int, period_id: int, salary: int
 
     It survives a recalculation only while the base salary is the one it was worked out on.
     """
-    row = await conn.fetchrow(
-        """SELECT d.amount_idr, ps.allowance_total_idr
+    return await conn.fetchval(
+        """SELECT d.amount_idr - ps.allowance_total_idr
            FROM hr_payslips ps JOIN hr_deductions d ON d.payslip_id = ps.id
            WHERE ps.employee_id = $1 AND ps.payroll_period_id = $2 AND ps.base_salary_idr = $3
              AND d.deduction_type = 'pph21' AND d.label = $4""",
@@ -51,7 +43,6 @@ async def entered_pph21(conn: Any, employee_id: int, period_id: int, salary: int
         salary,
         PPH21_FINAL_LABEL,
     )
-    return None if row is None else row["amount_idr"] - row["allowance_total_idr"]
 
 
 async def write_final_pph21(conn: Any, payslip_id: int, amount: int) -> None:

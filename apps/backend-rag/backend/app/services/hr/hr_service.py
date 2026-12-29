@@ -1401,18 +1401,17 @@ class HRService:
                     ded_kes = bpjs["kesehatan"]["employee"]
                     ded_jht = bpjs["jht"]["employee"]
                     ded_jp = bpjs["jp"]["employee"]
-                    if not december_tax.deducts_employee_bpjs(month, year):
-                        ded_kes = ded_jht = ded_jp = 0
-                    pph21_label = "PPh21"
-                    entered = None
-                    if december_tax.needs_final_pph21(month, year):
-                        pph21_label = december_tax.PPH21_ESTIMATE_LABEL
-                        entered = await december_tax.entered_pph21(conn, emp_id, period_id, salary)
                     pph21 = calculate_pph21_monthly(salary + bonus_total, ptkp)
                     deduction_total = ded_kes + ded_jht + ded_jp + pph21
 
                     # Net salary
                     net = salary + bonus_total - deduction_total
+
+                    pph21_label = "PPh21"
+                    entered = None
+                    if december_tax.needs_final_pph21(month, year):
+                        pph21_label = december_tax.PPH21_ESTIMATE_LABEL
+                        entered = await december_tax.entered_pph21(conn, emp_id, period_id, salary)
 
                     # Delete existing payslip for recalculation
                     await conn.execute(
