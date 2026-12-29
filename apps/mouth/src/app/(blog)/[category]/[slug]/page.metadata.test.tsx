@@ -10,6 +10,10 @@ import { generateArticleMetadata } from "@/lib/blog/metadata";
 import type { Article, ArticleCategory } from "@/lib/blog/types";
 import ArticlePage, { generateMetadata } from "./page";
 import { generateMetadata as categoryMetadata } from "../layout";
+import * as french from "../../fr/[category]/[slug]/page";
+import * as indonesian from "../../id/[category]/[slug]/page";
+import * as italian from "../../it/[category]/[slug]/page";
+import * as russian from "../../ru/[category]/[slug]/page";
 
 vi.mock("@/lib/blog/articles", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/blog/articles")>()),
@@ -118,42 +122,58 @@ describe("article metadata category validation", () => {
     expect(renderToString(fallbackPage)).not.toContain("Article languages");
   });
 
-  it("renders subfolder route (/it/[category]/[slug]) and permanently redirects English-only fallback", async () => {
-    const { default: ItalianArticlePage, generateMetadata: itMetadata } =
-      await import("@/app/(blog)/it/[category]/[slug]/page");
-    const translated = { ...article, locale: "it" as const };
-    vi.mocked(getArticleByLocale).mockResolvedValueOnce(translated);
-    vi.mocked(getIndexableArticleLocales).mockReturnValueOnce(["en", "it"]);
-
-    const itMeta = await itMetadata({
+  describe.each([
+    ["fr", french],
+    ["id", indonesian],
+    ["it", italian],
+    ["ru", russian],
+  ] as const)("/%s/[category]/[slug]", (lang, route) => {
+    const props = {
       params: Promise.resolve({ category: "living", slug: article.slug }),
-    });
-    expect(itMeta.alternates?.canonical).toBe(
-      "https://balizero.com/it/living/bali-digital-nomad-complete-guide",
-    );
+    };
 
-    vi.mocked(getArticleByLocale).mockResolvedValueOnce({
-      ...article,
-      locale: "en",
-    });
-    vi.mocked(getIndexableArticleLocales).mockReturnValueOnce(["en"]);
-    const fallbackMeta = await itMetadata({
-      params: Promise.resolve({ category: "living", slug: article.slug }),
-    });
-    expect(fallbackMeta.robots).toEqual({ index: false, follow: true });
-    expect(fallbackMeta.alternates?.canonical).toBe(
-      "https://balizero.com/living/bali-digital-nomad-complete-guide",
-    );
+    it("renders the requested translation with its own canonical URL", async () => {
+      vi.mocked(getArticleByLocale).mockResolvedValue({
+        ...article,
+        locale: lang,
+      });
+      vi.mocked(getIndexableArticleLocales).mockReturnValue(["en", lang]);
 
-    vi.mocked(getArticleByLocale).mockResolvedValueOnce({
-      ...article,
-      locale: "en",
+      const canonical = `https://balizero.com/${lang}/living/${article.slug}`;
+      const meta = await route.generateMetadata(props);
+      expect(meta.alternates?.canonical).toBe(canonical);
+      expect(renderToString(await route.default(props))).toContain(
+        `href="${canonical}"`,
+      );
+      expect(getArticleByLocale).toHaveBeenCalledWith(
+        "living",
+        article.slug,
+        lang,
+      );
+      expect(getArticleBySlug).not.toHaveBeenCalled();
     });
-    await expect(
-      ItalianArticlePage({
-        params: Promise.resolve({ category: "living", slug: article.slug }),
-      }),
-    ).rejects.toThrow("NEXT_REDIRECT");
+
+    it("marks the English fallback noindex and redirects permanently", async () => {
+      const meta = await route.generateMetadata(props);
+      expect(meta.robots).toEqual({ index: false, follow: true });
+      expect(meta.alternates?.canonical).toBe(
+        `https://balizero.com/living/${article.slug}`,
+      );
+      await expect(route.default(props)).rejects.toMatchObject({
+        digest: `NEXT_REDIRECT;replace;/living/${article.slug};308;`,
+      });
+    });
+
+    it("rejects unknown categories before looking up translations", async () => {
+      const meta = await route.generateMetadata({
+        params: Promise.resolve({
+          category: "not-a-category",
+          slug: article.slug,
+        }),
+      });
+      expect(meta.robots).toEqual({ index: false, follow: false });
+      expect(getArticleByLocale).not.toHaveBeenCalled();
+    });
   });
 
   // /blog/<real living slug> reproduced the defect: the parent renders its
