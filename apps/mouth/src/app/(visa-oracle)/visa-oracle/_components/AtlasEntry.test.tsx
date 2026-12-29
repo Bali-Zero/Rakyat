@@ -141,9 +141,9 @@ describe("location at entry", () => {
     await click(/tourism.*short visit/i);
     expect(status()).toBeNull();
     await click(/one main purpose/i);
-    const field = await screen.findByRole("spinbutton");
+    const field = await screen.findByRole("textbox", { name: /./ });
     expect(status()).toHaveTextContent(/1 day$/);
-    expect(field).toHaveValue(null);
+    expect(field).toHaveValue("");
     expect(fetch).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
   });

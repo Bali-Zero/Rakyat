@@ -684,7 +684,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     // now gates on holds_stay_permit before nationalities — see
     // VERDICT_FACTS.holds_stay_permit's comment above for the mechanism.
     // D19 (2026-09-16): `overstay_days` used to be asked here too; it is
-    // no longer part of the offshore route at all, so no spinbutton step
+    // no longer part of the offshore route at all, so no days question
     // follows this click any more.
     await page.getByRole("button", { name: "No", exact: true }).click();
 
@@ -737,7 +737,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: /tourism & short visit/i }).click();
     await page.getByRole("button", { name: /yes — one main purpose/i }).click();
-    await page.getByRole("spinbutton").fill("30");
+    await page.getByRole("textbox", { name: /./ }).fill("30");
     await page.getByRole("button", { name: /^continue$/i }).click();
     await page.getByRole("button", { name: /^one entry$/i }).click();
     await page
@@ -755,7 +755,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       .locator(".oracle-confirmation__row")
       .filter({ hasText: /how many days do you plan to stay/i });
     await stayRow.getByRole("button", { name: /^edit$/i }).click();
-    await page.getByRole("spinbutton").fill("45");
+    await page.getByRole("textbox", { name: /./ }).fill("45");
     await page.getByRole("button", { name: /^continue$/i }).click();
     await page.getByRole("button", { name: /^one entry$/i }).click();
     await page
@@ -881,7 +881,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
         }),
       );
 
-      const stayDays = page.getByRole("spinbutton");
+      const stayDays = page.getByRole("textbox", { name: /./ });
       await tabTo(page, stayDays);
       await page.keyboard.type("30");
       await keyboardActivate(

@@ -152,7 +152,7 @@ async function completeFreshInterview(): Promise<void> {
   // fact-mapper.ts's synthesized NO_STAY_PERMIT (see fact-mapper.test.ts
   // for that proof). D19 (2026-09-16): `overstay_days` is no longer part
   // of that convergence either — you cannot overstay while outside
-  // Indonesia, so no spinbutton step is rendered here any more.
+  // Indonesia, so no days question is rendered here any more.
   await screen.findByRole("heading", {
     name: /do you currently hold a limited or permanent stay permit/i,
   });
@@ -176,7 +176,7 @@ async function completeFreshInterview(): Promise<void> {
   fireEvent.click(
     await screen.findByRole("button", { name: /one main purpose/i }),
   );
-  fireEvent.change(await screen.findByRole("spinbutton"), {
+  fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
     target: { value: "30" },
   });
   fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
@@ -266,7 +266,9 @@ describe("OracleShell authoritative evaluate integration", () => {
       /volunteering or another activity/i, /one main purpose/i,
       /stay in Indonesia while a new stay permit/i, /^E23 — Working Visa$/i, /^yes$/i,
     ]) fireEvent.click(await screen.findByRole("button", { name }));
-    fireEvent.change(await screen.findByRole("spinbutton"), { target: { value: "60" } });
+    fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
+      target: { value: "60" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /none of these apply/i }));
     fireEvent.click(screen.getByRole("button", { name: /see my options/i }));
@@ -1505,7 +1507,7 @@ describe("OracleShell authoritative evaluate integration", () => {
       });
       fireEvent.click(screen.getByRole("button", { name: "Edit stay" }));
       if (change) {
-        fireEvent.change(await screen.findByRole("spinbutton"), {
+        fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
           target: { value: "45" },
         });
         fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
@@ -1544,7 +1546,7 @@ describe("OracleShell authoritative evaluate integration", () => {
       await confirmReview();
       await expectStateHeading("SUPPORTED_CANDIDATES");
       fireEvent.click(screen.getByRole("button", { name: "Edit stay" }));
-      fireEvent.change(await screen.findByRole("spinbutton"), {
+      fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
         target: { value: "45" },
       });
       fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
@@ -1585,14 +1587,14 @@ describe("OracleShell authoritative evaluate integration", () => {
     await confirmReview();
     await expectStateHeading("SUPPORTED_CANDIDATES");
     fireEvent.click(screen.getByRole("button", { name: "Edit stay" }));
-    const field = await screen.findByRole("spinbutton");
+    const field = await screen.findByRole("textbox", { name: /./ });
     fireEvent.change(field, { target: { value: "45" } });
     vi.setSystemTime(new Date(Date.parse(TEST_NOW) - 1));
     fireEvent.click(screen.getByRole("button", { name: "Undo stay change" }));
     expect(
       screen.getByText(/couldn.t restore your previous stay/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("spinbutton")).toHaveValue(45);
+    expect(screen.getByRole("textbox", { name: /./ })).toHaveValue("45");
     fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
     expect(
       await screen.findByRole("button", { name: /^one entry$/i }),
@@ -1874,7 +1876,7 @@ describe("OracleShell persistent consultant contact", () => {
         ),
       });
       if (stage === "question")
-        fireEvent.change(screen.getByRole("spinbutton"), {
+        fireEvent.change(screen.getByRole("textbox", { name: /./ }), {
           target: { value: "31" },
         });
 
@@ -1900,7 +1902,7 @@ describe("OracleShell persistent consultant contact", () => {
 
       expect(heading).toBeVisible();
       if (stage === "question")
-        expect(screen.getByRole("spinbutton")).toHaveValue(31);
+        expect(screen.getByRole("textbox", { name: /./ })).toHaveValue("31");
       expect(global.fetch).not.toHaveBeenCalled();
     },
   );

@@ -133,7 +133,7 @@ describe("OracleShell atlas — data-scene walk", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /one main purpose/i }),
     );
-    fireEvent.change(await screen.findByRole("spinbutton"), {
+    fireEvent.change(await screen.findByRole("textbox", { name: /./ }), {
       target: { value: "30" },
     });
     fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));

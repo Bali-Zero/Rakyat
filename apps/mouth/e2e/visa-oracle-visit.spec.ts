@@ -104,7 +104,39 @@ for (const lang of ["en", "id"] as const) {
       await map
         .getByRole("button", { name: id ? "Ubah durasi" : "Edit stay" })
         .click();
-      await page.getByRole("spinbutton").fill("45");
+      const duration = page.getByRole("textbox", {
+        name: id ? /Rencana masa tinggal/ : /Planned stay/,
+      });
+      const error = page
+        .locator("form")
+        .filter({ has: duration })
+        .getByRole("alert");
+      await expect(duration).toHaveAttribute("inputmode", "numeric");
+      for (const raw of ["1 5", "60.5", "1e2"]) {
+        await duration.fill("");
+        await duration.pressSequentially(raw);
+        await duration.press("Enter");
+        await expect(duration).toHaveValue(raw);
+        await expect(duration).toBeFocused();
+        await expect(duration).toHaveAttribute("aria-invalid", "true");
+        await expect(duration).toHaveAccessibleDescription(
+          id ? /Masukkan bilangan bulat/ : /Enter a whole number/,
+        );
+        await expect(error).toBeVisible();
+        await expect(error).toHaveText(
+          translate(lang, "question.whole_digits"),
+        );
+        await expect(duration).toHaveAttribute(
+          "aria-describedby",
+          "stay_days-error",
+        );
+        await expect(error).toHaveId("stay_days-error");
+        expect(submitted).toHaveLength(1);
+      }
+      await duration.fill("45");
+      await expect(duration).toHaveAttribute("aria-invalid", "false");
+      await expect(error).toHaveCount(0);
+      await expect(duration).not.toHaveAttribute("aria-describedby");
       await page
         .getByRole("button", {
           name: translate(lang, "question.continue"),

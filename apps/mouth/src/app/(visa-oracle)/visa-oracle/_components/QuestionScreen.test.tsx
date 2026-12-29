@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { vi } from "vitest";
 import { QUESTIONS } from "../_lib/tree";
 import { QuestionScreen } from "./QuestionScreen";
@@ -224,7 +225,7 @@ describe("QuestionScreen whole-rupiah number question", () => {
         canGoBack
       />,
     );
-    const input = container.querySelector("input[type=number]")!;
+    const input = container.querySelector("input[inputmode=numeric]")!;
     fireEvent.change(input, { target: { value: raw } });
     fireEvent.submit(container.querySelector("form")!);
     unmount();
@@ -242,3 +243,143 @@ describe("QuestionScreen whole-rupiah number question", () => {
     expect(submit("10000000000")).toHaveBeenCalledWith("10000000000");
   });
 });
+
+describe.each(["en", "id"] as const)(
+  "whole number corrections in %s",
+  (language) => {
+    function renderNumber(
+      question = QUESTIONS.stay_days,
+      currentAnswer?: string,
+    ) {
+      const onAnswer = vi.fn();
+      const ui = render(
+        <QuestionScreen
+          language={language}
+          question={question}
+          onAnswer={onAnswer}
+          onSkip={vi.fn()}
+          onBack={vi.fn()}
+          canGoBack
+          currentAnswer={currentAnswer}
+        />,
+      );
+      const input = ui.container.querySelector<HTMLInputElement>(
+        ".oracle-number-input input",
+      )!;
+      const submit = () =>
+        fireEvent.click(ui.container.querySelector('button[type="submit"]')!);
+      const type = (raw: string) =>
+        fireEvent.change(input, { target: { value: raw } });
+      return { input, onAnswer, submit, type };
+    }
+
+    it.each([
+      "60.5",
+      "21.0",
+      "1e2",
+      "-5",
+      "1 5",
+      "€25",
+      "",
+      "60,5",
+      "1\u00a05",
+      "15일",
+      "٤٥",
+      "0",
+      "36501",
+    ])(
+      "retains %j and focuses the explanation without saving a different value",
+      (raw) => {
+        const { onAnswer, input, submit, type } = renderNumber();
+        type(raw);
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveValue(raw);
+        expect(input).toHaveFocus();
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        const alert = screen.getByRole("alert");
+        expect(input).toHaveAccessibleDescription(alert.textContent!);
+        expect(alert).toHaveTextContent(
+          language === "en" ? /enter/i : /masukkan/i,
+        );
+        if (/^\d+$/.test(raw)) expect(alert).toHaveTextContent(/1.*36500/);
+        type("45");
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(input).not.toHaveAttribute("aria-invalid", "true");
+        submit();
+        expect(onAnswer).toHaveBeenCalledTimes(1);
+        expect(onAnswer).toHaveBeenCalledWith("45");
+      },
+    );
+
+    it("renders the previous duration before any user interaction", () => {
+      const commits: string[] = [];
+      render(
+        <Profiler
+          id="duration"
+          onRender={() => {
+            const field = document.querySelector<HTMLInputElement>(
+              ".oracle-number-input input",
+            );
+            if (field) commits.push(field.value);
+          }}
+        >
+          <QuestionScreen
+            language={language}
+            question={QUESTIONS.stay_days}
+            onAnswer={vi.fn()}
+            onSkip={vi.fn()}
+            onBack={vi.fn()}
+            canGoBack
+            currentAnswer="21"
+          />
+        </Profiler>,
+      );
+      expect(commits[0]).toBe("21");
+    });
+
+    it.each(["paste", "drop"])(
+      "refuses a multiline %s even over a valid existing answer",
+      (method) => {
+        const { input, submit, onAnswer, type } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        const source = { getData: () => "6\r\n5" };
+        if (method === "paste")
+          fireEvent.paste(input, { clipboardData: source });
+        else fireEvent.drop(input, { dataTransfer: source });
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(screen.getByRole("alert")).toBeVisible();
+        expect(input).toHaveFocus();
+        type("30");
+        submit();
+        expect(onAnswer).toHaveBeenCalledWith("30");
+      },
+    );
+
+    for (const question of Object.values(QUESTIONS).filter(
+      (q) => q.numberInput,
+    )) {
+      it("uses the original bounds for " + question.id, () => {
+        const { input, type, submit, onAnswer } = renderNumber(question);
+        expect(input).toHaveAttribute("type", "text");
+        expect(input).toHaveAttribute("inputmode", "numeric");
+        expect(input).toHaveAccessibleName();
+        expect(input).toHaveAttribute("autocomplete", "off");
+        expect(input).not.toHaveAttribute("maxlength");
+        const { min, max } = question.numberInput!;
+        type(String(max + 1));
+        submit();
+        expect(screen.getByRole("alert")).toHaveTextContent(String(max));
+        expect(onAnswer).not.toHaveBeenCalled();
+        type(String(max));
+        submit();
+        type(String(min));
+        submit();
+        expect(onAnswer.mock.calls).toEqual([[String(max)], [String(min)]]);
+      });
+    }
+  },
+);

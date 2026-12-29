@@ -83,7 +83,7 @@ for (const language of ["en", "id"] as const) {
       heading(translate(language, "q.study_formal_exchange")),
     ).toBeVisible();
     await button(translate(language, "q.boolean.yes")).click();
-    await page.getByRole("spinbutton").fill("365");
+    await page.getByRole("textbox", { name: /./ }).fill("365");
     await button(translate(language, "question.continue")).click();
     await page
       .getByRole("checkbox", {
