@@ -72,6 +72,7 @@ import {
   REVIEW_REASON_ELEMENTS,
   SHAREABLE_SPONSOR_CODES,
   UNMAPPED_REASON_COPY,
+  evidenceHint,
   isNoPathWithoutDoors,
   shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
@@ -1355,15 +1356,6 @@ export function OutcomeSheet({
           return true;
         })
       : [];
-  function evidenceHint(
-    questionId: string | undefined | null,
-  ): I18nKey | undefined {
-    if (!questionId || facts[questionId] !== "unsure") return;
-    if (questionId === "remote_foreign_employment_agreement_confirmed")
-      return "outcome.check_foreign_agreement";
-    if (questionId === "family_sponsor_golden_visa_confirmed")
-      return "outcome.check_golden_permit";
-  }
   const reviewReasons =
     outcome.state === "HUMAN_REVIEW_REQUIRED" ? outcome.reviewReasons : [];
   const systemReviewReasons = reviewReasons.filter((reason) =>
@@ -1757,7 +1749,7 @@ export function OutcomeSheet({
             </p>
             <ul className="oracle-action-list">
               {visibleMissingInputs.map((input) => {
-                const hint = evidenceHint(input.questionId);
+                const hint = evidenceHint(input.questionId, facts);
                 return (
                   <li key={input.code}>
                     <span>

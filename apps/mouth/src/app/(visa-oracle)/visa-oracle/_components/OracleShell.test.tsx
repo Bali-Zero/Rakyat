@@ -442,6 +442,41 @@ describe("OracleShell authoritative evaluate integration", () => {
     },
   );
 
+  it.each(["en", "id"] as const)(
+    "reopens only the first requested unknown after resuming in %s",
+    async (language) => {
+      installVerdictResume([
+        ...ANSWERS.slice(0, 2),
+        ["nationalities", "unsure"],
+        ["birth_date", "unsure"],
+        ...ANSWERS.slice(4),
+      ]);
+      const reply = makeVisaOracleResponse("NEEDS_INPUT");
+      reply.decision.missing_facts = [
+        "person.birth_date",
+        "person.nationalities",
+      ];
+      global.fetch = vi.fn<typeof fetch>(async () => Response.json(reply));
+      render(<OracleShell initialLanguage={language} />);
+      await confirmReview(0, language);
+
+      const edit = await screen.findByRole("button", {
+        name: translate(language, "confirmation.edit"),
+      });
+      const row = edit.closest("li");
+      expect(row).toHaveTextContent(translate(language, "q.nationalities"));
+      expect(row).toHaveTextContent(translate(language, "why.nationalities"));
+      expect(row).not.toHaveTextContent(translate(language, "q.birth_date"));
+      fireEvent.click(edit);
+      expect(
+        await screen.findByRole("heading", {
+          name: translate(language, "q.nationalities"),
+        }),
+      ).toBeInTheDocument();
+      expect(global.fetch).toHaveBeenCalledOnce();
+    },
+  );
+
   // 2026-09-06 decisiveness wave (PR-3): the follow-up loop. Before it, a
   // NEEDS_INPUT naming a fact whose question exists but was never asked on
   // this walk rendered a row with no affordance at all — the funnel's

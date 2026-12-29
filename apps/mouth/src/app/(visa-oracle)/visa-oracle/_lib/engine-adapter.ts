@@ -3181,6 +3181,19 @@ function questionForFact(
     : undefined;
 }
 
+// Answering these with “unsure” leads to a document check. Both the
+// projection and the view must agree that it is not an edit operation.
+export function evidenceHint(
+  questionId: string | undefined | null,
+  facts: OracleFacts,
+): I18nKey | undefined {
+  if (!questionId || facts[questionId] !== "unsure") return;
+  if (questionId === "remote_foreign_employment_agreement_confirmed")
+    return "outcome.check_foreign_agreement";
+  if (questionId === "family_sponsor_golden_visa_confirmed")
+    return "outcome.check_golden_permit";
+}
+
 // Reopen a known, unanswered prerequisite only if the visitor actually
 // passed it. Never append a guessed branch or invent an engine fact.
 function nextClarification(
@@ -3221,13 +3234,40 @@ function nextClarification(
           ? reopen("retirement_undecided_basis", income, "still_unsure")
           : reopen("retirement_basis", income)
         : undefined;
-  const next =
+  const preferred: OutcomeMissingInput =
     reopen("in_indonesia", missing("immigration.overstay_days")) ??
     reopen("birth_date", missing("person.birth_date")) ??
     basis ??
     inputs.find((i) => i.questionId && !i.followUp) ??
     inputs.find((i) => i.followUp) ??
     inputs[0];
+  const id = preferred.questionId;
+  if (!id) return preferred;
+  // Editing rewinds the walk. When several requested answers are still
+  // unknown, return to the first one the visitor can actually edit.
+  // Never move a sponsor question ahead of the birth date it depends on.
+  let next: OutcomeMissingInput = preferred;
+  const position = asked.indexOf(id);
+  const editableUnknown = (questionId: string) =>
+    (facts[questionId] === "unsure" ||
+      (questionId === "retirement_undecided_basis" &&
+        facts[questionId] === "still_unsure")) &&
+    !evidenceHint(questionId, facts);
+  if (!preferred.followUp && editableUnknown(id) && position > 0) {
+    for (const earlier of asked.slice(0, position)) {
+      if (!editableUnknown(earlier)) continue;
+      const match = inputs.find(
+        (i) =>
+          i.questionId === earlier &&
+          !i.followUp &&
+          !(id === "birth_date" && i.code === "family.sponsor_confirmed"),
+      );
+      if (match) {
+        next = match;
+        break;
+      }
+    }
+  }
   if (!next.questionId) return next;
   const why = QUESTIONS[next.questionId].whyWeAsk?.i18nKey as
     I18nKey | undefined;
