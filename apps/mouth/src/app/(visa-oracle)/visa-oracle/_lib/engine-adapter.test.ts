@@ -5465,7 +5465,10 @@ describe("V07: a visit stay past 180 days names the limit", () => {
       );
       expect(reasons[0].code).toBe("VISIT_STAY_EXCEEDS_180_DAYS");
       expect(reasons[0].message.en).toBe(
-        "Each stay on a visit visa starts at 60 days and can be extended to at most 180 days. You told us 181 days.",
+        "You entered 181 days. This check covers visit visa stays of up to 180 days. Only change the length of stay if you entered it incorrectly.",
+      );
+      expect(reasons[0].message.id).toBe(
+        "Anda memasukkan 181 hari. Pemeriksaan ini mencakup masa tinggal dengan visa kunjungan hingga 180 hari. Ubah lama tinggal hanya jika angkanya keliru.",
       );
       expect(reasons[0].message.id).toContain("visa kunjungan");
       expect(reasons[0].message.id).toContain("180 hari");
@@ -5481,6 +5484,58 @@ describe("V07: a visit stay past 180 days names the limit", () => {
       expect(reasons[0].message.id).not.toMatch(
         /pasti|dijamin|akan memastikan|konsultan/i,
       );
+    },
+  );
+
+  const operational = "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES";
+
+  it("does not blame the purpose when only the meeting length changed", () => {
+    const trip = {
+      in_indonesia: "no",
+      category: "business",
+      trip_scope: "single",
+      business_activity: "meetings",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
+    };
+    const [usual] = noPath({ ...trip, stay_days: "180" }, [operational]);
+    expect(usual.message).toEqual(SUPPORT_REASON_COPY[operational]);
+    const [limit, fallback] = noPath({ ...trip, stay_days: "181" }, [
+      operational,
+    ]);
+    expect(limit.sourceIds).toEqual([]);
+    expect(fallback).toEqual({
+      ...usual,
+      message: {
+        en: "We found no match for this combination of answers. You can ask Bali Zero to review your plans.",
+        id: "Kami tidak menemukan visa yang sesuai dengan kombinasi jawaban ini. Anda dapat meminta Bali Zero meninjau rencana Anda.",
+      },
+    });
+    expect(fallback.sourceIds).toEqual([TEST_SOURCE_ID]);
+  });
+
+  it("keeps a more specific reason even above the visit limit", () => {
+    const facts = {
+      category: "other",
+      other_paid_activity: "yes",
+      work_payer: "no",
+    };
+    const [paid] = noPath({ ...facts, stay_days: "180" }, [operational]);
+    expect(paid.message.en).toContain("payer");
+    expect(paid.message.id).toContain("Indonesia");
+    expect(noPath({ ...facts, stay_days: "250" }, [operational])[1]).toEqual(
+      paid,
+    );
+  });
+
+  it.each(["exploring", "exploring_meetings"])(
+    "keeps the existing explanation for %s",
+    (business_activity) => {
+      const [reason] = noPath(
+        { category: "business", business_activity, stay_days: "181" },
+        [operational],
+      );
+      expect(reason.message).toEqual(SUPPORT_REASON_COPY[operational]);
     },
   );
 

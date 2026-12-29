@@ -88,6 +88,7 @@ export interface OutcomeSheetProps {
   outcome: OutcomeViewModel;
   facts: OracleFacts;
   onSelectCategory?: (category: string) => void;
+  onCheckStay?: () => void;
   /** Reopen an ALREADY-ASKED question (history truncates back to it). */
   onEditMissingInput?: (questionId: string) => void;
   /** Ask a question this interview never reached (history appends; every
@@ -1314,6 +1315,7 @@ export function OutcomeSheet({
   outcome,
   facts,
   onSelectCategory,
+  onCheckStay,
   onEditMissingInput,
   onAskMissingInput,
   handoffSlot,
@@ -1627,6 +1629,17 @@ export function OutcomeSheet({
             onEditMissingInput={onEditMissingInput}
             variant="no_path"
           />
+          {onCheckStay && (
+            <button
+              type="button"
+              className="oracle-confirmation__edit oracle-no-print"
+              onClick={onCheckStay}
+            >
+              {language === "en"
+                ? "Check length of stay"
+                : "Periksa lama tinggal"}
+            </button>
+          )}
           {social && !noPathWithoutAlternative && (
             <SocialActivityReview language={language} check={social} />
           )}
