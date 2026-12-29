@@ -972,6 +972,10 @@ describe("OracleShell authoritative evaluate integration", () => {
     await screen.findByRole("heading", {
       name: translate("id", "verdict.headline.SUPPORTED_CANDIDATES"),
     });
+    // The heading can commit before React installs the passive effect.
+    await waitFor(() =>
+      expect(timers).toHaveBeenCalledWith(expect.any(Function), 1800000),
+    );
     const timer = timers.mock.calls.find(([, d]) => d === 1800000)?.[0];
     if (typeof timer !== "function") throw Error("no activation timer");
     vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));

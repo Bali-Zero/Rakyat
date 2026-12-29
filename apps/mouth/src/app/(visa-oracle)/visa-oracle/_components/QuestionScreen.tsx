@@ -29,6 +29,7 @@ export interface QuestionScreenProps {
   onBack: () => void;
   canGoBack: boolean;
   eyebrow?: string;
+  suggestion?: string;
   /** Atlas presentation for this question (BUILD-SPEC §5). "default" keeps
    * every existing option's DOM identical to before this build — only the
    * three named presentations swap the options markup. */
@@ -84,6 +85,7 @@ export function QuestionScreen({
   onBack,
   canGoBack,
   eyebrow,
+  suggestion,
   presentation = "default",
   onPreviewOption,
   noticeI18nKey,
@@ -176,6 +178,14 @@ export function QuestionScreen({
         <h1 className="oracle-headline" tabIndex={-1} ref={headingRef}>
           {translate(language, promptKey, promptVars)}
         </h1>
+        {suggestion && (
+          <p className="oracle-question__hint" role="status">
+            {language === "id"
+              ? "Dari rencana Anda, periksa pilihan ini. "
+              : "From your plans, check this answer. "}
+            <strong>{suggestion}</strong>
+          </p>
+        )}
         {hasHint && (
           <p className="oracle-question__hint">
             {translate(language, hintKey, promptVars)}

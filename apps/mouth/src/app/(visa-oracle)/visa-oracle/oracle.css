@@ -1702,6 +1702,14 @@ html[data-oracle-theme-bootstrap="dark"]
   white-space: nowrap;
   color: var(--oracle-ink);
 }
+.oracle-root.oracle-atlas[data-scene="entry"]
+  .oracle-atlas-labels--islands
+  span {
+  /* Keep the island names legible over shadows along the coastline. */
+  background: color-mix(in srgb, var(--oracle-bg) 58%, transparent);
+  box-shadow: 0 0 0.3em 0.08em
+    color-mix(in srgb, var(--oracle-bg) 54%, transparent);
+}
 .oracle-root.oracle-atlas .oracle-atlas-labels--world {
   opacity: 0;
 }

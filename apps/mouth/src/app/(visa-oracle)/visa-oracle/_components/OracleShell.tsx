@@ -88,6 +88,8 @@ import {
   isAtlasCategoryKey,
   projectAtlasScene,
 } from "../_lib/atlas-scenes";
+import { AtlasEntry } from "./AtlasEntry";
+import { planDays, type PlanHint } from "../_lib/plan-hint";
 import { QuestionScreen } from "./QuestionScreen";
 import { ConfirmationCard } from "./ConfirmationCard";
 import { VerdictReveal } from "./VerdictReveal";
@@ -430,6 +432,7 @@ function OracleShellRuntime({
   internalMode,
   initialLanguage,
 }: OracleShellRuntimeProps) {
+  const [plan, setPlan] = useState<PlanHint>({});
   const [theme, setTheme] = useState<OracleTheme>("light");
   const [frozenToday, setFrozenToday] = useState<Date | null>(null);
   const [outcome, setOutcome] = useState<OutcomeViewModel | null>(null);
@@ -635,9 +638,17 @@ function OracleShellRuntime({
     setFrozenToday(null);
   }, [cancelEvaluation, clearAllEvaluationIdentities]);
 
-  const startInterview = useCallback(() => {
-    advance();
-  }, [advance]);
+  const hint =
+    current.kind === "question" &&
+    !state.facts[current.questionId] &&
+    (current.questionId === "category" && plan.category
+      ? translate(language, `q.category.opt.${plan.category}`)
+      : current.questionId === "stay_days" &&
+          plan.days &&
+          state.facts.category === plan.category &&
+          state.facts.trip_scope === "single"
+        ? planDays(plan.days, language)
+        : undefined);
 
   const clearSavedInterview = useCallback(() => {
     disableResumePersistence();
@@ -737,6 +748,7 @@ function OracleShellRuntime({
     referralRef.current = null;
     lastEvaluationKeyRef.current = null;
     restart();
+    setPlan({});
   }, [disableResumePersistence, leaveOutcome, restart]);
 
   useEffect(() => {
@@ -1233,32 +1245,15 @@ function OracleShellRuntime({
 
           <div className="oracle-main__content">
             {current.kind === "framing" && (
-              <div className="oracle-atlas-entry">
-                <h1
-                  className="oracle-headline oracle-atlas-entry__title"
-                  tabIndex={-1}
-                >
-                  Visa <em>Oracle</em>
-                </h1>
-                {/* Existing test pins `getByRole("heading", { name:
-                    translate(lang,"framing.title") })` (OracleShell.test.tsx
-                    "offers generic contact during framing…") — an h2 keeps
-                    that accessible name AND role while the h1 above carries
-                    the wordmark, per BUILD-SPEC §6. */}
-                <h2 className="oracle-atlas-entry__subtitle">
-                  {translate(language, "framing.title")}
-                </h2>
-                <p className="oracle-atlas-entry__body">
-                  {translate(language, "framing.body")}
-                </p>
-                <button
-                  type="button"
-                  className="oracle-atlas-start"
-                  onClick={startInterview}
-                >
-                  {translate(language, "framing.cta")}
-                  <span aria-hidden="true"> →</span>
-                </button>
+              <AtlasEntry
+                language={language}
+                start={(location, hint) => {
+                  setPlan({ category: hint.category, days: hint.days });
+                  advance();
+                  if (location === "unsure") skip("in_indonesia");
+                  else if (location) answer("in_indonesia", location);
+                }}
+              >
                 {/* FIX-ROUND-2 S3: the checkbox's accessible name is ONLY
                     the short opt-in text — the full resume sentence is a
                     separate, always-visible description (`aria-describedby`)
@@ -1281,7 +1276,7 @@ function OracleShellRuntime({
                     <small id={resumeDescriptionId}>{sessionCopy.resume}</small>
                   </span>
                 </div>
-              </div>
+              </AtlasEntry>
             )}
 
             {current.kind === "question" && isStageQuestion && (
@@ -1296,6 +1291,7 @@ function OracleShellRuntime({
                 eyebrow={isStageQuestion ? undefined : eyebrowText}
                 language={language}
                 question={QUESTIONS[current.questionId]}
+                suggestion={hint || undefined}
                 onAnswer={(value) => answer(current.questionId, value)}
                 secondaryActionsLabelI18nKey={
                   current.questionId === "retirement_age_notice"
