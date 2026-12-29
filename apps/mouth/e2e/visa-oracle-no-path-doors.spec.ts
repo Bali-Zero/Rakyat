@@ -5,7 +5,9 @@
  * pack's replay for all 17 non-supported walks, in both languages, through
  * the real `OutcomeSheet`. This spec proves the OTHER half on three of them:
  * that a visitor who actually answers those questions lands on that sheet,
- * and reads a named cause and a named product there — EN and ID.
+ * and reads the relevant next step in EN and ID. For locally paid work
+ * that step is the work interview. A tourist alternative would contradict
+ * the declared purpose.
  *
  * Nothing about the verdict is hand-written. The mocked engine response is
  * built from `no-path-doors.replay.json`'s OWN recorded decision for the
@@ -213,19 +215,53 @@ test.describe("Visa Oracle — a dead end names the door that is open", () => {
         facts,
       );
       expect(doors.length).toBeGreaterThan(0);
-      for (const door of doors) {
-        await expect(sheet).toContainText(door.productName!.en);
-        await expect(sheet).toContainText(door.message!.en);
-      }
+      const paidVisit = walk.label === "offshore/business";
+      if (paidVisit) expect(facts.work_indonesia_compensation).toBe("yes");
+      const checkStep = async (lang: "en" | "id") => {
+        for (const door of doors) {
+          if (paidVisit) {
+            await expect(sheet).not.toContainText(door.productName![lang]);
+            await expect(sheet).not.toContainText(door.message![lang]);
+          } else {
+            await expect(sheet).toContainText(door.productName![lang]);
+            await expect(sheet).toContainText(door.message![lang]);
+          }
+        }
+        if (paidVisit) {
+          await expect(
+            sheet.getByText(translate(lang, "q.sponsor_category.work"), {
+              exact: true,
+            }),
+          ).toBeVisible();
+          await expect(
+            sheet.getByRole("button", {
+              name: translate(lang, "q.category.opt.work"),
+              exact: true,
+            }),
+          ).toBeEnabled();
+        }
+      };
+      await checkStep("en");
 
       await page
         .getByRole("button", { name: /switch to bahasa indonesia/i })
         .click();
-      for (const door of doors) {
-        await expect(sheet).toContainText(door.productName!.id);
-        await expect(sheet).toContainText(door.message!.id);
-      }
+      await checkStep("id");
       await expect(sheet).not.toContainText("Alasan terverifikasi:");
+      if (paidVisit) {
+        await sheet
+          .getByRole("button", {
+            name: translate("id", "q.category.opt.work"),
+            exact: true,
+          })
+          .click();
+        await expect(
+          page.getByRole("heading", {
+            name: translate("id", "q.sponsor_category.work"),
+            exact: true,
+          }),
+        ).toBeVisible();
+      }
     });
   }
 });

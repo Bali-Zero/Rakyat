@@ -1172,6 +1172,7 @@ const en = {
   "verdict.state_description.LOCAL_PAY":
     "You said an Indonesian person or company would pay you for your work. To assess that work, we need a few details about your employment.",
   "outcome.needs_input_body": "A few details are still missing:",
+  "outcome.next_detail": "Let’s check one detail first.",
   "outcome.answer_missing_input": "Answer this",
   "outcome.retryable": "You can safely try this evaluation again.",
   "outcome.not_retryable":
@@ -2419,6 +2420,7 @@ const id: Record<Keys, string> = {
   "verdict.state_description.LOCAL_PAY":
     "Anda menyebutkan bahwa perorangan atau perusahaan di Indonesia akan membayar Anda atas pekerjaan tersebut. Untuk menilainya, kami perlu mengetahui beberapa hal tentang pekerjaan Anda.",
   "outcome.needs_input_body": "Beberapa detail masih kurang:",
+  "outcome.next_detail": "Mari kita periksa satu hal dulu.",
   "outcome.answer_missing_input": "Jawab ini",
   "outcome.retryable": "Anda dapat mencoba evaluasi ini kembali dengan aman.",
   "outcome.not_retryable":
