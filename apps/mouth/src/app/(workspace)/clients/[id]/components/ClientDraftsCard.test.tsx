@@ -98,6 +98,9 @@ describe("ClientDraftsCard", () => {
 
     render(<ClientDraftsCard clientId={101} onSent={onSent} />);
     const bodyInput = await screen.findByLabelText("Message body for draft 11");
+    expect(
+      screen.getByText(/your own mailbox, with your supervisor in copy/),
+    ).toBeInTheDocument();
     fireEvent.change(bodyInput, { target: { value: "Edited human message." } });
 
     fireEvent.click(screen.getByRole("button", { name: /Approve & Send/i }));
@@ -259,6 +262,46 @@ describe("ClientDraftsCard", () => {
         confirm_manual_whatsapp: false,
         confirm_manual_sent: true,
       }),
+    );
+  });
+
+  it.each([
+    ["mailbox_other", "Not sent. Connect your own mailbox first, in Messages."],
+    ["send_from_messages", "Not sent from here. Open Messages to send it."],
+  ])("says in words why a draft cannot leave (%s)", async (detail, told) => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [sampleEmailDraft],
+    });
+    mocks.approveAndSendClientDraft.mockRejectedValue(new Error(detail));
+    render(<ClientDraftsCard clientId={101} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Approve & Send/i }),
+    );
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(told));
+  });
+
+  it.each([
+    "[naga:draft-practice:501:sending_invoice]",
+    "[naga:draft-compliance:alert_visa_expiry_12_20270118]",
+  ])("sends an automatic draft to Messages (%s)", async (dedup_marker) => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [{ ...sampleWaDraft, dedup_marker }],
+    });
+    render(<ClientDraftsCard clientId={101} />);
+    expect(
+      await screen.findByRole("link", { name: "Open it in Messages" }),
+    ).toHaveAttribute("href", "/messages?draft=12");
+    // Its saved words are of another day: not shown, not copied, not sent.
+    expect(screen.queryByText(sampleWaDraft.body)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Send|Copy/ })).toBeNull();
+    // Messages leaves it out once its reason is gone: it can still be cleared here.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss draft 12" }));
+    await waitFor(() =>
+      expect(mocks.dismissClientDraft).toHaveBeenCalledWith(101, 12),
     );
   });
 

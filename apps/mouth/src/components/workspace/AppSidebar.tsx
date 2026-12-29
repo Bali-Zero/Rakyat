@@ -57,6 +57,8 @@ interface AppSidebarProps {
     avatar?: string;
   };
   reviewCount?: number;
+  /** Messages to clients that wait for this member. */
+  messageCount?: number;
   onLogout: () => void;
   navigationConfig?: NavSection[];
   isPortal?: boolean;
@@ -76,6 +78,7 @@ export function AppSidebar({
   id,
   user,
   reviewCount = 0,
+  messageCount = 0,
   onLogout,
   navigationConfig,
   isPortal = false,
@@ -150,7 +153,12 @@ export function AppSidebar({
   const renderNavItem = (item: NavItem) => {
     const Icon = (item.icon && iconMap[item.icon]) || Home;
     const active = item.href === activeHref;
-    const badge = item.href === "/review" ? reviewCount : (item.badge ?? 0);
+    const badge =
+      item.href === "/review"
+        ? reviewCount
+        : item.href === "/messages"
+          ? messageCount
+          : (item.badge ?? 0);
 
     // R19 kita rail v2 (K1c-bis): the workspace rail is now permanently ink
     // (globals.css --nav-rail-bg, invariant across light/dark — "the rail
