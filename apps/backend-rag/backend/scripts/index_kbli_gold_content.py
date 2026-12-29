@@ -36,6 +36,7 @@ from pathlib import Path
 
 from backend.core.collection_registry import resolve_collection_name
 from backend.scripts._kbli_repo_root import resolve_repo_root
+from backend.scripts._kbli_selection import KBLI_CODE_RE, parse_only_codes
 from backend.services.kbli_editorial_certification import (
     load_editorial_registry,
     matches_editorial_certification,
@@ -65,8 +66,6 @@ GOLD_CONTENT_FILE = _REPO_ROOT / "apps" / "kbli-navigator" / "lib" / "kbli-gold-
 
 KBLI_DATA_FILE = _REPO_ROOT / "apps" / "kbli-navigator" / "data" / "kbli-2025.json"
 
-# 5-digit KBLI codes (e.g. "56101")
-_CODE_RE = re.compile(r"^\d{5}$")
 _CERTIFICATION_CONTENT_KEY = "_certification_content"
 
 _NODE_LITERAL_TO_JSON = r"""
@@ -79,35 +78,6 @@ if (value === null || typeof value !== "object" || Array.isArray(value)) {
 }
 process.stdout.write(JSON.stringify(value));
 """
-
-
-def parse_only_codes(raw: str | None) -> list[str] | None:
-    """Parse the --only flag value into a list of validated 5-digit codes.
-
-    Returns ``None`` when *raw* is falsy (flag not given).  Raises
-    ``argparse.ArgumentTypeError`` on any malformed token so argparse surfaces
-    a clean error — the caller never sees junk.
-    """
-    if not raw:
-        return None
-    codes: list[str] = []
-    for token in raw.split(","):
-        code = token.strip()
-        if not _CODE_RE.match(code):
-            raise argparse.ArgumentTypeError(
-                f"invalid KBLI code {code!r} in --only — expected 5-digit numeric",
-            )
-        codes.append(code)
-    if not codes:
-        raise argparse.ArgumentTypeError("--only received no codes")
-    # Deduplicate while preserving order.
-    seen: set[str] = set()
-    unique: list[str] = []
-    for c in codes:
-        if c not in seen:
-            seen.add(c)
-            unique.append(c)
-    return unique
 
 
 def filter_to_codes(
@@ -211,7 +181,7 @@ def parse_gold_content_ts(filepath: Path) -> dict[str, dict]:
     )
     entries: dict[str, dict] = {}
     for code, content in raw_entries.items():
-        if not _CODE_RE.fullmatch(code) or not isinstance(content, dict):
+        if not KBLI_CODE_RE.fullmatch(code) or not isinstance(content, dict):
             raise ValueError(f"invalid KBLI gold entry {code!r}")
         entry = dict(content)
         entry[_CERTIFICATION_CONTENT_KEY] = content
