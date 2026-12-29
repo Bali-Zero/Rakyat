@@ -4,7 +4,14 @@ import { api } from "@/lib/api";
 import { ApiError } from "@/lib/api/error-handler";
 import { readSessionIdentity } from "@/lib/auth/session-identity";
 
-import { isSend, memoryOf, remember, write, type Decided } from "./memory";
+import {
+  isSend,
+  memoryOf,
+  moment,
+  remember,
+  write,
+  type Decided,
+} from "./memory";
 
 /** Read from storage at that moment: another tab may have signed somebody else in. */
 export const isStill = (sub: string) => readSessionIdentity()?.sub === sub;
@@ -107,7 +114,7 @@ export async function decide(sub: string, wanted: Omit<Decided, "ended">) {
   }
   // Somebody else is here now: they have a memory of their own, and hear nothing of this.
   if (memoryOf(sub).decided[draft_id] === one) {
-    remember(sub, { ...one, ended: { how, at: performance.now() } });
+    remember(sub, { ...one, ended: { how, at: moment() } });
     if (how === "done") write(sub, draft_id, null);
   }
   if (isStill(sub)) tell();

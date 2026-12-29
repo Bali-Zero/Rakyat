@@ -26,8 +26,10 @@ import { cn } from "@/lib/utils";
 
 import { decide, isStill } from "./decide";
 import {
+  isAsRead,
   lastEnd,
   memoryOf,
+  moment,
   onScreen,
   useMemory,
   write,
@@ -140,7 +142,7 @@ function useMessages(sub: string) {
   const list = useQuery({
     queryKey: ["crm", "client-messages", sub],
     queryFn: async () => {
-      const askedAt = performance.now();
+      const askedAt = moment();
       return { ...(await api.crm.getClientMessages(sub)), askedAt };
     },
     gcTime: 0,
@@ -169,7 +171,8 @@ function Messages({ sub }: { sub: string }) {
   const { written, decided } = useMemory(sub);
   const arrival = useArrival();
   const asked = arrival?.draft;
-  const [openId, setOpenId] = useState<number | null | undefined>(undefined);
+  // The message that is open, as the person read it: it stays theirs wherever its row moves.
+  const [read, setRead] = useState<Shown | null | undefined>(undefined);
   const [openLeads, setOpenLeads] = useState<Record<string, boolean>>({});
 
   const messages = data ? onScreen(data, decided) : [];
@@ -181,12 +184,15 @@ function Messages({ sub }: { sub: string }) {
     a[0].lead_name.localeCompare(b[0].lead_name),
   );
   const askedFor = messages.find((m) => m.draft_id === asked);
-  const settled = !!data && !!arrival && openId === undefined;
+  const settled = !!data && !!arrival && read === undefined;
   const notHere = settled && !!asked && !askedFor;
   // One message opens by itself, once, on arrival. From then on only the person opens another:
   // a Send must never change under their hand, neither for a new list nor after a send.
-  if (settled && !notHere)
-    setOpenId((asked ? askedFor : mine[0])?.draft_id ?? null);
+  if (settled && !notHere) setRead((asked ? askedFor : mine[0]) ?? null);
+  // With the same words again, its first facts are not a change: from there on they tell.
+  const now = messages.find((m) => m.draft_id === read?.draft_id);
+  if (read && now && isAsRead(read, now) && read.facts !== now.facts)
+    setRead(now);
   // Written over a message that is not in the list any more, and not seen to leave.
   const lost = Object.entries(written).filter(
     ([id]) => data && !messages.some((m) => m.draft_id === Number(id)),
@@ -205,11 +211,9 @@ function Messages({ sub }: { sub: string }) {
             ? "Connect your mailbox first, at the top of this page."
             : "Sending is closed for now."
       }
-      open={openId === message.draft_id}
+      read={read?.draft_id === message.draft_id ? read : null}
       busy={decided[message.draft_id]?.ended === null}
-      onToggle={() =>
-        setOpenId(openId === message.draft_id ? null : message.draft_id)
-      }
+      onRead={setRead}
       onWrite={(words) => write(sub, message.draft_id, words)}
       onDecide={(decision) => {
         const words = written[message.draft_id];

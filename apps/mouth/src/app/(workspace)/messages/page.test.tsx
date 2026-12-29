@@ -327,6 +327,57 @@ describe("client messages", () => {
     expect(button("Send")).toBeEnabled();
   });
 
+  it.each([
+    ["from the team to theirs", { mine: true }],
+    ["to another lead", { lead: "sam@example.test", lead_name: "Sam" }],
+  ])(
+    "asks to read again a message that changed as it moved %s",
+    async (_, moved) => {
+      const theirs = {
+        mine: false,
+        lead: "amy@example.test",
+        lead_name: "Amy",
+      };
+      const sams = message({
+        ...theirs,
+        draft_id: 3,
+        lead: "sam@example.test",
+        lead_name: "Sam",
+      });
+      const { refresh } = show([message(theirs), sams]);
+      press(await screen.findByRole("button", { name: /^Amy/ }));
+      press(button(/^Sam/));
+      press(screen.getAllByRole("button", { name: /Anna Example/ })[0]);
+      expect(button("Send")).toBeEnabled();
+      await refresh([
+        sams,
+        message({ ...theirs, ...moved, facts: "new", body: "New" }),
+      ]);
+      await screen.findByDisplayValue("New");
+      expect(button("Send")).toBeDisabled();
+      clock += 1000;
+      press(button("Send"));
+      expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+      press(button("I have read it"));
+      expect(button("Send")).toBeEnabled();
+    },
+  );
+
+  it("believes no list asked for before a send ended, also when the clock stands still", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    const { answer, yes } = later();
+    crm.approveAndSendClientDraft.mockReturnValue(answer);
+    press(button("Send"));
+    vi.spyOn(performance, "now").mockReturnValue(clock);
+    await refresh([message()]);
+    const asked = crm.getClientMessages.mock.calls.length;
+    crm.getClientMessages.mockReturnValue(new Promise(() => {}));
+    await act(async () => yes());
+    expect(screen.queryByText("Anna Example")).toBeNull();
+    expect(crm.getClientMessages).toHaveBeenCalledTimes(asked + 1);
+  });
+
   it("sends again only when the person says it is not there", async () => {
     show([message({ state: "check" })]);
     press(

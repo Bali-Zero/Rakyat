@@ -32,11 +32,24 @@ export interface Decided {
   ended: { how: "done" | "unsure" | "refused"; at: number } | null;
 }
 
+let moments = 0;
+/** The order in which things happen in this tab: a clock can give two of them the same time. */
+export const moment = () => (moments += 1);
+
 /** A list and when it was asked for: a new answer can still be older than a decision. */
 export type ListRead = ClientMessages & { askedAt: number };
 
 /** A message as the page shows it. `outdated`: closed until the list is read again. */
 export type Shown = ClientMessage & { outdated?: true };
+
+/**
+ * Whether a message still is what the person read. It has no facts while it is on its way, or when
+ * only an earlier send is left to settle: then its words alone tell.
+ */
+export const isAsRead = (read: ClientMessage, now: ClientMessage) =>
+  read.subject === now.subject &&
+  read.body === now.body &&
+  (!read.facts || read.facts === now.facts);
 
 interface Memory {
   sub: string;

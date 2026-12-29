@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, type MouseEvent } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { CARD, EYEBROW, Notice, StatePill } from "@/components/workspace/r19";
 import type { ClientMessageKind } from "@/lib/api/crm/crm.types";
 import { cn } from "@/lib/utils";
 
-import type { Decision, Shown, Written } from "./memory";
+import { isAsRead, type Decision, type Shown, type Written } from "./memory";
 
 const REASON: Record<ClientMessageKind, string> = {
   invoice: "Invoice not paid yet",
@@ -41,9 +41,9 @@ export function MessageRow({
   written,
   sender,
   closed,
-  open,
+  read,
   busy,
-  onToggle,
+  onRead,
   onWrite,
   onDecide,
 }: {
@@ -53,10 +53,12 @@ export function MessageRow({
   sender: string;
   /** Why nothing can be sent at all, in words; null when it can. */
   closed: string | null;
-  open: boolean;
+  /** The message as the person read it; null while it is closed. */
+  read: Shown | null;
   /** The person's decision on this message is under way. */
   busy: boolean;
-  onToggle: () => void;
+  /** Opens the message, or takes it as read; null closes it. */
+  onRead: (message: Shown | null) => void;
   onWrite: (written: Written | null) => void;
   onDecide: (decision: Decision) => void;
 }) {
@@ -64,24 +66,19 @@ export function MessageRow({
   const check = message.state === "check";
   // On its way: the words are the ones that are leaving, and there is nothing to decide.
   const sending = message.state === "sending";
-  // The words on screen stay the ones the person read: when the facts change under an open
-  // message, or under a correction, nothing can leave until they have read the new ones.
-  const [read, setRead] = useState(message);
-  const sameWords =
-    read.subject === message.subject && read.body === message.body;
-  const sameFacts = read.facts === message.facts;
-  // A message comes without facts while it is on its way, or when only an earlier send is left to
-  // settle: then its words alone tell whether the one after is what the person read.
-  const same = sameWords && (sameFacts || !read.facts);
-  if (!(sameWords && sameFacts) && (!open || same)) setRead(message);
+  const open = read !== null;
   const outdated =
     written && message.kind && written.facts !== message.facts ? written : null;
+  // When it changes while it is open, or under a correction, nothing can leave until the person
+  // has read the new words.
   const changed =
-    !sending && !!message.kind && (written ? outdated !== null : !same);
+    !sending &&
+    !!message.kind &&
+    (written ? outdated !== null : open && !isAsRead(read, message));
   const words =
     written && !outdated && message.kind && !sending ? written : message;
   const settle = (next: Written | null) => {
-    setRead(message);
+    onRead(message);
     onWrite(next);
   };
 
@@ -134,7 +131,7 @@ export function MessageRow({
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        onClick={onToggle}
+        onClick={() => onRead(open ? null : message)}
         className="flex min-h-[60px] w-full items-center justify-between gap-3 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--bz-copper)]"
       >
         <span className="min-w-0">

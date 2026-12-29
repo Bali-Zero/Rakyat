@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ClientMessage } from "@/lib/api/crm/crm.types";
 
 import {
+  isAsRead,
   lastEnd,
   onScreen,
   type Decided,
@@ -87,7 +88,7 @@ describe("what the page shows over the list", () => {
     );
 
     it.each(says)("believes a newer list that says %s", (_, listed) => {
-      const list = read(100, other, ...(listed ? [listed] : []));
+      const list = read(101, other, ...(listed ? [listed] : []));
       const now = onScreen(list, decided(decision, how));
       // Without an answer no list is newer: the decision still covers it.
       expect(now.filter((m) => m.draft_id === 1)).toEqual(
@@ -95,6 +96,26 @@ describe("what the page shows over the list", () => {
       );
     });
   });
+
+  it.each([
+    ["nothing", {}, {}, true],
+    ["the facts", {}, { facts: "new" }, false],
+    ["the subject", {}, { subject: "New" }, false],
+    ["the words", {}, { body: "New" }, false],
+    ["the first facts", { facts: "" }, {}, true],
+    [
+      "the first facts and the subject",
+      { facts: "" },
+      { subject: "New" },
+      false,
+    ],
+    ["the state", {}, { state: "check" as const }, true],
+  ])(
+    "tells whether it is what the person read: %s changed",
+    (_, read, now, same) => {
+      expect(isAsRead(message(read), message(now))).toBe(same);
+    },
+  );
 
   it("knows when the last decision ended", () => {
     expect(lastEnd({})).toBe(0);
