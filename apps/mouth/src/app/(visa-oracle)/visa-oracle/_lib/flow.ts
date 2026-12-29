@@ -203,6 +203,13 @@ export type FlowAction =
   | { type: "ADVANCE"; today?: Date }
   | { type: "BACK" }
   | { type: "EDIT"; questionId: string }
+  | {
+      type: "REVISE_STAY";
+      value: string;
+      previous: InterviewSnapshot;
+      today?: Date;
+    }
+  | { type: "UNDO_REVISION"; previous: InterviewSnapshot; today?: Date }
   /**
    * The NEEDS_INPUT follow-up (2026-09-06): the engine named a fact whose
    * question exists in `QUESTIONS` but was never asked on this walk, so the
@@ -1903,6 +1910,62 @@ export function flowReducer(state: FlowState, action: FlowAction): FlowState {
       if (history[history.length - 1]?.kind === "verdict") history.pop();
       return reopenInterview(state, history);
     }
+    case "REVISE_STAY": {
+      const current = state.history[state.history.length - 1];
+      if (
+        current?.kind !== "question" ||
+        current.questionId !== "stay_days" ||
+        !isValidFactValue("stay_days", action.value)
+      )
+        return state;
+      const revised = flowReducer(state, {
+        type: "ANSWER",
+        questionId: "stay_days",
+        value: action.value,
+        today: action.today,
+      });
+      const next = revised.history[revised.history.length - 1];
+      const old = action.previous.facts;
+      const entry = old.entry_pattern;
+      // Preserve only an explicitly chosen entry pattern on the same route.
+      // Never replay the declaration or a follow-up that the engine may no longer need.
+      if (
+        next?.kind !== "question" ||
+        next.questionId !== "entry_pattern" ||
+        state.attempt !== action.previous.attempt ||
+        !entry ||
+        entry === "unsure" ||
+        !isValidFactValue("entry_pattern", entry) ||
+        Object.entries(state.facts).some(
+          ([id, value]) => id !== "stay_days" && old[id] !== value,
+        ) ||
+        !action.previous.history.some(
+          (n) => n.kind === "question" && n.questionId === "entry_pattern",
+        )
+      )
+        return revised;
+      const carried = flowReducer(revised, {
+        type: "ANSWER",
+        questionId: "entry_pattern",
+        value: entry,
+        today: action.today,
+      });
+      return carried.blockedAnswer ? revised : carried;
+    }
+    case "UNDO_REVISION": {
+      if (action.previous.attempt !== state.attempt) return state;
+      const now = action.today ?? new Date();
+      // Replay using the current date. Undo can restore answers, never a decision.
+      const restored = restoreInterviewSnapshot(
+        action.previous,
+        state.language,
+        now,
+      );
+      if (!restored) return state;
+      return restored.history[restored.history.length - 1]?.kind === "verdict"
+        ? flowReducer(restored, { type: "REVIEW_ANSWERS" })
+        : restored;
+    }
     case "EDIT": {
       const target: OracleNode = {
         kind: "question",
@@ -2047,6 +2110,26 @@ export function useOracleFlow(options: UseOracleFlowOptions = {}) {
     (today = new Date()) => dispatch({ type: "ADVANCE", today }),
     [],
   );
+  const reviseStay = useCallback(
+    (value: string, previous: InterviewSnapshot) =>
+      dispatch({ type: "REVISE_STAY", value, previous }),
+    [],
+  );
+  const undoRevision = useCallback(
+    (previous: InterviewSnapshot) => {
+      // A refused replay is a no-op. Give the shell a chance to keep a
+      // usable screen instead of discarding the only visible result.
+      const action: FlowAction = {
+        type: "UNDO_REVISION",
+        previous,
+        today: new Date(),
+      };
+      if (flowReducer(state, action) === state) return false;
+      dispatch(action);
+      return true;
+    },
+    [state],
+  );
   const back = useCallback(() => dispatch({ type: "BACK" }), []);
   const edit = useCallback(
     (questionId: string) => dispatch({ type: "EDIT", questionId }),
@@ -2125,6 +2208,8 @@ export function useOracleFlow(options: UseOracleFlowOptions = {}) {
     interviewBranchesRemaining,
     canGoBack: state.history.length > 1,
     getSnapshot,
+    reviseStay,
+    undoRevision,
     answer,
     skip,
     advance,

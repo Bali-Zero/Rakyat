@@ -148,13 +148,15 @@ async function expectEngineState(page: Page, state: FixtureState) {
   ).toBeVisible();
 }
 
-/**
- * The product name as the CANDIDATE CARD renders it — scoped to the outcome
- * column on purpose. The process rail (W-VO-T) now also names the engine's
- * own product codes in the left column, so an unscoped text match resolves
- * to two elements and trips strict mode; scoping keeps each assertion
- * pointed at the surface it was written to check.
- */
+// A name may appear both in the visit comparison and in the product card.
+// Require the actual heading for positive assertions. Negative assertions
+// still search all text in the outcome column, including the comparison.
+function candidateCardHeading(page: Page) {
+  return page
+    .locator(".oracle-main__content")
+    .getByRole("heading", { name: "Visit Visa C1", exact: true });
+}
+
 function candidateCardText(page: Page) {
   return page.locator(".oracle-main__content").getByText("Visit Visa C1");
 }
@@ -249,7 +251,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       }
 
       if (state === "SUPPORTED_CANDIDATES") {
-        await expect(candidateCardText(page)).toBeVisible();
+        await expect(candidateCardHeading(page)).toBeVisible();
         await expectNoWcagViolations(page);
         await page.screenshot({
           path: testInfo.outputPath("visa-oracle-engine-desktop.png"),
@@ -382,7 +384,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     const deadline = scenarioDate().getTime() + 30 * 60_000;
     await page.clock.setFixedTime(new Date(deadline - 1));
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    await expect(candidateCardText(page)).toBeVisible();
+    await expect(candidateCardHeading(page)).toBeVisible();
 
     await page.clock.setFixedTime(new Date(deadline));
     await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
@@ -768,7 +770,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.getByRole("button", { name: /see my options/i }).click();
 
     await expectEngineState(page, "SUPPORTED_CANDIDATES");
-    await expect(candidateCardText(page)).toBeVisible();
+    await expect(candidateCardHeading(page)).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate((key) => sessionStorage.getItem(key), RESUME_KEY),
