@@ -47,7 +47,7 @@ class ClientMessage(BaseModel):
     to: str | None
     cc: str
     kind: Literal["invoice", "documents", "progress", "inquiry", "expiry"] | None
-    #: Handed back on Send (``message_key``); empty when only an earlier send is left to settle.
+    #: Handed back on Send (``message_key``); empty while a send is under way or left to settle.
     facts: str
     service: str | None
     subject: str
@@ -56,8 +56,9 @@ class ClientMessage(BaseModel):
     lead: str
     lead_name: str
     mine: bool
-    #: "check": an earlier send may have left; the lead looks in Sent before anything else.
-    state: Literal["ready", "check"]
+    #: "sending": a send is under way, whoever started it and wherever; it ends as gone (it left),
+    #: "ready" (it did not) or "check": it may have left, the lead looks in Sent before anything else.
+    state: Literal["ready", "sending", "check"]
 
 
 class ClientMessagesOut(BaseModel):
@@ -103,16 +104,15 @@ async def list_client_messages(
         uncertain = row["status"] == "needs_reconciliation" or (
             row["status"] == "approved_sending" and row["updated_at"] < now - _STALE_SEND
         )
-        if row["status"] == "approved_sending" and not uncertain:
-            continue
-        if kind is None and not uncertain:
+        sending = row["status"] == "approved_sending" and not uncertain
+        if kind is None and not (uncertain or sending):
             continue
         copied = supervisor_of(email, tax_service=tax)
-        if kind:
+        if kind and not sending:
             subject, body = write_message(kind, row["language"], row, staff.get(email, ""))
             facts = message_key(row, kind, sender=email, copied=copied)
         else:
-            # What may have left, to find it in Sent. Without a key it cannot be sent.
+            # What is leaving, or may have left, to find it in Sent. Without a key it cannot be sent.
             subject, body, facts = row["subject"] or "", row["body"], ""
         address = (row["client_email"] or "").strip()
         messages.append(
@@ -132,7 +132,7 @@ async def list_client_messages(
                 lead=lead,
                 lead_name=staff.get(lead) or lead,
                 mine=lead == email,
-                state="check" if uncertain else "ready",
+                state="check" if uncertain else "sending" if sending else "ready",
             )
         )
     messages.sort(key=lambda m: not m.mine)
