@@ -536,6 +536,22 @@ class TestCodexCLI:
             time.sleep(0.05)
         pytest.fail("the child of codex outlived the timeout")
 
+    def test_a_timeout_stays_a_timeout_when_the_group_is_already_dead(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        binary = tmp_path / "codex"
+        binary.write_text("#!/bin/sh\nexec sleep 3\n", encoding="utf-8")
+        binary.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+        monkeypatch.setattr(pj, "JUDGE_TIMEOUT_SECONDS", 1)
+
+        def refused(pid: int, sig: int) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        monkeypatch.setattr(pj.os, "killpg", refused)
+        assert pj.codex_judge("test-model")("prompt") == ""
+        assert "codex timed out" in capsys.readouterr().err
+
     def test_the_model_is_pinned_when_none_is_named(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         pack, ledger = _ledger(tmp_path)
         seen: list[str] = []

@@ -139,7 +139,7 @@ def _run_and_reap(argv: list[str], prompt: str, cwd: str, env: dict[str, str]) -
     try:
         out, _ = proc.communicate(prompt, timeout=JUDGE_TIMEOUT_SECONDS)
     except BaseException:
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(OSError):  # macOS answers EPERM for a group that is already dead
             os.killpg(proc.pid, signal.SIGKILL)
         proc.wait()
         raise
