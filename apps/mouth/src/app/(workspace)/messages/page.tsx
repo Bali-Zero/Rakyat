@@ -7,7 +7,7 @@
  * holds; a message whose reason is gone never gets here.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -74,6 +74,13 @@ function MailboxNotice({
   returned: Returned | null;
 }) {
   const [asking, setAsking] = useState(false);
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   if (data.mailbox === "ready")
     return returned === "connected" ? (
       <Notice tone="ok" role="status" className="mb-5">
@@ -93,9 +100,9 @@ function MailboxNotice({
     setAsking(true);
     try {
       const { auth_url } = await api.crm.getMailboxConnectUrl(sub);
-      if (isStill(sub)) window.location.assign(auth_url);
+      if (here.current && isStill(sub)) window.location.assign(auth_url);
     } catch {
-      if (isStill(sub))
+      if (here.current && isStill(sub))
         toast.error("The connection page did not open. Try again.");
     } finally {
       // Whoever has unsaved words may choose to stay: the button waits for them.
@@ -189,9 +196,13 @@ function Messages({ sub }: { sub: string }) {
   // One message opens by itself, once, on arrival. From then on only the person opens another:
   // a Send must never change under their hand, neither for a new list nor after a send.
   if (settled && !notHere) setRead((asked ? askedFor : mine[0]) ?? null);
-  // With the same words again, its first facts are not a change: from there on they tell.
   const now = messages.find((m) => m.draft_id === read?.draft_id);
-  if (read && now && isAsRead(read, now) && read.facts !== now.facts)
+  if (read && now && (read.mine !== now.mine || read.lead !== now.lead)) {
+    // Somebody else looks after it now: it stays in sight, in their group.
+    setRead({ ...read, mine: now.mine, lead: now.lead });
+    if (!now.mine) setOpenLeads((all) => ({ ...all, [now.lead]: true }));
+  } else if (read && now && isAsRead(read, now) && read.facts !== now.facts)
+    // With the same words again, its first facts are not a change: from there on they tell.
     setRead(now);
   // Written over a message that is not in the list any more, and not seen to leave.
   const lost = Object.entries(written).filter(
@@ -272,7 +283,7 @@ function Messages({ sub }: { sub: string }) {
           {lost.map(([id, words]) => (
             <Notice key={id} role="status" className="mb-5">
               <p>
-                {decided[Number(id)]?.ended?.how === "unsure"
+                {decided[Number(id)]?.mayHaveLeft
                   ? `The message to ${words.client} is not in your list any more, and we did not see whether your words left. The Sent folder of your mailbox tells you.`
                   : `The message to ${words.client} left your list before you sent it: it is no longer needed, or a colleague settled it.`}
               </p>

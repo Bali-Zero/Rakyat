@@ -31,6 +31,9 @@ function mayHaveLeft(error: unknown): boolean {
   );
 }
 
+const wasSent = (error: unknown) =>
+  error instanceof ApiError && String(error.detail).endsWith("status 'sent'");
+
 /** What to tell a person when a send did not go through. */
 function notSent(error: unknown): string {
   if (mayHaveLeft(error))
@@ -64,19 +67,24 @@ function notSaved(error: unknown): string {
     : "Nothing was changed. Try again.";
 }
 
-function ask({ message, decision, subject, body }: Decided) {
+/** Asks the server, and takes for done only what it says is. */
+async function ask({ message, decision, subject, body }: Decided) {
   const { client_id, draft_id, facts } = message;
-  if (decision === "aside")
-    return api.crm.dismissClientDraft(client_id, draft_id);
-  return api.crm.approveAndSendClientDraft(client_id, draft_id, {
-    by_email: true,
-    ...(decision === "was-sent"
-      ? { confirm_manual_sent: true }
-      : { facts, subject: subject.trim(), body: body.trim() }),
-    ...(decision === "send-again"
-      ? { force_retry_after_reconciliation: true }
-      : {}),
-  });
+  const aside = decision === "aside";
+  const answer = aside
+    ? await api.crm.dismissClientDraft(client_id, draft_id)
+    : await api.crm.approveAndSendClientDraft(client_id, draft_id, {
+        by_email: true,
+        ...(decision === "was-sent"
+          ? { confirm_manual_sent: true }
+          : { facts, subject: subject.trim(), body: body.trim() }),
+        ...(decision === "send-again"
+          ? { force_retry_after_reconciliation: true }
+          : {}),
+      });
+  // As good as no answer: something on the way gave its own.
+  if (answer?.status !== (aside ? "dismissed" : "sent"))
+    throw new ApiError("The answer could not be read.", 0);
 }
 
 /**
@@ -94,6 +102,7 @@ export async function decide(sub: string, wanted: Omit<Decided, "ended">) {
   const one: Decided = { ...wanted, ended: null };
   remember(sub, one);
   let how: "done" | "unsure" | "refused" = "done";
+  let left = before?.mayHaveLeft;
   let tell = () => {
     toast.success(
       decision === "aside"
@@ -107,6 +116,8 @@ export async function decide(sub: string, wanted: Omit<Decided, "ended">) {
     await ask(one);
   } catch (error) {
     how = isSend(decision) && mayHaveLeft(error) ? "unsure" : "refused";
+    // "sent": it did leave, with these words or with others.
+    if (how === "unsure" || (isSend(decision) && wasSent(error))) left = true;
     const why = isSend(decision) ? notSent(error) : notSaved(error);
     tell = () => {
       toast.error(why);
@@ -114,7 +125,7 @@ export async function decide(sub: string, wanted: Omit<Decided, "ended">) {
   }
   // Somebody else is here now: they have a memory of their own, and hear nothing of this.
   if (memoryOf(sub).decided[draft_id] === one) {
-    remember(sub, { ...one, ended: { how, at: moment() } });
+    remember(sub, { ...one, ended: { how, at: moment() }, mayHaveLeft: left });
     if (how === "done") write(sub, draft_id, null);
   }
   if (isStill(sub)) tell();
