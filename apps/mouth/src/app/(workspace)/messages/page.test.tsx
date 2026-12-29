@@ -1,4 +1,5 @@
 import {
+  focusManager,
   onlineManager,
   QueryClient,
   QueryClientProvider,
@@ -91,7 +92,10 @@ function show(
   crm.dismissClientDraft.mockImplementation(gone("dismissed"));
   // As the app's own: it retries every action once unless told not to.
   const client = new QueryClient({
-    defaultOptions: { mutations: { retry: 1, retryDelay: 0 } },
+    defaultOptions: {
+      queries: { refetchOnWindowFocus: false },
+      mutations: { retry: 1, retryDelay: 0 },
+    },
   });
   const page = (at: "messages" | "elsewhere" = "messages") => (
     <QueryClientProvider client={client}>
@@ -283,6 +287,38 @@ describe("client messages", () => {
     },
   );
 
+  it("lets no click decide that was meant for what was there before the page moved", async () => {
+    let top = 100;
+    const place = vi
+      .spyOn(HTMLElement.prototype, "offsetTop", "get")
+      .mockImplementation(() => top);
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    const click = (name: string) =>
+      act(async () => {
+        fireEvent.click(button(name), { detail: 1 });
+      });
+    clock += 60_000;
+    // The same place, with other buttons.
+    await refresh([message({ state: "check" })]);
+    await screen.findByText(/may already have left/);
+    await click("It was sent");
+    clock += 60_000;
+    // The same buttons, in another place.
+    top = 39;
+    await refresh([message({ state: "check" }), second]);
+    await screen.findByText("Ben Example");
+    await click("It is not there, send it");
+    expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+    clock += 60_000;
+    // A list that moves nothing takes nothing from the hand.
+    await refresh([message({ state: "check" })]);
+    await waitFor(() => expect(screen.queryByText("Ben Example")).toBeNull());
+    await click("It is not there, send it");
+    expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
+    place.mockRestore();
+  });
+
   it("sets a message aside without sending anything", async () => {
     show([message()]);
     press(await screen.findByRole("button", { name: "Not needed" }));
@@ -448,9 +484,9 @@ describe("client messages", () => {
       }
       expect(await screen.findByText("Ben Example")).toBeInTheDocument();
       expect(screen.getByText(/my own words/)).toBeInTheDocument();
-      expect(screen.queryAllByText(/did not see whether/)).toHaveLength(
-        mayHave ? 1 : 0,
-      );
+      expect(
+        screen.queryAllByText(/may have left with your words/),
+      ).toHaveLength(mayHave ? 1 : 0);
       expect(screen.queryAllByText(/before you sent it/)).toHaveLength(
         mayHave ? 0 : 1,
       );
@@ -775,6 +811,49 @@ describe("client messages", () => {
     }
   });
 
+  it("reads the list and the number in the menu on coming back to the tab", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      show([message(), second], {}, <Count />);
+      await screen.findByLabelText("Message");
+      const asked = crm.getClientMessages.mock.calls.length;
+      const comeBack = () =>
+        act(async () => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      await comeBack();
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(asked);
+      // Nobody asks while the tab is not looked at.
+      act(() => focusManager.setFocused(false));
+      await act(() => vi.advanceTimersByTimeAsync(60 * 60_000));
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(asked);
+      await comeBack();
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(asked + 2);
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the number as young as a list that is read more often", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      show([sending], {}, <Count />);
+      await screen.findByText(/This message is being sent/);
+      await act(() => vi.advanceTimersByTimeAsync(70_000));
+      const asked = crm.getClientMessages.mock.calls.length;
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(asked);
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+  });
+
   it("gives the corrected words back after a send that did not go", async () => {
     const { refresh } = show([message()]);
     await screen.findByLabelText("Message");
@@ -793,7 +872,9 @@ describe("client messages", () => {
     // Settled elsewhere: whether these words left was never seen here.
     await refresh([]);
     expect(
-      await screen.findByText(/did not see whether your words left/),
+      await screen.findByText(
+        /a colleague may have settled it, or it is no longer needed/,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText(/my own words/)).toBeInTheDocument();
     press(button("Close"));
@@ -923,7 +1004,12 @@ describe("client messages", () => {
   it("says when the message asked for is not in the list, and opens no other", async () => {
     window.history.replaceState(null, "", "/messages?draft=77");
     show([message()]);
-    expect(await screen.findByText(/is not in your list/)).toBeInTheDocument();
+    // It may be a colleague's: nobody is told to dismiss it without knowing.
+    expect(
+      await screen.findByText(
+        /is not in your list.* If you know that it is no longer needed, and the client's page still shows Dismiss/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
     press(button(/Anna Example/));
     expect(screen.queryByText(/is not in your list/)).toBeNull();
@@ -1011,12 +1097,13 @@ describe("client messages", () => {
   });
 
   it("keeps the list on screen when a refresh fails", async () => {
-    const { refresh } = show([message()]);
+    const { askAgain } = show([message()]);
     await screen.findByLabelText("Message");
     crm.getClientMessages.mockRejectedValue(new Error("down"));
-    await act(async () => {
-      window.dispatchEvent(new Event("focus"));
-    });
+    await askAgain();
+    expect(
+      await screen.findByText(/could not be refreshed: it may be out of date/),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("Message")).toBeInTheDocument();
   });
 
@@ -1122,10 +1209,10 @@ describe("client messages", () => {
     expect(await screen.findByText("Ben Example")).toBeInTheDocument();
     expect(screen.getByText(/is being sent/)).toBeInTheDocument();
     expect(screen.getByLabelText("Message")).toHaveValue("my own words");
-    expect(screen.queryByText(/did not see whether/)).toBeNull();
+    expect(screen.queryByText(/may have left with your words/)).toBeNull();
     await act(async () => yes());
     expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example.");
-    expect(screen.queryByText(/did not see whether/)).toBeNull();
+    expect(screen.queryByText(/may have left with your words/)).toBeNull();
     expect(asksBeforeLeaving()).toBe(false);
   });
 

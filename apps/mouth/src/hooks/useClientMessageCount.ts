@@ -26,6 +26,7 @@ export function useClientMessageCount(): number {
     queryFn: async () =>
       waitingFor((await api.crm.getClientMessages(sub)).messages),
     enabled: sub !== "",
+    staleTime: 60_000,
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
     // The app asks nothing on coming back to the tab: this number would be hours old.
