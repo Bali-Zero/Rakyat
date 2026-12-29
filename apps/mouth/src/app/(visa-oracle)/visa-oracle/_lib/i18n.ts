@@ -40,9 +40,12 @@ const en = {
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
-  "q.current_status_code.opt.ITK_FROM_BVK": "ITK converted from BVK",
-  "q.current_status_code.opt.ITK_FROM_VISIT_C": "ITK converted from Visit C",
-  "q.current_status_code.opt.ITK_FROM_VISIT_D": "ITK converted from Visit D",
+  "q.current_status_code.opt.ITK_FROM_BVK":
+    "Visit stay permit (ITK) from visa-free entry (BVK)",
+  "q.current_status_code.opt.ITK_FROM_VISIT_C":
+    "Visit stay permit (ITK) from a C visa",
+  "q.current_status_code.opt.ITK_FROM_VISIT_D":
+    "Visit stay permit (ITK) from a D visa",
   "q.current_status_code.opt.ITK_PERALIHAN": "ITK Peralihan",
   "q.current_status_code.opt.other": "Another code — ask a Bali Zero advisor",
   "why.current_status_code":
@@ -1313,11 +1316,12 @@ const id: Record<Keys, string> = {
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
-  "q.current_status_code.opt.ITK_FROM_BVK": "ITK hasil konversi dari BVK",
+  "q.current_status_code.opt.ITK_FROM_BVK":
+    "Izin Tinggal Kunjungan (ITK) dari Bebas Visa Kunjungan (BVK)",
   "q.current_status_code.opt.ITK_FROM_VISIT_C":
-    "ITK hasil konversi dari Kunjungan C",
+    "Izin Tinggal Kunjungan (ITK) dari visa C",
   "q.current_status_code.opt.ITK_FROM_VISIT_D":
-    "ITK hasil konversi dari Kunjungan D",
+    "Izin Tinggal Kunjungan (ITK) dari visa D",
   "q.current_status_code.opt.ITK_PERALIHAN": "ITK Peralihan",
   "q.current_status_code.opt.other":
     "Kode lain — tanyakan kepada konsultan Bali Zero",

@@ -69,6 +69,42 @@ export function buildClientGuardOutcome(
   return buildFallback("CLIENT_GUARD", { ...options, retryable: false });
 }
 
+// A positive product match alone cannot verify the selected in-country
+// process. Withhold the entire result when that channel conflicts with
+// the declared permit. Never turn this into an alternative visa decision.
+function stayChannelCheck(facts: OracleFacts): LocalizedText | null {
+  if (facts.in_indonesia !== "yes") return null;
+  const status = facts.current_status_code;
+  const exempt = status === "A1" || status === "ITK_FROM_BVK";
+  // Permenkumham 22/2023 arts. 162(2), 163(2)(a)-(b).
+  if (
+    facts.application_channel === "ONSHORE_CONVERSION" &&
+    (exempt || status === "B1")
+  ) {
+    return {
+      en: "We can’t verify that you can change your current stay permit directly in Indonesia. Check the permit and application method you selected, or ask an advisor to review them.",
+      id: "Kami belum dapat memastikan apakah status izin tinggal Anda saat ini bisa diubah langsung di Indonesia. Periksa izin dan cara pengajuan yang Anda pilih, atau tanyakan kepada konsultan.",
+    };
+  }
+  // Permenkumham 11/2024 art. 94A(2). Visa on arrival, ITAS and ITAP
+  // have a separate route. An existing ITK Peralihan is not a request for one.
+  if (
+    facts.application_channel === "STATUS_BRIDGING" &&
+    (exempt ||
+      status === "C1" ||
+      status === "C2" ||
+      status === "C6" ||
+      status === "ITK_FROM_VISIT_C" ||
+      status === "ITK_FROM_VISIT_D")
+  ) {
+    return {
+      en: "We can’t verify a bridging application from your current stay permit. Check the permit and application method you selected, or ask an advisor to review them.",
+      id: "Kami belum dapat memastikan apakah Anda bisa mengajukan izin tinggal peralihan dengan izin tinggal Anda saat ini. Periksa izin dan cara pengajuan yang Anda pilih, atau tanyakan kepada konsultan.",
+    };
+  }
+  return null;
+}
+
 const UPDATED_ELIGIBILITY_PRODUCTS = new Set(["E33G", "E31E", "E31H"]);
 
 /** Suppress a response from the old reader, including a forward rollback that
@@ -78,6 +114,19 @@ export function pendingEligibilityPolicy(
   assumptions: readonly InterviewAssumption[],
   facts: OracleFacts,
 ): TemporarilyUnavailableOutcome | null {
+  if (
+    response.mode === "ENGINE" &&
+    response.decision.state === "SUPPORTED_CANDIDATES"
+  ) {
+    const message = stayChannelCheck(facts);
+    if (message) {
+      const hold = buildClientGuardOutcome({
+        code: "STAY_CHANNEL_CHECK",
+        assumptions,
+      });
+      return { ...hold, outage: { ...hold.outage, message } };
+    }
+  }
   const sequence = response.decision.rule_pack?.sequence ?? 0;
   if (
     response.mode !== "ENGINE" ||
