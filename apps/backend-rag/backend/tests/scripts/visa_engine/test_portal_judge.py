@@ -478,7 +478,7 @@ class TestCodexCLI:
                 "import json, os, sys, time\n"
                 f"with open({str(capture)!r}, 'a') as f:\n"
                 "    f.write(json.dumps({'argv': sys.argv[1:], 'stdin': sys.stdin.read(), 'env': dict(os.environ), 'cwd': os.getcwd(), 'files': os.listdir()}) + '\\n')\n"
-                + ("time.sleep(2)\n" if mode == "timeout" else "")
+                + ("time.sleep(60)\n" if mode == "timeout" else "")
                 + f"print({answer!r})\n"
                 + ("sys.exit(1)\n" if mode == "nonzero" else ""),
                 encoding="utf-8",
@@ -489,7 +489,8 @@ class TestCodexCLI:
         for name in SECRET_ENV:
             monkeypatch.setenv(name, "synthetic")
         if mode == "timeout":
-            monkeypatch.setattr(pj, "JUDGE_TIMEOUT_SECONDS", 0.2)
+            # Long enough for the stand-in to start on a loaded host: it writes its call before it hangs.
+            monkeypatch.setattr(pj, "JUDGE_TIMEOUT_SECONDS", 5)
         args = ["--pack", str(pack), "--ledger-dir", str(ledger), "--reader", "judge-a",
                 "--ids", RID[:8], "--judge", "codex", "--model", "test-model"]
         code = pj.main(args)
@@ -524,7 +525,7 @@ class TestCodexCLI:
         binary.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > '{pid_file}'\nwait\n", encoding="utf-8")
         binary.chmod(0o755)
         monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
-        monkeypatch.setattr(pj, "JUDGE_TIMEOUT_SECONDS", 1)
+        monkeypatch.setattr(pj, "JUDGE_TIMEOUT_SECONDS", 5)
         assert pj.codex_judge("test-model")("prompt") == ""
         child = int(pid_file.read_text(encoding="utf-8"))
         deadline = time.monotonic() + 5
