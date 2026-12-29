@@ -155,8 +155,8 @@ export class ApiClientBase implements IApiClient {
     }
   }
 
-  clearToken() {
-    this.token = null;
+  /** Drops what this client holds of the person signed in, beside the stored session itself. */
+  private forgetPerson() {
     this.csrfToken = null;
     this.userProfile = null;
     // Same reasoning as setToken(): logout (or the 401 handler below, which
@@ -171,13 +171,20 @@ export class ApiClientBase implements IApiClient {
     // previous operator's impersonation target on every portal request.
     this.portalImpersonationClientId = null;
     if (typeof window !== "undefined") {
-      safeStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-      safeStorage.removeItem("user_profile");
       try {
         localStorage.removeItem(PORTAL_IMPERSONATION_STORAGE_KEY);
       } catch {
         // ignore — impersonation storage is optional, same as the read path
       }
+    }
+  }
+
+  clearToken() {
+    this.token = null;
+    this.forgetPerson();
+    if (typeof window !== "undefined") {
+      safeStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      safeStorage.removeItem("user_profile");
       // The bearer left this tab (logout, 401, or the expiry clear in
       // getToken): one signal after all the removals (SESSION.md S2).
       notifySessionChanged();
@@ -507,8 +514,23 @@ export class ApiClientBase implements IApiClient {
         },
       });
 
+      // A 401 speaks of the bearer this request carried, or of its cookie when it had
+      // none. Another token stored now means that somebody signed in, or that the
+      // session was renewed, while the request was out: only the caller hears of it.
+      const storedToken = response.status === 401 ? this.getToken() : null;
+      const signedInMeanwhile =
+        storedToken !== null && storedToken !== sent.token;
+      // Their session stays, and nothing of the person before comes with it.
+      if (
+        signedInMeanwhile &&
+        getTokenSubject(storedToken) !== getTokenSubject(sent.token)
+      ) {
+        this.forgetPerson();
+        this.getUserProfile();
+      }
+
       // Handle 401 Unauthorized (token expired or invalid)
-      if (response.status === 401) {
+      if (response.status === 401 && !signedInMeanwhile) {
         // Did a session ever exist? A visitor who never logged in gets 401
         // from any authenticated endpoint, and calling that "expired" is wrong
         // twice: the message is false, and the event is not worth an alert.
