@@ -14,10 +14,6 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/ci-image-mirror.yml"
-  pull_request: # a change to the image list seeds the mirror before its consumers merge
-    branches: [main]
-    paths:
-      - ".github/workflows/ci-image-mirror.yml"
 
 concurrency:
   group: ci-image-mirror
@@ -28,8 +24,6 @@ permissions: {}
 jobs:
   mirror:
     name: Mirror ${{ matrix.image }}
-    # A fork's token cannot write packages: skip instead of failing its PR.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -67,7 +61,7 @@ jobs:
     # as rollback and delete the rest. Tagged versions are never touched.
     name: Prune superseded ${{ matrix.package }} versions
     needs: mirror
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() }} # one failed mirror leg must not stop pruning the other package
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -100,7 +94,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
         env:
-          POSTGRES_PASSWORD: mirror-probe
+          POSTGRES_HOST_AUTH_METHOD: trust
         options: >-
           --health-cmd pg_isready
           --health-interval 2s

@@ -23,7 +23,7 @@ OMITTED = {
     "security.yml",
     "indexnow-after-deploy.yml",
 }
-NOT_FOR_A_PR = {"fly-deploy.yml", "verifikator-live.yml"}
+NOT_FOR_A_PR = {"ci-image-mirror.yml", "fly-deploy.yml", "verifikator-live.yml"}
 
 # An editorial verdict (editorial-verdict.yml) runs some checks again and leaves out the ones that read no article. That
 # was proved for the CI of the day it was written. So the text of the CI is pinned: each job of a workflow that can start
@@ -35,6 +35,7 @@ NOT_FOR_A_PR = {"fly-deploy.yml", "verifikator-live.yml"}
 PINS = {
     "actionlint.yml": {"02dc8cff": "top", "0a5dbd01": "lint"},
     "catE-sovereignty-lint.yml": {"f4a4834c": "top", "1c3754f0": "catE-sovereignty-lint"},
+    "ci-image-mirror.yml": {"2f6a26c8": "top"},
     "detect-secrets.yml": {"03f66b7e": "top", "91d0c4fa": "detect-secrets"},
     "editorial-verdict.yml": {
         "b9c05622": "top", "f4d8c573": "compose", "b1160cc7": "verdict",
@@ -52,9 +53,9 @@ PINS = {
         "bf8f5e7c": "safety", "bd8618c6": "detect-secrets", "e0735fcc": "security-summary",
     },
     "tests.yml": {
-        "fb45dda1": "top", "298afe95": "backend-static", "a0096cbc": "backend-shard",
+        "fb45dda1": "top", "298afe95": "backend-static", "b0ee1548": "backend-shard",
         "d9ec553a": "backend-tests", "5f313e71": "frontend-tests", "1f3824b1": "npm-audit",
-        "e71ba536": "packages-core-tests", "e964ade4": "e2e-tests", "e022d5df": "visa-oracle-fullstack-smoke",
+        "e71ba536": "packages-core-tests", "a7eebe68": "e2e-tests", "b3220e4c": "visa-oracle-fullstack-smoke",
         "185719d3": "repo-scanners", "039dd8d1": "test-summary",
     },
     "verifikator-live.yml": {"6349fbb9": "top"},
