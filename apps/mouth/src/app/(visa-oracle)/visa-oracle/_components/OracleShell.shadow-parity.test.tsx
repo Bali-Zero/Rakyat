@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const emitVisaOracleTelemetry = vi.hoisted(() => vi.fn());
@@ -85,6 +85,11 @@ describe("OracleShell shadow parity telemetry", () => {
         }),
     );
     render(<OracleShell />);
+    const confirm = await screen.findByRole("button", {
+      name: translate("en", "confirmation.cta"),
+    });
+    expect(global.fetch).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
 
     expect(
       await screen.findByRole("heading", {

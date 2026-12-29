@@ -82,6 +82,18 @@ function installVerdictResume(
   ).toBe(true);
 }
 
+async function confirmReview(requests = 0, language: "en" | "id" = "en") {
+  await screen.findByRole("heading", {
+    name: translate(language, "confirmation.title"),
+  });
+  const confirm = screen.getByRole("button", {
+    name: translate(language, "confirmation.cta"),
+  });
+  expect(global.fetch).toHaveBeenCalledTimes(requests);
+  expect(document.querySelector(".oracle-verdict-card")).toBeNull();
+  fireEvent.click(confirm);
+}
+
 function engineFetch(
   state: FixtureState = "SUPPORTED_CANDIDATES",
   mode: "ENGINE" | "CURATED" = "ENGINE",
@@ -95,6 +107,13 @@ function engineFetch(
         headers: { "content-type": "application/json" },
       }),
   );
+}
+
+function capturedRequests(request: ReturnType<typeof engineFetch>) {
+  return request.mock.calls.map(([, init]) => ({
+    key: new Headers(init?.headers).get("Idempotency-Key"),
+    body: JSON.parse(String(init?.body)),
+  }));
 }
 
 function engineErrorResponse(status: number): Response {
@@ -228,6 +247,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     });
     vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_WHATSAPP_NUMBER", "6284000030000");
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("NO_SUPPORTED_PATH");
     const origin = { reason: "filing_channel", referralKey: requests[0] };
     expect(requests[0]).toBeTruthy();
@@ -281,6 +301,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_WHATSAPP_NUMBER", "6284000030000");
     global.fetch = engineFetch("HUMAN_REVIEW_REQUIRED");
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("HUMAN_REVIEW_REQUIRED");
     await waitFor(() => expect(sendReferralMetric).toHaveBeenCalledTimes(1));
     expect(sendReferralMetric.mock.calls[0][0].event).toBe("displayed");
@@ -309,6 +330,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   ] as const)("renders the real ENGINE state %s", async (state) => {
     global.fetch = engineFetch(state);
     render(<OracleShell />);
+    await confirmReview();
 
     await expectStateHeading(state);
     expect(global.fetch).toHaveBeenCalledOnce();
@@ -330,6 +352,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_MODE", "SHADOW");
     global.fetch = engineFetch("SUPPORTED_CANDIDATES", "CURATED");
     render(<OracleShell />);
+    await confirmReview();
 
     expect(
       await screen.findByRole("heading", {
@@ -406,6 +429,7 @@ describe("OracleShell authoritative evaluate integration", () => {
           }),
       );
       render(<OracleShell internalMode={internalMode} />);
+      await confirmReview();
 
       await expectStateHeading("NEEDS_INPUT");
       fireEvent.click(screen.getByRole("button", { name: /^edit$/i }));
@@ -437,6 +461,7 @@ describe("OracleShell authoritative evaluate integration", () => {
         }),
     );
     render(<OracleShell />);
+    await confirmReview();
 
     await expectStateHeading("NEEDS_INPUT");
     // The affordance is "Answer this", NOT "Edit" — an edit would truncate
@@ -493,6 +518,7 @@ describe("OracleShell authoritative evaluate integration", () => {
         }),
     );
     render(<OracleShell />);
+    await confirmReview();
 
     await expectStateHeading("NEEDS_INPUT");
     expect(
@@ -515,6 +541,7 @@ describe("OracleShell authoritative evaluate integration", () => {
         }),
     );
     render(<OracleShell />);
+    await confirmReview();
 
     await expectStateHeading("NEEDS_INPUT");
     expect(screen.queryByRole("button", { name: /^edit$/i })).toBeNull();
@@ -534,6 +561,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   it("fails closed for a CURATED response in ENGINE mode, and says so honestly", async () => {
     global.fetch = engineFetch("SUPPORTED_CANDIDATES", "CURATED");
     render(<OracleShell />);
+    await confirmReview();
 
     // The load-bearing assertion, unchanged: a CURATED decision never
     // becomes visible authority. This is what "fails closed" means and it
@@ -570,6 +598,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   it("internal preview renders the real decision from a CURATED response", async () => {
     global.fetch = engineFetch("SUPPORTED_CANDIDATES", "CURATED");
     render(<OracleShell internalMode />);
+    await confirmReview();
 
     expect(await screen.findByText("Visit Visa C1")).toBeInTheDocument();
     // Never show an engine decision without saying what it is.
@@ -582,6 +611,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     vi.stubEnv("NEXT_PUBLIC_VISA_ORACLE_MODE", "SHADOW");
     global.fetch = engineFetch("SUPPORTED_CANDIDATES", "CURATED");
     render(<OracleShell internalMode />);
+    await confirmReview();
 
     expect(await screen.findByText("Visit Visa C1")).toBeInTheDocument();
   });
@@ -589,6 +619,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   it("public traffic never sees the internal preview notice", async () => {
     global.fetch = engineFetch("SUPPORTED_CANDIDATES");
     render(<OracleShell />);
+    await confirmReview();
 
     await expectStateHeading("SUPPORTED_CANDIDATES");
     expect(screen.queryByText(/INTERNAL PREVIEW/)).toBeNull();
@@ -608,6 +639,7 @@ describe("OracleShell authoritative evaluate integration", () => {
         }),
     );
     render(<OracleShell />);
+    await confirmReview();
 
     await expectStateHeading("HUMAN_REVIEW_REQUIRED");
     expect(
@@ -630,6 +662,7 @@ describe("OracleShell authoritative evaluate integration", () => {
         }),
     );
     render(<OracleShell />);
+    await confirmReview();
 
     await expectStateHeading("HUMAN_REVIEW_REQUIRED");
     expect(screen.queryByText(/no evaluation was submitted/i)).toBeNull();
@@ -653,6 +686,7 @@ describe("OracleShell authoritative evaluate integration", () => {
         }),
     );
     render(<OracleShell />);
+    await confirmReview();
 
     expect(
       await screen.findByRole("heading", {
@@ -686,6 +720,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   it("D23: a non-Studio review reason keeps the generic human-review headline", async () => {
     global.fetch = engineFetch("HUMAN_REVIEW_REQUIRED");
     render(<OracleShell />);
+    await confirmReview();
 
     expect(
       await screen.findByRole("heading", {
@@ -703,6 +738,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     });
     global.fetch = fetchMock;
     render(<OracleShell />);
+    await confirmReview();
 
     expect(
       await screen.findByRole("heading", {
@@ -723,6 +759,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     const fetchMock = vi.fn<typeof fetch>(async () => engineErrorResponse(429));
     global.fetch = fetchMock;
     render(<OracleShell />);
+    await confirmReview();
 
     expect(
       await screen.findByRole("heading", {
@@ -743,6 +780,7 @@ describe("OracleShell authoritative evaluate integration", () => {
       );
       global.fetch = fetchMock;
       render(<OracleShell />);
+      await confirmReview();
 
       expect(
         await screen.findByRole("heading", {
@@ -793,10 +831,219 @@ describe("OracleShell authoritative evaluate integration", () => {
     expect(window.sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
   });
 
-  it("replays a byte-identical resume-on evaluation after a remount", async () => {
+  it("waits for confirmation after a pending reload and ignores its late response", async () => {
+    let finish!: (response: Response) => void;
+    const request = engineFetch("HUMAN_REVIEW_REQUIRED");
+    request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    global.fetch = request;
+    const first = render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    first.unmount();
+    const identity = sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY);
+    expect(identity).not.toBeNull();
+    render(<OracleShell initialLanguage="id" />);
+    await act(async () => finish(Response.json(makeVisaOracleResponse())));
+    expect(
+      screen.getByRole("heading", {
+        name: translate("id", "confirmation.title"),
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText("Visit Visa C1")).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBe(identity);
+    fireEvent.click(
+      screen.getByRole("button", { name: translate("id", "back.button") }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: translate("id", "q.review_gate.item.health_flag"),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: translate("id", "confirmation.cta") }),
+    );
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    await confirmReview(1, "id");
+    await screen.findByRole("heading", {
+      name: translate("id", "verdict.headline.HUMAN_REVIEW_REQUIRED"),
+    });
+    expect(request).toHaveBeenCalledTimes(2);
+    const [before, after] = capturedRequests(request);
+    expect(before.body.facts["immigration.violation_history"]).toEqual({
+      status: "KNOWN",
+      value: [],
+    });
+    expect(after.body.facts).toEqual({
+      ...before.body.facts,
+      "immigration.violation_history": {
+        status: "UNKNOWN",
+        reason: "UNVERIFIED",
+      },
+    });
+    expect(after.body.disclosed_review_flags).toEqual(["HEALTH_CONCERN"]);
+    expect(after.body.assessment_id).not.toBe(before.body.assessment_id);
+    expect(after.key).not.toBe(before.key);
+  });
+
+  it("cancels a confirmed request when unmounted during telemetry preparation", async () => {
+    let finish!: (value: string) => void;
+    nonReversibleHash
+      .mockResolvedValueOnce("e".repeat(64))
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          }),
+      );
+    global.fetch = engineFetch();
+    const first = render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(nonReversibleHash).toHaveBeenCalledTimes(2));
+    first.unmount();
+    await act(async () => finish("i".repeat(64)));
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("confirms an edited supplemental answer once, preserving uncertainty and language", async () => {
+    const missing = makeVisaOracleResponse("NEEDS_INPUT");
+    missing.decision.missing_facts = ["process.wants_onshore_conversion"];
+    const request = engineFetch("SUPPORTED_CANDIDATES");
+    request.mockImplementationOnce(async () => Response.json(missing));
+    global.fetch = request;
+    render(<OracleShell />);
+    expect(nonReversibleHash).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    await confirmReview();
+    await expectStateHeading("NEEDS_INPUT");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: translate("en", "outcome.answer_missing_input"),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: translate("en", "notsure.trigger"),
+      }),
+    );
+    const assumption = document.querySelector(
+      ".oracle-confirmation__assumption",
+    );
+    expect(assumption).toBeVisible();
+    expect(request).toHaveBeenCalledOnce();
+    fireEvent.click(assumption!.querySelector("button")!);
+    fireEvent.click(
+      screen.getByRole("button", { name: translate("en", "q.boolean.yes") }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: translate("en", "language.option.id.aria"),
+      }),
+    );
+    const row = () =>
+      screen
+        .getByText(translate("id", "q.wants_onshore_conversion.offshore"), {
+          selector: ".oracle-confirmation__label",
+        })
+        .closest(".oracle-confirmation__row");
+    expect(row()).toHaveTextContent(translate("id", "q.boolean.yes"));
+    expect(
+      document.querySelector(".oracle-confirmation__assumption"),
+    ).toBeNull();
+    await confirmReview(1, "id");
+    const edit = await screen.findByRole("button", {
+      name: translate("id", "verdict.edit_answers"),
+    });
+    await act(async () => {
+      fireEvent.click(edit);
+    });
+    expect(row()).toHaveTextContent(translate("id", "q.boolean.yes"));
+    expect(request).toHaveBeenCalledTimes(2);
+    const [original, revised] = capturedRequests(request);
+    expect(revised.key).toBeTruthy();
+    expect(revised.key).not.toBe(original.key);
+    expect(revised.body.assessment_id).not.toBe(original.body.assessment_id);
+    expect(revised.body.facts).toEqual({
+      ...original.body.facts,
+      "process.wants_onshore_conversion": { status: "KNOWN", value: true },
+    });
+  });
+
+  it("preserves the reviewed supplement when the positive assessment expires", async () => {
+    const missing = makeVisaOracleResponse("NEEDS_INPUT");
+    missing.decision.missing_facts = ["process.wants_onshore_conversion"];
+    const request = engineFetch("SUPPORTED_CANDIDATES");
+    request.mockImplementationOnce(async () => Response.json(missing));
+    global.fetch = request;
+    render(<OracleShell />);
+    expect(nonReversibleHash).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    await confirmReview();
+    await expectStateHeading("NEEDS_INPUT");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: translate("en", "outcome.answer_missing_input"),
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: translate("en", "notsure.trigger"),
+      }),
+    );
+    const assumption = document.querySelector(
+      ".oracle-confirmation__assumption",
+    );
+    expect(assumption).toBeVisible();
+    expect(request).toHaveBeenCalledOnce();
+    fireEvent.click(assumption!.querySelector("button")!);
+    fireEvent.click(
+      screen.getByRole("button", { name: translate("en", "q.boolean.yes") }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: translate("en", "language.option.id.aria"),
+      }),
+    );
+    const row = () =>
+      screen
+        .getByText(translate("id", "q.wants_onshore_conversion.offshore"), {
+          selector: ".oracle-confirmation__label",
+        })
+        .closest(".oracle-confirmation__row");
+    expect(row()).toHaveTextContent(translate("id", "q.boolean.yes"));
+    expect(
+      document.querySelector(".oracle-confirmation__assumption"),
+    ).toBeNull();
+    await confirmReview(1, "id");
+    await screen.findByRole("button", {
+      name: translate("id", "verdict.edit_answers"),
+    });
+    vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(
+      await screen.findByText(/Hasil Anda sudah kedaluwarsa/),
+    ).toBeVisible();
+    expect(row()).toHaveTextContent(translate("id", "q.boolean.yes"));
+    expect(request).toHaveBeenCalledTimes(2);
+    const [original, revised] = capturedRequests(request);
+    expect(revised.key).toBeTruthy();
+    expect(revised.key).not.toBe(original.key);
+    expect(revised.body.assessment_id).not.toBe(original.body.assessment_id);
+    expect(revised.body.facts).toEqual({
+      ...original.body.facts,
+      "process.wants_onshore_conversion": { status: "KNOWN", value: true },
+    });
+  });
+
+  it("replays a byte-identical resume-on evaluation only after confirmation on remount", async () => {
     const fetchMock = engineFetch("TEMPORARILY_UNAVAILABLE");
     global.fetch = fetchMock;
     const firstMount = render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("TEMPORARILY_UNAVAILABLE");
     expect(
       window.sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY),
@@ -804,6 +1051,7 @@ describe("OracleShell authoritative evaluate integration", () => {
 
     firstMount.unmount();
     render(<OracleShell />);
+    await confirmReview(1);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await expectStateHeading("TEMPORARILY_UNAVAILABLE");
 
@@ -815,33 +1063,311 @@ describe("OracleShell authoritative evaluate integration", () => {
     );
   });
 
+  function needsQuestion(
+    code: ReturnType<
+      typeof makeVisaOracleResponse
+    >["decision"]["missing_facts"][number],
+  ) {
+    const reply = makeVisaOracleResponse("NEEDS_INPUT");
+    reply.decision.missing_facts = [code];
+    return async () => Response.json(reply);
+  }
+
+  function doubleTap(button: HTMLElement) {
+    act(() => {
+      button.click();
+      button.click();
+    });
+  }
+
+  const command = (name: string) => screen.getByRole("button", { name });
+  const backButton = () => command(translate("en", "back.button"));
+  const seeOptions = () => command(translate("en", "confirmation.cta"));
+
+  it("waits at review on a double tap and accepts only one confirmation", async () => {
+    const request = engineFetch();
+    global.fetch = request;
+    render(<OracleShell />);
+    await screen.findByRole("heading", {
+      name: translate("en", "confirmation.title"),
+    });
+    fireEvent.click(backButton());
+    const none = await screen.findByRole("checkbox", {
+      name: /none of these apply/i,
+    });
+    if (!none.matches(":checked, [aria-checked=true]")) fireEvent.click(none);
+    doubleTap(seeOptions());
+    expect(
+      screen.getByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      }),
+    ).toBeVisible();
+    expect(request).not.toHaveBeenCalled();
+    doubleTap(seeOptions());
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("does not replace the first accepted click's clock at midnight", async () => {
+    const before = "2026-12-29T15:59:59.999Z";
+    vi.setSystemTime(new Date(before));
+    installVerdictResume();
+    const request = engineFetch("HUMAN_REVIEW_REQUIRED");
+    global.fetch = request;
+    render(<OracleShell />);
+    await screen.findByRole("heading", {
+      name: translate("en", "confirmation.title"),
+    });
+    const button = seeOptions();
+    act(() => {
+      button.click();
+      vi.setSystemTime(new Date("2026-12-29T16:00:00.000Z"));
+      button.click();
+    });
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(capturedRequests(request)[0].body.collected_at).toBe(before);
+  });
+
+  it("cancels a delayed view transition on Back", async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      document,
+      "startViewTransition",
+    );
+    let finish: (() => void) | undefined;
+    Object.defineProperty(document, "startViewTransition", {
+      configurable: true,
+      value: (callback: () => void) => {
+        finish = callback;
+      },
+    });
+    try {
+      global.fetch = engineFetch();
+      render(<OracleShell />);
+      await confirmReview();
+      expect(finish).toBeTypeOf("function");
+      fireEvent.click(backButton());
+      await act(async () => {
+        finish?.();
+      });
+      expect(
+        screen.getByRole("heading", { name: translate("en", "q.review_gate") }),
+      ).toBeVisible();
+      expect(global.fetch).not.toHaveBeenCalled();
+    } finally {
+      if (descriptor)
+        Object.defineProperty(document, "startViewTransition", descriptor);
+      else Reflect.deleteProperty(document, "startViewTransition");
+    }
+  });
+
+  it.each(["q.boolean.yes", "notsure.trigger"] as const)(
+    "removes the supplemental %s answer after a double tap and two Back steps",
+    async (key) => {
+      const request = engineFetch();
+      request.mockImplementationOnce(
+        needsQuestion("process.wants_onshore_conversion"),
+      );
+      global.fetch = request;
+      render(<OracleShell />);
+      await confirmReview();
+      await expectStateHeading("NEEDS_INPUT");
+      fireEvent.click(command(translate("en", "outcome.answer_missing_input")));
+      doubleTap(
+        await screen.findByRole("button", { name: translate("en", key) }),
+      );
+      const label = translate("en", "q.wants_onshore_conversion.offshore");
+      if (key === "notsure.trigger")
+        expect(
+          document.querySelector(".oracle-confirmation__assumption"),
+        ).toBeVisible();
+      else
+        expect(
+          screen.getByText(label, { selector: ".oracle-confirmation__label" }),
+        ).toBeVisible();
+      fireEvent.click(backButton());
+      expect(screen.getByRole("heading", { name: label })).toBeVisible();
+      fireEvent.click(backButton());
+      expect(screen.queryByText(label)).toBeNull();
+      expect(
+        document.querySelector(".oracle-confirmation__assumption"),
+      ).toBeNull();
+      await confirmReview(1);
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      expect(request).toHaveBeenCalledTimes(2);
+      const [original, final] = capturedRequests(request);
+      expect(final.body.facts).toEqual(original.body.facts);
+    },
+  );
+
+  it("ignores a saved supplemental question and answer when restoring a verdict", async () => {
+    const base = verdictSnapshot();
+    const draft = {
+      ...base,
+      history: [
+        ...base.history,
+        { kind: "question", questionId: "wants_onshore_conversion" },
+        { kind: "confirmation" },
+        { kind: "verdict" },
+      ],
+      facts: { ...base.facts, wants_onshore_conversion: "yes" },
+    };
+    expect(saveInterviewResume(draft, { now: new Date() })).toBe(true);
+    const request = engineFetch();
+    global.fetch = request;
+    render(<OracleShell />);
+    await screen.findByRole("heading", {
+      name: translate("en", "confirmation.title"),
+    });
+    expect(
+      screen.queryByText(
+        translate("en", "q.wants_onshore_conversion.offshore"),
+      ),
+    ).toBeNull();
+    await confirmReview();
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    expect(
+      capturedRequests(request)[0].body.facts[
+        "process.wants_onshore_conversion"
+      ].status,
+    ).toBe("UNKNOWN");
+  });
+
+  it.each(["review", "expiry"])(
+    "retains two trusted supplements on %s",
+    async (returnVia) => {
+      const request = engineFetch();
+      request
+        .mockImplementationOnce(needsQuestion("study.level"))
+        .mockImplementationOnce(needsQuestion("study.admission_confirmed"));
+      global.fetch = request;
+      render(<OracleShell />);
+      for (const [prior, key] of [
+        [0, "q.study_level.opt.RESEARCH"],
+        [1, "q.boolean.yes"],
+      ] as const) {
+        await confirmReview(prior);
+        await expectStateHeading("NEEDS_INPUT");
+        fireEvent.click(
+          command(translate("en", "outcome.answer_missing_input")),
+        );
+        fireEvent.click(
+          await screen.findByRole("button", { name: translate("en", key) }),
+        );
+      }
+      await confirmReview(2);
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      if (returnVia === "expiry") {
+        vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
+        fireEvent(window, new Event("focus"));
+      } else {
+        fireEvent.click(command(translate("en", "verdict.edit_answers")));
+      }
+      await screen.findByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      });
+      for (const key of [
+        "q.study_level",
+        "q.study_admission_confirmed",
+      ] as const)
+        expect(
+          screen.getByText(translate("en", key), {
+            selector: ".oracle-confirmation__label",
+          }),
+        ).toBeVisible();
+      expect(request).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it("rechecks the Bali day at confirmation after a birthday during review", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-29T15:59:59Z"));
+      installVerdictResume([
+        ...ANSWERS.slice(0, 3),
+        ["birth_date", "2008-12-30"],
+        ["guardian_consent", "yes"],
+        ...ANSWERS.slice(4),
+      ]);
+      global.fetch = engineFetch("HUMAN_REVIEW_REQUIRED");
+      render(<OracleShell />);
+      await screen.findByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      });
+      vi.setSystemTime(new Date("2026-12-29T16:00:00Z"));
+      await confirmReview();
+      expect(
+        screen.getByRole("heading", {
+          name: translate("en", "q.category"),
+        }),
+      ).toBeVisible();
+      expect(global.fetch).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["retry", "remount"] as const)(
+    "requires a new confirmation and identity on %s across Bali midnight",
+    async (operation) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2026-12-29T15:59:59Z"));
+        installVerdictResume();
+        const request = engineFetch("TEMPORARILY_UNAVAILABLE");
+        global.fetch = request;
+        const first = render(<OracleShell />);
+        await confirmReview();
+        await expectStateHeading("TEMPORARILY_UNAVAILABLE");
+        vi.setSystemTime(new Date("2026-12-29T16:00:00Z"));
+        if (operation === "retry") {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Retry verified evaluation" }),
+          );
+        } else {
+          first.unmount();
+          render(<OracleShell />);
+        }
+        expect(
+          screen.getByRole("heading", {
+            name: translate("en", "confirmation.title"),
+          }),
+        ).toBeVisible();
+        await confirmReview(1);
+        await expectStateHeading("TEMPORARILY_UNAVAILABLE");
+        const [before, after] = capturedRequests(request);
+        expect(after.body.facts).toEqual(before.body.facts);
+        expect(after.body.collected_at).toBe(new Date().toISOString());
+        expect(after.body.assessment_id).not.toBe(before.body.assessment_id);
+        expect(after.key).not.toBe(before.key);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("rotates assessment and idempotency identity on explicit TEMP retry", async () => {
     const fetchMock = engineFetch("TEMPORARILY_UNAVAILABLE");
     global.fetch = fetchMock;
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("TEMPORARILY_UNAVAILABLE");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Retry verified evaluation" }),
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    const first = fetchMock.mock.calls[0][1];
-    const second = fetchMock.mock.calls[1][1];
-    expect(new Headers(second?.headers).get("Idempotency-Key")).not.toBe(
-      new Headers(first?.headers).get("Idempotency-Key"),
-    );
-    expect(
-      (JSON.parse(String(second?.body)) as { assessment_id: string })
-        .assessment_id,
-    ).not.toBe(
-      (JSON.parse(String(first?.body)) as { assessment_id: string })
-        .assessment_id,
-    );
+    const [first, second] = capturedRequests(fetchMock);
+    expect(second.key).toBeTruthy();
+    expect(second.key).not.toBe(first.key);
+    expect(second.body.assessment_id).toBeTruthy();
+    expect(second.body.assessment_id).not.toBe(first.body.assessment_id);
   });
 
   it("clears a retryable resume when the interview is restarted", async () => {
     global.fetch = engineFetch("TEMPORARILY_UNAVAILABLE");
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("TEMPORARILY_UNAVAILABLE");
     expect(
       window.sessionStorage.getItem(VISA_ORACLE_RESUME_KEY),
@@ -866,6 +1392,7 @@ describe("OracleShell authoritative evaluate integration", () => {
         <OracleShell />
       </StrictMode>,
     );
+    await confirmReview();
 
     await expectStateHeading("SUPPORTED_CANDIDATES");
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -878,6 +1405,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     const fetchMock = engineFetch();
     global.fetch = fetchMock;
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("SUPPORTED_CANDIDATES");
 
     fireEvent.click(screen.getByRole("button", { name: "Edit answers" }));
@@ -889,23 +1417,17 @@ describe("OracleShell authoritative evaluate integration", () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await expectStateHeading("SUPPORTED_CANDIDATES");
-    const first = fetchMock.mock.calls[0][1];
-    const second = fetchMock.mock.calls[1][1];
-    expect(new Headers(second?.headers).get("Idempotency-Key")).not.toBe(
-      new Headers(first?.headers).get("Idempotency-Key"),
-    );
-    expect(
-      (JSON.parse(String(second?.body)) as { assessment_id: string })
-        .assessment_id,
-    ).not.toBe(
-      (JSON.parse(String(first?.body)) as { assessment_id: string })
-        .assessment_id,
-    );
+    const [first, second] = capturedRequests(fetchMock);
+    expect(second.key).toBeTruthy();
+    expect(second.key).not.toBe(first.key);
+    expect(second.body.assessment_id).toBeTruthy();
+    expect(second.body.assessment_id).not.toBe(first.body.assessment_id);
   });
 
   it("drops the old visit and requests confirmation after the tab sleeps", async () => {
     global.fetch = engineFetch();
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("SUPPORTED_CANDIDATES");
     expect(screen.getByText("Visit Visa C1")).toBeInTheDocument();
     vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
@@ -924,6 +1446,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     installVerdictResume();
     global.fetch = engineFetch();
     render(<OracleShell />);
+    await confirmReview();
     expect(await screen.findByText(/your result expired/i)).toBeVisible();
     expect(
       screen.getByRole("heading", {
@@ -940,6 +1463,7 @@ describe("OracleShell authoritative evaluate integration", () => {
       const request = engineFetch();
       global.fetch = request;
       render(<OracleShell />);
+      await confirmReview();
       await expectStateHeading("SUPPORTED_CANDIDATES");
       vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800001));
       fireEvent(window, new Event(event));
@@ -969,9 +1493,14 @@ describe("OracleShell authoritative evaluate integration", () => {
     const timers = vi.spyOn(window, "setTimeout");
     global.fetch = engineFetch();
     render(<OracleShell initialLanguage="id" />);
+    await confirmReview(0, "id");
     await screen.findByRole("heading", {
       name: translate("id", "verdict.headline.SUPPORTED_CANDIDATES"),
     });
+    // The heading can commit before React installs the passive effect.
+    await waitFor(() =>
+      expect(timers).toHaveBeenCalledWith(expect.any(Function), 1800000),
+    );
     const timer = timers.mock.calls.find(([, d]) => d === 1800000)?.[0];
     if (typeof timer !== "function") throw Error("no activation timer");
     vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
@@ -986,6 +1515,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   it("leaves a non-positive result in place after 30 minutes", async () => {
     global.fetch = engineFetch("HUMAN_REVIEW_REQUIRED");
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("HUMAN_REVIEW_REQUIRED");
     vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
     fireEvent(document, new Event("visibilitychange"));
@@ -996,6 +1526,7 @@ describe("OracleShell authoritative evaluate integration", () => {
     vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
     global.fetch = engineFetch("SUPPORTED_CANDIDATES", "CURATED");
     render(<OracleShell internalMode />);
+    await confirmReview();
     expect(await screen.findByText("Visit Visa C1")).toBeInTheDocument();
     fireEvent(window, new Event("pageshow"));
     expect(screen.queryByText(/your result expired/i)).toBeNull();
@@ -1004,6 +1535,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   it("uses only a hash of the random assessment UUID for telemetry", async () => {
     global.fetch = engineFetch();
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("SUPPORTED_CANDIDATES");
 
     const engineEvent = emitVisaOracleTelemetry.mock.calls.find(
@@ -1080,6 +1612,7 @@ describe("OracleShell persistent consultant contact", () => {
         }
         global.fetch = vi.fn<typeof fetch>(async () => Response.json(response));
         render(<OracleShell />);
+        await confirmReview();
         await expectStateHeading("SUPPORTED_CANDIDATES");
         expect(screen.getByRole("button", { name: consultant })).toHaveAttribute(
           "aria-expanded",
@@ -1123,6 +1656,7 @@ describe("OracleShell persistent consultant contact", () => {
   it("shows verdict consent immediately while allowing the user to close and reopen contact", async () => {
     installVerdictResume();
     render(<OracleShell />);
+    await confirmReview();
     await expectStateHeading("SUPPORTED_CANDIDATES");
     const toggle = screen.getByRole("button", { name: consultant });
     expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -1200,6 +1734,7 @@ describe("OracleShell persistent consultant contact", () => {
         }),
     );
     render(<OracleShell />);
+    await confirmReview();
     await screen.findByText("Checking the verified Visa Oracle engine…");
     await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByRole("button", { name: consultant }));

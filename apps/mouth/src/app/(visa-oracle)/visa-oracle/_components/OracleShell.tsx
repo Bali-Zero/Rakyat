@@ -24,6 +24,7 @@ import { oracleInternalHref } from "../_lib/oracle-locale";
 import {
   CATEGORY_KEYS,
   QUESTIONS,
+  baliCalendarDate,
   getLane,
   transitionalPermitCheck,
   transitionalPermitQuestion,
@@ -212,6 +213,11 @@ interface HydratedShell {
   snapshot: InterviewSnapshot | null;
   restoredAt: Date;
   resumeExpiresAtIso: string | null;
+}
+
+function sameEvaluationDay(a: Date, b: Date) {
+  const first = baliCalendarDate(a);
+  return first !== null && first.getTime() === baliCalendarDate(b)?.getTime();
 }
 
 function validateStoredSnapshot(
@@ -431,7 +437,7 @@ function OracleShellRuntime({
   initialLanguage,
 }: OracleShellRuntimeProps) {
   const [theme, setTheme] = useState<OracleTheme>("light");
-  const [frozenToday, setFrozenToday] = useState<Date | null>(null);
+  const [retriedAt, setRetriedAt] = useState<Date | null>(null);
   const [outcome, setOutcome] = useState<OutcomeViewModel | null>(null);
   const [expired, setExpired] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
@@ -559,7 +565,7 @@ function OracleShellRuntime({
     answer,
     skip,
     advance,
-    back,
+    back: goBack,
     edit,
     askFollowUp,
     selectCategory,
@@ -568,6 +574,13 @@ function OracleShellRuntime({
     setLanguage,
   } = flow;
   const language = state.language;
+  const frozenToday = useMemo(
+    () =>
+      current.kind === "verdict" && state.confirmedAt !== undefined
+        ? (retriedAt ?? new Date(state.confirmedAt))
+        : null,
+    [current.kind, retriedAt, state.confirmedAt],
+  );
   useOracleVisitLocale(language, setLanguage);
   const sessionCopy = SESSION_COPY[language];
 
@@ -632,7 +645,7 @@ function OracleShellRuntime({
     clearAllEvaluationIdentities();
     setEvaluating(false);
     setOutcome(null);
-    setFrozenToday(null);
+    setRetriedAt(null);
   }, [cancelEvaluation, clearAllEvaluationIdentities]);
 
   const startInterview = useCallback(() => {
@@ -664,11 +677,15 @@ function OracleShellRuntime({
     [edit, leaveOutcome],
   );
 
+  const back = useCallback(() => {
+    leaveOutcome();
+    goBack();
+  }, [goBack, leaveOutcome]);
+
   /**
    * NEEDS_INPUT follow-up (2026-09-06): the engine named a fact whose
-   * question this interview never asked. Append it and re-evaluate —
-   * `leaveOutcome` drops the cached decision so the answer produces a
-   * fresh evaluation rather than replaying the one that asked for it.
+   * question this interview never asked. Append it for a fresh review.
+   * `leaveOutcome` drops the prior decision and identity.
    * Deliberately NOT `handleEdit`: `EDIT` on an absent target resets the
    * entire interview (flow.ts's `EDIT` case), which would throw away every
    * answer in order to collect one.
@@ -808,9 +825,14 @@ function OracleShellRuntime({
 
   const revealVerdict = useCallback(() => {
     setExpired(false);
-    const assessmentClock = new Date();
-    setFrozenToday(assessmentClock);
-    setOutcome(null);
+    const generation = ++evaluationGenerationRef.current;
+    const confirm = () => {
+      // Editing or backing out while a view transition waits invalidates
+      // the click. Only this callback may enter the evaluation screen.
+      if (generation !== evaluationGenerationRef.current) return;
+      setOutcome(null);
+      advance(new Date());
+    };
     const startViewTransition = (
       document as Document & {
         startViewTransition?: (callback: () => void) => unknown;
@@ -823,19 +845,13 @@ function OracleShellRuntime({
     // shell already reads (`!reducedMotion && !motionPaused`) — gating on
     // it here keeps Pause and the OS setting equally authoritative.
     if (!motion || !startViewTransition) {
-      advance();
+      confirm();
       return;
     }
     startViewTransition.call(document, () => {
-      flushSync(() => advance());
+      flushSync(confirm);
     });
   }, [advance, motion]);
-
-  useEffect(() => {
-    if (current.kind === "verdict" && frozenToday === null) {
-      setFrozenToday(new Date());
-    }
-  }, [current.kind, frozenToday]);
 
   useEffect(() => {
     if (current.kind !== "verdict" || frozenToday === null) return;
@@ -871,13 +887,30 @@ function OracleShellRuntime({
         const browserIdentityStorage = resumeEnabledRef.current
           ? browserEvaluationIdentityStorage()
           : null;
-        const prepared = await prepareEvaluationRequest({
+        const options = {
           facts: state.facts,
           attempt: state.attempt,
           now: frozenToday,
           storage: browserIdentityStorage ?? memoryIdentityStorage,
-        });
+        };
+        let prepared = await prepareEvaluationRequest(options);
         if (controller.signal.aborted) return;
+        // The durable identity also stores the original collected_at.
+        // A confirmed draft crossing Bali midnight needs today's evaluation,
+        // even when its answers still describe the same request.
+        const currentDay = () =>
+          sameEvaluationDay(
+            new Date(prepared.identity.createdAtIso),
+            frozenToday,
+          );
+        if (!currentDay()) {
+          clearEvaluationIdentities(options.storage);
+          prepared = await prepareEvaluationRequest(options);
+          if (controller.signal.aborted) return;
+          if (!currentDay()) {
+            throw new Error("Cannot renew evaluation date");
+          }
+        }
         let telemetryCorrelationHash: string | undefined;
         try {
           telemetryCorrelationHash = await nonReversibleHash(
@@ -886,6 +919,7 @@ function OracleShellRuntime({
         } catch {
           // A missing correlator is safer than hashing structured applicant data.
         }
+        if (controller.signal.aborted) return;
         // `internalMode` is part of the key: the same interview renders a
         // different outcome for an unlocked tester, so a cached public result
         // must never be replayed into the internal preview (or vice versa).
@@ -1082,6 +1116,11 @@ function OracleShellRuntime({
   );
 
   const retryEvaluation = useCallback(() => {
+    const now = new Date();
+    if (!frozenToday || !sameEvaluationDay(frozenToday, now)) {
+      handleReviewAnswers();
+      return;
+    }
     const key = lastEvaluationKeyRef.current;
     if (key) evaluationCacheRef.current.invalidate(key);
     // An explicit product retry is a new evaluation, not an HTTP replay of a
@@ -1089,8 +1128,9 @@ function OracleShellRuntime({
     // and preserve their original body/key.
     clearAllEvaluationIdentities();
     setOutcome(null);
+    setRetriedAt(now);
     setRetryNonce((value) => value + 1);
-  }, [clearAllEvaluationIdentities]);
+  }, [clearAllEvaluationIdentities, frozenToday, handleReviewAnswers]);
 
   const lane = useMemo(() => getLane(state.facts), [state.facts]);
   // Leaving a verdict or starting/retrying evaluation clears outcome before contact renders.
