@@ -37,6 +37,8 @@ from backend.services.intake.enqueue import enqueue
 logger = logging.getLogger(__name__)
 
 _SOURCE = "zoho"
+# The same address as in zoho_oauth_service, whose import would ask this reader for web secrets.
+_SYSTEM_MAILBOX = "zero@balizero.com"
 _CURSOR_KEY = "zoho_intake_cursor"
 
 _BLOB_ROOT = Path(
@@ -67,15 +69,17 @@ async def close_client() -> None:
 
 
 async def _load_token(pool: asyncpg.Pool) -> dict[str, Any] | None:
-    """Return the most-recently-updated Zoho token row, or None if none exists."""
+    """The newest token row of the system mailbox, or None. A colleague's mailbox is never read."""
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
             SELECT account_id, access_token, api_domain
             FROM zoho_email_tokens
+            WHERE LOWER(email_address) = $1
             ORDER BY updated_at DESC NULLS LAST
             LIMIT 1
-            """
+            """,
+            _SYSTEM_MAILBOX,
         )
     if row is None:
         return None

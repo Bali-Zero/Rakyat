@@ -15,6 +15,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+from backend.services.integrations.zoho_oauth_service import OwnMailbox
+
 # Patch heavy imports before importing the module
 with (
     patch("backend.app.core.config.settings", MagicMock(zoho_api_domain="https://mail.zoho.com")),
@@ -1201,3 +1203,31 @@ class TestZohoIdIsOnePathSegment:
         src = inspect.getsource(zoho_email_service)
         assert src.count(" = _zoho_segment(") == 11
         assert src.count("_zoho_segment(") == 12  # the eleven calls and the definition
+
+
+class TestSendFromOneCheckedMailbox:
+    @pytest.mark.asyncio
+    async def test_address_account_and_token_are_those_of_the_given_mailbox(
+        self, service: ZohoEmailService
+    ) -> None:
+        """Another mailbox of the same person may become the newest at any moment: the table is
+        not asked again between the check and the send."""
+        service.oauth_service = MagicMock()
+        service._log_activity = AsyncMock()
+        client = MagicMock()
+        client.request = AsyncMock(
+            return_value=httpx.Response(200, json={"data": {"messageId": "m1"}})
+        )
+        service._get_client = MagicMock(return_value=client)
+        own = OwnMailbox(email="lead@example.com", account_id="77", access_token="own")
+
+        with patch("backend.services.integrations.zoho_email_service.metrics_collector"):
+            await service.send_email(
+                user_id="user1", to=["c@example.com"], subject="S", content="C", mailbox=own
+            )
+
+        sent = client.request.await_args.kwargs
+        assert sent["url"].endswith("/api/accounts/77/messages")
+        assert sent["headers"]["Authorization"] == "Zoho-oauthtoken own"
+        assert sent["json"]["fromAddress"] == "lead@example.com"
+        assert service.oauth_service.mock_calls == []

@@ -961,6 +961,9 @@ class Settings(BaseSettings):
     # ========================================
     zoho_client_id: str | None = None  # Set via ZOHO_CLIENT_ID env var
     zoho_client_secret: str | None = None  # Set via ZOHO_CLIENT_SECRET env var
+    # A second Zoho app, with a return address: colleagues connect their own mailbox through it.
+    zoho_team_client_id: str | None = None  # Set via ZOHO_TEAM_CLIENT_ID env var
+    zoho_team_client_secret: str | None = None  # Set via ZOHO_TEAM_CLIENT_SECRET env var
     zoho_redirect_uri: str = Field(
         default="https://nuzantara-rag.fly.dev/api/integrations/zoho/callback",
         description="Zoho OAuth redirect URI (set via ZOHO_REDIRECT_URI env var)",

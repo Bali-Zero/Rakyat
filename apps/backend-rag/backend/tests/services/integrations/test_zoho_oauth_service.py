@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
+from backend.services.integrations.zoho_oauth_service import WrongMailboxError, ZohoOAuthService
 
 
 class FakeAcquire:
@@ -33,6 +34,13 @@ class FakeConnection:
         self.rows = rows or []
         self.fetchrow_calls: list[tuple[str, tuple[Any, ...]]] = []
         self.execute_calls: list[tuple[str, tuple[Any, ...]]] = []
+        self.value: Any = None
+
+    async def fetchval(self, _sql: str, *_args: Any) -> Any:
+        return self.value
+
+    def transaction(self) -> FakeAcquire:
+        return FakeAcquire(self)
 
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         self.fetchrow_calls.append((sql, args))
@@ -196,6 +204,7 @@ async def test_exchange_code_posts_token_form_and_stores_tokens(
         "access_token": "access-1",
         "refresh_token": "refresh-1",
         "expires_in": 1800,
+        "scopes": ZohoOAuthService.SCOPES,
     }
 
 
@@ -249,7 +258,7 @@ async def test_store_tokens_upserts_expiry_and_scopes() -> None:
         expires_in=1800,
     )
 
-    sql, args = connection.execute_calls[0]
+    sql, args = connection.execute_calls[-1]
     assert "INSERT INTO zoho_email_tokens" in sql
     assert args[:5] == (
         "user-1",
@@ -291,16 +300,15 @@ async def test_get_valid_token_refreshes_when_expiring(
                 "refresh_token": "refresh-1",
                 "token_expires_at": datetime.now(timezone.utc) + timedelta(minutes=1),
                 "account_id": "account-1",
+                "scopes": ["one"],
             },
         ],
     )
     service = make_service(connection=connection)
     refreshed: dict[str, str] = {}
 
-    async def fake_refresh_token(user_id: str, account_id: str, refresh_token: str) -> str:
-        refreshed.update(
-            {"user_id": user_id, "account_id": account_id, "refresh_token": refresh_token},
-        )
+    async def fake_refresh_token(**kwargs: str) -> str:
+        refreshed.update(kwargs)
         return "fresh-access"
 
     monkeypatch.setattr(service, "_refresh_token", fake_refresh_token)
@@ -310,6 +318,7 @@ async def test_get_valid_token_refreshes_when_expiring(
         "user_id": "user-1",
         "account_id": "account-1",
         "refresh_token": "refresh-1",
+        "scopes": ["one"],
     }
 
 
@@ -347,7 +356,9 @@ async def test_refresh_token_updates_database() -> None:
     sql, args = connection.execute_calls[0]
     assert "UPDATE zoho_email_tokens" in sql
     assert args[0] == "fresh"
-    assert args[2:] == ("user-1", "account-1")
+    # Only the grant that was refreshed: a connection made meanwhile is another one.
+    assert "AND refresh_token = $5" in sql
+    assert args[2:] == ("user-1", "account-1", "refresh-1")
 
 
 @pytest.mark.asyncio
@@ -364,7 +375,11 @@ async def test_refresh_token_invalidates_stored_token_on_oauth_error() -> None:
         await service._refresh_token("user-1", "account-1", "refresh-1")
 
     assert "SET token_expires_at" in connection.execute_calls[0][0]
-    assert connection.execute_calls[0][1] == ("user-1", "account-1")
+    assert "AND refresh_token = $3" in connection.execute_calls[0][0]
+    # And only while it is still to refresh: another worker may have refreshed it meanwhile.
+    assert "AND token_expires_at <= $4" in connection.execute_calls[0][0]
+    assert connection.execute_calls[0][1][:3] == ("user-1", "account-1", "refresh-1")
+    assert connection.execute_calls[0][1][3] <= datetime.now(timezone.utc) + timedelta(minutes=5)
 
 
 @pytest.mark.asyncio
@@ -567,9 +582,7 @@ async def _message_from(situation: str) -> str:
         ("no_refresh_token", True),
     ],
 )
-async def test_exit_code_contract_with_the_mail_loop(
-    situation: str, needs_a_human: bool
-) -> None:
+async def test_exit_code_contract_with_the_mail_loop(situation: str, needs_a_human: bool) -> None:
     from backend.services.mail_loop.cli import _consent_blocker
 
     message = await _message_from(situation)
@@ -579,3 +592,214 @@ async def test_exit_code_contract_with_the_mail_loop(
         f"{'demand a re-consent' if classified else 'retry tomorrow'}, "
         f"which is wrong for this failure.\nmessage was: {message}"
     )
+
+
+# ── Colleagues' own mailboxes, through the second app ────────────────────────
+
+
+def _team_service(connection: Any = None, client: FakeClient | None = None) -> ZohoOAuthService:
+    service = make_service(connection=connection, client=client)
+    service.team_client_id = "team-id"
+    service.team_client_secret = "team-secret"  # pragma: allowlist secret
+    return service
+
+
+def test_the_team_link_asks_only_to_send() -> None:
+    params = parse_qs(urlparse(_team_service().get_team_authorization_url("st")).query)
+    assert params["client_id"] == ["team-id"]
+    assert params["scope"] == ["ZohoMail.accounts.READ,ZohoMail.messages.CREATE"]
+    assert params["redirect_uri"] == ["https://kita.balizero.com/oauth"]
+    assert params["state"] == ["st"]
+
+
+def test_nothing_to_connect_without_the_team_app_or_for_the_system_mailbox() -> None:
+    assert not make_service().can_connect("lead@example.com")
+    assert _team_service().can_connect("lead@example.com")
+    assert not _team_service().can_connect(" Zero@balizero.com ")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scopes", "app"),
+    [
+        (ZohoOAuthService.TEAM_SCOPES, ("team-id", "team-secret")),
+        # A colleague connected before the second app existed: still the first one's grant.
+        (ZohoOAuthService.SCOPES, ("client-id", "client-secret")),
+        (None, ("client-id", "client-secret")),
+    ],
+)
+async def test_a_grant_is_refreshed_by_the_app_that_issued_it(
+    scopes: list[str] | None, app: tuple[str, str]
+) -> None:
+    client = FakeClient(post_responses=[FakeResponse({"access_token": "fresh"})])
+    service = _team_service(client=client)
+    await service._refresh_token("user-1", "account-1", "refresh-1", scopes=scopes)
+    sent = client.posts[0]["data"]
+    assert (sent["client_id"], sent["client_secret"]) == app
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed_in", ["Lead@Example.com", "zero@balizero.com"])
+async def test_only_the_persons_own_mailbox_is_stored(
+    signed_in: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = FakeClient(post_responses=[FakeResponse({"access_token": "a", "refresh_token": "r"})])
+    service = _team_service(client=client)
+    stored: list[dict[str, Any]] = []
+
+    async def fake_info(_token: str) -> dict[str, str]:
+        return {"account_id": "77", "email": signed_in}
+
+    async def fake_store(**kwargs: Any) -> None:
+        stored.append(kwargs)
+
+    monkeypatch.setattr(service, "_get_account_info", fake_info)
+    monkeypatch.setattr(service, "_store_tokens", fake_store)
+
+    if signed_in == "zero@balizero.com":
+        with pytest.raises(WrongMailboxError):
+            await service.exchange_code("code", "user-1", own_email="lead@example.com")
+        assert stored == []
+    else:
+        await service.exchange_code("code", "user-1", own_email="lead@example.com")
+        assert stored[0]["scopes"] == ZohoOAuthService.TEAM_SCOPES
+    assert client.posts[0]["data"]["client_id"] == "team-id"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("owner", [None, "zero@balizero.com"])
+async def test_a_stranger_or_the_system_mailbox_never_reaches_the_exchange(
+    owner: str | None,
+) -> None:
+    connection = FakeConnection()
+    connection.value = owner
+    client = FakeClient()
+    with pytest.raises(ValueError, match="cannot be connected"):
+        await _team_service(connection, client).connect_own_mailbox("code", "user-1")
+    assert client.posts == []
+
+
+@pytest.mark.asyncio
+async def test_a_connection_without_a_refresh_token_is_not_stored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stored, it would sit beside the refresh token of the app that had this row before."""
+    service = _team_service(client=FakeClient(post_responses=[FakeResponse({"access_token": "a"})]))
+    monkeypatch.setattr(
+        service,
+        "_get_account_info",
+        AsyncMock(return_value={"account_id": "77", "email": "lead@example.com"}),
+    )
+    store = AsyncMock()
+    monkeypatch.setattr(service, "_store_tokens", store)
+    with pytest.raises(ValueError, match="no refresh token"):
+        await service.exchange_code("code", "user-1", own_email="lead@example.com")
+    store.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("replaced", "answer", "told"),
+    [
+        ("old-grant", FakeResponse({"status": "success"}), False),
+        # Not confirmed: the person is connected all the same, and the log says whose it was.
+        ("old-grant", FakeResponse({"error": "invalid_token"}, status_code=400), True),
+        ("old-grant", FakeResponse({"error": "Access Denied"}), True),
+        (None, None, False),
+        # Zoho can hand back the grant it had given: that one stays.
+        ("r", None, False),
+    ],
+)
+async def test_the_grant_a_connection_replaces_is_given_back(
+    replaced: str | None,
+    answer: FakeResponse | None,
+    told: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The first app's grant reads the whole mailbox, and its only copy is about to be lost."""
+    connection = FakeConnection()
+    connection.value = replaced
+    tokens = FakeResponse({"access_token": "a", "refresh_token": "r"})
+    client = FakeClient(post_responses=[tokens, *([answer] if answer else [])])
+    service = _team_service(connection, client)
+    monkeypatch.setattr(
+        service,
+        "_get_account_info",
+        AsyncMock(return_value={"account_id": "77", "email": "lead@example.com"}),
+    )
+    with caplog.at_level("INFO"):
+        await service.exchange_code("code", "user-1", own_email="lead@example.com")
+    # Read and written under one lock: of two connections together, each gives back what it replaced.
+    lock, stored = connection.execute_calls
+    assert "pg_advisory_xact_lock" in lock[0]
+    assert "INSERT INTO zoho_email_tokens" in stored[0]
+    given_back = [post["params"]["token"] for post in client.posts[1:]]
+    assert given_back == (["old-grant"] if answer else [])
+    assert ("did not confirm the revoke of a grant of user user-1" in caplog.text) is told
+    assert "lead@example.com" not in caplog.text
+    assert "old-grant" not in caplog.text
+
+
+def _mailbox_row(email: str, *, days_old: int = 0, **over: Any) -> dict[str, Any]:
+    return {
+        "email": email,
+        "email_address": email,
+        "account_id": "77",
+        "access_token": f"token-of-{email}",
+        "refresh_token": "r",
+        "scopes": ZohoOAuthService.TEAM_SCOPES,
+        "token_expires_at": datetime.now(timezone.utc) + timedelta(hours=1, days=-days_old),
+        **over,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rows", "state"),
+    [
+        ([], "missing"),
+        ([("lead@example.com", 0)], "ready"),
+        ([("lead@example.com", 200)], "missing"),
+        ([("lead@example.com", 200), ("lead@example.com", 0)], "ready"),
+        # Expired since yesterday: renewed when a message leaves.
+        ([("lead@example.com", 1)], "ready"),
+        ([("zero@balizero.com", 0)], "other"),
+        # Somebody else's mailbox beside their own changes nothing.
+        ([("zero@balizero.com", 0), ("lead@example.com", 0)], "ready"),
+    ],
+)
+async def test_the_state_of_the_own_mailbox(rows: list[tuple[str, int]], state: str) -> None:
+    stored = [_mailbox_row(email, days_old=days_old) for email, days_old in rows]
+    service = make_service(connection=FakeConnection(rows=stored))
+    assert await service.own_mailbox_state("user-1", " Lead@example.com") == state
+
+
+@pytest.mark.asyncio
+async def test_the_own_mailbox_is_one_row_asked_by_its_address() -> None:
+    rows = [
+        # Newer rows that must not be taken: somebody else's, one dead, one that cannot be renewed.
+        _mailbox_row("zero@balizero.com"),
+        _mailbox_row("lead@example.com", days_old=200, account_id="dead"),
+        _mailbox_row("lead@example.com", refresh_token="", account_id="stuck"),
+        _mailbox_row("Lead@example.com"),
+    ]
+    connection = FakeConnection(rows=list(rows))
+    own = await make_service(connection=connection).own_mailbox("user-1", "Lead@example.com")
+    assert (own.email, own.account_id, own.access_token) == (
+        "Lead@example.com",
+        "77",
+        "token-of-Lead@example.com",
+    )
+    assert "token-of" not in repr(own)
+    sql, args = connection.fetchrow_calls[0]
+    assert "{_TOKEN_ROWS_ORDER}" not in sql and "ORDER BY" in sql and "LIMIT" not in sql
+    assert args == ("user-1",)
+    # The state and the choice read the same rows: never ready with nothing to send from.
+    unusable = make_service(connection=FakeConnection(rows=rows[:3]))
+    assert await unusable.own_mailbox_state("user-1", "lead@example.com") == "other"
+    unusable = make_service(connection=FakeConnection(rows=rows[:3]))
+    with pytest.raises(ValueError, match="No Zoho account"):
+        await unusable.own_mailbox("user-1", "lead@example.com")
+    with pytest.raises(ValueError, match="No Zoho account"):
+        await make_service().own_mailbox("user-1", "lead@example.com")
