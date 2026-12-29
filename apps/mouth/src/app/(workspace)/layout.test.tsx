@@ -51,7 +51,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/hooks/useClientMessageCount", () => ({
-  useClientMessageCount: () => 0,
+  useClientMessageCount: () => 4,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -82,11 +82,17 @@ vi.mock("@/lib/api", async () => {
 });
 
 vi.mock("@/components/workspace/AppSidebar", () => ({
-  AppSidebar: () => <aside aria-label="Primary" />,
+  AppSidebar: (props: { ariaLabel?: string; messageCount?: number }) => (
+    <aside aria-label={props.ariaLabel}>{props.messageCount} messages</aside>
+  ),
 }));
 
 vi.mock("@/components/workspace/Header", () => ({
-  Header: () => <header />,
+  Header: (props: { onMobileMenuToggle: () => void }) => (
+    <header>
+      <button onClick={props.onMobileMenuToggle}>Menu</button>
+    </header>
+  ),
 }));
 
 vi.mock("@/components/workspace/ZantaraWidget", () => ({
@@ -179,6 +185,20 @@ describe("WorkspaceLayout CELL decommission", () => {
       expect(screen.getByText("Dashboard content")).toBeInTheDocument();
     });
     expect(screen.queryByTitle(/^CELL/)).not.toBeInTheDocument();
+  });
+
+  it("tells both menus how many client messages wait", async () => {
+    render(
+      <WorkspaceLayout>
+        <div>Dashboard content</div>
+      </WorkspaceLayout>,
+    );
+    await screen.findByText("Dashboard content");
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    for (const name of ["Primary", "Primary (mobile)"])
+      expect(
+        await screen.findByRole("complementary", { name }),
+      ).toHaveTextContent("4 messages");
   });
 
   it("uses a full cross-origin navigation when a client lands on kita", async () => {

@@ -176,6 +176,34 @@ describe("client messages", () => {
     await waitFor(() => expect(count).toHaveTextContent("0"));
   });
 
+  it("leaves the menu to its own question until there is a list", async () => {
+    let answer = (_: { messages: ClientMessage[] }) => {};
+    crm.getClientMessages
+      .mockReturnValueOnce(new Promise((yes) => (answer = yes)))
+      .mockReturnValueOnce(new Promise(() => {}));
+    show([], {}, <Count />);
+    await waitFor(() => expect(crm.getClientMessages).toHaveBeenCalledTimes(2));
+    await act(async () => answer({ messages: [message(), second] }));
+    await waitFor(() =>
+      expect(screen.getByTestId("count")).toHaveTextContent("2"),
+    );
+  });
+
+  it("puts the number right when a decision ends after the person left the page", async () => {
+    const { go } = show([message(), second], {}, <Count />);
+    await screen.findByLabelText("Message");
+    const count = screen.getByTestId("count");
+    const { answer, no } = later();
+    crm.approveAndSendClientDraft.mockReturnValue(answer);
+    press(button("Send"));
+    await waitFor(() => expect(count).toHaveTextContent("1"));
+    go("elsewhere");
+    await act(async () =>
+      no(new ApiError("409", 409, { detail: "facts_changed" })),
+    );
+    await waitFor(() => expect(count).toHaveTextContent("2"));
+  });
+
   it("is rendered per request and never published as a static payload", () => {
     expect(layout.dynamic).toBe("force-dynamic");
   });

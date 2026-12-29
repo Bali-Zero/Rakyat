@@ -16,8 +16,8 @@ export const waitingFor = (messages: ClientMessage[]) =>
   ).length;
 
 /**
- * The number beside Messages in the menu of every page. It asks by itself and gets a number:
- * whatever goes wrong in between is no number, never a menu that breaks.
+ * The number beside Messages in the menu of every page. It asks by itself and gets a number: what
+ * goes wrong in between leaves the last one, or none, and never a menu that breaks.
  */
 export function useClientMessageCount(): number {
   const sub = useSessionIdentity()?.sub ?? "";
@@ -28,6 +28,8 @@ export function useClientMessageCount(): number {
     enabled: sub !== "",
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,
+    // The app asks nothing on coming back to the tab: this number would be hours old.
+    refetchOnWindowFocus: true,
     retry: false,
   });
   return data ?? 0;

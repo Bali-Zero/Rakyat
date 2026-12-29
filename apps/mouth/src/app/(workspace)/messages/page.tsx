@@ -187,10 +187,12 @@ function Messages({ sub }: { sub: string }) {
   const [openLeads, setOpenLeads] = useState<Record<string, boolean>>({});
 
   const messages = data ? onScreen(data, decided) : [];
-  // The menu follows this page at once, instead of at its next question.
+  // The menu follows this page at once, instead of at its next question. Until there is a list
+  // here, its own question goes on.
   const queryClient = useQueryClient();
   const waiting = data && waitingFor(messages);
   useEffect(() => {
+    if (waiting === undefined) return;
     const queryKey = clientMessageCountKey(sub);
     void queryClient
       .cancelQueries({ queryKey })
@@ -243,7 +245,12 @@ function Messages({ sub }: { sub: string }) {
         const words = written[message.draft_id];
         const { subject, body } =
           words?.facts === message.facts ? words : message;
-        void decide(sub, { message, decision, subject, body });
+        // The menu asks again at the end: this page may not be there any more to tell it.
+        void decide(sub, { message, decision, subject, body }).then(() =>
+          queryClient.invalidateQueries({
+            queryKey: clientMessageCountKey(sub),
+          }),
+        );
       }}
     />
   );

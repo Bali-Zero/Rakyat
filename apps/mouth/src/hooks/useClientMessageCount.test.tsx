@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +24,10 @@ const message = (over: Partial<ClientMessage>) =>
 const Count = () => <output>{useClientMessageCount()}</output>;
 
 function show() {
-  const client = new QueryClient();
+  // As the app's own.
+  const client = new QueryClient({
+    defaultOptions: { queries: { refetchOnWindowFocus: false } },
+  });
   const page = () => (
     <QueryClientProvider client={client}>
       <Count />
@@ -65,6 +72,20 @@ describe("the number beside Messages", () => {
     const { again } = show();
     await again();
     expect(number()).toBe("0");
+  });
+
+  it("asks again when the person comes back to the tab", async () => {
+    getClientMessages.mockResolvedValue({ messages: [message({})] });
+    show();
+    await waitFor(() => expect(number()).toBe("1"));
+    getClientMessages.mockResolvedValue({ messages: [] });
+    try {
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      await waitFor(() => expect(number()).toBe("0"));
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   });
 
   it("asks nothing when nobody is signed in, and shows nobody the number of another", async () => {

@@ -264,6 +264,19 @@ describe("AppSidebar", () => {
     expect(numbered.map((a) => a.getAttribute("href"))).toEqual(["/messages"]);
   });
 
+  it("shows no zero when no client message waits", () => {
+    render(
+      <AppSidebar
+        user={{ name: "Rio", email: "rio@example.test" }}
+        messageCount={0}
+        onLogout={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Messages" })).toHaveTextContent(
+      /^Messages$/,
+    );
+  });
+
   it("the portal rail keeps its lucide icon and takes no ordinal (innocence)", () => {
     const { container } = render(
       <AppSidebar
