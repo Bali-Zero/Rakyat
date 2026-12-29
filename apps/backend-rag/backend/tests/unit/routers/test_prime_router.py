@@ -210,6 +210,21 @@ def test_zone_labels_structure():
         assert "desc_en" in info
 
 
+def test_fallback_warning_icons_are_independent_of_zone_restrictions():
+    from backend.app.routers.prime import _RESTRICTED_ZONES, _ZONE_LABELS
+    from backend.services.prime.geo_service import ZONE_LABELS
+
+    warnings = {"BA", "BJ", "CB", "EM", "HL", "KS-4", "LS", "PS", "SP", "SS", "THR", "TWA"}
+    assert "SP" not in _RESTRICTED_ZONES  # warning without a restriction
+    assert "HK" in _RESTRICTED_ZONES  # restriction without a warning
+    assert _ZONE_LABELS.keys() == ZONE_LABELS.keys()
+    for code, label in ZONE_LABELS.items():
+        assert not label["desc_en"].startswith("⛔")
+        prefix = "⛔ " if code in warnings else ""
+        assert _ZONE_LABELS[code]["label_en"] == label["label_en"]
+        assert _ZONE_LABELS[code]["desc_en"] == prefix + label["desc_en"]
+
+
 def test_restricted_zones_structure():
     from backend.app.routers.prime import _RESTRICTED_ZONES
 

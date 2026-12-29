@@ -19,6 +19,7 @@ import httpx
 from fastapi import APIRouter, Query, Response
 
 from backend.core.embeddings import EmbeddingsGenerator, create_embeddings_generator
+from backend.services.prime.geo_service import RESTRICTED_ZONES, ZONE_LABELS
 from backend.services.prime.property_service import classify_activity, is_investor_relevant
 from backend.services.prime.zones_geojson import ZONES_GEOJSON_QUERY, build_zones_geojson_body
 from backend.services.rag.hybrid_search import HybridSearchService
@@ -154,167 +155,16 @@ def _rgb_string_to_hex(rgb_str: str) -> str:
     return "#a0aec0"  # neutral gray fallback
 
 
-# =============================================================================
-# FALLBACK: Zone labels for PostGIS-only path (no BATARA)
-# =============================================================================
-_ZONE_LABELS: dict[str, dict[str, str]] = {
-    "K-1": {
-        "label_en": "City Commercial Zone",
-        "desc_en": "Large-scale commerce — shopping centers, hotels, offices",
-    },
-    "K-2": {
-        "label_en": "District Commercial Zone",
-        "desc_en": "Mid-scale commerce — restaurants, retail, professional services",
-    },
-    "K-3": {
-        "label_en": "Neighborhood Commercial Zone",
-        "desc_en": "Small-scale commerce — cafés, boutiques, studios, wellness",
-    },
-    "C-1": {
-        "label_en": "High-Density Mixed-Use Zone",
-        "desc_en": "Hotels + residences + offices in the same area",
-    },
-    "C-2": {
-        "label_en": "Medium Mixed-Use Zone",
-        "desc_en": "Villas, cafés, and wellness businesses side by side",
-    },
-    "W": {
-        "label_en": "Tourism Zone",
-        "desc_en": "Hotels, resorts, restaurants, entertainment — tourism focus",
-    },
-    "W-1": {
-        "label_en": "Tourism Zone (Type 1)",
-        "desc_en": "Primary tourism area — resorts and large hotels",
-    },
-    "W-2": {
-        "label_en": "Tourism Zone (Type 2)",
-        "desc_en": "Secondary tourism area — boutique stays, restaurants",
-    },
-    "R-2": {
-        "label_en": "High-Density Residential",
-        "desc_en": "Dense housing — limited commercial activity permitted",
-    },
-    "R-3": {
-        "label_en": "Medium-Density Residential",
-        "desc_en": "Suburban housing — villa rentals and homestays possible",
-    },
-    "R-4": {
-        "label_en": "Low-Density Residential",
-        "desc_en": "Spacious housing — luxury villas and land investment",
-    },
-    "KPI": {
-        "label_en": "Industrial Zone",
-        "desc_en": "Manufacturing, food processing, craft production",
-    },
-    "KT": {
-        "label_en": "Office / Business Park Zone",
-        "desc_en": "Professional offices — consulting, tech, finance",
-    },
-    "SPU-1": {
-        "label_en": "City Public Facility Zone",
-        "desc_en": "Major public services — hospitals, universities",
-    },
-    "SPU-2": {
-        "label_en": "District Public Facility",
-        "desc_en": "District services — clinics, schools",
-    },
-    "SPU-3": {
-        "label_en": "Village Public Facility",
-        "desc_en": "Local services — community centers, worship",
-    },
-    "SPU-4": {"label_en": "Neighborhood Facility", "desc_en": "Smallest-scale public facilities"},
-    "P-1": {
-        "label_en": "Crop Farming Zone",
-        "desc_en": "Protected agricultural land — no development permitted",
-    },
-    "P-2": {
-        "label_en": "Horticulture Zone",
-        "desc_en": "Fruit & vegetable farming — no development",
-    },
-    "P-3": {"label_en": "Plantation Zone", "desc_en": "Estate crops — no development"},
-    "P-4": {"label_en": "Livestock Zone", "desc_en": "Animal husbandry — no development"},
-    "HL": {
-        "label_en": "Protected Forest",
-        "desc_en": "⛔ Conservation forest — strictly no development",
-    },
-    "PS": {
-        "label_en": "Riparian Buffer Zone",
-        "desc_en": "⛔ Riverbank protection — no development",
-    },
-    "SS": {"label_en": "River Buffer Zone", "desc_en": "⛔ Streamside protection — no development"},
-    "SP": {
-        "label_en": "Coastal Buffer Zone",
-        "desc_en": "⛔ Beachfront protection — no development",
-    },
-    "CB": {
-        "label_en": "Cultural Heritage Zone",
-        "desc_en": "⛔ Historical & cultural protection — strictly regulated",
-    },
-    "LS": {
-        "label_en": "Spiritual & Sacred Zone",
-        "desc_en": "⛔ Balinese sacred sites — no commercial activity",
-    },
-    "EM": {
-        "label_en": "Mangrove Ecosystem",
-        "desc_en": "⛔ Mangrove forest — protected, no development",
-    },
-    "TWA": {
-        "label_en": "Nature Tourism Reserve",
-        "desc_en": "⛔ Wildlife area — restricted access",
-    },
-    "THR": {"label_en": "City Forest Park", "desc_en": "⛔ Protected urban forest"},
-    "KS-4": {"label_en": "Forest Reserve Park", "desc_en": "⛔ Protected nature reserve"},
-    "BA": {"label_en": "Water Body", "desc_en": "⛔ River, lake, or sea — no development"},
-    "BJ": {"label_en": "Road Infrastructure", "desc_en": "⛔ Public road right-of-way"},
-    "TR": {"label_en": "Transportation Zone", "desc_en": "Airports, ports, terminals"},
-    "RTH-2": {"label_en": "City Park", "desc_en": "Public green space — parks and gardens"},
-    "RTH-3": {"label_en": "District Park", "desc_en": "Neighborhood green space"},
-    "RTH-4": {"label_en": "Village Park", "desc_en": "Local green space"},
-    "RTH-5": {"label_en": "Block Park", "desc_en": "Small local green space"},
-    "RTH-7": {"label_en": "Cemetery", "desc_en": "Public cemetery"},
-    "RTH-8": {"label_en": "Green Corridor", "desc_en": "Roadside or canal green strip"},
-    "RTNH": {"label_en": "Non-Green Open Space", "desc_en": "Plazas, parking, paved open areas"},
-    "HK": {"label_en": "Defense & Security Zone", "desc_en": "Military / government security area"},
-    "PL-3": {
-        "label_en": "Water Treatment Facility",
-        "desc_en": "Public infrastructure — no development",
-    },
-    "PL-4": {
-        "label_en": "Wastewater Facility",
-        "desc_en": "Public infrastructure — no development",
-    },
-    "PTL": {
-        "label_en": "Power Generation Zone",
-        "desc_en": "Energy infrastructure — no development",
-    },
-    "IK-1": {
-        "label_en": "Capture Fishery Zone",
-        "desc_en": "Coastal fishing zone — no land development",
-    },
+# The BATARA and PostGIS fallbacks show warning icons independently of is_restricted.
+_WARNING_ICON_ZONES = {"BA", "BJ", "CB", "EM", "HL", "KS-4", "LS", "PS", "SP", "SS", "THR", "TWA"}
+_ZONE_LABELS = {
+    code: {
+        "label_en": info["label_en"],
+        "desc_en": ("⛔ " if code in _WARNING_ICON_ZONES else "") + info["desc_en"],
+    }
+    for code, info in ZONE_LABELS.items()
 }
-
-_RESTRICTED_ZONES = {
-    "HL",
-    "PS",
-    "CB",
-    "LS",
-    "EM",
-    "BA",
-    "BJ",
-    "HK",
-    "RTH-2",
-    "RTH-3",
-    "RTH-4",
-    "KS-4",
-    "IK-1",
-    "P-1",
-    "P-2",
-    "P-3",
-    "P-4",
-    "PL-3",
-    "PL-4",
-    "PTL",
-}
+_RESTRICTED_ZONES = RESTRICTED_ZONES.copy()
 
 
 async def _query_batara(lat: float, lng: float) -> dict[str, Any] | None:
