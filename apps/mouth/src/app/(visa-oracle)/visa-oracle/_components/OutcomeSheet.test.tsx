@@ -917,7 +917,7 @@ describe("OutcomeSheet — honest five-state rendering", () => {
         ...common(),
         state: "SUPPORTED_CANDIDATES",
         candidates: [
-          { ...CANDIDATE, id: "C12", code: "C12" },
+          { ...CANDIDATE, id: "C12", code: "C12", c12Extension: true },
           { ...CANDIDATE, id: "D12", code: "D12", rank: 2 },
         ],
       };

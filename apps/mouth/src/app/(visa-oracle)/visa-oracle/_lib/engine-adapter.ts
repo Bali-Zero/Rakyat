@@ -9,6 +9,11 @@ import {
   validDurationBlock,
   VisaOracleResponseError,
 } from "./engine-response";
+import {
+  annualD12,
+  documentedD12Terms,
+  investmentVisit,
+} from "./investment-visit";
 import { initialStay } from "./stay-details";
 import { isTransitionalStay, mapStayDays } from "./fact-mapper";
 import {
@@ -2789,19 +2794,7 @@ function d12ExtensionNote(
   candidate: VisaOracleCandidateDisplay,
   sourceIds: readonly string[],
 ): { notes?: readonly OutcomeReason[] } {
-  const stay = candidate.stay_policy?.stay;
-  const extension = candidate.stay_policy?.extension;
-  if (
-    candidate.product_code !== "D12" ||
-    stay?.kind !== "FIXED_DAYS" ||
-    stay.minimum_days !== 180 ||
-    stay.maximum_days !== 180 ||
-    extension?.status !== "VERIFIED" ||
-    extension.allowed !== true ||
-    extension.maximum_extensions !== 1 ||
-    extension.days_per_extension !== 180
-  )
-    return {};
+  if (!documentedD12Terms(candidate)) return {};
   return {
     notes: [
       {
@@ -3003,6 +2996,20 @@ function quoteFor(
       item.amount !== null &&
       item.amount >= 0,
   );
+  if (
+    candidate.product_code === "D12" &&
+    (!documentedD12Terms(candidate) ||
+      candidate.selected_duration_days != null ||
+      candidate.duration_options?.length ||
+      candidate.extension_required ||
+      // Check duplicates before a different catalog row can hide them.
+      response.decision.quotes.filter(
+        (item) => item.product_version_id === candidate.product_version_id,
+      ).length !== 1 ||
+      quotes.length !== 1 ||
+      !annualD12(quotes[0], response.decision.evaluated_at))
+  )
+    return null;
   const options = candidate.duration_options ?? [];
   if (candidate.selected_duration_days == null)
     return options.length || candidate.extension_required
@@ -3045,6 +3052,15 @@ function price(
   candidate: VisaOracleCandidateDisplay,
   response: VisaOracleEvaluateResponse,
 ): OutcomePrice {
+  if (candidate.product_code === "D12" && !documentedD12Terms(candidate)) {
+    return {
+      status: "UNAVAILABLE",
+      message: text(
+        "We can’t verify the D12 stay or its extension. Check the terms with Immigration before asking for a quote.",
+        "Kami belum dapat memastikan masa tinggal D12 atau perpanjangannya. Periksa ketentuannya dengan Imigrasi sebelum meminta penawaran.",
+      ),
+    };
+  }
   const quote = quoteFor(candidate, response);
   if (
     candidate.pricing.status === "AVAILABLE" &&
@@ -3058,6 +3074,18 @@ function price(
       allInclusive: true,
       quotedAtIso: quote.quoted_at,
       ...(quote.valid_until ? { validUntilIso: quote.valid_until } : {}),
+    };
+  }
+  if (
+    candidate.product_code === "D12" &&
+    candidate.pricing.status === "AVAILABLE"
+  ) {
+    return {
+      status: "UNAVAILABLE",
+      message: text(
+        "Ask for a quote for the visa application. Check extension fees separately.",
+        "Minta penawaran untuk pengajuan visa. Periksa biaya perpanjangan secara terpisah.",
+      ),
     };
   }
   if (candidate.pricing.status === "CONTACT_REQUIRED") {
@@ -3407,7 +3435,18 @@ function buildValidatedOutcome(
           code: projected.product_code,
           rank: projected.rank,
           name: projected.name,
-          ...(projected.tagline ? { tagline: projected.tagline } : {}),
+          ...investmentVisit(
+            projected,
+            requested.status === "KNOWN" &&
+              options.facts?.trip_scope === "single" &&
+              options.facts.entry_pattern === "SINGLE"
+              ? requested.value
+              : null,
+            projected.product_code === "D12" &&
+              projected.pricing.status === "AVAILABLE"
+              ? quoteFor(projected, response)
+              : null,
+          ),
           legal: {
             status: "SUPPORTED" as const,
             reasons: decisionReasons,
