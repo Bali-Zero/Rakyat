@@ -204,7 +204,7 @@ class _StubCodex:
 
         class _Result:
             text = self._text
-            model = "gpt-5.6-terra"
+            model = MODEL_TERRA
             latency_ms = 1.0
 
         return _Result()
@@ -284,7 +284,7 @@ class TestConfig:
         "WA_BROKER_BASE_URL": "http://broker.test/",
         "WA_BROKER_KEY": "k-8400001000",
         "WA_CODEX_CLI_VERSION_PIN": _PIN,
-        "WA_CODEX_MODEL": "gpt-5.6-terra",
+        "WA_CODEX_MODEL": MODEL_TERRA,
         "WA_BROKER_POLL_S": "3.5",
         "WA_BROKER_NET_MARGIN_S": "0.5",
     }
@@ -304,6 +304,7 @@ class TestConfig:
         assert config.version_pin == _PIN
         assert config.poll_s == 3.5
         assert config.net_margin_s == 0.5
+        assert config.model == MODEL_TERRA
 
     @pytest.mark.parametrize(
         "missing", ["WA_BROKER_BASE_URL", "WA_BROKER_KEY", "WA_CODEX_CLI_VERSION_PIN"]
@@ -323,6 +324,16 @@ class TestConfig:
 
     def test_guilt_unknown_model_refuses(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self._set_env(monkeypatch, WA_CODEX_MODEL="gpt-9.9-imaginary")
+        with pytest.raises(ValueError, match="WA_CODEX_MODEL"):
+            DaemonConfig.from_env()
+
+    @pytest.mark.parametrize("retired", ["gpt-5.6-terra", "gpt-5.6-sol"])
+    def test_guilt_a_model_the_vendor_retired_refuses_to_start(
+        self, monkeypatch: pytest.MonkeyPatch, retired: str
+    ) -> None:
+        """Retired for ChatGPT accounts on 2026-12-29. A host whose env file
+        still names one stops here, before it claims a client's question."""
+        self._set_env(monkeypatch, WA_CODEX_MODEL=retired)
         with pytest.raises(ValueError, match="WA_CODEX_MODEL"):
             DaemonConfig.from_env()
 
