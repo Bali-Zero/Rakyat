@@ -37,6 +37,12 @@ ACCESS_FMT = '%s - "%s %s HTTP/%s" %d'
         (f"/x?page=2&search={VALUE}&limit=10", "/x?page=2&search=***&limit=10"),
         (f"/x?%73earch={VALUE}", "/x?%73earch=***"),
         ("/x?page=2&sort=name", "/x?page=2&sort=name"),
+        # The way back from an OAuth provider: the code becomes a grant, the state goes with it.
+        (f"/cb?code={VALUE}&state={VALUE}&location=us", "/cb?code=***&state=***&location=us"),
+        (f"/cb?state={VALUE}&error=access_denied", "/cb?state=***&error=access_denied"),
+        (f"/cb?%63ode={VALUE}", "/cb?%63ode=***"),
+        # Alone it is an ordinary filter.
+        ("/review?state=pending&limit=50", "/review?state=pending&limit=50"),
         ("/x/no-query", "/x/no-query"),
         ("/x?search", "/x?search"),
     ],
@@ -224,4 +230,10 @@ def test_redact_query_params_replaces_only_the_search_values():
         "page": "2",
     }
     assert redact_query_params({"se%61rch": VALUE}) == {"se%61rch": "***"}
+    assert redact_query_params({"code": VALUE, "state": VALUE, "location": "us"}) == {
+        "code": "***",
+        "state": "***",
+        "location": "us",
+    }
+    assert redact_query_params({"state": "pending"}) == {"state": "pending"}
     assert redact_query_params(None) == {}
