@@ -21,6 +21,8 @@ import {
   TEST_SOURCE_ID,
 } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
 
+import { scenarioDate, startVisaScenario } from "./visa-oracle-scenario";
+
 const RESUME_KEY = "visa-oracle:v2:resume:v1";
 const SCREENSHOT_DIR = path.resolve(
   process.cwd(),
@@ -84,8 +86,12 @@ async function seedVerdictResume(
   facts: Record<string, string> = VERDICT_FACTS,
   history: typeof VERDICT_HISTORY = VERDICT_HISTORY,
 ): Promise<void> {
-  const savedAtIso = new Date().toISOString();
-  const expiresAtIso = new Date(Date.now() + 2 * 60 * 60 * 1_000).toISOString();
+  // Match the browser, draft and response clocks only in fixture scenarios.
+  const at = await startVisaScenario(page);
+  const savedAtIso = at.toISOString();
+  const expiresAtIso = new Date(
+    at.getTime() + 2 * 60 * 60 * 1_000,
+  ).toISOString();
   await page.addInitScript(
     ({ key, savedAt, expiresAt, history, facts }) => {
       window.sessionStorage.setItem(
@@ -250,6 +256,91 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       }
     });
   }
+
+  // Compare against a live positive control below. A final DOM snapshot
+  // alone cannot catch an expired recommendation mounted then cleared.
+  async function observeAssessment(page: Page) {
+    await page.addInitScript(() => {
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.textContent?.includes("Visit Visa C1")) {
+              document.documentElement.dataset.assessmentSeen = "yes";
+            }
+          }
+        }
+      });
+      observer.observe(document, { subtree: true, childList: true });
+    });
+  }
+  const assessmentSeen = (page: Page) =>
+    page.evaluate(
+      () => document.documentElement.dataset.assessmentSeen === "yes",
+    );
+
+  test("a response received at its deadline never paints a positive candidate", async ({
+    page,
+  }) => {
+    await seedVerdictResume(page);
+    let requests = 0;
+    await observeAssessment(page);
+    await page.route("**/api/visa-oracle/evaluate**", async (route) => {
+      requests++;
+      await page.clock.setFixedTime(
+        new Date(scenarioDate().getTime() + 30 * 60_000),
+      );
+      await fulfillJson(route, makeVisaOracleResponse());
+    });
+    await page.goto("/visa-oracle");
+    await expect(
+      page.getByText(
+        "Your result expired. Check your answers and confirm again.",
+      ),
+    ).toBeVisible();
+    await expect(candidateCardText(page)).toHaveCount(0);
+    expect(await assessmentSeen(page)).toBe(false);
+    expect(requests).toBe(1);
+  });
+
+  test("a supported result expires on return without automatically submitting again", async ({
+    page,
+  }) => {
+    await seedVerdictResume(page);
+    await observeAssessment(page);
+    let requests = 0;
+    await page.route("**/api/visa-oracle/evaluate**", async (route) => {
+      requests++;
+      await fulfillJson(route, makeVisaOracleResponse());
+    });
+    await page.goto("/visa-oracle");
+    await expectEngineState(page, "SUPPORTED_CANDIDATES");
+    expect(await assessmentSeen(page)).toBe(true);
+    const deadline = scenarioDate().getTime() + 30 * 60_000;
+    await page.clock.setFixedTime(new Date(deadline - 1));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(candidateCardText(page)).toBeVisible();
+
+    await page.clock.setFixedTime(new Date(deadline));
+    await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+    await expect(
+      page.getByText(
+        "Your result expired. Check your answers and confirm again.",
+      ),
+    ).toBeVisible();
+    await expect(candidateCardText(page)).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: translate("en", "confirmation.cta"),
+        exact: true,
+      }),
+    ).toBeEnabled();
+    expect(requests).toBe(1);
+  });
 
   // Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6, N5): the `notices` channel
   // was wired to the wire and dark in the UI. Two notices — one code the
@@ -509,6 +600,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
   test("real EN/ID journey supports Back, branch pruning, confirmation edit and verified evaluation", async ({
     page,
   }) => {
+    await startVisaScenario(page);
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, makeVisaOracleResponse()),
     );
@@ -554,7 +646,9 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: /yes — one main purpose/i }).click();
     await expect(
-      page.getByRole("heading", { name: "Who would sponsor your work in Indonesia?" }),
+      page.getByRole("heading", {
+        name: "Who would sponsor your work in Indonesia?",
+      }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /an employer.*company in indonesia/i })

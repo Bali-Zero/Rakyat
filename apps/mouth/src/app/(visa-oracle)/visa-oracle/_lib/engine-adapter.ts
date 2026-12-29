@@ -1,3 +1,4 @@
+import { evaluationDeadline } from "./evaluation-expiry";
 import {
   requireEngineResponse,
   VisaOracleResponseError,
@@ -3192,6 +3193,9 @@ function buildValidatedOutcome(
     effectiveAtIso: response.decision.effective_at,
     observedAtIso: response.decision.observed_at,
     evaluatedAtIso: response.decision.evaluated_at,
+    ...(response.decision.state === "SUPPORTED_CANDIDATES"
+      ? { displayUntilMs: evaluationDeadline(response) }
+      : {}),
     ...(response.decision.rule_pack
       ? {
           ruleset: {
