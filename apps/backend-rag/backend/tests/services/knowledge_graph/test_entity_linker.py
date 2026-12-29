@@ -105,3 +105,20 @@ class TestMatchKeyVariants:
         """A mention that matches no pattern just gets lowercased."""
         variants = _match_key_variants("NIB")
         assert variants == ["nib"]
+
+
+def test_full_runner_and_service_preserve_pattern_order_and_first_spelling(monkeypatch):
+    import runpy
+    from pathlib import Path
+
+    for key in ("ENTITY_LINKER_DB_URL", "QDRANT_URL", "QDRANT_API_KEY"):
+        monkeypatch.setenv(key, "synthetic-import-only")
+    script = Path(__file__).resolve().parents[4] / "scripts" / "run_entity_linker_full.py"
+    runner = runpy.run_path(str(script))
+    text = "NIB, KBLI 01234, nib, kbli 01234"
+    expected = [
+        {"type": "kbli", "text": "KBLI 01234", "normalized": "KBLI_01234"},
+        {"type": "izin", "text": "NIB", "normalized": "NIB"},
+    ]
+    assert extract_mentions(text) == expected
+    assert runner["extract_mentions"](text) == expected
