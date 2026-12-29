@@ -75,16 +75,20 @@ describe("the number beside Messages", () => {
   });
 
   it("asks again when the person comes back to the tab", async () => {
-    getClientMessages.mockResolvedValue({ messages: [message({})] });
-    show();
-    await waitFor(() => expect(number()).toBe("1"));
-    getClientMessages.mockResolvedValue({ messages: [] });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
+      getClientMessages.mockResolvedValue({ messages: [message({})] });
+      show();
+      await waitFor(() => expect(number()).toBe("1"));
+      getClientMessages.mockResolvedValue({ messages: [] });
       act(() => focusManager.setFocused(false));
+      await act(() => vi.advanceTimersByTimeAsync(60 * 60_000));
+      expect(number()).toBe("1");
       act(() => focusManager.setFocused(true));
       await waitFor(() => expect(number()).toBe("0"));
     } finally {
       focusManager.setFocused(undefined);
+      vi.useRealTimers();
     }
   });
 

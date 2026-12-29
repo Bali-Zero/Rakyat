@@ -375,7 +375,7 @@ describe("ClientDraftsCard", () => {
   });
 
   it.each([
-    ["needs_reconciliation", 1, /who follows this client checks it/],
+    ["needs_reconciliation", 1, /person who looks after it checks it/],
     ["approved_sending", 1, /Sending in progress/],
     ["queued", 0, /Queued for WhatsApp delivery/],
   ] as const)(
@@ -383,6 +383,8 @@ describe("ClientDraftsCard", () => {
     async (status, links, told) => {
       await one({ dedup_marker: invoice, status });
       expect(screen.getByText(told)).toBeInTheDocument();
+      // One thing is said of each: nobody else is sent to look in a mailbox.
+      expect(screen.queryByText(/Zoho|only while it is still/)).toBeNull();
       expect(screen.queryAllByRole("link", { name: /Messages/ })).toHaveLength(
         links,
       );

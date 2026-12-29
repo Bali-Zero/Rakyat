@@ -164,6 +164,8 @@ function useMessages(sub: string) {
         ? 15_000
         : 5 * 60_000,
     refetchIntervalInBackground: false,
+    // On coming back to the tab, together with the number in the menu.
+    refetchOnWindowFocus: true,
     retry: false,
     // Without a network the page says that it could not read, instead of waiting in silence.
     networkMode: "always",
@@ -304,7 +306,7 @@ function Messages({ sub }: { sub: string }) {
             <Notice key={id} role="status" className="mb-5">
               <p>
                 {decided[Number(id)]?.mayHaveLeft
-                  ? `The message to ${words.client} is not in your list any more, and we did not see whether your words left. The Sent folder of your mailbox tells you.`
+                  ? `The message to ${words.client} is not in your list any more. It may have left with your words, or a colleague may have sent it. The Sent folder of your mailbox tells you whether yours left.`
                   : `The message to ${words.client} left your list before you sent it: it is no longer needed, or a colleague settled it.`}
               </p>
               <p className="mt-3 font-semibold text-[var(--tx-pure)]">
@@ -327,8 +329,9 @@ function Messages({ sub }: { sub: string }) {
           {notHere && (
             <Notice tone="wait" role="status" className="mb-5">
               The message you opened is not in your list: it was already
-              settled, is no longer needed, or a colleague looks after it. If it
-              is no longer needed, dismiss it on the client&apos;s page.
+              settled, is no longer needed, or a colleague looks after it. If
+              the client&apos;s page still offers Dismiss, you can clear it
+              there.
             </Notice>
           )}
           {mine.length > 0 ? (

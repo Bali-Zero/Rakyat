@@ -259,18 +259,18 @@ export function ClientDraftsCard({
 
   return (
     <section
-      aria-label="Outbound follow-up drafts"
+      aria-label="Follow-ups waiting for approval"
       data-testid="client-outbound-drafts-card"
       className="rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-4"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--tx-secondary)]">
-            Approve &amp; Send Queue
+            Waiting for approval
           </p>
           <h3 className="text-[15px] font-semibold text-[var(--tx-pure)]">
-            {drafts.length} pending follow-up{" "}
-            {drafts.length === 1 ? "draft" : "drafts"}
+            {drafts.length} {drafts.length === 1 ? "follow-up" : "follow-ups"}{" "}
+            for this client
           </h3>
         </div>
         <div className="flex items-center gap-2">
@@ -288,9 +288,6 @@ export function ClientDraftsCard({
             />
             Refresh
           </Button>
-          <span className="rounded border border-[var(--bz-border)] px-2 py-0.5 text-[11px] text-[var(--tx-secondary)]">
-            Human approval required
-          </span>
         </div>
       </div>
 
@@ -375,7 +372,7 @@ export function ClientDraftsCard({
                     )
                   </span>
                 )}
-                {isNeedsReconciliation && (
+                {isNeedsReconciliation && !automatic && (
                   <span className="font-semibold text-[var(--state-warning)]">
                     Delivery uncertain — verify Zoho Sent folder before retrying
                   </span>
@@ -389,11 +386,13 @@ export function ClientDraftsCard({
                 // On its way by WhatsApp, from before Messages: there is nothing to open there.
                 draft.status !== "queued" && (
                   <div className="flex flex-wrap items-center gap-3">
-                    <p className="text-[13px] text-[var(--tx-pure)]">
-                      {isNeedsReconciliation
-                        ? "It may have left already: who follows this client checks it in Messages."
-                        : "Messages shows it only while it is still needed."}
-                    </p>
+                    {!isInflight && (
+                      <p className="text-[13px] text-[var(--tx-pure)]">
+                        {isNeedsReconciliation
+                          ? "It may have left already. The person who looks after it checks it in Messages."
+                          : "Messages shows it only while it is still needed."}
+                      </p>
+                    )}
                     <Link
                       href={`/messages?draft=${draft.id}`}
                       aria-label={`Open it in Messages: ${automatic}${
