@@ -18,7 +18,8 @@ from pydantic import BaseModel
 from backend.app.dependencies import get_current_user
 from backend.app.deps.crm_access import get_crm_user_filter
 from backend.services.kbli_eye import KBLIEye
-from backend.services.prime.property_service import investment_kbli_summary
+from backend.services.prime.geo_service import NON_BUILDABLE_ZONES
+from backend.services.prime.property_service import calculate_zone_kbli_fit, investment_kbli_summary
 
 logger = logging.getLogger(__name__)
 
@@ -73,140 +74,6 @@ class AnalyzeInvestmentRequest(BaseModel):
 
 
 # ── Investment Scoring Engine (3-Layer) ──────────────────────────────
-
-# Zones where commercial building is essentially impossible
-# BA=Bandara, BJ=Jalan, SS=Sungai, SP=Sumber Air, LS=Laut
-# P-1=Perlindungan, PL-*=Perairan, RTH-*=Ruang Terbuka Hijau
-NON_BUILDABLE_ZONES: set[str] = {
-    "BA",
-    "BJ",
-    "SS",
-    "SP",
-    "LS",
-    "P-1",
-    "P-2",
-    "RTH-1",
-    "RTH-2",
-    "RTH-4",
-    "RTH-7",
-    "RTNH",
-    "PL-1",
-    "PL-3",
-    "PL-4",
-}
-
-# Zone-KBLI compatibility — maps KBLI prefix/category to ideal zone families
-# Key = first 2 digits of KBLI code, Value = set of zone prefixes that are ideal
-#
-# 3 tiers: IDEAL (20pt) → TOLERATED (8pt) → ACCEPTABLE (12pt) → POOR (4pt)
-# TOLERATED = gray zone (normativamente discutibile ma pratica comune, es. R-3 Canggu)
-_ZONE_KBLI_IDEAL: dict[str, set[str]] = {
-    # Accommodation (55xxx) → Tourism, Mixed (NOT residential — villa in R-3 is gray zone)
-    "55": {"W-", "C-"},
-    # Food & Beverage (56xxx) → Commercial, Mixed
-    "56": {"K-", "C-"},
-    # Retail (47xxx) → Commercial, Mixed
-    "47": {"K-", "C-"},
-    # Real Estate (68xxx) → Residential, Commercial, Mixed
-    "68": {"R-", "K-", "C-"},
-    # Offices / Consulting (70xxx) → Office, Commercial, Mixed
-    "70": {"KT", "K-", "C-"},
-    # IT / Software (62xxx) → Office, Commercial, Mixed
-    "62": {"KT", "K-", "C-"},
-    # Rental services (77xxx) → Commercial, Mixed
-    "77": {"K-", "C-"},
-    # Travel agencies (79xxx) → Tourism, Commercial, Mixed
-    "79": {"W-", "K-", "C-"},
-    # Spa / Wellness (96xxx) → Tourism, Commercial, Mixed
-    "96": {"W-", "K-", "C-"},
-    # Arts / Entertainment (90xxx) → Tourism, Mixed, Public Facility
-    "90": {"W-", "C-", "SPU"},
-    # Museums / Heritage (91xxx) → Tourism, Public Facility, Mixed
-    "91": {"W-", "SPU", "C-"},
-    # Education (85xxx) → Public Facility, Mixed
-    "85": {"SPU", "C-"},
-    # Recreation (93xxx) → Tourism, Public Facility
-    "93": {"W-", "SPU", "C-"},
-}
-
-# TOLERATED = gray zone — normativamente discutibile ma pratica comune.
-# Score: 8/20 (tra acceptable e poor). Segnala al cliente che serve attenzione.
-# Esempio: villa (55) in R-3 a Canggu — migliaia di casi ma non è "ideale".
-_ZONE_KBLI_TOLERATED: dict[str, set[str]] = {
-    "55": {"R-"},  # Villa/hotel in zona residenziale (gray zone Canggu)
-    "56": {"W-"},  # Restaurant in tourism zone (common but needs permit)
-    "47": {"R-"},  # Retail in residential (warung/minimarket)
-}
-
-# ACCEPTABLE = non ideale ma legalmente fattibile con permessi extra.
-# Score: 12/20
-_ZONE_KBLI_ACCEPTABLE: dict[str, set[str]] = {
-    "55": {"K-"},  # Accommodation in commercial = acceptable
-    "56": {"R-"},  # Restaurant in residential = acceptable with permit
-    "68": {"W-"},  # Real estate in tourism = acceptable
-    "77": {"W-"},  # Rental in tourism = acceptable
-    "79": {"R-"},  # Travel agency in residential = acceptable
-}
-
-
-def _zone_matches_prefix(zone_code: str, prefixes: set[str]) -> bool:
-    """Check if zone_code starts with any of the given prefixes."""
-    return any(zone_code.startswith(p) for p in prefixes)
-
-
-# ── Nightlife override (5-digit codes that diverge from their 2-digit prefix) ──
-# Bar (56301) and nightclub (56302) need W-/K- zones. In R- zones they cause
-# noise/traffic issues and rarely get permits. Override the generic "56" logic.
-_NIGHTLIFE_CODES: set[str] = {"56301", "56302"}
-_NIGHTLIFE_IDEAL_ZONES: set[str] = {"K-", "W-", "C-"}
-_NIGHTLIFE_PENALTY_ZONES: set[str] = {"R-"}  # Residential = poor fit for nightlife
-
-
-def _calculate_zone_kbli_fit(
-    zone_code: str | None,
-    kbli_code: str | None,
-) -> tuple[int, str]:
-    """
-    Zone-KBLI compatibility score (0-20) + tier label.
-    20 = ideal, 12 = acceptable, 8 = tolerated (gray zone), 4 = poor, 0 = incompatible.
-
-    Returns (score, tier) where tier is one of:
-    "ideal", "acceptable", "tolerated", "poor", "incompatible", "unknown"
-    """
-    if not zone_code or not kbli_code:
-        return 12, "unknown"  # Unknown = acceptable default
-
-    prefix = kbli_code[:2]
-
-    # Non-buildable zone → incompatible with any business
-    if zone_code in NON_BUILDABLE_ZONES:
-        return 0, "incompatible"
-
-    # Nightlife override — bar/nightclub (56301, 56302) have stricter zone needs
-    if kbli_code in _NIGHTLIFE_CODES:
-        if _zone_matches_prefix(zone_code, _NIGHTLIFE_IDEAL_ZONES):
-            return 20, "ideal"
-        if _zone_matches_prefix(zone_code, _NIGHTLIFE_PENALTY_ZONES):
-            return 2, "poor"  # Nightlife in residential = very poor fit
-        return 8, "tolerated"
-
-    # Check ideal match (20pt)
-    ideal = _ZONE_KBLI_IDEAL.get(prefix)
-    if ideal and _zone_matches_prefix(zone_code, ideal):
-        return 20, "ideal"
-
-    # Check acceptable match (12pt)
-    acceptable = _ZONE_KBLI_ACCEPTABLE.get(prefix)
-    if acceptable and _zone_matches_prefix(zone_code, acceptable):
-        return 12, "acceptable"
-
-    # Check tolerated / gray zone (8pt)
-    tolerated = _ZONE_KBLI_TOLERATED.get(prefix)
-    if tolerated and _zone_matches_prefix(zone_code, tolerated):
-        return 8, "tolerated"
-
-    # Unknown KBLI prefix but buildable zone → poor fit (benefit of doubt)
-    return 4, "poor"
 
 
 def calculate_investment_score(
@@ -296,7 +163,7 @@ def calculate_investment_score(
     breakdown["roi"] = {"score": roi_score, "max": 30, "value": roi_val}
 
     # 2b. Zone-KBLI Compatibility (15 points, scaled from 0-20 internal)
-    zone_kbli_raw, zone_kbli_tier = _calculate_zone_kbli_fit(zone_code, kbli_code)
+    zone_kbli_raw, zone_kbli_tier = calculate_zone_kbli_fit(zone_code, kbli_code)
     # Scale from 0-20 internal to 0-15 display
     zone_kbli_score: int | None = round(zone_kbli_raw * 15 / 20)
     breakdown["zone_kbli_fit"] = {
