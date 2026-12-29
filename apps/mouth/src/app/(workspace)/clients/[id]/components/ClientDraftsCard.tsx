@@ -21,24 +21,27 @@ import type { ClientOutboundDraft } from "@/lib/api/crm/crm.types";
 
 const INFLIGHT_POLL_INTERVAL_MS = 10_000;
 
-const CASE_REASONS = new Map([
-  ["sending_invoice", "Invoice not paid yet"],
-  ["waiting_documents", "Documents missing"],
+const CASE_MESSAGES = new Map([
+  ["sending_invoice", "Invoice reminder"],
+  ["waiting_documents", "Request for documents"],
   ["on_process", "Update on the work"],
-  ["inquiry", "Question to follow up"],
+  ["inquiry", "Follow-up on a question"],
 ]);
 
 /**
- * Why an automation left this draft, or null when it is not one of these: the same rule as the
- * server's `is_automatic`. The reason can go away, so its words are written from today's facts in
- * Messages and it leaves from there only.
+ * What an automation prepared here, or null when it is not one of these: the same rule as the
+ * server's `is_automatic`, for what can be sent. It names the message and not the state of the
+ * client: its reason may be gone since, and only Messages knows. There its words are written from
+ * today's facts, and it leaves from there only.
  */
-function automaticReason(marker: string | null): string | null {
-  const text = marker ?? "";
-  if (/^\[naga:draft-compliance:alert_visa_expiry_[a-z0-9_]+\]$/.test(text))
-    return "Visa about to expire";
-  const status = /^\[naga:draft-practice:\d+:([a-z_]+)\]$/.exec(text)?.[1];
-  return CASE_REASONS.get(status ?? "") ?? null;
+function automaticMessage(draft: ClientOutboundDraft): string | null {
+  // A note is never sent, so Messages does not have it: it is read and settled here.
+  if (draft.channel === "note") return null;
+  const marker = draft.dedup_marker ?? "";
+  if (/^\[naga:draft-compliance:alert_visa_expiry_[a-z0-9_]+\]$/.test(marker))
+    return "Visa expiry reminder";
+  const status = /^\[naga:draft-practice:\d+:([a-z_]+)\]$/.exec(marker)?.[1];
+  return CASE_MESSAGES.get(status ?? "") ?? null;
 }
 
 const NO_MAILBOX = "Not sent. Connect your own mailbox first, in Messages.";
@@ -302,22 +305,23 @@ export function ClientDraftsCard({
             draft.status === "queued" || draft.status === "approved_sending";
           const isNeedsReconciliation = draft.status === "needs_reconciliation";
           const showManualWa = !!manualWaIds[draft.id];
-          const reason = automaticReason(draft.dedup_marker);
+          const automatic = automaticMessage(draft);
           // One that may have left is settled by its lead, in Messages.
-          const dismiss = !isInflight && !(reason && isNeedsReconciliation) && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label={`Dismiss draft ${draft.id}`}
-              disabled={isBusy}
-              onClick={() => void handleDismiss(draft)}
-              className="ml-auto text-[var(--tx-secondary)]"
-            >
-              <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-              Dismiss
-            </Button>
-          );
+          const dismiss = !isInflight &&
+            !(automatic && isNeedsReconciliation) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={`Dismiss draft ${draft.id}`}
+                disabled={isBusy}
+                onClick={() => void handleDismiss(draft)}
+                className="ml-auto text-[var(--tx-secondary)]"
+              >
+                <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+                Dismiss
+              </Button>
+            );
           const waUrl =
             draft.channel === "whatsapp"
               ? buildWaMeUrl(clientWhatsapp, val.body)
@@ -330,9 +334,9 @@ export function ClientDraftsCard({
               className="rounded-md border border-[var(--bz-border)] bg-[var(--bz-surface)] p-3"
             >
               <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-[var(--tx-secondary)]">
-                {reason ? (
+                {automatic ? (
                   <span className="text-[13px] font-semibold text-[var(--tx-pure)]">
-                    {reason}
+                    {automatic}
                   </span>
                 ) : (
                   <>
@@ -376,21 +380,23 @@ export function ClientDraftsCard({
                     Delivery uncertain — verify Zoho Sent folder before retrying
                   </span>
                 )}
-                {!reason && (
+                {!automatic && (
                   <span className="ml-auto">by {draft.created_by}</span>
                 )}
               </div>
 
-              {reason ? (
+              {automatic ? (
                 // On its way by WhatsApp, from before Messages: there is nothing to open there.
                 draft.status !== "queued" && (
                   <div className="flex flex-wrap items-center gap-3">
                     <p className="text-[13px] text-[var(--tx-pure)]">
-                      Already written for you, while it is still needed.
+                      {isNeedsReconciliation
+                        ? "It may have left already: who follows this client checks it in Messages."
+                        : "Messages shows it only while it is still needed."}
                     </p>
                     <Link
                       href={`/messages?draft=${draft.id}`}
-                      aria-label={`Open it in Messages: ${reason}${
+                      aria-label={`Open it in Messages: ${automatic}${
                         draft.practice_id
                           ? `, practice #${draft.practice_id}`
                           : ""

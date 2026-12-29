@@ -319,22 +319,26 @@ describe("ClientDraftsCard", () => {
   const invoice = "[naga:draft-practice:501:sending_invoice]";
 
   it.each([
-    [invoice, "Invoice not paid yet"],
-    ["[naga:draft-practice:501:waiting_documents]", "Documents missing"],
+    [invoice, "Invoice reminder"],
+    ["[naga:draft-practice:501:waiting_documents]", "Request for documents"],
     ["[naga:draft-practice:501:on_process]", "Update on the work"],
-    ["[naga:draft-practice:501:inquiry]", "Question to follow up"],
+    ["[naga:draft-practice:501:inquiry]", "Follow-up on a question"],
     [
       "[naga:draft-compliance:alert_visa_expiry_12_20270118]",
-      "Visa about to expire",
+      "Visa expiry reminder",
     ],
-  ])("sends an automatic draft to Messages (%s)", async (marker, reason) => {
+  ])("sends an automatic draft to Messages (%s)", async (marker, message) => {
     await one({ dedup_marker: marker });
-    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
     expect(
       screen.getByRole("link", {
-        name: `Open it in Messages: ${reason}, practice #501`,
+        name: `Open it in Messages: ${message}, practice #501`,
       }),
     ).toHaveAttribute("href", "/messages?draft=12");
+    // Its reason may be gone since: the card says what it is, not how the client stands.
+    expect(
+      screen.getByText("Messages shows it only while it is still needed."),
+    ).toBeInTheDocument();
     // Its saved words are of another day: not shown, not copied, not sent.
     expect(screen.queryByText(sampleWaDraft.body)).toBeNull();
     expect(screen.queryByRole("button", { name: /Send|Copy/ })).toBeNull();
@@ -363,8 +367,15 @@ describe("ClientDraftsCard", () => {
     expect(screen.queryByRole("link", { name: /Messages/ })).toBeNull();
   });
 
+  it("keeps an automatic note here, where it can be read", async () => {
+    await one({ channel: "note", dedup_marker: invoice });
+    expect(screen.getByDisplayValue(sampleWaDraft.body)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Messages/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Dismiss/ })).toBeEnabled();
+  });
+
   it.each([
-    ["needs_reconciliation", 1, /Delivery uncertain/],
+    ["needs_reconciliation", 1, /who follows this client checks it/],
     ["approved_sending", 1, /Sending in progress/],
     ["queued", 0, /Queued for WhatsApp delivery/],
   ] as const)(
