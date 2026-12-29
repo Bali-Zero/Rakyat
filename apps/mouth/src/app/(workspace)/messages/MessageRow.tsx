@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import type { ClientMessageKind } from "@/lib/api/crm/crm.types";
 import { cn } from "@/lib/utils";
 
 import { isAsRead, type Decision, type Shown, type Written } from "./memory";
+import { useMeant } from "./useMeant";
 
 const REASON: Record<ClientMessageKind, string> = {
   invoice: "Invoice not paid yet",
@@ -52,7 +53,7 @@ export function MessageRow({
   /** What the person wrote over it, if anything. */
   written?: Written;
   sender: string;
-  /** All that the list has on the page now: when it changes, the page may have moved. */
+  /** The whole list as it is on the page: when any of it changes, the page may have moved. */
   page: string;
   /** Why nothing can be sent at all, in words; null when it can. */
   closed: string | null;
@@ -117,21 +118,10 @@ export function MessageRow({
     if (open && row.current && row.current.getBoundingClientRect().top < 56)
       row.current.scrollIntoView({ block: "start" });
   }, [open]);
-  // When it opened, or anything around it changed: every button may be in another place.
-  const place = useRef<string | null>(null);
-  const movedAt = useRef(0);
-  useLayoutEffect(() => {
-    const now = open ? `${row.current?.offsetTop} ${page}` : null;
-    if (now !== null && now !== place.current)
-      movedAt.current = performance.now();
-    place.current = now;
-  });
-  // The page moves under a double click, and its second click can land here: it does nothing.
-  // Nor does a click within a second of a change: it was meant for what was there before.
-  const meant = (act: () => void) => (click: MouseEvent) => {
-    if (click.detail > 1 || performance.now() - movedAt.current < 1000) return;
-    act();
-  };
+  // When it opens, or anything around it changes, every button may be in another place.
+  const meant = useMeant(() =>
+    open ? `${row.current?.offsetTop} ${page}` : null,
+  );
   const decide = (decision: Decision) => meant(() => onDecide(decision));
   const quiet = "min-h-11";
 

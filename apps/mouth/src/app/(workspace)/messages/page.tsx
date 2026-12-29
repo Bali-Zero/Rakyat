@@ -38,8 +38,10 @@ import {
   useMemory,
   write,
   type Shown,
+  type Written,
 } from "./memory";
 import { MessageRow, PRIMARY } from "./MessageRow";
+import { useMeant } from "./useMeant";
 
 type Returned = "connected" | "cancelled" | "other" | "failed";
 
@@ -147,6 +149,44 @@ export default function ClientMessagesPage() {
   return <Messages key={sub} sub={sub} />;
 }
 
+/** What the person wrote over a message that is not in the list any more: the only copy. */
+function LostWords({
+  words,
+  mayHaveLeft,
+  onClose,
+}: {
+  words: Written;
+  mayHaveLeft: boolean;
+  onClose: () => void;
+}) {
+  // It can appear under a finger that was going back to the text.
+  const meant = useMeant(() => "here");
+  return (
+    <Notice role="status" className="mb-5">
+      <p>
+        {mayHaveLeft
+          ? `The message to ${words.client} is not in your list any more. Maybe it left with your words: look in the Sent folder of your mailbox. If it is not there, a colleague settled it or looks after it now, or it is no longer needed.`
+          : `The message to ${words.client} left your list before you sent it. A colleague settled it or looks after it now, or it is no longer needed.`}
+      </p>
+      <p className="mt-3 font-semibold text-[var(--tx-pure)]">
+        You had written:
+      </p>
+      <p className="mt-1 whitespace-pre-wrap break-words text-[var(--tx-pure)]">
+        {words.subject}
+        {"\n\n"}
+        {words.body}
+      </p>
+      <Button
+        variant="outline"
+        className="mt-3 min-h-11"
+        onClick={meant(onClose)}
+      >
+        Close
+      </Button>
+    </Notice>
+  );
+}
+
 /** The messages of `sub`, read again more often while one of them is on its way. */
 function useMessages(sub: string) {
   const { decided } = useMemory(sub);
@@ -194,9 +234,7 @@ function Messages({ sub }: { sub: string }) {
   const queryClient = useQueryClient();
   const waiting = data && waitingFor(messages);
   const askedAt = data?.askedAt;
-  const page = messages
-    .map((m) => [m.draft_id, m.state, m.kind, m.facts, m.lead].join())
-    .join(" ");
+  const page = JSON.stringify(messages);
   useEffect(() => {
     if (waiting === undefined) return;
     const queryKey = clientMessageCountKey(sub);
@@ -309,28 +347,12 @@ function Messages({ sub }: { sub: string }) {
             returned={arrival?.returned ?? null}
           />
           {lost.map(([id, words]) => (
-            <Notice key={id} role="status" className="mb-5">
-              <p>
-                {decided[Number(id)]?.mayHaveLeft
-                  ? `The message to ${words.client} is not in your list any more. It may have left with your words, a colleague may have settled it or looks after it now, or it is no longer needed. The Sent folder of your mailbox tells you whether yours left.`
-                  : `The message to ${words.client} left your list before you sent it: it is no longer needed, or a colleague settled it.`}
-              </p>
-              <p className="mt-3 font-semibold text-[var(--tx-pure)]">
-                You had written:
-              </p>
-              <p className="mt-1 whitespace-pre-wrap break-words text-[var(--tx-pure)]">
-                {words.subject}
-                {"\n\n"}
-                {words.body}
-              </p>
-              <Button
-                variant="outline"
-                className="mt-3 min-h-11"
-                onClick={() => write(sub, Number(id), null)}
-              >
-                Close
-              </Button>
-            </Notice>
+            <LostWords
+              key={id}
+              words={words}
+              mayHaveLeft={!!decided[Number(id)]?.mayHaveLeft}
+              onClose={() => write(sub, Number(id), null)}
+            />
           ))}
           {notHere && (
             <Notice tone="wait" role="status" className="mb-5">
