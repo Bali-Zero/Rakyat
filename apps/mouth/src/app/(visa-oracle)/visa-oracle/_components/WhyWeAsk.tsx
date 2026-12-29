@@ -29,6 +29,10 @@ export function WhyWeAsk({
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const reducedMotion = useReducedMotion();
+  const label = translate(language, "whyweask.trigger");
+  const spokenLabel = translate(language, "whyweask.trigger.aria");
+  // Fall back to the button text when a translation rephrases the voice command.
+  const ariaLabel = spokenLabel.startsWith(label) ? spokenLabel : undefined;
 
   return (
     <div
@@ -40,11 +44,11 @@ export function WhyWeAsk({
           className="oracle-whyweask__trigger"
           aria-expanded={open}
           aria-controls={panelId}
-          aria-label={translate(language, "whyweask.trigger.aria")}
+          aria-label={ariaLabel}
           onClick={() => setOpen((v) => !v)}
         >
           <HelpCircle aria-hidden="true" size={16} />
-          {translate(language, "whyweask.trigger")}
+          {label}
         </button>
       )}
       {variant === "inline" ? (

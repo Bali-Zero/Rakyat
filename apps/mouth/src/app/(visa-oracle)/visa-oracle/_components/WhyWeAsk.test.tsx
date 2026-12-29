@@ -49,4 +49,41 @@ describe("WhyWeAsk", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(whyText)).toBeInTheDocument();
   });
+
+  it("keeps the visible label in the accessible name when switching languages with the panel open", async () => {
+    const user = userEvent.setup();
+    const disclosure = (language: "en" | "id") => (
+      <WhyWeAsk
+        language={language}
+        i18nKey="why.in_indonesia"
+        decisionMapping={factMapping}
+      />
+    );
+    const { rerender } = render(disclosure("id"));
+    const trigger = screen.getByRole("button");
+    const label = "Mengapa kami tanyakan ini";
+    expect(trigger).toHaveTextContent(label);
+    expect(trigger).toHaveAccessibleName(label);
+
+    await user.tab();
+    await user.keyboard(" ");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const panelId = trigger.getAttribute("aria-controls");
+
+    rerender(disclosure("en"));
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveTextContent("Why we ask");
+    expect(trigger).toHaveAccessibleName("Why we ask this question");
+    expect(screen.getByText(whyText).parentElement).toHaveAttribute(
+      "id",
+      panelId,
+    );
+
+    rerender(disclosure("id"));
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAccessibleName(label);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.keyboard("{Enter}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
 });
