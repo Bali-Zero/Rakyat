@@ -13,6 +13,7 @@ import {
   UNMAPPED_REASON_COPY,
   nextStepsFor,
 } from "./engine-adapter";
+import { translate } from "./i18n";
 import { buildDegradedHumanReviewOutcome } from "./outcome-fallbacks";
 import type { LocalizedText } from "./outcome-view-model";
 
@@ -195,16 +196,55 @@ describe("the advisor is offered, never promised (every non-E33 code; E33 is Tra
   });
 });
 
+describe("public advice is opt-in in both languages", () => {
+  it.each([
+    "verdict.headline.HUMAN_REVIEW_REQUIRED",
+    "verdict.state_description.HUMAN_REVIEW_REQUIRED",
+    "outcome.timeline_pending",
+    "outcome.timeline_indicative",
+    "outcome.not_retryable",
+    "outcome.human_review_body",
+    "outcome.disclaimer.complex_to_human",
+    "outcome.conditions.intro",
+    "outcome.review_group_case.title",
+    "footer.disclaimer",
+  ] as const)("offers help without promising a handoff for %s", (key) => {
+    const row = { en: translate("en", key), id: translate("id", key) };
+    expect(offenders([[key, row]])).toEqual([]);
+    for (const sentence of Object.values(row)) {
+      expect(sentence).not.toBe(key);
+      expect(sentence).not.toMatch(
+        /go to human review|ditinjau manusia|will check about|yang akan diperiksa|(?:akan|dapat) mengonfirmasi jadwal|can confirm the calendar|this needs a human|ini butuh manusia|perlu ditinjau konsultan|advisor[’']s review/i,
+      );
+    }
+  });
+
+  it("explains final authority and what viewing a result does", () => {
+    for (const lang of ["en", "id"] as const) {
+      const footer = translate(lang, "footer.disclaimer");
+      expect(footer).toContain("Ditjen Imigrasi");
+      expect(footer).toMatch(
+        lang === "en"
+          ? /viewing this result doesn’t request a consultation/i
+          : /melihat hasil ini tidak otomatis membuat permintaan konsultasi/i,
+      );
+      const timing = translate(lang, "outcome.timeline_indicative");
+      expect(timing).toContain("Ditjen Imigrasi");
+      expect(timing).toMatch(
+        lang === "en"
+          ? /Indonesian working days.*documents are complete/
+          : /hari kerja Indonesia.*dokumen lengkap/,
+      );
+    }
+  });
+});
+
 // The Playwright specs pin copy word for word, and nothing in the unit suite
 // ran them: two of them still expected the old promises after the adapter
 // moved on. A spec that pins a promise sentence is a spec that fails the day
 // the sentence is cured, so the specs are scanned like any other copy table.
-// The one allow-listed literal is the disclaimer paragraph that lives in
-// i18n.ts (tree lane, named in the PR body as a follow-up).
 describe("the Playwright specs pin no promise sentence", () => {
   const e2eDir = path.resolve(__dirname, "../../../../../e2e");
-  const TREE_LANE_DISCLAIMER =
-    "a Bali Zero advisor reviews your case before any path is confirmed";
 
   function literals(source: string): string[] {
     return source.match(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g) ?? [];
@@ -219,7 +259,6 @@ describe("the Playwright specs pin no promise sentence", () => {
     for (const name of files) {
       const source = readFileSync(path.join(e2eDir, name), "utf8");
       for (const literal of literals(source)) {
-        if (literal.includes(TREE_LANE_DISCLAIMER)) continue;
         for (const re of PROMISE) {
           if (re.test(literal))
             found.push(`${name} ~ ${re}: ${literal.slice(0, 60)}`);

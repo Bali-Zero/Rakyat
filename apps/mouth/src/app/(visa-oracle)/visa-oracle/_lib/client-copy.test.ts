@@ -420,10 +420,10 @@ describe("typical processing time copy", () => {
       "Tidak ada visa yang perlu diproses sebelumnya — izin masuk diberikan di perbatasan.",
     );
     expect(dict.id["outcome.timeline_indicative"]).toMatch(
-      /^Perkiraan waktu proses Bali Zero .* akan mengonfirmasi jadwal /,
+      /^Perkiraan waktu proses Bali Zero .* Periksa perkiraan terbaru sebelum memesan perjalanan\./,
     );
     expect(dict.id["outcome.timeline_pending"]).toMatch(
-      /Konsultan Bali Zero dapat mengonfirmasi jadwal/,
+      /Konsultan Bali Zero dapat membantu Anda memeriksa perkiraan terbaru/,
     );
   });
 
@@ -441,7 +441,7 @@ describe("typical processing time copy", () => {
       /^Bali Zero has no confirmed processing time for this visa yet\./,
     );
     expect(dict.en["outcome.timeline_pending"]).toMatch(
-      /advisor can confirm the calendar/,
+      /advisor can help you check the latest estimate/,
     );
     expect(dict.id["outcome.timeline_pending"]).toMatch(
       /^Bali Zero belum memiliki kepastian lama proses/,
