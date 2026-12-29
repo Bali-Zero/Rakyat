@@ -507,8 +507,15 @@ export class ApiClientBase implements IApiClient {
         },
       });
 
+      // A 401 speaks of the bearer this request carried, or of its cookie when it had
+      // none. Another token stored now means that somebody signed in, or that the
+      // session was renewed, while the request was out: only the caller hears of it.
+      const storedToken = response.status === 401 ? this.getToken() : null;
+      const signedInMeanwhile =
+        storedToken !== null && storedToken !== sent.token;
+
       // Handle 401 Unauthorized (token expired or invalid)
-      if (response.status === 401) {
+      if (response.status === 401 && !signedInMeanwhile) {
         // Did a session ever exist? A visitor who never logged in gets 401
         // from any authenticated endpoint, and calling that "expired" is wrong
         // twice: the message is false, and the event is not worth an alert.

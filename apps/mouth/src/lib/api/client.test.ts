@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ApiClientBase, PORTAL_IMPERSONATION_STORAGE_KEY } from "./client";
+import { tokenFor } from "@/lib/auth/session-test-utils";
 import { UserProfile } from "@/types";
 
 // The 401 branch chooses a LOG LEVEL, and level is the whole point: `warn` and
@@ -569,6 +570,63 @@ describe("ApiClientBase", () => {
       await expect((authed as any).request("/api/protected")).rejects.toThrow();
 
       expect(logger.warn).toHaveBeenCalled();
+      expect(replace).toHaveBeenCalledWith(
+        expect.stringContaining("/login?expired=true"),
+      );
+    });
+
+    const refused = tokenFor("a");
+
+    // `during` is what another tab, or a new sign-in, stores while the request is out.
+    const answer401 = (
+      during: string | null,
+      headers?: Record<string, string>,
+    ) => {
+      global.fetch = vi.fn().mockImplementation(async () => {
+        if (during) localStorageMock.setItem("auth_token", during);
+        else localStorageMock.removeItem("auth_token");
+        return {
+          ok: false,
+          status: 401,
+          headers: new Headers(),
+          json: async () => ({ detail: "Authentication required" }),
+        };
+      });
+      return expect(
+        new ApiClientBase(baseUrl).request("/api/protected", { headers }),
+      ).rejects.toMatchObject({ statusCode: 401 });
+    };
+
+    it.each([
+      ["a bearer", refused, undefined],
+      ["only a cookie", null, undefined],
+      [
+        "a bearer of the caller's",
+        null,
+        { Authorization: `Bearer ${refused}` },
+      ],
+    ])(
+      "leaves alone who signed in while a request with %s was out",
+      async (_with, before, headers) => {
+        if (before) localStorageMock.setItem("auth_token", before);
+        const theirs = tokenFor("b");
+
+        await answer401(theirs, headers);
+
+        expect(localStorageMock.getItem("auth_token")).toBe(theirs);
+        expect(replace).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ["is still the one stored", refused],
+      ["was already removed", null],
+    ])("still signs out when the refused bearer %s", async (_how, during) => {
+      localStorageMock.setItem("auth_token", refused);
+
+      await answer401(during);
+
+      expect(localStorageMock.getItem("auth_token")).toBeNull();
       expect(replace).toHaveBeenCalledWith(
         expect.stringContaining("/login?expired=true"),
       );
