@@ -1411,7 +1411,10 @@ class HRService:
                     entered = None
                     if december_tax.needs_final_pph21(month, year):
                         pph21_label = december_tax.PPH21_ESTIMATE_LABEL
-                        entered = await december_tax.entered_pph21(conn, emp_id, period_id, salary)
+                        if prior_status == "calculated":  # only such a period has figures
+                            entered = await december_tax.entered_pph21(
+                                conn, emp_id, period_id, salary
+                            )
 
                     # Delete existing payslip for recalculation
                     await conn.execute(
