@@ -1,9 +1,11 @@
 import {
   acceptResponse,
+  readSessionIdentity,
   type SessionIdentity,
 } from "@/lib/auth/session-identity";
 import type { IApiClient } from "../types/api-client.types";
 import { ApiError } from "../error-handler";
+import { isClientMessages, isMailboxLink } from "./client-messages";
 import type {
   Practice,
   Interaction,
@@ -41,6 +43,7 @@ import type {
   ClientOutboundDraft,
   ClientOutboundDraftLanguage,
   ClientOutboundDraftList,
+  ClientMessages,
   ClientRecap,
   WaCaseIntelligenceResponse,
   WorkspaceAiAutoApproveResult,
@@ -1665,6 +1668,39 @@ export class CrmApi {
     return resp.data;
   }
 
+  /**
+   * An answer asked as `sub`, still theirs when it comes, and of the shape it was promised in;
+   * nobody else's is taken, nor one that a page would break on.
+   */
+  private async readAs<T>(
+    sub: string,
+    endpoint: string,
+    isRight: (value: unknown) => value is T,
+  ): Promise<T> {
+    const response = await this.client.requestWithCredential?.<T>(endpoint);
+    if (
+      !response ||
+      response.sentSub !== sub ||
+      !acceptResponse(response, readSessionIdentity())
+    ) {
+      throw new ApiError("Your session changed. Reload the messages.", 403);
+    }
+    if (!isRight(response.data)) {
+      throw new ApiError("The answer could not be read.", 502);
+    }
+    return response.data;
+  }
+
+  /** The messages waiting for `sub`, written from today's facts. */
+  async getClientMessages(sub: string): Promise<ClientMessages> {
+    return this.readAs(sub, "/api/crm/client-messages", isClientMessages);
+  }
+
+  /** Where `sub` goes to connect their own mailbox. */
+  async getMailboxConnectUrl(sub: string): Promise<{ auth_url: string }> {
+    return this.readAs(sub, "/api/integrations/zoho/auth/url", isMailboxLink);
+  }
+
   /** List outbound client follow-up drafts (Legge 5 human approval queue). */
   async getClientDrafts(
     clientId: number,
@@ -1726,6 +1762,8 @@ export class CrmApi {
       confirm_manual_whatsapp?: boolean;
       confirm_manual_sent?: boolean;
       force_retry_after_reconciliation?: boolean;
+      by_email?: boolean;
+      facts?: string;
     },
   ): Promise<ClientOutboundDraft> {
     return this.client.request<ClientOutboundDraft>(
@@ -1734,6 +1772,8 @@ export class CrmApi {
         method: "POST",
         body: JSON.stringify(data ?? {}),
       },
+      // The server gives Zoho two minutes: giving up before it would leave the outcome unknown.
+      data?.by_email ? 130_000 : undefined,
     );
   }
 }

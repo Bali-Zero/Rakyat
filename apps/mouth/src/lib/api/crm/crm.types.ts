@@ -1553,3 +1553,37 @@ export interface ClientOutboundDraftList {
   count: number;
   drafts: ClientOutboundDraft[];
 }
+
+export type ClientMessageKind =
+  "invoice" | "documents" | "progress" | "inquiry" | "expiry";
+
+/** One message to a client, waiting for the lead of the case. */
+export interface ClientMessage {
+  draft_id: number;
+  client_id: number;
+  practice_id: number | null;
+  client_name: string;
+  to: string | null;
+  /** Who is copied; the server decides it again when the message leaves. */
+  cc: string;
+  /** null when only an uncertain earlier send is left to settle. */
+  kind: ClientMessageKind | null;
+  /** Handed back on Send: with anything of this changed by then, nothing leaves. */
+  facts: string;
+  service: string | null;
+  subject: string;
+  body: string;
+  language: string;
+  lead: string;
+  lead_name: string;
+  mine: boolean;
+  /** "sending": on its way, from here or elsewhere. "check": an earlier send may have left. */
+  state: "ready" | "sending" | "check";
+}
+
+export interface ClientMessages {
+  sender: string;
+  mailbox: "ready" | "missing" | "other";
+  can_connect: boolean;
+  messages: ClientMessage[];
+}
