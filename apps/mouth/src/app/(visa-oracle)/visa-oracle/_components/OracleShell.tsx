@@ -17,6 +17,7 @@ import {
   retirementAgeNoticeDate,
   useOracleFlow,
   type BlockedAnswer,
+  type FlowState,
   type InterviewSnapshot,
   type Language,
 } from "../_lib/flow";
@@ -477,7 +478,8 @@ function OracleShellRuntime({
   const [notice, setNotice] = useState<"expired" | "undo" | null>(null);
   // One revision in memory. It deliberately never enters resume or telemetry.
   const [trial, setTrial] = useState<{
-    snapshot: InterviewSnapshot;
+    original: FlowState;
+    capturedAt: number;
     outcome: OutcomeViewModel;
   } | null>(null);
   const [evaluating, setEvaluating] = useState(false);
@@ -607,7 +609,6 @@ function OracleShellRuntime({
     advance,
     back: goBack,
     edit,
-    getSnapshot,
     reviseStay,
     undoRevision,
     askFollowUp,
@@ -732,22 +733,14 @@ function OracleShellRuntime({
           state.history.some(
             (n) => n.kind === "question" && n.questionId === "stay_days",
           )
-          ? { snapshot: getSnapshot(), outcome }
+          ? { original: state, capturedAt: now, outcome }
           : null,
       );
       leaveOutcome();
       setNotice(null);
       edit(questionId);
     },
-    [
-      edit,
-      leaveOutcome,
-      outcome,
-      getSnapshot,
-      state.history,
-      state.facts,
-      internalMode,
-    ],
+    [edit, leaveOutcome, outcome, state, internalMode],
   );
 
   const back = useCallback(() => {
@@ -1353,7 +1346,7 @@ function OracleShellRuntime({
                 <button
                   type="button"
                   onClick={() => {
-                    if (!undoRevision(trial.snapshot)) {
+                    if (!undoRevision(trial.original, trial.capturedAt)) {
                       // Preserve the current answers. A verdict must return
                       // to confirmation if a clock change blocks replay.
                       setNotice("undo");
@@ -1421,7 +1414,7 @@ function OracleShellRuntime({
                 suggestion={hint || undefined}
                 onAnswer={(value) =>
                   trial && current.questionId === "stay_days"
-                    ? reviseStay(value, trial.snapshot)
+                    ? reviseStay(value, trial.original)
                     : answer(current.questionId, value)
                 }
                 secondaryActionsLabelI18nKey={
@@ -1580,7 +1573,7 @@ function OracleShellRuntime({
                           trial
                             ? {
                                 outcome: trial.outcome,
-                                facts: trial.snapshot.facts,
+                                facts: trial.original.facts,
                               }
                             : undefined
                         }
