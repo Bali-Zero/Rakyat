@@ -2096,6 +2096,12 @@ export function baliCalendarDate(at: Date): Date | null {
   return Number.isFinite(date.getTime()) ? date : null;
 }
 
+/** Exclusive boundary for an assessment made on a Bali calendar day. */
+export function nextBaliMidnight(at: Date): number {
+  const date = baliCalendarDate(at);
+  return date ? date.getTime() + DAY_MS - WITA_OFFSET_MS : 0;
+}
+
 /** Days remaining on the current permit, computed against `today` (default
  * `new Date()`, overridable for deterministic tests). `null` if
  * `permitExpiryIso` isn't a valid `YYYY-MM-DD` calendar date — callers

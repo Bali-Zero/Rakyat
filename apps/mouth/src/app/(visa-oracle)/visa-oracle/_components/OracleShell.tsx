@@ -79,6 +79,7 @@ import {
   type VisaOracleMode,
 } from "../_lib/runtime-mode";
 import { shadowParityVerdict } from "../_lib/shadow-parity";
+import { isCurrentAssessment } from "../_lib/evaluation-expiry";
 import type { OutcomeViewModel } from "../_lib/outcome-view-model";
 import type { VisaOracleEvaluateResponse } from "../_lib/visa-oracle-contract";
 import {
@@ -271,7 +272,11 @@ export function OracleShell({
         <h1 className="oracle-headline oracle-atlas-entry__title">
           Visa <em>Oracle</em>
         </h1>
-        <p className="oracle-subhead oracle-loading" role="status" aria-live="polite">
+        <p
+          className="oracle-subhead oracle-loading"
+          role="status"
+          aria-live="polite"
+        >
           {SESSION_COPY[initialLanguage].loading}
         </p>
         <OracleGuide language={initialLanguage} />
@@ -428,6 +433,7 @@ function OracleShellRuntime({
   const [theme, setTheme] = useState<OracleTheme>("light");
   const [frozenToday, setFrozenToday] = useState<Date | null>(null);
   const [outcome, setOutcome] = useState<OutcomeViewModel | null>(null);
+  const [expired, setExpired] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [hasLocalResume, setHasLocalResume] = useState(
@@ -652,6 +658,7 @@ function OracleShellRuntime({
   const handleEdit = useCallback(
     (questionId: string) => {
       leaveOutcome();
+      setExpired(false);
       edit(questionId);
     },
     [edit, leaveOutcome],
@@ -677,6 +684,7 @@ function OracleShellRuntime({
   const handleSelectCategory = useCallback(
     (category: string) => {
       leaveOutcome();
+      setExpired(false);
       selectCategory(category);
     },
     [leaveOutcome, selectCategory],
@@ -687,7 +695,42 @@ function OracleShellRuntime({
     reviewAnswers();
   }, [leaveOutcome, reviewAnswers]);
 
+  const expireVisit = useCallback(() => {
+    setExpired(true);
+    handleReviewAnswers();
+  }, [handleReviewAnswers]);
+
+  useEffect(() => {
+    if (
+      internalMode ||
+      !outcome ||
+      outcome.state !== "SUPPORTED_CANDIDATES" ||
+      outcome.provenance !== "ENGINE"
+    )
+      return;
+    const deadline = outcome.assessment.displayUntilMs ?? 0;
+    let timer: number;
+    function recheck() {
+      window.clearTimeout(timer);
+      if (!outcome) return;
+      const now = Date.now();
+      if (!isCurrentAssessment(outcome, now)) expireVisit();
+      else timer = window.setTimeout(recheck, Math.max(1, deadline - now));
+    }
+    recheck();
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("pageshow", recheck);
+    window.addEventListener("focus", recheck);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("pageshow", recheck);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [outcome, expireVisit, internalMode]);
+
   const handleRestart = useCallback(() => {
+    setExpired(false);
     leaveOutcome();
     disableResumePersistence();
     evaluationCacheRef.current.clear();
@@ -764,6 +807,7 @@ function OracleShellRuntime({
   }, [state.attempt]);
 
   const revealVerdict = useCallback(() => {
+    setExpired(false);
     const assessmentClock = new Date();
     setFrozenToday(assessmentClock);
     setOutcome(null);
@@ -976,6 +1020,10 @@ function OracleShellRuntime({
         ) {
           return;
         }
+        if (!internalMode && !isCurrentAssessment(nextOutcome, Date.now())) {
+          expireVisit();
+          return;
+        }
         setOutcome(nextOutcome);
         setEvaluating(false);
       } catch (error) {
@@ -1006,6 +1054,7 @@ function OracleShellRuntime({
   }, [
     assumptions,
     current.kind,
+    expireVisit,
     frozenToday,
     internalMode,
     interviewBranchesRemaining,
@@ -1321,12 +1370,22 @@ function OracleShellRuntime({
                   <AtlasGlyph category={state.facts.category ?? "other"} />
                   <span />
                 </div>
+                {expired && (
+                  <p role="status">
+                    {language === "en"
+                      ? "Your result expired. Check your answers and confirm again."
+                      : "Hasil Anda sudah kedaluwarsa. Periksa jawaban dan konfirmasikan kembali."}
+                  </p>
+                )}
                 <ConfirmationCard
                   language={language}
                   facts={state.facts}
                   assumptions={assumptions}
                   interviewBranchesRemaining={interviewBranchesRemaining}
-                  onBack={back}
+                  onBack={() => {
+                    setExpired(false);
+                    back();
+                  }}
                   onEdit={handleEdit}
                   onConfirm={revealVerdict}
                 />

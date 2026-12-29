@@ -34,7 +34,10 @@ import {
   VISA_ORACLE_RESUME_KEY,
   saveInterviewResume,
 } from "../_lib/resume-store";
-import { makeVisaOracleResponse } from "../_lib/visa-oracle-test-fixture";
+import {
+  makeVisaOracleResponse,
+  TEST_NOW,
+} from "../_lib/visa-oracle-test-fixture";
 import { translate, type I18nKey } from "../_lib/i18n";
 import { OracleShell } from "./OracleShell";
 import * as outcomeSheet from "./OutcomeSheet";
@@ -176,6 +179,9 @@ describe("OracleShell authoritative evaluate integration", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
+    // Successful fixtures were evaluated at TEST_NOW. Keep actual timers.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(TEST_NOW));
     window.sessionStorage.clear();
     window.localStorage.clear();
     emitVisaOracleTelemetry.mockReset();
@@ -185,6 +191,7 @@ describe("OracleShell authoritative evaluate integration", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     global.fetch = originalFetch;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -896,6 +903,104 @@ describe("OracleShell authoritative evaluate integration", () => {
     );
   });
 
+  it("drops the old visit and requests confirmation after the tab sleeps", async () => {
+    global.fetch = engineFetch();
+    render(<OracleShell />);
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    expect(screen.getByText("Visit Visa C1")).toBeInTheDocument();
+    vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
+    fireEvent(document, new Event("visibilitychange"));
+    expect(
+      await screen.findByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Visit Visa C1")).toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("never displays a positive answer from an expired visit, even on first paint", async () => {
+    vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
+    installVerdictResume();
+    global.fetch = engineFetch();
+    render(<OracleShell />);
+    expect(await screen.findByText(/your result expired/i)).toBeVisible();
+    expect(
+      screen.getByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      }),
+    ).toBeVisible();
+    expect(screen.queryByText("Visit Visa C1")).toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["pageshow", "focus"])(
+    "closes a public result on %s and renews only on explicit confirmation",
+    async (event) => {
+      const request = engineFetch();
+      global.fetch = request;
+      render(<OracleShell />);
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800001));
+      fireEvent(window, new Event(event));
+      expect(await screen.findByText(/your result expired/i)).toBeVisible();
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+      request.mockImplementationOnce(engineFetch("HUMAN_REVIEW_REQUIRED"));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate("en", "confirmation.cta"),
+        }),
+      );
+      await expectStateHeading("HUMAN_REVIEW_REQUIRED");
+      expect(screen.queryByText(/your result expired/i)).toBeNull();
+      expect(request).toHaveBeenCalledTimes(2);
+      const [first, second] = request.mock.calls.map(([, init]) => ({
+        key: new Headers(init?.headers).get("Idempotency-Key"),
+        body: JSON.parse(String(init?.body)),
+      }));
+      expect(second.key).toBeTruthy();
+      expect(second.key).not.toBe(first.key);
+      expect(second.body.assessment_id).not.toBe(first.body.assessment_id);
+      expect(second.body.facts).toEqual(first.body.facts);
+    },
+  );
+  it("checks an Indonesian result on its scheduled callback", async () => {
+    const timers = vi.spyOn(window, "setTimeout");
+    global.fetch = engineFetch();
+    render(<OracleShell initialLanguage="id" />);
+    await screen.findByRole("heading", {
+      name: translate("id", "verdict.headline.SUPPORTED_CANDIDATES"),
+    });
+    const timer = timers.mock.calls.find(([, d]) => d === 1800000)?.[0];
+    if (typeof timer !== "function") throw Error("no activation timer");
+    vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
+    act(() => {
+      timer();
+    });
+    expect(
+      await screen.findByText(/Hasil Anda sudah kedaluwarsa/),
+    ).toBeVisible();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+  it("leaves a non-positive result in place after 30 minutes", async () => {
+    global.fetch = engineFetch("HUMAN_REVIEW_REQUIRED");
+    render(<OracleShell />);
+    await expectStateHeading("HUMAN_REVIEW_REQUIRED");
+    vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
+    fireEvent(document, new Event("visibilitychange"));
+    await expectStateHeading("HUMAN_REVIEW_REQUIRED");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+  it("keeps an internal curated preview distinct from public expiry", async () => {
+    vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
+    global.fetch = engineFetch("SUPPORTED_CANDIDATES", "CURATED");
+    render(<OracleShell internalMode />);
+    expect(await screen.findByText("Visit Visa C1")).toBeInTheDocument();
+    fireEvent(window, new Event("pageshow"));
+    expect(screen.queryByText(/your result expired/i)).toBeNull();
+  });
+
   it("uses only a hash of the random assessment UUID for telemetry", async () => {
     global.fetch = engineFetch();
     render(<OracleShell />);
@@ -934,6 +1039,9 @@ describe("OracleShell persistent consultant contact", () => {
   }
 
   beforeEach(() => {
+    // Successful fixtures were evaluated at TEST_NOW. Keep actual timers.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(TEST_NOW));
     window.sessionStorage.clear();
     window.localStorage.clear();
     emitVisaOracleTelemetry.mockReset();
@@ -943,6 +1051,7 @@ describe("OracleShell persistent consultant contact", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     global.fetch = originalFetch;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
