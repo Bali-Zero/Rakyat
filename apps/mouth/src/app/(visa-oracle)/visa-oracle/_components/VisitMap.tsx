@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { PencilLine } from "lucide-react";
 import { candidateDisplayName } from "./OutcomeSheet";
 import { formatFactDisplay } from "./ConfirmationCard";
@@ -6,14 +7,17 @@ import type { OutcomeViewModel } from "../_lib/outcome-view-model";
 import type { OracleFacts } from "../_lib/tree";
 import {
   compareVisits,
+  c1References,
   verifiedVisit,
   singleVisit,
   visitHeadline,
   visitTotal,
+  visitRecordDay,
 } from "../_lib/visit-diff";
 import { isCurrentAssessment } from "../_lib/evaluation-expiry";
 import { stayCopy } from "../_lib/stay-details";
 import { trustedPrimarySourceUrl } from "../_lib/trusted-source-url";
+import { translate } from "../_lib/i18n";
 import styles from "./VisitMap.module.css";
 
 type Visit = { outcome: OutcomeViewModel; facts: OracleFacts };
@@ -32,6 +36,7 @@ export function VisitMap({
   previous,
   now,
 }: Props) {
+  const tableId = useId();
   const days = Number(facts.stay_days);
   if (
     !verifiedVisit(outcome) ||
@@ -64,6 +69,10 @@ export function VisitMap({
         c.decisionReasons.some((r) => r.sourceIds.includes(s.id)),
       ),
   );
+  const rules = c1References(outcome, days, language);
+  const needsExtension = outcome.candidates.some(
+    (c) => c.initialStay?.coverage === "extension",
+  );
   const title = t("Your visit", "Kunjungan Anda");
   const showFacts = ["category", "entry_pattern"].filter(
     (k) => facts[k] && facts[k] !== "unsure",
@@ -82,14 +91,14 @@ export function VisitMap({
           <caption>{t("What changed", "Yang berubah")}</caption>
           <thead>
             <tr>
-              <th scope="col">
+              <th id={tableId + "-before"} scope="col">
                 {t("Before", "Sebelum")}{" "}
                 <b>
                   {previous.facts.stay_days}{" "}
                   {unit(Number(previous.facts.stay_days))}
                 </b>
               </th>
-              <th scope="col">
+              <th id={tableId + "-now"} scope="col">
                 {t("Now", "Sekarang")}{" "}
                 <b>
                   {days} {unit(days)}
@@ -97,16 +106,20 @@ export function VisitMap({
               </th>
             </tr>
           </thead>
-          {changes.map((r) => (
+          {changes.map((r, i) => (
             <tbody key={r.label}>
               <tr>
-                <th colSpan={2} scope="rowgroup">
+                <th id={tableId + "-" + i} colSpan={2} scope="rowgroup">
                   {r.label}
                 </th>
               </tr>
               <tr>
-                <td>{r.before}</td>
-                <td>{r.after}</td>
+                <td headers={tableId + "-" + i + " " + tableId + "-before"}>
+                  {r.before}
+                </td>
+                <td headers={tableId + "-" + i + " " + tableId + "-now"}>
+                  {r.after}
+                </td>
               </tr>
             </tbody>
           ))}
@@ -143,10 +156,15 @@ export function VisitMap({
                       "Hasil tidak dapat dibandingkan.",
                     ),
                   }[changes]
-                : t(
-                    "No change to the listed options, stay conditions, documents or available totals.",
-                    "Opsi, ketentuan tinggal, dokumen, dan total yang tersedia tetap sama.",
-                  )}
+                : needsExtension
+                  ? t(
+                      "The listed options, initial stay limits, documents and available totals are unchanged. Check how many extensions you need.",
+                      "Opsi, batas awal masa tinggal, dokumen, dan total yang tersedia tetap sama. Periksa jumlah perpanjangan yang diperlukan.",
+                    )
+                  : t(
+                      "No change to the listed options, stay conditions, documents or available totals.",
+                      "Opsi, ketentuan tinggal, dokumen, dan total yang tersedia tetap sama.",
+                    )}
             </p>
           )}
         </>
@@ -204,7 +222,7 @@ export function VisitMap({
       {sources.length > 0 && (
         <details>
           <summary>
-            {t("Sources", "Sumber")} ({sources.length})
+            {t("Sources", "Sumber")} ({sources.length + rules.length})
           </summary>
           {sources.map((s) => (
             <p key={s.id}>
@@ -220,8 +238,20 @@ export function VisitMap({
                 {s.title}
               </a>
               <br />
-              {t("Effective", "Berlaku")} {s.effectiveAtIso.slice(0, 10)} ·{" "}
-              {t("Checked", "Diperiksa")} {s.observedAtIso.slice(0, 10)}
+              {translate(language, "outcome.source_dates", {
+                effective: visitRecordDay(s.effectiveAtIso) ?? "—",
+                observed: visitRecordDay(s.observedAtIso) ?? "—",
+              })}
+            </p>
+          ))}
+          {rules.map((r) => (
+            <p key={r.url}>
+              <b>{t("C1 extension rules", "Aturan perpanjangan C1")}</b>{" "}
+              <a href={r.url} target="_blank" rel="noopener noreferrer">
+                {r.title}
+              </a>
+              <br />
+              {r.detail}
             </p>
           ))}
         </details>
