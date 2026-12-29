@@ -2523,10 +2523,9 @@ const CATALOGUE_SOURCE_ID_PREFIX = "6f5135f2-";
 /**
  * The Kepmen visa catalogue record (6f5135f2) is cited by canonical URL
  * `.../wna/daftar-visa-indonesia` and carries one PAGE locator per code
- * (`/wna/daftar-visa-indonesia/C1`). When exactly one in-scope candidate code
- * has such a locator under the source's own path, the link is that code's page
- * (derived from the locator, never typed here). Zero or several matching
- * codes keep the catalogue URL: one link cannot name two pages.
+ * (`/wna/daftar-visa-indonesia/C1`). Every candidate citing this record
+ * shares its URL. Check all their codes before applying the visit-page
+ * allowlist, or C2 and E28B would both get the C2 page.
  */
 function perCodeReferenceUrl(
   source: VisaOracleSourceRecord,
@@ -2535,16 +2534,16 @@ function perCodeReferenceUrl(
 ): string {
   if (!source.source_record_id.startsWith(CATALOGUE_SOURCE_ID_PREFIX))
     return url;
-  const codes = new Set(
-    candidateCodes.filter((code) => PER_CODE_REFERENCE_CODES.has(code)),
-  );
+  const codes = new Set(candidateCodes);
   if (codes.size !== 1) return url;
   const [code] = [...codes];
+  if (!PER_CODE_REFERENCE_CODES.has(code)) return url;
   const parsed = new URL(url);
   const basePath = parsed.pathname.replace(/\/+$/, "");
   const wanted = `${basePath}/${code}`;
-  const hasLocator = (source.locators ?? []).some(
-    (locator) => locator.kind === "PAGE" && locator.value === wanted,
+  if (!Array.isArray(source.locators)) return url;
+  const hasLocator = source.locators.some(
+    (locator) => locator?.kind === "PAGE" && locator.value === wanted,
   );
   if (!hasLocator) return url;
   parsed.pathname = wanted;
@@ -3155,7 +3154,9 @@ function buildValidatedOutcome(
     .map((source) =>
       outcomeSource(
         source,
-        response.display.candidates.map((c) => c.product_code),
+        response.decision.candidates
+          .filter((c) => c.source_refs.includes(source.source_record_id))
+          .map((c) => c.product_code),
       ),
     )
     .filter((source): source is OutcomeSource => source !== null);

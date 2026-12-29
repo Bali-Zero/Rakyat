@@ -285,22 +285,45 @@ describe("Visa Oracle authoritative outcome adapter", () => {
 
   describe("V08: the Legal references link opens the per-code imigrasi page", () => {
     const CATALOGUE = "https://www.imigrasi.go.id/wna/daftar-visa-indonesia";
-    const catalogueResponse = (code: string) => {
+    const catalogueResponse = (code: string, ...otherCodes: string[]) => {
       const response = makeVisaOracleResponse();
       response.sources[0].source_record_id =
         "6f5135f2-0000-4000-8000-000000000000";
       response.sources[0].canonical_url = CATALOGUE;
-      response.sources[0].locators = ["B1", "C1", "C2", "C6", "E33"].map(
-        (c) => ({
-          kind: "PAGE" as const,
-          value: `/wna/daftar-visa-indonesia/${c}`,
-        }),
-      );
+      const codes = new Set([
+        "B1",
+        "C1",
+        "C2",
+        "C6",
+        "E33",
+        code,
+        ...otherCodes,
+      ]);
+      response.sources[0].locators = [...codes].map((c) => ({
+        kind: "PAGE" as const,
+        value: `/wna/daftar-visa-indonesia/${c}`,
+      }));
       response.display.candidates[0].product_code = code;
       response.decision.candidates[0].product_code = code;
       response.decision.candidates[0].source_refs = [
         response.sources[0].source_record_id,
       ];
+      for (const product_code of otherCodes) {
+        const rank = response.display.candidates.length + 1;
+        const identity = {
+          product_code,
+          rank,
+          product_version_id: `00000000-0000-4000-8000-${String(rank).padStart(12, "0")}`,
+        };
+        response.display.candidates.push({
+          ...response.display.candidates[0],
+          ...identity,
+        });
+        response.decision.candidates.push({
+          ...response.decision.candidates[0],
+          ...identity,
+        });
+      }
       return response;
     };
 
@@ -313,16 +336,102 @@ describe("Visa Oracle authoritative outcome adapter", () => {
     );
 
     it("keeps the catalogue URL when candidates span two in-scope codes (D-ambiguous-keeps-catalogue)", () => {
-      const response = catalogueResponse("B1");
-      const second = structuredClone(response.display.candidates[0]);
-      second.product_code = "C1";
-      response.display.candidates.push(second);
-      const secondDecision = structuredClone(response.decision.candidates[0]);
-      secondDecision.product_code = "C1";
-      response.decision.candidates.push(secondDecision);
+      const response = catalogueResponse("B1", "C1");
       const url = buildEngineOutcome(response).sources[0].url;
       expect(url).toBe(CATALOGUE);
       expect(url).not.toMatch(/\/(B1|C1)$/);
+    });
+
+    it.each([
+      ["C2", "E28B", "E28D", "E28F"],
+      ["E33C", "C2"],
+      ["B1", "E33"],
+      ["C1", "E28A"],
+      ["C6", "E28C"],
+    ])(
+      "keeps the shared catalogue for mixed codes starting with %s",
+      (code, ...others) => {
+        const response = catalogueResponse(code, ...others);
+        const outcome = buildEngineOutcome(response);
+        expect(outcome.sources).toMatchObject([
+          { id: response.sources[0].source_record_id, url: CATALOGUE },
+        ]);
+      },
+    );
+
+    it("keeps a verified page for multiple versions of one code", () => {
+      const response = catalogueResponse("C2", "C2");
+      expect(buildEngineOutcome(response).sources).toEqual(
+        buildEngineOutcome(catalogueResponse("C2")).sources,
+      );
+    });
+
+    it("keeps the catalogue even when only one of two codes has a page", () => {
+      const response = catalogueResponse("C2", "E28B");
+      response.sources[0].locators = response.sources[0].locators?.filter(
+        (locator) => locator.value.endsWith("/C2"),
+      );
+      expect(buildEngineOutcome(response).sources[0].url).toBe(CATALOGUE);
+    });
+
+    it("uses only the codes citing this record when other candidates cite different sources", () => {
+      const response = catalogueResponse("C2", "D1");
+      const other = makeVisaOracleResponse().sources[0];
+      response.sources.push(other);
+      response.decision.candidates[1].source_refs = [other.source_record_id];
+      const outcome = buildEngineOutcome(
+        parseVisaOracleEvaluateResponse(response),
+      );
+      expect(outcome.sources).toMatchObject([
+        { id: response.sources[0].source_record_id, url: `${CATALOGUE}/C2` },
+        { id: other.source_record_id, url: other.canonical_url },
+      ]);
+    });
+
+    it("does not specialize a catalogue a candidate does not cite", () => {
+      const response = makeVisaOracleResponse();
+      response.sources.push(catalogueResponse("C1").sources[0]);
+      expect(buildEngineOutcome(response).sources[1].url).toBe(CATALOGUE);
+    });
+
+    it.each(["NO_SUPPORTED_PATH", "HUMAN_REVIEW_REQUIRED"] as const)(
+      "preserves the original reason source for %s without candidates",
+      (state) => {
+        const response = makeVisaOracleResponse(state);
+        const original = response.sources[0];
+        if (state === "HUMAN_REVIEW_REQUIRED") {
+          response.decision.review_reasons[0].source_refs = [
+            original.source_record_id,
+          ];
+        }
+        const outcome = buildEngineOutcome(
+          parseVisaOracleEvaluateResponse(response),
+        );
+        expect(outcome.sources).toMatchObject([
+          { id: original.source_record_id, url: original.canonical_url },
+        ]);
+      },
+    );
+
+    it("rejects malformed or unknown candidate source references at the response boundary", () => {
+      for (const source_refs of [null, [], [TEST_SOURCE_ID]]) {
+        const response = catalogueResponse("C2", "E28B");
+        Object.assign(response.decision.candidates[1], { source_refs });
+        expect(() =>
+          buildEngineOutcome(parseVisaOracleEvaluateResponse(response)),
+        ).toThrow(VisaOracleResponseError);
+      }
+    });
+
+    it("keeps the canonical URL when optional page locators are malformed", () => {
+      for (const locators of ["C2", [null], [{ kind: "PAGE", value: 42 }]]) {
+        const response = catalogueResponse("C2");
+        Object.assign(response.sources[0], { locators });
+        const outcome = buildEngineOutcome(
+          parseVisaOracleEvaluateResponse(response),
+        );
+        expect(outcome.sources[0].url).toBe(CATALOGUE);
+      }
     });
 
     it("leaves other codes, other sources, and missing locators unchanged", () => {
