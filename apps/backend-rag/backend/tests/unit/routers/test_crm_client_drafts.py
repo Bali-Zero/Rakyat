@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from backend.app.dependencies import get_database_pool
 from backend.app.routers import crm_client_drafts as mod
 from backend.app.setup.router_manifest import ROUTER_MANIFEST, routers_for_group
 from backend.db.migration_base import split_migration_sql
+from backend.services.integrations.zoho_oauth_service import OwnMailbox
 
 
 def _addr(user: str, domain: str = "example.test") -> str:
@@ -26,6 +28,17 @@ def _addr(user: str, domain: str = "example.test") -> str:
 
 def _synthetic_phone(suffix: str) -> str:
     return "+" + "62" + " " + "800" + "-" + "0000" + "-" + suffix
+
+
+def connected_zoho(email: str = _addr("advisor.visa"), state: str = "ready") -> MagicMock:
+    """The mail service of a person whose own mailbox is in this state."""
+    service = MagicMock()
+    service.oauth_service.own_mailbox_state = AsyncMock(return_value=state)
+    service.oauth_service.own_mailbox = AsyncMock(
+        return_value=OwnMailbox(email=email, account_id="42", access_token="token")
+    )
+    service.oauth_service.can_connect = MagicMock(return_value=True)
+    return service
 
 
 class _FakeTx:
@@ -73,6 +86,10 @@ class _FakeDraftsDB:
         self.activity_log: list[tuple[Any, ...]] = []
         self.fail_activity_log: bool = False
         self.fail_next_finalizations: int = 0
+        self.facts: dict[int, dict[str, Any]] = {}
+        self.staff: list[str] = []
+        #: What somebody else does to the draft just before the last look at the claim.
+        self.before_renewal: Callable[[dict[str, Any]], None] | None = None
 
     def transaction(self) -> _FakeTx:
         return _FakeTx()
@@ -91,6 +108,8 @@ class _FakeDraftsDB:
         raise AssertionError(f"Unexpected fetchval SQL: {sql}")
 
     async def fetch(self, sql: str, *args: Any) -> list[dict[str, Any]]:
+        if "FROM team_members" in sql:
+            return [{"email": email, "name": "Rio"} for email in self.staff]
         if "SELECT id" in sql and "status IN ('queued', 'approved_sending')" in sql:
             cid = int(args[0])
             return [
@@ -121,6 +140,8 @@ class _FakeDraftsDB:
 
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         now = datetime.now(tz=timezone.utc)
+        if sql == mod.FACTS_SQL:
+            return self.facts.get(int(args[0]))
         if "INSERT INTO client_outbound_drafts" in sql:
             has_marker = "ON CONFLICT (client_id, dedup_marker)" in sql
             cid = int(args[0])
@@ -193,6 +214,12 @@ class _FakeDraftsDB:
         if "UPDATE client_outbound_drafts" in sql:
             did = int(args[0])
             r = self.drafts[did]
+            if "RETURNING id\n" in sql:
+                if self.before_renewal is not None:
+                    self.before_renewal(r)
+                held = r["status"] == "approved_sending" and r["attempt_token"] == args[2]
+                r["approved_at"] = now if held else r["approved_at"]
+                return {"id": did} if held else None
             # Enforce fencing predicate when present!
             if "AND status = 'approved_sending'" in sql and "AND attempt_token = $" in sql:
                 if self.fail_next_finalizations > 0:
@@ -285,6 +312,7 @@ class _FakeDraftsDB:
                 if args[3] is not None:
                     r["external_message_id"] = args[3]
                 r["send_error"] = args[4]
+                r["channel"] = args[5] or r["channel"]
                 r["attempt_token"] = None
             else:
                 raise AssertionError(f"Unhandled draft UPDATE fetchrow SQL: {sql}")
@@ -359,6 +387,8 @@ class _FakeDraftsDB:
         if "SET status = 'approved_sending'" in sql:
             r = self.drafts[int(args[0])]
             r["status"] = "approved_sending"
+            if "channel = 'email'" in sql:
+                r["channel"] = "email"
             r["subject"] = args[2]
             r["body"] = args[3]
             r["approved_by"] = args[4]
@@ -457,7 +487,7 @@ async def test_request_level_real_get_current_user_legge5_and_staff_sessions() -
             request.state.auth_type = injected_user.get("auth_method", "unknown")
         return await call_next(request)
 
-    fake_zoho = MagicMock()
+    fake_zoho = connected_zoho()
     fake_zoho.send_email = AsyncMock(return_value={"message_id": "zoho-req-1"})
 
     with (
@@ -675,7 +705,7 @@ async def test_whatsapp_queued_reconciliation_manual_priority_and_claim_recovery
         assert db.clients[101]["last_interaction_date"] is not None
 
         # 3. Cancellation (BaseException) during Zoho I/O recovers to needs_reconciliation (fail-closed!)
-        cancelling_zoho = MagicMock()
+        cancelling_zoho = connected_zoho()
         cancelling_zoho.send_email = AsyncMock(side_effect=asyncio.CancelledError())
         em_cancel = await mod.create_client_draft(
             payload=mod.ClientDraftCreate(
@@ -715,7 +745,7 @@ async def test_whatsapp_queued_reconciliation_manual_priority_and_claim_recovery
         assert blocked_exc.value.detail == "email_delivery_uncertain_verify_sent_first"
 
         # 4. Phase 3 activity_log failure MUST NOT strand a completed email send in approved_sending!
-        ok_zoho = MagicMock()
+        ok_zoho = connected_zoho()
         ok_zoho.send_email = AsyncMock(return_value={"message_id": "zoho-ok-99"})
         db.fail_activity_log = True
         with patch(
@@ -812,7 +842,7 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
             db_pool=pool,
             current_user=human_jwt,
         )
-        zoho1 = MagicMock()
+        zoho1 = connected_zoho()
         zoho1.send_email = AsyncMock(return_value={"message_id": "zoho-blip-1"})
         db.fail_next_finalizations = 1  # Fails attempt 1, succeeds on attempt 2!
         with patch(
@@ -839,7 +869,7 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
             db_pool=pool,
             current_user=human_jwt,
         )
-        zoho2 = MagicMock()
+        zoho2 = connected_zoho()
         zoho2.send_email = AsyncMock(return_value={"message_id": "zoho-outage-2"})
         db.fail_next_finalizations = 2
         with (
@@ -911,7 +941,7 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
             await release_slow.wait()
             return {"message_id": "zoho-late-worker"}
 
-        zoho_slow = MagicMock()
+        zoho_slow = connected_zoho()
         zoho_slow.send_email = AsyncMock(side_effect=_slow_zoho)
         with patch(
             "backend.app.routers.crm_client_drafts._get_zoho_email_service",
@@ -1016,11 +1046,7 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
             db_pool=pool,
             current_user=human_jwt,
         )
-        zoho_disconnected = MagicMock()
-        zoho_disconnected.oauth_service = MagicMock()
-        zoho_disconnected.oauth_service.get_connection_status = AsyncMock(
-            return_value={"connected": False}
-        )
+        zoho_disconnected = connected_zoho(state="missing")
         zoho_disconnected.send_email = AsyncMock(return_value={"message_id": "should-not-run"})
         with (
             patch(
@@ -1042,9 +1068,7 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
         assert zoho_disconnected.send_email.await_count == 0
 
         # Once staff connects Zoho, retrying send_failed succeeds cleanly!
-        zoho_disconnected.oauth_service.get_connection_status = AsyncMock(
-            return_value={"connected": True, "email": _addr("advisor.visa")}
-        )
+        zoho_disconnected.oauth_service.own_mailbox_state = AsyncMock(return_value="ready")
         with patch(
             "backend.app.routers.crm_client_drafts._get_zoho_email_service",
             return_value=zoho_disconnected,
@@ -1077,11 +1101,7 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
                 db_pool=pool,
                 current_user=human_jwt,
             )
-            zoho_ambig = MagicMock()
-            zoho_ambig.oauth_service = MagicMock()
-            zoho_ambig.oauth_service.get_connection_status = AsyncMock(
-                return_value={"connected": True, "email": _addr("advisor.visa")}
-            )
+            zoho_ambig = connected_zoho()
             zoho_ambig.send_email = AsyncMock(side_effect=exc_instance)
             with (
                 patch(
@@ -1135,8 +1155,7 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
                 db_pool=pool,
                 current_user=human_jwt,
             )
-            zoho_fenced = MagicMock()
-            zoho_fenced.oauth_service = MagicMock()
+            zoho_fenced = connected_zoho()
 
             async def _supersede_claim_in_flight(target_id: int = em_fenced.id) -> None:
                 db.drafts[target_id]["status"] = "dismissed"
@@ -1144,24 +1163,21 @@ async def test_fenced_email_reconciliation_and_whatsapp_latest_retry_dedup() -> 
 
             if mode == "preflight_error":
 
-                async def _preflight_boom(_uid: str) -> dict[str, Any]:
+                async def _preflight_boom(_uid: str, _email: str) -> str:
                     await _supersede_claim_in_flight()
                     raise RuntimeError("oauth_store_unavailable")
 
-                zoho_fenced.oauth_service.get_connection_status = _preflight_boom
+                zoho_fenced.oauth_service.own_mailbox_state = _preflight_boom
                 zoho_fenced.send_email = AsyncMock(return_value={"message_id": "unused"})
             elif mode == "preflight_disconnected":
 
-                async def _preflight_disc(_uid: str) -> dict[str, Any]:
+                async def _preflight_disc(_uid: str, _email: str) -> str:
                     await _supersede_claim_in_flight()
-                    return {"connected": False}
+                    return "missing"
 
-                zoho_fenced.oauth_service.get_connection_status = _preflight_disc
+                zoho_fenced.oauth_service.own_mailbox_state = _preflight_disc
                 zoho_fenced.send_email = AsyncMock(return_value={"message_id": "unused"})
             else:
-                zoho_fenced.oauth_service.get_connection_status = AsyncMock(
-                    return_value={"connected": True, "email": _addr("advisor.visa")}
-                )
 
                 async def _send_boom(**_kwargs: Any) -> dict[str, Any]:
                     await _supersede_claim_in_flight()
