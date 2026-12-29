@@ -57,7 +57,7 @@ const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
  * `selected_duration_days` names, and `extension_required: true` only with
  * options. Absent fields are valid (a pre-seq-26 response).
  */
-function validDurationBlock(projected: JsonRecord): boolean {
+export function validDurationBlock(projected: JsonRecord): boolean {
   const selectedDays = projected.selected_duration_days;
   const options = projected.duration_options;
   const extension = projected.extension_required;
@@ -69,6 +69,7 @@ function validDurationBlock(projected: JsonRecord): boolean {
   if (!Array.isArray(options) || options.length === 0) return false;
   let previous = 0;
   let selectedCount = 0;
+  const keys = new Set<string>();
   for (const optionValue of options) {
     if (
       typeof optionValue !== "object" ||
@@ -98,14 +99,19 @@ function validDurationBlock(projected: JsonRecord): boolean {
       if (option.days !== selectedDays) return false;
     }
     const key = option.pricing_key;
-    if (
-      typeof key !== "object" ||
-      key === null ||
-      typeof (key as JsonRecord).category !== "string" ||
-      typeof (key as JsonRecord).item_key !== "string"
-    ) {
+    if (typeof key !== "object" || key === null || Array.isArray(key))
       return false;
-    }
+    const { category, item_key: item } = key as JsonRecord;
+    if (
+      typeof category !== "string" ||
+      !category.trim() ||
+      typeof item !== "string" ||
+      !item.trim()
+    )
+      return false;
+    const identity = JSON.stringify([category, item]);
+    if (keys.has(identity)) return false;
+    keys.add(identity);
   }
   return selectedCount === 1;
 }
@@ -565,9 +571,11 @@ export function parseVisaOracleEvaluateResponse(
     }
 
     // Duration pricing (seq-26): all three fields are optional, so a response
-    // from before that sequence parses unchanged. An inconsistent block is
-    // dropped, never thrown: the page must still render, without a duration.
+    // from before that sequence parses unchanged. Dropping an invalid block
+    // with an available quote would silently reprice an unknown duration as
+    // the whole product. Reject it before mutating the response instead.
     if (!validDurationBlock(projected)) {
+      if (pricing.status === "AVAILABLE") invariant();
       delete projected.selected_duration_days;
       delete projected.duration_options;
       delete projected.extension_required;

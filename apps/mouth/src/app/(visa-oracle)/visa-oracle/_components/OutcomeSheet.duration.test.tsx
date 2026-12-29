@@ -10,7 +10,7 @@ const option = (days: number, amount: number | null, selected: boolean) => ({
   amount_idr: amount,
   selected,
   status: "AVAILABLE",
-  reason_code: "DURATION_OPTION",
+  reason_code: "PRICE_AVAILABLE",
   pricing_key: {
     category: "visa",
     item_key: days === 365 ? "E31A_1Y" : "E31A_2Y",
@@ -285,6 +285,33 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
     expect(text).toMatch(/Pilihan lain: 1 tahun — /);
   });
 
+  it.each([
+    ["en", "Quote needed for 2 years", "Free"],
+    ["id", "Minta penawaran untuk 2 tahun", "Gratis"],
+  ] as const)(
+    "separates unquoted and free alternatives in %s",
+    (lang, hint, free) => {
+      const plan = (alternate: ReturnType<typeof option>) =>
+        priceText(
+          {
+            selected_duration_days: 365,
+            duration_options: [option(365, 6_000_000, true), alternate],
+          },
+          lang,
+        );
+      const unavailable = plan({
+        ...option(730, 13_500_000, false),
+        status: "CONTACT_REQUIRED",
+        reason_code: "PRICING_ROW_NOT_EXACT_AMOUNT",
+      });
+      expect(unavailable).not.toMatch(/13[.,]500[.,]000/);
+      expect(unavailable).toMatch(/6[.,]000[.,]000/);
+      expect(unavailable).toContain(hint);
+      expect(plan(option(730, null, false))).toContain(hint);
+      expect(plan(option(730, 0, false))).toContain(free);
+    },
+  );
+
   it("lists no option without an amount, and counts non-year permits in days", () => {
     const text = priceText({
       selected_duration_days: 180,
@@ -346,6 +373,27 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
     expect(text).not.toMatch(/stay permit|Also available/);
     expect(text).toMatch(/Government fees and Bali Zero service included\.$/);
   });
+
+  it.each(["en", "id"] as const)(
+    "excludes inconsistent figures from the %s summary",
+    async (lang) => {
+      const summary = await copiedSummary(
+        {
+          selected_duration_days: 730,
+          duration_options: [
+            { ...option(365, 12_789_000, false), status: "CONTACT_REQUIRED" },
+            {
+              ...option(730, 13_456_000, true),
+              reason_code: "DURATION_OPTION",
+            },
+          ],
+        },
+        lang,
+      );
+      expect(summary).not.toMatch(/12[.,]789[.,]000|13[.,]456[.,]000/);
+      expect(summary).not.toMatch(/2-year stay permit|Izin tinggal 2 tahun/);
+    },
+  );
 
   it("share summary: a candidate with a duration carries price and permit after its name", async () => {
     const summary = await copiedSummary({

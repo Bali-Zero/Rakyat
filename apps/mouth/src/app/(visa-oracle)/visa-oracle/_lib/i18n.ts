@@ -1085,6 +1085,7 @@ const en = {
     "Government fees and Bali Zero service included.",
   "outcome.duration_years": "{{count}}-year stay permit",
   "outcome.duration_days": "{{count}}-day stay permit",
+  "outcome.duration_quote": "Quote needed for {{label}}",
   "outcome.duration_alternative": "Also available: {{label}} — {{price}}",
   "outcome.duration_extension":
     "Your planned stay is longer than the longest permit here — ask your advisor about renewal before it expires.",
@@ -2333,6 +2334,7 @@ const id: Record<Keys, string> = {
     "Sudah termasuk biaya pemerintah dan jasa Bali Zero.",
   "outcome.duration_years": "Izin tinggal {{count}} tahun",
   "outcome.duration_days": "Izin tinggal {{count}} hari",
+  "outcome.duration_quote": "Minta penawaran untuk {{label}}",
   "outcome.duration_alternative": "Pilihan lain: {{label}} — {{price}}",
   "outcome.duration_extension":
     "Rencana tinggal Anda lebih lama dari izin terpanjang di sini — tanyakan perpanjangan kepada konsultan Anda sebelum izin berakhir.",
