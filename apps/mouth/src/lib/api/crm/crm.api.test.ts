@@ -487,23 +487,83 @@ describe("CrmApi", () => {
         }
       });
 
-      it.each([null, {}, { success: true, data: {} }, { messages: {} }])(
-        "refuses a list of messages of another shape (%j)",
+      const waiting = {
+        draft_id: 1,
+        client_id: 101,
+        practice_id: 501,
+        client_name: "Anna Example",
+        to: "anna@example.test",
+        cc: "supervisor@example.test",
+        kind: "invoice",
+        facts: "f1",
+        service: "C1 Tourism Visa",
+        subject: "Invoice",
+        body: "Dear Anna",
+        language: "en",
+        lead: "rio@example.test",
+        lead_name: "Rio",
+        mine: true,
+        state: "ready",
+      };
+      const answered = (one: object, over: object = {}) => ({
+        sender: "rio@example.test",
+        mailbox: "ready",
+        can_connect: true,
+        messages: [{ ...waiting, ...one }],
+        ...over,
+      });
+      const reading = async (
+        call: "getClientMessages" | "getMailboxConnectUrl",
+        data: unknown,
+      ) => {
+        localStorage.setItem("auth_token", tokenFor("lead-1"));
+        const requestWithCredential = vi
+          .fn()
+          .mockResolvedValue({ data, sentSub: "lead-1" });
+        const bound = new CrmApi({
+          ...mockClient,
+          requestWithCredential,
+        } as unknown as ApiClientBase);
+        return bound[call]("lead-1")
+          .then(() => "read")
+          .catch((e: ApiError) => e.statusCode)
+          .finally(() => localStorage.removeItem("auth_token"));
+      };
+
+      it.each<[string, unknown]>([
+        ["null", null],
+        ["another shape", { success: true, data: {} }],
+        ["messages that are no list", answered({}, { messages: {} })],
+        ["an entry that is nothing", answered({}, { messages: [null] })],
+        ...Object.keys(answered({})).map((field): [string, unknown] => [
+          `an answer without ${field}`,
+          answered({}, { [field]: undefined }),
+        ]),
+        ...Object.keys(waiting).map((field): [string, unknown] => [
+          `a message without ${field}`,
+          answered({ [field]: undefined }),
+        ]),
+        ["a state nobody knows", answered({ state: "gone" })],
+        ["a mailbox nobody knows", answered({}, { mailbox: "?" })],
+      ])("fails to read %s", async (_, data) => {
+        expect(await reading("getClientMessages", data)).toBe(502);
+      });
+
+      it.each([
+        ["no message", answered({}, { messages: [] })],
+        [
+          "everything that can be empty",
+          answered({ practice_id: null, to: null, kind: null, service: null }),
+        ],
+        ["a reason that is new", answered({ kind: "birthday" })],
+      ])("reads %s", async (_, data) => {
+        expect(await reading("getClientMessages", data)).toBe("read");
+      });
+
+      it.each([{}, { auth_url: null }, { auth_url: "javascript:x" }])(
+        "goes nowhere to connect a mailbox without an address (%j)",
         async (data) => {
-          localStorage.setItem("auth_token", tokenFor("lead-1"));
-          const bound = new CrmApi({
-            ...mockClient,
-            requestWithCredential: vi
-              .fn()
-              .mockResolvedValue({ data, sentSub: "lead-1" }),
-          } as unknown as ApiClientBase);
-          try {
-            await expect(
-              bound.getClientMessages("lead-1"),
-            ).rejects.toMatchObject({ statusCode: 502 });
-          } finally {
-            localStorage.removeItem("auth_token");
-          }
+          expect(await reading("getMailboxConnectUrl", data)).toBe(502);
         },
       );
 
@@ -514,7 +574,10 @@ describe("CrmApi", () => {
         "takes an answer only for the person it was asked for (%s)",
         async (call, endpoint) => {
           localStorage.setItem("auth_token", tokenFor("lead-1"));
-          const data = { messages: [] };
+          const data =
+            call === "getClientMessages"
+              ? answered({})
+              : { auth_url: "https://accounts.example.test/sign-in" };
           const requestWithCredential = vi
             .fn()
             .mockResolvedValue({ data, sentSub: "lead-1" });

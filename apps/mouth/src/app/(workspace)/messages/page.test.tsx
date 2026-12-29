@@ -280,6 +280,53 @@ describe("client messages", () => {
     });
   });
 
+  it.each([
+    ["on its way", { state: "sending" }, { state: "ready" }, "Send"],
+    [
+      "without a reason",
+      { state: "check", kind: null },
+      { state: "check" },
+      "It is not there, send it",
+    ],
+  ] as const)(
+    "asks to read the words that replace those of a message %s",
+    async (_, before, after, name) => {
+      const { refresh } = show([
+        message({ facts: "", body: "Old", ...before }),
+      ]);
+      await screen.findByDisplayValue("Old");
+      await refresh([message({ facts: "new", body: "New", ...after })]);
+      await screen.findByDisplayValue("New");
+      expect(button(name)).toBeDisabled();
+      press(button("I have read it"));
+      expect(button(name)).toBeEnabled();
+      // From here on the facts tell again, also where the words do not.
+      await refresh([message({ facts: "newer", body: "New", ...after })]);
+      await waitFor(() => expect(button(name)).toBeDisabled());
+    },
+  );
+
+  it("does not take for read what it showed while a message was on its way", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    await refresh([sending]);
+    await screen.findByText(/This message is being sent/);
+    const { subject, body } = sending;
+    await refresh([message({ subject, body, facts: "new" })]);
+    expect(await screen.findByText(/Read it once more/)).toBeInTheDocument();
+    expect(button("Send")).toBeDisabled();
+  });
+
+  it("leaves a correction alone when only the words under it are written again", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "Mine");
+    await refresh([message({ body: "Written again", client_name: "Anna E." })]);
+    await screen.findByText("Anna E.");
+    expect(screen.getByLabelText("Message")).toHaveValue("Mine");
+    expect(button("Send")).toBeEnabled();
+  });
+
   it("sends again only when the person says it is not there", async () => {
     show([message({ state: "check" })]);
     press(
@@ -471,9 +518,13 @@ describe("client messages", () => {
     expect(screen.getByLabelText("Message")).toHaveAttribute("readonly");
     expect(button("Sending…")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Not needed" })).toBeNull();
-    // It did not leave: it opens again as it was, with nothing to read twice.
-    await refresh([message()]);
+    // It did not leave: with the same words there is nothing to read twice.
+    const { subject, body } = sending;
+    await refresh([message({ subject, body })]);
     expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    // Who is copied is a fact too, and no word of the message says it.
+    await refresh([message({ subject, body, facts: "new" })]);
+    await waitFor(() => expect(button("Send")).toBeDisabled());
     await refresh([]);
     expect(
       await screen.findByText("Nothing waits for you."),

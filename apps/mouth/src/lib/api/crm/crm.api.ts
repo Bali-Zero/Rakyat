@@ -5,6 +5,7 @@ import {
 } from "@/lib/auth/session-identity";
 import type { IApiClient } from "../types/api-client.types";
 import { ApiError } from "../error-handler";
+import { isClientMessages, isMailboxLink } from "./client-messages";
 import type {
   Practice,
   Interaction,
@@ -1667,8 +1668,15 @@ export class CrmApi {
     return resp.data;
   }
 
-  /** An answer asked as `sub` and still theirs when it comes; nobody else's is taken. */
-  private async readAs<T>(sub: string, endpoint: string): Promise<T> {
+  /**
+   * An answer asked as `sub`, still theirs when it comes, and of the shape it was promised in;
+   * nobody else's is taken, nor one that a page would break on.
+   */
+  private async readAs<T>(
+    sub: string,
+    endpoint: string,
+    isRight: (value: unknown) => value is T,
+  ): Promise<T> {
     const response = await this.client.requestWithCredential?.<T>(endpoint);
     if (
       !response ||
@@ -1677,28 +1685,20 @@ export class CrmApi {
     ) {
       throw new ApiError("Your session changed. Reload the messages.", 403);
     }
+    if (!isRight(response.data)) {
+      throw new ApiError("The answer could not be read.", 502);
+    }
     return response.data;
   }
 
   /** The messages waiting for `sub`, written from today's facts. */
   async getClientMessages(sub: string): Promise<ClientMessages> {
-    const list = await this.readAs<ClientMessages>(
-      sub,
-      "/api/crm/client-messages",
-    );
-    // An answer of another shape is a failed reading, never a page that breaks.
-    if (
-      !Array.isArray(list?.messages) ||
-      !list.messages.every((m) => Number.isInteger(m?.draft_id))
-    ) {
-      throw new ApiError("The messages could not be read.", 502);
-    }
-    return list;
+    return this.readAs(sub, "/api/crm/client-messages", isClientMessages);
   }
 
   /** Where `sub` goes to connect their own mailbox. */
   async getMailboxConnectUrl(sub: string): Promise<{ auth_url: string }> {
-    return this.readAs(sub, "/api/integrations/zoho/auth/url");
+    return this.readAs(sub, "/api/integrations/zoho/auth/url", isMailboxLink);
   }
 
   /** List outbound client follow-up drafts (Legge 5 human approval queue). */

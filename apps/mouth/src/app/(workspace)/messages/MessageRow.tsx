@@ -66,17 +66,22 @@ export function MessageRow({
   const sending = message.state === "sending";
   // The words on screen stay the ones the person read: when the facts change under an open
   // message, or under a correction, nothing can leave until they have read the new ones.
-  const [read, setRead] = useState(message.facts);
-  // While it is on its way there is no key: the first one after that is not a change.
-  if ((!open || read === "") && read !== message.facts) setRead(message.facts);
+  const [read, setRead] = useState(message);
+  const sameWords =
+    read.subject === message.subject && read.body === message.body;
+  const sameFacts = read.facts === message.facts;
+  // A message comes without facts while it is on its way, or when only an earlier send is left to
+  // settle: then its words alone tell whether the one after is what the person read.
+  const same = sameWords && (sameFacts || !read.facts);
+  if (!(sameWords && sameFacts) && (!open || same)) setRead(message);
   const outdated =
     written && message.kind && written.facts !== message.facts ? written : null;
   const changed =
-    !sending && !!message.kind && (outdated !== null || read !== message.facts);
+    !sending && !!message.kind && (written ? outdated !== null : !same);
   const words =
     written && !outdated && message.kind && !sending ? written : message;
   const settle = (next: Written | null) => {
-    setRead(message.facts);
+    setRead(message);
     onWrite(next);
   };
 
