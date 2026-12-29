@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,10 @@ import {
   SECTION_H2,
   SERIF_SECTION,
 } from "@/components/workspace/r19";
+import {
+  clientMessageCountKey,
+  waitingFor,
+} from "@/hooks/useClientMessageCount";
 import { api } from "@/lib/api";
 import { useSessionIdentity } from "@/lib/auth/session-identity";
 import type { ClientMessages } from "@/lib/api/crm/crm.types";
@@ -183,6 +187,15 @@ function Messages({ sub }: { sub: string }) {
   const [openLeads, setOpenLeads] = useState<Record<string, boolean>>({});
 
   const messages = data ? onScreen(data, decided) : [];
+  // The menu follows this page at once, instead of at its next question.
+  const queryClient = useQueryClient();
+  const waiting = data && waitingFor(messages);
+  useEffect(() => {
+    const queryKey = clientMessageCountKey(sub);
+    void queryClient
+      .cancelQueries({ queryKey })
+      .then(() => queryClient.setQueryData(queryKey, waiting));
+  }, [queryClient, sub, waiting]);
   const mine = messages.filter((m) => m.mine);
   const byLead = new Map<string, Shown[]>();
   for (const m of messages)

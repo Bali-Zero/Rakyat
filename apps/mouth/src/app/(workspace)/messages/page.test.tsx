@@ -11,8 +11,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useClientMessageCount } from "@/hooks/useClientMessageCount";
 import { ApiError } from "@/lib/api/error-handler";
 import type { ClientMessage, ClientMessages } from "@/lib/api/crm/crm.types";
 import { decide } from "./decide";
@@ -67,7 +69,11 @@ const second = message({
   client_name: "Ben Example",
 });
 
-function show(messages: ClientMessage[], over: Partial<ClientMessages> = {}) {
+function show(
+  messages: ClientMessage[],
+  over: Partial<ClientMessages> = {},
+  menu: ReactNode = null,
+) {
   let left = messages;
   const answer = () => ({
     sender: "rio@example.test",
@@ -89,6 +95,7 @@ function show(messages: ClientMessage[], over: Partial<ClientMessages> = {}) {
   });
   const page = (at: "messages" | "elsewhere" = "messages") => (
     <QueryClientProvider client={client}>
+      {menu}
       {at === "messages" && <ClientMessagesPage />}
     </QueryClientProvider>
   );
@@ -147,7 +154,28 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/messages");
 });
 
+const Count = () => (
+  <output data-testid="count">{useClientMessageCount()}</output>
+);
+
 describe("client messages", () => {
+  it("moves the number in the menu with what is on screen", async () => {
+    show([message(), second], {}, <Count />);
+    await screen.findByLabelText("Message");
+    const count = screen.getByTestId("count");
+    await waitFor(() => expect(count).toHaveTextContent("2"));
+    const { answer, yes } = later();
+    crm.approveAndSendClientDraft.mockReturnValue(answer);
+    press(button("Send"));
+    await waitFor(() => expect(count).toHaveTextContent("1"));
+    crm.getClientMessages.mockReturnValue(new Promise(() => {}));
+    await act(async () => yes());
+    expect(count).toHaveTextContent("1");
+    press(button(/Ben Example/));
+    press(button("Not needed"));
+    await waitFor(() => expect(count).toHaveTextContent("0"));
+  });
+
   it("is rendered per request and never published as a static payload", () => {
     expect(layout.dynamic).toBe("force-dynamic");
   });

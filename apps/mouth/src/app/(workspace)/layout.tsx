@@ -19,6 +19,7 @@ import { VisaOracleTestingGuideOverlay } from "./dashboard/VisaOracleTestingGuid
 import { I18nProvider } from "@/i18n";
 import { routeTitles } from "@/types/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import { useClientMessageCount } from "@/hooks/useClientMessageCount";
 import { removeDashboardQueries } from "@/hooks/useDashboardData";
 import {
   clientIdFromPath,
@@ -67,6 +68,7 @@ function getRouteTitle(pathname: string | null): string {
 export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const messageCount = useClientMessageCount();
   const pathname = usePathname();
   const pageTitle = getRouteTitle(pathname);
   const mobileSidebarRef = useRef<HTMLDivElement | null>(null);
@@ -529,6 +531,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
             <AppSidebar
               user={user}
               reviewCount={gateStatus?.sections?.documents?.count ?? 0}
+              messageCount={messageCount}
               onLogout={handleLogout}
               onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
               isZantaraOpen={isZantaraOpen}
@@ -557,6 +560,7 @@ export default function WorkspaceLayout({ children }: WorkspaceLayoutProps) {
                   id="workspace-mobile-nav"
                   user={user}
                   reviewCount={gateStatus?.sections?.documents?.count ?? 0}
+                  messageCount={messageCount}
                   onLogout={handleLogout}
                   onZantaraToggle={() => setIsZantaraOpen((prev) => !prev)}
                   isZantaraOpen={isZantaraOpen}
