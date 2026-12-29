@@ -14,10 +14,14 @@ describe("non-engine OutcomeViewModel fallbacks", () => {
     (code) => {
       const response = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
       response.decision.candidates[0].product_code = code;
+      response.display.candidates[0].product_code = code;
       if (!response.decision.rule_pack)
         throw new Error("Expected pack provenance");
       response.decision.rule_pack.sequence = 34;
       const facts = {
+        // Keep the rollout check independent of the child's age check.
+        birth_date: "2015-03-16",
+        stay_days: "45",
         remote_foreign_employment_agreement_confirmed: "yes",
         remote_employer_country: "IT",
         work_payer: "no",

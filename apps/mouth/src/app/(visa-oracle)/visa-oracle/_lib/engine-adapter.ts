@@ -1,3 +1,8 @@
+import {
+  familyPermitNote,
+  familyAgeCheck,
+  separateVisit,
+} from "./family-dates";
 import { evaluationDeadline } from "./evaluation-expiry";
 import {
   requireEngineResponse,
@@ -1113,9 +1118,11 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "The Family Visa — Child of Legal Mixed Marriage (E31C) requires the parent-sponsor to hold Indonesian nationality, and yours does not.",
     "Visa Keluarga Anak Hasil Perkawinan Sah WNA-WNI (E31C) mensyaratkan orang tua penjamin berkewarganegaraan Indonesia, dan penjamin Anda bukan WNI.",
   ),
+  // Permenkumham 22/2023, art. 47(4)-(5), pp. 33–34. The interview
+  // assesses the ordinary route. Do not solicit medical information.
   REQ_UNDER_18: text(
-    "The Family Visa — Child of ITAS/ITAP Holder (E31E) is only for applicants under 18, and your declared age is 18 or older.",
-    "Visa Keluarga Anak Pemegang ITAS/ITAP (E31E) hanya berlaku untuk pemohon di bawah usia 18 tahun, dan usia yang Anda nyatakan sudah 18 tahun atau lebih.",
+    "The ordinary family route for a child of an ITAS or ITAP holder (E31E) requires the applicant to be under 18. Your birth date indicates you are 18 or older. Ask Immigration about an individual exception on humanitarian and health grounds.",
+    "Jalur biasa untuk anak pemegang ITAS atau ITAP (E31E) mensyaratkan usia di bawah 18 tahun. Tanggal lahir Anda menunjukkan usia 18 tahun atau lebih. Tanyakan kepada Imigrasi tentang pengecualian atas pertimbangan kemanusiaan dan kesehatan.",
   ),
   REQ_UNMARRIED: text(
     "The Family Visa — Child of ITAS/ITAP Holder (E31E) is only for applicants who have never married, and your declared marital status is not single.",
@@ -3434,6 +3441,7 @@ function buildValidatedOutcome(
             : {}),
           timeline: timeline(projected),
           price: price(projected, response),
+          ...familyPermitNote(projected.product_code),
           ...d12ExtensionNote(projected, decisionCandidate.source_refs),
           ...duration(projected, response, options.facts),
           ...initialStay(
@@ -3450,9 +3458,14 @@ function buildValidatedOutcome(
       if (candidates.length === 0) {
         throw new VisaOracleResponseError("RESPONSE_INVARIANT");
       }
+      const familyCheck =
+        options.facts && separateVisit(response, options.facts)
+          ? familyAgeCheck(response, options.facts)
+          : null;
       return {
         ...base,
         state: "SUPPORTED_CANDIDATES",
+        ...(familyCheck ? { familyCheck } : {}),
         nextSteps: nextStepsFor("SUPPORTED_CANDIDATES", {
           productCodes: candidates.map((candidate) => candidate.code),
         }),

@@ -230,6 +230,7 @@ function buildShareSummary(
       }),
     );
   }
+  if (study.familyCheck) lines.push(localized(study.familyCheck, language));
   for (const item of study.items) {
     lines.push(translate(language, item.title));
     if (item.needsClarification)
@@ -264,10 +265,13 @@ function buildShareSummary(
         timing,
       ].filter((part): part is string => !!part);
       lines.push(parts.length > 0 ? `${name}: ${parts.join(" · ")}` : name);
-      const extension = candidate.notes?.find(
-        (note) => note.code === "D12_VISIT_EXTENSION",
-      );
-      if (extension) lines.push(localized(extension.message, language));
+      for (const note of candidate.notes ?? []) {
+        if (
+          note.code === "D12_VISIT_EXTENSION" ||
+          note.code === "FAMILY_PERMIT_DATES"
+        )
+          lines.push(localized(note.message, language));
+      }
     }
   }
   const reasons =
@@ -1741,6 +1745,11 @@ export function OutcomeSheet({
       )}
 
       {!noPathWithoutAlternative && bridgeGuidance}
+      {study.familyCheck && (
+        <p role="note" data-family-check="">
+          {localized(study.familyCheck, language)}
+        </p>
+      )}
       <EducationDocumentReview language={language} presentation={study} />
 
       {social && outcome.state !== "NO_SUPPORTED_PATH" && (

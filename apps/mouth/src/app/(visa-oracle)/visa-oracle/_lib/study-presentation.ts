@@ -41,14 +41,21 @@ export function getStudyPresentation(
       ...item,
       needsClarification: facts[item.question] === "unknown",
     }));
-  const candidates = items.length
+  const eligible = items.length
     ? outcome.candidates.filter(
         ({ code }) => !["E30", "E30A", "E30B"].includes(code),
       )
     : outcome.candidates;
+  // Consumers share this list, including print and the copied summary.
+  // Keep the signed candidate list intact on the assessment itself.
+  const familyCheck =
+    outcome.state === "SUPPORTED_CANDIDATES" ? outcome.familyCheck : undefined;
+  const candidates = familyCheck
+    ? eligible.filter((c) => c.code === "C1")
+    : eligible;
   const primary =
     outcome.state === "SUPPORTED_CANDIDATES" &&
     items.length > 0 &&
     candidates.length === 0;
-  return { items, candidates, primary };
+  return { items, candidates, primary, familyCheck };
 }
