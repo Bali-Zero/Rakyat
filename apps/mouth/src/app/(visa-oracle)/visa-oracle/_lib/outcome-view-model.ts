@@ -185,6 +185,7 @@ export interface OutcomeAssessment {
   effectiveAtIso: string;
   observedAtIso: string;
   evaluatedAtIso: string;
+  displayUntilMs?: number;
   ruleset?: {
     id: string;
     version: string;
