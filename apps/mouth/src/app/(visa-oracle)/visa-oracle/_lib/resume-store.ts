@@ -40,19 +40,55 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseEnvelope(value: unknown): ResumeEnvelope<unknown> | null {
+/** The flow can capture its timestamp just before the shell reads its clock.
+ * Older v1 envelopes use the latter for expiry. Neither clock can extend the
+ * lifetime of the other. Untimed generic payloads use the envelope clock. */
+function effectiveExpiry(
+  snapshot: unknown,
+  savedAt: number,
+  expiresAt: number,
+  now: number,
+): number | null {
+  let updatedAt = savedAt;
+  if (isRecord(snapshot) && "updatedAtIso" in snapshot) {
+    if (typeof snapshot.updatedAtIso !== "string") return null;
+    updatedAt = Date.parse(snapshot.updatedAtIso);
+  }
+  if (
+    ![updatedAt, savedAt, expiresAt, now].every(Number.isFinite) ||
+    updatedAt > savedAt ||
+    savedAt > now ||
+    expiresAt - savedAt > VISA_ORACLE_RESUME_TTL_MS
+  ) {
+    return null;
+  }
+  const end = Math.min(expiresAt, updatedAt + VISA_ORACLE_RESUME_TTL_MS);
+  return end > now ? end : null;
+}
+
+function parseEnvelope(
+  value: unknown,
+  now: number,
+): ResumeEnvelope<unknown> | null {
   if (!isRecord(value)) return null;
   if (value.schemaVersion !== RESUME_SCHEMA_VERSION) return null;
   if (typeof value.savedAtIso !== "string") return null;
   if (typeof value.expiresAtIso !== "string") return null;
   if (!Object.prototype.hasOwnProperty.call(value, "snapshot")) return null;
 
-  const savedAt = Date.parse(value.savedAtIso);
-  const expiresAt = Date.parse(value.expiresAtIso);
-  if (!Number.isFinite(savedAt) || !Number.isFinite(expiresAt)) return null;
-  if (expiresAt <= savedAt) return null;
-
-  return value as unknown as ResumeEnvelope<unknown>;
+  const end = effectiveExpiry(
+    value.snapshot,
+    Date.parse(value.savedAtIso),
+    Date.parse(value.expiresAtIso),
+    now,
+  );
+  if (end === null) return null;
+  return {
+    schemaVersion: RESUME_SCHEMA_VERSION,
+    savedAtIso: value.savedAtIso,
+    expiresAtIso: new Date(end).toISOString(),
+    snapshot: value.snapshot,
+  };
 }
 
 /**
@@ -69,16 +105,18 @@ export function saveInterviewResume<TSnapshot>(
 
   const now = options.now ?? new Date();
   const ttlMs = options.ttlMs ?? VISA_ORACLE_RESUME_TTL_MS;
-  if (!Number.isFinite(ttlMs) || ttlMs <= 0) return false;
-
-  const envelope: ResumeEnvelope<TSnapshot> = {
-    schemaVersion: RESUME_SCHEMA_VERSION,
-    savedAtIso: now.toISOString(),
-    expiresAtIso: new Date(now.getTime() + ttlMs).toISOString(),
-    snapshot,
-  };
+  if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) return false;
 
   try {
+    const savedAt = now.getTime();
+    const end = effectiveExpiry(snapshot, savedAt, savedAt + ttlMs, savedAt);
+    if (end === null) return false;
+    const envelope: ResumeEnvelope<TSnapshot> = {
+      schemaVersion: RESUME_SCHEMA_VERSION,
+      savedAtIso: now.toISOString(),
+      expiresAtIso: new Date(end).toISOString(),
+      snapshot,
+    };
     storage.setItem(VISA_ORACLE_RESUME_KEY, JSON.stringify(envelope));
     return true;
   } catch {
@@ -101,12 +139,9 @@ export function loadInterviewResumeWithExpiry<TSnapshot>(
     const raw = storage.getItem(VISA_ORACLE_RESUME_KEY);
     if (raw === null) return null;
 
-    const envelope = parseEnvelope(JSON.parse(raw));
-    const now = options.now ?? new Date();
-    if (
-      envelope === null ||
-      Date.parse(envelope.expiresAtIso) <= now.getTime()
-    ) {
+    const now = options.now?.getTime() ?? Date.now();
+    const envelope = parseEnvelope(JSON.parse(raw), now);
+    if (envelope === null) {
       storage.removeItem(VISA_ORACLE_RESUME_KEY);
       return null;
     }
@@ -149,13 +184,33 @@ export function scheduleInterviewResumeCleanup(
   expiresAtIso: string,
   options: ResumeCleanupOptions = {},
 ): () => void {
-  const expiresAt = Date.parse(expiresAtIso);
+  let expiresAt = Date.parse(expiresAtIso);
   const now = options.now?.getTime() ?? Date.now();
   const expire = () => {
     clearInterviewResume(options);
     options.onExpired?.();
   };
-  if (!Number.isFinite(expiresAt) || expiresAt <= now) {
+  // The caller schedules from its own save clock. The stored deadline can
+  // be earlier when the snapshot was captured before that clock was read.
+  try {
+    const raw = resolveStorage(options.storage)?.getItem(
+      VISA_ORACLE_RESUME_KEY,
+    );
+    if (raw != null) {
+      const envelope = parseEnvelope(JSON.parse(raw), now);
+      expiresAt = envelope
+        ? Math.min(expiresAt, Date.parse(envelope.expiresAtIso))
+        : NaN;
+    }
+  } catch {
+    expiresAt = NaN;
+  }
+  if (
+    !Number.isFinite(now) ||
+    !Number.isFinite(expiresAt) ||
+    expiresAt <= now ||
+    expiresAt - now > VISA_ORACLE_RESUME_TTL_MS
+  ) {
     expire();
     return () => undefined;
   }
