@@ -190,24 +190,33 @@ install_telegram_token_redaction = install_secret_log_redaction
 # path stay. Measured: `configure_logging()` holds `uvicorn.access` at WARNING, so
 # today the line is not emitted at all; this filter keeps the line clean even when
 # that level changes.
-_SENSITIVE_QUERY_KEYS = frozenset({"search", "q"})
+# `code` is what an OAuth provider (Zoho, Google) puts on the way back: with the app's secret it
+# becomes a grant. `state` goes with it; alone it is a filter of other routes and stays.
+_SENSITIVE_QUERY_KEYS = frozenset({"search", "q", "code"})
+_OAUTH_RETURN_KEYS = frozenset({"code", "error"})
 _ACCESS_LOGGERS = ("uvicorn.access",)
 
 
-def _is_sensitive_query_key(key: object) -> bool:
+def _query_name(key: object) -> str:
     try:
-        return unquote_plus(str(key)).strip().lower() in _SENSITIVE_QUERY_KEYS
+        return unquote_plus(str(key)).strip().lower()
     except Exception:
-        return str(key).strip().lower() in _SENSITIVE_QUERY_KEYS
+        return str(key).strip().lower()
+
+
+def _sensitive_names(names: set[str]) -> frozenset[str]:
+    """The names whose values are replaced, in a query that has all of ``names``."""
+    if names.isdisjoint(_OAUTH_RETURN_KEYS):
+        return _SENSITIVE_QUERY_KEYS
+    return _SENSITIVE_QUERY_KEYS | {"state"}
 
 
 def redact_query_params(params: Mapping[str, str] | None) -> dict[str, str]:
-    """Parsed query params for a trace or an audit row: the VALUE of ``search`` / ``q`` is
-    replaced (names, e-mails and phones are typed there), every other param is kept."""
-    return {
-        key: "***" if _is_sensitive_query_key(key) else value
-        for key, value in dict(params or {}).items()
-    }
+    """Parsed query params for a trace or an audit row: the VALUE of ``search`` / ``q`` (names,
+    e-mails and phones are typed there) and of an OAuth return is replaced, every other is kept."""
+    given = dict(params or {})
+    sensitive = _sensitive_names({_query_name(key) for key in given})
+    return {key: "***" if _query_name(key) in sensitive else given[key] for key in given}
 
 
 def redact_query_values(target: str) -> str:
@@ -216,13 +225,13 @@ def redact_query_values(target: str) -> str:
     if not sep:
         return target
     try:
-        pairs = []
-        for pair in query.split("&"):
-            key, eq, _ = pair.partition("=")
-            if eq and unquote_plus(key).strip().lower() in _SENSITIVE_QUERY_KEYS:
-                pair = f"{key}=***"
-            pairs.append(pair)
-        return f"{base}?{'&'.join(pairs)}"
+        pairs = [(pair, *pair.partition("=")[:2]) for pair in query.split("&")]
+        names = {unquote_plus(key).strip().lower() for _, key, _ in pairs}
+        sensitive = _sensitive_names(names)
+        return f"{base}?" + "&".join(
+            f"{key}=***" if eq and unquote_plus(key).strip().lower() in sensitive else pair
+            for pair, key, eq in pairs
+        )
     except Exception:
         return base
 
