@@ -168,6 +168,66 @@ export default async function KBLICodePage({
   const heroImage = GOLD_HERO_IMAGES[kbli.code] ?? null;
   const article = getRelatedArticle(kbli.code);
 
+  const bpsScope = kbli.description && (
+    <details
+      className="mt-5 rounded-xl border border-[var(--border)] overflow-hidden"
+      style={{
+        background: "var(--kbli-bg-elevated)",
+        maxWidth: "680px",
+      }}
+    >
+      <summary className="cursor-pointer px-4 py-3 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]">
+        Official BPS Scope Description (Bahasa Indonesia)
+      </summary>
+      <div
+        lang="id"
+        className="border-t border-[var(--border)] px-4 py-3.5 text-sm leading-relaxed text-[var(--foreground-secondary)]"
+        style={{ background: "var(--kbli-bg-surface)" }}
+      >
+        {kbli.description}
+      </div>
+    </details>
+  );
+
+  const articleCard = article && (
+    <a
+      href={article.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`group relative ${isGold ? "mt-10" : "mt-8"} flex overflow-hidden rounded-2xl transition-all duration-300 `}
+      style={{ border: "1px solid var(--kbli-border)" }}
+    >
+      <div
+        className="relative flex h-auto w-28 shrink-0 items-center justify-center overflow-hidden sm:w-36"
+        style={{
+          background: "var(--kbli-bg-secondary)",
+        }}
+      >
+        <span className="relative text-3xl transition-transform duration-300 group-hover:scale-110 sm:text-4xl">
+          {article.icon}
+        </span>
+      </div>
+
+      <div
+        className="flex flex-1 flex-col justify-center gap-2 px-5 py-4"
+        style={{ background: "var(--kbli-bg-elevated)" }}
+      >
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--kbli-accent)]">
+          <span>Read Full Guide on Bali Zero</span>
+          <span className="text-sm transition-transform duration-300 group-hover:translate-x-0.5">
+            ↗
+          </span>
+        </span>
+        <p className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--kbli-text-primary)] transition-colors duration-300 group-hover:text-[var(--kbli-accent)]">
+          {article.title}
+        </p>
+        <span className="text-[11px] text-[var(--kbli-text-muted)]">
+          balizero.com
+        </span>
+      </div>
+    </a>
+  );
+
   return (
     <>
       <noscript>
@@ -532,26 +592,7 @@ export default async function KBLICodePage({
           {intel?.editorial && (
             <section className="pb-10 pt-2">
               <KBLIEditorial editorial={intel.editorial} />
-              {kbli.description && (
-                <details
-                  className="mt-5 rounded-xl border border-[var(--border)] overflow-hidden"
-                  style={{
-                    background: "var(--kbli-bg-elevated)",
-                    maxWidth: "680px",
-                  }}
-                >
-                  <summary className="cursor-pointer px-4 py-3 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]">
-                    Official BPS Scope Description (Bahasa Indonesia)
-                  </summary>
-                  <div
-                    lang="id"
-                    className="border-t border-[var(--border)] px-4 py-3.5 text-sm leading-relaxed text-[var(--foreground-secondary)]"
-                    style={{ background: "var(--kbli-bg-surface)" }}
-                  >
-                    {kbli.description}
-                  </div>
-                </details>
-              )}
+              {bpsScope}
             </section>
           )}
 
@@ -567,26 +608,7 @@ export default async function KBLICodePage({
                   >
                     {gold.whatItMeans}
                   </p>
-                  {kbli.description && (
-                    <details
-                      className="mt-5 rounded-xl border border-[var(--border)] overflow-hidden"
-                      style={{
-                        background: "var(--kbli-bg-elevated)",
-                        maxWidth: "680px",
-                      }}
-                    >
-                      <summary className="cursor-pointer px-4 py-3 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]">
-                        Official BPS Scope Description (Bahasa Indonesia)
-                      </summary>
-                      <div
-                        lang="id"
-                        className="border-t border-[var(--border)] px-4 py-3.5 text-sm leading-relaxed text-[var(--foreground-secondary)]"
-                        style={{ background: "var(--kbli-bg-surface)" }}
-                      >
-                        {kbli.description}
-                      </div>
-                    </details>
-                  )}
+                  {bpsScope}
                 </section>
               )}
 
@@ -664,44 +686,7 @@ export default async function KBLICodePage({
               </section>
 
               {/* ARTICLE CARD */}
-              {article && (
-                <a
-                  href={article.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group relative mt-10 flex overflow-hidden rounded-2xl transition-all duration-300 "
-                  style={{ border: "1px solid var(--kbli-border)" }}
-                >
-                  <div
-                    className="relative flex h-auto w-28 shrink-0 items-center justify-center overflow-hidden sm:w-36"
-                    style={{
-                      background: "var(--kbli-bg-secondary)",
-                    }}
-                  >
-                    <span className="relative text-3xl transition-transform duration-300 group-hover:scale-110 sm:text-4xl">
-                      {article.icon}
-                    </span>
-                  </div>
-
-                  <div
-                    className="flex flex-1 flex-col justify-center gap-2 px-5 py-4"
-                    style={{ background: "var(--kbli-bg-elevated)" }}
-                  >
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--kbli-accent)]">
-                      <span>Read Full Guide on Bali Zero</span>
-                      <span className="text-sm transition-transform duration-300 group-hover:translate-x-0.5">
-                        ↗
-                      </span>
-                    </span>
-                    <p className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--kbli-text-primary)] transition-colors duration-300 group-hover:text-[var(--kbli-accent)]">
-                      {article.title}
-                    </p>
-                    <span className="text-[11px] text-[var(--kbli-text-muted)]">
-                      balizero.com
-                    </span>
-                  </div>
-                </a>
-              )}
+              {articleCard}
 
               {/* TKA / FOREIGN WORKERS */}
               {gold.tkaInfo && (
@@ -861,26 +846,7 @@ export default async function KBLICodePage({
                       >
                         {intel.whatItMeans}
                       </p>
-                      {kbli.description && (
-                        <details
-                          className="mt-5 rounded-xl border border-[var(--border)] overflow-hidden"
-                          style={{
-                            background: "var(--kbli-bg-elevated)",
-                            maxWidth: "680px",
-                          }}
-                        >
-                          <summary className="cursor-pointer px-4 py-3 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]">
-                            Official BPS Scope Description (Bahasa Indonesia)
-                          </summary>
-                          <div
-                            lang="id"
-                            className="border-t border-[var(--border)] px-4 py-3.5 text-sm leading-relaxed text-[var(--foreground-secondary)]"
-                            style={{ background: "var(--kbli-bg-surface)" }}
-                          >
-                            {kbli.description}
-                          </div>
-                        </details>
-                      )}
+                      {bpsScope}
                     </section>
                   )}
 
@@ -1005,26 +971,7 @@ export default async function KBLICodePage({
                     expand the statutory Bahasa Indonesia scope text from Badan
                     Pusat Statistik (BPS) below.
                   </p>
-                  {kbli.description && (
-                    <details
-                      className="mt-5 rounded-xl border border-[var(--border)] overflow-hidden"
-                      style={{
-                        background: "var(--kbli-bg-elevated)",
-                        maxWidth: "680px",
-                      }}
-                    >
-                      <summary className="cursor-pointer px-4 py-3 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--foreground-muted)] transition-colors hover:text-[var(--foreground)]">
-                        Official BPS Scope Description (Bahasa Indonesia)
-                      </summary>
-                      <div
-                        lang="id"
-                        className="border-t border-[var(--border)] px-4 py-3.5 text-sm leading-relaxed text-[var(--foreground-secondary)]"
-                        style={{ background: "var(--kbli-bg-surface)" }}
-                      >
-                        {kbli.description}
-                      </div>
-                    </details>
-                  )}
+                  {bpsScope}
                 </section>
               )}
 
@@ -1050,43 +997,7 @@ export default async function KBLICodePage({
               )}
 
               {/* Article card for non-Gold pages */}
-              {article && (
-                <a
-                  href={article.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group relative mt-8 flex overflow-hidden rounded-2xl transition-all duration-300 "
-                  style={{ border: "1px solid var(--kbli-border)" }}
-                >
-                  <div
-                    className="relative flex h-auto w-28 shrink-0 items-center justify-center overflow-hidden sm:w-36"
-                    style={{
-                      background: "var(--kbli-bg-secondary)",
-                    }}
-                  >
-                    <span className="relative text-3xl transition-transform duration-300 group-hover:scale-110 sm:text-4xl">
-                      {article.icon}
-                    </span>
-                  </div>
-                  <div
-                    className="flex flex-1 flex-col justify-center gap-2 px-5 py-4"
-                    style={{ background: "var(--kbli-bg-elevated)" }}
-                  >
-                    <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--kbli-accent)]">
-                      <span>Read Full Guide on Bali Zero</span>
-                      <span className="text-sm transition-transform duration-300 group-hover:translate-x-0.5">
-                        ↗
-                      </span>
-                    </span>
-                    <p className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--kbli-text-primary)] transition-colors duration-300 group-hover:text-[var(--kbli-accent)]">
-                      {article.title}
-                    </p>
-                    <span className="text-[11px] text-[var(--kbli-text-muted)]">
-                      balizero.com
-                    </span>
-                  </div>
-                </a>
-              )}
+              {articleCard}
             </div>
           )}
 
