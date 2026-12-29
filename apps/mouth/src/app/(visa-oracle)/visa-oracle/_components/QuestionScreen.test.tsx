@@ -21,6 +21,34 @@ function renderNationalities(currentAnswer?: string) {
   return { onAnswer, onSkip };
 }
 
+describe("birth date in Bali", () => {
+  it.each([
+    ["2026-12-29T15:59:59.999Z", "2026-12-29"],
+    ["2026-12-29T16:00:00.000Z", "2026-12-30"],
+  ])("limits the date field to the engine day at %s", (iso, date) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(iso));
+      const { container } = render(
+        <QuestionScreen
+          language="en"
+          question={QUESTIONS.birth_date}
+          onAnswer={vi.fn()}
+          onSkip={vi.fn()}
+          onBack={vi.fn()}
+          canGoBack
+        />,
+      );
+      expect(container.querySelector('input[type="date"]')).toHaveAttribute(
+        "max",
+        date,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("QuestionScreen country picker", () => {
   it("shows why-we-ask content after the heading without a click", () => {
     render(

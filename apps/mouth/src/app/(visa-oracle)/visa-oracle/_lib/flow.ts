@@ -13,6 +13,7 @@ import {
   CATEGORY_KEYS,
   QUESTIONS,
   REVIEW_GATE_ITEMS,
+  baliCalendarDate,
   daysRemaining,
   hasFamilySponsorPermitConflict,
   parseIsoDateUtc,
@@ -83,17 +84,12 @@ export interface FlowState {
   pendingFollowUp: string | null;
 }
 
-function isMinor(birthDate: string | undefined, today: Date): boolean {
-  if (!birthDate) return false;
-  const birthMs = parseIsoDateUtc(birthDate);
-  if (birthMs === null) return false;
-  const birth = new Date(birthMs);
-  let age = today.getUTCFullYear() - birth.getUTCFullYear();
-  const monthDay =
-    today.getUTCMonth() - birth.getUTCMonth() ||
-    today.getUTCDate() - birth.getUTCDate();
-  if (monthDay < 0) age -= 1;
-  return age < 18;
+export function isMinor(birthDate: string | undefined, today: Date): boolean {
+  // Unknown answers stay on the engine's NEEDS_INPUT path.
+  if (!birthDate || birthDate === "unsure") return false;
+  const age = ageYearsAt(birthDate, today);
+  // A contradictory date cannot establish that the visitor is an adult.
+  return age === null || age < 18;
 }
 
 /**
@@ -106,7 +102,7 @@ export const RETIREMENT_MIN_AGE = 55;
 
 /**
  * Whole years of age at `today`, computed exactly like the engine's
- * `derived.age_years` (UTC dates, birthday-inclusive; a 29 February birthday
+ * `derived.age_years` (Bali dates, birthday-inclusive; a 29 February birthday
  * falls on 1 March in a non-leap year). `null` when the date is unusable or
  * lies in the future — the engine turns those UNKNOWN, so the notice stays
  * silent and the pack decides.
@@ -114,14 +110,12 @@ export const RETIREMENT_MIN_AGE = 55;
 export function ageYearsAt(birthDate: string | undefined, today: Date) {
   if (!birthDate) return null;
   const birthMs = parseIsoDateUtc(birthDate);
-  if (birthMs === null) return null;
+  const date = baliCalendarDate(today);
+  if (birthMs === null || !date || birthMs > date.getTime()) return null;
   const birth = new Date(birthMs);
-  const ty = today.getUTCFullYear();
-  const tm = today.getUTCMonth();
-  const td = today.getUTCDate();
-  if (birth.getTime() > Date.UTC(ty, tm, td)) {
-    return null;
-  }
+  const ty = date.getUTCFullYear();
+  const tm = date.getUTCMonth();
+  const td = date.getUTCDate();
   const beforeBirthday =
     tm < birth.getUTCMonth() ||
     (tm === birth.getUTCMonth() && td < birth.getUTCDate());

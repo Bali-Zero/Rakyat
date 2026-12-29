@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import { MessageCircle, Pause, Play, Route } from "lucide-react";
 import { useReducedMotion } from "framer-motion";
 import {
+  isMinor,
   restoreInterviewSnapshot,
   retirementAgeNoticeDate,
   useOracleFlow,
@@ -109,24 +110,6 @@ import { AtlasRoute, type AtlasRouteHandle } from "./AtlasRoute";
  */
 const INTERNAL_PREVIEW_NOTICE =
   "INTERNAL PREVIEW — engine output shown for testing. Not an authoritative answer and not cleared for a client.";
-
-function isMinorForHandoff(
-  birthDateValue: string | undefined,
-  evaluatedAtIso: string | undefined,
-): boolean {
-  if (!birthDateValue || !evaluatedAtIso) return false;
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDateValue);
-  const evaluatedAt = new Date(evaluatedAtIso);
-  if (!match || Number.isNaN(evaluatedAt.valueOf())) return false;
-  const birthYear = Number(match[1]);
-  const birthMonth = Number(match[2]);
-  const birthDay = Number(match[3]);
-  let age = evaluatedAt.getUTCFullYear() - birthYear;
-  const month = evaluatedAt.getUTCMonth() + 1;
-  const day = evaluatedAt.getUTCDate();
-  if (month < birthMonth || (month === birthMonth && day < birthDay)) age -= 1;
-  return age >= 0 && age < 18;
-}
 
 const SESSION_COPY = {
   en: {
@@ -1064,11 +1047,11 @@ function OracleShellRuntime({
     : null;
   const outcomeAssessmentReference =
     outcome?.provenance === "ENGINE" ? outcome.assessment.publicId : undefined;
-  const guardianConsentRequired = isMinorForHandoff(
+  const guardianConsentRequired = isMinor(
     state.facts.birth_date,
     outcome?.provenance === "ENGINE"
-      ? outcome.assessment.evaluatedAtIso
-      : restoreToday.toISOString(),
+      ? new Date(outcome.assessment.effectiveAtIso)
+      : restoreToday,
   );
 
   const isStageQuestion =
