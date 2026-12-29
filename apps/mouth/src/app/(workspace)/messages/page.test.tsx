@@ -287,6 +287,38 @@ describe("client messages", () => {
     },
   );
 
+  it("lets no click decide that was meant for what was there before the page moved", async () => {
+    let top = 100;
+    const place = vi
+      .spyOn(HTMLElement.prototype, "offsetTop", "get")
+      .mockImplementation(() => top);
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    const click = (name: string) =>
+      act(async () => {
+        fireEvent.click(button(name), { detail: 1 });
+      });
+    clock += 60_000;
+    // The same place, with other buttons.
+    await refresh([message({ state: "check" })]);
+    await screen.findByText(/may already have left/);
+    await click("It was sent");
+    clock += 60_000;
+    // The same buttons, in another place.
+    top = 39;
+    await refresh([message({ state: "check" }), second]);
+    await screen.findByText("Ben Example");
+    await click("It is not there, send it");
+    expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+    clock += 60_000;
+    // A list that moves nothing takes nothing from the hand.
+    await refresh([message({ state: "check" })]);
+    await waitFor(() => expect(screen.queryByText("Ben Example")).toBeNull());
+    await click("It is not there, send it");
+    expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
+    place.mockRestore();
+  });
+
   it("sets a message aside without sending anything", async () => {
     show([message()]);
     press(await screen.findByRole("button", { name: "Not needed" }));
@@ -804,6 +836,24 @@ describe("client messages", () => {
     }
   });
 
+  it("keeps the number as young as a list that is read more often", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      show([sending], {}, <Count />);
+      await screen.findByText(/This message is being sent/);
+      await act(() => vi.advanceTimersByTimeAsync(70_000));
+      const asked = crm.getClientMessages.mock.calls.length;
+      await act(async () => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(asked);
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+  });
+
   it("gives the corrected words back after a send that did not go", async () => {
     const { refresh } = show([message()]);
     await screen.findByLabelText("Message");
@@ -822,7 +872,9 @@ describe("client messages", () => {
     // Settled elsewhere: whether these words left was never seen here.
     await refresh([]);
     expect(
-      await screen.findByText(/a colleague may have sent it. The Sent folder/),
+      await screen.findByText(
+        /a colleague may have settled it, or it is no longer needed/,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByText(/my own words/)).toBeInTheDocument();
     press(button("Close"));
@@ -952,7 +1004,12 @@ describe("client messages", () => {
   it("says when the message asked for is not in the list, and opens no other", async () => {
     window.history.replaceState(null, "", "/messages?draft=77");
     show([message()]);
-    expect(await screen.findByText(/is not in your list/)).toBeInTheDocument();
+    // It may be a colleague's: nobody is told to dismiss it without knowing.
+    expect(
+      await screen.findByText(
+        /is not in your list.* If you know that it is no longer needed, and the client's page still shows Dismiss/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
     press(button(/Anna Example/));
     expect(screen.queryByText(/is not in your list/)).toBeNull();

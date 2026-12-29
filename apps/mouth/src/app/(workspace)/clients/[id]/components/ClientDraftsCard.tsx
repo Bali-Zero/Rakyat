@@ -259,14 +259,14 @@ export function ClientDraftsCard({
 
   return (
     <section
-      aria-label="Follow-ups waiting for approval"
+      aria-label="Follow-ups still open"
       data-testid="client-outbound-drafts-card"
       className="rounded-lg border border-[var(--bz-border)] bg-[var(--bz-card)] p-4"
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--tx-secondary)]">
-            Waiting for approval
+            Still open
           </p>
           <h3 className="text-[15px] font-semibold text-[var(--tx-pure)]">
             {drafts.length} {drafts.length === 1 ? "follow-up" : "follow-ups"}{" "}
@@ -390,7 +390,7 @@ export function ClientDraftsCard({
                       <p className="text-[13px] text-[var(--tx-pure)]">
                         {isNeedsReconciliation
                           ? "It may have left already. The person who looks after it checks it in Messages."
-                          : "Messages shows it only while it is still needed."}
+                          : "The person who looks after it sends it from Messages, while it is still needed."}
                       </p>
                     )}
                     <Link

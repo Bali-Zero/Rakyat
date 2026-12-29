@@ -193,13 +193,15 @@ function Messages({ sub }: { sub: string }) {
   // here, its own question goes on.
   const queryClient = useQueryClient();
   const waiting = data && waitingFor(messages);
+  const askedAt = data?.askedAt;
   useEffect(() => {
     if (waiting === undefined) return;
     const queryKey = clientMessageCountKey(sub);
     void queryClient
       .cancelQueries({ queryKey })
       .then(() => queryClient.setQueryData(queryKey, waiting));
-  }, [queryClient, sub, waiting]);
+    // With every list, the same number too: then both grow old, and ask again, together.
+  }, [queryClient, sub, waiting, askedAt]);
   const mine = messages.filter((m) => m.mine);
   const byLead = new Map<string, Shown[]>();
   for (const m of messages)
@@ -306,7 +308,7 @@ function Messages({ sub }: { sub: string }) {
             <Notice key={id} role="status" className="mb-5">
               <p>
                 {decided[Number(id)]?.mayHaveLeft
-                  ? `The message to ${words.client} is not in your list any more. It may have left with your words, or a colleague may have sent it. The Sent folder of your mailbox tells you whether yours left.`
+                  ? `The message to ${words.client} is not in your list any more. It may have left with your words, a colleague may have settled it, or it is no longer needed. The Sent folder of your mailbox tells you whether yours left.`
                   : `The message to ${words.client} left your list before you sent it: it is no longer needed, or a colleague settled it.`}
               </p>
               <p className="mt-3 font-semibold text-[var(--tx-pure)]">
@@ -330,8 +332,8 @@ function Messages({ sub }: { sub: string }) {
             <Notice tone="wait" role="status" className="mb-5">
               The message you opened is not in your list: it was already
               settled, is no longer needed, or a colleague looks after it. If
-              the client&apos;s page still offers Dismiss, you can clear it
-              there.
+              you know that it is no longer needed, and the client&apos;s page
+              still shows Dismiss, press Dismiss there.
             </Notice>
           )}
           {mine.length > 0 ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, type MouseEvent } from "react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
@@ -110,17 +110,23 @@ export function MessageRow({
   ].filter(Boolean);
   // Closing the message above pulls this one up under the header.
   const row = useRef<HTMLLIElement>(null);
-  const openedAt = useRef(0);
   useEffect(() => {
-    if (!open) return;
-    openedAt.current = performance.now();
-    if (row.current && row.current.getBoundingClientRect().top < 56)
+    if (open && row.current && row.current.getBoundingClientRect().top < 56)
       row.current.scrollIntoView({ block: "start" });
   }, [open]);
-  // The page moves under a double click, and its second click can land here: it decides nothing,
-  // and nor does a click within a second of opening, when nobody has read the message.
+  // When it opened, moved down or up the page, or got other buttons.
+  const place = useRef<string | null>(null);
+  const movedAt = useRef(0);
+  useLayoutEffect(() => {
+    const now = open ? `${row.current?.offsetTop} ${message.state}` : null;
+    if (now !== null && now !== place.current)
+      movedAt.current = performance.now();
+    place.current = now;
+  });
+  // The page moves under a double click, and its second click can land here: it decides nothing.
+  // Nor does a click within a second of a move: it was meant for what was there before.
   const decide = (decision: Decision) => (click: MouseEvent) => {
-    if (click.detail > 1 || performance.now() - openedAt.current < 1000) return;
+    if (click.detail > 1 || performance.now() - movedAt.current < 1000) return;
     onDecide(decision);
   };
   const quiet = "min-h-11";
