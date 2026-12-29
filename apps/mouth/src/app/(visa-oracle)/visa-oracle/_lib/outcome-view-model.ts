@@ -216,6 +216,8 @@ interface OutcomeBase {
 export type SupportedCandidatesOutcome = OutcomeBase &
   OutcomeOrigin & {
     state: "SUPPORTED_CANDIDATES";
+    /** Verification needed for a family route alongside a separate C1. */
+    familyCheck?: LocalizedText;
     candidates: readonly [OutcomeCandidate, ...OutcomeCandidate[]];
   };
 

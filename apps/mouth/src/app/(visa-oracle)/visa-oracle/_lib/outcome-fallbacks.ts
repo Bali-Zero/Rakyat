@@ -1,3 +1,4 @@
+import { familyAgeCheck, separateVisit } from "./family-dates";
 import { nextStepsFor } from "./engine-adapter";
 import {
   excludesOrdinaryFamilyPermit,
@@ -165,7 +166,13 @@ export function pendingEligibilityPolicy(
       );
     })
   ) {
-    return null;
+    const message = familyAgeCheck(response, facts);
+    if (!message || separateVisit(response, facts)) return null;
+    const ageHold = buildClientGuardOutcome({
+      code: "FAMILY_AGE_CHECK",
+      assumptions,
+    });
+    return { ...ageHold, outage: { ...ageHold.outage, message } };
   }
   const hold = buildFallback("CLIENT_GUARD", {
     code: "ELIGIBILITY_POLICY_UPDATE",
