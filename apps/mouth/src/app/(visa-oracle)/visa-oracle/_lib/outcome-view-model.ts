@@ -37,6 +37,8 @@ export type SourceFreshness = "CURRENT" | "STALE" | "UNKNOWN";
 
 export interface OutcomeSource {
   id: string;
+  /** Set only after resolving a PAGE locator for one cited catalogue code. */
+  cataloguePageCode?: string;
   title: string;
   publisher: string;
   url: string;
