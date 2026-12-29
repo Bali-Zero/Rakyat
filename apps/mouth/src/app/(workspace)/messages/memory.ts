@@ -30,6 +30,8 @@ export interface Decided {
   body: string;
   /** Null while there is no answer. `unsure`: a send that may have left. */
   ended: { how: "done" | "unsure" | "refused"; at: number } | null;
+  /** This send, or one before it from here, may have left whatever was said since. */
+  mayHaveLeft?: boolean;
 }
 
 let moments = 0;

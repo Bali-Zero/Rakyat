@@ -77,11 +77,12 @@ function show(messages: ClientMessage[], over: Partial<ClientMessages> = {}) {
     ...over,
   });
   crm.getClientMessages.mockImplementation(async () => answer());
-  const gone = async (_client: number, draft: number) => {
+  const gone = (status: string) => async (_client: number, draft: number) => {
     left = left.filter((m) => m.draft_id !== draft);
+    return { status };
   };
-  crm.approveAndSendClientDraft.mockImplementation(gone);
-  crm.dismissClientDraft.mockImplementation(gone);
+  crm.approveAndSendClientDraft.mockImplementation(gone("sent"));
+  crm.dismissClientDraft.mockImplementation(gone("dismissed"));
   // As the app's own: it retries every action once unless told not to.
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: 1, retryDelay: 0 } },
@@ -125,8 +126,8 @@ const press = (element: HTMLElement) => {
 /** An answer that comes when the test says so. */
 function later() {
   let settle = { yes: () => {}, no: (_error: Error) => {} };
-  const answer = new Promise<void>((yes, no) => {
-    settle = { yes, no };
+  const answer = new Promise<{ status: string }>((yes, no) => {
+    settle = { yes: () => yes({ status: "sent" }), no };
   });
   return { answer, ...settle };
 }
@@ -346,8 +347,7 @@ describe("client messages", () => {
       });
       const { refresh } = show([message(theirs), sams]);
       press(await screen.findByRole("button", { name: /^Amy/ }));
-      press(button(/^Sam/));
-      press(screen.getAllByRole("button", { name: /Anna Example/ })[0]);
+      press(button(/Anna Example/));
       expect(button("Send")).toBeEnabled();
       await refresh([
         sams,
@@ -360,6 +360,68 @@ describe("client messages", () => {
       expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
       press(button("I have read it"));
       expect(button("Send")).toBeEnabled();
+      // The group it went to opened for it, and folds like any other.
+      if ("lead" in moved) {
+        press(button(/^Sam/));
+        expect(screen.queryByLabelText("Message")).toBeNull();
+      }
+    },
+  );
+
+  const sentAlready = new ApiError("409", 409, {
+    detail: "Draft is already in status 'sent'",
+  });
+  const goneAlready = new ApiError("409", 409, { detail: "reason_gone" });
+  it.each([
+    ["it had left already", [sentAlready], true],
+    ["a send before it may have left", [new Error("down"), sentAlready], true],
+    ["that is not known any more", [new Error("down"), goneAlready], true],
+    ["it was refused", [goneAlready], false],
+  ])(
+    "says whether the words may have left when their message goes: %s",
+    async (_, answers, mayHave) => {
+      const { refresh } = show([message()]);
+      await screen.findByLabelText("Message");
+      write("Message", "my own words");
+      for (const [i, no] of answers.entries()) {
+        crm.approveAndSendClientDraft.mockRejectedValueOnce(no);
+        press(button("Send"));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(i + 1));
+        // The server had not taken it yet when it wrote this list.
+        await refresh(i + 1 < answers.length ? [message()] : [second]);
+      }
+      expect(await screen.findByText("Ben Example")).toBeInTheDocument();
+      expect(screen.getByText(/my own words/)).toBeInTheDocument();
+      expect(screen.queryAllByText(/did not see whether/)).toHaveLength(
+        mayHave ? 1 : 0,
+      );
+      expect(screen.queryAllByText(/before you sent it/)).toHaveLength(
+        mayHave ? 0 : 1,
+      );
+    },
+  );
+
+  it.each([
+    ["Send", {}, /do not know yet whether it left/],
+    ["Send", { status: "queued" }, /do not know yet whether it left/],
+    ["Not needed", {}, /do not know whether it was saved/],
+    ["Not needed", { status: "sent" }, /do not know whether it was saved/],
+  ])(
+    "takes %s for done only when the server says so (%j)",
+    async (name, answer, told) => {
+      show([message()]);
+      await screen.findByLabelText("Message");
+      write("Message", "my own words");
+      crm.approveAndSendClientDraft.mockResolvedValue(answer);
+      crm.dismissClientDraft.mockResolvedValue(answer);
+      press(button(name));
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+          expect.stringMatching(told),
+        ),
+      );
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Message")).toHaveValue("my own words");
     },
   );
 
@@ -623,7 +685,7 @@ describe("client messages", () => {
       await screen.findByText(/could not be refreshed: it may be out of date/),
     ).toBeInTheDocument();
     expect(button("Sending…")).toBeDisabled();
-    crm.approveAndSendClientDraft.mockResolvedValue({});
+    crm.approveAndSendClientDraft.mockResolvedValue({ status: "sent" });
     press(button(/Ben Example/));
     press(button("Send"));
     await waitFor(() =>
@@ -1046,36 +1108,44 @@ describe("client messages", () => {
   it.each([
     ["the same person", "u-1", 1],
     ["somebody else", "u-2", 0],
-  ])("opens Zoho only for who asked (%s)", async (_who, then, times) => {
-    const original = window.location;
-    const assign = vi.fn();
-    show([message()], { mailbox: "missing" });
-    await screen.findByText(/Connect your mailbox once/);
-    let answer = (_: { auth_url: string }) => {};
-    crm.getMailboxConnectUrl.mockReturnValue(
-      new Promise((yes) => (answer = yes)),
-    );
-    press(button("Connect my mailbox"));
-    expect(crm.getMailboxConnectUrl).toHaveBeenCalledExactlyOnceWith("u-1");
-    session.sub = then;
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      writable: true,
-      value: { assign },
-    });
-    try {
-      await act(async () => answer({ auth_url: "https://zoho.example.test" }));
-      expect(assign).toHaveBeenCalledTimes(times);
-      // Asked about their unsaved words, they may have stayed.
-      expect(button("Connect my mailbox")).toBeEnabled();
-    } finally {
+    ["who went to another page", "elsewhere", 0],
+  ])(
+    "opens Zoho only for who asked and is there (%s)",
+    async (_who, then, times) => {
+      const original = window.location;
+      const assign = vi.fn();
+      const { go } = show([message()], { mailbox: "missing" });
+      await screen.findByText(/Connect your mailbox once/);
+      let answer = (_: { auth_url: string }) => {};
+      crm.getMailboxConnectUrl.mockReturnValue(
+        new Promise((yes) => (answer = yes)),
+      );
+      press(button("Connect my mailbox"));
+      expect(crm.getMailboxConnectUrl).toHaveBeenCalledExactlyOnceWith("u-1");
+      if (then === "elsewhere") go("elsewhere");
+      else session.sub = then;
       Object.defineProperty(window, "location", {
         configurable: true,
         writable: true,
-        value: original,
+        value: { assign },
       });
-    }
-  });
+      try {
+        await act(async () =>
+          answer({ auth_url: "https://zoho.example.test" }),
+        );
+        expect(assign).toHaveBeenCalledTimes(times);
+        // Asked about their unsaved words, they may have stayed.
+        if (then !== "elsewhere")
+          expect(button("Connect my mailbox")).toBeEnabled();
+      } finally {
+        Object.defineProperty(window, "location", {
+          configurable: true,
+          writable: true,
+          value: original,
+        });
+      }
+    },
+  );
 
   it("offers no dead link while mailboxes cannot be connected", async () => {
     show([message()], { mailbox: "missing", can_connect: false });
