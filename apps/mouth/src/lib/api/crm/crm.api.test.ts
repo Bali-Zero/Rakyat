@@ -487,6 +487,47 @@ describe("CrmApi", () => {
         }
       });
 
+      it("takes the messages to clients only for the person they were asked for", async () => {
+        localStorage.setItem("auth_token", tokenFor("lead-1"));
+        const data = { sender: "rio@example.test", messages: [] };
+        const requestWithCredential = vi
+          .fn()
+          .mockResolvedValue({ data, sentSub: "lead-1" });
+        const bound = new CrmApi({
+          ...mockClient,
+          requestWithCredential,
+        } as unknown as ApiClientBase);
+        try {
+          await expect(bound.getClientMessages("lead-1")).resolves.toEqual(
+            data,
+          );
+          expect(requestWithCredential).toHaveBeenCalledWith(
+            "/api/crm/client-messages",
+          );
+          for (const sentSub of [null, "lead-2"]) {
+            requestWithCredential.mockResolvedValueOnce({ data, sentSub });
+            await expect(
+              bound.getClientMessages("lead-1"),
+            ).rejects.toMatchObject({ statusCode: 403 });
+          }
+          // Asked for one person, answered after another signed in.
+          localStorage.setItem("auth_token", tokenFor("lead-2"));
+          await expect(bound.getClientMessages("lead-1")).rejects.toMatchObject(
+            { statusCode: 403 },
+          );
+        } finally {
+          localStorage.removeItem("auth_token");
+        }
+      });
+
+      it("waits for Zoho as long as the server does", async () => {
+        mockClient.request.mockResolvedValue({});
+        await crmApi.approveAndSendClientDraft(1, 2, { by_email: true });
+        await crmApi.approveAndSendClientDraft(1, 2, { body: "note" });
+        const deadlines = mockClient.request.mock.calls.map((call) => call[2]);
+        expect(deadlines).toEqual([130_000, undefined]);
+      });
+
       it("reads the desk with the bearer actually sent, and refuses another session's answer", async () => {
         localStorage.setItem("auth_token", tokenFor("board-owner"));
         const session = readSessionIdentity()!;

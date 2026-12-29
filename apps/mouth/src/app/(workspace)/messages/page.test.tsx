@@ -1,0 +1,737 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "@/lib/api/error-handler";
+import type { ClientMessage, ClientMessages } from "@/lib/api/crm/crm.types";
+import { useClientMessageCount } from "@/hooks/useClientMessages";
+import ClientMessagesPage from "./page";
+
+const NOT_READY =
+  "Not sent: your mailbox is not ready. Connect it if this page asks for it, or try again in a minute.";
+
+const { crm, toast, session } = vi.hoisted(() => ({
+  session: { sub: "u-1" as string | null },
+  crm: {
+    getClientMessages: vi.fn(),
+    getMailboxConnectUrl: vi.fn(),
+    approveAndSendClientDraft: vi.fn(),
+    dismissClientDraft: vi.fn(),
+  },
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
+
+vi.mock("@/lib/api", () => ({ api: { crm } }));
+vi.mock("@/lib/auth/session-identity", () => ({
+  useSessionIdentity: () => session.sub && { sub: session.sub, epoch: 0 },
+  readSessionIdentity: () => session.sub && { sub: session.sub, epoch: 0 },
+}));
+vi.mock("sonner", () => ({ toast }));
+
+const message = (over: Partial<ClientMessage> = {}): ClientMessage => ({
+  draft_id: 1,
+  client_id: 101,
+  practice_id: 501,
+  client_name: "Anna Example",
+  to: "anna@example.test",
+  cc: "supervisor@example.test",
+  kind: "invoice",
+  facts: "invoice:INV-1:2300000",
+  service: "C1 Tourism Visa",
+  subject: "Invoice INV-1",
+  body: "Dear Anna,\n\na friendly reminder.",
+  language: "en",
+  lead: "rio@example.test",
+  lead_name: "Rio",
+  mine: true,
+  state: "ready",
+  ...over,
+});
+
+const second = message({
+  draft_id: 2,
+  client_id: 102,
+  client_name: "Ben Example",
+});
+
+function show(messages: ClientMessage[], over: Partial<ClientMessages> = {}) {
+  let left = messages;
+  const answer = () => ({
+    sender: "rio@example.test",
+    mailbox: "ready",
+    can_connect: true,
+    messages: left,
+    ...over,
+  });
+  crm.getClientMessages.mockImplementation(async () => answer());
+  const gone = async (_client: number, draft: number) => {
+    left = left.filter((m) => m.draft_id !== draft);
+  };
+  crm.approveAndSendClientDraft.mockImplementation(gone);
+  crm.dismissClientDraft.mockImplementation(gone);
+  const Count = () => (
+    <output data-testid="count">{useClientMessageCount()}</output>
+  );
+  // As the app's own: it retries every action once unless told not to.
+  const client = new QueryClient({
+    defaultOptions: { mutations: { retry: 1, retryDelay: 0 } },
+  });
+  const page = (at: "messages" | "elsewhere" = "messages") => (
+    <QueryClientProvider client={client}>
+      <Count />
+      {at === "messages" && <ClientMessagesPage />}
+    </QueryClientProvider>
+  );
+  const view = render(page());
+  return {
+    ...view,
+    go: (at: "messages" | "elsewhere") => view.rerender(page(at)),
+    // What a refresh in the background brings.
+    refresh: (now: ClientMessage[]) => {
+      left = now;
+      crm.getClientMessages.mockImplementation(async () => answer());
+      return act(() => client.refetchQueries({ type: "active" }));
+    },
+  };
+}
+
+const write = (label: "Subject" | "Message", value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+function Fresh() {
+  useClientMessageCount();
+  return null;
+}
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+/** An answer that comes when the test says so. */
+function later() {
+  let settle = { yes: () => {}, no: (_error: Error) => {} };
+  const answer = new Promise<void>((yes, no) => {
+    settle = { yes, no };
+  });
+  return { answer, ...settle };
+}
+
+const asksBeforeLeaving = () => {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  // As a new tab: nothing kept from the test before.
+  session.sub = "nobody";
+  const { unmount } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Fresh />
+    </QueryClientProvider>,
+  );
+  unmount();
+  vi.clearAllMocks();
+  session.sub = "u-1";
+  window.history.replaceState(null, "", "/messages");
+});
+
+describe("client messages", () => {
+  it("opens the first message and says from whom, to whom and who is copied", async () => {
+    show([message(), second]);
+    expect(await screen.findByLabelText("Subject")).toHaveValue(
+      "Invoice INV-1",
+    );
+    expect(screen.getByText("rio@example.test")).toBeInTheDocument();
+    expect(screen.getByText("anna@example.test")).toBeInTheDocument();
+    expect(screen.getByText("supervisor@example.test")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Message")).toHaveLength(1);
+    expect(
+      screen.getAllByText("Invoice not paid yet · C1 Tourism Visa"),
+    ).toHaveLength(2);
+    expect(screen.getByTestId("count")).toHaveTextContent("2");
+  });
+
+  it("sends the corrected words by email and opens the next message", async () => {
+    show([message(), second]);
+    fireEvent.change(await screen.findByLabelText("Message"), {
+      target: { value: "Dear Anna, my own words." },
+    });
+    fireEvent.click(button("Send"));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example."),
+    );
+    expect(crm.approveAndSendClientDraft).toHaveBeenCalledExactlyOnceWith(
+      101,
+      1,
+      {
+        by_email: true,
+        facts: "invoice:INV-1:2300000",
+        subject: "Invoice INV-1",
+        body: "Dear Anna, my own words.",
+      },
+    );
+    expect(screen.queryByText("Anna Example")).not.toBeInTheDocument();
+    expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("count")).toHaveTextContent("1");
+  });
+
+  it("sets a message aside without sending anything", async () => {
+    show([message()]);
+    fireEvent.click(await screen.findByRole("button", { name: "Not needed" }));
+    expect(
+      await screen.findByText("Nothing waits for you."),
+    ).toBeInTheDocument();
+    expect(crm.dismissClientDraft).toHaveBeenCalledExactlyOnceWith(101, 1);
+    expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith("Set aside.");
+  });
+
+  it("asks for the documents before it can be sent", async () => {
+    show([
+      message({ kind: "documents", body: "we still need:\n\n- \n\nThank you" }),
+    ]);
+    const words = await screen.findByLabelText("Message");
+    expect(button("Send")).toBeDisabled();
+    expect(words).toHaveAccessibleDescription(
+      "Write the documents you need after the dash.",
+    );
+    fireEvent.change(words, {
+      target: { value: "we still need:\n\n- passport scan\n\nThank you" },
+    });
+    expect(button("Send")).toBeEnabled();
+  });
+
+  it("points to the client page when there is no address", async () => {
+    show([message({ to: null })]);
+    expect(
+      await screen.findByRole("link", { name: "Add it on the client page" }),
+    ).toHaveAttribute("href", "/clients/101");
+    expect(button("Send")).toBeDisabled();
+    expect(screen.getByTestId("count")).toHaveTextContent("0");
+  });
+
+  it("never offers to send twice what may already have left", async () => {
+    show([message({ state: "check" })]);
+    await screen.findByText(/may already have left/);
+    expect(
+      screen.queryByRole("button", { name: "Send" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(button("It was sent"));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Noted as sent."),
+    );
+    // It only records: no word goes with it.
+    expect(crm.approveAndSendClientDraft.mock.calls[0][2]).toEqual({
+      by_email: true,
+      confirm_manual_sent: true,
+    });
+  });
+
+  it("sends again only when the person says it is not there", async () => {
+    show([message({ state: "check" })]);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "It is not there, send it" }),
+    );
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example."),
+    );
+    expect(crm.approveAndSendClientDraft.mock.calls[0][2]).toMatchObject({
+      force_retry_after_reconciliation: true,
+    });
+  });
+
+  it("does not offer a second send once the reason is gone", async () => {
+    show([message({ state: "check", kind: null })]);
+    await screen.findByRole("button", { name: "It was sent" });
+    expect(button("It is not there, set it aside")).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: /send it/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      409,
+      "reason_gone",
+      "No longer needed: the case changed after this was written.",
+    ],
+    [409, "mailbox_missing", NOT_READY],
+    [400, "Zoho Mail is not connected for this staff account", NOT_READY],
+    [
+      502,
+      "Failed to verify Zoho Mail connection before dispatch; draft marked send_failed",
+      NOT_READY,
+    ],
+    [
+      409,
+      "Draft is already in status 'approved_sending'",
+      "We do not know yet whether it left. The message stays here until we do.",
+    ],
+    [409, "claimed", "Not sent again: this message was already being handled."],
+    [
+      422,
+      "Client does not have a valid email address on file",
+      "Not sent. Check the client's email address, the subject and the message.",
+    ],
+    [403, "no", "Not sent. Open the message again and retry."],
+    [
+      502,
+      "email_delivery_uncertain_verify_sent_first",
+      "We do not know yet whether it left. The message stays here until we do.",
+    ],
+    [
+      409,
+      "draft_claim_superseded_verify_zoho_sent",
+      "We do not know yet whether it left. The message stays here until we do.",
+    ],
+  ])(
+    "says plainly why it was not sent (%i %s)",
+    async (status, detail, told) => {
+      show([message()]);
+      await screen.findByLabelText("Message");
+      crm.approveAndSendClientDraft.mockRejectedValue(
+        new ApiError(detail, status, { detail }),
+      );
+      fireEvent.click(button("Send"));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(told));
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("says which field is empty", async () => {
+    show([message()]);
+    const subject = await screen.findByLabelText("Subject");
+    write("Subject", " ");
+    expect(subject).toHaveAccessibleDescription("Write the subject.");
+    expect(button("Send")).toBeDisabled();
+    write("Subject", "Invoice");
+    write("Message", "");
+    expect(screen.getByLabelText("Message")).toHaveAccessibleDescription(
+      "Write the message.",
+    );
+    expect(button("Send")).toBeDisabled();
+  });
+
+  it("asks to read again a message that changed while it was open", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    await refresh([message({ facts: "new", body: "Rp 500.000 are open" })]);
+    expect(await screen.findByText(/Read it once more/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toHaveValue("Rp 500.000 are open");
+    expect(button("Send")).toBeDisabled();
+    fireEvent.click(button("I have read it"));
+    fireEvent.click(button("Send"));
+    await waitFor(() =>
+      expect(crm.approveAndSendClientDraft).toHaveBeenCalled(),
+    );
+    expect(crm.approveAndSendClientDraft.mock.calls[0][2]).toMatchObject({
+      facts: "new",
+      body: "Rp 500.000 are open",
+    });
+  });
+
+  it.each([
+    ["Use the new one", "Rp 500.000 are open"],
+    ["Keep mine", "my own words"],
+  ])(
+    "never loses a correction without a word when the facts change (%s)",
+    async (choice, body) => {
+      const { refresh } = show([message()]);
+      await screen.findByLabelText("Message");
+      write("Message", "my own words");
+      await refresh([message({ facts: "new", body: "Rp 500.000 are open" })]);
+      expect(await screen.findByText(/my own words/)).toBeInTheDocument();
+      expect(button("Send")).toBeDisabled();
+      fireEvent.click(button(choice));
+      expect(screen.getByLabelText("Message")).toHaveValue(body);
+      fireEvent.click(button("Send"));
+      await waitFor(() =>
+        expect(crm.approveAndSendClientDraft).toHaveBeenCalled(),
+      );
+      expect(crm.approveAndSendClientDraft.mock.calls[0][2]).toMatchObject({
+        facts: "new",
+        body,
+      });
+    },
+  );
+
+  it("keeps a correction while the person looks at another page, and warns before a reload", async () => {
+    const { go } = show([message()]);
+    await screen.findByLabelText("Message");
+    expect(asksBeforeLeaving()).toBe(false);
+    write("Message", "my own words");
+    expect(asksBeforeLeaving()).toBe(true);
+    go("elsewhere");
+    expect(asksBeforeLeaving()).toBe(true);
+    go("messages");
+    expect(await screen.findByLabelText("Message")).toHaveValue("my own words");
+  });
+
+  it("shows nothing of one person to the next", async () => {
+    const { go } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "my own words");
+    session.sub = "u-2";
+    crm.getClientMessages.mockReturnValue(new Promise(() => {}));
+    go("messages");
+    expect(screen.queryByText("Anna Example")).not.toBeInTheDocument();
+    expect(crm.getClientMessages).toHaveBeenLastCalledWith("u-2");
+    session.sub = null;
+    go("messages");
+    expect(screen.getByText(/Sign in/)).toBeInTheDocument();
+    session.sub = "u-1";
+    crm.getClientMessages.mockResolvedValue({
+      sender: "rio@example.test",
+      mailbox: "ready",
+      can_connect: true,
+      messages: [message()],
+    });
+    go("messages");
+    expect(await screen.findByLabelText("Message")).toHaveValue(message().body);
+  });
+
+  const sending = message({
+    state: "sending",
+    facts: "",
+    subject: "As sent",
+    body: "The words that leave.",
+  });
+
+  it("shows a message on its way, wherever it was sent from, with nothing to decide", async () => {
+    const { refresh } = show([sending]);
+    expect(
+      await screen.findByText(/This message is being sent/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Message")).toHaveValue(
+      "The words that leave.",
+    );
+    expect(screen.getByLabelText("Message")).toHaveAttribute("readonly");
+    expect(button("Sending…")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Not needed" })).toBeNull();
+    expect(screen.getByTestId("count")).toHaveTextContent("0");
+    // It did not leave: it opens again as it was, with nothing to read twice.
+    await refresh([message()]);
+    expect(await screen.findByRole("button", { name: "Send" })).toBeEnabled();
+    await refresh([]);
+    expect(
+      await screen.findByText("Nothing waits for you."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps a message on its way through another page, whatever the last list says", async () => {
+    const { go, refresh } = show([message(), second]);
+    await screen.findByLabelText("Message");
+    const { answer, yes } = later();
+    crm.approveAndSendClientDraft.mockReturnValue(answer);
+    fireEvent.click(button("Send"));
+    fireEvent.click(button("Send"));
+    expect(await screen.findByText(/is being sent/)).toBeInTheDocument();
+    expect(asksBeforeLeaving()).toBe(true);
+    go("elsewhere");
+    expect(asksBeforeLeaving()).toBe(true);
+    go("messages");
+    expect(await screen.findByText(/is being sent/)).toBeInTheDocument();
+    // A list read just before the server took it still says ready.
+    await refresh([message(), second]);
+    expect(button("Sending…")).toBeDisabled();
+    expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
+    // The others are free meanwhile.
+    fireEvent.click(button(/Ben Example/));
+    expect(button("Send")).toBeEnabled();
+    await act(async () => yes());
+    expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example.");
+    // The person went on to Ben: it stays open.
+    expect(button(/Ben Example/)).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("never tries a send twice, and offers no second one until a new list says so", async () => {
+    const { refresh } = show([message(), second]);
+    await screen.findByLabelText("Message");
+    crm.approveAndSendClientDraft.mockRejectedValue(new Error("timeout"));
+    crm.getClientMessages.mockRejectedValue(new Error("down"));
+    fireEvent.click(button("Send"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+    expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
+    expect(
+      await screen.findByText(/could not be refreshed: it may be out of date/),
+    ).toBeInTheDocument();
+    expect(button("Sending…")).toBeDisabled();
+    crm.approveAndSendClientDraft.mockResolvedValue({});
+    fireEvent.click(button(/Ben Example/));
+    fireEvent.click(button("Send"));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Sent to Ben Example."),
+    );
+    // Nothing else is left, so Anna's opens: a send that went well does not free it.
+    expect(
+      await screen.findByRole("button", { name: "Sending…" }),
+    ).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    await refresh([message({ state: "check" })]);
+    expect(
+      await screen.findByText(/may already have left/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not be refreshed/)).toBeNull();
+  });
+
+  it("reads the list more often while something is on its way", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { refresh } = show([sending]);
+      await screen.findByText(/This message is being sent/);
+      await act(() => vi.advanceTimersByTimeAsync(16_000));
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(2);
+      await refresh([message()]);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives the corrected words back after a send that did not go", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "my own words");
+    crm.approveAndSendClientDraft.mockRejectedValue(new Error("timeout"));
+    crm.getClientMessages.mockRejectedValue(new Error("down"));
+    fireEvent.click(button("Send"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await refresh([message({ state: "check" })]);
+    expect(await screen.findByText(/may already have left/)).toBeVisible();
+    expect(screen.getByLabelText("Message")).toHaveValue("my own words");
+    expect(asksBeforeLeaving()).toBe(true);
+    // Settled elsewhere: they had been sent, nothing is lost.
+    await refresh([]);
+    expect(
+      await screen.findByText("Nothing waits for you."),
+    ).toBeInTheDocument();
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("keeps a correction for the same person after the session expired", async () => {
+    const { go } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "my own words");
+    session.sub = null;
+    go("messages");
+    expect(screen.getByText(/Sign in/)).toBeInTheDocument();
+    session.sub = "u-1";
+    go("messages");
+    expect(await screen.findByLabelText("Message")).toHaveValue("my own words");
+  });
+
+  it.each(["sent", "failed"])(
+    "tells the next person nothing about a send that ends after the change (%s)",
+    async (how) => {
+      const { go } = show([message()]);
+      await screen.findByLabelText("Message");
+      const { answer, yes, no } = later();
+      crm.approveAndSendClientDraft.mockReturnValue(answer);
+      fireEvent.click(button("Send"));
+      session.sub = "u-2";
+      go("messages");
+      expect(await screen.findByLabelText("Message")).toBeInTheDocument();
+      expect(button("Send")).toBeEnabled();
+      const reads = crm.getClientMessages.mock.calls.length;
+      await act(async () => (how === "sent" ? yes() : no(new Error("down"))));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(button("Send")).toBeEnabled();
+      expect(crm.getClientMessages).toHaveBeenCalledTimes(reads);
+    },
+  );
+
+  it("shows what the person wrote when the message leaves the list", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    write("Message", "my own words");
+    await refresh([]);
+    expect(
+      await screen.findByText(/message to Anna Example left your list/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/my own words/)).toBeInTheDocument();
+    expect(screen.queryByText("Nothing waits for you.")).toBeNull();
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.click(button("Close"));
+    expect(screen.getByText("Nothing waits for you.")).toBeInTheDocument();
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it("does not say Sending while it sets a message aside", async () => {
+    show([message()]);
+    await screen.findByLabelText("Message");
+    crm.dismissClientDraft.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(button("Not needed"));
+    await waitFor(() => expect(button("Send")).toBeDisabled());
+    expect(screen.queryByText("Sending…")).toBeNull();
+  });
+
+  it("records that a message was sent even when its words were emptied", async () => {
+    show([message({ state: "check" })]);
+    await screen.findByLabelText("Message");
+    write("Message", "");
+    fireEvent.click(button("It was sent"));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Noted as sent."),
+    );
+    expect(crm.approveAndSendClientDraft.mock.calls[0][2]).not.toHaveProperty(
+      "body",
+    );
+  });
+
+  it("says when the message asked for is not in the list, and opens no other", async () => {
+    window.history.replaceState(null, "", "/messages?draft=77");
+    show([message()]);
+    expect(await screen.findByText(/is not in your list/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message")).not.toBeInTheDocument();
+    fireEvent.click(button(/Anna Example/));
+    expect(screen.queryByText(/is not in your list/)).toBeNull();
+  });
+
+  it("keeps the list on screen when a refresh fails", async () => {
+    const { refresh } = show([message()]);
+    await screen.findByLabelText("Message");
+    crm.getClientMessages.mockRejectedValue(new Error("down"));
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(screen.getByLabelText("Message")).toBeInTheDocument();
+  });
+
+  it("shows the new words after a refusal for changed facts", async () => {
+    show([message()]);
+    fireEvent.change(await screen.findByLabelText("Message"), {
+      target: { value: "Rp 2.300.000 are open" },
+    });
+    crm.approveAndSendClientDraft.mockRejectedValue(
+      new ApiError("facts_changed", 409, { detail: "facts_changed" }),
+    );
+    crm.getClientMessages.mockResolvedValue({
+      sender: "rio@example.test",
+      mailbox: "ready",
+      can_connect: true,
+      messages: [
+        message({ facts: "invoice:INV-1:500000", body: "Rp 500.000 are open" }),
+      ],
+    });
+    fireEvent.click(button("Send"));
+    await waitFor(() =>
+      expect(screen.getByLabelText("Message")).toHaveValue(
+        "Rp 500.000 are open",
+      ),
+    );
+    expect(toast.error).toHaveBeenCalledWith(
+      "Not sent: something changed since you opened it. Read it again before you send it.",
+    );
+  });
+
+  it("opens the message asked for from a client's page, in the team too", async () => {
+    window.history.replaceState(null, "", "/messages?draft=9");
+    show([
+      message(),
+      message({
+        draft_id: 9,
+        mine: false,
+        lead: "b@example.test",
+        lead_name: "Budi",
+        client_name: "Asked For",
+      }),
+    ]);
+    expect(await screen.findByLabelText("Message")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Asked For/, expanded: true }),
+    ).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+  });
+
+  it("offers the mailbox connection once, and keeps sending closed until then", async () => {
+    show([message()], { mailbox: "missing" });
+    expect(
+      await screen.findByText(/Connect your mailbox once/),
+    ).toHaveTextContent("rio@example.test");
+    expect(button("Connect my mailbox")).toBeEnabled();
+    expect(button("Send")).toBeDisabled();
+    // A correction written now would be lost on the way to Zoho and back.
+    expect(screen.getByLabelText("Message")).toHaveAttribute("readonly");
+    expect(screen.getByText(/Connect your mailbox first/)).toBeInTheDocument();
+    expect(button("Not needed")).toBeEnabled();
+  });
+
+  it("offers no dead link while mailboxes cannot be connected", async () => {
+    show([message()], { mailbox: "missing", can_connect: false });
+    expect(
+      await screen.findByText(/cannot be connected yet/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Connect my mailbox" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["connected", "ready", /Your mailbox is connected/],
+    [
+      "other",
+      "missing",
+      /A different mailbox was signed in. Sign in as rio@example.test/,
+    ],
+    ["failed", "missing", /was not connected/],
+  ] as const)(
+    "reads how the connection ended (%s) and cleans the address",
+    async (value, mailbox, told) => {
+      window.history.replaceState(null, "", `/messages?mailbox=${value}`);
+      show([message()], { mailbox });
+      expect(await screen.findByText(told)).toBeInTheDocument();
+      expect(window.location.search).toBe("");
+    },
+  );
+
+  it("keeps the team folded under each lead for a supervisor", async () => {
+    show([
+      message(),
+      message({
+        draft_id: 3,
+        client_name: "Cleo Example",
+        mine: false,
+        lead: "zed@example.test",
+        lead_name: "Zed",
+      }),
+      message({
+        draft_id: 4,
+        client_name: "Dan Example",
+        mine: false,
+        lead: "amy@example.test",
+        lead_name: "Amy",
+      }),
+    ]);
+    const team = await screen.findByRole("region", { name: "Your team" });
+    expect(
+      within(team)
+        .getAllByRole("heading", { level: 3 })
+        .map((h) => h.textContent),
+    ).toEqual(["Amy1 message", "Zed1 message"]);
+    expect(screen.queryByText("Cleo Example")).not.toBeInTheDocument();
+    fireEvent.click(button(/Zed/));
+    expect(screen.getByText("Cleo Example")).toBeInTheDocument();
+    expect(screen.getByTestId("count")).toHaveTextContent("1");
+  });
+
+  it("says so when the messages do not load", async () => {
+    crm.getClientMessages.mockRejectedValue(new Error("down"));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ClientMessagesPage />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The messages did not load.",
+    );
+  });
+});

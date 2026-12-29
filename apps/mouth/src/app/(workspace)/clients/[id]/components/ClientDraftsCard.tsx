@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Check,
   Copy,
@@ -19,6 +20,21 @@ import { Button } from "@/components/ui/button";
 import type { ClientOutboundDraft } from "@/lib/api/crm/crm.types";
 
 const INFLIGHT_POLL_INTERVAL_MS = 10_000;
+
+/**
+ * Left by an automation for a reason that can go away. Its words are written from today's facts in
+ * Messages and it leaves from there only: the same rule as the server's `is_automatic`.
+ */
+const LEAVES_FROM_MESSAGES =
+  /^\[naga:draft-(practice:\d+:(sending_invoice|waiting_documents|on_process|inquiry)|compliance:alert_visa_expiry_\w+)\]$/;
+
+/** What the server answers when a draft cannot leave, in words. */
+const REFUSED: Record<string, string> = {
+  mailbox_other: "Not sent. Connect your own mailbox first, in Messages.",
+  send_from_messages: "Not sent from here. Open Messages to send it.",
+  channel_changed: "Not recorded: this draft is an email now.",
+  message_incomplete: "Not sent. Write the documents you need in the list.",
+};
 
 interface ClientDraftsCardProps {
   clientId: number;
@@ -184,7 +200,7 @@ export function ClientDraftsCard({
           "24h WhatsApp window is closed — copy or open in WhatsApp, then mark sent.",
         );
       } else {
-        toast.error(msg || "Failed to send draft");
+        toast.error(REFUSED[msg] ?? (msg || "Failed to send draft"));
         void loadDrafts(false);
       }
     } finally {
@@ -263,6 +279,23 @@ export function ClientDraftsCard({
             draft.status === "queued" || draft.status === "approved_sending";
           const isNeedsReconciliation = draft.status === "needs_reconciliation";
           const showManualWa = !!manualWaIds[draft.id];
+          const inMessages = LEAVES_FROM_MESSAGES.test(
+            draft.dedup_marker ?? "",
+          );
+          const dismiss = !isInflight && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label={`Dismiss draft ${draft.id}`}
+              disabled={isBusy}
+              onClick={() => void handleDismiss(draft)}
+              className="ml-auto text-[var(--tx-secondary)]"
+            >
+              <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
+              Dismiss
+            </Button>
+          );
           const waUrl =
             draft.channel === "whatsapp"
               ? buildWaMeUrl(clientWhatsapp, val.body)
@@ -313,146 +346,169 @@ export function ClientDraftsCard({
                 <span className="ml-auto">by {draft.created_by}</span>
               </div>
 
-              {draft.channel === "email" && (
-                <input
-                  type="text"
-                  aria-label={`Subject for draft ${draft.id}`}
-                  value={val.subject}
-                  onChange={(e) =>
-                    setEdits((prev) => ({
-                      ...prev,
-                      [draft.id]: { ...val, subject: e.target.value },
-                    }))
-                  }
-                  disabled={isBusy || isInflight || isNeedsReconciliation}
-                  className="mb-2 w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--tx-pure)]"
-                  placeholder="Email subject"
-                />
-              )}
-
-              <textarea
-                aria-label={`Message body for draft ${draft.id}`}
-                rows={3}
-                value={val.body}
-                onChange={(e) =>
-                  setEdits((prev) => ({
-                    ...prev,
-                    [draft.id]: { ...val, body: e.target.value },
-                  }))
-                }
-                disabled={isBusy || isInflight || isNeedsReconciliation}
-                className="w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-2 text-[13px] leading-relaxed text-[var(--tx-pure)]"
-              />
-
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                {!isInflight && !isNeedsReconciliation && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={isBusy}
-                    onClick={() =>
-                      void handleApproveSend(draft, {
-                        confirmManualWhatsapp: false,
-                      })
-                    }
+              {inMessages ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-[13px] text-[var(--tx-pure)]">
+                    This one is written and sent from Messages, while it is
+                    still needed.
+                  </p>
+                  <Link
+                    href={`/messages?draft=${draft.id}`}
+                    className="inline-flex min-h-11 items-center text-[13px] font-semibold text-[var(--tx-pure)] underline underline-offset-2"
                   >
-                    <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Approve &amp; Send
-                  </Button>
-                )}
-
-                {isNeedsReconciliation && (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={isBusy}
-                      onClick={() =>
-                        void handleApproveSend(draft, {
-                          confirmManualSent: true,
-                        })
+                    Open it in Messages
+                  </Link>
+                  {dismiss}
+                </div>
+              ) : (
+                <>
+                  {draft.channel === "email" && (
+                    <input
+                      type="text"
+                      aria-label={`Subject for draft ${draft.id}`}
+                      value={val.subject}
+                      onChange={(e) =>
+                        setEdits((prev) => ({
+                          ...prev,
+                          [draft.id]: { ...val, subject: e.target.value },
+                        }))
                       }
-                    >
-                      <Check
-                        className="mr-1.5 h-3.5 w-3.5"
-                        aria-hidden="true"
-                      />
-                      Mark Sent Manually
-                    </Button>
+                      disabled={isBusy || isInflight || isNeedsReconciliation}
+                      className="mb-2 w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-1.5 text-[13px] font-medium text-[var(--tx-pure)]"
+                      placeholder="Email subject"
+                    />
+                  )}
+
+                  <textarea
+                    aria-label={`Message body for draft ${draft.id}`}
+                    rows={3}
+                    value={val.body}
+                    onChange={(e) =>
+                      setEdits((prev) => ({
+                        ...prev,
+                        [draft.id]: { ...val, body: e.target.value },
+                      }))
+                    }
+                    disabled={isBusy || isInflight || isNeedsReconciliation}
+                    className="w-full rounded border border-[var(--bz-border)] bg-[var(--bz-card)] px-2.5 py-2 text-[13px] leading-relaxed text-[var(--tx-pure)]"
+                  />
+                  {draft.channel === "email" && !isInflight && (
+                    <p className="mt-1.5 text-[13px] text-[var(--tx-secondary)]">
+                      It leaves from your own mailbox, with your supervisor in
+                      copy.
+                    </p>
+                  )}
+
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    {!isInflight && !isNeedsReconciliation && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void handleApproveSend(draft, {
+                            confirmManualWhatsapp: false,
+                          })
+                        }
+                      >
+                        <Send
+                          className="mr-1.5 h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                        Approve &amp; Send
+                      </Button>
+                    )}
+
+                    {isNeedsReconciliation && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleApproveSend(draft, {
+                              confirmManualSent: true,
+                            })
+                          }
+                        >
+                          <Check
+                            className="mr-1.5 h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          Mark Sent Manually
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handleApproveSend(draft, {
+                              forceRetryAfterReconciliation: true,
+                            })
+                          }
+                        >
+                          <Send
+                            className="mr-1.5 h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          Retry Send
+                        </Button>
+                      </>
+                    )}
+
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={isBusy}
-                      onClick={() =>
-                        void handleApproveSend(draft, {
-                          forceRetryAfterReconciliation: true,
-                        })
-                      }
+                      onClick={() => void handleCopy(val.body)}
                     >
-                      <Send className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                      Retry Send
+                      <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                      Copy
                     </Button>
-                  </>
-                )}
 
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={isBusy}
-                  onClick={() => void handleCopy(val.body)}
-                >
-                  <Copy className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                  Copy
-                </Button>
+                    {!isInflight && showManualWa && waUrl && (
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--bz-border)] px-3 text-[12px] font-medium text-[var(--tx-pure)] hover:bg-[var(--bz-card-hover)]"
+                      >
+                        <ExternalLink
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                        Open WhatsApp
+                      </a>
+                    )}
 
-                {!isInflight && showManualWa && waUrl && (
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--bz-border)] px-3 text-[12px] font-medium text-[var(--tx-pure)] hover:bg-[var(--bz-card-hover)]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                    Open WhatsApp
-                  </a>
-                )}
+                    {!isInflight && showManualWa && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void handleApproveSend(draft, {
+                            confirmManualWhatsapp: true,
+                          })
+                        }
+                      >
+                        <Check
+                          className="mr-1.5 h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                        Mark Sent Manually
+                      </Button>
+                    )}
 
-                {!isInflight && showManualWa && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={isBusy}
-                    onClick={() =>
-                      void handleApproveSend(draft, {
-                        confirmManualWhatsapp: true,
-                      })
-                    }
-                  >
-                    <Check className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                    Mark Sent Manually
-                  </Button>
-                )}
-
-                {!isInflight && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`Dismiss draft ${draft.id}`}
-                    disabled={isBusy}
-                    onClick={() => void handleDismiss(draft)}
-                    className="ml-auto text-[var(--tx-secondary)]"
-                  >
-                    <X className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                    Dismiss
-                  </Button>
-                )}
-              </div>
+                    {dismiss}
+                  </div>
+                </>
+              )}
             </div>
           );
         })}

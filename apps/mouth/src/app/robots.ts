@@ -25,6 +25,7 @@ const DISALLOW = [
   "/*&tag=",
   "/dashboard",
   "/clients",
+  "/messages",
   "/chat",
   "/settings",
   "/analytics",

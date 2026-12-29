@@ -1,5 +1,6 @@
 import {
   acceptResponse,
+  readSessionIdentity,
   type SessionIdentity,
 } from "@/lib/auth/session-identity";
 import type { IApiClient } from "../types/api-client.types";
@@ -41,6 +42,7 @@ import type {
   ClientOutboundDraft,
   ClientOutboundDraftLanguage,
   ClientOutboundDraftList,
+  ClientMessages,
   ClientRecap,
   WaCaseIntelligenceResponse,
   WorkspaceAiAutoApproveResult,
@@ -288,7 +290,10 @@ export class CrmApi {
       "/api/crm/practices/renewals/review",
     );
     if (!response || !acceptResponse(response, session)) {
-      throw new ApiError("Your session changed. Reload the process board.", 403);
+      throw new ApiError(
+        "Your session changed. Reload the process board.",
+        403,
+      );
     }
     return response.data;
   }
@@ -1665,6 +1670,28 @@ export class CrmApi {
     return resp.data;
   }
 
+  /** The messages waiting for `sub`, written from today's facts; nobody else's answer is taken. */
+  async getClientMessages(sub: string): Promise<ClientMessages> {
+    const response = await this.client.requestWithCredential?.<ClientMessages>(
+      "/api/crm/client-messages",
+    );
+    if (
+      !response ||
+      response.sentSub !== sub ||
+      !acceptResponse(response, readSessionIdentity())
+    ) {
+      throw new ApiError("Your session changed. Reload the messages.", 403);
+    }
+    return response.data;
+  }
+
+  /** Where the signed-in person goes to connect their own mailbox. */
+  async getMailboxConnectUrl(): Promise<{ auth_url: string }> {
+    return this.client.request<{ auth_url: string }>(
+      "/api/integrations/zoho/auth/url",
+    );
+  }
+
   /** List outbound client follow-up drafts (Legge 5 human approval queue). */
   async getClientDrafts(
     clientId: number,
@@ -1726,6 +1753,8 @@ export class CrmApi {
       confirm_manual_whatsapp?: boolean;
       confirm_manual_sent?: boolean;
       force_retry_after_reconciliation?: boolean;
+      by_email?: boolean;
+      facts?: string;
     },
   ): Promise<ClientOutboundDraft> {
     return this.client.request<ClientOutboundDraft>(
@@ -1734,6 +1763,8 @@ export class CrmApi {
         method: "POST",
         body: JSON.stringify(data ?? {}),
       },
+      // The server gives Zoho two minutes: giving up before it would leave the outcome unknown.
+      data?.by_email ? 130_000 : undefined,
     );
   }
 }
