@@ -1,0 +1,231 @@
+import { PencilLine } from "lucide-react";
+import { candidateDisplayName } from "./OutcomeSheet";
+import { formatFactDisplay } from "./ConfirmationCard";
+import type { Language } from "../_lib/flow";
+import type { OutcomeViewModel } from "../_lib/outcome-view-model";
+import type { OracleFacts } from "../_lib/tree";
+import {
+  compareVisits,
+  verifiedVisit,
+  singleVisit,
+  visitHeadline,
+  visitTotal,
+} from "../_lib/visit-diff";
+import { isCurrentAssessment } from "../_lib/evaluation-expiry";
+import { stayCopy } from "../_lib/stay-details";
+import { trustedPrimarySourceUrl } from "../_lib/trusted-source-url";
+import styles from "./VisitMap.module.css";
+
+type Visit = { outcome: OutcomeViewModel; facts: OracleFacts };
+type Props = Visit & {
+  language: Language;
+  edit: (id: string) => void;
+  now: number;
+  previous?: Visit;
+};
+
+export function VisitMap({
+  outcome,
+  facts,
+  language,
+  edit,
+  previous,
+  now,
+}: Props) {
+  const days = Number(facts.stay_days);
+  if (
+    !verifiedVisit(outcome) ||
+    !singleVisit(facts) ||
+    !isCurrentAssessment(outcome, now)
+  )
+    return null;
+  const t = (en: string, id: string) => (language === "id" ? id : en);
+  const unit = (value: number) => t(value === 1 ? "day" : "days", "hari");
+  const limit = Math.max(
+    days,
+    ...outcome.candidates.map((c) => c.initialStay!.days),
+  );
+  const changes =
+    previous &&
+    compareVisits(
+      previous.outcome,
+      outcome,
+      previous.facts,
+      facts,
+      language,
+      now,
+    );
+  const sources = outcome.sources.filter(
+    (s) =>
+      s.primary &&
+      s.freshness === "CURRENT" &&
+      trustedPrimarySourceUrl(s.url) &&
+      outcome.candidates.some((c) =>
+        c.decisionReasons.some((r) => r.sourceIds.includes(s.id)),
+      ),
+  );
+  const title = t("Your visit", "Kunjungan Anda");
+  const showFacts = ["category", "entry_pattern"].filter(
+    (k) => facts[k] && facts[k] !== "unsure",
+  );
+  return (
+    <section aria-label={title} className={styles.card}>
+      <div className={styles.actions}>
+        <strong>{title}</strong>
+        <button type="button" onClick={() => edit("stay_days")}>
+          <PencilLine aria-hidden="true" size={16} />
+          {t("Edit stay", "Ubah durasi")}
+        </button>
+      </div>
+      {Array.isArray(changes) && changes.length > 0 && previous ? (
+        <table className={styles.changes}>
+          <caption>{t("What changed", "Yang berubah")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">
+                {t("Before", "Sebelum")}{" "}
+                <b>
+                  {previous.facts.stay_days}{" "}
+                  {unit(Number(previous.facts.stay_days))}
+                </b>
+              </th>
+              <th scope="col">
+                {t("Now", "Sekarang")}{" "}
+                <b>
+                  {days} {unit(days)}
+                </b>
+              </th>
+            </tr>
+          </thead>
+          {changes.map((r) => (
+            <tbody key={r.label}>
+              <tr>
+                <th colSpan={2} scope="rowgroup">
+                  {r.label}
+                </th>
+              </tr>
+              <tr>
+                <td>{r.before}</td>
+                <td>{r.after}</td>
+              </tr>
+            </tbody>
+          ))}
+        </table>
+      ) : (
+        <>
+          <h2 className={styles.legend}>
+            <i aria-hidden="true" />
+            {days} {unit(days)}
+          </h2>
+          {!changes && (
+            <p className={styles.lead}>
+              {visitHeadline(outcome.candidates[0], language, days)}
+            </p>
+          )}
+          {changes && (
+            <p role="status">
+              {typeof changes === "string"
+                ? {
+                    rules: t(
+                      "The rules changed. Only the new assessment is shown.",
+                      "Aturannya berubah. Hanya hasil terbaru yang ditampilkan.",
+                    ),
+                    expired: t(
+                      "The previous result expired.",
+                      "Hasil sebelumnya sudah kedaluwarsa.",
+                    ),
+                    facts: t(
+                      "Other answers changed too. This is a new assessment.",
+                      "Jawaban lain juga berubah. Ini penilaian baru.",
+                    ),
+                    unavailable: t(
+                      "The results cannot be compared.",
+                      "Hasil tidak dapat dibandingkan.",
+                    ),
+                  }[changes]
+                : t(
+                    "No change to the listed options, stay conditions, documents or available totals.",
+                    "Opsi, ketentuan tinggal, dokumen, dan total yang tersedia tetap sama.",
+                  )}
+            </p>
+          )}
+        </>
+      )}
+      {Array.isArray(changes) && changes.length > 0 && (
+        <p className={styles.legend}>
+          <i aria-hidden="true" />
+          {t("Your stay", "Durasi Anda")} · {days} {unit(days)}
+        </p>
+      )}
+      <ul>
+        {outcome.candidates.map((c) => {
+          const period = c.initialStay!;
+          const copy = stayCopy(language, period)!;
+          return (
+            <li key={c.id}>
+              <b>{c.code}</b>
+              <div>
+                <strong>
+                  {t("Option", "Opsi")} {c.rank} ·{" "}
+                  {candidateDisplayName(c.code, c.name[language])}
+                </strong>
+                <span className={styles.price}>
+                  {t("Full stay", "Seluruh masa tinggal")} ·{" "}
+                  {visitTotal(c, language)}
+                </span>
+                <span>{copy.initial}</span>
+                {copy.condition && <span> {copy.condition}</span>}
+              </div>
+              <span className={styles.rail} aria-hidden="true">
+                <span style={{ width: (100 * period.days) / limit + "%" }} />
+                <i style={{ left: (100 * days) / limit + "%" }} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      <div className={styles.actions}>
+        {showFacts.map((k) => (
+          <button
+            type="button"
+            key={k}
+            onClick={() => edit(k)}
+            aria-label={
+              formatFactDisplay(language, k, facts[k]) +
+              " · " +
+              t("Edit", "Ubah")
+            }
+          >
+            <PencilLine aria-hidden="true" size={15} />
+            {formatFactDisplay(language, k, facts[k])}
+          </button>
+        ))}
+      </div>
+      {sources.length > 0 && (
+        <details>
+          <summary>
+            {t("Sources", "Sumber")} ({sources.length})
+          </summary>
+          {sources.map((s) => (
+            <p key={s.id}>
+              <b>
+                {outcome.candidates
+                  .filter((c) =>
+                    c.decisionReasons.some((r) => r.sourceIds.includes(s.id)),
+                  )
+                  .map((c) => c.code)
+                  .join(" · ")}
+              </b>{" "}
+              <a href={s.url} target="_blank" rel="noopener noreferrer">
+                {s.title}
+              </a>
+              <br />
+              {t("Effective", "Berlaku")} {s.effectiveAtIso.slice(0, 10)} ·{" "}
+              {t("Checked", "Diperiksa")} {s.observedAtIso.slice(0, 10)}
+            </p>
+          ))}
+        </details>
+      )}
+    </section>
+  );
+}

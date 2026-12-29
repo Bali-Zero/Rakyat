@@ -3265,6 +3265,7 @@ function buildValidatedOutcome(
             id: response.decision.rule_pack.rule_pack_id,
             version: response.decision.rule_pack.version,
             sequence: response.decision.rule_pack.sequence,
+            digest: response.decision.rule_pack.payload_sha256,
           },
         }
       : {}),

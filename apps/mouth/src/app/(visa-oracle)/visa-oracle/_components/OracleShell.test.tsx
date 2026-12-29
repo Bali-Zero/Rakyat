@@ -1424,12 +1424,80 @@ describe("OracleShell authoritative evaluate integration", () => {
     expect(second.body.assessment_id).not.toBe(first.body.assessment_id);
   });
 
+  it.each([0, -1, -60_001])(
+    "can recover from Undo on a revised result with a clock change of %i ms",
+    async (offset) => {
+      const request = engineFetch();
+      global.fetch = request;
+      render(<OracleShell />);
+      await confirmReview();
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      fireEvent.click(screen.getByRole("button", { name: "Edit stay" }));
+      fireEvent.change(await screen.findByRole("spinbutton"), {
+        target: { value: "45" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+      fireEvent.click(
+        await screen.findByRole("checkbox", { name: /none of these apply/i }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /see my options/i }));
+      await confirmReview(1);
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      const undo = screen.getByRole("button", { name: "Undo stay change" });
+      vi.setSystemTime(new Date(Date.parse(TEST_NOW) + offset));
+      fireEvent.click(undo);
+      expect(
+        await screen.findByRole("heading", {
+          name: translate("en", "confirmation.title"),
+        }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Your visit" })).toBeNull();
+      expect(
+        screen.queryByText(/Checking the verified Visa Oracle engine/),
+      ).toBeNull();
+      expect(
+        screen.queryByText(/couldn.t restore your previous stay/) !== null,
+      ).toBe(offset < 0);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+      vi.setSystemTime(new Date(TEST_NOW));
+      await confirmReview(2);
+      await expectStateHeading("SUPPORTED_CANDIDATES");
+      expect(capturedRequests(request)[2].body.facts).toEqual(
+        capturedRequests(request)[offset < 0 ? 1 : 0].body.facts,
+      );
+    },
+  );
+
+  it("keeps a stay edit usable when Undo is refused before a new result", async () => {
+    global.fetch = engineFetch();
+    render(<OracleShell />);
+    await confirmReview();
+    await expectStateHeading("SUPPORTED_CANDIDATES");
+    fireEvent.click(screen.getByRole("button", { name: "Edit stay" }));
+    const field = await screen.findByRole("spinbutton");
+    fireEvent.change(field, { target: { value: "45" } });
+    vi.setSystemTime(new Date(Date.parse(TEST_NOW) - 1));
+    fireEvent.click(screen.getByRole("button", { name: "Undo stay change" }));
+    expect(
+      screen.getByText(/couldn.t restore your previous stay/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton")).toHaveValue(45);
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    expect(
+      await screen.findByRole("button", { name: /^one entry$/i }),
+    ).toBeVisible();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("drops the old visit and requests confirmation after the tab sleeps", async () => {
     global.fetch = engineFetch();
     render(<OracleShell />);
     await confirmReview();
     await expectStateHeading("SUPPORTED_CANDIDATES");
     expect(screen.getByText("Visit Visa C1")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Your visit" }),
+    ).toBeInTheDocument();
     vi.setSystemTime(new Date(Date.parse(TEST_NOW) + 1800000));
     fireEvent(document, new Event("visibilitychange"));
     expect(
@@ -1438,6 +1506,7 @@ describe("OracleShell authoritative evaluate integration", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Visit Visa C1")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Your visit" })).toBeNull();
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -1454,6 +1523,7 @@ describe("OracleShell authoritative evaluate integration", () => {
       }),
     ).toBeVisible();
     expect(screen.queryByText("Visit Visa C1")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Your visit" })).toBeNull();
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 

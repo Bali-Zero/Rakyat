@@ -1,0 +1,238 @@
+.undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+  font-size: 0.95rem;
+  margin-bottom: 1rem;
+}
+.undo button {
+  min-height: 44px;
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 20px;
+  padding: 8px 16px;
+  cursor: pointer;
+  font: inherit;
+}
+.undo button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@media print {
+  .undo {
+    display: none;
+  }
+}
+.card {
+  box-sizing: border-box;
+  background: #363a3e;
+  color: white;
+  font-size: 1rem;
+  text-align: left;
+  padding: clamp(1rem, 3vw, 2rem);
+  border-radius: 1.25rem;
+  width: 100%;
+  margin-block: 1rem;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.card h2,
+.changes caption {
+  color: white;
+  font-weight: 750;
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  line-height: 1.2;
+  margin: 0.4em 0;
+  letter-spacing: -0.03em;
+  text-align: left;
+}
+.card h2,
+.changes th:last-child b {
+  color: #f4c430;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.actions strong,
+.changes th {
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
+}
+.actions button,
+.card summary,
+.card a {
+  color: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+.actions button,
+.card summary {
+  min-height: 44px;
+  background: transparent;
+  border: none;
+  font: inherit;
+  padding: 0.45rem 0;
+  text-align: left;
+}
+.actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.card :focus-visible {
+  outline: 3px solid #f4c430;
+  outline-offset: 3px;
+}
+.card ul {
+  padding: 0;
+  margin: 0.75rem 0;
+  list-style-type: "";
+}
+.card li {
+  display: grid;
+  grid-template-columns: minmax(2.4em, max-content) 1fr;
+  gap: 0.75rem;
+  padding-block: 0.65rem;
+}
+.rail {
+  display: block;
+  position: relative;
+  background: #181b1e;
+  height: 7px;
+  grid-column: 2;
+  border-radius: 4px;
+}
+.rail span {
+  background: #fff;
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+}
+.rail i {
+  position: absolute;
+  height: 19px;
+  width: 4px;
+  top: -6px;
+  background: #f4c430;
+  box-shadow: 0 0 0 1px #363a3e;
+  transform: translateX(-50%);
+}
+.changes {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.changes th,
+.changes td {
+  vertical-align: top;
+  text-align: left;
+  padding: 0.4rem 0;
+}
+.changes b {
+  display: block;
+  font-size: 1.35rem;
+}
+.changes tr:first-child,
+.card details,
+.card ul {
+  border-top: 1px solid #919598;
+}
+.changes tr > :first-child {
+  padding-right: 0.55rem;
+}
+.changes tr > :nth-child(2) {
+  border-left: 1px solid #919598;
+  padding-left: 0.6rem;
+}
+@media (forced-colors: active) {
+  .rail {
+    display: none;
+  }
+  .card {
+    border: 1px solid CanvasText;
+  }
+  .card :focus-visible {
+    outline-color: Highlight;
+  }
+}
+@media print {
+  .card {
+    display: none;
+  }
+}
+
+.card {
+  scroll-margin-top: 6rem;
+}
+.card h2,
+.changes caption {
+  font-family: var(--font-sans);
+}
+.lead {
+  margin-block: 0.3rem 0.8rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.price {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-block: 1.1rem 0.35rem;
+  font-size: 0.925rem;
+}
+.legend i {
+  width: 4px;
+  height: 1.15rem;
+  background: #f4c430;
+}
+@media screen {
+  :global(.oracle-main__content):has(.card) :global(.oracle-atlas-eyebrow) {
+    display: none;
+  }
+  :global(.oracle-main__content):has(.card) :global(.oracle-headline) {
+    font: 700 clamp(1.3rem, 3vw, 2rem)/1.2 var(--font-sans);
+    letter-spacing: -0.02em;
+  }
+}
+@media screen and (max-width: 860px) {
+  :global(.oracle-root.oracle-atlas[data-scene="confluence"]):has(.card) {
+    --atlas-band: 1.15rem;
+  }
+  :global(.oracle-main):has(.card) :global(.oracle-atlas-scenery) {
+    display: none;
+  }
+}
+@media screen and (min-width: 1000px) {
+  :global(
+      .oracle-root.oracle-atlas[data-scene-layout="landscape"][data-scene="confluence"]
+    )
+    :global(.oracle-main__content):has(.card) {
+    width: min(59rem, 67vw);
+    padding-top: 2rem;
+  }
+  .price {
+    float: right;
+    padding-left: 1rem;
+  }
+  .card li strong {
+    display: block;
+  }
+  .card li div > span:last-child {
+    display: inline;
+  }
+}
