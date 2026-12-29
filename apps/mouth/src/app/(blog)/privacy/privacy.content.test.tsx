@@ -41,7 +41,7 @@ describe("/privacy disclosures", () => {
     expect(text).toContain("Tax records: 10 years");
     expect(text).not.toContain("7 years");
     expect(text).toContain(
-      "Erasure: Request deletion of your data. We respond within 72 hours. Data we must keep by law (for example tax records, kept for 10 years) is deleted when that legal retention period ends.",
+      "Erasure: Request deletion of your data (within 72 hours). Data we must keep by law (for example tax records, kept for 10 years) is deleted when that legal retention period ends.",
     );
     expect(text).toContain("within 72 hours (3 x 24 hours) of discovery");
   });

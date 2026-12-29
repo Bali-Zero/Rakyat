@@ -242,10 +242,9 @@ export default function PrivacyPolicyPage() {
               <strong>Rectification:</strong> Correct inaccurate data
             </li>
             <li>
-              <strong>Erasure:</strong> Request deletion of your data. We
-              respond within 72 hours. Data we must keep by law (for example tax
-              records, kept for 10 years) is deleted when that legal retention
-              period ends.
+              <strong>Erasure:</strong> Request deletion of your data (within 72
+              hours). Data we must keep by law (for example tax records, kept
+              for 10 years) is deleted when that legal retention period ends.
             </li>
             <li>
               <strong>Portability:</strong> Receive your data in a structured
