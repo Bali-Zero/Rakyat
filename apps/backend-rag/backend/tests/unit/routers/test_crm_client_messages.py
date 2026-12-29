@@ -137,10 +137,21 @@ async def test_a_send_that_may_have_left_asks_to_check_even_when_the_reason_is_g
     rows = [
         _facts(1, status="needs_reconciliation", payment_status="paid"),
         _facts(2, status="approved_sending", updated_at=old),
-        _facts(3, status="approved_sending"),
     ]
     out = await _list(rows, LEAD)
     assert [(m.draft_id, m.state) for m in out.messages] == [(1, "check"), (2, "check")]
+
+
+@pytest.mark.asyncio
+async def test_a_message_on_its_way_is_listed_as_such_with_nothing_to_send_it_again() -> None:
+    leaving = {"status": "approved_sending", "subject": "As sent", "body": "The words that leave."}
+    rows = [_facts(1, **leaving), _facts(2, **leaving, payment_status="paid")]
+    out = await _list(rows, LEAD)
+    assert [(m.draft_id, m.kind) for m in out.messages] == [(1, "invoice"), (2, None)]
+    for message in out.messages:
+        assert (message.state, message.facts) == ("sending", "")
+        assert (message.subject, message.body) == ("As sent", "The words that leave.")
+    assert (await _list(rows, OTHER)).messages == []
 
 
 @pytest.mark.asyncio
