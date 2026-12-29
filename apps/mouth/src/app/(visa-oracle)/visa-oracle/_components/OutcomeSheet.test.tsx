@@ -285,7 +285,7 @@ describe("OutcomeSheet — honest five-state rendering", () => {
         ]);
       expect(indicators()).toEqual([
         ["0", "3"],
-        ["0", "2"],
+        ["0", "3"],
         ["0", "1"],
       ]);
       const checks = () => first.getAllByRole("checkbox");
@@ -301,24 +301,41 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       expect(first.queryByText(labels[3][language])).toBeNull();
       fireEvent.click(checks()[0]);
       fireEvent.click(checks()[1]);
-      expect(online).toHaveTextContent("2 / 3");
+      fireEvent.click(checks()[2]);
+      expect(online).toHaveTextContent("3 / 3");
       expect(indicators()).toEqual([
-        ["2", "3"],
+        ["3", "3"],
         ["0", "1"],
       ]);
       fireEvent.click(arrival);
-      expect(checks()).toHaveLength(2);
+      expect(checks()).toHaveLength(3);
+      const ticket = first.getByRole("checkbox", {
+        name:
+          language === "en"
+            ? /return or onward ticket/i
+            : /tiket kembali atau tiket terusan/i,
+      });
+      expect(ticket).toBeVisible();
+      expect(ticket).not.toBeChecked();
+      expect(first.queryByText(labels[1][language])).toBeNull();
+      expect(first.queryByText(labels[2][language])).toBeNull();
+      expect(first.getByRole("link", { name: /27/ })).toHaveAttribute(
+        "href",
+        "https://www.peraturan.go.id/filespengundangan/permenkumham-no-11-tahun-2024.pdf#page=14",
+      );
       expect(checks()[0]).toBeChecked();
       expect(first.getByText(labels[3][language])).toBeVisible();
-      expect(arrival).toHaveTextContent("1 / 2");
+      expect(arrival).toHaveTextContent("1 / 3");
       expect(indicators()).toEqual([
-        ["1", "2"],
+        ["1", "3"],
         ["0", "1"],
       ]);
       fireEvent.click(checks()[0]);
-      expect(arrival).toHaveTextContent("0 / 2");
+      expect(arrival).toHaveTextContent("0 / 3");
       fireEvent.click(online);
       expect(checks()[1]).toBeChecked();
+      expect(checks()[2]).toBeChecked();
+      fireEvent.click(checks()[2]);
       expect(online).toHaveTextContent("1 / 3");
       expect(second.getByRole("checkbox")).not.toBeChecked();
       fireEvent.click(online);
@@ -326,7 +343,7 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       fireEvent.click(second.getByRole("checkbox"));
       expect(indicators()).toEqual([
         ["1", "3"],
-        ["0", "2"],
+        ["0", "3"],
         ["1", "1"],
       ]);
     },
@@ -2855,8 +2872,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
           "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
         ),
         longerStay: text(
-          "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-          "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+          "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+          "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
         ),
       });
       const { container } = render(
@@ -2875,8 +2892,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
           : "This permit is renewable 1 year at a time, up to 5 times.";
       const expectedLongerStay =
         language === "id"
-          ? "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan."
-          : "Your planned stay is longer than the first permit — your stay can continue by renewal.";
+          ? "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui."
+          : "For a longer stay, you can request an extension. Immigration decides whether to approve it.";
 
       expect(
         container.querySelector(".oracle-price__duration"),
@@ -2922,8 +2939,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
           options: [],
           extensionRequired: false,
           longerStay: text(
-            "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
-            "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+            "Your plan exceeds the initial stay. Check your options before you travel.",
+            "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
           ),
         },
         19_000_000,
@@ -2947,8 +2964,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
       expect(
         screen.getByText(
           language === "id"
-            ? "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama."
-            : "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
+            ? "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian."
+            : "Your plan exceeds the initial stay. Check your options before you travel.",
         ),
       ).toBeInTheDocument();
     },

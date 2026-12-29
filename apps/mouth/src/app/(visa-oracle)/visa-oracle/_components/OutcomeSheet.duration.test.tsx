@@ -80,11 +80,12 @@ async function copiedSummary(
   extra: Record<string, unknown>,
   language: Language = "en",
   quoted = true,
+  facts: Record<string, string> = {},
 ): Promise<string> {
   render(
     <OutcomeSheet
       language={language}
-      outcome={outcomeWith(extra, quoted)}
+      outcome={outcomeWith(extra, quoted, facts)}
       facts={{}}
     />,
   );
@@ -425,14 +426,18 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
     it("EN: '2-year stay permit', and a 1000-day plan shows the continue-by-renewal line", () => {
       const text = priceText(e28a, "en", { stay_days: "1000" });
       expect(text).toContain("2-year stay permit");
-      expect(text).toContain("your stay can continue by renewal");
+      expect(text).toContain(
+        "An extension requires approval from Immigration.",
+      );
+      expect(text).not.toContain("your stay can continue by renewal");
       expect(text).not.toMatch(/Also available/);
     });
 
     it("ID: 'Izin tinggal 2 tahun', and a 1000-day plan shows the continue-by-renewal line", () => {
       const text = priceText(e28a, "id", { stay_days: "1000" });
       expect(text).toContain("Izin tinggal 2 tahun");
-      expect(text).toContain("dapat dilanjutkan dengan perpanjangan");
+      expect(text).toContain("Perpanjangan memerlukan persetujuan Imigrasi.");
+      expect(text).not.toContain("dapat dilanjutkan dengan perpanjangan");
       expect(text).not.toMatch(/Pilihan lain/);
     });
 
@@ -451,5 +456,214 @@ describe("OutcomeSheet — stay-permit duration under the price", () => {
       });
       expect(text).toContain("3-year stay permit");
     });
+  });
+});
+
+describe("the initial quote and the total stay", () => {
+  const b1 = {
+    product_code: "B1",
+    stay_policy: {
+      stay: { kind: "FIXED_DAYS", minimum_days: 30, maximum_days: 30 },
+      extension: {
+        status: "VERIFIED",
+        allowed: true,
+        maximum_extensions: 1,
+        days_per_extension: 30,
+        reason_code: null,
+      },
+    },
+  };
+  it.each([
+    ["en", /quote for the full stay/i, /extension.*approval/i],
+    [
+      "id",
+      /penawaran untuk seluruh masa tinggal/i,
+      /perpanjangan.*persetujuan/i,
+    ],
+  ] as const)(
+    "identifies the price scope and approval in %s, including copy",
+    async (lang, quote, approval) => {
+      const facts = { stay_days: "45" };
+      const summary = await copiedSummary(b1, lang, true, facts);
+      expect(summary).toMatch(quote);
+      expect(summary).toMatch(approval);
+      expect(summary).toMatch(
+        lang === "en" ? /initial permit only/i : /khusus untuk izin awal/i,
+      );
+      expect(screen.getByText(quote)).toBeVisible();
+      expect(screen.getByText(approval)).toBeVisible();
+      expect(summary).not.toMatch(/30[.,]000[.,]000/);
+    },
+  );
+  it.each([29, 30, 31, 45, 60, 61])(
+    "checks the initial period at %i days",
+    (days) => {
+      const rendered = priceText(b1, "en", { stay_days: String(days) });
+      expect(/quote for the full stay/i.test(rendered)).toBe(days > 30);
+      expect(/extension requires approval/i.test(rendered)).toBe(
+        days > 30 && days <= 60,
+      );
+    },
+  );
+  it.each([
+    ["UNKNOWN", true],
+    [null, true],
+    ["VERIFIED", false],
+  ] as const)(
+    "checks extension status %s and permission %s together",
+    (status, allowed) => {
+      const rendered = priceText(
+        {
+          ...b1,
+          stay_policy: {
+            ...b1.stay_policy,
+            extension: { ...b1.stay_policy.extension, status, allowed },
+          },
+        },
+        "en",
+        { stay_days: "45" },
+      );
+      expect(rendered).not.toMatch(/extension requires approval/i);
+      expect(rendered).toMatch(/check how to cover/i);
+      expect(rendered).toMatch(/quote for the full stay/i);
+    },
+  );
+  it.each(["en", "id"] as const)(
+    "distinguishes priced and unpriced stays in %s",
+    async (language) => {
+      const id = language === "id";
+      const quote = id
+        ? /penawaran untuk seluruh masa tinggal/i
+        : /quote for the full stay/i;
+      const caution = id
+        ? /Persetujuan tidak dijamin\./
+        : /Approval is not guaranteed\./;
+      const facts = { stay_days: "45" };
+      const summary = await copiedSummary(b1, language, false, facts);
+      expect(summary).toMatch(quote);
+      expect(summary).toMatch(caution);
+      expect(summary).not.toMatch(/15[.,]000[.,]000/);
+      const element = screen.getByText(caution);
+      expect(element.parentElement).toHaveClass("oracle-price");
+      expect(element.parentElement?.textContent).not.toMatch(/\.(Ask|Minta)/);
+      expect(screen.getByText(quote)).toBeVisible();
+    },
+  );
+  it.each(["en", "id"] as const)(
+    "limits the scope heading and avoids renewal promises in %s",
+    (lang) => {
+      for (const n of [30, 31, 45, 61]) {
+        const facts = { stay_days: String(n) };
+        const output = render(
+          <OutcomeSheet
+            language={lang}
+            facts={facts}
+            outcome={outcomeWith(b1, true, facts)}
+          />,
+        );
+        const en = lang === "en";
+        const full = en ? "All-inclusive price" : "Harga all-inclusive";
+        const initial = en
+          ? "Price for the initial permit only"
+          : "Harga khusus untuk izin awal";
+        expect(
+          screen.getByRole("heading", { name: n <= 30 ? full : initial }),
+        ).toBeVisible();
+        const text = output.container.textContent;
+        expect(text).not.toMatch(
+          /can continue by renewal|dapat dilanjutkan dengan perpanjangan|advisor confirms how|akan memastikan cara/i,
+        );
+        if (n === 61)
+          expect(text).toMatch(
+            en ? /check how to cover/i : /konfirmasikan cara/i,
+          );
+        output.unmount();
+      }
+    },
+  );
+  it("does not derive a fixed initial stay from absent, unknown, multiple-entry, ranged or selectable terms", () => {
+    const incomplete: Record<string, string>[] = [{}, { stay_days: "unsure" }];
+    for (const facts of incomplete)
+      expect(
+        outcomeWith(b1, true, facts).candidates[0]?.initialStay,
+      ).toBeUndefined();
+    const facts = { stay_days: "91" };
+    for (const product of [
+      ...["D1", "D2", "D12"].map((product_code) => ({ ...b1, product_code })),
+      {
+        ...b1,
+        product_code: "C12",
+        stay_policy: {
+          ...b1.stay_policy,
+          stay: { kind: "FIXED_DAYS", minimum_days: 60, maximum_days: 180 },
+        },
+      },
+      {
+        ...b1,
+        product_code: "E30",
+        stay_policy: {
+          ...b1.stay_policy,
+          stay: {
+            kind: "VARIABLE_BY_GRANT",
+            minimum_days: null,
+            maximum_days: null,
+          },
+        },
+      },
+      {
+        ...b1,
+        product_code: "E31A",
+        selected_duration_days: 365,
+        duration_options: [option(365, 10000000, true)],
+      },
+    ]) {
+      const o = outcomeWith(product, true, facts);
+      expect(o.candidates[0]).toBeDefined();
+      expect(o.candidates[0]?.initialStay).toBeUndefined();
+    }
+  });
+  it.each(["E23U", "E23V", "E28A", "E31A", "D12", "X99"])(
+    "does not infer an initial visitor limit for %s from one recorded term",
+    (code) => {
+      const r = makeVisaOracleResponse();
+      const entry = r.display.candidates[0];
+      Object.assign(entry, {
+        product_code: code,
+        stay_policy: {
+          ...b1.stay_policy,
+          stay: { kind: "FIXED_DAYS", minimum_days: 365, maximum_days: 365 },
+        },
+      });
+      r.decision.candidates[0].product_code = code;
+      const facts = { stay_days: "400" };
+      const out = buildEngineOutcome(r, { facts });
+      expect(out.state).toBe("SUPPORTED_CANDIDATES");
+      expect(out.candidates[0]?.initialStay).toBeUndefined();
+      for (const language of ["en", "id"] as const) {
+        const rendered = render(
+          <OutcomeSheet language={language} facts={facts} outcome={out} />,
+        );
+        expect(rendered.container.textContent).not.toMatch(
+          /initial stay up to 365 days|masa tinggal awal hingga 365 hari/i,
+        );
+        rendered.unmount();
+      }
+    },
+  );
+  it("explains the initial stay without a price", () => {
+    const r = makeVisaOracleResponse("SUPPORTED_CANDIDATES");
+    Object.assign(r.display.candidates[0], b1);
+    r.decision.candidates[0].product_code = "B1";
+    const facts = { stay_days: "45" };
+    render(
+      <OutcomeSheet
+        language="en"
+        facts={facts}
+        outcome={buildEngineOutcome(r, { facts })}
+      />,
+    );
+    expect(screen.getByText(/initial stay.*30 days/i)).toBeVisible();
+    expect(screen.getByText(/extension requires approval/i)).toBeVisible();
+    expect(screen.queryByText(/all-inclusive price/i)).toBeNull();
   });
 });

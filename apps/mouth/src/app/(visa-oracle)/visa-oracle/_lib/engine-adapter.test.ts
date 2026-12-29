@@ -5607,8 +5607,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
           id: "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
         },
         longerStay: {
-          en: "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-          id: "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+          en: "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+          id: "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
         },
       });
 
@@ -5772,8 +5772,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       }
       expect(longer.candidates[0].duration?.renewal).toBeUndefined();
       expect(longer.candidates[0].duration?.longerStay).toEqual({
-        en: "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+        en: "Your plan exceeds the initial stay. Check your options before you travel.",
+        id: "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
       });
     }
   });
@@ -5925,7 +5925,7 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       throw new Error("expected SUPPORTED_CANDIDATES");
     }
     // Innocence: the length IS shown (E28A is sold as 2 years only) and a plan
-    // beyond it gets "your stay can continue by renewal", TRUE per the E28A page
+    // beyond it can request an extension, subject to approval per the E28A page
     // (df3ba889: "Izin Tinggal ini dapat diperpanjang", extension online by the sponsor) ...
     expect(e28aOutcome.candidates[0].duration).toEqual({
       selectedDays: 730,
@@ -6421,8 +6421,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
         id: "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
       },
       longerStay: {
-        en: "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+        en: "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+        id: "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
       },
     });
   });
@@ -6459,8 +6459,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
         id: "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
       },
       longerStay: {
-        en: "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+        en: "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+        id: "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
       },
     });
     expect(e33fOutcome.candidates[0].duration?.renewal?.en).toBe(
@@ -6503,8 +6503,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       options: [],
       extensionRequired: false,
       longerStay: {
-        en: "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+        en: "Your plan exceeds the initial stay. Check your options before you travel.",
+        id: "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
       },
     });
     expect(e33Outcome.candidates[0].duration?.renewal).toBeUndefined();

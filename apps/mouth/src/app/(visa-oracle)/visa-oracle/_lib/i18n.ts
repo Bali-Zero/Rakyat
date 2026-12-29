@@ -1095,9 +1095,9 @@ const en = {
   "outcome.stay_permit_renewal.per_entry_60_2":
     "Each entry allows a 60-day stay, extendable up to 2 times by 60 days.",
   "outcome.stay_permit_longer_stay.verified":
-    "Your planned stay is longer than the first permit — your stay can continue by renewal.",
+    "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
   "outcome.stay_permit_longer_stay.unknown":
-    "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
+    "Your plan exceeds the initial stay. Check your options before you travel.",
   "outcome.duration_label_years": "{{count}} {{plural:year|years}}",
   "outcome.duration_label_days": "{{count}} days",
   "outcome.price_valid_until": "Quote valid until {{date}}",
@@ -2342,9 +2342,9 @@ const id: Record<Keys, string> = {
   "outcome.stay_permit_renewal.per_entry_60_2":
     "Setiap kedatangan memberi izin tinggal 60 hari, dapat diperpanjang hingga 2 kali, masing-masing 60 hari.",
   "outcome.stay_permit_longer_stay.verified":
-    "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+    "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
   "outcome.stay_permit_longer_stay.unknown":
-    "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+    "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
   "outcome.duration_label_years": "{{count}} tahun",
   "outcome.duration_label_days": "{{count}} hari",
   "outcome.price_valid_until": "Penawaran berlaku hingga {{date}}",
