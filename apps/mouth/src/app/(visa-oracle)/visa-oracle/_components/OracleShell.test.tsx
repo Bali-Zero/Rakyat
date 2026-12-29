@@ -217,6 +217,315 @@ describe("OracleShell authoritative evaluate integration", () => {
     sendReferralMetric.mockReset();
   });
 
+  describe("visit limit correction", () => {
+    const business = [
+      ["category", "business"],
+      ["trip_scope", "single"],
+      ["business_activity", "meetings"],
+      ["work_indonesia_compensation", "no"],
+    ] as const;
+    const purpose = "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES";
+
+    function limit(
+      stay: string,
+      codes = [purpose],
+      route: readonly (readonly [string, string])[] = business,
+      entry = "SINGLE",
+    ) {
+      installVerdictResume([
+        ["in_indonesia", "no"],
+        ["holds_stay_permit", "no"],
+        ["nationalities", "IT"],
+        ["birth_date", "2000-11-11"],
+        ...route,
+        ["stay_days", stay],
+        ["entry_pattern", entry],
+        ["review_gate", "none"],
+      ]);
+      const reply = makeVisaOracleResponse("NO_SUPPORTED_PATH");
+      reply.decision.no_path_reasons = codes.map((code) => ({
+        ...reply.decision.no_path_reasons[0],
+        code,
+        rule_ids: code === purpose ? [] : ["no-path"],
+      }));
+      const request = vi.fn<typeof fetch>(
+        async () =>
+          new Response(JSON.stringify(reply), {
+            headers: { "content-type": "application/json" },
+          }),
+      );
+      global.fetch = request;
+      return request;
+    }
+
+    async function correct(
+      request: ReturnType<typeof limit>,
+      language: "en" | "id",
+    ) {
+      const button =
+        language === "en" ? "Check length of stay" : "Periksa lama tinggal";
+      await confirmReview(0, language);
+      await screen.findByText(/181 (days|hari)\./);
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      fireEvent.change(await screen.findByDisplayValue("181"), {
+        target: { value: "180" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate(language, "question.continue"),
+        }),
+      );
+      const declare = await screen.findByRole("checkbox", {
+        name: translate(language, "q.review_gate.item.none"),
+      });
+      expect(declare).not.toBeChecked();
+      expect(request).toHaveBeenCalledTimes(1);
+      fireEvent.click(declare);
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate(language, "confirmation.cta"),
+        }),
+      );
+      await confirmReview(1, language);
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      const [first, second] = capturedRequests(request);
+      expect(first.key).not.toEqual(second.key);
+      const key = "intent.stay_days";
+      expect(first.body.facts[key].value).toBe(181);
+      expect(second.body.facts).toEqual({
+        ...first.body.facts,
+        [key]: { ...first.body.facts[key], value: 180 },
+      });
+
+      return button;
+    }
+
+    it.each(["en", "id"] as const)(
+      "checks a long stay directly and keeps the entry answer for review in %s",
+      async (language) => {
+        const request = limit("181");
+        render(<OracleShell initialLanguage={language} />);
+        const button = await correct(request, language);
+        await screen.findByText(/covers the purpose|mencakup tujuan/);
+        expect(screen.queryByRole("button", { name: button })).toBeNull();
+      },
+    );
+
+    it("keeps a medical activity boundary separate from the duration", async () => {
+      const request = limit(
+        "181",
+        ["BRIDGING_ONSHORE_ONLY", "DISCLOSED_ACTIVITY_BOUNDARY_NO_PATH"],
+        [
+          ["category", "other"],
+          ["trip_scope", "single"],
+          ["other_purpose", "medical"],
+          ["other_paid_activity", "no"],
+          ["family_sponsor_confirmed", "yes"],
+        ],
+      );
+      render(<OracleShell />);
+      await confirmReview();
+      await screen.findByText(/181 days\./);
+      expect(
+        screen.queryByRole("button", { name: "Check length of stay" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      "ACTIVE_OVERSTAY_SETTLE_FIRST",
+      "OVERSTAY_EXCEEDS_60_DAYS",
+      "APPLICANT_IS_INDONESIAN_CITIZEN",
+      "CALLING_VISA_NATIONALITY_NOT_ASSESSED",
+      "NEW_COVERAGE_RESTRICTION",
+    ])("does not suggest checking days alongside %s", async (code) => {
+      const request = limit("181", [code]);
+      render(<OracleShell />);
+      await confirmReview();
+      await screen.findByText(/181 days\./);
+      expect(
+        screen.queryByRole("button", { name: "Check length of stay" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not divert a paid business visit from the work check", async () => {
+      const request = limit(
+        "181",
+        [purpose],
+        [
+          ["category", "business"],
+          ["trip_scope", "single"],
+          ["business_activity", "meetings"],
+          ["work_indonesia_compensation", "yes"],
+        ],
+      );
+      render(<OracleShell />);
+      await confirmReview();
+      await screen.findByText(/181 days\./);
+      expect(
+        screen.queryByRole("button", { name: "Check length of stay" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not offer a duration shortcut for a separate payer conflict", async () => {
+      const request = limit(
+        "181",
+        [purpose],
+        [
+          ["category", "other"],
+          ["trip_scope", "single"],
+          ["other_purpose", "transit"],
+          ["other_paid_activity", "yes"],
+          ["sponsor_category", "NONE"],
+          ["sponsor_government_collaboration", "yes"],
+          ["work_payer", "no"],
+          ["work_sponsor_confirmed", "yes"],
+        ],
+      );
+      render(<OracleShell />);
+      await confirmReview();
+      await screen.findByText(/181 days\./);
+      expect(
+        screen.queryByRole("button", { name: "Check length of stay" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["yes", "unsure"])(
+      "keeps the general review for paid activities with payer %s",
+      async (payer) => {
+        const request = limit(
+          "181",
+          [purpose],
+          [
+            ["category", "other"],
+            ["trip_scope", "single"],
+            ["other_purpose", "transit"],
+            ["other_paid_activity", "yes"],
+            ["sponsor_category", "GOVERNMENT"],
+            ["sponsor_government_invitation", "no"],
+            ["sponsor_trade_office", "no"],
+            ["work_payer", payer],
+            ["work_sponsor_confirmed", "no"],
+          ],
+        );
+        render(<OracleShell />);
+        await confirmReview();
+        await screen.findByText(/181 days\./);
+        expect(
+          screen.queryByRole("button", { name: "Check length of stay" }),
+        ).toBeNull();
+        expect(request).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("keeps transit on the general review even without paid activity", async () => {
+      const request = limit(
+        "181",
+        ["BVK_NATIONALITY_ONLY"],
+        [
+          ["category", "other"],
+          ["trip_scope", "single"],
+          ["other_purpose", "transit"],
+          ["other_paid_activity", "no"],
+          ["family_sponsor_confirmed", "no"],
+        ],
+      );
+      render(<OracleShell />);
+      await confirmReview();
+      await screen.findByText(/181 days\./);
+      expect(
+        screen.queryByRole("button", { name: "Check length of stay" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the shortcut off multiple-entry results", async () => {
+      const request = limit(
+        "181",
+        ["BVK_NATIONALITY_ONLY"],
+        [
+          ["category", "tourism"],
+          ["trip_scope", "single"],
+        ],
+        "MULTIPLE",
+      );
+      render(<OracleShell />);
+      await confirmReview();
+      await screen.findByText(/181 days\./);
+      expect(
+        screen.queryByRole("button", { name: "Check length of stay" }),
+      ).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a first visit map without comparing a denial and undoes back to review", async () => {
+      const request = limit(
+        "181",
+        ["BVK_NATIONALITY_ONLY"],
+        [
+          ["category", "tourism"],
+          ["trip_scope", "single"],
+        ],
+      );
+      render(<OracleShell />);
+      const original = request.getMockImplementation()!;
+      request
+        .mockImplementationOnce(original)
+        .mockImplementationOnce(
+          async () =>
+            new Response(
+              JSON.stringify(makeVisaOracleResponse("SUPPORTED_CANDIDATES")),
+              { headers: { "content-type": "application/json" } },
+            ),
+        );
+      await correct(request, "en");
+      const map = await screen.findByRole("region", { name: "Your visit" });
+      expect(map.querySelector("table")).toBeNull();
+      expect(map).not.toHaveTextContent("181 days");
+      fireEvent.click(screen.getByRole("button", { name: "Undo stay change" }));
+      expect(
+        await screen.findByRole("heading", {
+          name: translate("en", "confirmation.title"),
+        }),
+      ).toBeVisible();
+      expect(
+        screen.getByText(/^181 days$/i, {
+          selector: ".oracle-confirmation__value",
+        }),
+      ).toBeVisible();
+      expect(screen.queryByRole("region", { name: "Your visit" })).toBeNull();
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it("undoes to the original review without a second check or a stale result", async () => {
+      const request = limit("181");
+      render(<OracleShell />);
+      await confirmReview();
+      await screen.findByText(/181 days\./);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Check length of stay" }),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Undo stay change" }),
+      );
+      expect(
+        await screen.findByRole("heading", {
+          name: translate("en", "confirmation.title"),
+        }),
+      ).toBeVisible();
+      expect(
+        screen.getByText(/^181 days$/i, {
+          selector: ".oracle-confirmation__value",
+        }),
+      ).toBeVisible();
+      expect(screen.queryByText(/covers visit visa stays/)).toBeNull();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("attributes a committed bridge correction, later support and WhatsApp activation to the first referral", async () => {
     installVerdictResume([
       ["in_indonesia", "yes"],

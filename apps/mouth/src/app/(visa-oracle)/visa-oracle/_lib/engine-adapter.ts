@@ -1487,11 +1487,9 @@ export function e33fE33eDepositNote(
  * `el.c2.business`, `el.c6.social` all read `intent.stay_days` lte 180, source
  * record 6f5135f2, the Kepmen visa catalogue) but the sentences it returns name
  * something else (the visa-free list, the operational fallback, bridging) and
- * never the stay. A visit visa starts at 60 days and extends to 180 in total
- * (immigration_claims_db: C1 and C2 "berlaku 60 hari, dapat diperpanjang hingga
- * 180 hari total"), so one sentence serves single and multiple entry. The
- * business explorer branch is a different product (D12, 180 days per entry) and is never
- * touched. The code is the adapter's own, not a pack code.
+ * never the stay. Describe the declared total and the scope of this check.
+ * Other visit products have different initial stays. The pre-investment
+ * check is separate. This code identifies an adapter explanation only.
  */
 export const VISIT_STAY_EXCEEDS_LIMIT_CODE = "VISIT_STAY_EXCEEDS_180_DAYS";
 const VISIT_STAY_MAX_DAYS_BY_CATEGORY: Readonly<Record<string, number>> = {
@@ -1517,8 +1515,8 @@ function visitStayLimitReason(facts: OracleFacts): OutcomeReason | undefined {
   return {
     code: VISIT_STAY_EXCEEDS_LIMIT_CODE,
     message: text(
-      `Each stay on a visit visa starts at 60 days and can be extended to at most ${max} days. You told us ${days} days.`,
-      `Setiap masa tinggal dengan visa kunjungan dimulai dari 60 hari dan dapat diperpanjang paling lama ${max} hari. Anda menyebutkan ${days} hari.`,
+      `You entered ${days} days. This check covers visit visa stays of up to ${max} days. Only change the length of stay if you entered it incorrectly.`,
+      `Anda memasukkan ${days} hari. Pemeriksaan ini mencakup masa tinggal dengan visa kunjungan hingga ${max} hari. Ubah lama tinggal hanya jika angkanya keliru.`,
     ),
     sourceIds: [],
   };
@@ -1602,6 +1600,32 @@ const GLOBALLY_SHUT_NO_PATH_CODES: ReadonlySet<string> = new Set([
   "ACTIVE_OVERSTAY_SETTLE_FIRST",
   "OVERSTAY_EXCEEDS_60_DAYS",
 ]);
+
+// Offer a shortcut to correct a possible typo on tourism and business visits.
+// The duration alone never guarantees a match. Keep the general review for
+// other activities, additional blockers and unfamiliar reasons.
+export function shouldOfferStayCorrection(
+  outcome: OutcomeViewModel,
+  facts: OracleFacts,
+): boolean {
+  if (
+    (facts.category !== "tourism" && facts.category !== "business") ||
+    outcome.provenance !== "ENGINE" ||
+    outcome.state !== "NO_SUPPORTED_PATH" ||
+    outcome.noPathReasons.length !== 2
+  )
+    return false;
+  const [limit, reason] = outcome.noPathReasons;
+  return (
+    limit.code === VISIT_STAY_EXCEEDS_LIMIT_CODE &&
+    limit.sourceIds.length === 0 &&
+    (reason.code === "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES" ||
+      reason.code === "BVK_NATIONALITY_ONLY") &&
+    !declaresIndonesianNationality(facts) &&
+    !isLocallyPaidBusinessVisit(facts) &&
+    facts.other_paid_activity !== "yes"
+  );
+}
 
 export function shouldOfferWorkAssessment(
   outcome: OutcomeViewModel,
@@ -1794,6 +1818,7 @@ function reason(
   sourceIds: readonly string[],
   trustedIds: ReadonlySet<string>,
   facts?: OracleFacts,
+  visitFallback?: LocalizedText,
 ): OutcomeReason {
   // seq-21 (W-VO-S21) gives the same three dead ends a NAMED code, so the
   // fact-derived sentences below have to follow the rename or they would
@@ -1816,6 +1841,7 @@ function reason(
           (code === "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES"
             ? secondHomeDepositHolderReason(facts ?? {})
             : undefined) ??
+          visitFallback ??
           reasonMessage(code))
         : DEPOSIT_ROUTE_DEAD_END_CODES.has(code)
           ? (secondHomeDepositHolderReason(facts ?? {}) ?? reasonMessage(code))
@@ -3640,11 +3666,21 @@ function buildValidatedOutcome(
               if (!isSourcelessDeadEnd) {
                 requireDecisiveRefs(item.source_refs);
               }
+              // The operational fallback names no excluding rule. A duration
+              // outside this check cannot establish a purpose mismatch.
               const mapped = reason(
                 item.code,
                 item.source_refs,
                 trustedIds,
                 options.facts,
+                stayReason &&
+                  item.code ===
+                    "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES"
+                  ? text(
+                      "We found no match for this combination of answers. You can ask Bali Zero to review your plans.",
+                      "Kami tidak menemukan visa yang sesuai dengan kombinasi jawaban ini. Anda dapat meminta Bali Zero meninjau rencana Anda.",
+                    )
+                  : undefined,
               );
               const collaborationMessage =
                 item.code === "E33A_SPONSOR_NOT_GOVERNMENT"

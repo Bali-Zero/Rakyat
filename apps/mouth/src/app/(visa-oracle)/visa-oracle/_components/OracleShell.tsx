@@ -48,6 +48,7 @@ import {
   buildEngineOutcome,
   buildInternalPreviewOutcome,
   isNoPathWithoutDoors,
+  shouldOfferStayCorrection,
   shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
 } from "../_lib/engine-adapter";
@@ -480,7 +481,7 @@ function OracleShellRuntime({
   const [trial, setTrial] = useState<{
     original: FlowState;
     capturedAt: number;
-    outcome: OutcomeViewModel;
+    outcome: OutcomeViewModel | null;
   } | null>(null);
   const [evaluating, setEvaluating] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -720,27 +721,40 @@ function OracleShellRuntime({
     [disableResumePersistence],
   );
 
+  const hasVisitStay =
+    !internalMode &&
+    singleVisit(state.facts) &&
+    state.history.some(
+      (n) => n.kind === "question" && n.questionId === "stay_days",
+    );
+  // A local limit explains only the declared length. Keep the interview for
+  // Undo, never this negative result as a basis for a price comparison.
+  const checkStay =
+    hasVisitStay &&
+    outcome != null &&
+    shouldOfferStayCorrection(outcome, state.facts);
+
   const handleEdit = useCallback(
     (questionId: string) => {
       const now = Date.now();
       setTrial(
         questionId === "stay_days" &&
+          hasVisitStay &&
           outcome &&
-          !internalMode &&
-          verifiedVisit(outcome) &&
-          singleVisit(state.facts) &&
-          isCurrentAssessment(outcome, now) &&
-          state.history.some(
-            (n) => n.kind === "question" && n.questionId === "stay_days",
-          )
-          ? { original: state, capturedAt: now, outcome }
+          (checkStay ||
+            (verifiedVisit(outcome) && isCurrentAssessment(outcome, now)))
+          ? {
+              original: state,
+              capturedAt: now,
+              outcome: checkStay ? null : outcome,
+            }
           : null,
       );
       leaveOutcome();
       setNotice(null);
       edit(questionId);
     },
-    [edit, leaveOutcome, outcome, state, internalMode],
+    [edit, leaveOutcome, outcome, state, hasVisitStay, checkStay],
   );
 
   const back = useCallback(() => {
@@ -1570,7 +1584,7 @@ function OracleShellRuntime({
                         now={visitNow}
                         edit={handleEdit}
                         previous={
-                          trial
+                          trial?.outcome
                             ? {
                                 outcome: trial.outcome,
                                 facts: trial.original.facts,
@@ -1584,6 +1598,9 @@ function OracleShellRuntime({
                       outcome={outcome}
                       facts={state.facts}
                       onSelectCategory={handleSelectCategory}
+                      onCheckStay={
+                        checkStay ? () => handleEdit("stay_days") : undefined
+                      }
                       onEditMissingInput={handleEdit}
                       onAskMissingInput={handleAskFollowUp}
                     />
