@@ -1,8 +1,4 @@
-"""
-Async utilities for performance optimization.
-
-Provides helpers for concurrent execution, batching, and resource management.
-"""
+"""Limit concurrency, debounce calls, and interrupt repeated failures."""
 
 import asyncio
 import contextlib
@@ -33,96 +29,6 @@ async def gather_with_concurrency(
             return await coro
 
     return await asyncio.gather(*(sem_coro(c) for c in coros))
-
-
-async def batch_execute(
-    items: list[T],
-    processor: Callable[[T], Coroutine[Any, Any, Any]],
-    batch_size: int = 10,
-    concurrency: int = 5,
-) -> list[Any]:
-    """
-    Process items in batches with controlled concurrency.
-
-    Args:
-        items: Items to process
-        processor: Async function to process each item
-        batch_size: Number of items per batch
-        concurrency: Max concurrent operations within a batch
-
-    Returns:
-        List of results
-    """
-    results = []
-
-    for i in range(0, len(items), batch_size):
-        batch = items[i : i + batch_size]
-        batch_results = await gather_with_concurrency(
-            concurrency,
-            *(processor(item) for item in batch),
-        )
-        results.extend(batch_results)
-
-    return results
-
-
-class AsyncResourcePool:
-    """Pool of async resources with automatic cleanup."""
-
-    def __init__(
-        self,
-        factory: Callable[[], Coroutine[Any, Any, T]],
-        max_size: int = 10,
-        timeout: float = 30.0,
-    ) -> None:
-        self.factory = factory
-        self.max_size = max_size
-        self.timeout = timeout
-        self._pool: asyncio.Queue[T] = asyncio.Queue(maxsize=max_size)
-        self._size = 0
-        self._lock = asyncio.Lock()
-
-    async def acquire(self) -> T:
-        """Acquire a resource from the pool."""
-        async with self._lock:
-            if not self._pool.empty():
-                return await asyncio.wait_for(
-                    self._pool.get(),
-                    timeout=self.timeout,
-                )
-            if self._size < self.max_size:
-                self._size += 1
-                return await self.factory()
-
-        # Wait for available resource
-        return await asyncio.wait_for(
-            self._pool.get(),
-            timeout=self.timeout,
-        )
-
-    async def release(self, resource: T) -> None:
-        """Release a resource back to the pool."""
-        try:
-            self._pool.put_nowait(resource)
-        except asyncio.QueueFull:
-            # Pool is full, cleanup resource if possible
-            if hasattr(resource, "close"):
-                await resource.close()
-            async with self._lock:
-                self._size -= 1
-
-    async def cleanup(self) -> None:
-        """Cleanup all resources in the pool."""
-        while not self._pool.empty():
-            try:
-                resource = self._pool.get_nowait()
-                if hasattr(resource, "close"):
-                    await resource.close()
-            except asyncio.QueueEmpty:
-                break
-
-        async with self._lock:
-            self._size = 0
 
 
 class CircuitBreaker:
