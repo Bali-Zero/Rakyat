@@ -1,34 +1,6 @@
-import type { Metadata } from "next";
-import {
-  generateArticlePageMetadata,
-  renderArticlePage,
-} from "@/app/(blog)/[category]/[slug]/article-route";
+import { localizedArticleRoute } from "@/app/(blog)/_lib/localized-article-route";
 
-interface LocalizedPageProps {
-  params: Promise<{
-    category: string;
-    slug: string;
-  }>;
-}
+const route = localizedArticleRoute("it");
 
-export async function generateMetadata({
-  params,
-}: LocalizedPageProps): Promise<Metadata> {
-  const { category, slug } = await params;
-  return generateArticlePageMetadata({
-    category,
-    slug,
-    lang: "it",
-    explicitPathLocale: true,
-  });
-}
-
-export default async function ItalianArticlePage({ params }: LocalizedPageProps) {
-  const { category, slug } = await params;
-  return renderArticlePage({
-    category,
-    slug,
-    lang: "it",
-    explicitPathLocale: true,
-  });
-}
+export const generateMetadata = route.generateMetadata;
+export default route.ArticlePage;
