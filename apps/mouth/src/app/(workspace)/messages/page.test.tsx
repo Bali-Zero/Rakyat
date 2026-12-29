@@ -13,7 +13,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useClientMessageCount } from "@/hooks/useClientMessageCount";
 import { ApiError } from "@/lib/api/error-handler";
@@ -287,36 +287,115 @@ describe("client messages", () => {
     },
   );
 
-  it("lets no click decide that was meant for what was there before the page moved", async () => {
-    let top = 100;
-    const place = vi
-      .spyOn(HTMLElement.prototype, "offsetTop", "get")
-      .mockImplementation(() => top);
-    const { refresh } = show([message()]);
-    await screen.findByLabelText("Message");
+  describe("within a second of a change on the page", () => {
+    const top = vi.fn(() => 100);
+    const check = message({ state: "check" });
     const click = (name: string) =>
       act(async () => {
         fireEvent.click(button(name), { detail: 1 });
       });
-    clock += 60_000;
-    // The same place, with other buttons.
-    await refresh([message({ state: "check" })]);
-    await screen.findByText(/may already have left/);
-    await click("It was sent");
-    clock += 60_000;
-    // The same buttons, in another place.
-    top = 39;
-    await refresh([message({ state: "check" }), second]);
-    await screen.findByText("Ben Example");
-    await click("It is not there, send it");
-    expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
-    clock += 60_000;
-    // A list that moves nothing takes nothing from the hand.
-    await refresh([message({ state: "check" })]);
-    await waitFor(() => expect(screen.queryByText("Ben Example")).toBeNull());
-    await click("It is not there, send it");
-    expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
-    place.mockRestore();
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(
+        top,
+      );
+    });
+    afterEach(() => {
+      top.mockReturnValue(100);
+    });
+
+    it.each([
+      ["other buttons", [message()], [check], "It was sent"],
+      ["a message less below", [check, second], [check], "It was sent"],
+      ["no reason any more", [check], [{ ...check, kind: null }], /aside/],
+    ])("no click decides: %s", async (_, before, after, name) => {
+      const { refresh } = show(before);
+      await screen.findByLabelText("Message");
+      clock += 60_000;
+      const shown = document.body.textContent;
+      await refresh(after);
+      await waitFor(() => expect(document.body.textContent).not.toBe(shown));
+      const it = screen.getByRole("button", { name }).textContent!;
+      await click(it);
+      expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+      expect(crm.dismissClientDraft).not.toHaveBeenCalled();
+      clock += 1000;
+      await click(it);
+      expect(toast.success).toHaveBeenCalledOnce();
+    });
+
+    it("no click decides: a line above the buttons that goes", async () => {
+      show([check]);
+      await screen.findByLabelText("Message");
+      const answer = await crm.getClientMessages.getMockImplementation()!();
+      let list = (_: typeof answer) => {};
+      crm.getClientMessages.mockReturnValueOnce(
+        new Promise((arrive) => (list = arrive)),
+      );
+      crm.approveAndSendClientDraft.mockRejectedValueOnce(new Error("timeout"));
+      press(button("It was sent"));
+      await screen.findByText(/This message may have changed/);
+      clock += 60_000;
+      list(answer);
+      await waitFor(() =>
+        expect(screen.queryByText(/This message may have changed/)).toBeNull(),
+      );
+      await click("It is not there, send it");
+      expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
+      clock += 1000;
+      await click("It is not there, send it");
+      expect(crm.approveAndSendClientDraft).toHaveBeenCalledTimes(2);
+    });
+
+    it("no click closes the only copy of their own words", async () => {
+      const { refresh } = show([message()]);
+      await screen.findByLabelText("Message");
+      write("Message", "my own words");
+      clock += 60_000;
+      await refresh([]);
+      await screen.findByText(/before you sent it/);
+      await click("Close");
+      expect(screen.getByText(/my own words/)).toBeVisible();
+      clock += 1000;
+      await click("Close");
+      expect(screen.queryByText(/my own words/)).toBeNull();
+    });
+
+    it("no click decides when only the place changed, and one does when nothing did", async () => {
+      const { askAgain } = show([check]);
+      await screen.findByLabelText("Message");
+      const listArrives = async () => {
+        await askAgain();
+        await act(() => new Promise((done) => setTimeout(done)));
+      };
+      clock += 60_000;
+      top.mockReturnValue(39);
+      await listArrives();
+      await click("It is not there, send it");
+      expect(crm.approveAndSendClientDraft).not.toHaveBeenCalled();
+      clock += 60_000;
+      await listArrives();
+      await click("It is not there, send it");
+      expect(crm.approveAndSendClientDraft).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["Use the new one", "Rp 500.000 are open"],
+      ["Keep mine", "my own words"],
+    ])("no click settles their own words: %s", async (name, kept) => {
+      const { refresh } = show([message()]);
+      await screen.findByLabelText("Message");
+      write("Message", "my own words");
+      clock += 60_000;
+      await refresh([message({ facts: "f2", body: "Rp 500.000 are open" })]);
+      await screen.findByText("You had written:", { exact: false });
+      await click(name);
+      expect(screen.getByText(/You had written:/)).toBeVisible();
+      expect(button("Send")).toBeDisabled();
+      clock += 1000;
+      await click(name);
+      expect(screen.queryByText(/You had written:/)).toBeNull();
+      expect(screen.getByLabelText("Message")).toHaveValue(kept);
+    });
   });
 
   it("sets a message aside without sending anything", async () => {
@@ -485,7 +564,7 @@ describe("client messages", () => {
       expect(await screen.findByText("Ben Example")).toBeInTheDocument();
       expect(screen.getByText(/my own words/)).toBeInTheDocument();
       expect(
-        screen.queryAllByText(/may have left with your words/),
+        screen.queryAllByText(/Maybe it left with your words/),
       ).toHaveLength(mayHave ? 1 : 0);
       expect(screen.queryAllByText(/before you sent it/)).toHaveLength(
         mayHave ? 0 : 1,
@@ -873,7 +952,7 @@ describe("client messages", () => {
     await refresh([]);
     expect(
       await screen.findByText(
-        /a colleague may have settled it, or it is no longer needed/,
+        /If it is not there, a colleague settled it or looks after it now, or it is no longer needed/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/my own words/)).toBeInTheDocument();
@@ -1209,10 +1288,10 @@ describe("client messages", () => {
     expect(await screen.findByText("Ben Example")).toBeInTheDocument();
     expect(screen.getByText(/is being sent/)).toBeInTheDocument();
     expect(screen.getByLabelText("Message")).toHaveValue("my own words");
-    expect(screen.queryByText(/may have left with your words/)).toBeNull();
+    expect(screen.queryByText(/Maybe it left with your words/)).toBeNull();
     await act(async () => yes());
     expect(toast.success).toHaveBeenCalledWith("Sent to Anna Example.");
-    expect(screen.queryByText(/may have left with your words/)).toBeNull();
+    expect(screen.queryByText(/Maybe it left with your words/)).toBeNull();
     expect(asksBeforeLeaving()).toBe(false);
   });
 

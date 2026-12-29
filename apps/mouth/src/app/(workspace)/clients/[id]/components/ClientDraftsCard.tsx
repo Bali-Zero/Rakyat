@@ -389,8 +389,8 @@ export function ClientDraftsCard({
                     {!isInflight && (
                       <p className="text-[13px] text-[var(--tx-pure)]">
                         {isNeedsReconciliation
-                          ? "It may have left already. The person who looks after it checks it in Messages."
-                          : "The person who looks after it sends it from Messages, while it is still needed."}
+                          ? "It may have left already. The person who looks after this message checks it in Messages."
+                          : "The person who looks after this message sends it from Messages, if it is still needed."}
                       </p>
                     )}
                     <Link

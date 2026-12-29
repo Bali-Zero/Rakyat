@@ -361,7 +361,7 @@ describe("ClientDraftsCard", () => {
     // Its reason may be gone since: the card says what it is, not how the client stands.
     expect(
       screen.getByText(
-        "The person who looks after it sends it from Messages, while it is still needed.",
+        "The person who looks after this message sends it from Messages, if it is still needed.",
       ),
     ).toBeInTheDocument();
     // Its saved words are of another day: not shown, not copied, not sent.
@@ -400,7 +400,11 @@ describe("ClientDraftsCard", () => {
   });
 
   it.each([
-    ["needs_reconciliation", 1, /person who looks after it checks it/],
+    [
+      "needs_reconciliation",
+      1,
+      /person who looks after this message checks it/,
+    ],
     ["approved_sending", 1, /Sending in progress/],
     ["queued", 0, /Queued for WhatsApp delivery/],
   ] as const)(
@@ -409,7 +413,7 @@ describe("ClientDraftsCard", () => {
       await one({ dedup_marker: invoice, status });
       expect(screen.getByText(told)).toBeInTheDocument();
       // One thing is said of each: nobody else is sent to look in a mailbox.
-      expect(screen.queryByText(/Zoho|while it is still/)).toBeNull();
+      expect(screen.queryByText(/Zoho|if it is still/)).toBeNull();
       expect(screen.queryAllByRole("link", { name: /Messages/ })).toHaveLength(
         links,
       );
