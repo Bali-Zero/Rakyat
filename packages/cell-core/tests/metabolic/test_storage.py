@@ -1,6 +1,7 @@
 """Tests for MetabolicStore — SQLite persistence."""
-import pytest
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import pytest
 
 from cell_core.metabolic.definitions import (
     METRIC_AUTONOMY_INDEX,
@@ -40,9 +41,10 @@ def test_store_and_latest(store):
     rowid = store.store(snap)
     assert rowid > 0
     results = store.latest(1)
-    assert len(results) == 1
-    assert results[0].ttr.value == 3.0
-    assert results[0].ontology_density.value == 2.2
+    assert results == [snap]
+    for metric in (snap.ttr, snap.ontology_density, snap.autonomy_index, snap.escalation_freq):
+        assert store.metric_series(metric.metric_type) == [(snap.calculated_at, metric.value)]
+    assert store.metric_series("unknown") == []
 
 
 def test_latest_ordering(store):

@@ -27,6 +27,13 @@ from cell_core.metabolic.definitions import (
 
 logger = logging.getLogger("cell_core.metabolic.storage")
 
+_COLUMN_PREFIX = {
+    METRIC_TTR: "ttr",
+    METRIC_ONTOLOGY_DENSITY: "do",
+    METRIC_AUTONOMY_INDEX: "ia",
+    METRIC_ESCALATION_FREQ: "fe",
+}
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS metabolic_snapshots (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,15 +172,10 @@ class MetabolicStore:
 
     def metric_series(self, metric_type: str, n: int = 30) -> list[tuple[str, float | None]]:
         """Return (calculated_at, value) pairs for a single metric, newest first."""
-        col_map = {
-            METRIC_TTR: "ttr_value",
-            METRIC_ONTOLOGY_DENSITY: "do_value",
-            METRIC_AUTONOMY_INDEX: "ia_value",
-            METRIC_ESCALATION_FREQ: "fe_value",
-        }
-        col = col_map.get(metric_type)
-        if not col:
+        prefix = _COLUMN_PREFIX.get(metric_type)
+        if prefix is None:
             return []
+        col = f"{prefix}_value"
         conn = self._get_conn()
         rows = conn.execute(
             f"SELECT calculated_at, {col} FROM metabolic_snapshots ORDER BY calculated_at DESC LIMIT ?",
@@ -208,31 +210,22 @@ class MetabolicStore:
     @staticmethod
     def _row_to_snapshot(row: sqlite3.Row) -> MetabolicSnapshot:
         """Convert a DB row to a MetabolicSnapshot."""
-        now_str = row["calculated_at"]
+        calculated_at = row["calculated_at"]
+
+        def metric(metric_type: str) -> MetricValue:
+            prefix = _COLUMN_PREFIX[metric_type]
+            metadata = row[f"{prefix}_metadata"]
+            return MetricValue(
+                metric_type=metric_type,
+                value=row[f"{prefix}_value"],
+                calculated_at=calculated_at,
+                metadata=json.loads(metadata) if metadata else {},
+            )
+
         return MetabolicSnapshot(
-            ttr=MetricValue(
-                metric_type=METRIC_TTR,
-                value=row["ttr_value"],
-                calculated_at=now_str,
-                metadata=json.loads(row["ttr_metadata"]) if row["ttr_metadata"] else {},
-            ),
-            ontology_density=MetricValue(
-                metric_type=METRIC_ONTOLOGY_DENSITY,
-                value=row["do_value"],
-                calculated_at=now_str,
-                metadata=json.loads(row["do_metadata"]) if row["do_metadata"] else {},
-            ),
-            autonomy_index=MetricValue(
-                metric_type=METRIC_AUTONOMY_INDEX,
-                value=row["ia_value"],
-                calculated_at=now_str,
-                metadata=json.loads(row["ia_metadata"]) if row["ia_metadata"] else {},
-            ),
-            escalation_freq=MetricValue(
-                metric_type=METRIC_ESCALATION_FREQ,
-                value=row["fe_value"],
-                calculated_at=now_str,
-                metadata=json.loads(row["fe_metadata"]) if row["fe_metadata"] else {},
-            ),
-            calculated_at=now_str,
+            ttr=metric(METRIC_TTR),
+            ontology_density=metric(METRIC_ONTOLOGY_DENSITY),
+            autonomy_index=metric(METRIC_AUTONOMY_INDEX),
+            escalation_freq=metric(METRIC_ESCALATION_FREQ),
+            calculated_at=calculated_at,
         )
