@@ -1,7 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useEffect, useId, useState } from "react";
 import { HelpCircle } from "lucide-react";
 import type { Language } from "../_lib/flow";
 import type { QuestionDecisionMapping } from "../_lib/tree";
@@ -26,9 +25,18 @@ export function WhyWeAsk({
   decisionMapping,
   variant = "disclosure",
 }: WhyWeAskProps) {
-  const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
+  const open = phase === "open";
   const panelId = useId();
-  const reducedMotion = useReducedMotion();
+  useEffect(() => {
+    if (phase !== "closing") return;
+    // A preference change or interrupted transition can cancel transitionend.
+    const timer = setTimeout(
+      () => setPhase((value) => (value === "closing" ? "closed" : value)),
+      260,
+    );
+    return () => clearTimeout(timer);
+  }, [phase]);
   const label = translate(language, "whyweask.trigger");
   const spokenLabel = translate(language, "whyweask.trigger.aria");
   // Fall back to the button text when a translation rephrases the voice command.
@@ -45,7 +53,12 @@ export function WhyWeAsk({
           aria-expanded={open}
           aria-controls={panelId}
           aria-label={ariaLabel}
-          onClick={() => setOpen((v) => !v)}
+          onClick={(event) => {
+            const motion = event.currentTarget.closest(
+              '.oracle-root[data-motion="on"]',
+            );
+            setPhase(!open ? "open" : motion ? "closing" : "closed");
+          }}
         >
           <HelpCircle aria-hidden="true" size={16} />
           {label}
@@ -61,25 +74,27 @@ export function WhyWeAsk({
           <p style={{ margin: 0 }}>{translate(language, i18nKey)}</p>
         </div>
       ) : (
-        <AnimatePresence initial={false}>
-          {open && (
-            <motion.div
-              id={panelId}
-              className="oracle-whyweask__panel"
-              initial={reducedMotion ? undefined : { height: 0, opacity: 0 }}
-              animate={
-                reducedMotion ? undefined : { height: "auto", opacity: 1 }
-              }
-              exit={reducedMotion ? undefined : { height: 0, opacity: 0 }}
-              transition={{
-                duration: reducedMotion ? 0 : 0.2,
-                ease: [0.4, 0, 0.2, 1],
-              }}
-            >
-              <p style={{ margin: 0 }}>{translate(language, i18nKey)}</p>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        phase !== "closed" && (
+          <div
+            className="oracle-disclosure-motion"
+            data-phase={phase}
+            aria-hidden={open ? undefined : true}
+            onTransitionEnd={(event) => {
+              if (
+                phase === "closing" &&
+                event.target === event.currentTarget &&
+                event.propertyName === "grid-template-rows"
+              )
+                setPhase("closed");
+            }}
+          >
+            <div className="oracle-disclosure-clip">
+              <div id={panelId} className="oracle-whyweask__panel">
+                <p style={{ margin: 0 }}>{translate(language, i18nKey)}</p>
+              </div>
+            </div>
+          </div>
+        )
       )}
     </div>
   );
