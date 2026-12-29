@@ -20,6 +20,7 @@ from backend.core.parsers import (
     auto_detect_and_parse,
     extract_text_from_epub,
     extract_text_from_pdf,
+    extract_text_from_pdf_async,
     extract_text_from_txt,
     get_document_info,
 )
@@ -70,6 +71,29 @@ class TestExtractTextFromTxt:
 
 class TestExtractTextFromPdf:
     """Tests for extract_text_from_pdf"""
+
+    @pytest.mark.parametrize(
+        ("markers", "expected"),
+        [
+            (False, "αβ\n\n \n\nend"),
+            (True, ("\n\n".join(["αβ", "", "", " ", "end"]), [0, 4, 6, 8, 11])),
+        ],
+    )
+    @patch("backend.core.parsers.PdfReader")
+    async def test_empty_and_unreadable_pages_keep_their_positions_only_with_markers(
+        self, reader, markers, expected
+    ):
+        pages = [MagicMock() for _ in range(5)]
+        pages[0].extract_text.return_value = "αβ"
+        pages[1].extract_text.return_value = None
+        pages[2].extract_text.side_effect = ValueError("unreadable page")
+        pages[3].extract_text.return_value = " "
+        pages[4].extract_text.return_value = "end"
+        reader.return_value.pages = pages
+
+        path = "sample.pdf"
+        assert extract_text_from_pdf(path, return_page_markers=markers) == expected
+        assert await extract_text_from_pdf_async(path, return_page_markers=markers) == expected
 
     @patch("backend.core.parsers.PdfReader")
     def test_extract_text_success(self, mock_reader_class):

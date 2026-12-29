@@ -37,27 +37,31 @@ class DocumentParseError(Exception):
 
 
 def _join_pages_with_markers(text_parts: list[str]) -> tuple[str, list[int]]:
-    """Join per-page text fragments and record the character offset where each
-    page starts in the joined string.
-
-    Uses the module-level PDF_PAGE_SEPARATOR so page boundaries remain
-    consistent with the single-string path. Empty pages are preserved as
-    zero-length spans so every input page gets exactly one marker.
-
-    Returns:
-        (full_text, page_markers) where page_markers[i] = start offset of
-        page i+1 in full_text. len(page_markers) == len(text_parts).
-    """
+    """Return joined text and the starting character offset of each page, including empty ones."""
     markers: list[int] = []
     cursor = 0
-    sep = PDF_PAGE_SEPARATOR
-    sep_len = len(sep)
-    for idx, part in enumerate(text_parts):
+    for part in text_parts:
         markers.append(cursor)
-        cursor += len(part)
-        if idx < len(text_parts) - 1:
-            cursor += sep_len
-    return sep.join(text_parts), markers
+        cursor += len(part) + len(PDF_PAGE_SEPARATOR)
+    return PDF_PAGE_SEPARATOR.join(text_parts), markers
+
+
+def _read_pdf_pages(file_path: str, return_page_markers: bool) -> tuple[str, list[int]]:
+    """Keep empty or unreadable pages only when their positions matter for page numbering."""
+    reader = PdfReader(file_path)
+    pages: list[str] = []
+    for page_num, page in enumerate(reader.pages, 1):
+        try:
+            text = page.extract_text() or ""
+        except Exception as exc:
+            logger.warning("Error extracting page %s: %s", page_num, exc)
+            text = ""
+        if text or return_page_markers:
+            pages.append(text)
+
+    if return_page_markers:
+        return _join_pages_with_markers(pages)
+    return PDF_PAGE_SEPARATOR.join(pages), []
 
 
 async def extract_text_from_pdf_async(
@@ -78,28 +82,7 @@ async def extract_text_from_pdf_async(
     try:
         logger.info("Parsing PDF (async): %s", file_path)
 
-        reader = PdfReader(file_path)
-        text_parts: list[str] = []
-        extracted_pages: list[str] = []
-
-        for page_num, page in enumerate(reader.pages, 1):
-            try:
-                text = page.extract_text()
-                if text:
-                    text_parts.append(text)
-                    extracted_pages.append(text)
-                else:
-                    extracted_pages.append("")
-            except Exception as e:
-                logger.warning("Error extracting page %s: %s", page_num, e)
-                extracted_pages.append("")
-                continue
-
-        if return_page_markers:
-            full_text, page_markers = _join_pages_with_markers(extracted_pages)
-        else:
-            full_text = PDF_PAGE_SEPARATOR.join(text_parts)
-            page_markers = None
+        full_text, page_markers = _read_pdf_pages(file_path, return_page_markers)
 
         # If no text found, try OCR (for scanned PDFs)
         if not full_text.strip() or use_ocr:
@@ -168,28 +151,7 @@ def extract_text_from_pdf(
     try:
         logger.info("Parsing PDF: %s", file_path)
 
-        reader = PdfReader(file_path)
-        text_parts: list[str] = []
-        extracted_pages: list[str] = []
-
-        for page_num, page in enumerate(reader.pages, 1):
-            try:
-                text = page.extract_text()
-                if text:
-                    text_parts.append(text)
-                    extracted_pages.append(text)
-                else:
-                    extracted_pages.append("")
-            except Exception as e:
-                logger.warning("Error extracting page %s: %s", page_num, e)
-                extracted_pages.append("")
-                continue
-
-        if return_page_markers:
-            full_text, page_markers = _join_pages_with_markers(extracted_pages)
-        else:
-            full_text = PDF_PAGE_SEPARATOR.join(text_parts)
-            page_markers = None
+        full_text, page_markers = _read_pdf_pages(file_path, return_page_markers)
 
         # If no text found, try OCR (for scanned PDFs)
         if not full_text.strip() or use_ocr:
