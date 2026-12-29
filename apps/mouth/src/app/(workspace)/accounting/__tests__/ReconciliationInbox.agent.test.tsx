@@ -304,12 +304,12 @@ describe("the agent's tab on the accounting page", () => {
     }));
     api.searchInvoices.mockResolvedValue({ results: [], more: 0 } as never);
     const { again } = renderInbox(SINCE_NOVEMBER);
-    fireEvent.change(await screen.findByPlaceholderText(/^Search a client/), { target: { value: "zz" } });
+    fireEvent.change(await screen.findByPlaceholderText(/^Client, company/), { target: { value: "zz" } });
     expect(await screen.findByText(/^No open invoice matches\./)).toBeVisible();
     again(OCTOBER_PERIOD);
     await waitFor(() => expect(screen.getByRole("button", { name: /^Confirm payment/ })).toBeEnabled());
     expect(screen.queryByText(/^No open invoice matches\./)).toBeNull();
-    expect(screen.queryByPlaceholderText(/^Search a client/)).toBeNull();
+    expect(screen.queryByPlaceholderText(/^Client, company/)).toBeNull();
     expect(screen.getByTestId("cc-opened")).toHaveTextContent("INV-000000-00011");
     expect(screen.getByRole("button", { name: "Choose a different invoice" })).toBeVisible();
   });

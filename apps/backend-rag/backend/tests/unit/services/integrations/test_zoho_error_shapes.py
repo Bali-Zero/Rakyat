@@ -106,12 +106,16 @@ class TestTokenRowSelectionIsTotal:
         # Each read of the table by user_id must carry the shared ordering.
         reads = source.count("FROM zoho_email_tokens")
         deletes = source.count("DELETE FROM zoho_email_tokens")
-        # `disconnect` reads every row on purpose (it revokes them all), so it is
-        # the one read that must NOT be limited to one row.
+        # `disconnect` reads every row on purpose (it revokes them all), so it
+        # must NOT be limited to one row.
         revoke_all = source.count("WHERE user_id = $1 AND refresh_token IS NOT NULL")
+        # `_usable_rows` takes every row, the best first, and the caller picks the person's own.
+        every_mailbox = source.count("{_TOKEN_ROWS_ORDER}\n")
+        # One account of one person is one row (the table's unique key): nothing to order.
+        one_row = source.count('"WHERE user_id = $1 AND account_id = $2",')
         ordered = source.count("{_TOKEN_ROW_ORDER}")
-        assert ordered == reads - deletes - revoke_all, (
-            f"{reads} reads, {deletes} deletes, {revoke_all} revoke-all, "
+        assert ordered == reads - deletes - revoke_all - every_mailbox - one_row, (
+            f"{reads} reads, {deletes} deletes, {revoke_all + every_mailbox} of every row, "
             f"but only {ordered} carry the ordering clause"
         )
 

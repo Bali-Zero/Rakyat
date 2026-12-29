@@ -11,8 +11,11 @@ Features:
 """
 
 import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import urlencode
 
 import asyncpg
 import httpx
@@ -42,17 +45,45 @@ logger = logging.getLogger(__name__)
 # total, so the SAME row answers every read. COALESCE keeps a NULL account_id
 # from sorting first (in Postgres, DESC means NULLS FIRST by default), which
 # would have re-created the bug with a different unusable row.
-_TOKEN_ROW_ORDER = (
-    "ORDER BY (COALESCE(account_id, '') ~ '^[0-9]+$') DESC, "
-    "updated_at DESC NULLS LAST, id DESC "
-    "LIMIT 1"
+_TOKEN_ROWS_ORDER = (
+    "ORDER BY (COALESCE(account_id, '') ~ '^[0-9]+$') DESC, updated_at DESC NULLS LAST, id DESC"
 )
+_TOKEN_ROW_ORDER = f"{_TOKEN_ROWS_ORDER} LIMIT 1"
+
+
+def _address(row: Mapping[str, Any]) -> str:
+    return (row["email_address"] or "").lower()
+
+
+#: The mailbox behind the first Zoho app, a Self Client with no return address: the mail loop and
+#: the invoices run on it. A refresh token only works with the app that issued it, so this mailbox
+#: is never connected through the team's app.
+SYSTEM_MAILBOX = "zero@balizero.com"
+
+
+@dataclass(frozen=True)
+class OwnMailbox:
+    """One mailbox read once: address, account and token of the same row, for one send."""
+
+    email: str
+    account_id: str
+    access_token: str = field(repr=False)
+
+
+class WrongMailboxError(ValueError):
+    """The mailbox that was signed in is not the one of the person connecting it."""
 
 
 class ZohoOAuthService:
     """
     Manages Zoho OAuth 2.0 authentication flow and token lifecycle.
     """
+
+    # What a colleague is asked for: send as themselves. Nothing here can read or delete mail.
+    TEAM_SCOPES = ["ZohoMail.accounts.READ", "ZohoMail.messages.CREATE"]
+
+    team_client_id: str | None = None
+    team_client_secret: str | None = None
 
     # Required OAuth scopes for full email functionality
     SCOPES = [
@@ -75,6 +106,8 @@ class ZohoOAuthService:
 
     # Refresh token before expiry (5 minutes buffer)
     TOKEN_EXPIRY_BUFFER = timedelta(minutes=5)
+    # A token marked this old was refused by Zoho for good: only a new consent helps
+    TOKEN_DEAD_AFTER = timedelta(days=180)
 
     def __init__(self, db_pool: asyncpg.Pool) -> None:
         """
@@ -86,6 +119,8 @@ class ZohoOAuthService:
         self.db_pool = db_pool
         self.client_id = settings.zoho_client_id
         self.client_secret = settings.zoho_client_secret
+        self.team_client_id = settings.zoho_team_client_id
+        self.team_client_secret = settings.zoho_team_client_secret
         self.redirect_uri = settings.zoho_redirect_uri
         self.accounts_url = settings.zoho_accounts_url
         self.api_domain = settings.zoho_api_domain
@@ -104,6 +139,91 @@ class ZohoOAuthService:
         """Close the internal async client."""
         if self._client and not self._client.is_closed:
             await self._client.aclose()
+
+    def can_connect(self, email: str) -> bool:
+        """Whether this person can connect their own mailbox from the page."""
+        return bool(
+            self.team_client_id
+            and self.team_client_secret
+            and email.strip().lower() != SYSTEM_MAILBOX
+        )
+
+    def _app_of(self, scopes: Sequence[str] | None) -> tuple[str | None, str | None]:
+        """The (id, secret) of the app that issued a grant, told by what it was asked for."""
+        if set(scopes or ()) == set(self.TEAM_SCOPES):
+            return self.team_client_id, self.team_client_secret
+        return self.client_id, self.client_secret
+
+    async def _usable_rows(self, user_id: str) -> list[Mapping[str, Any]]:
+        """The rows of this person that still give a token, the best first.
+
+        Left out: a row marked dead or expired for months, and one that cannot be renewed.
+        """
+        async with self.db_pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"""
+                SELECT access_token, refresh_token, token_expires_at, account_id, email_address,
+                       scopes
+                FROM zoho_email_tokens
+                WHERE user_id = $1
+                {_TOKEN_ROWS_ORDER}
+                """,
+                user_id,
+            )
+        oldest = datetime.now(timezone.utc) - self.TOKEN_DEAD_AFTER
+        return [
+            row
+            for row in rows
+            if row["refresh_token"] and row["token_expires_at"] and row["token_expires_at"] > oldest
+        ]
+
+    async def own_mailbox_state(self, user_id: str, email: str) -> str:
+        """'ready', 'missing' (never connected, or expired for good) or 'other' (only others')."""
+        usable = {_address(row) for row in await self._usable_rows(user_id)}
+        if email.strip().lower() in usable:
+            return "ready"
+        return "other" if usable else "missing"
+
+    async def own_mailbox(self, user_id: str, email: str) -> OwnMailbox:
+        """The person's own mailbox with a token that works now. ValueError when there is none.
+
+        A person can hold rows of several mailboxes and any of them can become the newest, so a
+        message is sent with what this one row says and never with a second look at the table.
+        """
+        own = email.strip().lower()
+        for row in await self._usable_rows(user_id):
+            if _address(row) == own:
+                return OwnMailbox(
+                    email=row["email_address"],
+                    account_id=row["account_id"],
+                    access_token=await self._token_of(user_id, row),
+                )
+        raise ValueError("No Zoho account connected")
+
+    def get_team_authorization_url(self, state: str) -> str:
+        """Where a colleague goes to connect their own mailbox."""
+        query = urlencode(
+            {
+                "client_id": self.team_client_id,
+                "response_type": "code",
+                "redirect_uri": self.redirect_uri,
+                "scope": ",".join(self.TEAM_SCOPES),
+                "access_type": "offline",
+                "prompt": "consent",
+                "state": state,
+            }
+        )
+        return f"{self.accounts_url}/oauth/v2/auth?{query}"
+
+    async def connect_own_mailbox(self, code: str, user_id: str) -> None:
+        """Store the mailbox a colleague signed in to, only when it is their own."""
+        async with self.db_pool.acquire() as conn:
+            email = await conn.fetchval(
+                "SELECT LOWER(email) FROM team_members WHERE id = $1 AND active = TRUE", user_id
+            )
+        if not email or not self.can_connect(email):
+            raise ValueError("This mailbox cannot be connected from the page")
+        await self.exchange_code(code, user_id, own_email=email)
 
     def get_authorization_url(self, state: str) -> str:
         """
@@ -131,13 +251,17 @@ class ZohoOAuthService:
         query_string = "&".join(f"{k}={v}" for k, v in params.items())
         return f"{self.accounts_url}/oauth/v2/auth?{query_string}"
 
-    async def exchange_code(self, code: str, user_id: str) -> dict[str, Any]:
+    async def exchange_code(
+        self, code: str, user_id: str, own_email: str | None = None
+    ) -> dict[str, Any]:
         """
         Exchange authorization code for access and refresh tokens.
 
         Args:
             code: Authorization code from OAuth callback
             user_id: User ID to associate tokens with
+            own_email: Set for a colleague's own mailbox: the team's app issued the code, and any
+                other mailbox is refused before anything is stored
 
         Returns:
             Token response data
@@ -147,7 +271,9 @@ class ZohoOAuthService:
         """
         logger.debug("Starting OAuth code exchange for user %s", user_id)
 
-        if not self.client_id or not self.client_secret:
+        scopes = self.TEAM_SCOPES if own_email else self.SCOPES
+        client_id, client_secret = self._app_of(scopes)
+        if not client_id or not client_secret:
             logger.error("Zoho OAuth not configured - missing credentials")
             raise ValueError("Zoho OAuth not configured")
 
@@ -159,8 +285,8 @@ class ZohoOAuthService:
                 token_url,
                 data={
                     "grant_type": "authorization_code",
-                    "client_id": self.client_id,
-                    "client_secret": self.client_secret,
+                    "client_id": client_id,
+                    "client_secret": client_secret,
                     "redirect_uri": self.redirect_uri,
                     "code": code,
                 },
@@ -183,23 +309,51 @@ class ZohoOAuthService:
 
             # Get account information
             account_info = await self._get_account_info(token_data["access_token"])
+            if own_email and account_info["email"].strip().lower() != own_email:
+                raise WrongMailboxError("The mailbox signed in is not this person's own")
+            if own_email and not token_data.get("refresh_token"):
+                # Storing it would keep the refresh token of the app that connected this row before.
+                raise ValueError("Zoho gave no refresh token")
 
             # Store tokens in database
-            await self._store_tokens(
+            replaced = await self._store_tokens(
                 user_id=user_id,
                 account_id=account_info["account_id"],
                 email_address=account_info["email"],
                 access_token=token_data["access_token"],
                 refresh_token=token_data.get("refresh_token", ""),
                 expires_in=token_data.get("expires_in", 3600),
+                scopes=scopes,
             )
+            if own_email and replaced and replaced != token_data["refresh_token"]:
+                # The first app's grant on this mailbox may read all of it; the new one only sends.
+                await self._revoke(user_id, replaced)
 
-            logger.info(f"Zoho OAuth connected for user {user_id}: {account_info['email']}")
+            logger.info("Zoho OAuth connected for user %s", user_id)
             return token_data
 
         except httpx.RequestError as e:
             logger.error(f"Zoho OAuth network error: {type(e).__name__}: {e}")
             raise ValueError(f"Network error during token exchange: {e}") from e
+
+    async def _revoke(self, user_id: str, refresh_token: str) -> None:
+        """Give a grant back to Zoho.
+
+        Best effort: an outage, or a grant Zoho no longer knows, must not stop what the person
+        asked. The log names whose grant was not confirmed as revoked: it can still be removed in
+        the connected apps of that Zoho account.
+        """
+        try:
+            response = await self._get_client().post(
+                f"{self.accounts_url}/oauth/v2/token/revoke",
+                params={"token": refresh_token},
+            )
+            if response.status_code == 200 and response.json().get("status") == "success":
+                return
+            answer = f"HTTP {response.status_code}"
+        except Exception as e:
+            answer = type(e).__name__
+        logger.warning("Zoho did not confirm the revoke of a grant of user %s: %s", user_id, answer)
 
     async def _get_account_info(self, access_token: str) -> dict[str, str]:
         """
@@ -285,9 +439,13 @@ class ZohoOAuthService:
         access_token: str,
         refresh_token: str,
         expires_in: int,
-    ) -> None:
+        scopes: list[str] | None = None,
+    ) -> str | None:
         """
         Store OAuth tokens in database.
+
+        Returns the refresh token this one replaced, if any. One connection of a person at a time,
+        so of two that arrive together the second gets the token of the first.
 
         Args:
             user_id: User ID
@@ -296,32 +454,45 @@ class ZohoOAuthService:
             access_token: OAuth access token
             refresh_token: OAuth refresh token
             expires_in: Token expiry in seconds
+            scopes: What the mailbox was asked for (default: the full list)
         """
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
 
         async with self.db_pool.acquire() as conn:
-            await conn.execute(
-                """
-                INSERT INTO zoho_email_tokens (
-                    user_id, account_id, email_address, access_token, refresh_token,
-                    token_expires_at, scopes, api_domain, created_at, updated_at
-                ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
-                ON CONFLICT (user_id, account_id) DO UPDATE SET
-                    email_address = EXCLUDED.email_address,
-                    access_token = EXCLUDED.access_token,
-                    refresh_token = COALESCE(NULLIF(EXCLUDED.refresh_token, ''), zoho_email_tokens.refresh_token),
-                    token_expires_at = EXCLUDED.token_expires_at,
-                    updated_at = NOW()
-                """,
-                user_id,
-                account_id,
-                email_address,
-                access_token,
-                refresh_token,
-                expires_at,
-                self.SCOPES,
-                self.api_domain,
-            )
+            async with conn.transaction():
+                await conn.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext($1))", f"zoho-grant:{user_id}"
+                )
+                replaced = await conn.fetchval(
+                    "SELECT refresh_token FROM zoho_email_tokens "
+                    "WHERE user_id = $1 AND account_id = $2",
+                    user_id,
+                    account_id,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO zoho_email_tokens (
+                        user_id, account_id, email_address, access_token, refresh_token,
+                        token_expires_at, scopes, api_domain, created_at, updated_at
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW(), NOW())
+                    ON CONFLICT (user_id, account_id) DO UPDATE SET
+                        email_address = EXCLUDED.email_address,
+                        access_token = EXCLUDED.access_token,
+                        refresh_token = COALESCE(NULLIF(EXCLUDED.refresh_token, ''), zoho_email_tokens.refresh_token),
+                        token_expires_at = EXCLUDED.token_expires_at,
+                        scopes = EXCLUDED.scopes,
+                        updated_at = NOW()
+                    """,
+                    user_id,
+                    account_id,
+                    email_address,
+                    access_token,
+                    refresh_token,
+                    expires_at,
+                    scopes or self.SCOPES,
+                    self.api_domain,
+                )
+        return replaced
 
     async def get_valid_token(self, user_id: str) -> str:
         """
@@ -339,36 +510,46 @@ class ZohoOAuthService:
         async with self.db_pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"""
-                SELECT access_token, refresh_token, token_expires_at, account_id
+                SELECT access_token, refresh_token, token_expires_at, account_id, scopes
                 FROM zoho_email_tokens
                 WHERE user_id = $1
                 {_TOKEN_ROW_ORDER}
                 """,
                 user_id,
             )
+        return await self._token_of(user_id, row)
 
-            if not row:
-                raise ValueError("No Zoho account connected")
+    async def _token_of(self, user_id: str, row: Mapping[str, Any] | None) -> str:
+        """A valid access token of this very row, refreshed if needed."""
+        if not row:
+            raise ValueError("No Zoho account connected")
 
-            expires_at = row["token_expires_at"]
-            now = datetime.now(timezone.utc)
+        expires_at = row["token_expires_at"]
+        now = datetime.now(timezone.utc)
 
-            # If token is marked as permanently invalid (> 6 months ago), skip refresh attempt
-            if expires_at <= now - timedelta(days=180):
-                raise ValueError("Zoho token invalidated — reconnect required at /admin/zoho/auth")
+        # If token is marked as permanently invalid (> 6 months ago), skip refresh attempt
+        if expires_at <= now - self.TOKEN_DEAD_AFTER:
+            raise ValueError("Zoho token invalidated — reconnect required at /admin/zoho/auth")
 
-            # Check if token is expired or about to expire
-            if expires_at <= now + self.TOKEN_EXPIRY_BUFFER:
-                logger.info("Refreshing Zoho token for user %s", user_id)
-                return await self._refresh_token(
-                    user_id=user_id,
-                    account_id=row["account_id"],
-                    refresh_token=row["refresh_token"],
-                )
+        # Check if token is expired or about to expire
+        if expires_at <= now + self.TOKEN_EXPIRY_BUFFER:
+            logger.info("Refreshing Zoho token for user %s", user_id)
+            return await self._refresh_token(
+                user_id=user_id,
+                account_id=row["account_id"],
+                refresh_token=row["refresh_token"],
+                scopes=row["scopes"],
+            )
 
-            return row["access_token"]
+        return row["access_token"]
 
-    async def _refresh_token(self, user_id: str, account_id: str, refresh_token: str) -> str:
+    async def _refresh_token(
+        self,
+        user_id: str,
+        account_id: str,
+        refresh_token: str,
+        scopes: Sequence[str] | None = None,
+    ) -> str:
         """
         Refresh an expired access token.
 
@@ -376,6 +557,7 @@ class ZohoOAuthService:
             user_id: User ID
             account_id: Zoho account ID
             refresh_token: Refresh token
+            scopes: What the grant was asked for, which tells the app that has to refresh it
 
         Returns:
             New access token
@@ -384,17 +566,16 @@ class ZohoOAuthService:
             ValueError: If refresh fails
         """
         if not refresh_token:
-            raise ValueError(
-                "No refresh token stored — reconnect required at /admin/zoho/auth"
-            )
+            raise ValueError("No refresh token stored — reconnect required at /admin/zoho/auth")
 
+        client_id, client_secret = self._app_of(scopes)
         client = self._get_client()
         response = await client.post(
             f"{self.accounts_url}/oauth/v2/token",
             data={
                 "grant_type": "refresh_token",
-                "client_id": self.client_id,
-                "client_secret": self.client_secret,
+                "client_id": client_id,
+                "client_secret": client_secret,
                 "refresh_token": refresh_token,
             },
         )
@@ -457,24 +638,28 @@ class ZohoOAuthService:
                     "retryable, not a consent problem"
                 )
 
-            # Invalidate stored token so we stop retrying on every request
+            # Invalidate stored token so we stop retrying on every request. Only the grant
+            # that was refused, and only while it is still to refresh: the person may have
+            # connected again, or another worker refreshed it, while Zoho answered.
             async with self.db_pool.acquire() as conn:
                 await conn.execute(
                     """
                     UPDATE zoho_email_tokens
                     SET token_expires_at = NOW() - INTERVAL '1 year',
                         updated_at = NOW()
-                    WHERE user_id = $1 AND account_id = $2
+                    WHERE user_id = $1 AND account_id = $2 AND refresh_token = $3
+                      AND token_expires_at <= $4
                     """,
                     user_id,
                     account_id,
+                    refresh_token,
+                    datetime.now(timezone.utc) + self.TOKEN_EXPIRY_BUFFER,
                 )
             raise ValueError(
-                f"Zoho refused the refresh ({zoho_error}) — "
-                "reconnect required at /admin/zoho/auth"
+                f"Zoho refused the refresh ({zoho_error}) — reconnect required at /admin/zoho/auth"
             )
 
-        # Update stored token
+        # Update stored token, unless the person connected again meanwhile
         expires_at = datetime.now(timezone.utc) + timedelta(
             seconds=token_data.get("expires_in", 3600),
         )
@@ -484,12 +669,13 @@ class ZohoOAuthService:
                 """
                 UPDATE zoho_email_tokens
                 SET access_token = $1, token_expires_at = $2, updated_at = NOW()
-                WHERE user_id = $3 AND account_id = $4
+                WHERE user_id = $3 AND account_id = $4 AND refresh_token = $5
                 """,
                 token_data["access_token"],
                 expires_at,
                 user_id,
                 account_id,
+                refresh_token,
             )
 
         logger.info("Zoho token refreshed for user %s", user_id)
@@ -510,8 +696,7 @@ class ZohoOAuthService:
         """
         async with self.db_pool.acquire() as conn:
             row = await conn.fetchrow(
-                f"SELECT account_id FROM zoho_email_tokens WHERE user_id = $1 "
-                f"{_TOKEN_ROW_ORDER}",
+                f"SELECT account_id FROM zoho_email_tokens WHERE user_id = $1 {_TOKEN_ROW_ORDER}",
                 user_id,
             )
 
@@ -585,14 +770,7 @@ class ZohoOAuthService:
                 # Best-effort, as before: a revoke that fails must not stop the
                 # local disconnect, or a Zoho outage would pin the user to an
                 # account they asked to leave.
-                try:
-                    client = self._get_client()
-                    await client.post(
-                        f"{self.accounts_url}/oauth/v2/token/revoke",
-                        params={"token": row["refresh_token"]},
-                    )
-                except Exception as e:
-                    logger.warning("Failed to revoke Zoho token: %s", e)
+                await self._revoke(user_id, row["refresh_token"])
 
             # Delete from database
             await conn.execute(

@@ -1,20 +1,30 @@
 """portal_read_receipt.py — the mechanical half of "write the ledger during the reading".
 
-No network: ``fetch`` is monkeypatched. What is tested is the receipt's shape and
-the three judgements the tool makes on its own (visible text, key phrase,
-fingerprint), each with a guilt twin.
+No external network: ``fetch`` is monkeypatched except in the local TLS tests. What is tested
+is the receipt's shape and the three judgements the tool makes on its own (visible text,
+key phrase, fingerprint), each with a guilt twin.
 """
 
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import random
 import re
+import ssl
+import threading
+import urllib.error
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from backend.scripts.visa_engine import portal_read_receipt as prr
 from backend.tests.cpu_time import assert_linear
@@ -51,6 +61,165 @@ def _read_both_ways(page: str) -> None:
 
 def _assert_linear(page_of: Callable[[int], str], *sizes: int) -> None:
     assert_linear(_read_both_ways, page_of, *sizes)
+
+
+class TestTLS:
+    def test_context_does_not_change_default_tls_state(self) -> None:
+        before = ssl.create_default_context()
+        default_factory = ssl._create_default_https_context
+        context = prr.tls_context()
+        after = ssl.create_default_context()
+        assert context is not before
+        assert after.verify_flags == before.verify_flags
+        assert after.get_ca_certs(binary_form=True) == before.get_ca_certs(binary_form=True)
+        assert ssl._create_default_https_context is default_factory
+        assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+        assert not context.verify_flags & getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+
+    def test_embedded_intermediate(self) -> None:
+        assert len(prr.MISSING_INTERMEDIATES_PEM) == 1
+        cert = x509.load_pem_x509_certificate(prr.MISSING_INTERMEDIATES_PEM[0].encode())
+        assert (
+            cert.fingerprint(hashes.SHA256()).hex()
+            == (
+                "c6270a150691fbe190d831f5139bdfeecf7b298b4fa0ca17306a69d7e91e7ba2"  # pragma: allowlist secret - fingerprint of a public certificate
+            )
+        )
+        assert cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+        assert cert.not_valid_after_utc > datetime.now(timezone.utc)
+
+    @pytest.mark.parametrize(
+        ("trust_root", "wrong_host", "expired", "verify_code"),
+        [
+            (True, False, False, None),
+            (False, False, False, 2),
+            (True, True, False, 64),
+            (True, False, True, 10),
+        ],
+    )
+    def test_fetch_with_incomplete_chain(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        trust_root: bool,
+        wrong_host: bool,
+        expired: bool,
+        verify_code: int | None,
+    ) -> None:
+        now = datetime.now(timezone.utc)
+
+        def issue(
+            name: str,
+            issuer: x509.Certificate | None,
+            issuer_key: ec.EllipticCurvePrivateKey,
+            key: ec.EllipticCurvePrivateKey,
+            ca: bool,
+        ) -> x509.Certificate:
+            subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
+            builder = (
+                x509.CertificateBuilder()
+                .subject_name(subject)
+                .issuer_name(issuer.subject if issuer else subject)
+                .public_key(key.public_key())
+                .serial_number(x509.random_serial_number())
+                .not_valid_before(now - timedelta(days=2))
+                .not_valid_after(
+                    now - timedelta(days=1) if expired and not ca else now + timedelta(days=30)
+                )
+                .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+                .add_extension(
+                    x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+                )
+                .add_extension(
+                    x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()),
+                    critical=False,
+                )
+            )
+            if ca:
+                builder = builder.add_extension(
+                    x509.KeyUsage(
+                        digital_signature=True,
+                        content_commitment=False,
+                        key_encipherment=False,
+                        data_encipherment=False,
+                        key_agreement=False,
+                        key_cert_sign=True,
+                        crl_sign=True,
+                        encipher_only=False,
+                        decipher_only=False,
+                    ),
+                    critical=True,
+                )
+            else:
+                address = "127.0.0.2" if wrong_host else "127.0.0.1"
+                builder = builder.add_extension(
+                    x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address(address))]),
+                    critical=False,
+                )
+            return builder.sign(issuer_key, hashes.SHA256())
+
+        root_key = ec.generate_private_key(ec.SECP256R1())
+        root = issue("Test root", None, root_key, root_key, True)
+        intermediate_key = ec.generate_private_key(ec.SECP256R1())
+        intermediate = issue("Test intermediate", root, root_key, intermediate_key, True)
+        leaf_key = ec.generate_private_key(ec.SECP256R1())
+        leaf = issue("Test leaf", intermediate, intermediate_key, leaf_key, False)
+        cert_path = tmp_path / "leaf.pem"
+        key_path = tmp_path / "key.pem"
+        cert_path.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
+        key_path.write_bytes(
+            leaf_key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+        )
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"local TLS")
+
+            def log_message(self, format: str, *args: object) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_context.load_cert_chain(cert_path, key_path)
+        server.socket = server_context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01})
+        thread.start()
+        try:
+
+            def isolated_context() -> ssl.SSLContext:
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                if trust_root:
+                    context.load_verify_locations(
+                        cadata=root.public_bytes(serialization.Encoding.PEM).decode()
+                    )
+                context.verify_flags |= getattr(ssl, "VERIFY_X509_PARTIAL_CHAIN", 0)
+                return context
+
+            monkeypatch.setattr(prr.ssl, "create_default_context", isolated_context)
+            monkeypatch.setattr(
+                prr,
+                "MISSING_INTERMEDIATES_PEM",
+                (intermediate.public_bytes(serialization.Encoding.PEM).decode(),),
+            )
+            monkeypatch.setenv("no_proxy", "127.0.0.1")
+            url = f"https://127.0.0.1:{server.server_port}/"
+            if verify_code is None:
+                assert prr.fetch(url) == (200, b"local TLS", url)
+            else:
+                with pytest.raises(urllib.error.URLError) as exc:
+                    prr.fetch(url)
+                assert isinstance(exc.value.reason, ssl.SSLCertVerificationError)
+                assert exc.value.reason.verify_code == verify_code
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
 
 
 class TestVisibleText:
@@ -165,6 +334,25 @@ class TestReadOne:
 
 
 class TestMain:
+    def test_failed_read_prints_its_error_on_the_check_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        pack = tmp_path / "pack.json"
+        pack.write_text(json.dumps({"source_records": [E31B]}), encoding="utf-8")
+
+        def boom(_url: str) -> tuple[int, bytes, str]:
+            raise OSError("connection reset")
+
+        monkeypatch.setattr(prr, "fetch", boom)
+        assert (
+            prr.main(
+                ["--pack", str(pack), "--out-dir", str(tmp_path / "out"), "--reader", "r", "--all"]
+            )
+            == 1
+        )
+        line = capsys.readouterr().out.splitlines()[0]
+        assert "CHECK error: OSError: connection reset" in line
+
     def test_main_appends_one_receipt_per_record_and_exits_nonzero_on_a_check(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -542,7 +730,13 @@ class TestBodyCheck:
             "--all",
         ]
         assert prr.main(argv) == 1
-        assert "body-missing" in capsys.readouterr().out
+        assert capsys.readouterr().out.count("no body marker is known") == 1
+        elsewhere = "https://portal.example.test/login"
+        with monkeypatch.context() as m:
+            m.setattr(prr, "fetch", lambda url: (200, b"<h1>E29</h1><p>the body</p>", elsewhere))
+            assert prr.main(argv) == 1
+        out = capsys.readouterr().out
+        assert out.count("redirected away") == out.count("no body marker is known") == 1
         assert prr.main([*argv, "--body-marker", "the body"]) == 0
 
 

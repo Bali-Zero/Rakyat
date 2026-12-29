@@ -137,7 +137,7 @@ class SupportDecision:
 
     verdict: SupportVerdict
     votes: tuple[SupportVerdict, ...]
-    judge: str  # "codex:gpt-5.6-terra" | "ollama:qwen3.8:27b-mlx" | "absent"
+    judge: str  # "codex:<MODEL_TERRA>" | "ollama:qwen3.8:27b-mlx" | "absent"
     fallback_used: bool
     latency_s: float
     detail: str  # exception TYPE NAME only on UNAVAILABLE; never raw stdout/stderr
@@ -169,7 +169,7 @@ _CODEX_MAX_CONCURRENCY = 4
 class CodexSupportJudge:
     """The Codex seat, reached ONLY through `CodexExecClient.generate` — the
     adapter is UNCHANGED, this class never hand-types a `codex exec` argv.
-    Model pinned to `MODEL_TERRA` (`gpt-5.6-terra`), the same constant
+    Model pinned to `MODEL_TERRA`, the same constant
     `wa_codex_daemon.py` falls back to when `WA_CODEX_MODEL` is unset."""
 
     def __init__(

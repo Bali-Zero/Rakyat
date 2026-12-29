@@ -488,6 +488,21 @@ def test_the_same_question_is_asked_once_for_transfers_of_the_same_amount(mock_d
     check.assert_awaited_once()
 
 
+def test_an_invoice_beyond_the_twenty_the_panel_shows_is_never_suggested(mock_db_pool) -> None:
+    """Twenty-one equals and only the farthest can take the transfer: the row is "To choose"."""
+    invoices = [_inv(1, "Contoh Klien", gen=datetime(2026, 5, 26))]
+    invoices += [_inv(i, "Contoh Klien", gen=datetime(2026, 6, 26 - i)) for i in range(2, 22)]
+    _inbox_conn(mock_db_pool, [_tx(1, 4_000_000, "TRF Contoh Klien")], [], invoices)
+
+    async def only_the_first_id(_conn, *, invoice_id, practice_id, transfer_idr):
+        return SimpleNamespace(allowed=invoice_id == 1)
+
+    with patch.object(accounting_module, "link_outcome", side_effect=only_the_first_id) as check:
+        (item,) = _client(mock_db_pool).get(f"{BASE}/reconciliation-inbox").json()
+    assert (item["light"], item["suggestion"], item["recorded_strong"]) == ("yellow", None, 21)
+    assert [c.kwargs["invoice_id"] for c in check.await_args_list] == list(range(2, 22))
+
+
 @pytest.mark.parametrize("allowed", [True, False])
 def test_recorded_inbox_stops_at_the_first_allowed(mock_db_pool, allowed):
     tx = _tx(1, 4_000_000, "TRF Contoh Klien")
@@ -623,10 +638,12 @@ def test_match_candidates_keeps_its_fields_and_gains_recorded_candidates(
         "recorded_candidates",
         "recorded_cut",
         "recorded_same_amount",
+        "open_same_amount",
     }
     assert body["recorded_cut"] is False
     # The one paid invoice is of the amount (exact), so the whole-ranking count is 1.
     assert body["recorded_same_amount"] == 1
+    assert body["open_same_amount"] == 1
     assert (body["txn_id"], body["transfer_amount_idr"]) == (3, 4_000_000)
     assert body["candidates"] == [
         {
@@ -1503,9 +1520,12 @@ def test_invoice_search_orders_before_cutting_and_matches_candidate_shape(mock_d
     conn.fetch.side_effect = [invoices, [], []]
     proposals = client.get(f"{BASE}/match-candidates/7").json()["candidates"]
     assert len(proposals) == 20
-    assert result["results"][1] == {
+    assert result["results"][1]["bill_to_company"] == "Elm Orchard"
+    # The proposals start with the invoice dated nearest to the transfer; the search keeps its order.
+    assert proposals[0]["invoice_id"] == 24
+    assert result["results"][2] == {
         **proposals[0],
-        "bill_to_company": "Elm Orchard",
+        "bill_to_company": None,
         "issuer_company_name": ENTITIES[DEFAULT_ENTITY_KEY].company_name,
         "other_company": False,
     }

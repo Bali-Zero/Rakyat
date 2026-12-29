@@ -617,10 +617,7 @@ def _rank_other_company(
         transfer_amount_idr=remaining,
         transfer_date=tx["txn_date"],
         payer_memo=tx["description"] or "",
-        # Newest first, so equal rank keeps a fixed order whatever the database returned.
-        open_invoices=sorted(
-            others.values(), key=lambda i: (i.generated_at or date.min, i.invoice_id), reverse=True
-        ),
+        open_invoices=list(others.values()),
         limit=len(others),
     )
     items = []
@@ -700,7 +697,8 @@ async def match_candidates(
     recorded_candidates holds at most CANDIDATE_LIMIT paid invoices: the ones the page reads
     as the same amount (exact, net or in the FX band) first, then the others, each tier in
     rank order. recorded_same_amount counts that first tier over the whole ranking, before
-    the cut; recorded_cut says the ranking held more.
+    the cut; recorded_cut says the ranking held more. open_same_amount is the same count for
+    the company's own open invoices, read with the list: the page compares the two.
     """
     _require_accounting_access(current_user)
     async with db_pool.acquire() as conn:
@@ -784,6 +782,8 @@ async def match_candidates(
             # The page says this count; it equals the paid invoices of the amount the list
             # holds unless it exceeds CANDIDATE_LIMIT (the 20 likeliest are then listed).
             "recorded_same_amount": len(recorded_same),
+            # Own open invoices of the amount before the cut, by the same reading.
+            "open_same_amount": sum(_fits(remaining, inv, fx=True) for inv in open_invoices),
         }
 
 

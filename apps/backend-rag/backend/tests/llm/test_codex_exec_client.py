@@ -309,6 +309,12 @@ class TestModelAllowlist:
         with pytest.raises(CodexExecModelNotAllowedError):
             CodexExecClient(model="gpt-4o")
 
+    @pytest.mark.parametrize("retired", ["gpt-5.6-terra", "gpt-5.6-sol"])
+    def test_guilt_a_model_the_vendor_retired_is_not_allowed(self, retired: str) -> None:
+        """Measured 2026-12-29: `codex exec -m` exits 1 on both for a ChatGPT account."""
+        with pytest.raises(CodexExecModelNotAllowedError):
+            CodexExecClient(model=retired)
+
     @pytest.mark.asyncio
     async def test_guilt_bad_model_per_call_override(
         self, tmp_path, fake_exec: _FakeSubprocessExec

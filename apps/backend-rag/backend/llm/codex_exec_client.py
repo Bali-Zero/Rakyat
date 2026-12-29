@@ -347,14 +347,20 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
-# Model governance — GPT-5.6 family (CLAUDE.md §5), the same family the
-# former Responses client used (removed 2026-11-18). `MODEL_TERRA` (balanced) is the
-# default per the mandate; `MODEL_SOL`/`MODEL_LUNA` remain reachable via an
-# explicit `generate(model=...)` call.
+# Model governance (CLAUDE.md §5). `MODEL_TERRA` (balanced) is the default per
+# the mandate; `MODEL_SOL`/`MODEL_LUNA` remain reachable via an explicit
+# `generate(model=...)` call.
+#
+# On 2026-12-29 OpenAI retired `gpt-5.6-terra` and `gpt-5.6-sol` for ChatGPT
+# accounts: `codex exec` exits 1 with "The '<model>' model is not supported
+# when using Codex with a ChatGPT account." The successors below answer on
+# the CLI version the daemon pins (0.167.1, measured the same day). A retired
+# slug must LEAVE this list, so that a host still configured with it is
+# refused at startup instead of failing one client question at a time.
 # ---------------------------------------------------------------------------
-MODEL_SOL = "gpt-5.6-sol"
-MODEL_TERRA = "gpt-5.6-terra"
-MODEL_LUNA = "gpt-5.6-luna"
+MODEL_SOL = "gpt-6.1-sol"
+MODEL_TERRA = "gpt-6.1-terra"
+MODEL_LUNA = "gpt-6-luna"
 DEFAULT_MODEL = MODEL_TERRA
 _ALLOWED_MODELS: frozenset[str] = frozenset({MODEL_SOL, MODEL_TERRA, MODEL_LUNA})
 

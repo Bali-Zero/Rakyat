@@ -81,3 +81,23 @@ export function ccInv(
 export function ccHasDate(value: string | null | undefined): boolean {
   return parts(value) !== null;
 }
+
+/** Whole days from the transfer to the invoice's date (negative: the invoice came first); null
+ *  without both dates. */
+export function ccDaysFrom(
+  value: string | null | undefined,
+  transferDate: string | null | undefined,
+): number | null {
+  const p = parts(value);
+  const transfer = parts(transferDate);
+  if (!p || !transfer) return null;
+  const day = (d: DateParts) => Date.UTC(d.year, d.month - 1, d.day);
+  return Math.round((day(p) - day(transfer)) / 86_400_000);
+}
+
+/** "3 days before", "1 day after", "Same day": the invoice's date seen from the transfer. */
+export function ccDaysWords(days: number): string {
+  if (days === 0) return "Same day";
+  const n = Math.abs(days);
+  return `${n} day${n === 1 ? "" : "s"} ${days < 0 ? "before" : "after"}`;
+}

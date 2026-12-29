@@ -150,6 +150,57 @@ describe("EmployeesPage team-member select", () => {
   });
 });
 
+describe("EmployeesPage team-member select for a department-scoped writer", () => {
+  // /api/team/members answers the accountant with their own department only.
+  const record = (over: Record<string, unknown>) => ({
+    id: 1,
+    team_member_id: "other-dept",
+    full_name: "Other Department",
+    email: "other@example.test",
+    role: "Consultant",
+    is_active: true,
+    hire_date: "2026-01-05",
+    base_salary_idr: 1_234_000,
+    ptkp_status: "K/1",
+    ...over,
+  });
+
+  async function optionValues() {
+    const select = await screen.findByRole("combobox", {
+      name: /team member/i,
+    });
+    return Array.from(select.querySelectorAll("option")).map((o) => o.value);
+  }
+
+  it("offers active recorded people the roster left out, and fills their form", async () => {
+    hrApiMock.listEmployees.mockResolvedValue({ employees: [record({})] });
+    render(<EmployeesPage />);
+    await openForm();
+    expect(await optionValues()).toEqual(["", "human-1", "other-dept"]);
+
+    await userEvent.selectOptions(
+      screen.getByRole("combobox", { name: /team member/i }),
+      "other-dept",
+    );
+    expect(screen.getByDisplayValue("1234000")).toBeTruthy();
+    expect(screen.getByDisplayValue("K/1")).toBeTruthy();
+  });
+
+  it("lists nobody twice and adds no inactive, client or service-account record", async () => {
+    hrApiMock.listEmployees.mockResolvedValue({
+      employees: [
+        record({ id: 1, team_member_id: "human-1" }),
+        record({ id: 2, team_member_id: "gone", is_active: false }),
+        record({ id: 3, team_member_id: "client-2", role: "client" }),
+        record({ id: 4, team_member_id: "probe-2", role: "monitoring" }),
+      ],
+    });
+    render(<EmployeesPage />);
+    await openForm();
+    expect(await optionValues()).toEqual(["", "human-1"]);
+  });
+});
+
 describe("EmployeesPage write controls", () => {
   it("hides Add Employee from an HR admin who may not write cards", async () => {
     capsState.write = false;

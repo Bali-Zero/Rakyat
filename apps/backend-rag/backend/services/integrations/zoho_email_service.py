@@ -28,7 +28,7 @@ from backend.app.core.config import settings
 from backend.app.core.constants import HttpTimeoutConstants
 from backend.app.metrics import metrics_collector
 from backend.security.pii_log_identifier import redact_identifier_for_log
-from backend.services.integrations.zoho_oauth_service import ZohoOAuthService
+from backend.services.integrations.zoho_oauth_service import OwnMailbox, ZohoOAuthService
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,10 @@ def _zoho_segment(value: Any) -> str:
 # ============================================================================
 # UTILITY FUNCTIONS
 # ============================================================================
+
+
+def _headers_for(token: str) -> dict[str, str]:
+    return {"Authorization": f"Zoho-oauthtoken {token}", "Content-Type": "application/json"}
 
 
 def _decode_body(response: httpx.Response) -> Any:
@@ -304,11 +308,7 @@ class ZohoEmailService:
         Returns:
             Headers dict with authorization
         """
-        token = await self.oauth_service.get_valid_token(user_id)
-        return {
-            "Authorization": f"Zoho-oauthtoken {token}",
-            "Content-Type": "application/json",
-        }
+        return _headers_for(await self.oauth_service.get_valid_token(user_id))
 
     async def _get_account_id(self, user_id: str) -> str:
         """
@@ -329,6 +329,7 @@ class ZohoEmailService:
         endpoint: str,
         json_data: dict | None = None,
         params: dict | None = None,
+        mailbox: OwnMailbox | None = None,
     ) -> dict[str, Any]:
         """
         Make authenticated request to Zoho Mail API.
@@ -339,12 +340,17 @@ class ZohoEmailService:
             endpoint: API endpoint (without /api/accounts/{account_id})
             json_data: JSON body data
             params: Query parameters
+            mailbox: The mailbox already chosen by the caller, instead of the user's newest one
 
         Returns:
             Response JSON data
         """
-        account_id = await self._get_account_id(user_id)
-        headers = await self._get_headers(user_id)
+        if mailbox is not None:
+            account_id = mailbox.account_id
+            headers = _headers_for(mailbox.access_token)
+        else:
+            account_id = await self._get_account_id(user_id)
+            headers = await self._get_headers(user_id)
         url = f"{self.api_domain}/api/accounts/{account_id}{endpoint}"
 
         logger.debug("[Email API] %s %s for user=%s", method, endpoint, user_id)
@@ -843,6 +849,7 @@ class ZohoEmailService:
         bcc: list[str] | None = None,
         attachments: list[dict[str, str]] | None = None,
         is_html: bool = True,
+        mailbox: OwnMailbox | None = None,
     ) -> dict[str, Any]:
         """
         Send a new email.
@@ -856,6 +863,7 @@ class ZohoEmailService:
             bcc: BCC recipients
             attachments: List of attachment objects (from upload_attachment)
             is_html: Whether content is HTML
+            mailbox: Send from this very mailbox (default: the user's newest one)
 
         Returns:
             Send result with message ID
@@ -872,8 +880,11 @@ class ZohoEmailService:
         )
         try:
             # Get sender email from account
-            status = await self.oauth_service.get_connection_status(user_id)
-            from_address = status.get("email", "")
+            if mailbox is not None:
+                from_address = mailbox.email
+            else:
+                status = await self.oauth_service.get_connection_status(user_id)
+                from_address = status.get("email", "")
 
             payload: dict[str, Any] = {
                 "fromAddress": from_address,
@@ -900,7 +911,9 @@ class ZohoEmailService:
                     )
                 payload["attachments"] = formatted_attachments
 
-            response = await self._request(user_id, "POST", "/messages", json_data=payload)
+            response = await self._request(
+                user_id, "POST", "/messages", json_data=payload, mailbox=mailbox
+            )
 
             message_id = response.get("data", {}).get("messageId")
             duration = time.time() - start_time

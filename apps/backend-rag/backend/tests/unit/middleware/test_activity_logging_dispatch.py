@@ -205,14 +205,26 @@ async def test_search_values_never_reach_the_audit_row(
         user={"email": "user@balizero.com"},
         headers={"User-Agent": "pytest/1.0"},
         cookies={},
-        query_params={"search": "uji-nonpii-name", "q": "uji-nonpii-q", "month": "2026-11"},
+        query_params={
+            "search": "uji-nonpii-name",
+            "q": "uji-nonpii-q",
+            "month": "2026-11",
+            "code": "uji-nonpii-grant",
+            "state": "uji-nonpii-nonce",
+        },
         client_host="203.0.113.10",
     )
 
     await middleware.dispatch(request, AsyncMock(return_value=_make_response(200)))
 
     kwargs = logger_mock.log_api_call.await_args.kwargs
-    assert kwargs["query_params"] == {"search": "***", "q": "***", "month": "2026-11"}
+    assert kwargs["query_params"] == {
+        "search": "***",
+        "q": "***",
+        "month": "2026-11",
+        "code": "***",
+        "state": "***",
+    }
     assert "uji-nonpii" not in repr(kwargs)
 
 

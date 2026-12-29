@@ -146,6 +146,11 @@ export interface MatchCandidatesResponse {
    * page falls back to "At least" when the list was cut.
    */
   recorded_same_amount?: number;
+  /**
+   * The receiving company's own open invoices of the amount, before the cut. Absent: an older
+   * backend, and a full list counts as cut.
+   */
+  open_same_amount?: number;
 }
 
 /** Advice only: the screen never acts on a light by itself. */
