@@ -150,7 +150,8 @@ export default function PrivacyPolicyPage() {
         <Section title="5. Data Storage and Cross-Border Transfer">
           <p>
             Your data is stored on servers in <strong>Singapore</strong>{" "}
-            (Fly.io, Qdrant Cloud) and processed by:
+            (Fly.io) and the <strong>United States</strong> (Qdrant Cloud), and
+            processed by:
           </p>
           <ul className="list-disc ml-6 space-y-1 text-sm">
             <li>
@@ -201,7 +202,7 @@ export default function PrivacyPolicyPage() {
               5 years
             </li>
             <li>
-              <strong>Tax records:</strong> 7 years (Indonesian tax law
+              <strong>Tax records:</strong> 10 years (Indonesian tax law
               requirement)
             </li>
             <li>
@@ -242,7 +243,8 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>
               <strong>Erasure:</strong> Request deletion of your data (within 72
-              hours)
+              hours). Data we must keep by law (for example tax records, kept
+              for 10 years) is deleted when that legal retention period ends.
             </li>
             <li>
               <strong>Portability:</strong> Receive your data in a structured
