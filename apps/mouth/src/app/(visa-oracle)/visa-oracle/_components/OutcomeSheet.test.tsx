@@ -640,6 +640,68 @@ describe("OutcomeSheet — honest five-state rendering", () => {
     },
   );
 
+  it.each<Language>(["en", "id"])(
+    "asks only for the unresolved date before adding a sponsor in %s",
+    async (language) => {
+      const response = makeVisaOracleResponse("NEEDS_INPUT");
+      response.decision.missing_facts = [
+        "family.sponsor_confirmed",
+        "person.birth_date",
+      ];
+      const facts = { category: "tourism", birth_date: "unsure" };
+      const outcome = buildEngineOutcome(response, {
+        facts,
+        editableQuestionIds: ["birth_date", "category"],
+      });
+      const onEditMissingInput = vi.fn(),
+        onAskMissingInput = vi.fn();
+      const { container } = renderSheet("NEEDS_INPUT", language, {
+        outcome,
+        facts,
+        onEditMissingInput,
+        onAskMissingInput,
+      });
+      expect(
+        container.querySelectorAll(".oracle-action-list > li"),
+      ).toHaveLength(1);
+      expect(
+        screen.getByText(translate(language, "q.birth_date")),
+      ).toBeVisible();
+      expect(
+        screen.getByText(translate(language, "why.birth_date")),
+      ).toBeVisible();
+      if (outcome.state !== "NEEDS_INPUT")
+        throw new Error("expected missing inputs");
+      expect(outcome.missingInputs[0].questionId).toBe(
+        "family_sponsor_confirmed",
+      );
+      const copy = vi.mocked(navigator.clipboard.writeText);
+      copy.mockClear();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: language === "id" ? /salin ringkasan/i : "Copy summary",
+        }),
+      );
+      await waitFor(() => expect(copy).toHaveBeenCalledOnce());
+      expect(copy.mock.calls[0][0]).not.toContain(
+        outcome.missingInputs[0].message[language],
+      );
+      expect(copy.mock.calls[0][0]).not.toContain(
+        translate(language, "q.birth_date"),
+      );
+      expect(
+        screen.queryByText(translate(language, "outcome.answer_missing_input")),
+      ).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate(language, "confirmation.edit"),
+        }),
+      );
+      expect(onEditMissingInput).toHaveBeenCalledWith("birth_date");
+      expect(onAskMissingInput).not.toHaveBeenCalled();
+    },
+  );
+
   it("NEEDS_INPUT exposes the mapped edit action", () => {
     const onEditMissingInput = vi.fn();
     renderSheet("NEEDS_INPUT", "en", { onEditMissingInput });

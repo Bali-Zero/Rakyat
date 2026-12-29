@@ -1,0 +1,121 @@
+name: CI image mirror (GHCR)
+
+# The `services:` containers of tests.yml and fly-deploy.yml come from here. Pulled anonymously from
+# public.ecr.aws they shared a per-runner-IP quota, and runs died at "Initialize containers" with
+# `toomanyrequests`. This copies the upstream linux/amd64 manifest of each tag, digest-preserved, to
+# GHCR, where a pull authenticated with GITHUB_TOKEN carries no anonymous quota. A failed weekly run
+# leaves the previous mirror serving. The packages belong to this repository.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Monday 03:17 UTC: picks up upstream security rebuilds
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ci-image-mirror.yml"
+
+concurrency:
+  group: ci-image-mirror
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  mirror:
+    name: Mirror ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every image a workflow `services:` block pulls from ghcr.io/bali-zero/rakyat-ci/.
+        image: ["postgres:15", "redis:7"]
+    steps:
+      - name: Copy ${{ matrix.image }} (linux/amd64) to GHCR
+        env:
+          IMAGE: ${{ matrix.image }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          skopeo --version
+          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          dst="docker://ghcr.io/bali-zero/rakyat-ci/$IMAGE"
+          # Two anonymous upstreams serve the same Docker Official Image manifests: a quota refusal on
+          # one falls through to the other. --preserve-digests refuses to re-encode the manifest.
+          for src in "docker://docker.io/library/$IMAGE" "docker://public.ecr.aws/docker/library/$IMAGE"; do
+            if skopeo --override-os linux --override-arch amd64 copy \
+                 --retry-times 3 --preserve-digests "$src" "$dst"; then
+              echo "copied $src -> $dst, manifest sha256: $(skopeo inspect --raw "$dst" | sha256sum | cut -d' ' -f1)"
+              exit 0
+            fi
+            echo "::warning::copy from $src failed, trying the next upstream"
+          done
+          echo "::error::every upstream refused $IMAGE"
+          exit 1
+
+  prune:
+    # A tag re-pointed by an upstream rebuild leaves the old manifest untagged. Keep the two newest
+    # as rollback and delete the rest. Tagged versions are never touched.
+    name: Prune superseded ${{ matrix.package }} versions
+    needs: mirror
+    if: ${{ !cancelled() }} # one failed mirror leg must not stop pruning the other package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ["rakyat-ci/postgres", "rakyat-ci/redis"]
+    steps:
+      - uses: actions/delete-package-versions@v5
+        with:
+          owner: bali-zero
+          package-name: ${{ matrix.package }}
+          package-type: container
+          delete-only-untagged-versions: "true"
+          min-versions-to-keep: 2
+
+  verify:
+    # The shape the consumers use: service containers pulled with a read-only GITHUB_TOKEN.
+    name: Pull the mirror as service containers
+    needs: mirror
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: read
+    services:
+      postgres:
+        image: ghcr.io/bali-zero/rakyat-ci/postgres:15
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: ghcr.io/bali-zero/rakyat-ci/redis:7
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Report the versions the mirror serves
+        env:
+          PG_ID: ${{ job.services.postgres.id }}
+          REDIS_ID: ${{ job.services.redis.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_ID" postgres --version
+          docker exec "$REDIS_ID" redis-server --version

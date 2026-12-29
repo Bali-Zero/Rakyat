@@ -223,6 +223,7 @@ scripts/tests/test_vercel_should_build.sh	carried from the source tree with a da
 .github/required-checks.yml
 .github/workflows/actionlint.yml
 .github/workflows/catE-sovereignty-lint.yml
+.github/workflows/ci-image-mirror.yml
 .github/workflows/detect-secrets.yml
 .github/workflows/fly-deploy.yml
 .github/workflows/indexnow-after-deploy.yml
