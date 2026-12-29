@@ -1178,8 +1178,21 @@ const en = {
   "outcome.not_retryable":
     "Check the details below before continuing. You can ask a Bali Zero advisor for help.",
   "outcome.sources_title": "Sources used for this decision",
+  "outcome.source_page": "Visa page",
+  "outcome.source_catalog": "Visa catalogue entry",
+  "outcome.source_context": "Related reference",
+  "outcome.source_unavailable":
+    "Page unavailable when checked on 29 December 2026.",
+  "outcome.source_show_dates": "Show source dates",
+  "outcome.source_hide_dates": "Hide source dates",
   "outcome.source_dates":
-    "In force since {{effective}} · last checked {{observed}}",
+    "Source record from {{effective}} · last checked {{observed}} (UTC)",
+  "outcome.source_archive_dates":
+    "Source record from {{effective}} · Record checked on {{observed}} (UTC)",
+  "outcome.source_record.CURRENT": "Original record",
+  "outcome.source_record.UNKNOWN": "Original record freshness unknown",
+  "outcome.source_record.STALE": "Check the original record again.",
+  "outcome.source_register": "BPK · {{document}} · effective {{from}}",
   "outcome.freshness.CURRENT": "Current",
   "outcome.freshness.STALE": "This source needs to be checked again.",
   "outcome.freshness.UNKNOWN": "Check status unknown",
@@ -2426,8 +2439,21 @@ const id: Record<Keys, string> = {
   "outcome.not_retryable":
     "Periksa perinciannya di bawah ini sebelum melanjutkan. Anda dapat meminta bantuan konsultan Bali Zero.",
   "outcome.sources_title": "Sumber yang digunakan untuk keputusan ini",
+  "outcome.source_page": "Halaman visa",
+  "outcome.source_catalog": "Entri katalog visa",
+  "outcome.source_context": "Referensi terkait",
+  "outcome.source_unavailable":
+    "Halaman tidak tersedia saat diperiksa pada 29 Desember 2026.",
+  "outcome.source_show_dates": "Tampilkan tanggal sumber",
+  "outcome.source_hide_dates": "Sembunyikan tanggal sumber",
   "outcome.source_dates":
-    "Berlaku sejak {{effective}} · terakhir diperiksa {{observed}}",
+    "Catatan sumber sejak {{effective}} · terakhir diperiksa {{observed}} (UTC)",
+  "outcome.source_archive_dates":
+    "Catatan sumber sejak {{effective}} · Catatan diperiksa pada {{observed}} (UTC)",
+  "outcome.source_record.CURRENT": "Catatan asli",
+  "outcome.source_record.UNKNOWN": "Kemutakhiran catatan asli tidak diketahui",
+  "outcome.source_record.STALE": "Periksa kembali catatan asli.",
+  "outcome.source_register": "BPK · {{document}} · berlaku mulai {{from}}",
   "outcome.freshness.CURRENT": "Terkini",
   "outcome.freshness.STALE": "Sumber ini perlu diperiksa kembali.",
   "outcome.freshness.UNKNOWN": "Status pemeriksaan tidak diketahui",

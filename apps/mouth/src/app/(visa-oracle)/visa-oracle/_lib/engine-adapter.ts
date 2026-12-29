@@ -2578,6 +2578,7 @@ function outcomeSource(
     title: source.title,
     publisher: source.publisher,
     url,
+    ...(url !== trusted ? { cataloguePageCode: candidateCodes[0] } : {}),
     authority: source.authority_type,
     primary: source.is_primary_authority,
     // These two feed a line that reads "Effective X · observed Y" ABOUT THE

@@ -28,6 +28,7 @@ import {
   type OracleFacts,
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
+import { sourceList } from "../_lib/source-scope";
 import {
   localized,
   type LegalSupportStatus,
@@ -115,6 +116,122 @@ const STATUS_ICON: Record<AxisStatus, typeof CircleCheck> = {
 
 function localeFor(language: Language): string {
   return language === "id" ? "id-ID" : "en-GB";
+}
+
+function SourceReferences({
+  sources,
+  candidates,
+  language,
+}: {
+  sources: readonly OutcomeSource[];
+  candidates: readonly OutcomeCandidate[];
+  language: Language;
+}) {
+  const [showDates, setShowDates] = useState(false);
+  const date = (iso: string) => {
+    const d = new Date(iso);
+    return Number.isFinite(d.getTime())
+      ? new Intl.DateTimeFormat(localeFor(language), {
+          dateStyle: "long",
+          timeZone: "UTC",
+        }).format(d)
+      : "—";
+  };
+  const t = (key: I18nKey) => translate(language, key);
+  return (
+    <details className="oracle-outcome__legal">
+      <summary>{t("outcome.legal_references")}</summary>
+      <button
+        type="button"
+        className="oracle-question__back oracle-no-print"
+        aria-expanded={showDates}
+        onClick={() => setShowDates((v) => !v)}
+      >
+        {t(
+          showDates ? "outcome.source_hide_dates" : "outcome.source_show_dates",
+        )}
+      </button>
+      <ol className="oracle-source-list">
+        {sourceList(sources, candidates).map(
+          ({
+            source,
+            code,
+            catalogue,
+            unavailable,
+            dateKey,
+            statusKey,
+            documents,
+          }) => (
+            <li key={source.id} data-visa-reference={code}>
+              <span>
+                {code
+                  ? t(
+                      catalogue
+                        ? "outcome.source_catalog"
+                        : "outcome.source_page",
+                    ) +
+                    " · " +
+                    code
+                  : t("outcome.source_context")}
+              </span>
+              {unavailable ? (
+                <>
+                  <strong>{source.title}</strong>
+                  <span>{t("outcome.source_unavailable")}</span>
+                  {documents.map((doc) => (
+                    <a
+                      key={doc.id}
+                      href={doc.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {translate(language, "outcome.source_register", {
+                        document: doc.id,
+                        from: date(doc.from),
+                      })}
+                      <ExternalLink aria-hidden="true" size={14} />
+                    </a>
+                  ))}
+                </>
+              ) : (
+                <a href={source.url} target="_blank" rel="noopener noreferrer">
+                  {source.title}
+                  <ExternalLink aria-hidden="true" size={14} />
+                </a>
+              )}
+              <span>{source.publisher}</span>
+              <span
+                className={
+                  showDates
+                    ? "oracle-tabular-nums"
+                    : "oracle-print-only oracle-tabular-nums"
+                }
+              >
+                {translate(language, dateKey, {
+                  effective: date(source.effectiveAtIso),
+                  observed: date(source.observedAtIso),
+                })}
+              </span>
+              <span
+                className={
+                  showDates
+                    ? "oracle-source-freshness"
+                    : "oracle-print-only oracle-source-freshness"
+                }
+                data-freshness={
+                  unavailable && source.freshness !== "STALE"
+                    ? "archived"
+                    : source.freshness.toLowerCase()
+                }
+              >
+                {t(statusKey)}
+              </span>
+            </li>
+          ),
+        )}
+      </ol>
+    </details>
+  );
 }
 
 function formatIDR(amount: number, language: Language): string {
@@ -1859,55 +1976,15 @@ export function OutcomeSheet({
         <div className="oracle-handoff-slot oracle-no-print">{handoffSlot}</div>
       )}
 
-      {/* ENDING-ROUND E7: the previous "Sources used for this decision" wall
-          (title + link + publisher + effective/observed dates + freshness
-          badge on screen for every row) reads as provenance machinery.
-          Closed by default; effective/observed/freshness stay only in
-          `.oracle-print-only`. F1 fix (gate finding 1): this `<details>`
-          is opened for real printing by the beforeprint/afterprint effect
-          above — both the "Print / save as PDF" button below
-          (`window.print()`) and Chromium's headless `page.pdf()` fire
-          `beforeprint`/`afterprint` (verified empirically), so that effect
-          alone covers both paths; oracle.css's `::details-content` print
-          rule on this class is a defensive fallback only. */}
+      {/* The existing beforeprint handler opens this disclosure. Dates
+          print even when the visitor has not expanded them on screen. */}
       {outcome.sources.length > 0 && (
-        <details className="oracle-outcome__legal">
-          <summary>
-            {translate(language, "outcome.legal_references" as I18nKey)}
-          </summary>
-          <ol className="oracle-source-list">
-            {outcome.sources.map((source) => (
-              <li key={source.id}>
-                <a href={source.url} target="_blank" rel="noopener noreferrer">
-                  {source.title}
-                  <ExternalLink aria-hidden="true" size={14} />
-                </a>
-                <span>{source.publisher}</span>
-                <span className="oracle-print-only oracle-tabular-nums">
-                  {translate(language, "outcome.source_dates" as I18nKey, {
-                    effective: formatAssessmentDate(
-                      source.effectiveAtIso,
-                      language,
-                    ),
-                    observed: formatAssessmentDate(
-                      source.observedAtIso,
-                      language,
-                    ),
-                  })}
-                </span>
-                <span
-                  className="oracle-print-only oracle-source-freshness"
-                  data-freshness={source.freshness.toLowerCase()}
-                >
-                  {translate(
-                    language,
-                    `outcome.freshness.${source.freshness}` as I18nKey,
-                  )}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </details>
+        <SourceReferences
+          key={outcome.assessment?.publicId ?? outcome.state}
+          sources={outcome.sources}
+          candidates={study.candidates}
+          language={language}
+        />
       )}
 
       <section className="oracle-receipt">
