@@ -155,8 +155,8 @@ export class ApiClientBase implements IApiClient {
     }
   }
 
-  clearToken() {
-    this.token = null;
+  /** Drops what this client holds of the person signed in, beside the stored session itself. */
+  private forgetPerson() {
     this.csrfToken = null;
     this.userProfile = null;
     // Same reasoning as setToken(): logout (or the 401 handler below, which
@@ -171,13 +171,20 @@ export class ApiClientBase implements IApiClient {
     // previous operator's impersonation target on every portal request.
     this.portalImpersonationClientId = null;
     if (typeof window !== "undefined") {
-      safeStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-      safeStorage.removeItem("user_profile");
       try {
         localStorage.removeItem(PORTAL_IMPERSONATION_STORAGE_KEY);
       } catch {
         // ignore — impersonation storage is optional, same as the read path
       }
+    }
+  }
+
+  clearToken() {
+    this.token = null;
+    this.forgetPerson();
+    if (typeof window !== "undefined") {
+      safeStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      safeStorage.removeItem("user_profile");
       // The bearer left this tab (logout, 401, or the expiry clear in
       // getToken): one signal after all the removals (SESSION.md S2).
       notifySessionChanged();
@@ -513,6 +520,14 @@ export class ApiClientBase implements IApiClient {
       const storedToken = response.status === 401 ? this.getToken() : null;
       const signedInMeanwhile =
         storedToken !== null && storedToken !== sent.token;
+      // Their session stays, and nothing of the person before comes with it.
+      if (
+        signedInMeanwhile &&
+        getTokenSubject(storedToken) !== getTokenSubject(sent.token)
+      ) {
+        this.forgetPerson();
+        this.getUserProfile();
+      }
 
       // Handle 401 Unauthorized (token expired or invalid)
       if (response.status === 401 && !signedInMeanwhile) {

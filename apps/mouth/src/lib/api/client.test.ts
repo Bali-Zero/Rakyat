@@ -619,6 +619,35 @@ describe("ApiClientBase", () => {
     );
 
     it.each([
+      ["somebody else signed in", tokenFor("b"), null],
+      ["the same person's was renewed", tokenFor("a", 7200), 7],
+    ])(
+      "keeps the client opened by a superuser only for them (%s)",
+      async (_what, during, opened) => {
+        localStorageMock.setItem("auth_token", refused);
+        const open = JSON.stringify({ id: 7 });
+        const answer = { headers: new Headers(), json: async () => ({}) };
+        localStorageMock.setItem(PORTAL_IMPERSONATION_STORAGE_KEY, open);
+        const shared = new ApiClientBase(baseUrl);
+        global.fetch = vi.fn().mockImplementation(async () => {
+          localStorageMock.setItem("auth_token", during);
+          return { ...answer, ok: false, status: 401 };
+        });
+        await expect(shared.request("/api/portal/x")).rejects.toThrow();
+
+        const ok = { ...answer, ok: true, status: 200 };
+        global.fetch = vi.fn().mockResolvedValue(ok);
+        await shared.request("/api/portal/x");
+        expect(vi.mocked(global.fetch).mock.calls[0][0]).toBe(
+          `${baseUrl}/api/portal/x${opened ? `?as_client=${opened}` : ""}`,
+        );
+        expect(localStorageMock.getItem(PORTAL_IMPERSONATION_STORAGE_KEY)).toBe(
+          opened ? open : null,
+        );
+      },
+    );
+
+    it.each([
       ["is still the one stored", refused],
       ["was already removed", null],
     ])("still signs out when the refused bearer %s", async (_how, during) => {
