@@ -42,11 +42,12 @@ describe("parseCategoryPage", () => {
 });
 
 describe("getCategoryPage", () => {
-  it("reaches every article once, past the 500 the old page stopped at", async () => {
+  it("reaches every listed article once, past the 500 the old page stopped at", async () => {
     corpus(612);
     const first = await getCategoryPage("business", 1);
     const seen: string[] = [];
     for (let page = 1; page <= first!.totalPages; page++) {
+      if (page > 1) expect(parseCategoryPage(String(page))).toBe(page);
       const index = await getCategoryPage("business", page);
       expect(index!.articles.length).toBeLessThanOrEqual(CATEGORY_PAGE_SIZE);
       seen.push(...index!.articles.map((a) => a.id));

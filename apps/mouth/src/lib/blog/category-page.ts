@@ -33,7 +33,8 @@ export function categoryPageHref(category: string, page: number): string {
  * The page number of a `/page/<n>` segment, or null when it is not the one
  * canonical spelling of a later page. "1", "02", "2x" and "1e3" are null, so
  * no second URL can serve the same list. Three digits bound how many distinct
- * URLs can ever be rendered.
+ * URLs can ever be rendered: 999 pages hold 23,976 articles, and the largest
+ * category had 456 when this was written.
  */
 export function parseCategoryPage(segment: string): number | null {
   if (!/^[1-9]\d{0,2}$/.test(segment)) return null;
@@ -49,7 +50,14 @@ export interface CategoryPage {
   total: number;
 }
 
-/** One page of a category, or null when the page is past the last one. */
+/**
+ * One page of a category, or null when the page is past the last one.
+ *
+ * It pages what `getAllArticles` lists: every article file, plus the newest
+ * 100 rows of each backend category. Older backend rows with no file stay
+ * unlisted, as before; on 2026-12-30 they were 11 staging rows, 5 of them
+ * copies of published articles.
+ */
 export async function getCategoryPage(
   category: IndexedCategory,
   page: number,
