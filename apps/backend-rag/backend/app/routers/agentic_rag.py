@@ -1082,23 +1082,6 @@ async def stream_agentic_rag(
                 current_user,
             ):
                 try:
-                    # Validate event
-                    if event is None:
-                        error_count += 1
-                        if error_count >= max_errors:
-                            error_event = {
-                                "type": "error",
-                                "data": {
-                                    "error_type": "too_many_errors",
-                                    "message": "Stream aborted due to too many errors",
-                                    "fatal": True,
-                                    "correlation_id": correlation_id,
-                                },
-                            }
-                            yield f"data: {json.dumps(error_event)}\n\n"
-                            break
-                        continue
-
                     if not isinstance(event, dict):
                         error_count += 1
                         if error_count >= max_errors:

@@ -20,6 +20,7 @@ from backend.app.utils.logging_utils import (
     log_database_operation,
     log_endpoint_call,
     log_error,
+    log_function_call,
     log_success,
     log_warning,
     sanitize_for_log,
@@ -541,3 +542,31 @@ class TestSanitizeForLogLineSeparators:
             assert sanitize_for_log(value, max_len=max_len) == _old_sanitize_for_log(
                 value, max_len=max_len
             )
+
+
+@pytest.mark.asyncio
+async def test_function_logging_preserves_results_and_propagates_failures():
+    logger = MagicMock()
+
+    @log_function_call(logger)
+    def inner(value):
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    @log_function_call(logger)
+    async def outer(value):
+        return inner(value)
+
+    assert await outer(0) == 0
+    assert [call.args[1] for call in logger.debug.call_args_list] == [
+        "outer",
+        "inner",
+        "inner",
+        "outer",
+    ]
+    error = ValueError("fixture")
+    with pytest.raises(ValueError) as raised:
+        await outer(error)
+    assert raised.value is error
+    assert [call.args[1] for call in logger.error.call_args_list] == ["inner", "outer"]
