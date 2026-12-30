@@ -1,7 +1,53 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { translate } from "../src/app/(visa-oracle)/visa-oracle/_lib/i18n";
 import { makeVisaOracleResponse } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
 import { startVisaScenario } from "./visa-oracle-scenario";
+
+const resumeKey = "visa-oracle:v2:resume:v1";
+
+async function saveVisit(page: Page, at: Date) {
+  const initial = {
+    in_indonesia: "no",
+    holds_stay_permit: "no",
+    nationalities: "IT",
+    birth_date: "1991-04-04",
+    category: "tourism",
+    trip_scope: "single",
+    stay_days: "21",
+    entry_pattern: "SINGLE",
+    review_gate: "none",
+  };
+  await page.addInitScript(
+    ({ savedAtIso, facts, key }) => {
+      if (location.pathname !== "/visa-oracle") return;
+      sessionStorage.setItem(
+        key,
+        JSON.stringify({
+          schemaVersion: 1,
+          savedAtIso,
+          expiresAtIso: new Date(
+            Date.parse(savedAtIso) + 7_200_000,
+          ).toISOString(),
+          snapshot: {
+            schemaVersion: 1,
+            attempt: 0,
+            updatedAtIso: savedAtIso,
+            facts,
+            history: [
+              { kind: "framing" },
+              ...Object.keys(facts).map((questionId) => ({
+                kind: "question",
+                questionId,
+              })),
+              { kind: "confirmation" },
+            ],
+          },
+        }),
+      );
+    },
+    { savedAtIso: at.toISOString(), facts: initial, key: resumeKey },
+  );
+}
 
 for (const lang of ["en", "id"] as const) {
   test(
@@ -9,46 +55,7 @@ for (const lang of ["en", "id"] as const) {
     async ({ page, baseURL }) => {
       const at = await startVisaScenario(page);
       const id = lang === "id";
-      const initial = {
-        in_indonesia: "no",
-        holds_stay_permit: "no",
-        nationalities: "IT",
-        birth_date: "1991-04-04",
-        category: "tourism",
-        trip_scope: "single",
-        stay_days: "21",
-        entry_pattern: "SINGLE",
-        review_gate: "none",
-      };
-      await page.addInitScript(
-        ({ savedAtIso, facts }) => {
-          sessionStorage.setItem(
-            "visa-oracle:v2:resume:v1",
-            JSON.stringify({
-              schemaVersion: 1,
-              savedAtIso,
-              expiresAtIso: new Date(
-                Date.parse(savedAtIso) + 7_200_000,
-              ).toISOString(),
-              snapshot: {
-                schemaVersion: 1,
-                attempt: 0,
-                updatedAtIso: savedAtIso,
-                facts,
-                history: [
-                  { kind: "framing" },
-                  ...Object.keys(facts).map((questionId) => ({
-                    kind: "question",
-                    questionId,
-                  })),
-                  { kind: "confirmation" },
-                ],
-              },
-            }),
-          );
-        },
-        { savedAtIso: at.toISOString(), facts: initial },
-      );
+      await saveVisit(page, at);
 
       const submitted: Record<string, unknown>[] = [];
       // Intercept by origin and path. The endpoint carries a traffic query
@@ -188,4 +195,138 @@ for (const lang of ["en", "id"] as const) {
       expect(submitted).toHaveLength(2);
     },
   );
+
+  for (const initial of ["saved", "typed"])
+    test(
+      "replace a refused " +
+        initial +
+        " stay without joining digits in " +
+        lang,
+      async ({ page, baseURL, browserName }) => {
+        const origin = new URL(baseURL!).origin;
+        let submissions = 0;
+        await page.route("**/*", (route) => {
+          const req = route.request();
+          const url = new URL(req.url());
+          if (url.pathname === "/api/visa-oracle/evaluate") {
+            submissions++;
+            return route.abort();
+          }
+          return url.origin === origin && ["GET", "HEAD"].includes(req.method())
+            ? route.continue()
+            : route.abort();
+        });
+        if (lang === "id")
+          await page.setViewportSize({ width: 390, height: 844 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await saveVisit(page, new Date());
+        await page.goto("/visa-oracle?lang=" + lang);
+        const visit = page.locator(".oracle-confirmation__row").filter({
+          has: page.locator(".oracle-confirmation__value", {
+            hasText: /\b21\b/,
+          }),
+        });
+        await visit.locator(".oracle-confirmation__edit").press("Enter");
+        const field = page.locator(".oracle-number-input input");
+        await expect(field).toHaveValue("21");
+        await field.click();
+        // A prior typing history can corrupt Redo if the replacement edits the DOM directly.
+        if (initial === "typed") {
+          await field.selectText();
+          await page.keyboard.type("21");
+        }
+        const cdp =
+          browserName === "chromium"
+            ? await page.context().newCDPSession(page)
+            : null;
+        async function drop(text: string) {
+          if (!cdp) {
+            return field.evaluate((el, raw) => {
+              const dataTransfer = new DataTransfer();
+              dataTransfer.setData("text/plain", raw);
+              el.dispatchEvent(
+                new DragEvent("drop", {
+                  bubbles: true,
+                  cancelable: true,
+                  dataTransfer,
+                }),
+              );
+            }, text);
+          }
+          const box = await field.boundingBox();
+          if (!box) throw Error("stay field hidden");
+          for (const type of ["dragEnter", "dragOver", "drop"] as const)
+            await cdp.send("Input.dispatchDragEvent", {
+              type,
+              x: box.x + box.width / 2,
+              y: box.y + box.height / 2,
+              data: {
+                items: [{ mimeType: "text/plain", data: text }],
+                dragOperationsMask: 1,
+              },
+            });
+        }
+        await drop("6\r\n5");
+        await field.press("Enter");
+        await expect(field).toHaveAttribute("aria-invalid", "true");
+        await expect(field).toHaveValue("21");
+        await expect(field).toBeFocused();
+        expect(
+          await field.evaluate((el: HTMLInputElement) => [
+            el.selectionStart,
+            el.selectionEnd,
+          ]),
+        ).toEqual([0, 2]);
+        if (cdp) {
+          await drop("45");
+          await expect(field).toHaveValue("45");
+          for (const command of ["undo", "redo"]) {
+            await cdp.send("Input.dispatchKeyEvent", {
+              type: "rawKeyDown",
+              key: "z",
+              code: "KeyZ",
+              windowsVirtualKeyCode: 90,
+              commands: [command],
+            });
+            await cdp.send("Input.dispatchKeyEvent", {
+              type: "keyUp",
+              key: "z",
+              code: "KeyZ",
+              windowsVirtualKeyCode: 90,
+            });
+            const expected = command === "undo" ? "21" : "45";
+            await expect(field).toHaveValue(expected);
+            // A stale controlled value can survive a native Undo until the next render.
+            const toggle = page.locator(
+              '.oracle-toggle-group button[aria-pressed="false"]',
+            );
+            await toggle.click();
+            const other = lang === "en" ? "id" : "en";
+            await expect(page.locator("html")).toHaveAttribute(
+              "lang",
+              command === "undo" ? other : lang,
+            );
+            await expect(field).toHaveValue(expected);
+            await field.focus();
+          }
+        } else {
+          // Only Chromium exposes a trusted drag through CDP.
+          await page.keyboard.type("45");
+        }
+        await expect(field).toHaveAttribute("aria-invalid", "false");
+        await field.press("Enter");
+        await expect(field).toHaveCount(0);
+        await expect
+          .poll(() =>
+            page.evaluate(
+              (name) =>
+                JSON.parse(sessionStorage.getItem(name) ?? "{}").snapshot?.facts
+                  ?.stay_days,
+              resumeKey,
+            ),
+          )
+          .toBe("45");
+        expect(submissions).toBe(0);
+      },
+    );
 }
