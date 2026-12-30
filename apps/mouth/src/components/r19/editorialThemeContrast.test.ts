@@ -15,6 +15,7 @@ describe("editorial theme R19 paper unification & shell contrast", () => {
     expect(css).toContain("--footer-bg: #eee9e1;");
     expect(css).toContain("--footer-icon-color: #435464;");
     expect(css).toContain("--accent-zantara: #a44b36;");
+    expect(css).toContain("--color-error: #a83a44;");
     expect(css).toContain("color-scheme: light;");
     expect(css).not.toMatch(/#(24406e|1e3863|1a3258|162d50)/i);
   });
@@ -60,6 +61,7 @@ describe("editorial theme R19 paper unification & shell contrast", () => {
       expect(page).toContain("var(--text-primary)");
       expect(page).not.toContain("var(--tx-primary)");
       expect(page).not.toContain("var(--tx-secondary)");
+      expect(page).not.toContain("var(--bz-accent)");
     }
   });
 });

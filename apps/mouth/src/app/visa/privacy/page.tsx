@@ -15,7 +15,7 @@ export default function PrivacyPage() {
     >
       <h1
         className="text-3xl font-bold mb-2"
-        style={{ color: "var(--bz-accent)" }}
+        style={{ color: "var(--accent-funnel-text)" }}
       >
         Privacy Policy — Bali Zero — Visa
       </h1>
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
       <section className="mb-8">
         <h2
           className="text-xl font-semibold mb-3"
-          style={{ color: "var(--bz-accent)" }}
+          style={{ color: "var(--accent-funnel-text)" }}
         >
           1. What We Collect
         </h2>
@@ -62,7 +62,7 @@ export default function PrivacyPage() {
       <section className="mb-8">
         <h2
           className="text-xl font-semibold mb-3"
-          style={{ color: "var(--bz-accent)" }}
+          style={{ color: "var(--accent-funnel-text)" }}
         >
           2. What We Don&apos;t Collect
         </h2>
@@ -84,7 +84,7 @@ export default function PrivacyPage() {
       <section className="mb-8">
         <h2
           className="text-xl font-semibold mb-3"
-          style={{ color: "var(--bz-accent)" }}
+          style={{ color: "var(--accent-funnel-text)" }}
         >
           3. How We Store It
         </h2>
@@ -116,7 +116,7 @@ export default function PrivacyPage() {
       <section className="mb-8">
         <h2
           className="text-xl font-semibold mb-3"
-          style={{ color: "var(--bz-accent)" }}
+          style={{ color: "var(--accent-funnel-text)" }}
         >
           4. Data Protection
         </h2>
@@ -130,7 +130,7 @@ export default function PrivacyPage() {
       <section className="mb-8">
         <h2
           className="text-xl font-semibold mb-3"
-          style={{ color: "var(--bz-accent)" }}
+          style={{ color: "var(--accent-funnel-text)" }}
         >
           5. Third Parties
         </h2>
@@ -150,7 +150,7 @@ export default function PrivacyPage() {
       <section className="mb-8">
         <h2
           className="text-xl font-semibold mb-3"
-          style={{ color: "var(--bz-accent)" }}
+          style={{ color: "var(--accent-funnel-text)" }}
         >
           6. Your Rights
         </h2>
@@ -160,7 +160,7 @@ export default function PrivacyPage() {
           <a
             href="mailto:zantara@balizero.com"
             className="underline hover:opacity-80 transition-opacity"
-            style={{ color: "var(--bz-accent)" }}
+            style={{ color: "var(--accent-funnel-text)" }}
           >
             zantara@balizero.com
           </a>{" "}
