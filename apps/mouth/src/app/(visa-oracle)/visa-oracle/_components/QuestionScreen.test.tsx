@@ -252,17 +252,21 @@ describe.each(["en", "id"] as const)(
       currentAnswer?: string,
     ) {
       const onAnswer = vi.fn();
-      const ui = render(
+      const renderAt = (lang: typeof language) => (
         <QuestionScreen
-          language={language}
+          language={lang}
           question={question}
           onAnswer={onAnswer}
           onSkip={vi.fn()}
           onBack={vi.fn()}
           canGoBack
           currentAnswer={currentAnswer}
-        />,
+        />
       );
+
+      const ui = render(renderAt(language));
+      const translate = () =>
+        ui.rerender(renderAt(language === "en" ? "id" : "en"));
       const input = ui.container.querySelector<HTMLInputElement>(
         ".oracle-number-input input",
       )!;
@@ -270,7 +274,7 @@ describe.each(["en", "id"] as const)(
         fireEvent.click(ui.container.querySelector('button[type="submit"]')!);
       const type = (raw: string) =>
         fireEvent.change(input, { target: { value: raw } });
-      return { input, onAnswer, submit, type };
+      return { input, onAnswer, submit, type, translate };
     }
 
     it.each([
@@ -311,6 +315,270 @@ describe.each(["en", "id"] as const)(
         expect(onAnswer).toHaveBeenCalledWith("45");
       },
     );
+
+    function withInsertion(
+      input: HTMLInputElement,
+      run: () => void,
+      behavior = "success",
+    ) {
+      const doc = input.ownerDocument;
+      const saved = Object.getOwnPropertyDescriptor(doc, "execCommand");
+      const command = vi.fn(
+        (action: string, _prompt: boolean, value: string) => {
+          if (behavior === "throws") throw new Error("Not supported");
+          if (behavior === "denied") return false;
+          const text = behavior === "truncated" ? value.slice(0, 1) : value;
+          const setter = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value",
+          )!.set!;
+          if (
+            !input.dispatchEvent(
+              new InputEvent("beforeinput", {
+                bubbles: true,
+                cancelable: true,
+                inputType: action,
+                data: text,
+              }),
+            )
+          )
+            return false;
+          setter.call(input, text);
+          input.dispatchEvent(
+            new InputEvent("input", {
+              bubbles: true,
+              inputType: action,
+              data: text,
+            }),
+          );
+          return behavior !== "failed";
+        },
+      );
+      Object.defineProperty(doc, "execCommand", {
+        configurable: true,
+        value: command,
+      });
+      try {
+        run();
+      } finally {
+        if (saved) Object.defineProperty(doc, "execCommand", saved);
+        else Reflect.deleteProperty(doc, "execCommand");
+      }
+      return command;
+    }
+
+    it.each(["45", "21", "00045", "0", "36499", "36500", "36501"])(
+      "uses the complete %s drop over a refused answer before the pointer inserts digits",
+      (digits) => {
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        fireEvent.drop(input, { dataTransfer: { getData: () => "6\r\n5" } });
+        expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2]);
+        fireEvent.drop(input, { dataTransfer: { getData: () => digits } });
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        // Model the browser moving the caret after the drop notification.
+        input.setSelectionRange(1, 1);
+        const edit = new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "insertFromDrop",
+          data: digits,
+        });
+        const command = withInsertion(input, () => {
+          expect(fireEvent(input, edit)).toBe(false);
+        });
+        expect(command.mock.calls).toEqual([["insertText", false, digits]]);
+        expect(input).toHaveValue(digits);
+        expect(input).toHaveFocus();
+        expect(onAnswer).not.toHaveBeenCalled();
+        submit();
+        if (digits === "0" || digits === "36501") {
+          expect(onAnswer).not.toHaveBeenCalled();
+          expect(input).toHaveAccessibleDescription(/1.*36500/);
+        } else {
+          expect(onAnswer.mock.calls).toEqual([
+            [digits === "00045" ? "45" : digits],
+          ]);
+        }
+      },
+    );
+
+    it.each(["45", "0", "00045"])(
+      "keeps the previous answer after undoing a %s drop and changing language",
+      (digits) => {
+        const { input, submit, onAnswer, translate } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        fireEvent.drop(input, { dataTransfer: { getData: () => "6\n5" } });
+        fireEvent.drop(input, { dataTransfer: { getData: () => digits } });
+        withInsertion(input, () => {
+          expect(
+            fireEvent(
+              input,
+              new InputEvent("beforeinput", {
+                bubbles: true,
+                cancelable: true,
+                inputType: "insertFromDrop",
+                data: digits,
+              }),
+            ),
+          ).toBe(false);
+        });
+        expect(input).toHaveValue(digits);
+        if (digits === "0") {
+          submit();
+          expect(input).toHaveAccessibleDescription(/1.*36500/);
+        }
+        fireEvent.input(input, {
+          target: { value: "21" },
+          inputType: "historyUndo",
+        });
+        expect(input).toHaveValue("21");
+        translate();
+        expect(input).toHaveValue("21");
+        expect(input).toHaveAttribute("aria-invalid", "false");
+        expect(onAnswer).not.toHaveBeenCalled();
+        submit();
+        expect(onAnswer.mock.calls).toEqual([["21"]]);
+      },
+    );
+
+    it.each(["throws", "denied", "truncated", "failed"])(
+      "keeps the previous answer blocked when insertion is %s",
+      (behavior) => {
+        const { input, submit, onAnswer, type } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        fireEvent.drop(input, { dataTransfer: { getData: () => "6\n5" } });
+        fireEvent.drop(input, { dataTransfer: { getData: () => "45" } });
+        const edit = new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "insertFromDrop",
+          data: "45",
+        });
+        const command = withInsertion(
+          input,
+          () => {
+            expect(fireEvent(input, edit)).toBe(false);
+          },
+          behavior,
+        );
+        expect(command).toHaveBeenCalledWith("insertText", false, "45");
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveValue("21");
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2]);
+        type("47");
+        submit();
+        expect(onAnswer.mock.calls).toEqual([["47"]]);
+      },
+    );
+
+    it.each(["ordinary", "partial"])(
+      "leaves the %s insertion to the browser",
+      (kind) => {
+        const { input } = renderNumber(QUESTIONS.stay_days, "21");
+        if (kind === "partial") {
+          fireEvent.drop(input, { dataTransfer: { getData: () => "6\n5" } });
+          input.setSelectionRange(1, 2);
+        } else input.select();
+        fireEvent.drop(input, { dataTransfer: { getData: () => "45" } });
+        const edit = new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "insertFromDrop",
+          data: "45",
+        });
+        expect(fireEvent(input, edit)).toBe(true);
+        expect(input).toHaveValue("21");
+        expect([input.selectionStart, input.selectionEnd]).toEqual([
+          kind === "partial" ? 1 : 0,
+          2,
+        ]);
+      },
+    );
+
+    it.each([
+      "absent",
+      "null",
+      "uncancelable",
+      "notification",
+      "unknown",
+      "insertText",
+    ])(
+      "blocks the saved or joined answer for an incomplete drop (%s)",
+      (kind) => {
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        fireEvent.drop(input, { dataTransfer: { getData: () => "6\n5" } });
+        fireEvent.drop(input, { dataTransfer: { getData: () => "45" } });
+        if (kind === "null" || kind === "uncancelable") {
+          const edit = new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: kind === "null",
+            inputType: "insertFromDrop",
+            data: kind === "null" ? null : "45",
+          });
+          expect(fireEvent(input, edit)).toBe(kind === "uncancelable");
+        }
+        if (!["null", "notification"].includes(kind)) {
+          fireEvent.input(input, {
+            target: { value: "2451" },
+            inputType:
+              kind === "unknown"
+                ? ""
+                : kind === "insertText"
+                  ? kind
+                  : "insertFromDrop",
+            data: "45",
+          });
+        }
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveValue("21");
+        expect(input).toHaveAccessibleDescription(
+          language === "en" ? /line break.+digits/ : /baris baru.+angka saja/,
+        );
+      },
+    );
+
+    it("keeps the refusal and the same live field on a language change", () => {
+      const onAnswer = vi.fn();
+      const page = (lang: typeof language) => (
+        <QuestionScreen
+          question={QUESTIONS.stay_days}
+          currentAnswer="21"
+          language={lang}
+          onAnswer={onAnswer}
+          onBack={vi.fn()}
+          onSkip={vi.fn()}
+          canGoBack
+        />
+      );
+      const view = render(page(language));
+      const field = () =>
+        view.container.querySelector<HTMLInputElement>(
+          ".oracle-number-input input",
+        )!;
+      const original = field();
+      fireEvent.drop(original, { dataTransfer: { getData: () => "4\n5" } });
+      view.rerender(page(language === "en" ? "id" : "en"));
+      expect(field()).toBe(original);
+      expect(field()).toHaveAccessibleDescription(
+        language === "en" ? /baris baru/ : /line break/,
+      );
+      fireEvent.submit(field().form!);
+      expect(onAnswer).not.toHaveBeenCalled();
+    });
 
     it("does not mistake the Enter keypress for a pasted carriage return", () => {
       const { input, submit, onAnswer } = renderNumber(
