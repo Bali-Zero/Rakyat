@@ -13,18 +13,6 @@ export {
   useCrmStats,
 } from "./useCrmClients";
 
-// Practice hooks
-export {
-  useCrmPractices,
-  useCrmPractice,
-  useCreatePractice,
-  useUpdatePractice,
-  useUpdatePracticeStatus,
-  useDeletePractice,
-  PRACTICE_STATUSES,
-  PRACTICE_PRIORITIES,
-} from "./useCrmPractices";
-
 // Search hooks
 export { useCrmSearch, useQuickSearch, useGlobalSearch } from "./useCrmSearch";
 
