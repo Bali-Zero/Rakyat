@@ -154,10 +154,17 @@ describe.each(["en", "id"] as const)(
               ? /longer than the initial stay/i
               : /melebihi masa tinggal awal/i,
           );
-        if (days > 60 && days <= 180)
-          expect(summary).toMatch(
-            en ? /request the 180-day/i : /mengajukan opsi C12 selama 180/i,
-          );
+        if (days > 60 && days <= 180) {
+          const guidance = en
+            ? `For this ${days}-day visit, ask Immigration about the 180-day C12 option.`
+            : `Untuk kunjungan ${days} hari ini, tanyakan kepada Imigrasi tentang opsi C12 selama 180 hari.`;
+          expect(card).toHaveTextContent(guidance);
+          expect(summary).toContain(guidance);
+          const oldInstruction =
+            /request the 180-day|mengajukan opsi C12 selama 180/i;
+          expect(card).not.toHaveTextContent(oldInstruction);
+          expect(summary).not.toMatch(oldInstruction);
+        }
         expect(r).toEqual(copy);
       },
     );
