@@ -32,8 +32,10 @@ type Props = Visit & {
 // A denial has no itinerary, but it can carry a pack-change notice.
 // Only use a bounded public assessment on either side of that notice.
 function live(out: OutcomeViewModel, now: number) {
-  if (out.provenance !== "ENGINE" || out.state !== "NO_SUPPORTED_PATH")
+  if (out.provenance !== "ENGINE") return false;
+  if (out.state === "SUPPORTED_CANDIDATES")
     return isCurrentAssessment(out, now);
+  if (out.state !== "NO_SUPPORTED_PATH") return false;
   const a = out.assessment;
   return (
     !!a?.ruleset &&

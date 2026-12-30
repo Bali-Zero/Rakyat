@@ -291,6 +291,10 @@ describe("OracleShell authoritative evaluate integration", () => {
     );
     await act(async () => finish("b".repeat(64)));
     await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)!)
+        .expiresAtIso,
+    ).toBe(shorter);
     expect(time).toHaveAttribute("datetime", shorter);
     expect(
       JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).expiresAtIso,
@@ -357,6 +361,127 @@ describe("OracleShell authoritative evaluate integration", () => {
     },
   );
 
+  it.each(["{Enter}", " "])(
+    "returns focus to the interview after clear via %s",
+    async (key) => {
+      const user = userEvent.setup();
+      const { container } = render(<OracleShell />);
+      const clear = await screen.findByRole("button", {
+        name: "Clear saved interview",
+      });
+      clear.focus();
+      await user.keyboard(key);
+      expect(clear).not.toBeInTheDocument();
+      expect(container.querySelector(".oracle-main")).toHaveFocus();
+      expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+      expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    },
+  );
+
+  it("keeps the first opt-in deadline across a new answer and a language switch", async () => {
+    sessionStorage.clear();
+    const { container } = render(<OracleShell />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /save my interview/i }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^start$/i }));
+    const saved = await screen.findByText(/^Saved until /);
+    const end = saved.getAttribute("datetime");
+    expect(end).toBe(new Date(Date.now() + 7200000).toISOString());
+    vi.setSystemTime(Date.parse(TEST_NOW) + 44000);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /planning ahead/i }),
+    );
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).snapshot.facts
+        .in_indonesia,
+    ).toBe("no");
+    fireEvent.click(
+      container.querySelectorAll(
+        ".oracle-topbar .oracle-toggle-group button",
+      )[1],
+    );
+    expect(await screen.findByText(/^Tersimpan hingga /)).toHaveAttribute(
+      "datetime",
+      end,
+    );
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).expiresAtIso,
+    ).toBe(end);
+  });
+
+  it("caps a previous attempt on resume without granting a longer interview", async () => {
+    global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    const first = render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    const storage = sessionStorage;
+    const read = () => JSON.parse(storage.getItem(VISA_ORACLE_IDENTITY_KEY)!);
+    const previous = read();
+    expect(previous.entries).toBeTruthy();
+    first.unmount();
+    const short = new Date(Date.now() + 80000).toISOString();
+    const trim = (iso: string) =>
+      storage.setItem(
+        VISA_ORACLE_RESUME_KEY,
+        JSON.stringify({
+          ...JSON.parse(storage.getItem(VISA_ORACLE_RESUME_KEY)!),
+          expiresAtIso: iso,
+        }),
+      );
+    trim(short);
+    render(<OracleShell />);
+    expect(await screen.findByText(/^Saved until /)).toHaveAttribute(
+      "datetime",
+      short,
+    );
+    expect(read()).toEqual({ ...previous, expiresAtIso: short });
+    const shorter = new Date(Date.now() + 61000).toISOString();
+    trim(shorter);
+    fireEvent.focus(window);
+    expect(read()).toEqual({ ...previous, expiresAtIso: shorter });
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
+  it("expires at the shorter limit learned on focus without another event", async () => {
+    global.fetch = vi.fn<typeof fetch>(() => new Promise<Response>(() => {}));
+    const first = render(<OracleShell />);
+    await confirmReview();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    first.unmount();
+    vi.useRealTimers();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(new Date(TEST_NOW));
+    const original = sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!;
+    render(<OracleShell />);
+    const consent = screen.getByText(/^Saved until /);
+    const shorter = new Date(Date.now() + 12_000).toISOString();
+    sessionStorage.setItem(
+      VISA_ORACLE_RESUME_KEY,
+      JSON.stringify({
+        ...JSON.parse(original),
+        expiresAtIso: shorter,
+      }),
+    );
+    fireEvent.focus(window);
+    expect(consent).toHaveAttribute("datetime", shorter);
+    // A longer value reappearing later must not extend consent.
+    sessionStorage.setItem(VISA_ORACLE_RESUME_KEY, original);
+    act(() => {
+      vi.advanceTimersByTime(11_999);
+    });
+    expect(consent).toBeVisible();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).not.toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(consent).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+    expect(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)).toBeNull();
+    expect(global.fetch).toHaveBeenCalledOnce();
+  });
+
   it("does not grant a new deadline on an explicit confirmation", async () => {
     const current = () =>
       JSON.parse(sessionStorage.getItem(VISA_ORACLE_RESUME_KEY)!).expiresAtIso;
@@ -366,6 +491,10 @@ describe("OracleShell authoritative evaluate integration", () => {
     render(<OracleShell />);
     await confirmReview();
     await waitFor(() => expect(global.fetch).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(sessionStorage.getItem(VISA_ORACLE_IDENTITY_KEY)!)
+        .expiresAtIso,
+    ).toBe(initial);
     expect(current()).toBe(initial);
   });
 
