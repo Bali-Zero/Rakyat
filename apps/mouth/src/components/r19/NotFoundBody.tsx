@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import Link from "next/link";
 
 // The ways out of a page that has nothing to show, shared with the error page.
@@ -15,12 +15,19 @@ export function MessageBody({
   title,
   text,
   action,
+  headingRef,
+  fullPageLinks,
 }: {
   eyebrow: string;
   title: string;
   text: string;
   action?: ReactNode;
+  /** Set to move the focus to the heading. */
+  headingRef?: Ref<HTMLHeadingElement>;
+  /** Links load a new document instead of going through the router. */
+  fullPageLinks?: boolean;
 }) {
+  const Anchor = fullPageLinks ? "a" : Link;
   return (
     <div
       className="max-w-3xl mx-auto px-6 md:px-10"
@@ -36,7 +43,9 @@ export function MessageBody({
         {eyebrow}
       </div>
       <h1
-        className="tracking-tight mb-4"
+        ref={headingRef}
+        tabIndex={headingRef ? -1 : undefined}
+        className="tracking-tight mb-4 outline-none"
         style={{
           fontSize: "clamp(30px, 4.5vw, 52px)",
           lineHeight: 1.08,
@@ -69,13 +78,13 @@ export function MessageBody({
         >
           {LINKS.map((link) => (
             <li key={link.href}>
-              <Link
+              <Anchor
                 href={link.href}
                 className="inline-flex min-h-11 min-w-11 items-center underline"
                 style={{ color: "var(--r19-copper)" }}
               >
                 {link.label}
-              </Link>
+              </Anchor>
             </li>
           ))}
         </ul>

@@ -1,12 +1,22 @@
 import { readdirSync } from "fs";
 import { dirname } from "path";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NotFoundBody } from "@/components/r19/NotFoundBody";
 import { logger } from "@/lib/logger";
 import BlogError from "./error";
 
 vi.mock("@/lib/logger", () => ({ logger: { error: vi.fn() } }));
+vi.mock("next/link", () => ({
+  default: (props: ComponentProps<"a">) => <a data-router="" {...props} />,
+}));
 // A path routePolicy does not list: the page must be styled all the same.
 vi.mock("next/navigation", () => ({ usePathname: () => "/v/some-slug" }));
 afterEach(() => {
@@ -53,6 +63,46 @@ describe("the public error page", () => {
     for (const [, , className] of onError) {
       expect(className).toContain("min-h-11");
     }
+  });
+
+  it("leaves by full page loads, which clear the error on any address", () => {
+    render(<BlogError error={error} reset={vi.fn()} />);
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).not.toHaveAttribute("data-router");
+    }
+    cleanup();
+    render(<NotFoundBody />);
+    for (const link of screen.getAllByRole("link")) {
+      expect(link).toHaveAttribute("data-router");
+    }
+  });
+
+  it("moves the focus to the heading, again for a new error", () => {
+    const { rerender } = render(<BlogError error={error} reset={vi.fn()} />);
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveFocus();
+    screen.getByRole("button", { name: "Try again" }).focus();
+    rerender(<BlogError error={new Error("again")} reset={vi.fn()} />);
+    expect(heading).toHaveFocus();
+    cleanup();
+    render(<NotFoundBody />);
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveAttribute(
+      "tabindex",
+    );
+  });
+
+  it("shows that it is loading, and asks once", async () => {
+    let done = () => {};
+    const retry = vi.fn(() => new Promise<void>((resolve) => (done = resolve)));
+    render(<BlogError error={error} reset={vi.fn()} retry={retry} />);
+    const button = screen.getByRole("button", { name: "Try again" });
+    fireEvent.click(button);
+    expect(button).toHaveTextContent("Loading…");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(button);
+    expect(retry).toHaveBeenCalledTimes(1);
+    await act(async () => done());
+    expect(button).toHaveTextContent("Try again");
   });
 
   it("fetches the page again on Try again", () => {
