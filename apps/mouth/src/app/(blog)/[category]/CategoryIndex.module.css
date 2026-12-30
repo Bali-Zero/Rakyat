@@ -1,0 +1,226 @@
+/* Category index. Colours and type come from the R19 tokens the (blog) layout
+   sets; nothing here names a colour of its own. */
+.page {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 40px clamp(20px, 4vw, 40px) 96px;
+}
+
+.masthead h1 {
+  font-size: clamp(38px, 5vw, 64px);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  margin: 12px 0;
+}
+.masthead p {
+  max-width: 44rem;
+  color: var(--r19-muted);
+  font-size: 17px;
+  line-height: 1.6;
+}
+.masthead .eyebrow {
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.answer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 12px;
+  color: var(--r19-copper);
+  font-size: 16px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 6px;
+}
+.answer:hover {
+  text-decoration-thickness: 2px;
+}
+
+.categories {
+  display: flex;
+  /* At 390px this gap cuts the sixth label, which shows the strip scrolls. */
+  gap: 20px;
+  margin: 28px 0 0;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--r19-line);
+  scrollbar-width: none;
+}
+.categories::-webkit-scrollbar {
+  display: none;
+}
+.categories a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 48px;
+  color: var(--r19-muted);
+  font-size: 15px;
+  border-bottom: 2px solid transparent;
+}
+/* The strip clips what overflows it, so its focus ring sits inside. */
+.categories a:focus-visible {
+  outline-offset: -4px;
+}
+.categories a:hover {
+  color: var(--r19-ink);
+}
+.categories a[aria-current] {
+  color: var(--r19-ink);
+  border-bottom-color: var(--r19-copper);
+}
+
+.lead {
+  margin-top: 40px;
+}
+.lead > a {
+  display: grid;
+  gap: 24px;
+}
+.leadCover,
+.cover {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--r19-wash);
+}
+.leadCover {
+  aspect-ratio: 16 / 10;
+}
+.leadCover img,
+.cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.leadText {
+  align-self: center;
+}
+.lead h2 {
+  font-size: clamp(28px, 3.4vw, 42px);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+.leadText > p:not(.meta) {
+  margin-top: 16px;
+  color: var(--r19-muted);
+  font-size: 17px;
+  line-height: 1.6;
+}
+.meta {
+  margin-top: 12px;
+  color: var(--r19-muted);
+  font-size: 13px;
+}
+
+.body {
+  display: grid;
+  gap: 56px;
+  margin-top: 56px;
+}
+.month {
+  padding-bottom: 12px;
+  color: var(--r19-ink);
+  font-size: 20px;
+  border-bottom: 1px solid var(--r19-line-strong);
+}
+.body section + section {
+  margin-top: 48px;
+}
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.list li {
+  border-bottom: 1px solid var(--r19-line);
+}
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 20px;
+  align-items: start;
+  padding: 22px 0;
+}
+.row h3 {
+  font-size: clamp(18px, 2vw, 22px);
+  line-height: 1.28;
+}
+.excerpt {
+  display: none;
+}
+.row .cover {
+  aspect-ratio: 16 / 10;
+}
+.lead a:hover h2,
+.row:hover h3 {
+  color: var(--r19-copper);
+}
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  margin-top: 40px;
+  color: var(--r19-muted);
+  font-size: 15px;
+}
+.pages a,
+.pages span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+.pages a {
+  padding: 0 10px;
+  border-radius: 6px;
+}
+.pages a:hover {
+  color: var(--r19-ink);
+  background: var(--r19-wash);
+}
+.pages .number[aria-current] {
+  color: var(--r19-ink);
+  background: var(--r19-active-bg);
+}
+
+@media (min-width: 640px) {
+  .categories {
+    gap: 28px;
+  }
+  .row {
+    grid-template-columns: minmax(0, 1fr) 176px;
+    gap: 32px;
+  }
+  .excerpt {
+    display: -webkit-box;
+    margin-top: 8px;
+    overflow: hidden;
+    color: var(--r19-muted);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+@media (min-width: 900px) {
+  .lead > a {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    gap: 48px;
+  }
+  .body {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 72px;
+  }
+  .aside {
+    position: sticky;
+    top: calc(var(--public-header-height) + 24px);
+    align-self: start;
+  }
+}

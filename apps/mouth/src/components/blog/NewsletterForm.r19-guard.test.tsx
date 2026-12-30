@@ -7,7 +7,7 @@
  * (see the lane report for the red tail).
  *
  * The non-R19 render (`isR19 === false`) is a DIFFERENT case. No live route
- * reaches it today: both consumers (CategoryContent, ArticleClient) sit under
+ * reaches it today: both consumers (CategoryIndex, ArticleClient) sit under
  * routes where `isR19Route` is true. It still keeps the pre-R19 look
  * verbatim, so the last two cases assert the legacy panel AND the full legacy
  * token set of every input. A fresh gate (2026-09-28) caught
