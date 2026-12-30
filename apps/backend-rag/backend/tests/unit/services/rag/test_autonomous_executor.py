@@ -6,17 +6,22 @@ Covers: AutonomousExecutor init, classify_task, generate_steps, create_plan,
         dequeue_next, _make_step, _backoff_delay, persistent & in-memory modes.
 """
 
+import asyncio
+import sqlite3
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from backend.services.rag.autonomous_executor import (
+    STARTABLE_STATUSES,
     TASK_PRIORITY,
     TASK_TEMPLATES,
     AutonomousExecutor,
     ExecutionPlan,
     ExecutionStatus,
+    PlanAlreadyStartedError,
     StepSafety,
     _backoff_delay,
     _make_step,
@@ -337,6 +342,60 @@ class TestListPlans:
         assert len(plans) == 3
 
 
+class _SqlPlanPool:
+    """One stored plan. The executor's own SQL runs, so its WHERE clause decides."""
+
+    def __init__(self, status: ExecutionStatus) -> None:
+        self._db = sqlite3.connect(":memory:")
+        self._db.create_function("NOW", 0, lambda: "2026-01-01T00:00:00Z")
+        self._db.execute(
+            "CREATE TABLE execution_plans (plan_id TEXT, overall_status TEXT, updated_at TEXT)"
+        )
+        self._db.execute(
+            "INSERT INTO execution_plans VALUES ('plan_1', ?, NULL), ('plan_2', 'pending', NULL)",
+            (status.value,),
+        )
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield self
+
+    async def fetchrow(self, sql: str, *args):
+        # SQLite reads $1 as a parameter named "1".
+        return self._db.execute(sql, {str(n): a for n, a in enumerate(args, 1)}).fetchone()
+
+    def stored_status(self) -> str:
+        other = "SELECT overall_status FROM execution_plans WHERE plan_id = 'plan_2'"
+        assert self._db.execute(other).fetchone() == ("pending",)
+        row = "SELECT overall_status FROM execution_plans WHERE plan_id = 'plan_1'"
+        return self._db.execute(row).fetchone()[0]
+
+
+def _executor_that_read_pending(pool: _SqlPlanPool) -> AutonomousExecutor:
+    """A process whose read of the plan is older than the row it then claims."""
+    executor = AutonomousExecutor(db_pool=pool)
+    steps = executor.generate_steps("npwp_registration")
+    for step in steps:
+        step["safety_level"] = StepSafety.SAFE
+    plan = {
+        "plan_id": "plan_1",
+        "user_email": "person@example.com",
+        "overall_status": "pending",
+        "current_step": 0,
+        "steps": steps,
+    }
+    executor._load_plan = AsyncMock(return_value=plan)
+    executor._execute_step = AsyncMock()
+    executor._persist_step_update = AsyncMock()
+    executor._persist_plan_completion = AsyncMock()
+
+    async def _status_in_memory(target, status):
+        target["overall_status"] = status
+
+    executor._update_plan_status = _status_in_memory
+    return executor
+
+
 # ============================================================================
 # TESTS: execute_plan — in-memory
 # ============================================================================
@@ -395,6 +454,69 @@ class TestExecutePlan:
 
         result = await executor_with_telegram.execute_plan(plan["plan_id"])
         assert result["overall_status"] == ExecutionStatus.COMPLETED
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "status", [s for s in ExecutionStatus if s not in STARTABLE_STATUSES], ids=str
+    )
+    async def test_a_started_plan_is_never_run_again(self, executor, status):
+        """Whatever a plan came to, its stored approvals must not serve another run."""
+        plan = await executor.create_plan("NPWP registration", "person@example.com")
+        plan["overall_status"] = status
+        executor._execute_step = AsyncMock()
+
+        with pytest.raises(PlanAlreadyStartedError):
+            await executor.execute_plan(plan["plan_id"])
+
+        executor._execute_step.assert_not_awaited()
+        assert plan["overall_status"] == status
+
+    @pytest.mark.asyncio
+    async def test_two_calls_at_once_run_the_plan_once(self, executor):
+        plan = await executor.create_plan("NPWP registration", "person@example.com")
+        for step in plan["steps"]:
+            step["safety_level"] = StepSafety.SAFE
+
+        async def _slow_step(*_args):
+            await asyncio.sleep(0)
+
+        executor._execute_step = AsyncMock(side_effect=_slow_step)
+        results = await asyncio.gather(
+            *(executor.execute_plan(plan["plan_id"]) for _ in range(2)), return_exceptions=True
+        )
+
+        assert [type(r) for r in results].count(PlanAlreadyStartedError) == 1
+        assert executor._execute_step.await_count == len(plan["steps"])
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("stored", list(ExecutionStatus), ids=str)
+    async def test_the_stored_status_decides_a_persistent_claim(self, stored):
+        """The plan was read as pending; what the row says at the claim wins."""
+        pool = _SqlPlanPool(stored)
+        executor = _executor_that_read_pending(pool)
+
+        if stored in STARTABLE_STATUSES:
+            result = await executor.execute_plan("plan_1")
+            assert result["overall_status"] == ExecutionStatus.COMPLETED
+            executor._execute_step.assert_awaited()
+            assert pool.stored_status() == ExecutionStatus.IN_PROGRESS
+        else:
+            with pytest.raises(PlanAlreadyStartedError):
+                await executor.execute_plan("plan_1")
+            executor._execute_step.assert_not_awaited()
+            assert pool.stored_status() == stored
+
+    @pytest.mark.asyncio
+    async def test_two_processes_that_both_read_pending_run_the_plan_once(self):
+        pool = _SqlPlanPool(ExecutionStatus.PENDING)
+        executors = [_executor_that_read_pending(pool) for _ in range(2)]
+
+        results = await asyncio.gather(
+            *(e.execute_plan("plan_1") for e in executors), return_exceptions=True
+        )
+
+        assert [type(r) for r in results].count(PlanAlreadyStartedError) == 1
+        assert sorted(e._execute_step.await_count > 0 for e in executors) == [False, True]
 
 
 # ============================================================================
