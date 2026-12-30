@@ -32,9 +32,8 @@ export function categoryPageHref(category: string, page: number): string {
 /**
  * The page number of a `/page/<n>` segment, or null when it is not the one
  * canonical spelling of a later page. "1", "02", "2x" and "1e3" are null, so
- * no second URL can serve the same list. Three digits bound how many distinct
- * URLs can ever be rendered: 999 pages hold 23,976 articles, and the largest
- * category had 456 when this was written.
+ * no second URL can serve the same list. 999 pages hold 23,976 articles; the
+ * largest category had 456 when this was written.
  */
 export function parseCategoryPage(segment: string): number | null {
   if (!/^[1-9]\d{0,2}$/.test(segment)) return null;

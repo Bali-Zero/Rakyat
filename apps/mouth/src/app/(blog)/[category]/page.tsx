@@ -34,9 +34,8 @@ export async function generateMetadata({
   // minted from whatever the caller put in the path: measured live on
   // 2026-08-27, `/nope-single-segment` answered 200 with
   // `<title>Nope-single-segment Insights | Bali Zero</title>` over a body that
-  // renders "Article not found". Guard the metadata with the SAME list the
-  // component guards with, so an unknown segment can never place
-  // attacker-chosen text in a Bali Zero title.
+  // renders "Article not found". Guard the metadata with the SEO table, so an
+  // unknown segment can never place attacker-chosen text in a Bali Zero title.
   //
   // The string is deliberately bare: the root layout sets the title template
   // `%s | Bali Zero`, so it renders as "Page not found | Bali Zero". Writing
