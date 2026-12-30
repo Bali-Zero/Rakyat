@@ -45,9 +45,30 @@ vi.mock("@/lib/logger", () => ({
 
 import UpgradedLoginPage from "./page";
 
-describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
+const METHOD_KEY = "bz.portal.door.method";
+const fetchMock = vi.fn();
+
+const emailBox = () => screen.getByRole("textbox", { name: "Email" });
+
+function fillPinForm(address: string, pinValue = "1234") {
+  fireEvent.click(screen.getByRole("button", { name: "Use my PIN instead" }));
+  fireEvent.change(emailBox(), { target: { value: address } });
+  const pin = screen.getByLabelText("PIN");
+  fireEvent.change(pin, { target: { value: pinValue } });
+  return pin;
+}
+
+function askForLink(address: string) {
+  fireEvent.change(emailBox(), { target: { value: address } });
+  fireEvent.submit(emailBox().closest("form")!);
+}
+
+describe("UpgradedLoginPage (one door)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.localStorage.clear();
+    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
     mockIsPortalSuperuser.mockResolvedValue(false);
     window.history.replaceState({}, "", "/portal/login-upgraded");
   });
@@ -71,7 +92,7 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
     expect(hero?.textContent).not.toContain("Bali Zero");
     expect(hero?.textContent).toContain("Client portal");
     expect(hero?.querySelector("h2")?.textContent).toBe(
-      "Your Bali file,kept in order.",
+      "Your Bali file, kept in order.",
     );
     // Zero's order: the real logo, never cropped into a circle.
     const mark = hero?.querySelector("img");
@@ -80,64 +101,153 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
     expect(mark?.className ?? "").not.toContain("rounded-full");
   });
 
-  it("the email field is the paper form control with a copper focus ring", () => {
-    render(<UpgradedLoginPage />);
+  it("is one screen: one email field and the link as the main button", () => {
+    const { container } = render(<UpgradedLoginPage />);
 
-    const email = screen.getByPlaceholderText("client@company.com");
-    expect(email.className).toContain("r19-input");
-
-    const eyebrow = screen.getByText("Sign in · step 1 of 2");
-    expect(eyebrow.className).toContain("r19-eyebrow");
+    expect(emailBox().className).toContain("r19-input");
+    expect(emailBox()).toHaveAttribute("name", "email");
+    expect(emailBox()).toHaveAttribute("autocomplete", "username");
+    expect(screen.queryByLabelText("PIN")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Email me a sign-in link" }),
+    ).toHaveClass("r19-btn");
+    expect(container.textContent).not.toMatch(
+      /step \d|Corporate Email|Verify Identity/i,
+    );
+    expect(
+      screen.getByRole("link", { name: "Need help? Write to us" }),
+    ).toHaveAttribute("href", "mailto:zantara@balizero.com");
   });
 
-  it("the primary CTA is filled forest — copper never fills a button", () => {
+  it("reveals the PIN in the same form, with password-manager semantics", () => {
     render(<UpgradedLoginPage />);
-
-    const cta = screen.getByRole("button", { name: /Continue/ });
-    expect(cta.style.background).toBe("var(--r19-forest)");
-    expect(cta.style.color).toBe("var(--r19-paper)");
-  });
-
-  it("email step advances to the PIN step with the R19 controls", async () => {
-    render(<UpgradedLoginPage />);
-
-    fireEvent.change(screen.getByPlaceholderText("client@company.com"), {
-      target: { value: "synthetic.user@example.test" },
+    fireEvent.change(emailBox(), {
+      target: { value: "client@example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Use my PIN instead" }));
 
-    const pin = await screen.findByLabelText("Access PIN");
-    expect(pin.className).toContain("r19-input");
-    expect(pin.className).toContain("r19-pin");
-    expect(screen.getByText("Sign in · step 2 of 2")).toBeTruthy();
-
-    const verify = screen.getByRole("button", { name: /Verify Identity/ });
-    expect(verify.style.background).toBe("var(--r19-forest)");
-    expect(verify.style.color).toBe("var(--r19-paper)");
-
-    const magicLink = screen.getByRole("link", {
-      name: /Sign in with an email link instead/,
-    });
-    expect(magicLink.className).toContain("r19-link");
-  });
-
-  it("exposes durable labels and password-manager semantics", async () => {
-    render(<UpgradedLoginPage />);
-
-    const email = screen.getByRole("textbox", { name: "Corporate Email" });
-    expect(email).toHaveAttribute("name", "email");
-    expect(email).toHaveAttribute("autocomplete", "username");
-
-    fireEvent.change(email, {
-      target: { value: "  synthetic.user@example.test  " },
-    });
-    fireEvent.submit(email.closest("form")!);
-
-    const pin = await screen.findByLabelText("Access PIN");
+    const pin = screen.getByLabelText("PIN");
+    expect(pin.closest("form")).toBe(emailBox().closest("form"));
+    expect(emailBox()).toHaveAttribute("autocomplete", "username");
     expect(pin).toHaveAttribute("name", "password");
     expect(pin).toHaveAttribute("autocomplete", "current-password");
     expect(pin).toHaveAttribute("minlength", "4");
     expect(pin).toHaveAttribute("maxlength", "8");
+    expect(pin).toHaveFocus();
+  });
+
+  it("asks for a link, then offers to send it again after 30 s", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<UpgradedLoginPage />);
+      await act(async () => askForLink("  client@example.com "));
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/request-magic-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "client@example.com" }),
+        credentials: "include",
+      });
+      const title = screen.getByRole("heading", { name: "Check your inbox" });
+      expect(title).toHaveFocus();
+      expect(document.body.textContent).toContain(
+        "If client@example.com is registered with Bali Zero",
+      );
+      expect(document.body.textContent).toContain("expires in 15 minutes");
+      expect(
+        screen.getByRole("button", { name: "Send it again in 30 s" }),
+      ).toBeDisabled();
+
+      for (let second = 0; second < 30; second += 1) {
+        act(() => vi.advanceTimersByTime(1000));
+      }
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Send it again" }));
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(window.localStorage.getItem(METHOD_KEY)).toBe("link");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes back to an empty form for another email", async () => {
+    render(<UpgradedLoginPage />);
+    askForLink("client@example.com");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use another email" }),
+    );
+
+    expect(emailBox()).toHaveValue("");
+    expect(emailBox()).toHaveFocus();
+  });
+
+  it.each([
+    [500, "We couldn’t send the link. Please try again."],
+    [429, "Too many requests. Wait a minute, then try again."],
+  ])("says inline why no link was sent (%s)", async (status, message) => {
+    fetchMock.mockResolvedValue({ ok: false, status });
+    render(<UpgradedLoginPage />);
+    askForLink("client@example.com");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(emailBox()).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText("Check your inbox")).toBeNull();
+  });
+
+  it("validates the address before anything is sent", () => {
+    render(<UpgradedLoginPage />);
+    askForLink("not-an-address");
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Enter your email address.",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("remembers the method only, never the address", async () => {
+    mockLogin.mockResolvedValue({
+      user: { role: "client" },
+      redirectTo: "/portal",
+    });
+    render(<UpgradedLoginPage />);
+    fireEvent.submit(fillPinForm("client@example.com").closest("form")!);
+
+    await waitFor(() => expect(mockRouterReplace).toHaveBeenCalled());
+    expect(window.localStorage.getItem(METHOD_KEY)).toBe("pin");
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain(
+      "client@example.com",
+    );
+  });
+
+  it("opens on the PIN form for a person who used the PIN last", () => {
+    window.localStorage.setItem(METHOD_KEY, "pin");
+    render(<UpgradedLoginPage />);
+
+    expect(screen.getByLabelText("PIN")).toBeInTheDocument();
+  });
+
+  it("still works when localStorage throws", async () => {
+    const blocked = () => {
+      throw new Error("SecurityError");
+    };
+    const getSpy = vi
+      .spyOn(Storage.prototype, "getItem")
+      .mockImplementation(blocked);
+    const setSpy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(blocked);
+    try {
+      render(<UpgradedLoginPage />);
+      askForLink("client@example.com");
+
+      expect(
+        await screen.findByRole("heading", { name: "Check your inbox" }),
+      ).toBeInTheDocument();
+    } finally {
+      getSpy.mockRestore();
+      setSpy.mockRestore();
+    }
   });
 
   it.each([
@@ -164,38 +274,20 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
         redirectTo: "/portal",
       });
       render(<UpgradedLoginPage />);
+      const pin = fillPinForm("synthetic.user@example.test");
 
-      const email = screen.getByRole("textbox", { name: "Corporate Email" });
-      fireEvent.change(email, {
-        target: { value: "synthetic.user@example.test" },
+      await act(async () => {
+        const form = pin.closest("form")!;
+        fireEvent.submit(form);
+        fireEvent.submit(form);
       });
-      fireEvent.submit(email.closest("form")!);
 
-      const pin = await screen.findByLabelText("Access PIN");
-      fireEvent.change(pin, { target: { value: "1234" } });
-
-      vi.useFakeTimers();
-      try {
-        await act(async () => {
-          const form = pin.closest("form")!;
-          fireEvent.submit(form);
-          fireEvent.submit(form);
-          await Promise.resolve();
-        });
-
-        expect(mockLogin).toHaveBeenCalledTimes(1);
-        expect(mockLogin).toHaveBeenCalledWith(
-          "synthetic.user@example.test",
-          "1234",
-        );
-
-        act(() => {
-          vi.advanceTimersByTime(1500);
-        });
-        expect(mockRouterReplace).toHaveBeenCalledWith(expected);
-      } finally {
-        vi.useRealTimers();
-      }
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockLogin).toHaveBeenCalledWith(
+        "synthetic.user@example.test",
+        "1234",
+      );
+      expect(mockRouterReplace).toHaveBeenCalledWith(expected);
     },
   );
 
@@ -217,28 +309,12 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
       redirectTo: "/portal/partner/dashboard",
     });
     render(<UpgradedLoginPage />);
-
-    const email = screen.getByRole("textbox", { name: "Corporate Email" });
-    fireEvent.change(email, {
-      target: { value: "synthetic.partner@example.test" },
+    const pin = fillPinForm("synthetic.partner@example.test");
+    await act(async () => {
+      fireEvent.submit(pin.closest("form")!);
     });
-    fireEvent.submit(email.closest("form")!);
-    const pin = await screen.findByLabelText("Access PIN");
-    fireEvent.change(pin, { target: { value: "1234" } });
 
-    vi.useFakeTimers();
-    try {
-      await act(async () => {
-        fireEvent.submit(pin.closest("form")!);
-        await Promise.resolve();
-      });
-      act(() => vi.advanceTimersByTime(1500));
-      expect(mockRouterReplace).toHaveBeenCalledWith(
-        "/portal/partner/dashboard",
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(mockRouterReplace).toHaveBeenCalledWith("/portal/partner/dashboard");
   });
 
   const staffLogin = async (opts: { superuser: boolean; search?: string }) => {
@@ -260,24 +336,10 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
       redirectTo: "/dashboard",
     });
     render(<UpgradedLoginPage />);
-
-    const email = screen.getByRole("textbox", { name: "Corporate Email" });
-    fireEvent.change(email, {
-      target: { value: "synthetic.staff@example.test" },
+    const pin = fillPinForm("synthetic.staff@example.test");
+    await act(async () => {
+      fireEvent.submit(pin.closest("form")!);
     });
-    fireEvent.submit(email.closest("form")!);
-    const pin = await screen.findByLabelText("Access PIN");
-    fireEvent.change(pin, { target: { value: "1234" } });
-
-    vi.useFakeTimers();
-    try {
-      await act(async () => {
-        fireEvent.submit(pin.closest("form")!);
-        await vi.advanceTimersByTimeAsync(1500);
-      });
-    } finally {
-      vi.useRealTimers();
-    }
   };
 
   it("sends a portal superuser to the portal instead of the dashboard bounce", async () => {
@@ -331,16 +393,9 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
     });
     mockLogin.mockRejectedValue(rawError);
     render(<UpgradedLoginPage />);
-
-    const email = screen.getByRole("textbox", { name: "Corporate Email" });
-    fireEvent.change(email, {
-      target: { value: "synthetic.user@example.test" },
-    });
-    fireEvent.submit(email.closest("form")!);
-
-    const pin = await screen.findByLabelText("Access PIN");
-    fireEvent.change(pin, { target: { value: "1234" } });
-    fireEvent.submit(pin.closest("form")!);
+    fireEvent.submit(
+      fillPinForm("synthetic.user@example.test").closest("form")!,
+    );
 
     await waitFor(() => {
       expect(mockLoggerInfo).toHaveBeenCalledWith("Login denied", {
@@ -372,16 +427,9 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
     );
     mockLogin.mockRejectedValue(rawError);
     render(<UpgradedLoginPage />);
-
-    const email = screen.getByRole("textbox", { name: "Corporate Email" });
-    fireEvent.change(email, {
-      target: { value: "synthetic.disabled@example.test" },
-    });
-    fireEvent.submit(email.closest("form")!);
-
-    const pin = await screen.findByLabelText("Access PIN");
-    fireEvent.change(pin, { target: { value: "1234" } });
-    fireEvent.submit(pin.closest("form")!);
+    fireEvent.submit(
+      fillPinForm("synthetic.disabled@example.test").closest("form")!,
+    );
 
     const denial = await screen.findByRole("alert");
     expect(denial).toHaveTextContent(
@@ -389,6 +437,11 @@ describe("UpgradedLoginPage (R19 concept F sign-in)", () => {
     );
     expect(denial).not.toHaveTextContent("private portal eligibility state");
     expect(mockRouterReplace).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("PIN")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await waitFor(() => expect(screen.getByLabelText("PIN")).toHaveFocus());
     expect(mockLoggerInfo).toHaveBeenCalledWith("Login denied", {
       component: "UpgradedLoginPage",
       action: "handleLogin",
