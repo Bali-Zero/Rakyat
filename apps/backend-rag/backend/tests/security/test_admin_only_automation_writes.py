@@ -10,6 +10,7 @@ the credential is resolved the way production resolves it.
 
 from __future__ import annotations
 
+import uuid
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -21,10 +22,11 @@ import backend.middleware.hybrid_auth as hybrid_auth
 from backend.app.core.config import settings
 from backend.app.routers import autonomous_execution, lam_memory, sheets
 from backend.app.routers.auth import create_access_token
+from backend.app.services.api_key_auth import APIKeyAuth
+from backend.services.rag.autonomous_executor import AutonomousExecutor
 
-API_KEY_USER = "test_api_key_1"
-ADMIN_KEY = "test-admin-key-for-admin-only-writes"
-INTERNAL_KEY = "test-internal-key-for-admin-only-writes"
+# Random per run: no credential is written in this file.
+API_KEY_USER, ADMIN_KEY, INTERNAL_KEY = (uuid.uuid4().hex for _ in range(3))
 REFUSED = {"detail": "Admin access required"}
 
 _RANGE = {"spreadsheet_id": "sheet-1", "range": "Tab!A1:B1", "values": [["a", "b"]]}
@@ -101,6 +103,8 @@ def client(monkeypatch, effects) -> TestClient:
         return False
 
     monkeypatch.setattr(hybrid_auth, "is_session_revoked", _not_revoked)
+    monkeypatch.setattr(settings, "api_keys", API_KEY_USER, raising=False)
+    monkeypatch.setattr(settings, "api_key_roles", "", raising=False)
     monkeypatch.setattr(settings, "admin_api_key", ADMIN_KEY, raising=False)
     monkeypatch.setattr(settings, "wa_mirror_internal_key", INTERNAL_KEY, raising=False)
     app = FastAPI()
@@ -146,6 +150,10 @@ def test_service_keys_keep_their_access(
     effects[effect].assert_awaited_once()
 
 
+def test_the_service_key_of_these_tests_has_the_default_role(client) -> None:
+    assert APIKeyAuth().validate_api_key(API_KEY_USER)["role"] == "user"
+
+
 @pytest.mark.parametrize(("method", "path", "body", "effect"), WRITES, ids=WRITE_IDS)
 def test_the_wa_mirror_key_is_not_one_of_those_services(
     client, effects, method, path, body, effect
@@ -175,3 +183,38 @@ def test_no_credential_is_401(client, effects, method, path, body, effect) -> No
 def test_the_team_keeps_the_other_routes(client, method, path, body) -> None:
     r = client.request(method, path, json=body, headers=_bearer("Consultant"))
     assert r.status_code == 200, r.text[:200]
+
+
+def test_one_approval_runs_the_critical_step_once(client, monkeypatch) -> None:
+    """The real executor: a colleague cannot reuse an admin's approval by running again."""
+    executor = AutonomousExecutor()
+    ran: list[str] = []
+
+    async def _record(step, _email) -> None:
+        ran.append(step["action"])
+
+    monkeypatch.setattr(executor, "_execute_step", _record)
+    monkeypatch.setattr(autonomous_execution, "get_executor", lambda: executor)
+    colleague, admin = _bearer("Consultant"), _bearer("admin")
+    plans = "/api/v1/autonomous-execution/plans"
+
+    created = client.post(
+        plans,
+        json={"query": "Create NPWP for a synthetic person", "user_email": "person@example.com"},
+        headers=colleague,
+    ).json()
+    steps = created["plan"]["steps"]
+    critical = [s for s in steps if s["safety_level"] != "safe"]
+    assert critical
+    for step in critical:
+        url = f"{plans}/{created['plan_id']}/steps/{step['step_id']}/approve"
+        assert client.post(url, json={"approved": True}, headers=colleague).status_code == 403
+        assert client.post(url, json={"approved": True}, headers=admin).status_code == 200
+
+    run = f"{plans}/{created['plan_id']}/execute"
+    first = client.post(run, headers=colleague)
+    assert (first.status_code, first.json()["plan"]["overall_status"]) == (200, "completed")
+    assert ran == [s["action"] for s in steps]
+    for caller in (colleague, admin):
+        assert client.post(run, headers=caller).status_code == 409
+    assert ran == [s["action"] for s in steps]

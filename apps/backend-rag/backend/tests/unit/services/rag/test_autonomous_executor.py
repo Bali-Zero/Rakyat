@@ -6,17 +6,20 @@ Covers: AutonomousExecutor init, classify_task, generate_steps, create_plan,
         dequeue_next, _make_step, _backoff_delay, persistent & in-memory modes.
 """
 
+import asyncio
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from backend.services.rag.autonomous_executor import (
+    STARTABLE_STATUSES,
     TASK_PRIORITY,
     TASK_TEMPLATES,
     AutonomousExecutor,
     ExecutionPlan,
     ExecutionStatus,
+    PlanAlreadyStartedError,
     StepSafety,
     _backoff_delay,
     _make_step,
@@ -395,6 +398,55 @@ class TestExecutePlan:
 
         result = await executor_with_telegram.execute_plan(plan["plan_id"])
         assert result["overall_status"] == ExecutionStatus.COMPLETED
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "status", [s for s in ExecutionStatus if s not in STARTABLE_STATUSES], ids=str
+    )
+    async def test_a_started_plan_is_never_run_again(self, executor, status):
+        """Whatever a plan came to, its stored approvals must not serve another run."""
+        plan = await executor.create_plan("NPWP registration", "person@example.com")
+        plan["overall_status"] = status
+        executor._execute_step = AsyncMock()
+
+        with pytest.raises(PlanAlreadyStartedError):
+            await executor.execute_plan(plan["plan_id"])
+
+        executor._execute_step.assert_not_awaited()
+        assert plan["overall_status"] == status
+
+    @pytest.mark.asyncio
+    async def test_two_calls_at_once_run_the_plan_once(self, executor):
+        plan = await executor.create_plan("NPWP registration", "person@example.com")
+        for step in plan["steps"]:
+            step["safety_level"] = StepSafety.SAFE
+
+        async def _slow_step(*_args):
+            await asyncio.sleep(0)
+
+        executor._execute_step = AsyncMock(side_effect=_slow_step)
+        results = await asyncio.gather(
+            *(executor.execute_plan(plan["plan_id"]) for _ in range(2)), return_exceptions=True
+        )
+
+        assert [type(r) for r in results].count(PlanAlreadyStartedError) == 1
+        assert executor._execute_step.await_count == len(plan["steps"])
+
+    @pytest.mark.asyncio
+    async def test_a_plan_claimed_by_another_process_is_not_run(
+        self, persistent_executor, mock_db_pool
+    ):
+        plan = persistent_executor.generate_steps("npwp_registration")
+        loaded = {"plan_id": "plan_1", "overall_status": "pending", "steps": plan}
+        persistent_executor._load_plan = AsyncMock(return_value=loaded)
+        persistent_executor._execute_step = AsyncMock()
+        mock_db_pool._mock_conn.fetchrow = AsyncMock(return_value=None)
+
+        with pytest.raises(PlanAlreadyStartedError):
+            await persistent_executor.execute_plan("plan_1")
+
+        mock_db_pool._mock_conn.fetchrow.assert_awaited_once()
+        persistent_executor._execute_step.assert_not_awaited()
 
 
 # ============================================================================

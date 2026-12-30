@@ -21,6 +21,7 @@ from backend.app.deps.auth import reject_portal_roles
 from backend.core.cache import invalidate_cache
 from backend.services.rag.autonomous_executor import (
     AutonomousExecutor,
+    PlanAlreadyStartedError,
 )
 
 logger = logging.getLogger(__name__)
@@ -119,8 +120,8 @@ async def execute_plan(plan_id: str) -> PlanStatusResponse:
     """
     Execute a plan step-by-step.
 
-    Safe steps execute automatically. Critical steps pause and
-    send a Telegram notification requesting human approval.
+    Safe steps execute automatically. Critical steps wait for an admin's
+    approval. A plan runs once: a second call is a 409.
     """
     executor = get_executor()
 
@@ -128,6 +129,11 @@ async def execute_plan(plan_id: str) -> PlanStatusResponse:
         plan = await executor.execute_plan(plan_id)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Plan {plan_id} not found")
+    except PlanAlreadyStartedError as e:
+        raise HTTPException(
+            status_code=409,
+            detail="This plan has already been started. Create a new plan to run it again.",
+        ) from e
 
     await invalidate_cache("zantara:autonomous_execution:*")
     return PlanStatusResponse(plan=plan)
