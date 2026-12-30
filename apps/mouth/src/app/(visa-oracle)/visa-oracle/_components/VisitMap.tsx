@@ -26,6 +26,7 @@ type Props = Visit & {
   edit: (id: string) => void;
   now: number;
   previous?: Visit;
+  packChanged?: boolean;
 };
 
 export function VisitMap({
@@ -34,32 +35,39 @@ export function VisitMap({
   language,
   edit,
   previous,
+  packChanged = false,
   now,
 }: Props) {
   const tableId = useId();
   const days = Number(facts.stay_days);
-  if (
-    !verifiedVisit(outcome) ||
-    !singleVisit(facts) ||
-    !isCurrentAssessment(outcome, now)
-  )
-    return null;
   const t = (en: string, id: string) => (language === "id" ? id : en);
+  const packNotice = t(
+    "The two checks used different rule packs. Review the latest result.",
+    "Kedua pemeriksaan menggunakan paket aturan yang berbeda. Tinjau hasil terbaru.",
+  );
+  if (!isCurrentAssessment(outcome, now)) return null;
+  const previousLive = !previous || isCurrentAssessment(previous.outcome, now);
+  const updated = previousLive && packChanged;
+  if (!verifiedVisit(outcome) || !singleVisit(facts))
+    return updated ? <p role="status">{packNotice}</p> : null;
   const unit = (value: number) => t(value === 1 ? "day" : "days", "hari");
   const limit = Math.max(
     days,
     ...outcome.candidates.map((c) => c.initialStay!.days),
   );
-  const changes =
-    previous &&
-    compareVisits(
-      previous.outcome,
-      outcome,
-      previous.facts,
-      facts,
-      language,
-      now,
-    );
+  const candidate = updated
+    ? "rules"
+    : previousLive &&
+      previous &&
+      compareVisits(
+        previous.outcome,
+        outcome,
+        previous.facts,
+        facts,
+        language,
+        now,
+      );
+  const changes = candidate === "expired" ? undefined : candidate;
   const sources = outcome.sources.filter(
     (s) =>
       s.primary &&
@@ -139,14 +147,7 @@ export function VisitMap({
             <p role="status">
               {typeof changes === "string"
                 ? {
-                    rules: t(
-                      "The rules changed. Only the new assessment is shown.",
-                      "Aturannya berubah. Hanya hasil terbaru yang ditampilkan.",
-                    ),
-                    expired: t(
-                      "The previous result expired.",
-                      "Hasil sebelumnya sudah kedaluwarsa.",
-                    ),
+                    rules: packNotice,
                     facts: t(
                       "Other answers changed too. This is a new assessment.",
                       "Jawaban lain juga berubah. Ini penilaian baru.",
