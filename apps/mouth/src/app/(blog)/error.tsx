@@ -1,50 +1,48 @@
-'use client';
+"use client";
 
-import { useEffect } from 'react';
-import Link from 'next/link';
-import { AlertTriangle, RefreshCw, ArrowLeft } from 'lucide-react';
-import { logger } from '@/lib/logger';
+import { useEffect } from "react";
+import { MessageBody } from "@/components/r19/NotFoundBody";
+import { R19Presentation } from "@/components/r19/R19Presentation";
+import { logger } from "@/lib/logger";
 
+// The one error page of the public site: a failure in any segment below
+// (blog) bubbles up to here, between the header and footer of its layout.
 export default function BlogError({
   error,
   reset,
+  retry,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
+  retry?: () => void;
 }) {
   useEffect(() => {
-    logger.error('Blog Error', {}, error);
+    logger.error("Blog Error", {}, error);
   }, [error]);
 
   return (
-    <div className="min-h-screen bg-[#0a0a0f] flex items-center justify-center px-4">
-      <div className="text-center max-w-md">
-        <div className="flex justify-center mb-6">
-          <div className="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center">
-            <AlertTriangle className="w-8 h-8 text-red-400" />
-          </div>
-        </div>
-        <h2 className="text-2xl font-bold text-white mb-3">Something went wrong</h2>
-        <p className="text-muted-cool mb-8">
-          We couldn&apos;t load this page. Please try again or go back to the homepage.
-        </p>
-        <div className="flex justify-center gap-3">
+    // Forced: some paths under (blog), like /v/<slug>, are outside routePolicy.
+    <R19Presentation force>
+      <MessageBody
+        eyebrow="Something went wrong"
+        title="We couldn't load this page"
+        text="Try again, or use one of the links below."
+        action={
           <button
-            onClick={() => reset()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-accent-blue-editorial text-white text-sm font-medium hover:bg-[#1a3fd9] transition-colors"
+            type="button"
+            // `retry` fetches the page again. `reset` alone re-renders what
+            // already failed, so it cannot recover a server-side error.
+            onClick={() => (retry ?? reset)()}
+            className="min-h-11 cursor-pointer rounded-full px-6 text-sm font-semibold"
+            style={{
+              background: "var(--r19-copper)",
+              color: "var(--r19-cta-ink)",
+            }}
           >
-            <RefreshCw className="w-4 h-4" />
-            Try Again
+            Try again
           </button>
-          <Link
-            href="/"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-white/10 text-white text-sm font-medium hover:bg-white/5 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Homepage
-          </Link>
-        </div>
-      </div>
-    </div>
+        }
+      />
+    </R19Presentation>
   );
 }
