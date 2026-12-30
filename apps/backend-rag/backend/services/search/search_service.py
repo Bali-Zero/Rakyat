@@ -798,7 +798,6 @@ class SearchService:
                 "collection_used": collection_override or "unknown",
                 "error": "Search service temporarily unavailable",
             }
-            raise
 
     async def _search_with_multi_expansion(
         self,
@@ -1042,27 +1041,38 @@ class SearchService:
         Returns:
             Search results with reranking metadata
         """
+        return await self._search_and_rerank(
+            query, user_level, limit, tier_filter, collection_override, hybrid=False
+        )
+
+    async def _search_and_rerank(
+        self,
+        query: str,
+        user_level: int,
+        limit: int,
+        tier_filter: list[TierLevel] | None,
+        collection_override: str | None,
+        *,
+        hybrid: bool,
+    ) -> dict[str, Any]:
+        """Fetch three times the requested limit, then rerank unless the top hit is strong."""
         pipeline_start_time = time.time() if METRICS_AVAILABLE else None
-
-        # 1. Retrieve more candidates (Wide Funnel)
         initial_limit = limit * 3
-
-        results = await self.search(
+        search = self.hybrid_search if hybrid else self.search
+        results = await search(
             query=query,
             user_level=user_level,
             limit=initial_limit,
             tier_filter=tier_filter,
             collection_override=collection_override,
-            apply_filters=True,  # Enable filters for reranked search
+            apply_filters=True,
         )
 
-        # PERFORMANCE FIX: Early exit for high-confidence results (>0.85 score)
-        # See: docs/debug/performance/rag_pipeline_report.md
-        # Skip reranking if top result already has high confidence
+        # A high-confidence hit bypasses both the reranker and pipeline reporting.
         if results["results"] and results["results"][0].get("score", 0) > 0.85:
+            suffix = "" if hybrid else ", skipping reranking"
             logger.info(
-                f"⚡ Early exit: Top result score {results['results'][0]['score']:.3f} > 0.85, "
-                "skipping reranking",
+                f"⚡ Early exit: Top result score {results['results'][0]['score']:.3f} > 0.85{suffix}"
             )
             if METRICS_AVAILABLE:
                 rag_early_exit_total.inc()
@@ -1071,10 +1081,10 @@ class SearchService:
             results["early_exit"] = True
             return results
 
-        # 2. Re-rank (track duration)
         reranker = self._init_reranker()
         if reranker.enabled:
-            logger.info(f"🔍 Re-ranking {len(results['results'])} candidates")
+            candidates = "hybrid candidates" if hybrid else "candidates"
+            logger.info(f"🔍 Re-ranking {len(results['results'])} {candidates}")
             rerank_start = time.time() if METRICS_AVAILABLE else None
             reranked_docs = await reranker.rerank(query, results["results"], top_k=limit)
             if METRICS_AVAILABLE and rerank_start:
@@ -1082,16 +1092,22 @@ class SearchService:
             results["results"] = reranked_docs
             results["reranked"] = True
             results["early_exit"] = False
+        elif hybrid:
+            results["results"] = results["results"][:limit]
+            results["reranked"] = False
+            results["early_exit"] = False
         else:
             logger.warning("⚠️ ReRanker disabled - skipping rerank")
             results["reranked"] = False
             results["early_exit"] = False
             results["results"] = results["results"][:limit]
 
-        # Track total pipeline duration
         if METRICS_AVAILABLE and pipeline_start_time:
             rag_pipeline_duration.observe(time.time() - pipeline_start_time)
 
+        if hybrid:
+            reranker_label = getattr(settings, "reranker_backend", "cross-encoder")
+            results["pipeline"] = f"hybrid_bm25_rrf_{reranker_label}"
         return results
 
     async def hybrid_search(
@@ -1311,56 +1327,9 @@ class SearchService:
         Returns:
             Search results with full pipeline metadata
         """
-        pipeline_start_time = time.time() if METRICS_AVAILABLE else None
-
-        # 1. Hybrid search with overfetch for reranking
-        initial_limit = limit * 3
-        results = await self.hybrid_search(
-            query=query,
-            user_level=user_level,
-            limit=initial_limit,
-            tier_filter=tier_filter,
-            collection_override=collection_override,
-            apply_filters=True,
+        return await self._search_and_rerank(
+            query, user_level, limit, tier_filter, collection_override, hybrid=True
         )
-
-        # 2. Early exit for high-confidence results
-        if results["results"] and results["results"][0].get("score", 0) > 0.85:
-            logger.info(
-                f"⚡ Early exit: Top result score {results['results'][0]['score']:.3f} > 0.85",
-            )
-            if METRICS_AVAILABLE:
-                rag_early_exit_total.inc()
-            results["results"] = results["results"][:limit]
-            results["reranked"] = False
-            results["early_exit"] = True
-            return results
-
-        # 3. Re-rank with Ze-Rank 2
-        reranker = self._init_reranker()
-        if reranker.enabled:
-            logger.info(
-                f"🔍 Re-ranking {len(results['results'])} hybrid candidates",
-            )
-            rerank_start = time.time() if METRICS_AVAILABLE else None
-            reranked_docs = await reranker.rerank(query, results["results"], top_k=limit)
-            if METRICS_AVAILABLE and rerank_start:
-                rag_reranking_duration.observe(time.time() - rerank_start)
-            results["results"] = reranked_docs
-            results["reranked"] = True
-            results["early_exit"] = False
-        else:
-            results["results"] = results["results"][:limit]
-            results["reranked"] = False
-            results["early_exit"] = False
-
-        # Track total pipeline duration
-        if METRICS_AVAILABLE and pipeline_start_time:
-            rag_pipeline_duration.observe(time.time() - pipeline_start_time)
-
-        reranker_label: str = getattr(settings, "reranker_backend", "cross-encoder")
-        results["pipeline"] = f"hybrid_bm25_rrf_{reranker_label}"
-        return results
 
     @cached(ttl=300, prefix="rag_multi_search")
     async def search_with_conflict_resolution(

@@ -1331,7 +1331,7 @@ export async function getArticlesByCategory(
 export async function getCategoryCounts(): Promise<
   Record<ArticleCategory, number>
 > {
-  const { articles } = await getAllArticles({ limit: 500 });
+  const { articles } = await getAllArticles();
   const counts: Record<string, number> = {};
 
   for (const article of articles) {
