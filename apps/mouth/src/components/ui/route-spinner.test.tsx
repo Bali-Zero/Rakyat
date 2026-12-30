@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
-import Loading from "./loading";
+import { RouteSpinner as Loading } from "./route-skeletons";
 
-describe("Loading (root route boundary)", () => {
+describe("RouteSpinner", () => {
   it("renders no visible text, so streamed public HTML carries no placeholder copy", () => {
     const { container } = render(<Loading />);
     expect(container.textContent).toBe("");

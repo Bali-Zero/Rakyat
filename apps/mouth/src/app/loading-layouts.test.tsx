@@ -1,12 +1,7 @@
 import { render } from "@testing-library/react";
 import { expect, it } from "vitest";
 
-import Category from "./(blog)/[category]/loading";
-import Contact from "./(blog)/contact/loading";
 import News from "./(blog)/news/loading";
-import Service from "./(blog)/services/[slug]/loading";
-import Services from "./(blog)/services/loading";
-import Team from "./(blog)/team/loading";
 import Chapter from "./(book)/book/[chapter]/loading";
 import Cell from "./(workspace)/admin/cell/loading";
 import System from "./(workspace)/admin/system/loading";
@@ -37,11 +32,7 @@ import Login from "./portal/login-upgraded/loading";
 import Register from "./portal/register/loading";
 
 it.each([
-  [
-    "cards",
-    14,
-    [Category, Contact, News, Service, Services, Team, Chapter, KBLI, Portal],
-  ],
+  ["cards", 14, [News, Chapter, KBLI, Portal]],
   [
     "filtered rows",
     28,
