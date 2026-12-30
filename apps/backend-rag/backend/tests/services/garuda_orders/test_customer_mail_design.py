@@ -94,9 +94,10 @@ async def test_voa_portal_invitation_uses_the_journey_style_without_changing_oth
     assert message["email_type"] == "portal_invitation"
     assert _Message(message["body"]).links == [url]
     assert "Visa on Arrival" in message["body"]
-    assert "PIN" in message["body"]
+    assert "72 hours" in message["body"]
     await portal_invite.send_portal_invite_email(**args)
-    assert send.call_args.kwargs["body"] == portal_invite.build_invite_email_html("Example", url)
+    assert send.call_args.kwargs["body"] == portal_invite.invitation_email("Example", url)
+    assert "Visa on Arrival" not in send.call_args.kwargs["body"]
 
 
 @pytest.mark.asyncio
