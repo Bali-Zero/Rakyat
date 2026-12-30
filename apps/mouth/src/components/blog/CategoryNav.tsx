@@ -38,7 +38,7 @@ const categoryLabels: Record<ArticleCategory | "all", string> = {
   trends: "Trends",
 };
 
-// Category colors (pre-R19 surfaces: SearchBar's dark filter panel, /v2)
+// Dark pill colors for surfaces without R19 tokens.
 const categoryColors: Record<
   ArticleCategory | "all",
   {
@@ -97,9 +97,7 @@ const ALL_CATEGORIES: (ArticleCategory | "all")[] = [
 
 /**
  * R19 pill: transparent surface, hairline border, ink/muted text, copper
- * active state. Only active on R19 routes — SearchBar's dark filter panel
- * (`/v2`, not an R19 route) keeps the pre-R19 dark pill classes above via
- * `categoryColors`, since that surface has no `--r19-*` tokens to read.
+ * active state. Other routes use categoryColors.
  */
 function r19PillStyle(isActive: boolean): React.CSSProperties {
   return {
