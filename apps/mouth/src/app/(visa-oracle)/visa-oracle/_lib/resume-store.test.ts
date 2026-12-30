@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   VISA_ORACLE_RESUME_KEY,
+  VISA_ORACLE_RESUME_TTL_MS,
   clearInterviewResume,
   loadInterviewResume,
   loadInterviewResumeWithExpiry,
@@ -19,6 +20,8 @@ function memoryStorage() {
 }
 
 const NOW = new Date("2026-08-03T10:00:00.000Z");
+const TTL = VISA_ORACLE_RESUME_TTL_MS;
+const iso = (delta: number) => new Date(NOW.getTime() + delta).toISOString();
 
 afterEach(() => vi.useRealTimers());
 
@@ -116,6 +119,135 @@ describe("Visa Oracle resume store", () => {
     saveInterviewResume({ facts: { smuggled: true } }, { storage, now: NOW });
     expect(loadInterviewResume(() => null, { storage, now: NOW })).toBeNull();
     expect(storage.values.has(VISA_ORACLE_RESUME_KEY)).toBe(false);
+  });
+
+  it.each([
+    ["future envelope", 1, 0, TTL],
+    ["future snapshot", 0, 1, TTL],
+    ["snapshot after its envelope", -2, -1, 20],
+    ["stale snapshot in a recent envelope", 0, -TTL, 10],
+    ["future envelope and snapshot", 1, 1, TTL + 1],
+    ["overlong lifetime", 0, 0, TTL + 1],
+    ["overlong lifetime with little time left", -TTL + 1, -TTL + 1, 2],
+    ["expired at this millisecond", -TTL, -TTL, 0],
+    ["zero lifetime", 0, 0, 0],
+  ] as const)("removes %s before replay", (_, saved, updated, expires) => {
+    const storage = memoryStorage();
+    storage.setItem(
+      VISA_ORACLE_RESUME_KEY,
+      JSON.stringify({
+        schemaVersion: 1,
+        savedAtIso: iso(saved),
+        expiresAtIso: iso(expires),
+        snapshot: { updatedAtIso: iso(updated) },
+      }),
+    );
+    const validate = vi.fn((value: unknown) => value);
+    expect(loadInterviewResume(validate, { storage, now: NOW })).toBeNull();
+    expect(validate).not.toHaveBeenCalled();
+    expect(storage.getItem(VISA_ORACLE_RESUME_KEY)).toBeNull();
+  });
+
+  it.each([TTL + 1, 0, -1, 0.1, NaN, Infinity])(
+    "refuses to write an invalid lifetime of %s ms",
+    (ttlMs) => {
+      const storage = memoryStorage();
+      expect(saveInterviewResume({}, { storage, now: NOW, ttlMs })).toBe(false);
+      expect(storage.values.size).toBe(0);
+    },
+  );
+
+  it.each([iso(1), iso(-TTL), "invalid", null])(
+    "refuses to wrap an unusable snapshot timestamp %s",
+    (updatedAtIso) => {
+      const storage = memoryStorage();
+      expect(saveInterviewResume({ updatedAtIso }, { storage, now: NOW })).toBe(
+        false,
+      );
+      expect(storage.values.size).toBe(0);
+    },
+  );
+
+  it("fails closed for an invalid clock without throwing", () => {
+    const storage = memoryStorage();
+    const now = new Date(NaN);
+    expect(saveInterviewResume({}, { storage, now })).toBe(false);
+    expect(saveInterviewResume({}, { storage, now: NOW })).toBe(true);
+    expect(loadInterviewResume((value) => value, { storage, now })).toBeNull();
+    expect(storage.values.size).toBe(0);
+  });
+
+  it("honours the earlier deadline of a v1 snapshot written before its envelope", () => {
+    const storage = memoryStorage();
+    const snapshot = { updatedAtIso: iso(-1) };
+    const raw = JSON.stringify({
+      schemaVersion: 1,
+      savedAtIso: iso(0),
+      expiresAtIso: iso(TTL),
+      snapshot,
+    });
+    storage.setItem(VISA_ORACLE_RESUME_KEY, raw);
+    const read = (offset: number) =>
+      loadInterviewResumeWithExpiry((value) => value, {
+        storage,
+        now: new Date(iso(offset)),
+      });
+    expect(read(TTL - 2)).toEqual({ snapshot, expiresAtIso: iso(TTL - 1) });
+    expect(storage.getItem(VISA_ORACLE_RESUME_KEY)).toBe(raw);
+    expect(read(TTL - 1)).toBeNull();
+    expect(storage.values.size).toBe(0);
+  });
+
+  it("bounds persistence and cleanup when the two clock reads differ", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    const storage = memoryStorage();
+    const snapshot = { updatedAtIso: iso(-5) };
+    expect(saveInterviewResume(snapshot, { storage, now: NOW })).toBe(true);
+    const raw = JSON.parse(storage.getItem(VISA_ORACLE_RESUME_KEY)!);
+    expect(raw.expiresAtIso).toBe(iso(TTL - 5));
+    const onExpired = vi.fn();
+    const cancel = scheduleInterviewResumeCleanup(iso(TTL), {
+      storage,
+      onExpired,
+    });
+    vi.advanceTimersByTime(TTL - 6);
+    expect(storage.values.size).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(storage.values.size).toBe(0);
+    expect(onExpired).toHaveBeenCalledOnce();
+    cancel();
+  });
+
+  it("keeps an explicitly shorter lifetime and never extends it on read", () => {
+    const storage = memoryStorage();
+    const snapshot = { updatedAtIso: iso(-5) };
+    expect(saveInterviewResume(snapshot, { storage, now: NOW, ttlMs: 1 })).toBe(
+      true,
+    );
+    expect(
+      loadInterviewResumeWithExpiry((value) => value, { storage, now: NOW }),
+    ).toEqual({ snapshot, expiresAtIso: iso(1) });
+    expect(
+      loadInterviewResume((value) => value, { storage, now: new Date(iso(1)) }),
+    ).toBeNull();
+    expect(storage.values.size).toBe(0);
+  });
+
+  it("rejects stale data even if storage denies erasure", () => {
+    const storage = memoryStorage();
+    expect(saveInterviewResume({}, { storage, now: NOW })).toBe(true);
+    storage.removeItem = vi.fn(() => {
+      throw new Error("blocked");
+    });
+    expect(
+      loadInterviewResume((value) => value, {
+        storage,
+        now: new Date(iso(TTL)),
+      }),
+    ).toBeNull();
+    expect(storage.removeItem).toHaveBeenCalled();
+    expect(storage.values.size).toBe(1);
   });
 
   it("fails closed when storage throws", () => {

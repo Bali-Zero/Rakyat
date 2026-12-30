@@ -52,6 +52,7 @@ research/visa/2026-10-14-e33-documents/
 research/visa/2026-12-15-e29-e35-pages/
 research/visa/2026-12-16-portal-addresses-seq38/
 research/visa/2026-12-16-guinea-extensions-seq39/
+research/visa/2026-12-29-organ-reattest-seq40/
 research/visa/2026-10-14-v05-a1-page/
 research/legal/2026-05-26-kepmen-visa-taxonomy/
 scripts/fix_visa_oracle_e28_points.py
@@ -223,6 +224,7 @@ scripts/tests/test_vercel_should_build.sh	carried from the source tree with a da
 .github/required-checks.yml
 .github/workflows/actionlint.yml
 .github/workflows/catE-sovereignty-lint.yml
+.github/workflows/ci-image-mirror.yml
 .github/workflows/detect-secrets.yml
 .github/workflows/fly-deploy.yml
 .github/workflows/indexnow-after-deploy.yml

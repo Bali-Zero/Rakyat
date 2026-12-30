@@ -1,3 +1,4 @@
+import { startVisaScenario } from "./visa-oracle-scenario";
 import { expect, test } from "@playwright/test";
 import {
   createInterviewSnapshot,
@@ -14,6 +15,7 @@ for (const language of ["en", "id"] as const) {
     page,
     baseURL,
   }) => {
+    const now = await startVisaScenario(page);
     const facts: Record<string, string> = {
       in_indonesia: "no",
       holds_stay_permit: "no",
@@ -29,9 +31,13 @@ for (const language of ["en", "id"] as const) {
     let state = flowReducer(initialFlowState(language), { type: "ADVANCE" });
     for (const [questionId, value] of Object.entries(facts)) {
       expect(state.history.at(-1)).toEqual({ kind: "question", questionId });
-      state = flowReducer(state, { type: "ANSWER", questionId, value });
+      state = flowReducer(state, {
+        type: "ANSWER",
+        questionId,
+        value,
+        today: now,
+      });
     }
-    const now = new Date();
     const envelope = JSON.stringify({
       schemaVersion: 1,
       savedAtIso: now.toISOString(),
@@ -77,7 +83,7 @@ for (const language of ["en", "id"] as const) {
       heading(translate(language, "q.study_formal_exchange")),
     ).toBeVisible();
     await button(translate(language, "q.boolean.yes")).click();
-    await page.getByRole("spinbutton").fill("365");
+    await page.getByRole("textbox", { name: /./ }).fill("365");
     await button(translate(language, "question.continue")).click();
     await page
       .getByRole("checkbox", {

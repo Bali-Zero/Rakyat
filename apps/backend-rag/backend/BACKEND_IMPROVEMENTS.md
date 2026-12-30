@@ -123,20 +123,8 @@ Domain-specific exceptions:
 **New Module**: `app/utils/async_utils.py`
 
 - `gather_with_concurrency()`: Execute coroutines with concurrency limit
-- `batch_execute()`: Process items in batches
-- `AsyncResourcePool`: Managed pool of async resources
 - `CircuitBreaker`: Circuit breaker pattern for external services
 - `Debouncer`: Debounce multiple calls
-
-### Caching Utilities
-
-**New Module**: `app/utils/cache_utils.py`
-
-- `generate_cache_key()`: Deterministic cache key generation
-- `@cached`: Decorator for async method caching
-- `@cached_sync`: LRU cache decorator for sync functions
-- `CacheWarmer`: Pre-populate cache on startup
-- `Memoize`: TTL-based memoization
 
 ## 🔒 Additional Security Utilities
 

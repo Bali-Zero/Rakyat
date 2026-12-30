@@ -1,6 +1,12 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { ClientDraftsCard } from "./ClientDraftsCard";
 import type { ClientOutboundDraft } from "@/lib/api/crm/crm.types";
 
@@ -84,6 +90,23 @@ describe("ClientDraftsCard", () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it.each([
+    ["1 follow-up for this client", [sampleEmailDraft]],
+    ["2 follow-ups for this client", [sampleEmailDraft, sampleWaDraft]],
+  ])("says how many are still open: %s", async (title, drafts) => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: drafts.length,
+      drafts,
+    });
+    render(<ClientDraftsCard clientId={101} />);
+    const card = await screen.findByRole("region", {
+      name: "Follow-ups still open",
+    });
+    expect(within(card).getByRole("heading", { name: title })).toBeVisible();
+    expect(within(card).getByText("Still open")).toBeVisible();
+  });
+
   it("allows inline edit and 1-click Approve & Send for email drafts", async () => {
     const onSent = vi.fn();
     mocks.getClientDrafts.mockResolvedValue({
@@ -98,6 +121,11 @@ describe("ClientDraftsCard", () => {
 
     render(<ClientDraftsCard clientId={101} onSent={onSent} />);
     const bodyInput = await screen.findByLabelText("Message body for draft 11");
+    expect(
+      screen.getByText(
+        "It leaves from your own mailbox. The supervisor, or the operations lead, gets a copy.",
+      ),
+    ).toBeInTheDocument();
     fireEvent.change(bodyInput, { target: { value: "Edited human message." } });
 
     fireEvent.click(screen.getByRole("button", { name: /Approve & Send/i }));
@@ -261,6 +289,137 @@ describe("ClientDraftsCard", () => {
       }),
     );
   });
+
+  it.each([
+    ["mailbox_other", "Not sent. Connect your own mailbox first, in Messages."],
+    [
+      "Zoho Mail is not connected for this staff account",
+      "Not sent. Connect your own mailbox first, in Messages.",
+    ],
+    ["send_from_messages", "Not sent from here. Open Messages to send it."],
+    [
+      "message_incomplete",
+      "Not sent. A line has only a dash: complete it or remove it.",
+    ],
+  ])("says in words why a draft cannot leave (%s)", async (detail, told) => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [sampleEmailDraft],
+    });
+    mocks.approveAndSendClientDraft.mockRejectedValue(new Error(detail));
+    render(<ClientDraftsCard clientId={101} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Approve & Send/i }),
+    );
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(told));
+  });
+
+  it.each([
+    ["zoho_mail_not_connected", "no mailbox was connected"],
+    ["mailbox_other", "another mailbox was connected"],
+  ])("says in words why the last send failed (%s)", async (send_error, why) => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [{ ...sampleEmailDraft, status: "send_failed", send_error }],
+    });
+    render(<ClientDraftsCard clientId={101} />);
+    expect(
+      await screen.findByText(`Previous send failed (${why})`),
+    ).toBeInTheDocument();
+  });
+
+  const one = async (more: Partial<ClientOutboundDraft>) => {
+    mocks.getClientDrafts.mockResolvedValue({
+      client_id: 101,
+      count: 1,
+      drafts: [{ ...sampleWaDraft, ...more }],
+    });
+    render(<ClientDraftsCard clientId={101} />);
+    await screen.findByTestId("client-draft-item-12");
+  };
+  const invoice = "[naga:draft-practice:501:sending_invoice]";
+
+  it.each([
+    [invoice, "Invoice reminder"],
+    ["[naga:draft-practice:501:waiting_documents]", "Request for documents"],
+    ["[naga:draft-practice:501:on_process]", "Update on the work"],
+    ["[naga:draft-practice:501:inquiry]", "Follow-up on a question"],
+    [
+      "[naga:draft-compliance:alert_visa_expiry_12_20270118]",
+      "Visa expiry reminder",
+    ],
+  ])("sends an automatic draft to Messages (%s)", async (marker, message) => {
+    await one({ dedup_marker: marker });
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", {
+        name: `Open it in Messages: ${message}, practice #501`,
+      }),
+    ).toHaveAttribute("href", "/messages?draft=12");
+    // Its reason may be gone since: the card says what it is, not how the client stands.
+    expect(
+      screen.getByText(
+        "The person who looks after this message sends it from Messages, if it is still needed.",
+      ),
+    ).toBeInTheDocument();
+    // Its saved words are of another day: not shown, not copied, not sent.
+    expect(screen.queryByText(sampleWaDraft.body)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Send|Copy/ })).toBeNull();
+    // It leaves by email, whatever it was drafted for, and nobody wrote it.
+    expect(screen.queryByText(/whatsapp|naga-ops-worker/)).toBeNull();
+    // Messages leaves it out once its reason is gone: it can still be cleared here.
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss draft 12" }));
+    await waitFor(() =>
+      expect(mocks.dismissClientDraft).toHaveBeenCalledWith(101, 12),
+    );
+  });
+
+  it.each([
+    null,
+    "[naga:dedup:worker-open-practice:501]",
+    "[naga:draft-practice:501:completed]",
+    "[naga:draft-practice:501:constructor]",
+    "[naga:draft-compliance:alert_document_expiry_12_20270118]",
+    `${invoice} and more`,
+  ])("leaves here what is not automatic (%s)", async (dedup_marker) => {
+    await one({ dedup_marker });
+    expect(screen.getByDisplayValue(sampleWaDraft.body)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Approve & Send/ }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("link", { name: /Messages/ })).toBeNull();
+  });
+
+  it("keeps an automatic note here, where it can be read", async () => {
+    await one({ channel: "note", dedup_marker: invoice });
+    expect(screen.getByDisplayValue(sampleWaDraft.body)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Messages/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Dismiss/ })).toBeEnabled();
+  });
+
+  it.each([
+    [
+      "needs_reconciliation",
+      1,
+      /person who looks after this message checks it/,
+    ],
+    ["approved_sending", 1, /Sending in progress/],
+    ["queued", 0, /Queued for WhatsApp delivery/],
+  ] as const)(
+    "leaves an automatic draft that is %s to Messages, if it is there",
+    async (status, links, told) => {
+      await one({ dedup_marker: invoice, status });
+      expect(screen.getByText(told)).toBeInTheDocument();
+      // One thing is said of each: nobody else is sent to look in a mailbox.
+      expect(screen.queryByText(/Zoho|if it is still/)).toBeNull();
+      expect(screen.queryAllByRole("link", { name: /Messages/ })).toHaveLength(
+        links,
+      );
+      expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
+    },
+  );
 
   it("dismisses a draft without contacting the client", async () => {
     mocks.getClientDrafts.mockResolvedValue({

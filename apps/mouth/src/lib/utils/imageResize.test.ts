@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { cropToSquare, resizeImage } from "./imageResize";
+import { cropToSquare, cropToSquareBlob, resizeImage } from "./imageResize";
 
 type ImageSize = {
   width: number;
@@ -84,6 +84,7 @@ function installCanvasMock(hasContext = true): void {
     height: 0,
     getContext: vi.fn(() => (hasContext ? mockState.context : null)),
     toDataURL: mockState.toDataURL,
+    toBlob: vi.fn(),
   } as unknown as HTMLCanvasElement;
   mockState.createElementSpy = vi
     .spyOn(document, "createElement")
@@ -190,43 +191,66 @@ describe("imageResize utilities", () => {
     expect(mockState.toDataURL).toHaveBeenLastCalledWith("image/jpeg", 0.5);
   });
 
-  it("rejects when the canvas context cannot be created", async () => {
-    mockState.createElementSpy?.mockRestore();
-    installCanvasMock(false);
+  it("uses the same center crop for avatar uploads and PNG previews", async () => {
+    mockState.imageSize = { width: 301, height: 600 };
+    const blob = new Blob(["avatar"], { type: "image/png" });
+    const toBlob = vi.mocked(mockState.canvas!.toBlob);
+    toBlob.mockImplementation((done) => done(blob));
+    const file = makeImageFile("image/png");
 
-    await expect(resizeImage(makeImageFile())).rejects.toThrow(
-      "Failed to get canvas context",
+    await expect(cropToSquareBlob(file, 64, 0.6)).resolves.toBe(blob);
+    expect(toBlob).toHaveBeenCalledWith(expect.any(Function), "image/png", 0.6);
+    expect(mockState.toDataURL).not.toHaveBeenCalled();
+    await cropToSquare(file, 64, 0.6);
+    for (const call of [1, 2]) {
+      expect(mockState.context?.drawImage).toHaveBeenNthCalledWith(
+        call,
+        expect.any(Object),
+        0,
+        149.5,
+        301,
+        301,
+        0,
+        0,
+        64,
+        64,
+      );
+    }
+  });
+
+  it("defaults to JPEG for other formats and rejects an empty encoding", async () => {
+    const toBlob = vi.mocked(mockState.canvas!.toBlob);
+    toBlob.mockImplementation((done) => done(null));
+    await expect(cropToSquareBlob(makeImageFile("image/webp"))).rejects.toThrow(
+      "Failed to encode image",
     );
-
-    mockState.createElementSpy?.mockRestore();
-    installCanvasMock(false);
-    await expect(cropToSquare(makeImageFile())).rejects.toThrow(
-      "Failed to get canvas context",
+    expect(toBlob).toHaveBeenCalledWith(
+      expect.any(Function),
+      "image/jpeg",
+      0.85,
     );
   });
 
-  it("rejects read and image load failures", async () => {
-    mockState.readerFails = true;
-    await expect(resizeImage(makeImageFile())).rejects.toThrow(
-      "Failed to read file",
-    );
+  for (const transform of [resizeImage, cropToSquare, cropToSquareBlob]) {
+    it(`${transform.name} rejects a missing canvas context`, async () => {
+      mockState.createElementSpy?.mockRestore();
+      installCanvasMock(false);
+      await expect(transform(makeImageFile())).rejects.toThrow(
+        "Failed to get canvas context",
+      );
+    });
 
-    mockState.readerFails = false;
-    mockState.imageFails = true;
-    await expect(resizeImage(makeImageFile())).rejects.toThrow(
-      "Failed to load image",
-    );
+    it(`${transform.name} reports read and image load failures`, async () => {
+      mockState.readerFails = true;
+      await expect(transform(makeImageFile())).rejects.toThrow(
+        "Failed to read file",
+      );
 
-    mockState.imageFails = false;
-    mockState.readerFails = true;
-    await expect(cropToSquare(makeImageFile())).rejects.toThrow(
-      "Failed to read file",
-    );
-
-    mockState.readerFails = false;
-    mockState.imageFails = true;
-    await expect(cropToSquare(makeImageFile())).rejects.toThrow(
-      "Failed to load image",
-    );
-  });
+      mockState.readerFails = false;
+      mockState.imageFails = true;
+      await expect(transform(makeImageFile())).rejects.toThrow(
+        "Failed to load image",
+      );
+    });
+  }
 });

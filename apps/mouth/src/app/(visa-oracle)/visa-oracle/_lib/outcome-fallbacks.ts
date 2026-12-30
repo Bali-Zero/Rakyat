@@ -1,9 +1,10 @@
+import { familyAgeCheck, separateVisit } from "./family-dates";
 import { nextStepsFor } from "./engine-adapter";
 import {
   excludesOrdinaryFamilyPermit,
   isFamilyReunificationBasis,
 } from "./flow";
-import type { OracleFacts } from "./tree";
+import { STAY_PERMIT_CODES, type OracleFacts } from "./tree";
 import type { VisaOracleEvaluateResponse } from "./visa-oracle-contract";
 import type {
   HumanReviewOutcome,
@@ -69,6 +70,42 @@ export function buildClientGuardOutcome(
   return buildFallback("CLIENT_GUARD", { ...options, retryable: false });
 }
 
+// A positive product match alone cannot verify the selected in-country
+// process. Withhold the entire result when that channel conflicts with
+// the declared permit. Never turn this into an alternative visa decision.
+function stayChannelCheck(facts: OracleFacts): LocalizedText | null {
+  if (facts.in_indonesia !== "yes") return null;
+  const status = facts.current_status_code;
+  const exempt = status === "A1" || status === "ITK_FROM_BVK";
+  // Permenkumham 22/2023 arts. 162(2), 163(2)(a)-(b).
+  if (
+    facts.application_channel === "ONSHORE_CONVERSION" &&
+    (exempt || status === "B1")
+  ) {
+    return {
+      en: "We can’t verify that you can change your current stay permit directly in Indonesia. Check the permit and application method you selected, or ask an advisor to review them.",
+      id: "Kami belum dapat memastikan apakah status izin tinggal Anda saat ini bisa diubah langsung di Indonesia. Periksa izin dan cara pengajuan yang Anda pilih, atau tanyakan kepada konsultan.",
+    };
+  }
+  // Permenkumham 11/2024 art. 94A(2). Visa on arrival, ITAS and ITAP
+  // have a separate route. An existing ITK Peralihan is not a request for one.
+  if (
+    facts.application_channel === "STATUS_BRIDGING" &&
+    (exempt ||
+      status === "C1" ||
+      status === "C2" ||
+      status === "C6" ||
+      status === "ITK_FROM_VISIT_C" ||
+      status === "ITK_FROM_VISIT_D")
+  ) {
+    return {
+      en: "We can’t verify a bridging application from your current stay permit. Check the permit and application method you selected, or ask an advisor to review them.",
+      id: "Kami belum dapat memastikan apakah Anda bisa mengajukan izin tinggal peralihan dengan izin tinggal Anda saat ini. Periksa izin dan cara pengajuan yang Anda pilih, atau tanyakan kepada konsultan.",
+    };
+  }
+  return null;
+}
+
 const UPDATED_ELIGIBILITY_PRODUCTS = new Set(["E33G", "E31E", "E31H"]);
 
 /** Suppress a response from the old reader, including a forward rollback that
@@ -78,10 +115,40 @@ export function pendingEligibilityPolicy(
   assumptions: readonly InterviewAssumption[],
   facts: OracleFacts,
 ): TemporarilyUnavailableOutcome | null {
+  if (
+    response.mode === "ENGINE" &&
+    response.decision.state === "SUPPORTED_CANDIDATES"
+  ) {
+    const message = stayChannelCheck(facts);
+    if (message) {
+      const hold = buildClientGuardOutcome({
+        code: "STAY_CHANNEL_CHECK",
+        assumptions,
+      });
+      return { ...hold, outage: { ...hold.outage, message } };
+    }
+  }
   const sequence = response.decision.rule_pack?.sequence ?? 0;
   if (
     response.mode !== "ENGINE" ||
-    response.decision.state !== "SUPPORTED_CANDIDATES" ||
+    response.decision.state !== "SUPPORTED_CANDIDATES"
+  )
+    return null;
+  // A sponsor's own family permit needs verification before displaying
+  // these results (Permenkumham 11/2024, arts. 33(7) and 101(6)).
+  // E31B/J have no Golden Visa question. Do not apply E31E/H's wider
+  // permit list to them. Never remove individual candidates or re-rank.
+  const checkSponsor =
+    response.decision.candidates.some(
+      ({ product_code }) => product_code === "E31B" || product_code === "E31J",
+    ) &&
+    (isFamilyReunificationBasis(facts.family_sponsor_permit_basis) ||
+      STAY_PERMIT_CODES.some(
+        (code) =>
+          code === facts.family_sponsor_status_code && code.startsWith("E31"),
+      ));
+  if (
+    !checkSponsor &&
     !response.decision.candidates.some(({ product_code: code }) => {
       if (!UPDATED_ELIGIBILITY_PRODUCTS.has(code)) return false;
       if (sequence < 35) return true;
@@ -99,21 +166,32 @@ export function pendingEligibilityPolicy(
       );
     })
   ) {
-    return null;
+    const message = familyAgeCheck(response, facts);
+    if (!message || separateVisit(response, facts)) return null;
+    const ageHold = buildClientGuardOutcome({
+      code: "FAMILY_AGE_CHECK",
+      assumptions,
+    });
+    return { ...ageHold, outage: { ...ageHold.outage, message } };
   }
   const hold = buildFallback("CLIENT_GUARD", {
     code: "ELIGIBILITY_POLICY_UPDATE",
     assumptions,
-    retryable: true,
+    retryable: !checkSponsor,
   });
   return {
     ...hold,
     outage: {
       ...hold.outage,
-      message: {
-        en: "Immigration eligibility checks for this route are being updated. Please try again later or ask an advisor to review your case.",
-        id: "Pemeriksaan kelayakan imigrasi untuk jalur ini sedang diperbarui. Silakan coba lagi nanti atau minta konsultan meninjau kasus Anda.",
-      },
+      message: checkSponsor
+        ? {
+            en: "We can’t verify this result without checking your sponsor’s stay permit. You can ask an advisor to check which family route applies.",
+            id: "Kami perlu memeriksa izin tinggal penjamin Anda untuk memastikan hasil ini. Anda dapat meminta konsultan memeriksa jalur keluarga yang sesuai.",
+          }
+        : {
+            en: "Immigration eligibility checks for this route are being updated. Please try again later or ask an advisor to review your case.",
+            id: "Pemeriksaan kelayakan imigrasi untuk jalur ini sedang diperbarui. Silakan coba lagi nanti atau minta konsultan meninjau kasus Anda.",
+          },
     },
   };
 }

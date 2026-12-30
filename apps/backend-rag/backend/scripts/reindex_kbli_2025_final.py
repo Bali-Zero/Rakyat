@@ -26,7 +26,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -35,6 +34,7 @@ from dotenv import load_dotenv
 
 from backend.core.collection_registry import resolve_collection_name
 from backend.scripts._kbli_repo_root import resolve_repo_root
+from backend.scripts._kbli_selection import parse_only_codes
 from backend.services.kbli_editorial_certification import (
     assert_certified_source_dataset,
     load_editorial_registry,
@@ -73,39 +73,6 @@ UPSERT_BATCH_SIZE = 20
 DELETE_BATCH_SIZE = 100
 
 SOURCE_FILE = _REPO_ROOT / "source_documents" / "KBLI_2025_FINAL_CLEAN.json"
-
-# 5-digit KBLI codes (e.g. "56101")
-_CODE_RE = re.compile(r"^\d{5}$")
-
-
-def parse_only_codes(raw: str | None) -> list[str] | None:
-    """Parse the --only flag value into a list of validated 5-digit codes.
-
-    Returns ``None`` when *raw* is falsy (flag not given).  Raises
-    ``argparse.ArgumentTypeError`` on any malformed token so argparse surfaces
-    a clean error — the caller never sees junk.
-    """
-    if not raw:
-        return None
-    codes: list[str] = []
-    for token in raw.split(","):
-        code = token.strip()
-        if not _CODE_RE.match(code):
-            raise argparse.ArgumentTypeError(
-                f"invalid KBLI code {code!r} in --only — expected 5-digit numeric",
-            )
-        codes.append(code)
-    if not codes:
-        raise argparse.ArgumentTypeError("--only received no codes")
-    # Deduplicate while preserving order.
-    seen: set[str] = set()
-    unique: list[str] = []
-    for c in codes:
-        if c not in seen:
-            seen.add(c)
-            unique.append(c)
-    return unique
-
 
 def filter_entries_to_codes(
     entries: list[dict],

@@ -129,7 +129,7 @@ for (const language of ["en", "id"] as const) {
           profile.activity === "programme" ? "yes" : "no",
         );
       }
-      await page.getByRole("spinbutton").fill("30");
+      await page.getByRole("textbox", { name: /./ }).fill("30");
       await button(translate(language, "question.continue")).click();
       await clickChoice("entry_pattern", "SINGLE");
       await page

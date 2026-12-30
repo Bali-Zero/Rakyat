@@ -1,3 +1,8 @@
+import {
+  resumeAndConfirm,
+  scenarioDate,
+  startVisaScenario,
+} from "./visa-oracle-scenario";
 import { expect, test, type Page } from "@playwright/test";
 import {
   createInterviewSnapshot,
@@ -332,6 +337,7 @@ function walkToVerdict(): FlowState {
     state = flowReducer(state, {
       type: "ANSWER",
       questionId: node.questionId,
+      today: scenarioDate(),
       value:
         OFFSHORE[node.questionId] ?? answerValue(QUESTIONS[node.questionId]),
     });
@@ -349,7 +355,7 @@ function walkToVerdict(): FlowState {
 
 async function seedVerdict(page: Page): Promise<void> {
   const state = walkToVerdict();
-  const savedAt = new Date();
+  const savedAt = await startVisaScenario(page);
   const snapshot = createInterviewSnapshot(
     { attempt: state.attempt, history: state.history, facts: state.facts },
     savedAt,
@@ -1010,7 +1016,7 @@ test.describe("Visa Oracle v2 state colours — browser-computed fence — page 
         body: JSON.stringify(makeVisaOracleResponse()),
       }),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     const chip = page.locator(".oracle-verdict-chip");
     await expect(chip).toBeVisible();
     const realState = await chip.getAttribute("data-state");

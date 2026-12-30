@@ -40,9 +40,12 @@ const en = {
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
-  "q.current_status_code.opt.ITK_FROM_BVK": "ITK converted from BVK",
-  "q.current_status_code.opt.ITK_FROM_VISIT_C": "ITK converted from Visit C",
-  "q.current_status_code.opt.ITK_FROM_VISIT_D": "ITK converted from Visit D",
+  "q.current_status_code.opt.ITK_FROM_BVK":
+    "Visit stay permit (ITK) from visa-free entry (BVK)",
+  "q.current_status_code.opt.ITK_FROM_VISIT_C":
+    "Visit stay permit (ITK) from a C visa",
+  "q.current_status_code.opt.ITK_FROM_VISIT_D":
+    "Visit stay permit (ITK) from a D visa",
   "q.current_status_code.opt.ITK_PERALIHAN": "ITK Peralihan",
   "q.current_status_code.opt.other": "Another code — ask a Bali Zero advisor",
   "why.current_status_code":
@@ -899,6 +902,11 @@ const en = {
   "question.country_picker.remove": "Remove {{country}}",
   "question.country_picker.max":
     "You can add up to {{count}} passport countries. Remove one to choose another.",
+  "question.whole_digits":
+    "Enter a whole number. Use digits only, without spaces, commas or decimal points.",
+  "question.number_range": "Enter a whole number from {{min}} to {{max}}.",
+  "question.single_line":
+    "The text contains a line break. Replace the whole number by typing or pasting only the digits.",
   "question.invalid_status_code":
     "Enter the exact permit code shown on the document, using letters and numbers only.",
   "restart.button": "Start over",
@@ -1005,8 +1013,7 @@ const en = {
   // engine supports…") moved to `outcome.why_fits`/`outcome.why_supported`
   // where it still belongs; the hero headline now reads as a person talking.
   "verdict.headline.SUPPORTED_CANDIDATES": "A path forward.",
-  "verdict.headline.HUMAN_REVIEW_REQUIRED":
-    "This needs a human, not an algorithm",
+  "verdict.headline.HUMAN_REVIEW_REQUIRED": "Some details need a closer look",
   "verdict.headline.NO_SUPPORTED_PATH":
     "This exact path isn’t supported — here’s what instead",
   // A NO_SUPPORTED_PATH with ZERO alternatives must not promise "what instead"
@@ -1035,7 +1042,7 @@ const en = {
   "verdict.state_description.SUPPORTED_CANDIDATES":
     "These options match the answers you gave.",
   "verdict.state_description.HUMAN_REVIEW_REQUIRED":
-    "Nothing here is guessed. A Bali Zero advisor reviews cases like yours by hand.",
+    "See what needs checking below. You can ask a Bali Zero advisor for help.",
   "verdict.state_description.NO_SUPPORTED_PATH":
     "We won’t force a fit that isn’t there — here is what your answers do open.",
   "verdict.state_description.NO_SUPPORTED_PATH_NO_DOOR":
@@ -1048,14 +1055,13 @@ const en = {
   // which renders directly under this description.
   "verdict.state_description.SECOND_HOME_STUDIO":
     "The guarantee figure you declared doesn’t reach the Second Home (E33) thresholds yet. Why, and where to check the other routes, is right below.",
-  "verdict.provenance_headline.CLIENT_GUARD":
-    "One answer needs clarification first",
+  "verdict.provenance_headline.CLIENT_GUARD": "We can’t verify a result yet",
   "verdict.provenance_headline.NETWORK_FAILURE":
     "We couldn’t reach the decision service",
   "verdict.provenance_headline.SHADOW": "Assessment verification in progress",
   "verdict.provenance_headline.PREVIEW": "Preview only — not a live decision",
   "verdict.provenance_description.CLIENT_GUARD":
-    "No decision was made yet. Review the highlighted answer or continue with a person.",
+    "Check the details below. You can review your answers or ask an advisor for help.",
   "verdict.provenance_description.NETWORK_FAILURE":
     "No result was generated. Your answers were not replaced with a guess.",
   "verdict.provenance_description.SHADOW":
@@ -1065,7 +1071,7 @@ const en = {
 
   "outcome.timeline_title": "Timeline",
   "outcome.timeline_pending":
-    "Bali Zero has no confirmed processing time for this visa yet. A Bali Zero advisor can confirm the calendar for your case before you book travel.",
+    "Bali Zero has no confirmed processing time for this visa yet. A Bali Zero advisor can help you check the latest estimate before you book travel.",
   "outcome.path_counter": "Path {{index}} of {{total}}",
   "outcome.jump_to": "Go to {{code}}",
   "outcome.back_to_paths": "Back to visa options",
@@ -1079,10 +1085,12 @@ const en = {
   "outcome.checked_on": "Checked on {{date}} against the sources above.",
   "outcome.checked_on_plain": "Checked on {{date}}.",
   "outcome.price_label": "All-inclusive price",
+  "outcome.visa_application_price": "Visa application price",
   "outcome.price_all_inclusive":
     "Government fees and Bali Zero service included.",
   "outcome.duration_years": "{{count}}-year stay permit",
   "outcome.duration_days": "{{count}}-day stay permit",
+  "outcome.duration_quote": "Quote needed for {{label}}",
   "outcome.duration_alternative": "Also available: {{label}} — {{price}}",
   "outcome.duration_extension":
     "Your planned stay is longer than the longest permit here — ask your advisor about renewal before it expires.",
@@ -1095,9 +1103,9 @@ const en = {
   "outcome.stay_permit_renewal.per_entry_60_2":
     "Each entry allows a 60-day stay, extendable up to 2 times by 60 days.",
   "outcome.stay_permit_longer_stay.verified":
-    "Your planned stay is longer than the first permit — your stay can continue by renewal.",
+    "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
   "outcome.stay_permit_longer_stay.unknown":
-    "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
+    "Your plan exceeds the initial stay. Check your options before you travel.",
   "outcome.duration_label_years": "{{count}} {{plural:year|years}}",
   "outcome.duration_label_days": "{{count}} days",
   "outcome.price_valid_until": "Quote valid until {{date}}",
@@ -1118,7 +1126,7 @@ const en = {
   "outcome.next_steps_title": "What to do next",
   "d12_visit.title": "Considering a pre-investment visit?",
   "d12_visit.scope":
-    "If you plan to visit Indonesia to survey investment opportunities or assess starting a business, the D12 offers an initial stay of up to 180 days and may be extended once for up to 180 more days, for a maximum continuous stay of 360 days. It does not authorize employment.",
+    "General information for a separate pre-investment visit. D12 is for surveys or feasibility studies. Each entry allows up to 180 days. If Immigration approves one extension of up to 180 days, the stay can reach 360 days. D12 does not authorize employment and cannot be converted directly to a limited stay permit (ITAS).",
   "d12_visit.over_max":
     "A single D12 stay cannot cover your full requested duration. This is not an eligible D12 route for a stay above 360 continuous days.",
   "d12_visit.link": "Check the D12 requirements with Indonesian Immigration",
@@ -1162,7 +1170,7 @@ const en = {
   "outcome.timeline_if_today_single":
     "If your documents are complete today: around {{date}}.",
   "outcome.timeline_indicative":
-    "Indicative Bali Zero timing in Indonesian working days, counted from complete documents. Ditjen Imigrasi sets the final pace; your advisor confirms the calendar before you book travel.",
+    "Indicative Bali Zero timing in Indonesian working days, counted from when your documents are complete. Ditjen Imigrasi sets the actual timeline. Check the latest estimate before booking travel.",
   "outcome.document_status.CONDITIONAL": "Conditional",
   "outcome.document_status.UNKNOWN": "To be confirmed",
   // ENDING-ROUND E3: "abstained" is engine jargon.
@@ -1170,19 +1178,33 @@ const en = {
   "verdict.state_description.LOCAL_PAY":
     "You said an Indonesian person or company would pay you for your work. To assess that work, we need a few details about your employment.",
   "outcome.needs_input_body": "A few details are still missing:",
+  "outcome.next_detail": "Let’s check one detail first.",
   "outcome.answer_missing_input": "Answer this",
   "outcome.retryable": "You can safely try this evaluation again.",
   "outcome.not_retryable":
-    "A Bali Zero advisor needs to look at this before you continue.",
+    "Check the details below before continuing. You can ask a Bali Zero advisor for help.",
   "outcome.sources_title": "Sources used for this decision",
+  "outcome.source_page": "Visa page",
+  "outcome.source_catalog": "Visa catalogue entry",
+  "outcome.source_context": "Related reference",
+  "outcome.source_unavailable":
+    "Page unavailable when checked on 29 December 2026.",
+  "outcome.source_show_dates": "Show source dates",
+  "outcome.source_hide_dates": "Hide source dates",
   "outcome.source_dates":
-    "In force since {{effective}} · last checked {{observed}}",
+    "Source record from {{effective}} · last checked {{observed}} (UTC)",
+  "outcome.source_archive_dates":
+    "Source record from {{effective}} · Record checked on {{observed}} (UTC)",
+  "outcome.source_record.CURRENT": "Original record",
+  "outcome.source_record.UNKNOWN": "Original record freshness unknown",
+  "outcome.source_record.STALE": "Check the original record again.",
+  "outcome.source_register": "BPK · {{document}} · effective {{from}}",
   "outcome.freshness.CURRENT": "Current",
   "outcome.freshness.STALE": "This source needs to be checked again.",
   "outcome.freshness.UNKNOWN": "Check status unknown",
-  "outcome.provenance.CLIENT_GUARD.title": "A person will review this",
+  "outcome.provenance.CLIENT_GUARD.title": "Further checks are needed",
   "outcome.provenance.CLIENT_GUARD.body":
-    "Your answers need a person’s review before a path can be shown.",
+    "We can’t show a visa option until these details are verified.",
   "outcome.provenance.NETWORK_FAILURE.title": "Decision service unavailable",
   "outcome.provenance.NETWORK_FAILURE.body":
     "We couldn’t reach the decision service. Nothing was guessed — please try again in a few minutes.",
@@ -1205,7 +1227,7 @@ const en = {
   "outcome.disclaimer.not_approval":
     "It is not an approval, a guarantee, or a filing.",
   "outcome.disclaimer.complex_to_human":
-    "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+    "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
   // D23 "OPTION B-STUDIO": replaces `outcome.disclaimer.complex_to_human` on
   // a Studio-only hold, which is never a human/consultant hold.
   "outcome.disclaimer.second_home_studio":
@@ -1217,7 +1239,7 @@ const en = {
   "outcome.temporarily_unavailable_body":
     "We can’t run the check right now. Please try again in a few minutes.",
   "outcome.human_review_body":
-    "Your case needs a Bali Zero advisor’s review — nothing was guessed on your behalf.",
+    "Some details need further review. You can discuss them with a Bali Zero advisor.",
   // Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6): `notices[]` rendered next
   // to whatever verdict is already shown, on every state that can carry one.
   // ENDING-ROUND E9: no test pins the old title text (verified 2026-09-27).
@@ -1228,9 +1250,8 @@ const en = {
   // condition, whose submission-time check absolutely can change it. State
   // the engine fact only: a condition attached, checked with the visitor.
   "outcome.conditions.intro":
-    "Our team checks the following items with you before you submit an application.",
-  "outcome.review_group_case.title":
-    "What a Bali Zero advisor will check about your case",
+    "Check these points before submitting an application. A Bali Zero advisor can help.",
+  "outcome.review_group_case.title": "What to discuss with a Bali Zero advisor",
   "outcome.review_group_system.title":
     "Checks on our side, not on your answers",
   "outcome.review.element.rule": "Why this is paused",
@@ -1261,7 +1282,7 @@ const en = {
   "language.option.id.aria": "ID, switch to Bahasa Indonesia",
 
   "footer.disclaimer":
-    "Visa Oracle is private decision support. It is not a government service, approval, or filing — Ditjen Imigrasi decides. Unknown or complex cases go to human review.",
+    "Visa Oracle is private decision support. It is not a government service, approval, or filing — Ditjen Imigrasi decides. Viewing this result doesn’t request a consultation.",
   "footer.privacy": "Visa Oracle privacy policy",
   "tree.investment_currency": "Investment currency",
   "tree.investment_amount_usd": "Investment amount",
@@ -1314,11 +1335,12 @@ const id: Record<Keys, string> = {
   "q.current_status_code.opt.C1": "C1",
   "q.current_status_code.opt.C2": "C2",
   "q.current_status_code.opt.C6": "C6",
-  "q.current_status_code.opt.ITK_FROM_BVK": "ITK hasil konversi dari BVK",
+  "q.current_status_code.opt.ITK_FROM_BVK":
+    "Izin Tinggal Kunjungan (ITK) dari Bebas Visa Kunjungan (BVK)",
   "q.current_status_code.opt.ITK_FROM_VISIT_C":
-    "ITK hasil konversi dari Kunjungan C",
+    "Izin Tinggal Kunjungan (ITK) dari visa C",
   "q.current_status_code.opt.ITK_FROM_VISIT_D":
-    "ITK hasil konversi dari Kunjungan D",
+    "Izin Tinggal Kunjungan (ITK) dari visa D",
   "q.current_status_code.opt.ITK_PERALIHAN": "ITK Peralihan",
   "q.current_status_code.opt.other":
     "Kode lain — tanyakan kepada konsultan Bali Zero",
@@ -2164,6 +2186,12 @@ const id: Record<Keys, string> = {
   "question.country_picker.remove": "Hapus {{country}}",
   "question.country_picker.max":
     "Anda dapat menambahkan hingga {{count}} negara paspor. Hapus satu untuk memilih yang lain.",
+  "question.whole_digits":
+    "Masukkan bilangan bulat tanpa spasi, titik, atau koma.",
+  "question.number_range":
+    "Masukkan bilangan bulat dari {{min}} hingga {{max}}.",
+  "question.single_line":
+    "Teks berisi baris baru. Ganti seluruh angka dengan mengetik atau menempelkan angka saja.",
   "question.invalid_status_code":
     "Masukkan kode izin persis seperti di dokumen, hanya dengan huruf dan angka.",
   "restart.button": "Mulai ulang",
@@ -2265,7 +2293,7 @@ const id: Record<Keys, string> = {
 
   "verdict.headline.SUPPORTED_CANDIDATES": "Ada jalan ke depan.",
   "verdict.headline.HUMAN_REVIEW_REQUIRED":
-    "Ini butuh manusia, bukan algoritma",
+    "Beberapa hal perlu diperiksa lebih lanjut",
   "verdict.headline.NO_SUPPORTED_PATH":
     "Jalur persis ini belum didukung — ini alternatifnya",
   "verdict.headline.NO_SUPPORTED_PATH_NO_DOOR":
@@ -2282,7 +2310,7 @@ const id: Record<Keys, string> = {
   "verdict.state_description.SUPPORTED_CANDIDATES":
     "Opsi-opsi ini sesuai dengan jawaban yang Anda berikan.",
   "verdict.state_description.HUMAN_REVIEW_REQUIRED":
-    "Tidak ada yang ditebak di sini. Konsultan Bali Zero meninjau kasus seperti ini secara langsung.",
+    "Lihat hal yang perlu diperiksa di bawah ini. Anda dapat meminta bantuan konsultan Bali Zero.",
   "verdict.state_description.NO_SUPPORTED_PATH":
     "Kami tidak akan memaksakan jalur yang tidak cocok — inilah yang dibuka oleh jawaban Anda.",
   "verdict.state_description.NO_SUPPORTED_PATH_NO_DOOR":
@@ -2293,8 +2321,7 @@ const id: Record<Keys, string> = {
     "Selesaikan wawancara untuk melihat opsi Anda.",
   "verdict.state_description.SECOND_HOME_STUDIO":
     "Angka jaminan yang Anda nyatakan belum mencapai ambang batas Rumah Kedua (E33). Alasannya, dan tempat memeriksa jalur lainnya, ada tepat di bawah.",
-  "verdict.provenance_headline.CLIENT_GUARD":
-    "Satu jawaban perlu diperjelas terlebih dahulu",
+  "verdict.provenance_headline.CLIENT_GUARD": "Hasil belum dapat kami pastikan",
   "verdict.provenance_headline.NETWORK_FAILURE":
     "Layanan keputusan tidak dapat dihubungi",
   "verdict.provenance_headline.SHADOW":
@@ -2302,7 +2329,7 @@ const id: Record<Keys, string> = {
   "verdict.provenance_headline.PREVIEW":
     "Hanya pratinjau — bukan keputusan langsung",
   "verdict.provenance_description.CLIENT_GUARD":
-    "Belum ada keputusan yang dibuat. Tinjau jawaban yang ditandai atau lanjutkan dengan konsultan.",
+    "Periksa keterangan di bawah ini. Anda dapat meninjau jawaban atau meminta bantuan konsultan.",
   "verdict.provenance_description.NETWORK_FAILURE":
     "Tidak ada hasil yang dibuat. Jawaban Anda tidak diganti dengan tebakan.",
   "verdict.provenance_description.SHADOW":
@@ -2312,7 +2339,7 @@ const id: Record<Keys, string> = {
 
   "outcome.timeline_title": "Linimasa",
   "outcome.timeline_pending":
-    "Bali Zero belum memiliki kepastian lama proses untuk visa ini. Konsultan Bali Zero dapat mengonfirmasi jadwal untuk kasus Anda sebelum Anda memesan perjalanan.",
+    "Bali Zero belum memiliki kepastian lama proses untuk visa ini. Konsultan Bali Zero dapat membantu Anda memeriksa perkiraan terbaru sebelum Anda memesan perjalanan.",
   "outcome.path_counter": "Jalur {{index}} dari {{total}}",
   "outcome.jump_to": "Lihat {{code}}",
   "outcome.back_to_paths": "Kembali ke pilihan visa",
@@ -2326,10 +2353,12 @@ const id: Record<Keys, string> = {
   "outcome.checked_on": "Diperiksa pada {{date}} berdasarkan sumber di atas.",
   "outcome.checked_on_plain": "Diperiksa pada {{date}}.",
   "outcome.price_label": "Harga all-inclusive",
+  "outcome.visa_application_price": "Harga pengajuan visa",
   "outcome.price_all_inclusive":
     "Sudah termasuk biaya pemerintah dan jasa Bali Zero.",
   "outcome.duration_years": "Izin tinggal {{count}} tahun",
   "outcome.duration_days": "Izin tinggal {{count}} hari",
+  "outcome.duration_quote": "Minta penawaran untuk {{label}}",
   "outcome.duration_alternative": "Pilihan lain: {{label}} — {{price}}",
   "outcome.duration_extension":
     "Rencana tinggal Anda lebih lama dari izin terpanjang di sini — tanyakan perpanjangan kepada konsultan Anda sebelum izin berakhir.",
@@ -2342,9 +2371,9 @@ const id: Record<Keys, string> = {
   "outcome.stay_permit_renewal.per_entry_60_2":
     "Setiap kedatangan memberi izin tinggal 60 hari, dapat diperpanjang hingga 2 kali, masing-masing 60 hari.",
   "outcome.stay_permit_longer_stay.verified":
-    "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+    "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
   "outcome.stay_permit_longer_stay.unknown":
-    "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+    "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
   "outcome.duration_label_years": "{{count}} tahun",
   "outcome.duration_label_days": "{{count}} hari",
   "outcome.price_valid_until": "Penawaran berlaku hingga {{date}}",
@@ -2361,7 +2390,7 @@ const id: Record<Keys, string> = {
   "outcome.next_steps_title": "Langkah berikutnya",
   "d12_visit.title": "Sedang mempertimbangkan kunjungan prainvestasi?",
   "d12_visit.scope":
-    "Jika Anda berencana mengunjungi Indonesia untuk melakukan survei peluang investasi atau studi kelayakan usaha, visa D12 memberikan izin tinggal awal hingga 180 hari dan dapat diperpanjang satu kali hingga 180 hari lagi, dengan masa tinggal berkelanjutan maksimum 360 hari. Visa ini tidak memberikan izin untuk bekerja.",
+    "Informasi umum untuk kunjungan prainvestasi terpisah. D12 digunakan untuk survei atau studi kelayakan. Setiap kedatangan mengizinkan masa tinggal awal hingga 180 hari. Jika Imigrasi menyetujui satu kali perpanjangan hingga 180 hari, masa tinggal dapat mencapai 360 hari. D12 tidak mengizinkan Anda bekerja dan tidak dapat dialihkan langsung menjadi izin tinggal terbatas (ITAS).",
   "d12_visit.over_max":
     "Satu masa tinggal D12 tidak dapat mencakup seluruh durasi yang Anda minta. D12 bukan jalur yang memenuhi syarat untuk masa tinggal berkelanjutan di atas 360 hari.",
   "d12_visit.link": "Lihat persyaratan D12 di situs Imigrasi Indonesia",
@@ -2406,7 +2435,7 @@ const id: Record<Keys, string> = {
   "outcome.timeline_if_today_single":
     "Jika dokumen Anda lengkap hari ini: sekitar {{date}}.",
   "outcome.timeline_indicative":
-    "Perkiraan waktu proses Bali Zero dalam hari kerja Indonesia, dihitung sejak dokumen lengkap. Waktu proses akhir ditentukan oleh Ditjen Imigrasi; konsultan Anda akan mengonfirmasi jadwal sebelum Anda memesan perjalanan.",
+    "Perkiraan waktu proses Bali Zero dalam hari kerja Indonesia, dihitung sejak dokumen lengkap. Ditjen Imigrasi menentukan waktu proses sebenarnya. Periksa perkiraan terbaru sebelum memesan perjalanan.",
   "outcome.document_status.CONDITIONAL": "Bersyarat",
   "outcome.document_status.UNKNOWN": "Perlu dikonfirmasi",
   "q.sponsor_category.work":
@@ -2417,19 +2446,33 @@ const id: Record<Keys, string> = {
   "verdict.state_description.LOCAL_PAY":
     "Anda menyebutkan bahwa perorangan atau perusahaan di Indonesia akan membayar Anda atas pekerjaan tersebut. Untuk menilainya, kami perlu mengetahui beberapa hal tentang pekerjaan Anda.",
   "outcome.needs_input_body": "Beberapa detail masih kurang:",
+  "outcome.next_detail": "Mari kita periksa satu hal dulu.",
   "outcome.answer_missing_input": "Jawab ini",
   "outcome.retryable": "Anda dapat mencoba evaluasi ini kembali dengan aman.",
   "outcome.not_retryable":
-    "Konsultan Bali Zero perlu memeriksanya sebelum Anda melanjutkan.",
+    "Periksa perinciannya di bawah ini sebelum melanjutkan. Anda dapat meminta bantuan konsultan Bali Zero.",
   "outcome.sources_title": "Sumber yang digunakan untuk keputusan ini",
+  "outcome.source_page": "Halaman visa",
+  "outcome.source_catalog": "Entri katalog visa",
+  "outcome.source_context": "Referensi terkait",
+  "outcome.source_unavailable":
+    "Halaman tidak tersedia saat diperiksa pada 29 Desember 2026.",
+  "outcome.source_show_dates": "Tampilkan tanggal sumber",
+  "outcome.source_hide_dates": "Sembunyikan tanggal sumber",
   "outcome.source_dates":
-    "Berlaku sejak {{effective}} · terakhir diperiksa {{observed}}",
+    "Catatan sumber sejak {{effective}} · terakhir diperiksa {{observed}} (UTC)",
+  "outcome.source_archive_dates":
+    "Catatan sumber sejak {{effective}} · Catatan diperiksa pada {{observed}} (UTC)",
+  "outcome.source_record.CURRENT": "Catatan asli",
+  "outcome.source_record.UNKNOWN": "Kemutakhiran catatan asli tidak diketahui",
+  "outcome.source_record.STALE": "Periksa kembali catatan asli.",
+  "outcome.source_register": "BPK · {{document}} · berlaku mulai {{from}}",
   "outcome.freshness.CURRENT": "Terkini",
   "outcome.freshness.STALE": "Sumber ini perlu diperiksa kembali.",
   "outcome.freshness.UNKNOWN": "Status pemeriksaan tidak diketahui",
-  "outcome.provenance.CLIENT_GUARD.title": "Akan ditinjau oleh seseorang",
+  "outcome.provenance.CLIENT_GUARD.title": "Perlu pemeriksaan lebih lanjut",
   "outcome.provenance.CLIENT_GUARD.body":
-    "Jawaban Anda perlu ditinjau seseorang sebelum jalur dapat ditampilkan.",
+    "Kami belum dapat menampilkan pilihan visa sebelum informasi ini terverifikasi.",
   "outcome.provenance.NETWORK_FAILURE.title":
     "Layanan keputusan tidak tersedia",
   "outcome.provenance.NETWORK_FAILURE.body":
@@ -2451,7 +2494,7 @@ const id: Record<Keys, string> = {
   "outcome.disclaimer.not_approval":
     "Ini bukan persetujuan, jaminan, atau pengajuan resmi.",
   "outcome.disclaimer.complex_to_human":
-    "Jika Anda mengungkapkan catatan kriminal, atau memberi jawaban yang tidak dapat dinilai oleh aturan ini, konsultan Bali Zero meninjau kasus Anda sebelum jalur mana pun dikonfirmasi. Pengungkapan lainnya tampil pada hasil Anda sebagai syarat yang kami periksa bersama Anda sebelum pengajuan. Keputusan selalu di tangan Ditjen Imigrasi, bukan alat ini.",
+    "Jika Anda mengungkapkan catatan kriminal atau memberikan jawaban yang tidak dapat dinilai dengan aturan ini, mintalah saran sebelum memilih jalur visa. Keterangan lain yang Anda ungkapkan muncul sebagai syarat yang perlu diperiksa sebelum mengajukan permohonan. Keputusan akhir berada di tangan Ditjen Imigrasi.",
   // Never "penahanan" (detention) for a decision hold: this is immigration copy.
   "outcome.disclaimer.second_home_studio":
     "Hasil ini berkaitan dengan angka jaminan yang Anda nyatakan, yang masih di bawah ambang batas Rumah Kedua (E33) — Second Home Studio menampilkan jalur-jalur dan angka untuk kasus Anda.",
@@ -2463,12 +2506,12 @@ const id: Record<Keys, string> = {
   "outcome.temporarily_unavailable_body":
     "Pemeriksaan tidak dapat dijalankan saat ini. Silakan coba lagi dalam beberapa menit.",
   "outcome.human_review_body":
-    "Kasus Anda perlu ditinjau konsultan Bali Zero — kami tidak menebak apa pun untuk Anda.",
+    "Beberapa hal perlu ditinjau lebih lanjut. Anda dapat membahasnya dengan konsultan Bali Zero.",
   "outcome.conditions.title": "Sebelum Anda mengajukan",
   "outcome.conditions.intro":
-    "Tim kami akan memeriksa hal-hal berikut bersama Anda sebelum permohonan diajukan.",
+    "Periksa hal-hal berikut sebelum mengajukan permohonan. Konsultan Bali Zero dapat membantu.",
   "outcome.review_group_case.title":
-    "Yang akan diperiksa konsultan Bali Zero pada kasus Anda",
+    "Hal yang dapat Anda bahas dengan konsultan Bali Zero",
   "outcome.review_group_system.title":
     "Pemeriksaan di pihak kami, bukan pada jawaban Anda",
   "outcome.review.element.rule": "Mengapa hasil ini ditunda",
@@ -2498,7 +2541,7 @@ const id: Record<Keys, string> = {
   "language.option.id.aria": "ID, ganti ke Bahasa Indonesia",
 
   "footer.disclaimer":
-    "Visa Oracle adalah alat bantu keputusan privat. Ini bukan layanan pemerintah, persetujuan, atau pengajuan — Ditjen Imigrasi yang memutuskan. Kasus yang tidak diketahui atau kompleks ditinjau manusia.",
+    "Visa Oracle adalah alat bantu keputusan privat. Ini bukan layanan pemerintah, persetujuan, atau pengajuan. Ditjen Imigrasi yang memutuskan. Melihat hasil ini tidak otomatis membuat permintaan konsultasi.",
   "footer.privacy": "Kebijakan privasi Visa Oracle",
   "tree.investment_currency": "Mata uang investasi",
   "tree.investment_amount_usd": "Jumlah investasi",

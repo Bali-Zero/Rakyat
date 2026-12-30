@@ -21,6 +21,12 @@ import {
   TEST_SOURCE_ID,
 } from "../src/app/(visa-oracle)/visa-oracle/_lib/visa-oracle-test-fixture";
 
+import {
+  resumeAndConfirm,
+  scenarioDate,
+  startVisaScenario,
+} from "./visa-oracle-scenario";
+
 const RESUME_KEY = "visa-oracle:v2:resume:v1";
 const SCREENSHOT_DIR = path.resolve(
   process.cwd(),
@@ -84,8 +90,12 @@ async function seedVerdictResume(
   facts: Record<string, string> = VERDICT_FACTS,
   history: typeof VERDICT_HISTORY = VERDICT_HISTORY,
 ): Promise<void> {
-  const savedAtIso = new Date().toISOString();
-  const expiresAtIso = new Date(Date.now() + 2 * 60 * 60 * 1_000).toISOString();
+  // Match the browser, draft and response clocks only in fixture scenarios.
+  const at = await startVisaScenario(page);
+  const savedAtIso = at.toISOString();
+  const expiresAtIso = new Date(
+    at.getTime() + 2 * 60 * 60 * 1_000,
+  ).toISOString();
   await page.addInitScript(
     ({ key, savedAt, expiresAt, history, facts }) => {
       window.sessionStorage.setItem(
@@ -138,13 +148,15 @@ async function expectEngineState(page: Page, state: FixtureState) {
   ).toBeVisible();
 }
 
-/**
- * The product name as the CANDIDATE CARD renders it — scoped to the outcome
- * column on purpose. The process rail (W-VO-T) now also names the engine's
- * own product codes in the left column, so an unscoped text match resolves
- * to two elements and trips strict mode; scoping keeps each assertion
- * pointed at the surface it was written to check.
- */
+// A name may appear both in the visit comparison and in the product card.
+// Require the actual heading for positive assertions. Negative assertions
+// still search all text in the outcome column, including the comparison.
+function candidateCardHeading(page: Page) {
+  return page
+    .locator(".oracle-main__content")
+    .getByRole("heading", { name: "Visit Visa C1", exact: true });
+}
+
 function candidateCardText(page: Page) {
   return page.locator(".oracle-main__content").getByText("Visit Visa C1");
 }
@@ -221,7 +233,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
         await fulfillJson(route, makeVisaOracleResponse(state));
       });
 
-      await page.goto("/visa-oracle");
+      await resumeAndConfirm(page);
       await expectEngineState(page, state);
       expect(requests).toHaveLength(1);
       expect(requests[0].key).toMatch(/^[0-9a-f-]{36}$/);
@@ -239,7 +251,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       }
 
       if (state === "SUPPORTED_CANDIDATES") {
-        await expect(candidateCardText(page)).toBeVisible();
+        await expect(candidateCardHeading(page)).toBeVisible();
         await expectNoWcagViolations(page);
         await page.screenshot({
           path: testInfo.outputPath("visa-oracle-engine-desktop.png"),
@@ -250,6 +262,151 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       }
     });
   }
+
+  test("an edited follow-up waits for explicit confirmation in the new language", async ({
+    page,
+  }) => {
+    await seedVerdictResume(page);
+    const missing = makeVisaOracleResponse("NEEDS_INPUT");
+    const fact = "process.wants_onshore_conversion";
+    missing.decision.missing_facts = [fact];
+    const posts: {
+      key: string;
+      assessment_id: string;
+      facts: Record<string, unknown>;
+    }[] = [];
+    await page.route("**/api/visa-oracle/evaluate**", async (route) => {
+      const request = route.request();
+      posts.push({
+        ...request.postDataJSON(),
+        key: request.headers()["idempotency-key"],
+      });
+      await fulfillJson(
+        route,
+        posts.length === 1 ? missing : makeVisaOracleResponse(),
+      );
+    });
+
+    await resumeAndConfirm(page);
+    await expectEngineState(page, "NEEDS_INPUT");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button(translate("en", "outcome.answer_missing_input")).click();
+    await button(translate("en", "notsure.trigger")).click();
+    const assumption = page.locator(".oracle-confirmation__assumption");
+    await expect(assumption).toBeVisible();
+    expect(posts).toHaveLength(1);
+    await assumption.getByRole("button").click();
+    await button(translate("en", "q.boolean.yes")).click();
+    await button(translate("en", "language.option.id.aria")).click();
+    const row = page.locator(".oracle-confirmation__row").filter({
+      hasText: translate("id", "q.wants_onshore_conversion.offshore"),
+    });
+    await expect(row.locator(".oracle-confirmation__value")).toHaveText(
+      translate("id", "q.boolean.yes"),
+    );
+    await expect(assumption).toHaveCount(0);
+    expect(posts).toHaveLength(1);
+    await button(translate("id", "confirmation.cta")).click();
+    await expect(
+      page.getByRole("heading", {
+        name: translate("id", "verdict.headline.SUPPORTED_CANDIDATES"),
+      }),
+    ).toBeVisible();
+    expect(posts).toHaveLength(2);
+    expect(posts[1].key).toMatch(/^[0-9a-f-]{36}$/);
+    expect(posts[1].key).not.toBe(posts[0].key);
+    expect(posts[1].assessment_id).not.toBe(posts[0].assessment_id);
+    expect(posts[1].facts).toEqual({
+      ...posts[0].facts,
+      [fact]: { status: "KNOWN", value: true },
+    });
+  });
+
+  // Compare against a live positive control below. A final DOM snapshot
+  // alone cannot catch an expired recommendation mounted then cleared.
+  async function observeAssessment(page: Page) {
+    await page.addInitScript(() => {
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node.textContent?.includes("Visit Visa C1")) {
+              document.documentElement.dataset.assessmentSeen = "yes";
+            }
+          }
+        }
+      });
+      observer.observe(document, { subtree: true, childList: true });
+    });
+  }
+  const assessmentSeen = (page: Page) =>
+    page.evaluate(
+      () => document.documentElement.dataset.assessmentSeen === "yes",
+    );
+
+  test("a response received at its deadline never paints a positive candidate", async ({
+    page,
+  }) => {
+    await seedVerdictResume(page);
+    let requests = 0;
+    await observeAssessment(page);
+    await page.route("**/api/visa-oracle/evaluate**", async (route) => {
+      requests++;
+      await page.clock.setFixedTime(
+        new Date(scenarioDate().getTime() + 30 * 60_000),
+      );
+      await fulfillJson(route, makeVisaOracleResponse());
+    });
+    await resumeAndConfirm(page);
+    await expect(
+      page.getByText(
+        "Your result expired. Check your answers and confirm again.",
+      ),
+    ).toBeVisible();
+    await expect(candidateCardText(page)).toHaveCount(0);
+    expect(await assessmentSeen(page)).toBe(false);
+    expect(requests).toBe(1);
+  });
+
+  test("a supported result expires on return without automatically submitting again", async ({
+    page,
+  }) => {
+    await seedVerdictResume(page);
+    await observeAssessment(page);
+    let requests = 0;
+    await page.route("**/api/visa-oracle/evaluate**", async (route) => {
+      requests++;
+      await fulfillJson(route, makeVisaOracleResponse());
+    });
+    await resumeAndConfirm(page);
+    await expectEngineState(page, "SUPPORTED_CANDIDATES");
+    expect(await assessmentSeen(page)).toBe(true);
+    const deadline = scenarioDate().getTime() + 30 * 60_000;
+    await page.clock.setFixedTime(new Date(deadline - 1));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(candidateCardHeading(page)).toBeVisible();
+
+    await page.clock.setFixedTime(new Date(deadline));
+    await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+    await expect(
+      page.getByText(
+        "Your result expired. Check your answers and confirm again.",
+      ),
+    ).toBeVisible();
+    await expect(candidateCardText(page)).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", {
+        name: translate("en", "confirmation.title"),
+      }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", {
+        name: translate("en", "confirmation.cta"),
+        exact: true,
+      }),
+    ).toBeEnabled();
+    expect(requests).toBe(1);
+  });
 
   // Slice A2 (PLAN VISA-ORACLE-DW-20260919 §1.6, N5): the `notices` channel
   // was wired to the wire and dark in the UI. Two notices — one code the
@@ -276,7 +433,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       fulfillJson(route, response),
     );
 
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "SUPPORTED_CANDIDATES");
     await expect(
       page.getByText(NOTICE_CONDITION_COPY.OBSOLETE_PRODUCT_CODE.en),
@@ -313,7 +470,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, response),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "HUMAN_REVIEW_REQUIRED");
     const enRows = page.locator(".oracle-review-elements__row");
     const reviewElements =
@@ -360,10 +517,10 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, response),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "SUPPORTED_CANDIDATES");
     await expect(page.locator(".oracle-disclaimer")).toContainText(
-      "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+      "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
     );
     await expect(page.locator(".oracle-disclaimer")).not.toContainText(
       "Complex or flagged cases always go to a human",
@@ -379,7 +536,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, curated),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     // A pure CURATED response is NON_ENGINE_MODE, not a client-guard
     // failure — an evaluation genuinely happened and was sealed, just not
     // rendered as public authority. OracleShell.tsx routes this to the
@@ -403,7 +560,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
         body: '{"mode":"ENGINE","mode":"CURATED"}',
       }),
     );
-    await page.reload();
+    await resumeAndConfirm(page, "reload");
     await expect(
       page.getByRole("heading", {
         name: translate("en", "verdict.provenance_headline.CLIENT_GUARD"),
@@ -434,7 +591,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
         );
       }
     });
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "TEMPORARILY_UNAVAILABLE");
     expect(networkRequests).toHaveLength(2);
     expect(networkRequests[1]).toEqual(networkRequests[0]);
@@ -462,7 +619,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, makeVisaOracleResponse()),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "SUPPORTED_CANDIDATES");
 
     const dimensions = await page.evaluate(() => ({
@@ -509,6 +666,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
   test("real EN/ID journey supports Back, branch pruning, confirmation edit and verified evaluation", async ({
     page,
   }) => {
+    await startVisaScenario(page);
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, makeVisaOracleResponse()),
     );
@@ -526,7 +684,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     // now gates on holds_stay_permit before nationalities — see
     // VERDICT_FACTS.holds_stay_permit's comment above for the mechanism.
     // D19 (2026-09-16): `overstay_days` used to be asked here too; it is
-    // no longer part of the offshore route at all, so no spinbutton step
+    // no longer part of the offshore route at all, so no days question
     // follows this click any more.
     await page.getByRole("button", { name: "No", exact: true }).click();
 
@@ -554,7 +712,9 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: /yes — one main purpose/i }).click();
     await expect(
-      page.getByRole("heading", { name: "Who would sponsor your work in Indonesia?" }),
+      page.getByRole("heading", {
+        name: "Who would sponsor your work in Indonesia?",
+      }),
     ).toBeVisible();
     await page
       .getByRole("button", { name: /an employer.*company in indonesia/i })
@@ -577,7 +737,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     ).toBeVisible();
     await page.getByRole("button", { name: /tourism & short visit/i }).click();
     await page.getByRole("button", { name: /yes — one main purpose/i }).click();
-    await page.getByRole("spinbutton").fill("30");
+    await page.getByRole("textbox", { name: /./ }).fill("30");
     await page.getByRole("button", { name: /^continue$/i }).click();
     await page.getByRole("button", { name: /^one entry$/i }).click();
     await page
@@ -595,7 +755,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
       .locator(".oracle-confirmation__row")
       .filter({ hasText: /how many days do you plan to stay/i });
     await stayRow.getByRole("button", { name: /^edit$/i }).click();
-    await page.getByRole("spinbutton").fill("45");
+    await page.getByRole("textbox", { name: /./ }).fill("45");
     await page.getByRole("button", { name: /^continue$/i }).click();
     await page.getByRole("button", { name: /^one entry$/i }).click();
     await page
@@ -610,7 +770,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.getByRole("button", { name: /see my options/i }).click();
 
     await expectEngineState(page, "SUPPORTED_CANDIDATES");
-    await expect(candidateCardText(page)).toBeVisible();
+    await expect(candidateCardHeading(page)).toBeVisible();
     await expect
       .poll(() =>
         page.evaluate((key) => sessionStorage.getItem(key), RESUME_KEY),
@@ -721,7 +881,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
         }),
       );
 
-      const stayDays = page.getByRole("spinbutton");
+      const stayDays = page.getByRole("textbox", { name: /./ });
       await tabTo(page, stayDays);
       await page.keyboard.type("30");
       await keyboardActivate(
@@ -783,7 +943,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, makeVisaOracleResponse()),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "SUPPORTED_CANDIDATES");
     const contact = page.getByRole("button", {
       name: "Talk to a consultant",
@@ -834,7 +994,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
         },
       });
     });
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "HUMAN_REVIEW_REQUIRED");
 
     // The two holds are separated: one about this applicant's answers, one
@@ -882,7 +1042,7 @@ test.describe("Visa Oracle v2 integration — page Page", () => {
     await page.route("**/api/visa-oracle/evaluate**", (route) =>
       fulfillJson(route, makeVisaOracleResponse("HUMAN_REVIEW_REQUIRED")),
     );
-    await page.goto("/visa-oracle");
+    await resumeAndConfirm(page);
     await expectEngineState(page, "HUMAN_REVIEW_REQUIRED");
     const contact = page.getByRole("button", {
       name: "Talk to a consultant",

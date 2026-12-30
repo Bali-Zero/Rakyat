@@ -1,0 +1,25 @@
+{
+  "id": "/visa-oracle",
+  "name": "Visa Oracle · Bali Zero",
+  "short_name": "Visa Oracle",
+  "start_url": "/visa-oracle",
+  "scope": "/visa-oracle",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#363a3e",
+  "categories": ["travel"],
+  "icons": [
+    {
+      "src": "/static/visa-oracle/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/logo/balizero-logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -2081,16 +2081,25 @@ export function parseIsoDateUtc(iso: string): number | null {
 }
 
 /**
- * `today`'s calendar date, taken from its LOCAL wall-clock components
- * (never `getUTC*`), then re-expressed as a UTC-midnight epoch. This is
- * the fix for the midnight-WITA edge (finding #8): reading `today` via
- * `getFullYear/getMonth/getDate` (local) instead of `getUTCFullYear/...`
- * means "which calendar day is it" no longer depends on the process's
- * timezone offset from UTC — 00:30 WITA on 17 July is unambiguously the
- * 17th, everywhere this runs, regardless of the host's configured TZ.
+ * Match fact_registry.py's effective date at Asia/Makassar midnight.
+ * WITA is UTC+08:00 year-round. Encode the civil date at UTC midnight so
+ * both day subtraction and birthday comparisons are independent of device TZ.
+ * Only the evaluation instant is shifted. A date printed on a document is
+ * already a calendar date.
  */
-function localCalendarUtcMidnight(d: Date): number {
-  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+const DAY_MS = 86_400_000;
+const WITA_OFFSET_MS = 8 * 3_600_000;
+
+export function baliCalendarDate(at: Date): Date | null {
+  const day = Math.floor((at.getTime() + WITA_OFFSET_MS) / DAY_MS);
+  const date = new Date(day * DAY_MS);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+/** Exclusive boundary for an assessment made on a Bali calendar day. */
+export function nextBaliMidnight(at: Date): number {
+  const date = baliCalendarDate(at);
+  return date ? date.getTime() + DAY_MS - WITA_OFFSET_MS : 0;
 }
 
 /** Days remaining on the current permit, computed against `today` (default
@@ -2102,9 +2111,9 @@ export function daysRemaining(
   today: Date = new Date(),
 ): number | null {
   const expiryMs = parseIsoDateUtc(permitExpiryIso);
-  if (expiryMs === null) return null;
-  const msPerDay = 24 * 60 * 60 * 1000;
-  return Math.round((expiryMs - localCalendarUtcMidnight(today)) / msPerDay);
+  const date = baliCalendarDate(today);
+  if (expiryMs === null || !date) return null;
+  return (expiryMs - date.getTime()) / DAY_MS;
 }
 
 export function transitionalPermitCheck(facts: OracleFacts, today: Date) {

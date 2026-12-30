@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler, useLayoutEffect } from "react";
 import { vi } from "vitest";
 import { QUESTIONS } from "../_lib/tree";
 import { QuestionScreen } from "./QuestionScreen";
@@ -20,6 +21,34 @@ function renderNationalities(currentAnswer?: string) {
   );
   return { onAnswer, onSkip };
 }
+
+describe("birth date in Bali", () => {
+  it.each([
+    ["2026-12-29T15:59:59.999Z", "2026-12-29"],
+    ["2026-12-29T16:00:00.000Z", "2026-12-30"],
+  ])("limits the date field to the engine day at %s", (iso, date) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(iso));
+      const { container } = render(
+        <QuestionScreen
+          language="en"
+          question={QUESTIONS.birth_date}
+          onAnswer={vi.fn()}
+          onSkip={vi.fn()}
+          onBack={vi.fn()}
+          canGoBack
+        />,
+      );
+      expect(container.querySelector('input[type="date"]')).toHaveAttribute(
+        "max",
+        date,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe("QuestionScreen country picker", () => {
   it("shows why-we-ask content after the heading without a click", () => {
@@ -196,7 +225,7 @@ describe("QuestionScreen whole-rupiah number question", () => {
         canGoBack
       />,
     );
-    const input = container.querySelector("input[type=number]")!;
+    const input = container.querySelector("input[inputmode=numeric]")!;
     fireEvent.change(input, { target: { value: raw } });
     fireEvent.submit(container.querySelector("form")!);
     unmount();
@@ -214,3 +243,443 @@ describe("QuestionScreen whole-rupiah number question", () => {
     expect(submit("10000000000")).toHaveBeenCalledWith("10000000000");
   });
 });
+
+describe.each(["en", "id"] as const)(
+  "whole number corrections in %s",
+  (language) => {
+    function renderNumber(
+      question = QUESTIONS.stay_days,
+      currentAnswer?: string,
+    ) {
+      const onAnswer = vi.fn();
+      const ui = render(
+        <QuestionScreen
+          language={language}
+          question={question}
+          onAnswer={onAnswer}
+          onSkip={vi.fn()}
+          onBack={vi.fn()}
+          canGoBack
+          currentAnswer={currentAnswer}
+        />,
+      );
+      const input = ui.container.querySelector<HTMLInputElement>(
+        ".oracle-number-input input",
+      )!;
+      const submit = () =>
+        fireEvent.click(ui.container.querySelector('button[type="submit"]')!);
+      const type = (raw: string) =>
+        fireEvent.change(input, { target: { value: raw } });
+      return { input, onAnswer, submit, type };
+    }
+
+    it.each([
+      "60.5",
+      "21.0",
+      "1e2",
+      "-5",
+      "1 5",
+      "€25",
+      "",
+      "60,5",
+      "1\u00a05",
+      "15일",
+      "٤٥",
+      "0",
+      "36501",
+    ])(
+      "retains %j and focuses the explanation without saving a different value",
+      (raw) => {
+        const { onAnswer, input, submit, type } = renderNumber();
+        type(raw);
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveValue(raw);
+        expect(input).toHaveFocus();
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        const alert = screen.getByRole("alert");
+        expect(input).toHaveAccessibleDescription(alert.textContent!);
+        expect(alert).toHaveTextContent(
+          language === "en" ? /enter/i : /masukkan/i,
+        );
+        if (/^\d+$/.test(raw)) expect(alert).toHaveTextContent(/1.*36500/);
+        type("45");
+        expect(screen.queryByRole("alert")).toBeNull();
+        expect(input).not.toHaveAttribute("aria-invalid", "true");
+        submit();
+        expect(onAnswer).toHaveBeenCalledTimes(1);
+        expect(onAnswer).toHaveBeenCalledWith("45");
+      },
+    );
+
+    it("does not mistake the Enter keypress for a pasted carriage return", () => {
+      const { input, submit, onAnswer } = renderNumber(
+        QUESTIONS.stay_days,
+        "21",
+      );
+      expect(
+        fireEvent.keyPress(input, {
+          key: "Enter",
+          code: "Enter",
+          which: 13,
+          keyCode: 13,
+          charCode: 13,
+        }),
+      ).toBe(true);
+      expect(screen.queryByRole("alert")).toBeNull();
+      submit();
+      expect(onAnswer.mock.calls).toEqual([["21"]]);
+    });
+
+    it.each(["insertFromPaste", "insertFromDrop", "insertText"])(
+      "blocks a native multiline beforeinput for %s before the browser joins lines",
+      (inputType) => {
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        const event = new InputEvent("beforeinput", {
+          cancelable: true,
+          bubbles: true,
+          inputType,
+          data: "4\r\n5",
+        });
+        expect(fireEvent(input, event)).toBe(false);
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveValue("21");
+        expect(input).toHaveFocus();
+        expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2]);
+        expect(input).toHaveAccessibleDescription(
+          screen.getByRole("alert").textContent!,
+        );
+      },
+    );
+
+    it.each([true, false])(
+      "discards a non-cancelable joined edit (beforeinput present %s)",
+      (early) => {
+        const { input, submit, onAnswer, type } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        if (early)
+          fireEvent(
+            input,
+            new InputEvent("beforeinput", {
+              bubbles: true,
+              cancelable: false,
+              inputType: "insertFromPaste",
+              data: "4\n5",
+            }),
+          );
+        fireEvent.input(input, {
+          target: { value: "2145" },
+          inputType: "insertFromPaste",
+          data: early ? null : "4\n5",
+        });
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveValue("21");
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        type("45");
+        submit();
+        expect(onAnswer.mock.calls).toEqual([["45"]]);
+      },
+    );
+
+    it.each([
+      ["insertFromPaste", null],
+      ["insertFromDrop", null],
+      ["insertText", "21"],
+    ] as const)(
+      "recognises a completed %s replacement with the same digits and data %s",
+      (inputType, data) => {
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        fireEvent.paste(input, { clipboardData: { getData: () => "45\r\n" } });
+        const transfer = { getData: () => "21" };
+        if (inputType === "insertFromPaste")
+          fireEvent.paste(input, { clipboardData: transfer });
+        if (inputType === "insertFromDrop")
+          fireEvent.drop(input, { dataTransfer: transfer });
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        fireEvent.input(input, { inputType, data });
+        expect(screen.queryByRole("alert")).toBeNull();
+        submit();
+        expect(onAnswer.mock.calls).toEqual([["21"]]);
+      },
+    );
+
+    it.each(["insertFromPaste", "insertFromDrop"])(
+      "forgets an incomplete %s in the next task",
+      async (inputType) => {
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        fireEvent.paste(input, { clipboardData: { getData: () => "45\r\n" } });
+        const data = { getData: () => "21" };
+        if (inputType === "insertFromPaste")
+          fireEvent.paste(input, { clipboardData: data });
+        else fireEvent.drop(input, { dataTransfer: data });
+        await new Promise((resolve) => window.setTimeout(resolve, 1));
+        fireEvent.input(input, { inputType, data: null });
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveAttribute("aria-invalid", "true");
+      },
+    );
+
+    it("reselects the whole number after a partial identical edit, then accepts the whole answer", () => {
+      const { input, submit, onAnswer } = renderNumber(
+        QUESTIONS.stay_days,
+        "21",
+      );
+      fireEvent.paste(input, { clipboardData: { getData: () => "45\r\n" } });
+      input.setSelectionRange(1, 2);
+      fireEvent.input(input, { inputType: "insertText", data: "1" });
+      expect([input.selectionStart, input.selectionEnd]).toEqual([0, 2]);
+      submit();
+      expect(onAnswer).not.toHaveBeenCalled();
+      expect(input).toHaveAttribute("aria-invalid", "true");
+      fireEvent.input(input, { inputType: "insertText", data: "21" });
+      expect(screen.queryByRole("alert")).toBeNull();
+      submit();
+      expect(onAnswer.mock.calls).toEqual([["21"]]);
+    });
+
+    it.each(["insertFromPaste", "insertFromDrop", "insertText"])(
+      "does not trust an unexplained %s with null data over a rejected answer",
+      (inputType) => {
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        fireEvent.paste(input, { clipboardData: { getData: () => "45\r\n" } });
+        fireEvent.input(input, { inputType, data: null });
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveAttribute("aria-invalid", "true");
+      },
+    );
+
+    it("does not mistake a different transfer's null data event for a full replacement", () => {
+      const { input, submit, onAnswer } = renderNumber(
+        QUESTIONS.stay_days,
+        "21",
+      );
+      fireEvent.drop(input, { dataTransfer: { getData: () => "\r" } });
+      fireEvent.drop(input, { dataTransfer: { getData: () => "21" } });
+      fireEvent.input(input, { inputType: "insertFromPaste", data: null });
+      submit();
+      expect(onAnswer).not.toHaveBeenCalled();
+      fireEvent.paste(input, { clipboardData: { getData: () => "45" } });
+      fireEvent.input(input, { inputType: "insertFromPaste", data: null });
+      submit();
+      expect(onAnswer).not.toHaveBeenCalled();
+      expect(input).toHaveAttribute("aria-invalid", "true");
+    });
+
+    it("replaces a rejected editor on a changed number or answer even without a parent key", () => {
+      const onAnswer = vi.fn();
+      const page = (
+        question: typeof QUESTIONS.stay_days,
+        currentAnswer: string,
+      ) => (
+        <QuestionScreen
+          language={language}
+          question={question}
+          onAnswer={onAnswer}
+          onSkip={vi.fn()}
+          onBack={vi.fn()}
+          canGoBack
+          currentAnswer={currentAnswer}
+        />
+      );
+      const view = render(page(QUESTIONS.stay_days, "21"));
+      const input = () =>
+        view.container.querySelector<HTMLInputElement>(
+          ".oracle-number-input input",
+        )!;
+      fireEvent.drop(input(), { dataTransfer: { getData: () => "1\r2" } });
+      expect(input()).toHaveAttribute("aria-invalid", "true");
+      view.rerender(page(QUESTIONS.stay_days, "45"));
+      expect(input()).toHaveValue("45");
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.paste(input(), { clipboardData: { getData: () => "1\n" } });
+      view.rerender(page(QUESTIONS.overstay_days, "7"));
+      expect(input()).toHaveValue("7");
+      expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.submit(input().form!);
+      expect(onAnswer.mock.calls).toEqual([["7"]]);
+    });
+
+    it("renders the previous duration before any user interaction", () => {
+      const commits: string[] = [];
+      render(
+        <Profiler
+          id="duration"
+          onRender={() => {
+            const field = document.querySelector<HTMLInputElement>(
+              ".oracle-number-input input",
+            );
+            if (field) commits.push(field.value);
+          }}
+        >
+          <QuestionScreen
+            language={language}
+            question={QUESTIONS.stay_days}
+            onAnswer={vi.fn()}
+            onSkip={vi.fn()}
+            onBack={vi.fn()}
+            canGoBack
+            currentAnswer="21"
+          />
+        </Profiler>,
+      );
+      expect(commits[0]).toBe("21");
+    });
+
+    it.each(["paste", "drop"])(
+      "refuses a multiline %s even over a valid existing answer",
+      (method) => {
+        const { input, submit, onAnswer, type } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        const source = { getData: () => "6\r\n5" };
+        if (method === "paste")
+          fireEvent.paste(input, { clipboardData: source });
+        else fireEvent.drop(input, { dataTransfer: source });
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(screen.getByRole("alert")).toBeVisible();
+        expect(input).toHaveFocus();
+        type("30");
+        submit();
+        expect(onAnswer).toHaveBeenCalledWith("30");
+      },
+    );
+
+    it.each(["paste", "drop"])(
+      "lets the user retype after a rejected %s without appending to the saved number",
+      async (kind) => {
+        const user = userEvent.setup();
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "21",
+        );
+        input.focus();
+        input.setSelectionRange(2, 2);
+        const data = { getData: () => "45\r\n" };
+        if (kind === "paste") fireEvent.paste(input, { clipboardData: data });
+        else fireEvent.drop(input, { dataTransfer: data });
+        expect(input).toHaveValue("21");
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveAccessibleDescription(
+          language === "en" ? /line break.+digits/ : /baris baru.+angka saja/,
+        );
+        expect(input.selectionStart).toBe(0);
+        expect(input.selectionEnd).toBe(2);
+        await user.keyboard("45");
+        submit();
+        expect(onAnswer.mock.calls).toEqual([["45"]]);
+      },
+    );
+
+    it("keeps an early rejection through heading focus and blocks immediate submit", () => {
+      const onAnswer = vi.fn();
+      function Parent() {
+        useLayoutEffect(() => {
+          const field = document.querySelector<HTMLInputElement>(
+            ".oracle-number-input input",
+          )!;
+          const event = new Event("paste", { bubbles: true, cancelable: true });
+          Object.defineProperty(event, "clipboardData", {
+            value: { getData: () => "45\r\n" },
+          });
+          field.dispatchEvent(event);
+          field.form!.requestSubmit();
+        }, []);
+        return (
+          <QuestionScreen
+            language={language}
+            question={QUESTIONS.stay_days}
+            onAnswer={onAnswer}
+            onSkip={vi.fn()}
+            onBack={vi.fn()}
+            canGoBack
+            currentAnswer="21"
+          />
+        );
+      }
+      const { container } = render(<Parent />);
+      const field = container.querySelector<HTMLInputElement>(
+        ".oracle-number-input input",
+      )!;
+      expect(onAnswer).not.toHaveBeenCalled();
+      expect(field).toHaveFocus();
+      expect(field).toHaveValue("21");
+      expect(field).toHaveAccessibleDescription(
+        screen.getByRole("alert").textContent!,
+      );
+      fireEvent.submit(field.form!);
+      expect(onAnswer).not.toHaveBeenCalled();
+      fireEvent.change(field, { target: { value: "45" } });
+      fireEvent.submit(field.form!);
+      expect(onAnswer.mock.calls).toEqual([["45"]]);
+    });
+
+    it.each(["paste", "drop"])(
+      "accepts identical digits only after an actual edit following a rejected %s",
+      (method) => {
+        const { input, submit, onAnswer } = renderNumber(
+          QUESTIONS.stay_days,
+          "7",
+        );
+        const source = { getData: () => "45\r\n" };
+        if (method === "paste")
+          fireEvent.paste(input, { clipboardData: source });
+        else fireEvent.drop(input, { dataTransfer: source });
+        fireEvent.paste(input, { clipboardData: { getData: () => "7" } });
+        submit();
+        expect(onAnswer).not.toHaveBeenCalled();
+        expect(input).toHaveAttribute("aria-invalid", "true");
+        fireEvent.input(input, { inputType: "insertText", data: "7" });
+        expect(screen.queryByRole("alert")).toBeNull();
+        submit();
+        expect(onAnswer.mock.calls).toEqual([["7"]]);
+      },
+    );
+
+    for (const question of Object.values(QUESTIONS).filter(
+      (q) => q.numberInput,
+    )) {
+      it("uses the original bounds for " + question.id, () => {
+        const { input, type, submit, onAnswer } = renderNumber(question);
+        expect(input).toHaveAttribute("type", "text");
+        expect(input).toHaveAttribute("inputmode", "numeric");
+        expect(input).toHaveAccessibleName();
+        expect(input).toHaveAttribute("autocomplete", "off");
+        expect(input).toHaveClass("ph-no-capture");
+        expect(input).toHaveAttribute("data-sentry-block");
+        expect(input).toHaveAttribute("data-hj-suppress");
+        expect(input).not.toHaveAttribute("maxlength");
+        const { min, max } = question.numberInput!;
+        type(String(max + 1));
+        submit();
+        expect(screen.getByRole("alert")).toHaveTextContent(String(max));
+        expect(onAnswer).not.toHaveBeenCalled();
+        type(String(max));
+        submit();
+        type(String(min));
+        submit();
+        expect(onAnswer.mock.calls).toEqual([[String(max)], [String(min)]]);
+      });
+    }
+  },
+);

@@ -1,8 +1,21 @@
 import {
+  familyPermitNote,
+  familyAgeCheck,
+  separateVisit,
+} from "./family-dates";
+import { evaluationDeadline } from "./evaluation-expiry";
+import {
   requireEngineResponse,
+  validDurationBlock,
   VisaOracleResponseError,
 } from "./engine-response";
-import { mapStayDays } from "./fact-mapper";
+import {
+  annualD12,
+  documentedD12Terms,
+  investmentVisit,
+} from "./investment-visit";
+import { initialStay } from "./stay-details";
+import { isTransitionalStay, mapStayDays } from "./fact-mapper";
 import {
   QUESTIONS,
   questionPromptI18nKey,
@@ -29,6 +42,7 @@ import type {
   OperationalAvailabilityStatus,
   OutcomeCandidate,
   OutcomeDocument,
+  OutcomeMissingInput,
   OutcomeNextSteps,
   OutcomePrice,
   OutcomeReason,
@@ -1109,9 +1123,11 @@ export const SUPPORT_REASON_COPY: Record<string, LocalizedText> = {
     "The Family Visa — Child of Legal Mixed Marriage (E31C) requires the parent-sponsor to hold Indonesian nationality, and yours does not.",
     "Visa Keluarga Anak Hasil Perkawinan Sah WNA-WNI (E31C) mensyaratkan orang tua penjamin berkewarganegaraan Indonesia, dan penjamin Anda bukan WNI.",
   ),
+  // Permenkumham 22/2023, art. 47(4)-(5), pp. 33–34. The interview
+  // assesses the ordinary route. Do not solicit medical information.
   REQ_UNDER_18: text(
-    "The Family Visa — Child of ITAS/ITAP Holder (E31E) is only for applicants under 18, and your declared age is 18 or older.",
-    "Visa Keluarga Anak Pemegang ITAS/ITAP (E31E) hanya berlaku untuk pemohon di bawah usia 18 tahun, dan usia yang Anda nyatakan sudah 18 tahun atau lebih.",
+    "The ordinary family route for a child of an ITAS or ITAP holder (E31E) requires the applicant to be under 18. Your birth date indicates you are 18 or older. Ask Immigration about an individual exception on humanitarian and health grounds.",
+    "Jalur biasa untuk anak pemegang ITAS atau ITAP (E31E) mensyaratkan usia di bawah 18 tahun. Tanggal lahir Anda menunjukkan usia 18 tahun atau lebih. Tanyakan kepada Imigrasi tentang pengecualian atas pertimbangan kemanusiaan dan kesehatan.",
   ),
   REQ_UNMARRIED: text(
     "The Family Visa — Child of ITAS/ITAP Holder (E31E) is only for applicants who have never married, and your declared marital status is not single.",
@@ -1471,11 +1487,9 @@ export function e33fE33eDepositNote(
  * `el.c2.business`, `el.c6.social` all read `intent.stay_days` lte 180, source
  * record 6f5135f2, the Kepmen visa catalogue) but the sentences it returns name
  * something else (the visa-free list, the operational fallback, bridging) and
- * never the stay. A visit visa starts at 60 days and extends to 180 in total
- * (immigration_claims_db: C1 and C2 "berlaku 60 hari, dapat diperpanjang hingga
- * 180 hari total"), so one sentence serves single and multiple entry. The
- * business explorer branch is a different product (D12, 180 days per entry) and is never
- * touched. The code is the adapter's own, not a pack code.
+ * never the stay. Describe the declared total and the scope of this check.
+ * Other visit products have different initial stays. The pre-investment
+ * check is separate. This code identifies an adapter explanation only.
  */
 export const VISIT_STAY_EXCEEDS_LIMIT_CODE = "VISIT_STAY_EXCEEDS_180_DAYS";
 const VISIT_STAY_MAX_DAYS_BY_CATEGORY: Readonly<Record<string, number>> = {
@@ -1501,8 +1515,8 @@ function visitStayLimitReason(facts: OracleFacts): OutcomeReason | undefined {
   return {
     code: VISIT_STAY_EXCEEDS_LIMIT_CODE,
     message: text(
-      `Each stay on a visit visa starts at 60 days and can be extended to at most ${max} days. You told us ${days} days.`,
-      `Setiap masa tinggal dengan visa kunjungan dimulai dari 60 hari dan dapat diperpanjang paling lama ${max} hari. Anda menyebutkan ${days} hari.`,
+      `You entered ${days} days. This check covers visit visa stays of up to ${max} days. Only change the length of stay if you entered it incorrectly.`,
+      `Anda memasukkan ${days} hari. Pemeriksaan ini mencakup masa tinggal dengan visa kunjungan hingga ${max} hari. Ubah lama tinggal hanya jika angkanya keliru.`,
     ),
     sourceIds: [],
   };
@@ -1587,6 +1601,32 @@ const GLOBALLY_SHUT_NO_PATH_CODES: ReadonlySet<string> = new Set([
   "OVERSTAY_EXCEEDS_60_DAYS",
 ]);
 
+// Offer a shortcut to correct a possible typo on tourism and business visits.
+// The duration alone never guarantees a match. Keep the general review for
+// other activities, additional blockers and unfamiliar reasons.
+export function shouldOfferStayCorrection(
+  outcome: OutcomeViewModel,
+  facts: OracleFacts,
+): boolean {
+  if (
+    (facts.category !== "tourism" && facts.category !== "business") ||
+    outcome.provenance !== "ENGINE" ||
+    outcome.state !== "NO_SUPPORTED_PATH" ||
+    outcome.noPathReasons.length !== 2
+  )
+    return false;
+  const [limit, reason] = outcome.noPathReasons;
+  return (
+    limit.code === VISIT_STAY_EXCEEDS_LIMIT_CODE &&
+    limit.sourceIds.length === 0 &&
+    (reason.code === "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES" ||
+      reason.code === "BVK_NATIONALITY_ONLY") &&
+    !declaresIndonesianNationality(facts) &&
+    !isLocallyPaidBusinessVisit(facts) &&
+    facts.other_paid_activity !== "yes"
+  );
+}
+
 export function shouldOfferWorkAssessment(
   outcome: OutcomeViewModel,
   facts: OracleFacts,
@@ -1596,7 +1636,12 @@ export function shouldOfferWorkAssessment(
     declaresIndonesianNationality(facts)
   )
     return false;
-  if (outcome.state === "NEEDS_INPUT") return true;
+  if (outcome.state === "NEEDS_INPUT") {
+    // At the sponsor step the work interview supplies the next question.
+    // Other missing answers still need their own correction first.
+    const id = outcome.nextInput?.questionId;
+    return !id || id === "sponsor_category";
+  }
   return (
     outcome.state === "NO_SUPPORTED_PATH" &&
     !outcome.noPathReasons.some(
@@ -1773,6 +1818,7 @@ function reason(
   sourceIds: readonly string[],
   trustedIds: ReadonlySet<string>,
   facts?: OracleFacts,
+  visitFallback?: LocalizedText,
 ): OutcomeReason {
   // seq-21 (W-VO-S21) gives the same three dead ends a NAMED code, so the
   // fact-derived sentences below have to follow the rename or they would
@@ -1795,6 +1841,7 @@ function reason(
           (code === "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES"
             ? secondHomeDepositHolderReason(facts ?? {})
             : undefined) ??
+          visitFallback ??
           reasonMessage(code))
         : DEPOSIT_ROUTE_DEAD_END_CODES.has(code)
           ? (secondHomeDepositHolderReason(facts ?? {}) ?? reasonMessage(code))
@@ -2523,10 +2570,9 @@ const CATALOGUE_SOURCE_ID_PREFIX = "6f5135f2-";
 /**
  * The Kepmen visa catalogue record (6f5135f2) is cited by canonical URL
  * `.../wna/daftar-visa-indonesia` and carries one PAGE locator per code
- * (`/wna/daftar-visa-indonesia/C1`). When exactly one in-scope candidate code
- * has such a locator under the source's own path, the link is that code's page
- * (derived from the locator, never typed here). Zero or several matching
- * codes keep the catalogue URL: one link cannot name two pages.
+ * (`/wna/daftar-visa-indonesia/C1`). Every candidate citing this record
+ * shares its URL. Check all their codes before applying the visit-page
+ * allowlist, or C2 and E28B would both get the C2 page.
  */
 function perCodeReferenceUrl(
   source: VisaOracleSourceRecord,
@@ -2535,16 +2581,16 @@ function perCodeReferenceUrl(
 ): string {
   if (!source.source_record_id.startsWith(CATALOGUE_SOURCE_ID_PREFIX))
     return url;
-  const codes = new Set(
-    candidateCodes.filter((code) => PER_CODE_REFERENCE_CODES.has(code)),
-  );
+  const codes = new Set(candidateCodes);
   if (codes.size !== 1) return url;
   const [code] = [...codes];
+  if (!PER_CODE_REFERENCE_CODES.has(code)) return url;
   const parsed = new URL(url);
   const basePath = parsed.pathname.replace(/\/+$/, "");
   const wanted = `${basePath}/${code}`;
-  const hasLocator = (source.locators ?? []).some(
-    (locator) => locator.kind === "PAGE" && locator.value === wanted,
+  if (!Array.isArray(source.locators)) return url;
+  const hasLocator = source.locators.some(
+    (locator) => locator?.kind === "PAGE" && locator.value === wanted,
   );
   if (!hasLocator) return url;
   parsed.pathname = wanted;
@@ -2563,6 +2609,7 @@ function outcomeSource(
     title: source.title,
     publisher: source.publisher,
     url,
+    ...(url !== trusted ? { cataloguePageCode: candidateCodes[0] } : {}),
     authority: source.authority_type,
     primary: source.is_primary_authority,
     // These two feed a line that reads "Effective X · observed Y" ABOUT THE
@@ -2773,19 +2820,7 @@ function d12ExtensionNote(
   candidate: VisaOracleCandidateDisplay,
   sourceIds: readonly string[],
 ): { notes?: readonly OutcomeReason[] } {
-  const stay = candidate.stay_policy?.stay;
-  const extension = candidate.stay_policy?.extension;
-  if (
-    candidate.product_code !== "D12" ||
-    stay?.kind !== "FIXED_DAYS" ||
-    stay.minimum_days !== 180 ||
-    stay.maximum_days !== 180 ||
-    extension?.status !== "VERIFIED" ||
-    extension.allowed !== true ||
-    extension.maximum_extensions !== 1 ||
-    extension.days_per_extension !== 180
-  )
-    return {};
+  if (!documentedD12Terms(candidate)) return {};
   return {
     notes: [
       {
@@ -2852,7 +2887,13 @@ function duration(
         selectedDays: candidate.selected_duration_days,
         options: (candidate.duration_options ?? []).map((option) => ({
           days: option.days,
-          amountIdr: option.amount_idr ?? null,
+          amountIdr:
+            optionPriced(option) &&
+            option.amount_idr != null &&
+            Number.isSafeInteger(option.amount_idr) &&
+            option.amount_idr >= 0
+              ? option.amount_idr
+              : null,
           selected: option.selected,
         })),
         extensionRequired: candidate.extension_required === true,
@@ -2928,6 +2969,30 @@ function duration(
   };
 }
 
+type DurationOption = NonNullable<
+  VisaOracleCandidateDisplay["duration_options"]
+>[number];
+
+function pricingKeyPresent(key: DurationOption["pricing_key"]) {
+  return (
+    typeof key?.category === "string" &&
+    key.category.trim() !== "" &&
+    typeof key.item_key === "string" &&
+    key.item_key.trim() !== ""
+  );
+}
+
+// Each option has its own PricingTool resolution. Only the selected option
+// has a corresponding decision quote. A numeric field on its own is not
+// evidence of an available price.
+function optionPriced(option: DurationOption) {
+  return (
+    option.status === "AVAILABLE" &&
+    option.reason_code === "PRICE_AVAILABLE" &&
+    pricingKeyPresent(option.pricing_key)
+  );
+}
+
 /**
  * The quote that prices this candidate. Without a duration block it is the
  * product's quote. With one, it must be the quote of the SELECTED option:
@@ -2939,14 +3004,51 @@ function quoteFor(
   candidate: VisaOracleCandidateDisplay,
   response: VisaOracleEvaluateResponse,
 ) {
+  if (!validDurationBlock(candidate)) return null;
+  const pricing = candidate.pricing;
   const quotes = response.decision.quotes.filter(
-    (item) => item.product_version_id === candidate.product_version_id,
+    (item) =>
+      item.product_version_id === candidate.product_version_id &&
+      item.product_code === candidate.product_code &&
+      item.currency === "IDR" &&
+      item.reason_code === "PRICE_AVAILABLE" &&
+      item.reason_code === pricing.reason_code &&
+      !!item.catalog_sha256 &&
+      item.catalog_sha256 === pricing.catalog_sha256 &&
+      !!item.row_sha256 &&
+      item.row_sha256 === pricing.row_sha256 &&
+      pricingKeyPresent(item.pricing_key) &&
+      Number.isSafeInteger(item.amount) &&
+      item.amount !== null &&
+      item.amount >= 0,
   );
-  if (candidate.selected_duration_days == null) return quotes[0] ?? null;
-  const selected = (candidate.duration_options ?? []).find(
-    (option) => option.selected,
-  );
-  if (!selected) return null;
+  if (
+    candidate.product_code === "D12" &&
+    (!documentedD12Terms(candidate) ||
+      candidate.selected_duration_days != null ||
+      candidate.duration_options?.length ||
+      candidate.extension_required ||
+      // Check duplicates before a different catalog row can hide them.
+      response.decision.quotes.filter(
+        (item) => item.product_version_id === candidate.product_version_id,
+      ).length !== 1 ||
+      quotes.length !== 1 ||
+      !annualD12(quotes[0], response.decision.evaluated_at))
+  )
+    return null;
+  const options = candidate.duration_options ?? [];
+  if (candidate.selected_duration_days == null)
+    return options.length || candidate.extension_required
+      ? null
+      : (quotes[0] ?? null);
+  const chosen = options.filter((option) => option.selected);
+  const selected = chosen[0];
+  if (
+    chosen.length !== 1 ||
+    !optionPriced(selected) ||
+    selected.days !== candidate.selected_duration_days
+  )
+    return null;
   return (
     quotes.find(
       (item) =>
@@ -2976,6 +3078,15 @@ function price(
   candidate: VisaOracleCandidateDisplay,
   response: VisaOracleEvaluateResponse,
 ): OutcomePrice {
+  if (candidate.product_code === "D12" && !documentedD12Terms(candidate)) {
+    return {
+      status: "UNAVAILABLE",
+      message: text(
+        "We can’t verify the D12 stay or its extension. Check the terms with Immigration before asking for a quote.",
+        "Kami belum dapat memastikan masa tinggal D12 atau perpanjangannya. Periksa ketentuannya dengan Imigrasi sebelum meminta penawaran.",
+      ),
+    };
+  }
   const quote = quoteFor(candidate, response);
   if (
     candidate.pricing.status === "AVAILABLE" &&
@@ -2989,6 +3100,18 @@ function price(
       allInclusive: true,
       quotedAtIso: quote.quoted_at,
       ...(quote.valid_until ? { validUntilIso: quote.valid_until } : {}),
+    };
+  }
+  if (
+    candidate.product_code === "D12" &&
+    candidate.pricing.status === "AVAILABLE"
+  ) {
+    return {
+      status: "UNAVAILABLE",
+      message: text(
+        "Ask for a quote for the visa application. Check extension fees separately.",
+        "Minta penawaran untuk pengajuan visa. Periksa biaya perpanjangan secara terpisah.",
+      ),
     };
   }
   if (candidate.pricing.status === "CONTACT_REQUIRED") {
@@ -3040,6 +3163,9 @@ function questionForFact(
   editableQuestionIds: readonly string[] = [],
   facts?: OracleFacts,
 ): { questionId: string; followUp: boolean } | undefined {
+  // This route deliberately sends NOT_ASKED, even after a sponsor answer.
+  if (path === "family.sponsor_confirmed" && facts && isTransitionalStay(facts))
+    return undefined;
   const collecting = Object.values(QUESTIONS).filter(
     (question) =>
       question.decisionMapping.kind !== "HUMAN_CONTEXT" &&
@@ -3079,6 +3205,100 @@ function questionForFact(
   return eligible.length === 1
     ? { questionId: eligible[0].id, followUp: true }
     : undefined;
+}
+
+// Answering these with “unsure” leads to a document check. Both the
+// projection and the view must agree that it is not an edit operation.
+export function evidenceHint(
+  questionId: string | undefined | null,
+  facts: OracleFacts,
+): I18nKey | undefined {
+  if (!questionId || facts[questionId] !== "unsure") return;
+  if (questionId === "remote_foreign_employment_agreement_confirmed")
+    return "outcome.check_foreign_agreement";
+  if (questionId === "family_sponsor_golden_visa_confirmed")
+    return "outcome.check_golden_permit";
+}
+
+// Reopen a known, unanswered prerequisite only if the visitor actually
+// passed it. Never append a guessed branch or invent an engine fact.
+function nextClarification(
+  inputs: readonly [OutcomeMissingInput, ...OutcomeMissingInput[]],
+  { facts = {}, editableQuestionIds: asked = [] }: BuildEngineOutcomeOptions,
+) {
+  const missing = (code: string) => inputs.find((input) => input.code === code);
+  const reopen = (
+    id: string,
+    input?: OutcomeMissingInput,
+    value = "unsure",
+  ) => {
+    if (!input || !asked.includes(id) || facts[id] !== value) return;
+    const key = questionPromptI18nKey(QUESTIONS[id], facts) as I18nKey;
+    return {
+      code: input.code,
+      sourceIds: input.sourceIds,
+      questionId: id,
+      message: text(translate("en", key), translate("id", key)),
+    };
+  };
+  const income = missing("secondhome.passive_monthly_income_usd");
+  const basis =
+    facts.category === "second_home"
+      ? reopen(
+          "secondhome_basis",
+          inputs.find((i) =>
+            [
+              "secondhome.bank_deposit_at_state_bank",
+              "secondhome.bank_deposit_in_own_name",
+              "secondhome.bank_deposit_usd",
+              "secondhome.qualifying_property_value_usd",
+            ].includes(i.code),
+          ),
+        )
+      : facts.category === "retirement"
+        ? facts.retirement_basis === "undecided"
+          ? reopen("retirement_undecided_basis", income, "still_unsure")
+          : reopen("retirement_basis", income)
+        : undefined;
+  const preferred: OutcomeMissingInput =
+    reopen("in_indonesia", missing("immigration.overstay_days")) ??
+    reopen("birth_date", missing("person.birth_date")) ??
+    basis ??
+    inputs.find((i) => i.questionId && !i.followUp) ??
+    inputs.find((i) => i.followUp) ??
+    inputs[0];
+  const id = preferred.questionId;
+  if (!id) return preferred;
+  // Editing rewinds the walk. When several requested answers are still
+  // unknown, return to the first one the visitor can actually edit.
+  // Never move a sponsor question ahead of the birth date it depends on.
+  let next: OutcomeMissingInput = preferred;
+  const position = asked.indexOf(id);
+  const editableUnknown = (questionId: string) =>
+    (facts[questionId] === "unsure" ||
+      (questionId === "retirement_undecided_basis" &&
+        facts[questionId] === "still_unsure")) &&
+    !evidenceHint(questionId, facts);
+  if (!preferred.followUp && editableUnknown(id) && position > 0) {
+    for (const earlier of asked.slice(0, position)) {
+      if (!editableUnknown(earlier)) continue;
+      const match = inputs.find(
+        (i) =>
+          i.questionId === earlier &&
+          !i.followUp &&
+          !(id === "birth_date" && i.code === "family.sponsor_confirmed"),
+      );
+      if (match) {
+        next = match;
+        break;
+      }
+    }
+  }
+  if (!next.questionId) return next;
+  const why = QUESTIONS[next.questionId].whyWeAsk?.i18nKey as
+    I18nKey | undefined;
+  if (!why) return next;
+  return { ...next, why: text(translate("en", why), translate("id", why)) };
 }
 
 function nonEmpty<T>(values: T[]): [T, ...T[]] {
@@ -3155,7 +3375,9 @@ function buildValidatedOutcome(
     .map((source) =>
       outcomeSource(
         source,
-        response.display.candidates.map((c) => c.product_code),
+        response.decision.candidates
+          .filter((c) => c.source_refs.includes(source.source_record_id))
+          .map((c) => c.product_code),
       ),
     )
     .filter((source): source is OutcomeSource => source !== null);
@@ -3190,12 +3412,16 @@ function buildValidatedOutcome(
     effectiveAtIso: response.decision.effective_at,
     observedAtIso: response.decision.observed_at,
     evaluatedAtIso: response.decision.evaluated_at,
+    ...(response.decision.state === "SUPPORTED_CANDIDATES"
+      ? { displayUntilMs: evaluationDeadline(response) }
+      : {}),
     ...(response.decision.rule_pack
       ? {
           ruleset: {
             id: response.decision.rule_pack.rule_pack_id,
             version: response.decision.rule_pack.version,
             sequence: response.decision.rule_pack.sequence,
+            digest: response.decision.rule_pack.payload_sha256,
           },
         }
       : {}),
@@ -3255,6 +3481,7 @@ function buildValidatedOutcome(
         !hasE33E && options.facts
           ? e33fE33eDepositNote(options.facts)
           : undefined;
+      const requested = mapStayDays(options.facts ?? {});
       const candidates = response.display.candidates.map((projected, index) => {
         const decisionCandidate = response.decision.candidates[index];
         requireDecisiveRefs(decisionCandidate.source_refs);
@@ -3274,7 +3501,18 @@ function buildValidatedOutcome(
           code: projected.product_code,
           rank: projected.rank,
           name: projected.name,
-          ...(projected.tagline ? { tagline: projected.tagline } : {}),
+          ...investmentVisit(
+            projected,
+            requested.status === "KNOWN" &&
+              options.facts?.trip_scope === "single" &&
+              options.facts.entry_pattern === "SINGLE"
+              ? requested.value
+              : null,
+            projected.product_code === "D12" &&
+              projected.pricing.status === "AVAILABLE"
+              ? quoteFor(projected, response)
+              : null,
+          ),
           legal: {
             status: "SUPPORTED" as const,
             reasons: decisionReasons,
@@ -3309,8 +3547,13 @@ function buildValidatedOutcome(
             : {}),
           timeline: timeline(projected),
           price: price(projected, response),
+          ...familyPermitNote(projected.product_code),
           ...d12ExtensionNote(projected, decisionCandidate.source_refs),
           ...duration(projected, response, options.facts),
+          ...initialStay(
+            projected,
+            requested.status === "KNOWN" ? requested.value : null,
+          ),
           documents: documents(projected),
           prohibitedActivities: prohibitedActivitiesFor(
             projected.product_code,
@@ -3321,9 +3564,14 @@ function buildValidatedOutcome(
       if (candidates.length === 0) {
         throw new VisaOracleResponseError("RESPONSE_INVARIANT");
       }
+      const familyCheck =
+        options.facts && separateVisit(response, options.facts)
+          ? familyAgeCheck(response, options.facts)
+          : null;
       return {
         ...base,
         state: "SUPPORTED_CANDIDATES",
+        ...(familyCheck ? { familyCheck } : {}),
         nextSteps: nextStepsFor("SUPPORTED_CANDIDATES", {
           productCodes: candidates.map((candidate) => candidate.code),
         }),
@@ -3331,42 +3579,42 @@ function buildValidatedOutcome(
         candidates: nonEmpty(candidates),
       };
     }
-    case "NEEDS_INPUT":
+    case "NEEDS_INPUT": {
+      const missingInputs = nonEmpty<OutcomeMissingInput>(
+        response.decision.missing_facts.map((path) => {
+          const match = questionForFact(
+            path,
+            options.editableQuestionIds,
+            options.facts,
+          );
+          const question = match ? QUESTIONS[match.questionId] : undefined;
+          const promptKey = question
+            ? (questionPromptI18nKey(question, options.facts ?? {}) as I18nKey)
+            : undefined;
+          return {
+            code: path,
+            message: promptKey
+              ? text(translate("en", promptKey), translate("id", promptKey))
+              : text(
+                  "Bali Zero can help clarify an additional detail needed for this assessment.",
+                  "Bali Zero dapat membantu memperjelas detail tambahan yang diperlukan untuk penilaian ini.",
+                ),
+            sourceIds: [],
+            ...(match ? { questionId: match.questionId } : {}),
+            ...(match?.followUp ? { followUp: true as const } : {}),
+          };
+        }),
+      );
       return {
         ...base,
         state: "NEEDS_INPUT",
         nextSteps: nextStepsFor("NEEDS_INPUT"),
         candidates: [],
         pathsRemaining: Math.max(1, options.interviewBranchesRemaining ?? 1),
-        missingInputs: nonEmpty(
-          response.decision.missing_facts.map((path) => {
-            const match = questionForFact(
-              path,
-              options.editableQuestionIds,
-              options.facts,
-            );
-            const question = match ? QUESTIONS[match.questionId] : undefined;
-            const promptKey = question
-              ? (questionPromptI18nKey(
-                  question,
-                  options.facts ?? {},
-                ) as I18nKey)
-              : undefined;
-            return {
-              code: path,
-              message: promptKey
-                ? text(translate("en", promptKey), translate("id", promptKey))
-                : text(
-                    "Bali Zero can help clarify an additional detail needed for this assessment.",
-                    "Bali Zero dapat membantu memperjelas detail tambahan yang diperlukan untuk penilaian ini.",
-                  ),
-              sourceIds: [],
-              ...(match ? { questionId: match.questionId } : {}),
-              ...(match?.followUp ? { followUp: true as const } : {}),
-            };
-          }),
-        ),
+        missingInputs,
+        nextInput: nextClarification(missingInputs, options),
       };
+    }
     case "HUMAN_REVIEW_REQUIRED":
       return {
         ...base,
@@ -3418,11 +3666,21 @@ function buildValidatedOutcome(
               if (!isSourcelessDeadEnd) {
                 requireDecisiveRefs(item.source_refs);
               }
+              // The operational fallback names no excluding rule. A duration
+              // outside this check cannot establish a purpose mismatch.
               const mapped = reason(
                 item.code,
                 item.source_refs,
                 trustedIds,
                 options.facts,
+                stayReason &&
+                  item.code ===
+                    "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES"
+                  ? text(
+                      "We found no match for this combination of answers. You can ask Bali Zero to review your plans.",
+                      "Kami tidak menemukan visa yang sesuai dengan kombinasi jawaban ini. Anda dapat meminta Bali Zero meninjau rencana Anda.",
+                    )
+                  : undefined,
               );
               const collaborationMessage =
                 item.code === "E33A_SPONSOR_NOT_GOVERNMENT"

@@ -53,14 +53,14 @@ const DISCLAIMER_EN = [
   "This is a private decision-support tool, not a government service.",
   "The result reflects only the facts you entered and the dated sources shown above.",
   "It is not an approval, a guarantee, or a filing.",
-  "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+  "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
 ];
 
 const DISCLAIMER_ID = [
   "Ini alat bantu keputusan privat, bukan layanan pemerintah.",
   "Hasil ini hanya mencerminkan data yang Anda masukkan dan sumber bertanggal yang ditampilkan di atas.",
   "Ini bukan persetujuan, jaminan, atau pengajuan resmi.",
-  "Jika Anda mengungkapkan catatan kriminal, atau memberi jawaban yang tidak dapat dinilai oleh aturan ini, konsultan Bali Zero meninjau kasus Anda sebelum jalur mana pun dikonfirmasi. Pengungkapan lainnya tampil pada hasil Anda sebagai syarat yang kami periksa bersama Anda sebelum pengajuan. Keputusan selalu di tangan Ditjen Imigrasi, bukan alat ini.",
+  "Jika Anda mengungkapkan catatan kriminal atau memberikan jawaban yang tidak dapat dinilai dengan aturan ini, mintalah saran sebelum memilih jalur visa. Keterangan lain yang Anda ungkapkan muncul sebagai syarat yang perlu diperiksa sebelum mengajukan permohonan. Keputusan akhir berada di tangan Ditjen Imigrasi.",
 ];
 
 const text = (en: string, id = en) => ({ en, id });
@@ -285,7 +285,7 @@ describe("OutcomeSheet — honest five-state rendering", () => {
         ]);
       expect(indicators()).toEqual([
         ["0", "3"],
-        ["0", "2"],
+        ["0", "3"],
         ["0", "1"],
       ]);
       const checks = () => first.getAllByRole("checkbox");
@@ -301,24 +301,41 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       expect(first.queryByText(labels[3][language])).toBeNull();
       fireEvent.click(checks()[0]);
       fireEvent.click(checks()[1]);
-      expect(online).toHaveTextContent("2 / 3");
+      fireEvent.click(checks()[2]);
+      expect(online).toHaveTextContent("3 / 3");
       expect(indicators()).toEqual([
-        ["2", "3"],
+        ["3", "3"],
         ["0", "1"],
       ]);
       fireEvent.click(arrival);
-      expect(checks()).toHaveLength(2);
+      expect(checks()).toHaveLength(3);
+      const ticket = first.getByRole("checkbox", {
+        name:
+          language === "en"
+            ? /return or onward ticket/i
+            : /tiket kembali atau tiket terusan/i,
+      });
+      expect(ticket).toBeVisible();
+      expect(ticket).not.toBeChecked();
+      expect(first.queryByText(labels[1][language])).toBeNull();
+      expect(first.queryByText(labels[2][language])).toBeNull();
+      expect(first.getByRole("link", { name: /27/ })).toHaveAttribute(
+        "href",
+        "https://www.peraturan.go.id/filespengundangan/permenkumham-no-11-tahun-2024.pdf#page=14",
+      );
       expect(checks()[0]).toBeChecked();
       expect(first.getByText(labels[3][language])).toBeVisible();
-      expect(arrival).toHaveTextContent("1 / 2");
+      expect(arrival).toHaveTextContent("1 / 3");
       expect(indicators()).toEqual([
-        ["1", "2"],
+        ["1", "3"],
         ["0", "1"],
       ]);
       fireEvent.click(checks()[0]);
-      expect(arrival).toHaveTextContent("0 / 2");
+      expect(arrival).toHaveTextContent("0 / 3");
       fireEvent.click(online);
       expect(checks()[1]).toBeChecked();
+      expect(checks()[2]).toBeChecked();
+      fireEvent.click(checks()[2]);
       expect(online).toHaveTextContent("1 / 3");
       expect(second.getByRole("checkbox")).not.toBeChecked();
       fireEvent.click(online);
@@ -326,7 +343,7 @@ describe("OutcomeSheet — honest five-state rendering", () => {
       fireEvent.click(second.getByRole("checkbox"));
       expect(indicators()).toEqual([
         ["1", "3"],
-        ["0", "2"],
+        ["0", "3"],
         ["1", "1"],
       ]);
     },
@@ -623,6 +640,68 @@ describe("OutcomeSheet — honest five-state rendering", () => {
     },
   );
 
+  it.each<Language>(["en", "id"])(
+    "asks only for the unresolved date before adding a sponsor in %s",
+    async (language) => {
+      const response = makeVisaOracleResponse("NEEDS_INPUT");
+      response.decision.missing_facts = [
+        "family.sponsor_confirmed",
+        "person.birth_date",
+      ];
+      const facts = { category: "tourism", birth_date: "unsure" };
+      const outcome = buildEngineOutcome(response, {
+        facts,
+        editableQuestionIds: ["birth_date", "category"],
+      });
+      const onEditMissingInput = vi.fn(),
+        onAskMissingInput = vi.fn();
+      const { container } = renderSheet("NEEDS_INPUT", language, {
+        outcome,
+        facts,
+        onEditMissingInput,
+        onAskMissingInput,
+      });
+      expect(
+        container.querySelectorAll(".oracle-action-list > li"),
+      ).toHaveLength(1);
+      expect(
+        screen.getByText(translate(language, "q.birth_date")),
+      ).toBeVisible();
+      expect(
+        screen.getByText(translate(language, "why.birth_date")),
+      ).toBeVisible();
+      if (outcome.state !== "NEEDS_INPUT")
+        throw new Error("expected missing inputs");
+      expect(outcome.missingInputs[0].questionId).toBe(
+        "family_sponsor_confirmed",
+      );
+      const copy = vi.mocked(navigator.clipboard.writeText);
+      copy.mockClear();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: language === "id" ? /salin ringkasan/i : "Copy summary",
+        }),
+      );
+      await waitFor(() => expect(copy).toHaveBeenCalledOnce());
+      expect(copy.mock.calls[0][0]).not.toContain(
+        outcome.missingInputs[0].message[language],
+      );
+      expect(copy.mock.calls[0][0]).not.toContain(
+        translate(language, "q.birth_date"),
+      );
+      expect(
+        screen.queryByText(translate(language, "outcome.answer_missing_input")),
+      ).toBeNull();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: translate(language, "confirmation.edit"),
+        }),
+      );
+      expect(onEditMissingInput).toHaveBeenCalledWith("birth_date");
+      expect(onAskMissingInput).not.toHaveBeenCalled();
+    },
+  );
+
   it("NEEDS_INPUT exposes the mapped edit action", () => {
     const onEditMissingInput = vi.fn();
     renderSheet("NEEDS_INPUT", "en", { onEditMissingInput });
@@ -838,7 +917,7 @@ describe("OutcomeSheet — honest five-state rendering", () => {
         ...common(),
         state: "SUPPORTED_CANDIDATES",
         candidates: [
-          { ...CANDIDATE, id: "C12", code: "C12" },
+          { ...CANDIDATE, id: "C12", code: "C12", c12Extension: true },
           { ...CANDIDATE, id: "D12", code: "D12", rank: 2 },
         ],
       };
@@ -1232,7 +1311,7 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeNull();
     expect(container.querySelectorAll("[data-review-cause]")).toHaveLength(0);
@@ -1245,7 +1324,7 @@ describe("OutcomeSheet — PR-O4 review causes", () => {
     );
     expect(
       screen.getByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeInTheDocument();
     expect(
@@ -1880,12 +1959,12 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
 
     expect(
       screen.queryByText(
-        "Your case needs a Bali Zero advisor’s review — nothing was guessed on your behalf.",
+        "Some details need further review. You can discuss them with a Bali Zero advisor.",
       ),
     ).toBeNull();
     expect(
       screen.queryByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeNull();
     expect(
@@ -1918,12 +1997,12 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
 
     expect(
       screen.getByText(
-        "Your case needs a Bali Zero advisor’s review — nothing was guessed on your behalf.",
+        "Some details need further review. You can discuss them with a Bali Zero advisor.",
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", {
-        name: "What a Bali Zero advisor will check about your case",
+        name: "What to discuss with a Bali Zero advisor",
       }),
     ).toBeInTheDocument();
     expect(
@@ -1941,7 +2020,7 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
 
     expect(
       screen.getByText(
-        "Your case needs a Bali Zero advisor’s review — nothing was guessed on your behalf.",
+        "Some details need further review. You can discuss them with a Bali Zero advisor.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -1985,7 +2064,7 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
     ]);
     const disclaimer = container.querySelector(".oracle-disclaimer");
     expect(disclaimer).toHaveTextContent(
-      "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+      "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
     );
   });
 
@@ -2024,7 +2103,7 @@ describe("OutcomeSheet — D23 Second Home Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy summary" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const summary = writeText.mock.calls[0]?.[0] as string;
-    expect(summary).toContain("This needs a human, not an algorithm");
+    expect(summary).toContain("Some details need a closer look");
   });
 });
 
@@ -2062,7 +2141,7 @@ describe("OutcomeSheet — conditions on the verdict", () => {
       outcome,
     });
     expect(container.textContent).toContain(
-      "If you disclosed a criminal record, or gave an answer these rules cannot assess, a Bali Zero advisor reviews your case before any path is confirmed. Any other disclosure appears on your result as a condition we check with you before filing. The decision is always Ditjen Imigrasi’s, never this tool’s.",
+      "If you disclosed a criminal record or gave an answer these rules cannot assess, seek advice before relying on a visa option. Other disclosures appear as conditions to check before you apply. Ditjen Imigrasi makes the final decision.",
     );
   });
 
@@ -2103,9 +2182,13 @@ describe("OutcomeSheet — conditions on the verdict", () => {
       const intro = conditions?.querySelector("p");
       expect(intro).toBeInTheDocument();
       if (language === "en") {
-        expect(intro).toHaveTextContent(/following items with you before/i);
+        expect(intro).toHaveTextContent(
+          /check these points before submitting an application/i,
+        );
       } else {
-        expect(intro).toHaveTextContent(/hal-hal berikut bersama Anda/i);
+        expect(intro).toHaveTextContent(
+          /periksa hal-hal berikut sebelum mengajukan permohonan/i,
+        );
       }
       expect(intro?.textContent ?? "").not.toMatch(
         language === "en" ? /result above/i : /hasil di atas/i,
@@ -2855,8 +2938,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
           "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
         ),
         longerStay: text(
-          "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-          "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+          "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+          "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
         ),
       });
       const { container } = render(
@@ -2875,8 +2958,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
           : "This permit is renewable 1 year at a time, up to 5 times.";
       const expectedLongerStay =
         language === "id"
-          ? "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan."
-          : "Your planned stay is longer than the first permit — your stay can continue by renewal.";
+          ? "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui."
+          : "For a longer stay, you can request an extension. Immigration decides whether to approve it.";
 
       expect(
         container.querySelector(".oracle-price__duration"),
@@ -2922,8 +3005,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
           options: [],
           extensionRequired: false,
           longerStay: text(
-            "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
-            "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+            "Your plan exceeds the initial stay. Check your options before you travel.",
+            "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
           ),
         },
         19_000_000,
@@ -2947,8 +3030,8 @@ describe("OutcomeSheet — fixed-days stay-permit length, verified renewal, and 
       expect(
         screen.getByText(
           language === "id"
-            ? "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama."
-            : "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
+            ? "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian."
+            : "Your plan exceeds the initial stay. Check your options before you travel.",
         ),
       ).toBeInTheDocument();
     },

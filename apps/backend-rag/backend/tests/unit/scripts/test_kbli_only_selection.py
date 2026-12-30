@@ -36,11 +36,11 @@ from backend.services.kbli_editorial_certification import (
     stable_editorial_sha256,
 )
 
-# ─── parse_only_codes (shared semantics, two copies) ───────────────────────
+# ─── parse_only_codes (shared semantics, both indexers) ───────────────────────
 
 
 class TestParseOnlyCodes:
-    """Both copies share identical semantics — parametrise over both."""
+    """Check the --only parser exposed by each indexer."""
 
     @pytest.mark.parametrize("parser", [parse_gold_only, parse_bps_only])
     def test_none_when_flag_absent(self, parser):
@@ -62,6 +62,16 @@ class TestParseOnlyCodes:
     @pytest.mark.parametrize("parser", [parse_gold_only, parse_bps_only])
     def test_deduplicates_preserving_order(self, parser):
         assert parser("56101,56210,56101") == ["56101", "56210"]
+
+    @pytest.mark.parametrize("parser", [parse_gold_only, parse_bps_only])
+    def test_preserves_leading_zeroes_and_unicode_digits(self, parser):
+        assert parser(" 01001, １２３４５,01001 ") == ["01001", "１２３４５"]
+
+    @pytest.mark.parametrize("parser", [parse_gold_only, parse_bps_only])
+    def test_reports_first_bad_token_after_deduplication(self, parser):
+        with pytest.raises(argparse.ArgumentTypeError) as exc:
+            parser("01001,01001, bad ,alpha")
+        assert str(exc.value) == "invalid KBLI code 'bad' in --only — expected 5-digit numeric"
 
     @pytest.mark.parametrize("parser", [parse_gold_only, parse_bps_only])
     def test_rejects_too_short(self, parser):

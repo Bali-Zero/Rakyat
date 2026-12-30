@@ -8,6 +8,7 @@ import {
   type OracleNode,
 } from "../src/app/(visa-oracle)/visa-oracle/_lib/flow";
 import type { OracleFacts } from "../src/app/(visa-oracle)/visa-oracle/_lib/tree";
+import { resumeAndConfirm } from "./visa-oracle-scenario";
 
 const ENABLED = process.env.VISA_ORACLE_FULLSTACK === "1";
 const DATABASE_URL = process.env.VISA_ORACLE_SMOKE_DATABASE_URL ?? "";
@@ -37,11 +38,9 @@ const SYNTHETIC_VERDICT_FACTS: OracleFacts = {
  * This history is a resume snapshot that `restoreInterviewSnapshot` replays
  * node by node against `computeNextNode`; its guard (`flow.ts`, "if
  * (!sameNode(expected, savedNext)) break") TRUNCATES the restore at the first
- * node the tree would not have produced. A truncated restore never reaches
- * `kind: "verdict"`, so `OracleShell`'s effect gate returns early, no
- * `POST /api/visa-oracle/evaluate` is ever issued, and this spec dies on the
- * `waitForRequest` timeout — 30s of silence that looks like a backend fault
- * and is in fact a stale fixture.
+ * node the tree would not have produced. The shell opens completed drafts
+ * at confirmation. A stale fixture that stops at an earlier question must
+ * fail there, before waiting for a request.
  *
  * That is exactly how it broke: the hardcoded list jumped `in_indonesia` ->
  * `overstay_days`, while the tree routes `in_indonesia: "no"` to
@@ -122,8 +121,9 @@ function assertDisposableTestDatabaseUrl(databaseUrl: string): void {
 }
 
 async function seedSyntheticVerdictResume(page: Page): Promise<void> {
-  const savedAtIso = new Date().toISOString();
-  const expiresAtIso = new Date(Date.now() + 2 * 60 * 60 * 1_000).toISOString();
+  const savedAt = Date.now();
+  const savedAtIso = new Date(savedAt).toISOString();
+  const expiresAtIso = new Date(savedAt + 2 * 60 * 60 * 1_000).toISOString();
   await page.addInitScript(
     ({ key, savedAt, expiresAt, history, facts }) => {
       window.sessionStorage.setItem(
@@ -232,13 +232,7 @@ test.describe("Visa Oracle real full-stack smoke", () => {
     assertDisposableTestDatabaseUrl(DATABASE_URL);
     await seedSyntheticVerdictResume(page);
 
-    const evaluateRequestPromise = page.waitForRequest(
-      (request) =>
-        request.method() === "POST" &&
-        new URL(request.url()).pathname === "/api/visa-oracle/evaluate",
-    );
-    await page.goto("/visa-oracle");
-    const evaluateRequest = await evaluateRequestPromise;
+    const evaluateRequest = await resumeAndConfirm(page);
     const evaluateUrl = new URL(evaluateRequest.url());
     await expect(
       page.getByRole("heading", {

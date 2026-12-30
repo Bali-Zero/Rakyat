@@ -1702,6 +1702,14 @@ html[data-oracle-theme-bootstrap="dark"]
   white-space: nowrap;
   color: var(--oracle-ink);
 }
+.oracle-root.oracle-atlas[data-scene="entry"]
+  .oracle-atlas-labels--islands
+  span {
+  /* Keep the island names legible over shadows along the coastline. */
+  background: color-mix(in srgb, var(--oracle-bg) 58%, transparent);
+  box-shadow: 0 0 0.3em 0.08em
+    color-mix(in srgb, var(--oracle-bg) 54%, transparent);
+}
 .oracle-root.oracle-atlas .oracle-atlas-labels--world {
   opacity: 0;
 }
@@ -3334,4 +3342,68 @@ html[data-oracle-theme-bootstrap="dark"]
   border-radius: var(--oracle-radius-card);
   border: 1px solid var(--oracle-border-strong);
   background: var(--oracle-bg-elevated);
+}
+
+.oracle-root .oracle-guide {
+  max-width: var(--oracle-reading-width);
+  margin-inline: auto;
+  padding: 2rem var(--oracle-gutter) 3rem;
+  border-top: 1px solid var(--oracle-border);
+  color: var(--oracle-ink);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.oracle-guide :is(h2, h3, dt) {
+  font-weight: 700;
+  line-height: 1.35;
+}
+.oracle-guide h2 {
+  font-size: 1.6rem;
+}
+.oracle-guide h3 {
+  font-size: 1.25rem;
+  margin-top: 2rem;
+}
+.oracle-guide :is(p, dt) {
+  margin-top: 1rem;
+}
+.oracle-guide dd {
+  margin: 0.3rem 0 0;
+}
+.oracle-guide a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+@media (scripting: none) {
+  .oracle-root .oracle-loading {
+    display: none;
+  }
+}
+@media print {
+  .oracle-root .oracle-guide {
+    display: none;
+  }
+}
+
+/* A streamed page can arrive in a hidden sibling of the root loader.
+   Only a browser without scripting parses the marker as an element. */
+@layer base {
+  body > div[hidden]:has(.oracle-guide > noscript > p) {
+    display: block !important;
+  }
+}
+body:has(.oracle-guide > noscript > p) > [role="status"][aria-label="Loading"],
+body:has(.oracle-guide > noscript > p) .oracle-loading {
+  display: none;
+}
+
+/* The server heading is outside the illustrated stage. Keep it in flow so
+   the fallback instructions and language switch are always reachable. */
+.oracle-root:has(> .oracle-atlas-entry__title) {
+  display: flow-root;
+}
+.oracle-root > .oracle-atlas-entry__title {
+  position: static;
+  font-size: clamp(2rem, 11vw, 4.5rem);
+  margin: 2rem auto;
 }

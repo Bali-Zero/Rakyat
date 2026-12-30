@@ -40,6 +40,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
   usePathname: () => mockPathname.value,
 }));
+vi.mock("@/hooks/useClientMessageCount", () => ({
+  useClientMessageCount: () => 0,
+}));
+
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ removeQueries: vi.fn() }),
 }));

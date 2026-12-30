@@ -37,6 +37,8 @@ export type SourceFreshness = "CURRENT" | "STALE" | "UNKNOWN";
 
 export interface OutcomeSource {
   id: string;
+  /** Set only after resolving a PAGE locator for one cited catalogue code. */
+  cataloguePageCode?: string;
   title: string;
   publisher: string;
   url: string;
@@ -133,11 +135,16 @@ export interface OutcomeDocument {
 }
 
 export interface OutcomeCandidate {
+  initialStay?: import("./stay-details").InitialStay;
   id: string;
   code: string;
   rank: number;
   name: LocalizedText;
   tagline?: LocalizedText;
+  /** Show the conditional C12 guidance only for compatible structured terms. */
+  c12Extension?: boolean;
+  /** Clarifies the scope of a verified quote, without changing its amount. */
+  priceScope?: LocalizedText;
   /** These three axes must never be collapsed into one badge. */
   legal: OutcomeStatusAxis<LegalSupportStatus>;
   operational: OutcomeStatusAxis<OperationalAvailabilityStatus>;
@@ -184,10 +191,12 @@ export interface OutcomeAssessment {
   effectiveAtIso: string;
   observedAtIso: string;
   evaluatedAtIso: string;
+  displayUntilMs?: number;
   ruleset?: {
     id: string;
     version: string;
     sequence: number;
+    digest?: string;
   };
 }
 
@@ -213,6 +222,8 @@ interface OutcomeBase {
 export type SupportedCandidatesOutcome = OutcomeBase &
   OutcomeOrigin & {
     state: "SUPPORTED_CANDIDATES";
+    /** Verification needed for a family route alongside a separate C1. */
+    familyCheck?: LocalizedText;
     candidates: readonly [OutcomeCandidate, ...OutcomeCandidate[]];
   };
 
@@ -220,7 +231,9 @@ export type NeedsInputOutcome = OutcomeBase &
   OutcomeOrigin & {
     state: "NEEDS_INPUT";
     candidates: readonly [];
+    /** Preserve every engine path above the single question we can act on now. */
     missingInputs: readonly [OutcomeMissingInput, ...OutcomeMissingInput[]];
+    nextInput?: OutcomeMissingInput & { why?: LocalizedText };
   };
 
 export type HumanReviewOutcome = OutcomeBase &

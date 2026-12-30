@@ -117,7 +117,7 @@ describe("shadow parity ignores the stay-permit duration (PR-C2)", () => {
           amount_idr: amount,
           selected: true,
           status: "AVAILABLE",
-          reason_code: "DURATION_OPTION",
+          reason_code: "PRICE_AVAILABLE",
           pricing_key: key,
         },
       ];

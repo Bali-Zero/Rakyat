@@ -1,9 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import type { Language } from "../_lib/flow";
 import {
+  baliCalendarDate,
   questionPromptI18nKey,
   REVIEW_GATE_ITEMS,
   type OracleFacts,
@@ -28,6 +36,7 @@ export interface QuestionScreenProps {
   onBack: () => void;
   canGoBack: boolean;
   eyebrow?: string;
+  suggestion?: string;
   /** Atlas presentation for this question (BUILD-SPEC §5). "default" keeps
    * every existing option's DOM identical to before this build — only the
    * three named presentations swap the options markup. */
@@ -75,7 +84,17 @@ export interface QuestionScreenProps {
  * Back link, heading receives focus on mount for screen readers, a
  * one-sentence hint, options as large tappable cards (min 44px targets).
  */
-export function QuestionScreen({
+export function QuestionScreen(props: QuestionScreenProps) {
+  // Relocalization preserves a live edit. A different saved number must
+  // never inherit another field's value, selection or rejected transfer.
+  const key =
+    props.question.kind === "number"
+      ? props.question.id + ":" + (props.currentAnswer ?? "")
+      : props.question.id;
+  return <QuestionEditor key={key} {...props} />;
+}
+
+function QuestionEditor({
   language,
   question,
   onAnswer,
@@ -83,6 +102,7 @@ export function QuestionScreen({
   onBack,
   canGoBack,
   eyebrow,
+  suggestion,
   presentation = "default",
   onPreviewOption,
   noticeI18nKey,
@@ -96,26 +116,140 @@ export function QuestionScreen({
 }: QuestionScreenProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [dateValue, setDateValue] = useState("");
-  const [numberValue, setNumberValue] = useState("");
+  // OracleShell keys each screen by question id. Show its saved number on
+  // the first render so a later effect cannot overwrite the user's edit.
+  const [numberValue, setNumberValue] = useState(
+    question.kind === "number" && currentAnswer !== "unsure"
+      ? (currentAnswer ?? "")
+      : "",
+  );
+  const numberField = useRef<HTMLInputElement>(null);
+  // A submit can run in the same event turn, before React commits the alert.
+  const rejectedTransfer = useRef(false);
+  type TransferKind = "insertFromPaste" | "insertFromDrop";
+  const pendingReplacement = useRef<{ kind: TransferKind } | null>(null);
   const [codeValue, setCodeValue] = useState("");
   const [countryCodes, setCountryCodes] = useState<readonly string[]>([]);
   const [inputError, setInputError] = useState<I18nKey | null>(null);
+
+  // Browsers join the lines of pasted or dropped text in single-line
+  // controls. Block the transfer and any stale value until the next edit.
+  const focusForReplacement = useCallback(() => {
+    // Retyping 45 after a refused transfer must replace 21, not produce 2145.
+    numberField.current?.focus();
+    numberField.current?.select();
+  }, []);
+  const refuseTransfer = useCallback(() => {
+    pendingReplacement.current = null;
+    rejectedTransfer.current = true;
+    setInputError("question.single_line");
+    focusForReplacement();
+  }, [focusForReplacement]);
+
+  useLayoutEffect(() => {
+    const field = numberField.current;
+    if (!field) return;
+    // React's before-input polyfill can turn an Enter keypress into "\r".
+    // Inspect native edits instead. Some input methods cannot cancel them.
+    let rejectNextInput = false;
+    function multiline(edit: InputEvent) {
+      return (
+        /[\r\n]/.test(edit.data ?? "") ||
+        /[\r\n]/.test(edit.dataTransfer?.getData("text/plain") ?? "")
+      );
+    }
+    const before = (edit: InputEvent) => {
+      rejectNextInput = false;
+      if (
+        edit.inputType === "insertLineBreak" ||
+        edit.inputType === "insertParagraph"
+      )
+        return;
+      if (!multiline(edit)) return;
+      if (edit.cancelable) edit.preventDefault();
+      else rejectNextInput = true;
+      refuseTransfer();
+    };
+    const completed = (event: Event) => {
+      const edit = event as InputEvent;
+      const replacement = pendingReplacement.current;
+      pendingReplacement.current = null;
+      if (rejectNextInput || multiline(edit)) {
+        rejectNextInput = false;
+        // The browser may already have joined the lines. Restore the last
+        // controlled value before React can commit a change or submit it.
+        event.stopPropagation();
+        field.value = numberValue;
+        refuseTransfer();
+        return;
+      }
+      // A paste notification alone is not an edit. React may omit onChange
+      // for an identical replacement, including an insertion with null data.
+      if (
+        rejectedTransfer.current &&
+        edit.inputType?.startsWith("insert") &&
+        edit.inputType !== "insertLineBreak" &&
+        edit.inputType !== "insertParagraph" &&
+        !edit.isComposing &&
+        field.value === numberValue
+      ) {
+        const complete =
+          edit.data === null
+            ? replacement?.kind === edit.inputType
+            : !!edit.data && edit.data === field.value;
+        if (!complete) {
+          focusForReplacement();
+          return;
+        }
+        rejectedTransfer.current = false;
+        setInputError(null);
+      }
+    };
+    field.addEventListener("beforeinput", before);
+    field.addEventListener("input", completed);
+    return () => {
+      field.removeEventListener("beforeinput", before);
+      field.removeEventListener("input", completed);
+    };
+  }, [numberValue, refuseTransfer, focusForReplacement]);
+
+  function rejectMultiline(text: string, kind: TransferKind) {
+    // When input.data is null, only corroborate a same-value replacement
+    // with an exact full-field transfer in this task. Never retain its text.
+    const field = numberField.current;
+    pendingReplacement.current = null;
+    if (
+      rejectedTransfer.current &&
+      field &&
+      /^\d+$/.test(text) &&
+      text === field.value &&
+      field.selectionStart === 0 &&
+      field.selectionEnd === text.length
+    ) {
+      const replacement = { kind };
+      pendingReplacement.current = replacement;
+      window.setTimeout(() => {
+        if (pendingReplacement.current === replacement)
+          pendingReplacement.current = null;
+      }, 0);
+    }
+    if (!/[\r\n]/.test(text)) return false;
+    refuseTransfer();
+    return true;
+  }
+
   const [flaggedItems, setFlaggedItems] = useState<Set<string>>(() =>
     parseReviewGateAnswer(currentAnswer),
   );
 
   useEffect(() => {
-    headingRef.current?.focus();
+    if (numberField.current !== document.activeElement)
+      headingRef.current?.focus();
   }, [question.id]);
 
   useEffect(() => {
     setDateValue(
       question.kind === "date" && currentAnswer !== "unsure"
-        ? (currentAnswer ?? "")
-        : "",
-    );
-    setNumberValue(
-      question.kind === "number" && currentAnswer !== "unsure"
         ? (currentAnswer ?? "")
         : "",
     );
@@ -131,7 +265,8 @@ export function QuestionScreen({
             .filter((code) => isIsoAlpha2Code(code))
         : [],
     );
-    setInputError(null);
+    // Number screens mount with fresh state. Do not clear an early rejection.
+    if (question.kind !== "number") setInputError(null);
     setFlaggedItems(parseReviewGateAnswer(currentAnswer));
   }, [currentAnswer, question.id, question.kind]);
 
@@ -175,6 +310,14 @@ export function QuestionScreen({
         <h1 className="oracle-headline" tabIndex={-1} ref={headingRef}>
           {translate(language, promptKey, promptVars)}
         </h1>
+        {suggestion && (
+          <p className="oracle-question__hint" role="status">
+            {language === "id"
+              ? "Dari rencana Anda, periksa pilihan ini. "
+              : "From your plans, check this answer. "}
+            <strong>{suggestion}</strong>
+          </p>
+        )}
         {hasHint && (
           <p className="oracle-question__hint">
             {translate(language, hintKey, promptVars)}
@@ -408,7 +551,11 @@ export function QuestionScreen({
             <input
               type="date"
               required
-              max={question.dateInput?.maxToday ? localIsoDate() : undefined}
+              max={
+                question.dateInput?.maxToday
+                  ? baliCalendarDate(new Date())?.toISOString().slice(0, 10)
+                  : undefined
+              }
               value={dateValue}
               onChange={(e) => setDateValue(e.target.value)}
               style={{
@@ -505,14 +652,25 @@ export function QuestionScreen({
 
       {question.kind === "number" && question.numberInput && (
         <form
+          noValidate
           onSubmit={(event) => {
             event.preventDefault();
-            const value = parseWholeNumberInput(
-              numberValue,
-              question.numberInput!.min,
-              question.numberInput!.max,
-            );
-            if (value === null) return;
+            const { min, max } = question.numberInput!;
+            const raw = numberField.current?.value ?? "";
+            const value = parseWholeNumberInput(raw, min, max);
+            if (rejectedTransfer.current) {
+              focusForReplacement();
+              return;
+            }
+            if (value === null) {
+              setInputError(
+                /^\d+$/.test(raw)
+                  ? "question.number_range"
+                  : "question.whole_digits",
+              );
+              numberField.current?.focus();
+              return;
+            }
             onAnswer(String(value));
           }}
           className="oracle-input-form"
@@ -526,15 +684,45 @@ export function QuestionScreen({
             </span>
             <span className="oracle-number-input">
               <input
-                type="number"
+                ref={numberField}
+                type="text"
                 inputMode="numeric"
                 required
-                min={question.numberInput.min}
-                max={question.numberInput.max}
-                step={question.numberInput.step}
+                autoComplete="off"
+                spellCheck={false}
+                autoCorrect="off"
                 value={numberValue}
-                onChange={(event) => setNumberValue(event.target.value)}
-                className="oracle-form-control"
+                onChange={(event) => {
+                  pendingReplacement.current = null;
+                  rejectedTransfer.current = false;
+                  setNumberValue(event.target.value);
+                  setInputError(null);
+                }}
+                onPaste={(event) => {
+                  if (
+                    rejectMultiline(
+                      event.clipboardData.getData("text/plain"),
+                      "insertFromPaste",
+                    )
+                  )
+                    event.preventDefault();
+                }}
+                onDrop={(event) => {
+                  if (
+                    rejectMultiline(
+                      event.dataTransfer.getData("text/plain"),
+                      "insertFromDrop",
+                    )
+                  )
+                    event.preventDefault();
+                }}
+                aria-invalid={inputError !== null}
+                aria-describedby={
+                  inputError ? `${question.id}-error` : undefined
+                }
+                className="oracle-form-control ph-no-capture"
+                data-sentry-block=""
+                data-hj-suppress=""
               />
               <span>
                 {translate(
@@ -544,6 +732,18 @@ export function QuestionScreen({
               </span>
             </span>
           </label>
+          {inputError && (
+            <p
+              id={`${question.id}-error`}
+              className="oracle-input-error"
+              role="alert"
+            >
+              {translate(language, inputError, {
+                min: question.numberInput.min,
+                max: question.numberInput.max,
+              })}
+            </p>
+          )}
           <button type="submit" className="oracle-option-card oracle-submit">
             {translate(language, "question.continue")}
             <ArrowRight aria-hidden="true" size={18} />
@@ -756,13 +956,6 @@ function CountryPicker({
       </button>
     </form>
   );
-}
-
-function localIsoDate(today: Date = new Date()): string {
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, "0");
-  const day = String(today.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 function normalizeStatusCode(value: string, maxLength: number): string | null {

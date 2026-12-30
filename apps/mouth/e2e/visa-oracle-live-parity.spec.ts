@@ -90,6 +90,11 @@ import {
   countExactWalks,
   type CoveringWalk,
 } from "../scripts/visa-oracle/enumerate-interview-space";
+import {
+  resumeAndConfirm,
+  scenarioDate,
+  startVisaScenario,
+} from "./visa-oracle-scenario";
 import { installNoWriteGuard } from "./production/_support/no-write-context";
 
 type EngineState = NonNullable<Parameters<typeof makeVisaOracleResponse>[0]>;
@@ -221,6 +226,7 @@ function walkToVerdict(facts: OracleFacts, walkId: string): FlowState {
     const before = Object.keys(state.facts).length;
     state = flowReducer(state, {
       type: "ANSWER",
+      today: scenarioDate(),
       questionId: node.questionId,
       value,
     });
@@ -242,7 +248,7 @@ async function seedVerdictResume(
   walkId: string,
 ): Promise<void> {
   const state = walkToVerdict(facts, walkId);
-  const savedAt = new Date();
+  const savedAt = await startVisaScenario(page);
   const snapshot = createInterviewSnapshot(
     { attempt: state.attempt, history: state.history, facts: state.facts },
     savedAt,
@@ -500,7 +506,7 @@ if (LIVE_PARITY) {
           });
         });
 
-        await page.goto("/visa-oracle");
+        await resumeAndConfirm(page);
         await expect(page.locator(".oracle-headline")).toBeVisible();
 
         // U6: expected texts come from `buildEngineOutcome(response, {

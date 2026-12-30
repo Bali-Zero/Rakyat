@@ -677,9 +677,10 @@ describe("onshore/offshore canonical fact collection", () => {
     [60, "extend"],
     [61, "planning"],
   ] as const)("keeps %i permit days in the %s display lane", (days, lane) => {
-    const today = new Date(2026, 6, 17, 12);
-    const expiry = new Date(2026, 6, 17 + days, 12);
-    const iso = `${expiry.getFullYear()}-${String(expiry.getMonth() + 1).padStart(2, "0")}-${String(expiry.getDate()).padStart(2, "0")}`;
+    const today = new Date("2026-07-17T04:00:00Z");
+    const iso = new Date(Date.UTC(2026, 6, 17 + days))
+      .toISOString()
+      .slice(0, 10);
     expect(getLane({ in_indonesia: "yes", permit_expiry: iso }, today)).toBe(
       lane,
     );
@@ -724,7 +725,7 @@ describe("D19 — offshore never asks overstay_days (owner ruling, Zero, 2026-09
           permit_expiry: "2099-01-01",
           stay_permit_code: "E28A",
         },
-        new Date(2026, 7, 24),
+        new Date("2026-08-24T04:00:00Z"),
       ),
     ).toEqual({ kind: "question", questionId: "nationalities" });
   });
@@ -767,7 +768,7 @@ describe("D19 — offshore never asks overstay_days (owner ruling, Zero, 2026-09
           permit_expiry: "2099-01-01",
           stay_permit_code: "E28A",
         },
-        new Date(2026, 7, 24),
+        new Date("2026-08-24T04:00:00Z"),
       ),
     ).toEqual({ kind: "question", questionId: "overstay_days" });
   });
@@ -816,7 +817,7 @@ describe("renewal_paid gating (F4, 2026-08-24 owner ruling)", () => {
         holds_stay_permit: "yes",
         stay_permit_code: "E28A",
       },
-      new Date(2026, 7, 24),
+      new Date("2026-08-24T04:00:00Z"),
     );
     expect(next).toEqual({ kind: "question", questionId: "overstay_days" });
   });
@@ -830,7 +831,7 @@ describe("renewal_paid gating (F4, 2026-08-24 owner ruling)", () => {
         holds_stay_permit: "no",
         current_status_code: "C1",
       },
-      new Date(2026, 7, 24),
+      new Date("2026-08-24T04:00:00Z"),
     );
     expect(next).toEqual({ kind: "question", questionId: "overstay_days" });
   });
@@ -1203,45 +1204,145 @@ describe("editing, pruning and branch projection", () => {
 });
 
 describe("resume snapshot validation", () => {
-  it("replays date-sensitive routing against the snapshot's OWN save-time, not the resume-time wall clock (P1, 2026-08-24)", () => {
-    // Reproduces the exact scenario from the adversarial grade on this PR:
-    // save while the permit is still current (the renewal_paid gate skips,
-    // history reaches past `overstay_days`), then resume after the permit
-    // has since expired in real wall-clock time. Before this fix, replay
-    // recomputed `shouldAskRenewalPaid` against the RESUME-time clock,
-    // diverged from the saved `overstay_days` next-node, and truncated
-    // history right there — silently dropping the already-answered
-    // `overstay_days` fact even though nothing about the saved answers was
-    // ever invalid.
-    let state = initialFlowState("en");
-    state = reduce(state, { type: "ADVANCE" });
-    state = answer(state, "in_indonesia", "yes");
-    state = answer(state, "permit_expiry", "2026-09-01");
-    state = answer(state, "holds_stay_permit", "yes");
-    state = answer(state, "stay_permit_code", "E28A", PERMIT_STILL_CURRENT);
-    // At save-time (2026-08-24) the permit is still 8 days from expiry, so
-    // the gate skips `renewal_paid` and goes straight to `overstay_days`.
-    expectQuestion(state, "overstay_days");
-    state = answer(state, "overstay_days", "0");
+  const before = new Date("2026-12-29T15:59:30.000Z");
+  const midnight = new Date("2026-12-29T16:00:00.000Z");
+
+  function throughBirthDate(value: string, today: Date) {
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    state = answer(state, "in_indonesia", "no", today);
+    state = answer(state, "holds_stay_permit", "no", today);
+    state = answer(state, "nationalities", "IT", today);
+    return answer(state, "birth_date", value, today);
+  }
+
+  it("keeps historical answers until a newly required renewal question", () => {
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    state = answer(state, "in_indonesia", "yes", before);
+    state = answer(state, "permit_expiry", "2026-12-29", before);
+    state = answer(state, "holds_stay_permit", "yes", before);
+    state = answer(state, "stay_permit_code", "E28A", before);
+    const prefix = state.facts;
+    state = answer(state, "overstay_days", "0", before);
     expectQuestion(state, "wants_onshore_conversion");
-    expect(state.facts.overstay_days).toBe("0");
+    const snapshot = createInterviewSnapshot(state, before);
+    const historical = restoreInterviewSnapshot(snapshot, "en", before);
+    expect(historical?.history).toEqual(state.history);
+    expect(historical?.facts).toEqual(state.facts);
+    expect(historical?.facts.overstay_days).toBe("0");
 
-    const snapshot = createInterviewSnapshot(
-      state,
-      new Date("2026-08-24T00:00:00Z"),
+    const resumed = restoreInterviewSnapshot(snapshot, "en", midnight)!;
+    expectQuestion(resumed, "renewal_paid");
+    expect(resumed.facts).toEqual(prefix);
+  });
+
+  it.each([
+    ["2008-12-30", before, midnight],
+    [
+      "2008-02-29",
+      new Date("2026-02-28T15:59:59.999Z"),
+      new Date("2026-02-28T16:00:00.000Z"),
+    ],
+  ] as const)("replays the 18th birthday in Bali for %s", (birth, at, now) => {
+    let state = throughBirthDate(birth, at);
+    const prefix = state.facts;
+    state = answer(state, "guardian_consent", "yes", at);
+    state = answer(state, "category", "tourism", at);
+    state = answer(state, "trip_scope", "single", at);
+    const snapshot = createInterviewSnapshot(state, at);
+    const sameDay = restoreInterviewSnapshot(snapshot, "id", at)!;
+    expect(sameDay.history).toEqual(state.history);
+    expect(sameDay.facts).toEqual(state.facts);
+    const adult = restoreInterviewSnapshot(snapshot, "id", now)!;
+    expectQuestion(adult, "category");
+    expect(adult.facts).toEqual(prefix);
+    expect(adult.language).toBe("id");
+    expect(adult.attempt).toBe(state.attempt);
+  });
+
+  it("reopens retirement at the first changed question on the 55th birthday", () => {
+    let state = throughBirthDate("1971-12-30", before);
+    state = answer(state, "category", "retirement", before);
+    state = answer(state, "trip_scope", "single", before);
+    const prefix = state.facts;
+    state = answer(state, "retirement_age_notice", "continue", before);
+    const snapshot = createInterviewSnapshot(state, before);
+    const resumed = restoreInterviewSnapshot(snapshot, "en", midnight)!;
+    expectQuestion(resumed, "retirement_basis");
+    expect(resumed.facts).toEqual(prefix);
+  });
+
+  it("rejects a saved path that first becomes possible on the 18th birthday", () => {
+    let state = throughBirthDate("2008-12-30", midnight);
+    const prefix = state.facts;
+    state = answer(state, "category", "tourism", midnight);
+    state = answer(state, "trip_scope", "single", midnight);
+    // This history claims the adult route was already taken the day before.
+    const snapshot = createInterviewSnapshot(state, before);
+    const resumed = restoreInterviewSnapshot(snapshot, "en", midnight)!;
+    expectQuestion(resumed, "category");
+    expect(resumed.facts).toEqual(prefix);
+  });
+
+  it.each(["2026-12-30", "2027-01-02"])(
+    "stops at a birth date that was future when recorded (%s)",
+    (birth_date) => {
+      const snapshot = createInterviewSnapshot(
+        startOffshore("tourism"),
+        before,
+      );
+      for (const now of [before, midnight]) {
+        const resumed = restoreInterviewSnapshot(
+          { ...snapshot, facts: { ...snapshot.facts, birth_date } },
+          "en",
+          now,
+        )!;
+        expectQuestion(resumed, "birth_date");
+        expect(resumed.facts).toEqual({
+          in_indonesia: "no",
+          holds_stay_permit: "no",
+          nationalities: "IT",
+        });
+      }
+    },
+  );
+
+  it.each(["unsure", "1990-02-03"])(
+    "preserves %s and every compatible fact across midnight",
+    (birth) => {
+      let state = throughBirthDate(birth, before);
+      state = answer(state, "category", "tourism", before);
+      state = answer(state, "trip_scope", "single", before);
+      state = answer(state, "stay_days", "unsure", before);
+      const snapshot = createInterviewSnapshot(state, before);
+      const resumed = restoreInterviewSnapshot(snapshot, "id", midnight)!;
+      expect(resumed.history).toEqual(state.history);
+      expect(resumed.facts).toEqual(state.facts);
+    },
+  );
+
+  it("allows today's birth date and a future permit expiry", () => {
+    const bornToday = throughBirthDate("2026-12-30", midnight);
+    const current = restoreInterviewSnapshot(
+      createInterviewSnapshot(bornToday, midnight),
+      "id",
+      midnight,
+    )!;
+    expectQuestion(current, "guardian_consent");
+    expect(current.facts.birth_date).toBe("2026-12-30");
+    let state = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    state = answer(state, "in_indonesia", "yes", before);
+    state = answer(state, "permit_expiry", "2026-12-31", before);
+    const snapshot = createInterviewSnapshot(state, before);
+    expect(restoreInterviewSnapshot(snapshot, "en", midnight)?.facts).toEqual(
+      state.facts,
     );
+  });
 
-    // Resume 22 days later: the permit is now expired in real wall-clock
-    // time — this is the moment the bug's clock (`restoreToday`) reads.
-    const restored = restoreInterviewSnapshot(
-      snapshot,
-      "en",
-      new Date("2026-09-15T00:00:00Z"),
-    );
-
-    expect(restored?.history).toEqual(state.history);
-    expect(restored?.facts).toEqual(state.facts);
-    expect(restored?.facts.overstay_days).toBe("0");
+  it("rejects a future snapshot or unusable replay clock", () => {
+    const snapshot = createInterviewSnapshot(startOffshore(), midnight);
+    for (const now of [new Date(midnight.getTime() - 1), new Date(NaN)]) {
+      expect(restoreInterviewSnapshot(snapshot, "en", now)).toBeNull();
+    }
   });
 
   it("serializes language-neutral facts and restores in a different language", () => {
@@ -1251,7 +1352,12 @@ describe("resume snapshot validation", () => {
       new Date("2026-08-03T00:00:00Z"),
     );
     expect(JSON.stringify(snapshot)).not.toContain('"en"');
-    const restored = restoreInterviewSnapshot(snapshot, "id");
+    // Pure replay is also used for in-memory undo. Storage enforces its own TTL.
+    const restored = restoreInterviewSnapshot(
+      snapshot,
+      "id",
+      new Date("2026-08-25T00:00:00Z"),
+    );
     expect(restored?.language).toBe("id");
     expect(restored?.facts).toEqual(state.facts);
   });
@@ -1288,7 +1394,11 @@ describe("resume snapshot validation", () => {
         current_status_code: "C22",
       },
     };
-    const restored = restoreInterviewSnapshot(snapshot);
+    const restored = restoreInterviewSnapshot(
+      snapshot,
+      "en",
+      new Date(snapshot.updatedAtIso),
+    );
     expect(restored?.history[restored.history.length - 1]).toEqual({
       kind: "question",
       questionId: "current_status_code",
@@ -1367,7 +1477,11 @@ describe("resume snapshot validation", () => {
         overstay_days: "36501",
       },
     };
-    const restored = restoreInterviewSnapshot(badOverstay);
+    const restored = restoreInterviewSnapshot(
+      badOverstay,
+      "en",
+      new Date(badOverstay.updatedAtIso),
+    );
     expect(restored?.history[restored.history.length - 1]).toEqual({
       kind: "question",
       questionId: "overstay_days",
@@ -1604,6 +1718,7 @@ describe("attempt and verdict navigation", () => {
     });
     expectQuestion(state, "wants_onshore_conversion");
     state = answer(state, "wants_onshore_conversion", "yes");
+    state = reduce(state, { type: "ADVANCE" });
     state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
     expect(state.facts.wants_onshore_conversion).toBeUndefined();
     for (const [id, value] of [
@@ -1638,6 +1753,7 @@ describe("attempt and verdict navigation", () => {
           questionId: "sponsor_category",
         });
         state = answer(state, "sponsor_category", sponsor);
+        state = reduce(state, { type: "ADVANCE" });
       }
       state = reduce(state, { type: "SELECT_CATEGORY", category: "work" });
       expectQuestion(state, first);
@@ -1699,7 +1815,7 @@ describe("attempt and verdict navigation", () => {
     },
   );
 
-  it("drops post-verdict work follow-ups from confirmation before editing an earlier answer", () => {
+  it("keeps a supplemental work answer in review but drops it on editing an earlier answer", () => {
     let state = complete({
       ...itinerary,
       category: "work",
@@ -1712,11 +1828,14 @@ describe("attempt and verdict navigation", () => {
     });
     state = answer(state, "entry_pattern", "MULTIPLE");
     expect(state.facts.entry_pattern).toBe("MULTIPLE");
+    state = reduce(state, { type: "ADVANCE" });
     state = reduce(state, { type: "REVIEW_ANSWERS" });
-    expect(state.facts.entry_pattern).toBeUndefined();
+    expect(state.facts.entry_pattern).toBe("MULTIPLE");
     expect(state.carriedWorkAnswers).toBeUndefined();
     state = reduce(state, { type: "EDIT", questionId: "trip_scope" });
     expectQuestion(state, "trip_scope");
+    expect(state.facts.entry_pattern).toBeUndefined();
+    expect(state.carriedWorkAnswers).toBeUndefined();
     expect(state.facts.nationalities).toBe("IT");
   });
 
@@ -2197,7 +2316,86 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
     expect(wiped.attempt).toBe(before.attempt + 1);
   });
 
-  it("guilt: answering the follow-up returns to the verdict, never into another branch's sequence", () => {
+  it("ignores a repeated answer on the review gate and on ordinary questions", () => {
+    const verdict = atVerdict();
+    const gate = reduce(verdict, { type: "EDIT", questionId: "review_gate" });
+    for (const action of [
+      { type: "ANSWER", questionId: "review_gate", value: "none" },
+      { type: "SKIP", questionId: "review_gate" },
+    ] as const) {
+      const reviewed = reduce(gate, action);
+      expect(reviewed.history[reviewed.history.length - 1]).toEqual({
+        kind: "confirmation",
+      });
+      expect(reduce(reviewed, action)).toBe(reviewed);
+      const submitted = reduce(reviewed, { type: "ADVANCE" });
+      expect(reduce(submitted, action)).toBe(submitted);
+    }
+    const start = reduce(initialFlowState("en"), { type: "ADVANCE" });
+    const permits = answer(start, "in_indonesia", "no");
+    expectQuestion(permits, "holds_stay_permit");
+    expect(
+      reduce(permits, {
+        type: "ANSWER",
+        questionId: "in_indonesia",
+        value: "yes",
+      }),
+    ).toBe(permits);
+    expect(reduce(permits, { type: "SKIP", questionId: "in_indonesia" })).toBe(
+      permits,
+    );
+  });
+
+  it("ignores duplicate supplemental answer and skip events at review", () => {
+    const pending = reduce(atVerdict(), {
+      type: "ASK_FOLLOW_UP",
+      questionId: "wants_onshore_conversion",
+    });
+    for (const action of [
+      { type: "ANSWER", questionId: "wants_onshore_conversion", value: "yes" },
+      { type: "SKIP", questionId: "wants_onshore_conversion" },
+    ] as const) {
+      const reviewed = reduce(pending, action);
+      expect(reduce(reviewed, action)).toBe(reviewed);
+      const reopened = reduce(reviewed, { type: "BACK" });
+      expect(reopened.history).toEqual(pending.history);
+      expect(reopened.facts).toEqual(reviewed.facts);
+      const removed = reduce(reopened, { type: "BACK" });
+      expect(removed.facts).toEqual(pending.facts);
+      expect(removed.history[removed.history.length - 1]).toEqual({
+        kind: "confirmation",
+      });
+    }
+  });
+
+  it("binds the evaluation clock to a single accepted review and never saves it", () => {
+    const before = new Date("2026-12-29T15:59:59.999Z");
+    const midnight = new Date("2026-12-29T16:00:00Z");
+    const review = reduce(atVerdict(), { type: "REVIEW_ANSWERS" });
+    const confirmed = reduce(review, { type: "ADVANCE", today: before });
+    expect(confirmed.confirmedAt).toBe(before.getTime());
+    expect(reduce(confirmed, { type: "ADVANCE", today: midnight })).toBe(
+      confirmed,
+    );
+    const draft = createInterviewSnapshot(confirmed, before);
+    expect(draft).not.toHaveProperty("confirmedAt");
+    expect(
+      restoreInterviewSnapshot(draft, "en", before)?.confirmedAt,
+    ).toBeUndefined();
+    for (const action of [
+      { type: "REVIEW_ANSWERS" },
+      { type: "ASK_FOLLOW_UP", questionId: "wants_onshore_conversion" },
+      { type: "EDIT", questionId: "stay_days" },
+      { type: "BACK" },
+      { type: "RESTART" },
+    ] as const)
+      expect(reduce(confirmed, action).confirmedAt).toBeUndefined();
+    expect(
+      reduce(review, { type: "ADVANCE", today: new Date(NaN) }).confirmedAt,
+    ).toBeUndefined();
+  });
+
+  it("requires confirmation of a supplemental answer before returning to the verdict", () => {
     let state = reduce(atVerdict(), {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
@@ -2208,21 +2406,25 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
       value: "POSTGRADUATE",
     });
     expect(state.history[state.history.length - 1]).toEqual({
-      kind: "verdict",
+      kind: "confirmation",
     });
     expect(state.facts.study_level).toBe("POSTGRADUATE");
     expect(state.facts.stay_days).toBe("30");
     expect(state.pendingFollowUp).toBeNull();
+    const confirmed = reduce(state, { type: "ADVANCE", today: new Date() });
+    expect(confirmed.history[confirmed.history.length - 1].kind).toBe(
+      "verdict",
+    );
   });
 
-  it("guilt: SKIP on the follow-up also returns to the verdict, recording the unsure sentinel", () => {
+  it("requires confirmation of a skipped supplemental answer and records uncertainty", () => {
     let state = reduce(atVerdict(), {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
     });
     state = reduce(state, { type: "SKIP", questionId: "study_level" });
     expect(state.history[state.history.length - 1]).toEqual({
-      kind: "verdict",
+      kind: "confirmation",
     });
     expect(state.facts.study_level).toBe("unsure");
   });
@@ -2259,14 +2461,14 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
     ).toBe(before);
   });
 
-  it("innocence: BACK from a follow-up returns to the verdict and clears the pending marker", () => {
+  it("cancels a pending question to confirmation without reopening a verdict", () => {
     const before = atVerdict();
     const asked = reduce(before, {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
     });
     const back = reduce(asked, { type: "BACK" });
-    expect(back.history).toEqual(before.history);
+    expect(back.history).toEqual(before.history.slice(0, -1));
     expect(back.facts).toEqual(before.facts);
     expect(back.pendingFollowUp).toBeNull();
   });
@@ -2275,7 +2477,7 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
   // follow-up, steps BACK onto it and answers again holds no pending id.
   // Routing that second answer by question id would drop them into
   // `review_gate` — the interview they had already finished, re-opened.
-  it("guilt: re-answering a follow-up after BACK still returns to the verdict, not review_gate", () => {
+  it("requires confirmation again when re-answering a follow-up after BACK", () => {
     let state = reduce(atVerdict(), {
       type: "ASK_FOLLOW_UP",
       questionId: "study_level",
@@ -2294,9 +2496,60 @@ describe("PR-3 · ASK_FOLLOW_UP appends, and never destroys the interview", () =
       value: "UNDERGRADUATE",
     });
     expect(state.history[state.history.length - 1]).toEqual({
-      kind: "verdict",
+      kind: "confirmation",
     });
     expect(state.facts.study_level).toBe("UNDERGRADUATE");
+  });
+
+  it("keeps two confirmed supplements in memory for expiry, editing and undo", () => {
+    const base = atVerdict();
+    const ask = (s: FlowState, questionId: string) =>
+      reduce(s, { type: "ASK_FOLLOW_UP", questionId });
+    const first = answer(ask(base, "study_level"), "study_level", "RESEARCH");
+    const submitted = reduce(first, { type: "ADVANCE", today: new Date() });
+    const pending = ask(submitted, "study_admission_confirmed");
+    expect(reduce(pending, { type: "BACK" }).history).toEqual(first.history);
+    const second = answer(pending, "study_admission_confirmed", "yes");
+    const confirmed = reduce(second, { type: "ADVANCE", today: new Date() });
+    expect(confirmed.history[confirmed.history.length - 1].kind).toBe(
+      "verdict",
+    );
+    const review = reduce(confirmed, { type: "REVIEW_ANSWERS" });
+    expect(review.history).toEqual(second.history);
+    expect(review.facts).toEqual({
+      ...base.facts,
+      study_level: "RESEARCH",
+      study_admission_confirmed: "yes",
+    });
+    expect(
+      restoreInterviewSnapshot(createInterviewSnapshot(confirmed))?.facts,
+    ).toEqual(base.facts);
+    const edit = reduce(review, { type: "EDIT", questionId: "study_level" });
+    expect(edit.facts.study_admission_confirmed).toBeUndefined();
+    const corrected = answer(edit, "study_level", "OTHER");
+    expect(corrected.history[corrected.history.length - 1].kind).toBe(
+      "confirmation",
+    );
+    expect(corrected.facts).toEqual({ ...base.facts, study_level: "OTHER" });
+  });
+
+  it("never submits invalid supplemental values or facts missing from review", () => {
+    const base = atVerdict();
+    const pending = reduce(base, {
+      type: "ASK_FOLLOW_UP",
+      questionId: "study_level",
+    });
+    const review = answer(pending, "study_level", "RESEARCH");
+    const extras: OracleFacts[] = [
+      { study_level: "invalid" },
+      { family_relation: "CHILD" },
+    ];
+    for (const extra of extras) {
+      const state = { ...review, facts: { ...review.facts, ...extra } };
+      const next = reduce(state, { type: "ADVANCE", today: new Date() });
+      expect(next.history).toEqual(base.history.slice(0, -1));
+      expect(next.facts).toEqual(base.facts);
+    }
   });
 
   it("innocence: an ordinary in-sequence answer is unaffected by the follow-up machinery", () => {
@@ -3054,9 +3307,11 @@ describe("R2 · the retirement-age notice (owner decision 2026-10-11)", () => {
     expect(ageYearsAt("2027-01-01", utc("2026-10-11"))).toBeNull();
   });
 
-  it("reads the UTC calendar day, not the local one", () => {
-    // 2026-09-05T23:59:59Z is still the 5th in UTC whatever the host zone.
-    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T23:59:59Z"))).toBe(54);
+  it("matches the fact registry's Asia/Makassar birthday across both midnights", () => {
+    // The engine derives age on effective_at.astimezone(GARUDA_CIVIL_TIMEZONE).
+    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T15:59:59Z"))).toBe(54);
+    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T16:00:00Z"))).toBe(55);
+    expect(ageYearsAt("1971-09-06", new Date("2026-09-05T23:59:59Z"))).toBe(55);
     expect(ageYearsAt("1971-09-06", new Date("2026-09-06T00:00:00Z"))).toBe(55);
   });
 

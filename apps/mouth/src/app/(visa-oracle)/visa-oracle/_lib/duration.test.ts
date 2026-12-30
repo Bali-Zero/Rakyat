@@ -12,7 +12,7 @@ const OPTIONS = [
     amount_idr: 11_000_000,
     selected: false,
     status: "AVAILABLE",
-    reason_code: "DURATION_OPTION",
+    reason_code: "PRICE_AVAILABLE",
     pricing_key: { category: "visa", item_key: "E31A_1Y" },
   },
   {
@@ -20,7 +20,7 @@ const OPTIONS = [
     amount_idr: 15_000_000,
     selected: true,
     status: "AVAILABLE",
-    reason_code: "DURATION_OPTION",
+    reason_code: "PRICE_AVAILABLE",
     pricing_key: { category: "visa", item_key: "E31A_2Y" },
   },
 ];
@@ -137,10 +137,13 @@ describe("duration pricing — the quote must belong to the selected option", ()
     };
   }
 
-  function candidateWith(quotes: (id: string, code: string) => unknown[]) {
+  function quotedResponse(
+    quotes: (id: string, code: string) => unknown[],
+    options = OPTIONS,
+  ) {
     const response = responseWith({
       selected_duration_days: 730,
-      duration_options: OPTIONS,
+      duration_options: options,
       extension_required: false,
     });
     const candidate = response.display.candidates[0];
@@ -156,10 +159,93 @@ describe("duration pricing — the quote must belong to the selected option", ()
       candidate.product_version_id,
       candidate.product_code,
     ) as never;
-    const outcome = buildEngineOutcome(response);
+    return response;
+  }
+
+  function candidateWith(
+    quotes: (id: string, code: string) => unknown[],
+    options = OPTIONS,
+  ) {
+    const outcome = buildEngineOutcome(quotedResponse(quotes, options));
     if (outcome.state !== "SUPPORTED_CANDIDATES") throw new Error("state");
     return outcome.candidates[0];
   }
+
+  it.each([
+    ["missing selection", [OPTIONS[0]]],
+    ["two selections", [{ ...OPTIONS[0], selected: true }, OPTIONS[1]]],
+    [
+      "ambiguous key",
+      [{ ...OPTIONS[0], pricing_key: OPTIONS[1].pricing_key }, OPTIONS[1]],
+    ],
+    [
+      "empty key",
+      [
+        { ...OPTIONS[0], pricing_key: { category: "visa", item_key: " " } },
+        OPTIONS[1],
+      ],
+    ],
+  ] as const)(
+    "never downgrades a paid duration to a generic price for %s",
+    (_, options) => {
+      const unchecked = candidateWith(
+        (id, code) => [quote("E31A_2Y", 15_000_000, id, code)],
+        [...options],
+      );
+      expect(unchecked.price.status).toBe("UNAVAILABLE");
+      expect(unchecked.duration).toBeUndefined();
+      const response = quotedResponse(
+        (id, code) => [quote("E31A_2Y", 15_000_000, id, code)],
+        [...options],
+      );
+      expect(() => parseVisaOracleEvaluateResponse(response)).toThrowError(
+        new VisaOracleResponseError("RESPONSE_INVARIANT"),
+      );
+      // A second pass through the same object cannot bypass the check.
+      expect(() => parseVisaOracleEvaluateResponse(response)).toThrow();
+    },
+  );
+
+  it.each([
+    ["disagrees on the product code", { product_code: "B1" }],
+    ["uses a different catalogue", { catalog_sha256: "d".repeat(64) }],
+    ["uses a different row", { row_sha256: "e".repeat(64) }],
+    ["names another currency", { currency: "USD" }],
+    ["carries no key", { pricing_key: null }],
+    ["claims a missing row", { reason_code: "PRICING_ROW_MISSING" }],
+  ] as const)("withholds the amount when its quote %s", (_, patch) => {
+    const candidate = candidateWith((id, code) => [
+      { ...quote("E31A_2Y", 15_000_000, id, code), ...patch },
+    ]);
+    expect(candidate.price.status).toBe("UNAVAILABLE");
+    expect(candidate.duration).toBeUndefined();
+  });
+
+  it.each([
+    ["CONTACT_REQUIRED", "PRICING_ROW_NOT_EXACT_AMOUNT"],
+    ["UNAVAILABLE", "PRICING_CATALOG_UNAVAILABLE"],
+    ["UNKNOWN", "PRICE_AVAILABLE"],
+    ["AVAILABLE", "PRICING_ROW_MISSING"],
+    ["AVAILABLE", "UNRECOGNISED"],
+    ["AVAILABLE", "DURATION_OPTION"],
+  ])("never prices an option with %s and %s", (status, reason_code) => {
+    const patch = { status, reason_code };
+    const exact = (id: string, code: string) => [
+      quote("E31A_2Y", 15_000_000, id, code),
+    ];
+    const alternate = candidateWith(exact, [
+      { ...OPTIONS[0], ...patch },
+      OPTIONS[1],
+    ]);
+    expect(alternate.price.status).toBe("AVAILABLE");
+    expect(alternate.duration?.options[0].amountIdr).toBeNull();
+    const selected = candidateWith(exact, [
+      OPTIONS[0],
+      { ...OPTIONS[1], ...patch },
+    ]);
+    expect(selected.price.status).toBe("UNAVAILABLE");
+    expect(selected.duration).toBeUndefined();
+  });
 
   it("shows price and permit together when the quote is the selected option's", () => {
     const candidate = candidateWith((id, code) => [

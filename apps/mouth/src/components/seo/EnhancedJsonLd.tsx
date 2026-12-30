@@ -79,132 +79,6 @@ function mapEntityToJsonLd(entity: EntityMention) {
   return mapped;
 }
 
-// ============================================================================
-// Article + FAQ Composite (most common - articles with FAQ sections)
-// ============================================================================
-
-interface ArticleWithFAQJsonLdProps {
-  title: string;
-  description: string;
-  slug: string;
-  canonicalUrl?: string;
-  locale?: string;
-  category: string;
-  publishedAt: string;
-  updatedAt?: string;
-  author?: { name: string; role?: string };
-  image?: string;
-  tags?: string[];
-  readingTime?: number;
-  faq: FAQItem[];
-  answerSnippet?: string;
-  entityMentions?: EntityMention[];
-}
-
-export function ArticleWithFAQJsonLd({
-  title,
-  description,
-  slug,
-  canonicalUrl,
-  locale = "en-US",
-  category,
-  publishedAt,
-  updatedAt,
-  author,
-  image,
-  tags,
-  readingTime,
-  faq,
-  answerSnippet,
-  entityMentions,
-}: Readonly<ArticleWithFAQJsonLdProps>) {
-  const articleUrl = canonicalUrl ?? `${baseUrl}/${category}/${slug}`;
-  const imageUrl = image?.startsWith("http")
-    ? image
-    : `${baseUrl}${image || "/static/og-image.jpg"}`;
-
-  // Filter entity mentions for about (exclude Bali Zero itself)
-  const aboutEntities = entityMentions
-    ?.filter((e) => e.type !== "Organization" || e.name !== "Bali Zero")
-    .slice(0, 5)
-    .map(mapEntityToJsonLd);
-
-  const allEntities = entityMentions?.map(mapEntityToJsonLd);
-
-  const schema = {
-    "@context": "https://schema.org",
-    "@graph": [
-      BALI_ZERO_ORG,
-      WEBSITE_SCHEMA,
-      {
-        "@type": "WebPage",
-        "@id": articleUrl,
-        url: articleUrl,
-        name: title,
-        isPartOf: { "@id": `${baseUrl}/#website` },
-        datePublished: publishedAt,
-        dateModified: updatedAt || publishedAt,
-        lastReviewed: updatedAt || publishedAt,
-        reviewedBy: { "@id": `${baseUrl}/#organization` },
-        inLanguage: locale,
-        breadcrumb: { "@id": `${baseUrl}/#breadcrumb` },
-      },
-      {
-        "@type": ["Article", "NewsArticle"],
-        "@id": `${articleUrl}#article`,
-        isPartOf: { "@id": `${baseUrl}/#website` },
-        headline: title,
-        description: answerSnippet || description,
-        url: articleUrl,
-        image: {
-          "@type": "ImageObject",
-          url: imageUrl,
-          width: 1200,
-          height: 630,
-        },
-        datePublished: publishedAt,
-        dateModified: updatedAt || publishedAt,
-        author: { "@id": `${baseUrl}/#organization` },
-        publisher: { "@id": `${baseUrl}/#organization` },
-        mainEntityOfPage: { "@id": articleUrl },
-        keywords: tags?.join(", "),
-        wordCount: readingTime ? readingTime * 200 : undefined,
-        articleSection: category,
-        inLanguage: locale,
-        isAccessibleForFree: true,
-        speakable: {
-          "@type": "SpeakableSpecification",
-          cssSelector: ["h1", "[data-ai-excerpt]", ".faq-answer"],
-        },
-        ...(aboutEntities?.length ? { about: aboutEntities } : {}),
-        ...(allEntities?.length ? { mentions: allEntities } : {}),
-      },
-      {
-        "@type": "FAQPage",
-        "@id": `${articleUrl}#faq`,
-        isPartOf: { "@id": `${articleUrl}#article` },
-        mainEntity: faq.map((item) => ({
-          "@type": "Question",
-          name: item.question,
-          acceptedAnswer: { "@type": "Answer", text: item.answer },
-        })),
-      },
-    ],
-  };
-
-  return (
-    <script
-      id="article-faq-jsonld"
-      type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
-    />
-  );
-}
-
-// ============================================================================
-// Enhanced Article (no FAQ - simpler articles)
-// ============================================================================
-
 interface EnhancedArticleJsonLdProps {
   title: string;
   description: string;
@@ -222,21 +96,50 @@ interface EnhancedArticleJsonLdProps {
   entityMentions?: EntityMention[];
 }
 
-export function EnhancedArticleJsonLd({
-  title,
-  description,
-  slug,
-  canonicalUrl,
-  locale = "en-US",
-  category,
-  publishedAt,
-  updatedAt,
-  image,
-  tags,
-  readingTime,
-  answerSnippet,
-  entityMentions,
-}: Readonly<EnhancedArticleJsonLdProps>) {
+export function EnhancedArticleJsonLd(
+  props: Readonly<EnhancedArticleJsonLdProps>,
+) {
+  return renderArticleJsonLd(props);
+}
+
+export function ArticleWithFAQJsonLd(
+  props: Readonly<EnhancedArticleJsonLdProps & { faq: FAQItem[] }>,
+) {
+  return renderArticleJsonLd(props, props.faq);
+}
+
+function faqPage(articleUrl: string, faq: FAQItem[]) {
+  return {
+    "@type": "FAQPage",
+    "@id": `${articleUrl}#faq`,
+    isPartOf: { "@id": `${articleUrl}#article` },
+    mainEntity: faq.map((item) => ({
+      "@type": "Question",
+      name: item.question,
+      acceptedAnswer: { "@type": "Answer", text: item.answer },
+    })),
+  };
+}
+
+function renderArticleJsonLd(
+  props: Readonly<EnhancedArticleJsonLdProps>,
+  faq?: FAQItem[],
+) {
+  const {
+    title,
+    description,
+    slug,
+    canonicalUrl,
+    locale = "en-US",
+    category,
+    publishedAt,
+    updatedAt,
+    image,
+    tags,
+    readingTime,
+    answerSnippet,
+    entityMentions,
+  } = props;
   const articleUrl = canonicalUrl ?? `${baseUrl}/${category}/${slug}`;
   const imageUrl = image?.startsWith("http")
     ? image
@@ -265,6 +168,7 @@ export function EnhancedArticleJsonLd({
         lastReviewed: updatedAt || publishedAt,
         reviewedBy: { "@id": `${baseUrl}/#organization` },
         inLanguage: locale,
+        breadcrumb: faq ? { "@id": `${baseUrl}/#breadcrumb` } : undefined,
       },
       {
         "@type": ["Article", "NewsArticle"],
@@ -291,17 +195,20 @@ export function EnhancedArticleJsonLd({
         isAccessibleForFree: true,
         speakable: {
           "@type": "SpeakableSpecification",
-          cssSelector: ["h1", "[data-ai-excerpt]"],
+          cssSelector: faq
+            ? ["h1", "[data-ai-excerpt]", ".faq-answer"]
+            : ["h1", "[data-ai-excerpt]"],
         },
         ...(aboutEntities?.length ? { about: aboutEntities } : {}),
         ...(allEntities?.length ? { mentions: allEntities } : {}),
       },
+      ...(faq ? [faqPage(articleUrl, faq)] : []),
     ],
   };
 
   return (
     <script
-      id="enhanced-article-jsonld"
+      id={faq ? "article-faq-jsonld" : "enhanced-article-jsonld"}
       type="application/ld+json"
       dangerouslySetInnerHTML={{ __html: serializeJsonLd(schema) }}
     />

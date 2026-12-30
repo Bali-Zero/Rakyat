@@ -285,22 +285,45 @@ describe("Visa Oracle authoritative outcome adapter", () => {
 
   describe("V08: the Legal references link opens the per-code imigrasi page", () => {
     const CATALOGUE = "https://www.imigrasi.go.id/wna/daftar-visa-indonesia";
-    const catalogueResponse = (code: string) => {
+    const catalogueResponse = (code: string, ...otherCodes: string[]) => {
       const response = makeVisaOracleResponse();
       response.sources[0].source_record_id =
         "6f5135f2-0000-4000-8000-000000000000";
       response.sources[0].canonical_url = CATALOGUE;
-      response.sources[0].locators = ["B1", "C1", "C2", "C6", "E33"].map(
-        (c) => ({
-          kind: "PAGE" as const,
-          value: `/wna/daftar-visa-indonesia/${c}`,
-        }),
-      );
+      const codes = new Set([
+        "B1",
+        "C1",
+        "C2",
+        "C6",
+        "E33",
+        code,
+        ...otherCodes,
+      ]);
+      response.sources[0].locators = [...codes].map((c) => ({
+        kind: "PAGE" as const,
+        value: `/wna/daftar-visa-indonesia/${c}`,
+      }));
       response.display.candidates[0].product_code = code;
       response.decision.candidates[0].product_code = code;
       response.decision.candidates[0].source_refs = [
         response.sources[0].source_record_id,
       ];
+      for (const product_code of otherCodes) {
+        const rank = response.display.candidates.length + 1;
+        const identity = {
+          product_code,
+          rank,
+          product_version_id: `00000000-0000-4000-8000-${String(rank).padStart(12, "0")}`,
+        };
+        response.display.candidates.push({
+          ...response.display.candidates[0],
+          ...identity,
+        });
+        response.decision.candidates.push({
+          ...response.decision.candidates[0],
+          ...identity,
+        });
+      }
       return response;
     };
 
@@ -313,16 +336,102 @@ describe("Visa Oracle authoritative outcome adapter", () => {
     );
 
     it("keeps the catalogue URL when candidates span two in-scope codes (D-ambiguous-keeps-catalogue)", () => {
-      const response = catalogueResponse("B1");
-      const second = structuredClone(response.display.candidates[0]);
-      second.product_code = "C1";
-      response.display.candidates.push(second);
-      const secondDecision = structuredClone(response.decision.candidates[0]);
-      secondDecision.product_code = "C1";
-      response.decision.candidates.push(secondDecision);
+      const response = catalogueResponse("B1", "C1");
       const url = buildEngineOutcome(response).sources[0].url;
       expect(url).toBe(CATALOGUE);
       expect(url).not.toMatch(/\/(B1|C1)$/);
+    });
+
+    it.each([
+      ["C2", "E28B", "E28D", "E28F"],
+      ["E33C", "C2"],
+      ["B1", "E33"],
+      ["C1", "E28A"],
+      ["C6", "E28C"],
+    ])(
+      "keeps the shared catalogue for mixed codes starting with %s",
+      (code, ...others) => {
+        const response = catalogueResponse(code, ...others);
+        const outcome = buildEngineOutcome(response);
+        expect(outcome.sources).toMatchObject([
+          { id: response.sources[0].source_record_id, url: CATALOGUE },
+        ]);
+      },
+    );
+
+    it("keeps a verified page for multiple versions of one code", () => {
+      const response = catalogueResponse("C2", "C2");
+      expect(buildEngineOutcome(response).sources).toEqual(
+        buildEngineOutcome(catalogueResponse("C2")).sources,
+      );
+    });
+
+    it("keeps the catalogue even when only one of two codes has a page", () => {
+      const response = catalogueResponse("C2", "E28B");
+      response.sources[0].locators = response.sources[0].locators?.filter(
+        (locator) => locator.value.endsWith("/C2"),
+      );
+      expect(buildEngineOutcome(response).sources[0].url).toBe(CATALOGUE);
+    });
+
+    it("uses only the codes citing this record when other candidates cite different sources", () => {
+      const response = catalogueResponse("C2", "D1");
+      const other = makeVisaOracleResponse().sources[0];
+      response.sources.push(other);
+      response.decision.candidates[1].source_refs = [other.source_record_id];
+      const outcome = buildEngineOutcome(
+        parseVisaOracleEvaluateResponse(response),
+      );
+      expect(outcome.sources).toMatchObject([
+        { id: response.sources[0].source_record_id, url: `${CATALOGUE}/C2` },
+        { id: other.source_record_id, url: other.canonical_url },
+      ]);
+    });
+
+    it("does not specialize a catalogue a candidate does not cite", () => {
+      const response = makeVisaOracleResponse();
+      response.sources.push(catalogueResponse("C1").sources[0]);
+      expect(buildEngineOutcome(response).sources[1].url).toBe(CATALOGUE);
+    });
+
+    it.each(["NO_SUPPORTED_PATH", "HUMAN_REVIEW_REQUIRED"] as const)(
+      "preserves the original reason source for %s without candidates",
+      (state) => {
+        const response = makeVisaOracleResponse(state);
+        const original = response.sources[0];
+        if (state === "HUMAN_REVIEW_REQUIRED") {
+          response.decision.review_reasons[0].source_refs = [
+            original.source_record_id,
+          ];
+        }
+        const outcome = buildEngineOutcome(
+          parseVisaOracleEvaluateResponse(response),
+        );
+        expect(outcome.sources).toMatchObject([
+          { id: original.source_record_id, url: original.canonical_url },
+        ]);
+      },
+    );
+
+    it("rejects malformed or unknown candidate source references at the response boundary", () => {
+      for (const source_refs of [null, [], [TEST_SOURCE_ID]]) {
+        const response = catalogueResponse("C2", "E28B");
+        Object.assign(response.decision.candidates[1], { source_refs });
+        expect(() =>
+          buildEngineOutcome(parseVisaOracleEvaluateResponse(response)),
+        ).toThrow(VisaOracleResponseError);
+      }
+    });
+
+    it("keeps the canonical URL when optional page locators are malformed", () => {
+      for (const locators of ["C2", [null], [{ kind: "PAGE", value: 42 }]]) {
+        const response = catalogueResponse("C2");
+        Object.assign(response.sources[0], { locators });
+        const outcome = buildEngineOutcome(
+          parseVisaOracleEvaluateResponse(response),
+        );
+        expect(outcome.sources[0].url).toBe(CATALOGUE);
+      }
     });
 
     it("leaves other codes, other sources, and missing locators unchanged", () => {
@@ -5356,7 +5465,10 @@ describe("V07: a visit stay past 180 days names the limit", () => {
       );
       expect(reasons[0].code).toBe("VISIT_STAY_EXCEEDS_180_DAYS");
       expect(reasons[0].message.en).toBe(
-        "Each stay on a visit visa starts at 60 days and can be extended to at most 180 days. You told us 181 days.",
+        "You entered 181 days. This check covers visit visa stays of up to 180 days. Only change the length of stay if you entered it incorrectly.",
+      );
+      expect(reasons[0].message.id).toBe(
+        "Anda memasukkan 181 hari. Pemeriksaan ini mencakup masa tinggal dengan visa kunjungan hingga 180 hari. Ubah lama tinggal hanya jika angkanya keliru.",
       );
       expect(reasons[0].message.id).toContain("visa kunjungan");
       expect(reasons[0].message.id).toContain("180 hari");
@@ -5372,6 +5484,58 @@ describe("V07: a visit stay past 180 days names the limit", () => {
       expect(reasons[0].message.id).not.toMatch(
         /pasti|dijamin|akan memastikan|konsultan/i,
       );
+    },
+  );
+
+  const operational = "OPERATIONAL_NO_PRODUCT_MATCHES_DECLARED_PURPOSES";
+
+  it("does not blame the purpose when only the meeting length changed", () => {
+    const trip = {
+      in_indonesia: "no",
+      category: "business",
+      trip_scope: "single",
+      business_activity: "meetings",
+      work_indonesia_compensation: "no",
+      entry_pattern: "SINGLE",
+    };
+    const [usual] = noPath({ ...trip, stay_days: "180" }, [operational]);
+    expect(usual.message).toEqual(SUPPORT_REASON_COPY[operational]);
+    const [limit, fallback] = noPath({ ...trip, stay_days: "181" }, [
+      operational,
+    ]);
+    expect(limit.sourceIds).toEqual([]);
+    expect(fallback).toEqual({
+      ...usual,
+      message: {
+        en: "We found no match for this combination of answers. You can ask Bali Zero to review your plans.",
+        id: "Kami tidak menemukan visa yang sesuai dengan kombinasi jawaban ini. Anda dapat meminta Bali Zero meninjau rencana Anda.",
+      },
+    });
+    expect(fallback.sourceIds).toEqual([TEST_SOURCE_ID]);
+  });
+
+  it("keeps a more specific reason even above the visit limit", () => {
+    const facts = {
+      category: "other",
+      other_paid_activity: "yes",
+      work_payer: "no",
+    };
+    const [paid] = noPath({ ...facts, stay_days: "180" }, [operational]);
+    expect(paid.message.en).toContain("payer");
+    expect(paid.message.id).toContain("Indonesia");
+    expect(noPath({ ...facts, stay_days: "250" }, [operational])[1]).toEqual(
+      paid,
+    );
+  });
+
+  it.each(["exploring", "exploring_meetings"])(
+    "keeps the existing explanation for %s",
+    (business_activity) => {
+      const [reason] = noPath(
+        { category: "business", business_activity, stay_days: "181" },
+        [operational],
+      );
+      expect(reason.message).toEqual(SUPPORT_REASON_COPY[operational]);
     },
   );
 
@@ -5498,8 +5662,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
           id: "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
         },
         longerStay: {
-          en: "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-          id: "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+          en: "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+          id: "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
         },
       });
 
@@ -5663,8 +5827,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       }
       expect(longer.candidates[0].duration?.renewal).toBeUndefined();
       expect(longer.candidates[0].duration?.longerStay).toEqual({
-        en: "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+        en: "Your plan exceeds the initial stay. Check your options before you travel.",
+        id: "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
       });
     }
   });
@@ -5816,7 +5980,7 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       throw new Error("expected SUPPORTED_CANDIDATES");
     }
     // Innocence: the length IS shown (E28A is sold as 2 years only) and a plan
-    // beyond it gets "your stay can continue by renewal", TRUE per the E28A page
+    // beyond it can request an extension, subject to approval per the E28A page
     // (df3ba889: "Izin Tinggal ini dapat diperpanjang", extension online by the sponsor) ...
     expect(e28aOutcome.candidates[0].duration).toEqual({
       selectedDays: 730,
@@ -5970,15 +6134,38 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       );
     }
 
-    const d12 = makePricedResponse("D12", 3_250_000);
+    const d12 = makePricedResponse("D12", 3_250_000, {
+      category: "multiple_entry_visas",
+      item_key: "D12 Business Investigation (1 Year)",
+    });
     d12.display.candidates[0].stay_policy =
       c1.display.candidates[0].stay_policy;
     const d12Out = buildEngineOutcome(d12);
     if (d12Out.state !== "SUPPORTED_CANDIDATES") {
       throw new Error("expected SUPPORTED_CANDIDATES");
     }
-    expect(d12Out.candidates[0].duration?.selectedDays).toBe(60);
-    expect(d12Out.candidates[0].duration?.renewal).toBeUndefined();
+    // A D12 quote cannot validate the C1 policy used above.
+    expect(d12Out.candidates[0].duration).toBeUndefined();
+    expect(d12Out.candidates[0].price.status).toBe("UNAVAILABLE");
+    expect(d12Out.candidates[0].priceScope).toBeUndefined();
+
+    d12.display.candidates[0].stay_policy = {
+      stay: { kind: "FIXED_DAYS", minimum_days: 180, maximum_days: 180 },
+      extension: {
+        status: "VERIFIED",
+        reason_code: null,
+        allowed: true,
+        maximum_extensions: 1,
+        days_per_extension: 180,
+      },
+    };
+    const verified = buildEngineOutcome(d12);
+    if (verified.state !== "SUPPORTED_CANDIDATES") {
+      throw new Error("expected SUPPORTED_CANDIDATES");
+    }
+    expect(verified.candidates[0].price.status).toBe("AVAILABLE");
+    expect(verified.candidates[0].duration?.selectedDays).toBe(180);
+    expect(verified.candidates[0].duration?.renewal).toBeUndefined();
 
     // Longer-stay note for D1/D2 with 2 x 60: renewal up to 180 per entry,
     // advisor-confirm line beyond that.
@@ -6312,8 +6499,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
         id: "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
       },
       longerStay: {
-        en: "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+        en: "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+        id: "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
       },
     });
   });
@@ -6350,8 +6537,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
         id: "Izin tinggal ini dapat diperpanjang hingga 5 kali, masing-masing 1 tahun.",
       },
       longerStay: {
-        en: "Your planned stay is longer than the first permit — your stay can continue by renewal.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — masa tinggal Anda dapat dilanjutkan dengan perpanjangan.",
+        en: "For a longer stay, you can request an extension. Immigration decides whether to approve it.",
+        id: "Untuk tinggal lebih lama, Anda dapat mengajukan perpanjangan. Imigrasi menentukan apakah permohonan disetujui.",
       },
     });
     expect(e33fOutcome.candidates[0].duration?.renewal?.en).toBe(
@@ -6394,8 +6581,8 @@ describe("stay-permit length, verified renewal, and longer-stay continuation (PR
       options: [],
       extensionRequired: false,
       longerStay: {
-        en: "Your planned stay is longer than the first permit — a Bali Zero advisor confirms how a longer stay continues.",
-        id: "Rencana tinggal Anda lebih lama dari izin pertama — konsultan Bali Zero akan memastikan cara melanjutkan masa tinggal yang lebih lama.",
+        en: "Your plan exceeds the initial stay. Check your options before you travel.",
+        id: "Rencana Anda melebihi masa tinggal awal. Periksa pilihan Anda sebelum bepergian.",
       },
     });
     expect(e33Outcome.candidates[0].duration?.renewal).toBeUndefined();

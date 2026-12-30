@@ -28,10 +28,10 @@ import {
   type OracleFacts,
 } from "../_lib/tree";
 import type { Language } from "../_lib/flow";
+import { sourceList } from "../_lib/source-scope";
 import {
   localized,
   type LegalSupportStatus,
-  type LocalizedText,
   type OperationalAvailabilityStatus,
   type OutcomeCandidate,
   type OutcomeDuration,
@@ -43,6 +43,14 @@ import {
   type ServiceAvailabilityStatus,
 } from "../_lib/outcome-view-model";
 import { translate, type I18nKey } from "../_lib/i18n";
+import {
+  B1_METHODS,
+  B1_TICKET_SOURCE,
+  filingMethods,
+  stayCopy,
+  type B1Method,
+} from "../_lib/stay-details";
+import { investmentReferences } from "../_lib/investment-visit";
 import { D12VisitOption } from "./D12VisitOption";
 import {
   EducationDocumentReview,
@@ -64,6 +72,7 @@ import {
   REVIEW_REASON_ELEMENTS,
   SHAREABLE_SPONSOR_CODES,
   UNMAPPED_REASON_COPY,
+  evidenceHint,
   isNoPathWithoutDoors,
   shouldOfferWorkAssessment,
   isSecondHomeStudioOnly,
@@ -79,6 +88,7 @@ export interface OutcomeSheetProps {
   outcome: OutcomeViewModel;
   facts: OracleFacts;
   onSelectCategory?: (category: string) => void;
+  onCheckStay?: () => void;
   /** Reopen an ALREADY-ASKED question (history truncates back to it). */
   onEditMissingInput?: (questionId: string) => void;
   /** Ask a question this interview never reached (history appends; every
@@ -109,6 +119,122 @@ const STATUS_ICON: Record<AxisStatus, typeof CircleCheck> = {
 
 function localeFor(language: Language): string {
   return language === "id" ? "id-ID" : "en-GB";
+}
+
+function SourceReferences({
+  sources,
+  candidates,
+  language,
+}: {
+  sources: readonly OutcomeSource[];
+  candidates: readonly OutcomeCandidate[];
+  language: Language;
+}) {
+  const [showDates, setShowDates] = useState(false);
+  const date = (iso: string) => {
+    const d = new Date(iso);
+    return Number.isFinite(d.getTime())
+      ? new Intl.DateTimeFormat(localeFor(language), {
+          dateStyle: "long",
+          timeZone: "UTC",
+        }).format(d)
+      : "—";
+  };
+  const t = (key: I18nKey) => translate(language, key);
+  return (
+    <details className="oracle-outcome__legal">
+      <summary>{t("outcome.legal_references")}</summary>
+      <button
+        type="button"
+        className="oracle-question__back oracle-no-print"
+        aria-expanded={showDates}
+        onClick={() => setShowDates((v) => !v)}
+      >
+        {t(
+          showDates ? "outcome.source_hide_dates" : "outcome.source_show_dates",
+        )}
+      </button>
+      <ol className="oracle-source-list">
+        {sourceList(sources, candidates).map(
+          ({
+            source,
+            code,
+            catalogue,
+            unavailable,
+            dateKey,
+            statusKey,
+            documents,
+          }) => (
+            <li key={source.id} data-visa-reference={code}>
+              <span>
+                {code
+                  ? t(
+                      catalogue
+                        ? "outcome.source_catalog"
+                        : "outcome.source_page",
+                    ) +
+                    " · " +
+                    code
+                  : t("outcome.source_context")}
+              </span>
+              {unavailable ? (
+                <>
+                  <strong>{source.title}</strong>
+                  <span>{t("outcome.source_unavailable")}</span>
+                  {documents.map((doc) => (
+                    <a
+                      key={doc.id}
+                      href={doc.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {translate(language, "outcome.source_register", {
+                        document: doc.id,
+                        from: date(doc.from),
+                      })}
+                      <ExternalLink aria-hidden="true" size={14} />
+                    </a>
+                  ))}
+                </>
+              ) : (
+                <a href={source.url} target="_blank" rel="noopener noreferrer">
+                  {source.title}
+                  <ExternalLink aria-hidden="true" size={14} />
+                </a>
+              )}
+              <span>{source.publisher}</span>
+              <span
+                className={
+                  showDates
+                    ? "oracle-tabular-nums"
+                    : "oracle-print-only oracle-tabular-nums"
+                }
+              >
+                {translate(language, dateKey, {
+                  effective: date(source.effectiveAtIso),
+                  observed: date(source.observedAtIso),
+                })}
+              </span>
+              <span
+                className={
+                  showDates
+                    ? "oracle-source-freshness"
+                    : "oracle-print-only oracle-source-freshness"
+                }
+                data-freshness={
+                  unavailable && source.freshness !== "STALE"
+                    ? "archived"
+                    : source.freshness.toLowerCase()
+                }
+              >
+                {t(statusKey)}
+              </span>
+            </li>
+          ),
+        )}
+      </ol>
+    </details>
+  );
 }
 
 function formatIDR(amount: number, language: Language): string {
@@ -224,6 +350,7 @@ function buildShareSummary(
       }),
     );
   }
+  if (study.familyCheck) lines.push(localized(study.familyCheck, language));
   for (const item of study.items) {
     lines.push(translate(language, item.title));
     if (item.needsClarification)
@@ -237,27 +364,53 @@ function buildShareSummary(
         localized(candidate.name, language),
       )}`;
       const timing = shareTimingText(language, candidate.timeline);
+      const scope = stayCopy(language, candidate.initialStay);
       const priceParts =
         candidate.price.status === "AVAILABLE"
           ? candidate.price.amount === 0
             ? [translate(language, "outcome.price_free" as I18nKey)]
             : [
-                formatIDR(candidate.price.amount, language),
-                translate(language, "outcome.price_all_inclusive" as I18nKey),
+                (scope?.longer ? scope.priceLabel + " · " : "") +
+                  formatIDR(candidate.price.amount, language),
+                candidate.priceScope
+                  ? localized(candidate.priceScope, language)
+                  : translate(
+                      language,
+                      "outcome.price_all_inclusive" as I18nKey,
+                    ),
               ]
           : [localized(candidate.price.message, language)];
       const parts = [
         ...priceParts,
         candidate.duration
           ? durationLabel(language, candidate.duration.selectedDays, "permit")
-          : null,
+          : scope?.initial,
+        scope?.condition,
+        scope?.quote,
         timing,
-      ].filter((part): part is string => part !== null);
+      ].filter((part): part is string => !!part);
       lines.push(parts.length > 0 ? `${name}: ${parts.join(" · ")}` : name);
-      const extension = candidate.notes?.find(
-        (note) => note.code === "D12_VISIT_EXTENSION",
-      );
-      if (extension) lines.push(localized(extension.message, language));
+      if (candidate.code === "C12" && candidate.tagline) {
+        lines.push(localized(candidate.tagline, language));
+        if (candidate.c12Extension)
+          lines.push(
+            translate(language, "outcome.c12_extension_180"),
+            translate(language, "outcome.c12_extension_60"),
+          );
+      }
+      if (
+        candidate.price.status === "AVAILABLE" &&
+        candidate.price.amount === 0 &&
+        candidate.priceScope
+      )
+        lines.push(localized(candidate.priceScope, language));
+      for (const note of candidate.notes ?? []) {
+        if (
+          note.code === "D12_VISIT_EXTENSION" ||
+          note.code === "FAMILY_PERMIT_DATES"
+        )
+          lines.push(localized(note.message, language));
+      }
     }
   }
   const reasons =
@@ -268,7 +421,11 @@ function buildShareSummary(
     .filter((reason) => SHAREABLE_SPONSOR_CODES.has(reason.code))
     .map((reason) => localized(reason.message, language));
   if (outcome.state === "NEEDS_INPUT") {
-    for (const input of outcome.missingInputs) {
+    // Keep only the sponsor prompt the visitor actually sees. A deferred
+    // prompt is not a request for documents, and other answers stay private.
+    for (const input of outcome.nextInput
+      ? [outcome.nextInput]
+      : outcome.missingInputs) {
       if (
         input.questionId === "investment_sponsoring_company_confirmed" ||
         input.questionId === "family_sponsor_confirmed" ||
@@ -728,13 +885,29 @@ function Price({
   language,
   price,
   duration,
+  scope,
+  priceScope,
 }: {
+  priceScope?: string;
   language: Language;
   price: OutcomePrice;
   duration?: OutcomeDuration;
+  scope?: ReturnType<typeof stayCopy>;
 }) {
+  const caution = scope?.longer && (
+    <>
+      <span className="oracle-question__hint">{scope.condition}</span>{" "}
+      <strong className="oracle-price__note">{scope.quote}</strong>
+    </>
+  );
   if (price.status !== "AVAILABLE") {
-    return <p>{localized(price.message, language)}</p>;
+    return (
+      <div className={scope ? "oracle-price" : undefined}>
+        {scope && <p>{scope.initial}</p>}
+        <p>{localized(price.message, language)}</p>
+        {caution}
+      </div>
+    );
   }
   // VN-visit-V02 F012/F105: a zero price is "Free"/"Gratis", never
   // "IDR 0"/"Rp 0", and carries no "service included" note — there is no
@@ -752,19 +925,26 @@ function Price({
           {durationLabel(language, duration.selectedDays, "permit")}
         </span>
       )}
-      {!isFree && (
+      {(priceScope || !isFree) && (
         <span className="oracle-price__note">
-          {translate(language, "outcome.price_all_inclusive")}
+          {priceScope ?? translate(language, "outcome.price_all_inclusive")}
         </span>
       )}
       {duration?.options
-        .filter((option) => !option.selected && option.amountIdr !== null)
+        .filter((option) => !option.selected)
         .map((option) => (
           <span key={option.days} className="oracle-price__note">
-            {translate(language, "outcome.duration_alternative" as I18nKey, {
-              label: durationLabel(language, option.days, "short"),
-              price: formatIDR(option.amountIdr as number, language),
-            })}
+            {option.amountIdr === null
+              ? translate(language, "outcome.duration_quote", {
+                  label: durationLabel(language, option.days, "short"),
+                })
+              : translate(language, "outcome.duration_alternative", {
+                  label: durationLabel(language, option.days, "short"),
+                  price:
+                    option.amountIdr === 0
+                      ? translate(language, "outcome.price_free")
+                      : formatIDR(option.amountIdr, language),
+                })}
           </span>
         ))}
       {duration?.renewal && (
@@ -777,7 +957,8 @@ function Price({
           {translate(language, "outcome.duration_extension" as I18nKey)}
         </span>
       )}
-      {duration?.longerStay && (
+      {caution}
+      {!scope?.longer && duration?.longerStay && (
         <span className="oracle-question__hint">
           {localized(duration.longerStay, language)}
         </span>
@@ -792,26 +973,6 @@ function Price({
     </div>
   );
 }
-
-// The catalogue currently supplies bilingual labels, not channel IDs. Only
-// filter an explicitly qualified row when both translations agree. Changed
-// or unfamiliar requirements stay visible regardless of their list position.
-function b1Method({ en, id }: LocalizedText) {
-  if (
-    en.startsWith("For an online application,") &&
-    id.startsWith("Untuk permohonan daring,")
-  )
-    return "online";
-  if (
-    en.startsWith("If applying and paying on arrival,") &&
-    id.startsWith("Jika mengajukan dan membayar saat kedatangan,")
-  )
-    return "arrival";
-  return null;
-}
-
-const B1_METHODS = ["online", "arrival"] as const;
-type B1Method = (typeof B1_METHODS)[number];
 
 function CandidateCard({
   language,
@@ -837,18 +998,10 @@ function CandidateCard({
   onEditMissingInput?: (questionId: string) => void;
 }) {
   const [method, setMethod] = useState<B1Method | null>(null);
-  const hasMethods =
-    candidate.code === "B1" &&
-    B1_METHODS.every((m) =>
-      candidate.documents.some((doc) => b1Method(doc.label) === m),
-    );
-  const forMethod = (m: B1Method) =>
-    candidate.documents.filter((doc) => {
-      const applies = b1Method(doc.label);
-      return !applies || applies === m;
-    });
-  const documents =
-    hasMethods && method ? forMethod(method) : candidate.documents;
+  const scope = stayCopy(language, candidate.initialStay);
+  const methods = filingMethods(candidate.code, candidate.documents);
+  const hasMethods = !!methods;
+  const documents = methods && method ? methods[method] : candidate.documents;
   const progress = (items: OutcomeCandidate["documents"]) => {
     const done = items.filter((doc) =>
       checkedDocs.has(`${candidate.id}:${doc.id}`),
@@ -921,13 +1074,23 @@ function CandidateCard({
           {candidate.price.status === "AVAILABLE" && (
             <h3 className="oracle-outcome__section-title">
               <Wallet aria-hidden="true" size={18} />
-              {translate(language, "outcome.price_label")}
+              {candidate.priceScope
+                ? translate(language, "outcome.visa_application_price")
+                : scope?.longer
+                  ? scope.priceLabel
+                  : translate(language, "outcome.price_label")}
             </h3>
           )}
           <Price
             language={language}
             price={candidate.price}
             duration={candidate.duration}
+            priceScope={
+              candidate.priceScope
+                ? localized(candidate.priceScope, language)
+                : undefined
+            }
+            scope={scope}
           />
         </section>
         <section>
@@ -1023,11 +1186,29 @@ function CandidateCard({
                         ? "outcome.b1_online"
                         : "outcome.b1_arrival",
                     )}
-                    {(!method || method === m) && progress(forMethod(m))}
+                    {(!method || method === m) && progress(methods[m])}
                   </button>
                 ))}
               </div>
             </fieldset>
+          )}
+          {methods?.arrival.some((doc) => doc.id.endsWith(":border")) && (
+            <p className="oracle-question__hint">
+              {language === "id"
+                ? "Periksa syarat tiket dan pengecualian bagi awak alat angkut."
+                : "Check the ticket requirement and crew exception."}{" "}
+              <a
+                href={B1_TICKET_SOURCE.url}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {B1_TICKET_SOURCE.title}
+              </a>{" "}
+              · {language === "id" ? "Berlaku" : "Effective"}{" "}
+              {B1_TICKET_SOURCE.effective} ·{" "}
+              {language === "id" ? "Diperiksa" : "Checked"}{" "}
+              {B1_TICKET_SOURCE.checked}
+            </p>
           )}
           <fieldset className="oracle-checklist oracle-checklist-doc--checkable">
             <legend className="oracle-sr-only">
@@ -1068,22 +1249,24 @@ function CandidateCard({
         </section>
       )}
 
-      {candidate.code === "C12" && (
+      {candidate.code === "C12" && candidate.c12Extension && (
         <section>
           <h3 className="oracle-outcome__section-title">
             {translate(language, "outcome.c12_extension_title")}
           </h3>
           <p>{translate(language, "outcome.c12_extension_180")}</p>
           <p>{translate(language, "outcome.c12_extension_60")}</p>
-          <a
-            href="https://palembang.imigrasi.go.id/web/izin-tinggal-keimigrasian/1DKlHi0TLEx9ygcs85_IKaGc7DQ-AmuBx-Yjz6XPGx4"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {translate(language, "outcome.c12_extension_source")}
-          </a>
         </section>
       )}
+      {investmentReferences(candidate, language).map((ref) => (
+        <p className="oracle-question__hint" key={ref.url}>
+          <a href={ref.url} target="_blank" rel="noopener noreferrer">
+            {ref.title}
+          </a>
+          {" · "}
+          {ref.detail}
+        </p>
+      ))}
 
       {candidate.prohibitedActivities.length > 0 && (
         <section className="oracle-candidate__prohibited">
@@ -1132,6 +1315,7 @@ export function OutcomeSheet({
   outcome,
   facts,
   onSelectCategory,
+  onCheckStay,
   onEditMissingInput,
   onAskMissingInput,
   handoffSlot,
@@ -1159,10 +1343,12 @@ export function OutcomeSheet({
   const nextSteps = showWorkAssessment
     ? outcome.nextSteps.filter((step) => step.id !== "see-open-door")
     : outcome.nextSteps;
+  const nextInput =
+    outcome.state === "NEEDS_INPUT" ? outcome.nextInput : undefined;
   const fallbackMessages = new Set<string>();
   const visibleMissingInputs =
     outcome.state === "NEEDS_INPUT"
-      ? outcome.missingInputs.filter((input) => {
+      ? (nextInput ? [nextInput] : outcome.missingInputs).filter((input) => {
           if (showWorkAssessment && input.questionId === "sponsor_category")
             return false;
           if (input.questionId) return true;
@@ -1172,15 +1358,6 @@ export function OutcomeSheet({
           return true;
         })
       : [];
-  function evidenceHint(
-    questionId: string | undefined | null,
-  ): I18nKey | undefined {
-    if (!questionId || facts[questionId] !== "unsure") return;
-    if (questionId === "remote_foreign_employment_agreement_confirmed")
-      return "outcome.check_foreign_agreement";
-    if (questionId === "family_sponsor_golden_visa_confirmed")
-      return "outcome.check_golden_permit";
-  }
   const reviewReasons =
     outcome.state === "HUMAN_REVIEW_REQUIRED" ? outcome.reviewReasons : [];
   const systemReviewReasons = reviewReasons.filter((reason) =>
@@ -1452,6 +1629,17 @@ export function OutcomeSheet({
             onEditMissingInput={onEditMissingInput}
             variant="no_path"
           />
+          {onCheckStay && (
+            <button
+              type="button"
+              className="oracle-confirmation__edit oracle-no-print"
+              onClick={onCheckStay}
+            >
+              {language === "en"
+                ? "Check length of stay"
+                : "Periksa lama tinggal"}
+            </button>
+          )}
           {social && !noPathWithoutAlternative && (
             <SocialActivityReview language={language} check={social} />
           )}
@@ -1564,10 +1752,17 @@ export function OutcomeSheet({
       {outcome.state === "NEEDS_INPUT" &&
         (!showWorkAssessment || visibleMissingInputs.length > 0) && (
           <section>
-            <p>{translate(language, "outcome.needs_input_body" as I18nKey)}</p>
+            <p>
+              {translate(
+                language,
+                nextInput?.questionId
+                  ? "outcome.next_detail"
+                  : "outcome.needs_input_body",
+              )}
+            </p>
             <ul className="oracle-action-list">
               {visibleMissingInputs.map((input) => {
-                const hint = evidenceHint(input.questionId);
+                const hint = evidenceHint(input.questionId, facts);
                 return (
                   <li key={input.code}>
                     <span>
@@ -1575,6 +1770,9 @@ export function OutcomeSheet({
                         ? translate(language, hint)
                         : localized(input.message, language)}
                     </span>
+                    {nextInput?.why && input === nextInput && !hint && (
+                      <p>{localized(nextInput.why, language)}</p>
+                    )}
                     {/* A never-asked question is ANSWERED, not edited: the
                     interview appends it and keeps everything already
                     given. An already-asked one keeps the pre-existing
@@ -1700,6 +1898,11 @@ export function OutcomeSheet({
       )}
 
       {!noPathWithoutAlternative && bridgeGuidance}
+      {study.familyCheck && (
+        <p role="note" data-family-check="">
+          {localized(study.familyCheck, language)}
+        </p>
+      )}
       <EducationDocumentReview language={language} presentation={study} />
 
       {social && outcome.state !== "NO_SUPPORTED_PATH" && (
@@ -1809,55 +2012,15 @@ export function OutcomeSheet({
         <div className="oracle-handoff-slot oracle-no-print">{handoffSlot}</div>
       )}
 
-      {/* ENDING-ROUND E7: the previous "Sources used for this decision" wall
-          (title + link + publisher + effective/observed dates + freshness
-          badge on screen for every row) reads as provenance machinery.
-          Closed by default; effective/observed/freshness stay only in
-          `.oracle-print-only`. F1 fix (gate finding 1): this `<details>`
-          is opened for real printing by the beforeprint/afterprint effect
-          above — both the "Print / save as PDF" button below
-          (`window.print()`) and Chromium's headless `page.pdf()` fire
-          `beforeprint`/`afterprint` (verified empirically), so that effect
-          alone covers both paths; oracle.css's `::details-content` print
-          rule on this class is a defensive fallback only. */}
+      {/* The existing beforeprint handler opens this disclosure. Dates
+          print even when the visitor has not expanded them on screen. */}
       {outcome.sources.length > 0 && (
-        <details className="oracle-outcome__legal">
-          <summary>
-            {translate(language, "outcome.legal_references" as I18nKey)}
-          </summary>
-          <ol className="oracle-source-list">
-            {outcome.sources.map((source) => (
-              <li key={source.id}>
-                <a href={source.url} target="_blank" rel="noopener noreferrer">
-                  {source.title}
-                  <ExternalLink aria-hidden="true" size={14} />
-                </a>
-                <span>{source.publisher}</span>
-                <span className="oracle-print-only oracle-tabular-nums">
-                  {translate(language, "outcome.source_dates" as I18nKey, {
-                    effective: formatAssessmentDate(
-                      source.effectiveAtIso,
-                      language,
-                    ),
-                    observed: formatAssessmentDate(
-                      source.observedAtIso,
-                      language,
-                    ),
-                  })}
-                </span>
-                <span
-                  className="oracle-print-only oracle-source-freshness"
-                  data-freshness={source.freshness.toLowerCase()}
-                >
-                  {translate(
-                    language,
-                    `outcome.freshness.${source.freshness}` as I18nKey,
-                  )}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </details>
+        <SourceReferences
+          key={outcome.assessment?.publicId ?? outcome.state}
+          sources={outcome.sources}
+          candidates={study.candidates}
+          language={language}
+        />
       )}
 
       <section className="oracle-receipt">
